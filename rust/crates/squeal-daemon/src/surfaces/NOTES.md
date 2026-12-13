@@ -99,3 +99,55 @@ producer clock is earlier. Inputs assume well-formed producer records and
 stable check ids. Keep prepared effects bounded at admission: displayed
 changes cap at five per side, but view sizes, full Stop evidence, warnings
 and held diffs depend on fixture size. No cross-store atomicity.
+
+## First main Stop (032-176, assembly pending)
+
+Only for a missing, nonquiet main. In `lifecycle/open.rs` inside the same
+`Owner::exclusive`, after canonical root and eligibility checks, revoke and
+drain, then use this **instead** of the ordinary Main job and `seed_sides`:
+
+```rust
+let plan = self.plan_stop_sides(&key, at, policy, end)?;
+let result = plan.register(command, move |tx, lines| {
+    // Check the original absence, authority and Stop evidence here too.
+    let result = mode.register(tx, &key, None, &seed, forget)?
+        .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+    // Admit the original captured header with lines here, or return Err.
+    Ok(result)
+})?;
+timely(end)?;
+fence.bind(&result.opened.consumer)?;
+```
+
+`surfaces::StopSides<'_>` borrows this owner. Do not retain it outside the
+exclusion. The busy flag is a misuse check, not a transferable lease. Pass
+`at` from the exact Main seed, the same settled `lifecycle::Sides`, the
+original deadline, and the validated display command as `&str`. No external
+work in the `Fn(&Transaction, &lifecycle::Lines) -> Sql<Registered<T>>`
+callback (`Send + 'static`, as is `T`). The callback gets the unfiltered
+lines from `plan.render(command)` with only typed command holes filled.
+`hook_registration` must use the same progress visibility, known-failure
+condition and renderer as delivery, carry only the admitted result out,
+and prevent bypass via generic `Open::AtStop`. No text debt or later seed.
+The plan checks absence from planning through Main, not the earlier event's
+absence. Do not replace an earlier 172 check with this one.
+
+Planning takes separate Main, Code and Lint snapshots. Disabled sides are
+not opened. An empty producer is progress, not absence of the side store.
+A damaged/unavailable enabled side refuses. Each side caps producer rows
+and prior views separately at 16,384 each, with 8 MiB of text per read
+including metadata. These limit copied input, not SQLite aggregate work,
+JSON expansion, RSS or stalls. The two typed lines together must encode in
+64 KiB. Command, identity and runner-name inputs are separately bounded.
+The callback owns the smaller complete UTF-16 output and action limits.
+
+On admission error Main rolls back before either side writes. On commit,
+apply only the frozen records to the new generation, Code then Lint. Guard
+all marks, exact stamp, and a typed digest of all views including passes.
+Code `awaited` also checks the old `awaited` and `pass` before writing.
+Later judgments do not enter these seeds. Save the original line record
+in Main last. **No cross-store atomicity**: a mismatch or failure after
+Main can leave an incomplete prefix. Never bind or replay on error. Use
+existing lifecycle quarantine on ambiguous tickets. Restart handling,
+whole-response admission, host output and the driver join are not here.
+`tests/lifecycle/stop_*` use a synthetic admission callback, not a shell.

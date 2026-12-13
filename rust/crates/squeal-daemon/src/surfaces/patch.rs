@@ -49,21 +49,11 @@ fn serial(db: &Connection, t: &Target, replacing: bool) -> Result<Option<i64>> {
     let Some(raw) = meta(db, &key(c, "dev-surface"))? else {
         return Ok(None);
     };
-    decode_serial(&raw, c, (!replacing).then_some(t.generation.0.as_str()))
-}
-
-pub(super) fn replacement_serial(raw: &str, c: &Consumer) -> Result<i64> {
-    decode_serial(raw, c, None)?
-        .and_then(|n| n.checked_add(1))
-        .ok_or(Error::InvalidQuery)
-}
-
-fn decode_serial(raw: &str, c: &Consumer, generation: Option<&str>) -> Result<Option<i64>> {
-    let a = parse(raw).map_err(|_| Error::InvalidQuery)?;
+    let a = parse(&raw).map_err(|_| Error::InvalidQuery)?;
     if a[0] != c.session_id.as_str() || a[1] != c.agent_id.as_str() {
         return Err(Error::InvalidQuery);
     }
-    if generation.is_some_and(|g| a[2] != g) {
+    if !replacing && a[2] != t.generation.0.as_str() {
         return Ok(None);
     }
     Ok(Some(a[3].as_i64().ok_or(Error::InvalidQuery)?))

@@ -1,4 +1,4 @@
-use super::{Connection, Mark, RegistrationLine, Result, Value, json, meta, plural};
+use super::{Budget, Connection, Mark, RegistrationLine, Result, Value, plural};
 use squeal_keys::js::js_trim;
 
 #[derive(Default)]
@@ -45,9 +45,15 @@ fn wait(w: &Value) -> String {
 }
 
 impl Facts {
-    pub fn read(db: &Connection, wt: &str, at: i64, told: Option<i64>) -> Result<Self> {
+    pub fn read(
+        db: &Connection,
+        wt: &str,
+        at: i64,
+        told: Option<i64>,
+        budget: &mut Budget,
+    ) -> Result<Self> {
         let mut f = Self::default();
-        let k = json(db, &format!("lint-keying:{wt}"))?;
+        let k = budget.json(db, &format!("lint-keying:{wt}"))?;
         if k["at"].as_i64().is_some()
             && k["revision"].as_i64().is_some()
             && matches!(k["mode"].as_str(), Some("first" | "config"))
@@ -92,26 +98,30 @@ impl Facts {
             ("eslint", wt.to_owned()),
             ("oxlint", format!("{wt}:oxlint")),
         ] {
-            let cursor = json(db, &format!("lint-cursor:{scope}"))?;
+            let cursor = budget.json(db, &format!("lint-cursor:{scope}"))?;
             let active =
                 cursor["revision"].as_i64().is_some() && cursor["environment"].as_str().is_some();
             keyed |= active;
-            if let Some(reason) = meta(db, &format!("lint-off:{scope}"))? {
+            if let Some(reason) = budget.meta(db, &format!("lint-off:{scope}"))? {
                 offs.push(reason);
             } else {
                 live |= active;
             }
-            f.failed = f.failed.or(meta(db, &format!("lint-failed:{scope}"))?);
-            f.mark.failures += json(db, &format!("lint-failures:{scope}"))?
+            f.failed = f
+                .failed
+                .or(budget.meta(db, &format!("lint-failed:{scope}"))?);
+            f.mark.failures += budget
+                .json(db, &format!("lint-failures:{scope}"))?
                 .as_i64()
                 .unwrap_or(0);
-            f.mark.offs += json(db, &format!("lint-offs:{scope}"))?
+            f.mark.offs += budget
+                .json(db, &format!("lint-offs:{scope}"))?
                 .as_i64()
                 .unwrap_or(0);
             if !count {
                 continue;
             }
-            let w = json(db, &format!("lint-cpu-wait:{scope}"))?;
+            let w = budget.json(db, &format!("lint-cpu-wait:{scope}"))?;
             if let (Some(since), Some(last)) = (w["since"].as_i64(), w["at"].as_i64())
                 && at.saturating_sub(last) <= 30_000
                 && since < earliest
@@ -123,20 +133,23 @@ impl Facts {
             if pending == 0 {
                 continue;
             }
-            let paths = json(db, &format!("lint-quiet:{scope}"))?;
+            let paths = budget.json(db, &format!("lint-quiet:{scope}"))?;
             let paths: std::collections::HashSet<_> = paths
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect();
-            let holds = meta(db, &format!("lint-held:{scope}"))?.is_some();
-            let released = json(db, &format!("lint-release:{scope}"))?;
+            let holds = budget.meta(db, &format!("lint-held:{scope}"))?.is_some();
+            let released = budget.json(db, &format!("lint-release:{scope}"))?;
             let mut stmt = db.prepare(
                 "SELECT path FROM states s JOIN checks c ON c.id=s.check_id
                  WHERE worktree_id=? AND tool=? AND outcome='pending'",
             )?;
-            for path in stmt.query_map([wt, tool], |r| r.get::<_, String>(0))? {
+            for path in stmt.query_map([wt, tool], |r| {
+                budget.row(r)?;
+                r.get::<_, String>(0)
+            })? {
                 let path = path?;
                 let is_quiet = paths.contains(path.as_str());
                 quiet |= is_quiet;

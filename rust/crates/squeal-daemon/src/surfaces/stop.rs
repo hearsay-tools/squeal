@@ -3,7 +3,7 @@
 //! those rows on commit. Only the prior *destinations* authorize replacement.
 mod prior;
 
-use super::{RegistrationLine, Side, Target, code, lint, patch, set};
+use super::{Budget, RegistrationLine, Side, Target, code, lint, patch, set};
 use crate::{
     consumers::{Absence, Key},
     lifecycle::{Owner, Sides},
@@ -64,7 +64,7 @@ impl Guarded {
             _ => {}
         }
         writer::snapshot(scratch, side.store(), |db| {
-            prior::bound_inputs(db, side, c)?;
+            let mut budget = Budget::stop();
             let seed = match side {
                 Side::Code => code::plan(
                     db,
@@ -72,8 +72,9 @@ impl Guarded {
                     at,
                     policy.code.ok_or(rusqlite::Error::InvalidQuery)?,
                     &policy.not_measured,
+                    &mut budget,
                 )?,
-                Side::Lint => lint::plan(db, &c.worktree_id, at)?,
+                Side::Lint => lint::plan(db, &c.worktree_id, at, &mut budget)?,
             };
             let prior = prior::Prior::read(db, side, c, seed.awaited)?;
             Ok(Some(Self { side, prior, seed }))

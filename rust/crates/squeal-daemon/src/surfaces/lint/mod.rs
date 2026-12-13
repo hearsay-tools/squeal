@@ -4,7 +4,7 @@ mod facts;
 mod stop;
 
 use super::{
-    Boundary, Patch, Read, RegistrationLine, Seed, Side, Target, json, list, meta,
+    Boundary, Budget, Patch, Read, RegistrationLine, Seed, Side, Target, list,
     patch::{Record, View},
     plural,
 };
@@ -94,7 +94,7 @@ impl Mark {
     }
 }
 
-fn failures(db: &Connection, wt: &str, at: i64) -> Result<Record> {
+fn failures(db: &Connection, wt: &str, at: i64, budget: &mut Budget) -> Result<Record> {
     let mut record = Record::default();
     let mut stmt = db.prepare(
         "SELECT check_id,judged_fingerprint FROM states
@@ -102,6 +102,7 @@ fn failures(db: &Connection, wt: &str, at: i64) -> Result<Record> {
     )?;
     let mut rows = stmt.query([wt])?;
     while let Some(row) = rows.next()? {
+        budget.row(row)?;
         record.views.insert(
             (row.get(0)?, String::new()),
             View {
@@ -128,16 +129,21 @@ pub(crate) fn seed_lint_with<T>(
         target.consumer.worktree_id.clone(),
         Priority::Edit,
         move |db| {
-            let seed = plan(db, &target.consumer.worktree_id, at)?;
+            let seed = plan(
+                db,
+                &target.consumer.worktree_id,
+                at,
+                &mut Budget::ordinary(),
+            )?;
             seed.apply(db, Side::Lint, &target)?;
             Ok(finish(seed.line))
         },
     )
 }
 
-pub(super) fn plan(db: &Connection, wt: &str, at: i64) -> Result<Seed> {
-    let f = Facts::read(db, wt, at, None)?;
-    let mut record = failures(db, wt, at)?;
+pub(super) fn plan(db: &Connection, wt: &str, at: i64, budget: &mut Budget) -> Result<Seed> {
+    let f = Facts::read(db, wt, at, None, budget)?;
+    let mut record = failures(db, wt, at, budget)?;
     record.marks.insert("lint-told", f.mark.encode());
     Ok(Seed {
         record,
@@ -157,7 +163,7 @@ fn step(db: &Connection, read: Read<'_>) -> Result<Lint> {
     let wt = &read.target.consumer.worktree_id;
     let mut patch = Patch::read(db, Side::Lint, read.target)?;
     let old = Mark::decode(patch.prior_mark())?;
-    let mut f = Facts::read(db, wt, read.at, Some(old.keying))?;
+    let mut f = Facts::read(db, wt, read.at, Some(old.keying), &mut Budget::ordinary())?;
     let mut out = Lint {
         blocking: stop::blocking(db, read, f.cut)?,
         ..Lint::default()
@@ -188,7 +194,7 @@ fn step(db: &Connection, read: Read<'_>) -> Result<Lint> {
             );
             out.lines.push(f.summary(read.command).into());
         }
-        patch.next = failures(db, wt, read.at)?;
+        patch.next = failures(db, wt, read.at, &mut Budget::ordinary())?;
         f.mark.deferred.clear();
     } else {
         f.mark.keying = old.keying;

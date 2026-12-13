@@ -1,6 +1,6 @@
 use super::{
-    Code, Complexity, Data, Read, Record, RegistrationLine, Result, Value, json, parse, plural,
-    to_string,
+    Budget, Code, Complexity, Data, Read, Record, RegistrationLine, Result, Value, json, parse,
+    plural, to_string,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -15,11 +15,15 @@ pub(super) fn kib(bytes: i64) -> String {
 }
 
 impl Data<'_> {
-    pub fn registration(&self, policy: Complexity) -> Result<(RegistrationLine, bool)> {
-        let counted = json(self.db, &format!("pass:{}", self.wt))?["revision"]
+    pub fn registration(
+        &self,
+        policy: Complexity,
+        budget: &mut Budget,
+    ) -> Result<(RegistrationLine, bool)> {
+        let counted = budget.json(self.db, &format!("pass:{}", self.wt))?["revision"]
             .as_i64()
             .is_some();
-        let spent = json(self.db, &format!("uncountable:{}", self.wt))?;
+        let spent = budget.json(self.db, &format!("uncountable:{}", self.wt))?;
         let mut stmt = self.db.prepare(
             "SELECT f.path,f.blob,c.blob IS NOT NULL FROM files f
              LEFT JOIN counts c USING(blob,language,counter_version)
@@ -28,6 +32,7 @@ impl Data<'_> {
         let mut rows = stmt.query([self.wt])?;
         let (mut done, mut total) = (0, 0);
         while let Some(row) = rows.next()? {
+            budget.row(row)?;
             if row.get::<_, bool>(2)? {
                 done += 1;
             } else {

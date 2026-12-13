@@ -7,7 +7,7 @@ mod render;
 mod summary;
 
 use super::{
-    Patch, Read, RegistrationLine, Seed, Side, Target, json, list,
+    Budget, Patch, Read, RegistrationLine, Seed, Side, Target, json, list,
     patch::{Record, View},
     plural,
 };
@@ -97,9 +97,9 @@ struct Data<'a> {
     change: Value,
 }
 impl<'a> Data<'a> {
-    fn load(db: &'a Connection, c: &'a Consumer) -> Result<Self> {
+    fn load(db: &'a Connection, c: &'a Consumer, budget: &mut Budget) -> Result<Self> {
         let wt = &c.worktree_id;
-        let summary = json(db, &format!("coverage:{wt}"))?;
+        let summary = budget.json(db, &format!("coverage:{wt}"))?;
         let covered = summary["v"] == 1
             && summary["since"].as_i64().is_some()
             && summary["files"].as_object().is_some();
@@ -120,6 +120,7 @@ impl<'a> Data<'a> {
                      c.path,c.qualified_name,c.occurrence,w.m")?;
         let states = stmt
             .query_map(params![wt, c.session_id, c.agent_id, covered], |r| {
+                budget.row(r)?;
                 Ok(State {
                     id: r.get(0)?,
                     path: r.get(1)?,
@@ -143,9 +144,9 @@ impl<'a> Data<'a> {
             wt,
             states,
             children: summary["children"].as_bool() == Some(true),
-            recount: json(db, &format!("recount:{wt}"))?,
-            crap: json(db, &format!("crapRecount:{wt}"))?,
-            change: json(db, &format!("coverageChange:{wt}"))?,
+            recount: budget.json(db, &format!("recount:{wt}"))?,
+            crap: budget.json(db, &format!("crapRecount:{wt}"))?,
+            change: budget.json(db, &format!("coverageChange:{wt}"))?,
         })
     }
     fn count(&self, m: &str) -> usize {
@@ -210,7 +211,14 @@ pub(crate) fn seed_code_with<T>(
         target.consumer.worktree_id.clone(),
         Priority::Edit,
         move |db| {
-            let seed = plan(db, &target.consumer, at, policy, &not_measured)?;
+            let seed = plan(
+                db,
+                &target.consumer,
+                at,
+                policy,
+                &not_measured,
+                &mut Budget::ordinary(),
+            )?;
             seed.apply(db, Side::Code, &target)?;
             Ok(finish(seed.line))
         },
@@ -223,11 +231,12 @@ pub(super) fn plan(
     at: i64,
     policy: Complexity,
     not_measured: &[String],
+    budget: &mut Budget,
 ) -> Result<Seed> {
-    let data = Data::load(db, consumer)?;
+    let data = Data::load(db, consumer, budget)?;
     let mut record = Record::default();
     data.seed(&mut record, at.max(data.recount_at()));
-    let (mut line, awaited) = data.registration(policy)?;
+    let (mut line, awaited) = data.registration(policy, budget)?;
     if let Some((last, rest)) = not_measured.split_last() {
         let names = if rest.is_empty() {
             last.clone()
@@ -255,7 +264,7 @@ pub fn prepare_code(
     }
     snapshot(scratch, Side::Code.store(), |db| {
         let mut patch = Patch::read(db, Side::Code, read.target)?;
-        let data = Data::load(db, &read.target.consumer)?;
+        let data = Data::load(db, &read.target.consumer, &mut Budget::ordinary())?;
         let mut out = Code {
             blocking: data.blocking(read, policy)?,
             ..Code::default()

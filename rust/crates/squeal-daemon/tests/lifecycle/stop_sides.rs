@@ -1,40 +1,5 @@
 use super::*;
 
-#[test]
-fn preflight_does_not_set_awaited_or_pay_views() {
-    let (tmp, scratch) = fixture();
-    let root = tmp.path().canonicalize().unwrap();
-    let _guard = owner::acquire(&scratch);
-    let writers = Writers::open(&scratch).unwrap();
-    let owner = Owner::new(&scratch, &writers, forget);
-    let key = key(&root, "s", "main");
-    let mut policy = sides();
-    policy.not_measured.clear();
-    owner
-        .exclusive(deadline(), || {
-            let plan = owner.plan_stop_sides(&key, 77, policy, deadline())?;
-            let lines = plan.render("sq")?;
-            assert_eq!(
-                lines.code.as_deref(),
-                Some("Complexity: counting has not started.")
-            );
-            assert_eq!(
-                lines.lint.as_deref(),
-                Some("Lint: linting has not started.")
-            );
-            Ok(())
-        })
-        .unwrap();
-    for side in [StoreKind::Code, StoreKind::Lint] {
-        writer::snapshot(&scratch, side, |tx| {
-            let n: i64 = tx.query_row("SELECT count(*) FROM meta WHERE key LIKE 'awaited:%' OR key LIKE 'dev-surface:%' OR key LIKE 'seeded:%' OR key LIKE 'lint-told:%'", [], |r| r.get(0))?;
-            assert_eq!(n, 0);
-            Ok(())
-        }).unwrap();
-    }
-    writers.close().unwrap();
-}
-
 use StoreKind::{Code, Lint, Main};
 use lifecycle::Registered;
 use squeal_daemon::surfaces::{self, Boundary, Read, Target};
@@ -93,6 +58,39 @@ fn counted(writers: &Writers, key: &Key) {
 }
 
 #[test]
+fn preflight_does_not_set_awaited_or_pay_views() {
+    with_owner(|owner, _, scratch, key| {
+        let plan = owner
+            .plan_stop_sides(&key, 77, policy(), deadline())
+            .unwrap();
+        let lines = plan.render("sq").unwrap();
+        assert_eq!(
+            lines.code.as_deref(),
+            Some("Complexity: counting has not started.")
+        );
+        assert_eq!(
+            lines.lint.as_deref(),
+            Some("Lint: linting has not started.")
+        );
+        for side in [Code, Lint] {
+            assert_eq!(scalar(scratch, side, "SELECT count(*) FROM meta"), 0);
+        }
+        assert!(matches!(
+            plan.render(&"x".repeat(65_537)),
+            Err(Refusal::TooLarge)
+        ));
+        let refused = plan.register::<()>("sq", move |tx, _| {
+            register(tx, &key)?;
+            Err(rusqlite::Error::InvalidQuery)
+        });
+        assert!(matches!(refused, Err(Refusal::Failed)));
+        for side in [Code, Lint] {
+            assert_eq!(scalar(scratch, side, "SELECT count(*) FROM meta"), 0);
+        }
+    });
+}
+
+#[test]
 fn a_side_line_can_tip_the_header_over_budget_before_any_store_is_paid() {
     with_owner(|owner, writers, scratch, k| {
         counted(writers, &k);
@@ -109,7 +107,7 @@ fn a_side_line_can_tip_the_header_over_budget_before_any_store_is_paid() {
             )?;
             Ok(())
         });
-        for head in [9_978, 9_947] {
+        for head in [9_978, 9_948, 9_947] {
             let plan = owner.plan_stop_sides(&k, 77, policy(), deadline()).unwrap();
             let key = k.clone();
             let result = plan.register("sq", move |tx, lines| {
@@ -127,7 +125,7 @@ fn a_side_line_can_tip_the_header_over_budget_before_any_store_is_paid() {
                 }
                 Ok(result)
             });
-            if head == 9_978 {
+            if head > 9_947 {
                 assert!(matches!(result, Err(Refusal::Failed)));
                 assert_eq!(scalar(scratch, Main, "SELECT count(*) FROM consumers"), 0);
                 assert_eq!(
@@ -264,3 +262,6 @@ fn apply_only_observed_failures_even_when_the_producer_moves_before_main() {
         assert_eq!(code.changes, 1);
     });
 }
+
+#[path = "stop_guards.rs"]
+mod guards;

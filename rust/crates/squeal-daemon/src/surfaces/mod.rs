@@ -1,10 +1,12 @@
 //! Prepared side-store evidence for hook delivery (032-89).
 //! Each read ends before the next store opens. See NOTES.md for the submission fence.
+mod budget;
 mod code;
 mod lint;
 mod patch;
 mod stop;
 
+use budget::Budget;
 pub(crate) use stop::Guarded;
 use stop::Seed;
 pub use stop::StopSides;
@@ -38,9 +40,9 @@ impl RegistrationLine {
     }
 }
 
-use rusqlite::{Connection, OptionalExtension, Result};
+use rusqlite::{Connection, Result};
 use squeal_hooks::Generation;
-use squeal_json::{Value, parse};
+use squeal_json::Value;
 use squeal_store::repos::{Consumer, Registration};
 
 /// The main writer owns generation assignment. Never derive it from a clock.
@@ -87,14 +89,11 @@ impl Read<'_> {
 }
 
 fn meta(db: &Connection, key: &str) -> Result<Option<String>> {
-    db.query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
-        .optional()
+    Budget::ordinary().meta(db, key)
 }
 
 fn json(db: &Connection, key: &str) -> Result<Value> {
-    Ok(meta(db, key)?
-        .and_then(|s| parse(&s).ok())
-        .unwrap_or(Value::Null))
+    Budget::ordinary().json(db, key)
 }
 
 fn set(db: &Connection, key: &str, value: &str) -> Result<()> {
