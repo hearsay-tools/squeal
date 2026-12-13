@@ -6,7 +6,7 @@ preflight contention (263). The same empty Stop does not identify the fault.
 Neither case justifies replaying a mutation or accepting stale evidence.
 
 All findings at [043a66938d](https://github.com/hearsay-tools/squeal/tree/043a66938d15530253435ae6c74ee01ebbd2395a),
-0.1.811. Paths relative to `rust/crates/squeal-daemon`, V = `src/service/hooks/drive`.
+0.1.812. Paths relative to `rust/crates/squeal-daemon`, V = `src/service/hooks/drive`.
 CI evidence [verified by experiment]: [run 49174388493](https://github.com/hearsay-tools/squeal/actions/runs/49174388493)
 (`gh run view 49174388493 --json headSha,status,conclusion` and `--log-failed`):
 22/26 passed 78/78. On 26/22, `rejected_group_takes_turn_but_leaves_news`

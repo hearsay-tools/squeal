@@ -3437,3 +3437,12 @@ a barrier both orders, deadline and cancellation, replacement and genuine
 busy rejection. Run focused tests and `endings::slow::` in both Node
 orders. No change to 262's registration, Slow driver or movement tests,
 CI or process assertions. Relay first red and chosen boundary.
+
+### Additional re-review inputs after parity completed
+
+Read `research/wave-7-slow-ci.md`. Review 262 and 263 against both
+reproductions and against cancellation, changed generation, same-time
+handoff replacement, unready or withdrawn inventory, mixed groups, expired
+call and retirement. Distinguish callback admission from any failure after
+checkout or dispatch. No repeating a submission. Verify the isolated
+barriers, both paired process orders and all four checks on this head.

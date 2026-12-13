@@ -109,6 +109,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-14, [Wave 7 review](reviews/wave-7.md): FAIL at `043a66938d`. First repair for each Rust gate failure (49174388520): B1, 032-259, test the full recorded tail independently of the delta budget. B2, 032-260, separate launch contention from the Ready wake. The macOS schedule is unknown. N1: corrected the prelude pins and removed the obsolete process case count.
 - S1 remains open before cutover. A real launch can make the Claude waiter exit silently after registration. TypeScript keeps polling. This is not permission to use a private writer, retry or rebind. A new registration alone proves no missed wake. Test a saved idle obligation through launch and Ready with a failure at the original key, without a new prompt. This is a liveness difference, not a D15 wording exception.
 
+- 2026-12-14, [Slow CI investigation](research/wave-7-slow-ci.md): first candidate CI 49174388544 and Private 49174388512 passed. Rust parity 49174388493 passed 78 native process cases on 22/26, then lost the required Stop on 26/22. The first failure poisoned the next 64 cases. Two independent schedules reproduced on both Node orders. Neither proves which occurred on the runner. First repair for each: 032-262 at Groups dispatch during terminal publication (after the poll is spent, not Fresh); 032-263 at overlapping live requester reads (before checkout, not a competing writer). No blanket retry of Busy.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).
