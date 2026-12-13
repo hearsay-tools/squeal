@@ -764,7 +764,7 @@ Row 011-321 (Run evidence, above) joins this lane (the human, 2026-11-14) and ru
 
 011-304 expanded comparison (same SHAs, jobs `expanded011` and `ffknown011`, owner `ef199983`). All 18 default cells ran three times per version. Each pair shared a machine. A sandbox restarted during the last `ff-known` run. The recovered scorecard retains 17 completed runs; use the fresh six-run pair for `ff-known`, not the five earlier observations. In the 108-run comparison, 101 passed the correctness checks. The reference score difference narrowed to one point within run-to-run variation. `store-7g-wt3` fell four points outside the observed spread. No cell fell 15 points.
 
-- `ff-ci` failed setup in all six runs: record passed, export rejected inputs and import found no file. Do not compare its scores. See [bench-ff-ci-export](../proposed/bench-ff-ci-export.md).
+- `ff-ci` failed setup in all six runs: record passed, export rejected inputs and import found no file. Do not compare its scores. See [025-66 research](../../specifications/018-ci-and-shared-results/research/bench-ff-ci-export.md).
 - `store-7g` failed once on 0.1.811: PreToolUse took 4,371 ms during a gap in independent sampling. See [bench-aged-hook-timeout](../proposed/bench-aged-hook-timeout.md).
 - Neither failure establishes a regression in the handoff change. Between the two releases only `src/cli/start.ts` changed under `src/` and `bench/`. The shipped PreToolUse bundle differs only by version. Reverting would restore the proven handoff race without changing the export or hook logic.
 

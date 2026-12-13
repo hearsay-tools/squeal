@@ -1,5 +1,0 @@
-# bench-ff-ci-export CI fast-forward setup fails before import
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| bench-ff-ci-export restore the CI fast-forward benchmark without weakening certification | proposed (priority correctness follow-up, coordinator `ef199983`, 2026-12-13) | [011-304 comparison](../../../bench/results/2026-12-13-0.1.810-vs-0.1.811-default-AMD-EPYC-7/scorecard.md): all six `ff-ci` runs on 0.1.810 and 0.1.811 passed recording, exported nothing and then tried to import a missing file. [Reproduction on both releases](../../specifications/018-ci-and-shared-results/research/bench-ff-ci-export.md): all 500 test paths were first read within the 2 s safety window. Waiting 2.2 s before recording restored all 500 files and 3,500 results after fast-forward. Changing a shared input still blocked export. The original runs did not retain the parts. | Let the benchmark inputs settle before `ci record`. Stop setup on export failure and retain diagnostic evidence. Verify both releases with paired `ff-ci`, including actual reuse. Keep the product guard and rejection of changed inputs. |
