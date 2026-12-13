@@ -3334,3 +3334,35 @@ No change to the guard, allowlist, fixtures outside these paths or TS. Prove
 114 shell vectors and controls, run focused C tests, fmt and Clippy. After
 commit check `pnpm run check:private HEAD^` or equivalent base. Report any
 real material immediately. Coordinator owns the generated golden exception.
+
+## Wave 7 repair 1: candidate 043a66938d
+
+Use /worker and the common checks above. Rust CI 49174388520, first
+repair for each mechanism. Do not retry CI, hide a failure, mark a test
+ignored or relax time limits. No change to a host contract.
+
+## 032-259 Recorded tail boundary
+
+Own D `tests/recorded_stop/`. Both Linux jobs fail `delta.rs:270`.
+Compare the raw recorded draft, delivery and the host cut after 250
+with `research/wave-7-host-limit.md`. Prove both sides of the boundary,
+exact payload including the astral character and no lost action or
+premature payment, and keep an actual refusal control for invalid evidence
+or wire overflow at its correct layer. Do not assert success just because
+an error disappeared. Check for other obsolete expectations here, run the
+whole focused `recorded_stop` target including paired ignored cases, both
+orders and Clippy. If the runtime is wrong, report the smallest reproducer
+and stop before runtime edits.
+
+## 032-260 Waiter grace on macOS
+
+Own `squeal-cli/tests/hook/desk.rs` and private waiter fixture helpers.
+macOS 26 `desk.rs:231`: silent exit 0 instead of 2. Ten subsequent poisoned
+locks. Trace the first failure. Reproduce the schedule with a real child,
+not a sleep assumption. Separate startup cost, a launch while waiting,
+owner selection and a missed wake. Make the test deterministic if its
+barrier is wrong, preserving real grace, exclusion, generation, offer,
+vote and cleanup assertions. If production is wrong, send the smallest
+case and proposed files before editing outside this scope. Run focused
+`-p squeal-cli --test hook`, repeat the regression, Clippy and fmt. macOS
+proof on the next candidate. No workflow edits or deadline changes.
