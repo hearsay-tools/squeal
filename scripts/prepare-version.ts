@@ -86,13 +86,18 @@ function prepare(root: string, baseRef: string, target: string, check: boolean):
   verify(root, current);
   build(root, target);
   const changes = generatedChanges(root, originals);
-  const dirty = git("status", "--porcelain", "--untracked-files=all");
+  const dirty = git("status", "--porcelain", "--untracked-files=all", "-z");
   if (git("rev-parse", "HEAD") !== head) throw new Error("HEAD moved during preparation");
   if (check && changes.size) throw new Error(`build drift: ${[...changes.keys()].join(", ")}`);
   if (dirty) {
-    if (check || ![...changes].every(([path, bytes]) => readFileSync(path).equals(bytes))) {
-      throw new Error(`dirty candidate, not overwriting:\n${dirty}`);
-    }
+    const paths = new Set(dirty.split("\0").filter(Boolean));
+    const same =
+      paths.size === changes.size &&
+      [...changes].every(
+        ([path, bytes]) => paths.has(` M ${path}`) && readFileSync(path).equals(bytes),
+      );
+    if (check || !same)
+      throw new Error(`dirty candidate, not overwriting:\n${[...paths].join("\n")}`);
     changes.clear(); // A second preparation before commit has nothing left to do.
   }
   for (const [path, bytes] of changes) writeFileSync(path, bytes);
