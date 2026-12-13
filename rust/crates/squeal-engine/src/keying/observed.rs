@@ -2,6 +2,7 @@
 use super::{Directory, Id, Keying, invalid, path};
 use crate::{listing::Listing, paths::PathId, revision::Ledger};
 use squeal_json::Value;
+use squeal_keys::js::{compare_utf16, sort_utf16};
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::Closure;
 use std::{
@@ -13,8 +14,23 @@ use std::{
 pub(super) struct Observed {
     pub startup: HashMap<String, BTreeSet<PathId>>,
     pub files: HashMap<Id, Reads>,
-    pub globs: HashMap<Id, Directories>,
+    pub globs: HashMap<Id, Module>,
 }
+
+/// Expanded listing markers for one entry of `globListings.<project>`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GlobListings {
+    pub project: String,
+    pub module: String,
+    pub listings: Vec<String>,
+}
+
+#[derive(Default)]
+pub(super) struct Module {
+    dirs: Directories,
+    pending: Vec<Directory>,
+}
+
 #[derive(Default)]
 pub(super) struct Reads {
     pub paths: BTreeSet<PathId>,
@@ -32,6 +48,7 @@ impl Directories {
         ledger: &mut Ledger,
         dirs: &[String],
         recursive: &[String],
+        mut added: impl FnMut(Directory),
     ) -> io::Result<()> {
         if recursive.iter().any(|d| !dirs.contains(d)) {
             return Err(invalid("recursive read outside directory observations"));
@@ -42,24 +59,33 @@ impl Directories {
             } else {
                 Some(ledger.intern(d.as_bytes())?)
             };
-            self.named.insert(id);
+            if self.named.insert(id) {
+                added(id);
+            }
             if recursive.contains(d) {
                 self.recursive.insert(id);
             }
         }
         Ok(())
     }
-    pub fn expand(&mut self, ledger: &mut Ledger, listing: &Listing) -> io::Result<Vec<String>> {
+    pub fn expand(
+        &mut self,
+        ledger: &mut Ledger,
+        listing: &Listing,
+        mut added: impl FnMut(Directory),
+    ) -> io::Result<()> {
         for &dir in &self.recursive {
             let name = dir.map(|id| path(ledger, id)).transpose()?.unwrap_or("");
             for marker in listing.below(ledger, name)? {
-                if marker != "./" {
-                    self.named.insert(Some(
-                        ledger.intern(marker.trim_end_matches('/').as_bytes())?,
-                    ));
+                let id = intern_marker(ledger, &marker)?;
+                if self.named.insert(id) {
+                    added(id);
                 }
             }
         }
+        Ok(())
+    }
+    pub fn markers(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
         self.named
             .iter()
             .map(|&id| super::marker(ledger, id))
@@ -123,25 +149,105 @@ impl Keying {
                 ledger,
                 &strings(row, "directories")?,
                 &strings(row, "recursive")?,
+                |_| {},
             )?;
         }
         Ok(())
     }
 }
+fn intern_marker(ledger: &mut Ledger, marker: &str) -> io::Result<Directory> {
+    if marker == "./" {
+        return Ok(None);
+    }
+    let name = marker
+        .strip_suffix('/')
+        .ok_or_else(|| invalid("missing listing marker"))?;
+    ledger.intern(name.as_bytes()).map(Some)
+}
+
+impl Keying {
+    /// Restore a union of already expanded markers, not recursive requests or run reads.
+    pub fn seed_globs(&mut self, ledger: &mut Ledger, rows: &[GlobListings]) -> io::Result<()> {
+        self.invalidate();
+        for row in rows {
+            let id = (row.project.clone(), ledger.intern(row.module.as_bytes())?);
+            let module = self.observed.globs.entry(id).or_default();
+            for marker in &row.listings {
+                module.dirs.named.insert(intern_marker(ledger, marker)?);
+            }
+        }
+        Ok(())
+    }
+
+    /// Local growth since seed or inventory ack. Resolve before leaving this registration.
+    pub fn glob_delta(&self, ledger: &Ledger) -> io::Result<Vec<GlobListings>> {
+        let mut rows = vec![];
+        for ((project, id), module) in &self.observed.globs {
+            if module.pending.is_empty() {
+                continue;
+            }
+            let mut listings = module
+                .pending
+                .iter()
+                .map(|&dir| super::marker(ledger, dir))
+                .collect::<io::Result<Vec<_>>>()?;
+            sort_utf16(&mut listings);
+            rows.push(GlobListings {
+                project: project.clone(),
+                module: path(ledger, *id)?.into(),
+                listings,
+            });
+        }
+        rows.sort_by(|a, b| {
+            compare_utf16(&a.project, &b.project).then_with(|| compare_utf16(&a.module, &b.module))
+        });
+        Ok(rows)
+    }
+
+    pub(crate) fn ack_globs(&mut self) {
+        for module in self.observed.globs.values_mut() {
+            module.pending = Vec::new();
+        }
+    }
+}
+
+impl Module {
+    pub fn expand(&mut self, ledger: &mut Ledger, listing: &Listing) -> io::Result<()> {
+        self.dirs
+            .expand(ledger, listing, |id| self.pending.push(id))
+    }
+    pub fn markers(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
+        self.dirs.markers(ledger)
+    }
+}
+
 impl Observed {
-    pub fn see_globs(&mut self, ledger: &mut Ledger, closures: &[Closure]) -> io::Result<()> {
+    pub fn see_globs(
+        &mut self,
+        ledger: &mut Ledger,
+        listing: &Listing,
+        closures: &[Closure],
+    ) -> io::Result<BTreeSet<Id>> {
+        let mut reported = BTreeSet::new();
         for c in closures {
             for g in c.globs.iter().flatten() {
                 let id = (
                     c.test_file.project.clone(),
                     ledger.intern(g.path.as_bytes())?,
                 );
-                self.globs
-                    .entry(id)
-                    .or_default()
-                    .add(ledger, &g.directories, &g.recursive)?;
+                reported.insert(id.clone());
+                let module = self.globs.entry(id).or_default();
+                module
+                    .dirs
+                    .add(ledger, &g.directories, &g.recursive, |dir| {
+                        module.pending.push(dir)
+                    })?;
             }
         }
-        Ok(())
+        // Expand each report once, even if its module is absent from this walk.
+        for id in &reported {
+            self.globs.get_mut(id).unwrap().expand(ledger, listing)?;
+        }
+        Ok(reported)
     }
 }

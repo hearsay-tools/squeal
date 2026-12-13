@@ -35,6 +35,7 @@ fn learns_runtime_growth_then_restores_acknowledged_evidence() {
             .collect(),
         known: vec![(file.file, file.known.unwrap())],
         observed,
+        globs: vec![],
     };
     e.shutdown().unwrap();
     let mut e = WorktreeEngine::start(t.reg(), seed, 0).unwrap();

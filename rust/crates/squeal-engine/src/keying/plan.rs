@@ -137,7 +137,7 @@ impl<'a> Plan<'a> {
                 return Err(invalid("duplicate environment"));
             }
         }
-        observed.see_globs(ledger, read.closures)?;
+        let mut expanded = observed.see_globs(ledger, listing, read.closures)?;
         for closure in read.closures {
             intern_targets(ledger, &closure.imports)?;
             let file = &closure.test_file;
@@ -172,10 +172,15 @@ impl<'a> Plan<'a> {
             }
             let mut extra = vec![];
             for p in &names {
-                if let Some(module) = ledger.paths().lookup(p.as_bytes())
-                    && let Some(dirs) = observed.globs.get_mut(&(file.project.clone(), module))
-                {
-                    extra.extend(dirs.expand(ledger, listing)?);
+                let Some(module) = ledger.paths().lookup(p.as_bytes()) else {
+                    continue;
+                };
+                let id = (file.project.clone(), module);
+                if let Some(glob) = observed.globs.get_mut(&id) {
+                    if expanded.insert(id) {
+                        glob.expand(ledger, listing)?;
+                    }
+                    extra.extend(glob.markers(ledger)?);
                 }
             }
             if (policy.observe || project.source.observed_loads)
@@ -187,7 +192,8 @@ impl<'a> Plan<'a> {
                         extra.push(normal(name)?);
                     }
                 }
-                extra.extend(reads.directories.expand(ledger, listing)?);
+                reads.directories.expand(ledger, listing, |_| {})?;
+                extra.extend(reads.directories.markers(ledger)?);
             }
             names.extend(extra);
             names.extend(policy.declared(&file.path).map(str::to_owned));

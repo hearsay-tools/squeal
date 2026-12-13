@@ -13,6 +13,7 @@ use crate::{
 };
 pub use identity::Identity;
 pub use index::{FileKey, Impact, Imports, Index, ProjectKey};
+pub use observed::GlobListings;
 use observed::Observed;
 use plan::Plan;
 use squeal_json::Object;

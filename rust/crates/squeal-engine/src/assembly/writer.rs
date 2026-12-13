@@ -47,6 +47,14 @@ impl WorktreeEngine {
         })
     }
 
+    /// Merge with shared globListings in the inventory transaction, never replace.
+    pub fn inventory_globs(&self) -> io::Result<Vec<GlobListings>> {
+        if self.publishing.is_none() {
+            return Err(io::Error::other("no pending inventory"));
+        }
+        self.keying.glob_delta(&self.ledger)
+    }
+
     /// Resolve file ids while serializing the pending inventory; no table-local ids on disk.
     pub fn inventory_files(&self) -> impl Iterator<Item = TestFileRef> + '_ {
         self.publishing
@@ -69,6 +77,7 @@ impl WorktreeEngine {
         if let Some(mut next) = self.publishing.take() {
             next.index.as_mut().unwrap().release_closures();
             self.publish(next)?;
+            self.keying.ack_globs();
             // The host can be lost while this inventory was on the writer queue.
             if self.restart {
                 self.state = State::Dirty;
@@ -77,6 +86,10 @@ impl WorktreeEngine {
                 self.problem = None;
             }
             return Ok(());
+        }
+        // Completion rechecks can install a fresh index without another publication.
+        if let Some(index) = &mut self.inventory.index {
+            index.release_closures();
         }
         self.accept_results()
     }

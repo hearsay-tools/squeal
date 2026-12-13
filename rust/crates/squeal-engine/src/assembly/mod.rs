@@ -13,7 +13,7 @@ mod writer;
 pub use status::{Control, FileStatus, Status};
 
 use crate::{
-    keying::{Identity, Index, Keying, Observation},
+    keying::{GlobListings, Identity, Index, Keying, Observation},
     listing::{Listing, Pass},
     outcomes::{Known, Outcome, Outcomes, ResultBatch},
     paths::PathId,
@@ -92,6 +92,8 @@ pub struct Seed {
     pub exact: Option<ExactInputs>,
     pub known: Vec<(TestFileRef, Known)>,
     pub observed: Option<Value>,
+    /// Merged module listings, independent of runtime observation.
+    pub globs: Vec<GlobListings>,
 }
 
 pub enum Write<'a> {
@@ -190,6 +192,7 @@ impl WorktreeEngine {
         if let Some(v) = seed.observed {
             keying.learn(&mut ledger, &v)?;
         }
+        keying.seed_globs(&mut ledger, &seed.globs)?;
         let listing = Listing::new(env, reg.git_timeout)?;
         let watch = Watch::start(env.root(), listing.watch_spec(&ledger)?, now)?;
         let config = Config::read(&reg)?;

@@ -129,8 +129,12 @@ fn imports_need_the_sha1_of_the_same_bytes_not_a_blob_id() {
 mod accept;
 #[path = "keying/contracts.rs"]
 mod contracts;
+#[path = "keying/globs.rs"]
+mod globs;
 #[path = "keying/impact.rs"]
 mod impact;
+#[path = "keying/inventory.rs"]
+mod inventory;
 #[path = "keying/patches.rs"]
 mod patches;
 
@@ -202,6 +206,3 @@ fn bundled_session_rekeys_after_host_invalidation() {
     assert_ne!(t.key(&before, &a.path), t.key(&after, &a.path));
     session.close(wait).unwrap();
 }
-
-#[path = "keying/inventory.rs"]
-mod inventory;

@@ -110,3 +110,43 @@ has no device id: equal inode numbers across devices may cost a retry, as
 can inode reuse. A zero in a moving record cannot exclude any patch file.
 No alias history or handles survive rekey. An edit with no observed movement
 can still escape detection.
+
+## Inventory capture and restart (032-73 for 63 and 67)
+
+While `engine.pending()` returns `(token, Write::Inventory(index))`, capture
+owned data outside the transaction. Use **this** engine's ledger. Path ids
+are checked u32 slots, not portable even to a restart of the same root.
+
+* For each `file` in `engine.inventory_files()`, require
+  `index.get(engine.ledger(), &file)` and call
+  `key.closure_paths(engine.ledger())? -> Vec<String>`. This is the exact
+  deduplicated UTF-16 order used for segments and `key.view`, including
+  declared and effective observed inputs, missing paths, `./` and `dir/`
+  listing markers and `.git` if keyed. Keep this order. A missing `view` or
+  `imports` is not proof of a walk. Do not copy `inputs`, `listings` or
+  `inventory_inputs()` as the closure. They also cover stability or exact
+  membership, including shared setup, optional locks and runtime-only paths.
+  A shared file independently named in the closure still belongs there.
+* `engine.inventory_globs()? -> Vec<squeal_engine::keying::GlobListings>`
+  returns only local growth since seed or last inventory ack. Each row has
+  `project: String`, `module: String`, `listings: Vec<String>`. Union the
+  expanded markers by module into `globListings.<project>` in the inventory
+  transaction. Sort by JS UTF-16 order after merge. Never replace or prune
+  on delisting. This is separate from `learned()` on inventories and results.
+  A report for one module applies to all its importers in that project,
+  even with `observe.runtimeInputs` off.
+* Restore the **merged** rows in `assembly::Seed.globs`, alongside the
+  report-shaped `Seed.observed`. Startup interns module and bare directory
+  names in the new ledger. Repeated rows union. `./` means root. Bad relative
+  names and missing listing suffixes fail startup. The stored markers do not
+  assert recursion: only a runner glob report supplies recursive roots. The
+  engine expands those against acknowledged membership, never in the writer.
+
+No new size limit beyond the engine's existing path and listing bounds.
+Resolve one file at a time and discard temporary strings after encoding.
+Both captures use interned evidence, no filesystem read or retained `Scan`
+for the writer. Retry the same token after proven rollback. Wrong tokens do
+not consume data. Inventory ack releases the compact closure lists and clears
+only pending glob growth. `inventory_globs` outside inventory is an error.
+Treat capture or ack failure as a failed submission, never an empty map or
+list. Restore from trusted committed data on ambiguity.

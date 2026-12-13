@@ -12,7 +12,7 @@ use squeal_store::repos::TestFileRef;
 use squeal_watch::{Batch, Watch};
 use squeal_wire::runner::{Closure, Environment};
 use squeal_worktree::WorktreeEnv;
-use std::{fs, io, path::Path, process::Command, time::Duration};
+use std::{fs, io, os::unix::fs::DirBuilderExt, path::Path, process::Command, time::Duration};
 
 pub fn file(path: &str) -> TestFileRef {
     TestFileRef::new("app", path)
@@ -42,13 +42,13 @@ impl Fixture {
             std::process::id(),
             std::thread::current().name().unwrap()
         ));
-        fs::create_dir(&root).unwrap();
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
         let root = root.canonicalize().unwrap();
         assert!(
-            Command::new("/usr/bin/git")
+            Command::new("/bin/sh")
                 .env_clear()
                 .current_dir(&root)
-                .args(["init", "-q"])
+                .args(["-c", "umask 077; exec /usr/bin/git init -q"])
                 .status()
                 .unwrap()
                 .success()
