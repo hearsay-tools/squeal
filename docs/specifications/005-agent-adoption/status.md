@@ -262,3 +262,4 @@ Brief: `research/README.md`. Topics `adoption-baseline`, `instruction-surfaces`,
 - 2026-12-07, coordinator 7cc8bd0f: row `005-162` released through the hub in `0.1.772` (`squeal--v0.1.772` and `v0.1.772` at `ef5a7fbb87`, `v0` moved, hub `8d38d83`, GitHub latest with `install.sh` and both Codex runtime assets sha256 `0c0836eb…`; exact-commit full-suite CI `47787696637` and Private material `47787696547` green).
 
 - 2026-12-13: the human approved Wave 47 (task 6168deb7), runtime skill discovery (D6), the rejected-check diagnostic repair (019 D6, 032-56) and a release check for documentation drift (D6). No adapter or hook change.
+- 2026-12-13: Wave 47 shipped in 0.1.808 (`45b5cb0836`); installer pin corrected after `reviews/wave-47.md`, `reviews/wave-47-r2.md` PASS. The first release check (49044203375) passed against the public contract from `hearsay-tools/web` `3f75319`. The Rust `checks` port remains `032-56`.
