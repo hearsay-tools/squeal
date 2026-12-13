@@ -74,6 +74,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-13, coordinator `4ff61713`: Wave 6 rows 032-58 to 032-71 (`tasks/wave-6.md`). One development-only daemon in a private scratch namespace per explicitly initialized clone. No write path to the live stores. The three writers use the D5 schemas. Additional restart evidence belongs only to scratch metadata, not to the frozen TS key inputs. Re-registration supplies the environment again, not from disk. Compare initial memory and lock observations on boat.dev, not an unshipped binary through the TS launcher. No Wave 7 dispatch.
 
+- 2026-12-13, coordinator `4ff61713`: `quality/2026-12-3.md` (Wave 5, no drops). Fold Q1, Q3, Q6 and Q11 to Q13 into 59, 60, 64, 67, 68 and 71. Q2 and Q12 need terminal flight facts (72), Q4 and Q5 need the keyed inputs before persistence (73). Leave optional reductions Q7 to Q10 and Q14 to Q18 for later. Bound Local grants before launch. Unleased edits stay unleased and count against later background offers, as `src/core/scheduler/tiers.ts` reports them.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).

@@ -18,7 +18,8 @@ shipping command or migration. No remote dispatch or Wave 7. Respect #379.
   queues, waits, retries and cleanup. No process-global engine state or
   ambient worktree values. Use stdin or explicit byte and count bounds for
   git path lists. Use real operations as well as deterministic fault tests.
-- 58–60 first. Then 61–66 independently. 67 consumes 61–64. 68 consumes
+- 58–60 first. Then 61, 62, 65, 66, 72 and 73.
+  63 needs 73 and 64 needs 72. 67 consumes 61–64. 68 consumes
   59–60 and 67. 69 joins 65–66 and 68. 70 proves the daemon. 71 measures it.
   Give the next row exact calls, limits and failure behaviour. Nothing in
   the socket API accepts SQL, an arbitrary database location or stored secrets.
@@ -86,6 +87,34 @@ retry wake and stale incarnation. Test contention, denied wakes, actual
 allocation, panic/drop, shutdown and register again with no leak or excess.
 Use a deterministic interleaving and real concurrent callers.
 
+## 032-72 Terminal settlement and run identity
+
+Own engine assembly `run.rs`, `drive.rs`, `learn.rs` and a dedicated
+`tests/terminal.rs` with its helpers. Follow `quality/2026-12-3.md` Q2 and
+Q12. First reproduce the blocked terminal report during a persistent merge
+conflict. Settle that barred flight without clearing the hold. Preserve
+validated observations. Prove one retryable stale batch, no result or
+transition, no admission, and log and allocation release only after ack.
+Keep no-report loss working on an unreadable root. Separately expose the
+run id, selected files, epoch start and log directory through result ack
+for 64, including cancellation and loss. Reuse the engine clock, not a
+writer clock. Do not retain duplicate lists where ids suffice. Coordinate
+before touching other assembly files (73 owns `mod.rs` and `writer.rs`).
+
+## 032-73 Keyed closure and module glob evidence
+
+Own engine `keying/`, assembly `mod.rs` and `writer.rs`, keying tests and
+needed seed literal updates. Follow `quality/2026-12-3.md` Q4–5. Expose the
+ordered, keyed closure at pending inventory for 63. Keep shared setup,
+optional locks, declared data, listing markers and runtime-only paths
+in their correct roles. Never reconstruct it from stability inputs or
+retain full scans. Expose and seed the expanded module glob map separately
+from runtime observations. Prove monotone replay, root and recursive
+listings and a second importer after restart with observation off.
+Use compact ids, resolve on this ledger and preserve D3 key bytes. Test
+retry without walking again. No SQL or code in 72's files. Document the
+API for 63 and 67.
+
 ## 032-61 Three independent writers
 
 Own `writer`. Use 58 paths and the exact `test/contracts/store/schema.sql`
@@ -121,7 +150,8 @@ Do not change any frozen keys, schema or TS encoding.
 
 ## 032-63 Inventory and learned inputs
 
-Own `inventory`. Follow engine `keying/NOTES.md`, assembly writer boundary,
+Own `inventory`. Use 73 for Q4–5 (`quality/2026-12-3.md`), including
+`globListings` persistence. Follow engine `keying/NOTES.md`, assembly writer boundary,
 TS store repositories and D5. Capture pending inventory as owned data
 outside a transaction. Replace per-root test keys including deletions,
 record environments, membership and available closure/import evidence
@@ -136,7 +166,8 @@ exact-input ownership, no trust in inventory as a result.
 
 ## 032-64 Results and trusted history
 
-Own `results`. Start with `outcomes/NOTES.md` and TS result, state and
+Own `results`. Use 72 for Q12. Prove Q3 in `quality/2026-12-3.md`: crash
+after inventory B, before running B, cannot attach key B to known A. Start with `outcomes/NOTES.md` and TS result, state and
 transition repositories. Capture owned `ResultBatch` data. Provide atomic
 transaction operations for runs, checks, retired checks, known states,
 transitions, failure texts and **accepted only** keyed results. Preserve
@@ -182,7 +213,7 @@ available, reap and document any untested platform. No real service stop.
 ## 032-67 Journal and recovery
 
 Own `journal`. Connect 61–64 to `pending()` outside transactions. One
-owned token per registration. Atomically write inventory, exact, delisting
+owned token per registration. Route replies by incarnation and token (Q11). Atomically write inventory, exact, delisting
 and learned inputs together; results with learned deltas. Retry only after
 proven rollback, unchanged payload, never rerun. On ambiguity or failed
 ack fence the retiring incarnation and restore one trusted `Seed` with
@@ -194,6 +225,10 @@ repeat and recovery, and a peer with the same key. Document APIs for 68.
 ## 032-68 Independent engine owners
 
 Own `registration`. Drive one engine thread per root with 59, 60 and 67.
+Use 60 provisional reservation before any Local launch, confirm actual
+allocation afterwards and count Unleased separately against subsequent
+background offers. Race two real backlog runs for one slot (Q1). No hard
+ceiling on unleased edits. Use 59 readiness, not a second predicate (Q6).
 Bound same-time turns. Honor absolute wakes, poll while writer pending,
 ack exactly once. Preserve Wave 5 barriers. Publish bounded last observation,
 not optimistic currentness. Explicit refresh must await a new reconciled
@@ -235,7 +270,8 @@ reproducer and readings. On boat.dev only, fresh sandbox, no secrets,
 delete afterwards. Measure the integrated release-mode development daemon,
 not the shipped TS launcher. Follow `025-performance/research/idle-ram-baseline.md`:
 three linked 500-file roots, real validation and concurrent edits, idle
-settlement, two readings. Record build SHA, machine, clocks, workload,
+settlement, two readings. Include one two-project root and measure before
+registration and after retiring one root too (Q13). Record build SHA, machine, clocks, workload,
 process and child PSS/RSS, totals per root, single-writer queue delay vs
 SQLite busy, commits, failures, shrink/purge and integrity. Verify actual
 outcomes and cleanup. Compare to the historical TS wt-3 figures, naming

@@ -8,7 +8,7 @@ Spec folder `specifications/032-rust-core/` (stage: approved 2026-12-11; ADR `de
 
 ### Carried to Wave 6 and later (coordinator `4ff61713`, 2026-12-13)
 
-Waves 0 through 5 are on main. See `quality/2026-12.md` and `quality/2026-12-2.md`. D14 settles the environment and VT decisions. Notes the next briefs must carry (details in `specifications/032-rust-core/status.md`):
+Waves 0 through 5 are on main. See `quality/2026-12.md`, `quality/2026-12-2.md` and `quality/2026-12-3.md`. D14 settles the environment and VT decisions. Notes the next briefs must carry (details in `specifications/032-rust-core/status.md`):
 
 - Wave 6: read `reviews/wave-5*.md` and `squeal-engine/src/assembly/NOTES.md`. Preserve exact write acknowledgements including unnumbered observations. Restore `Seed::exact` only with a proven matching inventory and complete file snapshot, including after a crash at the same revision. Keep registration temp cleanup bounded. Correct S1 estimates to `max(file, sum(tests))`.
 - D14: #379 tracks the replacement patch exception. Triage decides timing relative to cutover. The original hard-link edits are covered.
@@ -28,10 +28,12 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-58 Scratch boundary and allocator | running (`540a1a25`) | `squeal-daemon`, private clone layout, dependencies and jemalloc | Linked roots share private paths, live aliases fail closed, background and explicit purge controls verified. |
 | 032-59 Estimate and quiet engine | running (`04425390`) | `squeal-engine` assembly, Wave 5 S1 and idle release | File and case time are not double counted. Quiet releases hosts, not evidence or scheduled work. Edits and requests wake validation. |
 | 032-60 Shared admission | running (`5d7ef05e`) | `squeal-scheduler` clone capacity | Simultaneous offers respect the budget, prefer edits and return slots exactly once even on panic. |
+| 032-72 Terminal settlement and run identity | planned | engine flight after 59, quality Q2 and Q12 | A report under conflict reaches stale ack without new dispatch. The writer sees original run facts even on loss. |
+| 032-73 Keyed closure and module glob evidence | planned | engine keying after 59, quality Q4 and Q5 | Pending inventory exposes ordered closure paths distinct from stability inputs. Restored module globs still affect importers. |
 | 032-61 Three independent writers | planned | `writer`, after 58 | Each contract database runs atomic jobs in root order with priority across roots, bounded retry, metrics and idle shrink. |
 | 032-62 Revisions and exact restart evidence | planned | `ledger`, after 58 | Hashes and revisions commit together. Only exact membership proven against complete rows survives same-revision crash tests. |
-| 032-63 Inventory and learned inputs | planned | `inventory`, after 58 | Replacement, removal, durable observed sets and environment records round trip across roots. |
-| 032-64 Results and trusted history | planned | `results`, after 58 | Atomic runs, states, transitions and only accepted keyed results restore provenance without borrowing a peer's state. |
+| 032-63 Inventory and learned inputs | planned | `inventory`, after 58 and 73 | Replacement, removal, durable observed sets and environment records round trip across roots. |
+| 032-64 Results and trusted history | planned | `results`, after 58 and 72 | Atomic runs, states, transitions and only accepted keyed results restore provenance without borrowing a peer's state. |
 | 032-65 Socket and client | planned | `socket`, after 58 | Slow or malformed clients cannot block ping. Routing, deadlines, lifecycle, clone and version checks hold. |
 | 032-66 Singleton and launch | planned | `launch`, after 58 | Concurrent ensures join one successor. Linux scope and setsid fallback have bounded outcomes and safe restart. |
 | 032-67 Journal and recovery | planned | `journal`, after 61–64 | Exact token ack, rollback, ambiguous commit and restart proven against real engine batches. |
