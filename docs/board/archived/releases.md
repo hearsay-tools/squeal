@@ -2,6 +2,8 @@
 
 Moved verbatim from `docs/board.md`; history only. The coordinator appends finished rows here (`docs/board.md`, Layout).
 
+**Repository only** (coordinator `ef199983`, 2026-12-13): Spec 010 Wave 7, `010-42` through `010-50`, `6e535a510a`. Agent37, commit cap and shard discovery fixtures, measured CI reuse and hook latency, version and release preparation, clone-local landing queue and review policy. Independent PASS `010-ci-cost/reviews/wave-7.md`, exact CI 49095571546. No tag or hub change.
+
 **Released 0.1.809** (coordinator `2e325cad`, 2026-12-13): Spec 011 Wave 159, `011-499` (#375). Remote promoted batches use remote width for selection and ETA, with half the timeout for estimated work. Review `011-core/reviews/wave-159.md` PASS. Main and tags `09bff0d1a1`, full CI 49046187427 green on retry, hub `adf07bd`, all three GitHub assets verified. Rust Wave 5: `032-43`.
 
 **Released 0.1.808** (coordinator `6168deb7`, 2026-12-13): Spec 005 Wave 47, rows `005-163` to `005-165`. Installed skills check local configuration and help before ruling a feature out. `squeal checks` lists rejected groups and reasons alongside effective checks. The release checks site settings, command families and example configs against its loaders. Reviews `005-agent-adoption/reviews/wave-47.md` (installer pin) and `wave-47-r2.md` (PASS). `45b5cb0836`: full CI 49042016214, main proof 49044044808, Rust parity 49044044877, Docs drift 49044203375 green. Tags `squeal--v0.1.808`, `v0.1.808` and `v0`, hub `a0d6d0d`, GitHub release with installer and both Codex runtime assets. Rust port of the two new CLI cases stays in `032-56`.

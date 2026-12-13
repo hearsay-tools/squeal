@@ -59,3 +59,19 @@ Moved verbatim from `docs/board.md`; history only. The coordinator appends finis
 | Task | Status | Scope | Done when |
 | --- | --- | --- | --- |
 | 010-41 pin the development Node and align its CI job | done (2026-11-30; coordinator 7a72a9c4; CI and repository tooling only, no version raise, no review: no product change) | [#324](https://github.com/hearsay-tools/squeal/issues/324), [research/issue-324.md](../../specifications/010-ci-cost/research/issue-324.md); was gh-324. Root `.node-version` pins `26.13.0`, which every worktree's Squeal daemon already ran; CI's Node 26 job reads it through `node-version-file`; the Node 22 full suite keeps its literal `22.19` (010-33/011-86) and the nightly keeps `[24, 26]` (D7). `test/node-floor.test.ts` checks the pin is exact, at or above the floor, and read by the Node 26 job. `CLAUDE.md` (and its `AGENTS.md` link) gives the local floor check on Node 22.19.0. | `.node-version` exists; the Node 26 job reads it; contributor docs show the floor check; `test/node-floor.test.ts` passes on Node 26.13.0 and 22.19.0; CI passes. |
+
+### Wave 7: delivery reliability (D14, tasks/wave-7.md, human 2026-12-13; 011-304 repair in 011 Wave 160)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 010-42 Agent37 Git state (ci-48808019481) | done `ef1f4e25` | Locate the cost of the real Git operations in the amend/switch/detach test. | Bound the work without weakening assertions, 20 consecutive checks under contention including Node 22.19. |
+| 010-43 Fresh hook latency (hook-latency-fresh-worktree) | done `18a53d0f` | Measure first and steady calls for four harnesses, test only. | Three quiet fresh measurements, preserve cold semantics and 80 ms bound, verify 20 fresh runs or document a product finding. |
+| 010-44 Commit cap | done `6a7c6472` | Reproduce the 0.1.795 CI timing failure. | Distinguish product failure from fixture race; preserve cap checks under repeat load. |
+| 010-45 Candidate version | done `20b7afda` | Single candidate preparation and verification command including installer. | Reject drift before push; tested idempotent on a scratch candidate. |
+| 010-46 CI cost and reuse | done `b5820ef1` | Candidate and main run measurements. | Reproducible bounded comparison with provenance, timings and waste. |
+| 010-47 Landing and release safety | done `6c2f510a` | Early adversarial assessment of queue and release preparation. | Concrete failure cases, proposed ownership and safe recovery. |
+| 010-48 Landing queue | done `4a5b92e2` | Local clone FIFO with atomic ownership across worktrees and explicit recovery. | Race and stale-owner tests, no takeover on timeout, no external writes. |
+| 010-49 Release preparation | done `6febac0b` | Produce and verify three exact-commit assets before publication. | Scratch tests reject stale installer, replacement objects and tampering. No tag or upload. |
+| 010-50 Shard parity fixture | done `1c3f3e71` | Bound Vitest list startup separately from parity assertions (five CI timeouts including 49084844548). | Full file-set equality still required; report startup errors and verify under contention. |
+
+Landed `6e535a510a`. Independent PASS in `010-ci-cost/reviews/wave-7.md`, exact candidate CI 49095571546. No plugin changes. 010-43 took the product-finding branch: the warm calls still exceeded 80 ms, tracked in `hook-warm-budget-010-43`.
