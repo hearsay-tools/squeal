@@ -1,12 +1,11 @@
 //! No error strings, environment, check names or diagnostic text on this path.
 use crate::{
-    registration::{Observation, Snapshot},
-    socket::{Refusal, Reply},
+    registration::{
+        Observation,
+        projection::{Counts, File, Projected},
+    },
+    socket::Reply,
     writer::Stats,
-};
-use squeal_engine::{
-    assembly::FileStatus,
-    outcomes::{Known, Outcome},
 };
 use squeal_json::{Value, object};
 use squeal_scheduler::Phase;
@@ -21,45 +20,22 @@ pub(super) fn observation(o: Observation) -> Value {
         "notifications"=>o.notifications as i64,"latest"=>o.latest,
     }
 }
-fn known(k: Known) -> Value {
-    let (mut pass, mut fail, mut skip, mut unknown) = (0, 0, 0, 0);
-    for s in k.states {
-        match s.outcome {
-            Outcome::Pass => pass += 1,
-            Outcome::Fail => fail += 1,
-            Outcome::Skip => skip += 1,
-            Outcome::Unknown => unknown += 1,
-        }
-    }
-    object! {"runId"=>k.run.run_id,"revision"=>k.run.revision,"recordedAt"=>k.recorded_at,
-    "pass"=>pass,"fail"=>fail,"skip"=>skip,"unknown"=>unknown}
+fn known(k: Counts) -> Value {
+    object! {"runId"=>k.run_id,"revision"=>k.revision,"recordedAt"=>k.recorded_at,
+    "pass"=>k.pass,"fail"=>k.fail,"skip"=>k.skip,"unknown"=>k.unknown}
 }
-fn file(f: FileStatus) -> Value {
+fn file(f: File) -> Value {
     let phase = f.phase.map(|p| match p {
         Phase::Queued => "queued",
         Phase::Running(_) => "running",
         Phase::Settled => "settled",
         Phase::Unknown => "unknown",
     });
-    object! {"project"=>f.file.project,"path"=>f.file.path,"key"=>f.key,"current"=>f.current,"phase"=>phase,"known"=>f.known.map(known)}
+    object! {"project"=>f.project,"path"=>f.path,"key"=>f.key,"current"=>f.current,"phase"=>phase,"known"=>f.known.map(known)}
 }
-pub(super) fn snapshot(id: &str, fresh: bool, s: Snapshot) -> Reply {
-    let (files, pids) = if let Some(detail) = s.detail {
-        // Bound the projection before allocating JSON. Transport additionally
-        // enforces encoded size (including escapes) and container counts.
-        if detail.files.len() > 2048 || detail.hosts.len() > 2048 {
-            return Err(Refusal::TooLarge);
-        }
-        let mut budget: usize = 1024 * 1024;
-        let mut files = Vec::with_capacity(detail.files.len());
-        for f in detail.files {
-            let bytes = f.file.project.len()
-                + f.file.path.len()
-                + f.key.len()
-                + f.known.as_ref().map_or(0, |k| k.run.run_id.len());
-            budget = budget.checked_sub(bytes).ok_or(Refusal::TooLarge)?;
-            files.push(file(f));
-        }
+pub(super) fn snapshot(id: &str, fresh: bool, s: Projected) -> Reply {
+    let (files, pids) = if let Some(detail) = s.detail.transpose()? {
+        let files = detail.files.into_iter().map(file).collect::<Vec<_>>();
         (Some(files), Some(detail.hosts))
     } else {
         (None, None)
@@ -78,5 +54,105 @@ pub(super) fn writer(w: Stats) -> Value {
         "shrinks"=>w.shrinks as i64,"checkpointBusy"=>w.checkpoint_busy as i64,
         "maintenanceErrors"=>w.maintenance_errors as i64,"depth"=>w.depth as i64,
         "peakDepth"=>w.peak_depth as i64,"active"=>w.active,"idle"=>w.idle,"closed"=>w.closed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{registration::projection::project, socket::Refusal};
+    use squeal_engine::{
+        assembly::FileView,
+        outcomes::{Check, Known, Outcome, Provenance, State},
+    };
+
+    #[test]
+    fn mixed_history_bytes() {
+        let history = Known {
+            key: None,
+            run: Provenance {
+                worktree: "wt".into(),
+                run_id: "run".into(),
+                revision: 3,
+                commit: None,
+                dirty: true,
+            },
+            recorded_at: 4,
+            remote: None,
+            states: [
+                Outcome::Fail,
+                Outcome::Pass,
+                Outcome::Fail,
+                Outcome::Skip,
+                Outcome::Unknown,
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, outcome)| State {
+                check: if i == 0 {
+                    Check::File
+                } else {
+                    Check::Test(i.to_string().into())
+                },
+                outcome,
+                duration_ms: None,
+                location: None,
+                summary: Some("not for service".into()),
+                fingerprint: None,
+            })
+            .collect(),
+        };
+        let row = FileView {
+            project: "app",
+            path: "é\".mjs",
+            key: "new",
+            current: false,
+            phase: Some(Phase::Unknown),
+            known: Some(&history),
+        };
+        let mut detail = project(1, 0, || std::iter::once(row), std::iter::empty).unwrap();
+        assert_eq!(
+            squeal_json::to_string(&file(detail.files.remove(0))),
+            r#"{"project":"app","path":"é\".mjs","key":"new","current":false,"phase":"unknown","known":{"runId":"run","revision":3,"recordedAt":4,"pass":1,"fail":2,"skip":1,"unknown":1}}"#
+        );
+    }
+
+    #[test]
+    fn compact_quiet_and_refusal_are_distinct() {
+        let observation = Observation {
+            at_ms: 10,
+            revision: 5,
+            ready: true,
+            quiet: true,
+            running: false,
+            executing: false,
+            pending: false,
+            conflict: false,
+            hold_until: None,
+            files: 2049,
+            hosts: 0,
+            events: 0,
+            problem: false,
+            last_loss: false,
+            idle_due: false,
+            unsatisfiable: None,
+            notifications: 1,
+            latest: Some((1, 4)),
+        };
+        let render = |detail| {
+            snapshot(
+                "id",
+                false,
+                Projected {
+                    observation,
+                    detail,
+                },
+            )
+        };
+        assert_eq!(
+            squeal_json::to_string(&render(None).unwrap()),
+            r#"{"registration":"id","fresh":false,"observation":{"atMs":10,"revision":5,"ready":true,"quiet":true,"running":false,"executing":false,"pending":false,"conflict":false,"held":false,"fileCount":2049,"hosts":0,"events":0,"problem":false,"lastLoss":false,"idleDue":false,"unsatisfiable":false,"notifications":1,"latest":[1,4]},"hostPids":null,"files":null}"#
+        );
+        assert_eq!(render(Some(Err(Refusal::TooLarge))), Err(Refusal::TooLarge));
     }
 }

@@ -140,7 +140,7 @@ impl Service {
                 output::snapshot(
                     &registration,
                     false,
-                    h.status(files, end).map_err(unavailable)?,
+                    h.projected_status(files, end).map_err(unavailable)?,
                 )
             }),
             Request::Refresh {
@@ -151,7 +151,7 @@ impl Service {
                 output::snapshot(
                     &registration,
                     true,
-                    h.refresh(files, end).map_err(unavailable)?,
+                    h.projected_refresh(files, end).map_err(unavailable)?,
                 )
             }),
             Request::Run {

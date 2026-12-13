@@ -145,10 +145,13 @@ fn a_completed_snapshot_cannot_cross_the_publication_boundary() {
     let f = Fixture::new();
     let s = &f.service;
     let id = f.register();
-    let reply = s.pinned(&f.settings.root, &id, end(), |_| {
+    let reply = s.pinned(&f.settings.root, &id, end(), |h| {
+        let rendered =
+            output::snapshot(&id, false, h.projected_status(true, end()).unwrap()).unwrap();
+        assert_eq!(rendered["registration"], id.as_str());
         s.unregister(&f.settings.root, &id, end()).unwrap();
         assert_ne!(id, f.register());
-        Ok(object! {"registration"=>&id})
+        Ok(rendered)
     });
     assert_eq!(reply, Err(Refusal::Conflict));
 }

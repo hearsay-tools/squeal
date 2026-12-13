@@ -90,8 +90,9 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   promptly: reading local registration input waits for EOF. Max 256 KiB and
   2048 entries, then the socket's separate framed limits apply. Compact
   status 32 KiB. File projection caps at 2048 files, 2048 host PIDs and 1 MiB
-  combined variable fields before the 2 MiB frame limit. Owner detail still
-  copies engine history on demand. No raw diagnostics, settings or session
+  combined variable fields before the 2 MiB frame limit. The owner counts checks
+  by reference and copies only admitted fields. The budget counts UTF-8 bytes
+  before JSON escaping, not serialized frame bytes. No raw diagnostics, settings or session
   values in service output. Not memory zeroization or a sandbox for test code.
 * 32 owner slots including starts and retirements. Two shared Local slots.
   Unleased edits can exceed that limit. See [68](../registration/NOTES.md)

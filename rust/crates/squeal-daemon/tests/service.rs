@@ -122,7 +122,8 @@ fn requests_refresh_and_idle_are_distinct_per_root() {
     fs::write(path.join("squeal.config.json"), policy).unwrap();
     fs::write(
         path.join("x.test.mjs"),
-        "import test from 'node:test'; test('sensitive',()=>{throw Error('sensitive')});",
+        "import test from 'node:test'; test('sensitive',()=>{throw Error('sensitive')});
+        test('passes',()=>{}); test.skip('skips',()=>{});",
     )
     .unwrap();
     git(&path, &["add", "."]);
@@ -150,6 +151,11 @@ fn requests_refresh_and_idle_are_distinct_per_root() {
     let b = d.register(peer, None, true);
     let id = a["registration"].as_str().unwrap();
     let second = b["registration"].as_str().unwrap();
+    let compact = d.call("refresh", &[root, id]);
+    assert_eq!(compact["fresh"].as_bool(), Some(true));
+    assert_eq!(compact["observation"]["fileCount"], 1);
+    assert_eq!(compact["files"], squeal_json::Value::Null);
+    assert_eq!(compact["hostPids"], squeal_json::Value::Null);
     let snap = d.call("refresh", &[root, id, "files"]);
     assert_eq!(snap["fresh"].as_bool(), Some(true));
     assert_eq!(snap["files"][0]["current"].as_bool(), Some(false));
@@ -165,7 +171,15 @@ fn requests_refresh_and_idle_are_distinct_per_root() {
     assert_eq!(quiet["observation"]["hosts"], 0);
     let live = d.call("refresh", &[root, id, "files"]);
     assert_eq!(live["files"][0]["current"].as_bool(), Some(true));
-    assert_eq!(live["files"][0]["known"]["fail"], 1);
+    let history = &live["files"][0]["known"];
+    assert_eq!(history["fail"], 1);
+    assert_eq!(history["pass"], 2); // File check and the passing test.
+    assert_eq!(history["skip"], 1);
+    assert_eq!(history["unknown"], 0);
+    assert_eq!(
+        squeal_json::to_string(history),
+        squeal_json::to_string(&quiet["files"][0]["known"])
+    );
     assert_eq!(
         d.call("status", &[peer, second])["observation"]["notifications"],
         0
