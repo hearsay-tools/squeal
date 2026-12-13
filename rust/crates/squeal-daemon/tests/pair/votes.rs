@@ -147,7 +147,7 @@ impl Fixture {
 
 #[test]
 fn one_offer_one_same_pair_vote_and_no_other_effects() {
-    if !isolated() {
+    if crate::test_isolation::ran_in_child() {
         return;
     }
     use Case::*;
@@ -175,37 +175,6 @@ fn one_offer_one_same_pair_vote_and_no_other_effects() {
     f.exercise("child", Reject);
     f.exercise("child", Accept);
     terminal_only(&f);
-}
-
-// A fork from another libtest thread can keep the private flock alive
-// between suspension and the next nonblocking acquisition (Wave 6 R3).
-fn isolated() -> bool {
-    const KEY: &str = "SQUEAL_TEST_PRIVATE_VOTES";
-    if let Some(marker) = std::env::var_os(KEY) {
-        std::fs::create_dir(marker).unwrap();
-        return true;
-    }
-    let tmp = tempfile::tempdir().unwrap();
-    let marker = tmp.path().join("ran");
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", thread::current().name().unwrap(), "--nocapture"])
-        .env_clear()
-        .env(KEY, &marker)
-        .env("GIT_NO_REPLACE_OBJECTS", "1")
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while child.try_wait().unwrap().is_none() {
-        if Instant::now() >= deadline {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            panic!("private votes timed out");
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert!(child.wait().unwrap().success() && marker.is_dir());
-    false
 }
 
 // Even a Fast decision that could park on the service must not leak a
