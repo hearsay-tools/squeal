@@ -44,9 +44,9 @@ and explicit zone for rendering.
   restored gaps, and attaches changed imports only for trustworthy closures
   (same owner or equal non-null keys, no unknown start-scan intersection).
   The scratch-only `dev.hook-seed:<sha256 of worktree + NUL + slot>` value is
-  one v1 row per unpaid consumer, bounded to 1 MiB. It records generation,
-  version, time, historical header including recorded hold descriptions,
-  failures and ignored-config facts. No display command, primer, skill,
+  one v2 row per unpaid consumer, bounded to 1 MiB. It records generation,
+  version, time, historical and recorded headers including original holds,
+  annotated failures, origins, comparison digest and ignored-config facts. No display command, primer, skill,
   environment, wire packet or receipt. Oversize refuses the registration job.
 - After ensure, even with a new lifetime owner, use the **same pin** in
   `context::owed(tx, &pin)?`. `None` means no debt. Missing or incompatible
@@ -61,12 +61,64 @@ and explicit zone for rendering.
   abandoned output. A later eligible repeat is a new registration, not a
   replay of the prepare or a reconstruction of missing evidence.
 
+## Matching the original seed (032-163, join with 164 and 165)
+
+- `External::read` uses one set of states and keys. Capture classifications
+  before demotion. Seed `Facts.groups` and `Facts.slow_tier` from **those**
+  lanes. Same rule on repeat and `open_at_stop`. In the latter job use
+  `seed.capture_at_stop(tx, opened)?` for an ephemeral `Registration`, not
+  `owed`. No debt to restore if rendering fails after that job commits.
+- `saved.recorded()` is `None` for v1. Keep that legacy history conservative.
+  A v2 `Recorded` has `header: Value`, `known: Vec<header::Failure>` and
+  `origins: Vec<Option<squeal_states::model::Origin>>` in failure order.
+  `Current` is a stored classification, **not** currency on disk. Check
+  `recorded.witnessed()` before trusting any matches, even for recorded-only
+  speech. False means at least one match lacked the local whole-file witness
+  required by 143. Do not present it as verified. Corrupt witnesses error.
+  The private scratch store and same-job open/save are trusted boundaries.
+- At join replace `recorded::marks` and its `TierHeader` decoding with 164's
+  `header::RecordedHeader::decode(&recorded.header)` and its `slow_mark()`
+  and `group_mark()`. Pass through `saved.at()`, `saved.worktree()`,
+  `saved.ignored_config(display.command)` and original side inputs. Neither
+  an ensure nor the absence of an engine proves a stored claim false.
+- Only in the original consumer's `Cut::project` callback call
+  `saved.confirm(tx, pin, &i)?`. Use 165's existing publication, not a
+  reconciliation after seeding. `Some(Confirmed { header, known })` gives
+  the **original** facts with fresh authority, never the later heartbeat,
+  holds or results. `None` means no match or no witness. No promotion.
+  Propagate errors, never fall back from a failed cut. Require projection's
+  final guard, recheck after intervening work, fence server, engine, pin,
+  turn and sides through offer, and vote only on the original patches.
+- `test_news::Read::registration_digest` uses 143's existing verification,
+  not a second result verifier or Stop policy. It binds the prior view,
+  membership, keys, phases, origins, outcomes, local runs, markers, ledger
+  and peer growth. Also compare settled policy, HEAD, install/refinement,
+  closures and peer ownership, debt and tier slots, header and annotated
+  failures. Reject live-only phase changes even if the totals still agree.
+  Reconciliation, a new consumer's shared marker or a time-dependent header
+  can prevent a match despite identical test outcomes. No filesystem lock.
+  The 102 reader's caps apply (2,048 files, 16,384 checks, 8 MiB charged),
+  plus 4 MiB for closure, metadata and slot inputs. Two headers leave less
+  room for failure details under 1 MiB. Refuse oversize, never save a prefix.
+
+**D15 comparison.** 0.1.811 (`981fd1f5`) `slow-told.ts` on Node 22.19.0
+and 26.13.0, using the actual registration and tell functions with a 5,000
+`w` group: `current` to `not run` and `[1,1,0,0,7,null]` to
+`[1,0,0,1,null,null]` both change once, then neither changes. Rust
+`tests/context/recorded.rs` checks the same slot bytes and next two reports.
+The old demotion seeded `not run` early and hid that change. TS can claim
+currency even down (155). Identical SQL survives an unseen edit, so Rust
+requires a guarded cut (`tests/context_confirm.rs`). Rendering here remains
+historical until the join: the 155 long-group cap and debtless Stop risks
+remain open. Test complete output before irreversible payment. No D15 waiver.
+
 ## Header, context and warnings
 
 `ext.status(tx, &pin, fresh)?` returns `Status` including H header and known
 failures, raw status header, revision, commit told id, hold ids, grouped states,
 keys and on-request files. `None` downgrades current evidence to historical
-stale. Registration always uses this path. No inference from elapsed time.
+stale. Registration separately retains the original projection. No inference
+from elapsed time.
 
 `Some(&Fresh { worktree, revision, refined, files })` requires 101's complete,
 nonquiet, peer-checked observation. Each `FileProof` carries the listed file,
