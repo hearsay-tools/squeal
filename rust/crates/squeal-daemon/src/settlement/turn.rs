@@ -160,7 +160,11 @@ impl<P> Authority<Held, P> {
             if !check(tx)? {
                 return Ok(Err(Error::Stale));
             }
-            action.apply(tx, &c, harness)
+            let result = action.apply(tx, &c, harness)?;
+            if result == Ok(true) {
+                c.advance_turn(tx)?;
+            }
+            Ok(result)
         });
         let result = ticket
             .map_err(Error::from)

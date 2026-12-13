@@ -34,6 +34,18 @@ impl Pin {
         })
     }
 
+    /// Only after the rotation's conditional Main writes succeeded. Propagate
+    /// failure out of the writer job so the turn itself rolls back too.
+    pub(crate) fn advance_turn(&self, tx: &Transaction<'_>) -> Result<()> {
+        let next = self
+            .turn_stamp(tx)?
+            .epoch
+            .checked_add(1)
+            .ok_or(Error::InvalidQuery)?;
+        let value = format!("{}:{next}", self.generation.0);
+        slots::write(tx, &self.key, PREFIX, Some(value.into()))
+    }
+
     fn epoch(&self, tx: &Transaction<'_>) -> Result<u64> {
         let row = slots::all(tx, &self.key.meta(PREFIX))?;
         // Decimal string, not a JSON number: adjacent u64s must stay distinct.
