@@ -50,6 +50,7 @@ use squeal_json::{Object, Value};
 use squeal_store::{Snapshot, StoreError};
 
 pub use claims::claimant_of;
+pub use commit::commit_line;
 pub use failures::known_failures;
 pub use holds::read_holds;
 pub use input::{
