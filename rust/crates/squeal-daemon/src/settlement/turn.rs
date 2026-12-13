@@ -90,7 +90,7 @@ fn stored(v: &stop::Idle, with_keys: bool) -> rusqlite::Result<Idle> {
     })
 }
 
-enum Effect {
+pub(super) enum Effect {
     Retained,
     Advanced,
     Marked(LeaveStamp),
@@ -206,33 +206,7 @@ impl<P> Authority<Held, P> {
         let submission = self.writing(pin, lease, alongside, by)?;
         let c = c.clone();
         let harness = pin.identity().harness;
-        let ticket = submission.main(move |tx| {
-            if !c.current(tx)? {
-                return Ok(Err(Error::Stale));
-            }
-            if let Some(expected) = action.revision() {
-                let current: i64 = tx.query_row(
-                    "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
-                    [&c.key().identity().worktree_id],
-                    |r| r.get(0),
-                )?;
-                if current != expected {
-                    return Ok(Err(if matches!(action, Action::End { .. }) {
-                        Error::Moved
-                    } else {
-                        Error::Stale
-                    }));
-                }
-            }
-            if !check(tx)? {
-                return Ok(Err(Error::Stale));
-            }
-            let result = action.apply(tx, &c, harness)?;
-            if matches!(result, Ok(Effect::Advanced)) {
-                c.advance_turn(tx)?;
-            }
-            Ok(result)
-        });
+        let ticket = submission.main(move |tx| action.checked(tx, &c, harness, &check));
         let result = ticket
             .map_err(Error::from)
             .and_then(|t| await_result(t, submission.deadline()))
@@ -246,6 +220,40 @@ impl<P> Authority<Held, P> {
 }
 
 impl Action {
+    pub(super) fn checked(
+        &self,
+        tx: &Transaction<'_>,
+        c: &consumers::Pin,
+        harness: Harness,
+        check: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<bool>,
+    ) -> rusqlite::Result<Result<Effect>> {
+        if !c.current(tx)? {
+            return Ok(Err(Error::Stale));
+        }
+        if let Some(expected) = self.revision() {
+            let current: i64 = tx.query_row(
+                "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
+                [&c.key().identity().worktree_id],
+                |r| r.get(0),
+            )?;
+            if current != expected {
+                return Ok(Err(if matches!(self, Action::End { .. }) {
+                    Error::Moved
+                } else {
+                    Error::Stale
+                }));
+            }
+        }
+        if !check(tx)? {
+            return Ok(Err(Error::Stale));
+        }
+        let result = self.apply(tx, c, harness)?;
+        if matches!(result, Ok(Effect::Advanced)) {
+            c.advance_turn(tx)?;
+        }
+        Ok(result)
+    }
+
     fn revision(&self) -> Option<i64> {
         match self {
             Self::Deny { revision, .. } => Some(*revision),
