@@ -1,0 +1,54 @@
+# Invoke only if the original, still in cold verification, missed current.
+import hashlib, json, os, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+D = Path.cwd()/'rust/target/release/squeal-dev'
+pid = int(sys.argv[1])
+assert Path(f'/proc/{pid}/exe').resolve()==D
+A = Path(f'/proc/{pid}/cwd').resolve()
+assert A.name=='A' and A.parent.parent==Path('/tmp')
+roots = [A.parent/x for x in 'ABC']
+env = dict(PATH='/usr/bin:/bin',GIT_NO_REPLACE_OBJECTS='1',HOME=str(A.parent/'home'))
+
+def call(op, *args):
+    return json.loads(subprocess.check_output([D,op,A,*args], cwd=A, env=env, timeout=35))
+
+def blocked():
+    rows = [json.loads(l) for l in Path('readings.jsonl').read_text().splitlines()]
+    assert not any(v['event'] in ['align','edit','current','exit'] for v in rows)
+    settled = {v['root'] for v in rows if v['event']=='settled'}
+    missed = set('ABC')-settled
+    assert missed and missed <= {v['root'] for v in rows if v['event']=='progress' and v['known']==500}
+    return missed
+
+blocked()
+ping=call('ping')
+assert ping['version']=='0.1.811' and ping['lifecycle']=='ready'
+s=ping['server']
+state=call('stats', s)
+assert state['pid']==pid and len(state['roots'])==3
+ids={r:next(x['registration'] for x in state['roots'] if x['worktree']==hashlib.sha256(str(r).encode()).hexdigest()[:16]) for r in roots}
+
+def read(r, op):
+    v = call(op, s, r, ids[r], 'files')
+    o = v['observation']
+    fresh = op=='refresh'
+    assert v['registration']==ids[r] and v['fresh']==fresh
+    assert o['revision']==0 and not (o['problem'] or o['lastLoss'] or o['running'] or o['pending'])
+    files = v['files']
+    assert len(files)==500
+    for i in range(500):
+        side='left' if i<250 else 'right'
+        f=next(f for f in files if f['path']==f'{side}/m{i}.test.mjs')
+        k=f['known']
+        assert f['project']==(side if r.name=='C' else 'app')
+        assert k['revision']==0 and k['runId'] and [k[n] for n in ('pass','fail','skip','unknown')]==[7,0,0,0]
+        if fresh:
+            assert f['current'] and f['phase']=='settled' and f['key']
+    return [r.name,o['atMs'],o['quiet'],sum(f['current'] for f in files),v['hostPids']]
+
+with ThreadPoolExecutor(3) as pool:
+    last=list(pool.map(lambda r: read(r,'status'), roots))
+    print('before',last, flush=True)
+    assert blocked() <= {r for r,t,q,n,h in last if q and not n and not h}
+    print('refresh',list(pool.map(lambda r: read(r,'refresh'), roots)))
