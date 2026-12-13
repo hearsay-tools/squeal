@@ -102,7 +102,7 @@ struct Entry {
     clock: Clock,
     deadline: Instant,
     clean_head: Option<Option<String>>,
-    slow_policy: Option<[u8; 32]>,
+    policy_digest: Option<[u8; 32]>,
 }
 
 pub(crate) struct Parked {
@@ -171,7 +171,7 @@ impl<'a> Step<'a> {
                         clock,
                         deadline,
                         clean_head: None,
-                        slow_policy: None,
+                        policy_digest: None,
                     },
                     state: None,
                     checkout: None,
@@ -224,7 +224,7 @@ impl<'a> Step<'a> {
                 clock,
                 deadline,
                 clean_head: None,
-                slow_policy: None,
+                policy_digest: None,
                 handed: false,
                 kept: false,
             },
@@ -273,7 +273,7 @@ impl<'a> Step<'a> {
                     prepare: prepare.clone(),
                     clock: seed.clock,
                     deadline: seed.deadline,
-                    slow_policy: Some(seed.policy),
+                    policy_digest: Some(seed.policy),
                     clean_head: None,
                     handed: false,
                     kept: false,
@@ -286,11 +286,11 @@ impl<'a> Step<'a> {
         }
         Ok(step)
     }
-    pub(super) fn bind_policy(&mut self, digest: [u8; 32]) {
-        self.entry.slow_policy = Some(digest);
+    pub(in crate::service) fn bind_policy(&mut self, digest: [u8; 32]) {
+        self.entry.policy_digest = Some(digest);
     }
-    pub(super) fn slow_policy(&self) -> Option<[u8; 32]> {
-        self.entry.slow_policy
+    pub(super) fn policy_digest(&self) -> Option<[u8; 32]> {
+        self.entry.policy_digest
     }
     pub(in crate::service) fn harness(&self) -> Harness {
         self.entry.harness

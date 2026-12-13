@@ -154,27 +154,38 @@ fn full_suite_reserves_the_whole_policy_before_rendering_news() {
                     .map(|l| l.len_utf16() + 1)
                     .sum::<usize>();
                 let limit = cap - 156 - 516 - sides;
-                for n in [limit, limit + 1, limit + 156] {
+                // 234: the brief form needs 305 units plus the same sides.
+                let brief = cap - 156 - 305 - sides;
+                for n in [limit, limit + 1, limit + 156, brief, brief + 1] {
                     let name = format!("{}{}", "🌍".repeat(n / 2), "w".repeat(n % 2));
                     let render = |max| registration(&name, code, lint, &d, max);
                     let bare = render(cap).unwrap();
                     let unguarded = stop_text::fast(&r, f, s, &d, Some(&bare)).unwrap();
-                    assert_eq!(unguarded.len_utf16(), cap + n - limit);
+                    if n <= limit + 156 {
+                        assert_eq!(unguarded.len_utf16(), cap + n - limit);
+                    }
                     let admitted = stop_text::admit_fast(h, &r, f, s, &d, |room| {
                         assert_eq!(room, cap - 156);
                         render(room)
                     });
-                    if n > limit {
-                        assert!(admitted.is_err());
+                    if unguarded.len_utf16() > cap {
                         // Even a renderer that ignores its room cannot spend this view.
                         assert!(stop_text::admit_fast(h, &r, f, s, &d, |_| Ok(bare)).is_err());
                         if h == Harness::Codex && n == limit + 1 {
-                            let clipped = host(h, Answer::Block(unguarded));
+                            let clipped = host(h, Answer::Block(unguarded.clone()));
                             assert!(clipped.contains("cut to fit") && !clipped.contains("sq why"));
                         }
+                    }
+                    if n > brief {
+                        assert!(admitted.is_err());
                         continue;
                     }
-                    let text = unguarded.as_str().unwrap();
+                    let expected =
+                        stop_text::fast(&r, f, s, &d, Some(&render(cap - 156).unwrap())).unwrap();
+                    if n == brief {
+                        assert_eq!(expected.len_utf16(), cap);
+                    }
+                    let text = expected.as_str().unwrap();
                     assert!(
                         text.contains("sq run --all") && text.contains("workspace not confirmed")
                     );
@@ -182,9 +193,13 @@ fn full_suite_reserves_the_whole_policy_before_rendering_news() {
                     for line in [code, lint].into_iter().flatten() {
                         assert!(text.contains(line.as_str().unwrap()));
                     }
-                    assert!(text.contains("Not shown: 1 more known failure"));
+                    assert!(text.contains(if n == limit {
+                        "Not shown: 1 more known failure"
+                    } else {
+                        "Omitted failures: 1 (1 test)."
+                    }));
                     assert!(text.ends_with("Full output: sq why 'x.ts > case0'"));
-                    assert_host(h, admitted.unwrap(), &unguarded, true);
+                    assert_host(h, admitted.unwrap(), &expected, true);
                 }
             }
         }

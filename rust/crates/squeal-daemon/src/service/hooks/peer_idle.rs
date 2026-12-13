@@ -6,10 +6,10 @@
 )]
 use super::*;
 use crate::socket::native::{Route as Target, Stamp};
+pub(super) use drive::digest;
 use drive::{Clock, Step};
 use squeal_hooks::{Event, Reply as HookReply};
-use squeal_json::{Value, array, to_string};
-use squeal_keys::digest::sha256;
+use squeal_json::Value;
 use squeal_policy::{POLICY_FILE, load_policy};
 use std::ops::ControlFlow::{self, Break, Continue};
 use std::time::Duration;
@@ -68,11 +68,6 @@ impl IdleInput {
     }
 }
 
-pub(super) fn digest(p: &squeal_policy::LoadedPolicy) -> [u8; 32] {
-    let value = array![p.policy.clone(), &p.problems, p.unparsed, &p.unknown_keys];
-    sha256(&[to_string(&value).as_bytes()])
-}
-
 // A quiet poll needs the same bounded policy as the projection. It does
 // not need HEAD, process probes, command records or a fresh engine view.
 pub(super) fn policy(ctx: &Call<'_>) -> Result<[u8; 32]> {
@@ -97,7 +92,7 @@ impl IdleEntry {
         if expected.is_some_and(|p| p != loaded) {
             return Err(Refusal::Conflict);
         }
-        step.bind_idle_policy(loaded);
+        step.bind_policy(loaded);
         self.compare(ctx, hook)?;
         Ok((step, loaded))
     }

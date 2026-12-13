@@ -72,7 +72,7 @@ fn run_with_turn(
     let retry = loop {
         let mode = mode(ctx, &owner)?;
         let next = observe(ctx, harness, step.prepare(), mode, Plan::Facts, |s| {
-            observer::check_policy(&s, step.slow_policy())?;
+            observer::check_policy(&s, step.policy_digest())?;
             decide(
                 s,
                 &mut machine,

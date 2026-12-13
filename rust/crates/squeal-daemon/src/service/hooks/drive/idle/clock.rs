@@ -13,38 +13,3 @@ impl Clock {
         Ok((clock, expiry))
     }
 }
-
-impl<'a> Step<'a> {
-    pub(in crate::service) fn resume_unbound(
-        ctx: &mut Live<'a>,
-        hook: &Hook,
-        clock: Clock,
-        deadline: Instant,
-    ) -> Result<Self> {
-        let Action::Prepare(prepare) = &hook.action else {
-            return Err(Refusal::Invalid);
-        };
-        ctx.deadline = ctx.deadline.min(deadline);
-        ctx.recheck()?;
-        Ok(Self {
-            entry: Entry {
-                harness: hook.harness,
-                prepare: prepare.clone(),
-                handed: false,
-                kept: false,
-                clock,
-                deadline,
-                clean_head: None,
-                slow_policy: None,
-            },
-            state: None,
-            checkout: None,
-            poll: None,
-            won: true,
-        })
-    }
-
-    pub(in crate::service) fn bind_idle_policy(&mut self, policy: [u8; 32]) {
-        self.entry.slow_policy = Some(policy);
-    }
-}

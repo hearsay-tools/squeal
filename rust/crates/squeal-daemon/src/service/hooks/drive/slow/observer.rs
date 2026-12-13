@@ -47,7 +47,7 @@ impl SlowTree {
     }
 }
 
-pub(super) fn digest(p: &LoadedPolicy) -> [u8; 32] {
+pub(in crate::service) fn digest(p: &LoadedPolicy) -> [u8; 32] {
     // HEAD is separate: the one cached Git observation must survive arrival.
     let value = array![p.policy.clone(), &p.problems, p.unparsed, &p.unknown_keys];
     sha256(&[to_string(&value).as_bytes()])

@@ -127,7 +127,7 @@ impl<'a> Live<'a> {
 // Only a Claude Wait continued from unbound observation has a pinned digest.
 // Compare quiet steps too, and the actual projection after a claim.
 pub(super) fn check_policy(ctx: &Live<'_>, step: &Step<'_>) -> Result<()> {
-    if let Some(expected) = step.slow_policy()
+    if let Some(expected) = step.policy_digest()
         && expected != peer_idle::policy(ctx)?
     {
         return Err(Refusal::Conflict);
@@ -136,7 +136,7 @@ pub(super) fn check_policy(ctx: &Live<'_>, step: &Step<'_>) -> Result<()> {
 }
 
 pub(super) fn check_read(step: &Step<'_>, read: &Observation) -> Result<()> {
-    if let Some(expected) = step.slow_policy()
+    if let Some(expected) = step.policy_digest()
         && expected != peer_idle::digest(read.guard.external().policy())
     {
         return Err(Refusal::Conflict);

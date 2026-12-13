@@ -81,59 +81,8 @@ pub(super) fn join(root: &Root, owner: Pong, end: Instant) -> Result<Binding, Fa
     binding(root, owner, &value)
 }
 
-/// The waiter's first caller can race a registration that precedes ensure.
-/// Only absence permits another observation. Retain even a Starting greeting.
-#[derive(Default)]
-pub(super) struct Existing(Option<Pong>);
-impl Existing {
-    pub fn lookup(&mut self, root: &Root, by: Instant) -> Result<Option<Binding>, Fault> {
-        let end = by.min(Instant::now() + Duration::from_secs(2));
-        let owner = match socket::ping(&root.scratch, end) {
-            Ok(owner) => owner,
-            Err(e) if self.0.is_none() && missing(&e) => return Ok(None),
-            Err(_) => return Err(MISS),
-        };
-        if self
-            .0
-            .as_ref()
-            .is_some_and(|p| p.incarnation != owner.incarnation)
-        {
-            return Err(MISS);
-        }
-        match owner.lifecycle {
-            Lifecycle::Stopping => return Err(MISS),
-            Lifecycle::Starting => {
-                self.0 = Some(owner);
-                return Ok(None);
-            }
-            Lifecycle::Ready => self.0 = Some(owner.clone()),
-        }
-        let stats = send(root, &owner, Request::Stats, end)?;
-        if stats["server"].as_str() != Some(&owner.incarnation) {
-            return Err(MISS);
-        }
-        let id = worktree_id_of_real_path(root.settings.root.to_str().ok_or(MISS)?);
-        let mut rows = stats["roots"]
-            .as_array()
-            .ok_or(MISS)?
-            .iter()
-            .filter(|v| v["worktree"].as_str() == Some(&id));
-        let Some(row) = rows.next() else {
-            return Ok(None);
-        };
-        if rows.next().is_some() {
-            return Err(MISS);
-        }
-        match row["phase"].as_str() {
-            Some("active") => binding(root, owner, row).map(Some),
-            Some("starting") if row["registration"].is_null() => Ok(None),
-            _ => Err(MISS),
-        }
-    }
-}
-
-/// One invocation, including prelude, Open and admission. Unlike Existing's
-/// waiter grace, a transition is a refusal, never an inactive route. Drop on
+/// One invocation, including prelude, Open and admission. A transition
+/// is a refusal, never an inactive route. Drop on
 /// any error. No discovery once the exchange owns its controls.
 pub(super) struct Selection<'a> {
     root: &'a Root,

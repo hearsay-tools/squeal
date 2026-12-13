@@ -157,7 +157,7 @@ pub fn run(cmd: &mut Command, input: &str) -> (i32, String) {
 const BARRIER: &str = r#"#!/bin/bash
 set -eu
 base=${0%/*}
-if [ "$1" = private-pair ]; then exec "$base/dev" "$@"; fi
+if [ "$1" = private-pair ] || [ "$1" = private-slow ]; then exec "$base/dev" "$@"; fi
 [ "$1" = serve-inherited ]
 printf '%s\n' "$$" >> "$base/launches"
 read -r -t 5 go <> "$base/gate"

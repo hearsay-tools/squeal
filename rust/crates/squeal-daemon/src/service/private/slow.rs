@@ -143,9 +143,7 @@ impl Packet<'_> {
         drive: impl FnOnce(&mut Call<'_>) -> Result<Progress>,
     ) -> Result<ControlFlow<Output, (Box<Pause>, Instant)>> {
         let by = end.min(Instant::now() + Duration::from_secs(2));
-        // 032-229 join: self.admit_step_checked(by, || watch.check().is_err(), drive)
-        watch.check().map_err(unavailable)?;
-        self.admit_step(by, drive)
+        self.admit_step_checked(by, || watch.check().is_err(), drive)
     }
 
     fn ready(&self, end: Instant) -> Result<Option<Pong>> {
