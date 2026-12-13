@@ -10,6 +10,7 @@ struct Driver {
     refresh: Option<Call>,
     settled: Option<Instant>,
     burst: u8,
+    burst_at: u64,
 }
 
 impl Owner {
@@ -72,24 +73,28 @@ impl Owner {
             let now = self.pool.now();
             self.mail
                 .publish(driver.counters.observe(j.engine().control(), now));
-            delay = driver.delay(now, wake);
+            if driver.throttle(now) {
+                // recv_timeout alone never parks under a continuous stream of input.
+                thread::sleep(Duration::from_millis(1));
+            }
+            delay = driver.delay(self.pool.now(), wake);
         }
         Ok(())
     }
 }
 
 impl Driver {
-    fn delay(&mut self, now: u64, wake: u64) -> Duration {
-        let mut ms = wake.saturating_sub(now).min(25);
-        if ms == 0 {
-            self.burst += 1;
-            if self.burst == 16 {
-                ms = 1;
-            }
-        }
-        if ms > 0 {
+    fn throttle(&mut self, now: u64) -> bool {
+        if self.burst_at != now {
+            self.burst_at = now;
             self.burst = 0;
         }
+        self.burst = self.burst.saturating_add(1);
+        self.burst >= 16
+    }
+
+    fn delay(&self, now: u64, wake: u64) -> Duration {
+        let ms = wake.saturating_sub(now).min(25);
         let delay = Duration::from_millis(ms);
         self.refresh.as_ref().map_or(delay, |r| {
             delay.min(r.deadline.saturating_duration_since(Instant::now()))
@@ -115,6 +120,7 @@ impl Driver {
 
     fn control(&mut self, e: &mut WorktreeEngine, pool: &Pool, call: Call) {
         if Instant::now() >= call.deadline {
+            let _ = call.reply.try_send(Err(io::ErrorKind::TimedOut.into()));
             return;
         }
         let result = match &call.command {
@@ -204,4 +210,19 @@ impl Driver {
             self.settled = None;
         }
     }
+}
+
+#[test]
+fn absolute_wakes_charge_elapsed_work_and_limit_even_a_saturated_inbox() {
+    let mut driver = Driver::default();
+    assert_eq!(driver.delay(50_003, 50_005), Duration::from_millis(2));
+    assert_eq!(driver.delay(50_005, 50_005), Duration::ZERO);
+    assert_eq!(driver.delay(50_008, 50_005), Duration::ZERO);
+    assert_eq!(driver.delay(50_008, u64::MAX), Duration::from_millis(25));
+    // Input can end recv_timeout immediately, even with a future engine wake.
+    for _ in 0..15 {
+        assert!(!driver.throttle(50_010));
+    }
+    assert!(driver.throttle(50_010));
+    assert!(!driver.throttle(50_011));
 }

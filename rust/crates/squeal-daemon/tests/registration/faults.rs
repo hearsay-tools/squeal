@@ -256,3 +256,34 @@ fn peer_growth_after_snapshot_forces_another_reconciliation() {
     );
     restarted.retire(end()).unwrap();
 }
+
+#[test]
+fn full_mailbox_rejects_more_calls_without_blocking_stop() {
+    let repo = Repo::new();
+    let mut pool = owners(&repo);
+    let (paused, resume) = gate();
+    let (signal, rx) = mpsc::channel();
+    let count = AtomicUsize::new(0);
+    install(&mut pool, move |cut, _| {
+        if matches!(cut, Cut::Pending) && count.fetch_add(1, Ordering::SeqCst) == 0 {
+            signal.send(()).unwrap();
+            paused();
+        }
+    });
+    let h = pool.start(settings(&repo.root)).unwrap();
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    for _ in 0..16 {
+        let short = Instant::now() + Duration::from_millis(10);
+        assert_eq!(
+            h.status(true, short).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+    }
+    assert_eq!(
+        h.refresh(false, end()).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    h.stop();
+    resume.send(()).unwrap();
+    assert!(!h.retire(end()).unwrap().failed);
+}

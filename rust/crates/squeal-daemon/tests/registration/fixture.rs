@@ -14,7 +14,6 @@ use std::{
 pub fn end() -> Instant {
     Instant::now() + Duration::from_secs(15)
 }
-#[allow(dead_code)]
 pub fn owners(repo: &Repo) -> Owners {
     Owners::new(
         repo.scratch.clone(),
@@ -51,6 +50,7 @@ pub fn temp(repo: &Repo) -> PathBuf {
     std::fs::DirBuilder::new().mode(0o700).create(&tmp).unwrap();
     tmp
 }
+#[track_caller]
 pub fn wait(mut done: impl FnMut() -> bool) {
     let limit = end();
     while !done() {

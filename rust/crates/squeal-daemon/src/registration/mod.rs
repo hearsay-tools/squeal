@@ -39,9 +39,8 @@ struct Pool {
     origin: Instant,
     #[cfg(test)]
     probe: faults::Probe,
-    // Only the owner accesses the inner cell. Keep a second reference until
-    // proof, so even an unwind outside the engine cannot release its charge.
-    roots: Mutex<HashMap<String, Arc<Mutex<Admission>>>>,
+    // Live owners carry their own admission. Quarantined roots retain it here.
+    roots: Mutex<HashMap<String, Option<Admission>>>,
 }
 impl Owners {
     pub fn new(
@@ -73,15 +72,13 @@ impl Owners {
             .ok_or_else(|| io::Error::other("non-UTF8 registration root"))?;
         let id = layout::worktree_id_of_real_path(root);
         let pool = &self.0;
-        let admission = Arc::new(Mutex::new(
-            pool.capacity.register().ok_or(io::ErrorKind::WouldBlock)?,
-        ));
+        let admission = pool.capacity.register().ok_or(io::ErrorKind::WouldBlock)?;
         {
             let mut roots = pool.roots.lock().unwrap();
             if roots.contains_key(&id) {
                 return Err(io::ErrorKind::AlreadyExists.into());
             }
-            roots.insert(id.clone(), admission.clone());
+            roots.insert(id.clone(), None);
         }
         let result = pool.spawn(&id, settings, admission);
         if result.is_err() {
@@ -103,7 +100,7 @@ impl Pool {
         self: &Arc<Self>,
         id: &str,
         settings: Settings,
-        admission: Arc<Mutex<Admission>>,
+        admission: Admission,
     ) -> io::Result<Handle> {
         let temp = Arc::new(Temp::create(&self.temp_parent)?);
         let (handle, mail) = Handle::channel(&temp);
@@ -152,13 +149,18 @@ impl Owner {
         )
     }
 
-    fn run(self, settings: Settings, seat: Arc<Mutex<Admission>>) -> io::Result<Exit> {
+    fn run(self, settings: Settings, admission: Admission) -> io::Result<Exit> {
         // Never drop admission on an unwind or failed fence. The tombstone and
         // one small capacity slot then last for the lifetime of this clone.
-        let mut admission = seat.lock().unwrap();
+        let mut seat = Seat {
+            owner: &self,
+            admission: Some(admission),
+        };
         let result = catch_unwind(AssertUnwindSafe(|| -> io::Result<bool> {
             let mut j = self.start(settings)?;
-            let failed = self.drive(&mut j, &mut admission).is_err();
+            let failed = self
+                .drive(&mut j, seat.admission.as_mut().unwrap())
+                .is_err();
             self.mail.stop();
             j.retire()?;
             Ok(failed)
@@ -173,13 +175,27 @@ impl Owner {
             }
         };
         let cleanup_failed = self.temp.cleanup().is_err();
-        drop(admission);
-        drop(seat);
+        drop(seat.admission.take());
         self.pool.release(&self.id);
         Ok(Exit {
             failed,
             cleanup_failed,
         })
+    }
+}
+
+// No lock spans a step, filesystem call or fence. Early return or unwind
+// moves the still-charged seat into the pool rather than releasing it.
+struct Seat<'a> {
+    owner: &'a Owner,
+    admission: Option<Admission>,
+}
+impl Drop for Seat<'_> {
+    fn drop(&mut self) {
+        if let Some(admission) = self.admission.take() {
+            let mut roots = self.owner.pool.roots.lock().unwrap();
+            roots.insert(self.owner.id.clone(), Some(admission));
+        }
     }
 }
 fn epoch() -> io::Result<i64> {

@@ -237,6 +237,7 @@ impl Handle {
     /// Timeout does not cancel retirement or authorize replacement. Safe to repeat.
     pub fn retire(&self, deadline: Instant) -> io::Result<Exit> {
         self.stop();
+        let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
         while !self.finished() {
             thread::sleep(remaining(deadline)?.min(Duration::from_millis(2)));
         }

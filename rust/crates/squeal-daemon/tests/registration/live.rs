@@ -203,3 +203,67 @@ fn ambiguous_write_can_only_recover_through_new_seed_and_incarnation() {
     assert_eq!(n, 2);
     c.retire(end()).unwrap();
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn old_report_polled_behind_delayed_revision_stays_charged_but_not_current() {
+    let repo = Repo::live(BLOCK, true);
+    let (pool, capacity) = single_slot(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    wait(|| starts(&h));
+    let (send, recv) = mpsc::channel();
+    let _ticket = repo
+        .writer
+        .submit(Job::new("gate", Priority::Edit, move |_| {
+            recv.recv_timeout(Duration::from_secs(8)).unwrap();
+            Ok(())
+        }))
+        .unwrap();
+    wait(|| repo.writer.stats().active);
+    fs::write(
+        repo.root.join("x.test.mjs"),
+        "import test from 'node:test';test('new',()=>{});",
+    )
+    .unwrap();
+    wait(|| h.last().unwrap().pending);
+    release(&h);
+    wait(|| !h.last().unwrap().executing);
+    let held = h.last().unwrap();
+    assert!(held.running && held.pending && !held.ready);
+    assert_eq!(held.revision, 0);
+    assert_eq!(capacity.usage().local, 1);
+    assert!(!file(&h).current);
+    send.send(()).unwrap();
+    wait(|| file(&h).current);
+    let fresh = h.refresh(true, end()).unwrap();
+    assert_eq!(fresh.observation.revision, 1);
+    assert_eq!(fresh.observation.notifications, 0, "barred failing report");
+    assert_eq!(capacity.usage(), Default::default());
+    let n: i64 = repo.read(|tx| tx.query_row("SELECT count(*) FROM runs", [], |r| r.get(0)));
+    assert_eq!(n, 2);
+    h.retire(end()).unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn unused_policy_wakes_before_owner_quiet_timer() {
+    let repo = Repo::live(BLOCK, false);
+    let config = repo.root.join("squeal.config.json");
+    let policy = fs::read_to_string(&config).unwrap().replacen(
+        '{',
+        r#"{"daemon":{"unusedExitMinutes":0.002},"#,
+        1,
+    );
+    fs::write(config, policy).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    let first = h.refresh(false, end()).unwrap().observation;
+    assert!(!first.idle_due);
+    wait(|| h.last().unwrap().idle_due);
+    let idle = h.last().unwrap();
+    assert!(idle.at_ms >= first.at_ms);
+    assert!(idle.quiet);
+    assert_eq!(idle.hosts, 0);
+    assert!(!h.refresh(false, end()).unwrap().observation.quiet);
+    h.retire(end()).unwrap();
+}
