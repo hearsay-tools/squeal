@@ -84,22 +84,22 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-133 Durable turn identity | review | Scratch Main turn stamp | Same-byte retake cannot revive earlier observations across owners |
 | 032-136 Mixed flight proof | review | D registration and view | Settled proof while an unrelated JS flight is still blocked |
 | 032-137 Kept provenance | review | Lifecycle and paired prepare | Header versus primer choice from committed keep disposition, never guessed |
-| 032-138 Native start through tools | planned | Real CLI and service | All three adapters, debt through payment, edits and denial |
-| 032-139 Native Stop and idle | planned | Real CLI, service and producer | Fast and slow, waiter, child, interrupt, loss and cancellation |
-| 032-140 Pi with service | planned | Real callbacks and socket | Accepted or rejected text and durable marks through idle and shutdown |
-| 032-141 OpenCode with service | planned | Real callbacks and socket | Main, child, recovery and wake fencing against replacement |
+| 032-138 Native start through tools | running (`4cab7c17`) | Real CLI and service | All three adapters, debt through payment, edits and denial |
+| 032-139 Native Stop and idle | running (`e85cbe93`) | Real CLI, service and producer | Fast and slow, waiter, child, interrupt, loss and cancellation |
+| 032-140 Pi with service | running (`5346e1e5`) | Real callbacks and socket | Accepted or rejected text and durable marks through idle and shutdown |
+| 032-141 OpenCode with service | running (`4071a413`) | Real callbacks and socket | Main, child, recovery and wake fencing against replacement |
 | 032-142 Suspend private authority | running (`bdb2e5d8`) | D lifetime and receipt experiment | Output cannot starve launch, old private vote cannot cross any other owner |
 | 032-143 Recorded Stop basis | running (`6a77f8a1`) | D verified history decision | 135 matrix, guarded actions without current claims |
 | 032-144 Exact child leave identity | review | D consumer and child departure | Repeated same-ms mark invalidates old clear and removal |
 | 032-145 Inactive-root history authority | running (`ca4bed3d`) | D live registry | No engine on this root, cross-root and engine-arrival fences hold |
 | 032-146 Trusted history presence | running (`0c84e9ba`) | D scratch evidence | Separate requested stop, prior registration grace, edit/read and outage |
-| 032-147 Relative Before cwd | planned | Native invocation | Resolve against the literal entry base and never an adjacent worktree |
-| 032-148 First Stop timing | planned | D unregistered fast observation | Registration follows pending grace and includes the failure from that wait |
-| 032-149 Native admission codec | planned | D private socket | Typed prelude, exact live or absent-root admission and bound controls |
-| 032-150 Carry child leave proof | planned | D settlement | Committed identity survives through conditional departure, not just timestamp |
-| 032-151 Private operation channel | planned | D inherited socketpair | Dedicated bounded child, no Ready, detached work or launcher coupling |
+| 032-147 Relative Before cwd | running (`86e7eb55`) | Native invocation | Resolve against the literal entry base and never an adjacent worktree |
+| 032-148 First Stop timing | running (`938fffc2`) | D unregistered fast observation | Registration follows pending grace and includes the failure from that wait |
+| 032-149 Native admission codec | running (`ac4168c2`) | D private socket | Typed prelude, exact live or absent-root admission and bound controls |
+| 032-150 Carry child leave proof | running (`75f19824`) | D settlement | Committed identity survives through conditional departure, not just timestamp |
+| 032-151 Private operation channel | running (`a9c0dd16`) | D inherited socketpair | Dedicated bounded child, no Ready, detached work or launcher coupling |
 | 032-152 Recorded Stop reporting | planned | D stop_text | Recorded policy reasons with truthful counts, timestamps and uncertainty |
-| 032-153 Waiting across arrival | planned | Design challenge | Falsifiable case and safe handoff plan for unbound observation before first admission |
+| 032-153 Waiting across arrival | running (`17289c3e`) | Design challenge | Falsifiable case and safe handoff plan for unbound observation before first admission |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
