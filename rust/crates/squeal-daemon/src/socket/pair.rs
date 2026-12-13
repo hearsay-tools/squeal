@@ -94,7 +94,13 @@ impl Pair {
 
     /// Immediate reply, or abandon without voting. EOF never acknowledges.
     pub fn finish(mut self) -> io::Result<()> {
-        self.stream.shutdown(Shutdown::Write)?;
+        // An immediate child may already have closed its end. Still demand
+        // clean read EOF and successful exit, not just a disconnected socket.
+        if let Err(e) = self.stream.shutdown(Shutdown::Write)
+            && e.kind() != io::ErrorKind::NotConnected
+        {
+            return Err(e);
+        }
         self.complete()
     }
 
