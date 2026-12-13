@@ -138,9 +138,6 @@ impl External {
         let hold_ids = self.ids(&holds)?;
         h.json.insert("holds", holds);
         h.json.insert("daemon", daemon.0);
-        if let Some(installed) = self.live.installed {
-            h.json.insert("dependenciesInstalled", installed)
-        }
         paths::header(tx, id, since, revision, &mut h.json)?;
         let failures: Vec<Value> =
             states::known_failures(s, id, &states.notable, revision, &self.rules)
@@ -148,6 +145,9 @@ impl External {
                 .into_iter()
                 .map(|f| Value::Object(f.json))
                 .collect();
+        if let Some(installed) = paths::dependencies(tx, id, &failures)? {
+            h.json.insert("dependenciesInstalled", installed)
+        }
         if let Some(proof) = fresh
             && (h.get("runnerPartPending") == Some(&Value::Bool(true)) || !proof.refined)
         {

@@ -23,7 +23,6 @@ fn live(s: &Scratch, e: &WorktreeEnv, at: i64) -> External {
             edit_down: None,
             started: Some(1),
             scanned: true,
-            installed: None,
         },
         Instant::now() + Duration::from_secs(3),
     )

@@ -165,3 +165,52 @@ fn exact_resume_seed_survives_owner_and_later_revision_without_current_claims() 
 
 #[path = "context/news.rs"]
 mod news;
+
+#[test]
+fn same_ms_replacement_keeps_trusted_changed_imports_at_seed_time() {
+    let (tmp, s, _guard) = fixture();
+    let e = env(tmp.path());
+    let w = Writers::open(&s).unwrap();
+    let ext = inputs(&s, &e, 8);
+    let root = e.root().to_str().unwrap().to_string();
+    write(&w, move |tx| {
+        let id = ledger::register(tx, &root, &format!("{root}/.git"), true, 1)?;
+        let key = Key::new(&id, "s", "main")?;
+        let start = Origin::Start {
+            source: Some("resume".into()),
+        };
+        let (facts, seed) = ext.read(tx, &key, Harness::ClaudeCode)?;
+        let old = open(tx, &key, &start, &facts)?;
+        seed.save(tx, &old)?;
+        tx.execute(
+            r#"INSERT INTO revisions VALUES(?,1,5,NULL,0,'watch','[{"path":"import.ts"}]')"#,
+            [&id],
+        )?;
+        tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','test',0,1)",[])?;
+        tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES(?,1,'fail','stale')",[&id])?;
+        tx.execute(
+            r#"INSERT INTO test_files VALUES('app','x','["import.ts"]',1,'static',2,?)"#,
+            [&id],
+        )?;
+        tx.execute(
+            "INSERT INTO file_hashes VALUES(?,'import.ts',0,0,1,1,'h')",
+            [&id],
+        )?;
+        tx.execute(
+            r#"INSERT INTO meta VALUES(?,'[{"project":"app","runner":"vitest"}]')"#,
+            [format!("runners:{id}")],
+        )?;
+        let (facts, seed) = ext.read(tx, &key, Harness::ClaudeCode)?;
+        let new = open(tx, &key, &start, &facts)?;
+        forget(tx, &old.consumer)?;
+        seed.save(tx, &new)?;
+        forget(tx, &old.consumer)?;
+        assert!(owed(tx, &old.consumer).is_err());
+        tx.execute("UPDATE test_files SET updated_by='different'", [])?;
+        let captured = owed(tx, &new.consumer)?.unwrap().seed;
+        assert_eq!(captured.known[0].changes.as_ref().unwrap()[0], "import.ts");
+        assert_eq!(captured.header.installed, Some(false));
+        Ok(())
+    });
+    w.close().unwrap();
+}

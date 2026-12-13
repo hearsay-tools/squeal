@@ -20,7 +20,6 @@ pub struct Presence {
     pub rest: header::Rest,
     pub started: Option<i64>,
     pub scanned: bool,
-    pub installed: Option<bool>,
 }
 impl Presence {
     pub fn down(d: Down) -> Self {
@@ -31,7 +30,6 @@ impl Presence {
             rest: header::Rest::None,
             started: None,
             scanned: false,
-            installed: None,
         }
     }
 }

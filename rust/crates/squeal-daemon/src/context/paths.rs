@@ -118,3 +118,100 @@ pub(super) fn changed(tx: &Transaction<'_>, pin: &Pin) -> Result<Changed> {
     })?;
     Ok(out)
 }
+
+/// Restrict this hint to recorded Node projects. Empty inventory proves nothing.
+pub(super) fn dependencies(
+    tx: &Transaction<'_>,
+    id: &str,
+    failures: &[Value],
+) -> Result<Option<bool>> {
+    if failures.is_empty() {
+        return Ok(None);
+    }
+    let runners = meta(&Snapshot::borrowed(tx, StoreKind::Main), "runners:", id)?;
+    let mut projects = HashMap::new();
+    for r in runners.as_array().into_iter().flatten() {
+        if let (Some(p), Some(runner)) = (r["project"].as_str(), r["runner"].as_str()) {
+            projects.insert(p, runner);
+        }
+    }
+    let node = failures.iter().any(|f| {
+        matches!(
+            f["check"]["project"]
+                .as_str()
+                .and_then(|p| projects.get(p).copied()),
+            Some("vitest" | "node-test")
+        )
+    });
+    if !node {
+        return Ok(None);
+    }
+    let mut q = tx.prepare("SELECT path FROM file_hashes WHERE worktree_id=?")?;
+    let mut rows = q.query([id])?;
+    let mut result = None;
+    while let Some(row) = rows.next()? {
+        if installed(row.get_ref(0)?.as_str()?) {
+            return Ok(Some(true));
+        }
+        result = Some(false);
+    }
+    Ok(result)
+}
+
+/// The session may have just taken up a parked registration. Read its gaps
+/// after open and retain the result, never re-attribute it at render time.
+pub(super) fn annotate(tx: &Transaction<'_>, pin: &Pin, failures: &mut [Value]) -> Result<()> {
+    if failures.is_empty() {
+        return Ok(());
+    }
+    let changed = changed(tx, pin)?;
+    if changed.seen.is_empty() {
+        return Ok(());
+    }
+    let seen: HashSet<_> = changed.seen.into_iter().collect();
+    let mut q = tx.prepare(
+        "SELECT f.closure_paths FROM test_files f
+         WHERE f.project=?2 AND f.path=?3 AND (f.updated_by=?1 OR EXISTS (
+           SELECT 1 FROM test_file_keys a JOIN test_file_keys b USING(project,path,key)
+           WHERE a.project=f.project AND a.path=f.path AND a.worktree_id=?1
+           AND b.worktree_id=f.updated_by AND a.key IS NOT NULL))",
+    )?;
+    let mut by_file = HashMap::new();
+    for f in failures {
+        let check = &f["check"];
+        let project = check["project"].as_str().ok_or(Error::InvalidQuery)?;
+        let path = check["testPath"].as_str().ok_or(Error::InvalidQuery)?;
+        let file = repos::TestFileRef::new(project, path);
+        let paths = match by_file.entry(file) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let raw: Option<String> = q
+                    .query_row((&pin.key().identity().worktree_id, project, path), |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                let mut touched = vec![];
+                if let Some(raw) = raw {
+                    let closure = parse(&raw).map_err(invalid)?;
+                    for p in closure.as_array().ok_or(Error::InvalidQuery)? {
+                        let p = p.as_str().ok_or(Error::InvalidQuery)?;
+                        if changed.unknown.contains(p) {
+                            touched.clear();
+                            break;
+                        }
+                        if seen.contains(p) {
+                            touched.push(p.to_owned());
+                        }
+                    }
+                }
+                e.insert(touched)
+            }
+        };
+        if !paths.is_empty()
+            && let Value::Object(o) = f
+        {
+            o.insert("changesInClosure", paths.clone());
+        }
+    }
+    Ok(())
+}

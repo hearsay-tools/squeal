@@ -86,7 +86,14 @@ impl Seed {
         if pin.read(tx, Slot::RegistrationOwed)?.primer().is_none() {
             return Ok(());
         }
-        let raw = to_string(&object! {"generation"=>&pin.generation().0,"data"=>self.data.clone()});
+        let mut data = self.data.as_object().ok_or(Error::InvalidQuery)?.clone();
+        let mut failures = self.data["failures"]
+            .as_array()
+            .ok_or(Error::InvalidQuery)?
+            .clone();
+        paths::annotate(tx, pin, &mut failures)?;
+        data.insert("failures", failures);
+        let raw = to_string(&object! {"generation"=>&pin.generation().0,"data"=>data});
         if raw.len() > MAX_BYTES {
             return Err(Error::InvalidQuery);
         }
