@@ -2523,3 +2523,95 @@ news, partial identity, first failures, unknowns, null history, prompt
 and simultaneous engine arrival. Test against real 195 calls and 116 lock.
 Caller owns re-selection each poll and cancellation. Send minimal interface,
 limits and any unavoidable gap. No dispatch, CLI or protocol changes.
+
+## Unbound observation, after 206
+
+Read `research/wave-7-{arrival,observer,contention}.md`. 206's real
+RecordWait during Git defeats Fast launch; 142 must still reject any
+intervening lifetime owner. Serialize private *entry* where safe, keep
+Quiet hints free of ownership. One trusted observer per Slow. Before
+binding only, a private observer can move to the first Ready via 192/193.
+A peer epoch is not an engine. A clone-local, bounded checkout can outlive
+that inactive registration **only before binding**; it owns observations,
+not receipts, and compares actual g, turn and accepted handoff every time.
+A Poll waits on the client, not the socket lane. No polling writes. No
+service, writer, or private capability survives in the CLI. Keep these
+slices independently testable. Avoid new dependencies and new D3 formats.
+
+## 032-212 Order private entry
+
+Repair. Own `D/src/launch` private admission helper and focused process
+tests. Start `guard.rs` and read 206. Demonstrate and prevent Slow
+RecordWait/issue taking lifetime during private Fast preflight Git. Provide
+a bounded cross-process private entry guard: serialize before lifetime
+acquisition (e.g. advisory lock on the checked private scratch directory,
+not a database, launch claim, witness or lifetime). Release on cancellation,
+death or return, never inherit to Git. No lifetime across Git. No waiting
+on orphan files or holding admission across arbitrary output, no polling
+writes. Require same deadline including time spent waiting. Contention
+before any operation is not permission to retarget an ambiguous call.
+Real launch and other lifetime grants must still invalidate a suspension.
+Prove Git barrier, death and delayed launch, revisit the 500 ms Fast record
+window, and report any remaining failure. Do not edit `service/preflight`,
+`private`, CLI, paired transport, scratch layout, or bypass 142. Give
+coordinator a minimal callable guard to put outside both private dispatch
+and observer issue. Do not claim to fix a slow consumer blocking its vote.
+
+## 032-213 Unbound service waits
+
+Slice. Start D `service/hooks/drive/fast/absent.rs` and 127's cancel
+ordering. Own new `src/service/unbound.rs`, children and its module
+declaration only in `service/mod.rs`. Provide one bounded service-local
+checkout table generic over unfinished progress, separate from a retiring
+engine or peer. Pin literal Settings, harness/session/agent and absolute
+expiry, retain original Prepare privately; no caller progress. Opaque random
+WaitId, rotate on every park. Reserve capacity before mutation. Max 32
+including checked-out entries, checked bounds for payloads as in 189/207.
+No eviction of active work. A lost checkout ends on drop. One Cancel can
+win against a checked-out Poll, even before reservation, until a synchronous
+win for effect or terminal binding. No map lock over callbacks, entropy,
+work or expiry cleanup of external resources. Show duplicate polls, stale
+ids, wrong identity, expiry, cancellation at barriers, capacity under
+checkout, service replacement and dropped replies. No wire, registry,
+engine, dispatch or CLI. Send API including how to spend before a handoff
+into live 127 and how to park after a committed Trim without replay.
+
+## 032-214 Historical Slow and live resumption
+
+Slice. Start `D/src/service/hooks/drive/slow.rs::decide`. Own Slow driver,
+`drive/step.rs`, focused Slow tests. 200 joined: reuse 191 first accepted
+stamp, not latest. Expose one unbound historical step for the trusted
+observer under checked peer or private Call. Use `Mode::RecordedStop`,
+endpoint false, preserve asked/elapsed/Down and policy, verify movement
+before retaining progress. Return local delay or Git probe for caller
+outside ownership, terminal silent or guarded TakeHold. For private
+terminal let caller supply the 192 burn + optional hold writer in place of
+immediate, never burn separately; recheck held evidence inside tx. Use
+143 paired same-revision news after hold, or original fallback. Supply
+live admission of already authenticated progress with original clock,
+accepted stamp, cached HEAD including failure and **local** turn, no second
+RecordWait. Test 135 outage contrasts, 153 spent names and arrival before
+budget, equal-ms End, changed policy/turn and lost votes. No private
+Pending or delayed decision reused in a later Call. No observer transfer,
+wire, CLI, dispatch, settlement or receipt changes. Send integration API.
+
+## 032-215 Long private pair
+
+Slice. Start `D/src/socket/pair.rs`. Own this module (except
+`pair/child.rs`, 208), new submodule, `src/bin/squeal-dev.rs` entry and
+new pair tests. Add a dedicated Slow observer inherited entry and parent
+transport, sharing the small private pair machinery. Do not extend 151's
+ordinary bounds. Accept only one native main unguarded Slow Prepare with
+generation/turn expectation, never caller progress. Validate pair and
+scratch as 151. Capture 190 clock before input. One absolute hour ceiling,
+2 s initial read and bounded final output/verdict. EOF or cancellation
+must stop sleep and prevent later effects; no lifetime or writers over
+external waits. Supply a synchronous nonblocking cancellation check for
+observer effects. No detached process, listener, raw inputs in logs or
+credentials on argv. Child driver callback refuses until joined. Parent
+must also support a terminal reply forwarding the first pinned Ready
+route so controls stay there, not a second Prepare. Leave actual admission,
+transfer, protocol changes and CLI wiring for later. Test initial timeout,
+EOF, cancellation, child death, excess frames, reap and ordinary pair
+isolation with short deterministic gates. Send minimal transport API and
+remaining limits.

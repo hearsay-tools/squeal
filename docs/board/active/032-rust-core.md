@@ -150,6 +150,10 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-209 Guard Open | running (`5a4f436c`) | D lifecycle and service | Reject replaced engine or consumer and absent ABA before kept, sweep or registration and in the writer |
 | 032-210 No-engine process proof | running (`a2ca6d10`) | D native fixture | Immediate events through private and peer owners prove durable votes, no false claims and no accidental launch |
 | 032-211 Idle selection before ownership | running (`0f853980`) | D idle observer | A quiet poll needs no lifetime acquisition; all effects still require fresh guarded admission |
+| 032-212 Order private entry | planned | D launch and private acquisition | Slow issue cannot invalidate Fast during Git, with bounded admission and no lifetime over external waits |
+| 032-213 Unbound service waits | planned | D service checkout | Cancellable and bounded event-local progress before binding, without carrying an engine book across retirement |
+| 032-214 Historical Slow and live resumption | planned | D Slow and Step | Decide from guarded recorded facts, retain spent names, take one hold and continue once on verified engine arrival |
+| 032-215 Long private pair | planned | D inherited event transport | Trusted bounded Slow entry observes cancellation, keeps terminal votes local and does not change ordinary pair bounds |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
