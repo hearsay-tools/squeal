@@ -1,0 +1,219 @@
+use super::*;
+use rusqlite::{Error, OptionalExtension};
+use squeal_engine::outcomes::Kind;
+use squeal_json::JsString;
+use squeal_keys::failure::SourceLocation;
+use std::borrow::Cow;
+
+fn text(value: &Option<JsString>) -> Option<Cow<'_, str>> {
+    value.as_ref().map(JsString::to_string_lossy)
+}
+fn location(loc: Option<&SourceLocation>) -> (Option<Cow<'_, str>>, Option<i64>, Option<i64>) {
+    (
+        loc.map(|l| l.path.to_string_lossy()),
+        loc.map(|l| l.line),
+        loc.map(|l| l.column),
+    )
+}
+fn outcome(o: Outcome) -> &'static str {
+    match o {
+        Outcome::Pass => "pass",
+        Outcome::Fail => "fail",
+        Outcome::Skip => "skip",
+        Outcome::Unknown => "unknown",
+    }
+}
+
+fn ensure(tx: &Transaction<'_>, file: &TestFileRef, check: &Check, at: i64) -> Result<i64> {
+    let (kind, name) = match check {
+        Check::File => ("file", Cow::Borrowed("")),
+        Check::Test(n) => ("test", n.to_string_lossy()),
+    };
+    tx.prepare(
+        "INSERT INTO checks(project,test_path,kind,full_name,templated,first_seen_at)
+        VALUES (?,?,?,?,0,?) ON CONFLICT DO NOTHING",
+    )?
+    .execute(params![file.project, file.path, kind, name, at])?;
+    tx.prepare("SELECT id FROM checks WHERE project=? AND test_path=? AND kind=? AND full_name=?")?
+        .query_row(params![file.project, file.path, kind, name], |r| r.get(0))
+}
+
+fn result(
+    tx: &Transaction<'_>,
+    b: &Captured,
+    c: &Change,
+    id: i64,
+    key: &str,
+    s: &State,
+) -> Result<()> {
+    let (failure, loc) = if s.outcome == Outcome::Fail {
+        let f = c.failures.get(&s.check).ok_or(Error::QueryReturnedNoRows)?;
+        let t = &f.text;
+        tx.prepare(
+            "INSERT INTO failure_texts(id,summary,errors) VALUES (?,?,?) ON CONFLICT DO NOTHING",
+        )?
+        .execute(params![t.id, text(&t.summary), t.errors])?;
+        (Some(&t.id), f.location.as_ref())
+    } else {
+        (None, s.location.as_ref())
+    };
+    let (path, line, column) = location(loc);
+    let p = &b.run;
+    tx.prepare(
+        "INSERT INTO results (check_id,key,outcome,duration_ms,location_path,
+        location_line,location_column,fingerprint,failure_id,worktree_id,revision,commit_sha,dirty,
+        run_id,recorded_at,last_used_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    )?
+    .execute(params![
+        id,
+        key,
+        outcome(s.outcome),
+        s.duration_ms,
+        path,
+        line,
+        column,
+        text(&s.fingerprint),
+        failure,
+        p.worktree,
+        p.revision,
+        p.commit,
+        p.dirty,
+        p.run_id,
+        b.at,
+        b.at
+    ])?;
+    Ok(())
+}
+
+fn append(tx: &Transaction<'_>, b: &Captured, id: i64, t: &Transition) -> Result<i64> {
+    let kind = match t.kind {
+        Kind::FirstSeenFail => "first-seen-fail",
+        Kind::FailChanged => "fail-changed",
+        Kind::PassToFail => "pass-to-fail",
+        Kind::FailToPass => "fail-to-pass",
+        Kind::ToUnknown => "to-unknown",
+    };
+    tx.prepare(
+        "INSERT INTO transitions(worktree_id,check_id,kind,from_outcome,to_outcome,
+        from_fingerprint,to_fingerprint,revision,at) VALUES (?,?,?,?,?,?,?,?,?)",
+    )?
+    .insert(params![
+        b.run.worktree,
+        id,
+        kind,
+        t.from.map(outcome),
+        outcome(t.to),
+        text(&t.from_fingerprint),
+        text(&t.to_fingerprint),
+        b.revision,
+        b.at
+    ])
+}
+
+// Keep the birth mark on updates. An unknown is observed at completion,
+// with the head of that revision (or the previous commit if it has none).
+const STATE:&str="INSERT INTO known_states(worktree_id,check_id,outcome,validity,pending_phase,
+    observed_at,commit_sha,origin_kind,duration_ms,location_path,location_line,location_column,summary,fingerprint)
+    VALUES (?,?,?,?,?,?,?,'own',?,?,?,?,?,?)
+    ON CONFLICT(worktree_id,check_id) DO UPDATE SET
+    outcome=excluded.outcome,validity=excluded.validity,pending_phase=excluded.pending_phase,
+    observed_at=excluded.observed_at,commit_sha=CASE WHEN excluded.outcome='unknown'
+    THEN COALESCE(excluded.commit_sha,commit_sha) ELSE excluded.commit_sha END,
+    origin_kind='own',origin_worktree=NULL,origin_commit=NULL,duration_ms=excluded.duration_ms,
+    location_path=excluded.location_path,location_line=excluded.location_line,
+    location_column=excluded.location_column,summary=excluded.summary,fingerprint=excluded.fingerprint";
+
+pub(super) fn replace(
+    tx: &Transaction<'_>,
+    b: &Captured,
+    c: &Change,
+    notes: &mut Vec<Notification>,
+) -> Result<()> {
+    let p = &b.run;
+    let f = &c.file;
+    let scope = params![p.worktree, f.project, f.path];
+    let (key, pending): (Option<String>, Option<String>) = tx
+        .prepare(
+            "SELECT key,pending FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?",
+        )?
+        .query_row(scope, |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let (observed, commit) = if let Some(k) = &c.key {
+        tx.prepare(
+            "DELETE FROM results WHERE key=? AND check_id IN
+            (SELECT id FROM checks WHERE project=? AND test_path=?)",
+        )?
+        .execute(params![k, f.project, f.path])?;
+        (p.revision, p.commit.clone())
+    } else {
+        let head = tx
+            .prepare("SELECT head FROM revisions WHERE worktree_id=? AND number=?")?
+            .query_row(params![p.worktree, b.revision], |r| {
+                r.get::<_, Option<String>>(0)
+            })
+            .optional()?
+            .flatten();
+        (b.revision, head)
+    };
+    let mut ids = HashMap::new();
+    for s in &c.states {
+        let id = ensure(tx, f, &s.check, b.at)?;
+        ids.insert(&s.check, id);
+        if let Some(k) = &c.key {
+            result(tx, b, c, id, k, s)?;
+        }
+        let (validity, phase) = classify(
+            s.outcome,
+            c.key.as_deref(),
+            key.as_deref(),
+            pending.as_deref(),
+        );
+        let (path, line, column) = location(s.location.as_ref());
+        tx.prepare(STATE)?.execute(params![
+            p.worktree,
+            id,
+            outcome(s.outcome),
+            validity,
+            phase,
+            observed,
+            commit,
+            s.duration_ms,
+            path,
+            line,
+            column,
+            text(&s.summary),
+            text(&s.fingerprint)
+        ])?;
+    }
+    // Diff against disk, not only the engine's retired list: after a partial
+    // restart the engine may not even know the rows which must be retired.
+    let order: Vec<_> = c.states.iter().map(|s| ids[&s.check]).collect();
+    tx.prepare(
+        "DELETE FROM known_states WHERE worktree_id=? AND check_id IN
+        (SELECT id FROM checks WHERE project=? AND test_path=? AND kind IN ('test','file'))
+        AND check_id NOT IN (SELECT value FROM json_each(?))",
+    )?
+    .execute(params![
+        p.worktree,
+        f.project,
+        f.path,
+        to_string(&Value::from(&order))
+    ])?;
+    history::save(tx, b, c, &order)?;
+    for t in &c.transitions {
+        let id = append(
+            tx,
+            b,
+            *ids.get(&t.check).ok_or(Error::QueryReturnedNoRows)?,
+            t,
+        )?;
+        notes.push(Notification {
+            id,
+            worktree: p.worktree.clone(),
+            revision: b.revision,
+            at: b.at,
+            file: f.clone(),
+            transition: t.clone(),
+        });
+    }
+    Ok(())
+}

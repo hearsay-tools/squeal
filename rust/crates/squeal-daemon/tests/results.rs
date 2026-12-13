@@ -1,0 +1,238 @@
+use rusqlite::Connection;
+use squeal_daemon::results;
+
+fn store() -> Connection {
+    let db = Connection::open_in_memory().unwrap();
+    let schema = include_str!("../../../../test/contracts/store/schema.sql");
+    db.execute_batch(
+        schema
+            .split_once("-- database: store.sqlite")
+            .unwrap()
+            .1
+            .split("-- database: ")
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    db
+}
+
+#[test]
+fn inventory_cannot_bless_unproven_old_pass() {
+    let mut db = store();
+    let tx = db.transaction().unwrap();
+    tx.execute_batch("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
+        VALUES (1,'test','p','x.js','case',0,1);
+        INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES ('w',1,'pass','current');
+        INSERT INTO test_file_keys VALUES ('w','p','x.js','B',1,NULL);").unwrap();
+    results::reclassify(&tx, "w", &[]).unwrap();
+    assert!(results::load(&tx, "w").unwrap().is_empty());
+    let validity: String = tx
+        .query_row("SELECT validity FROM known_states", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(validity, "stale");
+}
+
+#[path = "results/fixture.rs"]
+mod fixture;
+use fixture::*;
+use squeal_engine::outcomes::*;
+
+fn text(db: &Connection, sql: &str) -> String {
+    db.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+fn count(db: &Connection, sql: &str) -> i64 {
+    db.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn a_survives_peer_overwrite_but_is_not_b_even_at_identical_times() {
+    let mut db = store();
+    inventory(&mut db, "w", Some("A"));
+    let pass = [("x", "pass")];
+    run(&mut db, "w", "A", "own", &pass);
+    let own = history(&mut db, "w");
+    assert_eq!(own[0].1.key.as_deref(), Some("A"));
+    inventory(&mut db, "peer", Some("A"));
+    run(&mut db, "peer", "A", "peer-A", &pass);
+    assert_eq!(text(&db, "SELECT DISTINCT run_id FROM results"), "peer-A");
+    assert_eq!(history(&mut db, "w"), own);
+    inventory(&mut db, "peer", Some("B"));
+    run(&mut db, "peer", "B", "peer-B", &pass);
+    inventory(&mut db, "w", Some("B"));
+    assert_eq!(
+        text(
+            &db,
+            "SELECT DISTINCT validity FROM known_states WHERE worktree_id='w'"
+        ),
+        "stale"
+    );
+    assert_eq!(history(&mut db, "w"), own);
+    assert_eq!(history(&mut db, "peer")[0].1.run.run_id, "peer-B");
+    inventory(&mut db, "w", Some("A"));
+    assert_eq!(
+        text(
+            &db,
+            "SELECT DISTINCT validity FROM known_states WHERE worktree_id='w'"
+        ),
+        "current"
+    );
+    inventory(&mut db, "w", None);
+    inventory(&mut db, "w", Some("A"));
+    assert!(history(&mut db, "w").is_empty());
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM known_states WHERE worktree_id='w'"
+        ),
+        0
+    );
+    assert_eq!(history(&mut db, "peer")[0].1.run.run_id, "peer-B");
+    assert_eq!(count(&db, "SELECT count(*) FROM results"), 4);
+}
+
+#[test]
+fn one_missing_failure_with_only_passes_left_is_not_a_hit() {
+    let mut db = store();
+    inventory(&mut db, "w", Some("A"));
+    run(&mut db, "w", "A", "own", &[("z", "pass"), ("a", "fail")]);
+    assert_eq!(history(&mut db, "w")[0].1.states.len(), 3);
+    db.execute("DELETE FROM known_states WHERE outcome='fail'", [])
+        .unwrap();
+    assert!(history(&mut db, "w").is_empty());
+    inventory(&mut db, "w", Some("A"));
+    assert_eq!(
+        text(&db, "SELECT DISTINCT validity FROM known_states"),
+        "stale"
+    );
+}
+
+#[test]
+fn failure_repeat_recovery_retirement_and_loss_after_restart() {
+    let mut db = store();
+    inventory(&mut db, "w", Some("A"));
+    let fail = [("z", "fail"), ("a", "skip")];
+    let first = run(&mut db, "w", "A", "first", &fail);
+    assert_eq!(first.len(), 1);
+    let n = &first[0];
+    assert_eq!((n.revision, n.at, n.id), (2, 25, 1));
+    assert_eq!(n.transition.kind, Kind::FirstSeenFail);
+    assert_eq!(
+        n.transition.to_fingerprint.as_ref().unwrap().as_str(),
+        Some("Error: oops @ src.js:3:9")
+    );
+    let known = &history(&mut db, "w")[0].1;
+    assert_eq!(known.run.revision, 1);
+    assert_eq!(known.run.commit.as_deref(), Some("x.js"));
+    assert!(known.run.dirty);
+    assert_eq!(known.states[0].outcome, Outcome::Fail);
+    assert_eq!(known.states[1].outcome, Outcome::Skip);
+    assert_eq!(
+        text(
+            &db,
+            "SELECT location_path FROM results WHERE outcome='fail'"
+        ),
+        "x.js"
+    );
+    assert_eq!(
+        text(
+            &db,
+            "SELECT location_path FROM known_states WHERE outcome='fail'"
+        ),
+        "src.js"
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM results WHERE revision=1 AND recorded_at=25 AND dirty=1"
+        ),
+        3
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM runs WHERE revision=1 AND started_at=11 AND ended_at=25 AND log_dir='/tmp/log'"
+        ),
+        1
+    );
+    inventory(&mut db, "w", Some("B"));
+    assert!(run(&mut db, "w", "B", "second", &fail).is_empty());
+    assert_eq!(count(&db, "SELECT count(*) FROM failure_texts"), 1);
+    let recovery = run(&mut db, "w", "B", "third", &[("z", "pass")]);
+    assert_eq!(recovery[0].transition.kind, Kind::FailToPass);
+    assert_eq!(count(&db, "SELECT count(*) FROM results WHERE key='B'"), 2);
+    assert_eq!(count(&db, "SELECT count(*) FROM state_born"), 2);
+    assert_eq!(count(&db, "SELECT count(*) FROM checks"), 3);
+    let before = history(&mut db, "w");
+    assert!(run(&mut db, "w", "stale", "old", &fail).is_empty());
+    assert_eq!(history(&mut db, "w"), before);
+    let lost = batch(&mut db, "w", "B", "lost", Completion::Lost);
+    let events = apply(&mut db, &lost);
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().all(|n| n.transition.kind == Kind::ToUnknown));
+    let unknown = &history(&mut db, "w")[0].1;
+    assert_eq!(unknown.key, None);
+    assert_eq!(unknown.run.run_id, "lost");
+    assert!(unknown.states.iter().all(|s| s.outcome == Outcome::Unknown));
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM results WHERE run_id IN ('old','lost')"
+        ),
+        0
+    );
+}
+
+#[test]
+fn rollback_retries_the_same_bytes_duplicate_run_never_replaces() {
+    let mut db = store();
+    inventory(&mut db, "w", Some("A"));
+    let b = batch(
+        &mut db,
+        "w",
+        "A",
+        "unique",
+        Completion::Report(&report(&[("x", "fail")])),
+    );
+    db.execute_batch("CREATE TEMP TRIGGER fault AFTER INSERT ON transitions BEGIN SELECT RAISE(ABORT,'cut'); END;").unwrap();
+    assert!(results::apply(&db.transaction().unwrap(), &b).is_err());
+    for table in [
+        "runs",
+        "checks",
+        "results",
+        "failure_texts",
+        "known_states",
+        "transitions",
+    ] {
+        assert_eq!(count(&db, &format!("SELECT count(*) FROM {table}")), 0);
+    }
+    db.execute_batch("DROP TRIGGER fault").unwrap();
+    assert_eq!(apply(&mut db, &b).len(), 1);
+    let collision = batch(&mut db, "peer", "A", "unique", Completion::Lost);
+    assert!(results::apply(&db.transaction().unwrap(), &collision).is_err());
+    assert_eq!(text(&db, "SELECT worktree_id FROM runs"), "w");
+}
+
+#[test]
+fn unmade_key_and_project_runner_from_current_environment_only() {
+    let mut db = store();
+    inventory(&mut db, "w", Some("A"));
+    run(&mut db, "w", "A", "own", &[("x", "pass")]);
+    let tx = db.transaction().unwrap();
+    tx.execute_batch(
+        r#"UPDATE test_file_keys SET key=NULL;
+        INSERT INTO environments VALUES ('abc','{"project":"p","runnerName":"node:test"}',1);
+        INSERT INTO worktree_environment_hashes VALUES ('w','p','abc',1);
+        INSERT INTO meta VALUES ('runners:w','[{"project":"old","runner":"jest"}]');"#,
+    )
+    .unwrap();
+    results::reclassify(&tx, "w", &[]).unwrap();
+    assert_eq!(
+        text(&tx, "SELECT DISTINCT validity FROM known_states"),
+        "stale"
+    );
+    assert_eq!(
+        text(&tx, "SELECT value FROM meta WHERE key='runners:w'"),
+        r#"[{"project":"old","runner":"jest"},{"project":"p","runner":"node:test"}]"#
+    );
+}

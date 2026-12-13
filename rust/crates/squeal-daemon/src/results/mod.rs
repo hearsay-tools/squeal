@@ -1,0 +1,144 @@
+//! Scratch result persistence, 032-64. The caller owns commit and acknowledgement.
+mod history;
+mod write;
+
+mod inventory;
+pub use history::load;
+pub use inventory::reclassify;
+use rusqlite::{Result, Transaction, params};
+use squeal_engine::{
+    assembly::{PendingRun, WorktreeEngine, Write},
+    outcomes::{Check, Decision, End, Failure, Outcome, Provenance, State, Transition},
+};
+use squeal_json::{Value, to_string};
+use squeal_store::repos::TestFileRef;
+use std::{collections::HashMap, io};
+
+/// No ledger ids or scheduler tokens leave the engine. Empty decisions are
+/// still in the ordered selection in runs.test_files.
+#[derive(Clone, Debug)]
+pub struct Captured {
+    run: Provenance,
+    revision: i64,
+    at: i64,
+    started_at: i64,
+    log_dir: String,
+    end: End,
+    selection: String,
+    changes: Vec<Change>,
+}
+
+#[derive(Clone, Debug)]
+struct Change {
+    file: TestFileRef,
+    key: Option<String>,
+    remote: Option<String>,
+    states: Vec<State>,
+    failures: HashMap<Check, Failure>,
+    transitions: Vec<Transition>,
+}
+
+/// Publish only after a definite commit. Revision is the transition's, not the selection's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notification {
+    pub id: i64,
+    pub worktree: String,
+    pub revision: i64,
+    pub at: i64,
+    pub file: TestFileRef,
+    pub transition: Transition,
+}
+
+pub fn capture(engine: &WorktreeEngine) -> io::Result<Captured> {
+    if let Some((_, Write::Results(_))) = engine.pending()
+        && let Some(run) = engine.pending_run()
+    {
+        return run.try_into();
+    }
+    Err(io::Error::other("no pending result run"))
+}
+
+impl TryFrom<PendingRun<'_>> for Captured {
+    type Error = io::Error;
+    fn try_from(pending: PendingRun<'_>) -> io::Result<Self> {
+        let b = pending.batch;
+        let mut changes = vec![];
+        for f in &b.files {
+            let accepted = f.decision == Decision::Accepted;
+            if !accepted && f.states.is_empty() {
+                continue;
+            }
+            if !f.states.iter().any(|s| s.check == Check::File)
+                || (accepted && f.key.is_empty())
+                || f.states
+                    .iter()
+                    .any(|s| (s.outcome == Outcome::Unknown) == accepted)
+            {
+                return Err(io::Error::other(format!(
+                    "invalid state set for {:?} in {}",
+                    f.file, b.run.run_id
+                )));
+            }
+            changes.push(Change {
+                file: f.file.clone(),
+                key: accepted.then(|| f.key.clone()),
+                remote: f.remote.clone(),
+                states: f.states.clone(),
+                failures: f.failures.clone(),
+                transitions: f.transitions.clone(),
+            });
+        }
+        Ok(Self {
+            run: b.run.clone(),
+            revision: b.revision,
+            at: b.at,
+            started_at: pending.started_at,
+            log_dir: pending
+                .log_dir
+                .to_str()
+                .ok_or_else(|| io::Error::other("non-UTF-8 run log directory"))?
+                .into(),
+            end: b.end,
+            selection: to_string(&Value::Array(
+                b.files.iter().map(|f| f.file.json()).collect(),
+            )),
+            changes,
+        })
+    }
+}
+
+/// Apply once, or retry unchanged only on a proven rollback. A conflicting
+/// run id fails even when the new run happens to select identical inputs.
+pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>> {
+    let run = &batch.run;
+    let end = match batch.end {
+        End::Completed | End::Cancelled => "completed",
+        End::TimedOut => "timed-out",
+        End::Crashed | End::Invalid | End::Lost | End::NotStarted => "crashed",
+    };
+    tx.execute("INSERT INTO runs (id,worktree_id,revision,test_files,log_dir,started_at,ended_at,end_state)
+        VALUES (?,?,?,?,?,?,?,?)",params![run.run_id,run.worktree,run.revision,batch.selection,batch.log_dir,batch.started_at,batch.at,end])?;
+    let mut notes = vec![];
+    for change in &batch.changes {
+        write::replace(tx, batch, change, &mut notes)?;
+    }
+    Ok(notes)
+}
+
+/// `derive.ts::classify`. A peer's results row is never the local result key.
+fn classify<'a>(
+    outcome: Outcome,
+    result: Option<&str>,
+    key: Option<&str>,
+    pending: Option<&'a str>,
+) -> (&'static str, Option<&'a str>) {
+    if result.is_some() && result == key {
+        ("current", None)
+    } else if pending.is_some() {
+        ("pending", pending)
+    } else if outcome == Outcome::Unknown {
+        ("unknown", None)
+    } else {
+        ("stale", None)
+    }
+}
