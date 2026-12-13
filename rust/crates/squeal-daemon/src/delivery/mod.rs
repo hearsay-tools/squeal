@@ -5,6 +5,8 @@ mod render;
 mod scope;
 mod sides;
 
+#[cfg(feature = "daemon-allocator")]
+pub(crate) use registration::Budget;
 pub use registration::{Debt, at_stop, debt, registration};
 pub use render::status;
 

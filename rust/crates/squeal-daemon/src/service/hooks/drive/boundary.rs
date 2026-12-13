@@ -70,7 +70,7 @@ impl Step<'_> {
         let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
         let presentation = hook_read::Presentation::new(ctx.env).map_err(unavailable)?;
         let display = presentation.display(&self.prepare().command);
-        let (prepared, wait) = self.present(ctx, c, &display, header::MESSAGE_CAP)?;
+        let (prepared, wait) = self.present(ctx, c, &display)?;
         let answer = self.answer(prepared.text, wait);
         let generation = c.generation().clone();
         lease.offer(ctx, prepared.bundle, |report| match prior {
@@ -89,7 +89,6 @@ impl Step<'_> {
         ctx: &Live<'_>,
         c: &crate::consumers::Pin,
         display: &header::Display<'_>,
-        max: usize,
     ) -> Result<(delivery::Prepared, Option<f64>)> {
         // History is a separate admission, never a fallback for a lost owner.
         let owner = ctx.history.is_none().then(|| owner(ctx)).transpose()?;
@@ -99,7 +98,14 @@ impl Step<'_> {
         };
         let process = self.prepare().process.as_ref();
         let project = |tx: &rusqlite::Transaction<'_>, inputs: Option<&hook_view::Inputs<'_>>| {
-            delivery::Prepared::registration(tx, c, self.harness(), display, inputs, max)
+            delivery::Prepared::registration(
+                tx,
+                c,
+                self.harness(),
+                display,
+                inputs,
+                delivery::Budget::Shell(self.prepare()),
+            )
         };
         let ((prepared, saved), guard, wait) = if let Some(cut) = cut {
             let live = ctx.presence()?;

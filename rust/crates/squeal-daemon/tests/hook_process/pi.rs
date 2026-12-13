@@ -6,7 +6,7 @@ use squeal_hooks::Harness::Pi;
 use squeal_json::{Value, array, object};
 
 // 105's registration is historical even after the verified baseline in empty_start.
-const HEADER: &str = "SQUEAL · registered at revision 0\nKnown failures: 0; 0 of 1 test file is current (run on the files as they are now), and `squeal status` counts the rest.";
+const HEADER: &str = "SQUEAL · registered at revision 0\nKnown failures: 0; all 1 test file is current (run on the files as they are now).";
 const PRIMER: &str = "Squeal runs this repository's checks in the background and tells you with your next tool call when one changes; a pass is silent. Read the squeal skill before you run or judge tests: it says what to do instead of a hand run, and with a failure you did not cause. `squeal checks` lists this repository's checks and when each runs; `squeal status` gives the current results.";
 const VOID: &str = "void";
 

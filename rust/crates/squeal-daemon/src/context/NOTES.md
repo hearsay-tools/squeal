@@ -114,7 +114,7 @@ requires a guarded cut (`tests/context_confirm.rs`).
   registrations. History skips the engine. Otherwise call `Owner::published`
   once, not refresh or discovery. `None` permits recorded speech; an error
   at any stage refuses the offer. A cut runs `Prepared::registration(tx,
-  pin, harness, display, Some(&i), max)` in `Cut::project`. Only a successful
+  pin, harness, display, Some(&i), Budget::Shell(prepare))` in `Cut::project`. Only a successful
   `seed.confirm` match can use the live form. The OpenCode wait policy,
   when requested, comes from the same projection or a separately checked
   acquisition without a cut. Kept and Pi handed paths do not collect.
@@ -133,9 +133,10 @@ requires a guarded cut (`tests/context_confirm.rs`).
   The lease checks server and consumer authority on offer. Vote on the
   original bundle, not newer results. A negative vote leaves debt. A later
   eligible repeat opens a new generation. No atomic filesystem snapshot.
-- Paid `max` includes the stored primer. `header::with_tail` currently
-  budgets within the shared message cap. The shell join must also reserve
-  actual harness, event and skill room before offering. Refuse incomplete
+- Paid registration uses `shell::registration_with_tail` (185) with the
+  original event, skill and stored primer. The display and shell must use
+  the same command. Only standalone rendering and explicit size tests
+  use `Budget::Shared` including primer. Refuse incomplete
   output, never clip and clear. No long-group or debtless Stop waiver.
 
 **D15 comparison.** See `research/wave-7-registration.md` (155). TS 0.1.811

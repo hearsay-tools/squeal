@@ -33,7 +33,16 @@ fn projection_requires_an_unchanged_turn_debt_seed_and_both_lines() {
             command: &"sq".into(),
             zone: &squeal_text::zone::UTC,
         };
-        let prepare = |max| crate::delivery::Prepared::registration(tx, &c, h, &display, None, max);
+        let prepare = |max| {
+            crate::delivery::Prepared::registration(
+                tx,
+                &c,
+                h,
+                &display,
+                None,
+                crate::delivery::Budget::Shared(max),
+            )
+        };
         assert!(prepare(1).is_err());
         let (_, guard) = prepare(header::MESSAGE_CAP)?;
         // Independent mutations of the same unpaid generation. Even equivalent

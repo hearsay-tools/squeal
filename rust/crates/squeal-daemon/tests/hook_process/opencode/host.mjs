@@ -8,7 +8,7 @@ const { squealPlugin } = await import(pathToFileURL(`${process.argv[1]}/opencode
 const { binding, cwd, home, scenario, primer, gates } = JSON.parse(readFileSync(0, "utf8"));
 const { connection, heldResponse, reply } = await import(pathToFileURL(gates));
 const header =
-  "SQUEAL · registered at revision 0\nKnown failures: 0; 0 of 1 test file is current (run on the files as they are now), and `squeal status` counts the rest.";
+  "SQUEAL · registered at revision 0\nKnown failures: 0; all 1 test file is current (run on the files as they are now).";
 const failure = `SQUEAL · 1 check changed (1 test) at revision 1
 Revision 1 (changed helper.mjs). No dependencies are installed in this worktree; failures that cannot find a package are expected until an install.
 

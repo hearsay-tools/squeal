@@ -82,7 +82,7 @@ pub fn registration(
         display,
         (code, lint),
         None,
-        header::MESSAGE_CAP,
+        Budget::Shared(header::MESSAGE_CAP),
     )
 }
 
@@ -126,6 +126,15 @@ impl context::Registration {
     }
 }
 
+pub(crate) enum Budget<'a> {
+    Shared(usize),
+    #[cfg_attr(
+        not(feature = "daemon-allocator"),
+        allow(dead_code, reason = "only shell drivers supply a host event")
+    )]
+    Shell(&'a squeal_hooks::Prepare),
+}
+
 impl context::Owed {
     fn present(
         &self,
@@ -134,14 +143,10 @@ impl context::Owed {
         display: &Display<'_>,
         (code, lint): (Option<J>, Option<J>),
         confirmed: Option<context::Confirmed<'_>>,
-        max: usize,
+        budget: Budget<'_>,
     ) -> Result<Prepared> {
         let seed = &self.seed;
-        let text = header::with_tail(harness, display.command, self.primer, |room| {
-            let max = max
-                .min(header::MESSAGE_CAP)
-                .checked_sub(header::MESSAGE_CAP - room)
-                .ok_or(Error::InvalidQuery)?;
+        let render = |max| {
             let (code, lint) = (code.as_ref(), lint.as_ref());
             let Some(confirmed) = confirmed else {
                 return seed.render_recorded_complete(display, code, lint, max);
@@ -157,7 +162,27 @@ impl context::Owed {
             }
             .render_complete(display, max)
             .map_err(invalid)
-        })?;
+        };
+        let text = match budget {
+            Budget::Shell(p) => {
+                if &p.command != display.command {
+                    return Err(Error::InvalidQuery);
+                }
+                squeal_hooks::shell::registration_with_tail(harness, p, self.primer, |room| {
+                    render(room).map_err(|_| header::RenderError::Incomplete)
+                })
+                .map_err(invalid)?
+            }
+            Budget::Shared(max) => {
+                header::with_tail(harness, display.command, self.primer, |room| {
+                    render(
+                        max.min(header::MESSAGE_CAP)
+                            .checked_sub(header::MESSAGE_CAP - room)
+                            .ok_or(Error::InvalidQuery)?,
+                    )
+                })?
+            }
+        };
         Ok(Prepared {
             text: Some(text),
             bundle: Bundle::new(pin)
@@ -210,14 +235,14 @@ pub(crate) struct Admission {
 #[cfg(feature = "daemon-allocator")]
 impl Prepared {
     /// Project inside Cut::project, or with no live inputs on a recorded read.
-    /// `max` includes the primer, in UTF-16 units.
+    /// Shell admission uses the actual event and stored primer, not host defaults.
     pub(crate) fn registration(
         tx: &Transaction<'_>,
         pin: &Pin,
         harness: Harness,
         display: &Display<'_>,
         inputs: Option<&crate::hook_view::Inputs<'_>>,
-        max: usize,
+        budget: Budget<'_>,
     ) -> Result<(Self, Admission)> {
         let owed = context::owed(tx, pin)?.ok_or(Error::QueryReturnedNoRows)?;
         let sides = lifecycle::lines(
@@ -229,7 +254,7 @@ impl Prepared {
             Some(i) => owed.seed.confirm(tx, pin, i)?,
             None => None,
         };
-        let prepared = owed.present(pin, harness, display, visible(&sides), confirmed, max)?;
+        let prepared = owed.present(pin, harness, display, visible(&sides), confirmed, budget)?;
         let saved = Admission {
             turn: pin.turn_stamp(tx)?,
             debt: owed.clear,

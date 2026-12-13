@@ -24,7 +24,7 @@ fn header(revision: i64, primer: bool) -> String {
         _ => unreachable!(),
     };
     let mut text = format!(
-        "SQUEAL · registered at revision {revision}\n{changes}Known failures: 0; 0 of 1 test file is current (run on the files as they are now), and `squeal status` counts the rest."
+        "SQUEAL · registered at revision {revision}\n{changes}Known failures: 0; all 1 test file is current (run on the files as they are now)."
     );
     if primer {
         text.push_str("\n\n");
