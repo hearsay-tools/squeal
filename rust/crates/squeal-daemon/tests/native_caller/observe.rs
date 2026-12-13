@@ -217,3 +217,6 @@ fn a_pinned_wait_can_bind_directly_to_an_engine_offer() {
         assert!(terminal.verdict(true, &f.cancelled).unwrap());
     });
 }
+
+#[path = "observe/first.rs"]
+mod first;

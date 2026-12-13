@@ -33,13 +33,30 @@ impl Expected {
         }
     }
 
+    pub(super) fn first_fast(op: &Operation, hook: &Hook) -> bool {
+        let Operation::Admit {
+            engine: None,
+            prior: Prior::Missing,
+        } = op
+        else {
+            return false;
+        };
+        let Action::Prepare(p) = &hook.action else {
+            return false;
+        };
+        // Missing active Stops are quiet except on Claude Code (H stop::enter).
+        hook.agent == "main"
+            && matches!(p.event, Event::Stop { active, guarded: false }
+            if !active || hook.harness == Harness::ClaudeCode)
+    }
+
     fn can_observe(&self) -> bool {
         let Operation::Admit {
             engine: None,
             prior: Prior::Expected(stamp),
         } = &self.op
         else {
-            return false;
+            return self.first_fast;
         };
         match self.family {
             Family::Slow => self.main,

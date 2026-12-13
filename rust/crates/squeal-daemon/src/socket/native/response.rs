@@ -45,6 +45,7 @@ pub(in crate::socket) struct Expected {
     main: bool,
     pin: Option<Generation>,
     family: Family,
+    first_fast: bool,
     suppressed_child: bool,
     private: bool,
 }
@@ -122,6 +123,7 @@ impl Expected {
             main: hook.agent == "main",
             pin,
             family,
+            first_fast: !private && Self::first_fast(op, hook),
             // Poll only carries identity. The caller must revalidate against
             // the original marked admission (including its generation).
             suppressed_child: hook.harness == Harness::Codex
@@ -220,6 +222,21 @@ impl Expected {
     }
 
     fn accepts(&self, route: &Route, reply: &HookReply) -> bool {
+        // A first Fast opens and decides together, without a receipt. Reapply
+        // this check to Observe replies with the original Prepare in into_poll.
+        if self.first_fast
+            && matches!(route, Route::History(_))
+            && !matches!(
+                reply,
+                HookReply::Answer {
+                    generation: Some(_),
+                    report: None,
+                    ..
+                }
+            )
+        {
+            return false;
+        }
         if matches!(reply, HookReply::Miss) {
             return true;
         }

@@ -30,7 +30,7 @@ fn terminal() -> H {
 }
 
 #[test]
-fn unbound_admission_requires_a_registered_inactive_observation() {
+fn registered_observation_requires_an_inactive_target_and_matching_family() {
     let fast = prepare(Event::Stop {
         active: true,
         guarded: false,
@@ -41,7 +41,6 @@ fn unbound_admission_requires_a_registered_inactive_observation() {
     let unbound = success(Route::Unbound, pending("ab"));
     for hook in [fast.clone(), wait.clone(), slow()] {
         assert!(unbound.encode(&expected, &hook).is_ok());
-        assert!(unbound.encode(&admit(Prior::Missing), &hook).is_err());
         assert!(
             success(Route::Unbound, terminal())
                 .encode(&expected, &hook)
@@ -125,5 +124,94 @@ fn observe_rotates_or_binds_but_never_returns_a_held_unbound_report() {
         assert!(!accepts(&poll, route.clone(), echo.clone()));
         assert!(!accepts(&poll, route.clone(), H::Miss));
         assert!(!accepts(&cancel, route, pending("cd")));
+    }
+}
+
+#[test]
+fn only_an_eligible_missing_main_fast_can_start_unbound() {
+    use squeal_hooks::stop::{self, Entry};
+    let unbound = success(Route::Unbound, pending("ab"));
+    let missing = admit(Prior::Missing);
+    let engine = Op::Admit {
+        engine: Some("ac".repeat(16)),
+        prior: Prior::Missing,
+    };
+    for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Antigravity] {
+        for active in [false, true] {
+            let event = Event::Stop {
+                active,
+                guarded: false,
+            };
+            let eligible = matches!(
+                stop::enter(harness, &event, false, 0, 123, 0.),
+                Entry::Fast(_)
+            );
+            let hook = Hook {
+                harness,
+                ..prepare(event)
+            };
+            assert_eq!(unbound.encode(&missing, &hook).is_ok(), eligible);
+            assert!(unbound.encode(&engine, &hook).is_err());
+            let child = Hook {
+                agent: "child".into(),
+                ..hook
+            };
+            assert!(unbound.encode(&missing, &child).is_err());
+        }
+    }
+    for hook in [
+        prompt(),
+        child(false),
+        child(true),
+        slow(),
+        prepare(Event::Wait { timeout_ms: 100 }),
+        Hook {
+            harness: Harness::Antigravity,
+            ..prepare(Event::Stop {
+                active: false,
+                guarded: true,
+            })
+        },
+    ] {
+        assert!(unbound.encode(&missing, &hook).is_err());
+    }
+}
+
+#[test]
+fn immediate_first_fast_requires_history_generation_without_a_report() {
+    let hook = prepare(Event::Stop {
+        active: true,
+        guarded: false,
+    });
+    let op = admit(Prior::Missing);
+    let check = |route, reply| success(route, reply).encode(&op, &hook).is_ok();
+    let peer = Route::History(history());
+    assert!(check(peer.clone(), terminal()));
+    for route in [
+        Route::Unbound,
+        Route::Private,
+        Route::Engine("ac".repeat(16)),
+    ] {
+        assert!(!check(route, terminal()));
+    }
+    for reply in [
+        pending("ab"),
+        H::Answer {
+            generation: None,
+            report: None,
+            answer: Answer::Silent,
+        },
+        H::Answer {
+            generation: Some(generation()),
+            report: Some(ReportId(format!("r{}", "cd".repeat(16)))),
+            answer: Answer::Context("held".into()),
+        },
+        H::Answer {
+            generation: Some(generation()),
+            report: None,
+            answer: Answer::Wake("wrong family".into()),
+        },
+    ] {
+        assert!(!check(peer.clone(), reply));
     }
 }
