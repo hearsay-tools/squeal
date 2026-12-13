@@ -1,6 +1,7 @@
 //! Runtime inputs. Keep missing, false and empty distinct. No raw stdin crosses the port.
 use super::{Harness, JsString};
 use squeal_json::{Value, parse};
+use squeal_text::js;
 
 /// The fields passed to shared decisions. Antigravity passes only session (and source
 /// at start); Codex SubagentStart passes only session and agent.
@@ -21,13 +22,20 @@ pub struct Input {
 }
 
 impl Input {
+    /// Reject unrepresentable identities before mutating retained roots. The
+    /// exchange reserves `main` for an absent agent, NUL separates root keys,
+    /// and LF separates consumer slots.
+    pub(super) fn routable(&self) -> bool {
+        let valid =
+            |id: &JsString| id.len_utf16() <= 1024 && !id.units().any(|u| matches!(u, 0 | 10));
+        valid(&self.session) && self.agent.as_ref().is_none_or(|a| a != "main" && valid(a))
+    }
+
     pub(super) fn root_key(&self) -> JsString {
-        let mut key = self.session.clone();
-        if let Some(agent) = &self.agent {
-            key.push_str("\0");
-            key.push_js(agent);
+        match &self.agent {
+            Some(agent) => js![self.session, "\0", agent],
+            None => self.session.clone(),
         }
-        key
     }
 }
 
@@ -63,8 +71,7 @@ pub(super) fn read(h: Harness, stdin: &str) -> Option<Parsed> {
     if agent.is_none()
         && let Some(path) = &transcript
     {
-        let mut suffix = session.clone();
-        suffix.push_str(".jsonl");
+        let suffix = js![session, ".jsonl"];
         if !path
             .units()
             .collect::<Vec<_>>()

@@ -5,7 +5,7 @@ mod input;
 mod output;
 mod roots;
 
-use crate::{Answer, Event, Harness, MAX_WAIT_MS};
+use crate::{Action, Answer, Event, Generation, Harness, Hook, MAX_WAIT_MS, Prepare, Process};
 pub use decision::{Decisions, Stop, Text, Tool};
 use entry::Entry;
 pub use input::Input;
@@ -17,6 +17,7 @@ pub const PRE_TOOL_DEADLINE_MS: u64 = 1500;
 pub const WRITE_BOUND_MS: u32 = 2000;
 
 pub struct Options {
+    pub harness: Harness,
     /// Already quoted for display. Never executed.
     pub command: JsString,
     pub skill: Option<JsString>,
@@ -28,19 +29,31 @@ pub struct Options {
 }
 
 impl Options {
-    pub fn new<'a>(command: JsString, env: impl Fn(&str) -> Option<&'a str>) -> Self {
-        let waiter_ms = env("SQUEAL_WAITER_TIMEOUT_MS")
+    pub fn new<'a>(
+        harness: Harness,
+        command: JsString,
+        env: impl Fn(&str) -> Option<&'a str>,
+    ) -> Self {
+        let claude = |key| {
+            if harness == Harness::ClaudeCode {
+                env(key)
+            } else {
+                None
+            }
+        };
+        let waiter_ms = claude("SQUEAL_WAITER_TIMEOUT_MS")
             .map(string_to_number)
             .filter(|n| n.fract() == 0. && *n > 0.)
             .map_or(MAX_WAIT_MS, |n| n as u32);
         Self {
+            harness,
             command,
             skill: None,
-            project_dir: env("CLAUDE_PROJECT_DIR")
+            project_dir: claude("CLAUDE_PROJECT_DIR")
                 .filter(|p| !p.is_empty())
                 .map(Into::into),
-            interactive: env("CLAUDE_CODE_SESSION_ATTENDED") == Some("1")
-                && env("CLAUDE_CODE_ENTRYPOINT") != Some("sdk-cli"),
+            interactive: claude("CLAUDE_CODE_SESSION_ATTENDED") == Some("1")
+                && claude("CLAUDE_CODE_ENTRYPOINT") != Some("sdk-cli"),
             debug: env("SQUEAL_HOOK_DEBUG") == Some("1"),
             waiter_ms,
             write_ms: WRITE_BOUND_MS,
@@ -57,6 +70,31 @@ pub struct Call<'a> {
     pub event: &'a Event,
     pub command: &'a JsString,
     pub skill: Option<&'a JsString>,
+}
+
+impl Call<'_> {
+    /// Supply the original entry time, not the time of this send. Validate via
+    /// Hook::encode before handing the request to the pinned transport.
+    pub fn prepare(
+        &self,
+        generation: Option<Generation>,
+        started_ms: i64,
+        process: Option<Process>,
+    ) -> Hook {
+        Hook {
+            harness: self.harness,
+            session: self.input.session.clone(),
+            agent: self.input.agent.clone().unwrap_or_else(|| "main".into()),
+            action: Action::Prepare(Box::new(Prepare {
+                generation,
+                started_ms,
+                process,
+                command: self.command.clone(),
+                skill: self.skill.cloned(),
+                event: self.event.clone(),
+            })),
+        }
+    }
 }
 
 /// Fixed diagnostic only. Never include event contents or transport tokens.
@@ -84,13 +122,17 @@ pub trait Port: Roots {
 }
 
 /// Dispatch an entry basename, not the event name in stdin. Returns the process exit code.
-pub fn run(h: Harness, name: &str, stdin: &str, options: &Options, port: &mut impl Port) -> u8 {
+pub fn run(name: &str, stdin: &str, options: &Options, port: &mut impl Port) -> u8 {
+    let h = options.harness;
     let Some(entry) = Entry::select(h, name) else {
         return 0;
     };
     let Some(mut p) = input::read(h, stdin) else {
         return 0;
     };
+    if !p.input.routable() {
+        return 0;
+    }
     let start = matches!(entry, Entry::Start | Entry::ChildStart);
     let project = options
         .project_dir

@@ -1,6 +1,7 @@
 //! Compact host JSON, not the socket envelope. Cut text before quoting, in UTF-16.
 use super::{Answer, Call, Entry, Event, Fault, Harness, JsString, Stream};
 use squeal_json::{array, object, to_string};
+use squeal_text::js;
 
 const LF: u16 = b'\n' as u16;
 const BREAK: [u16; 2] = [LF, LF];
@@ -39,11 +40,12 @@ fn cap(
         if !head.is_empty() {
             tail.extend(BREAK);
         }
-        tail.extend(
-            "Squeal's skill for this session, kept across plugin updates: `".encode_utf16(),
-        );
-        tail.extend(path.units());
-        tail.extend("`.".encode_utf16());
+        let line = js![
+            "Squeal's skill for this session, kept across plugin updates: `",
+            path,
+            "`."
+        ];
+        tail.extend(line.units());
     }
     if !primer.is_empty() {
         if !tail.is_empty() || !head.is_empty() {
@@ -55,12 +57,14 @@ fn cap(
         head.to_vec()
     } else {
         let who = if codex { "a Codex" } else { "an Antigravity" };
-        let mut cut: Vec<_> = format!("\nSQUEAL · cut to fit {who} hook; `")
-            .encode_utf16()
-            .collect();
-        cut.extend(command.units());
-        cut.extend(" status` has the rest.".encode_utf16());
-        let reserved = tail.len() + cut.len();
+        let cut = js![
+            "\nSQUEAL · cut to fit ",
+            who,
+            " hook; `",
+            command,
+            " status` has the rest."
+        ];
+        let reserved = tail.len() + cut.len_utf16();
         // Negative slice(0, room) counts from the end, even for long display commands.
         let room = limit
             .checked_sub(reserved)
@@ -72,7 +76,7 @@ fn cap(
             .filter(|n| *n > 0)
             .unwrap_or(start.len());
         let mut out = start[..line].to_vec();
-        out.extend(cut);
+        out.extend(cut.units());
         out
     };
     out.extend(tail);
@@ -113,7 +117,10 @@ pub(super) fn render(
             if c.harness == Antigravity {
                 object! {"decision"=>"deny", "reason"=>reason}
             } else {
-                object! {"hookSpecificOutput"=>object! {"hookEventName"=>"PreToolUse", "permissionDecision"=>"deny", "permissionDecisionReason"=>reason}}
+                object! {"hookSpecificOutput" => object! {
+                    "hookEventName" => "PreToolUse", "permissionDecision" => "deny",
+                    "permissionDecisionReason" => reason,
+                }}
             }
         }
         (

@@ -1,5 +1,5 @@
 use super::*;
-use squeal_hooks::Answer;
+use squeal_hooks::{Action, Answer, Event, Hook, Process};
 use squeal_json::{Object, array};
 
 fn field(o: &mut Object, key: &str, value: Option<impl Into<Value>>) {
@@ -169,13 +169,35 @@ impl Port for Fixture {
         Ok(())
     }
     fn decide(&mut self, c: &Call) -> (Result<Answer, Fault>, Option<()>) {
-        let answer = c.dispatch(self);
+        // Every admitted fixture event must cross the actual hook exchange unchanged.
+        let hook = c.prepare(None, 123, Some(Process::Pid(42)));
+        let decoded = Hook::decode(&hook.encode().unwrap()).unwrap();
+        assert!(decoded == hook);
+        let Action::Prepare(p) = decoded.action else {
+            panic!("expected prepare")
+        };
+        assert_eq!(decoded.session, c.input.session);
+        assert_eq!(
+            decoded.agent,
+            c.input.agent.clone().unwrap_or_else(|| "main".into())
+        );
+        if let Event::Start { source } | Event::SubagentStart { source } = &p.event {
+            assert_eq!(source, &c.input.source);
+        }
+        let answer = Call {
+            event: &p.event,
+            ..*c
+        }
+        .dispatch(self);
         (answer, self.receipt.contains(&"prepare").then_some(()))
     }
     fn elapsed_ms(&self) -> u64 {
-        0
+        self.elapsed
     }
     fn write(&mut self, stream: Stream, bytes: &[u8], bound_ms: Option<u32>) -> bool {
+        if self.held && self.write != "stall" {
+            assert_eq!(bound_ms, Some(2000));
+        }
         match stream {
             Stream::Out => {
                 self.stdout.extend(bytes);

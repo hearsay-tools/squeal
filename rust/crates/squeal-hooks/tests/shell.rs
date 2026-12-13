@@ -37,6 +37,7 @@ struct Fixture {
     roots: BTreeMap<JsString, Location>,
     reply: Option<Value>,
     held: bool,
+    elapsed: u64,
     write: String,
     calls: Vec<Value>,
     receipt: Vec<&'static str>,
@@ -99,9 +100,11 @@ fn replay() {
                     .insert(key.clone(), location(root.as_str().unwrap()));
             }
         }
-        let mut options = Options::new(row["command"].as_js_str().unwrap().clone(), |key| {
-            row["env"][key].as_str()
-        });
+        let mut options = Options::new(
+            harness,
+            row["command"].as_js_str().unwrap().clone(),
+            |key| row["env"][key].as_str(),
+        );
         options.skill = row["skill"].as_js_str().cloned();
         if let Some(ms) = row["waiterTimeoutMs"].as_i64() {
             options.waiter_ms = ms.try_into().unwrap();
@@ -109,13 +112,7 @@ fn replay() {
         if f.write == "stall" {
             options.write_ms = 1;
         }
-        let exit = run(
-            harness,
-            entry,
-            row["stdin"].as_str().unwrap(),
-            &options,
-            &mut f,
-        );
+        let exit = run(entry, row["stdin"].as_str().unwrap(), &options, &mut f);
         assert_eq!(Value::from(f.calls), row["calls"], "{name} calls");
         assert_eq!(
             f.stdout,
@@ -132,3 +129,6 @@ fn replay() {
     }
     assert_eq!(entries.len(), 23);
 }
+
+#[path = "shell/controls.rs"]
+mod controls;
