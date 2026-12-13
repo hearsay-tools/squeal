@@ -1,3 +1,6 @@
+mod progress;
+pub use progress::*;
+
 use super::{Daemon, Hold, Pending, Required, View, pending};
 use crate::{Harness, MAX_WAIT_MS};
 use std::collections::HashSet;
@@ -11,6 +14,9 @@ const POLL_MS: u32 = 250;
 /// One waiting entry. Does not retain evidence, an engine handle or a delivery reservation.
 #[derive(Clone)]
 pub struct Slow {
+    harness: Harness,
+    last_ms: u64,
+    unbound: bool,
     started: u64,
     turn: u64,
     handoff: Option<u64>,
@@ -49,6 +55,9 @@ impl Slow {
     ) -> Option<Self> {
         harness.traits().waiting_stop?;
         required.enabled().then(|| Self {
+            harness,
+            last_ms: started,
+            unbound: true,
             started,
             turn,
             handoff: None,
@@ -82,9 +91,36 @@ impl Slow {
         view: &View<'_>,
         required: &Required<'a>,
     ) -> SlowAction<'a> {
+        if now < self.last_ms {
+            self.done = true;
+            return SlowAction::Silent;
+        }
+        self.last_ms = now;
+        self.unbound &= !view.endpoint;
         let action = self.step(now, view, required);
         self.done = matches!(action, SlowAction::Silent | SlowAction::TakeTurn(_));
         action
+    }
+
+    /// Capture the durable handoff identity alongside the first observation of this stamp.
+    pub fn accepted_handoff(&self) -> Option<u64> {
+        self.handoff
+    }
+
+    fn accepts(&self, stamp: u64, now: u64) -> bool {
+        let since = self.started.saturating_sub(SLACK_MS);
+        let by = self.started.saturating_add(HANDOFF_MS);
+        (since..=by.min(now)).contains(&stamp)
+    }
+
+    fn group_deadline(&self, start: u64) -> u64 {
+        let by = start
+            .saturating_add(self.wait_ms.ceil() as u64)
+            .min(self.deadline());
+        match self.down_since {
+            Some(since) => by.min(since.saturating_add(DOWN_MS)),
+            None => by,
+        }
     }
 
     fn step<'a>(&mut self, now: u64, view: &View<'_>, required: &Required<'a>) -> SlowAction<'a> {
@@ -101,10 +137,9 @@ impl Slow {
             }
         } else {
             let by = self.started.saturating_add(HANDOFF_MS);
-            let since = self.started.saturating_sub(SLACK_MS);
             let stamp = view
                 .handoff_ms
-                .filter(|at| view.idle && (since..=by.min(now)).contains(at));
+                .filter(|at| view.idle && self.accepts(*at, now));
             let Some(at) = stamp else {
                 return if now < by {
                     SlowAction::Pending(pending(now, by, POLL_MS))
@@ -124,15 +159,12 @@ impl Slow {
         }
         // Handoff and Git precede the group budget. Never reset it, including on a rekey.
         let start = *self.waiting_since.get_or_insert(now);
-        let mut by = start
-            .saturating_add(self.wait_ms.ceil() as u64)
-            .min(self.deadline());
         if view.daemon == Daemon::Down {
-            let since = *self.down_since.get_or_insert(now);
-            by = by.min(since.saturating_add(DOWN_MS));
+            self.down_since.get_or_insert(now);
         } else {
             self.down_since = None;
         }
+        let by = self.group_deadline(start);
         if view.daemon != Daemon::StoppedByRequest && now < by && required.open() {
             let request_by = start
                 .saturating_add(self.wait_ms as u64)
