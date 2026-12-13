@@ -14,73 +14,22 @@ const good = {
   flags: [flag],
 };
 
-function errorsOf(value: unknown): readonly string[] {
-  const result = parseCatalog(typeof value === "string" ? value : JSON.stringify(value));
-  return "errors" in result ? result.errors : [];
-}
-
-describe("parseCatalog", () => {
-  it("takes a well-formed catalog", () => {
-    expect(
-      errorsOf([good, { ...good, name: "--help", example: "squeal --help", flags: [] }]),
-    ).toEqual([]);
+describe("command entries use the renderer's strict reader", () => {
+  it("accepts a subcommand, flags and inline code", () => {
+    expect(parseCatalog(JSON.stringify([good]))).toEqual([good]);
   });
 
   it.each([
-    ["text that is not JSON", "[", /not valid JSON/],
-    ["an object", { commands: [good] }, /must be a non-empty JSON array/],
-    ["an empty array", [], /must be a non-empty JSON array/],
-    ["a repeated command", [good, good], /repeats command "ci proof"/],
-    [
-      "a name with the squeal prefix",
-      [{ ...good, name: "squeal status" }],
-      /"name" must be a command path/,
-    ],
-    ["a name in backticks", [{ ...good, name: "`status`" }], /"name" must be a command path/],
-    ["an unknown key", [{ ...good, hidden: true }], /unknown key "hidden"/],
-    [
-      "a missing key",
-      [{ name: "ps", description: "x", example: "squeal ps" }],
-      /missing key "flags"/,
-    ],
-    [
-      "a description on two lines",
-      [{ ...good, description: "a\nb" }],
-      /"description" is not one line/,
-    ],
-    ["an empty description", [{ ...good, description: "" }], /"description" is empty/],
-    ["a table", [{ ...good, description: "a | b" }], /holds a table/],
-    ["a link", [{ ...good, description: "see [docs](x)" }], /holds a link/],
-    ["a bare URL", [{ ...good, description: "see https://example.com" }], /holds a link/],
-    ["HTML", [{ ...good, description: "a <b>bold</b> claim" }], /holds HTML/],
-    ["a heading", [{ ...good, description: "## Usage" }], /starts like a heading/],
-    ["an unclosed backtick", [{ ...good, description: "a `b" }], /unclosed backtick/],
-    [
-      "an example without the CLI name",
-      [{ ...good, example: "ci proof" }],
-      /"example" must start with "squeal "/,
-    ],
-    [
-      "an example in backticks",
-      [{ ...good, example: "`squeal ps`" }],
-      /"example" must be plain text/,
-    ],
-    ["a repeated flag", [{ ...good, flags: [flag, flag] }], /repeats flag "--json"/],
-    [
-      "a flag without dashes",
-      [{ ...good, flags: [{ ...flag, name: "json" }] }],
-      /"name" must be a flag/,
-    ],
-    [
-      "a flag with its value",
-      [{ ...good, flags: [{ ...flag, name: "--out <dir>" }] }],
-      /"name" must be a flag/,
-    ],
-    ["a flag that is not an object", [{ ...good, flags: ["--json"] }], /must be an object/],
-    ["flags that are not an array", [{ ...good, flags: {} }], /"flags" must be an array/],
-  ])("refuses %s", (_name, value, error) => {
-    const errors = errorsOf(value);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatch(error);
+    ["a name with the squeal prefix", { name: "squeal status" }],
+    ["a malformed path", { name: "ci  proof" }],
+    ["a repeated flag", { flags: [flag, flag] }],
+    ["a flag with its value", { flags: [{ ...flag, name: "--out <dir>" }] }],
+    ["a flag that is not an object", { flags: ["--json"] }],
+    ["a missing flag description", { flags: [{ name: "--json" }] }],
+    ["a bare URL", { description: "see https://example.com" }],
+  ])("rejects %s and names the source", (_, edit) => {
+    expect(() => parseCatalog(JSON.stringify([{ ...good, ...edit }]))).toThrow(
+      "reference/commands.json",
+    );
   });
 });

@@ -1,9 +1,9 @@
 # Squeal's reference
 
-The source of Squeal's command and settings catalog (spec 005 D6, `docs/specifications/005-agent-adoption/tasks/wave-48.md`). One text, rendered from these files, is in three places:
+The source of Squeal's command and settings catalog (spec 005 D6, `docs/specifications/005-agent-adoption/tasks/wave-48.md`). One catalog feeds:
 
 - `references/catalog.md` in each live skill: `plugins/claude-code`, `plugins/codex-runtime`, `plugins/antigravity` and `plugins/pi`, under `skills/squeal/`. Step 1 of each `SKILL.md` points at it.
-- `https://squeal.hearsay.tools/reference.md` on the site, the same bytes.
+- The website’s Commands and flags and Configuration pages, and `https://squeal.hearsay.tools/reference.md` with the same bytes as the skill.
 
 ## The files
 
@@ -32,18 +32,28 @@ The renderer (`scripts/reference-render.ts`) keeps source order and puts no vers
 
 ## The site
 
-The site takes the catalog of a released tag, not of `main`. In `hearsay-tools/web`, with a checkout of that tag:
+When the catalog changes, sync the **reviewed release commit** (or its exact tag), not a moving branch. This is a separate publishing step: candidate CI has no write access to the site. From `hearsay-tools/web`:
 
 ```sh
 node scripts/sync-squeal-reference.mjs <path-to-squeal-checkout>
 ```
 
-It copies `plugins/claude-code/skills/squeal/references/catalog.md` unchanged; the site serves those bytes as `reference.md`.
+The script reads committed `HEAD` in the Squeal checkout and splits `plugins/claude-code/skills/squeal/references/catalog.md` across two generated Markdown pages. Run the web checks, including `pnpm run build`. The raw route reassembles and checks the catalog digest. Before deploying, run this from the Squeal checkout:
+
+```sh
+SQUEAL_DOCS_CONTRACT=/absolute/path/to/web/apps/squeal/dist/docs-contract.json \
+SQUEAL_PUBLISHED_REFERENCE=/absolute/path/to/web/apps/squeal/dist/reference.md \
+  pnpm exec vitest run test/docs/docs-drift.test.ts test/docs/render-published.test.ts
+```
+
+Commit both pages together in web. Verify the deployment from web main. If the catalog is unchanged, its documented baseline can stay on the earlier release.
 
 After each Squeal release, `.github/workflows/docs-drift.yml` fetches `https://squeal.hearsay.tools/reference.md` and `test/docs/render-published.test.ts` compares it byte for byte with the released tree's catalog, beside the existing `docs-contract.json` comparison. A red run asks for a site sync, not a new release.
 
 ## Limits
 
 - The catalog says what each command, flag and setting is for. It does not replace `squeal <command> --help` of the installed version, the skill's other references, or the guides.
-- The coverage checks find names that are missing or stale. Whether a description, default or example is right is a reviewer's reading.
+- The CLI check reads the current TypeScript registration, dispatch, help and literal parser patterns. Classify exceptions with reasons in `test/docs/cli-classes.ts`. A new parsing idiom, computed flag or a replacement dispatcher (including a Rust port) needs a corresponding discovery check.
+- The settings checks use real loader shapes, representative entries and validator probes. New provider forms, conditional branches or keys never read by name may need new probes. See `docs/specifications/005-agent-adoption/tasks/005-168/notes.md` and `005-169/notes.md`.
+- Check fixed defaults against loaders where observable. Review prose defaults, prerequisites, examples and consent by hand. Examples are not executed. The tests do not prove an agent follows the guidance.
 - The published comparison runs after a release, so a site out of step is found after the release, not before it.

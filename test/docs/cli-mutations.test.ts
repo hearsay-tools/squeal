@@ -12,9 +12,7 @@ import { catalogText, cliFiles, helpTexts } from "./cli-sources.js";
 
 const FILES = cliFiles();
 const HELPS = helpTexts(FILES);
-const parsed = parseCatalog(catalogText());
-if ("errors" in parsed) throw new Error(parsed.errors.join("\n"));
-const CATALOG = parsed.catalog;
+const CATALOG = parseCatalog(catalogText());
 
 function edited(path: string, edit: (text: string) => string): Map<string, SourceFile> {
   const files = new Map(FILES);

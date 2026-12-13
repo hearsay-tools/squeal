@@ -10,7 +10,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { parseReferenceFile, REFERENCE_FILES } from "../../scripts/reference-format.js";
+import {
+  parseReferenceFile,
+  REFERENCE_FILES,
+  type Setting as SettingEntry,
+} from "../../scripts/reference-format.js";
 import * as configFile from "../../src/core/daemon/config-file.js";
 import { loadPolicy, POLICY_FILE } from "../../src/core/daemon/policy.js";
 import { loadUserConfig, userConfigPath } from "../../src/core/daemon/user-config.js";

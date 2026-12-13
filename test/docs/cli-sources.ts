@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { main } from "../../src/cli/main.js";
+import { CATALOG_FILE } from "./cli-catalog.js";
 import { DISPATCHERS } from "./cli-classes.js";
 import { registeredCommands, type SourceFile, valueImports } from "./cli-discovery.js";
 
@@ -49,5 +50,5 @@ export function helpTexts(files: ReadonlyMap<string, SourceFile>): string[] {
 }
 
 export function catalogText(): string {
-  return readFileSync(join(ROOT, "reference/commands.json"), "utf8");
+  return readFileSync(join(ROOT, CATALOG_FILE), "utf8");
 }

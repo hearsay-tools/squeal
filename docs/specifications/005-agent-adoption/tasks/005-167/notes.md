@@ -8,7 +8,7 @@ Row 005-167, wave 48 (`tasks/wave-48.md`), spec 005 D6 as amended 2026-12-13.
 - `test/docs/cli-reference.test.ts`: the catalog against the CLI, offline. A failure line names the file to edit: `reference/commands.json` or `test/docs/cli-classes.ts`.
 - `test/docs/cli-mutations.test.ts`: one in-memory mutation per kind of drift, plus discovery that fails closed.
 - `test/docs/cli-catalog.test.ts`: the strict reader's negative cases.
-- Helpers: `cli-discovery.ts` (reads source and help), `cli-compare.ts` and `cli-compare-flags.ts` (comparison), `cli-classes.ts` (classification), `cli-catalog.ts` (schema), `cli-sources.ts` (real inputs).
+- Helpers: `cli-discovery.ts` (reads source and help), `cli-compare.ts` and `cli-compare-flags.ts` (comparison), `cli-classes.ts` (classification), `cli-catalog.ts` (shared schema via `scripts/reference-format.ts`), `cli-sources.ts` (real inputs).
 
 Nothing runs a command. The test calls `main` only with `--help`, which `main` answers before it dispatches.
 
@@ -39,7 +39,6 @@ Nothing runs a command. The test calls `main` only with `--help`, which `main` a
 - Internal: `daemon`, `runner-host`, `store-process`, `remote-tunnel`, `codex-runtime ensure|update|status`, `ci endpoints-child`, each with the flags its parser takes. 005-165's `PRIVATE_COMMANDS` listed `codex-runtime` as private as well.
 - Hidden aliases: `reach` (impact), `remote` (pools), `help` and `-h` (`--help`), `-v` (`--version`).
 - Foreign flags, per file: git, ssh, ps, curl and node flags Squeal passes on; tsc and bundler flags `setup` reads from scripts; `vitest list --filesOnly --json`; `install.sh --pi|--opencode|--antigravity`; flags one command passes to another (`warmup` passes `--all --wait` to run, `setup` passes `--trust` to init); and `status --at --timeout`, which the parser names only to refuse it.
-- Node's own test flag is written `` `--${"test"}` `` so `test/version-sensitive.test.ts` does not read the file as a node:test caller.
 
 ## Parser flags the main help does not print
 

@@ -14,7 +14,7 @@
   {
     "name": "status",
     "description": "The current validation state of this worktree, read from the store with no daemon needed: the verdict, known failures and outstanding work. With paths, the verdict of the test files they select (a test file, a folder's test files, or the test files whose closure reads a file): exit 0, 1 on known failures, 3 without a verdict. Reads only, except that `--check` with `--wait` and `--at` with `--run` run tests.",
-    "example": "squeal status --wait 60000 src/app.ts",
+    "example": "squeal status --json src/app.ts",
     "flags": [
       {
         "name": "--full",
@@ -30,7 +30,7 @@
       },
       {
         "name": "--wait",
-        "description": "`--wait <ms>`: waits up to that long until nothing is pending at the current revision or a check changed (with paths: for the selected test files), then prints status and why it returned. With `--at --run`, the time to wait (default 100000; bare: until done); with `--at` alone, joins what is queued and starts nothing."
+        "description": "In a hooked session, changes arrive at the next tool call. Use `--wait <ms>` when blocked: waits up to that long until nothing is pending at the current revision or a check changed (with paths: for the selected test files), then prints status and why it returned. With `--at --run`, the time to wait (default 100000; bare: until done); with `--at` alone, joins what is queued and starts nothing."
       },
       {
         "name": "--check",
@@ -293,7 +293,7 @@
   },
   {
     "name": "setup",
-    "description": "Sets this repository up or upgrades its setup: harnesses, runners, instruction files and their Squeal block, gate lines, slow groups and their inputs, then warms up and shows the diff. Asks one question per open choice on a terminal. Writes files in the repository; `--plan` and `--check` write nothing. Exit 1 outside a git worktree, 2 on a usage error.",
+    "description": "Sets this repository up or upgrades its setup: harnesses, runners, instruction files and their Squeal block, gate lines, slow groups and their inputs, then warms up and shows the diff. Asks one question per open choice on a terminal. Writes files in the repository; `--plan` and `--check` do not apply changes, but discovery can run project tools. Exit 1 outside a git worktree, 2 on a usage error.",
     "example": "squeal setup --plan",
     "flags": [
       {
@@ -310,7 +310,7 @@
       },
       {
         "name": "--yes",
-        "description": "Takes the default answer to every open choice instead of asking."
+        "description": "Accepts defaults without asking, including Codex hook trust when prompted. Pass `--no-trust` unless the user explicitly approved trust."
       },
       {
         "name": "--harness",
@@ -363,7 +363,7 @@
   {
     "name": "start",
     "description": "Starts this worktree's daemon if none runs (or that of the worktree at the given root), clears the mark `stop --until-start` left, ends every hold of it but a running remote `squeal exec`, and prints status.",
-    "example": "squeal start",
+    "example": "squeal start --help",
     "flags": []
   },
   {
@@ -389,7 +389,7 @@
       },
       {
         "name": "--wait",
-        "description": "`--wait [<ms>]`: waits for the results, up to that long when given, then reports as `squeal status --wait` does; with `--slow`, `<ms>` is required."
+        "description": "`--wait [<ms>]`: waits for the results, up to that long when given, then reports status and why it returned; with `--slow`, `<ms>` is required."
       },
       {
         "name": "--base",
@@ -649,7 +649,7 @@
   {
     "name": "stop",
     "description": "Stops this worktree's daemon (or that of the worktree at the given root); a hook starts one again at the next edit. Plain `stop` never stops commit daemons.",
-    "example": "squeal stop",
+    "example": "squeal stop --help",
     "flags": [
       {
         "name": "--until-start",
@@ -702,7 +702,7 @@
   },
   {
     "name": "pools prune",
-    "description": "Releases every tracked remote machine whose worktree is gone, so a cloud machine stops costing. Releases remote machines.",
+    "description": "Releases every tracked remote machine whose worktree is gone, so a cloud machine stops costing.",
     "example": "squeal pools prune --dry-run",
     "flags": [
       {
