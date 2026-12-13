@@ -3,7 +3,7 @@ use squeal_engine::outcomes::Outcome::*;
 
 #[test]
 fn compact_keeps_implicit_pass_and_later_birth_is_not_pass() {
-    let (_tmp, scratch) = fixture();
+    let (_tmp, scratch, _guard) = fixture();
     let writers = Writers::open(&scratch).unwrap();
     write(&writers, |tx| {
         for (i, s) in ["pass", "unknown", "skip", "fail"].iter().enumerate() {
@@ -32,7 +32,7 @@ fn compact_keeps_implicit_pass_and_later_birth_is_not_pass() {
 
 #[test]
 fn reverse_votes_record_only_the_shown_view_and_keep_peer_changes() {
-    let (_tmp, scratch) = fixture();
+    let (_tmp, scratch, _guard) = fixture();
     let writers = Writers::open(&scratch).unwrap();
     let (a, b) = write(&writers, |tx| {
         state(tx, 1, "pass")?;
@@ -64,6 +64,74 @@ fn reverse_votes_record_only_the_shown_view_and_keep_peer_changes() {
             assert_eq!(c.read(tx, Slot::RegistrationOwed)?.primer(), None);
             assert_eq!(c.view(tx)?.told(1).unwrap().outcome, Fail);
         }
+        Ok(())
+    });
+    writers.close().unwrap();
+}
+
+#[test]
+fn abandoned_failure_does_not_consume_recovery_or_later_birth() {
+    let (_tmp, scratch, _guard) = fixture();
+    let writers = Writers::open(&scratch).unwrap();
+    let c = write(&writers, |tx| {
+        let c = open(tx, &main_key(), &start("startup"), &facts(10))?.consumer;
+        state(tx, 1, "pass")?;
+        let v = c.view(tx)?;
+        state(tx, 2, "fail")?;
+        let pass = Entry {
+            outcome: Pass,
+            fingerprint: None,
+            told_at: 11,
+        };
+        assert!(v.commit_complete(tx, &[(1, Some(pass))], &[], 11)?);
+        assert!(c.view(tx)?.stored().is_empty());
+        assert_eq!(c.view(tx)?.told(2), None);
+        state(tx, 1, "fail")?;
+        let abandoned = c.view(tx)?;
+        assert_eq!(abandoned.told(1).unwrap().outcome, Pass);
+        Ok(c)
+    });
+    write(&writers, move |tx| {
+        state(tx, 1, "pass")?;
+        assert_eq!(c.view(tx)?.told(1).unwrap().outcome, Pass);
+        let held = c.view(tx)?;
+        let replacement = open(tx, &main_key(), &start("resume"), &facts(10))?.consumer;
+        assert!(!held.commit(tx, &[(2, None)], &[])?);
+        assert_eq!(replacement.view(tx)?.told(2).unwrap().outcome, Fail);
+        Ok(())
+    });
+    writers.close().unwrap();
+}
+
+#[test]
+fn vote_with_a_stale_mark_or_slot_makes_no_partial_change() {
+    let (_tmp, scratch, _guard) = fixture();
+    let writers = Writers::open(&scratch).unwrap();
+    write(&writers, |tx| {
+        let c = open(tx, &main_key(), &start("startup"), &facts(10))?.consumer;
+        state(tx, 1, "pass")?;
+        let old = c.view(tx)?;
+        let clear = c.read(tx, Slot::RegistrationOwed)?.clear();
+        let pass = Entry {
+            outcome: Pass,
+            fingerprint: None,
+            told_at: 11,
+        };
+        assert!(
+            c.view(tx)?
+                .commit_complete(tx, &[(1, Some(pass))], &[], 11)?
+        );
+        assert!(!old.commit(tx, &[], std::slice::from_ref(&clear))?);
+        assert_eq!(c.read(tx, Slot::RegistrationOwed)?.primer(), Some(true));
+        let v = c.view(tx)?;
+        assert!(apply(tx, std::slice::from_ref(&clear))?);
+        let fail = Entry {
+            outcome: Fail,
+            fingerprint: Some("F".into()),
+            told_at: 12,
+        };
+        assert!(!v.commit(tx, &[(1, Some(fail))], &[clear])?);
+        assert!(c.view(tx)?.stored().is_empty());
         Ok(())
     });
     writers.close().unwrap();

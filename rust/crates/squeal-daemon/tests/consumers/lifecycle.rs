@@ -10,12 +10,16 @@ fn raw(tx: &Transaction<'_>, name: &str) -> Result<String> {
     )
 }
 fn rev(tx: &Transaction<'_>, n: i64) -> Result<()> {
-    tx.execute("INSERT INTO revisions(worktree_id,number,created_at,dirty,trigger,changes) VALUES('root',?,1,1,'watch','[]')",[n])?;
+    tx.execute(
+        "INSERT INTO revisions(worktree_id,number,created_at,dirty,trigger,changes)
+         VALUES('root',?,1,1,'watch','[]')",
+        [n],
+    )?;
     Ok(())
 }
 #[test]
 fn parked_session_keeps_keys_head_edits_and_gap_not_away_scan() {
-    let (_tmp, scratch) = fixture();
+    let (_tmp, scratch, _guard) = fixture();
     let writers = Writers::open(&scratch).unwrap();
     write(&writers, |tx| {
         rev(tx, 1)?;
@@ -89,8 +93,8 @@ fn parked_session_keeps_keys_head_edits_and_gap_not_away_scan() {
 }
 
 #[test]
-fn session_scope_and_held_patches_survive_writer_restart() {
-    let (_tmp, scratch) = fixture();
+fn session_scope_and_owed_primer_survive_writer_restart() {
+    let (_tmp, scratch, _guard) = fixture();
     assert!(!has_store(&scratch).unwrap());
     let writers = Writers::open(&scratch).unwrap();
     let c = write(&writers, |tx| {
@@ -107,6 +111,12 @@ fn session_scope_and_held_patches_survive_writer_restart() {
     });
     writers.close().unwrap();
     assert!(has_store(&scratch).unwrap());
+    squeal_daemon::writer::snapshot(&scratch, StoreKind::Main, |tx| {
+        assert_eq!(main_key().registration(tx)?, Some(1.into()));
+        assert_eq!(c.read(tx, Slot::RegistrationOwed)?.primer(), Some(false));
+        Ok(())
+    })
+    .unwrap();
     let writers = Writers::open(&scratch).unwrap();
     write(&writers, move |tx| {
         let child = Key::new("linked", "session", "child")?;
@@ -141,7 +151,7 @@ fn session_scope_and_held_patches_survive_writer_restart() {
 
 #[test]
 fn stop_wait_and_test_denial_are_conditional_and_compaction_keeps_them() {
-    let (_tmp, scratch) = fixture();
+    let (_tmp, scratch, _guard) = fixture();
     let writers = Writers::open(&scratch).unwrap();
     write(&writers, |tx| {
         let c = open(tx, &main_key(), &start("startup"), &facts(10))?.consumer;
@@ -158,6 +168,82 @@ fn stop_wait_and_test_denial_are_conditional_and_compaction_keeps_them() {
         let d = open(tx, &main_key(), &start("resume"), &facts(10))?.consumer;
         assert!(d.read(tx, Slot::StopWait)?.stored().is_none());
         assert!(d.read(tx, Slot::TestCommandDenied)?.stored().is_none());
+        Ok(())
+    });
+    writers.close().unwrap();
+}
+
+#[test]
+fn stopped_owner_can_end_from_the_linked_tree_without_reseeding_or_losing_peer() {
+    use squeal_keys::files::worktree_id;
+    let (tmp, scratch, guard) = fixture();
+    let root = tmp.path().canonicalize().unwrap();
+    git(
+        &root,
+        &[
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "first",
+        ],
+    );
+    let linked = root.join("linked");
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            linked.to_str().unwrap(),
+        ],
+    );
+    scratch.validate_root(&linked).unwrap();
+    let r = worktree_id(root.to_str().unwrap());
+    let t = worktree_id(linked.to_str().unwrap());
+    let main = Key::new(&r, "session", "main").unwrap();
+    let child = Key::new(&t, "session", "child").unwrap();
+    let peer = Key::new(&r, "other", "main").unwrap();
+    let writers = Writers::open(&scratch).unwrap();
+    let pins = write(&writers, move |tx| {
+        let register = |k: &Key| open(tx, k, &start("startup"), &facts(10)).map(|o| o.consumer);
+        Ok([register(&main)?, register(&child)?, register(&peer)?])
+    });
+    writers.close().unwrap();
+    drop(guard);
+    let scratch = Scratch::open(&linked).unwrap();
+    let _next = ServerGuard::acquire(&scratch).unwrap();
+    let writers = Writers::open(&scratch).unwrap();
+    write(&writers, move |tx| {
+        let target = Key::new(&t, "session", "main")?;
+        let ended = end_session(tx, &target, None, 11)?.unwrap();
+        assert_eq!(ended.len(), 2);
+        assert!(!pins[0].current(tx)? && !pins[1].current(tx)? && pins[2].current(tx)?);
+        Ok(())
+    });
+    writers.close().unwrap();
+}
+
+#[test]
+fn live_reregistration_keeps_first_keys_despite_unnumbered_key_change() {
+    let (_tmp, scratch, _guard) = fixture();
+    let writers = Writers::open(&scratch).unwrap();
+    write(&writers, |tx| {
+        tx.execute(
+            "INSERT INTO test_file_keys VALUES('root','app','x','K',1,NULL)",
+            [],
+        )?;
+        let c = open(tx, &main_key(), &start("startup"), &facts(1))?.consumer;
+        tx.execute("UPDATE test_file_keys SET key='K2'", [])?;
+        let p = open(tx, &peer(), &start("startup"), &facts(2))?.consumer;
+        let d = open(tx, &main_key(), &start("resume"), &facts(2))?.consumer;
+        assert!(!c.current(tx)?);
+        assert_eq!(d.keys(tx)?["app\0x"], "K");
+        assert_eq!(p.keys(tx)?["app\0x"], "K2");
         Ok(())
     });
     writers.close().unwrap();

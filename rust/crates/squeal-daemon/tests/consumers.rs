@@ -1,29 +1,38 @@
 use rusqlite::{Result, Transaction};
 use squeal_daemon::consumers::*;
+use squeal_daemon::launch::ServerGuard;
 use squeal_daemon::scratch::Scratch;
 use squeal_daemon::writer::{Completion, Job, Priority, Writers};
 use squeal_hooks::Origin;
 use squeal_store::StoreKind;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-fn fixture() -> (tempfile::TempDir, Scratch) {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
-    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+fn git(root: &Path, args: &[&str]) {
     assert!(
         Command::new("sh")
-            .args(["-c", "umask 077; exec git init -q"])
-            .current_dir(&root)
+            .args(["-c", "umask 077; exec git \"$@\"", "git"])
+            .args(args)
+            .current_dir(root)
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
             .status()
             .unwrap()
             .success()
     );
-    (tmp, Scratch::initialize(&root).unwrap())
+}
+
+fn fixture() -> (tempfile::TempDir, Scratch, ServerGuard) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    git(&root, &["init", "-q"]);
+    let scratch = Scratch::initialize(&root).unwrap();
+    let guard = ServerGuard::acquire(&scratch).unwrap();
+    (tmp, scratch, guard)
 }
 
 fn write<T: Send + 'static>(
@@ -41,7 +50,7 @@ fn write<T: Send + 'static>(
             }
             None => {
                 assert!(start.elapsed() < Duration::from_secs(5));
-                std::thread::yield_now();
+                std::thread::sleep(Duration::from_millis(1));
             }
         }
     }
@@ -53,7 +62,7 @@ fn main_key() -> Key {
 
 #[test]
 fn same_ms_replacement_fences_owed_clear() {
-    let (_tmp, scratch) = fixture();
+    let (_tmp, scratch, _guard) = fixture();
     let writers = Writers::open(&scratch).unwrap();
     let register = |tx: &Transaction<'_>| {
         let opened = open(
@@ -79,8 +88,6 @@ fn same_ms_replacement_fences_owed_clear() {
     writers.close().unwrap();
 }
 
-#[path = "consumers/view.rs"]
-mod view;
 fn start(source: &str) -> Origin {
     Origin::Start {
         source: Some(source.into()),
@@ -93,10 +100,29 @@ fn peer() -> Key {
     Key::new("root", "other", "main").unwrap()
 }
 fn state(tx: &Transaction<'_>, id: i64, outcome: &str) -> Result<()> {
-    tx.execute("INSERT OR IGNORE INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(?1,'test','app','x',?1,0,1)",[id])?;
-    tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity,fingerprint) VALUES('root',?1,?2,'current',CASE WHEN ?2='fail' THEN 'F' END) ON CONFLICT(worktree_id,check_id) DO UPDATE SET outcome=excluded.outcome,fingerprint=excluded.fingerprint", rusqlite::params![id,outcome])?;
+    tx.execute(
+        "INSERT OR IGNORE INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
+         VALUES(?1,'test','app','x',?1,0,1)",
+        [id],
+    )?;
+    tx.execute(
+        "INSERT INTO known_states(worktree_id,check_id,outcome,validity,fingerprint)
+         VALUES('root',?1,?2,'current',CASE WHEN ?2='fail' THEN 'F' END)
+         ON CONFLICT(worktree_id,check_id) DO UPDATE SET
+         outcome=excluded.outcome,fingerprint=excluded.fingerprint",
+        rusqlite::params![id, outcome],
+    )?;
     Ok(())
 }
 
 #[path = "consumers/lifecycle.rs"]
 mod lifecycle;
+
+#[path = "consumers/expiry.rs"]
+mod expiry;
+
+#[path = "consumers/boundaries.rs"]
+mod boundaries;
+
+#[path = "consumers/view.rs"]
+mod view;

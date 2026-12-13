@@ -114,3 +114,45 @@ impl Pin {
         Ok(true)
     }
 }
+
+/// Snapshot before checking waiter locks and process identity outside SQL.
+pub struct Candidate {
+    pub pin: Pin,
+    pub process: Option<ProcessId>,
+    pub last_seen_at: i64,
+    pub last_delivered_at: Option<i64>,
+    pub leaving_at: Option<i64>,
+}
+
+pub fn candidates(tx: &Transaction<'_>, worktree: &str) -> Result<Vec<Candidate>> {
+    let mut q = tx.prepare(
+        "SELECT session_id,agent_id,last_seen_at,last_delivered_at FROM consumers
+        WHERE worktree_id=? ORDER BY session_id,agent_id",
+    )?;
+    q.query_map([worktree], |row| {
+        let key = Key::new(
+            worktree,
+            row.get_ref(0)?.as_str()?,
+            row.get_ref(1)?.as_str()?,
+        )?;
+        let pin = key
+            .resolve(tx)?
+            .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        let process = Slot::Process.get(tx, &key)?.and_then(|v| {
+            Some(ProcessId {
+                pid: u32::try_from(v["pid"].as_i64()?).ok()?,
+                start_time: v["startTime"].as_i64()?,
+                namespace: v["pidNamespace"].as_str()?.into(),
+            })
+        });
+        let leaving_at = Slot::Leaving.get(tx, &key)?.and_then(|v| v["at"].as_i64());
+        Ok(Candidate {
+            pin,
+            process,
+            last_seen_at: row.get(2)?,
+            last_delivered_at: row.get(3)?,
+            leaving_at,
+        })
+    })?
+    .collect()
+}
