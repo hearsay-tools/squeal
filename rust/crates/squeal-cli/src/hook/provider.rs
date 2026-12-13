@@ -1,0 +1,282 @@
+use super::{
+    engine::{self, Existing, MISS},
+    fixture::{Fixture, Root},
+    now_ms,
+};
+use squeal_daemon::{
+    consumers::{self, Key},
+    context::{self, Presence},
+    hook_registration::{self, Inputs},
+    invocation::{Binding, Entry, Provider},
+    lifecycle,
+    session_roots::SessionRoots,
+    socket::Refusal,
+    waiter_lock::{self, WaiterLock},
+    writer,
+};
+use squeal_hooks::{
+    Event, Harness, Hook, Lifecycle, LifecycleReply, Origin,
+    shell::{Call, Fault, Input, Location},
+};
+use squeal_presence::Down;
+use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
+use std::{
+    cell::RefCell,
+    path::Path,
+    sync::atomic::Ordering,
+    thread,
+    time::{Duration, Instant},
+};
+
+pub(super) struct Client<'a> {
+    pub fixture: &'a Fixture,
+    pub roots: &'a RefCell<SessionRoots>,
+    pub origin: Instant,
+    pub waiter: Option<WaiterLock>,
+}
+
+type Connection = Result<Option<Binding>, Fault>;
+
+fn active(entry: &Entry, by: Instant) -> Result<(), Fault> {
+    (Instant::now() < by && !entry.cancelled.load(Ordering::Acquire))
+        .then_some(())
+        .ok_or(MISS)
+}
+
+fn key(call: &Call) -> Result<Key, Fault> {
+    let agent = match &call.input.agent {
+        Some(a) => a.as_str().ok_or(MISS)?,
+        None => "main",
+    };
+    Key::new(
+        &worktree_id_of_real_path(&call.at.root),
+        call.input.session.as_str().ok_or(MISS)?,
+        agent,
+    )
+    .map_err(|_| MISS)
+}
+
+impl<'a> Client<'a> {
+    fn root(&self, at: &Location) -> Result<&'a Root, Fault> {
+        let mut roots = self.roots.borrow_mut();
+        if roots.take_error().is_some() {
+            return Err(MISS);
+        }
+        roots.lookup(at).map_err(|_| MISS)?;
+        self.fixture
+            .roots
+            .iter()
+            .find(|r| r.settings.root.as_os_str() == Path::new(&at.root).as_os_str())
+            .ok_or(MISS)
+    }
+
+    fn open(
+        &self,
+        root: &Root,
+        call: &Call,
+        entry: &Entry,
+        origin: Origin,
+        by: Instant,
+    ) -> Connection {
+        let hook = Hook {
+            harness: call.harness,
+            session: call.input.session.clone(),
+            agent: call.input.agent.clone().unwrap_or_else(|| "main".into()),
+            action: Lifecycle::Open {
+                process: entry.process.clone(),
+                origin,
+            },
+        };
+        let s = &root.scratch;
+        let opened = lifecycle::open_with(
+            s,
+            &root.settings,
+            hook,
+            by,
+            context::forget,
+            |owner, path, hook, end| {
+                hook_registration::before_engine(s, &root.settings, |env| {
+                    let inputs = Inputs {
+                        scratch: s,
+                        env,
+                        presence: Presence::down(Down::default()),
+                    };
+                    hook_registration::handle(
+                        owner,
+                        &mut waiter_lock::Offline(s),
+                        &path,
+                        &hook,
+                        now_ms().ok_or(Refusal::Failed)?,
+                        Some(inputs),
+                        end,
+                    )
+                })
+            },
+        );
+        // The offline writer and lifetime guard must be gone before ensure.
+        // Attempt startup even on error. Never reuse an ambiguous lifecycle reply.
+        active(entry, by)?;
+        let ensured = engine::ensure(root, &self.fixture.dev, by);
+        let (prior, reply) = opened.map_err(|_| MISS)?;
+        let owner = ensured?;
+        if prior
+            .as_ref()
+            .is_some_and(|p| p.incarnation != owner.incarnation)
+        {
+            return Err(MISS);
+        }
+        active(entry, by)?;
+        let joined = engine::join(root, owner, by);
+        match reply.map_err(|_| Fault("registration unavailable"))? {
+            LifecycleReply::Opened(g) => {
+                let mut b = joined?;
+                b.generation = Some(g);
+                Ok(Some(b))
+            }
+            LifecycleReply::Miss => {
+                joined?;
+                Ok(None)
+            }
+            _ => Err(MISS),
+        }
+    }
+
+    fn wait(
+        &mut self,
+        root: &Root,
+        key: Key,
+        entry: &Entry,
+        timeout_ms: u32,
+        by: Instant,
+    ) -> Connection {
+        let s = &root.scratch;
+        let end = by.min(self.origin + Duration::from_millis(timeout_ms.min(10_000).into()));
+        active(entry, end)?;
+        let Some(lock) = waiter_lock::acquire(s, &key).map_err(|_| MISS)? else {
+            return Ok(None);
+        };
+        self.waiter = Some(lock);
+        let mut generation = None;
+        let mut existing = Existing::default();
+        while Instant::now() < end {
+            active(entry, end)?;
+            if generation.is_none() {
+                generation = writer::snapshot(s, StoreKind::Main, |tx| {
+                    Ok(key.resolve(tx)?.map(|p| p.generation().clone()))
+                })
+                .map_err(|_| MISS)?;
+            }
+            if generation.is_some()
+                && let Some(mut b) = existing.lookup(root, end)?
+            {
+                active(entry, end)?;
+                b.generation = generation;
+                return Ok(Some(b));
+            }
+            thread::sleep(
+                Duration::from_millis(100).min(end.saturating_duration_since(Instant::now())),
+            );
+        }
+        Ok(None)
+    }
+
+    fn end(&self, input: &Input, at: &Location, entry: &Entry) -> Result<(), Fault> {
+        active(entry, entry.deadline)?;
+        let r = self.root(at)?;
+        let s = &r.scratch;
+        let hook = Hook {
+            harness: entry.options.harness,
+            session: input.session.clone(),
+            agent: "main".into(),
+            action: Lifecycle::EndSession { generation: None },
+        };
+        let response = lifecycle::call(
+            s,
+            &r.settings.root,
+            hook,
+            entry.deadline,
+            context::forget,
+            |owner, path, hook, end| {
+                hook_registration::handle(
+                    owner,
+                    &mut waiter_lock::Offline(s),
+                    &path,
+                    &hook,
+                    now_ms().ok_or(Refusal::Failed)?,
+                    None,
+                    end,
+                )
+            },
+        )
+        .map_err(|_| MISS)?
+        .map_err(|_| MISS)?;
+        match response {
+            LifecycleReply::Ended(1) | LifecycleReply::Miss => Ok(()),
+            _ => Err(MISS),
+        }
+    }
+}
+
+impl Provider for Client<'_> {
+    fn connect(&mut self, call: &Call, entry: &Entry, by: Instant) -> Connection {
+        use Event::*;
+        let root = self.root(call.at)?;
+        active(entry, by)?;
+        if let Start { source } | SubagentStart { source } = call.event {
+            return self.open(
+                root,
+                call,
+                entry,
+                Origin::Start {
+                    source: source.clone(),
+                },
+                by,
+            );
+        }
+        if !consumers::has_store(&root.scratch).map_err(|_| MISS)? {
+            return Ok(None);
+        }
+        let ensure = match call.event {
+            Wait { timeout_ms } => return self.wait(root, key(call)?, entry, *timeout_ms, by),
+            Prompt { .. } | PreInvocation { first: true } => {
+                let key = key(call)?;
+                let present = writer::snapshot(&root.scratch, StoreKind::Main, |tx| {
+                    Ok(key.resolve(tx)?.is_some())
+                })
+                .map_err(|_| MISS)?;
+                if !present {
+                    if matches!(call.event, Prompt { interactive: false }) {
+                        return Ok(None);
+                    }
+                    return self.open(root, call, entry, Origin::InTurn { primed: false }, by);
+                }
+                false
+            }
+            PostToolBatch { .. } | PostToolUse | PreInvocation { first: false } => true,
+            Stop { active, guarded } => {
+                !*guarded && (!*active || call.harness == Harness::ClaudeCode)
+            }
+            SubagentStop { .. } | StopSlow { .. } | Interrupt | Before { .. } => false,
+            _ => return Err(MISS),
+        };
+        if ensure {
+            let owner = engine::ensure(root, &self.fixture.dev, by)?;
+            active(entry, by)?;
+            engine::join(root, owner, by).map(Some)
+        } else {
+            Existing::default().lookup(root, by)?.map(Some).ok_or(MISS)
+        }
+    }
+    fn end_session(
+        &mut self,
+        input: &Input,
+        locations: &[Location],
+        entry: &Entry,
+    ) -> Result<(), Fault> {
+        let mut result = Ok(());
+        for at in locations {
+            result = result.and(self.end(input, at, entry));
+        }
+        result
+    }
+}

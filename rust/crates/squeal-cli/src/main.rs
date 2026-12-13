@@ -4,6 +4,7 @@
 //! [--repo] --json` (row 032-23), as TypeScript answers them (`src/cli/main.ts`).
 
 mod code;
+mod hook;
 mod ps;
 mod status;
 
@@ -31,6 +32,9 @@ pub struct Io<'a> {
 
 fn main() -> ExitCode {
     let origin = Instant::now();
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("hook")) {
+        return ExitCode::from(hook::run(origin, std::env::args_os().skip(2)).unwrap_or(0));
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
     let mut io = Io {
