@@ -40,7 +40,10 @@ function afterString(text: string, at: number): number {
   for (let i = at + 1; i < text.length; i++) {
     if (text[i] === "\\") i++;
     else if (text[i] === quote) return i + 1;
-    else if (quote === "`" && text.startsWith("${", i)) i = matching(text, i + 1);
+    else if (quote === "`" && text.startsWith("${", i)) {
+      i = matching(text, i + 1);
+      if (i < 0) return -1;
+    }
   }
   return -1;
 }
@@ -131,7 +134,8 @@ export function pathScopes(
     "g",
   );
   for (const m of text.matchAll(compare)) {
-    const word = m[2] ?? constants.get(m[3] ?? "") ?? "";
+    const word = m[2] ?? constants.get(m[3] ?? "");
+    if (word === undefined) throw new Error(`unresolved subcommand constant ${m[3]}`);
     const path = `${command} ${word}`;
     const at = enclosingIf(text, m.index);
     if (at === null) {

@@ -199,6 +199,14 @@ describe("each subcommand's flags, apart from its siblings' (row 005-172)", () =
     ]);
   });
 
+  it("ci export no longer parses or prints --out but ci select still does", () => {
+    const files = edited("src/cli/ci-export-args.ts", (t) => t.replaceAll('"--out"', '"out"'));
+    const helps = helpWithout("--parts <dir|file>... [--out <file>]", "--parts <dir|file>...");
+    expect(problems(CATALOG, files, helps)).toEqual([
+      'reference/commands.json: stale flag "--out" of "ci export": neither its help nor its parser has it',
+    ]);
+  });
+
   it("a --json only ci export's parser reads, which ci proof lists", () => {
     const files = edited("src/cli/ci-export-args.ts", (t) =>
       t.replace(

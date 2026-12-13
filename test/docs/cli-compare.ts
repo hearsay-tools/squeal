@@ -101,9 +101,8 @@ export function discover(
     const [file, { variable }] = dispatcher;
     const source = files.get(file);
     if (source === undefined) throw new Error(`${CLASSES}: dispatcher ${file} does not exist`);
-    for (const word of subcommandWords(source.text, variable, constants))
-      paths.set(`${command} ${word}`, file);
     for (const [path, scope] of pathScopes(source, command, variable, constants, files)) {
+      paths.set(path, file);
       scopes.set(path, scope);
     }
   }

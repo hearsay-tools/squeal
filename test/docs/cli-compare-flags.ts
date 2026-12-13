@@ -111,7 +111,7 @@ export function ownProblems(
 
 /**
  * The flag literals a listed flag of `path` may live in: a subcommand's
- * serving code and every CLI file it calls into, with their imports
+ * serving code and direct handler and parser files, not their imports
  * (row 005-172); otherwise its command's whole closure.
  */
 function seenBy(path: string, reach: ReadonlySet<string>, found: Discovered): Set<string> {
