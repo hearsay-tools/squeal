@@ -123,6 +123,10 @@ impl Driver<'_> {
         };
         let reply = self.reply(ctx, None, None)?;
         checked(&reply)?;
+        #[cfg(test)]
+        if let Some(before_end) = self.probe.before_end {
+            before_end(ctx, end.at_revision.expect("expected guarded End"));
+        }
         let guard = d.guard;
         match lease.immediate(ctx, action, move |tx| guard.revalidate(tx))? {
             Applied::Done => {

@@ -1,5 +1,6 @@
 //! Fast Stop and shim settlement. Polls retain policy state, never a lease.
 mod decide;
+mod observe;
 mod output;
 use super::*;
 use crate::{
@@ -177,9 +178,46 @@ struct Driver<'a> {
     step: Step<'a>,
     pi: Option<PiRegistration>,
     debt: Option<settlement::Bundle>,
+    #[cfg(test)]
+    probe: Probe,
 }
 
-pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
+pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
+    drive_step(
+        ctx,
+        step,
+        #[cfg(test)]
+        Probe::default(),
+    )
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct Probe {
+    history: Option<bool>,
+    before_end: Option<fn(&Live<'_>, u64)>,
+}
+
+#[cfg(all(test, feature = "daemon-allocator"))]
+impl<'a> Step<'a> {
+    pub(in crate::service) fn fast_fixture(
+        self,
+        ctx: &mut Live<'a>,
+        history: Option<bool>,
+        before_end: Option<fn(&Live<'_>, u64)>,
+    ) -> Result<Reply> {
+        drive_step(
+            ctx,
+            self,
+            Probe {
+                history,
+                before_end,
+            },
+        )
+    }
+}
+
+fn drive_step(ctx: &mut Live<'_>, mut step: Step<'_>, #[cfg(test)] probe: Probe) -> Result<Reply> {
     let owner = hook_view::Owner::bind(
         ctx.scratch,
         ctx.handle,
@@ -213,6 +251,8 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
         step,
         pi: None,
         debt: None,
+        #[cfg(test)]
+        probe,
     };
     loop {
         match driver.observe(ctx, &owner)? {
@@ -229,58 +269,5 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
             Next::Again(phase) => driver.phase = phase,
             Next::Done(reply) => return Ok(reply),
         }
-    }
-}
-
-impl Driver<'_> {
-    fn observe(&mut self, ctx: &mut Live<'_>, owner: &hook_view::Owner<'_>) -> Result<Next> {
-        let lease = if self.phase == Phase::Precheck {
-            None
-        } else if self.phase == Phase::Decide && self.state.machine.ensure_if_stale() {
-            Some(reserve(ctx)?)
-        } else {
-            Some(self.step.claim(ctx)?)
-        };
-        let c = consumer(ctx)?.clone();
-        let command = self.step.prepare().command.clone();
-        let process = self.step.prepare().process.clone();
-        let req = hook_read::Request {
-            pin: &c,
-            turn: pin(ctx)?.turn(),
-            harness: self.step.harness(),
-            endpoint: true,
-            process: process.as_ref(),
-            command: &command,
-            at: now()?,
-            end: ctx.deadline,
-        };
-        let plan = if self.phase == Phase::News {
-            Plan::Both(hook_read::News {
-                event: context::Event::Stop,
-                edited: false,
-                at_revision: None,
-                handed: self.step.handed().then_some(c.generation()),
-            })
-        } else {
-            Plan::Facts
-        };
-        let presence = ctx.presence()?;
-        let started = presence.started;
-        // Inspection may only delay preparation. Never use it to deliver or end.
-        let mode = if self.phase == Phase::Precheck && ctx.handle.last().is_ok_and(|o| o.running) {
-            Mode::Pending(owner)
-        } else {
-            Mode::Fresh(owner)
-        };
-        req.observe(ctx.scratch, mode, presence, plan, |cut| {
-            if self.phase != Phase::Precheck {
-                cut.recheck()?;
-                if !ctx.presence().is_ok_and(|p| p.started == started) {
-                    return Ok(Err(Refusal::Conflict));
-                }
-            }
-            Ok(self.decide(ctx, lease, cut))
-        })
-        .map_err(unavailable)?
     }
 }

@@ -1,6 +1,6 @@
 use super::*;
 
-fn delayed(active: bool) -> Hook {
+pub(super) fn delayed(active: bool) -> Hook {
     let mut h = stop(
         "main",
         Event::Stop {
@@ -15,7 +15,7 @@ fn delayed(active: bool) -> Hook {
     h
 }
 
-fn block(reply: Reply) -> (String, Option<ReportId>) {
+pub(super) fn block(reply: Reply) -> (String, Option<ReportId>) {
     let Reply::Answer {
         answer: Answer::Block(text),
         report,
