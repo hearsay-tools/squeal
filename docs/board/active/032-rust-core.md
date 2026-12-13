@@ -86,6 +86,10 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-135 Required policy under outage | running (`0dfd9754`) | Resolve evidence conflict from 123 | Decision and speech contracts for stored facts without currency |
 | 032-136 Mixed flight proof | running (`bafe3eed`) | D registration and view | Settled proof while an unrelated JS flight is still blocked |
 | 032-137 Kept provenance | running (`d656c7de`) | Lifecycle and paired prepare | Header versus primer choice from committed keep disposition, never guessed |
+| 032-138 Native start through tools | planned | Real CLI and service | All three adapters, debt through payment, edits and denial |
+| 032-139 Native Stop and idle | planned | Real CLI, service and producer | Fast and slow, waiter, child, interrupt, loss and cancellation |
+| 032-140 Pi with service | planned | Real callbacks and socket | Accepted or rejected text and durable marks through idle and shutdown |
+| 032-141 OpenCode with service | planned | Real callbacks and socket | Main, child, recovery and wake fencing against replacement |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

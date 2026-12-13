@@ -1171,3 +1171,60 @@ helper and `service/hooks.rs`/drive after integration. Check exhaustive
 matches and tell me early. Test fresh and kept across unpaid and paid
 compact/reload, raced InTurn, malformed, wrong harness, missing g, reply
 loss and rejected votes. Both Node orders and strict exchange checks.
+
+## Wave 7: verify real host decisions
+
+Use /worker. Proof slices only. Read 131 D `tests/hook_process/NOTES.md`,
+`src/service/hooks/drive/NOTES.md`, 85 `research/wave-7-challenge.md`, 123
+`research/wave-7-down.md` and the relevant TS harness tests. Predeclared
+modules in `D/tests/hook_process.rs`: own only `D/tests/hook_process/NAME.rs`
+and `NAME/` beneath it. Request shared fixture changes first. Test the
+actual service, scratch store, client, native binary or JS host callbacks.
+No replacing the client or bypassing the exchange with API calls, no live
+paths. Compare exact machine streams, exit, user actions, ordering, durable
+contact/slots and the next two eligible boundaries. Prove successful and
+lost delivery; no timing-only races. All cases ignored on the same Linux
+setup as 131, both Node orders using its README commands with the matching
+binary and your module filter. No full suite. On real product failure
+send minimal reproduction early. Commit regression and report limitations,
+never weaken expectations or freeze a bug as a golden. No production edits.
+
+## 032-138 Native start through tools
+
+Module `native`. Start with 131 lost_start and empty_start. Exercise Claude,
+Codex and Antigravity from their actual entries. New, repeated and paid
+starts, kept compact versus fresh, late eligible prompt incl first A, child
+root from another cwd, tool failures then recovery. Include an actual paid
+command denial and second ordinary resume, and rejected output on an owed
+header. Verify prompt turn and actual Generation/slot changes, real test
+productions and edit warning inputs. No Stop or waiter tests.
+
+## 032-139 Native Stop and idle
+
+Module `endings`. Start with real CLI paired registration. Prove successful
+and refused Stop output and persisted effects. Include Codex quiet and
+interrupt, Antigravity guarded, Claude child block, release and waiter
+stderr exit 2 with loss and recovery at a saved key. Drive fast and slow
+concurrently for an edited required group, one count/takeover and no
+stale callback after prompt. Compare child and main consumers. Request
+any producer gates you need before touching fixtures. No downtime scenarios.
+
+## 032-140 Pi with service
+
+Module `pi`. Start at Pair::js and rust/shims/pi/NOTES.md. Exercise
+squealExtension with a synthetic Pi recorder, actual resolver and client,
+session startup, reload, run, boundary, tool, end and idle wake. Verify
+header handoff, rejection by sendMessage, guarded renewal and paid silence,
+contact, cancellation and generation-safe shutdown. Use real producer
+failure/recovery and linked cwd switch. Distinguish callback results from
+queued acknowledgments. No real Pi account.
+
+## 032-141 OpenCode with service
+
+Module `opencode`. Start at Pair::js and rust/shims/opencode/NOTES.md.
+Exercise real callbacks with a synthetic SDK, actual resolver and client,
+main and child, prompt, after, tool, renewal, idle, echoed wake, cancel,
+disposal and end. Real failure/recovery, switched cwd and delayed callback.
+Check accepted text exactly once on same binding, no payment after rejected
+output or stale generation. Flag differences from TS wake races explicitly.
+No real OpenCode account.
