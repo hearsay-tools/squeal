@@ -18,21 +18,20 @@ impl Service {
         end: Instant,
     ) -> Reply {
         let encode = |route, reply| NativeReply::Hook { route, reply }.encode(op, hook);
+        let observation =
+            |route: Option<Target>, reply| encode(route.unwrap_or(Target::Unbound), reply);
         match op {
+            Operation::Observe => self.observe(settings, hook, end, observation),
+            Operation::Admit {
+                engine: None,
+                prior: prior @ Prior::Expected(_),
+            } if first_slow(hook) => self.peer_slow(settings, hook, prior, end, observation),
             Operation::Admit {
                 engine: Some(id),
                 prior,
             } => self.event_encoded(&settings.root, id, Some(settings), hook, end, |ctx| {
                 let reply = ctx.admit_native(hook, prior)?;
-                // 156 allows a Slow park alongside Fast End. A parked token
-                // authorizes no read or effect. Do not lose it to Busy after
-                // parking. event_encoded still checks the exact pin and engine.
-                let parked = first_slow(hook) && matches!(reply, HookReply::Pending { .. });
-                let encoded = encode(Target::Engine(id.clone()), reply)?;
-                if !parked {
-                    ctx.check_quiescent()?;
-                }
-                Ok(encoded)
+                ctx.encode_engine(hook, id, reply, encode)
             }),
             Operation::Admit {
                 engine: None,
@@ -47,7 +46,6 @@ impl Service {
                     encode(Target::History(history.epoch().into()), reply)
                 },
             ),
-            Operation::Observe => Err(Refusal::Unavailable),
             Operation::Control { epoch } => HistoryAccess(self).admit(
                 settings,
                 hook,
@@ -107,6 +105,24 @@ impl Call<'_> {
             _ => return Err(Refusal::Invalid),
         };
         self.prelude(hook, op, eligible)
+    }
+
+    pub(super) fn encode_engine(
+        &self,
+        hook: &Hook,
+        id: &str,
+        reply: HookReply,
+        encode: impl FnOnce(Target, HookReply) -> Reply,
+    ) -> Reply {
+        // 156 allows a Slow park alongside Fast End. A parked token
+        // authorizes no read or effect. Do not lose it to Busy after
+        // parking. event_encoded still checks the exact pin and engine.
+        let parked = first_slow(hook) && matches!(reply, HookReply::Pending { .. });
+        let encoded = encode(Target::Engine(id.into()), reply)?;
+        if !parked {
+            self.check_quiescent()?;
+        }
+        Ok(encoded)
     }
 
     fn check_quiescent(&self) -> Result<()> {

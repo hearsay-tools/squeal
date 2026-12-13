@@ -1,5 +1,8 @@
 use super::*;
-use crate::socket::native::{Prior, Route, Stamp};
+use crate::socket::{
+    Request,
+    native::{Operation, Prior, Reply as NativeReply, Route, Stamp},
+};
 
 fn peer(c: &Case) -> (Hook, Stamp) {
     c.f.service
@@ -27,12 +30,33 @@ fn unbound(route: Option<Route>, reply: Reply) -> crate::socket::Reply {
     Ok(reply.encode().unwrap())
 }
 
+fn dispatch(c: &Case, hook: &Hook, op: Operation) -> Result<(Route, Reply), Refusal> {
+    let value = c.f.service.dispatch(
+        Request::Native {
+            settings: c.f.settings.clone(),
+            hook: hook.clone(),
+            op: op.clone(),
+        },
+        end(),
+    )?;
+    let NativeReply::Hook { route, reply } = NativeReply::decode(&op, hook, &value)? else {
+        panic!("not a hook reply")
+    };
+    Ok((route, reply))
+}
+
 fn admit(c: &Case, hook: &Hook, stamp: Stamp) -> WaitId {
-    let value =
-        c.f.service
-            .peer_slow(&c.f.settings, hook, &Prior::Expected(stamp), end(), unbound)
-            .unwrap();
-    pending(Reply::decode(&value).unwrap())
+    let (route, reply) = dispatch(
+        c,
+        hook,
+        Operation::Admit {
+            engine: None,
+            prior: Prior::Expected(stamp),
+        },
+    )
+    .unwrap();
+    assert!(route == Route::Unbound);
+    pending(reply)
 }
 
 #[test]
@@ -42,18 +66,12 @@ fn rotates_then_cancels_without_another_record() {
     let before = c.f.service.writers[0].stats().submitted;
     let first = admit(&c, &hook, stamp);
     let observe = |action| {
-        c.f.service.observe(
-            &c.f.settings,
-            &Hook {
-                action,
-                ..hook.clone()
-            },
-            end(),
-            unbound,
-        )
+        let (route, reply) = dispatch(&c, &control(&hook, action), Operation::Observe)?;
+        assert!(route == Route::Unbound);
+        Ok(reply)
     };
     let poll = Action::Poll(first.clone());
-    let second = pending(Reply::decode(&observe(poll.clone()).unwrap()).unwrap());
+    let second = pending(observe(poll.clone()).unwrap());
     assert!(first != second);
     assert!(matches!(observe(poll), Err(Refusal::Conflict)));
     assert!(matches!(
@@ -61,7 +79,7 @@ fn rotates_then_cancels_without_another_record() {
         Err(Refusal::Conflict)
     ));
     let cancelled = observe(Action::Cancel(second.clone())).unwrap();
-    assert!(Reply::decode(&cancelled).unwrap() == Reply::Cancelled(second.clone()));
+    assert!(cancelled == Reply::Cancelled(second.clone()));
     assert!(matches!(
         observe(Action::Poll(second)),
         Err(Refusal::Conflict)
@@ -115,12 +133,7 @@ fn stale_start_and_changed_settings_or_turn_are_not_authority() {
     .unwrap();
     let after_prompt = service.writers[0].stats().submitted;
     assert!(matches!(
-        service.observe(
-            settings,
-            &control(&hook, Action::Poll(next)),
-            end(),
-            unbound
-        ),
+        dispatch(&c, &control(&hook, Action::Poll(next)), Operation::Observe),
         Err(Refusal::Conflict)
     ));
     assert!(matches!(
@@ -169,58 +182,8 @@ fn expired_entry_does_not_record_and_policy_movement_spends_the_poll() {
     ));
 }
 
-#[test]
-#[ignore = "requires paired Node executables"]
-fn peer_spends_name_then_first_engine_pending_binds_once_and_takes_stamped_hold() {
-    let mut c = live(Harness::ClaudeCode, 2000, RED);
-    c.handoff(hooks::now().unwrap());
-    let (hook, stamp) = peer(&c);
-    let first = admit(&c, &hook, stamp);
-    let second =
-        c.f.service
-            .observe(
-                &c.f.settings,
-                &control(&hook, Action::Poll(first)),
-                end(),
-                unbound,
-            )
-            .unwrap();
-    let id = pending(Reply::decode(&second).unwrap());
-    c.id = c.f.register();
-    let poll = control(&hook, Action::Poll(id.clone()));
-    let bound =
-        c.f.service
-            .observe(&c.f.settings, &poll, end(), |route, reply| {
-                assert!(route == Some(Route::Engine(c.id.clone())));
-                Ok(reply.encode().unwrap())
-            })
-            .unwrap();
-    let token = pending(Reply::decode(&bound).unwrap());
-    for spent in [
-        poll,
-        control(&hook, Action::Cancel(id)),
-        control(&hook, Action::Cancel(token.clone())),
-    ] {
-        assert!(matches!(
-            c.f.service.observe(&c.f.settings, &spent, end(), unbound),
-            Err(Refusal::Conflict)
-        ));
-    }
-    assert_eq!(Step::slow_calls(), (0, 0));
-    thread::sleep(Duration::from_millis(2010));
-    let Reply::Answer {
-        answer: Answer::Block(text),
-        ..
-    } = c.send(Action::Poll(token)).unwrap()
-    else {
-        panic!("lost stamped hold")
-    };
-    assert!(text.as_str().unwrap().contains("after 2 s"));
-    assert_eq!(Step::slow_calls(), (0, 0));
-    let (turn, recorded, _) = c.state();
-    assert!(recorded && turn.idle.is_none());
-    assert_eq!(turn.holds, 1);
-}
+#[path = "arrival.rs"]
+mod arrival;
 
 #[test]
 #[ignore = "requires paired Node executables"]

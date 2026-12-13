@@ -1,12 +1,5 @@
 //! 032-223. An unbound ID follows this service, not a retiring peer book.
 //! Encode under the selected authority; publish only after its final check.
-#![cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "032-223: join at native dispatch with 222 and 220"
-    )
-)]
 use super::*;
 use crate::{
     observer_data::{clock::read_clock, progress::Authenticated},
@@ -18,7 +11,10 @@ use crate::{
 };
 use drive::{SlowObserver, SlowStep};
 use squeal_hooks::{Event, Reply as Answer};
-use std::io;
+use std::{
+    io,
+    ops::ControlFlow::{Break, Continue},
+};
 
 pub(in crate::service) enum Progress {
     Slow(SlowObserver),
@@ -215,47 +211,52 @@ impl Service {
                     |ctx| {
                         let state = input.admit(ctx, &hook)?;
                         let reply = ctx.resume_slow(&hook, state, || slot.spend().is_ok())?;
-                        let encoded = encode(Some(Target::Engine(id.clone())), reply)?;
-                        let (_, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-                        ctx.book.quiescent(pin).map_err(refusal)?;
-                        Ok(encoded)
+                        ctx.encode_engine(&hook, &id, reply, |target, reply| {
+                            encode(Some(target), reply)
+                        })
                     },
                 );
             }
-            let mut probe = None;
-            let mut park = None;
-            let value = HistoryAccess(self).admit(
+            let result = HistoryAccess(self).admit_with(
                 settings,
                 &hook,
                 HistoryRequest::Prepare(None),
+                None,
                 end,
                 |history| {
                     let ctx = history.call()?;
                     let state = input.admit(ctx, &hook)?;
                     match ctx.history_slow(&hook, state, || slot.win().is_ok(), None)? {
                         SlowStep::Done(reply) => {
-                            encode(Some(Target::History(history.epoch().into())), reply)
+                            let value =
+                                encode(Some(Target::History(history.epoch().into())), reply)?;
+                            Ok(Break((value, None)))
                         }
                         SlowStep::Delay(state, delay) => {
-                            let wait = slot.next_id()?;
-                            park = Some((wait.clone(), Progress::Slow(state)));
                             let retry_ms =
                                 delay.as_millis().try_into().map_err(|_| Refusal::Invalid)?;
-                            encode(None, Answer::Pending { wait, retry_ms })
+                            let wait = slot.next_id()?;
+                            let value = encode(
+                                None,
+                                Answer::Pending {
+                                    wait: wait.clone(),
+                                    retry_ms,
+                                },
+                            )?;
+                            Ok(Break((value, Some((wait, Progress::Slow(state))))))
                         }
-                        SlowStep::Tree(tree, by) => {
-                            probe = Some((tree, by, encode));
-                            Ok(squeal_json::Value::Null) // internal only, never sent
-                        }
+                        SlowStep::Tree(tree, by) => Ok(Continue((tree, by, encode))),
                     }
                 },
             )?;
-            if let Some((id, progress)) = park {
-                slot.publish(id, progress)?;
-                return Ok(value);
-            }
-            let Some((tree, by, next_encode)) = probe else {
-                return Ok(value);
+            let (tree, by, next_encode) = match result {
+                Break((value, park)) => {
+                    if let Some((id, progress)) = park {
+                        slot.publish(id, progress)?;
+                    }
+                    return Ok(value);
+                }
+                Continue(probe) => probe,
             };
             let git = hook_presence::Git {
                 scratch: &self.scratch,
