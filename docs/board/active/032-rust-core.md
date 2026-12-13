@@ -25,9 +25,9 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 032-58 Scratch boundary and allocator | planned | `squeal-daemon`, private clone layout, dependencies and jemalloc | Linked roots share private paths, live aliases fail closed, background and explicit purge controls verified. |
-| 032-59 Estimate and quiet engine | planned | `squeal-engine` assembly, Wave 5 S1 and idle release | File and case time are not double counted. Quiet releases hosts, not evidence or scheduled work. Edits and requests wake validation. |
-| 032-60 Shared admission | planned | `squeal-scheduler` clone capacity | Simultaneous offers respect the budget, prefer edits and return slots exactly once even on panic. |
+| 032-58 Scratch boundary and allocator | running (`540a1a25`) | `squeal-daemon`, private clone layout, dependencies and jemalloc | Linked roots share private paths, live aliases fail closed, background and explicit purge controls verified. |
+| 032-59 Estimate and quiet engine | running (`04425390`) | `squeal-engine` assembly, Wave 5 S1 and idle release | File and case time are not double counted. Quiet releases hosts, not evidence or scheduled work. Edits and requests wake validation. |
+| 032-60 Shared admission | running (`5d7ef05e`) | `squeal-scheduler` clone capacity | Simultaneous offers respect the budget, prefer edits and return slots exactly once even on panic. |
 | 032-61 Three independent writers | planned | `writer`, after 58 | Each contract database runs atomic jobs in root order with priority across roots, bounded retry, metrics and idle shrink. |
 | 032-62 Revisions and exact restart evidence | planned | `ledger`, after 58 | Hashes and revisions commit together. Only exact membership proven against complete rows survives same-revision crash tests. |
 | 032-63 Inventory and learned inputs | planned | `inventory`, after 58 | Replacement, removal, durable observed sets and environment records round trip across roots. |
