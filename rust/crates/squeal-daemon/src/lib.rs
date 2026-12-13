@@ -19,13 +19,13 @@ pub mod results;
 #[cfg(feature = "daemon-allocator")]
 pub mod service;
 
+pub mod commands;
 pub mod consumers;
+pub mod context;
 pub mod invocation;
 pub mod lifecycle;
 pub mod receipts;
+pub mod session_roots;
 pub mod settlement;
 pub mod surfaces;
-pub mod commands;
-pub mod context;
-pub mod session_roots;
 pub mod test_news;
