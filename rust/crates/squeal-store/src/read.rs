@@ -175,7 +175,17 @@ pub struct Snapshot<'c> {
     store: PathBuf,
 }
 
-impl Snapshot<'_> {
+impl<'c> Snapshot<'c> {
+    /// Reuse an already validated scratch transaction. No open, validation or commit here.
+    /// The caller owns the transaction and its access mode, including on a writer.
+    pub fn borrowed(tx: &'c rusqlite::Transaction<'_>, kind: StoreKind) -> Self {
+        Self {
+            conn: tx,
+            kind,
+            store: kind.file_name().into(),
+        }
+    }
+
     pub fn kind(&self) -> StoreKind {
         self.kind
     }
@@ -185,7 +195,7 @@ impl Snapshot<'_> {
         &self.store
     }
 
-    /// The read-only connection, for a query the helpers here do not cover. It refuses writes.
+    /// Underlying connection. Read-only except when borrowing a scratch writer transaction.
     pub fn connection(&self) -> &Connection {
         self.conn
     }
@@ -290,4 +300,23 @@ impl Snapshot<'_> {
 /// `name` as a SQL identifier: in double quotes, a quote doubled.
 pub(crate) fn quote_identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+#[cfg(test)]
+#[test]
+fn borrowed_snapshot_sees_only_the_callers_transaction_and_leaves_it_open() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE meta(key TEXT, value TEXT)")
+        .unwrap();
+    let tx = db.transaction().unwrap();
+    tx.execute("INSERT INTO meta VALUES('marker','seed')", [])
+        .unwrap();
+    let view = Snapshot::borrowed(&tx, StoreKind::Main);
+    assert_eq!(view.meta("marker").unwrap().as_deref(), Some("seed"));
+    tx.rollback().unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM meta", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
 }
