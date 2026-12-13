@@ -1,4 +1,5 @@
 use super::*;
+use crate::outcomes::Check;
 use squeal_scheduler::{Lane, Origin, Priority, Work};
 use squeal_wire::HostRunner;
 use std::collections::BTreeMap;
@@ -72,6 +73,23 @@ pub(super) fn trusted(k: &Known, key: &str) -> bool {
         && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
 }
 
+// Like durationOf in scheduler/files.ts: older file checks held only overhead.
+fn duration(known: &Known) -> Option<u64> {
+    let mut file = 0_f64;
+    let mut cases = 0_f64;
+    let mut measured = false;
+    for state in &known.states {
+        if let Some(ms) = state.duration_ms {
+            measured = true;
+            match state.check {
+                Check::File => file = file.max(ms),
+                Check::Test(_) => cases += ms,
+            }
+        }
+    }
+    measured.then(|| file.max(cases).ceil() as u64)
+}
+
 impl WorktreeEngine {
     /// Promote a named request, including an unseen baseline miss. No remote fallback.
     pub fn request(&mut self, files: &[TestFileRef], until: u64) -> io::Result<()> {
@@ -128,13 +146,7 @@ impl WorktreeEngine {
             }
         }
         let known = self.outcomes.known(&self.ledger, f);
-        w.duration_ms = known.map(|k| {
-            k.states
-                .iter()
-                .filter_map(|s| s.duration_ms)
-                .sum::<f64>()
-                .ceil() as u64
-        });
+        w.duration_ms = known.and_then(duration);
         w.priority = if known.is_some_and(|k| k.states.iter().any(|s| s.outcome == Outcome::Fail)) {
             Priority::Failing
         } else if self.changed.contains(&inventory.entries[&id].1) {

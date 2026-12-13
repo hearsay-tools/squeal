@@ -234,3 +234,63 @@ fn admission_hold_survives_reload_without_suspending_watch() {
     );
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn estimate_counts_acknowledged_whole_file_or_cases_once() {
+    use squeal_engine::outcomes::Check;
+    let t = Scratch::new("estimate");
+    t.write("a.test.mjs", "import test from 'node:test';import './n.mjs';test('a',()=>new Promise(r=>setTimeout(r,25)));test('b',()=>{})");
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    result(&mut e, 0);
+    let file = e.status().files.pop().unwrap();
+    let known = file.known.unwrap();
+    let mut whole = 0.;
+    let mut cases = 0.;
+    for s in &known.states {
+        match s.check {
+            Check::File => whole = s.duration_ms.unwrap(),
+            Check::Test(_) => cases += s.duration_ms.unwrap(),
+        }
+    }
+    assert!(whole > 0. && cases > 0.);
+    t.write("n.mjs", "export default 2;");
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 10);
+        e.active_tier().is_some()
+    });
+    assert_eq!(
+        e.active_tier().unwrap().estimated_end,
+        10. + whole.max(cases).ceil()
+    );
+    e.shutdown().unwrap();
+
+    // Older rows can have only overhead in the file check, or missing times.
+    for (file_ms, case_ms, expected) in [
+        (Some(1.), Some(2.25), 5.),
+        (None, Some(2.25), 5.),
+        (Some(4.5), None, 5.),
+        (None, None, 0.),
+    ] {
+        let mut history = known.clone();
+        for s in &mut history.states {
+            s.duration_ms = if s.check == Check::File {
+                file_ms
+            } else {
+                case_ms
+            };
+        }
+        let seed = Seed {
+            known: vec![(file.file.clone(), history)],
+            ..Seed::default()
+        };
+        let mut e = WorktreeEngine::start(t.reg(), seed, 0).unwrap();
+        until(|| {
+            pump(&mut e, 0);
+            e.active_tier().is_some()
+        });
+        assert_eq!(e.active_tier().unwrap().estimated_end, expected);
+        e.shutdown().unwrap();
+    }
+}
