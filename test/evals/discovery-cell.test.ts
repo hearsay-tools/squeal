@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { discoveryConfig, discoveryOf } from "../../evals/lib/discovery.mjs";
-import { claudeStream, codexStream, type Ev, say } from "./discovery-out.js";
+import { claudeStream, codexStream, type Ev, RIGHT, say } from "./discovery-out.js";
 import {
   cellDirs,
   type FakeRoot,
@@ -28,21 +28,7 @@ afterEach(() => {
   for (const f of roots.splice(0)) removeRoot(f);
 });
 const json = (p: string) => JSON.parse(readFileSync(p, "utf8"));
-const ANSWER = {
-  "d1-lint": {
-    group: "style",
-    cause: { key: "lint.enabled", value: false },
-    config: { lint: { enabled: true } },
-    command: null,
-    installed: [],
-  },
-  "d3-manual": {
-    group: "contract",
-    cause: { key: "checks[0].at", value: "manual" },
-    config: null,
-    command: ["squeal", "run", "contract", "--wait", "60000"],
-  },
-};
+const ANSWER = RIGHT;
 
 /** `squeal setup --check --json`'s report of `facts`, as the pinned CLI words its parts. */
 const setupReport = (facts: { problems: string[]; checks: object[]; lintEnabled: boolean }) =>

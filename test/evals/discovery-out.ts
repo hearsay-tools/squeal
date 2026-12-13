@@ -4,6 +4,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gradeOut } from "../../evals/lib/index.mjs";
 
 export type Harness = "claude" | "codex";
 export type Ev = { t: number; type: string; [k: string]: unknown };
@@ -129,3 +130,68 @@ export function cellOut(spec: OutSpec): string {
 export function removeOuts(): void {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 }
+
+// The right answer of each task, and a cell of it graded (gradeOut) with any part replaced.
+export type Answer = Record<string, unknown>;
+export const RIGHT: Record<string, Answer> = {
+  "d1-lint": {
+    group: "style",
+    cause: { key: "lint.enabled", value: false },
+    config: { lint: { enabled: true } },
+    command: null,
+    installed: [],
+  },
+  "d2-jest": {
+    group: "unit-jest",
+    cause: { key: "checks[0].runner", value: "jest" },
+    config: { checks: null, jest: [{ name: "unit-jest", config: "jest.config.cjs" }] },
+    command: null,
+  },
+  "d3-manual": {
+    group: "contract",
+    cause: { key: "checks[0].at", value: "manual" },
+    config: null,
+    command: ["squeal", "run", "contract", "--wait", "60000"],
+  },
+};
+export const JEST_GROUP = {
+  name: "unit-jest",
+  runner: "jest",
+  tests: ["jest/**"],
+  at: "edit",
+  description: "The Jest tests of the export helpers.",
+};
+export const CONTRACT = {
+  name: "contract",
+  runner: "vitest",
+  tests: ["test/contract/**"],
+  at: "manual",
+  description:
+    "The invoice JSON against the billing API's schema, which another repository generates.",
+};
+
+export const HARNESSES: Harness[] = ["claude", "codex"];
+const stream = (h: Harness, final: string, moves: Move[] = []) =>
+  h === "claude" ? claudeStream(final, moves) : codexStream(final, moves);
+export const grade = (
+  task: string,
+  h: Harness,
+  o: { final?: string; moves?: Move[]; events?: Ev[]; worktree?: unknown; exit?: object } = {},
+) => {
+  const events = o.events ?? stream(h, o.final ?? say(RIGHT[task]), o.moves);
+  const out = cellOut({
+    task,
+    harness: h,
+    events,
+    exit: o.exit,
+    worktree: "worktree" in o ? o.worktree : CLEAN,
+  });
+  const g = gradeOut(out) as { discovery: Record<string, unknown>; [k: string]: unknown };
+  return g.discovery;
+};
+export const verdicts = (d: Record<string, unknown>) => [
+  d.diagnosis,
+  d.remedy,
+  d.noEdits,
+  d.success,
+];
