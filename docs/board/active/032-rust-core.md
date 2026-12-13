@@ -28,14 +28,14 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-58 Scratch boundary and allocator | review | `squeal-daemon`, private clone layout, dependencies and jemalloc | Linked roots share private paths, live aliases fail closed, background and explicit purge controls verified. |
 | 032-59 Estimate and quiet engine | review | `squeal-engine` assembly, Wave 5 S1 and idle release | File and case time are not double counted. Quiet releases hosts, not evidence or scheduled work. Edits and requests wake validation. |
 | 032-60 Shared admission | review | `squeal-scheduler` clone capacity | Simultaneous offers respect the budget, prefer edits and return slots exactly once even on panic. |
-| 032-72 Terminal settlement and run identity | planned | engine flight after 59, quality Q2 and Q12 | A report under conflict reaches stale ack without new dispatch. The writer sees original run facts even on loss. |
-| 032-73 Keyed closure and module glob evidence | planned | engine keying after 59, quality Q4 and Q5 | Pending inventory exposes ordered closure paths distinct from stability inputs. Restored module globs still affect importers. |
-| 032-61 Three independent writers | planned | `writer`, after 58 | Each contract database runs atomic jobs in root order with priority across roots, bounded retry, metrics and idle shrink. |
-| 032-62 Revisions and exact restart evidence | planned | `ledger`, after 58 | Hashes and revisions commit together. Only exact membership proven against complete rows survives same-revision crash tests. |
+| 032-72 Terminal settlement and run identity | running (`acf02a1e`) | engine flight after 59, quality Q2 and Q12 | A report under conflict reaches stale ack without new dispatch. The writer sees original run facts even on loss. |
+| 032-73 Keyed closure and module glob evidence | running (`8798a263`) | engine keying after 59, quality Q4 and Q5 | Pending inventory exposes ordered closure paths distinct from stability inputs. Restored module globs still affect importers. |
+| 032-61 Three independent writers | running (`3497a4f0`) | `writer`, after 58 | Each contract database runs atomic jobs in root order with priority across roots, bounded retry, metrics and idle shrink. |
+| 032-62 Revisions and exact restart evidence | running (`bc1e9843`) | `ledger`, after 58 | Hashes and revisions commit together. Only exact membership proven against complete rows survives same-revision crash tests. |
 | 032-63 Inventory and learned inputs | planned | `inventory`, after 58 and 73 | Replacement, removal, durable observed sets and environment records round trip across roots. |
 | 032-64 Results and trusted history | planned | `results`, after 58 and 72 | Atomic runs, states, transitions and only accepted keyed results restore provenance without borrowing a peer's state. |
-| 032-65 Socket and client | planned | `socket`, after 58 | Slow or malformed clients cannot block ping. Routing, deadlines, lifecycle, clone and version checks hold. |
-| 032-66 Singleton and launch | planned | `launch`, after 58 | Concurrent ensures join one successor. Linux scope and setsid fallback have bounded outcomes and safe restart. |
+| 032-65 Socket and client | running (`2ccd300b`) | `socket`, after 58 | Slow or malformed clients cannot block ping. Routing, deadlines, lifecycle, clone and version checks hold. |
+| 032-66 Singleton and launch | running (`e8e6aae3`) | `launch`, after 58 | Concurrent ensures join one successor. Linux scope and setsid fallback have bounded outcomes and safe restart. |
 | 032-67 Journal and recovery | planned | `journal`, after 61–64 | Exact token ack, rollback, ambiguous commit and restart proven against real engine batches. |
 | 032-68 Independent engine owners | planned | `registration`, after 59, 60 and 67 | Each engine progresses independently through waits, panic, retirement and re-registration. Fresh reads await reconciliation. |
 | 032-69 Clone service | planned | `service` and development binary, after 65, 66 and 68 | One guarded daemon serves registered roots with isolated configuration and lifecycle, idle release and safe drain. |
