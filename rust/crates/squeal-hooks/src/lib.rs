@@ -1,0 +1,150 @@
+//! Private hook exchange (032-83). See NOTES.md for the JS grammar and daemon boundary.
+//! No transport, raw shell inputs, delivery decisions or consumer state here.
+
+mod codec;
+mod traits;
+
+pub use codec::Error;
+use squeal_json::JsString;
+pub use traits::{Harness, Traits, WaitingStop};
+
+pub const VERSION: i64 = 1;
+pub const MAX_REQUEST_BYTES: usize = 192 * 1024;
+pub const MAX_REPLY_BYTES: usize = 1024 * 1024;
+pub const MAX_WAIT_MS: u32 = 3_540_000;
+pub const MAX_POLL_MS: u32 = 1_000;
+
+/// The enclosing daemon request separately pins clone, server, root and engine registration.
+/// Never print raw requests, answers or tokens in diagnostics.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Hook<A = Action> {
+    pub harness: Harness,
+    pub session: JsString,
+    pub agent: JsString,
+    pub action: A,
+}
+
+/// Server-issued IDs. Not timestamps. A wait can lead to a report but cannot acknowledge it.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct WaitId(pub String);
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct ReportId(pub String);
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Generation(pub String);
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Action {
+    Prepare(Box<Prepare>),
+    Poll(WaitId),
+    Cancel(WaitId),
+    Verdict { report: ReportId, accepted: bool },
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Prepare {
+    pub generation: Option<Generation>,
+    /// Hook entry time for Stop handoff, not authority to extend any deadline.
+    pub started_ms: i64,
+    pub process: Option<Process>,
+    /// Display only. Never executed.
+    pub command: JsString,
+    pub skill: Option<JsString>,
+    pub event: Event,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Process {
+    /// Shim's own pid for a daemon-side lookup. Not proof against pid reuse.
+    Pid(u32),
+    Identified {
+        pid: u32,
+        start_time: i64,
+        pid_namespace: String,
+    },
+}
+
+/// Normalized entry and inputs. Tool batches are reduced by the adapter, never a list of calls.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Event {
+    Start {
+        source: Option<JsString>,
+    },
+    SubagentStart {
+        source: Option<JsString>,
+    },
+    Prompt {
+        interactive: bool,
+    },
+    PreInvocation {
+        first: bool,
+    },
+    Before {
+        tool: JsString,
+        command: Option<JsString>,
+        cwd: JsString,
+    },
+    PostToolBatch {
+        edited: bool,
+    },
+    PostToolUse,
+    Stop {
+        active: bool,
+        guarded: bool,
+    },
+    StopSlow {
+        guarded: bool,
+    },
+    SubagentStop {
+        active: bool,
+        fork: bool,
+    },
+    Interrupt,
+    Wait {
+        timeout_ms: u32,
+    },
+    // Pi
+    Run,
+    Boundary {
+        edited: bool,
+        primed: bool,
+    },
+    Settle,
+    // OpenCode
+    Register,
+    After {
+        tool: JsString,
+        primer: bool,
+    },
+    // Both shims
+    EndTurn {
+        continued: bool,
+    },
+    Ping,
+}
+
+/// Separate payload type for pre-engine work. Cannot express a poll, vote or fresh claim.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Lifecycle {
+    Open {
+        process: Option<Process>,
+        origin: Origin,
+    },
+    EndSession {
+        generation: Option<Generation>,
+    },
+    EndConsumer {
+        generation: Option<Generation>,
+    },
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Origin {
+    Start {
+        source: Option<JsString>,
+    },
+    Register,
+    /// Register if missing. Never reseed a live consumer at an ordinary boundary.
+    InTurn {
+        primed: bool,
+    },
+}

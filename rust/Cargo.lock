@@ -565,11 +565,11 @@ dependencies = [
  "rustix",
  "sha2",
  "squeal-engine",
+ "squeal-hooks",
  "squeal-json",
  "squeal-keys",
  "squeal-scheduler",
  "squeal-store",
- "squeal-wire",
  "squeal-worktree",
  "tempfile",
  "tikv-jemalloc-ctl",
@@ -597,6 +597,13 @@ name = "squeal-exec"
 version = "0.0.0"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "squeal-hooks"
+version = "0.0.0"
+dependencies = [
+ "squeal-json",
 ]
 
 [[package]]

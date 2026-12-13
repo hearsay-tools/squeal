@@ -17,8 +17,8 @@ squeal-engine = { path = "../squeal-engine" }
 squeal-worktree = { path = "../squeal-worktree" }
 # Shared admission and tier priorities.
 squeal-scheduler = { path = "../squeal-scheduler" }
-# Host sessions and clone message encoding.
-squeal-wire = { path = "../squeal-wire" }
+# Private hook payloads and clone message encoding.
+squeal-hooks = { path = "../squeal-hooks" }
 squeal-json = { path = "../squeal-json" }
 # Reuse store kinds, layout, key and record encodings.
 squeal-store = { path = "../squeal-store" }
