@@ -37,6 +37,7 @@ impl Service {
                     encode(Target::History(history.epoch().into()), reply)
                 },
             ),
+            Operation::Observe => Err(Refusal::Unavailable),
             Operation::Control { epoch } => HistoryAccess(self).admit(
                 settings,
                 hook,

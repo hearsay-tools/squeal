@@ -229,6 +229,18 @@ fn finish_reply_is_a_native_slow_answer_on_the_expected_route_only() {
         report: None,
         answer: Answer::Silent,
     };
+    let observer = FinishReply {
+        hook: &o.hook,
+        route: &Route::Unbound,
+        stamp: &stamp,
+    };
+    assert!(observer.encode(reply.clone()).is_err());
+    let pending = Reply::Pending {
+        wait: squeal_hooks::WaitId(format!("w{SERVER}")),
+        retry_ms: 5,
+    };
+    let deferred = observer.encode(pending.clone()).unwrap();
+    assert!(observer.decode(&deferred).unwrap() == pending);
     for route in [
         Route::Engine(SERVER.into()),
         Route::History(format!("h{SERVER}")),
@@ -238,6 +250,7 @@ fn finish_reply_is_a_native_slow_answer_on_the_expected_route_only() {
             route: &route,
             stamp: &stamp,
         };
+        assert!(expected.decode(&deferred).is_err());
         let value = expected.encode(reply.clone()).unwrap();
         assert!(expected.decode(&value).unwrap() == reply);
         for wrong in [

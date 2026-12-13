@@ -12,7 +12,7 @@ fn private<'a>(token: &str, request: &'a Request) -> io::Result<(&'a Operation, 
     if !hex(token)
         || !op.valid_for(hook)
         || op.engine().is_some()
-        || matches!(op, Operation::Control { .. })
+        || matches!(op, Operation::Control { .. } | Operation::Observe)
     {
         return Err(invalid());
     }

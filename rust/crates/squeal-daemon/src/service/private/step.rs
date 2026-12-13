@@ -19,7 +19,10 @@ impl<'a> Packet<'a> {
             return Err(Refusal::Invalid);
         };
         if op.engine().is_some()
-            || matches!(op, Operation::PrivateVerdict | Operation::Control { .. })
+            || matches!(
+                op,
+                Operation::PrivateVerdict | Operation::Control { .. } | Operation::Observe
+            )
         {
             return Err(Refusal::Invalid);
         }

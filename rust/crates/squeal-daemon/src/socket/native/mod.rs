@@ -29,6 +29,8 @@ pub enum Operation {
         engine: Option<String>,
         prior: Prior,
     },
+    /// Poll or cancel an unbound wait on the issuing Ready service.
+    Observe,
     /// History only. Engine controls stay on tag 9.
     Control {
         epoch: String,
@@ -195,6 +197,7 @@ impl Operation {
                 array!["recordWait", engine.as_ref(), expected.value(), h]
             }
             Self::Admit { engine, prior } => array!["admit", engine.as_ref(), prior.value(), h],
+            Self::Observe => array!["observe", h],
             Self::Control { epoch } => array!["control", epoch, h],
             Self::PrivateVerdict => array!["privateVerdict", h],
         })
@@ -220,6 +223,7 @@ impl Operation {
                 engine: engine_id(target, private)?,
                 prior: Prior::read(prior).ok_or_else(invalid)?,
             },
+            [tag] if *tag == "observe" && !private => Self::Observe,
             [tag, epoch] if *tag == "control" && !private => Self::Control {
                 epoch: epoch
                     .as_str()
@@ -247,6 +251,7 @@ impl Operation {
     fn accepts(&self, action: &Action) -> bool {
         match self {
             Self::Admit { prior, .. } => prior.accepts(action),
+            Self::Observe => matches!(action, Action::Poll(_) | Action::Cancel(_)),
             Self::Control { .. } => matches!(
                 action,
                 Action::Poll(_) | Action::Cancel(_) | Action::Verdict { .. }

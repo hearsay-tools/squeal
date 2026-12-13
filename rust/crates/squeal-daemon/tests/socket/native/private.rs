@@ -72,6 +72,13 @@ fn pair_binds_outer_identity_root_expiry_and_private_only_terminal_vote() {
             },
             slow(),
         ),
+        req(
+            Op::Observe,
+            Hook {
+                action: Action::Poll(WaitId(format!("w{token}"))),
+                ..slow()
+            },
+        ),
         req(Op::Control { epoch: history() }, vote(true)),
         req(
             Op::Admit {
@@ -101,6 +108,7 @@ fn pair_binds_outer_identity_root_expiry_and_private_only_terminal_vote() {
     assert!(decode_reply(&another, &decoded, &response[4..]).is_err());
     assert!(decode_reply(&token, &decoded, &response[4..response.len() - 1]).is_err());
     for reply in [
+        success(Route::Unbound, pending("12")),
         success(Route::Private, pending("12")),
         success(Route::History(history()), H::Miss),
     ] {

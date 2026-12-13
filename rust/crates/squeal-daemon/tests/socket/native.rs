@@ -222,3 +222,6 @@ fn preflight_reaches_the_change_lane_at_tag_twelve() {
 
 #[path = "native/preludes.rs"]
 mod preludes;
+
+#[path = "native/observe.rs"]
+mod observe;

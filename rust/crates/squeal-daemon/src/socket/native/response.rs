@@ -1,3 +1,5 @@
+mod route;
+
 use super::{Operation, Prior, Stamp, hex, history};
 use crate::socket::Refusal::{self, Invalid};
 use squeal_hooks::{Action, Answer, Event, Generation, Harness, Hook, Reply as HookReply};
@@ -5,6 +7,8 @@ use squeal_json::{Value, array, object};
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Route {
+    /// An unfinished observation on this Ready service, not a history lease.
+    Unbound,
     Engine(String),
     History(String),
     Private,
@@ -38,6 +42,7 @@ impl Reply {
 pub(in crate::socket) struct Expected {
     op: Operation,
     harness: Harness,
+    main: bool,
     pin: Option<Generation>,
     family: Family,
     suppressed_child: bool,
@@ -114,6 +119,7 @@ impl Expected {
         Self {
             op: op.clone(),
             harness: hook.harness,
+            main: hook.agent == "main",
             pin,
             family,
             // Poll only carries identity. The caller must revalidate against
@@ -137,6 +143,7 @@ impl Expected {
             Operation::Leave { .. } => "leave",
             Operation::RecordWait { .. } => "recordWait",
             Operation::Admit { .. } => "admit",
+            Operation::Observe => "observe",
             Operation::Control { .. } => "control",
             Operation::PrivateVerdict => "privateVerdict",
         }
@@ -152,6 +159,7 @@ impl Expected {
                     Route::Engine(id) if hex(id) => id.as_str(),
                     Route::History(id) if history(id) => id.as_str(),
                     Route::Private => "private",
+                    Route::Unbound => "unbound",
                     _ => return Err(Invalid),
                 };
                 array![self.tag(), target, reply.encode()?]
@@ -199,30 +207,10 @@ impl Expected {
                 }
                 Ok(Reply::Prelude { eligible, stamp })
             }
-            op => {
+            _ => {
                 let id = target.as_str().ok_or(Invalid)?;
-                let route = match (self.private, op) {
-                    (true, Operation::PrivateVerdict | Operation::Admit { engine: None, .. })
-                        if id == "private" =>
-                    {
-                        Route::Private
-                    }
-                    (
-                        false,
-                        Operation::Admit {
-                            engine: Some(engine),
-                            ..
-                        },
-                    ) if engine == id && hex(id) => Route::Engine(id.into()),
-                    (false, Operation::Admit { engine: None, .. }) if history(id) => {
-                        Route::History(id.into())
-                    }
-                    (false, Operation::Control { epoch }) if epoch == id && history(id) => {
-                        Route::History(id.into())
-                    }
-                    _ => return Err(Invalid),
-                };
                 let reply = HookReply::decode(payload)?;
+                let route = self.route(id, &reply)?;
                 if !self.accepts(&reply) {
                     return Err(Invalid);
                 }

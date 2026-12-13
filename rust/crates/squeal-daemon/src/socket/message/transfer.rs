@@ -223,7 +223,7 @@ impl FinishReply<'_> {
         slow(self.hook).map_err(|_| Refusal::Invalid)?;
         let engine = match self.route {
             native::Route::Engine(id) => Some(id.clone()),
-            native::Route::History(_) => None,
+            native::Route::History(_) | native::Route::Unbound => None,
             native::Route::Private => return Err(Refusal::Invalid),
         };
         Ok(native::Operation::Admit {

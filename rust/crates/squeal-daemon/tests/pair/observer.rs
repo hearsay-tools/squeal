@@ -123,12 +123,12 @@ fn past_deadline_denies_effect_without_any_readability() {
 fn only_the_first_live_route_can_carry_pending() {
     let f = Fixture::new();
     let request = slow_request(&f);
-    for engine in [Some("ca".repeat(16)), None] {
+    for (engine, route) in [
+        (Some("ca".repeat(16)), Route::Engine("ca".repeat(16))),
+        (None, Route::History(format!("h{TOKEN}"))),
+        (None, Route::Unbound),
+    ] {
         let (mut client, mut child) = streams();
-        let route = engine
-            .clone()
-            .map(Route::Engine)
-            .unwrap_or_else(|| Route::History(format!("h{TOKEN}")));
         let reply = native::Reply::Hook {
             route,
             reply: H::Pending {

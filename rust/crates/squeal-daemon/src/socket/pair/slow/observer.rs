@@ -134,7 +134,7 @@ fn forward(
             ..
         } => Some(id.clone()),
         native::Reply::Hook {
-            route: Route::History(_),
+            route: Route::History(_) | Route::Unbound,
             ..
         } => None,
         _ => return Err(invalid()),
