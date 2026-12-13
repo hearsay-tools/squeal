@@ -70,6 +70,33 @@ impl Bundle {
         Ok(self)
     }
 
+    /// A handed Pi Stop can owe a registration vote without speaking. Keep
+    /// contact immediate, conditioned on the very same debt as the held clear.
+    pub(crate) fn split_registration(&mut self, tx: &Transaction<'_>) -> rusqlite::Result<Self> {
+        let invalid = || rusqlite::Error::InvalidQuery;
+        let prior = self.consumer.read(tx, Slot::RegistrationOwed)?;
+        let clear = self
+            .patches
+            .iter_mut()
+            .find(|p| {
+                let (owner, slot, before, after) = p.retained();
+                owner == &self.consumer
+                    && slot == Slot::RegistrationOwed
+                    && before == prior.stored()
+                    && before.is_some()
+                    && after.is_none()
+            })
+            .ok_or_else(invalid)?;
+        if self.contact != Contact::Seen {
+            return Err(invalid());
+        }
+        let cleanup = self.cleanup.take().ok_or_else(invalid)?;
+        let clear = std::mem::replace(clear, prior.guard());
+        Self::new(&self.consumer)
+            .registration(clear, cleanup)
+            .map_err(|_| invalid())
+    }
+
     pub fn side(mut self, p: surfaces::Patch) -> Result<Self> {
         let index = match p.side() {
             Side::Code => 0,
