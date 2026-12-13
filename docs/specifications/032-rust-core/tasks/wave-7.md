@@ -3128,3 +3128,44 @@ and shell can already produce that precise result. No new lookup,
 change of command, arbitrary clip, D15 waiver, or further refusal in lieu
 of the TS action. Name exact tests, seams and any impossible contract
 conflict. Send conclusion early. No code change or new product proposal.
+
+## 032-246 Order initial selection behind private writers
+
+Repair. 242 traced a lost Fast End: while Slow issue holds lifetime EX,
+Fast CLI gets launch SH then lifetime SH EAGAIN and exits before 229.
+Start C `src/hook/engine.rs::Selection::lookup`. Own C selection and its
+tests, NOTES. On a missing socket, order the nonmutating absence probes
+behind the same bounded `launch::with_private_entry` as private writers;
+keep actual lifetime and launch probes. No waiting under a lock, no
+invalidation, no permission from contention, no Ready fallback on busy,
+no guard over network, Git, sleep, launch or output. Keep caller deadline,
+nonblocking cancellation if available, strict malformed/retiring evidence,
+no retry of an operation and no rediscovery after pin. Prove the ordering
+with a barrier and a real private owner, active launch without socket,
+expiry, movement and pinned failure. Check other direct probes for the
+same gap; report before widening. No daemon or provider edits. 242 owns
+both process cases; coordinator will run them on the join.
+
+## 032-247 Prove the private transfer through real processes
+
+Finish after 238,240,241. Own D `tests/hook_process/history/arrival.rs`
+and declaration. Follow 221 `research/wave-7-transfer-check.md` through
+actual CLI/dev, a confirmed private Slow issue then linked-root Ready,
+then engine. Prove one RecordWait, original clock and handoff, no replay,
+correct required-group actions and hold on first arrival. Include loss or
+cancellation and verify no accidental repeated observation or stale vote.
+Use observable barriers not guessed sleeps. Distinguish what requires a
+lower-level test. Run serial both Node orders. No runtime, fixtures or
+transport edits; coordinate test helpers before widening.
+
+## 032-248 Prove first historical Stop at the CLI
+
+Finish after 239. Own D `tests/hook_process/history/first.rs` and
+declaration. Real CLI/dev with explicitly initialized prior store,
+missing main and stopped launch suppression; prove private and peer,
+whole recorded news, exact stdout and exit, original attribution, one
+registration and End including Code and Lint, absence of ordinary debt
+on lost output. Include quiet/child negative, launch suppression loss
+and no unrelated-root changes. Compare 232/244. Use barriers, no production,
+shared fixture, launch or policy edits. Run serial both pairings. Report
+any counterexample before adapting tests.
