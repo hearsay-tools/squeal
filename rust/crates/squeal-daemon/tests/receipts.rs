@@ -239,3 +239,9 @@ fn every_route_and_consumer_component_is_pinned() {
     assert!(book.vote(&pin, &id, true).unwrap().is_some());
     writers.close().unwrap();
 }
+
+#[path = "receipts/waits.rs"]
+mod waits;
+
+#[path = "receipts/races.rs"]
+mod races;

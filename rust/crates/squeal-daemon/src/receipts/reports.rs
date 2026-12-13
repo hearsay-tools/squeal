@@ -1,4 +1,4 @@
-use super::{Authority, Error, Pin, bounded, index, timely, token};
+use super::{Authority, Error, Pin, Slot, bounded, index, timely, token};
 use crate::writer::{Job, Priority, Ticket};
 use rusqlite::Transaction;
 use squeal_hooks::ReportId;
@@ -28,25 +28,7 @@ impl<E, P> Authority<E, P> {
     pub fn reserve(&self, pin: &Pin, deadline: Instant) -> Result<Reservation, Error> {
         let id = ReportId(token('r')?);
         let deadline = bounded(deadline);
-        self.with_slot(pin, |slot| {
-            timely(deadline)?;
-            if slot
-                .report
-                .as_ref()
-                .is_some_and(|r| r.deadline > Instant::now())
-            {
-                return Err(Error::Busy);
-            }
-            slot.report = Some(Report {
-                id: id.clone(),
-                deadline,
-                phase: Phase::Preparing,
-            });
-            Ok(Reservation {
-                pin: pin.clone(),
-                id,
-            })
-        })
+        self.with_slot(pin, |slot| slot.reserve(id, deadline))
     }
 
     /// Publish the token only after capturing the exact shown effect and prior marks.
@@ -141,4 +123,30 @@ fn current<'a, E>(
     let report = slot.as_mut().filter(|r| r.id == *id).ok_or(Error::Stale)?;
     timely(report.deadline)?;
     Ok(report)
+}
+
+impl<E, P> Slot<E, P> {
+    pub(super) fn reserve(
+        &mut self,
+        id: ReportId,
+        deadline: Instant,
+    ) -> Result<Reservation, Error> {
+        timely(deadline)?;
+        if self
+            .report
+            .as_ref()
+            .is_some_and(|r| r.deadline > Instant::now())
+        {
+            return Err(Error::Busy);
+        }
+        self.report = Some(Report {
+            id: id.clone(),
+            deadline,
+            phase: Phase::Preparing,
+        });
+        Ok(Reservation {
+            pin: self.pin.clone(),
+            id,
+        })
+    }
 }

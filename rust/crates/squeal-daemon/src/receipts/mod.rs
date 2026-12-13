@@ -1,8 +1,10 @@
 //! One short submission gate per engine registration. Never hand a raw writer to
 //! a hook. See NOTES.md for lifecycle ordering and the limits of this fence.
 mod reports;
+mod waits;
 
 pub use reports::Reservation;
+pub use waits::{Poll, WaitKind};
 
 use crate::journal;
 use crate::writer::{Job, Priority, Rejected, Ticket, Writer, Writers};
@@ -39,7 +41,7 @@ pub enum Error {
 struct Slot<E, P> {
     pin: Pin,
     report: Option<reports::Report<E>>,
-    waits: Vec<P>,
+    waits: Vec<waits::Wait<P>>,
 }
 
 impl<E, P> Slot<E, P> {
