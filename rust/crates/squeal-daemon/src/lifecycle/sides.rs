@@ -21,6 +21,26 @@ pub struct Lines {
     pub lint: Option<String>,
 }
 
+// Only a deterministic rejection from pure answer construction. The Seed
+// and first_stop callbacks carry Sql<T>, so give this its own error type:
+// never interpret a failed query, guard or arbitrary admission as a refusal.
+#[derive(Debug)]
+struct RefusedAnswer;
+
+impl std::fmt::Display for RefusedAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("first Stop answer refused")
+    }
+}
+impl std::error::Error for RefusedAnswer {}
+
+#[cfg(feature = "daemon-allocator")]
+impl Lines {
+    pub(crate) fn refused_answer() -> Error {
+        Error::ToSqlConversionFailure(Box::new(RefusedAnswer))
+    }
+}
+
 const MAX_RECORD: usize = 64 * 1024;
 fn key(pin: &Pin) -> String {
     format!("dev.lifecycle-lines:{}", pin.generation().0)
@@ -285,7 +305,18 @@ impl StopSides<'_> {
                 if Instant::now() >= end || !absence.current(tx, &key)? {
                     return Err(Error::QueryReturnedNoRows);
                 }
-                let result = admit(tx, &lines)?;
+                // A failed writer job discards the connection. Keep it open
+                // for normal envelope refusals so journal readers do not race
+                // WAL teardown. Rollback and release failures still fail the job.
+                tx.execute_batch("SAVEPOINT first_stop")?;
+                let result = match admit(tx, &lines) {
+                    Err(Error::ToSqlConversionFailure(e)) if e.is::<RefusedAnswer>() => {
+                        tx.execute_batch("ROLLBACK TO first_stop; RELEASE first_stop")?;
+                        return Ok(None);
+                    }
+                    other => other?,
+                };
+                tx.execute_batch("RELEASE first_stop")?;
                 let opened = &result.opened;
                 let pin = &opened.consumer;
                 if opened.kept
@@ -302,10 +333,10 @@ impl StopSides<'_> {
                     "INSERT INTO meta(key,value) VALUES (?,'1')",
                     [pin.unfinished_stop()],
                 )?;
-                Ok(result)
+                Ok(Some(result))
             },
         );
-        let result = owner.submit(&owner.main, job, end)?;
+        let result = owner.submit(&owner.main, job, end)?.ok_or(Refusal::Failed)?;
         let pin = &result.opened.consumer;
         for (writer, plan) in [(&owner.code, code), (&owner.lint, lint)] {
             if let Some(plan) = plan
