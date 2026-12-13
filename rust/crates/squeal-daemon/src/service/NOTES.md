@@ -169,9 +169,9 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   `active`, exact `worktree_id_of_real_path(root)` in `worktree`, and exact
   `registration`. No raw path, environment or generation in stats.
 * `Request::Hook` enters `Service::event` with exact root and registration.
-  The placeholder `drive` refuses `Unavailable`. Replace it and the empty
-  `Continuation` in assembly. Poll, cancel and vote must still match their
-  exact book tokens. Never infer a valid token from `ctx.pins`. A missing
+  [032-127](hooks/drive/NOTES.md) dispatches controls and checks out polls.
+  The five event adapters refuse `Unavailable` until wired. Poll, cancel and
+  vote must still match their exact book tokens. Never infer a valid token from `ctx.pins`. A missing
   consumer is possible only for unpaired Prepare. The owner resolves once
   and enrolls lazily, including after a restart. Missing or invalid scratch
   `dev.consumer-harness:` provenance fails closed, not a harness default or
