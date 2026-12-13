@@ -23,10 +23,6 @@ impl Service {
         match op {
             Operation::Observe => self.observe(settings, hook, end, observation),
             Operation::Admit {
-                engine: None,
-                prior: prior @ Prior::Expected(_),
-            } if first_slow(hook) => self.peer_slow(settings, hook, prior, end, observation),
-            Operation::Admit {
                 engine: Some(id),
                 prior,
             } => self.event_encoded(&settings.root, id, Some(settings), hook, end, |ctx| {
@@ -36,16 +32,42 @@ impl Service {
             Operation::Admit {
                 engine: None,
                 prior,
-            } => HistoryAccess(self).admit(
-                settings,
-                hook,
-                HistoryRequest::Prepare(None),
-                end,
-                |history| {
-                    let reply = history.call()?.admit_native(hook, prior)?;
-                    encode(Target::History(history.epoch().into()), reply)
-                },
-            ),
+            } => {
+                if let (Prior::Expected(stamp), Action::Prepare(p)) = (prior, &hook.action) {
+                    match p.event {
+                        Event::StopSlow { guarded: false } => {
+                            return self.peer_slow(settings, hook, prior, end, observation);
+                        }
+                        Event::Stop { guarded: false, .. } | Event::SubagentStop { .. } => {
+                            let expiry = peer_fast::expiry(hook, end)?;
+                            let slot = self.observations.reserve(settings, hook, expiry)?;
+                            return self.fast_observation(
+                                settings,
+                                slot,
+                                peer_fast::Input::expected(prior)?,
+                                end,
+                                observation,
+                            );
+                        }
+                        Event::Wait { .. } => {
+                            let input = peer_idle::IdleInput::expected(hook, stamp)?;
+                            let slot = self.observations.reserve(settings, hook, input.expiry())?;
+                            return self.idle_observation(settings, slot, input, end, observation);
+                        }
+                        _ => (),
+                    }
+                }
+                HistoryAccess(self).admit(
+                    settings,
+                    hook,
+                    HistoryRequest::Prepare(None),
+                    end,
+                    |history| {
+                        let reply = history.call()?.admit_native(hook, prior)?;
+                        encode(Target::History(history.epoch().into()), reply)
+                    },
+                )
+            }
             Operation::Control { epoch } => HistoryAccess(self).admit(
                 settings,
                 hook,

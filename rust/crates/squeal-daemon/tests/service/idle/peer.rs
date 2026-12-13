@@ -24,7 +24,7 @@ fn delayed(s: &Session<'_>, hook: &Hook, input: IdleInput) -> IdleResume {
         panic!("expected delay")
     };
     assert_eq!(retry, 250);
-    assert!(state.retention() >= 66);
+    assert!(state.retention().unwrap() >= 66);
     state
 }
 
@@ -239,3 +239,6 @@ mod arrival;
 
 #[path = "checkout.rs"]
 mod checkout;
+
+#[path = "dispatch.rs"]
+mod dispatch;

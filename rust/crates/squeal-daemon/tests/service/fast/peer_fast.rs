@@ -295,3 +295,6 @@ fn marked_child_checks_the_exact_nonce_and_fork_must_win_before_cleanup() {
 
 #[path = "peer_git.rs"]
 mod git;
+
+#[path = "dispatch.rs"]
+mod dispatch;

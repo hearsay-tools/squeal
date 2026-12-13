@@ -170,7 +170,14 @@ pub(super) fn start(c: &Case) -> Reply {
 
 #[test]
 fn native_pending_survives_fast_end_writing_during_first_park() {
-    let c = std::rc::Rc::new(required(Harness::Codex));
+    during_fast_end(required(Harness::Codex), |c| {
+        admit(c, Prior::Expected(expected(c)), direct(c))
+    });
+    assert_eq!(Step::slow_calls(), (1, 0));
+}
+
+pub(super) fn during_fast_end(c: Case, start: impl FnOnce(&Case) -> Result<Reply, Refusal>) {
+    let c = std::rc::Rc::new(c);
     let case = c.clone();
     let (send, receive) = mpsc::sync_channel(1);
     Step::before_slow_check(move |_| {
@@ -207,12 +214,11 @@ fn native_pending_survives_fast_end_writing_during_first_park() {
             send.send((release, writing)).unwrap();
         });
     });
-    let reply = admit(&c, Prior::Expected(expected(&c)), direct(&c));
+    let reply = start(&c);
     let (release, writing) = receive.try_recv().unwrap();
     release.send(()).unwrap();
     writing.join().unwrap();
     let id = pending(reply.unwrap());
     c.send(Action::Cancel(id)).unwrap();
     assert_free(&c);
-    assert_eq!(Step::slow_calls(), (1, 0));
 }

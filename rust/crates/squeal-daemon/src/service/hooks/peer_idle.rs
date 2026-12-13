@@ -1,17 +1,12 @@
 //! One Claude Wait observation for the Ready service's unbound table. The
 //! checkout owns the original literal settings and Prepare, not a receipt.
-#![cfg_attr(
-    not(test),
-    allow(dead_code, reason = "032-230: pending observation dispatch")
-)]
 use super::*;
 use crate::socket::native::{Route as Target, Stamp};
 pub(super) use drive::digest;
 use drive::{Clock, Step};
-use squeal_hooks::{Event, Reply as HookReply};
-use squeal_json::Value;
+use squeal_hooks::Event;
 use squeal_policy::{POLICY_FILE, load_policy};
-use std::ops::ControlFlow::{self, Break, Continue};
+use std::ops::ControlFlow::{Break, Continue};
 use std::time::Duration;
 
 pub(in crate::service) struct IdleEntry {
@@ -27,9 +22,12 @@ pub(in crate::service) struct IdleResume {
 }
 
 impl IdleResume {
-    pub(in crate::service) fn retention(&self) -> usize {
+    pub(in crate::service) fn retention(&self) -> Result<usize> {
         // Both strings are locally copied fixed-width tokens. Leave is forbidden.
-        self.epoch.capacity() + self.entry.stamp.generation.0.capacity()
+        size_of::<Self>()
+            .checked_add(self.epoch.capacity())
+            .and_then(|n| n.checked_add(self.entry.stamp.generation.0.capacity()))
+            .ok_or(Refusal::TooLarge)
     }
 }
 
@@ -114,74 +112,75 @@ impl Service {
     /// Caller supplies 223's fresh selection and a synchronous checkout win.
     /// Continue: park only after this Call has returned. Break: already encoded,
     /// including any engine Pending. Drop checkout; never re-enter this table.
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::service) fn peer_idle(
+    pub(in crate::service) fn peer_idle_step<O: observations::Output>(
         &self,
         settings: &Settings,
         hook: &Hook,
         input: IdleInput,
         engine: Option<&str>,
         end: Instant,
-        win: impl FnOnce() -> bool,
-        encode: impl FnOnce(Option<Target>, HookReply) -> Reply,
-    ) -> Result<ControlFlow<Value, (IdleResume, u32)>> {
+        output: &mut O,
+    ) -> Result<observations::Outcome<IdleResume, O::Delay>> {
         let end = end.min(input.expiry());
         let (entry, prior) = match input {
             IdleInput::Expected(e) => (e, None),
             IdleInput::Resume(r) => (r.entry, Some((r.epoch, r.policy))),
         };
         let expected = prior.as_ref().map(|(_, p)| *p);
-        let win = |ctx: &Call<'_>| {
-            if !win() {
-                return Err(Refusal::Conflict);
-            }
-            entry.compare(ctx, hook)
-        };
         if let Some(id) = engine {
             return self
                 .event_encoded(&settings.root, id, Some(settings), hook, end, |ctx| {
                     let (step, _) = entry.admit(ctx, hook, expected)?;
-                    win(ctx)?;
+                    if !output.win() {
+                        return Err(Refusal::Conflict);
+                    }
+                    entry.compare(ctx, hook)?;
                     let answer = ctx.resume_idle(step)?;
-                    let value = encode(Some(Target::Engine(id.into())), answer)?;
+                    let value = output.answer(Target::Engine(id.into()), answer)?;
                     entry.compare(ctx, hook)?;
                     Ok(value)
                 })
                 .map(Break);
         }
-        let mut next = None;
-        let value =
-            HistoryAccess(self).admit(settings, hook, HistoryRequest::Prepare(None), end, |h| {
-                if prior.is_some_and(|(epoch, _)| epoch != h.epoch()) {
-                    return Err(Refusal::Conflict);
-                }
+        let outcome = HistoryAccess(self).admit_with(
+            settings,
+            hook,
+            HistoryRequest::Prepare(None),
+            prior.as_ref().map(|(epoch, _)| epoch.as_str()),
+            end,
+            |h| {
                 let epoch = h.epoch().to_owned();
                 let ctx = h.call()?;
                 let (step, policy) = entry.admit(ctx, hook, expected)?;
                 let news_by = entry.expiry - Duration::from_secs(2);
-                let decision = ctx.history_idle_step(hook, step, news_by, win)?;
-                entry.compare(ctx, hook)?;
-                match decision {
-                    Break(reply) => encode(Some(Target::History(epoch)), reply),
+                let decision = ctx.history_idle_step(hook, step, news_by, |ctx| {
+                    if !output.win() {
+                        return Err(Refusal::Conflict);
+                    }
+                    entry.compare(ctx, hook)
+                })?;
+                let outcome = match decision {
+                    Break(reply) => Break(output.answer(Target::History(epoch), reply)?),
                     Continue(delay) => {
                         let retry = u32::try_from(delay.as_millis())
                             .map_err(|_| Refusal::Failed)?
                             .max(1);
-                        next = Some((epoch, policy, retry));
-                        Ok(squeal_json::object! {})
+                        Continue((epoch, policy, output.delay(retry)?))
                     }
-                }
-            })?;
-        Ok(match next {
-            None => Break(value),
-            Some((epoch, policy, retry)) => Continue((
+                };
+                entry.compare(ctx, hook)?;
+                Ok(outcome)
+            },
+        )?;
+        Ok(outcome.map_continue(|(epoch, policy, retry)| {
+            (
                 IdleResume {
                     entry,
                     epoch,
                     policy,
                 },
                 retry,
-            )),
-        })
+            )
+        }))
     }
 }

@@ -1,8 +1,5 @@
 use super::*;
-use crate::socket::{
-    Request,
-    native::{Operation, Prior, Reply as NativeReply, Route, Stamp},
-};
+use crate::socket::native::{Operation, Prior, Route, Stamp};
 
 fn peer(c: &Case) -> (Hook, Stamp) {
     c.f.service
@@ -31,18 +28,7 @@ fn unbound(route: Option<Route>, reply: Reply) -> crate::socket::Reply {
 }
 
 fn dispatch(c: &Case, hook: &Hook, op: Operation) -> Result<(Route, Reply), Refusal> {
-    let value = c.f.service.dispatch(
-        Request::Native {
-            settings: c.f.settings.clone(),
-            hook: hook.clone(),
-            op: op.clone(),
-        },
-        end(),
-    )?;
-    let NativeReply::Hook { route, reply } = NativeReply::decode(&op, hook, &value)? else {
-        panic!("not a hook reply")
-    };
-    Ok((route, reply))
+    native_hook(&c.f, hook, op)
 }
 
 fn admit(c: &Case, hook: &Hook, stamp: Stamp) -> WaitId {

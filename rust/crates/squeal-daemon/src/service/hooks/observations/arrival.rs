@@ -86,3 +86,17 @@ fn peer_spends_name_then_first_engine_pending_binds_once_and_takes_stamped_hold(
     assert!(recorded && turn.idle.is_none());
     assert_eq!(turn.holds, 1);
 }
+
+#[test]
+fn first_engine_pending_survives_fast_end_in_flight() {
+    let mut c = required(Harness::Codex);
+    let (hook, stamp) = peer(&c);
+    let token = admit(&c, &hook, stamp);
+    c.id = c.f.register();
+    direct::during_fast_end(c, |c| {
+        let (route, reply) = dispatch(c, &control(&hook, Action::Poll(token)), Operation::Observe)?;
+        assert!(route == Route::Engine(c.id.clone()));
+        Ok(reply)
+    });
+    assert_eq!(Step::slow_calls(), (0, 0));
+}

@@ -104,14 +104,14 @@ real guards, not CLI routing, cancellation wiring or timing measurements.
   &stamp)?` once before reserving 213. Use `input.expiry()` for that slot:
   the original timeout plus 2 s for Seen, debiting setup. `end` below bounds
   one operation only. No cancellation or receipt authority in the resume.
-- `service.peer_idle(settings, original, input, engine.as_deref(), end,
-  || checkout.win().is_ok(), encode)?` takes the original literal settings
+- `service.peer_idle_step(settings, original, input, engine.as_deref(),
+  end, &mut output)?` takes the original literal settings
   and Prepare, not Poll. First peer admission uses `None`; on each Poll
   check out the original before selecting this root's current engine. Use
   the same checkout for the win and any subsequent park. Cancellation of a
   quiet poll is checked at park, not by spending its token in the driver.
-- `Continue((resume, retry_ms))`: charge `resume.retention()` as other bytes,
-  park and encode the rotated unbound token. Client sleeps. On the next
+- `Continue((resume, delay))`: `output.publish` charges `resume.retention()?`
+  and publishes the already encoded ID. Client sleeps. On the next
   call use `IdleInput::Resume(resume)`. Only the same peer epoch or a first
   checked engine can continue. Both require the original generation, durable
   turn and policy. A transient engine between observations cannot be tracked

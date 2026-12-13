@@ -1,5 +1,6 @@
 //! 032-223. An unbound ID follows this service, not a retiring peer book.
 //! Encode under the selected authority; publish only after its final check.
+mod output;
 use super::*;
 use crate::{
     observer_data::{clock::read_clock, progress::Authenticated},
@@ -10,6 +11,8 @@ use crate::{
     socket::native::{Prior, Route as Target, Stamp},
 };
 use drive::{SlowObserver, SlowStep};
+use output::Candidate;
+pub(in crate::service) use output::{Outcome, Output};
 use squeal_hooks::{Event, Reply as Answer};
 use std::{
     io,
@@ -17,17 +20,29 @@ use std::{
 };
 
 pub(in crate::service) enum Progress {
-    Slow(SlowObserver),
+    Slow(Box<SlowObserver>),
+    Fast(peer_fast::Resume),
+    Idle(peer_idle::IdleResume),
 }
 
 impl unbound::Progress for Progress {
     fn retained(&self) -> Result<unbound::Retained<'_>> {
         match self {
+            Self::Fast(state) => Ok(unbound::Retained {
+                slow: None,
+                other_bytes: state.retained_bytes()?,
+            }),
+            Self::Idle(state) => Ok(unbound::Retained {
+                slow: None,
+                other_bytes: state.retention()?,
+            }),
             Self::Slow(state) => {
                 let (machine, other_bytes) = state.retention();
                 Ok(unbound::Retained {
                     slow: Some(machine),
-                    other_bytes,
+                    other_bytes: other_bytes
+                        .checked_add(size_of::<Box<SlowObserver>>())
+                        .ok_or(Refusal::TooLarge)?,
                 })
             }
         }
@@ -35,21 +50,19 @@ impl unbound::Progress for Progress {
 }
 
 type Slot = unbound::Checkout<Progress>;
-type Finished = (transfer::Retained, Authenticated, Instant);
-pub(in crate::service) struct Reservation {
-    slot: Slot,
-    expiry_ns: u64,
-    by: Instant,
-}
-
-impl Reservation {
-    pub(in crate::service) fn deadline(&self) -> Instant {
-        self.by
-    }
-}
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "032-240: awaiting Finish dispatch")
+)]
+mod restore;
+pub(in crate::service) use restore::Reservation;
 
 enum Input<'a> {
     Start(&'a Stamp, &'a Local),
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "032-240: awaiting Finish dispatch")
+    )]
     Restore(&'a transfer::Retained, Authenticated),
     Continue(SlowObserver),
 }
@@ -128,80 +141,76 @@ impl Service {
         }
         let (slot, progress) = self.observations.poll(settings, hook)?;
         match progress {
+            Progress::Fast(state) => {
+                self.fast_observation(settings, slot, peer_fast::Input::Resume(state), end, encode)
+            }
+            Progress::Idle(state) => self.idle_observation(
+                settings,
+                slot,
+                peer_idle::IdleInput::Resume(state),
+                end,
+                encode,
+            ),
             Progress::Slow(state) => {
-                self.slow_observation(settings, slot, Input::Continue(state), end, encode)
+                self.slow_observation(settings, slot, Input::Continue(*state), end, encode)
             }
         }
     }
 
-    /// Reserve before the 220 burn. Keep this in that one challenge until
-    /// Finish, cancellation or loss. No authority or receipt in the slot.
-    pub(in crate::service) fn reserve_observer(
+    pub(super) fn fast_observation(
         &self,
         settings: &Settings,
-        hook: &Hook,
-        clock: &[u8],
-        end: Instant,
-    ) -> Result<Reservation> {
-        let start = Instant::now();
-        let clock = read_clock(clock).ok_or(Refusal::Invalid)?;
-        let local = clock.resume(clock.origin_ns).map_err(unavailable)?;
-        let window = Window::new(start, local.deadline.min(end)).ok_or(Refusal::Unavailable)?;
-        let mut slot = self.observations.reserve(settings, hook, local.deadline)?;
-        slot.await_finish(window.deadline())?;
-        Ok(Reservation {
-            slot,
-            by: window.deadline(),
-            expiry_ns: clock.expiry_ns().map_err(unavailable)?,
-        })
-    }
-
-    pub(in crate::service) fn restore_observer(
-        &self,
-        mut reservation: Reservation,
-        finished: Finished,
+        slot: Slot,
+        input: peer_fast::Input,
         end: Instant,
         encode: impl FnOnce(Option<Target>, Answer) -> Reply,
     ) -> Reply {
-        let (retained, auth, by) = finished;
-        let until =
-            reservation
-                .slot
-                .finish(&self.observations, &retained.settings, &retained.hook)?;
-        if retained
-            .original
-            .sample()
-            .ok_or(Refusal::Conflict)?
-            .expires_ns
-            != reservation.expiry_ns
-        {
-            return Err(Refusal::Conflict);
-        }
-        self.slow_observation(
-            &retained.settings,
-            reservation.slot,
-            Input::Restore(&retained, auth),
-            end.min(by).min(until),
-            encode,
-        )
+        let hook = slot.original().clone();
+        let end = end.min(slot.expiry());
+        let mut output = Candidate::new(slot, encode);
+        let outcome = self.peer_fast_step(settings, &hook, input, end, &mut output)?;
+        output.publish(outcome, Progress::Fast)
+    }
+
+    pub(super) fn idle_observation(
+        &self,
+        settings: &Settings,
+        slot: Slot,
+        input: peer_idle::IdleInput,
+        end: Instant,
+        encode: impl FnOnce(Option<Target>, Answer) -> Reply,
+    ) -> Reply {
+        let hook = slot.original().clone();
+        let engine = match input {
+            peer_idle::IdleInput::Expected(_) => None,
+            peer_idle::IdleInput::Resume(_) => {
+                self.observation_engine(settings, end.min(slot.expiry()))?
+            }
+        };
+        let mut output = Candidate::new(slot, encode);
+        let outcome =
+            self.peer_idle_step(settings, &hook, input, engine.as_deref(), end, &mut output)?;
+        output.publish(outcome, Progress::Idle)
     }
 
     fn slow_observation(
         &self,
         settings: &Settings,
-        mut slot: Slot,
+        slot: Slot,
         mut input: Input<'_>,
         end: Instant,
-        mut encode: impl FnOnce(Option<Target>, Answer) -> Reply,
+        encode: impl FnOnce(Option<Target>, Answer) -> Reply,
     ) -> Reply {
         let hook = slot.original().clone();
         let end = end.min(slot.expiry());
+        let mut output = Candidate::new(slot, encode);
         loop {
             // Admit(None) must still find a peer. Only after confirmed record
             // (or authenticated transfer) can this event bind the first engine.
             if !matches!(input, Input::Start(..))
                 && let Some(id) = self.observation_engine(settings, end)?
             {
+                let (slot, encode) = output.into_binding()?;
                 return self.event_encoded(
                     &settings.root,
                     &id,
@@ -226,35 +235,22 @@ impl Service {
                 |history| {
                     let ctx = history.call()?;
                     let state = input.admit(ctx, &hook)?;
-                    match ctx.history_slow(&hook, state, || slot.win().is_ok(), None)? {
+                    let outcome = match ctx.history_slow(&hook, state, || output.win(), None)? {
                         SlowStep::Done(reply) => {
-                            let value =
-                                encode(Some(Target::History(history.epoch().into())), reply)?;
-                            Ok(Break((value, None)))
+                            Break(output.answer(Target::History(history.epoch().into()), reply)?)
                         }
                         SlowStep::Delay(state, delay) => {
-                            let retry_ms =
-                                delay.as_millis().try_into().map_err(|_| Refusal::Invalid)?;
-                            let wait = slot.next_id()?;
-                            let value = encode(
-                                None,
-                                Answer::Pending {
-                                    wait: wait.clone(),
-                                    retry_ms,
-                                },
-                            )?;
-                            Ok(Break((value, Some((wait, Progress::Slow(state))))))
+                            let ms = delay.as_millis().try_into().map_err(|_| Refusal::Invalid)?;
+                            Continue((state, output.delay(ms)?))
                         }
-                        SlowStep::Tree(tree, by) => Ok(Continue((tree, by, encode))),
-                    }
+                        SlowStep::Tree(tree, by) => return Ok(Continue((tree, by))),
+                    };
+                    Ok(Break(outcome))
                 },
             )?;
-            let (tree, by, next_encode) = match result {
-                Break((value, park)) => {
-                    if let Some((id, progress)) = park {
-                        slot.publish(id, progress)?;
-                    }
-                    return Ok(value);
+            let (tree, by) = match result {
+                Break(outcome) => {
+                    return output.publish(outcome, |state| Progress::Slow(Box::new(state)));
                 }
                 Continue(probe) => probe,
             };
@@ -268,7 +264,6 @@ impl Service {
                 Err(e) => return Err(unavailable(e)),
             };
             input = Input::Continue(tree.complete(head)?);
-            encode = next_encode;
         }
     }
 }

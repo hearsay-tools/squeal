@@ -7,7 +7,7 @@ impl Progress for ProgressIdle {
     fn retained(&self) -> Result<Retained<'_>, Refusal> {
         Ok(Retained {
             slow: None,
-            other_bytes: self.0.retention(),
+            other_bytes: self.0.retention()?,
         })
     }
 }

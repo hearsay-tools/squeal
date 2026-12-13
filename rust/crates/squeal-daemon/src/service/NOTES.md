@@ -244,8 +244,31 @@ and identity across distinct operations. Never retry a lost response.
   cannot enforce a caller's earlier observation against replacement before
   owner selection. The server verifies its own route, consumer and receipt
   during the operation. Compare stamps before reuse. No cross-call lease.
-* `Admit` requires its exact target and prior. History (peer or
-  [private](../socket/pair/NOTES.md)) admits paired collection only. An
-  unavailable engine never becomes a history request. Use the first reply;
-  controls stay on tag 9 for engines, tag 12 with the issuing epoch for a
-  peer, or a terminal vote on the same pair. No private Pending.
+* `Admit` requires its exact target and prior. An unavailable engine never
+  becomes a history request. [Private](../socket/pair/NOTES.md) verdicts
+  stay on the same pair. No private Pending.
+
+## Registered observations on Ready (032-238)
+
+* Tag 12 `Admit(None, Expected)` starts unguarded main Slow, registered
+  Fast (including marked children and immediate fork cleanup), or Claude
+  main Wait. No earlier RecordWait for Slow. Pass the original Prepare,
+  settings and stamp. Do not retry on loss, even without a returned token.
+* `Unbound` Pending: sleep on the client. Send tag 12 `Observe` with Poll
+  or Cancel on this server and **only the latest** ID. No history lookup
+  before checkout or cancellation. Cancel can win against a checked-out
+  poll until its first effect, binding or publication. Fast stays on the
+  original peer. Slow and Wait may bind a first engine. An engine that
+  came and went between observations is not proof of binding.
+* `Engine(id)` even on Pending: tag 9 only on that registration. A terminal
+  peer report uses tag 12 `Control(epoch)` on its `History` route. Never
+  retry an old ID or switch books after engine arrival or vote loss.
+* `hooks/observations.rs` owns one 32-slot table per service, shared with
+  Slow handoff reservations. Each slot bounds literal inputs and retained
+  progress separately at 256 KiB. No receipt or engine in parked state.
+  `Candidate::new(slot, encode)` stages one answer or delay inside checked
+  admission. `Output::win` precedes effects. On `Continue`, publish the
+  encoded ID only after final owner checks, subject to expiry, cancellation
+  and retained-size checks. On error drop the checkout. See the [Slow](hooks/drive/slow/NOTES.md)
+  and [Wait](hooks/drive/idle/NOTES.md) limits. No transport or launcher
+  parity claim from these scratch dispatch tests.

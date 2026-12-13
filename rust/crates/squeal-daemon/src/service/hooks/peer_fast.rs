@@ -6,10 +6,10 @@ use crate::{
     socket::native::{Prior, Route, Stamp},
 };
 use drive::fast::history::{self as fast, Progress, Request};
-use squeal_json::{Value, to_string};
+use squeal_json::to_string;
 use squeal_keys::digest::sha256;
 use std::{
-    ops::ControlFlow::{self, Break, Continue},
+    ops::ControlFlow::{Break, Continue},
     time::Duration,
 };
 
@@ -68,20 +68,17 @@ impl Resume {
     }
 }
 
-type Outcome = ControlFlow<Value, (Resume, u32)>;
-
 impl Service {
-    /// Call with the original Prepare even on Poll. On Continue, park in
-    /// 213 and encode Unbound Pending there. A refusal is final.
-    pub(in crate::service) fn peer_fast(
+    /// Use the original Prepare even on Poll. Only publish the encoded
+    /// pending token after this returns Continue. A refusal is final.
+    pub(in crate::service) fn peer_fast_step<O: observations::Output>(
         &self,
         settings: &Settings,
         hook: &Hook,
         input: Input,
         mut end: Instant,
-        win: impl FnOnce() -> bool,
-        encode: impl FnOnce(Option<Route>, squeal_hooks::Reply) -> Reply,
-    ) -> Result<Outcome> {
+        output: &mut O,
+    ) -> Result<observations::Outcome<Resume, O::Delay>> {
         let event = sha256(&[to_string(&hook.encode()?).as_bytes()]);
         let (stamp, mut epoch, mut state) = match input {
             Input::Start(stamp) => (stamp, None, None),
@@ -93,8 +90,7 @@ impl Service {
             }
         };
         let prior = Prior::Expected(stamp);
-        let mut win = Some(win);
-        let mut encode = Some(encode);
+        let mut won = false;
         loop {
             if let Some(progress) = &state {
                 end = end.min(progress.expiry());
@@ -109,14 +105,24 @@ impl Service {
                     let id = h.epoch().to_owned();
                     let ctx = h.call()?;
                     let next = fast::run(ctx, hook, &prior, state.take(), || {
-                        win.take().is_none_or(|f| f())
+                        won = won || output.win();
+                        won
                     })?;
                     let result = match next {
-                        Break(reply) => Break(encode.take().ok_or(Refusal::Conflict)?(
-                            Some(Route::History(id)),
-                            reply,
-                        )?),
-                        Continue((request, progress)) => Continue((id, request, progress)),
+                        Break(reply) => Break(Break(output.answer(Route::History(id), reply)?)),
+                        Continue((Request::ReadTree(by), progress)) => Continue((id, by, progress)),
+                        Continue((Request::Delay(ms), progress)) => {
+                            let Prior::Expected(expected) = &prior else {
+                                unreachable!()
+                            };
+                            let saved = Saved {
+                                expected: expected.clone(),
+                                epoch: id,
+                                event,
+                                progress,
+                            };
+                            Break(Continue((Resume(Box::new(saved)), output.delay(ms)?)))
+                        }
                     };
                     if let Some((_, pin)) = &ctx.pins {
                         ctx.book.quiescent(pin).map_err(refusal)?;
@@ -125,8 +131,8 @@ impl Service {
                 },
             )?;
             match outcome {
-                Break(value) => return Ok(Break(value)),
-                Continue((id, Request::ReadTree(by), mut progress)) => {
+                Break(outcome) => return Ok(outcome),
+                Continue((id, by, mut progress)) => {
                     epoch = Some(id);
                     progress.probe(
                         Git {
@@ -136,18 +142,6 @@ impl Service {
                         by,
                     )?;
                     state = Some(progress);
-                }
-                Continue((epoch, Request::Delay(ms), progress)) => {
-                    let Prior::Expected(expected) = prior else {
-                        unreachable!()
-                    };
-                    let saved = Saved {
-                        expected,
-                        epoch,
-                        event,
-                        progress,
-                    };
-                    return Ok(Continue((Resume(Box::new(saved)), ms)));
                 }
             }
         }

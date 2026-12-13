@@ -213,3 +213,26 @@ mod fast;
 mod idle;
 #[path = "slow.rs"]
 mod slow;
+
+fn native_hook(
+    f: &Fixture,
+    hook: &Hook,
+    op: crate::socket::native::Operation,
+) -> Result<(crate::socket::native::Route, squeal_hooks::Reply), Refusal> {
+    use crate::socket::native::Reply;
+    let value = f.service.dispatch(
+        Request::Native {
+            settings: f.settings.clone(),
+            hook: hook.clone(),
+            op: op.clone(),
+        },
+        end(),
+    )?;
+    let Reply::Hook { route, reply } = Reply::decode(&op, hook, &value)? else {
+        panic!("not a hook reply")
+    };
+    Ok((route, reply))
+}
+
+#[path = "peer_probe.rs"]
+mod peer_probe;

@@ -7,10 +7,6 @@ pub(super) mod drive;
 mod expiry;
 mod fence;
 pub(super) mod history;
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "032-224: pending unbound dispatch join")
-)]
 pub(in crate::service) mod peer_fast;
 mod prelude;
 mod private;
