@@ -29,7 +29,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 032-79 Bounded projection | running (`78efe9ec`) | Q1 engine and service file detail | Cap before copies, preserve counts and fence peer and registration changes |
+| 032-79 Bounded projection | review | Q1 engine and service file detail | Cap before copies, preserve counts and fence peer and registration changes |
 | 032-80 Request rules | review | Q4–5 socket and registration | One literal settings equality and one set of request bounds proven at both entries |
 | 032-81 Cold discovery | review | Q2 engine scan before first inventory | Count first publication and offers under unrelated growth. Fix reproduced loss without weakening relevant growth fences |
 | 032-82 Idle journal | review | Q7 ordered no-op passes | Separate no-op and changed jobs. Avoid needless write locks where safe without skipping stale cursor and withdrawal checks |
