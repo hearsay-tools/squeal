@@ -203,3 +203,6 @@ fn header_lines_are_guarded_by_generation_with_only_typed_command_holes() {
     .unwrap();
     writers.close().unwrap();
 }
+
+#[path = "lifecycle/departure.rs"]
+mod departure;

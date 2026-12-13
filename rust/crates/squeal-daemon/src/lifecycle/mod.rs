@@ -1,5 +1,6 @@
 //! Clone-wide authority for hook lifecycle operations, independent of engine readiness.
 mod client;
+mod departure;
 pub use client::call;
 
 use crate::{
@@ -95,11 +96,16 @@ pub enum Scope<'a> {
 pub trait Fence {
     fn revoke_and_drain(&mut self, scope: Scope<'_>, deadline: Instant) -> Result<(), Refusal>;
     fn bind(&mut self, pin: &Pin) -> Result<(), Refusal>;
+    /// Release free waiter locks for explicit ends and expiry, not a startup sweep.
+    fn departed(&mut self, pins: &[Pin]) -> Result<(), Refusal>;
 }
 
 /// Only for the lifetime owner with no other pin producers.
 pub struct Offline;
 impl Fence for Offline {
+    fn departed(&mut self, _: &[Pin]) -> Result<(), Refusal> {
+        Ok(())
+    }
     fn revoke_and_drain(&mut self, _: Scope<'_>, _: Instant) -> Result<(), Refusal> {
         Ok(())
     }
