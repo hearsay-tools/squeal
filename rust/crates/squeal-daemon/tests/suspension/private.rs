@@ -9,6 +9,9 @@ use squeal_hooks::{Harness, Hook, Origin, ReportId};
 use squeal_store::{StoreKind, layout};
 use std::thread;
 
+#[path = "process.rs"]
+mod process;
+
 impl Fixture {
     fn register(&self, agent: &str) -> consumers::Pin {
         let _guard = ServerGuard::acquire(&self.scratch).unwrap();
@@ -35,26 +38,7 @@ impl Fixture {
     }
 
     fn offer(&self, c: &consumers::Pin, by: Instant) -> (Private<()>, Pin, ReportId) {
-        let private = Private::open(&self.scratch, &self.root, end()).unwrap();
-        let book = private.book();
-        let hook = Hook {
-            harness: Harness::ClaudeCode,
-            session: "s".into(),
-            agent: c.key().identity().agent_id.clone().into(),
-            action: c.generation().clone(),
-        };
-        let pin = book.enroll(hook).unwrap();
-        let lease = book.reserve(&pin, by).unwrap();
-        let clear = snapshot(&self.scratch, StoreKind::Main, |tx| {
-            Ok(c.read(tx, Slot::RegistrationOwed)?.clear())
-        })
-        .unwrap();
-        let mut bundle = Bundle::new(c).registration(clear, |_, _| Ok(())).unwrap();
-        if c.key().identity().agent_id != "main" {
-            bundle = bundle.end_child_after_acceptance();
-        }
-        let id = book.offer(lease, bundle).unwrap();
-        (private, pin, id)
+        offer(&self.scratch, &self.root, c, by)
     }
     fn suspend(&self, c: &consumers::Pin) -> (Suspended<()>, ReportId) {
         let (p, pin, id) = self.offer(c, end());
@@ -146,9 +130,9 @@ fn busy_lifetime_and_unsafe_socket_fail_closed() {
     let c = f.register("main");
     let (b, id) = f.suspend(&c);
     let peer = ServerGuard::acquire(&f.scratch).unwrap();
+    let result = b.verdict(&id, true, 3, end(), |_, _, _, _| unreachable!());
     assert!(
-        matches!(b.verdict(&id,true,3,end(),|_,_,_,_|unreachable!()),
-        Err(PrivateError::Io(e)) if e.kind()==std::io::ErrorKind::WouldBlock)
+        matches!(result, Err(PrivateError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock)
     );
     drop(peer);
     let (b, id) = f.suspend(&c);
@@ -213,4 +197,68 @@ fn departure_sees_the_committed_pin_before_exclusivity_ends() {
     assert!(result.end_child);
     assert!(!snapshot(&f.scratch, StoreKind::Main, |tx| c.current(tx)).unwrap());
     drop(ServerGuard::acquire(&f.scratch).unwrap());
+}
+
+fn offer(
+    scratch: &Scratch,
+    root: &Path,
+    c: &consumers::Pin,
+    by: Instant,
+) -> (Private<()>, Pin, ReportId) {
+    let private = Private::open(scratch, root, end()).unwrap();
+    let book = private.book();
+    let hook = Hook {
+        harness: Harness::ClaudeCode,
+        session: "s".into(),
+        agent: c.key().identity().agent_id.clone().into(),
+        action: c.generation().clone(),
+    };
+    let pin = book.enroll(hook).unwrap();
+    let lease = book.reserve(&pin, by).unwrap();
+    let clear = snapshot(scratch, StoreKind::Main, |tx| {
+        Ok(c.read(tx, Slot::RegistrationOwed)?.clear())
+    })
+    .unwrap();
+    let mut bundle = Bundle::new(c).registration(clear, |_, _| Ok(())).unwrap();
+    if c.key().identity().agent_id != "main" {
+        bundle = bundle.end_child_after_acceptance();
+    }
+    let id = book.offer(lease, bundle).unwrap();
+    (private, pin, id)
+}
+
+#[test]
+fn replacing_a_witness_with_identical_bytes_cannot_authorize_or_unlink_it() {
+    let f = Fixture::new();
+    let c = f.register("main");
+    let (b, id) = f.suspend(&c);
+    let path = f.scratch.socket().unwrap().with_extension("suspended");
+    let bytes = fs::read(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .mode(0o600)
+        .create_new(true)
+        .open(&path)
+        .unwrap()
+        .write_all(&bytes)
+        .unwrap();
+    assert!(
+        b.verdict(&id, true, 3, end(), |_, _, _, _| unreachable!())
+            .is_err()
+    );
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    fs::remove_file(path).unwrap();
+    assert!(f.owed(&c));
+}
+
+#[test]
+fn a_pin_for_an_identical_generation_cannot_transfer_between_books() {
+    let f = Fixture::new();
+    let c = f.register("main");
+    let (a, old, _) = f.offer(&c, end());
+    a.close().unwrap();
+    let (b, _, report) = f.offer(&c, end());
+    assert!(b.suspend(old, report).is_err());
+    assert!(f.owed(&c));
 }
