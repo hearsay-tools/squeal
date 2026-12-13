@@ -292,3 +292,18 @@ SQLite busy, commits, failures, shrink/purge and integrity. Verify actual
 outcomes and cleanup. Compare to the historical TS wt-3 figures, naming
 all differences. Not a paired benchmark or a cutover gate. No production
 change or full benchmark. Report any correctness failure immediately.
+
+## Early challenge: durable evidence and ownership
+
+Use /researcher. Independent plan challenge, not the candidate verdict.
+Own only `research/wave-6-challenge.md`. Read the contract, this plan,
+Wave 5 assembly notes, committed engine, scheduler and scratch code. For
+rows 61–69 ask: (1) which crash or interleaving could turn old evidence
+into a current pass across inventory and result commits or a peer write?
+(2) How could a retiring owner still act after a replacement? (3) What
+could defeat the single-owner or capacity bounds during startup and death?
+Give the smallest credible counterexamples, parity class per D15, and one
+check for each, naming the responsible row. Prefer explicit schedules and
+source citations over broad speculation. Report actionable cases promptly.
+No product edits, live runs, bench or board changes. The final reviewer
+will be independent of this challenge.
