@@ -1,7 +1,7 @@
 //! One compact witness per file. Neither shared results nor the inventory
 //! identifies the run which produced this worktree's known_states.
 use super::*;
-use rusqlite::{Error, OptionalExtension, Row, types::ValueRef};
+use rusqlite::{Error, OptionalExtension, Row, Statement, types::ValueRef};
 use sha2::{Digest, Sha256};
 use squeal_engine::outcomes::Known;
 use squeal_json::{JsString, array, object, parse};
@@ -23,41 +23,101 @@ const ROWS: &str = "SELECT s.check_id,c.kind,c.full_name,s.outcome,s.duration_ms
     FROM checks c CROSS JOIN known_states s ON s.worktree_id=? AND s.check_id=c.id
     WHERE c.project=? AND c.test_path=? AND c.kind IN ('test','file') ORDER BY c.kind,c.full_name";
 
-fn digest(
-    tx: &Transaction<'_>,
-    wt: &str,
-    f: &TestFileRef,
-    body: &str,
-    mut visit: impl FnMut(&Row<'_>) -> Result<()>,
-) -> Result<String> {
-    let mut hash = Sha256::new();
-    hash.update(name(wt, f));
-    hash.update(body);
-    let mut stmt = tx.prepare(ROWS)?;
-    let mut rows = stmt.query(params![wt, f.project, f.path])?;
-    while let Some(row) = rows.next()? {
-        for i in 0..row.as_ref().column_count() {
-            match row.get_ref(i)? {
-                ValueRef::Null => hash.update(b"N"),
-                ValueRef::Integer(n) => {
-                    hash.update(b"I");
-                    hash.update(n.to_le_bytes());
-                }
-                ValueRef::Real(n) => {
-                    hash.update(b"R");
-                    hash.update(n.to_le_bytes());
-                }
-                ValueRef::Text(s) => {
-                    hash.update(b"T");
-                    hash.update((s.len() as u64).to_le_bytes());
-                    hash.update(s);
-                }
-                ValueRef::Blob(_) => return Err(Error::InvalidQuery),
+fn hash_row(hash: &mut Sha256, row: &Row<'_>) -> Result<()> {
+    for i in 0..row.as_ref().column_count() {
+        match row.get_ref(i)? {
+            ValueRef::Null => hash.update(b"N"),
+            ValueRef::Integer(n) => {
+                hash.update(b"I");
+                hash.update(n.to_le_bytes());
             }
+            ValueRef::Real(n) => {
+                hash.update(b"R");
+                hash.update(n.to_le_bytes());
+            }
+            ValueRef::Text(s) => {
+                hash.update(b"T");
+                hash.update((s.len() as u64).to_le_bytes());
+                hash.update(s);
+            }
+            ValueRef::Blob(_) => return Err(Error::InvalidQuery),
         }
-        visit(row)?;
     }
-    Ok(squeal_keys::digest::hex(&hash.finalize()))
+    Ok(())
+}
+
+/// One transaction only. Digest each run's ordered selection once, not
+/// once for every selected file, even when recovering a large tier.
+pub(super) struct Evidence<'a> {
+    meta: Statement<'a>,
+    states: Statement<'a>,
+    run: Statement<'a>,
+    runs: HashMap<String, [u8; 32]>,
+}
+
+impl<'a> Evidence<'a> {
+    pub fn new(tx: &'a Transaction<'_>) -> Result<Self> {
+        Ok(Self {
+            meta: tx.prepare("SELECT value FROM meta WHERE key=?")?,
+            states: tx.prepare(ROWS)?,
+            run: tx.prepare(
+                "SELECT id,worktree_id,revision,test_files,checkpoint_id,log_dir,started_at,
+                    ended_at,end_state FROM runs WHERE id=?",
+            )?,
+            runs: HashMap::new(),
+        })
+    }
+
+    fn digest(
+        &mut self,
+        wt: &str,
+        f: &TestFileRef,
+        id: &str,
+        body: &str,
+        mut visit: impl FnMut(&Row<'_>) -> Result<()>,
+    ) -> Result<Option<String>> {
+        if !self.runs.contains_key(id) {
+            let mut rows = self.run.query([id])?;
+            let Some(row) = rows.next()? else {
+                return Ok(None);
+            };
+            let mut hash = Sha256::new();
+            hash_row(&mut hash, row)?;
+            self.runs.insert(id.into(), hash.finalize().into());
+        }
+        let mut hash = Sha256::new();
+        hash.update(self.runs[id]);
+        hash.update(name(wt, f));
+        hash.update(body);
+        let mut rows = self.states.query(params![wt, f.project, f.path])?;
+        while let Some(row) = rows.next()? {
+            hash_row(&mut hash, row)?;
+            visit(row)?;
+        }
+        Ok(Some(squeal_keys::digest::hex(&hash.finalize())))
+    }
+
+    pub fn verified(
+        &mut self,
+        wt: &str,
+        f: &TestFileRef,
+        visit: impl FnMut(&Row<'_>) -> Result<()>,
+    ) -> Result<Option<Value>> {
+        let value: Option<String> = self
+            .meta
+            .query_row([name(wt, f)], |r| r.get(0))
+            .optional()?;
+        let Some((sum, body)) = value.as_deref().and_then(|v| v.split_once(':')) else {
+            return Ok(None);
+        };
+        let Ok(record) = parse(body) else {
+            return Ok(None);
+        };
+        let Some(id) = record["run"].as_str() else {
+            return Ok(None);
+        };
+        Ok((self.digest(wt, f, id, body, visit)?.as_deref() == Some(sum)).then_some(record))
+    }
 }
 
 // Preserve JS code units the frozen UTF-8 TEXT projection cannot represent.
@@ -80,22 +140,31 @@ fn entry(id: i64, s: &State) -> Value {
     Value::Array(values)
 }
 
-pub(super) fn save(tx: &Transaction<'_>, b: &Captured, c: &Change, ids: &[i64]) -> Result<()> {
+pub(super) fn save(
+    evidence: &mut Evidence<'_>,
+    tx: &Transaction<'_>,
+    b: &Captured,
+    c: &Change,
+    ids: &[i64],
+) -> Result<()> {
     let p = &b.run;
     let order: Vec<_> = ids
         .iter()
         .zip(&c.states)
         .map(|(&id, s)| entry(id, s))
         .collect();
-    let body = to_string(
-        &object! {"run"=>&p.run_id,"revision"=>p.revision,"commit"=>p.commit.as_ref(),
-        "dirty"=>p.dirty,"at"=>b.at,"key"=>c.key.as_ref(),"remote"=>c.remote.as_ref(),"order"=>order},
-    );
+    let body = to_string(&object! {
+        "run" => &p.run_id, "revision" => p.revision, "commit" => p.commit.as_ref(),
+        "dirty" => p.dirty, "at" => b.at, "key" => c.key.as_ref(),
+        "remote" => c.remote.as_ref(), "order" => order,
+    });
     let mut count = 0;
-    let sum = digest(tx, &p.worktree, &c.file, &body, |_| {
-        count += 1;
-        Ok(())
-    })?;
+    let sum = evidence
+        .digest(&p.worktree, &c.file, &p.run_id, &body, |_| {
+            count += 1;
+            Ok(())
+        })?
+        .ok_or(Error::QueryReturnedNoRows)?;
     if count != ids.len() {
         return Err(Error::InvalidQuery);
     }
@@ -162,35 +231,18 @@ fn ordered(record: &Value, mut rows: HashMap<i64, State>) -> Option<Vec<State>> 
         .collect()
 }
 
-pub(super) fn read(tx: &Transaction<'_>, wt: &str, f: &TestFileRef) -> Result<Option<Known>> {
-    let value: Option<String> = tx
-        .prepare("SELECT value FROM meta WHERE key=?")?
-        .query_row([name(wt, f)], |r| r.get(0))
-        .optional()?;
-    let Some((sum, body)) = value.as_deref().and_then(|v| v.split_once(':')) else {
-        return Ok(None);
-    };
+fn read(evidence: &mut Evidence<'_>, wt: &str, f: &TestFileRef) -> Result<Option<Known>> {
     let mut rows = HashMap::new();
-    let actual = digest(tx, wt, f, body, |r| {
+    let Some(record) = evidence.verified(wt, f, |r| {
         rows.insert(r.get(0)?, decode(r)?);
         Ok(())
-    })?;
-    if sum != actual {
+    })?
+    else {
         return Ok(None);
-    }
-    let record = parse(body).map_err(|_| Error::InvalidQuery)?;
+    };
     let run_id = record["run"].as_str().ok_or(Error::InvalidQuery)?;
     let revision = record["revision"].as_i64().ok_or(Error::InvalidQuery)?;
     let at = record["at"].as_i64().ok_or(Error::InvalidQuery)?;
-    let exists: bool = tx
-        .prepare(
-            "SELECT EXISTS(SELECT 1 FROM runs WHERE id=? AND worktree_id=?
-        AND revision=? AND ended_at=? AND end_state IS NOT NULL)",
-        )?
-        .query_row(params![run_id, wt, revision, at], |r| r.get(0))?;
-    if !exists {
-        return Ok(None);
-    }
     let string = |key: &str| record[key].as_str().map(str::to_owned);
     let run = Provenance {
         worktree: wt.into(),
@@ -217,12 +269,13 @@ pub fn load(tx: &Transaction<'_>, worktree: &str) -> Result<Vec<(TestFileRef, Kn
     let mut stmt = tx.prepare(FILES)?;
     let mut files = stmt.query([worktree])?;
     let mut known = vec![];
+    let mut evidence = Evidence::new(tx)?;
     while let Some(row) = files.next()? {
         let file = TestFileRef {
             project: row.get(0)?,
             path: row.get(1)?,
         };
-        if let Some(k) = read(tx, worktree, &file)? {
+        if let Some(k) = read(&mut evidence, worktree, &file)? {
             known.push((file, k));
         }
     }

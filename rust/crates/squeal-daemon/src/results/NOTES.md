@@ -1,0 +1,80 @@
+# Results and trusted local history (032-64)
+
+## Journal (67)
+
+- On `Write::Results` call `results::capture(&engine)?` outside the
+  transaction. It requires `pending_run()` and returns an owned, cloneable
+  `Captured` or an I/O error. Keep it with the token and incarnation. The
+  selected files are `batch.files` in order, even for cancelled or lost
+  runs. The epoch start and log path come from 72. This records the path,
+  not the contents: the engine removes its scratch on ack. No scheduler or
+  path id crosses the boundary.
+- `results::apply(tx, &captured)?` and the learned merge belong to one
+  main-store job. Return its `Vec<Notification>` only on commit. Each has
+  the transition id, worktree, completion revision, time, file and engine
+  `Transition` (including both fingerprints). A notification is not a
+  currentness claim. Ack once. Discard notifications on rollback or
+  ambiguity. Retry unchanged only after certain rollback. A duplicate
+  `runs.id` is a constraint error, not success or a retry signal. No reuse
+  of registration prefixes across restarts. On ambiguity or failed ack,
+  stop producers and fence before reseeding. No delivery or view writes.
+- In **every** inventory transaction, after 63 installs the new keys and
+  environment hashes, call `results::reclassify(tx, worktree, &delisted)?`
+  with 63's `Vec<TestFileRef>`, even when empty. Replaces derived validity
+  and pending phase per `state/derive.ts`. A NULL key cannot match. A
+  delist removes local states and the file witness, not checks, transitions,
+  runs, keyed results or peer history. Also merges the current descriptor's
+  `runnerName` into the frozen `runners:<worktree>` project map. This is
+  **not** evidence of what executable launched a historical run.
+- `seed.known = results::load(tx, worktree)?` in the same snapshot as the
+  ledger and learned sets. All SQL calls take `&rusqlite::Transaction` and
+  return `rusqlite::Result`. Propagate errors, rolling back the whole job.
+  No transaction waits on the engine. No writer thread, retries, or opens
+  here. D5 schema only. No live-store writes.
+
+## Why the extra evidence
+
+A worktree's `known_states` has neither a result key nor a run id. Inventory
+B can commit before B runs. A peer can replace shared results for A or B,
+even with the same checks, verdict and recorded time. Neither table proves
+which key produced the local observation. Only a nonempty accepted set
+replaces the file's keyed results. Unknown states have no key. A terminal
+batch with no state delta writes just the run for that file. Replacement
+retires absent checks by diffing the whole local file, even after a restart
+that could not trust the old set. State upserts preserve birth marks.
+
+One scratch `meta` entry per observed file, `dev.results.` plus the JSON
+triple `[worktree,project,path]`, records the accepted key or null, producer,
+remote, report order by check id, and only the exceptional JS strings that
+SQLite TEXT cannot carry losslessly. The SHA-256 binds that evidence to the
+file, the original run row and the complete ordered projection of local
+state rows and check identities, excluding only derived classification.
+A changed run, missing failing sibling, extra check, or damaged witness
+withholds the whole file. SQL or decoding errors can fail the snapshot.
+Reclassification verifies the same evidence without building a state tree.
+The digest guards consistency, not a hostile writer. It is not a TS key.
+A verified historical key stays historical until the engine independently
+validates all inputs and matches it. No peer lookup or healing.
+
+The run and accepted results carry the **selected** revision. Transitions
+and unknown observations use the **completion** revision. D5's run ends
+are `completed` (including cancellation, as in `not-run.ts`), `timed-out`
+and `crashed` (including loss, invalid and not started). Only per-file
+acceptance is evidence. D14 fingerprints, original failure ids and ordered
+errors come from the engine before any lossy SQLite TEXT conversion.
+
+## Proof
+
+From `rust/`, with `SQUEAL_NODE` and `SQUEAL_PEER_NODE` set to absolute
+22.19.0 and 26.13.0 executables, then reversed:
+
+```sh
+~/.cargo/bin/cargo test --locked -j 1 -p squeal-daemon --test results -- --include-ignored
+```
+
+Tests load the main section of `test/contracts/store/schema.sql` directly.
+The live case uses the bundled node:test host, installs real inventory keys,
+stops after B commits before ack, reopens via unmodified TS repositories
+and `classOf`, and restarts the engine with `Seed.known`. This is a crash
+cut, not process killing, full journal recovery or a shared-input race test.
+Those belong to 67 and 70. No TypeScript change or D15 exception.

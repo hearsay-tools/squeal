@@ -1,8 +1,8 @@
 //! Scratch result persistence, 032-64. The caller owns commit and acknowledgement.
 mod history;
+mod inventory;
 mod write;
 
-mod inventory;
 pub use history::load;
 pub use inventory::reclassify;
 use rusqlite::{Result, Transaction, params};
@@ -116,11 +116,16 @@ pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>
         End::TimedOut => "timed-out",
         End::Crashed | End::Invalid | End::Lost | End::NotStarted => "crashed",
     };
-    tx.execute("INSERT INTO runs (id,worktree_id,revision,test_files,log_dir,started_at,ended_at,end_state)
-        VALUES (?,?,?,?,?,?,?,?)",params![run.run_id,run.worktree,run.revision,batch.selection,batch.log_dir,batch.started_at,batch.at,end])?;
+    tx.execute(
+        "INSERT INTO runs (id,worktree_id,revision,test_files,log_dir,started_at,ended_at,end_state)
+         VALUES (?,?,?,?,?,?,?,?)",
+        params![run.run_id, run.worktree, run.revision, batch.selection, batch.log_dir,
+            batch.started_at, batch.at, end],
+    )?;
     let mut notes = vec![];
+    let mut writer = write::Writer::new(tx)?;
     for change in &batch.changes {
-        write::replace(tx, batch, change, &mut notes)?;
+        writer.replace(tx, batch, change, &mut notes)?;
     }
     Ok(notes)
 }

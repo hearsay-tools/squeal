@@ -211,8 +211,13 @@ fn rollback_retries_the_same_bytes_duplicate_run_never_replaces() {
     }
     db.execute_batch("DROP TRIGGER fault").unwrap();
     assert_eq!(apply(&mut db, &b).len(), 1);
+    inventory(&mut db, "peer", Some("A"));
     let collision = batch(&mut db, "peer", "A", "unique", Completion::Lost);
-    assert!(results::apply(&db.transaction().unwrap(), &collision).is_err());
+    let error = results::apply(&db.transaction().unwrap(), &collision).unwrap_err();
+    assert_eq!(
+        error.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::ConstraintViolation)
+    );
     assert_eq!(text(&db, "SELECT worktree_id FROM runs"), "w");
 }
 
@@ -222,8 +227,24 @@ fn unmade_key_and_project_runner_from_current_environment_only() {
     inventory(&mut db, "w", Some("A"));
     run(&mut db, "w", "A", "own", &[("x", "pass")]);
     let tx = db.transaction().unwrap();
+    tx.execute("UPDATE test_file_keys SET pending='queued'", [])
+        .unwrap();
+    results::reclassify(&tx, "w", &[]).unwrap();
+    assert_eq!(
+        text(&tx, "SELECT DISTINCT validity FROM known_states"),
+        "current"
+    );
+    tx.execute("UPDATE test_file_keys SET key='B'", []).unwrap();
+    results::reclassify(&tx, "w", &[]).unwrap();
+    assert_eq!(
+        text(
+            &tx,
+            "SELECT DISTINCT validity || ':' || pending_phase FROM known_states"
+        ),
+        "pending:queued"
+    );
     tx.execute_batch(
-        r#"UPDATE test_file_keys SET key=NULL;
+        r#"UPDATE test_file_keys SET key=NULL,pending=NULL;
         INSERT INTO environments VALUES ('abc','{"project":"p","runnerName":"node:test"}',1);
         INSERT INTO worktree_environment_hashes VALUES ('w','p','abc',1);
         INSERT INTO meta VALUES ('runners:w','[{"project":"old","runner":"jest"}]');"#,
@@ -242,3 +263,6 @@ fn unmade_key_and_project_runner_from_current_environment_only() {
 
 #[path = "results/live.rs"]
 mod live;
+
+#[path = "results/evidence.rs"]
+mod evidence;

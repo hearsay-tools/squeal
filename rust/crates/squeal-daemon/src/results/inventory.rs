@@ -7,15 +7,18 @@ const SCOPE: &str = "worktree_id=?1 AND check_id IN (SELECT id FROM checks WHERE
 /// After replacing test_file_keys, before committing that same transaction.
 /// No result lookup: shared rows can have the same timestamp and owner-independent key.
 pub fn reclassify(tx: &Transaction<'_>, worktree: &str, delisted: &[TestFileRef]) -> Result<()> {
+    let mut evidence = history::Evidence::new(tx)?;
     let mut remove = tx.prepare(&format!("DELETE FROM known_states WHERE {SCOPE}"))?;
     for f in delisted {
         remove.execute(params![worktree, f.project, f.path])?;
         tx.prepare("DELETE FROM meta WHERE key=?")?
             .execute([history::name(worktree, f)])?;
     }
-    let mut update=tx.prepare(&format!("UPDATE known_states SET
-        validity=CASE WHEN outcome='unknown' THEN ?5 ELSE ?4 END,pending_phase=?6
-        WHERE {SCOPE} AND (validity IS NOT CASE WHEN outcome='unknown' THEN ?5 ELSE ?4 END OR pending_phase IS NOT ?6)"))?;
+    let validity = "CASE WHEN outcome='unknown' THEN ?5 ELSE ?4 END";
+    let mut update = tx.prepare(&format!(
+        "UPDATE known_states SET validity={validity},pending_phase=?6
+         WHERE {SCOPE} AND (validity IS NOT {validity} OR pending_phase IS NOT ?6)"
+    ))?;
     let mut stmt = tx.prepare(history::FILES)?;
     let mut files = stmt.query([worktree])?;
     while let Some(row) = files.next()? {
@@ -25,10 +28,10 @@ pub fn reclassify(tx: &Transaction<'_>, worktree: &str, delisted: &[TestFileRef]
         };
         let key: Option<String> = row.get(2)?;
         let pending: Option<String> = row.get(3)?;
-        let prior = history::read(tx, worktree, &file)?.and_then(|k| k.key);
+        let prior = evidence.verified(worktree, &file, |_| Ok(()))?;
         let (validity, phase) = classify(
             Outcome::Pass,
-            prior.as_deref(),
+            prior.as_ref().and_then(|p| p["key"].as_str()),
             key.as_deref(),
             pending.as_deref(),
         );
@@ -56,9 +59,12 @@ fn runners(tx: &Transaction<'_>, wt: &str) -> Result<()> {
         Some(Value::Array(rows)) => rows,
         _ => vec![],
     };
-    let mut stmt=tx.prepare("SELECT h.project,e.descriptor FROM worktree_environment_hashes h
+    let mut stmt = tx.prepare(
+        "SELECT h.project,e.descriptor FROM worktree_environment_hashes h
         JOIN environments e ON e.hash=h.hash WHERE h.worktree_id=?1 AND EXISTS
-        (SELECT 1 FROM test_file_keys k WHERE k.worktree_id=?1 AND k.project=h.project) ORDER BY h.project")?;
+        (SELECT 1 FROM test_file_keys k WHERE k.worktree_id=?1 AND k.project=h.project)
+        ORDER BY h.project",
+    )?;
     let mut rows = stmt.query([wt])?;
     let mut changed = false;
     while let Some(row) = rows.next()? {

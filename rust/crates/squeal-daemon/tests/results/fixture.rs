@@ -40,17 +40,29 @@ pub fn apply(db: &mut Connection, batch: &Captured) -> Vec<Notification> {
 }
 
 pub fn report(cases: &[(&str, &str)]) -> Value {
-    let rows: Vec<_>=cases.iter().map(|(name,outcome)|{
-        let errors=if *outcome=="fail" {array![object!{
-            "name"=>"Error", "message"=>"\x1b[38:5:123moops\x1b[0m", "stack"=>Value::Null,
-            "location"=>object!{"path"=>"src.js","line"=>3,"column"=>9}, "diff"=>Value::Null
-        }]} else {array![]};
-        object!{"check"=>object!{"kind"=>"test","project"=>"p","testPath"=>"x.js","fullName"=>*name},
-            "outcome"=>*outcome, "durationMs"=>1.5, "errors"=>errors,
-            "location"=> object!{"path"=>"x.js","line"=>1,"column"=>2}}
-    }).collect();
-    object! {"end"=>"completed","durationMs"=>5,"failure"=>Value::Null,
-    "completedFiles"=>array![file().json()],"fileErrors"=>array![],"results"=>rows}
+    let mut rows = vec![];
+    for &(name, outcome) in cases {
+        let errors = if outcome == "fail" {
+            array![object! {
+                "name" => "Error", "message" => "\x1b[38:5:123moops\x1b[0m", "stack" => Value::Null,
+                "location" => object! {"path" => "src.js", "line" => 3, "column" => 9},
+                "diff" => Value::Null,
+            }]
+        } else {
+            array![]
+        };
+        rows.push(object! {
+            "check" => object! {
+                "kind" => "test", "project" => "p", "testPath" => "x.js", "fullName" => name,
+            },
+            "outcome" => outcome, "durationMs" => 1.5, "errors" => errors,
+            "location" => object! {"path" => "x.js", "line" => 1, "column" => 2},
+        });
+    }
+    object! {
+        "end" => "completed", "durationMs" => 5, "failure" => Value::Null,
+        "completedFiles" => array![file().json()], "fileErrors" => array![], "results" => rows,
+    }
 }
 
 pub fn batch(
@@ -59,6 +71,17 @@ pub fn batch(
     key: &str,
     id: &str,
     completion: Completion<'_>,
+) -> Captured {
+    selected(db, wt, key, id, completion, &["p"])
+}
+
+pub fn selected(
+    db: &mut Connection,
+    wt: &str,
+    key: &str,
+    id: &str,
+    completion: Completion<'_>,
+    projects: &[&str],
 ) -> Captured {
     let root = tempfile::tempdir().unwrap();
     let mut ledger = Ledger::default();
@@ -92,7 +115,12 @@ pub fn batch(
                 1,
                 id,
                 &ledger,
-                vec![Selection::new(file(), key, vec![input])],
+                projects
+                    .iter()
+                    .map(|&project| {
+                        Selection::new(TestFileRef::new(project, "x.js"), key, vec![input])
+                    })
+                    .collect(),
             )
             .unwrap();
         }
