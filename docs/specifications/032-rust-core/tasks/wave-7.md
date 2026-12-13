@@ -3377,3 +3377,21 @@ separating main's changes, and verify exact candidate CI. A local Linux
 pass alone is not evidence for macOS. Report the exact head, base, focused
 checks, remaining gaps, verdict and minimal isolating case for any blocker.
 No change to the original report, retries, pushes or public launch.
+
+## 032-261 Isolate the reverse-pair Slow loss after 188
+
+Use /researcher. Own only `research/wave-7-slow-ci.md`. CI 49174388493
+at `043a66938d`: native hook processes 22/26 78/78 then 26/22
+`endings::slow::required_group` at `slow.rs:41` empty, 0 holds, idle,
+unchanged, unpaid in 2.65s. `rejected_group` passed. 64 poisoned follow-ons.
+This branch adds two unrelated fixture fixes. Trace the first lost step
+on the exact real process schedule with narrow temporary instrumentation
+in disposable copies. Distinguish stale presence (171/173), settlement
+(188), simultaneous Fast and Slow during refresh, commit/owner movement and
+actual authority loss. Read `research/wave-7-overlap.md`, D
+`src/service/hooks/drive/slow.rs` and `tests/service/slow/movement.rs`.
+Seek a deterministic barrier that triggers this symptom, compare controls,
+report the first evidence promptly, and identify the smallest correct owner
+and test. No production changes, no CI retry, no raw inputs or credentials.
+Use matching binaries, Linux targeted 26/22 then 22/26, no broad loop.
+Report any inability to isolate after focused probes. No speculation as fact.
