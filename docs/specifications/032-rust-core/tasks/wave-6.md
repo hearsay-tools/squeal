@@ -595,3 +595,17 @@ relax identity, timeout or ownership checks. No global serialization or blind
 retry. Own only `tests/launch.rs`, `tests/launch/` and launch notes. Stop
 and report a production defect before changing product code. Verify under
 parallel libtest with the allocator, fmt and Clippy. Give evidence and limits.
+
+## Independent R3 review
+
+Use /reviewer. Own only `reviews/wave-6-r3.md`. Review the assigned
+exact SHA against R2 (`cca4bcd06c`) and `reviews/wave-6-r2.md`. Verify
+the scope of the delta and the earlier disposition, especially R2-B1.
+Trace the launch claim through Starting, Ready and shutdown. Does the
+new check really run? Can a competing fork inherit a lock, or a child
+silently skip assertions? Keep the timeout-disconnect and concurrency
+proofs. Distinguish the hosted failure from a controlled reproduction.
+Check the candidate matrix and report pending jobs as pending. Do not
+retry jobs or run broad tests. Account for 032-71 using the actual
+measured SHA, the cold-discovery follow-up, #379 and the open launcher
+assertions in 032-57. Record the base, head, evidence, limits and verdict.
