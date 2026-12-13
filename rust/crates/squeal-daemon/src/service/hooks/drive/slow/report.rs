@@ -12,9 +12,8 @@ pub(super) struct Hold {
 
 fn block(ctx: &Live<'_>, harness: Harness, text: JsString) -> Result<Reply> {
     let command = match harness {
-        Harness::ClaudeCode => Answer::Block(text),
-        Harness::Codex if text.len_utf16() <= 8000 => Answer::Block(text),
-        Harness::Antigravity if text.len_utf16() <= 10000 => Answer::Continue(text),
+        Harness::ClaudeCode | Harness::Codex => Answer::Block(text),
+        Harness::Antigravity => Answer::Continue(text),
         _ => return Err(Refusal::TooLarge),
     };
     let reply = answer(ctx, command);

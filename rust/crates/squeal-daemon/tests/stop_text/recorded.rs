@@ -228,12 +228,24 @@ fn recorded_reason_and_status_have_separate_bounds_and_do_not_clip_the_fallback(
         assert!(fallback.contains("12 failures (matched)") && fallback.contains(" and 7 more"));
         let f = s.facts.as_ref().unwrap();
         let d = Display {
-            command: &"🧪".repeat(5000).into(),
+            command: &"🧪".repeat(4000).into(),
             zone: &UTC,
         };
-        assert!(stop_text::recorded_lines(f.recorded.as_ref().unwrap(), &s.status, &d).is_err());
-        assert!(stop_text::fast(&report(f, false), f, &s.status, &d, None).is_err());
-        assert!(stop_text::slow(&waited(f, 0), f, &s.status, &d, &s.untold).is_err());
+        let lines = stop_text::recorded_lines(f.recorded.as_ref().unwrap(), &s.status, &d).unwrap();
+        let tail = js::join(&lines, "\n");
+        assert!(tail.len_utf16() > 10_000);
+        let fast = stop_text::fast(&report(f, false), f, &s.status, &d, None).unwrap();
+        let slow = stop_text::slow(&waited(f, 0), f, &s.status, &d, &s.untold)
+            .unwrap()
+            .finish(None);
+        for block in [fast, slow] {
+            let status = block.as_str().unwrap().split_once("\n\n").unwrap().1;
+            assert_eq!(
+                status,
+                fallback.replace(COMMAND, d.command.as_str().unwrap())
+            );
+            assert!(status.ends_with(tail.as_str().unwrap()));
+        }
     });
 }
 

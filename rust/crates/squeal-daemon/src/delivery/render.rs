@@ -13,19 +13,17 @@ fn bounded(text: J) -> Result<J> {
 
 /// The Stop fallback, without a registration primer or a change announcement.
 pub fn status(s: &Status, display: &Display<'_>) -> Result<J> {
-    bounded(
-        header::Registration {
-            header: &s.header,
-            known: &s.known,
-            worktree: &J::new(),
-            now: 0.,
-            code: None,
-            lint: None,
-            ignored_config: &[],
-        }
-        .status(display)
-        .map_err(invalid)?,
-    )
+    header::Registration {
+        header: &s.header,
+        known: &s.known,
+        worktree: &J::new(),
+        now: 0.,
+        code: None,
+        lint: None,
+        ignored_config: &[],
+    }
+    .status(display)
+    .map_err(invalid)
 }
 
 fn label(s: &Status) -> Option<J> {
@@ -125,9 +123,13 @@ pub(super) fn delta(
             ]);
         }
     }
+    // Stop uses TS formatDelta: render returns the same complete body when
+    // it fits and the 10k preview otherwise. Only the shell cuts the joined
+    // decision. Ordinary delivery still requires an intact disclosure.
     let render = |max| news::render_complete(plan, cmd, max, &ctx);
     let mut text = match warning {
         Some(w) => w.append_spoken(render),
+        None if stop => news::render(plan, cmd, news::MESSAGE_CAP, &ctx),
         None => render(news::MESSAGE_CAP),
     }
     .ok_or(Error::InvalidQuery)?;

@@ -2,7 +2,7 @@
 //! demoted History header nor those matches establish the files on disk now.
 use super::*;
 use crate::stop_facts::{Counts, Recorded, RecordedClass, RecordedFailure};
-use squeal_hooks::{header::Header, news::MESSAGE_CAP};
+use squeal_hooks::header::Header;
 use squeal_text::{daemon::Daemon, words::list_paths};
 
 pub(super) fn subject(f: &RecordedFailure, reason: bool) -> J {
@@ -124,9 +124,6 @@ pub fn recorded_lines(r: &Recorded, s: &Status, d: &Display) -> Result<Vec<J>> {
         ]);
     }
     lines.extend(tiers(h, d));
-    if js::join(&lines, "\n").len_utf16() > MESSAGE_CAP {
-        return Err(Error::InvalidQuery);
-    }
     Ok(lines)
 }
 
@@ -139,11 +136,7 @@ pub(super) fn fallback(f: &Facts, s: &Status, d: &Display) -> Result<J> {
     let mut lines = vec![format!("SQUEAL · status at revision {}", s.revision).into()];
     lines.extend(parts.line);
     lines.extend(recorded_lines(r, s, d)?);
-    let text = js::join(&lines, "\n");
-    if text.len_utf16() > MESSAGE_CAP {
-        return Err(Error::InvalidQuery);
-    }
-    Ok(text)
+    Ok(js::join(&lines, "\n"))
 }
 
 // History folds all unwitnessed-for-now files into `not_run`. That number

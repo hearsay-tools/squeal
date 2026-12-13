@@ -244,7 +244,7 @@ fn rejected_wake_leaves_one_slow_winner_and_no_rebinding() {
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn oversized_status_keeps_the_handoff_and_hold_budget() {
+fn oversized_status_takes_the_handoff_before_output() {
     let c = live(Harness::Codex, 0, RED);
     c.handoff(hooks::now().unwrap());
     let Action::Prepare(mut p) = c.hook().action else {
@@ -252,10 +252,12 @@ fn oversized_status_keeps_the_handoff_and_hold_budget() {
     };
     p.command = "x".repeat(4000).into();
     let result = c.send(Action::Prepare(p));
-    assert_eq!(result.err(), Some(Refusal::TooLarge));
+    assert!(
+        matches!(result, Ok(Reply::Answer { answer: Answer::Block(text), .. }) if text.len_utf16() > 8000)
+    );
     let (turn, recorded, _) = c.state();
-    assert!(recorded && turn.idle.is_some());
-    assert_eq!(turn.holds, 0);
+    assert!(recorded && turn.idle.is_none());
+    assert_eq!(turn.holds, 1);
 }
 
 #[path = "evidence.rs"]
