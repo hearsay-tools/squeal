@@ -149,12 +149,10 @@ impl WorktreeEngine {
                 }
             }
             if let Some(f) = &mut self.flight {
-                f.barred.extend(
-                    impact
-                        .listing_readers
-                        .iter()
-                        .filter_map(|file| self.inventory.id(&self.ledger, file)),
-                );
+                // Publication clears affected. Keep this tier's impacts even if a
+                // revert restores the selected key and the run was never cancelled.
+                f.barred
+                    .extend(f.tier.files.iter().filter(|id| self.affected.contains(id)));
             }
             if !impact.invalidations.is_empty() {
                 // Bound retained changes to one pass: two undelivered passes require a fresh graph.

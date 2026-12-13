@@ -237,6 +237,8 @@ fn directory_only_pass_bars_even_a_reverted_listing() {
 mod policy;
 #[path = "assembly/recovery.rs"]
 mod recovery;
+#[path = "assembly/reverted_inputs.rs"]
+mod reverted_inputs;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
