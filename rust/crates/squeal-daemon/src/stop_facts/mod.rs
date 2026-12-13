@@ -135,13 +135,7 @@ pub fn read<'a>(tx: &Transaction<'_>, policy: &'a Policy, i: Inputs<'_>) -> Resu
         registration_failures: !status.known.is_empty(),
         ..Default::default()
     };
-    let tests = policy
-        .groups
-        .groups()
-        .iter()
-        .filter(|g| g.select_kind() != "lint" && g.stop_requires)
-        .map(|g| g.name.as_str().ok_or(Error::InvalidQuery))
-        .collect::<Result<_>>()?;
+    let tests = policy.required_tests()?;
     Ok(Facts {
         policy,
         guard,

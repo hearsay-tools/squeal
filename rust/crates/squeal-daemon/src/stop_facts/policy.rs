@@ -26,13 +26,20 @@ fn number(v: &Value) -> Result<f64> {
 }
 impl Policy {
     pub fn read(env: &WorktreeEnv, ext: &External, sides: &Sides) -> Result<Self> {
-        let worktree =
-            squeal_keys::files::worktree_id(env.root().to_str().ok_or(Error::InvalidQuery)?);
-        if ext.worktree() != worktree {
+        let policy = Self::resolve(env.root(), ext.policy(), sides)?;
+        if ext.worktree() != policy.worktree {
             return Err(Error::InvalidQuery);
         }
-        let loaded = &ext.policy().policy;
-        let groups = PolicyFacts::of(env.root(), ext.policy()).map_err(|_| Error::InvalidQuery)?;
+        Ok(policy)
+    }
+    fn resolve(
+        root: &std::path::Path,
+        policy: &squeal_policy::LoadedPolicy,
+        sides: &Sides,
+    ) -> Result<Self> {
+        let worktree = squeal_keys::files::worktree_id(root.to_str().ok_or(Error::InvalidQuery)?);
+        let loaded = &policy.policy;
+        let groups = PolicyFacts::of(root, policy).map_err(|_| Error::InvalidQuery)?;
         let stop = loaded.get("stop").ok_or(Error::InvalidQuery)?;
         let l = loaded.get("lint").ok_or(Error::InvalidQuery)?;
         let mut lint = HashMap::new();
@@ -80,7 +87,70 @@ impl Policy {
             max_holds: (number(&stop["maxHolds"])? as u64).max(1),
         })
     }
+    pub(super) fn required_tests(&self) -> Result<Vec<&str>> {
+        self.groups
+            .groups()
+            .iter()
+            .filter(|g| g.select_kind() != "lint" && g.stop_requires)
+            .map(|g| g.name.as_str().ok_or(Error::InvalidQuery))
+            .collect()
+    }
+
+    /// For an unguarded registered main StopSlow only. Record the wait on Some
+    /// before looking at hold counts, result evidence or side-store availability.
+    pub fn begin_slow(
+        &self,
+        harness: Harness,
+        started: u64,
+        turn: u64,
+    ) -> Result<Option<stop::Slow>> {
+        let tests = self.required_tests()?;
+        let lint: Vec<_> = self.lint_groups.iter().map(String::as_str).collect();
+        let required = stop::Required {
+            tests: &tests,
+            lint: &lint,
+            ..Default::default()
+        };
+        Ok(stop::Slow::begin(
+            harness,
+            started,
+            turn,
+            self.slow_wait_ms,
+            &required,
+        ))
+    }
+
     pub fn lint_group(&self, tool: &str) -> Option<&str> {
         self.lint.get(tool).map(String::as_str)
+    }
+}
+
+#[test]
+fn begin_slow_is_policy_only_and_respects_first_lint_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for (json, enabled) in [
+        (r#"{}"#, false),
+        (
+            r#"{"checks":[{"name":"suite","runner":"nodeTest","at":"stop"}]}"#,
+            true,
+        ),
+        (
+            r#"{"lint":{"enabled":true},"checks":[{"name":"last","lint":true,"at":"stop"}]}"#,
+            true,
+        ),
+        (
+            r#"{"lint":{"enabled":true},"checks":[{"name":"first","lint":true,"at":"manual"},{"name":"last","lint":true,"at":"stop"}]}"#,
+            false,
+        ),
+    ] {
+        std::fs::write(root.join("squeal.config.json"), json).unwrap();
+        let loaded = squeal_policy::load_policy(root);
+        assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+        let sides = crate::hook_registration::sides(&loaded).unwrap();
+        let policy = Policy::resolve(root, &loaded, &sides).unwrap();
+        let slow = policy.begin_slow(Harness::Codex, 9, 3).unwrap();
+        assert_eq!(slow.map(|s| s.deadline()), enabled.then_some(3_600_009));
+        assert!(policy.begin_slow(Harness::Pi, 9, 3).unwrap().is_none());
     }
 }
