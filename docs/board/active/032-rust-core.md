@@ -81,6 +81,9 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-130 Stop preflight | review | D trusted stop, launch and edit evidence | Conditional per-root marks and warnings without unauthorized launch |
 | 032-131 Live fixture | running (`36f59d68`) | D process test support | Real CLI, paired clones, daemon, debt and clean shutdown with private shims |
 | 032-132 Hook parity gate | review | Rust parity workflow | Real ignored hook tests and JS shims on both Node pairings |
+| 032-133 Durable turn identity | planned | Scratch Main turn stamp | Same-byte retake cannot revive earlier observations across owners |
+| 032-134 History route challenge | planned | Private no-engine owner and driver split | Race and handoff contract grounded in actual code paths |
+| 032-135 Required policy under outage | planned | Resolve evidence conflict from 123 | Decision and speech contracts for stored facts without currency |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

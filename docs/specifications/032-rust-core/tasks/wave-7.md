@@ -1076,3 +1076,62 @@ parked waiters and unimpeded foreground. 108 owns pre-pin grace. No socket sleep
   or `clear_at_stop(tx, leaving_at, check)`, `check` revalidates original
   `guard.revalidate(tx)` including Turn and Leaving. No check at vote.
   See 123 loss table: cases with no delta and slow takeover are immediate.
+
+## Wave 7i: history without an engine
+
+Read `research/wave-7-down.md` and the NOTES in D `src/{hook_presence,
+lifecycle,settlement,service,invocation,hook_read,receipts}`. Rows 117–121
+own live drivers. No service, CLI or exchange wiring in this slice. No
+conflation of stale and current, ambiguity and absence, or boot and ensure.
+Proposed design under challenge: native-only history route, peer-only clone
+served by real clone owner, otherwise one-shot private lifecycle exclusion
+for local writer steps. No ownership during sleep or Git. Reuse 117–121
+through shared context methods, not a second decision engine. For long
+waits before admission carry only immutable consumer generation and durable
+turn observations. Never redirect a report, wait token or live registration.
+
+## 032-133 Durable turn identity
+
+Use /worker. Slice. Same-ms idle/prompt/identical idle must be distinguishable
+without a surviving service. Start at D `settlement/turn.rs` returning bool
+for committed rotations. Own D `src/settlement/`, new `src/consumers/epoch.rs`,
+minimal consumer module and departure wiring and `tests/turn_epoch*` only.
+Add scratch-only generation-bound turn stamp via existing private slot
+mechanism, no schema, public slot or protocol change. Read and compare under
+one Main transaction. Advance in the **same** successful transaction as
+every immediate and held rotation (including silent); never on loss, conflict,
+rollback, trim or nonrotating writes. Clean up on departure/replacement.
+Guard missing, malformed, overflow and generation ABA. Keep existing APIs.
+Prove old-stamp refusal across a real reopen, same-ms, exact rotation, silent,
+negative vote, cancellation, stale writes and failed jobs; run settlement
+and consumers targets too. Send API early. Do not equate this stamp with
+permission to rebind a live turn. No writes on simple reads.
+
+## 032-134 History route challenge
+
+Use /researcher. Independent feasibility challenge, not verdict. Own only
+`research/wave-7-route.md`. Starting from 123 and `service/hooks/drive.rs`,
+find the smallest implementable reuse of live drivers for inactive and
+absent clone owners. Check the proposal above against actual builds (CLI
+has no allocator), dispatch and lifetime rules. Include before-ensure
+child marking, slow RecordWait before fast launch, wait cancellation,
+blocked output, prompt ABA, cross-root and engine arrival between projection
+and admission. What, exactly, can survive an owner handoff? Consider
+short private socketpairs, independent pre-admission observations and 133.
+Give signatures, write-set split, explicit invalidation and test cases;
+identify any unsolved blocker. Do not recommend replay, second daemon,
+holding lifetime across waits or trusting a client's precomputed SQL.
+Send actionable constraints early. No code change or broad experiments.
+
+## 032-135 Required policy under outage
+
+Use /researcher. Resolve the 123 hard conflict as a plan, not a waiver.
+Own only `research/wave-7-required.md`. Compare TS required policy and stored
+validity at stopped, starting, unavailable and quiet boundaries with D
+`stop_facts` and `context` and H Stop policy. Identify what can be a
+historical **decision** without a current claim, what actually needs live
+proof and how to preserve the same warnings, actions, hold counts and
+checkpoint bounds. Give minimal seam, exact cases for stored-current fail,
+pass, superseded keys, required side and stale evidence, and counterexamples
+under edits. Include silent/slow paths. Cite actual source and tests; name
+any irreducible conflict under human D15. No production change.
