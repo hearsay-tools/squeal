@@ -1,58 +1,71 @@
 use super::fixture::*;
-use squeal_daemon::{ledger, results};
-use squeal_engine::assembly::Write;
-use squeal_store::StoreKind;
-use std::{
-    fs,
-    process::Command,
-    time::{Duration, Instant},
+use squeal_daemon::{
+    ledger, results,
+    writer::{Completion, Job, Priority},
 };
+use squeal_engine::{
+    assembly::Write,
+    outcomes::{Decision, Outcome},
+};
+use std::fs;
 
-fn reader(repo: &Repo, id: &str, expected: &str) {
-    let mut child = Command::new(std::env::var_os("SQUEAL_NODE").unwrap())
-        .env_clear()
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/journal/read.mjs"
-        ))
-        .arg(repo.scratch.database(StoreKind::Main).unwrap())
-        .args([id, expected])
-        .spawn()
-        .unwrap();
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(8) {
-        if let Some(status) = child.try_wait().unwrap() {
-            assert!(status.success());
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    child.kill().unwrap();
-    child.wait().unwrap();
-    panic!("TS reader timed out");
+fn reader(repo: &Repo, id: &str, old: &str, expected: &str) {
+    repo.reader("journal/read.mjs", &[id, old, expected]);
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
 fn broken_config_cannot_keep_a_pass_current_without_inventory() {
     let repo = Repo::live(PASS, true);
+    let config = repo.root.join("squeal.config.json");
+    let good = fs::read(&config).unwrap();
+    let mut peer = repo.at(&repo.linked(), "linked");
+    assert!(settle(&mut peer).is_empty());
     let mut j = repo.start("owner");
     assert!(settle(&mut j).is_empty());
     let id = j.engine().worktree().to_owned();
-    let known = j.engine().status().files.remove(0).known.unwrap();
-    reader(&repo, &id, "current");
+    let original = j.engine().status().files.remove(0);
+    let old = &original.key;
+    assert_eq!(peer.engine().status().files[0].key, *old);
+    reader(&repo, &id, old, "pass");
     fs::write(repo.root.join("x.test.mjs"), "throw Error('broken');").unwrap();
-    fs::write(repo.root.join("squeal.config.json"), "{").unwrap();
+    fs::write(&config, "{").unwrap();
     j.engine_mut().reconcile();
-    drive(
-        &mut j,
-        |j| matches!(j.engine().pending(), Some((_, Write::Revision(s))) if s.number() == Some(1) && s.changes().len() == 2),
-    );
+    j.engine_mut().step(1, 1000).unwrap();
+    let (_, Write::Revision(stage)) = j.engine().pending().unwrap() else {
+        panic!()
+    };
+    assert_eq!(stage.number(), Some(1));
+    assert_eq!(stage.changes().len(), 2);
+    repo.rollback(&mut j);
+    assert_eq!(repo.read(|tx| ledger::load(tx, &id)).revision, 0);
+    reader(&repo, &id, old, "pass");
     assert!(commit(&mut j).is_empty());
     assert_eq!(repo.read(|tx| ledger::load(tx, &id)).revision, 1);
-    reader(&repo, &id, "unknown");
-    assert_eq!(repo.read(|tx| results::load(tx, &id))[0].1, known);
+    reader(&repo, &id, old, "unknown");
+    j.engine_mut().step(1, 1000).unwrap();
+    assert!(j.engine().control().problem.is_some());
+    assert!(!j.engine().status().files[0].current);
+    assert!(j.engine().pending().is_none());
     j.retire().unwrap();
+    reader(&repo, &id, old, "unknown");
+    reader(&repo, peer.engine().worktree(), old, "pass");
+    peer.retire().unwrap();
+
+    fs::write(config, good).unwrap();
+    let mut repaired = repo.start("repaired");
+    ready(&mut repaired);
+    let file = repaired.engine().status().files.remove(0);
+    assert_ne!(file.key, *old);
+    assert!(!file.current);
+    assert_eq!(file.known, original.known);
+    reader(&repo, &id, old, "stale");
+    repaired.engine_mut().hold_until(None);
+    assert!(!settle(&mut repaired).is_empty());
+    let known = repaired.engine().status().files.remove(0).known.unwrap();
+    assert!(known.states.iter().any(|s| s.outcome == Outcome::Fail));
+    reader(&repo, &id, old, "fail");
+    repaired.retire().unwrap();
 }
 
 #[test]
@@ -74,6 +87,22 @@ fn listing_only_pass_revokes_without_ledger_movement() {
     let id = j.engine().worktree().to_owned();
     let original = j.engine().status().files.remove(0);
     let before = repo.read(|tx| ledger::load(tx, &id)).cursor;
+    // A setup check can share the path, but has no file key.
+    let db = repo.fault_db();
+    db.execute(
+        "INSERT INTO checks(kind,project,test_path,full_name,templated,first_seen_at)
+         VALUES ('setup','app','x.test.mjs','',0,1000)",
+        [],
+    )
+    .unwrap();
+    let setup = db.last_insert_rowid();
+    db.execute(
+        "INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+         VALUES (?,?,'pass','current')",
+        rusqlite::params![id, setup],
+    )
+    .unwrap();
+    drop(db);
     fs::write(dir.join("entry"), "new").unwrap();
     j.engine_mut().reconcile();
     j.engine_mut().step(1, 1000).unwrap();
@@ -83,11 +112,136 @@ fn listing_only_pass_revokes_without_ledger_movement() {
     assert!(stage.number().is_none() && stage.touched().is_empty());
     assert!(commit(&mut j).is_empty());
     assert_eq!(repo.read(|tx| ledger::load(tx, &id)).cursor, before);
-    reader(&repo, &id, "unknown");
+    reader(&repo, &id, &original.key, "unknown");
+    let validity: String = repo.read(|tx| {
+        tx.query_row(
+            "SELECT validity FROM known_states WHERE worktree_id=? AND check_id=?",
+            rusqlite::params![id, setup],
+            |row| row.get(0),
+        )
+    });
+    assert_eq!(validity, "current");
     ready(&mut j);
     let file = j.engine().status().files.remove(0);
     assert_ne!(file.key, original.key);
     assert!(!file.current);
     assert_eq!(file.known, original.known);
     j.retire().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn accepted_result_held_across_revocation_is_only_history() {
+    let repo = Repo::live(PASS, true);
+    let mut first = repo.start("first");
+    result(&mut first);
+    let run = first.engine().pending_run().unwrap();
+    assert_eq!(run.batch.files[0].decision, Decision::Accepted);
+    let old = run.batch.files[0].key.clone();
+    let provenance = run.batch.run.clone();
+    let late = results::capture(first.engine()).unwrap();
+    first.retire().unwrap();
+    fs::write(repo.root.join("x.test.mjs"), "throw Error('later');").unwrap();
+    let mut next = repo.start("next");
+    let id = next.engine().worktree().to_owned();
+    next.engine_mut().step(0, 1000).unwrap();
+    assert!(commit(&mut next).is_empty());
+    assert_eq!(next.engine().control().revision, 1);
+    // Fault injection: bypass the incarnation fence with an actual accepted
+    // batch for A. The result writer itself must not make it current again.
+    let mut ticket = repo
+        .writer
+        .submit(Job::new(id.clone(), Priority::Edit, move |tx| {
+            results::apply(tx, &late)
+        }))
+        .unwrap();
+    until(|| match ticket.poll() {
+        None => false,
+        Some(Completion::Committed(notes)) if notes.is_empty() => true,
+        other => panic!("{other:?}"),
+    });
+    reader(&repo, &id, &old, "unknown");
+    assert_eq!(repo.read(|tx| results::load(tx, &id))[0].1.run, provenance);
+    next.retire().unwrap();
+    let mut restored = repo.start("restored");
+    ready(&mut restored);
+    assert!(!restored.engine().status().files[0].current);
+    reader(&repo, &id, &old, "stale");
+    restored.retire().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn failure_after_state_update_rolls_back_the_whole_revision() {
+    let repo = Repo::live(PASS, true);
+    let mut j = repo.start("owner");
+    assert!(settle(&mut j).is_empty());
+    let id = j.engine().worktree().to_owned();
+    let old = j.engine().status().files.remove(0).key;
+    let before = repo.read(|tx| ledger::load(tx, &id));
+    assert!(before.exact.is_some());
+    let mut ticket = repo
+        .writer
+        .submit(Job::new(id.clone(), Priority::Ledger, |tx| {
+            tx.execute_batch(
+                "CREATE TEMP TRIGGER fault AFTER UPDATE ON main.known_states
+             BEGIN SELECT RAISE(ABORT,'revocation failed'); END;",
+            )
+        }))
+        .unwrap();
+    until(|| match ticket.poll() {
+        None => false,
+        Some(Completion::Committed(())) => true,
+        other => panic!("{other:?}"),
+    });
+    fs::write(repo.root.join("x.test.mjs"), "throw Error('new');").unwrap();
+    j.engine_mut().reconcile();
+    j.engine_mut().step(1, 1000).unwrap();
+    until(|| match j.poll(1000) {
+        Ok(squeal_daemon::journal::Progress::Pending) => false,
+        Err(e) if e.to_string().contains("revocation failed") => true,
+        Err(e) => panic!("unexpected revision error: {e}"),
+        Ok(_) => panic!("acknowledged a failed revision"),
+    });
+    assert_eq!(j.engine().control().revision, 0);
+    j.retire().unwrap();
+    let after = repo.read(|tx| ledger::load(tx, &id));
+    assert_eq!(after.revision, 0);
+    assert_eq!(after.cursor, before.cursor);
+    assert_eq!(after.exact, before.exact);
+    reader(&repo, &id, &old, "pass");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn quiet_install_wake_revokes_even_without_ledger_movement() {
+    let repo = Repo::live(PASS, true);
+    fs::write(repo.root.join(".gitignore"), "node_modules/\npatches/\n").unwrap();
+    fs::create_dir(repo.root.join("patches")).unwrap();
+    let patch = repo.root.join("patches/a.patch");
+    fs::write(&patch, "old").unwrap();
+    fs::write(
+        repo.root.join("node_modules/.package-lock.json"),
+        r#"{"lockfileVersion":3,"packages":{}}"#,
+    )
+    .unwrap();
+    let mut j = repo.start("owner");
+    assert!(settle(&mut j).is_empty());
+    let id = j.engine().worktree().to_owned();
+    let old = j.engine().status().files.remove(0).key;
+    assert!(j.engine_mut().quiet().unwrap());
+    let before = repo.read(|tx| ledger::load(tx, &id)).cursor;
+    fs::write(patch, "new").unwrap();
+    j.engine_mut().step(30001, 31001).unwrap();
+    assert!(!j.engine().control().quiet);
+    assert!(commit(&mut j).is_empty());
+    assert_eq!(repo.read(|tx| ledger::load(tx, &id)).cursor, before);
+    reader(&repo, &id, &old, "unknown");
+    j.retire().unwrap();
+    let mut restarted = repo.start("again");
+    ready(&mut restarted);
+    let file = restarted.engine().status().files.remove(0);
+    assert_ne!(file.key, old);
+    assert!(!file.current);
+    restarted.retire().unwrap();
 }

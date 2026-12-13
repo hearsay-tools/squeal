@@ -64,6 +64,26 @@ retain path sets. A peer can also commit between local COMMIT and ack, so a
 matching `before` never replaces the post-ack check. Already submitted
 results remain history at their own key. No peer result import.
 
+## Revision before inventory (032-67 repair 1)
+
+Capture `pending_pass_changed()` with `Write::Revision`. Watch loss, listing
+movement and a quiet wake on a named hint or changed environment can
+leave the revision number and ledger cursor unchanged.
+Conversely, an unnumbered seed or HEAD update can change the ledger alone.
+If either changed, the revision job sets this root's `test_file_keys.key`
+and `pending` to NULL and withdraws current and pending file and test
+states atomically with the ledger. Setup checks are separate.
+A true quiet no-op skips both updates. Do not rely on a
+later inventory: discovery can fail indefinitely, for example on bad config.
+
+This is conservative for the entire root until the next publication. The two
+updates visit this worktree's keys and states, not shared results. No check
+is queued by these writes. Membership and its last inventory revision remain
+for delisting and restore. `classOf` reads unknown, while `classify` and
+late result writes see no matching key. Witnesses cover observations, not
+validity. Inventory can revalidate a matching witness without another run.
+No cross-root invalidation or inference from a peer's matching key.
+
 ## Failure and retirement
 
 Capture at `pending()` outside SQL. `Revision` applies the whole stage,
@@ -107,5 +127,11 @@ A test-only TEMP trigger makes rollback proof impossible. A separate lost
 reply has committed. The peer retry uses a real busy lock and two distinct
 runtime imports. The post-commit glob case supplies stored peer markers
 because node:test does not report module globs. 64's TS reader checks stale
-classification at the inventory cut. Process death belongs to 70. No D15
+classification at the inventory cut. `tests/journal/read.mjs` uses the TS
+repositories, `classify` and `classOf` at the revision cut and after recovery.
+The listing test seeds one observed marker. A fault test holds an accepted
+batch past retirement and submits it directly to the result writer, an
+ordering the journal fence normally prevents. A TEMP trigger aborts another
+revision after a state update to prove the whole transaction rolls back.
+Process death belongs to 70. No D15
 exception, platform claim beyond the local run or benchmark here.

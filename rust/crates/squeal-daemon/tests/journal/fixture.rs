@@ -23,6 +23,7 @@ fn git(root: &Path, args: &[&str]) {
         .current_dir(root)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
         .output()
         .unwrap();
     assert!(
@@ -130,10 +131,13 @@ impl Repo {
             self.root.parent().unwrap().into(),
             "/usr/bin/git".into(),
             Some(node.clone()),
-            [(
-                "PATH".into(),
-                squeal_worktree::path_first(&node, None).unwrap(),
-            )]
+            [
+                (
+                    "PATH".into(),
+                    squeal_worktree::path_first(&node, None).unwrap(),
+                ),
+                ("GIT_NO_REPLACE_OBJECTS".into(), "1".into()),
+            ]
             .into(),
         )
         .unwrap();
@@ -226,6 +230,31 @@ pub fn until(mut done: impl FnMut() -> bool) {
 }
 
 impl Repo {
+    pub fn reader(&self, script: &str, args: &[&str]) {
+        let mut child = Command::new(std::env::var_os("SQUEAL_NODE").unwrap())
+            .env_clear()
+            .arg(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests")
+                    .join(script),
+            )
+            .arg(self.scratch.database(StoreKind::Main).unwrap())
+            .args(args)
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(8) {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert!(status.success());
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        panic!("TS reader timed out");
+    }
+
     // Fault injector only. No schema changes and no other database opens.
     pub fn fault_db(&self) -> rusqlite::Connection {
         use rusqlite::OpenFlags as Flags;

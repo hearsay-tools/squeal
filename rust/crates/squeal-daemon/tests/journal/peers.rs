@@ -5,8 +5,7 @@ use squeal_daemon::{
     ledger, results,
 };
 use squeal_engine::assembly::Write;
-use squeal_store::StoreKind;
-use std::{fs, io::ErrorKind, process::Command};
+use std::{fs, io::ErrorKind};
 
 fn learned_inventory(j: &mut Journal) {
     assert!(
@@ -106,33 +105,6 @@ fn settled_owner_checks_peer_growth_before_fresh_reply() {
     c.retire().unwrap();
 }
 
-// 64's reader opens the same scratch store through the TS repositories and classOf.
-fn frozen_reader(repo: &Repo, id: &str, key: &str) {
-    let mut child = Command::new(std::env::var_os("SQUEAL_NODE").unwrap())
-        .env_clear()
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/results/read.mjs"
-        ))
-        .arg(repo.scratch.database(StoreKind::Main).unwrap())
-        .args([id, key, "stale"])
-        .spawn()
-        .unwrap();
-    let start = std::time::Instant::now();
-    loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            assert!(status.success());
-            break;
-        }
-        if start.elapsed() > std::time::Duration::from_secs(8) {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            panic!("reader timeout");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-}
-
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
 fn inventory_cut_and_peer_pass_cannot_change_local_provenance() {
@@ -158,7 +130,7 @@ fn inventory_cut_and_peer_pass_cannot_change_local_provenance() {
     assert!(matches!(cut.poll(1000).unwrap(), Progress::Pending));
     cut.retire().unwrap();
     assert!(repo.read(|tx| ledger::load(tx, &id)).exact.is_some());
-    frozen_reader(&repo, &id, &original.key);
+    repo.reader("results/read.mjs", &[&id, &original.key, "stale"]);
     let mut b = repo.at(&peer, "foreign");
     assert!(settle(&mut b).is_empty());
     let other = b.engine().status().files.remove(0);

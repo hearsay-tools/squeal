@@ -111,6 +111,17 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
         )
     });
     assert_eq!(path, LOCK);
+    let pass = b.engine().status().files.remove(0);
+    let read = |expected| repo.reader("journal/read.mjs", &[&id, &pass.key, expected]);
+    let stationary = evidence().cursor;
+    assert!(b.engine_mut().quiet().unwrap());
+    for t in [30001, 60001] {
+        b.engine_mut().step(t, t as i64 + 1000).unwrap();
+        assert!(commit(&mut b).is_empty());
+        assert!(b.engine().control().quiet);
+        assert_eq!(evidence().cursor, stationary);
+        read("pass");
+    }
     b.retire().unwrap();
     assert!(evidence().exact.is_some());
     // Same bytes, changed inode and no numbered revision.
@@ -124,6 +135,7 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     assert!(interrupted.engine().pending().is_some());
     interrupted.retire().unwrap();
     assert_eq!(evidence().cursor, before);
+    read("pass");
     let mut c = repo.start("stat");
     c.engine_mut().step(0, 1000).unwrap();
     assert!(
@@ -135,8 +147,13 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     assert_eq!(evidence().revision, 1);
     assert_ne!(evidence().cursor, before);
     assert!(evidence().exact.is_none());
+    read("unknown");
     let mut d = repo.start("stat-restart");
     ready(&mut d);
+    let restored = d.engine().status().files.remove(0);
+    assert!(restored.current);
+    assert_eq!(restored.known, pass.known);
     assert!(evidence().exact.is_some());
+    read("pass");
     d.retire().unwrap();
 }

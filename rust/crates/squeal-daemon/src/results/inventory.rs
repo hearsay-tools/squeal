@@ -18,7 +18,8 @@ pub(crate) fn invalidate(tx: &Transaction<'_>, worktree: &str) -> Result<()> {
     tx.execute(
         "UPDATE known_states SET validity=CASE WHEN outcome='unknown' THEN ?3 ELSE ?2 END,
          pending_phase=NULL WHERE worktree_id=?1
-         AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)",
+         AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)
+         AND EXISTS (SELECT 1 FROM checks WHERE id=known_states.check_id AND kind IN ('test','file'))",
         params![worktree, stale, unknown],
     )?;
     Ok(())
