@@ -8,7 +8,7 @@ with a report id **still requires a verdict**. There is no new wire field.
 ## Ownership and timing
 
 - `State::Fast(FastState)` and `Step::take_fast()` carry the 94 machine,
-  the original optional Leaving timestamp and only the rendered first-Stop
+  the original optional `LeaveStamp` and only the rendered first-Stop
   registration failures (at most `header::MESSAGE_CAP`, 10,000 UTF-16 units).
   No SQL snapshot, delivery, reservation, engine evidence or side projection
   survives a poll. Step keeps the original prepare, bounded HEAD and clock.
@@ -71,10 +71,29 @@ with a report id **still requires a verdict**. There is no new wire field.
   same decision and settlement through `Service::event`, not a live lint
   producer or actual absent-engine routing. Test-only `Step::fast_fixture`
   also injects real tracked edits just before three guarded writes.
-- Mark a registered child before launch in the outer route. Here `mark`
-  preserves an existing mark or writes one before inspection. Timestamp
-  equality cannot detect a same-ms re-mark. A Resume clearing the mark
-  before acceptance refuses the vote, but a check and lifecycle removal
-  are not atomic here. Integrate a unique stamp at mark, silent contact,
-  nested clear, departure guard and actual child retirement (including
-  post-verdict removal). No cross-store atomicity or launcher proof.
+
+## Child admission and removal (032-159)
+
+- Ordinary `drive` marks each registered real child anew, active or not.
+  A separate Leave before ensure must return the committed stamp (150/162).
+  On distinct admission resolve the local pin first, compare harness,
+  generation, durable turn and leave under exclusion and check quiescence.
+  Use `let step = hooks::drive::Step::take(ctx, hook)?;` then
+  `ctx.fast_after_leave(step, stamp)` with that `consumers::LeaveStamp`.
+  Only a real child Prepare. This does not mark again. No authority from
+  parsed bytes alone. Poll and verdict still use `drive`. No launch or new
+  route here. A fork still uses unmarked immediate cleanup.
+- `FastState.leaving_at` holds the stamp, not just TS's `{at}`. An equal-ms
+  re-mark now supersedes the older Stop even on an unchanged active turn.
+  Compare on polls, in silent contact and immediate clear, and bind the
+  exact clear or departure to held news. A positive nonblocking vote
+  advances the fence before `end_marked_child` checks again in Main.
+  Failed removal does not undo accepted news. Never retry Busy or a stale
+  decision, adopt another mark, or fall back to unmarked cleanup.
+- For 142 the callback is now `depart(owner, book, (pin, stamp), by)`.
+  Keep the original consumer and use this advanced pin in the fence and
+  `owner.end_marked_child(root, (&consumer, &stamp), harness, at, fence, by)`
+  before releasing lifetime. Veto or an accepted block does not call it.
+  Unmarked private departure is refused even if the Main vote committed.
+  Tests cover scratch service and suspended books separately, not private
+  dispatch, caller output, or atomicity across stores.
