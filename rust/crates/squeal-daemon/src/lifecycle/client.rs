@@ -48,6 +48,17 @@ pub fn call(
     .map(|(_, result)| result)
 }
 
+impl OpenPrior {
+    /// First observation on an initialized Main. Never repeat after Preflight.
+    pub fn observe<T>(scratch: &Scratch, settings: &Settings, hook: &Hook<T>) -> io::Result<Self> {
+        scratch.validate_root(&settings.root)?;
+        let key = settings.open_key(hook)?;
+        crate::writer::snapshot(scratch, squeal_store::StoreKind::Main, |tx| {
+            Self::capture(tx, &key, key.resolve(tx)?.as_ref(), hook.harness)
+        })
+    }
+}
+
 /// Native tag 11, after separate preflight and before any allowed ensure.
 /// Pass the pinned Ready greeting, or None only after initial absence. Never
 /// reselect a successor or infer launch permission from the seed or an error.
@@ -63,12 +74,17 @@ pub fn open_seeded(
     if expected.is_none() && !matches!(check.target(), OpenTarget::Inactive { history: None }) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    let original = match &check.prior {
+        OpenPrior::Present(p) => Some(p.generation.clone()),
+        OpenPrior::Absent(..) => None,
+    };
+    let keep = hook.allows_kept() && original.is_some();
     let request = Request::HookOpen {
         settings: settings.clone(),
         check,
         hook,
     };
-    dispatch(
+    let (owner, reply) = dispatch(
         scratch,
         request,
         Target::Selected(expected),
@@ -90,7 +106,18 @@ pub fn open_seeded(
             ),
             _ => Err(Refusal::Invalid),
         },
-    )
+    )?;
+    // A compact may keep only the original generation. A fresh registration
+    // must not hand the old generation back as this call's replacement.
+    match &reply {
+        Ok(LifecycleReply::Kept(g)) if !keep || original.as_ref() != Some(g) => {
+            Err(io::ErrorKind::InvalidData.into())
+        }
+        Ok(LifecycleReply::Opened(g)) if keep || original.as_ref() == Some(g) => {
+            Err(io::ErrorKind::InvalidData.into())
+        }
+        _ => Ok((owner, reply)),
+    }
 }
 
 enum Target<'a> {

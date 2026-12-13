@@ -258,3 +258,6 @@ fn a_second_prepare_or_foreign_verdict_cannot_pay_the_private_offer() {
 
 #[path = "native_pair/fast.rs"]
 mod fast;
+
+#[path = "checked_open.rs"]
+mod checked_open;

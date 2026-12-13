@@ -15,27 +15,14 @@ pub struct OpenCheck {
     pub prior: OpenPrior,
 }
 
-fn key<T>(settings: &Settings, hook: &Hook<T>) -> io::Result<Key> {
-    Key::new(
-        &worktree_id_of_real_path(settings.root.to_str().ok_or_else(invalid)?),
-        hook.session.as_str().ok_or_else(invalid)?,
-        hook.agent.as_str().ok_or_else(invalid)?,
-    )
-    .map_err(|_| invalid())
-}
-
-impl OpenPrior {
-    /// First observation on an initialized Main. Never repeat after Preflight.
-    pub fn observe<T>(
-        scratch: &super::Scratch,
-        settings: &Settings,
-        hook: &Hook<T>,
-    ) -> io::Result<Self> {
-        scratch.validate_root(&settings.root)?;
-        let key = key(settings, hook)?;
-        crate::writer::snapshot(scratch, squeal_store::StoreKind::Main, |tx| {
-            Self::capture(tx, &key, key.resolve(tx)?.as_ref(), hook.harness)
-        })
+impl Settings {
+    pub(crate) fn open_key<T>(&self, hook: &Hook<T>) -> io::Result<Key> {
+        Key::new(
+            &worktree_id_of_real_path(self.root.to_str().ok_or_else(invalid)?),
+            hook.session.as_str().ok_or_else(invalid)?,
+            hook.agent.as_str().ok_or_else(invalid)?,
+        )
+        .map_err(|_| invalid())
     }
 }
 
@@ -68,7 +55,7 @@ impl OpenCheck {
             OpenPrior::Absent(harness, absence) => {
                 let (original, last) = absence.wire();
                 // The wire carries one identity. Never re-key an earlier absence.
-                if hook.harness != *harness || *original != key(settings, hook)? {
+                if hook.harness != *harness || *original != settings.open_key(hook)? {
                     return Err(invalid());
                 }
                 array!["absent", last.map(|g| &g.0)]
@@ -122,7 +109,7 @@ impl OpenCheck {
                 };
                 OpenPrior::Absent(
                     hook.harness,
-                    Absence::from_wire(key(&settings, &hook)?, fence),
+                    Absence::from_wire(settings.open_key(&hook)?, fence),
                 )
             }
             _ => OpenPrior::Present(

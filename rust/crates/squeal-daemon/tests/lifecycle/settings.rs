@@ -171,9 +171,12 @@ fn lost_reply(native: bool) {
         Ok(pin)
     })
     .unwrap();
-    assert!(
-        matches!(call("compact", deadline()), Ok(Ok(LifecycleReply::Opened(g))) if &g == pin.generation())
-    );
+    let expected = if native {
+        LifecycleReply::Kept(pin.generation().clone())
+    } else {
+        LifecycleReply::Opened(pin.generation().clone())
+    };
+    assert!(call("compact", deadline()).unwrap().unwrap() == expected);
     assert_eq!(desk.calls.load(Ordering::SeqCst), 2);
     server.close().unwrap();
     writers.close().unwrap();

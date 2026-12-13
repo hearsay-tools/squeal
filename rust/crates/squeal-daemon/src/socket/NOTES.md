@@ -244,28 +244,35 @@ shapes. This does **not** check durable debt. Service assembly must:
 (including old-pin and cross-session rejection), with synthetic replacement
 and effects. No service CAS, SQL settlement or host acceptance is proved here.
 
-### Native open before ensure (032-113)
+### Native open before ensure (032-113, checked in 032-218)
 
-Call `lifecycle::open_with(&scratch, &settings, hook, deadline, forget, offline)`
-with the **same** `Settings` as the later engine registration. The result is
-`io::Result<(Option<socket::Pong>, Result<LifecycleReply, socket::Refusal>)>`.
-On `Some(owner)` compare `owner.incarnation` to the server returned by ensure
-before using the reply. Never transfer a reply to a successor. `None` means
-exclusive offline ownership, not a missing greeting. The callback has the
-same signature as `lifecycle::call`: capture the original settings and use
-the validated root. No live pin, receipt or engine exists there. Preserve
-[104's sequence](../lifecycle/NOTES.md): attempt ensure after open, even on
-error. Do not retry on refusal, miss, deadline or ambiguous I/O failure.
+On a usable scratch Main, take `lifecycle::OpenPrior::observe(&scratch,
+&settings, &hook)` **before** the launch check. Compare its generation and
+turn or absence with the Preflight reply. Never refresh the prior. Two null
+stamps alone do not rule out an intervening replacement and departure. A
+zero-byte Main at start permits only the eligible ensure, not Open.
 
-Tag `0x0b` is `Request::HookOpen { settings, hook }`. Params are Register's
-`[root,home,git,node,bundle,env]` followed by the unchanged lifecycle payload
-instead of `replace`. Only Claude Code, Codex or Antigravity `Open`. One root,
-validated by scratch. Both the live change lane and guarded socketpair apply
-the same schema and 256 KiB combined frame limit. Replies are `Opened`, `Kept` (main
-compact/reload only), `Miss`, or a refusal. Settings are not trusted evidence of engine identity,
-validation, or freshness. Row 109 owns live dispatch. Until then the service
-returns `Unavailable`. Keep tag 10 for ordinary lifecycle calls including
-all ends and shim opens. No settings in inner hooks or shim requests.
+Use `socket::OpenCheck::new(target, prior)` with the exact Preflight
+`lifecycle::OpenTarget::Engine(id)` or `Inactive { history }`. Supply this
+check and the original literal settings, identity and harness to
+`lifecycle::open_seeded(&scratch, &settings, expected, check, hook, deadline)`.
+`expected` is the pinned Ready `Some(&Pong)` or `None` after proven absence.
+Only the latter can join a first arriving peer or take private lifetime, and
+only without an engine or history pin. Keep the returned server pin through
+ensure and admission. No replay or fallback on miss, refusal, deadline or
+ambiguous reply. Pair with the returned generation and exact Opened or Kept
+disposition. Only main compact/reload can keep an original generation.
+
+Tag `0x0b` is `Request::HookOpen { settings, hook, check }`. Register's six
+literal fields precede `[engine|null,history|null,prior,H]` in the last slot.
+`H` is the unchanged Claude Code, Codex or Antigravity lifecycle Open.
+`prior` is `[generation,decimalTurn,null]` (stamp below) or
+`["absent",lastReplacementGeneration|null]`. Reject the old bare `H`.
+Same checked frame and 256 KiB combined limit for service and private pair.
+A named history epoch requires an inactive engine and that exact peer
+binding. Stats and Preflight expose no history epoch, so the shell provider
+checks engine absence, not continuity of an unnamed history binding. Tag 10
+remains the ordinary lifecycle route for shim opens and ends.
 
 ### Native admission (032-149)
 

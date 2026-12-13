@@ -119,6 +119,13 @@ fn compact_uses_the_disposition_of_this_open_not_the_source_or_pin() {
     for kept in [false, true] {
         let f = Fixture::new();
         f.schema();
+        let g = if kept {
+            silent(f.run("codex", "session-start", event(&f.root, "startup")));
+            fs::remove_file(f.file.with_file_name("launched")).unwrap();
+            Generation(f.debt("main").unwrap().0)
+        } else {
+            generation()
+        };
         serve(
             &f,
             6,
@@ -132,13 +139,23 @@ fn compact_uses_the_disposition_of_this_open_not_the_source_or_pin() {
                             op: Operation::Preflight,
                             ..
                         },
+                    ) if kept => {
+                        object! {"native"=>array!["preflight", true, array![&g.0,"0",Value::Null]]}
+                    }
+                    (
+                        2,
+                        Request::Native {
+                            op: Operation::Preflight,
+                            ..
+                        },
                     ) => preflight(true),
-                    (3, Request::HookOpen { hook, .. }) => {
+                    (3, Request::HookOpen { hook, check, .. }) => {
                         assert!(hook.allows_kept());
                         if kept {
-                            LifecycleReply::Kept(generation())
+                            assert!(matches!(check.prior, squeal_daemon::lifecycle::OpenPrior::Present(p) if p.generation == g && p.turn == 0));
+                            LifecycleReply::Kept(g.clone())
                         } else {
-                            LifecycleReply::Opened(generation())
+                            LifecycleReply::Opened(g.clone())
                         }
                         .encode()
                         .unwrap()
@@ -163,13 +180,13 @@ fn compact_uses_the_disposition_of_this_open_not_the_source_or_pin() {
                             Action::Prepare(p) if !kept => p,
                             _ => panic!("lost compact disposition"),
                         };
-                        assert!(p.generation == Some(generation()));
+                        assert!(p.generation == Some(g.clone()));
                         assert!(
                             matches!(p.event, Event::Start {source:Some(src)} if src=="compact")
                         );
                         admitted(
                             Response::Answer {
-                                generation: Some(generation()),
+                                generation: Some(g.clone()),
                                 report: None,
                                 answer: Answer::Silent,
                             }
@@ -267,3 +284,6 @@ fn active_engine_turnover_ends_the_route_before_admission() {
         || silent(f.run("codex", "post-tool-use", event(&f.root, ""))),
     );
 }
+
+#[path = "checked.rs"]
+mod checked;

@@ -44,14 +44,36 @@ struct Desk {
 }
 impl Handler for Desk {
     fn handle(&self, request: Request, end: Instant) -> socket::Reply {
-        let (root, hook) = match (&self.expected, request) {
-            (None, Request::HookLifecycle { root, hook }) => (root, hook),
-            (Some(want), Request::HookOpen { settings, hook, .. }) if *want == settings => {
-                (settings.root, hook)
+        let result = match (&self.expected, request) {
+            (None, Request::HookLifecycle { root, hook }) => serve(&self.owner, root, hook, end)?,
+            (
+                Some(want),
+                Request::HookOpen {
+                    settings,
+                    hook,
+                    check,
+                },
+            ) if *want == settings => {
+                let registered = self
+                    .owner
+                    .open(
+                        &settings.root,
+                        Open::Checked(&hook, &check.prior),
+                        Header,
+                        sides(),
+                        &mut lifecycle::Offline,
+                        end,
+                    )?
+                    .unwrap();
+                let g = registered.opened.consumer.generation().clone();
+                if registered.opened.kept {
+                    LifecycleReply::Kept(g)
+                } else {
+                    LifecycleReply::Opened(g)
+                }
             }
             _ => return Err(Refusal::Invalid),
         };
-        let result = serve(&self.owner, root, hook, end)?;
         if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
             self.release
                 .lock()
