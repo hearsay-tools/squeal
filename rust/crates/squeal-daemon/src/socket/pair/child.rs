@@ -101,6 +101,18 @@ fn serve(
         Ok(result) => result,
         Err(reason) => (native::encode_reply(token, &request, Err(reason))?, None),
     };
+    respond(stream, scratch, token, by, &request, reply, held)
+}
+
+pub(super) fn respond(
+    stream: &mut UnixStream,
+    scratch: &Scratch,
+    token: &str,
+    by: Instant,
+    request: &Request,
+    reply: Vec<u8>,
+    held: Option<private::Offer>,
+) -> io::Result<()> {
     transport::write(stream, &reply, by)?;
     if let Some(offer) = held {
         let vote = transport::read_body(stream, transport::MAX_REQUEST, by)?;
@@ -111,7 +123,7 @@ fn serve(
         eof(stream, by)?;
         check(by)?;
         let outcome = offer
-            .verdict(scratch, &request, &vote, by)
+            .verdict(scratch, request, &vote, by)
             .map_err(|_| invalid())?;
         let ack = native::encode_reply(token, &vote, Ok(outcome))?;
         transport::write(stream, &ack, by)?;
