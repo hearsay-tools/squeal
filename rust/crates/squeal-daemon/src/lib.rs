@@ -21,6 +21,7 @@ pub mod service;
 
 pub mod consumers;
 pub mod invocation;
+pub mod lifecycle;
 pub mod receipts;
 pub mod surfaces;
 
