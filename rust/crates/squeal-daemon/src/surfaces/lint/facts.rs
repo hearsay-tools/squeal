@@ -8,7 +8,7 @@ pub(super) struct Facts {
     pub complete: bool,
     pub failing: usize,
     pub stale: usize,
-    config: bool,
+    pub config: bool,
     progress: Option<String>,
     failed: Option<String>,
     off: Option<String>,
@@ -214,16 +214,18 @@ impl Facts {
             )
         }
     }
-    pub fn notices(&self, old: &Mark) -> Vec<String> {
+    pub fn notices(&self, old: &Mark, notes: &mut Vec<squeal_json::JsString>) -> Vec<String> {
         let mut reasons = Vec::new();
         if self.mark.failures > old.failures
             && let Some(s) = &self.failed
         {
+            notes.push("lint unknown".into());
             reasons.push(reason("unknown", s));
         }
         if self.mark.offs > old.offs
             && let Some(s) = &self.off
         {
+            notes.push("lint off".into());
             reasons.push(reason("off", s));
         }
         reasons

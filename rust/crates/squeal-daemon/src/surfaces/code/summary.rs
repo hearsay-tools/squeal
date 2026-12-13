@@ -35,10 +35,19 @@ impl Data<'_> {
                 _ => None,
             };
             if let Some(line) = line {
+                out.side_notes.push(
+                    if self.recount["reason"] == "threshold" {
+                        "complexity threshold changed"
+                    } else {
+                        "complexity counted"
+                    }
+                    .into(),
+                );
                 out.lines.push(format!("{line}; {cmd} code lists them."));
             }
         }
         if at(&self.crap) > seeded {
+            out.side_notes.push("CRAP threshold changed".into());
             out.lines.push(format!(
                 "CRAP threshold is now {}: {} over; {cmd} code lists them.",
                 to_string(&self.crap["threshold"]),
@@ -49,6 +58,7 @@ impl Data<'_> {
             && let Some(off) = self.change["off"].as_array()
         {
             let mut parts = Vec::new();
+            out.side_notes.push("coverage checks changed".into());
             if off.iter().any(|v| v == &"crap") {
                 parts.push("CRAP off (crap.enabled)".into());
             }

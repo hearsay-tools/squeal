@@ -102,6 +102,7 @@ fn preexisting_and_changed_threshold_seed_by_count() {
         first.lines,
         ["Complexity threshold is now 22: 1 function over; my squeal code lists them."]
     );
+    assert_eq!(first.side_notes, ["complexity threshold changed"]);
     assert!(first.blocking.is_none());
     assert!(r.ack(first.patch));
     assert_eq!(r.mark(C, "seeded:wt:s:main").as_deref(), Some("6000"));
@@ -264,6 +265,7 @@ next'), ('lint-failures:wt','1');"#,
     r.sql(C, "UPDATE counts SET functions='broken'");
     assert!(prepare_code(&r.scratch, r.read(), POLICY, Alongside::default()).is_err());
     let lint = prepare_lint(&r.scratch, r.read()).unwrap();
+    assert_eq!(lint.side_notes, ["lint unknown"]);
     assert_eq!(
         lint.lines[0].as_str(),
         Some("Lint: unknown: config failed.")

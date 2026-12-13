@@ -20,6 +20,8 @@ use std::{collections::BTreeMap, io};
 #[derive(Default)]
 pub struct Lint {
     pub lines: Vec<JsString>,
+    /// Additional title words when no lint change is counted.
+    pub side_notes: Vec<JsString>,
     pub changes: usize,
     /// All untold failures in delivery order, including beyond the five displayed.
     pub untold: Vec<LintCheck>,
@@ -153,7 +155,7 @@ fn step(db: &Connection, read: Read<'_>) -> Result<Lint> {
         ..Lint::default()
     };
     let entries = changes::plan(db, read, &old, &mut f, &mut patch)?;
-    let reasons = f.notices(&old);
+    let reasons = f.notices(&old, &mut out.side_notes);
     let due = f.complete && f.mark.keying > old.keying;
     if due {
         let clean = f.failing == 0 && f.stale == 0;
@@ -167,6 +169,15 @@ fn step(db: &Connection, read: Read<'_>) -> Result<Lint> {
             return Ok(out);
         }
         if !clean || failed {
+            out.side_notes.insert(
+                0,
+                if f.config {
+                    "lint config changed"
+                } else {
+                    "lint summary"
+                }
+                .into(),
+            );
             out.lines.push(f.summary(read.command).into());
         }
         patch.next = failures(db, wt, read.at)?;
@@ -175,6 +186,9 @@ fn step(db: &Connection, read: Read<'_>) -> Result<Lint> {
         f.mark.keying = old.keying;
     }
     out.changes = entries.len();
+    if out.changes > 0 {
+        out.side_notes.clear();
+    }
     for (i, e) in entries.into_iter().enumerate() {
         if i < 5 {
             out.lines.push(e.line());

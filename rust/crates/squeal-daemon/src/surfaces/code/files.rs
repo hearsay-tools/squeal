@@ -146,6 +146,7 @@ impl Data<'_> {
             .filter_map(Value::as_str)
             .map(str::to_owned)
             .collect();
+        let before = paths.len();
         let known: HashSet<_> = paths.iter().cloned().collect();
         for file in files {
             if let Some(size) = file.size
@@ -157,6 +158,10 @@ impl Data<'_> {
                 ));
                 paths.push(file.path);
             }
+        }
+        if paths.len() > before && out.title.is_none() {
+            out.side_notes
+                .push(format!("{} too big to count", plural(paths.len() - before, "file")).into());
         }
         next.marks
             .insert("tooBigTold", to_string(&Value::from(paths)));

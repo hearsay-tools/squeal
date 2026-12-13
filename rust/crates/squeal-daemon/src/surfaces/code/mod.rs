@@ -37,6 +37,8 @@ pub struct Alongside<'a> {
 pub struct Code {
     pub lines: Vec<String>,
     pub title: Option<String>,
+    /// Additional title words when no function change is counted.
+    pub side_notes: Vec<squeal_json::JsString>,
     pub changes: usize,
     pub standing: Option<String>,
     pub blocking: Option<String>,

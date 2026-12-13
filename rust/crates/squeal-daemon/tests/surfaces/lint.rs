@@ -150,6 +150,7 @@ fn clean_keying_only_rides_at_stop_and_zero_to_zero_advances_silently() {
         assert!(silent.lines.is_empty() && silent.patch.is_none());
     }
     let next = read(&r);
+    assert_eq!(next.side_notes, ["lint config changed"]);
     assert_eq!(
         next.lines[0].as_str(),
         Some("Lint config changed: 0 files with findings now; my squeal lint lists them.")
