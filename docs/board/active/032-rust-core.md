@@ -159,19 +159,21 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-218 Carry checked Open | review | C provider and D tag 11 | Compare original turn or fenced absence, literal inputs and selected engine at real native Opens, including private ownership |
 | 032-219 Direct Slow transfer frames | review | D offline scratch codec | Bound original and progress JSON frames, separate malformed material from nonce recognition, leave service routes closed |
 | 032-220 Redeem Slow at Ready | review | D observer and service admission | Only confirmed issue consumption yields a challenge, which retains the exact bounded inputs until one checked finish |
-| 032-222 Carry one unbound route | running (`2e6f69ae`) | D scratch native controls | Poll or Cancel before retirement lookup, validate exact transition to the first engine or terminal peer without moving bound controls |
+| 032-222 Carry one unbound route | review | D scratch native controls | Poll or Cancel before retirement lookup, validate exact transition to the first engine or terminal peer without moving bound controls |
 | 032-223 Peer Slow observation | running (`6ca3d130`) | D service and hooks | Keep one bounded service table, one RecordWait, issued names and original expiry through peer retirement, then bind once |
 | 032-224 Peer Fast reentry | running (`3dc56cf0`) | D historical Fast | Resume registered peer Stops after delays and Git, keep exact epoch and compare the prior before effects |
 | 032-225 Claude native Wait | running (`e52f6575`) | C provider and D private idle | Preserve registration grace, exact turn and waiter lock; quiet selection never takes lifetime and every effect requires guarded admission |
-| 032-226 Native Slow caller | running (`1eb5de73`) | C provider and D invocation | Send the original Slow once to the selected owner or inherited observer, preserve the first reply and exact vote and cancel routes |
+| 032-226 Native Slow caller | review | C provider and D invocation | Send the original Slow once to the selected owner or inherited observer, preserve the first reply and exact vote and cancel routes |
 | 032-227 Private Slow observation | running (`51a7d516`) | D private driver | Record once, retain bounded progress without a receipt, recheck cancellation and finish locally or stop at verified first Ready |
 | 032-228 Direct engine Slow | running (`1184bd61`) | D live Slow admission | Check original durable turn at one registration-wide write, continue the same policy with no duplicate RecordWait |
-| 032-229 Private entry integration | running (`701a379e`) | D private entry | Serialize each admission with preflight, not the Fast grace, and prove Slow can record before End without invalidating Git |
+| 032-229 Private entry integration | review | D private entry | Serialize each admission with preflight, not the Fast grace, and prove Slow can record before End without invalidating Git |
 | 032-230 Peer Wait observation | running (`b3ad1b98`) | D history idle and first live binding | Poll under the original cutoff, recompare each turn, cancel before claims and bind once on arrival |
 | 032-231 First Fast on recorded facts | planned | D Fast first and recorded driver | A checked first private or peer Stop waits outside lifetime, guards absence through final admission and pays only the admitted answer |
 | 032-232 Private Stop process proof | running (`96155229`) | D hook_process | Real native Stops with no service prove exact output, payment and no launch, including a real child and a fork |
 | 032-233 Scratch observation messages | planned | D internal scratch socket | Deliver the two bounded 219 messages through existing checked clone service infrastructure with one deadline and no fallback |
 | 032-234 Compact first answer | running (`df081795`) | H registration packing | Recover the demonstrated fitting actions at the one-unit and long-name boundaries without losing a line, reason, path or remedy |
+| 032-235 First Fast observation reply | planned | D native response and caller tests | Permit only eligible missing main Fast to park for first peer registration, bind its new generation on a terminal history answer, never follow an engine |
+| 032-236 Native hook parity gates | planned | Rust parity workflow | All explicit native hook and service targets run in both Node orders within bounded separate steps; no user bus or live store required |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

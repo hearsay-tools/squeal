@@ -2966,3 +2966,32 @@ remaining irreducible cases separately for D15; compact prose alone does
 not resolve a missing block. No D, oracle or host output changes. Test
 adjacent sizes and guard realistic interactions with the relevant H
 fixtures. Report any conflicting downstream 216 expectation separately.
+
+## 032-235 First Fast observation reply
+
+Finish. Start D `socket/native/response/route.rs::can_observe` after 222.
+Own D socket/native/response and its route module, observe fixtures in
+`tests/{socket/native,native_caller}` and relevant NOTES. Permit 231 to
+return Pending(Unbound) on missing nonquiet main Fast (matching H enter)
+when there is no engine. Keep terminal first reply on History with actual
+opened generation, no held report. Preserve rotation and Cancel, reject
+transition to engine or private even after a poll, wrong family, quiet,
+child, guarded or non-Fast. Preserve registered paths and other missing
+cases. Check immediate and deferred responses through real Exchange on
+scripted scratch and regress existing 222 cases. No changes to service,
+invocation, wire shape, client, transfer or hook policy. Call out if the
+existing callers do not preserve first-generation semantics.
+
+## 032-236 Native hook parity gates
+
+Finish. Start `.github/workflows/rust-parity.yml` Clone daemon step. Own
+only that workflow. Inspect D ignored test target list against current CI
+including feature gates, ignored real user-systemd probe and Node pairs.
+Keep pairing, --locked, SQUEAL_BIN, no test weakening; break out the
+serial hook_process suite to an independent bounded step (local 41 cases
+169+158s alone, new tests coming). Ensure every relevant Node-backed
+target runs and the ignored local-only probe stays excluded; don't run
+full suites here or require a user bus or live store. Check YAML, script
+syntax, test inventory, explain any exceptions. No unrelated workflow or
+product changes. No time-based test skip, timeout increase for individual
+tests, or benchmark change.
