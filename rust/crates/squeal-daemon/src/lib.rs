@@ -19,5 +19,6 @@ pub mod results;
 #[cfg(feature = "daemon-allocator")]
 pub mod service;
 
+pub mod consumers;
 pub mod receipts;
 pub mod surfaces;
