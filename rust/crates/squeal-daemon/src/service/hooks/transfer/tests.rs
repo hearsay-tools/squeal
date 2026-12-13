@@ -47,6 +47,14 @@ struct Case {
 
 impl Case {
     fn new() -> Self {
+        Self::issue(1, 20_000.0, SERVER).0
+    }
+
+    fn issue(
+        count: usize,
+        wait_ms: f64,
+        server: &str,
+    ) -> (Self, Vec<settlement::observer::Issued>) {
         let tmp = repo::repo();
         let root = tmp.path().join("repo").canonicalize().unwrap();
         fs::write(
@@ -116,9 +124,9 @@ impl Case {
             })),
         };
         let mut private = Private::<Continuation>::open(&scratch, &root, end()).unwrap();
-        let (original, issued) = private
+        let (original, mut issues) = private
             .with_call(&settings, &hook, None, |ctx| {
-                let (c, p) = ctx.pins.as_ref().unwrap();
+                let (c, _) = ctx.pins.as_ref().unwrap();
                 let turn =
                     writer::snapshot(&scratch, StoreKind::Main, |tx| c.turn_stamp(tx)).unwrap();
                 let original = Original::new(
@@ -130,19 +138,28 @@ impl Case {
                     local.evidence,
                 )
                 .unwrap();
-                let (_, issued) = ctx
-                    .book
-                    .record_wait_issue(p, &turn, original.sample().unwrap(), end(), |_| Ok(true))
-                    .unwrap();
-                Ok((original, issued))
+                let mut issues = Vec::new();
+                for _ in 0..count {
+                    let (_, p) = ctx.pins.as_ref().unwrap();
+                    let (next, issued) = ctx
+                        .book
+                        .record_wait_issue(p, &turn, original.sample().unwrap(), end(), |_| {
+                            Ok(true)
+                        })
+                        .unwrap();
+                    ctx.advance(next)?;
+                    issues.push(issued);
+                }
+                Ok((original, issues))
             })
             .unwrap();
         private.close().unwrap();
+        let issued = issues.pop().unwrap();
         let machine = Slow::begin(
             hook.harness,
             local.evidence.started_ms,
             0,
-            20_000.0,
+            wait_ms,
             &Required {
                 tests: &["suite"],
                 ..Default::default()
@@ -156,13 +173,13 @@ impl Case {
         fs::DirBuilder::new().mode(0o700).create(&temp).unwrap();
         let service = Service::new(
             &scratch,
-            SERVER,
+            server,
             temp,
             &writers,
             allocator::controls().unwrap(),
         )
         .unwrap();
-        Self {
+        let case = Self {
             service,
             transfers: Transfers::new(SERVER).unwrap(),
             settings,
@@ -176,7 +193,8 @@ impl Case {
             _writers: writers,
             _guard: guard,
             _tmp: tmp,
-        }
+        };
+        (case, issues)
     }
 
     fn peer(&self, by: Instant, run: impl FnOnce(&mut Call<'_>) -> Result<()>) -> Result<()> {
@@ -282,16 +300,3 @@ fn private_issue_to_peer_burns_once_then_finishes_with_exact_inputs() {
 
 #[path = "../observations/restored.rs"]
 mod observations;
-
-// 220 proof probes stop before dispatch. 223 tests supply their own checkout.
-impl Transfers {
-    fn finish(
-        &self,
-        server: &str,
-        nonce: Nonce,
-        material: Option<([u8; 32], &[u8])>,
-    ) -> Result<Finished> {
-        self.redeem(server, nonce, material)
-            .map(|(_, finished)| finished)
-    }
-}
