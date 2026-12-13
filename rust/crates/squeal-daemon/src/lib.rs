@@ -25,5 +25,6 @@ pub mod lifecycle;
 pub mod receipts;
 pub mod settlement;
 pub mod surfaces;
+pub mod commands;
 pub mod session_roots;
 pub mod test_news;
