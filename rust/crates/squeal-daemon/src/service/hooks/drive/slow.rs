@@ -131,7 +131,8 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
             decide(s, machine, clock, head.as_deref(), mode)
         })?;
         match next {
-            Next::Silent => {
+            Next::RecheckAbsence if stamped(ctx)? => break 1,
+            Next::Silent | Next::RecheckAbsence => {
                 step.finish(ctx)?;
                 return Ok(answer(ctx, Answer::Silent));
             }
@@ -164,15 +165,18 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
     }
 }
 
+fn stamped(ctx: &Live<'_>) -> Result<bool> {
+    let c = &ctx.pins.as_ref().unwrap().0;
+    writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+        Ok(c.handoff_stamp(tx)?.is_some())
+    })
+    .map_err(unavailable)
+}
+
 // Avoid competing with the fast entry's refresh before handoff. A JS flight
 // can delay a refresh until after the group budget: inspect it instead.
 fn mode<'a>(ctx: &Live<'_>, owner: &'a Owner<'_>) -> Result<Mode<'a>> {
-    let c = &ctx.pins.as_ref().unwrap().0;
-    let stamped = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
-        Ok(c.turn(tx)?.idle.is_some_and(|i| i.handoff_at.is_some()))
-    })
-    .map_err(unavailable)?;
-    if !stamped {
+    if !stamped(ctx)? {
         return Ok(Mode::History(owner.environment()));
     }
     // Inspection demotes every result. Use it only when every required file
@@ -189,6 +193,7 @@ fn mode<'a>(ctx: &Live<'_>, owner: &'a Owner<'_>) -> Result<Mode<'a>> {
 }
 
 enum Next {
+    RecheckAbsence,
     Silent,
     Pending(u32),
     Tree(u64),
@@ -266,6 +271,15 @@ fn decide(
         }
     };
     if moved(&s)? {
+        // Startup can publish an inventory as the original handoff window
+        // expires. No result can change a terminal no-handoff decision.
+        // Check for a raced End, but do not park just for unrelated movement.
+        if matches!(next, Next::Silent)
+            && machine.accepted_handoff().is_none()
+            && view.handoff_ms.is_none()
+        {
+            return Ok(Next::RecheckAbsence);
+        }
         return Ok(Next::Pending(1));
     }
     *machine = tentative;

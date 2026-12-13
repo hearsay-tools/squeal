@@ -258,3 +258,31 @@ fn accepted_wake_cancels_the_wait_even_if_the_stamp_is_reused() {
     assert!(matches!(c.send(Action::Poll(old)), Err(Refusal::Conflict)));
     assert_eq!(c.state().0.holds, 0);
 }
+
+#[test]
+fn expired_without_handoff_is_terminal_even_if_main_moves() {
+    use crate::service::hooks::drive::Step;
+    let c = std::rc::Rc::new(required(Harness::ClaudeCode));
+    let Action::Prepare(mut p) = c.hook().action else {
+        unreachable!()
+    };
+    p.started_ms -= 3100;
+    let case = c.clone();
+    Step::before_slow_check(move |s| {
+        assert_eq!(s.facts.as_ref().unwrap().view(None).handoff_ms, None);
+        case.write(Write::End {
+            idle: Idle {
+                new_test_files: true,
+                ..Idle::default()
+            },
+            at_revision: None,
+        });
+        assert_eq!(
+            s.recheck().unwrap_err().to_string(),
+            "main evidence changed"
+        );
+    });
+    silent(c.send(Action::Prepare(p)).unwrap());
+    assert!(c.state().0.idle.unwrap().new_files);
+    assert_eq!(Step::slow_calls(), (1, 0));
+}
