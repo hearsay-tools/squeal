@@ -102,3 +102,41 @@ winner can emit `d.reason`. Never replay an ambiguous write.
   not interruptible. The focused real-owner tests supply explicit presence;
   no service, socket, host acceptance, full Stop or launcher test here.
   No D15 exception. Launcher comparisons wait for Wave 10.
+
+## Same-seed registration (032-165)
+
+For an already saved registration, **before** any new Main read, use
+`owner.published(end)?` on the bound engine outside SQL and locks. Unlike
+`fresh`, this never asks for discovery, even when idle. A missing, unready
+or quiet last observation can reject early but cannot supply proof. Busy,
+unstable or incomplete publication (`WouldBlock`) gives `Ok(None)` under
+that still-live handle. No proof: only a separately authorized recorded
+presentation is possible. Lost authority, timeout, excess and other errors
+are **not** absence. Do not retry on a successor or downgrade an error.
+
+On `Some(cut)`, recheck outer pins, take actual presence and compare 163's
+original seed in the same short read as both proofs:
+
+```rust
+let (matched, guard) = cut.project(pin, at, process, live, |tx, i| {
+    saved.confirm(i.external, tx, pin, i.fresh)
+})?;
+```
+
+Only an exact match and successful return (including post-projection disk,
+peer, engine and Main rechecks) support current wording. Never substitute
+`i.status` or re-seed on mismatch. Keep original registration, generation,
+turn, debt and patches. Recheck guard and outer authority again after any
+intervening work before offer. Use the existing immediate writer and held
+vote rules above. This API does not open, pay or render a registration.
+
+The only mailbox request is `Confirm`, not `Run`, `Groups`, `Nudge` or a
+refresh. An idle comparison pins the same ledger digest as a flight, plus
+whether the engine was running. A full refresh that rotates the nonce at
+identical revision, keys and results invalidates this cut. Stable projection
+adds no writer submission. Changed inputs still go through 125's withdrawal
+path: do not suppress invalidation. An ordinary owner step can independently
+advance due work. The original deadline and 101/111/125/136 limits apply,
+including per-comparison Git work, synchronous owner delays and the final
+filesystem race. No wait for JS test completion, atomic disk snapshot or
+new D15 exception. See `tests/published.rs` and `tests/published/races.rs`.
