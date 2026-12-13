@@ -252,6 +252,8 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
     server.close().unwrap();
 }
 
+#[path = "socket/continuation.rs"]
+mod continuation;
 #[path = "socket/hooks.rs"]
 mod hooks;
 #[path = "socket/pressure.rs"]

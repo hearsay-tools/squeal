@@ -74,8 +74,12 @@ export function createClient(input) {
     ];
     let result = await send(9, action, b, expected, pin);
     let wait;
+    const seen = new Set();
     while (result.kind === "pending" && live(b)) {
       wait = result.wait;
+      // A checked-out continuation is single-use, even across intervening polls.
+      if (seen.has(wait)) return miss;
+      seen.add(wait);
       const remaining = Math.min(b.by - Date.now(), b.end - performance.now());
       if (remaining <= result.delay) {
         // No poll can fit. Release this continuation within the original

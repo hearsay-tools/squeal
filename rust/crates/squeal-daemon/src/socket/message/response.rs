@@ -88,7 +88,7 @@ impl Expected {
                 HookReply::Miss => true,
                 HookReply::Pending { wait, .. } => match self {
                     Self::Prepare(_) => true,
-                    Self::Poll(id) => *id == wait,
+                    Self::Poll(id) => *id != wait,
                     _ => false,
                 },
                 HookReply::Answer { generation, .. } => match self {

@@ -148,7 +148,11 @@ See [exchange v1](../../../squeal-hooks/NOTES.md) for inner examples and caps
   squeal_hooks::Hook<squeal_hooks::Lifecycle> }`. Only open or end. Both
   routes verify the canonical scratch root in a worker before dispatch.
   Both share the eight change lanes. No queue. Return `pending` and release
-  the lane. Sleep **outside** the call. Do not refresh the original wait
+  the lane. Use `Authority::wait` once. For `Action::Poll(id)` take
+  `authority.poll(&pin, &id)` and retain `poll.deadline()`. On deferral return
+  `Reply::Pending { wait: authority.defer(poll)?, retry_ms }` (map authority
+  errors first). Both socket ends reject the just-used ID. Authority rejects
+  retired IDs. Poll or cancel only the latest token. Sleep **outside** the call. Do not refresh the original wait
   budget. EOF is neither cancellation nor a vote. Never replay on loss.
 * `code` is 0 Busy, 1 Unavailable, 2 Invalid, 3 NotRegistered, 4 Conflict,
   5 TooLarge, 6 Failed. Malformed requests normally disconnect. An exhausted

@@ -61,7 +61,8 @@ if (opened.kind === 'opened') {
   Foreground at most 120 s. Supply the actual shorter host budget. A
   `['wait',ms]` has at most `ms` (1..3540000), at most 2 s per exchange.
   Pending replies sleep 1..1000 ms outside the connection, then poll using
-  the returned w-token. Wait sockets and timers are unreferenced. Use an
+  the new w-token. Reuse anywhere in this wait is a miss. The client keeps
+  one token per poll until the wait ends. Wait sockets and timers are unreferenced. Use an
   independent `AbortController` per wait or instance. Aborting closes that
   call and invalidates its vote. A known wait gets one best-effort cancel
   within the original budget. No token before first response; expiry is

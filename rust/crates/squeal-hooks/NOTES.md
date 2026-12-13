@@ -53,9 +53,9 @@ in short calls; cancel it on input. End without starting an engine.
 [1,"pi","s","main",["prepare","g0123456789abcdef0123456789abcdef",2000,[42],"squeal",null,["wait",3540000]]]
 {"hook":[1,"pending","w123456789abcdef0123456789abcdef0",250]}
 [1,"pi","s","main",["poll","w123456789abcdef0123456789abcdef0"]]
-{"hook":[1,"pending","w123456789abcdef0123456789abcdef0",250]}
-[1,"pi","s","main",["cancel","w123456789abcdef0123456789abcdef0"]]
-{"hook":[1,"cancelled","w123456789abcdef0123456789abcdef0"]}
+{"hook":[1,"pending","w223456789abcdef0123456789abcdef0",250]}
+[1,"pi","s","main",["cancel","w223456789abcdef0123456789abcdef0"]]
+{"hook":[1,"cancelled","w223456789abcdef0123456789abcdef0"]}
 [1,"pi","s","main",["endSession","g0123456789abcdef0123456789abcdef"]]
 {"hook":[1,"ended",1]}
 ```
@@ -123,7 +123,8 @@ Tokens are opaque, `g` (generation), `w` (wait) or `r` (report) plus 32
 lowercase hex digits. Type and syntax are not authority. D mints fresh IDs,
 binds them to server, root, engine when applicable, harness, session, agent
 and generation. Waits retain original scope, budget and registration grace;
-poll once per request, sleep outside socket lanes. Cancel a wait only. Bind
+poll once per request, sleep outside socket lanes. Each Pending after Poll
+must carry a fresh wait ID. Cancel only the latest ID. Cancel a wait only. Bind
 reports to exact prepared effects and prior views. Commit immediate effects
 separately. Ordinary EOF does nothing. Only a timely positive verdict can
 clear held news. A negative verdict or expiry abandons it. Never apply a

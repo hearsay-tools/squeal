@@ -107,15 +107,8 @@ fn polls_and_cancellation_use_independent_connections_and_exact_pins() {
     assert_eq!(service.1.load(SeqCst), 0);
     let mut s = raw(&scratch);
     s.write_all(&packet(inc, 3000, params)).unwrap();
-    assert_eq!(
-        read(&mut s),
-        array![
-            1,
-            inc,
-            true,
-            object! {"hook"=>array![1,"pending",&wait,100]}
-        ]
-    );
+    // A handler returning the very token it just consumed must be refused.
+    assert_eq!(read(&mut s), array![1, inc, false, Refusal::Invalid as i64]);
     closed(&mut s);
     let ask = |req| call(&scratch, &owner, &req, soon()).unwrap();
     assert_eq!(
