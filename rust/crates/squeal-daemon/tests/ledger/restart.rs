@@ -1,0 +1,169 @@
+use super::*;
+
+fn seeded(db: &mut Connection, root: &str) -> Result<Root> {
+    let mut root = Root::new(db, root)?;
+    let a = root.ledger.intern(b"src").unwrap();
+    let b = root.ledger.intern(b"ignored.lock").unwrap();
+    let stage = root
+        .ledger
+        .stage(
+            &mut File("h", 1.5),
+            batch(vec![Candidate::seed(a), Candidate::absent(b).ignored(true)]),
+        )
+        .unwrap();
+    root.pass(db, stage)?;
+    root.publish(db, &[b"src", b"ignored.lock"])?;
+    Ok(root)
+}
+
+#[test]
+fn stat_only_commit_or_new_seed_before_inventory_is_not_an_absence_proof() -> Result<()> {
+    let mut db = database()?;
+    let mut root = seeded(&mut db, "/repo")?;
+    let stale = root.inventory(&[b"ignored.lock"])?;
+    let path = root.ledger.intern(b"src").unwrap();
+    let stage = root
+        .ledger
+        .stage(&mut File("h", 1.75), batch(vec![Candidate::file(path)]))
+        .unwrap();
+    assert_eq!(stage.touched(), &[path]);
+    root.pass(&mut db, stage)?;
+    let snap = root.snapshot(&mut db)?;
+    assert_eq!(snap.revision, 0);
+    assert_eq!(snap.rows[0].1.stat.mtime_ms, 1.75);
+    assert!(snap.exact.is_none());
+    assert!(replace_exact(&db.transaction()?, &stale).is_err());
+    let retry = root.inventory(&[b"ignored.lock"])?;
+    let tx = db.transaction()?;
+    replace_exact(&tx, &retry)?;
+    tx.rollback()?;
+    assert!(root.snapshot(&mut db)?.exact.is_none());
+    let tx = db.transaction()?;
+    root.cursor = replace_exact(&tx, &retry)?;
+    tx.commit()?;
+    assert_eq!(
+        root.snapshot(&mut db)?.exact,
+        Some(root.exact(&[b"ignored.lock"]))
+    );
+    let other = root.ledger.intern(b"new.lock").unwrap();
+    let stage = root
+        .ledger
+        .stage(
+            &mut File("new", 1.75),
+            batch(vec![Candidate::seed(other).ignored(true)]),
+        )
+        .unwrap();
+    root.pass(&mut db, stage)?;
+    let snap = root.snapshot(&mut db)?;
+    assert_eq!(snap.revision, 0);
+    assert_eq!(snap.rows.len(), 2);
+    assert!(snap.exact.is_none());
+    Ok(())
+}
+
+#[test]
+fn quiet_reconciliation_preserves_exact_but_head_only_change_invalidates_it() -> Result<()> {
+    let mut db = database()?;
+    let mut root = seeded(&mut db, "/repo")?;
+    let before = root.snapshot(&mut db)?;
+    let path = root.ledger.intern(b"src").unwrap();
+    let stage = root
+        .ledger
+        .stage(&mut File("h", 1.5), batch(vec![Candidate::file(path)]))
+        .unwrap();
+    assert!(stage.updates().is_empty());
+    root.pass(&mut db, stage)?;
+    let tx = db.transaction()?;
+    let id = register(&tx, "/repo", "/repo/.git", true, 999)?;
+    tx.commit()?;
+    let tx = db.transaction()?;
+    let restart = load(&tx, &id)?;
+    tx.commit()?;
+    assert_eq!(restart.rows, before.rows);
+    assert_eq!(restart.exact, Some(root.exact(&[b"src", b"ignored.lock"])));
+    let mut moved = batch(vec![]);
+    moved.head.head = Some("new".into());
+    let stage = root.ledger.stage(&mut File("", 0.), moved).unwrap();
+    root.pass(&mut db, stage)?;
+    let after = root.snapshot(&mut db)?;
+    assert!(Inventory::capture(&before.cursor, &root.ledger, root.exact(&[b"src"])).is_err());
+    assert_eq!(after.rows, before.rows);
+    assert_eq!(after.revision, 0);
+    assert!(after.exact.is_none());
+    Ok(())
+}
+
+#[test]
+fn stale_membership_cannot_return_even_when_revision_and_all_rows_match() -> Result<()> {
+    let mut db = database()?;
+    let mut root = seeded(&mut db, "/repo")?;
+    let old: String = db.query_row(
+        "SELECT value FROM meta WHERE key GLOB 'dev.ledger.*.exact'",
+        [],
+        |r| r.get(0),
+    )?;
+    let stale = root.inventory(&[b"ignored.lock"])?;
+    root.publish(&mut db, &[])?;
+    assert_eq!(root.snapshot(&mut db)?.exact, Some(root.exact(&[])));
+    assert!(replace_exact(&db.transaction()?, &stale).is_err());
+    db.execute(
+        "UPDATE meta SET value=? WHERE key GLOB 'dev.ledger.*.exact'",
+        [old],
+    )?;
+    assert!(root.snapshot(&mut db)?.exact.is_none());
+    root.publish(&mut db, &[b"src"])?;
+    assert_eq!(root.snapshot(&mut db)?.exact, Some(root.exact(&[b"src"])));
+    for sql in [
+        "UPDATE meta SET value='bad' WHERE key GLOB '*.exact'",
+        "DELETE FROM meta WHERE key GLOB '*.stamp'",
+        "DELETE FROM meta",
+    ] {
+        let tx = db.transaction()?;
+        tx.execute(sql, [])?;
+        let snap = load(&tx, &root.id)?;
+        assert_eq!(snap.rows.len(), 1);
+        assert!(snap.exact.is_none());
+        tx.rollback()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn two_roots_with_matching_names_and_ids_stay_separate() -> Result<()> {
+    let mut db = database()?;
+    let mut a = seeded(&mut db, "/repo")?;
+    let b = seeded(&mut db, "/peer")?;
+    let before = b.snapshot(&mut db)?;
+    assert!(Inventory::capture(&a.cursor, &a.ledger, b.exact(&[b"src"])).is_err());
+    let mut stale = a.exact(&[b"src"]);
+    stale.revision = 1;
+    assert!(Inventory::capture(&a.cursor, &a.ledger, stale).is_err());
+    a.ledger.intern(b"unverified").unwrap();
+    assert!(a.inventory(&[b"unverified"]).is_err());
+    let path = a.ledger.intern(b"src").unwrap();
+    let stage = a
+        .ledger
+        .stage(&mut File("h-new", 2.), batch(vec![Candidate::file(path)]))
+        .unwrap();
+    assert!(Revision::capture(&b.cursor, &a.id, &a.ledger, &stage).is_err());
+    a.pass(&mut db, stage)?;
+    assert_eq!(a.snapshot(&mut db)?.revision, 1);
+    let after = b.snapshot(&mut db)?;
+    assert_eq!(after.cursor, before.cursor);
+    assert_eq!(after.rows, before.rows);
+    assert_eq!(after.exact, before.exact);
+    let tx = db.transaction()?;
+    assert!(register(&tx, "/repo", "/other/.git", true, 999).is_err());
+    Ok(())
+}
+
+#[test]
+fn already_partial_table_cannot_be_blessed_by_inventory_commit() -> Result<()> {
+    let mut db = database()?;
+    let mut root = seeded(&mut db, "/repo")?;
+    db.execute("DELETE FROM file_hashes WHERE path='src'", [])?;
+    root.publish(&mut db, &[b"src"])?;
+    let snap = root.snapshot(&mut db)?;
+    assert!(snap.rows.is_empty() && snap.exact.is_none());
+    Ok(())
+}

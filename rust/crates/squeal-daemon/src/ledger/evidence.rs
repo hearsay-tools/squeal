@@ -17,9 +17,13 @@ pub struct Inventory {
 
 impl Inventory {
     pub fn capture(base: &Cursor, ledger: &Ledger, inputs: ExactInputs) -> Result<Self> {
+        let state = ledger
+            .head()
+            .ok_or_else(|| invalid("inventory before first ledger pass"))?;
         if inputs.worktree != base.id
             || inputs.revision != base.revision
             || ledger.number() != base.revision
+            || base.head() != Some(&head(ledger, state)?)
         {
             return Err(invalid(format!(
                 "foreign or stale inventory for {}",
@@ -61,9 +65,7 @@ impl Inventory {
 pub fn replace_exact(tx: &Transaction<'_>, inventory: &Inventory) -> Result<Cursor> {
     let base = &inventory.base;
     base.check(tx)?;
-    let head = base
-        .head()
-        .ok_or_else(|| invalid("inventory before first ledger pass"))?;
+    let head = base.head().expect("validated at inventory capture");
     let next = base.advance(tx, base.revision, head)?;
     let proof = seal(&next, &inventory.rows, &inventory.names);
     put(

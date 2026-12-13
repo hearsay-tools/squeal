@@ -44,7 +44,8 @@ pub struct Cursor {
 impl Cursor {
     fn read(tx: &Transaction<'_>, id: &str) -> Result<Self> {
         let (root, revision): (String, i64) = tx.query_row(
-            "SELECT root, COALESCE((SELECT max(number) FROM revisions WHERE worktree_id=id),0)
+            "SELECT root, COALESCE((SELECT max(number) FROM revisions
+                                    WHERE worktree_id=worktrees.id),0)
              FROM worktrees WHERE id=?",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
@@ -117,14 +118,21 @@ pub fn load(tx: &Transaction<'_>, id: &str) -> Result<Snapshot> {
 fn key(id: &str, field: &str) -> String {
     format!("dev.ledger.{id}.{field}")
 }
+
 fn get(tx: &Transaction<'_>, key: &str) -> Result<Option<String>> {
     tx.query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
         .optional()
 }
+
 fn put(tx: &Transaction<'_>, key: &str, value: &str) -> Result<()> {
-    tx.execute("INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key,value])?;
+    tx.execute(
+        "INSERT INTO meta(key,value) VALUES (?,?)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [key, value],
+    )?;
     Ok(())
 }
+
 fn invalid(why: impl Into<String>) -> Error {
     Error::ToSqlConversionFailure(io::Error::new(io::ErrorKind::InvalidData, why.into()).into())
 }

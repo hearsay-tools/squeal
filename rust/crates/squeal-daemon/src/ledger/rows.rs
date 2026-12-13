@@ -52,7 +52,10 @@ pub(super) fn write(tx: &Transaction<'_>, id: &str, updates: &[Update]) -> Resul
 }
 
 pub(super) fn load(tx: &Transaction<'_>, id: &str) -> Result<Vec<(Vec<u8>, Record)>> {
-    let mut files = tx.prepare("SELECT path,mtime_ms,ctime_ms,size,inode,hash FROM file_hashes WHERE worktree_id=? ORDER BY path")?;
+    let mut files = tx.prepare(
+        "SELECT path,mtime_ms,ctime_ms,size,inode,hash
+         FROM file_hashes WHERE worktree_id=? ORDER BY path",
+    )?;
     let mut rows = files
         .query_map([id], |r| {
             let stat = FileStat {

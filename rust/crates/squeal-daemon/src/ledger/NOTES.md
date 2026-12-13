@@ -1,0 +1,74 @@
+# Scratch revision ledger (032-62, for 67)
+
+Only the D5 **main** store from 61. All calls return `rusqlite::Result<T>`.
+`tx` below is `&rusqlite::Transaction<'_>` belonging to the caller. Propagate
+errors out of the job so the **whole** transaction rolls back. No opens,
+commits, retries, waits, schema setup or engine acknowledgements here.
+
+1. After validating canonical paths against `Scratch` and fencing any prior
+   incarnation, `register(tx, root: &str, common_dir: &str, is_main: bool,
+   at: i64)` records identity and epoch ms and returns the worktree id
+   (`String`). Re-registration updates the time, not the identity or evidence.
+   No daemon socket or heartbeat here. Conflicting identity is an error.
+2. In one snapshot with 63/64 call `load(tx, &id)` for a `Snapshot`. Move
+   `revision: i64`, `rows: Vec<(Vec<u8>, Record)>` and `exact: Option<ExactInputs>`
+   together into `Seed`. Keep `cursor: Cursor` for this registration. Never
+   filter rows, mix snapshots or restore from local path ids. Close the read
+   before engine start. Only reconciliation verifies currentness.
+3. For one `pending()` token at a time, capture **outside** the transaction
+   from the same engine, not a later registration. Captures own the bytes and
+   a copy of the precondition. Do not retain a borrowed index across the queue.
+   - `Write::Revision(stage)`:
+     `Revision::capture(&cursor, engine.worktree(), engine.ledger(), stage)?`.
+     Submit `apply(tx, &pass)?`, including unnumbered and quiet passes.
+   - `Write::Inventory(_)`: get `engine.inventory_inputs()?` (engine I/O
+     result) while pending. `ledger::Inventory::capture(&cursor, engine.ledger(), inputs)?`.
+     Submit `replace_exact(tx, &inventory)?` in **the same transaction** as
+     inventory replacement, delisting and learned merges. Never merge exact sets.
+   - Both jobs return a **new cursor**. Adopt it only on confirmed commit
+     for this incarnation and token, then ack once. Result jobs leave it alone.
+     Retry the identical capture on certain rollback only. A stale precondition
+     is not transient. On ambiguity, stale state or failed ack, retire, fence
+     and reload. The cursor does not replace the incarnation/token check.
+
+## What the proof covers
+
+`meta` keys `dev.ledger.<id>.*` are private to scratch. `stamp` holds a fresh
+128-bit SQLite nonce and a digest of HEAD, dirty and raw merge state. The first
+pass, a changed head state, a stat or hash delta, a new absence, or a revision
+rotates the stamp and deletes `exact` atomically with the writes. A no-op,
+including re-reading the same racy record, preserves both: quiet periodic
+passes need not lead to another inventory. Each inventory rotates the stamp
+even at identical rows and revision. A stale captured write checks the prior
+stamp and revision before any mutation.
+
+`exact` holds hex names in engine order and a SHA-256 proof over the id,
+revision, stamp, complete expected row digest and encoded names. Inventory
+capture sorts borrowed references by raw path and hashes lengths, bytes, both
+stat times, size, inode and hash on the **engine** side. This costs O(n log n)
+time and O(n) temporary references. Revision writes only process the delta.
+No writer-side full-table scan. `load` verifies against the actual rows, so
+missing rows **even before inventory commit** cannot become proof of absence.
+This detects incomplete snapshots, not deliberate forgery or rollback of the
+whole database. It assumes one ordered owner and the trusted scratch boundary.
+
+Missing, stale, malformed or mismatched proof means `exact: None`, retaining
+readable rows for unverified comparison. Only `Some` with a missing member
+row proves prior absence. Without it a stopped ignored re-add can remain
+lookup-only. SQL errors, an unregistered identity or unreadable record fail
+loading, not an empty seed. `Inventory::capture` rejects unobserved members
+and a different worktree, revision or HEAD state.
+
+UTF-8 names use `file_hashes` and compact TS `revisions.changes` JSON,
+including `ignored` only when true. Size and inode must fit SQLite i64.
+Non-UTF-8 names use `raw.<hex>` rows with lossless stat bits and hash, and
+`changes.<revision>` with `pathHex` instead of `path`. They never alias U+FFFD.
+A raw-only edit still advances the revision; the TS-visible projection is `[]`.
+No schema, key input or JS path encoding extension. No live-store compatibility
+claim for scratch metadata.
+
+From `rust/`: `SQUEAL_NODE=<absolute node> ~/.cargo/bin/cargo test --locked
+-j 1 -p squeal-daemon --test ledger -- --include-ignored --test-threads=1`.
+The bundled host case observes two quiet intervals without replacement, then
+restarts from committed SQLite evidence and sees the ignored add at revision 1.
+It uses in-memory D5 with real git and engine, not 61's queue or a process kill.
