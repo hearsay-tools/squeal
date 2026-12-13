@@ -2,6 +2,8 @@
 
 Moved verbatim from `docs/board.md`; history only. The coordinator appends finished rows here (`docs/board.md`, Layout).
 
+**Released 0.1.811** (coordinator `ef199983`, 2026-12-13): Spec 011 Wave 160, `011-304`. A concurrent `squeal start` joins the hook's successor without stopping it or starting a second lock waiter. Review `011-core/reviews/wave-160.md` PASS. Main and tags `97829ceaff`, full CI 49104696274, main 49106823652, hub `a1442a2`, all three GitHub asset digests verified, Docs drift 49107281101 green. Rust replay: `032-57`.
+
 **Released 0.1.810** (coordinator `6168deb7`, 2026-12-13): Spec 005 Waves 48 and 48.5, `005-166` through `005-173`. Candidate tests compare command paths, flags, settings and fixed defaults against the reference. Four live skills and the website share one catalog. Agent entry routes distinguish diagnosis from setup, ask before trust and remote changes, and describe named waits. Reviews `005-agent-adoption/reviews/wave-48.md` and `wave-48-r2.md` (PASS). `c7ea17bd2f`: full CI 49098192731 (shard 6 timeouts, green on retry at the same commit), main 49103680823, hub `30b7117`, three GitHub assets verified, web `6f7bf47`, Docs drift 49104136342. No runtime change from the reference work.
 
 **Repository only** (coordinator `ef199983`, 2026-12-13): Spec 010 Wave 7, `010-42` through `010-50`, `6e535a510a`. Agent37, commit cap and shard discovery fixtures, measured CI reuse and hook latency, version and release preparation, clone-local landing queue and review policy. Independent PASS `010-ci-cost/reviews/wave-7.md`, exact CI 49095571546. No tag or hub change.
