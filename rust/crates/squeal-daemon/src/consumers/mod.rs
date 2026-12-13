@@ -87,11 +87,20 @@ impl Key {
                         .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
             })
             .ok_or(Error::InvalidQuery)?;
-        Ok(Some(Pin {
+        let pin = Pin {
             key: self.clone(),
             registered_at,
             generation: Generation(id.into()),
-        }))
+        };
+        // An interrupted first Stop is neither restorable nor absent. Any
+        // value (even malformed) fences this generation across owner restart.
+        if tx
+            .prepare("SELECT 1 FROM meta WHERE key=?")?
+            .exists([pin.unfinished_stop()])?
+        {
+            return Err(Error::InvalidQuery);
+        }
+        Ok(Some(pin))
     }
     fn meta(&self, prefix: &str) -> String {
         format!("{prefix}{}", self.root())
@@ -106,6 +115,10 @@ pub struct Pin {
     registered_at: i64,
 }
 impl Pin {
+    pub(crate) fn unfinished_stop(&self) -> String {
+        format!("dev.unfinished-stop:{}", self.generation.0)
+    }
+
     pub fn key(&self) -> &Key {
         &self.key
     }

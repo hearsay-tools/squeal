@@ -148,15 +148,31 @@ impl Owner {
         if raw.len() > MAX_RECORD {
             return Err(Refusal::TooLarge);
         }
-        self.save_lines(pin, raw, end)
+        self.save_lines(pin, raw, false, end)
     }
 
-    fn save_lines(&self, pin: &Pin, raw: String, end: Instant) -> Result<(), Refusal> {
+    fn save_lines(
+        &self,
+        pin: &Pin,
+        raw: String,
+        finish_stop: bool,
+        end: Instant,
+    ) -> Result<(), Refusal> {
         let pin = pin.clone();
         let save = Job::new(
             pin.key().identity().worktree_id.clone(),
             Priority::Edit,
             move |tx| {
+                // Clear only our exact marker. The current-pin check and
+                // lines insert below roll this deletion back on failure.
+                if finish_stop
+                    && tx.execute(
+                        "DELETE FROM meta WHERE key=? AND value='1'",
+                        [pin.unfinished_stop()],
+                    )? != 1
+                {
+                    return Err(Error::InvalidQuery);
+                }
                 if !pin.current(tx)? {
                     return Err(Error::QueryReturnedNoRows);
                 }
@@ -282,6 +298,10 @@ impl StopSides<'_> {
                 {
                     return Err(Error::InvalidQuery);
                 }
+                tx.execute(
+                    "INSERT INTO meta(key,value) VALUES (?,'1')",
+                    [pin.unfinished_stop()],
+                )?;
                 Ok(result)
             },
         );
@@ -294,7 +314,7 @@ impl StopSides<'_> {
                 return Err(Refusal::Conflict);
             }
         }
-        owner.save_lines(pin, raw, end)?;
+        owner.save_lines(pin, raw, true, end)?;
         timely(end)?;
         Ok(result)
     }

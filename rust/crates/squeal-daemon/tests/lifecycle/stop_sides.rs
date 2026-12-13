@@ -265,3 +265,6 @@ fn apply_only_observed_failures_even_when_the_producer_moves_before_main() {
 
 #[path = "stop_guards.rs"]
 mod guards;
+
+#[path = "first_stop.rs"]
+mod first_stop;
