@@ -47,12 +47,26 @@ export interface PackagedRuntime {
   readonly files: readonly string[];
 }
 
-const git = (cwd: string, args: readonly string[]): Buffer =>
-  execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 << 20 });
+/** Never let a local replacement ref or a lazy fetch supply release bytes. */
+export const releaseGit = (cwd: string, args: readonly string[]): Buffer =>
+  execFileSync("git", ["--no-replace-objects", ...args], {
+    cwd,
+    env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" },
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 256 << 20,
+  });
 
 /** Writes `RUNTIME_TREE` as `commit` holds it under `stage`; returns the tree's root there. */
 function checkout(cwd: string, commit: string, stage: string): string {
-  const listing = git(cwd, ["ls-tree", "-r", "-z", "--full-tree", commit, "--", RUNTIME_TREE]);
+  const listing = releaseGit(cwd, [
+    "ls-tree",
+    "-r",
+    "-z",
+    "--full-tree",
+    commit,
+    "--",
+    RUNTIME_TREE,
+  ]);
   const entries = listing.toString("utf8").split("\0").filter(Boolean);
   if (entries.length === 0) throw new Error(`${commit} has no ${RUNTIME_TREE}`);
   for (const entry of entries) {
@@ -63,7 +77,7 @@ function checkout(cwd: string, commit: string, stage: string): string {
     }
     const target = join(stage, path);
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, git(cwd, ["cat-file", "blob", object]));
+    writeFileSync(target, releaseGit(cwd, ["cat-file", "blob", object]));
     chmodSync(target, mode === "100755" ? 0o755 : 0o644);
   }
   return join(stage, RUNTIME_TREE);
@@ -100,7 +114,7 @@ export function packageCodexRuntime(options: PackageRuntimeOptions): PackagedRun
   }
   let resolved: string;
   try {
-    resolved = git(cwd, ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`])
+    resolved = releaseGit(cwd, ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`])
       .toString("utf8")
       .trim();
   } catch {
@@ -115,7 +129,7 @@ export function packageCodexRuntime(options: PackageRuntimeOptions): PackagedRun
   if (existing.length > 0) throw new Error(`${existing.join(", ")} already exists`);
   const rootVersion = String(
     (
-      JSON.parse(git(cwd, ["show", `${commit}:package.json`]).toString("utf8")) as {
+      JSON.parse(releaseGit(cwd, ["show", `${commit}:package.json`]).toString("utf8")) as {
         version: unknown;
       }
     ).version,
