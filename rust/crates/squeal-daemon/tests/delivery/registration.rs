@@ -57,3 +57,23 @@ fn lost_resume_repeats_on_a_new_pin_but_never_upgrades_a_retained_seed() {
     );
     r.writers.close().unwrap();
 }
+
+#[test]
+fn oversized_retained_line_cannot_be_charged_as_a_complete_header() {
+    let r = Rig::new();
+    let h = Harness::ClaudeCode;
+    r.sql(
+        StoreKind::Lint,
+        &format!(
+            "INSERT INTO meta VALUES('lint-failed:@wt','{}')",
+            "a".repeat(12_000)
+        ),
+    );
+    let (_, c) = r.start("a", h, "startup");
+    r.read(|tx| {
+        assert!(delivery::registration(tx, &c, h, &display()).is_err());
+        assert!(context::owed(tx, &c)?.is_some());
+        Ok(())
+    });
+    r.writers.close().unwrap();
+}

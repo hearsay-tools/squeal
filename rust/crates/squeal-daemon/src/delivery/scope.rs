@@ -123,3 +123,36 @@ impl Scope {
         }
     }
 }
+
+pub(super) fn guard_told(
+    tx: &Transaction<'_>,
+    req: &Request<'_>,
+    d: &mut Delivery,
+    warning: Option<&Patch>,
+) -> Result<()> {
+    let patches = if d.speaks { &mut d.held } else { &mut d.silent };
+    let slots = [
+        Slot::Liveness,
+        Slot::Revision,
+        Slot::SlowTier,
+        Slot::Groups,
+        Slot::CountsOwed,
+        Slot::Edits,
+        Slot::Late,
+    ];
+    let live = matches!(req.event, Event::Tool | Event::Prompt | Event::Stop);
+    for slot in slots
+        .into_iter()
+        .chain([Slot::Commit, Slot::Holds].into_iter().filter(|_| live))
+        .chain(req.edited.then_some(Slot::Uncovered))
+    {
+        if !patches
+            .iter()
+            .chain(warning)
+            .any(|p| p.retained().1 == slot)
+        {
+            patches.push(req.pin.read(tx, slot)?.guard());
+        }
+    }
+    Ok(())
+}

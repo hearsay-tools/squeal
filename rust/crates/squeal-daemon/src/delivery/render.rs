@@ -2,19 +2,30 @@ use super::*;
 use squeal_hooks::header::{self, Headline};
 use squeal_text::{js, words::plural};
 
+// If the formatter exhausts the entire budget we cannot prove that the
+// header and overflow disclosure both fit. Never clip a chargeable answer.
+pub(super) fn bounded(text: J) -> Result<J> {
+    if text.len_utf16() >= news::MESSAGE_CAP {
+        return Err(Error::InvalidQuery);
+    }
+    Ok(text)
+}
+
 /// The Stop fallback, without a registration primer or a change announcement.
 pub fn status(s: &Status, display: &Display<'_>) -> Result<J> {
-    header::Registration {
-        header: &s.header,
-        known: &s.known,
-        worktree: &J::new(),
-        now: 0.,
-        code: None,
-        lint: None,
-        ignored_config: &[],
-    }
-    .status(display)
-    .map_err(invalid)
+    bounded(
+        header::Registration {
+            header: &s.header,
+            known: &s.known,
+            worktree: &J::new(),
+            now: 0.,
+            code: None,
+            lint: None,
+            ignored_config: &[],
+        }
+        .status(display)
+        .map_err(invalid)?,
+    )
 }
 
 fn label(s: &Status) -> Option<J> {
@@ -40,7 +51,10 @@ pub(super) fn delta(
     warning: Option<Warning>,
 ) -> Result<Option<J>> {
     if !d.speaks {
-        return Ok(warning.and_then(|w| w.append(|_| None)));
+        return warning
+            .and_then(|w| w.append(|_| None))
+            .map(bounded)
+            .transpose();
     }
     let stop = req.event == Event::Stop;
     let tests = !plan.entries.is_empty();
@@ -115,5 +129,5 @@ pub(super) fn delta(
         let lines = header::known_lines(&s.header, &s.known, cmd, true).map_err(invalid)?;
         text = js![text, "\n", js::join(&lines, "\n")];
     }
-    Ok(Some(text))
+    bounded(text).map(Some)
 }

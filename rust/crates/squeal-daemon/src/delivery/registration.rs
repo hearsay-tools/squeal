@@ -1,4 +1,4 @@
-use super::{Prepared, invalid};
+use super::{Prepared, invalid, render::bounded};
 use crate::{
     consumers::{Pin, Slot},
     context, lifecycle,
@@ -73,7 +73,7 @@ pub fn registration(
     })
     .map_err(invalid)?;
     Ok(Prepared {
-        text: Some(text),
+        text: Some(bounded(text)?),
         bundle: Bundle::new(pin)
             .registration(owed.clear, clear)
             .map_err(invalid)?,
@@ -100,8 +100,9 @@ pub fn at_stop(
         return Ok(None);
     }
     seed.render(display, code.as_ref(), lint.as_ref(), header::MESSAGE_CAP)
-        .map(Some)
         .map_err(invalid)
+        .and_then(bounded)
+        .map(Some)
 }
 
 pub(super) fn suppressed(tx: &Transaction<'_>, pin: &Pin, display: &Display<'_>) -> Result<Bundle> {

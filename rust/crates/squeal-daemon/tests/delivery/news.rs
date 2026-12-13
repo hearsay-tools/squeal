@@ -255,3 +255,32 @@ fn commit_only_stop_names_the_commit_but_does_not_spend_code() {
     r.book.verdict(&p, &id, true, 12, end()).unwrap();
     r.writers.close().unwrap();
 }
+
+#[test]
+fn a_changed_prior_told_slot_invalidates_the_bundle_not_the_next_delivery() {
+    let r = Rig::new();
+    let h = Harness::ClaudeCode;
+    r.sql(M, PASS);
+    let (p, c) = r.start("a", h, "startup");
+    r.header(&p, &c, h, true);
+    let p = quiet(&r, &p, &c, Event::Tool);
+    r.sql(M, FAIL);
+    let (_, id) = report(&r, &p, &c, Event::Tool);
+    let consumer = c.clone();
+    r.write(move |tx| {
+        let patch = consumer.patch(tx, consumers::Change::Commit("different".into()))?;
+        assert!(consumers::apply(tx, &[patch])?);
+        Ok(())
+    });
+    assert!(r.book.verdict(&p, &id, true, 11, end()).is_err());
+    let d = history(&r, &c, h, Event::Tool, false, true).unwrap();
+    assert!(
+        d.prepared
+            .text
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .contains("PASS -> FAIL")
+    );
+    r.writers.close().unwrap();
+}

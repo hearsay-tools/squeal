@@ -1,6 +1,9 @@
 //! Private hook delivery. Project under a reservation, release SQL, then finish the
 //! independent side reads. No mutation here, including on an accepted silent handoff.
 mod registration;
+mod render;
+mod scope;
+mod sides;
 
 pub use registration::{Debt, at_stop, debt, registration};
 
@@ -21,10 +24,7 @@ pub struct Prepared {
     pub pi: Option<PiRegistration>,
 }
 
-mod render;
 pub use render::status;
-mod scope;
-mod sides;
 
 use crate::{
     consumers::{Patch, Pin, Slot},
@@ -156,6 +156,14 @@ pub fn read<'a>(
                 )
             })
             .transpose()?;
+        // Even an unchanged told slot can decide what the report omits. Keep
+        // that comparison, never a second write to a slot already in the plan.
+        scope::guard_told(
+            tx,
+            req,
+            &mut context,
+            warning.as_ref().and_then(|(_, p)| p.as_ref()),
+        )?;
         Ok(Projection { context, warning })
     };
     let projection = project(false)?;
