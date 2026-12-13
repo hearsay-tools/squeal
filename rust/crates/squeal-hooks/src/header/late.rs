@@ -139,7 +139,18 @@ impl Header {
         }
         if !e.refined {
             let age = at - e.revision_created_at?;
-            return (age>FEED_LATE_MS && age>e.timing.bound_ms(&[])).then(||(LateKind::Unlisted,js![runners_have(self.runners.as_deref(),true)," not yet listed the test files of revision ",self.revision(),", so Squeal has not queued them. `",c," status --wait 60000 <path>...` waits until they are listed, then for the files your paths select."]));
+            if age <= FEED_LATE_MS || age <= e.timing.bound_ms(&[]) {
+                return None;
+            }
+            let line = js![
+                runners_have(self.runners.as_deref(), true),
+                " not yet listed the test files of revision ",
+                self.revision(),
+                ", so Squeal has not queued them. `",
+                c,
+                " status --wait 60000 <path>...` waits until they are listed, then for the files your paths select."
+            ];
+            return Some((LateKind::Unlisted, line));
         }
         let due = e.owed.iter().filter(|o| o.from > after);
         let oldest = due.clone().min_by_key(|o| o.from)?;

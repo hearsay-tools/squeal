@@ -1,4 +1,4 @@
-use super::{Display, Failure, Header, InvalidTime, J, failures};
+use super::{Display, Failure, Header, J, RenderError, failures};
 use squeal_text::{
     check::format_check,
     detail::checks::*,
@@ -19,7 +19,7 @@ pub struct Registration<'a> {
 }
 
 impl Registration<'_> {
-    fn head(&self, d: &Display, stop: bool) -> Result<J, InvalidTime> {
+    fn head(&self, d: &Display, stop: bool) -> Result<J, RenderError> {
         let h = self.header;
         let parts = h.parts(d, None)?;
         let mut lines = vec![js![
@@ -29,7 +29,7 @@ impl Registration<'_> {
             h.revision()
         ]];
         lines.extend(parts.line);
-        lines.extend(known_lines(h, self.known, d.command, stop));
+        lines.extend(known_lines(h, self.known, d.command, stop)?);
         lines.extend(parts.tiers);
         if !stop {
             lines.extend(h.optimizer.clone());
@@ -40,11 +40,11 @@ impl Registration<'_> {
         Ok(js::join(&lines, "\n"))
     }
 
-    pub fn status(&self, d: &Display) -> Result<J, InvalidTime> {
+    pub fn status(&self, d: &Display) -> Result<J, RenderError> {
         self.head(d, true)
     }
 
-    pub fn render(&self, d: &Display, max: usize) -> Result<J, InvalidTime> {
+    pub fn render(&self, d: &Display, max: usize) -> Result<J, RenderError> {
         let c = d.command;
         let mut out = self.head(d, false)?;
         let Some(first) = self.known.first() else {
@@ -92,7 +92,8 @@ impl Registration<'_> {
     }
 }
 
-pub fn known_lines(h: &Header, fs: &[Failure], c: &J, stop: bool) -> Vec<J> {
+pub fn known_lines(h: &Header, fs: &[Failure], c: &J, stop: bool) -> Result<Vec<J>, RenderError> {
+    prove(h, fs)?;
     let mut lines = vec![];
     let current: Vec<_> = fs
         .iter()
@@ -128,10 +129,18 @@ pub fn known_lines(h: &Header, fs: &[Failure], c: &J, stop: bool) -> Vec<J> {
     }
     let counts = known_failure_counts(&fs.iter().map(|f| f.validity).collect::<Vec<_>>());
     lines.extend(earlier_failures_lines(counts).into_iter().map(J::from));
-    lines
+    Ok(lines)
 }
 
-pub fn known_failures_reason(h: &Header, fs: &[Failure]) -> J {
+fn prove(h: &Header, fs: &[Failure]) -> Result<(), RenderError> {
+    if !h.fresh && fs.iter().any(|f| f.validity == Validity::Current) {
+        return Err(RenderError::NeedsFreshProof);
+    }
+    Ok(())
+}
+
+pub fn known_failures_reason(h: &Header, fs: &[Failure]) -> Result<J, RenderError> {
+    prove(h, fs)?;
     let mut current = vec![];
     let mut pending = vec![];
     let mut stale = vec![];
@@ -188,7 +197,7 @@ pub fn known_failures_reason(h: &Header, fs: &[Failure]) -> J {
             "."
         ])
     }
-    text
+    Ok(text)
 }
 
 pub fn full_suite_reason(h: &Header, c: &J) -> J {

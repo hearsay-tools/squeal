@@ -1,6 +1,11 @@
+import { codeRegistrationLine } from "../../../src/core/delivery/code-format.js";
 import { formatRegistration, notValidatedLine } from "../../../src/core/delivery/format.js";
 import { headerParts, headerRestarts, showsOwnCount } from "../../../src/core/delivery/header.js";
+import { livenessToldRow } from "../../../src/core/delivery/liveness.js";
+import type { Headed } from "../../../src/core/delivery/session-rows/at-registration.js";
+import { CLEAR } from "../../../src/core/delivery/session-rows/row.js";
 import { groupTiersState, slowTierState } from "../../../src/core/delivery/slow-told.js";
+import { lintRegistrationLine } from "../../../src/core/lint/surface/format.js";
 import { toldAtRegistration } from "../../../src/core/presence/views.js";
 import type { Delta, Registration } from "../../../src/core/types/delivery.js";
 import type { KnownFailure, StatusHeader } from "../../../src/core/types/status.js";
@@ -82,7 +87,13 @@ const failures = [
   location: null,
   ...(i < 2 ? { recorded, changesInClosure: ["x", "y"] } : { recordedUnknown: true }),
 }));
-function header(fields: object, known: unknown[] = [], max = 10000) {
+function slot(header: StatusHeader) {
+  const row = livenessToldRow.registration;
+  if (!("at" in row) || row.at !== "headed") throw new Error("registration phase changed");
+  const next = row.next({ header, told: { startingSince: 7 } } as unknown as Headed, () => "alive");
+  return next === CLEAR ? null : next;
+}
+function header(fields: object, known: unknown[] = [], max = 10000, side = false) {
   const header = { ...base, ...fields } as unknown as StatusHeader;
   const knownFailures = known as KnownFailure[];
   const registration = {
@@ -90,6 +101,13 @@ function header(fields: object, known: unknown[] = [], max = 10000) {
     knownFailures,
     consumer: { worktreeId: "w", sessionId: "s", agentId: "main" },
     schemaVersion: 1,
+    ...(side
+      ? {
+          code: { v: 1, over: 2, threshold: 20 },
+          lint: { v: 1, failing: 1, stale: 3 },
+          ignoredConfig: [{ key: "ignored", version: "1", by: "command" }],
+        }
+      : {}),
   } as Registration;
   const daemon = header.daemon;
   return {
@@ -97,6 +115,9 @@ function header(fields: object, known: unknown[] = [], max = 10000) {
     command,
     header,
     known,
+    code: registration.code && codeRegistrationLine(registration.code, command),
+    lint: registration.lint && lintRegistrationLine(registration.lint, command),
+    ignoredConfig: registration.ignoredConfig,
     max,
     expected: {
       registration: formatRegistration(registration, max, command, 90000),
@@ -110,6 +131,7 @@ function header(fields: object, known: unknown[] = [], max = 10000) {
         : null,
       suite: fullSuiteReason(header, command),
       told: daemon ? toldAtRegistration(daemon) : null,
+      mark: slot(header),
       slow: slowTierState(header.slowTier),
       groups: groupTiersState(header.groupTiers),
       warning:
@@ -155,6 +177,7 @@ export function headers() {
     ),
     header({ testFilesListed: false }, failures.slice(0, 1)),
     header({}, failures, 710),
+    header({ optimizerOff: "optimizer off" }, failures.slice(0, 1), 10000, true),
   );
   const news = {
     ...base,

@@ -41,7 +41,7 @@ pub fn at_start(
 }
 
 pub fn owes_primer(harness: Harness, resumed: bool, unprimed_run: bool) -> bool {
-    !resumed && (harness.traits().registration_primer || (harness == Harness::Pi && unprimed_run))
+    !resumed && (harness.traits().registration_primer || unprimed_run)
 }
 
 /// A non-default command is named only once, or not at all if it would break the cap.
@@ -96,15 +96,19 @@ pub fn primer(harness: Harness, command: &JsString) -> JsString {
     }
 }
 
-pub fn with_tail(
+pub fn with_tail<E>(
     harness: Harness,
     command: &JsString,
     with_primer: bool,
-    render: impl FnOnce(usize) -> JsString,
-) -> JsString {
+    render: impl FnOnce(usize) -> Result<JsString, E>,
+) -> Result<JsString, E> {
     if !with_primer {
         return render(MESSAGE_CAP);
     }
     let text = primer(harness, command);
-    js![render(MESSAGE_CAP - text.len_utf16() - 2), "\n\n", text]
+    Ok(js![
+        render(MESSAGE_CAP - text.len_utf16() - 2)?,
+        "\n\n",
+        text
+    ])
 }

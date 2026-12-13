@@ -1,3 +1,5 @@
+#[path = "header/guards.rs"]
+mod guards;
 #[path = "header/late.rs"]
 mod late;
 use squeal_hooks::{Harness, header::*};
@@ -17,7 +19,7 @@ fn harness(row: &Value) -> Harness {
 #[test]
 fn production_text_and_marks() {
     let rows = include_str!("../../../../test/contracts/hooks-header/vectors.jsonl");
-    assert!(rows.lines().count() >= 30);
+    assert_eq!(rows.lines().count(), 128);
     for (i, line) in rows.lines().enumerate() {
         let row = parse(line).unwrap();
         let command = row["command"].as_js_str().unwrap();
@@ -70,20 +72,20 @@ fn start(row: &Value, command: &JsString) -> Value {
             let mark = object! {"atStart"=>at_start,"owesText"=>object!{"primer"=>with_primer}};
             let h = Header::decode(&object! {"revision"=>3}, false).unwrap();
             let body = with_tail(harness, command, with_primer, |max| {
-                registration(&h, &[], &"w".into())
-                    .render(
-                        &Display {
-                            command,
-                            zone: &UTC,
-                        },
-                        max,
-                    )
-                    .unwrap()
-            });
+                registration(&h, &[], &"w".into()).render(
+                    &Display {
+                        command,
+                        zone: &UTC,
+                    },
+                    max,
+                )
+            })
+            .unwrap();
             (mark, object! {"text"=>body,"owes"=>true})
         }
     };
-    object! {"swept"=>matches!(choice, Start::Register{sweep:true,..}),"mark"=>mark,"said"=>said}
+    object! {"swept"=>matches!(choice, Start::Register{sweep:true,..}),
+    "mark"=>mark,"said"=>said}
 }
 
 use squeal_text::{
@@ -112,12 +114,30 @@ fn summary(row: &Value, d: &Display) -> Value {
     let h = Header::decode(&row["header"], true).unwrap();
     let known = list(&row["known"], "known", Failure::decode).unwrap();
     let worktree = "w".into();
-    let r = registration(&h, &known, &worktree);
+    let config = squeal_text::detail::config::ConfigView::decode(row, "registration").unwrap();
+    let ignored =
+        squeal_text::detail::config::ignored_config_lines(&config, d.command, &"1".into());
+    let r = Registration {
+        code: row["code"].as_js_str(),
+        lint: row["lint"].as_js_str(),
+        ignored_config: &ignored,
+        ..registration(&h, &known, &worktree)
+    };
     let warning = match &h.daemon {
         Some(Daemon::Down(down)) => Some(not_validated(down, d.command, h.restarts()).unwrap()),
         _ => None,
     };
-    object! {"registration"=>r.render(d,row["max"].as_i64().unwrap() as usize).unwrap(),"status"=>r.status(d).unwrap(),"reason"=>(!known.is_empty()).then(||known_failures_reason(&h,&known)),"suite"=>full_suite_reason(&h,d.command),"told"=>h.told(true),"slow"=>h.slow_mark(),"groups"=>h.group_mark(),"warning"=>warning}
+    object! {
+        "registration"=>r.render(d,row["max"].as_i64().unwrap() as usize).unwrap(),
+        "status"=>r.status(d).unwrap(),
+        "reason"=>(!known.is_empty()).then(||known_failures_reason(&h,&known).unwrap()),
+        "suite"=>full_suite_reason(&h,d.command),
+        "told"=>h.told(true),
+        "mark"=>h.registration_mark(Some(&object!{"startingSince"=>7})),
+        "slow"=>h.slow_mark(),
+        "groups"=>h.group_mark(),
+        "warning"=>warning
+    }
 }
 
 fn news(row: &Value, d: &Display) -> Value {
@@ -222,16 +242,7 @@ fn changes(row: &Value, d: &Display) -> Value {
             },
         )
         .unwrap();
-    let holds = changes.holds.as_ref().map(|m| {
-        Value::Array(
-            m.as_array()
-                .into_iter()
-                .flatten()
-                .map(|k| k["id"].clone())
-                .collect(),
-        )
-    });
-    let text = (holds.is_some() || changes.liveness.is_some()).then(|| {
+    let text = (changes.holds.is_some() || changes.liveness.is_some()).then(|| {
         h.context(
             d,
             News::default(),
@@ -242,5 +253,10 @@ fn changes(row: &Value, d: &Display) -> Value {
         )
         .unwrap()
     });
-    object! {"forgetRest"=>changes.forget_rest,"mark"=>changes.liveness,"holds"=>holds,"text"=>text}
+    object! {
+        "forgetRest"=>changes.forget_rest,
+        "mark"=>changes.liveness,
+        "holds"=>changes.holds.unwrap_or_else(||"keep".into()),
+        "text"=>text
+    }
 }

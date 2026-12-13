@@ -1,4 +1,4 @@
-use super::{Display, Header, InvalidTime, J};
+use super::{Display, Header, InvalidTime, J, RenderError};
 use squeal_json::{Value, array, to_string};
 use squeal_text::{
     daemon::Daemon,
@@ -24,6 +24,12 @@ pub struct News<'a> {
     pub saw_edit: Option<usize>,
     pub late: Option<LateKind>,
     pub caught_up: bool,
+}
+
+impl News<'_> {
+    pub(super) fn needs_proof(self) -> bool {
+        self.own.is_some() || self.caught_up || self.saw_edit.is_some() || self.late.is_some()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,7 +225,10 @@ impl Header {
     }
 
     /// None selects the full registration/Stop form. News omits unchanged tiers.
-    pub fn parts(&self, d: &Display, news: Option<News>) -> Result<Parts, InvalidTime> {
+    pub fn parts(&self, d: &Display, news: Option<News>) -> Result<Parts, RenderError> {
+        if !self.fresh && news.is_some_and(News::needs_proof) {
+            return Err(RenderError::NeedsFreshProof);
+        }
         let mut tiers = vec![];
         if news.is_none_or(|n| n.slow_changed)
             && self

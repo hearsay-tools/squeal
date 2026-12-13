@@ -1,15 +1,25 @@
 //! Pure hook text and consumer mark proposals. See NOTES.md for the assembly boundary.
-mod primer;
-pub use primer::*;
+mod changes;
+mod context;
 mod daemon;
 mod failures;
+mod holds;
+mod late;
 mod lines;
+mod primer;
 mod registration;
+mod timing;
 mod warning;
+
+pub use changes::*;
+pub use context::*;
 pub use daemon::*;
 pub use failures::Failure;
+pub use late::*;
 pub use lines::*;
+pub use primer::*;
 pub use registration::*;
+pub use timing::*;
 pub use warning::*;
 
 use squeal_json::{JsString as J, Value};
@@ -112,12 +122,14 @@ impl Header {
         squeal_text::js::num(self.tiers.revision)
     }
 }
-mod changes;
-mod holds;
-pub use changes::*;
-mod context;
-pub use context::*;
-mod late;
-mod timing;
-pub use late::*;
-pub use timing::*;
+
+#[derive(Debug)]
+pub enum RenderError {
+    InvalidTime(InvalidTime),
+    NeedsFreshProof,
+}
+impl From<InvalidTime> for RenderError {
+    fn from(error: InvalidTime) -> Self {
+        Self::InvalidTime(error)
+    }
+}

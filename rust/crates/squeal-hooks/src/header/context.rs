@@ -1,4 +1,4 @@
-use super::{Changes, Display, Header, InvalidTime, J, News, group_kind};
+use super::{Changes, Display, Header, J, News, RenderError, group_kind};
 use squeal_text::{js, words::plural};
 
 /// The test title and code/lint title words come from their own delta formatters.
@@ -100,7 +100,10 @@ impl Header {
         changes: &Changes,
         h: Headline,
         notice: Option<&J>,
-    ) -> Result<J, InvalidTime> {
+    ) -> Result<J, RenderError> {
+        if !self.fresh && (news.needs_proof() || notice.is_some()) {
+            return Err(RenderError::NeedsFreshProof);
+        }
         let mut holds = changes.hold_lines.iter();
         let title = if let Some(own) = h
             .tests
@@ -116,6 +119,9 @@ impl Header {
         let parts = self.parts(d, (!full).then_some(news))?;
         lines.extend(parts.line);
         lines.extend(parts.tiers);
+        if full && news.commit_changed {
+            lines.extend(self.commit.clone())
+        }
         lines.extend(holds.cloned());
         if let Some(q) = news.saw_edit {
             lines.push(saw(

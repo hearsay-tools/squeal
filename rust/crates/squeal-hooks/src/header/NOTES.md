@@ -1,0 +1,98 @@
+# 032-93: hook registration and context
+
+Pure, private `squeal_hooks::header` API. Integrate 86's H manifest and
+lock (`42cf1eee1443b0c6826199bedad6bf9f86cdab08`) first. No database,
+filesystem, launcher, engine, subscriber write or receipt here. These are
+server projections, **not** JSON fields to accept from a hook client.
+
+## Assembly calls
+
+1. `at_start(harness, source, main, registered)` assumes a usable store.
+   `Start::Keep` says nothing. `Primer` says only `primer(harness, command)`
+   and owes no registration. `Register` supplies sweep, `atStart` and the
+   ordinary `owesText.primer` bit. Sweep the other session consumers only.
+   For an explicitly unprimed run use `owes_primer(harness, resumed,
+   unprimed_run)`; for a replay use the **recorded** bit. Missing store,
+   root routing, ensure (also after registration error), `startingSince`,
+   generation, handover and replay are lifecycle/assembly responsibilities.
+2. `Header::decode(&projected_status_header, fresh)` consumes the TS
+   `StatusHeader` fields used here. Pass the actual listing bit, revision,
+   counts, tiers, daemon, installs and slots from one pinned projection.
+   Paths are relative JS strings in first-change order since the last
+   told revision, with the newest ignored/installed-lockfile facts. Resolve
+   path ids in the projection, not in this renderer. `fresh` means rechecked
+   keys, outcomes and withdrawals, even when the revision did not move.
+   False rejects current counts and current failures, own/edit claims and
+   late/caught-up notices. Supply historical failures as pending/stale, not
+   current. `RenderError` propagates time errors or missing proof. Never
+   promote history or infer a pass from absence. Use `Display { command,
+   zone }` with the installed command (already shell-spelled) and explicit
+   local zone. `now`, timestamps and durations are milliseconds.
+3. For registration use `Failure::decode` in delivery order, including
+   recorded facts and trusted changed imports, then
+   `with_tail(harness, command, bit, |max| registration.render(&display, max))`.
+   `Registration` takes the worktree id and visible code and lint lines
+   from the surface owner. Omit counting and linting progress, but keep
+   lint off, unreadable or failed even while linting. Supply
+   `squeal_text::detail::config::ignored_config_lines` with the explicit
+   runtime version. `registration.status(&display)` is Stop with no delta.
+   `known_lines(..., true)`, `known_failures_reason` and `full_suite_reason`
+   supply Stop text, not policy decisions. Registration proposals:
+   `header.registration_mark(spawned_slot)` (pass `{startingSince}` or None),
+   `hold_mark(ids)`, `slow_mark()`, `group_mark()`. Null clears. The last
+   two are optional encoded strings, not parsed arrays. Revision, counts
+   owed, consumer views and registration obligations are assembly's.
+4. Supply decided presence, **not** a PID or merely a heartbeat. Apply
+   `header.with_told_start(prior_live, at)` to the header view before
+   rendering. `header.changes(&display, Boundary { ... })` expects the news
+   projection (TS `newsView` with start state), not the status view. Use a
+   separate projection if they differ: news reads the told start before
+   lock/stop facts, excludes a death under stop and reads quiet/overdue rest
+   separately. The producer owns heartbeat/start mark evaluation, slow or
+   stopped start, death, handoff, rest and feed facts. Supply the actual
+   `short.of`, unique hold ids parallel to `header.holds`, raw prior slots,
+   queued/running counts and whether Stop has test transitions. No hold
+   comparison while down. `Changes` gates both marks together. `forget_rest`
+   is independent housekeeping, even if both changes stay untold.
+5. `header.late_notes(prior_slot, delivery, &edits, at, command)` needs the
+   latest revision, all own files owed in source order, first edit revision
+   and creation time per file, trusted unknown count, and the measured
+   timings. Use the maximum of file duration and summed check durations,
+   None if absent. Width defaults to 1, part to empty. Pass first starts
+   and completed tiers only. `overrunning` is live, past bound and not ended
+   for this file. `Delivery::Tool` alone may speak. Use `Failed` for a new
+   failure actually delivered on any path, `Other { shown_all }` otherwise
+   off the tool boundary. An open notice with no affected files can clear
+   silently. `Edits::count(spans)` supplies `News.own`; the producer owns
+   re-key tracking, the saw-edit bit, advancing `since` and pruning.
+6. `header.context(&display, news, full, &changes, headline, notes.line.as_ref())`
+   supplies the uncapped delta head. Pass `notes.late` and `notes.caught_up`
+   in `News`. Set `full` at Stop. `Headline` carries the optional complete
+   test title, side title words, side notes and abbreviated commit label.
+   The test title wins, then live, then first hold, then content words.
+   The remaining holds precede edit lines. `header.parts(&display, Some(news))`
+   exposes `shows_own`; None is full. Do not send a head on its own unless
+   a change or another admitted line actually speaks. Test blocks, code/lint
+   delta and final delta cap are outside this module.
+7. `warning(edited, unavailable, death_told, command, &coverage)` prefers
+   Not validated (`editLineView` down fact) over uncovered. `death_told` is
+   `header.restarts()` only for a header being shown. Supply existing changed
+   paths after the registration gap filter, prior told paths and every
+   listed test's trusted closure including itself. No listing, missing proof
+   or any unknown closure suppresses the warning. `Warning::append` gives
+   the delta its remaining UTF-16 budget. Recheck coverage before appending
+   `append_uncovered` to the consumer slot.
+
+For `Changes` and `LateNotes`, None keeps the slot, Some(null) clears it.
+Only propose the exact displayed snapshot to the appropriate immediate or
+held effect group. The writer must fence generation, registration, prior
+slot and current evidence. No write on a dropped held report. No new schema,
+wire protocol, D15 exception or KNOWN.
+
+## Evidence
+
+`pnpm exec tsx test/contracts/hooks-header/generate.ts` regenerates the
+ordered JSONL from production TypeScript on synthetic facts. The targeted
+Vitest test detects drift. `cargo test --locked -j 2 -p squeal-hooks --test
+header` compares the Rust text/marks and checks proof and hold guards.
+These are private projection checks, not a process, launcher or store proof.

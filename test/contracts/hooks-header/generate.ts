@@ -73,7 +73,7 @@ export async function vectors() {
   );
   for (const [id, harness] of Object.entries(traits)) {
     for (const command of ["squeal", "'path with spaces'", "😀".repeat(620), "x\ud800"]) {
-      const deps = { command, harness, unprimedRun: id === "pi" } as HookDeps;
+      const deps = { command, harness, unprimedRun: true } as HookDeps;
       rows.push({
         kind: "primer",
         id,

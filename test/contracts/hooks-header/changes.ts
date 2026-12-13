@@ -1,5 +1,10 @@
 import { formatDelta } from "../../../src/core/delivery/format.js";
-import { type HoldsChange, holdChanges } from "../../../src/core/delivery/hold-told.js";
+import {
+  type HoldsChange,
+  holdChanges,
+  holdToldRow,
+} from "../../../src/core/delivery/hold-told.js";
+import { CLEAR } from "../../../src/core/delivery/session-rows/row.js";
 import { toldAtStop } from "../../../src/core/delivery/stop-news.js";
 import type { Presence } from "../../../src/core/presence/decide.js";
 import { readTold } from "../../../src/core/presence/told.js";
@@ -54,6 +59,17 @@ function presence(input: (typeof cases)[number]) {
     heartbeatLate: () => (input.late ? { ageMs: input.late } : null),
   } as unknown as Presence;
 }
+function holdMark(shown: HoldsChange | null) {
+  if (!shown) return "keep";
+  const tell = holdToldRow.tell;
+  if (tell.as !== "gated") throw new Error("hold admission changed");
+  const next = tell.next({
+    now: [...shown.now],
+    ended: [...shown.ended],
+    started: [...shown.started],
+  });
+  return next === CLEAR ? null : next;
+}
 export function changes() {
   return cases.map((input) => {
     const p = presence(input);
@@ -91,7 +107,7 @@ export function changes() {
       expected: {
         forgetRest,
         mark: live ? toldOf(live) : null,
-        holds: shown ? shown.now.map((k) => k.id) : null,
+        holds: holdMark(shown),
         text: live || shown ? formatDelta(delta, command) : null,
       },
     };

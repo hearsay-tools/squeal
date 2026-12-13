@@ -88,7 +88,9 @@ function late(input: Input) {
   const delta = {
     header,
     entries: [],
-    ownEdits: own.files ? { files: own.files, owed: own.owed.length, unknown: own.unknown, since: own.since } : undefined,
+    ownEdits: own.files
+      ? { files: own.files, owed: own.owed.length, unknown: own.unknown, since: own.since }
+      : undefined,
     sawEdit: input.saw ? { queued: own.files } : undefined,
     editsLate: notice?.late,
     caughtUp: notice?.caughtUp,
