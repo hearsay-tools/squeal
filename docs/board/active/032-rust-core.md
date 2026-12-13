@@ -76,7 +76,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-124 Report budget | running (`252432d3`) | H and D disclosure limits | Real boundary cases preserve speech, commands and exact charges |
 | 032-125 Confirmation | running (`83696906`) | D registration and engine | Unobserved change invalidates a current claim without rotating unchanged guard |
 | 032-126 Stop report text | running (`9da0d4cf`) | D captured fast and slow reasons | Ordered evidence and commands with actual news or status |
-| 032-127 Control and continuation owner | planned | D live receipt control and shared poll clock | Bound polls, votes and cancellation through real authority and writer |
+| 032-127 Control and continuation owner | running (`19e80f23`) | D live receipt control and shared poll clock | Bound polls, votes and cancellation through real authority and writer |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
