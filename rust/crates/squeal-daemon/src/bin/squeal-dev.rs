@@ -24,12 +24,11 @@ squeal_daemon::install_daemon_allocator!();
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let op = args.next();
-    let inherited = |run: fn(&[OsString]) -> io::Result<()>| {
-        match run(&args.take(5).collect::<Vec<_>>()) {
+    let inherited =
+        |run: fn(&[OsString]) -> io::Result<()>| match run(&args.take(5).collect::<Vec<_>>()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => ExitCode::FAILURE,
-        }
-    };
+        };
     match op.as_deref().and_then(|op| op.to_str()) {
         Some(socket::pair::ENTRY) => return inherited(socket::pair::inherited),
         Some(socket::pair::slow::ENTRY) => return inherited(socket::pair::slow::inherited),

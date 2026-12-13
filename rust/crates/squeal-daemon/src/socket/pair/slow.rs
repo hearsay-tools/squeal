@@ -18,7 +18,7 @@ use std::{
 };
 
 #[cfg(feature = "daemon-allocator")]
-mod observer;
+pub(crate) mod observer;
 #[cfg(feature = "daemon-allocator")]
 pub use observer::inherited;
 

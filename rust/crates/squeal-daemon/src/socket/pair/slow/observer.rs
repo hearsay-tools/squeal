@@ -50,9 +50,9 @@ impl Watch {
 )]
 pub(crate) enum Finish {
     /// The already encoded private response and its suspended book, if held.
-    Private(Vec<u8>, Option<private::Offer>),
+    Private(Vec<u8>, Option<Box<private::Offer>>),
     /// Only the first verified Ready server and the success it already issued.
-    Ready(Pong, native::Reply),
+    Ready(Pong, Box<native::Reply>),
 }
 
 pub fn inherited(args: &[OsString]) -> io::Result<()> {
@@ -102,9 +102,11 @@ fn serve(
             {
                 return Err(invalid());
             }
-            (frame, held)
+            (frame, held.map(|offer| *offer))
         }
-        Ok(Finish::Ready(owner, reply)) => (forward(scratch, token, &request, owner, reply)?, None),
+        Ok(Finish::Ready(owner, reply)) => {
+            (forward(scratch, token, &request, owner, *reply)?, None)
+        }
     };
     watch.check()?;
     let end = watch.deadline.min(Instant::now() + LIMIT);

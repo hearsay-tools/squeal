@@ -147,7 +147,7 @@ fn only_the_first_live_route_can_carry_pending() {
             Entry::capture().unwrap(),
             |_, _, watch| {
                 watch.sleep_until(Instant::now()).unwrap();
-                Ok(Finish::Ready(ready(&f), reply.clone()))
+                Ok(Finish::Ready(ready(&f), Box::new(reply.clone())))
             },
         )
         .unwrap();

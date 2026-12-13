@@ -89,3 +89,6 @@ fn only_the_expected_unguarded_main_slow_reaches_the_refusing_driver() {
         );
     }
 }
+
+#[path = "pair/slow_peer.rs"]
+mod peer;
