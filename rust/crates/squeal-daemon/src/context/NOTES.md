@@ -76,7 +76,7 @@ and explicit zone for rendering.
   speech. False means at least one match lacked the local whole-file witness
   required by 143. Do not present it as verified. Corrupt witnesses error.
   The private scratch store and same-job open/save are trusted boundaries.
-- At join replace `recorded::marks` and its `TierHeader` decoding with 164's
+- `recorded::marks` uses 164's
   `header::RecordedHeader::decode(&recorded.header)` and its `slow_mark()`
   and `group_mark()`. Pass through `saved.at()`, `saved.worktree()`,
   `saved.ignored_config(display.command)` and original side inputs. Neither

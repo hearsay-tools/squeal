@@ -112,8 +112,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-165 Confirm published registration | review | D hook_view and registration | Confirm same engine cut without refresh, no wait on JS or manufactured proof |
 | 032-166 Silent child vote | review | Native child envelope and invocation | Codex suppressed child report can be settled but other silent answers cannot carry votes |
 | 032-168 Publish before replying | review | D registration owner | Fresh success cannot outrun its ready observation even if the driver pauses immediately |
-| 032-169 Debtless Stop challenge | running (`8a2944ec`) | First main Stop rendering and side-store cut | Reproduce refused output after irreversible seeding and identify smallest safe pre-admission |
-| 032-170 Recorded delta join | running (`169bf84a`) | D Stop news and policy | Typed recorded counts and tiers before admission; guards and exact acknowledgements survive |
+| 032-170 Recorded delta join | review | D Stop news and policy | Typed recorded counts and tiers before admission; guards and exact acknowledgements survive |
 | 032-172 Absence across owners | review | D consumer registration | Bounded scratch witness detects open then end before first Stop admission without a synthetic pin |
 | 032-173 Fresh presence sampling | planned | D hook_read and live drivers | Sample the pinned presence after refresh and before projection; both overlapping handoffs survive |
 | 032-174 Recorded Stop marks | planned | D context delivery | Accepted recorded groups and slow tiers pay actual reported classifications, not manufactured not-run |
