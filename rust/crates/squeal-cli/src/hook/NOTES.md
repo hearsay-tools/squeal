@@ -111,3 +111,20 @@ service/NOTES for pinned shutdown and proof of exit before discarding data.
   writers, a scripted live D socket, injected lost replies and stub dev and
   Node executables. It does not prove live engine decisions, durable votes,
   successful daemon launch or shipping parity. Full service proof follows.
+
+## Ordering a missing socket (032-246)
+
+`Selection::lookup_checked(cancelled)` takes a nonblocking cancellation
+probe. Only an unpinned missing/refused socket goes through
+`launch::with_private_entry`. Wait before taking either shared lock, within
+both the caller's deadline and the lookup's original two seconds. This
+orders the probes behind a private Slow issue without taking lifetime as
+an owner or invalidating a suspended vote. Under entry, try launch then
+lifetime once. Drop all locks before checking the roots again or doing
+anything with the returned client. No socket call under entry. A real
+launch, teardown or other busy owner still refuses. No Ready fallback.
+
+This is not a lease. The private child must check absence and lifetime for
+itself. Entry has no fairness guarantee. Cancellation interrupts contention,
+not an in-flight filesystem or socket call. A pinned service still goes
+straight to Stats against the same greeting. Drop the selection on failure.

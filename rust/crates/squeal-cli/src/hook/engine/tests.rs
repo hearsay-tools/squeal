@@ -111,10 +111,7 @@ fn active(root: &Root, registration: &str) -> Value {
     object! {"worktree"=>worktree(root), "phase"=>"active", "registration"=>registration}
 }
 
-#[test]
-fn first_service_then_first_engine_for_the_literal_linked_root() {
-    let (_tmp, mut root) = fixture();
-    let peer = active(&root, A);
+fn link(root: &mut Root) {
     for args in [
         &["commit", "-qm", "init", "--allow-empty"][..],
         &["worktree", "add", "--detach", "-q", "linked"],
@@ -138,6 +135,13 @@ fn first_service_then_first_engine_for_the_literal_linked_root() {
     }
     root.settings.root = root.anchor.join("linked");
     root.settings.env.insert("PATH".into(), "/synthetic".into());
+}
+
+#[test]
+fn first_service_then_first_engine_for_the_literal_linked_root() {
+    let (_tmp, mut root) = fixture();
+    let peer = active(&root, A);
+    link(&mut root);
     let mut selection = select(&root);
     let (client, id) = selection.lookup().ok().unwrap();
     assert!(matches!(client.target, Target::Absent) && id.is_none());
@@ -205,6 +209,8 @@ fn open_and_ensure_cannot_switch_owners_or_lose_the_joined_engine() {
     assert!(s.opened(Some(&p)).is_ok());
     assert!(s.ensured(&replacement).is_err());
     other.close().unwrap();
+    drop(guard);
+    assert!(pending.lookup().is_err(), "pinned owner became absence");
 }
 
 #[test]
@@ -265,3 +271,5 @@ fn unsafe_socket_silent_listener_and_invalid_root_are_not_absence() {
     root.settings.root.push(".");
     assert!(select(&root).lookup().is_err());
 }
+
+mod entry;

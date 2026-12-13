@@ -152,20 +152,42 @@ impl<'a> Selection<'a> {
     }
 
     pub fn lookup(&mut self) -> Result<(Client, Option<String>), Fault> {
+        self.lookup_checked(|| false)
+    }
+
+    /// Cancellation must not block. No discovery or fallback after a pin.
+    pub fn lookup_checked(
+        &mut self,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> Result<(Client, Option<String>), Fault> {
         let end = self.deadline.min(Instant::now() + Duration::from_secs(2));
+        if cancelled() || Instant::now() >= end {
+            return Err(MISS);
+        }
         let root = self.root;
         let s = &root.scratch;
-        s.validate_root(&root.anchor).map_err(|_| MISS)?;
-        s.validate_root(&root.settings.root).map_err(|_| MISS)?;
+        let validate = || {
+            s.validate_root(&root.anchor).map_err(|_| MISS)?;
+            s.validate_root(&root.settings.root).map_err(|_| MISS)
+        };
+        validate()?;
         if self.owner.is_none() {
             match socket::ping(s, end) {
                 Ok(p) => self.ensured(&p)?,
                 Err(e) if missing(&e) => {
-                    // A launch or teardown may hold lifetime without a socket.
-                    // ServerGuard would invalidate a suspended private receipt.
-                    // Probe only; the private child must recheck under lifetime.
-                    let _claim = probe(s.launch_lock())?;
-                    let _lifetime = probe(s.lifetime_lock())?;
+                    // Order behind a private issue *before* probing either lock.
+                    // Entry alone excludes neither launch nor teardown. A real
+                    // lifetime grant would invalidate a suspended receipt.
+                    launch::with_private_entry(s, end, &mut cancelled, |_| {
+                        let _claim = probe(&s.launch_lock()?)?;
+                        let _lifetime = probe(&s.lifetime_lock()?)?;
+                        Ok(())
+                    })
+                    .flatten()
+                    .map_err(|_| MISS)?;
+                    // The linked root may have moved during contention.
+                    // The private child still rechecks under its own lifetime.
+                    validate()?;
                 }
                 Err(_) => return Err(MISS),
             }
@@ -179,7 +201,7 @@ impl<'a> Selection<'a> {
         } else {
             Target::Absent
         };
-        if Instant::now() >= end {
+        if cancelled() || Instant::now() >= end {
             return Err(MISS);
         }
         Ok((
@@ -196,13 +218,12 @@ impl<'a> Selection<'a> {
     }
 }
 
-fn probe(path: io::Result<std::path::PathBuf>) -> Result<File, Fault> {
+fn probe(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path.map_err(|_| MISS)?)
-        .map_err(|_| MISS)?;
-    file.try_lock_shared().map_err(|_| MISS)?;
+        .open(path)?;
+    file.try_lock_shared()?;
     Ok(file)
 }
 
