@@ -1,6 +1,6 @@
-//! Register and native open share six literal fields. Only the last slot differs.
+//! Register and native operations share six literal fields. Only the last slot differs.
 use super::{REGISTER, Request, Value, args, invalid, path, registration, text, transport, utf8};
-use crate::socket::Settings;
+use crate::socket::{Settings, native};
 use squeal_hooks::{Harness, Hook, Lifecycle};
 use squeal_json::array;
 use std::collections::BTreeMap;
@@ -73,7 +73,7 @@ fn env(v: &Value) -> io::Result<BTreeMap<OsString, OsString>> {
     Ok(vars)
 }
 
-pub(super) fn request(tag: u8, fields: &[Value]) -> io::Result<Request> {
+pub(super) fn request(tag: u8, fields: &[Value], private: bool) -> io::Result<Request> {
     let [root, home, git, node, bundle, vars, last] = fields else {
         return Err(invalid());
     };
@@ -85,6 +85,10 @@ pub(super) fn request(tag: u8, fields: &[Value]) -> io::Result<Request> {
         bundle: path(bundle)?,
         env: env(vars)?,
     };
+    if tag == super::NATIVE {
+        let (op, hook) = native::Operation::decode(last, private)?;
+        return Ok(Request::Native { settings, op, hook });
+    }
     if tag == REGISTER {
         let replace = match last {
             Value::Null => None,

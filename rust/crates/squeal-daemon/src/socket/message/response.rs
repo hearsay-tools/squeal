@@ -1,5 +1,5 @@
 use super::{Request, flag, invalid};
-use crate::socket::{Refusal, Reply};
+use crate::socket::{Refusal, Reply, native};
 use squeal_hooks::{
     Action, Answer, Event, Generation, Harness, Lifecycle, LifecycleReply, PiRegistration,
     Reply as HookReply, WaitId,
@@ -86,6 +86,7 @@ impl Renewal {
 // A poll doesn't carry the original event. Its answer family is the adapter's check.
 pub(in crate::socket) enum Expected {
     Service,
+    Native(native::Expected),
     Prepare {
         pin: Option<Generation>,
         harness: Harness,
@@ -103,6 +104,9 @@ pub(in crate::socket) enum Expected {
 impl Expected {
     pub fn for_request(request: &Request) -> Self {
         match request {
+            Request::Native { op, hook, .. } => {
+                Self::Native(native::Expected::new(op, hook, false))
+            }
             Request::Hook { hook, .. } => match &hook.action {
                 Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p) => {
                     Self::Prepare {
@@ -152,6 +156,7 @@ impl Expected {
     pub fn validate(&self, value: &Value) -> Result<(), Refusal> {
         let valid = match self {
             Self::Service => true,
+            Self::Native(expected) => return expected.decode(value).map(|_| ()),
             Self::Open { .. } | Self::End => match LifecycleReply::decode(value)? {
                 LifecycleReply::Miss => true,
                 LifecycleReply::Opened(_) => matches!(self, Self::Open { .. }),

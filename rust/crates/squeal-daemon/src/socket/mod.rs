@@ -4,6 +4,7 @@ mod client;
 mod desk;
 mod lifecycle;
 mod message;
+pub mod native;
 mod owner;
 pub mod pair;
 pub(crate) mod selection;
@@ -121,6 +122,12 @@ pub enum Request {
         settings: Settings,
         hook: squeal_hooks::Hook<squeal_hooks::Lifecycle>,
     },
+    /// Native-only admission, prelude or pinned history control (tag 12).
+    Native {
+        settings: Settings,
+        op: native::Operation,
+        hook: squeal_hooks::Hook,
+    },
     Stats,
     Shutdown,
 }
@@ -129,7 +136,7 @@ impl Request {
     pub(crate) fn hook_root(&self) -> Option<&std::path::Path> {
         match self {
             Self::Hook { root, .. } | Self::HookLifecycle { root, .. } => Some(root),
-            Self::HookOpen { settings, .. } => Some(&settings.root),
+            Self::HookOpen { settings, .. } | Self::Native { settings, .. } => Some(&settings.root),
             _ => None,
         }
     }

@@ -134,9 +134,10 @@ impl Handler for Service {
             }
             Request::Unregister { .. } => Err(Refusal::NotRegistered),
             Request::Stats => Ok(object! {"writer"=>object!{"commits"=>5}}),
-            Request::Hook { .. } | Request::HookLifecycle { .. } | Request::HookOpen { .. } => {
-                Err(Refusal::Unavailable)
-            }
+            Request::Hook { .. }
+            | Request::HookLifecycle { .. }
+            | Request::HookOpen { .. }
+            | Request::Native { .. } => Err(Refusal::Unavailable),
             Request::Shutdown => Ok(object! {}),
         }
     }
@@ -258,6 +259,8 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
 mod continuation;
 #[path = "socket/hooks.rs"]
 mod hooks;
+#[path = "socket/native.rs"]
+mod native;
 #[path = "socket/open.rs"]
 mod open;
 #[path = "socket/pressure.rs"]

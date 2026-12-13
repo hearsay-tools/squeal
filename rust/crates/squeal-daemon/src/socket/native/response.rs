@@ -1,0 +1,246 @@
+use super::{Operation, Prior, Stamp, hex, history};
+use crate::socket::Refusal::{self, Invalid};
+use squeal_hooks::{Action, Answer, Event, Generation, Harness, Hook, Reply as HookReply};
+use squeal_json::{Value, array, object};
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Route {
+    Engine(String),
+    History(String),
+    Private,
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Reply {
+    /// Whether launch is eligible, not proof of death or validation.
+    Prelude {
+        eligible: bool,
+        stamp: Option<Stamp>,
+    },
+    Hook {
+        route: Route,
+        reply: HookReply,
+    },
+}
+
+impl Reply {
+    /// Live service success object. Inherited pairs use `encode_reply` instead.
+    pub fn encode(&self, op: &Operation, hook: &Hook) -> Result<Value, Refusal> {
+        Expected::new(op, hook, false).encode(self)
+    }
+
+    pub fn decode(op: &Operation, hook: &Hook, value: &Value) -> Result<Self, Refusal> {
+        Expected::new(op, hook, false).decode(value)
+    }
+}
+
+// Keep only the checks needed after dispatch, not settings, process or tool data.
+pub(in crate::socket) struct Expected {
+    op: Operation,
+    harness: Harness,
+    pin: Option<Generation>,
+    family: Family,
+    private: bool,
+}
+
+enum Family {
+    Context,
+    Before,
+    Fast,
+    Slow,
+    Wait,
+    Silent,
+    Control(Action),
+}
+
+impl Family {
+    fn accepts(&self, host: Harness, answer: &Answer, held: bool) -> bool {
+        use Harness::*;
+        match answer {
+            Answer::Silent => !held,
+            Answer::Context(_) => {
+                matches!(self, Self::Context) || matches!(self, Self::Fast) && host == ClaudeCode
+            }
+            Answer::Deny(_) => matches!(self, Self::Before),
+            Answer::Block(_) => matches!(self, Self::Fast | Self::Slow) && host != Antigravity,
+            Answer::Continue(_) => matches!(self, Self::Fast | Self::Slow) && host == Antigravity,
+            Answer::Wake(text) => {
+                host == ClaudeCode && matches!(self, Self::Wait) && (!held || !text.is_empty())
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Expected {
+    pub(in crate::socket) fn new(op: &Operation, hook: &Hook, private: bool) -> Self {
+        let mut pin = None;
+        let family = match &hook.action {
+            Action::Prepare(p) | Action::PrepareKept(p) | Action::PrepareHanded(p) => {
+                pin = p.generation.clone();
+                match p.event {
+                    Event::Start { .. }
+                    | Event::SubagentStart { .. }
+                    | Event::Prompt { .. }
+                    | Event::PreInvocation { .. }
+                    | Event::PostToolBatch { .. }
+                    | Event::PostToolUse => Family::Context,
+                    Event::Before { .. } => Family::Before,
+                    Event::Stop { guarded: false, .. }
+                    | Event::SubagentStop { fork: false, .. } => Family::Fast,
+                    Event::StopSlow { guarded: false } => Family::Slow,
+                    Event::Wait { .. } => Family::Wait,
+                    _ => Family::Silent,
+                }
+            }
+            action => Family::Control(action.clone()),
+        };
+        Self {
+            op: op.clone(),
+            harness: hook.harness,
+            pin,
+            family,
+            private,
+        }
+    }
+
+    fn tag(&self) -> &'static str {
+        match self.op {
+            Operation::Preflight => "preflight",
+            Operation::Leave => "leave",
+            Operation::RecordWait => "recordWait",
+            Operation::Admit { .. } => "admit",
+            Operation::Control { .. } => "control",
+            Operation::PrivateVerdict => "privateVerdict",
+        }
+    }
+
+    pub(super) fn encode(&self, reply: &Reply) -> Result<Value, Refusal> {
+        let fields = match reply {
+            Reply::Prelude { eligible, stamp } => {
+                array![self.tag(), *eligible, stamp.as_ref().map(Stamp::value)]
+            }
+            Reply::Hook { route, reply } => {
+                let target = match route {
+                    Route::Engine(id) if hex(id) => id.as_str(),
+                    Route::History(id) if history(id) => id.as_str(),
+                    Route::Private => "private",
+                    _ => return Err(Invalid),
+                };
+                array![self.tag(), target, reply.encode()?]
+            }
+        };
+        let value = object! {"native" => fields};
+        self.decode(&value)?;
+        Ok(value)
+    }
+
+    pub(in crate::socket) fn decode(&self, value: &Value) -> Result<Reply, Refusal> {
+        if value.as_object().is_none_or(|o| o.len() != 1) {
+            return Err(Invalid);
+        }
+        let [tag, target, payload] = value["native"].as_array().ok_or(Invalid)?.as_slice() else {
+            return Err(Invalid);
+        };
+        if *tag != self.tag() {
+            return Err(Invalid);
+        }
+        match &self.op {
+            Operation::Preflight | Operation::Leave | Operation::RecordWait => {
+                let eligible = target.as_bool().ok_or(Invalid)?;
+                let stamp = if payload.is_null() {
+                    None
+                } else {
+                    Some(Stamp::read(payload).ok_or(Invalid)?)
+                };
+                let marked = stamp.as_ref().is_some_and(|s| s.leave.is_some());
+                if marked != matches!(self.op, Operation::Leave)
+                    || stamp.is_none() && !matches!(self.op, Operation::Preflight)
+                {
+                    return Err(Invalid);
+                }
+                Ok(Reply::Prelude { eligible, stamp })
+            }
+            op => {
+                let id = target.as_str().ok_or(Invalid)?;
+                let route = match (self.private, op) {
+                    (true, Operation::PrivateVerdict | Operation::Admit { engine: None, .. })
+                        if id == "private" =>
+                    {
+                        Route::Private
+                    }
+                    (
+                        false,
+                        Operation::Admit {
+                            engine: Some(engine),
+                            ..
+                        },
+                    ) if engine == id && hex(id) => Route::Engine(id.into()),
+                    (false, Operation::Admit { engine: None, .. }) if history(id) => {
+                        Route::History(id.into())
+                    }
+                    (false, Operation::Control { epoch }) if epoch == id && history(id) => {
+                        Route::History(id.into())
+                    }
+                    _ => return Err(Invalid),
+                };
+                let reply = HookReply::decode(payload)?;
+                if !self.accepts(&reply) {
+                    return Err(Invalid);
+                }
+                Ok(Reply::Hook { route, reply })
+            }
+        }
+    }
+
+    fn accepts(&self, reply: &HookReply) -> bool {
+        if matches!(reply, HookReply::Miss) {
+            return true;
+        }
+        if let Family::Control(action) = &self.family {
+            let Action::Poll(old) = action else {
+                return reply.matches_control(action);
+            };
+            // No event on a poll. The caller still checks the original family and pin.
+            return match reply {
+                HookReply::Pending { wait, .. } => old != wait,
+                HookReply::Answer { answer, report, .. } => {
+                    [Family::Fast, Family::Slow, Family::Wait]
+                        .iter()
+                        .any(|f| f.accepts(self.harness, answer, report.is_some()))
+                }
+                _ => false,
+            };
+        }
+        let Operation::Admit { prior, .. } = &self.op else {
+            return false;
+        };
+        match reply {
+            HookReply::Pending { .. } => {
+                !self.private && matches!(self.family, Family::Fast | Family::Slow | Family::Wait)
+            }
+            HookReply::Answer {
+                generation,
+                report,
+                answer,
+            } => {
+                if !self.family.accepts(self.harness, answer, report.is_some()) {
+                    return false;
+                }
+                if let Some(pin) = &self.pin {
+                    return generation.as_ref() == Some(pin);
+                }
+                // Only an unpaired prompt or tool can replace a still-owed generation.
+                match prior {
+                    Prior::Expected(_) if matches!(self.family, Family::Context) => {
+                        generation.is_some()
+                    }
+                    Prior::Expected(s) => generation.as_ref() == Some(&s.generation),
+                    Prior::Missing => true,
+                    Prior::Paired => false,
+                }
+            }
+            _ => false,
+        }
+    }
+}

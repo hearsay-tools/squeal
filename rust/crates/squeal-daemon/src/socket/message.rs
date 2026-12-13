@@ -80,6 +80,7 @@ pub(super) const SHUTDOWN: u8 = 8;
 const HOOK: u8 = 9;
 const HOOK_LIFECYCLE: u8 = 10;
 const HOOK_OPEN: u8 = 11;
+pub(super) const NATIVE: u8 = 12;
 
 fn utf8(p: &Path) -> io::Result<&str> {
     p.to_str().filter(|s| s.len() <= 4096).ok_or_else(invalid)
@@ -87,6 +88,16 @@ fn utf8(p: &Path) -> io::Result<&str> {
 
 impl Request {
     pub(super) fn packet(&self, clone: &str, token: &str, end: Instant) -> io::Result<Vec<u8>> {
+        self.packet_on(clone, token, end, false)
+    }
+
+    pub(super) fn packet_on(
+        &self,
+        clone: &str,
+        token: &str,
+        end: Instant,
+        private: bool,
+    ) -> io::Result<Vec<u8>> {
         if token.len() != 32 {
             return Err(invalid());
         }
@@ -104,6 +115,7 @@ impl Request {
                 REGISTER,
                 settings.params(replace.as_deref().map(Value::from).unwrap_or(Value::Null))?,
             ),
+            Self::Native { settings, op, hook } => (NATIVE, settings.params(op.encode(hook)?)?),
             Self::HookOpen { settings, hook } => (
                 HOOK_OPEN,
                 settings.params(hook.encode().map_err(|_| invalid())?)?,
@@ -167,7 +179,7 @@ impl Request {
         };
         let body = array![1, VERSION, clone, token, expires, params];
         // One schema on both sides. Reject bad local inputs before connecting.
-        Self::decode(tag, &body, clone, token)?;
+        Self::decode_on(tag, &body, clone, token, private)?;
         transport::command(tag, &body)
     }
 
@@ -176,6 +188,16 @@ impl Request {
         v: &Value,
         clone: &str,
         token: &str,
+    ) -> io::Result<(Self, Instant)> {
+        Self::decode_on(tag, v, clone, token, false)
+    }
+
+    pub(super) fn decode_on(
+        tag: u8,
+        v: &Value,
+        clone: &str,
+        token: &str,
+        private: bool,
     ) -> io::Result<(Self, Instant)> {
         let [protocol, version, id, inc, expires, params] = args(v)? else {
             return Err(invalid());
@@ -198,7 +220,7 @@ impl Request {
             (STATS, Value::Null) => Self::Stats,
             (SHUTDOWN, Value::Null) => Self::Shutdown,
             _ => match (tag, args(params)?) {
-                (REGISTER | HOOK_OPEN, fields) => settings::request(tag, fields)?,
+                (REGISTER | HOOK_OPEN | NATIVE, fields) => settings::request(tag, fields, private)?,
                 (STATUS | FILES, [root, reg]) => Self::Status {
                     root: path(root)?,
                     registration: registration(reg)?,
