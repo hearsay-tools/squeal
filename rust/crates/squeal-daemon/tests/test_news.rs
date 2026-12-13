@@ -198,3 +198,51 @@ fn overflow_and_missing_identity_never_retire_a_failure() {
     });
     w.close().unwrap();
 }
+
+#[test]
+fn registration_excludes_parked_edits_and_distinguishes_start_scans() {
+    let (_tmp, scratch, _guard) = fixture();
+    let w = Writers::open(&scratch).unwrap();
+    write(&w, |tx| {
+        tx.execute_batch(r#"INSERT INTO revisions VALUES ('root',1,10,NULL,0,'start','[{"path":"initial"}]');
+        INSERT INTO worktrees(id,root,common_dir,is_main,registered_at,daemon_started_at) VALUES ('root','/root','/git',1,1,7);"#)?;
+        let c = register(tx, "a")?;
+        let roots = news::TempRoots::new(&["/tmp"]);
+        let first = test_news::read(tx, &c, 1, None)?;
+        assert_eq!(first.snapshot(&roots).changes.unwrap().unknown.len(), 1);
+        assert!(c.end(tx, 1)?);
+        tx.execute_batch(
+            r#"INSERT INTO revisions VALUES ('root',2,20,NULL,1,'watch','[{"path":"parked"}]');"#,
+        )?;
+        let c = register(tx, "a")?;
+        assert!(!first.guard().revalidate(tx)?);
+        let mut facts = Facts::new(1, squeal_hooks::Harness::OpenCode);
+        facts.scanned = Some(7);
+        let scanned = open(
+            tx,
+            &Key::new("root", "b", "main")?,
+            &Origin::Register,
+            &facts,
+        )?
+        .consumer;
+        tx.execute_batch(
+            r#"INSERT INTO revisions VALUES ('root',3,30,NULL,1,'start','[{"path":"maybe"}]'),
+        ('root',4,40,NULL,1,'watch','[{"path":"seen"}]');"#,
+        )?;
+        let read = test_news::read(tx, &c, 2, None)?;
+        let changes = read.snapshot(&roots).changes.unwrap();
+        assert_eq!(changes.changed, ["seen".into()].into());
+        assert_eq!(changes.unknown, ["initial".into(), "maybe".into()].into());
+        assert!(!changes.sees_every_change);
+        let read = test_news::read(tx, &scanned, 2, None)?;
+        let changes = read.snapshot(&roots).changes.unwrap();
+        assert!(changes.sees_every_change);
+        assert_eq!(changes.unknown, ["maybe".into()].into());
+        tx.execute("UPDATE worktrees SET daemon_started_at=8", [])?;
+        assert!(!read.guard().revalidate(tx)?);
+        tx.execute("UPDATE meta SET value=json_replace(value, '$.\"a\\nmain\".gaps',json('[[3,2]]')) WHERE key='revision-registered:root'", [])?;
+        assert!(test_news::read(tx, &c, 2, None).is_err());
+        Ok(())
+    });
+    w.close().unwrap();
+}

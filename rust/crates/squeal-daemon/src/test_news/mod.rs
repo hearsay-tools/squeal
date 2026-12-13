@@ -49,10 +49,11 @@ impl Guard {
     /// For an immediate action, inside its writer job, before any changes. The
     /// caller separately fences the engine projection, turn and other stores.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {
-        if !self.pin.current(tx)? {
-            return Ok(false);
+        match read(tx, &self.pin, 0, None) {
+            Ok(now) => Ok(now.guard.digest == self.digest),
+            Err(Error::QueryReturnedNoRows) => Ok(false), // Pin replaced or removed.
+            Err(e) => Err(e),
         }
-        Ok(read(tx, &self.pin, 0, None)?.guard.digest == self.digest)
     }
 }
 

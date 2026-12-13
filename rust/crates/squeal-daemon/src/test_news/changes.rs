@@ -27,13 +27,20 @@ pub(super) fn registration(
     let scanned = v["scanned"].as_i64();
     let mut gaps = vec![];
     if v.as_i64().is_none() {
+        let mut last = since;
         for pair in v["gaps"].as_array().ok_or(Error::InvalidQuery)? {
-            gaps.push((
-                pair[0].as_i64().ok_or(Error::InvalidQuery)?,
-                pair[1].as_i64().ok_or(Error::InvalidQuery)?,
-            ));
+            let Some([Value::Int(after), Value::Int(to)]) = pair.as_array().map(Vec::as_slice)
+            else {
+                return Err(Error::InvalidQuery);
+            };
+            if *after < last || to < after {
+                return Err(Error::InvalidQuery);
+            }
+            gaps.push((*after, *to));
+            last = *to;
         }
     }
+    let mut gaps = gaps.as_slice();
     let mut commit = None;
     let mut changes = Changes::default();
     let wt = &pin.key().identity().worktree_id;
@@ -56,7 +63,11 @@ pub(super) fn registration(
                 continue;
             }
         }
-        if gaps.iter().any(|&(after, to)| n > after && n <= to) {
+        // Both streams are chronological. Visit each gap at most once.
+        while gaps.first().is_some_and(|&(_, to)| n > to) {
+            gaps = &gaps[1..];
+        }
+        if gaps.first().is_some_and(|&(after, _)| n > after) {
             continue;
         }
         let json = parse(r.get_ref(2)?.as_str()?).map_err(|_| Error::InvalidQuery)?;
