@@ -12,6 +12,7 @@ pub use required::*;
 pub use slow::*;
 
 use crate::{Generation, Harness};
+use squeal_json::JsString;
 
 /// The slot is consumer-local. `generation` is the enclosing scratch fence, not a TS slot field.
 pub struct Record<'a> {
@@ -87,5 +88,38 @@ fn pending(now: u64, by_ms: u64, interval: u32) -> Pending {
     Pending {
         by_ms,
         retry_ms: (by_ms - now).min(u64::from(interval)) as u32,
+    }
+}
+
+fn suffix(command: &JsString, args: &str) -> JsString {
+    let mut result = command.clone();
+    result.push_str(args);
+    result
+}
+
+impl Reason<'_> {
+    /// Non-group command, if any. See `Hold::commands` for group remedies.
+    pub fn command(&self, command: &JsString) -> Option<JsString> {
+        let args = match self {
+            Self::FullSuite => " run --all",
+            Self::Code => " code --changed",
+            Self::Lint
+            | Self::Required(Hold {
+                cause:
+                    Cause::Failed {
+                        blocking_lint: true,
+                        ..
+                    },
+                ..
+            }) => " lint --changed",
+            _ => return None,
+        };
+        Some(suffix(command, args))
+    }
+}
+
+impl Report<'_> {
+    pub fn stopped_command(&self, command: &JsString) -> Option<JsString> {
+        self.stopped_notice.then(|| suffix(command, " start"))
     }
 }

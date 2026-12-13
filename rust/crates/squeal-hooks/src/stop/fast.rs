@@ -84,6 +84,7 @@ pub struct FastRead {
     pub worktree_held: bool,
     pub lane_pending: bool,
     pub news: bool,
+    pub registration_failures: bool,
     pub block_known: bool,
     pub current_failure: bool,
     pub require_full: bool,
@@ -94,7 +95,7 @@ pub struct FastRead {
     pub other_lint_failure: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Reason<'a> {
     CurrentFailures,
     FullSuite,
@@ -104,7 +105,7 @@ pub enum Reason<'a> {
     RevisionChangedThrice,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct Report<'a> {
     pub revision: u64,
     /// Empty for news alone; otherwise a block in this order.
@@ -117,7 +118,7 @@ pub struct Report<'a> {
     pub stopped_notice: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct End {
     pub at_revision: Option<u64>,
     pub handoff: bool,
@@ -133,7 +134,7 @@ impl End {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum FastAction<'a> {
     Pending(Pending),
     ReadTree { by_ms: u64 },
@@ -220,8 +221,11 @@ impl Fast {
         let count_hold = self.main && held.is_some();
         let reasons = self.reasons(read, held);
         let block = !reasons.is_empty();
-        let news =
-            !self.quiet && read.news && (self.main || block || self.harness != Harness::Codex);
+        let news = if self.registered {
+            !self.quiet && read.news && (self.main || block || self.harness != Harness::Codex)
+        } else {
+            read.registration_failures
+        };
         if block || news {
             return FastAction::Speak(Report {
                 revision: view.revision,

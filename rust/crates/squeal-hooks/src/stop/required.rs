@@ -36,7 +36,7 @@ pub struct Required<'a> {
     pub group_texts: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Cause<'a> {
     Open {
         tests: Vec<&'a str>,
@@ -51,13 +51,13 @@ pub enum Cause<'a> {
 }
 
 /// Groups in advice order. A last hold adds every group's run command, even for failures.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub struct Hold<'a> {
     pub cause: Cause<'a>,
     pub groups: Vec<&'a str>,
     pub last: bool,
     pub revision: u64,
-    pub waited_ms: Option<u64>,
+    pub waited_ms: Option<f64>,
 }
 
 /// Display only. The default group's spelling differs from a configured group's.
@@ -108,7 +108,7 @@ impl<'a> Required<'a> {
         &self,
         view: &View<'_>,
         main: bool,
-        waited_ms: Option<u64>,
+        waited_ms: Option<f64>,
     ) -> Option<Hold<'a>> {
         if !self.enabled() || view.unchanged() || (main && !self.available(view.holds)) {
             return None;
@@ -158,5 +158,43 @@ impl<'a> Required<'a> {
             revision: view.revision,
             last: main && self.group_texts && view.holds + 1 >= self.max_holds,
         })
+    }
+}
+
+impl Hold<'_> {
+    /// Per open group; also the command list of a last-hold line. Failures alone have no
+    /// run advice before the last hold. Lint blocking has its own `lint --changed` remedy.
+    pub fn commands(&self, command: &JsString) -> Vec<JsString> {
+        if !self.last && matches!(self.cause, Cause::Failed { .. }) {
+            return vec![];
+        }
+        self.groups
+            .iter()
+            .map(|g| run_command(command, g))
+            .collect()
+    }
+
+    /// For the waited open-test line only. Supply pending test-file counts in `after` order.
+    pub fn pending_before<'a>(
+        &self,
+        group: &str,
+        required: &Required<'_>,
+        running: bool,
+        after: &[(&'a str, u64)],
+    ) -> Vec<(&'a str, u64)> {
+        if let Cause::Open { tests, .. } = &self.cause
+            && tests.contains(&group)
+            && self.waited_ms.is_some()
+            && required.group_texts
+            && required.open_tests.contains(&group)
+            && !running
+        {
+            return after
+                .iter()
+                .copied()
+                .filter(|(_, count)| *count > 0)
+                .collect();
+        }
+        vec![]
     }
 }

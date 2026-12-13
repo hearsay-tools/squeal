@@ -20,7 +20,7 @@ pub struct Slow {
     done: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum SlowAction<'a> {
     Pending(Pending),
     ReadTree {
@@ -141,7 +141,7 @@ impl Slow {
             }
             return SlowAction::Pending(pending(now, by, POLL_MS));
         }
-        let elapsed = now.saturating_sub(start).min(self.wait_ms.ceil() as u64);
+        let elapsed = (now.saturating_sub(start) as f64).min(self.wait_ms);
         required
             .hold(view, true, Some(elapsed))
             .map_or(SlowAction::Silent, SlowAction::TakeTurn)

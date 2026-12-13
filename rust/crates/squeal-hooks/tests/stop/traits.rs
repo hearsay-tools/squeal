@@ -1,4 +1,5 @@
 use super::*;
+
 #[test]
 fn child_leaves_before_wait_and_can_block_once_without_spending_main_holds() {
     for active in [true, false] {
@@ -120,5 +121,72 @@ fn unedited_or_stopped_exempts_open_work_only_and_stopped_advice_rides_news() {
         };
         assert!(!report.count_hold && report.reasons.is_empty());
         assert_eq!(report.stopped_notice, stopped);
+        assert_eq!(
+            report.stopped_command(&"cli".into()),
+            stopped.then(|| "cli start".into())
+        );
     }
+}
+
+#[test]
+fn unregistered_main_reports_only_registration_failures_and_quiet_skips() {
+    let event = Event::Stop {
+        active: false,
+        guarded: false,
+    };
+    let v = View::default();
+    for known in [false, true] {
+        let Entry::Fast(mut f) = enter(Harness::Codex, &event, false, 0, 0, 0.0) else {
+            panic!()
+        };
+        let read = FastRead {
+            news: true,
+            registration_failures: known,
+            ..Default::default()
+        };
+        let r = Required::default();
+        assert_eq!(
+            f.poll(0, &v, &r, &read),
+            FastAction::PrepareNews { register: true }
+        );
+        assert_eq!(
+            matches!(f.poll(0, &v, &r, &read), FastAction::Speak(_)),
+            known
+        );
+    }
+    let quiet = Event::Stop {
+        active: true,
+        guarded: false,
+    };
+    assert!(matches!(
+        enter(Harness::Codex, &quiet, false, 0, 0, 0.0),
+        Entry::Skip
+    ));
+}
+
+#[test]
+fn end_only_guards_continuations_and_forks() {
+    let guarded = Event::Stop {
+        active: false,
+        guarded: true,
+    };
+    assert!(matches!(
+        enter(Harness::Antigravity, &guarded, true, 0, 0, 0.0),
+        Entry::End {
+            pending_only: false
+        }
+    ));
+    let continued = Event::EndTurn { continued: true };
+    assert!(matches!(
+        enter(Harness::OpenCode, &continued, true, 0, 0, 0.0),
+        Entry::End { pending_only: true }
+    ));
+    let fork = Event::SubagentStop {
+        active: false,
+        fork: true,
+    };
+    assert!(matches!(
+        enter(Harness::ClaudeCode, &fork, true, 0, 0, 0.0),
+        Entry::Unregister
+    ));
 }
