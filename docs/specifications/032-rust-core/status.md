@@ -64,6 +64,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-13, the human (card `afa46cde`): `reviews/wave-5-r4.md` confirmed both R3 repairs but found a false current pass after two acknowledged edits through a hard link to an ignored patch. Authorize one B1 repair and independent re-review (`tasks/wave-5-repair-r4.md`). Match observed aliases by physical file identity for invalidation only. Keep the logical digest unchanged.
 
+- 2026-12-13, the human (card `0e982d2f`): defer Wave 5 R5 B1 to [#379](https://github.com/hearsay-tools/squeal/issues/379), with no cutover deadline. `reviews/wave-5-r5.md` confirms the R4 cases now go stale but a replacement patch can still escape invalidation. `research/wave-5-patch-risk.md` reproduces the same false pass in TypeScript 0.1.809. D14 records the narrow exception. No repair or change to frozen inputs.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).
