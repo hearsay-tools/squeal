@@ -168,12 +168,12 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-228 Direct engine Slow | running (`1184bd61`) | D live Slow admission | Check original durable turn at one registration-wide write, continue the same policy with no duplicate RecordWait |
 | 032-229 Private entry integration | review | D private entry | Serialize each admission with preflight, not the Fast grace, and prove Slow can record before End without invalidating Git |
 | 032-230 Peer Wait observation | running (`b3ad1b98`) | D history idle and first live binding | Poll under the original cutoff, recompare each turn, cancel before claims and bind once on arrival |
-| 032-231 First Fast on recorded facts | planned | D Fast first and recorded driver | A checked first private or peer Stop waits outside lifetime, guards absence through final admission and pays only the admitted answer |
+| 032-231 First Fast on recorded facts | running (`2f32ce2b`) | D Fast first and recorded driver | A checked first private or peer Stop waits outside lifetime, guards absence through final admission and pays only the admitted answer |
 | 032-232 Private Stop process proof | running (`96155229`) | D hook_process | Real native Stops with no service prove exact output, payment and no launch, including a real child and a fork |
-| 032-233 Scratch observation messages | planned | D internal scratch socket | Deliver the two bounded 219 messages through existing checked clone service infrastructure with one deadline and no fallback |
+| 032-233 Scratch observation messages | running (`f82a8a04`) | D internal scratch socket | Deliver the two bounded 219 messages through existing checked clone service infrastructure with one deadline and no fallback |
 | 032-234 Compact first answer | running (`df081795`) | H registration packing | Recover the demonstrated fitting actions at the one-unit and long-name boundaries without losing a line, reason, path or remedy |
-| 032-235 First Fast observation reply | planned | D native response and caller tests | Permit only eligible missing main Fast to park for first peer registration, bind its new generation on a terminal history answer, never follow an engine |
-| 032-236 Native hook parity gates | planned | Rust parity workflow | All explicit native hook and service targets run in both Node orders within bounded separate steps; no user bus or live store required |
+| 032-235 First Fast observation reply | running (`ee76f7d4`) | D native response and caller tests | Permit only eligible missing main Fast to park for first peer registration, bind its new generation on a terminal history answer, never follow an engine |
+| 032-236 Native hook parity gates | running (`59a3936b`) | Rust parity workflow | All explicit native hook and service targets run in both Node orders within bounded separate steps; no user bus or live store required |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
