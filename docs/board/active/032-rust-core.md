@@ -36,15 +36,26 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-83 Hook exchange | review | Typed hook payload and Q6 dependency | Strict codec, bounded events and exact verdicts with JS examples |
 | 032-84 Shell oracle | review | Selected runtime 0.1.811 | Golden shell cases checked by production TypeScript adapters cover controls and bytes |
 | 032-86 Native shell adapters | review | H shell entry, controls, output and receipts | Native replay matches all 114 cases and trait table |
-| 032-87 Consumers | running (`e945bcd2`) | D transaction-local lifecycle and slot updates | Seed, owe, park and sweep correctly across replacement, resume and independent sessions |
+| 032-87 Consumers | review | D transaction-local lifecycle and slot updates | Seed, owe, park and sweep correctly across replacement, resume and independent sessions |
 | 032-88 Test delivery | review | H delta, provenance and formatting | Ordered transitions and held updates match production TS vectors |
-| 032-89 Side stores | running (`b5513e96`) | D code and lint evidence for hooks | Seeded stores match Stop and acknowledgement races, including unseen failures |
+| 032-89 Side stores | review | D code and lint evidence for hooks | Seeded stores match Stop and acknowledgement races, including unseen failures |
 | 032-90 Pre-tool | review | H command recognition, resolution and denial | Compare TS decisions. No denial on partial or stale test evidence |
 | 032-91 Hook transport | review | D socket and lifecycle-only socketpair | Strict frames, routing, deadline and lifecycle isolation under concurrent calls |
 | 032-92 JS socket client | review | Thin client for Pi and OpenCode | Bound calls and votes across EOF, cancellation, stale endpoints and interleaving |
 | 032-93 Registration and context | running (`a52ec510`) | H header, primer and supplemental text | TS vectors for registration, liveness and lateness preserve orders, marks and commands |
 | 032-94 Stop policy | review | H fast, slow, idle and wake decisions | Prove deadlines, holds, turn changes and handoff races under controlled clocks |
 | 032-95 Receipt authority | review | D reservations, waits and verdicts | No late submissions after retirement or cross-votes. No occupied lane between polls |
+| 032-96 Continuation wire | planned | D, H and JS client | Rotating wait pins and explicit Pi registration handover survive multi-poll and mixed news |
+| 032-97 Pi shim | planned | In-process Pi host | Delivery and rearm respect host deadlines, consumer isolation, disposal and handed registrations |
+| 032-98 OpenCode shim | planned | In-process OpenCode host | Parent lookup, ordering, idle and abort races proven on Node and Bun |
+| 032-99 Session roots | planned | D private shell routing | Fast gates, retained root and child routing survive cwd changes and competing updates |
+| 032-100 Native invocation | planned | D client and OS ports | Real stream receipts, timeouts, waiter and socket pins through poll and vote |
+| 032-101 Live evidence | planned | D registration and E assembly | Bounded fresh check projection, group requests and withdrawals with both Node pins |
+| 032-102 Main test snapshot | planned | D test news joins | Actual scratch transitions, history, validity, view marks and exact patches |
+| 032-103 Settlement | planned | D effects and turn updates | Prove submission, lost replies, turn changes and conditional side effects |
+| 032-104 Lifecycle | planned | D registration service | Durable open before ensure, offline end without launch and same-generation cleanup |
+| 032-105 Context facts | planned | D header data | Registration, holds, edit and late marks from actual scratch and per-worktree facts |
+| 032-106 Command evidence | planned | D pre-tool facts | Resolve and verify selection, policy and JS matching before conditional denial |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

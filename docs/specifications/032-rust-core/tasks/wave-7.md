@@ -319,3 +319,187 @@ consumer, not fast/slow Stop synchronization. Handle expiry, cancellation,
 negative vote, duplicates and disconnect (ordinary EOF not cancellation).
 Check 85 §2 with barriers, competing consumers and real scratch writer,
 including after accepted ticket loss. No service wiring or consumer SQL.
+
+## Wave 7c: callers and durable evidence
+
+Use /worker. Common checks and 85 dispositions above apply throughout.
+Read the relevant `NOTES.md` under D `src/{consumers,receipts,surfaces}`,
+H root and `src/{shell,header,news,before,stop}`, `rust/shims/client` and
+`research/wave-7-challenge.md`. Own only your named modules, their NOTES
+and focused tests of the same name. Export new D modules at the end of
+`src/lib.rs` in a separate commit. No manifest/lock edits. No changes in
+other rows' modules. For independent seams, name exact API calls and prove
+with production types and disposable inputs. Real service binding and process
+proof follow in 7d. Send incompatibilities to coordinator early.
+
+## 032-96 Continuation and Pi handover wire
+
+Start D `src/socket/message/response.rs`. Fix the conflict between 91
+(Poll requires the same Pending ID) and 95 (`defer` rotates it). Require a
+fresh ID on Pending after Poll, keep exact verdict/cancel matching and
+original deadline. Test a real multi-poll socket conversation with 95 and
+JS consuming new IDs, rejecting reuse and cancelling the latest. Own H
+exchange/codec, D socket, `rust/shims/client` and their tests. Extend private
+v1 with an optional Pi-only handed generation on prepare and explicit
+registration included/cleared evidence on answer (see `pi/handed.ts` and
+97). No inference from text/report IDs. Use additive variants or methods
+to avoid touching existing constructors and other modules. Strict arity,
+harness, generation, mixed news, unchanged other host tuples. JS API:
+`prepare(event,{...,handed:g|null})` and answer `.registration` = `"included"`,
+`"cleared"` or null. No TS protocol changes. Document exact calls for D.
+
+## 032-97 Pi host shim
+
+Start `rust/shims/pi/` from Pi `extension.ts`, `handed.ts` and 78. Own
+ESM host callbacks, tests and NOTES there only. Use `../client/index.mjs`;
+accept an explicit trusted binding resolver per session and cwd (scratch,
+not ambient discovery). Separate lifecycle open before start prepare; call
+`prepare` with `handed` and consume `registration` per 96. Remember only
+accepted headers on that instance, forget after confirmed clearance. Preserve
+primer, boundary batching, cancellation/rearm, timely acceptance before
+vote, settle/continued/miss distinctions and instance disposal. No bridge,
+subprocess, SQLite, graph, launch or policy. Test actual callback order,
+parallel sessions, mixed news, stalled clear, lost vote, reload, abort,
+shutdown and process exit against the production TS examples using node:test
+on both Nodes. Test doubles at host/client edges only. Pin the real client
+integration as far as the baseline allows; real daemon later.
+
+## 032-98 OpenCode host shim
+
+Start `rust/shims/opencode/` from O `plugin.ts`, `turns.ts` and 78. Own
+ESM callback assembly, tests and NOTES there only. Use `../client/index.mjs`
+with explicit trusted bindings for this directory, bin and consumer. No
+Node subprocess, SQLite, graph, launch or policy. Match current host API,
+lookup budgets, identity, coalescing, held news, arrival and echo order,
+primer, denial, continuation and wake deadlines, aborts, cancellation/rearm,
+child end and disposal without ending another instance. Vote on timely host
+acceptance, not model display. Test using actual shim callbacks and production
+client against synthetic hosts/socket as appropriate, including overtaken
+Stop, disposal fallback and two independent consumers. Run node:test on both
+Nodes and smoke in Bun. No change to shipping imports. Document assembly.
+
+## 032-99 Private shell root routing
+
+Start D `session_roots` at H `shell/roots.rs`. Implement `Roots` using
+an explicit private 0700 session directory separate from every store, the
+entry cwd, harness, and a bounded allowlist of canonical registered roots
+and their `Scratch` anchors. Prove common dir/backlinks, revalidate each
+read, store and forget session and child keys durably and atomically across
+invocations without lost sibling updates. No raw session filenames or link
+following. Keep root selection separate from a fast gate matching 76 for
+C/X/A including cwd byte cutoff and project fallback (scratch replaces
+live marker), callable before routing. Test linked roots, nested projects,
+changed cwd, stale identities, raced writers, unauthorized and malformed
+paths and Antigravity controls. Document constructor, lookup and gate API.
+No CLI, engine or socket calls.
+
+## 032-100 Native invocation driver
+
+Start D `invocation` at H `shell/NOTES.md`. Implement the actual shell
+`Port` and invocation loop with injected `Roots`, lifecycle and connection
+provider. Provider resolves validated `Location` to a `Scratch`, server
+incarnation and engine registration, and handles open/end/ensure ordering;
+next row provides concrete provider. This row owns real pinned D socket
+prepare, polls (replace ID on every Pending), cancellation, reply family,
+vote and OS stream I/O, explicit clock and process inputs, bounded stdin,
+pre-tool interruption and write deadlines. Preserve waiter stderr and exit 2.
+No process-wide settings changes or thread left to mutate after timeout.
+Test with pipes, fake provider and D socket, silent miss vs answer, lost
+reply, delayed stream, stalled peer, callback failure and changed pins. Keep
+stdio/exit wrapper suitable for a short-lived CLI process, not daemon use.
+No CLI files or root storage. Document exact provider calls for integration.
+
+## 032-101 Live engine evidence and groups
+
+Start D `src/registration/drive.rs` and E `src/assembly/status.rs`. Own D
+registration, E assembly and focused tests. Add an internal bounded hook
+projection from borrowed rows, not a second full history or a changed status
+reply. Need ordered project/path, key/current, phase, actual check identities
+and outcomes, run evidence, tier, ownership, readiness/refining, omissions
+and closure/rekey facts. Preserve 79 caps before copies. Support comparing
+fresh projections after a wait including unnumbered withdrawals and peer
+growth. Provide actual required test group requests through E scheduling,
+not file promotion, and pending lane nudge. No false acceptance of unknown
+or unsupported groups (lint production W9). Check life, quiet, unready,
+concurrent refresh, real keyed pass and failure, pending and slow/group
+execution under both Node pin orders. Document how assembly obtains and
+rechecks evidence. No hook SQL, daemon service or host protocol changes.
+
+## 032-102 Main test snapshot
+
+Start D `test_news` from H `news/NOTES.md`, D `consumers::View`,
+`results/write.rs` and `squeal-states`. Implement one transaction-local
+reader joining real ordered test states, histories, birth marks, prior view,
+keys, provenance, retries and registration edits, yielding `news::Snapshot`
+and mapping `news::Patch` back to exact `View` updates. Reuse shared readers
+or encodings, no aggregate inference. Take an explicit slice of fresh file
+and check proofs (101 comes later); reject torn, withdrawn, pending or
+partial evidence for current claims. Provide transactional revalidation for
+immediate operations, distinct from acknowledging an old displayed snapshot.
+Bound the data and reject overflows, not partial retirements. Verify on
+real scratch pass→fail A→B→unknown→pass and removal with two consumers,
+peek, view compression, inherited evidence, unnumbered change and accepted
+old output with newer result still owed. No receipt or side-store mutation.
+
+## 032-103 Receipt settlement and turn writes
+
+Start D `settlement` with `receipts::Authority`, `consumers::apply` and
+`surfaces::Patch`. Own this module plus minimal 95 `receipts` extension to
+admit prebuilt side jobs safely. Implement a bounded held bundle (exact
+View updates, slot guards, main contact and delivery, independent code and
+lint acknowledgments), positive/negative vote handling, silent standalone
+commit and immediate guarded main effects for prompt, resume, leaving,
+wait record, end, trim, hold and deny. Use 94 and 87 types, explicit turn
+advance and pin rechecks; separate immediate actions from held effects.
+Give callers APIs for additional transaction-local evidence checks. Never
+retry ambiguous submissions, release a busy slot prematurely or hold a lock
+over ticket waits. Prove 85 §2, wake rejection, stale prompt/idle ABA, lost
+ticket and retirement between stores with actual writers and competing
+reports. No service, lifecycle or report rendering.
+
+## 032-104 Lifecycle and offline owner
+
+Start D `lifecycle` at `consumers::open`, `socket::lifecycle_once` and
+`launch::ServerGuard`. Implement lifecycle service on a validated scratch
+root and ordered writers, including main open, repeat owed, at-stop,
+sweep, end, expiry, generation-conditional side seeds and cleanup. Provide
+lifecycle exclusion and a callback for assembly to revoke/drain affected
+pins across roots before writes, bind authoritative generations after.
+Accept explicit registration and policy inputs from 105, never the hook
+packet as evidence. Allow live owner or on proven absence only a scoped
+one-operation socketpair under exclusive lifetime, no Ready, no engine,
+no launch. Zero-byte init is not prior store. Close writers before releasing
+guard, release before ensure. Test 85 §1 with stalled ensure, no-launch end,
+concurrent join, lost replies, same-ms replacement, linked sweeps and
+expiry. No launch, socket, service or SQL module edits. Document how the
+client uses this without replay and how the service fences it.
+
+## 032-105 Registration and context facts
+
+Start D `context` at H `header/NOTES.md` and `consumers::Facts`. Reuse
+`squeal-states` and policy readers. Provide concrete main transaction reads
+and typed registration seed, status/header and contextual facts, including
+commit/tier/hold/edit/liveness and late marks and uncovered warnings.
+Preserve tell vs contact; return held patches, not writes. Separate checked
+process, Git, clock, policy and live metadata inputs from SQL. Include
+worktree-aware bounded acquisition of those external facts, with no silent
+ambient defaults. Give 104 and delivery assembly exact calls including a
+seed-consistent registration header across a lifecycle owner change. Check
+actual seeded scratch on startup, compact, reload, no current proof, owed
+resume, down warning, hold and late-to-caught-up. No lifecycle, test delta,
+side-store or transport edits. Name unavailable producer evidence explicitly.
+
+## 032-106 Command evidence
+
+Start D `commands` at H `before/NOTES.md`. Use the real root, config,
+manifest, runner facts and `WorktreeEnv` to feed recognition and resolution
+before SQL. Provide complete matching facts for JS runner commands,
+including JS regex and locale-specific lowercasing when needed using verified
+session Node outside locks, never a generic Node hook bridge or Node on a
+non-JS path. Bound matcher inputs and deadlines. Implement denial evidence
+assembly from explicit live rows, outcomes and independently read scratch
+states, including omission/refinement, changed configuration and verified
+currentness at submission. Return guard for 103's immediate CAS; no slot
+mutation. Verify TS vectors on both Nodes, unsupported selections, explicit
+pytest, no command evaluation, stale failure and racing withdrawal. No engine,
+service, host protocol or client edits.
