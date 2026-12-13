@@ -1,0 +1,206 @@
+use super::{Handler, Refusal, Request, check, frame, greeting, invalid, message, sys, transport};
+use std::collections::VecDeque;
+use std::io::{self, Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU8, Ordering::SeqCst},
+};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+const MAX_PEERS: usize = 64;
+const RECEIVE: Duration = Duration::from_secs(2);
+const WRITE: Duration = Duration::from_millis(500);
+
+struct Peer {
+    stream: UnixStream,
+    data: Vec<u8>,
+    end: Instant,
+}
+impl Peer {
+    // One chunk per poll. A size declaration alone allocates nothing.
+    fn complete(&mut self) -> io::Result<bool> {
+        let mut buf = [0; 8192];
+        match self.stream.read(&mut buf) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => self.data.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+            Err(e) => return Err(e),
+        }
+        let Some(header) = self.data.first_chunk() else {
+            return Ok(false);
+        };
+        let size = u32::from_be_bytes(*header) as usize;
+        if !(2..=transport::MAX_REQUEST).contains(&size) || self.data.len() > size + 4 {
+            return Err(invalid());
+        }
+        Ok(self.data.len() == size + 4)
+    }
+}
+
+pub(super) struct Desk {
+    handler: Arc<dyn Handler>,
+    state: Arc<AtomicU8>,
+    clone_id: String,
+    token: String,
+}
+
+impl Desk {
+    pub fn new(
+        state: Arc<AtomicU8>,
+        clone_id: &str,
+        token: &str,
+        handler: Arc<dyn Handler>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            handler,
+            state,
+            clone_id: clone_id.into(),
+            token: token.into(),
+        })
+    }
+    pub fn serve(self: Arc<Self>, listener: UnixListener, wake: UnixStream) -> io::Result<()> {
+        let mut jobs = Vec::new();
+        let result = self.listen(listener, wake, &mut jobs);
+        self.state.store(2, SeqCst);
+        // Service code must honor deadlines and retire its own engine loops.
+        // A broken handler cannot pin the socket or prevent close returning.
+        let end = Instant::now() + Duration::from_secs(2);
+        for (_, job) in jobs {
+            while !job.is_finished() {
+                check(end)?;
+                thread::sleep(Duration::from_millis(2));
+            }
+            job.join()
+                .map_err(|_| io::Error::other("clone handler failed"))?;
+        }
+        result
+    }
+    fn listen(
+        self: &Arc<Self>,
+        listener: UnixListener,
+        wake: UnixStream,
+        jobs: &mut Vec<(u8, JoinHandle<()>)>,
+    ) -> io::Result<()> {
+        listener.set_nonblocking(true)?;
+        let greetings = [0, 1, 2].map(|s| {
+            frame(&greeting(&self.clone_id, &self.token, s), 512).expect("fixed greeting")
+        });
+        let mut peers = VecDeque::<Peer>::new();
+        let mut fds = Vec::with_capacity(MAX_PEERS + 2);
+        loop {
+            fds.clear();
+            fds.push(sys::interest(&wake, libc::POLLIN));
+            fds.push(sys::interest(&listener, libc::POLLIN));
+            fds.extend(peers.iter().map(|p| sys::interest(&p.stream, libc::POLLIN)));
+            sys::poll(&mut fds, peers.front().map(|p| p.end))?;
+            if fds[0].revents != 0 {
+                return Ok(());
+            }
+            for fd in &fds[2..] {
+                let mut peer = peers.pop_front().unwrap();
+                if Instant::now() >= peer.end {
+                    continue;
+                }
+                if fd.revents == 0 {
+                    peers.push_back(peer);
+                    continue;
+                }
+                match peer.complete() {
+                    Ok(false) => peers.push_back(peer),
+                    Ok(true) => self.dispatch(peer, jobs),
+                    Err(_) => {} // Invalid, disconnected or truncated. Close just this peer.
+                }
+            }
+            if fds[1].revents == 0 {
+                continue;
+            }
+            let (mut stream, _) = match listener.accept() {
+                Ok(accepted) => accepted,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::Interrupted
+                            | io::ErrorKind::WouldBlock
+                            | io::ErrorKind::ConnectionAborted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            if stream.set_nonblocking(true).is_err()
+                || stream
+                    .write_all(&greetings[self.state.load(SeqCst) as usize])
+                    .is_err()
+            {
+                continue;
+            }
+            if peers.len() == MAX_PEERS {
+                peers.pop_front();
+            }
+            peers.push_back(Peer {
+                stream,
+                data: vec![],
+                end: Instant::now() + RECEIVE,
+            });
+        }
+    }
+
+    fn dispatch(self: &Arc<Self>, mut peer: Peer, jobs: &mut Vec<(u8, JoinHandle<()>)>) {
+        jobs.retain(|(_, job)| !job.is_finished());
+        let (lane, slots) = match peer.data[4] {
+            message::STATUS => (1, 4),
+            message::SHUTDOWN => (2, 1),
+            message::STATS | message::FILES => (3, 4),
+            _ => (0, 8),
+        };
+        if jobs.iter().filter(|(l, _)| *l == lane).count() >= slots {
+            // No queue. Never wait for a reader on the accept thread.
+            let busy = message::response(&self.token, Err(Refusal::Busy));
+            let _ = peer
+                .stream
+                .write_all(&frame(&busy, 512).expect("fixed refusal"));
+            return;
+        }
+        let desk = self.clone();
+        let job = thread::Builder::new()
+            .name("clone-call".into())
+            .spawn(move || {
+                // A malformed frame, a missed deadline or a gone client ends this call only.
+                let _ = desk.run(peer);
+            });
+        if let Ok(job) = job {
+            jobs.push((lane, job))
+        }
+    }
+    fn run(&self, mut peer: Peer) -> io::Result<()> {
+        let tag = peer.data[4];
+        let (request, end) = Request::decode(
+            tag,
+            &transport::parse(&peer.data[5..])?,
+            &self.clone_id,
+            &self.token,
+        )?;
+        drop(peer.data);
+        check(end)?;
+        let reply = if self.state.load(SeqCst) != 1 {
+            Err(Refusal::Unavailable)
+        } else {
+            self.handler.handle(request, end)
+        };
+        if tag == message::SHUTDOWN && reply.is_ok() {
+            self.state.store(2, SeqCst);
+        }
+        check(end)?;
+        let max = if tag == message::STATUS {
+            32768
+        } else {
+            transport::MAX_REPLY
+        };
+        let data = frame(&message::response(&self.token, reply), max)
+            .or_else(|_| frame(&message::response(&self.token, Err(Refusal::TooLarge)), 512))?;
+        transport::write(&mut peer.stream, &data, end.min(Instant::now() + WRITE))
+    }
+}

@@ -35,7 +35,11 @@ fn soon() -> Instant {
     Instant::now() + Duration::from_secs(1)
 }
 struct Stub;
-impl Handler for Stub {}
+impl Handler for Stub {
+    fn handle(&self, _: Request, _: Instant) -> Reply {
+        Err(Refusal::Failed)
+    }
+}
 
 #[test]
 fn only_the_owner_replaces_stale_sockets_and_cleans_up_its_own() {
@@ -78,4 +82,135 @@ fn only_the_owner_replaces_stale_sockets_and_cleans_up_its_own() {
     assert!(next.close().is_err());
     assert!(UnixStream::connect(scratch.socket().unwrap()).is_ok());
     fs::remove_file(path).unwrap();
+}
+
+use squeal_json::object;
+use squeal_store::repos::TestFileRef;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::thread;
+
+struct Service(mpsc::SyncSender<()>, std::sync::Mutex<mpsc::Receiver<()>>);
+impl Handler for Service {
+    fn handle(&self, request: Request, deadline: Instant) -> Reply {
+        match request {
+            Request::Register { settings, replace } => {
+                assert!(replace && settings == settings_for("/primary"));
+                self.0.send(()).unwrap();
+                self.1
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .unwrap();
+                Ok(object! {"registered"=>true})
+            }
+            Request::Status { root, files } | Request::Refresh { root, files } => {
+                let mut status = object! {"revision"=>7,"root"=>root.to_str().unwrap()};
+                if files {
+                    status = object! {"summary"=>status,"files"=>vec!["test.js"]};
+                }
+                Ok(status)
+            }
+            Request::Run {
+                root,
+                files,
+                promote_ms,
+            } => {
+                assert_eq!(files, vec![TestFileRef::new("", "test.js")]);
+                assert_eq!(root, PathBuf::from("/peer"));
+                assert_eq!(promote_ms, 3000);
+                Ok(object! {"queued"=>1})
+            }
+            Request::Unregister { .. } => Err(Refusal::NotRegistered),
+            Request::Stats => Ok(object! {"writer"=>object!{"commits"=>5}}),
+            Request::Shutdown => Ok(object! {}),
+        }
+    }
+}
+
+fn settings_for(root: &str) -> Settings {
+    Settings {
+        root: root.into(),
+        home: "/example".into(),
+        git: "/bin/git".into(),
+        node: "/bin/node".into(),
+        bundle: "/test/bundle.cjs".into(),
+        env: [
+            ("PATH".into(), "/test".into()),
+            ("KEY".into(), "private\nvalue".into()),
+        ]
+        .into(),
+    }
+}
+
+#[test]
+fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
+    let (_tmp, scratch, lock) = fixture();
+    let (tx, started) = mpsc::sync_channel(1);
+    let (release, rx) = mpsc::sync_channel(1);
+    let server = Server::bind(&scratch, &lock, Arc::new(Service(tx, rx.into()))).unwrap();
+    let pong = ping(&scratch, soon()).unwrap();
+    let ask = |request| call(&scratch, &pong, &request, soon()).unwrap();
+    assert_eq!(ask(Request::Stats), Err(Refusal::Unavailable));
+    server.ready();
+    thread::scope(|s| {
+        let pending = s.spawn(|| {
+            call(
+                &scratch,
+                &pong,
+                &Request::Register {
+                    settings: settings_for("/primary"),
+                    replace: true,
+                },
+                Instant::now() + Duration::from_secs(5),
+            )
+            .unwrap()
+        });
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(ping(&scratch, soon()).unwrap().lifecycle, Lifecycle::Ready);
+        assert_eq!(
+            ask(Request::Status {
+                root: "/primary".into(),
+                files: false
+            })
+            .unwrap(),
+            object! {"revision"=>7,"root"=>"/primary"}
+        );
+        assert_eq!(
+            ask(Request::Refresh {
+                root: "/peer".into(),
+                files: true
+            })
+            .unwrap()["files"][0],
+            "test.js"
+        );
+        assert_eq!(
+            ask(Request::Run {
+                root: "/peer".into(),
+                files: vec![TestFileRef::new("", "test.js")],
+                promote_ms: 3000
+            })
+            .unwrap()["queued"],
+            1
+        );
+        assert_eq!(ask(Request::Stats).unwrap()["writer"]["commits"], 5);
+        assert_eq!(
+            ask(Request::Unregister {
+                root: "/other".into()
+            }),
+            Err(Refusal::NotRegistered)
+        );
+        release.send(()).unwrap();
+        assert_eq!(
+            pending.join().unwrap().unwrap()["registered"],
+            squeal_json::Value::Bool(true)
+        );
+    });
+    ask(Request::Shutdown).unwrap();
+    assert_eq!(
+        ping(&scratch, soon()).unwrap().lifecycle,
+        Lifecycle::Stopping
+    );
+    assert_eq!(ask(Request::Stats), Err(Refusal::Unavailable));
+    server.close().unwrap();
 }

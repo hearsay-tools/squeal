@@ -1,12 +1,15 @@
 //! Private, development-only clone transport. See NOTES.md for the service boundary.
 
+mod desk;
+mod message;
 mod owner;
 mod sys;
+mod transport;
 
 use crate::{VERSION, scratch::Scratch};
 use squeal_json::{Value, array};
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 use std::sync::{
     Arc,
@@ -30,7 +33,8 @@ pub struct Pong {
     pub lifecycle: Lifecycle,
 }
 
-pub trait Handler: Send + Sync + 'static {}
+pub use message::{Handler, Refusal, Reply, Request, Settings};
+use transport::{frame, read_frame};
 
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
@@ -97,40 +101,31 @@ pub fn ping(scratch: &Scratch, deadline: Instant) -> io::Result<Pong> {
     open(scratch, deadline).map(|(_, pong)| pong)
 }
 
-fn frame(value: &Value) -> Vec<u8> {
-    let text = squeal_json::to_string(value);
-    let mut frame = (text.len() as u32).to_be_bytes().to_vec();
-    frame.extend_from_slice(text.as_bytes());
-    frame
-}
-
-fn read_frame(stream: &mut UnixStream, max: usize, end: Instant) -> io::Result<Value> {
-    let mut read = |mut out: &mut [u8]| -> io::Result<()> {
-        while !out.is_empty() {
-            check(end)?;
-            match stream.read(out) {
-                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-                Ok(n) => out = &mut out[n..],
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    sys::poll(&mut [sys::interest(stream, libc::POLLIN)], Some(end))?
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        Ok(())
-    };
-    let mut header = [0; 4];
-    read(&mut header)?;
-    let len = u32::from_be_bytes(header) as usize;
-    if len == 0 || len > max {
+/// A validated server refusal is distinct from transport loss (outcome unknown).
+pub fn call(
+    scratch: &Scratch,
+    owner: &Pong,
+    request: &Request,
+    deadline: Instant,
+) -> io::Result<Reply> {
+    check(deadline)?;
+    let (tag, body) = request.encode(scratch.clone_id(), &owner.incarnation, deadline)?;
+    let data = transport::command(tag, &body)?;
+    let (mut stream, current) = open(scratch, deadline)?;
+    if current.incarnation != owner.incarnation
+        || current.version != owner.version
+        || current.clone_id != owner.clone_id
+    {
         return Err(invalid());
     }
-    let mut body = vec![0; len];
-    read(&mut body)?;
-    let result = squeal_json::parse(std::str::from_utf8(&body).map_err(|_| invalid())?)
-        .map_err(|_| invalid())?;
-    check(end)?;
-    Ok(result)
+    if current.lifecycle != Lifecycle::Ready {
+        return Ok(Err(Refusal::Unavailable));
+    }
+    transport::write(&mut stream, &data, deadline)?;
+    message::reply(
+        &current.incarnation,
+        read_frame(&mut stream, transport::MAX_REPLY, deadline)?,
+    )
 }
 
 pub struct Server<'a> {
@@ -153,39 +148,10 @@ impl<'a> Server<'a> {
         let state = Arc::new(AtomicU8::new(0));
         let (stop, wake) = UnixStream::pair()?;
         let (owner, listener) = owner::Owner::bind(scratch, lifetime)?;
-        let greetings = [0, 1, 2].map(|s| frame(&greeting(scratch.clone_id(), &incarnation, s)));
-        let phase = state.clone();
+        let desk = desk::Desk::new(state.clone(), scratch.clone_id(), &incarnation, handler);
         let thread = thread::Builder::new()
             .name("clone-desk".into())
-            .spawn(move || {
-                let _handler = handler;
-                listener.set_nonblocking(true)?;
-                loop {
-                    let mut fds = [
-                        sys::interest(&wake, libc::POLLIN),
-                        sys::interest(&listener, libc::POLLIN),
-                    ];
-                    sys::poll(&mut fds, None)?;
-                    if fds[0].revents != 0 {
-                        return Ok(());
-                    }
-                    match listener.accept() {
-                        Ok((mut stream, _)) => {
-                            if stream.set_nonblocking(true).is_ok() {
-                                let _ = stream.write_all(&greetings[phase.load(SeqCst) as usize]);
-                            }
-                        }
-                        Err(e)
-                            if matches!(
-                                e.kind(),
-                                io::ErrorKind::Interrupted
-                                    | io::ErrorKind::WouldBlock
-                                    | io::ErrorKind::ConnectionAborted
-                            ) => {}
-                        Err(e) => return Err(e),
-                    }
-                }
-            })
+            .spawn(move || desk.serve(listener, wake))
             .inspect_err(|_| {
                 let _ = owner.remove();
             })?;
@@ -205,6 +171,16 @@ impl<'a> Server<'a> {
     }
     pub fn stopping(&self) {
         self.state.store(2, SeqCst);
+    }
+    pub fn lifecycle(&self) -> Lifecycle {
+        match self.state.load(SeqCst) {
+            0 => Lifecycle::Starting,
+            1 => Lifecycle::Ready,
+            _ => Lifecycle::Stopping,
+        }
+    }
+    pub fn finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
     pub fn close(mut self) -> io::Result<()> {
         self.finish()
