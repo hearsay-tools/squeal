@@ -263,5 +263,7 @@ mod evidence;
 
 #[path = "handoff.rs"]
 mod handoff;
+#[path = "history.rs"]
+mod history;
 #[path = "movement.rs"]
 mod movement;

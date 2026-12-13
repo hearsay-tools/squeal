@@ -1,5 +1,10 @@
 //! Waiting Stop: record first, park the policy machine, take the idle turn before delivery.
 mod observation;
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "032-214: joined by trusted observer dispatch")
+)]
+pub(super) mod observer;
 #[cfg(test)]
 mod probe;
 mod report;
@@ -92,6 +97,7 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
     let retry = loop {
         let mode = mode(ctx, &owner)?;
         let next = observe(ctx, harness, step.prepare(), mode, Plan::Facts, |s| {
+            observer::check_policy(&s, step.slow_policy())?;
             decide(
                 s,
                 &mut machine,
@@ -103,7 +109,7 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
         })?;
         match next {
             Next::RecheckAbsence if handoff(ctx)?.is_some() => break 1,
-            Next::Silent | Next::RecheckAbsence => {
+            Next::Silent(_) | Next::RecheckAbsence => {
                 step.finish(ctx)?;
                 return Ok(answer(ctx, Answer::Silent));
             }
@@ -136,7 +142,14 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
                 step.finish(ctx)?;
                 #[cfg(test)]
                 probe::effect();
-                return report::take(ctx, &owner, harness, &prepare, *hold);
+                return report::take(
+                    ctx,
+                    Mode::Fresh(&owner),
+                    harness,
+                    &prepare,
+                    *hold,
+                    report::commit,
+                );
             }
         }
     };
@@ -145,7 +158,7 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
 
 enum Next {
     RecheckAbsence,
-    Silent,
+    Silent(Box<hook_read::Guard>),
     Pending(u32),
     Tree(u64),
     Request {
@@ -174,7 +187,7 @@ fn decide(
     if accepted.is_some() && *accepted != observed {
         // H already rejects a changed timestamp. A new End in the same
         // millisecond is just as terminal, even with identical idle bytes.
-        return Ok(Next::Silent);
+        return Ok(Next::Silent(Box::new(s.guard)));
     }
     if matches!(mode, Mode::History(_)) && view.handoff_ms.is_some() {
         return Ok(Next::Pending(1)); // handoff raced the precheck; acquire live evidence
@@ -192,7 +205,20 @@ fn decide(
     // Never install those changes (or a terminal decision) on a torn read.
     let mut tentative = machine.clone();
     let next = match tentative.poll(clock.now(), &view, &required) {
-        SlowAction::Silent => Next::Silent,
+        SlowAction::Silent => {
+            if !moved(&s)? {
+                return Ok(Next::Silent(Box::new(s.guard)));
+            }
+            // Live startup can publish inventory at the handoff deadline.
+            // History needs the full guard again, even for a silent burn.
+            if !matches!(mode, Mode::RecordedStop(_))
+                && machine.accepted_handoff().is_none()
+                && view.handoff_ms.is_none()
+            {
+                return Ok(Next::RecheckAbsence);
+            }
+            return Ok(Next::Pending(1));
+        }
         SlowAction::Pending(p) => Next::Pending(p.retry_ms),
         SlowAction::ReadTree { by_ms } => Next::Tree(by_ms),
         SlowAction::Request { groups, by_ms } => {
@@ -214,7 +240,9 @@ fn decide(
                     .map_err(io::Error::other)
             };
             let fallback = render()?.finish(None);
-            let news = facts.fresh.then(render).transpose()?;
+            let news = (facts.fresh || facts.recorded.is_some())
+                .then(render)
+                .transpose()?;
             if moved(&s)? {
                 return Ok(Next::Pending(1));
             }
@@ -230,15 +258,6 @@ fn decide(
         }
     };
     if moved(&s)? {
-        // Startup can publish an inventory as the original handoff window
-        // expires. No result can change a terminal no-handoff decision.
-        // Check for a raced End, but do not park just for unrelated movement.
-        if matches!(next, Next::Silent)
-            && machine.accepted_handoff().is_none()
-            && view.handoff_ms.is_none()
-        {
-            return Ok(Next::RecheckAbsence);
-        }
         return Ok(Next::Pending(1));
     }
     if accepted.is_none() && tentative.accepted_handoff().is_some() {

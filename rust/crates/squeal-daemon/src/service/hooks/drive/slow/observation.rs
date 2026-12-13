@@ -20,7 +20,7 @@ pub(super) fn observe<T>(
         at: now()?,
         end: ctx.deadline,
         command: &prepare.command,
-        endpoint: true,
+        endpoint: ctx.history.is_none(),
     };
     let value = req
         .observe_with(

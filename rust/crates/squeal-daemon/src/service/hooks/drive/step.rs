@@ -1,3 +1,4 @@
+pub(in crate::service) use super::slow::observer::*;
 use super::*;
 use crate::consumers::HandoffStamp;
 use receipts::{Pin, Poll, WaitKind};
@@ -11,6 +12,14 @@ pub(in crate::service) struct Clock {
 }
 
 impl Clock {
+    pub(super) fn observer(local: &crate::observer_time::Local) -> Self {
+        Self {
+            started: local.evidence.started_ms,
+            epoch: local.evidence.epoch_ms,
+            anchor: local.anchor,
+        }
+    }
+
     fn new(started: i64, epoch: i64, anchor: Instant) -> Result<Self> {
         let started = u64::try_from(started).map_err(|_| Refusal::Invalid)?;
         let epoch = u64::try_from(epoch).map_err(|_| Refusal::Failed)?;
@@ -91,6 +100,7 @@ struct Entry {
     clock: Clock,
     deadline: Instant,
     clean_head: Option<Option<String>>,
+    slow_policy: Option<[u8; 32]>,
 }
 
 pub(crate) struct Parked {
@@ -159,6 +169,7 @@ impl<'a> Step<'a> {
                         clock,
                         deadline,
                         clean_head: None,
+                        slow_policy: None,
                     },
                     state: None,
                     checkout: None,
@@ -211,6 +222,40 @@ impl<'a> Step<'a> {
         })
     }
 
+    pub(super) fn resume_slow(
+        ctx: &mut Live<'_>,
+        hook: &Hook,
+        seed: SlowSeed,
+        head: Option<Option<String>>,
+        accepted: Option<HandoffStamp>,
+    ) -> Result<Self> {
+        let Action::Prepare(prepare) = &hook.action else {
+            return Err(Refusal::Invalid);
+        };
+        let mut step = Self::resume_first(
+            ctx,
+            Parked {
+                entry: Entry {
+                    harness: hook.harness,
+                    prepare: prepare.clone(),
+                    clock: seed.clock,
+                    deadline: seed.deadline,
+                    slow_policy: Some(seed.policy),
+                    clean_head: None,
+                    handed: false,
+                    kept: false,
+                },
+                state: State::slow(seed.machine, accepted)?,
+            },
+        )?;
+        if let Some(head) = head {
+            step.cache_head(head)?;
+        }
+        Ok(step)
+    }
+    pub(super) fn slow_policy(&self) -> Option<[u8; 32]> {
+        self.entry.slow_policy
+    }
     pub(in crate::service) fn harness(&self) -> Harness {
         self.entry.harness
     }

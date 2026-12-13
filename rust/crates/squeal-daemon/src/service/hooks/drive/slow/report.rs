@@ -22,12 +22,29 @@ fn block(ctx: &Live<'_>, harness: Harness, text: JsString) -> Result<Reply> {
     Ok(reply)
 }
 
+pub(super) fn commit(
+    ctx: &mut Live<'_>,
+    hold: settlement::observer::Hold,
+    guard: hook_read::Guard,
+) -> Result<()> {
+    let action = Write::TakeHold {
+        holds: hold.holds,
+        handoff_ms: hold.handoff_ms,
+        revision: hold.revision,
+    };
+    if immediate(ctx, action, move |tx| guard.revalidate(tx))? != Applied::Done {
+        return Err(Refusal::Conflict);
+    }
+    Ok(())
+}
+
 pub(super) fn take(
     ctx: &mut Live<'_>,
-    owner: &Owner<'_>,
+    mode: Mode<'_>,
     harness: Harness,
     prepare: &Prepare,
     hold: Hold,
+    commit: impl FnOnce(&mut Live<'_>, settlement::observer::Hold, hook_read::Guard) -> Result<()>,
 ) -> Result<Reply> {
     let Hold {
         holds,
@@ -38,14 +55,17 @@ pub(super) fn take(
         guard,
     } = hold;
     let fallback = block(ctx, harness, fallback)?;
-    let action = Write::TakeHold {
-        holds,
-        handoff_ms: handoff,
-        revision,
-    };
-    if immediate(ctx, action, move |tx| guard.revalidate(tx))? != Applied::Done {
-        return Err(Refusal::Conflict);
-    }
+    let policy =
+        matches!(mode, Mode::RecordedStop(_)).then(|| observer::digest(guard.external().policy()));
+    commit(
+        ctx,
+        settlement::observer::Hold {
+            holds,
+            handoff_ms: handoff,
+            revision,
+        },
+        guard,
+    )?;
     // This turn is already active. Losing the optional news must not erase the
     // decided hold or acknowledge a more recent revision.
     let Some(decided) = news else {
@@ -59,13 +79,19 @@ pub(super) fn take(
         }
         Err(err) => return Err(err),
     };
-    let plan = Plan::News(hook_read::News {
+    let news = hook_read::News {
         event: context::Event::Stop,
         edited: false,
         at_revision: Some(revision as i64),
         handed: None,
-    });
-    let news = observe(ctx, harness, prepare, Mode::Fresh(owner), plan, |s| {
+    };
+    let plan = if matches!(mode, Mode::RecordedStop(_)) {
+        Plan::Both(news)
+    } else {
+        Plan::News(news)
+    };
+    let news = observe(ctx, harness, prepare, mode, plan, |s| {
+        observer::check_policy(&s, policy)?;
         s.recheck()?;
         Ok((s.delta.unwrap(), s.guard))
     });
