@@ -79,8 +79,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-128 Loss cuts | running (`16167e3d`) | D reset-only prompt and nested fast effects | Refused and lost news preserve TS effect timing |
 | 032-129 Historical waiter | running (`d35e2c2d`) | D durable Idle selection | Committed matching-key wake without a currency claim |
 | 032-130 Stop preflight | running (`8cbdc1bc`) | D trusted stop, launch and edit evidence | Conditional per-root marks and warnings without unauthorized launch |
-| 032-131 Live fixture | planned | D process test support | Real CLI, paired clones, daemon, debt and clean shutdown with private shims |
-| 032-132 Hook parity gate | planned | Rust parity workflow | Real ignored hook tests and JS shims on both Node pairings |
+| 032-131 Live fixture | running (`36f59d68`) | D process test support | Real CLI, paired clones, daemon, debt and clean shutdown with private shims |
+| 032-132 Hook parity gate | running (`96174150`) | Rust parity workflow | Real ignored hook tests and JS shims on both Node pairings |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
