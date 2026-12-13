@@ -2420,3 +2420,24 @@ ownership split for Slow, and whether it applies to Idle and short Fast.
 No weaker movement checks, DB waits, persistent service, polling writes,
 new dependencies, signing scheme or replay. State D15 evidence and gaps,
 not a verdict. 1200 words maximum. Do not modify product code.
+
+## 032-207 Observer transcript
+
+Slice. Own D `src/observer_data.rs`, its submodules and declaration in
+`src/lib.rs`, focused tests. Join 189–193 **data only**, no dispatch,
+service, CLI or protocol changes. Start with `observer_proof::Binding`.
+Expose canonical original event evidence for 192 issue, consume and 193
+challenge: clone/build, literal settings, normalized main Slow hook,
+policy, g, durable turn, all clock fields and derived expiry. Expose bounded
+progress bytes: exact 189 phase and fields, Git untried/failed/clean,
+accepted 191 stamp parts and freeze tick. Reject noncanonical or impossible
+encodings before use; bound arrays and byte allocations before copying.
+No truncation; leave room for actual frame overhead or reject. Verify
+comparison with an actual handoff stamp, never construct authority from
+bytes. Provide receiver verification order including `Evidence::resume`
+and `SlowProgress::restore` against new facts. Never accept progress or
+secrets from ordinary calls, never log settings or credentials. Prove
+changed fields, foreign time, replay boundaries, same-ms End and exact
+limits. If needed change only `Settings::params` visibility in
+`src/socket/message/settings.rs` to pub(crate) for canonical settings.
+Send the minimal API and how the actual later frame will carry it.

@@ -132,7 +132,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-189 Unbound policy state | review | H waiting Stop | Export only bounded unfinished policy progress and restore it once into the actual turn, retaining elapsed time, Git stage and spent names |
 | 032-190 Observer time | review | D private observer | Charge elapsed setup, Git and transit from trusted monotonic evidence on both target platforms, refuse uncertainty |
 | 032-191 Handoff identity | review | D consumers and settlement | Equal-ms End invalidates old handoff evidence without invalidating the first waiting entry or rotating on Trim |
-| 032-192 One-use observer issue | running (`3fbc0962`) | D scratch Main and settlement | Issue commitments with RecordWait, consume once on proven binding, no progress writes per poll or replay after commit |
+| 032-192 One-use observer issue | review | D scratch Main and settlement | Issue commitments with RecordWait, consume once on proven binding, no progress writes per poll or replay after commit |
 | 032-193 Observer admission challenge | review | D trusted observer | Only the complete original transcript from a live issuer can finish one admission to the selected service |
 | 032-194 Before without engine | review | D Before driver | Resume and peek without validating history as current on a peer and committed private calls |
 | 032-195 Idle without engine | running (`9f583d86`) | D idle driver | End, trim, wake or touch from guarded history without pretending to have an endpoint or carrying a private receipt across polls |
@@ -146,6 +146,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-204 First Stop lifecycle | planned | D lifecycle, registration and consumer resolution | Original absence, prospective decision, frozen side seed and partial-commit exclusion before binding |
 | 032-205 Historical Fast | planned | D Fast driver | Reuse policy for registered historical Stops without Git under ownership, invented currency, private wait, re-mark or launch |
 | 032-206 Observer challenge | planned | Unbound progress and lifetime | Test whether the arrival plan survives concurrent Fast and private output; bound or simplify the remaining owner loop |
+| 032-207 Observer transcript | planned | D observer binding and progress | Encode original identity, policy, monotonic evidence, handoff and bounded unfinished Slow progress once, with checked restoration after authentication |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
