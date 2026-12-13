@@ -12,9 +12,8 @@ guarded skips. No new public types, wire fields, registration or launch.
    max holds or on sequential Antigravity. This records the actual harness,
    version and registration. Check eligibility policy and exact consumer,
    harness and receipt pin, **not** a result guard. Startup can publish a
-   new inventory during this write. Currently 115 exposes the required
-   policy through 122 `History` + `Plan::Facts` only. A policy-only helper
-   would avoid that first full read. No historical current claims.
+   new inventory during this write. Use 143 `Policy::begin_slow` before
+   reading results or side stores. No historical current claims.
 2. Keep 94's machine (including requested names and deadlines) in 127
    `State::Slow`. Handoff is the stamped idle End, not mere idleness. Use
    `clean_head` once on `ReadTree`, caching even a failed probe. `Pending`

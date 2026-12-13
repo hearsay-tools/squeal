@@ -51,30 +51,26 @@ fn observe<T>(
     Ok(value)
 }
 
-fn begin(ctx: &mut Live<'_>, step: &Step<'_>) -> Result<Option<Slow>> {
+fn begin(ctx: &mut Live<'_>, step: &Step<'_>, owner: &Owner<'_>) -> Result<Option<Slow>> {
     let clock = step.clock();
     let harness = step.harness();
     let turn = pin(ctx)?.turn();
     // Only the required policy matters here. Do not wait for an engine refresh
     // (or a result) while fast Stop is waiting for our record.
-    let machine = observe(
-        ctx,
-        harness,
-        step.prepare(),
-        Mode::History(ctx.env),
-        Plan::Facts,
-        |s| {
-            let facts = s.facts.as_ref().unwrap();
-            crate::hook_view::check_policy(ctx.env.root(), s.guard.external().policy())?;
-            Ok(Slow::begin(
-                harness,
-                clock.started(),
-                turn,
-                s.policy.unwrap().slow_wait_ms,
-                &facts.required(),
-            ))
-        },
-    )?;
+    let ext = owner
+        .external(
+            now()?,
+            step.prepare().process.as_ref(),
+            ctx.presence()?,
+            ctx.deadline,
+        )
+        .map_err(unavailable)?;
+    let sides = crate::hook_registration::sides(ext.policy())?;
+    let policy = stop_facts::Policy::read(ctx.env, &ext, &sides).map_err(|_| Refusal::Failed)?;
+    crate::hook_view::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
+    let machine = policy
+        .begin_slow(harness, clock.started(), turn)
+        .map_err(|_| Refusal::Failed)?;
     if machine.is_some() {
         // Independent registration evidence, not a result or turn decision.
         // Startup can publish a new inventory while we record this entry.
@@ -95,14 +91,6 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
         step.finish(ctx)?;
         return Ok(answer(ctx, Answer::Silent));
     }
-    let mut initial = None;
-    if step.state_mut().is_none() {
-        initial = begin(ctx, &step)?;
-        if initial.is_none() {
-            step.finish(ctx)?;
-            return Ok(answer(ctx, Answer::Silent));
-        }
-    }
     let owner = Owner::bind(
         ctx.scratch,
         ctx.handle,
@@ -110,6 +98,14 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
         ctx.handle.incarnation(),
     )
     .map_err(unavailable)?;
+    let mut initial = None;
+    if step.state_mut().is_none() {
+        initial = begin(ctx, &step, &owner)?;
+        if initial.is_none() {
+            step.finish(ctx)?;
+            return Ok(answer(ctx, Answer::Silent));
+        }
+    }
     let clock = step.clock();
     let harness = step.harness();
     let prepare = step.prepare().clone();
