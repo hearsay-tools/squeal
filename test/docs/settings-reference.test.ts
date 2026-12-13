@@ -10,15 +10,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { parseReferenceFile, REFERENCE_FILES } from "../../scripts/reference-format.js";
 import * as configFile from "../../src/core/daemon/config-file.js";
 import { loadPolicy, POLICY_FILE } from "../../src/core/daemon/policy.js";
 import { loadUserConfig, userConfigPath } from "../../src/core/daemon/user-config.js";
-import {
-  compareSettings,
-  defaultFacts,
-  parseSettings,
-  type SettingEntry,
-} from "./settings-catalog.js";
+import { compareSettings, defaultFacts } from "./settings-catalog.js";
 import { discoverSettings } from "./settings-discovery.js";
 import { hostPlan, repositoryPlan } from "./settings-plans.js";
 
@@ -58,14 +54,12 @@ function fixtureEnv(): NodeJS.ProcessEnv {
   return { XDG_CONFIG_HOME: fixture(), HOME: fixture() };
 }
 
-const REPOSITORY_FILE = "reference/repository.json";
-const HOST_FILE = "reference/host.json";
+const REPOSITORY_FILE = REFERENCE_FILES.repository;
+const HOST_FILE = REFERENCE_FILES.host;
 
-/** The checked-in file, parsed; a file that does not parse fails here with its errors. */
-function entriesOf(file: string): readonly SettingEntry[] {
-  const parsed = parseSettings(readFileSync(join(import.meta.dirname, "../..", file), "utf8"));
-  if ("errors" in parsed) throw new Error(`${file} is not usable:\n${parsed.errors.join("\n")}`);
-  return parsed.entries;
+function entriesOf(file: string) {
+  const kind = file === HOST_FILE ? "host" : "repository";
+  return parseReferenceFile(kind, readFileSync(join(import.meta.dirname, "../..", file), "utf8"));
 }
 
 const cases = [

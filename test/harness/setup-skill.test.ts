@@ -110,7 +110,7 @@ describe("the setup skill", () => {
 
   it("wires every harness through squeal setup, none included", () => {
     expect(body).toContain(
-      "`squeal setup --yes --no-warmup --block none --slow none --harness <chosen>`",
+      "`squeal setup --yes --no-trust --no-warmup --block none --slow none --harness <chosen>`",
     );
     for (const harness of ["claude-code", "codex", "antigravity", "none"]) {
       expect(body).toContain(`\`--harness ${harness}\``);
@@ -265,16 +265,15 @@ describe("the setup skill", () => {
       "Codex hook trust, its own question when Codex is chosen and the plan's `codexTrust.state` is not `trusted`",
     );
     expect(ask).toContain("trust is once per user, not per repository");
-    expect(apply).toContain(
-      "`--no-trust` unless the user expressly approved Codex trust (`--yes` alone trusts)",
-    );
+    expect(apply).toContain("omit `--no-trust` only with explicit approval (`--yes` alone trusts)");
     expect(body).not.toContain("`--no-trust` when the user declines");
   });
 
   // Row 005-171: an existing config keeps its unrelated keys; the options come from the catalog.
   it("edits an existing config in place and points at the options catalog", () => {
     expect(body).not.toContain("creating or replacing it");
-    expect(body).toContain("`../squeal/references/catalog.md` for every option");
+    expect(body).toContain("`../squeal/references/catalog.md` for options");
+    expect(body).toContain("preserve holds");
   });
 
   // Row 005-163's diagnostics stay: installed help before "unsupported", config.problems.

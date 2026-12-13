@@ -86,6 +86,15 @@ describe("a reference file", () => {
     ]);
   });
 
+  it("checks command and flag spellings and refuses inherited field names", () => {
+    expect(problems("commands", [{ ...command, name: "bad.command" }]).join()).toContain(
+      "command path",
+    );
+    const flags = [{ name: "json", description: "Print JSON." }];
+    expect(problems("commands", [{ ...command, flags }]).join()).toContain("flag name");
+    expect(problems("host", [{ ...setting, constructor: true }]).join()).toContain("not a field");
+  });
+
   it("keeps every field to one trimmed, non-empty line", () => {
     expect(problems("pools", [{ ...setting, description: "One.\nTwo." }])).toEqual([
       'reference/pools.json: entry 1 ("ci.proof.ignore"): description: must be one line',
@@ -121,6 +130,7 @@ describe("a reference file", () => {
     expect(say("Uses `a | b` and `<path>` in code.")).toEqual([]);
     const where = 'reference/host.json: entry 1 ("ci.proof.ignore"): description:';
     expect(say("See [the guide](https://x).")).toEqual([`${where} no Markdown links`]);
+    expect(say("See https://x")).toEqual([`${where} no Markdown links`]);
     expect(say("Uses <b>bold</b>.")).toEqual([`${where} no HTML`]);
     expect(say("# Heading")).toEqual([`${where} no headings`]);
     expect(say("a | b")).toEqual([`${where} no tables: put \`|\` in inline code`]);
