@@ -145,7 +145,7 @@ pub(crate) fn from_read<'a>(
     if req.at_revision.is_some_and(|n| n != snapshot.revision) {
         return Err(Error::InvalidQuery);
     }
-    let scope = Scope::capture(tx, req, fresh, &snapshot)?;
+    let scope = Scope::capture(tx, req, fresh, &read)?;
     let plan = scope.plan(&snapshot);
     let entries = !plan.entries.is_empty();
     let files = plan
