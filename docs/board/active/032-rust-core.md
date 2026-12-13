@@ -193,6 +193,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-253 Registration producer attribution | review | D15 research on real 248 unknown time/load | Verify whether matching results and dev witness identify a unique producing run. Specify the smallest sound recovery and negative controls |
 | 032-254 Bind scratch hook failures to their producer | review | D context, states and focused unit tests | Show actual producer facts only while exact shared evidence agrees with verified worktree history, no false frame or earlier-pass inference |
 | 032-255 Prove real registration attribution | review | D hook_process history | Distinguish the original record from a linked worktree replacement at the host; preserve exact bytes and effects at limits |
+| 032-257 Structure synthetic daemon hook inputs | planned | D tests only | Synthetic event builders are readable and do not resemble recorded session logs. All fixture bytes and the private guard stay intact |
+| 032-258 Structure shell fixture fields | planned | H shell and C tests and hook NOTES | Named schema fields and explicit synthetic examples avoid log-shaped source lines. Prove 114 vectors and exact control inputs unchanged |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

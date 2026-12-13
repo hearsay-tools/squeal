@@ -3303,3 +3303,34 @@ Assess fixture and CI coverage, including both Node orders. Use focused
 reproductions only, no broad runs, live user stores, pushes, retries or
 bundle edits. Give base, head, evidence, unverified paths, verdict and
 smallest regression for each blocker. No launcher or speed claim.
+
+## 032-257 Structure synthetic daemon hook inputs
+
+Repair the integrated private check. Own only D `tests/hook_process.rs`
+and its modules, `tests/invocation.rs` and its modules, and
+`tests/stop_text/envelope.rs`. `pnpm run check:private origin/main` flags
+synthetic session with cwd on a single source line. Verify all hits in
+scope really are synthetic. Structure object builders one field per line
+and static test events by field (`concat!` with whole fields for byte
+strings where needed). Prefer shared typed fixtures when identical. Preserve
+exact bytes, field order, deliberate malformed and byte-limit cases. No
+obfuscation, guard, allowlist, runtime or oracle changes. Compare all changed
+event strings to the originals, document that proof. Run fmt, Clippy on
+these targets and focused inputs tests. After commit check your paths with
+`pnpm run check:private HEAD^` or equivalent base. Report any real material
+immediately. Coordinator owns the joined gate and generated golden.
+
+## 032-258 Structure shell fixture fields
+
+Repair the integrated private check. Own C `src/hook/NOTES.md`,
+`src/hook/provider/slow/tests.rs`, `tests/hook.rs`, `tests/hook/desk/before.rs`;
+H `src/shell/input.rs` and `tests/shell/`. Inspect `pnpm run check:private
+origin/main` on those paths. Verify all examples synthetic. Format CLI
+examples and test event builders by field, not single-line session records.
+Preserve exact input bytes, order, malformed inputs and limits. For the
+Codex transcript schema key use the field identifier `stringify!(transcript_path)`
+with the purpose explicit, not disguised text or any input behavior change.
+No change to the guard, allowlist, fixtures outside these paths or TS. Prove
+114 shell vectors and controls, run focused C tests, fmt and Clippy. After
+commit check `pnpm run check:private HEAD^` or equivalent base. Report any
+real material immediately. Coordinator owns the generated golden exception.
