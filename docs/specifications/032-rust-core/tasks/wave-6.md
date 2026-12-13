@@ -525,3 +525,18 @@ quiet, retry and timeouts. Distinguish workload from an implementation
 break. Use a small focused disposable reproduction or deterministic
 schedule, not a local load test. Give a minimal regression and responsible
 owner if broken. No product edits or verdict on the whole candidate.
+
+### 032-74 repair 1: unrelated project growth loses admission
+
+Use /worker. In the 71 smoke, `app` growth coincided with no progress
+on `left` and `right`. The 60/68 investigation reproduced lost admission
+before expiry: C denied, peer `app` grows, C syncs at retry and no longer
+asks, A and B retake both slots. Keep all validated observations, but do
+not revoke a selection, readiness or admission over growth solely for an
+unrelated project. Include growth before and during config changes, malformed
+snapshots and mixed relevant and irrelevant growth. Prove a tiny real
+engine schedule still asks on retry and takes the next slot, plus relevant
+fencing and a later config using the stored growth. Keep FIFO and expiry.
+Own engine `keying/observed.rs` only `Keying::merge_shared`, assembly
+`learn.rs` only `WorktreeEngine::merge_shared`, peer tests and assembly notes.
+63 owns the rest of observed and learn. No scheduler or daemon edits.
