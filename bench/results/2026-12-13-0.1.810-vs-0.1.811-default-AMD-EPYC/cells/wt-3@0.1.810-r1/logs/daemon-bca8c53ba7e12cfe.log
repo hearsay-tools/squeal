@@ -1,0 +1,28 @@
+2026-12-13T12:24:24.623Z [132661] squeal daemon: serving /home/user/results/cells/wt-3@0.1.810-r1/work/wt1 on /home/user/results/cells/wt-3@0.1.810-r1/work/run/squeal-bca8c53ba7e12cfe.sock
+2026-12-13T12:25:23.762Z [132661] squeal daemon: code store: last minute: 43 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T12:25:28.793Z [132661] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 234 to 155 MiB in a 25 ms pause
+2026-12-13T12:25:28.793Z [132661] squeal daemon: idle: gave back the page cache of 2 SQLite connections
+2026-12-13T12:25:37.048Z [132661] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-13T12:25:50.045Z [132661] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-13T12:26:23.730Z [132661] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-12-13T12:26:23.763Z [132661] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T12:26:24.259Z [132661] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T12:26:33.205Z [132661] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T12:26:47.223Z [132661] squeal daemon: busy, heap in use 49 MiB over twice the last live size of 23 MiB: a last-resort GC took private memory from 176 to 130 MiB in a 78 ms pause; 26 MiB of heap in use after it
+2026-12-13T12:26:47.501Z [132661] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T12:27:04.494Z [132661] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-13T12:27:23.731Z [132661] squeal daemon: hook writes: 20 taken, queue wait p95 5 ms max 19 ms
+2026-12-13T12:27:23.770Z [132661] squeal daemon: code store: last minute: 127 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T12:27:23.913Z [132661] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T12:27:37.301Z [132661] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-13T12:27:43.803Z [132661] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T12:27:57.802Z [132661] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T12:28:23.027Z [132661] squeal daemon: promotion: 0 test files for 298 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-13T12:28:23.730Z [132661] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-12-13T12:28:23.771Z [132661] squeal daemon: code store: last minute: 106 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T12:29:00.997Z [132661] squeal daemon: busy, heap in use 58 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 197 to 140 MiB in a 56 ms pause; 29 MiB of heap in use after it
+2026-12-13T12:29:23.771Z [132661] squeal daemon: code store: last minute: 26 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T12:29:31.800Z [132661] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-13T12:29:31.808Z [132661] squeal daemon: code store: last minute: 8 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T12:29:31.920Z [132661] squeal daemon: hook writes: 2 taken, queue wait p95 1 ms max 1 ms
+2026-12-13T12:29:31.927Z [132661] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
