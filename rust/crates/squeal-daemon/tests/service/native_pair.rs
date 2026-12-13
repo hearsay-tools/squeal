@@ -249,3 +249,6 @@ fn a_second_prepare_or_foreign_verdict_cannot_pay_the_private_offer() {
         assert!(unpaid(&scratch, &root, &g));
     }
 }
+
+#[path = "native_pair/fast.rs"]
+mod fast;

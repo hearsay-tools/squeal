@@ -1,4 +1,5 @@
 //! One inherited event. There is deliberately no Service, engine, or listener.
+mod step;
 use super::{
     hooks::{Call, Continuation, now},
     preflight::{self, Child, Launch},
@@ -11,14 +12,19 @@ use crate::{
     scratch::Scratch,
     socket::{
         Refusal, Request, Settings,
-        native::{self, Operation, Route},
+        native::{self, Operation, Prior, Route},
     },
     waiter_lock,
 };
-use rustix::fs::{Access as Mode, access};
 use squeal_hooks::{Action, Event, Hook, Reply, ReportId};
-use std::{ffi::OsStr, ops::ControlFlow, path::Path, time::Instant};
+use std::{
+    ops::ControlFlow::{self, Break, Continue},
+    thread,
+    time::{Duration, Instant},
+};
+pub(crate) use step::Packet;
 
+pub(crate) type Output = (Vec<u8>, Option<Offer>);
 type Result<T> = std::result::Result<T, Refusal>;
 
 /// The trusted preflight can finish a zero-Main start without opening writers
@@ -37,7 +43,26 @@ pub(crate) fn dispatch(
     token: &str,
     request: &Request,
     by: Instant,
-) -> Result<(Vec<u8>, Option<Offer>)> {
+) -> Result<Output> {
+    if let Request::Native {
+        op:
+            Operation::Admit {
+                engine: None,
+                prior: prior @ Prior::Expected(_),
+            },
+        hook: Hook {
+            action: Action::Prepare(p),
+            ..
+        },
+        ..
+    } = request
+        && matches!(
+            p.event,
+            Event::Stop { guarded: false, .. } | Event::SubagentStop { .. }
+        )
+    {
+        return Packet::new(scratch, token, request)?.fast(prior, by);
+    }
     prepare(
         scratch,
         token,
@@ -48,13 +73,54 @@ pub(crate) fn dispatch(
             Operation::Admit {
                 engine: None,
                 prior,
-            } => Ok(native::Reply::Hook {
-                route: Route::Private,
-                reply: ctx.admit_native(hook, prior)?,
-            }),
+            } => Ok(private_reply(ctx.admit_native(hook, prior)?)),
             _ => ctx.native_prelude(hook, op, launch),
         },
     )
+}
+
+fn private_reply(reply: Reply) -> native::Reply {
+    native::Reply::Hook {
+        route: Route::Private,
+        reply,
+    }
+}
+
+impl Packet<'_> {
+    // Each step is its own private entry. Never serialize the whole loop:
+    // Slow must be able to record its wait during Fast's 500 ms window.
+    fn fast(&self, prior: &Prior, mut by: Instant) -> Result<Output> {
+        let mut outcome = self.step(self.open(by)?, by, |ctx| {
+            Ok(ctx
+                .historical_fast(self.hook, prior)?
+                .map_break(private_reply))
+        })?;
+        loop {
+            let (pause, deadline) = match outcome {
+                Break(output) => return Ok(output),
+                Continue(paused) => paused,
+            };
+            // step drained the writers and released lifetime. Charge setup,
+            // sleep and Git to the original (possibly tighter) Fast clock.
+            by = deadline;
+            if let Some(ms) = pause.delay_ms() {
+                thread::sleep(
+                    Duration::from_millis(ms.into())
+                        .min(by.saturating_duration_since(Instant::now())),
+                );
+            }
+            registry::check(by)?;
+            let resume = pause.outside()?;
+            outcome = self.step(self.open(by)?, by, |ctx| {
+                Ok(resume.reenter(ctx, self.hook)?.map_break(private_reply))
+            })?;
+        }
+    }
+
+    fn open(&self, by: Instant) -> Result<Private<Continuation>> {
+        registry::check(by)?;
+        Private::open(self.scratch, &self.settings.root, by).map_err(|_| Refusal::Unavailable)
+    }
 }
 
 fn acquire(
@@ -84,36 +150,11 @@ pub(crate) fn prepare<T>(
     by: Instant,
     before: impl FnOnce(&Scratch, &Settings, &Hook, &Operation, Instant) -> Result<Access<T>>,
     drive: impl FnOnce(&mut Call<'_>, &Hook, &Operation, T) -> Result<native::Reply>,
-) -> Result<(Vec<u8>, Option<Offer>)> {
-    let Request::Native { settings, op, hook } = request else {
-        return Err(Refusal::Invalid);
-    };
-    if op.engine().is_some() || matches!(op, Operation::PrivateVerdict | Operation::Control { .. })
-    {
-        return Err(Refusal::Invalid);
-    }
-    // 149 checked the shape and canonical scratch root. Reject inputs that
-    // cannot bind locally *before* even an unsuccessful open can invalidate
-    // another child's suspension. with_call checks again under lifetime.
-    if hook.session.as_str().is_none()
-        || hook.agent.as_str().is_none()
-        || !settings.env.contains_key(OsStr::new("PATH"))
-        || settings
-            .env
-            .get(OsStr::new("HOME"))
-            .is_some_and(|p| !Path::new(p).is_absolute())
-        || !settings.bundle.is_file()
-        || access(&settings.bundle, Mode::READ_OK).is_err()
-        || [&settings.git, &settings.node]
-            .iter()
-            .any(|p| !p.is_file() || access(*p, Mode::EXEC_OK).is_err())
-    {
-        return Err(Refusal::Invalid);
-    }
+) -> Result<Output> {
+    let packet = Packet::new(scratch, token, request)?;
+    let (settings, hook, op) = (packet.settings, packet.hook, packet.op);
     registry::check(by)?;
-    let encode =
-        |reply| native::encode_reply(token, request, Ok(reply)).map_err(|_| Refusal::Invalid);
-    let (decision, mut owner) = match before(scratch, settings, hook, op, by)? {
+    let (decision, owner) = match before(scratch, settings, hook, op, by)? {
         ControlFlow::Break(eligible) => {
             // Only 184 can prove zero Main under its own checked lifetime.
             // Do not sample it again here after releasing that lifetime.
@@ -123,7 +164,7 @@ pub(crate) fn prepare<T>(
                 return Err(Refusal::Conflict);
             }
             return Ok((
-                encode(native::Reply::Prelude {
+                packet.encode(native::Reply::Prelude {
                     eligible,
                     stamp: None,
                 })?,
@@ -132,52 +173,11 @@ pub(crate) fn prepare<T>(
         }
         ControlFlow::Continue(ready) => ready,
     };
-    let (source, end) = owner.scope();
-    if source.clone_id() != scratch.clone_id() || end != by {
-        owner.close().map_err(|_| Refusal::Unavailable)?;
-        return Err(Refusal::Conflict);
-    }
-    let result = owner.with_call(settings, hook, None, |ctx| {
-        let reply = drive(ctx, hook, op, decision)?;
-        let held = match &reply {
-            native::Reply::Hook {
-                reply:
-                    Reply::Answer {
-                        report: Some(id),
-                        generation,
-                        ..
-                    },
-                ..
-            } => {
-                let (consumer, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-                if generation.as_ref() != Some(consumer.generation()) {
-                    return Err(Refusal::Conflict);
-                }
-                Some((consumer.clone(), pin.clone(), id.clone()))
-            }
-            _ => None,
-        };
-        // 149 checks answer family, target, kept/renewal and the ban on Pending.
-        Ok((encode(reply)?, held))
-    });
-    match result {
-        Ok((frame, Some((consumer, pin, report)))) => {
-            let book = owner
-                .suspend(pin, report.clone())
-                .map_err(|_| Refusal::Unavailable)?;
-            Ok((
-                frame,
-                Some(Offer {
-                    book,
-                    consumer,
-                    report,
-                }),
-            ))
-        }
-        other => {
-            owner.close().map_err(|_| Refusal::Unavailable)?;
-            other.map(|(frame, _)| (frame, None))
-        }
+    match packet.step::<std::convert::Infallible>(owner, by, |ctx| {
+        drive(ctx, hook, op, decision).map(Break)
+    })? {
+        Break(output) => Ok(output),
+        Continue((never, _)) => match never {},
     }
 }
 

@@ -2,7 +2,6 @@
 mod absent;
 mod child;
 mod decide;
-#[allow(dead_code)] // 032-205: remove when native admission joins the historical driver.
 mod history;
 mod observe;
 mod output;
