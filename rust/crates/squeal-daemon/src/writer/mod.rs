@@ -1,0 +1,214 @@
+//! Bounded, clone-local scratch writers. Rust jobs only, never a socket API.
+mod database;
+mod queue;
+mod transaction;
+
+pub use database::snapshot;
+pub use queue::{CAPACITY, Stats};
+
+use crate::scratch::Scratch;
+use database::Database;
+use queue::{Entry, Queue};
+use rusqlite::Transaction;
+use squeal_store::StoreKind;
+use std::sync::{Arc, mpsc};
+use std::{fmt, io, thread, time::Instant};
+use transaction::Worker;
+
+/// Selection among worktree heads only. Equal priorities keep arrival order.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Priority {
+    Edit,
+    Ledger,
+    Reconcile,
+    Prune,
+}
+
+type Apply<T> = dyn Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send;
+
+/// Capture immutable owned inputs. No transaction control, waits, schema or
+/// connection changes, external effects or acknowledgements inside `apply`.
+pub struct Job<T> {
+    root: Arc<str>,
+    priority: Priority,
+    apply: Box<Apply<T>>,
+}
+
+impl<T> Job<T> {
+    pub fn new(
+        root: impl Into<Arc<str>>,
+        priority: Priority,
+        apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Self {
+        Self {
+            root: root.into(),
+            priority,
+            apply: Box::new(apply),
+        }
+    }
+}
+
+impl<T> fmt::Debug for Job<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Job")
+            .field("root", &self.root)
+            .field("priority", &self.priority)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug)]
+pub enum Completion<T> {
+    Committed(T),
+    /// Nothing applied. Caller owns retry policy, including whether to retry.
+    RolledBack {
+        job: Job<T>,
+        error: io::Error,
+    },
+    /// Never replay. Fence the worktree and restore from durable evidence.
+    Ambiguous(io::Error),
+}
+
+#[derive(Debug)]
+pub enum Rejected<T> {
+    Full(T),
+    Closed(T),
+}
+
+/// A one-shot reply. Dropping it does not cancel the accepted write.
+#[must_use]
+#[derive(Debug)]
+pub struct Ticket<T>(mpsc::Receiver<Completion<T>>);
+
+impl<T> Ticket<T> {
+    /// Stop polling after the first `Some`.
+    pub fn poll(&mut self) -> Option<Completion<T>> {
+        match self.0.try_recv() {
+            Ok(value) => Some(value),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Some(Completion::Ambiguous(io::Error::other("writer reply lost")))
+            }
+        }
+    }
+}
+
+/// Cloneable submission handle. Only `Writers` owns shutdown.
+#[derive(Clone)]
+pub struct Writer(Arc<Queue>);
+
+impl Writer {
+    pub fn submit<T: Send + 'static>(&self, job: Job<T>) -> Result<Ticket<T>, Rejected<Job<T>>> {
+        self.0.enqueue(job, |job| {
+            let (send, receive) = mpsc::sync_channel(1);
+            let entry = Entry {
+                root: job.root.clone(),
+                priority: job.priority,
+                queued: Instant::now(),
+                run: Box::new(move |worker| {
+                    let reply = worker.execute(job);
+                    // A retired caller may have dropped the ticket. Still commit once.
+                    let _ = send.send(reply);
+                }),
+            };
+            (entry, Ticket(receive))
+        })
+    }
+
+    /// Stop the old producer first. Completion proves every earlier job for
+    /// this worktree finished, not that any particular job committed.
+    pub fn fence(&self, root: &str) -> Result<Ticket<()>, Rejected<()>> {
+        self.0.enqueue((), |_| {
+            let (send, receive) = mpsc::sync_channel(1);
+            let entry = Entry {
+                root: root.into(),
+                priority: Priority::Edit,
+                queued: Instant::now(),
+                run: Box::new(move |worker| {
+                    worker.queue.fenced();
+                    let _ = send.send(Completion::Committed(()));
+                }),
+            };
+            (entry, Ticket(receive))
+        })
+    }
+
+    pub fn stats(&self) -> Stats {
+        self.0.stats()
+    }
+}
+
+struct Owner {
+    kind: StoreKind,
+    writer: Writer,
+    thread: thread::JoinHandle<io::Result<()>>,
+}
+
+/// Open under the clone lifetime guard. Drain and join before releasing it.
+pub struct Writers(Vec<Owner>);
+
+impl Writers {
+    pub fn open(scratch: &Scratch) -> io::Result<Self> {
+        let mut owners = Self(Vec::new());
+        for kind in StoreKind::ALL {
+            let store = Database::new(scratch, kind)?;
+            let db = store
+                .writer(true)
+                .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", kind.file_name())))?;
+            let writer = Writer(Arc::default());
+            let queue = writer.0.clone();
+            let thread = thread::Builder::new()
+                .name(format!("writer-{}", kind.file_name()))
+                .spawn(move || {
+                    queue.run(Worker {
+                        store,
+                        db: Some(db),
+                        queue: &queue,
+                    })
+                })?;
+            owners.0.push(Owner {
+                kind,
+                writer,
+                thread,
+            });
+        }
+        Ok(owners)
+    }
+
+    pub fn writer(&self, kind: StoreKind) -> Writer {
+        self.0
+            .iter()
+            .find(|o| o.kind == kind)
+            .expect("all stores open")
+            .writer
+            .clone()
+    }
+
+    pub fn close(mut self) -> io::Result<()> {
+        self.drain()
+    }
+
+    fn drain(&mut self) -> io::Result<()> {
+        for owner in &self.0 {
+            owner.writer.0.close();
+        }
+        let mut result = Ok(());
+        for owner in self.0.drain(..) {
+            let joined = owner
+                .thread
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("writer thread panicked")));
+            result = result.and(joined);
+        }
+        result
+    }
+}
+
+impl Drop for Writers {
+    fn drop(&mut self) {
+        // Startup failure and unwinding must not detach earlier writers.
+        if let Err(error) = self.drain() {
+            eprintln!("scratch writer shutdown: {error}");
+        }
+    }
+}
