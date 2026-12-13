@@ -71,6 +71,9 @@ impl Scratch {
             b=$(git hash-object -w blocked.test.mjs)
             printf '100644 %s 2\tother\n100644 %s 3\tother\n' "$a" "$b" | git update-index --index-info"#);
     }
+    pub fn resolve(&self) {
+        self.git("git update-index --force-remove -- other");
+    }
     pub fn block(&self) -> WorktreeEngine {
         let node = PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap());
         let env = WorktreeEnv::new(

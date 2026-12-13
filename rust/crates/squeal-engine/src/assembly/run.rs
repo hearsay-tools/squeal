@@ -7,7 +7,19 @@ use crate::{
 use squeal_scheduler::{Allocation, End as Finish, Kind, Report, Tier};
 use squeal_wire::{Cancel, ClientError, Event, runner::Pending};
 
+/// Dispatch facts for the writer (032-64). `batch.run.run_id` is the id sent
+/// to the host. `batch.files` has one `file` per original selection, in order,
+/// even after relisting, cancellation or loss. Never substitute live inventory.
+pub struct PendingRun<'a> {
+    pub batch: &'a ResultBatch,
+    /// Epoch milliseconds at launch, not the monotonic tier clock or `batch.at`.
+    pub started_at: i64,
+    /// Private host scratch, cleaned up on result acknowledgement.
+    pub log_dir: &'a Path,
+}
+
 pub(super) struct Flight {
+    pub started_at: Option<i64>,
     pub tier: Tier,
     pub logs: logs::RunLogs,
     sequence: u64,
@@ -81,6 +93,18 @@ impl Flight {
     }
 }
 impl WorktreeEngine {
+    /// Available exactly during `Write::Results`. Copy with that token outside
+    /// the transaction. Retry unchanged on rollback. Commit before exact ack.
+    pub fn pending_run(&self) -> Option<PendingRun<'_>> {
+        let batch = self.outcomes.pending()?;
+        let flight = self.flight.as_ref()?;
+        Some(PendingRun {
+            batch,
+            started_at: flight.started_at?,
+            log_dir: &flight.logs.path,
+        })
+    }
+
     pub fn cancel(&mut self) -> io::Result<()> {
         if let Some(f) = &mut self.flight
             && f.active()
@@ -158,6 +182,7 @@ impl WorktreeEngine {
         self.flight = Some(Flight {
             tier,
             logs,
+            started_at: None,
             sequence: seq,
             part,
             call: None,

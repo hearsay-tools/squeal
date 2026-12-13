@@ -162,7 +162,15 @@ impl WorktreeEngine {
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
             State::Ready if self.flight.is_some() => self.complete(at)?,
-            State::Ready | State::Quiet => return self.schedule(wake, grant),
+            State::Ready | State::Quiet => {
+                // No existing flight reaches admission. Stamp this turn's launch
+                // even if sending the call failed after registering the run.
+                let next = self.schedule(wake, grant);
+                if let Some(f) = &mut self.flight {
+                    f.started_at = Some(at);
+                }
+                return next;
+            }
         }
         Ok(now)
     }
