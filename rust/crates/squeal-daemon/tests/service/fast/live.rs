@@ -185,6 +185,9 @@ fn concurrent_record_keeps_its_idle_turn_through_silent_fast_handoff() {
         .unwrap();
 }
 
+#[path = "recorded.rs"]
+mod recorded;
+
 #[path = "delivery.rs"]
 mod delivery;
 
