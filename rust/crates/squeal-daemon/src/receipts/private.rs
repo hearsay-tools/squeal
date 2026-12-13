@@ -181,12 +181,16 @@ impl<P> Suspended<P> {
         if *report != self.report {
             return Err(PrivateError::Stale);
         }
-        if !accepted {
-            return Ok(None);
-        }
         let _guard = self.witness.resume()?;
         let mut book = self.book;
-        let writers = open_writers(&self.scratch, Path::new(&book.route.root), by)?;
+        let root = Path::new(&book.route.root);
+        if !accepted {
+            absent(&self.scratch, root, by)?;
+            return book
+                .verdict(&self.pin, &self.report, false, at, by)
+                .map_err(PrivateError::Settlement);
+        }
+        let writers = open_writers(&self.scratch, root, by)?;
         book.writers = StoreKind::ALL.map(|kind| writers.writer(kind));
         let result = book
             .verdict(&self.pin, &self.report, true, at, by)
@@ -210,7 +214,12 @@ fn healthy<P>(owner: &Owner, book: &Authority<Held, P>) -> Result<()> {
     if owner.closed()
         || book.writers.iter().any(|w| {
             let s = w.stats();
-            !s.closed || s.active || s.depth != 0 || s.ambiguous != 0 || s.failures != 0
+            !s.closed
+                || s.active
+                || s.depth != 0
+                || s.ambiguous != 0
+                || s.failures != 0
+                || s.maintenance_errors != 0
         })
     {
         return Err(PrivateError::Drain);

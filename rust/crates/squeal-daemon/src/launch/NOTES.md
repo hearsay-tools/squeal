@@ -116,3 +116,33 @@ inside the Ready probe, immediate claim acquisition on return, lifetime
 exclusion and a fresh Ready reply from the same server before cleanup.
 Linux x64 with the allocator feature and eight threads: 12 passed, 1 ignored;
 with the user scope enabled: 13 passed. No macOS or ARM run locally.
+
+## Private terminal witness (032-142)
+
+`ServerGuard::acquire`, `ServerGuard::inherit` and `ensure` (before even
+launch preflight) invalidate the clone's suspended receipt under lifetime.
+Both feature sets participate. Only a **successful** grant of authority
+counts. A busy probe is not a grant. Never bypass these entry points with a
+raw file, even for an offline writer. The socket owner reasserts the guard's
+existing lock, not a new lifetime. Never fork in the private event process.
+
+The allocator-enabled [private book](../receipts/NOTES.md) creates
+`squeal-<clone>.suspended` exclusively beside the validated socket after
+writer shutdown. Signature, owner, 0600 mode, regular file and one link
+identify a disposable witness. Its contents contain no session data or
+secret and are **not** a capability. Only the original process retains the
+open inode. Removing the name invalidates the offer even if another holder
+immediately creates an identical file: the retained inode cannot be reused.
+Resume takes lifetime once without waiting, compares and removes the exact
+witness before opening writers. Cleanup on abandonment tries the same removal
+without granting authority. Neither case may unlink a successor's witness.
+A crash leaves at most one witness per clone for the next holder to invalidate.
+Death during creation can leave a partial file: like an unsafe socket, refuse
+it, inspect the orphan and discard the fixture. Never repair on open.
+
+Use a new disposable clone and the **same build** throughout. The scratch
+identity must exclude builds predating invalidation before integration.
+Version strings, matching receipt bytes and a free lock cannot establish
+that an older binary did not intervene. Assumes the same trusted private
+filesystem and no out-of-band mutations as [58](../scratch/NOTES.md), not
+protection against same-uid tampering or lock users ignoring this protocol.

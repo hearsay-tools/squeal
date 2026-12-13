@@ -88,8 +88,16 @@ mod suspension {
                 .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
                 .open(&path)?;
             let stat = file.metadata()?;
-            check(stat.mode() & 0o7777 == 0o600 && stat.nlink() == 1)?;
-            file.write_all(signature(scratch).as_bytes())?;
+            let written = check(stat.mode() & 0o7777 == 0o600 && stat.nlink() == 1)
+                .and_then(|_| file.write_all(signature(scratch).as_bytes()));
+            if let Err(error) = written {
+                // Only this creator may remove an incomplete witness.
+                let current = path.symlink_metadata()?;
+                if current.nlink() == 1 && same(&stat, &current) {
+                    fs::remove_file(path)?;
+                }
+                return Err(error);
+            }
             Ok(Witness {
                 scratch: scratch.clone(),
                 file: Some(file),

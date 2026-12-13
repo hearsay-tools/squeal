@@ -90,3 +90,49 @@ nonblocking destructors. No tickets, transactions or external waits in them.
 - `tests/receipts*` exercise the primitive with barriers and disposable
   scratch `meta` probes. No live stores. Not proof of actual socket lanes,
   delivery SQL or launcher behavior. Process integration still required.
+
+## One private terminal offer (032-142, `daemon-allocator`)
+
+Experiment only. No listener, client, ensure, new command or service route.
+Use one process, one trusted pair and one request. Keep the original absolute
+operation deadline (native exchange at most 2 s) and report deadline. Never
+wait for output, spawn, sleep or run Git while holding a `Private`.
+
+1. `Private::<P>::open(&scratch, root, by)` requires a literal validated root,
+   missing or refused endpoint, exclusive lifetime, repeated absence and an
+   existing Main store before opening writers. `route()` is private, not an
+   engine registration. `guard()` borrows the actual guard for presence;
+   `owner()` uses `context::forget` and the same writers as `book()`
+   (`&Authority<settlement::Held, P>`). Restore verified pins under lifecycle
+   exclusion, reserve before projection and use `offer` as in 103. Do not
+   issue a poll or hand a token to a successor. For immediate work alone,
+   `close()` joins and checks the writers. Never continue after ambiguity.
+2. Before returning a terminal report for output, call `suspend(pin, id)`.
+   Consuming the private owner ends all borrows. Join all three FIFOs, check
+   shutdown, refuse a closed owner, failed jobs, missing or additional slots,
+   any wait, writing or a mismatched pin/report. Retain the same owned book
+   with closed queues, prior effects, deadlines and [inode witness](../launch/NOTES.md).
+   Only `Suspended<P>` crosses the output wait. Drop on EOF, cancellation or
+   loss. No operation on it can submit while lifetime is released.
+3. On the exact same pair only, validate the original requesting identity and
+   vote, then `suspended.verdict(&id, accepted, at, by, depart)`. No retries.
+   Both votes consume authority once under nonblocking lifetime reacquisition.
+   Recheck absence and root. Only a positive vote reopens writers and attaches
+   them to the original book. Check `Option<Settled>` and **both** side results.
+   Only a committed `end_child` calls `depart(&owner, &book, &settled.pin, by)`
+   before releasing lifetime. Return `Result<(), socket::Refusal>`; use the
+   exact guarded child leave identity and lifecycle fence there, never a new
+   lookup or another end after return. A callback error follows Main commit.
+   `PrivateError` is terminal, not proof nothing committed. Same settlement
+   ordering, prior checks and partial-commit limits as 103. No lock over SQL
+   other than lifetime. No hard deadline for filesystem stalls or shutdown.
+
+TS direct mode can keep its SQLite hold through output. Here even a short
+**unrelated** private or launch acquisition invalidates a spoken report, so
+successful output may repeat and nested effects may not commit. This trades
+that loss for launch progress without letting an old decision write on a new
+owner. Not a D15 waiver. `tests/suspension*` checks real scratch held debt,
+not adapter parity: a linked root launches and shuts down `squeal-dev` while
+a separate process is blocked on stderr; after release the in-time positive
+vote fails and the debt remains. Killing the blocked process leaves no writer
+or lifetime lock. The next inherited guard removes its orphan witness.

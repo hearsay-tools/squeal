@@ -105,6 +105,12 @@ fn missing_negative_wrong_or_expired_vote_leaves_debt_and_no_witness() {
             .is_none()
     );
     assert!(!path.exists());
+    let (b, stale) = f.suspend(&c);
+    drop(ServerGuard::acquire(&f.scratch).unwrap());
+    assert!(
+        b.verdict(&stale, false, 3, end(), |_, _, _, _| unreachable!())
+            .is_err()
+    );
     let (b, _) = f.suspend(&c);
     assert!(matches!(
         b.verdict(&id, true, 3, end(), |_, _, _, _| unreachable!()),
