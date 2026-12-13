@@ -6,6 +6,7 @@ mod departure;
 mod epoch;
 mod evidence;
 mod handoff;
+mod idle;
 mod leaving;
 mod lifecycle;
 mod slots;

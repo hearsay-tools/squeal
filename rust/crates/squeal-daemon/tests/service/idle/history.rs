@@ -295,3 +295,6 @@ fn private_delay_then_lost_rejected_and_accepted_wake_use_distinct_owners() {
 
 #[path = "races.rs"]
 mod races;
+
+#[path = "selection.rs"]
+mod selection;
