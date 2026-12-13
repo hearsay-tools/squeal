@@ -2,11 +2,12 @@
 //! shared. Registration, failure and retry lookups have different keys.
 use super::{Budget, changes::Registration, rows::js};
 use rusqlite::{Error, Result, Row, Transaction, params};
+use squeal_engine::outcomes::{Check, Provenance};
 use squeal_hooks::news::{
     BeforeEdits, Closure, Frame, Origin, RecentResult, SourceLocation, TestFileFrame,
 };
 use squeal_json::{JsString, Value, parse};
-use squeal_states::model::CheckId;
+use squeal_states::model::{CheckId, Kind, TestFileRef};
 use squeal_text::js;
 
 fn json(r: &Row<'_>, i: usize) -> Result<Value> {
@@ -122,9 +123,11 @@ pub(super) fn closure(
     check: &CheckId,
     b: &mut Budget,
 ) -> Result<Option<Closure>> {
-    let mut q=tx.prepare("SELECT t.closure_paths,t.updated_by,k.key FROM test_files t
+    let mut q = tx.prepare(
+        "SELECT t.closure_paths,t.updated_by,k.key FROM test_files t
         LEFT JOIN test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
-        WHERE t.project=? AND t.path=?")?;
+        WHERE t.project=? AND t.path=?",
+    )?;
     let mut rows = q.query(params![check.project, check.test_path])?;
     let Some(r) = rows.next()? else {
         return Ok(None);
@@ -176,15 +179,41 @@ pub(super) fn recent(tx: &Transaction<'_>, id: i64, b: &mut Budget) -> Result<Ve
     Ok(results)
 }
 
+pub(super) fn witnessed_frame(
+    tx: &Transaction<'_>,
+    id: i64,
+    file: &TestFileRef,
+    check: &Check,
+    key: &str,
+    producer: &Provenance,
+    b: &mut Budget,
+) -> Result<Option<Frame>> {
+    let (kind, full_name) = match check {
+        Check::File => (Kind::File, None),
+        Check::Test(n) => (
+            Kind::Test,
+            Some(n.as_str().ok_or(Error::InvalidQuery)?.into()),
+        ),
+    };
+    let check = CheckId {
+        kind,
+        full_name,
+        project: file.project.clone(),
+        test_path: file.path.clone(),
+    };
+    frame(tx, id, &check, key, Some(producer), b)
+}
+
 pub(super) fn frame(
     tx: &Transaction<'_>,
     id: i64,
     check: &CheckId,
     key: &str,
+    producer: Option<&Provenance>,
     b: &mut Budget,
 ) -> Result<Option<Frame>> {
     let mut q = tx.prepare(
-        "SELECT f.errors FROM results r JOIN failure_texts f ON f.id=r.failure_id
+        "SELECT f.errors,r.worktree_id,r.run_id FROM results r JOIN failure_texts f ON f.id=r.failure_id
         WHERE r.check_id=? AND r.key=? AND r.outcome='fail'",
     )?;
     let mut rows = q.query(params![id, key])?;
@@ -192,6 +221,11 @@ pub(super) fn frame(
         return Ok(None);
     };
     b.row(r)?;
+    if let Some(run) = producer
+        && (r.get_ref(1)?.as_str()? != run.worktree || r.get_ref(2)?.as_str()? != run.run_id)
+    {
+        return Ok(None);
+    }
     let errors = json(r, 0)?;
     let Some(frame) =
         squeal_states::test_file_frame(check, errors.as_array().ok_or(Error::InvalidQuery)?)

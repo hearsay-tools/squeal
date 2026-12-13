@@ -165,3 +165,36 @@ fn inherited_baseline_reads_registration_key_closure_frame_and_history() {
     });
     writers.close().unwrap();
 }
+
+#[test]
+fn overflow_and_missing_identity_never_retire_a_failure() {
+    let (_tmp, scratch, _guard) = fixture();
+    let w = Writers::open(&scratch).unwrap();
+    write(&w, |tx| {
+        pass(tx, 1)?;
+        tx.execute("UPDATE known_states SET outcome='fail',fingerprint='F'", [])?;
+        let c = register(tx, "s")?;
+        tx.execute("DELETE FROM known_states", [])?;
+        tx.execute_batch(
+            "WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<2048)
+            INSERT INTO test_file_keys SELECT 'root','p',cast(i AS TEXT),NULL,1,NULL FROM n;",
+        )?;
+        assert!(test_news::read(tx, &c, 2, None).is_err());
+        tx.execute("DELETE FROM test_file_keys WHERE path='2048'", [])?;
+        assert!(test_news::read(tx, &c, 2, None).is_ok());
+        tx.execute(
+            "INSERT INTO meta VALUES('retries',printf('%*s',8388609,'[]'))",
+            [],
+        )?;
+        assert!(test_news::read(tx, &c, 2, None).is_err());
+        tx.execute("DELETE FROM meta WHERE key='retries'", [])?;
+        tx.execute("DELETE FROM checks WHERE id=1", [])?;
+        assert!(test_news::read(tx, &c, 2, None).is_err());
+        assert_eq!(
+            c.view(tx)?.told(1).unwrap().fingerprint.as_deref(),
+            Some("F")
+        );
+        Ok(())
+    });
+    w.close().unwrap();
+}

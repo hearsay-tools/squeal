@@ -93,9 +93,10 @@ impl<'a> Context<'a> {
         }
         e.flaky = self.flaky.get(&identity).and_then(flaky);
         if let Some(note) = &e.flaky {
-            let mut q =
-                tx.prepare("SELECT run_id,outcome FROM results WHERE check_id=? AND key=?")?;
-            if let Some(row) = q.query(params![id, note.key])?.next()? {
+            let mut q = tx.prepare(
+                "SELECT run_id,outcome FROM results WHERE check_id=? AND key=? AND worktree_id=?",
+            )?;
+            if let Some(row) = q.query(params![id, note.key, self.wt])?.next()? {
                 b.row(row)?;
                 let run = row.get_ref(0)?.as_str()?;
                 e.current_run = Some(run.into());
@@ -112,7 +113,7 @@ impl<'a> Context<'a> {
             }
             e.recent = attribution::recent(tx, id, b)?;
             if let Some(key) = self.failure_keys.get(&identity).and_then(Value::as_str) {
-                e.frame = attribution::frame(tx, id, check, key, b)?;
+                e.frame = attribution::frame(tx, id, check, key, None, b)?;
             }
         }
         Ok(())

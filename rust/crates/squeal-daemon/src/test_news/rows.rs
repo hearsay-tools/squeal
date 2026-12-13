@@ -18,8 +18,8 @@ pub(super) fn prior(
     // that full read, including the shared slot objects it has to decode.
     let mut q = tx.prepare(
         "SELECT key,value FROM meta WHERE key IN
-        ('dev.consumer-generation:'||?1,'view-mark:'||?1,'registered-keys:'||?1,
-         'revision-registered:'||?1,'states-marker.'||?1) ORDER BY key",
+        ('dev.inventory.growth','dev.consumer-generation:'||?1,'view-mark:'||?1,'registered-keys:'||?1,
+         'revision-registered:'||?1,'states-marker.'||?1,'dev.ledger.'||?1||'.stamp') ORDER BY key",
     )?;
     let mut rows = q.query([w])?;
     while let Some(row) = rows.next()? {
@@ -39,8 +39,8 @@ pub(super) fn prior(
         b.row(row)?;
     }
     tx.query_row(
-        "SELECT count(*) FROM (SELECT 1 FROM state_born WHERE worktree_id=? LIMIT 16385)",
-        [w],
+        "SELECT count(*) FROM (SELECT 1 FROM state_born WHERE worktree_id=? LIMIT ?)",
+        params![w, CHECKS as i64 + 1],
         |r| {
             if r.get::<_, i64>(0)? > CHECKS as i64 {
                 return Err(Error::InvalidQuery);

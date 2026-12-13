@@ -1,8 +1,9 @@
 //! The shared results table can be overwritten by a peer. Verify local runs
 //! through the result writer's witness, not a row with a similar timestamp.
 use super::{
-    Budget, Read,
+    Budget, Read, attribution,
     budget::{CHECKS, FILES},
+    identity,
 };
 use crate::results;
 use rusqlite::{Error, Result, Transaction};
@@ -16,13 +17,15 @@ use std::collections::{HashMap, HashSet};
 pub struct Proof<'a> {
     pub worktree: &'a str,
     pub revision: i64,
+    /// From reconciled engine evidence, never a fallback for a missing cursor.
+    pub growth: u64,
     pub files: &'a [FileProof<'a>],
 }
 
 pub struct FileProof<'a> {
     pub project: &'a str,
     pub path: &'a str,
-    pub key: &'a str,
+    pub key: Option<&'a str>,
     pub current: bool,
     pub phase: Option<Phase>,
     pub known: Option<RunProof<'a>>,
@@ -105,6 +108,13 @@ pub(super) fn verify(
     b: &mut Budget,
     proof: Option<Proof<'_>>,
 ) -> Result<()> {
+    if let Some(p) = &proof
+        && (p.worktree != wt
+            || p.revision != read.revision
+            || p.growth != crate::inventory::stamp(tx)?)
+    {
+        return Err(Error::InvalidQuery);
+    }
     let mut files = inventory(tx, wt, b)?;
     for (i, s) in read.states.iter_mut().enumerate() {
         let (project, path, check) = match &s.check {
@@ -127,6 +137,16 @@ pub(super) fn verify(
             s.validity = s.effective_validity(false);
             continue;
         };
+        // D5's scratch writer records a whole-file result witness rather
+        // than the TS failure-keys map. A shared row may already have been
+        // replaced: require that exact producer before using its stack.
+        if s.seen.outcome == news::Outcome::Fail
+            && let Some(k) = &f.known
+            && let Some(key) = &k.key
+        {
+            let id = read.ids[&identity(&s.check)];
+            s.evidence.frame = attribution::witnessed_frame(tx, id, &name, &check, key, &k.run, b)?;
+        }
         f.states.insert(check, i);
         if f.pending {
             s.validity = Validity::Pending;
@@ -146,15 +166,19 @@ pub(super) fn verify(
                 if let (Some(loc), Some(p)) = (&mut s.evidence.location, &saved.location) {
                     loc.path.clone_from(&p.path);
                 }
+                if let Some(key) = &k.key {
+                    b.charge(key.len())?;
+                }
                 s.evidence.result_key.clone_from(&k.key);
             }
         }
     }
     if let Some(p) = proof {
-        if p.worktree != wt || p.revision != read.revision || p.files.len() != files.len() {
+        if p.files.len() != files.len() {
             return Err(Error::InvalidQuery);
         }
         for live in p.files {
+            b.charge(live.project.len().saturating_add(live.path.len()))?;
             let f = files
                 .remove(&TestFileRef::new(live.project, live.path))
                 .ok_or(Error::InvalidQuery)?;
@@ -169,7 +193,7 @@ pub(super) fn verify(
 
 impl File {
     fn verify(&self, live: &FileProof<'_>, states: &mut [State], b: &mut Budget) -> Result<()> {
-        if live.key.is_empty() || self.key.as_deref() != Some(live.key) {
+        if live.key == Some("") || self.key.as_deref() != live.key {
             return Err(Error::InvalidQuery);
         }
         let pending = self.pending || matches!(live.phase, Some(Phase::Queued | Phase::Running(_)));
@@ -210,14 +234,15 @@ impl File {
                 s.validity = Validity::Pending;
             }
             if live.current {
-                if run.key != Some(live.key)
+                let key = live.key.ok_or(Error::InvalidQuery)?;
+                if run.key != Some(key)
                     || s.validity != Validity::Current
                     || check.outcome == Outcome::Unknown
                 {
                     return Err(Error::InvalidQuery);
                 }
-                b.charge(live.key.len())?;
-                s.evidence.current_key = Some(live.key.to_owned());
+                b.charge(key.len())?;
+                s.evidence.current_key = Some(key.to_owned());
                 if s.evidence.current_run.as_deref() != Some(run.run) {
                     s.evidence.current_run = None;
                 }

@@ -57,7 +57,7 @@ fn publish(writers: &Writers, scratch: &Scratch, id: &str, failure: Option<&str>
     .unwrap();
     let errors = match failure {
         Some(message) => array![
-            object! {"name"=>"Error","message"=>message,"stack"=>Value::Null,"location"=>Value::Null,"diff"=>Value::Null}
+            object! {"name"=>"Error","message"=>message,"stack"=>"at src:1:2\nat x:3:4","location"=>object!{"path"=>"src","line"=>1,"column"=>2},"diff"=>Value::Null}
         ],
         None => array![],
     };
@@ -102,12 +102,13 @@ fn live(tx: &Transaction<'_>, c: &Pin, k: &Known) -> Result<Read> {
         c,
         30,
         Some(Proof {
+            growth: 0,
             worktree: "root",
             revision: 1,
             files: &[FileProof {
                 project: "app",
                 path: "x",
-                key: "K",
+                key: Some("K"),
                 current: k.key.is_some(),
                 phase: Some(if k.key.is_some() {
                     Phase::Settled
@@ -161,6 +162,9 @@ fn old_peek_records_only_a_then_b_unknown_pass_and_retirement() {
                 expected
             );
             if k.key.is_some() {
+                for entry in &p.entries {
+                    assert_eq!(entry.facts.frame.unwrap().line, 3.);
+                }
                 assert!(
                     p.entries
                         .iter()
@@ -202,3 +206,6 @@ fn old_peek_records_only_a_then_b_unknown_pass_and_retirement() {
     });
     w.close().unwrap();
 }
+
+#[path = "proof.rs"]
+mod proof;
