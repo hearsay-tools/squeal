@@ -1,6 +1,6 @@
 use super::*;
 
-fn live(harness: Harness, wait_ms: u32, test: &str) -> Case {
+fn fixture(wait_ms: u32, test: &str) -> Fixture {
     let mut f = Fixture::new();
     let s = &mut f.settings;
     s.node = std::env::var_os("SQUEAL_NODE").unwrap().into();
@@ -24,7 +24,11 @@ fn live(harness: Harness, wait_ms: u32, test: &str) -> Case {
     fs::write(s.root.join("squeal.config.json"), config).unwrap();
     fs::create_dir(s.root.join("node_modules")).unwrap();
     fs::write(s.root.join("x.test.mjs"), test).unwrap();
-    let case = Case::new(f, harness);
+    f
+}
+
+fn live(harness: Harness, wait_ms: u32, test: &str) -> Case {
+    let case = Case::new(fixture(wait_ms, test), harness);
     case.event(|ctx| {
         let proof = ctx.handle.evidence(end()).unwrap();
         assert!(proof.files[0].required && !proof.files[0].current);
@@ -142,19 +146,7 @@ fn group_run_rejected_then_accepted_failure_and_recovery() {
     c.vote(changed, true);
     silent(another_stop(&c));
     silent(another_stop(&c));
-    c.event(|ctx| {
-        let c = &ctx.pins.as_ref().unwrap().0;
-        writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
-            assert!(
-                c.view(tx)?
-                    .stored()
-                    .values()
-                    .any(|e| e.outcome == squeal_engine::outcomes::Outcome::Fail)
-            );
-            Ok(())
-        })
-        .unwrap();
-    });
+    evidence::recovery(&c);
 }
 
 const GATE: &str = r#"import test from 'node:test';
@@ -238,3 +230,6 @@ fn oversized_status_keeps_the_handoff_and_hold_budget() {
     assert!(recorded && turn.idle.is_some());
     assert_eq!(turn.holds, 0);
 }
+
+#[path = "evidence.rs"]
+mod evidence;

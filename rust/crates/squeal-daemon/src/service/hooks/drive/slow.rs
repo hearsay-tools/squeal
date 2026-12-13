@@ -75,8 +75,14 @@ fn begin(ctx: &mut Live<'_>, step: &Step<'_>) -> Result<Option<Slow>> {
             ))
         },
     )?;
-    if machine.is_some() && immediate(ctx, Write::RecordWait, |_| Ok(true))? != Applied::Done {
-        return Err(Refusal::Conflict);
+    if machine.is_some() {
+        // Independent registration evidence, not a result or turn decision.
+        // Startup can publish a new inventory while we record this entry.
+        let c = ctx.pins.as_ref().unwrap().0.clone();
+        let check = move |tx: &rusqlite::Transaction<'_>| Ok(c.harness(tx)? == harness);
+        if immediate(ctx, Write::RecordWait, check)? != Applied::Done {
+            return Err(Refusal::Conflict);
+        }
     }
     Ok(machine)
 }
@@ -208,12 +214,16 @@ fn decide(
         // The observation, not the routing hint, must prove the whole open set.
         let files = facts.files();
         if facts.open_files().is_empty() || !facts.open_files().iter().all(|id| files[id].queued) {
-            return Err(io::ErrorKind::WouldBlock.into());
+            // The flight changed after routing. No action has been selected;
+            // ask the host to poll again on the original token's budget.
+            return Ok(Next::Pending(1));
         }
     }
     let next = match machine.poll(clock.now(), &view, &required) {
         SlowAction::Silent => Next::Silent,
-        SlowAction::Pending(p) => Next::Pending(p.retry_ms),
+        // No submission, claim or evidence retained. Fast may be committing
+        // its handoff right now. Defer checks the original outer pins.
+        SlowAction::Pending(p) => return Ok(Next::Pending(p.retry_ms)),
         SlowAction::ReadTree { by_ms } => Next::Tree(by_ms),
         SlowAction::Request { groups, by_ms } => {
             let (tests, lint) = groups

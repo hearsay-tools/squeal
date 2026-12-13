@@ -1,0 +1,75 @@
+# Live waiting Stop (032-120)
+
+Private scratch service only. `drive` already routes `Event::StopSlow` to
+`slow::run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply>`, including
+guarded skips. No new public types, wire fields, registration or launch.
+
+## Call order
+
+1. Skip guarded, absent and child calls. For main use 94 `Slow::begin` with
+   the original 127 clock and receipt turn. With a waiting harness and a
+   required group, commit 103 `RecordWait` before the first poll, even at
+   max holds or on sequential Antigravity. This records the actual harness,
+   version and registration. Check eligibility policy and exact consumer,
+   harness and receipt pin, **not** a result guard. Startup can publish a
+   new inventory during this write. Currently 115 exposes the required
+   policy through 122 `History` + `Plan::Facts` only. A policy-only helper
+   would avoid that first full read. No historical current claims.
+2. Keep 94's machine (including requested names and deadlines) in 127
+   `State::Slow`. Handoff is the stamped idle End, not mere idleness. Use
+   `clean_head` once on `ReadTree`, caching even a failed probe. `Pending`
+   releases the lane, not the turn fence. Never rebind an old wait.
+3. On Request, win cancellation before calling 101 `request_groups` with
+   all named test groups once under the original remaining budget. No
+   promotion. Ignore the count as evidence. `request_lint_groups` is the
+   Wave 9 seam, not a result. Wire it to the lint producer with the same
+   deadline, not the test owner. Assembly `config.rs` currently rejects
+   `lint.enabled: true` before JS engine startup (the attempted live lint
+   fixture lost its handle with `BrokenPipe`). No live lint execution proof.
+4. Capture 126 reason and status from the same 122 facts, display, status
+   and ordered `untold`. `Decided::finish` consumes its input, so render
+   twice from these inputs when eligible for news, never reread to create
+   a fallback. Check the fallback envelope and host limit before spending
+   the hold. Confirm the original observation. Win the poll and commit
+   `TakeHold` with holds, handoff, revision, receipt turn and the original
+   writer guard. This rotates the pin and spends the hold even on loss.
+5. Only after takeover reserve on the advanced pin and prepare 110 news
+   at that revision. Missing, moved or oversized news leaves the decided
+   status and no receipt. Immediate silent delivery uses its own guard.
+   Speech offers only the exact admitted bundle. A rejected vote leaves
+   news owed. A later vote cannot acknowledge a recovery it did not show.
+   Claude and Codex block, Antigravity continues. No clipping.
+
+## Integration cuts and D15
+
+- TS `stop-slow.ts` polls inside a hook process. Rust returns bounded polls
+  on the original turn. Both require a stamped handoff and count a hold
+  before speech. Native refuses a superseded poll even if a prompt or
+  accepted wake is followed by identical handoff bytes in the same ms.
+  The service tests force both cuts plus a rejected wake. For 119/134:
+  initial idle, matching RecordWait, Fast silent null, End must preserve the
+  receipt turn. On the pre-119 base, `heard_at_stop(tx, false)` followed by
+  `book.silent` resumed idle before End, cancelling Slow. Fix the silent
+  Fast path, not old-token rejection. These tests drive End directly.
+- TS can use stored current rows. Rust requires 111 `Fresh`. Before handoff
+  use only historical control state. During an all-required queued/running
+  flight, inspect only to route, require the open paths proven queued or
+  running in 122, and recheck before acting. A pending-only hold gives the
+  decided status without news or a current claim. Never retry a failed
+  fresh read as inspection. `running_required_file_uses_one_budget_and_one_request`
+  gates a real JS flight across the original timeout and observes one start.
+- Mixed flight integration for 136: settle `a.test.mjs` in `suite`, add
+  gated `x.test.mjs` to that same required group, request through Slow and
+  keep `x` running through the timeout. Only `x` should appear in the open
+  reason. Pending would demote `a` too. This driver routes that case (and
+  unrelated running tests) to Fresh. On this base a full refresh can wait
+  behind JS, consuming the socket budget. Needs 136's stable fresh cut and
+  integration test. Not claimed here.
+- Test and lint request loss do not prove completion. TS ignores socket
+  errors. A refused 101 submission fails the live call rather than replaying
+  an ambiguous mutation. No absent-engine routing, process, host acceptance,
+  benchmark or parity exception claimed. `tests/service/slow*` exercise
+  service dispatch, control votes and scratch Node hosts. The recovery
+  assertion uses 122 Stop delivery after two silent Slow entries, then two
+  more delivery reads after acceptance. Tool delivery has separate initial
+  registration debt in this fixture.

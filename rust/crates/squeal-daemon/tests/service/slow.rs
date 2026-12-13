@@ -98,6 +98,7 @@ impl Case {
             },
         )
     }
+    #[track_caller]
     fn start(&self) -> Reply {
         self.send(self.hook().action).unwrap()
     }
