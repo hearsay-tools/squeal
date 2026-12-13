@@ -276,3 +276,27 @@ impl<'a> Step<'a> {
         Ok(Reply::Pending { wait, retry_ms })
     }
 }
+
+#[test]
+fn clock_charges_setup_and_never_uses_a_future_entry_as_credit() {
+    let at = Instant::now();
+    let fast = Event::Stop {
+        active: false,
+        guarded: false,
+    };
+    let wait = Event::Wait {
+        timeout_ms: squeal_hooks::MAX_WAIT_MS,
+    };
+    let by = |ms| Some(at + Duration::from_millis(ms));
+    let delayed = Clock::new(1000, 2500, at).unwrap();
+    assert_eq!(delayed.limit(Harness::ClaudeCode, &fast), by(500));
+    assert_eq!(delayed.limit(Harness::Pi, &wait), by(3_538_500));
+    assert_eq!(delayed.limit(Harness::ClaudeCode, &wait), by(3_540_500));
+    let future = Clock::new(3000, 2500, at).unwrap();
+    assert_eq!(future.started(), 2500);
+    assert_eq!(future.limit(Harness::Codex, &fast), by(2000));
+    assert_eq!(
+        future.limit(Harness::Codex, &Event::StopSlow { guarded: false }),
+        by(3_600_000)
+    );
+}
