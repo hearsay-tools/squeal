@@ -18,8 +18,9 @@ registration settings, policy or diagnostics onto the wire.
    For history only use `owner.external(at, process, live, end)?`,
    `test_news::read(tx, &pin, at, None)` and `external.status(tx, &pin, None)`.
    Do not fall back to history to salvage a failed current projection.
-3. For each fresh attempt `let cut = owner.refresh(end)?;` invokes 101's
-   `Handle::evidence` (full reconcile and final peer check). Recheck outer
+3. For each fresh attempt `let cut = owner.fresh(end)?;` reconciles or,
+   during a flight, verifies the publication against disk and binds the
+   ledger (136). Both paths force a final peer check. Recheck outer
    pins. `end` is the original absolute deadline throughout. Supply `at` in
    epoch ms, `process: Option<&squeal_hooks::Process>` and worktree-specific
    `context::Presence` from the owner, **not** from a hook or from readiness.

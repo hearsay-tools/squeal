@@ -15,9 +15,9 @@ turn. No consumer means allow without opening one. No retries on refusal.
   can only rule out a denial (incomplete selection or pending selected file).
   Only 111's fresh `cut.command` with live presence, owner confirmation and
   both SQL guards can authorize 103's immediate spend. Output loss does not
-  refund it. A full `Owner::refresh` can wait behind unrelated active work.
-  Join 136's settled-proof acquisition here when available. Do not treat
-  inspection as proof or retry a failed refresh as history.
+  refund it. `Owner::fresh` (136) also checks settled selections during an
+  unrelated flight. Never treat inspection as proof or retry a failed
+  refresh as history.
 - Edits: 122 observes only 110's regression peek under reservation, not the
   general boundary. A silent immediate bundle revalidates the original guard.
   A speaking peek or Pi handed-debt clear holds the exact bundle for 127's

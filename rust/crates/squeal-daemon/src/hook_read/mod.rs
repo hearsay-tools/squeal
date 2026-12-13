@@ -161,7 +161,7 @@ impl Request<'_> {
         let mut pending = None;
         let (main, fresh, external) = match mode {
             Mode::Fresh(owner) => {
-                let cut = owner.refresh(self.end)?;
+                let cut = owner.fresh(self.end)?;
                 let (main, guard, ext) = cut.project_with_external(
                     self.pin,
                     self.at,

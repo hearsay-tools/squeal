@@ -102,7 +102,7 @@ fn test_command(
     .map_err(unavailable)?;
     if available && !pending(ctx, source)? {
         let owner = bind(ctx)?;
-        let cut = owner.refresh(ctx.deadline).map_err(unavailable)?;
+        let cut = owner.fresh(ctx.deadline).map_err(unavailable)?;
         let live = ctx.presence()?;
         let request = hook_view::Command {
             session: ctx.env.root(),
