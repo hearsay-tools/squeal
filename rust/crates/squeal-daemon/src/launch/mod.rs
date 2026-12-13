@@ -2,6 +2,7 @@
 mod guard;
 mod spawn;
 
+pub use crate::socket::{Lifecycle, Pong as Ping};
 pub use guard::ServerGuard;
 pub use spawn::{Launch, Mode};
 
@@ -10,21 +11,6 @@ use std::fs::File;
 use std::io::{self, ErrorKind};
 use std::thread;
 use std::time::{Duration, Instant};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lifecycle {
-    Starting,
-    Ready,
-    Stopping,
-}
-
-#[derive(Debug, Clone)]
-pub struct Ping {
-    pub version: String,
-    pub clone_id: String,
-    pub incarnation: String,
-    pub lifecycle: Lifecycle,
-}
 
 #[derive(Debug)]
 pub struct Ready {

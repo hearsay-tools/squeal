@@ -11,8 +11,7 @@ temp directory or server log in this layer.
   engine lookup or request worker. `Pong { version: String, clone_id: String,
   incarnation: String, lifecycle: Lifecycle }`. Protocol 1, exact
   `squeal_daemon::VERSION`, exact `scratch.clone_id()` and a fresh 128-bit
-  hex incarnation per bind. Map `Starting`, `Ready`, `Stopping` directly to
-  the launch probe. A listener is not necessarily ready.
+  hex incarnation per bind. Pass `socket::ping` directly to `launch::ensure`. A listener is not necessarily ready.
 * `InvalidData` includes a mismatched or malformed greeting. A layout error
   is wrapped as `Other` so a missing marker isn't mistaken for a missing
   endpoint. Only connect `NotFound` / `ConnectionRefused` suggest absence.

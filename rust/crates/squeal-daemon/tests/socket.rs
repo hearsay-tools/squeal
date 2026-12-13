@@ -63,6 +63,10 @@ fn only_the_owner_replaces_stale_sockets_and_cleans_up_its_own() {
     assert_eq!(first.version, VERSION);
     server.ready();
     assert_eq!(ping(&scratch, soon()).unwrap().lifecycle, Lifecycle::Ready);
+    let launch = squeal_daemon::launch::Launch::new(std::path::Path::new("/must-not-start"));
+    let joined = squeal_daemon::launch::ensure(&scratch, &launch, soon(), ping).unwrap();
+    assert_eq!(joined.incarnation, first.incarnation);
+    assert_eq!(joined.launched, None);
     server.stopping();
     assert_eq!(
         ping(&scratch, soon()).unwrap().lifecycle,

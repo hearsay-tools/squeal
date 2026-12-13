@@ -11,9 +11,8 @@
   credentials or registration data in argv. Send the environment to the
   registration endpoint after startup.
 * `ensure(&scratch, &launch, deadline, probe)?` takes a `FnMut(&Scratch,
-  Instant) -> io::Result<launch::Ping>`. Adapt 65's `ping` by moving
-  `version`, `clone_id`, `incarnation` and mapping its three lifecycle variants
-  to `launch::Lifecycle`. Preserve errors. Only `NotFound` and
+  Instant) -> io::Result<launch::Ping>`. Pass `socket::ping` directly. `launch::Ping` and
+  `Lifecycle` re-export the socket types. Preserve errors. Only `NotFound` and
   `ConnectionRefused` for the socket itself mean absent. The probe must obey
   the passed absolute deadline. An invalid mode (including death between bind
   and chmod), invalid identity, timeout or ambiguous error is **not absence**.
@@ -29,9 +28,9 @@
   or fall back to `acquire` on error. For an explicitly foreground invocation
   only, `ServerGuard::acquire(&scratch)?` takes the lifetime lock nonblocking.
   Bind 65 with `guard.lifetime_file()`. Keep the guard through **both** socket
-  cleanup and writer close. Never unlock it explicitly. Advertise the same
-  `guard.incarnation()` (fresh 128 random bits as hex) from Starting through
-  Ready to Stopping. Bind privately and set mode 0600 before advertising.
+  cleanup and writer close. Never unlock it explicitly. Use `server.incarnation()` from Starting through
+  Ready to Stopping. The guard id used by the standalone launch tests is
+  not the endpoint identity: one guard can outlive a binding. Bind privately and set mode 0600 before advertising.
   The test server starts with socket-safe umask 0177 in a dedicated child,
   not a process-wide change by launch. That mask also strips directory
   search bits, so don't use it for directory creation or pass it to hosts.
