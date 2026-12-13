@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "marks.rs"]
 mod marks;
+#[path = "tail.rs"]
+mod tail;
 use StoreKind::{Code, Lint, Main};
 use consumers::{Change, Slot};
 use squeal_hooks::ReportId;
@@ -244,45 +246,4 @@ fn a_missed_prior_pays_nothing_and_a_recovery_during_output_is_still_owed() {
         .unwrap()
         .pin;
     quiet(&r, &p, &c);
-}
-
-#[test]
-fn an_oversized_recorded_tail_refuses_the_whole_draft_before_offer() {
-    let (r, p, c) = stale_failure();
-    r.sql(Main, r#"INSERT INTO meta VALUES('awaiting-install.@wt','["pkg"]'),('install-command.@wt','install 💡')"#);
-    let (text, id) = offer(&r, &p, &c);
-    r.book.verdict(&p, &id, false, 61, end()).unwrap();
-    let tail = r.facts(&c, stopped(), |s| {
-        let recorded = s.facts.as_ref().unwrap().recorded.as_ref().unwrap();
-        let lines =
-            squeal_daemon::stop_text::recorded_lines(recorded, &s.status, s.display).unwrap();
-        squeal_text::js::join(&lines, "\n")
-    });
-    assert!(text.ends_with(tail.as_str().unwrap()));
-    assert!(text.contains("Awaiting dependency installation in pkg (`install 💡`)"));
-    let extra = squeal_hooks::news::MESSAGE_CAP - tail.len_utf16();
-    let pad = "x".repeat(extra);
-    r.sql(
-        Main,
-        &format!("UPDATE meta SET value='install 💡{pad}x' WHERE key='install-command.@wt'"),
-    );
-    let lease = r.book.reserve(&p, end()).unwrap();
-    assert!(
-        r.observe(
-            &c,
-            Mode::RecordedStop(&r.env),
-            stopped(),
-            Plan::Both(news(Event::Stop, None)),
-            |_| ()
-        )
-        .is_err()
-    );
-    r.book.release(lease).unwrap();
-    r.sql(
-        Main,
-        &format!("UPDATE meta SET value='install 💡{pad}' WHERE key='install-command.@wt'"),
-    );
-    let (fit, id) = offer(&r, &p, &c);
-    assert_eq!(fit, text.replace("install 💡", &format!("install 💡{pad}")));
-    r.book.verdict(&p, &id, false, 62, end()).unwrap();
 }
