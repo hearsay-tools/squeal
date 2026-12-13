@@ -60,6 +60,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-13, the human (card `73fc0cd2`): after `reviews/wave-5.md` and `reviews/wave-5-r2.md` both failed, authorize one further repair and review. One owner for physical patch dependencies, Node command fallback and prior absence evidence (`tasks/wave-5-repair-r2.md`). B4 is closed. Review the separate macOS boundary-hint test correction too. No format changes or accepted false passes. Wave 6 waits for a passing review, green CI and landing.
 
+- 2026-12-13, the human (card `3459d036`): `reviews/wave-5-r3.md` closed B2 and B3 at the engine boundary and confirmed B4 and the watcher test. Authorize one repair and independent review for B1 only (`tasks/wave-5-repair-r3.md`). Treat an uncertain patch impact as grounds to discard an in-flight result rather than report a false pass. Durable restart evidence still belongs to Wave 6.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).
