@@ -32,6 +32,7 @@ export function delivery(session, resolve, client, disposed) {
   let location;
   let generation = null;
   let handed = null;
+  let turn = 0;
 
   async function bind(phase, cwd, { by, signal, live }) {
     const facts = await resolve({ session, cwd, phase, by, signal });
@@ -52,34 +53,76 @@ export function delivery(session, resolve, client, disposed) {
     return current();
   }
 
+  async function prepare(engine, event, budget, current, epoch) {
+    const pin = generation;
+    const eligible = event[0] === "run" || event[0] === "boundary";
+    const live = () => !disposed.aborted && epoch === turn && budget.live() && current();
+    if (eligible && !live()) return;
+    let renewed;
+    const result = await engine.prepare(event, {
+      by: budget.by,
+      signal: budget.signal,
+      startedMs: budget.startedMs,
+      generation: pin,
+      handed,
+      renew(prior, next) {
+        if (
+          !eligible ||
+          !live() ||
+          handed !== null ||
+          pin === null ||
+          prior !== pin ||
+          generation !== pin
+        )
+          return false;
+        generation = next;
+        renewed = next;
+        return true;
+      },
+    });
+    if (result.kind !== "answer" || !budget.live()) return;
+    if (renewed !== undefined) {
+      if (
+        result.renewedFrom !== pin ||
+        result.generation !== renewed ||
+        generation !== renewed ||
+        result.registration !== "included" ||
+        !result.vote ||
+        !live()
+      )
+        return;
+    } else if (
+      result.renewedFrom !== undefined ||
+      generation !== pin ||
+      (pin !== null && result.generation !== pin)
+    )
+      return;
+    return result;
+  }
+
   function ask({ cwd, current }, event, accept, cancel = disposed) {
+    // A newer run may already be queued behind this request's receipt.
+    if (event[0] === "run") turn++;
+    const epoch = turn;
     const previous = tail;
     const background = event[0] === "wait";
     let sent;
     const response = bounded(background ? event[1] : 2000, cancel, background, async (budget) => {
       await previous;
       if (!budget.live() || !current()) return;
-      const { by, signal, startedMs } = budget;
       if (event[0] === "start" && !(await open(cwd, current, event, budget))) return;
       const engine = await bind("prepare", cwd, budget);
       if (!engine || !budget.live() || !current()) return;
-      const pin = generation;
-      const result = await engine.prepare(event, {
-        by,
-        signal,
-        startedMs,
-        generation: pin,
-        handed,
-      });
-      if (result.kind !== "answer" || !budget.live() || generation !== pin) return;
+      const result = await prepare(engine, event, budget, current, epoch);
+      if (!result || !budget.live()) return;
 
       // Only a validated answer can supply the next pin. No parsing mixed
       // news and no inference about header clearance from a verdict reply.
       let accepted = false;
       try {
-        if (!current()) return;
-        generation = result.generation;
-        if (generation !== pin || result.registration === "cleared") handed = null;
+        if (!current() || (result.renewedFrom !== undefined && epoch !== turn)) return;
+        generation ??= result.generation;
+        if (result.registration === "cleared") handed = null;
         const output = accept(result.answer);
         if (!budget.live()) return;
         accepted = true;

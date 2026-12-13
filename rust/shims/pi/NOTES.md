@@ -34,11 +34,15 @@ install(pi); // one instance; install again on the replacement Pi API
   With usable outgoing context and known generation only, except on reload,
   resolve `end` and call `end('endSession',{by,signal,generation})` once.
   A missing pin leaves cleanup to expiry. Never retire an engine.
-- `prepare(event,{generation,handed,startedMs,by,signal})`: null generation
+- `prepare(event,{generation,handed,startedMs,by,signal,renew})`: null generation
   only until the first pin. Preserve that pin through every request. Adopt
-  `result.generation` only from a validated current client answer. A future
-  explicit renewal needs client verification of old and new pins, never a
-  retry with null. `handed` is null or this instance's accepted generation.
+  the first `result.generation` only from a validated current client answer.
+  On run/boundary a [107 renewal](../client/NOTES.md#in-turn-registration-debt-032-107)
+  can rotate a known pin. `renew(prior,next)` checks the live instance,
+  context, run epoch, deadline, prior pin and lack of handed header before
+  swapping synchronously. Check `renewedFrom`, `generation`, `included` and
+  the receipt before delivery. No rollback or retry with null on ambiguity.
+  `handed` is null or this instance's accepted generation.
   Only `registration:'included'` on timely acceptance records it. Forget on
   explicit `cleared` evidence or generation change, never on a verdict reply.
   Do not split or deduplicate mixed text in JS.
@@ -59,10 +63,11 @@ install(pi); // one instance; install again on the replacement Pi API
 `node --test rust/shims/pi/*.test.mjs` on 22.19.0 and 26.13.0. Tests use the
 production callbacks with a Pi API recorder. `socket.test.mjs` uses the real
 client and disposable synthetic sockets for lifecycle, concurrent votes,
-EOF and wait cancellation. Only the exit test spawns Node. Client doubles
-exercise stalled writes, deadline cuts, the 96 registration fields and a
-future validated renewal. Baseline 92 alone does not carry registration
-evidence; recheck after 96. Prove real daemon clearance, generation rotation,
+EOF and wait cancellation. `renewal.test.mjs` uses that client for run and
+mixed boundary renewal, lost votes, handed suppression and observed clearance.
+Only the exit test spawns Node. Client doubles exercise stalled writes,
+deadline cuts and unsolicited generation changes. Prove real daemon clearance,
+generation rotation,
 expiry, offline lifecycle and engine startup in assembly. No real Pi, store,
 launcher, process timing or installation parity claim.
 

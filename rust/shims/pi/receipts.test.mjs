@@ -201,7 +201,7 @@ test("end waits for an accepted verdict without aborting it", async () => {
   assert.deepEqual(pi.calls.at(-1).event, ["endSession"]);
 });
 
-test("pin every Prepare; a client-validated renewal replaces only its own handed pin", async () => {
+test("no unsolicited answer can replace the handed pin", async () => {
   const renewed = `g${"2".repeat(32)}`;
   const pi = fixture(([tag]) => {
     if (tag === "start") return answer(["text", "header"], "included", () => {});
@@ -210,7 +210,7 @@ test("pin every Prepare; a client-validated renewal replaces only its own handed
     return { ...answer(["text", null]), generation: renewed };
   });
   await pi.start();
-  await prompt(pi);
+  assert.equal(await prompt(pi), undefined);
   await pi.fire("turn_end", batch);
   await pi.fire("session_shutdown", { reason: "quit" });
   assert.deepEqual(
@@ -218,8 +218,8 @@ test("pin every Prepare; a client-validated renewal replaces only its own handed
     [
       [generation, null],
       [generation, generation],
-      [renewed, renewed],
-      [renewed, undefined],
+      [generation, generation],
+      [generation, undefined],
     ],
   );
 });
