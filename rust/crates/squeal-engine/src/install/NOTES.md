@@ -39,14 +39,17 @@ Only regular files are read, at most their opened size plus one byte. A size
 mismatch requires retry. Completeness is not an atomic snapshot or proof of
 stability across a run. Reobserve after changes and at acceptance.
 
-## Patch invalidation (032-51, Wave 5 R2 B1)
+## Patch invalidation (032-51, Wave 5 R3 B1)
 
-`finish_patches` checks `finish` and returns the physical paths encountered
-by `patch_directory_id` on this attempt. That walk visits the patch root,
-directories (even empty), links, intermediate links and their targets. A
-missing component contributes a conservative prefix. Changes under a walked
-directory or to the exact components used to reach it affect the project's
-readers. This includes a parent replaced by a symlink, not its other children.
-The writer latches those impacts at revision ack. The paths are neither logical digest
-inputs nor additional file rows. This covers acknowledged changes, not a
-transient change unseen by listing (for example inside an ignored subtree).
+`finish_patches` checks `finish` and returns physical evidence from the same
+rooted `patch_directory_id` walks. Intermediate directories are exact
+components, not subscriptions to every sibling. Endpoints (including empty
+and absent ones) and links are subtrees: a directory can replace a link or
+file. Keep every traversed component, including before `..` or another link.
+
+If a missing or non-directory component stops the walk with more to traverse,
+the project's evidence is unbounded. Empty directories can appear without a
+git row. The remaining suffix may leave the prefix through `..` or another
+link, including a suffix pending from a previous hop. Never resolve past the
+obstruction. The depth check only rejects escapes. These facts feed
+`Index::impact`, not logical names, digest bytes or additional file rows.

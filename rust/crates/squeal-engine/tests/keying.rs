@@ -131,6 +131,8 @@ mod accept;
 mod contracts;
 #[path = "keying/impact.rs"]
 mod impact;
+#[path = "keying/patches.rs"]
+mod patches;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]

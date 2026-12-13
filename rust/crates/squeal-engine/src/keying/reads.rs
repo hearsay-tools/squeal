@@ -260,7 +260,8 @@ pub(super) fn build(
             .transpose()?;
         let mut project = ProjectKey {
             patch_components: BTreeSet::new(),
-            patch_directories: BTreeSet::new(),
+            patch_subtrees: BTreeSet::new(),
+            patch_unbounded: false,
             environment,
             installed: keys.installed.clone(),
             note,
@@ -291,8 +292,9 @@ pub(super) fn build(
             .into_iter()
             .map(&mut intern)
             .collect::<io::Result<_>>()?;
-        project.patch_directories = paths
-            .directories
+        project.patch_unbounded = paths.unbounded;
+        project.patch_subtrees = paths
+            .subtrees
             .into_iter()
             .map(intern)
             .collect::<io::Result<_>>()?;

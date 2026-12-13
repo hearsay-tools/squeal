@@ -37,10 +37,10 @@ lives here. `tests/keying/fixture.rs` is the synchronous driver.
    submitting. It requires the exact acknowledged epoch.
 4. **Before each accept**, compute `index.impact(&ledger, &pass)?` on the
    prior snapshot, even at `pass.revision().number() == None`. On successful
-   ack, retain a barrier on each running file in `.listing_readers` until that
-   flight ends, even on a revert. Also bar lost or superseded observations.
-   `.affected` includes those readers, affected files, touches and conservative
-   membership/config/install hits. It is not discovery. Send `.invalidations`
+   ack, retain a barrier on each running file in `.affected` until that
+   flight ends, even on a revert. This includes `.listing_readers`, touches
+   and conservative membership/config/install hits. Also bar lost or
+   superseded observations. Impact is not discovery. Send `.invalidations`
    to `Session::invalidate`, honor relists and recreated projects, refresh
    the host's discovery/environment/closures and diff full keys. A raw name
    that cannot be sent to JS requires conservative restart. Do not send old
@@ -55,6 +55,17 @@ lives here. `tests/keying/fixture.rs` is the synchronous driver.
    observed and startup inputs. Rekey again before scheduling the next run;
    newly named inputs do not retrospectively certify the old selection.
    Seed learned paths in the same report shape. Wave 6 owns durable merges.
+
+## Patch impact (032-51, Wave 5 R3 B1)
+
+`PatchDelta` combines changed and touched file ids with `Pass::moved()`
+directory ids, even without a direct listing reader. Match exact components
+and edits at or below a subtree from `../install/NOTES.md`. An ancestor
+listing can hide which child moved, so it counts too, including `./` for
+all projects with patch evidence. An unbounded walk bars only that project's
+readers on any observed delta. Unchanged passes do not count. This trades
+some extra retries for safety, not detection of changes entirely between
+observations or within unobserved ignored paths.
 
 ## Bounds and limits
 

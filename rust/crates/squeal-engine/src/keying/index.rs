@@ -29,7 +29,8 @@ pub struct ProjectKey {
     pub patches: String,
     // Physical patch directories and link dependencies, never hash inputs.
     pub(super) patch_components: BTreeSet<PathId>,
-    pub(super) patch_directories: BTreeSet<PathId>,
+    pub(super) patch_subtrees: BTreeSet<PathId>,
+    pub(super) patch_unbounded: bool,
     pub roots: Option<Vec<PathId>>,
     pub imports: Option<Vec<Imports>>,
 }
@@ -51,6 +52,46 @@ pub struct Impact {
     /// Even a same-names replacement is a barrier for running readers.
     pub listing_readers: Vec<TestFileRef>,
     pub invalidations: Vec<InvalidatedPath>,
+}
+
+// All three sources of movement describe the same physical namespace.
+// A moved listing names the directory itself, not the child that changed.
+#[derive(Default)]
+struct PatchDelta {
+    root_moved: bool,
+    exact: BTreeSet<PathId>,
+    prefixes: BTreeSet<PathId>,
+}
+
+impl PatchDelta {
+    fn observe(&mut self, ledger: &Ledger, id: Directory) -> io::Result<()> {
+        let Some(id) = id else {
+            self.root_moved = true;
+            return Ok(());
+        };
+        if self.exact.insert(id) {
+            self.prefixes.insert(id);
+            let mut name = path(ledger, id)?;
+            while let Some((parent, _)) = name.rsplit_once('/') {
+                if let Some(prefix) = ledger.paths().lookup(parent.as_bytes()) {
+                    self.prefixes.insert(prefix);
+                }
+                name = parent;
+            }
+        }
+        Ok(())
+    }
+
+    fn affects(&self, key: &ProjectKey) -> bool {
+        // Every named ancestor was recorded by the rooted walk. Root has
+        // no path id. An interrupted walk cannot rule out any actual delta.
+        if key.patch_unbounded {
+            return self.root_moved || !self.exact.is_empty();
+        }
+        (self.root_moved && !key.patch_subtrees.is_empty())
+            || !key.patch_components.is_disjoint(&self.exact)
+            || !key.patch_subtrees.is_disjoint(&self.prefixes)
+    }
 }
 
 /// Reverse edges store only a checked file slot and an interned path.
@@ -130,8 +171,11 @@ impl Index {
         let mut affected = BTreeSet::new();
         let mut listed = BTreeSet::new();
         let mut invalidations = vec![];
+        let mut delta = PatchDelta::default();
         for name in pass.moved() {
-            if let Some(readers) = self.directories.get(&directory(ledger, name)?) {
+            let dir = directory(ledger, name)?;
+            delta.observe(ledger, dir)?;
+            if let Some(readers) = self.directories.get(&dir) {
                 listed.extend(readers);
                 invalidations.push(InvalidatedPath {
                     path: name.clone(),
@@ -140,8 +184,6 @@ impl Index {
             }
         }
         affected.extend(&listed);
-        let mut prefixes = BTreeSet::new();
-        let mut changed = BTreeSet::new();
         let rev = pass.revision();
         let changes = rev.changes().iter().map(|c| {
             (
@@ -160,12 +202,7 @@ impl Index {
             if let Some(readers) = self.readers.get(&id) {
                 affected.extend(readers);
             }
-            changed.insert(id);
-            // The new member itself need not have existed at selection time.
-            prefixes.extend(
-                std::iter::successors(Some(name), |p| p.rsplit_once('/').map(|(dir, _)| dir))
-                    .filter_map(|prefix| ledger.paths().lookup(prefix.as_bytes())),
-            );
+            delta.observe(ledger, Some(id))?;
             if name == "squeal.config.json"
                 || name.ends_with(".gitignore")
                 || name.split('/').any(|p| p == "node_modules")
@@ -190,10 +227,7 @@ impl Index {
         let patches: BTreeSet<_> = self
             .projects
             .iter()
-            .filter(|(_, key)| {
-                !key.patch_directories.is_disjoint(&prefixes)
-                    || !key.patch_components.is_disjoint(&changed)
-            })
+            .filter(|(_, key)| delta.affects(key))
             .map(|(project, _)| project)
             .collect();
         if !patches.is_empty() {

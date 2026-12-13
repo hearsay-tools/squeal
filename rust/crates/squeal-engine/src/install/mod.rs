@@ -22,7 +22,8 @@ use std::{
 #[derive(Default)]
 pub(crate) struct PatchPaths {
     pub components: BTreeSet<PathBuf>,
-    pub directories: BTreeSet<PathBuf>,
+    pub subtrees: BTreeSet<PathBuf>,
+    pub unbounded: bool,
 }
 
 /// Construct once per observation. Check [`Self::finish`] after the last

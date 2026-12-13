@@ -30,7 +30,17 @@ fn escape() -> io::Error {
 
 // Even when a component is missing, a link ending in e.g. missing/../../../x
 // must not silently switch from absent to an escape after the next install.
-fn absent(depth: usize, rest: &[OsString], error: Errno) -> io::Error {
+fn absent(
+    depth: usize,
+    rest: &[OsString],
+    error: Errno,
+    trace: Option<&mut PatchPaths>,
+) -> io::Error {
+    // Depth only rejects escapes. It cannot prove a physical prefix for
+    // the suffix: even without `..` it may traverse another link.
+    if let Some(paths) = trace {
+        paths.unbounded |= !rest.is_empty();
+    }
     let mut depth = depth + 1;
     for name in rest.iter().rev() {
         match name.as_bytes() {
@@ -103,21 +113,21 @@ impl Root {
             let stat = match statat(parent, &name, AtFlags::SYMLINK_NOFOLLOW) {
                 Ok(stat) => stat,
                 Err(Errno::NOENT) => {
-                    if let Some(paths) = trace {
-                        paths.directories.insert(physical.join(name));
+                    if let Some(paths) = &mut trace {
+                        paths.subtrees.insert(physical.join(name));
                     }
-                    return Err(absent(dirs.len(), &pending, Errno::NOENT));
+                    return Err(absent(dirs.len(), &pending, Errno::NOENT, trace));
                 }
                 Err(e) => return Err(e.into()),
             };
             let kind = FileType::from_raw_mode(stat.st_mode);
             if let Some(paths) = &mut trace {
-                // A parent can itself become a link. Its other children
-                // are not members of this patch directory.
-                if kind == FileType::Directory && pending.is_empty() {
-                    paths.directories.insert(physical.join(&name));
-                } else {
+                // Match intermediate directories exactly, not their other children.
+                // A link or file can itself be replaced by a directory.
+                if kind == FileType::Directory && !pending.is_empty() {
                     paths.components.insert(physical.join(&name));
+                } else {
+                    paths.subtrees.insert(physical.join(&name));
                 }
             }
             if kind == FileType::Symlink && (follow || !pending.is_empty()) {
@@ -142,11 +152,11 @@ impl Root {
                 }
                 dirs.push(dir);
             } else {
-                return Err(absent(dirs.len(), &pending, Errno::NOTDIR));
+                return Err(absent(dirs.len(), &pending, Errno::NOTDIR, trace));
             }
         }
         if let Some(paths) = trace {
-            paths.directories.insert(physical);
+            paths.subtrees.insert(physical);
         }
         let dir = dirs.last().unwrap_or(&self.fd);
         action(dir, OsStr::new("."), rustix::fs::fstat(dir)?)
