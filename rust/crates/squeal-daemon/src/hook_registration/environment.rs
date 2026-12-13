@@ -135,7 +135,22 @@ impl Git<'_> {
         write: impl FnOnce(LegacyChange) -> io::Result<bool>,
     ) -> io::Result<Decision> {
         self.attempt(deadline, |env| {
-            hook_presence::history_preflight(self.scratch, env, at, deadline, write)
+            hook_presence::StopCheck::validated(self.scratch, env, at, deadline)?
+                .finish(false, write)
+                .map(|proof| proof.decision())
+        })
+    }
+
+    /// 184: split after Git and temp cleanup. Resume the original owner or
+    /// fail before applying any changes. Never adopt a raced decision.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn strict_preflight(
+        &self,
+        at: i64,
+        deadline: Instant,
+    ) -> io::Result<hook_presence::StopCheck<'_>> {
+        self.attempt(deadline, |env| {
+            hook_presence::StopCheck::validated(self.scratch, env, at, deadline)
         })
     }
 

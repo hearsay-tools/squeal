@@ -114,89 +114,207 @@ pub fn preflight(
     deadline: Instant,
     write: impl FnOnce(LegacyChange) -> io::Result<bool>,
 ) -> io::Result<Decision> {
-    check_stop(scratch, env, at, deadline, write, || {
-        Reading::read(scratch, env.root(), at, deadline)
-    })
+    let read = || Reading::read(scratch, env.root(), at, deadline);
+    StopCheck::prepare(scratch, env, at, deadline, read()?)?
+        .apply(false, read, write)
+        .map(|r| r.decision())
 }
 
-// The 130 launch check requires only heartbeat timing. The owner-side
-// history path must also reject unsupported evidence before a file mutation.
-pub(crate) fn history_preflight(
-    scratch: &Scratch,
-    env: &WorktreeEnv,
+/// The comparison spans Git, not the owner's admission. Keep the original file
+/// descriptor, but no flock, temp, SQL transaction or lifetime during Git.
+pub(crate) struct StopCheck<'a> {
+    scratch: &'a Scratch,
+    root: String,
     at: i64,
     deadline: Instant,
-    write: impl FnOnce(LegacyChange) -> io::Result<bool>,
-) -> io::Result<Decision> {
-    check_stop(scratch, env, at, deadline, write, || {
-        Reading::validated(scratch, env.root(), at, deadline)
-    })
+    prior: Reading,
+    print: Option<String>,
 }
 
-fn check_stop(
-    scratch: &Scratch,
-    env: &WorktreeEnv,
-    at: i64,
-    deadline: Instant,
-    write: impl FnOnce(LegacyChange) -> io::Result<bool>,
-    read: impl Fn() -> io::Result<Reading>,
-) -> io::Result<Decision> {
-    let prior = read()?;
-    let root = env.root().to_str().ok_or(io::ErrorKind::InvalidInput)?;
-    let id = worktree_id(root);
-    let ordinary = Decision::Stopped { until_start: false };
-    if prior.decision() != ordinary {
-        return Ok(prior.decision());
+/// Comparison evidence only. Revalidate under the ultimate admission.
+pub(crate) struct Evidence(Reading);
+
+impl Evidence {
+    pub(crate) fn decision(&self) -> Decision {
+        self.0.decision()
     }
-    let mark = prior.mark().ok_or(io::ErrorKind::InvalidData)?;
-    let print = tree_print(scratch, env, deadline);
-    // Lock only after Git returns. Compare the named inode after locking,
-    // even for a failed or equal print: a newer stop or start wins.
-    if let Some(file) = &prior.file {
-        file.lock()?;
+
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn verify(
+        &self,
+        scratch: &Scratch,
+        root: &Path,
+        now: i64,
+        end: Instant,
+    ) -> io::Result<Decision> {
+        if !self.0.same(&Reading::validated(scratch, root, now, end)?)? {
+            return Err(io::Error::other("preflight evidence changed"));
+        }
+        Ok(self.0.decision())
     }
-    let now = read()?;
-    if now.decision() != ordinary || !prior.same(&now)? {
-        return Ok(now.decision());
-    }
-    let Some(tree) = print.filter(|p| Some(p) != mark.tree.as_ref()) else {
-        return Ok(ordinary);
-    };
-    let save = mark
-        .tree
-        .is_none()
-        .then(|| squeal_json::to_string(&object! {"at"=>mark.at,"tree"=>tree}));
-    // File takes precedence. Clear its shadow only if it too is the exact
-    // observed legacy row. Never remove the file on an uncertain SQL result.
-    if prior.state.digest.is_some() && (prior.file.is_none() || save.is_none()) {
-        let changed = write(LegacyChange {
-            db: scratch.database(StoreKind::Main)?,
-            root: root.into(),
-            id: id.clone(),
-            prior: prior.state.clone(),
-            shadow: prior.file.is_some(),
+}
+
+impl<'a> StopCheck<'a> {
+    fn prepare(
+        scratch: &'a Scratch,
+        env: &WorktreeEnv,
+        at: i64,
+        deadline: Instant,
+        prior: Reading,
+    ) -> io::Result<Self> {
+        let root = env
+            .root()
+            .to_str()
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .into();
+        let print = if prior.decision() == (Decision::Stopped { until_start: false }) {
+            tree_print(scratch, env, deadline)
+        } else {
+            None
+        };
+        Ok(Self {
+            scratch,
+            root,
             at,
             deadline,
-            replacement: save.clone(),
-        })?;
-        let latest = read()?;
-        let (Some(original), Some(named)) = (&prior.file, &latest.file) else {
-            return Ok(latest.decision());
-        };
-        if !changed
-            || latest.state.digest.is_some()
-            || latest.state.row != prior.state.row
-            || latest.state.beat != prior.state.beat
-            || latest.decision() != ordinary
-            || !original.same(named)?
-        {
-            return Ok(latest.decision());
-        }
+            prior,
+            print,
+        })
     }
-    let file = prior.file.as_ref().ok_or(io::ErrorKind::InvalidData)?;
-    file::Slot::new(scratch, &id).change(file, save.as_deref())?;
-    // A replacement or a newly exposed legacy mark must still win.
-    Ok(read()?.decision())
+
+    pub(crate) fn validated(
+        scratch: &'a Scratch,
+        env: &WorktreeEnv,
+        at: i64,
+        deadline: Instant,
+    ) -> io::Result<Self> {
+        Self::prepare(
+            scratch,
+            env,
+            at,
+            deadline,
+            Reading::validated(scratch, env.root(), at, deadline)?,
+        )
+    }
+
+    pub(crate) fn finish(
+        self,
+        strict: bool,
+        write: impl FnOnce(LegacyChange) -> io::Result<bool>,
+    ) -> io::Result<Evidence> {
+        let (scratch, root, at, deadline) =
+            (self.scratch, self.root.clone(), self.at, self.deadline);
+        self.apply(
+            strict,
+            || Reading::validated(scratch, Path::new(&root), at, deadline),
+            write,
+        )
+        .map(Evidence)
+    }
+
+    fn apply(
+        self,
+        strict: bool,
+        read: impl Fn() -> io::Result<Reading>,
+        write: impl FnOnce(LegacyChange) -> io::Result<bool>,
+    ) -> io::Result<Reading> {
+        let Self {
+            scratch,
+            root,
+            at,
+            deadline,
+            prior,
+            print,
+        } = self;
+        let id = worktree_id(&root);
+        let moved = |latest| {
+            if strict {
+                Err(io::Error::other("preflight compare lost"))
+            } else {
+                Ok(latest)
+            }
+        };
+        let ordinary = Decision::Stopped { until_start: false };
+        if prior.decision() != ordinary {
+            return Ok(prior);
+        }
+        let mut expected = prior.state.clone();
+        let mark = prior.mark().ok_or(io::ErrorKind::InvalidData)?;
+        // Lock only after Git returns. Compare the named inode after locking,
+        // even for a failed or equal print: a newer stop or start wins.
+        if let Some(file) = &prior.file {
+            file.lock()?;
+        }
+        let now = read()?;
+        if now.decision() != ordinary || !prior.same(&now)? {
+            return moved(now);
+        }
+        let Some(tree) = print.filter(|p| Some(p) != mark.tree.as_ref()) else {
+            return Ok(now);
+        };
+        let save = mark
+            .tree
+            .is_none()
+            .then(|| squeal_json::to_string(&object! {"at"=>mark.at,"tree"=>&tree}));
+        // File takes precedence. Clear its shadow only if it too is the exact
+        // observed legacy row. Never remove the file on an uncertain SQL result.
+        if prior.state.digest.is_some() && (prior.file.is_none() || save.is_none()) {
+            let changed = write(LegacyChange {
+                db: scratch.database(StoreKind::Main)?,
+                root,
+                id: id.clone(),
+                prior: prior.state.clone(),
+                shadow: prior.file.is_some(),
+                at,
+                deadline,
+                replacement: save.clone(),
+            })?;
+            let latest = read()?;
+            if strict {
+                expected.digest = save
+                    .as_ref()
+                    .map(|s| squeal_keys::digest::sha256(&[s.as_bytes()]));
+                if !changed || latest.state != expected {
+                    return moved(latest);
+                }
+            }
+            let (Some(original), Some(named)) = (&prior.file, &latest.file) else {
+                return if prior.file.is_none() && latest.file.is_none() {
+                    Ok(latest)
+                } else {
+                    moved(latest)
+                };
+            };
+            if !changed
+                || latest.state.digest.is_some()
+                || latest.state.row != prior.state.row
+                || latest.state.beat != prior.state.beat
+                || latest.decision() != ordinary
+                || !original.same(named)?
+            {
+                return moved(latest);
+            }
+        }
+        let file = prior.file.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+        file::Slot::new(scratch, &id).change(file, save.as_deref())?;
+        // A replacement or a newly exposed legacy mark must still win.
+        let latest = read()?;
+        if strict
+            && (latest.state != expected
+                || match (&latest.file, save) {
+                    (None, None) => false,
+                    (Some(new), Some(_)) => {
+                        new.mark.at != mark.at
+                            || new.mark.until
+                            || new.mark.tree.as_ref() != Some(&tree)
+                    }
+                    _ => true,
+                })
+        {
+            return moved(latest);
+        }
+        Ok(latest)
+    }
 }
 
 /// Bounded, child-capable operations on explicit, trusted session inputs.
