@@ -3217,3 +3217,18 @@ vs immediate policy only, preserved stale attribution, hold and recovery.
 Keep original launcher test-only; no runtime, fixture, transport, policy
 or bundle edits. Serial focused tests both Node pairings. Report any
 counterexample and isolate the first difference; no assertion weakening.
+
+## 032-252 Attribute peer Fast rejection
+
+Repair the observed 239 verification failure. Start D
+`tests/service/fast/peer_fast.rs:156`. `retired_epoch_and_arriving_engine_cannot_resume_fast`
+passed alone then failed in serial Node 22/26 history: Conflict as expected,
+Main writer submissions 6 to 7, possibly from the engine just started by
+`f.register()`. Prove attribution before changing expectations. Own that test
+file only. Check the original refusal before effects, unchanged priors, no
+admission and no relevant submission, with an explicit barrier or deterministic
+per-call attribution, not elapsed time. Keep negative controls and existing
+checks when no independent engine. No weakening, retries, new production
+hooks, policy, fixture or runtime changes. Report if wider ownership needed,
+or actual effect. Verify serial history group and focused test on both Node
+orders. No change to 239 dispatch, 248 process tests or 244 linked peer work.
