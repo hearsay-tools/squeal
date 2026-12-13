@@ -136,7 +136,10 @@ impl Evidence {
             return Err(invalid());
         }
         let end_ms = self.started_ms + LIMIT_MS;
-        let left_ms = end_ms.checked_sub(self.epoch_ms).ok_or_else(expired)?;
+        let left_ms = end_ms
+            .checked_sub(self.epoch_ms)
+            .filter(|&ms| ms > 0)
+            .ok_or_else(expired)?;
         self.origin_ns
             .checked_add(left_ms * 1_000_000)
             .ok_or_else(invalid)

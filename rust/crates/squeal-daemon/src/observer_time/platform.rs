@@ -107,3 +107,40 @@ fn uuid(text: &[u8]) -> Result<[u8; 16]> {
     }
     Ok(bytes)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boot_uuid_requires_exact_nonzero_identity() {
+        assert_eq!(
+            uuid(b"aaaAAAAA-aaaa-AAAA-aaaa-AAAAAAAAAAAA").unwrap(),
+            [0xaa; 16]
+        );
+        for malformed in [
+            "",
+            "00000000-0000-0000-0000-000000000000",
+            "aaaaaaaa:aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaag",
+            "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa0",
+        ] {
+            assert!(uuid(malformed.as_bytes()).is_err());
+        }
+    }
+
+    #[test]
+    fn invalid_or_unrepresentable_timespec_is_not_a_tick() {
+        assert_eq!(ticks(1, 999_999_999).unwrap(), 1_999_999_999);
+        for (s, ns) in [
+            (0, 0),
+            (-1, 1),
+            (1, -1),
+            (0, 1_000_000_000),
+            (i64::MAX, 0),
+            (18_446_744_073, 709_551_616),
+        ] {
+            assert!(ticks(s, ns).is_err());
+        }
+    }
+}
