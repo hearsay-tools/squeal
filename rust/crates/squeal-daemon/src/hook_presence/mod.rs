@@ -1,17 +1,19 @@
 //! Per-worktree private hook preflight. No launch, registration or routing.
 mod display;
 mod file;
+mod history;
 mod legacy;
 mod tree;
 
 use crate::scratch::Scratch;
 pub use display::Ensure;
-pub use legacy::LegacyChange;
+pub use history::History;
+pub use legacy::{LegacyChange, MainGuard};
 use squeal_json::{MAX_SAFE_INTEGER, Value, object};
-use squeal_keys::{digest::sha256, files::worktree_id};
+use squeal_keys::files::worktree_id;
 use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
-use std::{io, time::Instant};
+use std::{io, path::Path, time::Instant};
 pub use tree::tree_print;
 
 /// Only Open permits a separate launch check. Fresh does not establish
@@ -34,9 +36,9 @@ impl Mark {
         let value = squeal_json::parse(raw).map_err(|_| io::ErrorKind::InvalidData)?;
         let at = value["at"]
             .as_i64()
-            .filter(|n| *n >= 0)
+            .filter(|n| (0..=MAX_SAFE_INTEGER).contains(n))
             .ok_or(io::ErrorKind::InvalidData)?;
-        let tree = match &value["tree"] {
+        let tree = match value.get("tree").ok_or(io::ErrorKind::InvalidData)? {
             Value::Null => None,
             v => Some(v.as_str().ok_or(io::ErrorKind::InvalidData)?.to_owned()),
         };
@@ -54,6 +56,29 @@ struct Reading {
     legacy: Option<Mark>,
 }
 impl Reading {
+    fn read(scratch: &Scratch, path: &Path, at: i64, deadline: Instant) -> io::Result<Self> {
+        if !(0..=MAX_SAFE_INTEGER).contains(&at) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        scratch.validate_root(path)?;
+        let root = path.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+        let id = worktree_id(root);
+        let (state, raw) = legacy::read(scratch, root, &id, at)?;
+        let file = file::Slot::new(scratch, &id).read()?;
+        let legacy = raw.as_deref().map(Mark::decode).transpose()?;
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(Reading {
+            state,
+            file,
+            legacy,
+        })
+    }
+
     fn mark(&self) -> Option<&Mark> {
         self.file.as_ref().map(|f| &f.mark).or(self.legacy.as_ref())
     }
@@ -76,7 +101,7 @@ impl Reading {
             (Some(a), Some(b)) => a.same(b)?,
             _ => false,
         };
-        Ok(same_file && self.state.raw == now.state.raw && self.state.beat == now.state.beat)
+        Ok(same_file && self.state == now.state)
     }
 }
 
@@ -89,27 +114,10 @@ pub fn preflight(
     deadline: Instant,
     write: impl FnOnce(LegacyChange) -> io::Result<bool>,
 ) -> io::Result<Decision> {
-    if !(0..=MAX_SAFE_INTEGER).contains(&at) {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+    let read = || Reading::read(scratch, env.root(), at, deadline);
+    let prior = read()?;
     let root = env.root().to_str().ok_or(io::ErrorKind::InvalidInput)?;
     let id = worktree_id(root);
-    let slot = file::Slot::new(scratch, &id);
-    let read = || -> io::Result<Reading> {
-        scratch.validate_root(env.root())?;
-        let state = legacy::read(scratch, root, &id, at)?;
-        let file = slot.read()?;
-        let legacy = state.raw.as_deref().map(Mark::decode).transpose()?;
-        if Instant::now() >= deadline {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        Ok(Reading {
-            state,
-            file,
-            legacy,
-        })
-    };
-    let prior = read()?;
     let ordinary = Decision::Stopped { until_start: false };
     if prior.decision() != ordinary {
         return Ok(prior.decision());
@@ -134,15 +142,13 @@ pub fn preflight(
         .then(|| squeal_json::to_string(&object! {"at"=>mark.at,"tree"=>tree}));
     // File takes precedence. Clear its shadow only if it too is the exact
     // observed legacy row. Never remove the file on an uncertain SQL result.
-    if let Some(raw) = &prior.state.raw
-        && (prior.file.is_none() || save.is_none())
-    {
+    if prior.state.digest.is_some() && (prior.file.is_none() || save.is_none()) {
         let changed = write(LegacyChange {
             db: scratch.database(StoreKind::Main)?,
             root: root.into(),
             id: id.clone(),
-            prior: sha256(&[raw.as_bytes()]),
-            beat: prior.state.beat,
+            prior: prior.state,
+            shadow: prior.file.is_some(),
             at,
             deadline,
             replacement: save.clone(),
@@ -152,7 +158,7 @@ pub fn preflight(
             return Ok(latest.decision());
         };
         if !changed
-            || latest.state.raw.is_some()
+            || latest.state.digest.is_some()
             || latest.decision() != ordinary
             || !original.same(named)?
         {
@@ -160,7 +166,7 @@ pub fn preflight(
         }
     }
     let file = prior.file.as_ref().ok_or(io::ErrorKind::InvalidData)?;
-    slot.change(file, save.as_deref())?;
+    file::Slot::new(scratch, &id).change(file, save.as_deref())?;
     // A replacement or a newly exposed legacy mark must still win.
     Ok(read()?.decision())
 }
