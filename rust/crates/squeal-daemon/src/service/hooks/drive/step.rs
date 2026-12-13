@@ -50,8 +50,16 @@ impl Clock {
     }
 }
 
+/// Only Stop's bounded registration text can survive a wait. Never keep
+/// a delivery plan, engine projection or reservation across a poll.
+pub(in crate::service) struct FastState {
+    pub machine: stop::Fast,
+    pub leaving_at: Option<i64>,
+    pub registration: Option<squeal_json::JsString>,
+}
+
 pub(in crate::service) enum State {
-    Fast(stop::Fast),
+    Fast(FastState),
     Slow(stop::Slow),
     Idle(stop::IdleWait),
 }
@@ -175,6 +183,13 @@ impl<'a> Step<'a> {
     }
     pub(in crate::service) fn clock(&self) -> Clock {
         self.entry.clock
+    }
+    pub(in crate::service) fn take_fast(&mut self) -> Result<Option<FastState>> {
+        match self.state.take() {
+            None => Ok(None),
+            Some(State::Fast(state)) => Ok(Some(state)),
+            Some(_) => Err(Refusal::Conflict),
+        }
     }
     pub(in crate::service) fn state_mut(&mut self) -> Option<&mut State> {
         self.state.as_mut()

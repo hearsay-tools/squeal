@@ -194,7 +194,15 @@ fn fast_parks_alongside_slow_record_and_no_request_set_is_truncated() {
             assert_eq!(ctx.deadline, step.clock().by(fast.deadline()));
             by = Some(ctx.deadline);
             step.cache_head(Some("a".repeat(40)))?;
-            step.pending(ctx, State::Fast(fast), 100)
+            step.pending(
+                ctx,
+                State::Fast(hooks::drive::FastState {
+                    machine: fast,
+                    leaving_at: None,
+                    registration: None,
+                }),
+                100,
+            )
         })
         .unwrap();
     p.event = Event::StopSlow { guarded: false };
