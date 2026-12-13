@@ -246,3 +246,19 @@ fn socket_checks_type_and_mode_not_just_name() {
     assert!(s.socket().is_err());
     fs::remove_file(&socket).unwrap();
 }
+
+#[test]
+fn a_pre_witness_identity_is_not_opened_reused_or_upgraded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = repo(&tmp, "main");
+    let scratch = Scratch::initialize(&root).unwrap();
+    let marker = root.join(".git/squeal-dev/development-v1");
+    let identity = fs::read_to_string(&marker).unwrap();
+    let old = identity.replacen("squeal-dev-v2 ", "squeal-dev-v1 ", 1);
+    fs::write(&marker, &old).unwrap();
+    assert!(Scratch::open(&root).is_err());
+    assert!(scratch.lifetime_lock().is_err());
+    assert!(scratch.database(StoreKind::Main).is_err());
+    assert!(Scratch::initialize(&root).is_err());
+    assert_eq!(fs::read_to_string(marker).unwrap(), old);
+}
