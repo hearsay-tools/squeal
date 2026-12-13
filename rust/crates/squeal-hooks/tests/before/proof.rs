@@ -1,0 +1,255 @@
+use super::*;
+
+const ON: Policy = Policy {
+    on_regression: true,
+    deny_when_current: true,
+};
+fn state(result: Observed<'_>) -> State<'_> {
+    State {
+        result,
+        validity: Validity::Current,
+        summary: None,
+        location: None,
+        inherited: None,
+    }
+}
+fn spend(plan: &Plan<'_>, live: &Live<'_>) -> bool {
+    match plan.decide(Consumer::Available, Peek::Unavailable, Some(live)) {
+        Decision::Spend { .. } => true,
+        Decision::Allow(Immediate::Resume) => false,
+        _ => panic!(),
+    }
+}
+#[test]
+fn every_selected_file_needs_the_entire_current_check_set_at_the_live_key() {
+    let input = "/alias".into();
+    let ctx = context("/repo");
+    let files = [file("a.ts"), file("b.ts")];
+    let a = check("a.ts");
+    let b = check("b.ts");
+    let extra = CheckId::File {
+        project: "".into(),
+        test_path: "b.ts".into(),
+    };
+    let first = [Observed {
+        check: &a,
+        outcome: Outcome::Pass,
+    }];
+    let first_states = [state(first[0])];
+    let engine = [
+        Observed {
+            check: &b,
+            outcome: Outcome::Fail,
+        },
+        Observed {
+            check: &extra,
+            outcome: Outcome::Skip,
+        },
+    ];
+    let states = [state(engine[1]), state(engine[0])];
+    let ask = event("Bash", "vitest run");
+    let narrow = event("Bash", "vitest run a.ts");
+    let verify = |other: FileEvidence<'_>, can_deny: bool| {
+        let evidence = [proof(&first, &first_states), other];
+        let live = snapshot(&ctx, &input, &files, &evidence);
+        let request = |event| plan(Harness::ClaudeCode, event, ON, Some(live.resolved));
+        assert_eq!(spend(&request(&ask), &live), can_deny);
+        assert!(spend(&request(&narrow), &live));
+    };
+    verify(proof(&engine, &states), true);
+    verify(
+        FileEvidence {
+            pending: true,
+            ..proof(&engine, &states)
+        },
+        false,
+    );
+    verify(
+        FileEvidence {
+            key: None,
+            ..proof(&engine, &states)
+        },
+        false,
+    );
+    for key in [None, Some("moved")] {
+        verify(
+            FileEvidence {
+                engine_key: key,
+                ..proof(&engine, &states)
+            },
+            false,
+        );
+    }
+    verify(proof(&engine, &states[..1]), false);
+    verify(proof(&[], &[]), false);
+    verify(proof(&engine, &[state(engine[0]), state(engine[0])]), false);
+    verify(
+        proof(
+            &[engine[0], engine[0]],
+            &[state(engine[0]), state(engine[0])],
+        ),
+        false,
+    );
+    verify(proof(&engine, &[state(engine[0]), state(first[0])]), false);
+    verify(
+        proof(
+            &engine,
+            &[
+                state(engine[1]),
+                state(Observed {
+                    check: &b,
+                    outcome: Outcome::Pass,
+                }),
+            ],
+        ),
+        false,
+    );
+    let unknown = Observed {
+        check: &b,
+        outcome: Outcome::Unknown,
+    };
+    verify(proof(&[unknown], &[state(unknown)]), false);
+    for validity in [Validity::Stale, Validity::Unknown, Validity::Pending] {
+        verify(
+            proof(
+                &engine,
+                &[
+                    state(engine[1]),
+                    State {
+                        validity,
+                        ..state(engine[0])
+                    },
+                ],
+            ),
+            false,
+        );
+    }
+}
+
+#[test]
+fn complete_live_selection_or_no_spend_even_if_revision_did_not_change() {
+    let ctx = context("/repo");
+    let input = "/alias".into();
+    let call = event("Bash", "npm test");
+    let files = [file("a.ts")];
+    let id = check("a.ts");
+    let engine = [Observed {
+        check: &id,
+        outcome: Outcome::Pass,
+    }];
+    let states = [state(engine[0])];
+    let evidence = [proof(&engine, &states)];
+    let snapshot = || snapshot(&ctx, &input, &files, &evidence);
+    let request = plan(Harness::ClaudeCode, &call, ON, Some(snapshot().resolved));
+    assert!(spend(&request, &snapshot()));
+    for live in [
+        Live {
+            complete: false,
+            ..snapshot()
+        },
+        Live {
+            fresh: false,
+            ..snapshot()
+        },
+        Live {
+            listed: false,
+            ..snapshot()
+        },
+        Live {
+            installed: false,
+            ..snapshot()
+        },
+        Live {
+            deny_when_current: false,
+            ..snapshot()
+        },
+        Live {
+            evidence: &[],
+            ..snapshot()
+        },
+    ] {
+        assert!(!spend(&request, &live));
+    }
+    for context in [
+        context("/repo/sub"),
+        Context {
+            scripts: &[("test", "vitest run a.ts")],
+            ..context("/repo")
+        },
+    ] {
+        let mut live = snapshot();
+        live.resolved.context = &context;
+        assert!(!spend(&request, &live));
+    }
+    let mut live = snapshot();
+    live.listing.configured = &[""];
+    assert!(!spend(&request, &live));
+    let other = "/other".into();
+    live = snapshot();
+    live.resolved.input = &other;
+    assert!(!spend(&request, &live));
+    assert!(matches!(
+        plan(Harness::Codex, &call, ON, Some(live.resolved)),
+        Plan::Resume
+    ));
+    assert!(matches!(
+        request.decide(Consumer::Available, Peek::Unavailable, None),
+        Decision::Allow(Immediate::Resume)
+    ));
+}
+
+#[test]
+fn ambiguous_or_incomplete_inventory_never_proves_a_selection() {
+    let cmd = Command::Vitest(vec![]);
+    let a = file("a.ts");
+    for files in [
+        &[a.clone(), a.clone()],
+        &[
+            a.clone(),
+            TestFileRef {
+                project: "web".into(),
+                path: "b.ts".into(),
+            },
+        ],
+    ] {
+        let listing = Listing {
+            files,
+            configured: &[],
+            omitted: Some(0),
+            vitest_excludes: false,
+            matching: &Ordinary,
+        };
+        assert!(resolve(&cmd, "/repo", &listing).is_none());
+    }
+}
+
+#[test]
+fn edit_peek_and_ordinary_calls_have_different_immediate_effects() {
+    let edit = event("apply_patch", "vitest run");
+    let ask = plan(Harness::Codex, &edit, ON, None);
+    assert!(matches!(
+        ask.decide(Consumer::Spent, Peek::Silent, None),
+        Decision::Allow(Immediate::SilentPeek)
+    ));
+    assert!(matches!(
+        ask.decide(Consumer::Spent, Peek::Unavailable, None),
+        Decision::Allow(Immediate::Resume)
+    ));
+    let delta = DELTA.into();
+    assert!(matches!(
+        ask.decide(Consumer::Spent, Peek::PassToFail(&delta), None),
+        Decision::HoldPeek { .. }
+    ));
+    assert!(matches!(
+        ask.decide(Consumer::Unregistered, Peek::PassToFail(&delta), None),
+        Decision::Allow(Immediate::None)
+    ));
+    assert!(matches!(
+        plan(Harness::ClaudeCode, &edit, ON, None),
+        Plan::Resume
+    ));
+    assert!(matches!(
+        plan(Harness::Pi, &event("bash", "ls"), ON, None),
+        Plan::Skip
+    ));
+}

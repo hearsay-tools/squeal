@@ -86,9 +86,9 @@ impl Matching for Facts<'_> {
         self.header["lower"]
             .as_array()?
             .iter()
+            .chain(self.row["lower"].as_array()?)
             .find(|r| r[0] == text)
             .map(|r| r[1].as_str().unwrap().to_owned())
-            .or_else(|| Some(text.to_lowercase()))
     }
 }
 #[test]
@@ -137,4 +137,100 @@ fn grammar_and_selection() {
         );
     }
     assert_eq!(count, 94);
+}
+
+#[path = "before/decisions.rs"]
+mod decisions;
+
+#[test]
+fn reject_wrong_cwd_ambiguous_projects_and_hidden_arguments() {
+    let mut ctx = context("/repo/svc");
+    let py = Python {
+        project: PY,
+        environment: None,
+    };
+    ctx.pytest = std::slice::from_ref(&py);
+    assert!(recognize(".venv/bin/pytest -p plug test_a.py", &ctx).is_none());
+    assert!(recognize("pytest -p plug test_a.py", &ctx).is_some());
+    let two = [
+        Python {
+            project: PY,
+            environment: None,
+        },
+        Python {
+            project: Project { name: "api", ..PY },
+            environment: None,
+        },
+    ];
+    ctx.pytest = &two;
+    assert!(recognize("pytest -p plug test_a.py", &ctx).is_none());
+    ctx.pytest = &[Python {
+        project: Project {
+            has_env: true,
+            ..PY
+        },
+        environment: None,
+    }];
+    assert!(recognize("pytest -p plug test_a.py", &ctx).is_none());
+    ctx.cwd = "/repo-sibling";
+    ctx.pytest = &[Python {
+        project: Project {
+            real_dir: "/repo-sibling",
+            ..PY
+        },
+        environment: None,
+    }];
+    assert!(recognize("pytest -p plug test_a.py", &ctx).is_none());
+    ctx.cwd = "/repo";
+    ctx.node = &[
+        NodeProject {
+            cwd: Some("sub"),
+            ..NODE
+        },
+        NodeProject {
+            has_env: true,
+            ..NODE
+        },
+    ];
+    assert!(recognize("node --import tsx --test a.js", &ctx).is_none());
+    ctx.node = &[NodeProject {
+        node: Some("/bin/project-node"),
+        ..NODE
+    }];
+    assert!(recognize("/bin/project-node --import tsx --test a.js", &ctx).is_some());
+    for (discoverable, filtered, has_env, valid) in [
+        (true, false, false, true),
+        (false, false, false, false),
+        (true, true, false, false),
+        (true, false, true, false),
+    ] {
+        let here = Jest {
+            project: Project {
+                has_env,
+                args: &["-x"],
+                ..WEB
+            },
+            discoverable,
+            filtered,
+            scripts: &[("test", "jest -x"), ("posttest", "more")],
+        };
+        let ctx = Context {
+            jest: std::slice::from_ref(&here),
+            ..context("/repo/web")
+        };
+        assert_eq!(recognize("jest -x src/b.ts", &ctx).is_some(), valid);
+        assert!(recognize("jest src/b.ts", &ctx).is_none());
+        assert!(recognize("pnpm test", &ctx).is_none());
+    }
+}
+
+#[test]
+fn ordinary_jest_matches_dots_on_code_units_and_declines_unknown_patterns() {
+    assert_eq!(Ordinary.jest("a.ts", "/repo/A.ts"), Some(true));
+    assert_eq!(Ordinary.jest("a.ts", "/repo/a\nts"), Some(false));
+    assert_eq!(Ordinary.jest("a.ts", "/repo/a😀ts"), Some(false));
+    assert_eq!(Ordinary.jest("a..ts", "/repo/a😀ts"), Some(true));
+    for p in ["[ac].ts", "a+.ts", "b(.ts"] {
+        assert_eq!(Ordinary.jest(p, "/repo/a.ts"), None);
+    }
 }

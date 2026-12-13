@@ -10,8 +10,8 @@ import { OPENCODE_TRAITS } from "../../../src/harness/opencode/traits.js";
 import { PI_TRAITS } from "../../../src/harness/pi/traits.js";
 import { beforeTool } from "../../../src/harness/shared/before-tool.js";
 import { HandOff } from "../../../src/harness/shared/hand-off.js";
-import { recorded, SESSION, squealRepo } from "../../harness/helpers.js";
-import { setKey } from "../../state/helpers.js";
+import { FILE, recorded, SESSION, squealRepo } from "../../harness/helpers.js";
+import { check, setKey } from "../../state/helpers.js";
 
 const traits = {
   claude: CLAUDE_CODE_TRAITS,
@@ -38,7 +38,8 @@ async function control(harness: keyof typeof traits, toolName: string, scenario 
     await runHook("session-start", recorded("session-start", r.root), deps);
     endTurn(store, r.consumer(), [], []);
   }
-  if (scenario === "regress") r.apply(r.fail());
+  if (scenario === "regress" || (scenario === "off" && toolName === "Write")) r.apply(r.fail());
+  if (scenario === "first-observed") r.apply(r.fail(check("math > new", FILE)));
   if (scenario === "dead") r.daemon("stale", 1);
   if (scenario === "unrefined") recordRefinedApplied(store, worktreeId, 0);
   if (scenario === "pending") r.confirm();
@@ -69,7 +70,6 @@ async function control(harness: keyof typeof traits, toolName: string, scenario 
 export async function controls() {
   const rows = [];
   for (const scenario of [
-    "pass",
     "fail",
     "absent",
     "off",
@@ -90,6 +90,7 @@ export async function controls() {
   }
   rows.push(
     await control("claude", "Write", "off"),
+    await control("claude", "Write", "first-observed"),
     await control("claude", "Write", "fail"),
     await control("pi", "bash", "off"),
   );

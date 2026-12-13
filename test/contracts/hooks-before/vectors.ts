@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import { recognizeTestCommand } from "../../../src/harness/shared/test-command.js";
 import { resolveTestFiles } from "../../../src/harness/shared/test-command-files.js";
@@ -79,6 +79,14 @@ function pattern(pattern: string, path: string) {
 function grammar(here: string, text: string, omitted: number | null = 0) {
   const command = recognizeTestCommand(text, contexts[here] as CommandContext);
   const selected = command && resolveTestFiles(command, listing, ROOT, configured, omitted);
+  const lower =
+    command?.runner === "vitest"
+      ? command.filters.flatMap((filter) => {
+          const rel = relative(ROOT, resolve(ROOT, filter));
+          const second = filter.endsWith("/") ? join(rel, "/") : rel;
+          return [filter, second].map((s) => [s, s.toLocaleLowerCase()]);
+        })
+      : undefined;
   const regex =
     command?.runner === "jest"
       ? command.paths?.flatMap((p) =>
@@ -95,6 +103,7 @@ function grammar(here: string, text: string, omitted: number | null = 0) {
     text,
     omitted,
     regex,
+    lower,
     command,
     selected: selected?.map((f) => listing.indexOf(f)) ?? null,
   };

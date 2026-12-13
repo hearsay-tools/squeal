@@ -70,12 +70,13 @@ fn vitest(root: &str, listing: &Listing<'_>, filters: &[String]) -> Option<Vec<u
     }
     let mut own = Vec::new();
     let mut project = None;
+    let mut unique = HashSet::new();
     for (i, file) in listing.files.iter().enumerate() {
         let name = file.project.as_str()?;
         if listing.configured.contains(&name) {
             continue;
         }
-        if project.replace(name).is_some_and(|p| p != name) {
+        if project.replace(name).is_some_and(|p| p != name) || !unique.insert(&file.path) {
             return None;
         }
         own.push(i);
