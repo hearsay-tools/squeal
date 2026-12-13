@@ -111,6 +111,7 @@ impl Expected {
                 Action::Poll(id) => Self::Poll(id.clone(), hook.harness),
                 action => Self::Control(action.clone()),
             },
+            Request::HookOpen { .. } => Self::Open,
             Request::HookLifecycle { hook, .. } => match hook.action {
                 Lifecycle::Open { .. } => Self::Open,
                 _ => Self::End,

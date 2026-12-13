@@ -127,7 +127,9 @@ impl Service {
                 r.stop();
                 Ok(object! {})
             }
-            Request::Hook { .. } | Request::HookLifecycle { .. } => Err(Refusal::Unavailable),
+            Request::Hook { .. } | Request::HookLifecycle { .. } | Request::HookOpen { .. } => {
+                Err(Refusal::Unavailable)
+            }
             Request::Stats => Ok(self.stats()),
             Request::Register { settings, replace } => self.register(settings, replace, end),
             Request::Unregister { root, registration } => {

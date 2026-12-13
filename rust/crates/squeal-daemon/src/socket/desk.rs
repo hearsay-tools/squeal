@@ -190,7 +190,7 @@ impl Desk {
         )?;
         drop(peer.data);
         let expected = message::Expected::for_request(&request);
-        if let Request::Hook { root, .. } | Request::HookLifecycle { root, .. } = &request {
+        if let Some(root) = request.hook_root() {
             self.scratch.validate_root(root)?;
         }
         check(end)?;

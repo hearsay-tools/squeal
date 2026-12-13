@@ -22,15 +22,25 @@ pub fn lifecycle_once(
     deadline: Instant,
     handle: impl FnOnce(PathBuf, Hook<Lifecycle>, Instant) -> Outcome,
 ) -> io::Result<Outcome> {
-    check(deadline)?;
-    owner::check(scratch, guard.lifetime_file())?;
-    let token = guard.incarnation();
     let request = Request::HookLifecycle {
         root: root.into(),
         hook,
     };
+    lifecycle_request(scratch, guard, &request, deadline, handle)
+}
+
+pub(crate) fn lifecycle_request(
+    scratch: &Scratch,
+    guard: &mut ServerGuard,
+    request: &Request,
+    deadline: Instant,
+    handle: impl FnOnce(PathBuf, Hook<Lifecycle>, Instant) -> Outcome,
+) -> io::Result<Outcome> {
+    check(deadline)?;
+    owner::check(scratch, guard.lifetime_file())?;
+    let token = guard.incarnation();
     let data = request.packet(scratch.clone_id(), token, deadline)?;
-    let expected = message::Expected::for_request(&request);
+    let expected = message::Expected::for_request(request);
     let (client, server) = UnixStream::pair()?;
     client.set_nonblocking(true)?;
     server.set_nonblocking(true)?;
@@ -86,8 +96,10 @@ fn receive(
     let data = transport::read_body(server, transport::MAX_REQUEST, deadline)?;
     let (&tag, body) = data.split_first().ok_or_else(invalid)?;
     let (request, expires) = Request::decode(tag, &transport::parse(body)?, clone_id, token)?;
-    let Request::HookLifecycle { root, hook } = request else {
-        return Err(invalid());
+    let (root, hook) = match request {
+        Request::HookLifecycle { root, hook } => (root, hook),
+        Request::HookOpen { settings, hook } => (settings.root, hook),
+        _ => return Err(invalid()),
     };
     let end = deadline.min(expires);
     Ok((root, hook, end))

@@ -12,6 +12,7 @@ mod transport;
 use crate::{VERSION, scratch::Scratch};
 pub use client::{call, ping};
 pub use lifecycle::lifecycle_once;
+pub(crate) use lifecycle::lifecycle_request;
 use squeal_json::{Value, array};
 use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
@@ -114,8 +115,23 @@ pub enum Request {
         root: PathBuf,
         hook: squeal_hooks::Hook<squeal_hooks::Lifecycle>,
     },
+    /// Native pre-engine open. Settings are never part of the inner hook.
+    HookOpen {
+        settings: Settings,
+        hook: squeal_hooks::Hook<squeal_hooks::Lifecycle>,
+    },
     Stats,
     Shutdown,
+}
+
+impl Request {
+    pub(crate) fn hook_root(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Hook { root, .. } | Self::HookLifecycle { root, .. } => Some(root),
+            Self::HookOpen { settings, .. } => Some(&settings.root),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

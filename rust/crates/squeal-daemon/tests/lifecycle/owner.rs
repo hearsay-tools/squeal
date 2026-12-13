@@ -285,3 +285,6 @@ fn neither_unsafe_mode_nor_wrong_greeting_authorizes_a_private_writer() {
     drop(listener);
     fs::remove_file(scratch.socket().unwrap()).unwrap();
 }
+
+#[path = "settings.rs"]
+mod settings;

@@ -4,7 +4,7 @@ mod departure;
 mod open;
 mod sides;
 
-pub use client::call;
+pub use client::{call, open_with};
 pub use open::{Open, Registered, Seed};
 pub use sides::{Lines, Sides, forget_lines, lines};
 

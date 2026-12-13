@@ -3,7 +3,7 @@ use crate::{
     consumers,
     launch::ServerGuard,
     scratch::Scratch,
-    socket::{self, Refusal, Request},
+    socket::{self, Pong, Refusal, Request, Settings},
     writer::Writers,
 };
 use squeal_hooks::{Hook, Lifecycle, LifecycleReply};
@@ -27,20 +27,50 @@ pub fn call(
     forget: Forget,
     offline: impl FnOnce(&Owner, PathBuf, Hook<Lifecycle>, Instant) -> Reply,
 ) -> io::Result<Reply> {
-    scratch.validate_root(root)?;
+    let request = Request::HookLifecycle {
+        root: root.into(),
+        hook,
+    };
+    dispatch(scratch, request, deadline, forget, offline).map(|(_, result)| result)
+}
+
+/// Open a native consumer before ensure, even if this root has no engine.
+/// Compare a returned live incarnation with ensure before using the reply.
+/// Only the offline owner has no server pin. Never replay a lost response.
+pub fn open_with(
+    scratch: &Scratch,
+    settings: &Settings,
+    hook: Hook<Lifecycle>,
+    deadline: Instant,
+    forget: Forget,
+    offline: impl FnOnce(&Owner, PathBuf, Hook<Lifecycle>, Instant) -> Reply,
+) -> io::Result<(Option<Pong>, Reply)> {
+    settings.check_size()?;
+    let request = Request::HookOpen {
+        settings: settings.clone(),
+        hook,
+    };
+    dispatch(scratch, request, deadline, forget, offline)
+}
+
+fn dispatch(
+    scratch: &Scratch,
+    request: Request,
+    deadline: Instant,
+    forget: Forget,
+    offline: impl FnOnce(&Owner, PathBuf, Hook<Lifecycle>, Instant) -> Reply,
+) -> io::Result<(Option<Pong>, Reply)> {
+    scratch.validate_root(request.hook_root().ok_or(io::ErrorKind::InvalidInput)?)?;
     let mut guard = loop {
         match socket::ping(scratch, deadline) {
             Ok(owner) if owner.lifecycle == socket::Lifecycle::Ready => {
-                let request = Request::HookLifecycle {
-                    root: root.into(),
-                    hook,
-                };
-                return match socket::call(scratch, &owner, &request, deadline)? {
-                    Ok(value) => LifecycleReply::decode(&value)
-                        .map(Ok)
-                        .map_err(|_| io::ErrorKind::InvalidData.into()),
-                    Err(refusal) => Ok(Err(refusal)),
-                };
+                let result =
+                    match socket::call(scratch, &owner, &request, deadline)? {
+                        Ok(value) => Ok(LifecycleReply::decode(&value)
+                            .map_err(|_| io::ErrorKind::InvalidData)?),
+                        Err(refusal) => Err(refusal),
+                    };
+                return Ok((Some(owner), result));
             }
             Ok(_) => {} // Starting or stopping, never a reason to take over.
             Err(e)
@@ -61,11 +91,10 @@ pub fn call(
             Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())),
         );
     };
-    socket::lifecycle_once(
+    let result = socket::lifecycle_request(
         scratch,
         &mut guard,
-        root,
-        hook,
+        &request,
         deadline,
         |root, hook, end| {
             if !consumers::has_store(scratch).map_err(|_| Refusal::Failed)? {
@@ -78,5 +107,6 @@ pub fn call(
             writers.close().map_err(|_| Refusal::Failed)?;
             result
         },
-    )
+    )?;
+    Ok((None, result))
 }
