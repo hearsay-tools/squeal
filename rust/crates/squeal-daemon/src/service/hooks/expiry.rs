@@ -42,11 +42,11 @@ fn evidence(scratch: &Scratch, c: &Candidate, at: i64) -> Result<Option<Cleanup>
 
 impl Service {
     pub(in crate::service) fn expire_consumers(&self, at: i64, end: Instant) -> Result<()> {
-        let engines = self.registry.lock().unwrap().engines();
-        for engine in engines {
+        let bindings = self.registry.lock().unwrap().bindings();
+        for binding in bindings {
             registry::check(end)?;
             let candidates = writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
-                consumers::candidates(tx, engine.book.worktree())
+                consumers::candidates(tx, binding.book.worktree())
             })
             .map_err(|_| Refusal::Failed)?;
             for c in candidates {
@@ -63,11 +63,17 @@ impl Service {
                 })
                 .map_err(|_| Refusal::Failed)?;
                 let Some(harness) = harness else { continue };
-                let mut fence = LiveFence::new(self, Some(&engine), harness);
+                let mut fence = LiveFence::active(self, &binding, harness);
                 fence.reserve(end)?;
                 fence.check(end)?;
-                self.lifecycle
-                    .expire(&engine.settings.root, &c.pin, at, facts, &mut fence, end)?;
+                self.lifecycle.expire(
+                    &binding.settings.root,
+                    &c.pin,
+                    at,
+                    facts,
+                    &mut fence,
+                    end,
+                )?;
             }
         }
         Ok(())

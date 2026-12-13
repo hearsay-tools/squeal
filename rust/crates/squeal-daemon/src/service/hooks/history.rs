@@ -1,0 +1,168 @@
+//! Admission on a live clone without an engine on this root. Only the clone
+//! service can construct the access capability. No endpoint or driver here.
+use super::*;
+use crate::consumers::TurnStamp;
+use std::io::Read;
+
+pub struct HistoryAccess<'a>(pub(in crate::service) &'a Service);
+
+pub enum HistoryRequest<'a> {
+    /// A stamp is a compare condition, not authority to restore a receipt.
+    Prepare(Option<&'a TurnStamp>),
+    /// Poll, cancel and vote must address the book that issued their token.
+    Bound(&'a str),
+}
+
+impl Binding {
+    pub(in crate::service) fn epoch(&self) -> &str {
+        &self.route.registration
+    }
+}
+impl History<'_> {
+    /// Include in the private reply, never in Stats or an engine request.
+    pub fn epoch(&self) -> &str {
+        self.fence.history.expect("history source").epoch()
+    }
+}
+
+fn mint() -> Result<String> {
+    let mut nonce = [0; 16];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut nonce))
+        .map_err(|_| Refusal::Failed)?;
+    Ok(format!("h{:032x}", u128::from_be_bytes(nonce)))
+}
+
+impl HistoryAccess<'_> {
+    /// Supply the original trusted settings on each call. Encode inside the
+    /// callback so the final check covers projection. Never wait for output
+    /// here or launch children in this temporary environment.
+    pub fn admit(
+        &self,
+        settings: &Settings,
+        hook: &Hook,
+        request: HistoryRequest<'_>,
+        end: Instant,
+        driver: impl FnOnce(&mut History<'_>) -> Reply,
+    ) -> Reply {
+        let service = self.0;
+        registry::check(end)?;
+        if !matches!(
+            hook.harness,
+            Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
+        ) {
+            return Err(Refusal::Invalid);
+        }
+        hook.encode()?;
+        let (epoch, stamp) = match (&hook.action, request) {
+            (Action::Prepare(_), HistoryRequest::Prepare(stamp)) => (None, stamp),
+            (
+                Action::Poll(_) | Action::Cancel(_) | Action::Verdict { .. },
+                HistoryRequest::Bound(id),
+            ) => (Some(id), None),
+            _ => return Err(Refusal::Invalid),
+        };
+        settings.check_size().map_err(|_| Refusal::TooLarge)?;
+        if !settings.bundle.is_absolute()
+            || settings
+                .env
+                .iter()
+                .any(|(k, v)| k.is_empty() || k.to_str().is_none() || v.to_str().is_none())
+        {
+            return Err(Refusal::Invalid);
+        }
+        service.validate(settings)?;
+        let key = Key::new(
+            &squeal_store::layout::worktree_id_of_real_path(
+                settings.root.to_str().ok_or(Refusal::Invalid)?,
+            ),
+            hook.session.as_str().ok_or(Refusal::Invalid)?,
+            hook.agent.as_str().ok_or(Refusal::Invalid)?,
+        )
+        .map_err(|_| Refusal::Invalid)?;
+        // Entropy and filesystem work never run under the registry mutex.
+        let nonce = if epoch.is_none() {
+            mint()?
+        } else {
+            String::new()
+        };
+        let history = service.registry.lock().unwrap().history(
+            settings,
+            epoch,
+            || Binding::new(service, settings.clone(), nonce),
+            end,
+        )?;
+        let source = Active::History(history.clone());
+        let (pins, changes) = service.lifecycle.exclusive(end, || {
+            let pins = bind(service, &history, &key, hook, stamp, end)?;
+            Ok((pins, history.changes.load(Ordering::Acquire)))
+        })?;
+        hook_registration::before_engine(&service.scratch, settings, |env| {
+            let fence =
+                LiveFence::driver(service, &source, &key, hook.harness, pins.as_ref(), changes);
+            let mut ctx = History {
+                scratch: &service.scratch,
+                settings: &history.settings,
+                handle: (),
+                env,
+                owner: &service.lifecycle,
+                fence,
+                book: &history.book,
+                key,
+                pins,
+                deadline: end,
+            };
+            ctx.recheck()?;
+            let reply = driver(&mut ctx)?;
+            ctx.recheck()?;
+            Ok(reply)
+        })
+    }
+}
+
+fn bind(
+    service: &Service,
+    history: &Binding,
+    key: &Key,
+    hook: &Hook,
+    stamp: Option<&TurnStamp>,
+    end: Instant,
+) -> Result<Option<Pins>> {
+    let preparing = matches!(hook.action, Action::Prepare(_));
+    let generation = match &hook.action {
+        Action::Prepare(p) => p.generation.as_ref(),
+        _ => None,
+    };
+    let known = writer::snapshot(&service.scratch, StoreKind::Main, |tx| {
+        let Some(c) = key.resolve(tx)? else {
+            return Ok(None);
+        };
+        Ok(Some((c.harness(tx)?, c)))
+    })
+    .map_err(|_| Refusal::Failed)?;
+    let Some((harness, consumer)) = known else {
+        return if preparing && generation.is_none() && stamp.is_none() {
+            Ok(None)
+        } else {
+            Err(Refusal::Conflict)
+        };
+    };
+    if harness != hook.harness || generation.is_some_and(|g| g != consumer.generation()) {
+        return Err(Refusal::Conflict);
+    }
+    registry::check(end)?;
+    let pin = history.resolve(&consumer, harness, preparing)?;
+    // Resolve first. A prompt between a previous read and resolution could
+    // otherwise attach the old observation to its new, perfectly valid pin.
+    if let Some(expected) = stamp {
+        let current = writer::snapshot(&service.scratch, StoreKind::Main, |tx| {
+            Ok(consumer.harness(tx)? == harness && consumer.turn_stamp(tx)? == *expected)
+        })
+        .map_err(|_| Refusal::Failed)?;
+        if !current {
+            return Err(Refusal::Conflict);
+        }
+    }
+    history.book.quiescent(&pin).map_err(refusal)?;
+    Ok(Some((consumer, pin)))
+}

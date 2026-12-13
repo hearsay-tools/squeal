@@ -1,0 +1,139 @@
+//! The same map owns engine and history transitions. A closing slot excludes
+//! lifecycle changes and joins, but never holds the mutex over a FIFO fence.
+use super::*;
+
+impl Registry {
+    pub(super) fn reserve_start(
+        &mut self,
+        root: &OsString,
+        expected: Option<String>,
+    ) -> Result<Option<Active>, Refusal> {
+        if expected.is_some() {
+            return Err(Refusal::NotRegistered);
+        }
+        if self
+            .roots
+            .values()
+            .filter(|s| !s.history() || matches!(s, Slot::ClosingHistory { starting: true }))
+            .count()
+            >= ROOTS
+        {
+            return Err(Refusal::Busy);
+        }
+        self.empty_since = None;
+        if let Some(Slot::History { binding, .. }) = self.roots.get(root) {
+            binding.book.retire();
+            let old = binding.clone();
+            self.roots
+                .insert(root.clone(), Slot::ClosingHistory { starting: true });
+            Ok(Some(Active::History(old)))
+        } else {
+            self.roots.insert(root.clone(), Slot::Starting);
+            Ok(None)
+        }
+    }
+
+    pub(in crate::service) fn history(
+        &mut self,
+        settings: &Settings,
+        epoch: Option<&str>,
+        new: impl FnOnce() -> Binding,
+        end: Instant,
+    ) -> Result<Arc<Binding>, Refusal> {
+        self.accepting(end)?;
+        if self.changing {
+            return Err(Refusal::Busy);
+        }
+        let root = settings.root.as_os_str();
+        match self.roots.get_mut(root) {
+            Some(Slot::History { binding, used }) => {
+                if binding.settings != *settings || epoch.is_some_and(|id| id != binding.epoch()) {
+                    return Err(Refusal::Conflict);
+                }
+                *used = Instant::now();
+                Ok(binding.clone())
+            }
+            Some(Slot::Active { .. }) => Err(Refusal::Conflict),
+            Some(_) => Err(Refusal::Busy),
+            None if epoch.is_some() => Err(Refusal::Conflict),
+            None => {
+                if self.roots.values().filter(|slot| slot.history()).count() >= ROOTS {
+                    return Err(Refusal::Busy);
+                }
+                let binding = Arc::new(new());
+                self.empty_since = None;
+                self.roots.insert(
+                    root.to_owned(),
+                    Slot::History {
+                        binding: binding.clone(),
+                        used: Instant::now(),
+                    },
+                );
+                Ok(binding)
+            }
+        }
+    }
+
+    pub(in crate::service) fn check_history(
+        &self,
+        expected: &Binding,
+        end: Instant,
+    ) -> Result<(), Refusal> {
+        self.accepting(end)?;
+        match self.roots.get(expected.settings.root.as_os_str()) {
+            Some(Slot::History { binding, .. }) if std::ptr::eq(expected, binding.as_ref()) => {
+                Ok(())
+            }
+            _ => Err(Refusal::Conflict),
+        }
+    }
+
+    fn take_idle(&mut self, now: Instant) -> Vec<(OsString, Arc<Binding>)> {
+        if self.changing {
+            return vec![];
+        }
+        let mut closing = vec![];
+        for (root, slot) in &mut self.roots {
+            if let Slot::History { binding, used } = slot
+                && (self.stopping || now.saturating_duration_since(*used) >= EMPTY)
+            {
+                binding.book.retire();
+                closing.push((root.clone(), binding.clone()));
+                *slot = Slot::ClosingHistory { starting: false };
+            }
+        }
+        closing
+    }
+}
+
+impl Service {
+    pub(super) fn reap_history(&self, now: Instant) {
+        let closing = self.registry.lock().unwrap().take_idle(now);
+        for (root, h) in closing {
+            // Failure has already quarantined this book and stopped admission.
+            if self.close_history(&root, h, None).is_err() {
+                self.registry.lock().unwrap().cleanup_failures += 1;
+            }
+        }
+    }
+    pub(super) fn close_history(
+        &self,
+        root: &OsString,
+        h: Arc<Binding>,
+        start: Option<Instant>,
+    ) -> Result<(), Refusal> {
+        let fenced = h.book.fence();
+        let mut r = self.registry.lock().unwrap();
+        if fenced.is_err() {
+            r.roots.insert(root.clone(), Slot::QuarantinedHistory(h));
+            r.fail();
+            return Err(Refusal::Unavailable);
+        }
+        r.roots.remove(root);
+        if let Some(end) = start {
+            r.accepting(end)?;
+            r.roots.insert(root.clone(), Slot::Starting);
+        }
+        Ok(())
+    }
+}

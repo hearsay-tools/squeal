@@ -3,6 +3,8 @@
 pub(super) mod drive;
 mod expiry;
 mod fence;
+mod history;
+pub use history::{HistoryAccess, HistoryRequest};
 mod lifecycle;
 use super::{Service, registry, unavailable};
 use crate::{
@@ -22,6 +24,7 @@ use fence::LiveFence;
 use squeal_hooks::{Action, Harness, Hook};
 use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
+use std::sync::Arc;
 use std::{
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
@@ -50,27 +53,45 @@ fn refusal(error: receipts::Error) -> Refusal {
 
 pub(super) struct Engine {
     pub handle: Handle,
+    started: i64,
+    binding: Binding,
+}
+
+/// The session authority is common, but history never has an engine handle.
+pub(super) struct Binding {
     pub settings: Settings,
     pub book: Book,
     route: Route,
-    started: i64,
     changes: AtomicU64,
 }
+impl std::ops::Deref for Engine {
+    type Target = Binding;
+    fn deref(&self) -> &Binding {
+        &self.binding
+    }
+}
+
+pub(super) enum Active {
+    Engine(Arc<Engine>),
+    History(Arc<Binding>),
+}
+impl std::ops::Deref for Active {
+    type Target = Binding;
+    fn deref(&self) -> &Binding {
+        match self {
+            Self::Engine(e) => e,
+            Self::History(h) => h,
+        }
+    }
+}
+
 impl Engine {
     pub(super) fn new(service: &Service, settings: Settings, handle: Handle, started: i64) -> Self {
-        let route = Route {
-            server: service.server.clone(),
-            root: settings.root.to_str().expect("validated root").into(),
-            registration: handle.incarnation().into(),
-        };
-        let book = Book::from_handles(route.clone(), service.writers.clone());
+        let binding = Binding::new(service, settings, handle.incarnation().into());
         Self {
             handle,
-            settings,
-            route,
-            book,
             started,
-            changes: AtomicU64::new(0),
+            binding,
         }
     }
     pub(super) fn stop(&self) {
@@ -84,9 +105,37 @@ impl Engine {
             Err(e) => Err(unavailable(e)),
         }
     }
-    // Only under Owner exclusion, for a verified current consumer and harness.
     fn bind(&self, pin: &consumers::Pin, harness: Harness) -> Result<receipts::Pin> {
         self.live()?;
+        self.binding.bind(pin, harness)
+    }
+}
+
+impl Binding {
+    fn new(service: &Service, settings: Settings, registration: String) -> Self {
+        let route = Route {
+            server: service.server.clone(),
+            root: settings.root.to_str().expect("validated root").into(),
+            registration,
+        };
+        let book = Book::from_handles(route.clone(), service.writers.clone());
+        Self {
+            settings,
+            route,
+            book,
+            changes: AtomicU64::new(0),
+        }
+    }
+    // Only under Owner exclusion, for a verified current consumer and harness.
+    fn bind(&self, pin: &consumers::Pin, harness: Harness) -> Result<receipts::Pin> {
+        self.resolve(pin, harness, true)
+    }
+    fn resolve(
+        &self,
+        pin: &consumers::Pin,
+        harness: Harness,
+        enroll: bool,
+    ) -> Result<receipts::Pin> {
         let id = pin.key().identity();
         if id.worktree_id != self.book.worktree() {
             return Err(Refusal::Conflict);
@@ -99,19 +148,29 @@ impl Engine {
         };
         self.book
             .resolve(&self.route, &who)
-            .or_else(|_| self.book.enroll(who))
+            .or_else(|e| {
+                if enroll {
+                    self.book.enroll(who)
+                } else {
+                    Err(e)
+                }
+            })
             .map_err(refusal)
     }
 }
 
-pub(crate) struct Live<'a> {
+pub(crate) type Live<'a> = Call<'a, &'a Handle>;
+pub type History<'a> = Call<'a, ()>;
+
+/// The history specialization has no handle, presence or engine operations.
+pub struct Call<'a, H> {
     pub scratch: &'a Scratch,
     pub settings: &'a Settings,
-    pub handle: &'a Handle,
+    pub handle: H,
     pub env: &'a WorktreeEnv,
     pub owner: &'a Owner,
-    pub fence: LiveFence<'a>,
-    pub book: &'a Book,
+    pub(crate) fence: LiveFence<'a>,
+    pub(crate) book: &'a Book,
     pub key: Key,
     pub pins: Option<Pins>,
     pub deadline: Instant,
@@ -124,13 +183,19 @@ impl Live<'_> {
             .unwrap()
             .presence(self.fence.service, now()?)
     }
+}
+impl<H> Call<'_, H> {
     pub fn recheck(&self) -> Result<()> {
         self.fence.check(self.deadline)?;
         if let Some((c, p)) = &self.pins {
             if c.key() != &self.key || p.identity().action != *c.generation() {
                 return Err(Refusal::Conflict);
             }
-            self.book.current(p).map_err(refusal)?;
+            if self.fence.history.is_some() {
+                self.book.quiescent(p).map_err(refusal)?;
+            } else {
+                self.book.current(p).map_err(refusal)?;
+            }
         } else {
             self.fence.check_absent()?;
         }
@@ -217,7 +282,8 @@ impl Service {
         })?;
         let env =
             hook_registration::environment(&self.scratch, &engine.settings, engine.handle.temp())?;
-        let fence = LiveFence::driver(self, &engine, &key, hook.harness, pins.as_ref(), changes);
+        let source = Active::Engine(engine.clone());
+        let fence = LiveFence::driver(self, &source, &key, hook.harness, pins.as_ref(), changes);
         let mut ctx = Live {
             scratch: &self.scratch,
             settings: &engine.settings,

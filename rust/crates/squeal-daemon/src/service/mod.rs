@@ -1,5 +1,6 @@
 //! Development-only clone service. No live-store path or shipping command.
 pub(crate) mod hooks;
+pub use hooks::{History, HistoryAccess, HistoryRequest};
 mod inputs;
 mod output;
 mod registry;

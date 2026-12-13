@@ -2,7 +2,7 @@
 //! retiring slot stays occupied while its caller waits *without* the lock.
 use super::{
     Service,
-    hooks::{self, Engine},
+    hooks::{self, Active, Binding, Engine},
     output,
 };
 use crate::{
@@ -19,12 +19,22 @@ use std::{
     time::{Duration, Instant},
 };
 use supervise::Activity;
+mod history;
 
 pub(super) const ROOTS: usize = 32;
 const UNUSED: Duration = Duration::from_secs(600);
 const EMPTY: Duration = Duration::from_secs(60);
 
 enum Slot {
+    History {
+        binding: Arc<Binding>,
+        used: Instant,
+    },
+    // A replacement counts against both limits until the drain succeeds.
+    ClosingHistory {
+        starting: bool,
+    },
+    QuarantinedHistory(Arc<Binding>),
     Starting,
     Active {
         engine: Arc<Engine>,
@@ -37,9 +47,18 @@ enum Slot {
     Quarantined(Arc<Engine>),
 }
 impl Slot {
+    fn history(&self) -> bool {
+        matches!(
+            self,
+            Self::History { .. } | Self::ClosingHistory { .. } | Self::QuarantinedHistory(_)
+        )
+    }
     fn owner(&self) -> Option<&Arc<Engine>> {
         match self {
-            Self::Starting => None,
+            Self::Starting
+            | Self::History { .. }
+            | Self::ClosingHistory { .. }
+            | Self::QuarantinedHistory(_) => None,
             Self::Active { engine, .. }
             | Self::Retiring(engine)
             | Self::Draining(engine)
@@ -77,7 +96,7 @@ impl Registry {
     pub fn engine(&mut self, root: &Path, end: Instant) -> Result<Option<Arc<Engine>>, Refusal> {
         self.accepting(end)?;
         match self.roots.get_mut(root.as_os_str()) {
-            None => Ok(None),
+            None | Some(Slot::History { .. }) => Ok(None),
             Some(Slot::Active { engine, activity }) => {
                 activity.touch(Instant::now());
                 Ok(Some(engine.clone()))
@@ -92,11 +111,12 @@ impl Registry {
         }
         Ok(engine)
     }
-    pub fn engines(&self) -> Vec<Arc<Engine>> {
+    pub fn bindings(&self) -> Vec<Active> {
         self.roots
             .values()
             .filter_map(|s| match s {
-                Slot::Active { engine, .. } => Some(engine.clone()),
+                Slot::Active { engine, .. } => Some(Active::Engine(engine.clone())),
+                Slot::History { binding, .. } => Some(Active::History(binding.clone())),
                 _ => None,
             })
             .collect()
@@ -108,7 +128,7 @@ impl Registry {
             || self
                 .roots
                 .values()
-                .any(|slot| !matches!(slot, Slot::Active { .. }))
+                .any(|slot| !matches!(slot, Slot::Active { .. } | Slot::History { .. }))
         {
             return Err(Refusal::Busy);
         }
@@ -126,6 +146,9 @@ impl Registry {
     pub fn stop(&mut self) {
         self.stopping = true;
         for slot in self.roots.values_mut() {
+            if let Slot::History { binding, .. } | Slot::QuarantinedHistory(binding) = slot {
+                binding.book.retire();
+            }
             if let Some(h) = slot.owner() {
                 h.stop()
             }
@@ -139,14 +162,15 @@ impl Registry {
             && self
                 .roots
                 .values()
-                .all(|slot| matches!(slot, Slot::Quarantined(_)))
+                .all(|slot| matches!(slot, Slot::Quarantined(_) | Slot::QuarantinedHistory(_)))
     }
     pub fn observations(&self) -> (Vec<Value>, i64, i64) {
         let roots = self
             .roots
             .iter()
-            .map(|(root,slot)| {
+            .filter_map(|(root,slot)| {
                 let phase = match slot {
+                    Slot::History { .. } | Slot::ClosingHistory { .. } | Slot::QuarantinedHistory(_) => return None,
                     Slot::Starting => "starting",
                     Slot::Active { .. } => "active",
                     Slot::Retiring(_) | Slot::Draining(_) => "retiring",
@@ -154,8 +178,8 @@ impl Registry {
                 };
                 let handle = slot.owner().map(|e| &e.handle);
                 let worktree = root.to_str().map(squeal_store::layout::worktree_id_of_real_path);
-                object! {"worktree"=>worktree,"registration"=>handle.map(Handle::incarnation),"phase"=>phase,
-                "observation"=>handle.and_then(|h|h.last().ok()).map(output::observation)}
+                Some(object! {"worktree"=>worktree,"registration"=>handle.map(Handle::incarnation),"phase"=>phase,
+                "observation"=>handle.and_then(|h|h.last().ok()).map(output::observation)})
             })
             .collect();
         (roots, self.failures, self.cleanup_failures)
@@ -203,24 +227,19 @@ impl Service {
                     r.accepting(end)?;
                     old.stop();
                     r.roots.insert(root.clone(), Slot::Retiring(old.clone()));
-                    Some(old)
+                    Some(Active::Engine(old))
                 }
+                Some(Slot::History { .. }) | None => r.reserve_start(&root, expected)?,
                 Some(_) => return Err(Refusal::Busy),
-                None => {
-                    if expected.is_some() {
-                        return Err(Refusal::NotRegistered);
-                    }
-                    if r.roots.len() >= ROOTS {
-                        return Err(Refusal::Busy);
-                    }
-                    r.empty_since = None;
-                    r.roots.insert(root.clone(), Slot::Starting);
-                    None
-                }
             }
         };
-        if let Some(h) = old {
-            self.retire(&root, h, true, end)?;
+
+        match old {
+            Some(Active::Engine(h)) => {
+                self.retire(&root, h, true, end)?;
+            }
+            Some(Active::History(h)) => self.close_history(&root, h, Some(end))?,
+            None => (),
         }
         // Validate again after a potentially slow retirement. Starting is an
         // exclusive reservation, also counted during shutdown.

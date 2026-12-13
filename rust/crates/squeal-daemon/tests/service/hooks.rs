@@ -292,3 +292,6 @@ fn lost_receipt_fence_quarantines_even_after_successful_engine_exit() {
         Err(Refusal::Unavailable)
     );
 }
+
+#[path = "history.rs"]
+mod history;

@@ -9,6 +9,7 @@ use crate::{
 pub(crate) struct LiveFence<'a> {
     pub(super) service: &'a Service,
     pub(super) engine: Option<&'a Engine>,
+    pub(super) history: Option<&'a Binding>,
     harness: Harness,
     driver: Option<Key>,
     pub(super) expected: Option<receipts::Pin>,
@@ -27,6 +28,7 @@ impl<'a> LiveFence<'a> {
         Self {
             service,
             engine,
+            history: None,
             harness,
             driver: None,
             expected: None,
@@ -36,15 +38,26 @@ impl<'a> LiveFence<'a> {
             revoked: false,
         }
     }
+    pub(super) fn active(service: &'a Service, source: &'a Active, harness: Harness) -> Self {
+        let mut fence = Self::new(service, None, harness);
+        match source {
+            Active::Engine(e) => fence.engine = Some(e),
+            Active::History(h) => fence.history = Some(h),
+        }
+        fence
+    }
+    fn binding(&self) -> Option<&Binding> {
+        self.engine.map(|e| &e.binding).or(self.history)
+    }
     pub(super) fn driver(
         service: &'a Service,
-        engine: &'a Engine,
+        source: &'a Active,
         key: &Key,
         harness: Harness,
         pins: Option<&Pins>,
         changes: u64,
     ) -> Self {
-        let mut fence = Self::new(service, Some(engine), harness);
+        let mut fence = Self::active(service, source, harness);
         fence.driver = Some(key.clone());
         fence.expected = pins.map(|(_, p)| p.clone());
         fence.changes = changes;
@@ -78,13 +91,15 @@ impl<'a> LiveFence<'a> {
                 return Err(Refusal::Conflict);
             }
             e.live()
+        } else if let Some(h) = self.history {
+            r.check_history(h, end)
         } else {
             r.accepting(end)
         }
     }
     pub(super) fn check_absent(&self) -> Result<()> {
         if self
-            .engine
+            .binding()
             .is_some_and(|e| e.changes.load(Ordering::Acquire) != self.changes)
         {
             return Err(Refusal::Conflict);
@@ -104,26 +119,26 @@ impl Fence for LiveFence<'_> {
                 self.check_absent()?;
             }
         }
-        let engines = self.service.registry.lock().unwrap().engines();
+        let bindings = self.service.registry.lock().unwrap().bindings();
         let mut drain = vec![];
-        for engine in engines {
+        for binding in bindings {
             let (session, agent) = match scope {
                 Scope::Session(s) => (s, None),
                 Scope::One(key) => {
                     let c = key.identity();
-                    if c.worktree_id != engine.book.worktree() {
+                    if c.worktree_id != binding.book.worktree() {
                         continue;
                     }
                     (c.session_id.as_str(), Some(c.agent_id.as_str()))
                 }
             };
-            let revoked = engine
+            let revoked = binding
                 .book
                 .revoke_matching(session, agent, self.expected.as_ref())
                 .map_err(refusal)?;
-            engine.changes.fetch_add(1, Ordering::Release);
+            binding.changes.fetch_add(1, Ordering::Release);
             if revoked {
-                drain.push(engine);
+                drain.push(binding);
             }
         }
         // A deadline can abandon the operation, never the fence. Otherwise
@@ -144,7 +159,10 @@ impl Fence for LiveFence<'_> {
             return Err(Refusal::Conflict);
         }
         if let Some(e) = self.engine {
-            let p = e.bind(pin, self.harness)?;
+            e.live()?;
+        }
+        if let Some(binding) = self.binding() {
+            let p = binding.bind(pin, self.harness)?;
             self.bound = Some((pin.clone(), p));
         }
         if self.driver.is_some() {
@@ -154,7 +172,7 @@ impl Fence for LiveFence<'_> {
     }
     fn departed(&mut self, pins: &[consumers::Pin]) -> Result<()> {
         waiter_lock::departed(&self.service.scratch, pins)?;
-        if let Some(e) = self.engine
+        if let Some(e) = self.binding()
             && self.driver.is_some()
         {
             self.changes = e.changes.load(Ordering::Acquire);
