@@ -140,10 +140,12 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
             },
         )
         .map_err(unavailable)?;
-    // Live has no rest marker. A heartbeat may advance, but not change
-    // from starting to live across the decision. Missing sides carry no
-    // patch and can only accompany independent spoken news.
-    if ctx.presence()?.started != started
+    // A heartbeat may advance, but the same scanned engine must remain
+    // live. Live has no rest marker. Missing sides carry no patch and
+    // can only accompany independent spoken news.
+    let current = ctx.presence()?;
+    if current.started != started
+        || !current.scanned
         || delta.forget_rest
         || (!delta.missing.is_empty() && delta.prepared.text.is_none())
     {

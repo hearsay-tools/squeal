@@ -200,3 +200,64 @@ fn opencode_register_and_renew_return_only_requested_policy() {
     }
     assert_eq!(owed(&f, "child"), None);
 }
+
+#[test]
+fn child_compact_is_a_fresh_registration_not_a_kept_main() {
+    let f = Fixture::new();
+    let id = f.register();
+    let h = Harness::ClaudeCode;
+    let source = Some(squeal_json::JsString::from("compact"));
+    let old = lifecycle(&f, h, "child", Origin::Start { source: None });
+    let g = lifecycle(
+        &f,
+        h,
+        "child",
+        Origin::Start {
+            source: source.clone(),
+        },
+    );
+    assert!(old != g);
+    let hook = event(h, "child", Some(g.clone()), Event::SubagentStart { source });
+    let Reply::Answer {
+        generation: Some(registered),
+        answer: Answer::Context(text),
+        report: Some(r),
+    } = call(&f, &id, hook.clone()).unwrap()
+    else {
+        panic!("expected a child header")
+    };
+    assert!(registered == g && text.as_str().unwrap().contains(header::OPENING));
+    vote(&f, &id, &hook, r, true);
+    assert_eq!(owed(&f, "child"), None);
+}
+
+#[test]
+fn unpinned_shim_repeats_with_an_initial_pin_not_a_claim_about_the_prior() {
+    let f = Fixture::new();
+    let id = f.register();
+    let h = Harness::Pi;
+    let old = lifecycle(
+        &f,
+        h,
+        "main",
+        Origin::Start {
+            source: Some("resume".into()),
+        },
+    );
+    let hook = event(h, "main", None, Event::Run);
+    let Reply::PiAnswer {
+        generation,
+        registration: PiRegistration::Included,
+        report: Some(r),
+        answer: Answer::Run {
+            primer: Some(_),
+            news: Some(text),
+        },
+    } = call(&f, &id, hook.clone()).unwrap()
+    else {
+        panic!("initial pin with a header")
+    };
+    assert!(generation != old && !text.as_str().unwrap().contains(header::OPENING));
+    vote(&f, &id, &hook, r, true);
+    assert_eq!(owed(&f, "main"), None);
+}

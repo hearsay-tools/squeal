@@ -88,6 +88,16 @@ fn owed(f: &Fixture, agent: &str) -> Option<bool> {
     .unwrap()
 }
 
+// Until 137 carries the lifecycle disposition through Prepare.
+fn paired(f: &Fixture, id: &str, hook: &Hook, kept: bool) -> Result<Reply, Refusal> {
+    let v = f
+        .service
+        .event(&f.settings.root, id, hook, end(), |ctx, h| {
+            Step::take(ctx, h)?.paired(ctx, kept)
+        })?;
+    Ok(Reply::decode(&v).unwrap())
+}
+
 #[test]
 fn paired_start_reoffers_exact_generation_after_loss() {
     let f = Fixture::new();
@@ -147,20 +157,11 @@ fn compact_disposition_not_the_owed_bit_decides_whether_to_collect() {
             source: source.clone(),
         },
     );
-    let paired = |kept| {
-        let v = f
-            .service
-            .event(&f.settings.root, &id, &hook, end(), |ctx, h| {
-                Step::take(ctx, h)?.paired(ctx, kept)
-            })
-            .unwrap();
-        Reply::decode(&v).unwrap()
-    };
     let Reply::Answer {
         report: Some(r),
         answer: Answer::Context(text),
         ..
-    } = paired(false)
+    } = paired(&f, &id, &hook, false).unwrap()
     else {
         panic!("new compact")
     };
@@ -171,7 +172,7 @@ fn compact_disposition_not_the_owed_bit_decides_whether_to_collect() {
         report: None,
         answer: Answer::Context(text),
         ..
-    } = paired(true)
+    } = paired(&f, &id, &hook, true).unwrap()
     else {
         panic!("kept compact")
     };
@@ -183,3 +184,101 @@ fn compact_disposition_not_the_owed_bit_decides_whether_to_collect() {
 mod live;
 #[path = "boundary/registration.rs"]
 mod registration;
+
+#[test]
+fn raced_in_turn_keep_cannot_collect_another_open() {
+    let f = Fixture::new();
+    let id = f.register();
+    let g = lifecycle(
+        &f,
+        Harness::Codex,
+        "child",
+        Origin::InTurn { primed: false },
+    );
+    let hook = event(
+        Harness::Codex,
+        "child",
+        Some(g),
+        Event::Prompt { interactive: true },
+    );
+    assert!(matches!(
+        paired(&f, &id, &hook, true),
+        Err(Refusal::Conflict)
+    ));
+    assert_eq!(owed(&f, "child"), Some(true));
+    let Reply::Answer {
+        report: Some(r),
+        answer: Answer::Context(_),
+        ..
+    } = paired(&f, &id, &hook, false).unwrap()
+    else {
+        panic!("original open")
+    };
+    vote(&f, &id, &hook, r, true);
+    assert_eq!(owed(&f, "child"), None);
+}
+
+#[test]
+fn pi_reload_keeps_a_lost_registration_for_the_next_run() {
+    let f = Fixture::new();
+    let id = f.register();
+    let h = Harness::Pi;
+    let source = Some(squeal_json::JsString::from("reload"));
+    let open = || {
+        lifecycle(
+            &f,
+            h,
+            "main",
+            Origin::Start {
+                source: source.clone(),
+            },
+        )
+    };
+    let g = open();
+    let hook = event(
+        h,
+        "main",
+        Some(g.clone()),
+        Event::Start {
+            source: source.clone(),
+        },
+    );
+    let Reply::PiAnswer {
+        generation,
+        report: Some(r),
+        answer: Answer::Text(Some(_)),
+        registration: squeal_hooks::PiRegistration::Included,
+    } = paired(&f, &id, &hook, false).unwrap()
+    else {
+        panic!("new reload")
+    };
+    assert!(generation == g);
+    vote(&f, &id, &hook, r, false);
+    assert!(open() == g);
+    let Reply::Answer {
+        generation: Some(kept),
+        report: None,
+        answer: Answer::Text(None),
+    } = paired(&f, &id, &hook, true).unwrap()
+    else {
+        panic!("kept reload")
+    };
+    assert!(kept == g);
+    assert_eq!(owed(&f, "main"), Some(false));
+    let run = event(h, "main", Some(g.clone()), Event::Run);
+    let Reply::Renewed {
+        prior,
+        generation,
+        report,
+        answer: Answer::Run {
+            primer: Some(_),
+            news: Some(_),
+        },
+    } = call(&f, &id, run.clone()).unwrap()
+    else {
+        panic!("expected renewal")
+    };
+    assert!(prior == g && generation != g);
+    vote(&f, &id, &run, report, true);
+    assert_eq!(owed(&f, "main"), None);
+}
