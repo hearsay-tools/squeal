@@ -128,18 +128,18 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-185 Native registration budget | review | H shell and header composition | Expose exact room for registration before host capping and prove intact emitted paragraphs |
 | 032-186 Seed before launch | review | D lifecycle opening and 146 | Registration with no engine uses exact grace or requested-stop evidence inside guarded Open |
 | 032-187 Native target selection | review | CLI engine and fixture launcher | Verified server continuity, exact engine or explicit inactive route, no fallback on transition or ambiguity |
-| 032-188 Fresh through settlement | planned | D registration owner | A result awaiting journal acknowledgement does not convert an ordinary Fresh to a failed confirmation; no weaker comparison or blocked JS host |
-| 032-189 Unbound policy state | planned | H waiting Stop | Export only bounded unfinished policy progress and restore it once into the actual turn, retaining elapsed time, Git stage and spent names |
-| 032-190 Observer time | planned | D private observer | Charge elapsed setup, Git and transit from trusted monotonic evidence on both target platforms, refuse uncertainty |
-| 032-191 Handoff identity | planned | D consumers and settlement | Equal-ms End invalidates old handoff evidence without invalidating the first waiting entry or rotating on Trim |
-| 032-192 One-use observer issue | planned | D scratch Main and settlement | Issue commitments with RecordWait, consume once on proven binding, no progress writes per poll or replay after commit |
-| 032-193 Observer admission challenge | planned | D trusted observer | Only the complete original transcript from a live issuer can finish one admission to the selected service |
-| 032-194 Before without engine | planned | D Before driver | Resume and peek without validating history as current on a peer and committed private calls |
-| 032-195 Idle without engine | planned | D idle driver | End, trim, wake or touch from guarded history without pretending to have an endpoint or carrying a private receipt across polls |
-| 032-196 First Stop admission challenge | planned | Scratch registration, reasons and shell proof | Find the smallest lost action after earlier overflow fixes and identify an admission cut that protects the whole output and side sequence |
-| 032-197 Trusted native dispatch | planned | D service and inherited child | Actual preflight, Leave, RecordWait and admitted operations execute once on the selected owner, never replay on failed route |
-| 032-198 Prompt and tool history | planned | D boundary and renewal | Paid and owed native events use verified history without a fresh claim, launch permission or loss of original debt |
-| 032-199 Native CLI route | planned | C provider and CLI tests | Nonwaiting native shell events use one checked route through Open, intentional ensure, admission and vote, no double operations |
+| 032-188 Fresh through settlement | running (`3d09fa71`) | D registration owner | A result awaiting journal acknowledgement does not convert an ordinary Fresh to a failed confirmation; no weaker comparison or blocked JS host |
+| 032-189 Unbound policy state | running (`2c4ed993`) | H waiting Stop | Export only bounded unfinished policy progress and restore it once into the actual turn, retaining elapsed time, Git stage and spent names |
+| 032-190 Observer time | running (`9cdc8e50`) | D private observer | Charge elapsed setup, Git and transit from trusted monotonic evidence on both target platforms, refuse uncertainty |
+| 032-191 Handoff identity | running (`b13c3326`) | D consumers and settlement | Equal-ms End invalidates old handoff evidence without invalidating the first waiting entry or rotating on Trim |
+| 032-192 One-use observer issue | running (`3fbc0962`) | D scratch Main and settlement | Issue commitments with RecordWait, consume once on proven binding, no progress writes per poll or replay after commit |
+| 032-193 Observer admission challenge | running (`62b71811`) | D trusted observer | Only the complete original transcript from a live issuer can finish one admission to the selected service |
+| 032-194 Before without engine | running (`1eb380c9`) | D Before driver | Resume and peek without validating history as current on a peer and committed private calls |
+| 032-195 Idle without engine | running (`9f583d86`) | D idle driver | End, trim, wake or touch from guarded history without pretending to have an endpoint or carrying a private receipt across polls |
+| 032-196 First Stop admission challenge | running (`d2d20894`) | Scratch registration, reasons and shell proof | Find the smallest lost action after earlier overflow fixes and identify an admission cut that protects the whole output and side sequence |
+| 032-197 Trusted native dispatch | running (`28553afa`) | D service and inherited child | Actual preflight, Leave, RecordWait and admitted operations execute once on the selected owner, never replay on failed route |
+| 032-198 Prompt and tool history | running (`7de71c4c`) | D boundary and renewal | Paid and owed native events use verified history without a fresh claim, launch permission or loss of original debt |
+| 032-199 Native CLI route | running (`684343bb`) | C provider and CLI tests | Nonwaiting native shell events use one checked route through Open, intentional ensure, admission and vote, no double operations |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
