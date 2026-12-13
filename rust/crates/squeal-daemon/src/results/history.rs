@@ -53,6 +53,7 @@ pub(super) struct Evidence<'a> {
     states: Statement<'a>,
     run: Statement<'a>,
     runs: HashMap<String, [u8; 32]>,
+    budget: Option<usize>,
 }
 
 impl<'a> Evidence<'a> {
@@ -65,6 +66,7 @@ impl<'a> Evidence<'a> {
                     ended_at,end_state FROM runs WHERE id=?",
             )?,
             runs: HashMap::new(),
+            budget: None,
         })
     }
 
@@ -82,6 +84,7 @@ impl<'a> Evidence<'a> {
                 return Ok(None);
             };
             let mut hash = Sha256::new();
+            charge(&mut self.budget, row)?;
             hash_row(&mut hash, row)?;
             self.runs.insert(id.into(), hash.finalize().into());
         }
@@ -91,6 +94,7 @@ impl<'a> Evidence<'a> {
         hash.update(body);
         let mut rows = self.states.query(params![wt, f.project, f.path])?;
         while let Some(row) = rows.next()? {
+            charge(&mut self.budget, row)?;
             hash_row(&mut hash, row)?;
             visit(row)?;
         }
@@ -105,7 +109,10 @@ impl<'a> Evidence<'a> {
     ) -> Result<Option<Value>> {
         let value: Option<String> = self
             .meta
-            .query_row([name(wt, f)], |r| r.get(0))
+            .query_row([name(wt, f)], |r| {
+                charge(&mut self.budget, r)?;
+                r.get(0)
+            })
             .optional()?;
         let Some((sum, body)) = value.as_deref().and_then(|v| v.split_once(':')) else {
             return Ok(None);
@@ -280,4 +287,39 @@ pub fn load(tx: &Transaction<'_>, worktree: &str) -> Result<Vec<(TestFileRef, Kn
         }
     }
     Ok(known)
+}
+
+// Charge borrowed cells before copying, hashing or decoding. The fixed cost bounds row counts.
+fn charge(budget: &mut Option<usize>, row: &Row<'_>) -> Result<()> {
+    if let Some(left) = budget {
+        let mut bytes = 64;
+        for i in 0..row.as_ref().column_count() {
+            if let ValueRef::Text(s) | ValueRef::Blob(s) = row.get_ref(i)? {
+                bytes += s.len();
+            }
+        }
+        *left = left.checked_sub(bytes).ok_or(Error::InvalidQuery)?;
+    }
+    Ok(())
+}
+
+/// One witness per requested file in request order. No partial answer or full history scan.
+pub(crate) fn load_selected(
+    tx: &Transaction<'_>,
+    wt: &str,
+    files: &[TestFileRef],
+) -> Result<Option<Vec<Known>>> {
+    if files.len() > 2048 {
+        return Err(Error::InvalidQuery);
+    }
+    let mut evidence = Evidence::new(tx)?;
+    evidence.budget = Some(1024 * 1024);
+    let mut known = Vec::new();
+    for file in files {
+        let Some(k) = read(&mut evidence, wt, file)? else {
+            return Ok(None);
+        };
+        known.push(k);
+    }
+    Ok(Some(known))
 }

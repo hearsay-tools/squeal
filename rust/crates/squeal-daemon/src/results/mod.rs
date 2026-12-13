@@ -4,6 +4,7 @@ mod inventory;
 mod write;
 
 pub use history::load;
+pub(crate) use history::load_selected;
 pub(crate) use inventory::invalidate;
 pub use inventory::reclassify;
 use rusqlite::{Result, Transaction, params};
