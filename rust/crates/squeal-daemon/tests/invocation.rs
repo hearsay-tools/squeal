@@ -1,5 +1,6 @@
 use squeal_daemon::{
     invocation::*,
+    launch::ServerGuard,
     scratch::Scratch,
     socket::{self, Handler, Request, Server},
 };
@@ -16,6 +17,11 @@ use std::{
     sync::{Arc, Mutex, atomic::AtomicBool},
     time::{Duration, Instant},
 };
+
+#[path = "invocation/deadlines.rs"]
+mod deadlines;
+#[path = "invocation/receipts.rs"]
+mod receipts;
 
 fn generation() -> Generation {
     Generation(format!("g{}", "1".repeat(32)))
@@ -49,10 +55,7 @@ fn waiter_rotates_polls_and_votes_once_after_stderr() {
         0 => pending(1),
         1 => pending(2),
         2 => held(Answer::Wake("wake!".into())),
-        _ => Reply::Verdict {
-            report: report(),
-            accepted: true,
-        },
+        _ => verdict(true),
     }));
     let result = fixture.run(peer.clone(), &stdout, &stderr);
     assert_eq!(result.exit, 2);
@@ -64,9 +67,12 @@ fn waiter_rotates_polls_and_votes_once_after_stderr() {
     err.read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"wake!");
     let actions = peer.0.lock().unwrap();
-    assert!(
-        matches!(&actions[0], Action::Prepare(p) if p.generation==Some(generation()) && p.started_ms==123 && p.process==Some(Process::Pid(42)))
-    );
+    let Action::Prepare(p) = &actions[0] else {
+        panic!()
+    };
+    assert!(p.generation == Some(generation()));
+    assert_eq!(p.started_ms, 123);
+    assert!(p.process == Some(Process::Pid(42)));
     assert!(
         actions[1..]
             == [
@@ -99,13 +105,17 @@ impl<F: Fn(usize) -> Reply + Send + Sync + 'static> Handler for Peer<F> {
         Ok((self.1)(step).encode().unwrap())
     }
 }
+
 struct Fixture {
     _dir: tempfile::TempDir,
     scratch: Scratch,
     at: Location,
     options: Options,
     cancelled: Arc<AtomicBool>,
+    name: &'static str,
+    budget: Duration,
 }
+
 impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
@@ -134,17 +144,29 @@ impl Fixture {
             at,
             options,
             cancelled: Arc::default(),
+            name: "waiter",
+            budget: Duration::from_secs(5),
         }
     }
     fn entry(&self) -> Entry<'_> {
         Entry {
-            name: "waiter",
+            name: self.name,
             options: &self.options,
             process: Some(Process::Pid(42)),
             started_ms: 123,
-            deadline: Instant::now() + Duration::from_secs(5),
+            deadline: Instant::now() + self.budget,
             cancelled: &self.cancelled,
         }
+    }
+    fn quiet(&self, peer: Arc<impl Handler>) -> Outcome {
+        let (mut reader, writer) = pipe().unwrap();
+        let result = self.run(peer, &writer, &writer);
+        drop(writer);
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).unwrap();
+        assert!(bytes.is_empty());
+        assert_eq!(result.exit, 0);
+        result
     }
     fn run(
         &self,
@@ -152,27 +174,28 @@ impl Fixture {
         out: &impl std::os::fd::AsFd,
         err: &impl std::os::fd::AsFd,
     ) -> Outcome {
-        let guard = squeal_daemon::launch::ServerGuard::acquire(&self.scratch).unwrap();
-        let server = Server::bind(&self.scratch, guard.lifetime_file(), peer).unwrap();
-        server.ready();
-        let mut provider = Fake(Binding {
-            scratch: self.scratch.clone(),
-            owner: socket::ping(&self.scratch, self.entry().deadline).unwrap(),
-            registration: "a".repeat(32),
-            generation: Some(generation()),
-        });
+        let guard = ServerGuard::acquire(&self.scratch).unwrap();
+        let (server, mut provider) = serve(self, &guard, peer);
+        let result = self.invoke(&mut provider, out, err);
+        server.close().unwrap();
+        result
+    }
+    fn invoke(
+        &self,
+        provider: &mut impl Provider,
+        out: &impl std::os::fd::AsFd,
+        err: &impl std::os::fd::AsFd,
+    ) -> Outcome {
         let (input, mut writer) = pipe().unwrap();
         writer.write_all(INPUT.as_bytes()).unwrap();
         drop(writer);
-        let result = run(
+        run(
             &self.entry(),
             Streams::new(&input, out, err),
             &mut Route(self.at.clone()),
-            &mut provider,
+            provider,
             |_| true,
-        );
-        server.close().unwrap();
-        result
+        )
     }
 }
 const INPUT: &str = r#"{"session_id":"s","cwd":"/fixture","hook_event_name":"Stop"}"#;
@@ -187,6 +210,7 @@ impl Roots for Route {
     fn set(&mut self, _: &JsString, _: &Location) {}
     fn forget(&mut self, _: &JsString) {}
 }
+
 struct Fake(Binding);
 impl Provider for Fake {
     fn connect(&mut self, _: &Call, _: &Entry, _: Instant) -> Result<Option<Binding>, Fault> {
@@ -194,5 +218,29 @@ impl Provider for Fake {
     }
     fn end_session(&mut self, _: &Input, _: &[Location], _: &Entry) -> Result<(), Fault> {
         panic!()
+    }
+}
+
+fn serve<'a>(
+    f: &'a Fixture,
+    guard: &'a ServerGuard,
+    peer: Arc<impl Handler>,
+) -> (Server<'a>, Fake) {
+    let server = Server::bind(&f.scratch, guard.lifetime_file(), peer).unwrap();
+    server.ready();
+    let owner = socket::ping(&f.scratch, Instant::now() + Duration::from_secs(2)).unwrap();
+    let provider = Fake(Binding {
+        scratch: f.scratch.clone(),
+        owner,
+        registration: "a".repeat(32),
+        generation: Some(generation()),
+    });
+    (server, provider)
+}
+
+fn verdict(accepted: bool) -> Reply {
+    Reply::Verdict {
+        report: report(),
+        accepted,
     }
 }

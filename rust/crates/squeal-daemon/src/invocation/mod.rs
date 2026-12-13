@@ -1,5 +1,5 @@
-//! Private, one-shot native shell client. Not for use in a daemon: Antigravity's
-//! pre-tool watchdog can exit the entire hook process. See NOTES.md.
+//! Private, one-shot native shell client. Not for use in a daemon: stdio's
+//! watchdog can exit the entire hook process. See NOTES.md.
 mod exchange;
 mod streams;
 mod watchdog;
@@ -29,6 +29,7 @@ pub struct Entry<'a> {
     pub deadline: Instant,
     pub cancelled: &'a AtomicBool,
 }
+
 impl Entry<'_> {
     fn active(&self, by: Instant) -> bool {
         !self.cancelled.load(Ordering::Acquire) && Instant::now() < by
@@ -88,17 +89,22 @@ pub fn stdio(
     provider: &mut impl Provider,
     gate: impl FnOnce(&[u8]) -> bool,
 ) -> u8 {
-    run(
+    let Ok(timer) = Watchdog::arm(entry.deadline) else {
+        return 0;
+    };
+    invoke(
         entry,
         Streams::new(&io::stdin(), &io::stdout(), &io::stderr()),
         roots,
         provider,
         gate,
+        Some(timer),
     )
     .exit
 }
 
-/// As for `stdio`, with explicit descriptors and private outcome evidence.
+/// Explicit dedicated pipes and private outcome evidence. No process exit:
+/// injected callbacks must honor the deadline. Use `stdio` for hard interruption.
 pub fn run(
     entry: &Entry,
     streams: Streams,
@@ -106,20 +112,29 @@ pub fn run(
     provider: &mut impl Provider,
     gate: impl FnOnce(&[u8]) -> bool,
 ) -> Outcome {
+    invoke(entry, streams, roots, provider, gate, None)
+}
+
+fn invoke(
+    entry: &Entry,
+    streams: Streams,
+    roots: &mut impl Roots,
+    provider: &mut impl Provider,
+    gate: impl FnOnce(&[u8]) -> bool,
+    timer: Option<Watchdog>,
+) -> Outcome {
     let Some(bytes) = streams.read(entry) else {
         return Outcome::default();
     };
     let start = Instant::now();
     let mut by = entry.deadline;
-    let mut timer = None;
     if entry.name == "pre-tool-use" && entry.options.harness == Harness::Antigravity {
         by = by.min(start + Duration::from_millis(shell::PRE_TOOL_DEADLINE_MS));
-        let Ok(guard) = Watchdog::arm(by) else {
+        if timer.as_ref().is_some_and(|t| !t.set(by, 0)) {
             return Outcome::default();
-        };
-        timer = Some(guard);
+        }
     }
-    if !gate(&bytes) || !entry.active(by) {
+    if !entry.active(by) || !gate(&bytes) || !entry.active(by) {
         return Outcome::default();
     }
     let mut port = Driver {
@@ -151,18 +166,26 @@ struct Driver<'a> {
     timer: Option<Watchdog>,
     outcome: Outcome,
 }
+
 impl Roots for Driver<'_> {
     fn get(&mut self, key: &JsString) -> Option<Location> {
         self.roots.get(key)
     }
+
     fn locate(&mut self, cwd: &JsString) -> Option<Location> {
         self.roots.locate(cwd)
     }
+
     fn set(&mut self, key: &JsString, at: &Location) {
-        self.roots.set(key, at)
+        if self.entry.active(self.by) {
+            self.roots.set(key, at);
+        }
     }
+
     fn forget(&mut self, key: &JsString) {
-        self.roots.forget(key)
+        if self.entry.active(self.by) {
+            self.roots.forget(key);
+        }
     }
 }
 
@@ -174,9 +197,13 @@ impl Port for Driver<'_> {
             return Err(Fault("hook expired"));
         }
         self.provider.end_session(input, roots, self.entry)?;
+        if !self.entry.active(self.by) {
+            return Err(Fault("hook expired"));
+        }
         self.outcome.decision = Decision::Ended;
         Ok(())
     }
+
     fn decide(&mut self, call: &Call) -> (Result<Answer, Fault>, Option<Report>) {
         let result = exchange::decide(self.provider, call, self.entry, self.by);
         self.outcome.decision = match result.0 {
@@ -186,15 +213,25 @@ impl Port for Driver<'_> {
         };
         result
     }
+
     fn elapsed_ms(&self) -> u64 {
         self.start.elapsed().as_millis() as u64
     }
+
     fn write(&mut self, stream: Stream, bytes: &[u8], bound_ms: Option<u32>) -> bool {
         // Pre-tool time ends before the first byte. The write has its own bound.
         if !self.entry.active(self.by) {
             return false;
         }
-        self.timer.take();
+        let wake = matches!(stream, Stream::Err) && self.outcome.decision == Decision::Output;
+        if let Some(t) = &self.timer
+            && !t.set(self.entry.deadline, if wake { 2 } else { 0 })
+        {
+            return false;
+        }
+        if !self.entry.active(self.by) {
+            return false;
+        }
         let ms = bound_ms
             .unwrap_or(shell::WRITE_BOUND_MS)
             .min(shell::WRITE_BOUND_MS);
@@ -204,8 +241,8 @@ impl Port for Driver<'_> {
             .min(Instant::now() + Duration::from_millis(ms.into()));
         self.streams.write(stream, bytes, end, self.entry)
     }
+
     fn verdict(&mut self, report: Report, accepted: bool) {
-        self.timer.take();
         self.outcome.verdict = report.vote(self.entry, accepted);
     }
     // Socket exchanges are synchronous, and every operation closes its own stream.

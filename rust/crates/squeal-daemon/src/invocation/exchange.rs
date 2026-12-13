@@ -22,6 +22,10 @@ struct Client {
 
 impl Client {
     fn send(&self, action: Action, by: Instant) -> Result<Reply, Fault> {
+        let end = by.min(Instant::now() + STEP);
+        if Instant::now() >= end {
+            return Err(MISS);
+        }
         let b = &self.binding;
         b.scratch.validate_root(&self.root).map_err(|_| MISS)?;
         let request = Request::Hook {
@@ -34,7 +38,6 @@ impl Client {
                 action,
             },
         };
-        let end = by.min(Instant::now() + STEP);
         let value = socket::call(&b.scratch, &b.owner, &request, end)
             .map_err(|_| MISS)?
             .map_err(|_| MISS)?;
@@ -53,7 +56,7 @@ impl Client {
                     _ => return next,
                 }
             }
-            thread::sleep(remaining.min(Duration::from_millis(10)));
+            thread::sleep(remaining.min(Duration::from_millis(25)));
         }
         // Cancel only the last known ID. A lost reply might have rotated it;
         // in that case only expiry can release the successor.
@@ -88,7 +91,7 @@ fn valid(call: &Call, answer: &Answer, held: bool) -> bool {
     use Harness::*;
     match (call.event, answer) {
         (_, Silent) => !held,
-        (Wait { .. }, Wake(text)) => call.harness == ClaudeCode && !text.is_empty(),
+        (Wait { .. }, Wake(text)) => call.harness == ClaudeCode && (!held || !text.is_empty()),
         (Before { .. }, Deny(_)) => true,
         (
             Start { .. }
@@ -135,21 +138,27 @@ fn prepare(
     if !entry.active(by) {
         return Err(MISS);
     }
-    let Some(binding) = provider.connect(call, entry, by)? else {
+    let mut hook = call.prepare(None, entry.started_ms, entry.process.clone());
+    hook.encode().map_err(|_| Fault("invalid hook request"))?;
+    if !entry.active(by) {
+        return Err(MISS);
+    }
+    let binding = provider.connect(call, entry, by)?;
+    if !entry.active(by) {
+        return Err(MISS);
+    }
+    let Some(binding) = binding else {
         return Ok((Ok(Answer::Silent), None));
     };
-    if !entry.active(by)
-        || binding.owner.lifecycle != socket::Lifecycle::Ready
+    if binding.owner.lifecycle != socket::Lifecycle::Ready
         || binding.scratch.clone_id() != squeal_store::layout::clone_id_of(&call.at.common_dir)
     {
         return Err(MISS);
     }
-    let hook = call.prepare(
-        binding.generation.clone(),
-        entry.started_ms,
-        entry.process.clone(),
-    );
-    hook.encode().map_err(|_| Fault("invalid hook request"))?;
+    let Action::Prepare(p) = &mut hook.action else {
+        return Err(MISS);
+    };
+    p.generation = binding.generation.clone(); // final size and pin checked again by socket::call
     let client = Client {
         binding,
         root: call.at.root.clone().into(),
