@@ -59,6 +59,26 @@ impl Inventory {
         };
         self.entries.contains_key(&id).then_some(id)
     }
+    // A refreshed index can have a different traversal order. Borrow its identities
+    // (also the outcome lookup keys), retaining the inventory's stable FileId order.
+    pub fn rows(
+        &self,
+    ) -> impl Iterator<Item = (FileId, &(String, PathId), &crate::keying::FileKey)> {
+        let rows = self.index.as_ref().map_or(&[][..], Index::rows);
+        assert_eq!(rows.len(), self.entries.len());
+        let mut ordered: Vec<_> = rows
+            .iter()
+            .map(|(name, key)| {
+                let id = FileId {
+                    project: self.projects[&name.0],
+                    path: name.1.slot(),
+                };
+                (id, name, key)
+            })
+            .collect();
+        ordered.sort_unstable_by_key(|row| row.0);
+        ordered.into_iter()
+    }
     pub fn part(&self, id: FileId) -> usize {
         self.entries[&id].0 as usize
     }

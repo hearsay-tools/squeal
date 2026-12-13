@@ -65,7 +65,7 @@ fn quiet_keeps_the_watch_and_history_across_periods_then_rediscovers() {
     assert_quiet(&mut e);
     t.write("n.mjs", "export default 2;");
     t.write(
-        "new.test.mjs",
+        "0-new.test.mjs",
         "import test from 'node:test';test('added',()=>{})",
     );
     let mut now = 90_002;
@@ -82,6 +82,11 @@ fn quiet_keeps_the_watch_and_history_across_periods_then_rediscovers() {
         }
         e.control().files == 2 && e.status().files.iter().all(|f| f.current)
     });
+    // The later path sorts first by name, but last by stable inventory id.
+    let files = e.status().files;
+    assert!(files.iter().map(|f| f.file.clone()).eq(e.inventory_files()));
+    assert_eq!(files[0].file.path, "a.test.mjs");
+    assert_eq!(files[1].file.path, "0-new.test.mjs");
     let changed = reports
         .iter()
         .flat_map(|r| &r.files)

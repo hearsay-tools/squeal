@@ -144,31 +144,26 @@ impl WorktreeEngine {
                 && !pending,
         }
     }
-    pub fn status(&self) -> Status {
-        let control = self.control();
-        let mut files = vec![];
-        for (id, file) in self.inventory.files(&self.ledger) {
-            let key = self.inventory.key(&self.ledger, &file).to_owned();
-            let known = self.outcomes.known(&self.ledger, &file).cloned();
-            let phase = self.scheduler.state(id).map(|(_, phase)| phase);
-            let current = control.ready
-                && !control.quiet
-                && phase == Some(Phase::Settled)
-                && self
-                    .inventory
-                    .index
-                    .as_ref()
-                    .and_then(|i| i.current(&self.ledger, &file))
-                    .is_some()
-                && known.as_ref().is_some_and(|k| plan::trusted(k, &key));
-            files.push(FileStatus {
-                file,
-                key,
-                current,
-                known,
-                phase,
-            });
+    /// Sample readiness once. Inspect counts before asking for ordered row views.
+    pub fn status_view(&self) -> StatusView<'_> {
+        StatusView {
+            engine: self,
+            control: self.control(),
         }
+    }
+    pub fn status(&self) -> Status {
+        let view = self.status_view();
+        let control = view.control();
+        let files = view
+            .files()
+            .map(|row| FileStatus {
+                file: TestFileRef::new(row.project, row.path),
+                key: row.key.to_owned(),
+                current: row.current,
+                known: row.known.cloned(),
+                phase: row.phase,
+            })
+            .collect();
         Status {
             revision: control.revision,
             ready: control.ready,
@@ -179,9 +174,59 @@ impl WorktreeEngine {
             hold_until: control.hold_until,
             conflict: control.conflict,
             files,
-            hosts: self.hosts.iter().map(|h| h.started().host.pid).collect(),
+            hosts: view.hosts().collect(),
             events: control.events,
             idle_due: control.idle_due,
         }
+    }
+}
+
+/// Borrows the last observation, without constructing selections or cloning states.
+pub struct StatusView<'a> {
+    engine: &'a WorktreeEngine,
+    control: Control<'a>,
+}
+
+pub struct FileView<'a> {
+    pub project: &'a str,
+    pub path: &'a str,
+    pub key: &'a str,
+    pub current: bool,
+    pub known: Option<&'a Known>,
+    pub phase: Option<Phase>,
+}
+
+impl<'a> StatusView<'a> {
+    pub fn control(&self) -> Control<'a> {
+        self.control
+    }
+    pub fn hosts(&self) -> impl Iterator<Item = i64> {
+        self.engine.hosts.iter().map(|h| h.started().host.pid)
+    }
+    /// Allocates one ordered list of borrowed rows. No file visits until this call.
+    pub fn files(&self) -> impl Iterator<Item = FileView<'a>> {
+        let e = self.engine;
+        let control = self.control;
+        e.inventory.rows().map(move |(id, name, key)| {
+            let known = e.outcomes.known_by_id(name);
+            let phase = e.scheduler.state(id).map(|(_, phase)| phase);
+            let current = control.ready
+                && !control.quiet
+                && phase == Some(Phase::Settled)
+                && e.inventory
+                    .index
+                    .as_ref()
+                    .unwrap()
+                    .is_current(&e.ledger, key)
+                && known.is_some_and(|k| plan::trusted(k, &key.key));
+            FileView {
+                project: &name.0,
+                path: str::from_utf8(e.ledger.paths().resolve(name.1).unwrap()).unwrap(),
+                key: &key.key,
+                current,
+                known,
+                phase,
+            }
+        })
     }
 }

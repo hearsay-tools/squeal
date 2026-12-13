@@ -233,10 +233,17 @@ impl Index {
                 .with_listings(self.epoch, &key.listings)
         })
     }
+    pub(crate) fn rows(&self) -> &[(Id, FileKey)] {
+        &self.files
+    }
+    // Status needs the same proof predicate, but not a copy of the listing evidence.
+    pub(crate) fn is_current(&self, ledger: &Ledger, key: &FileKey) -> bool {
+        self.live.upgrade().is_some() && ledger.epoch() == self.epoch && key.unmade.is_empty()
+    }
     /// Only call on a newly revalidated index with no intervening listing barrier.
     pub fn current(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
         let key = self.get(ledger, file)?;
-        (self.live.upgrade().is_some() && ledger.epoch() == self.epoch && key.unmade.is_empty())
+        self.is_current(ledger, key)
             .then(|| Current::local(&key.key).with_listings(self.epoch, &key.listings))
     }
     fn refs(&self, ledger: &Ledger, slots: BTreeSet<u32>) -> io::Result<Vec<TestFileRef>> {

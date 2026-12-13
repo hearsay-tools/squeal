@@ -72,7 +72,11 @@ impl Outcomes {
 
     /// Last acknowledged observation, not necessarily current. Compare its key.
     pub fn known(&self, ledger: &Ledger, file: &TestFileRef) -> Option<&Known> {
-        self.known.get(&id(ledger, file)?)
+        self.known_by_id(&id(ledger, file)?)
+    }
+
+    pub(crate) fn known_by_id(&self, id: &Id) -> Option<&Known> {
+        self.known.get(id)
     }
 
     /// Drop a delisted file and invalidate any in-flight observation of it.

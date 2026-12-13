@@ -24,9 +24,9 @@ impl Scratch {
         let t = Self(dir.canonicalize().unwrap());
         fs::create_dir(t.0.join("tmp")).unwrap();
         assert!(
-            Command::new("/usr/bin/git")
+            Command::new("/bin/sh")
                 .env_clear()
-                .args(["init", "-q"])
+                .args(["-c", "umask 077; exec /usr/bin/git init -q \"$1\"", "git"])
                 .arg(t.0.join("repo"))
                 .status()
                 .unwrap()
@@ -90,7 +90,18 @@ fn writes_do_not_publish_before_ack() {
             }
             e.ack(token).unwrap();
             if results {
-                assert!(e.status().files[0].current, "{:?}", e.status());
+                let view = e.status_view();
+                let full = e.status();
+                let file = &full.files[0];
+                assert!(file.current, "{full:?}");
+                let row = view.files().next().unwrap();
+                assert_eq!(row.project, file.file.project);
+                assert_eq!(row.path, file.file.path);
+                assert_eq!(row.key, file.key);
+                assert_eq!(row.phase, file.phase);
+                assert_eq!(row.current, file.current);
+                assert_eq!(row.known, file.known.as_ref());
+                assert!(view.hosts().eq(full.hosts));
                 break;
             }
         }
