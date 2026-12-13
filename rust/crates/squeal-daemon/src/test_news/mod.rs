@@ -119,6 +119,21 @@ fn identity(c: &CheckId) -> Identity {
 }
 
 impl Read {
+    /// Compare a registration to the paired live read of the same Main rows.
+    /// A history read must have verified every claimed match before saving.
+    /// The digest includes the prior consumer, ledger, keys and local runs.
+    pub(crate) fn registration_digest(&self, pin: &Pin, live: bool) -> Option<[u8; 32]> {
+        if self.fresh != live || self.guard.pin != *pin {
+            return None;
+        }
+        if !live
+            && (self.stored.len() != self.states.len() || self.stored.iter().any(Option::is_none))
+        {
+            return None;
+        }
+        Some(self.guard.digest)
+    }
+
     /// Stop policy only, indexed exactly like snapshot.states. Require a local
     /// whole-file witness for *every* stored match. Setup and delisted checks
     /// cannot supply one. Neither a stale row nor a retry is itself a match.
