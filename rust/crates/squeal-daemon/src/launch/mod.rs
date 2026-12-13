@@ -1,6 +1,7 @@
 //! Single-flight startup of a development clone daemon. See NOTES.md.
 mod guard;
 mod spawn;
+mod witness;
 
 pub use crate::socket::{Lifecycle, Pong as Ping};
 pub use guard::ServerGuard;
@@ -40,7 +41,7 @@ pub fn ensure(
             // and the claim. A live socket beats any prior stopping ping.
             observed = observe(scratch, deadline, &mut probe)?;
             if observed.is_none()
-                && let Some(lifetime) = available(guard::exclusive(&scratch.lifetime_lock()?))?
+                && let Some(lifetime) = available(guard::lifetime(scratch))?
             {
                 // Hold the launch claim through readiness. Only the lifetime
                 // descriptor crosses exec, so even launcher death is safe.

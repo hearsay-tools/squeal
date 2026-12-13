@@ -15,6 +15,12 @@ pub(super) fn exclusive(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+pub(super) fn lifetime(scratch: &Scratch) -> io::Result<File> {
+    let file = exclusive(&scratch.lifetime_lock()?)?;
+    super::witness::invalidate(scratch)?;
+    Ok(file)
+}
+
 /// The sole authority to bind and serve. Drop only after socket and writers close.
 #[derive(Debug)]
 pub struct ServerGuard {
@@ -25,7 +31,7 @@ pub struct ServerGuard {
 impl ServerGuard {
     /// For an explicitly foreground server. Never wait behind a running owner.
     pub fn acquire(scratch: &Scratch) -> io::Result<Self> {
-        let file = exclusive(&scratch.lifetime_lock()?)?;
+        let file = lifetime(scratch)?;
         Self::new(file)
     }
 
@@ -43,6 +49,7 @@ impl ServerGuard {
             ));
         }
         file.try_lock()?;
+        super::witness::invalidate(scratch)?;
         Self::new(file)
     }
 
