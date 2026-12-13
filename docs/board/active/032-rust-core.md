@@ -30,7 +30,7 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-60 Shared admission | review | `squeal-scheduler` clone capacity | Simultaneous offers respect the budget, prefer edits and return slots exactly once even on panic. |
 | 032-72 Terminal settlement and run identity | review | engine flight after 59, quality Q2 and Q12 | A report under conflict reaches stale ack without new dispatch. The writer sees original run facts even on loss. |
 | 032-73 Keyed closure and module glob evidence | review | engine keying after 59, quality Q4 and Q5 | Pending inventory exposes ordered closure paths distinct from stability inputs. Restored module globs still affect importers. |
-| 032-74 Shared input growth | running (`c0a8a4f8`) | engine assembly after 72–73, live peer evidence at refinement | A peer's new observed input revokes readiness and refresh rekeys like restart, without changing an outstanding write. |
+| 032-74 Shared input growth | review | engine assembly after 72–73, live peer evidence at refinement | A peer's new observed input revokes readiness and refresh rekeys like restart, without changing an outstanding write. |
 | 032-61 Three independent writers | review | `writer`, after 58 | Each contract database runs atomic jobs in root order with priority across roots, bounded retry, metrics and idle shrink. |
 | 032-62 Revisions and exact restart evidence | review | `ledger`, after 58 | Hashes and revisions commit together. Only exact membership proven against complete rows survives same-revision crash tests. |
 | 032-63 Inventory and learned inputs | review | `inventory`, after 58 and 73 | Replacement, removal, durable observed sets and environment records round trip across roots. |
