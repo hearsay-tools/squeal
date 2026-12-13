@@ -166,6 +166,7 @@ fn path_tracks_project_env_cwd_and_precedence_not_host_path() {
     });
     assert_eq!(e.status().hosts, old.hosts);
     assert!(e.status().files[0].current);
+    assert!(e.quiet().unwrap());
     // The empty component names the project cwd. No watcher debounce needed.
     point(&sub.join("node"), &b);
     check(&mut e, &t, 2, "v26.13.0", Outcome::Pass);

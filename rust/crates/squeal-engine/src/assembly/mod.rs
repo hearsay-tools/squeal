@@ -5,11 +5,12 @@ mod executable;
 mod learn;
 mod logs;
 mod plan;
+mod quiet;
 mod run;
 mod scan;
 mod status;
 mod writer;
-pub use status::{FileStatus, Status};
+pub use status::{Control, FileStatus, Status};
 
 use crate::{
     keying::{Identity, Index, Keying, Observation},
@@ -107,6 +108,7 @@ enum State {
     Key,
     Publish,
     Ready,
+    Quiet,
 }
 
 pub struct WorktreeEngine {
@@ -124,6 +126,7 @@ pub struct WorktreeEngine {
     outcomes: Outcomes,
     seeded: Vec<(String, PathId)>,
     scheduler: Scheduler,
+    planner_wake: Option<u64>,
     inventory: Inventory,
     state: State,
     scan: Scan,
@@ -206,6 +209,7 @@ impl WorktreeEngine {
             outcomes,
             seeded,
             scheduler,
+            planner_wake: None,
             inventory: Inventory::default(),
             state: State::Dirty,
             scan: Scan::default(),
@@ -237,6 +241,11 @@ impl WorktreeEngine {
         &self.ledger
     }
     pub fn reconcile(&mut self) {
+        // A refresh cannot use discovery begun before this request. A pending
+        // publication remains fenced by reconciling or its deferred full pass.
+        if self.state != State::Publish {
+            self.state = State::Dirty;
+        }
         self.reconciling = true;
         self.watch.request_reconcile();
     }

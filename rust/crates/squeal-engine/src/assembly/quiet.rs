@@ -1,0 +1,117 @@
+//! Quiet retains the last inventory, never a dispatchable selection. The
+//! scheduler still owns eligibility; a synthetic start spends no capacity.
+use super::*;
+use crate::install::DiskInstall;
+use squeal_keys::packages::installed_dependencies;
+use squeal_scheduler::{Ask, End, Grant, Step};
+
+impl WorktreeEngine {
+    /// Close only settled hosts. False means busy or not ready. Idempotent.
+    /// Keep stepping on absolute wakes, including while a write is pending.
+    pub fn quiet(&mut self) -> io::Result<bool> {
+        let c = self.control();
+        if !c.ready || c.running {
+            return Ok(false);
+        }
+        if c.quiet {
+            return Ok(true);
+        }
+        // A still-expired idle timer must not close a freshly woken host
+        // between its inventory ack and dispatch.
+        if self.runnable() {
+            return Ok(false);
+        }
+        self.keying.invalidate();
+        self.state = State::Quiet;
+        for host in std::mem::take(&mut self.hosts) {
+            if let Err(e) = host.close(self.reg.close_timeout) {
+                self.loss(format!("quiet close: {e}"));
+                self.reconcile();
+                return Err(io::Error::other(e));
+            }
+        }
+        Ok(true)
+    }
+
+    // Remember genuine scheduler sleeps across watch polls. Never cache a
+    // capacity denial: a new external offer can arrive before the retry.
+    fn plan(&mut self, mut grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
+        if let Some(at) = self.planner_wake
+            && at > self.now
+        {
+            return Step::Idle(Some(at));
+        }
+        let mut asked = false;
+        let step = self.scheduler.step(self.now, |ask| {
+            asked = true;
+            grant(ask)
+        });
+        self.planner_wake = match step {
+            Step::Idle(next) if !asked => Some(next.unwrap_or(u64::MAX)),
+            _ => None,
+        };
+        step
+    }
+
+    fn runnable(&mut self) -> bool {
+        match self.plan(|ask| Some(Grant::local(ask.want))) {
+            Step::Start(tier) => {
+                self.scheduler.finish(tier.id, End::NotStarted, []);
+                true
+            }
+            Step::Idle(_) => false,
+            Step::Cancel(..) => unreachable!("no flight while quiet"),
+        }
+    }
+
+    pub(super) fn schedule(
+        &mut self,
+        wake: u64,
+        grant: impl FnMut(Ask) -> Option<Grant>,
+    ) -> io::Result<u64> {
+        if self.state == State::Quiet {
+            if self.runnable() {
+                self.reconcile();
+                return Ok(self.now);
+            }
+            return Ok(wake.min(self.planner_wake.unwrap_or(wake)));
+        }
+        match self.plan(grant) {
+            Step::Start(tier) => {
+                let id = tier.id;
+                if let Err(e) = self.launch(tier) {
+                    self.scheduler.finish(id, End::NotStarted, []);
+                    return Err(e);
+                }
+                Ok(self.now)
+            }
+            Step::Idle(next) => Ok(next.map_or(wake, |n| n.min(wake))),
+            Step::Cancel(..) => unreachable!("only step when no flight owns the host"),
+        }
+    }
+
+    // Git and exact paths alone cannot see e.g. an ignored install patch.
+    // Compare fresh disk fingerprints only to decide whether to wake. Never
+    // synthesize new keys from a closed host's environment or closures.
+    pub(super) fn environment_moved(&self) -> io::Result<bool> {
+        if !self.config.same_settings(&Config::read(&self.reg)?) {
+            return Ok(true);
+        }
+        let index = self.inventory.index.as_ref().unwrap();
+        for (project, root) in &self.inventory.install_roots {
+            let name = match root {
+                Some(id) => {
+                    str::from_utf8(self.ledger.paths().require(*id)?).map_err(io::Error::other)?
+                }
+                None => "",
+            };
+            let source = DiskInstall::new(self.reg.env.root())?;
+            let installed = installed_dependencies(&source, name)?.fingerprint;
+            source.finish()?;
+            if installed != index.projects[project].installed {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}

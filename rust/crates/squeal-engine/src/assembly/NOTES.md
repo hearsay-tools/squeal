@@ -76,6 +76,51 @@ There is no store connection, socket, shared capacity manager or runtime here.
   stepping to its ack before shutdown. Shutdown itself discards uncommitted
   work. Wire owns the direct child, not detached test process groups.
 
+## Quiet and owner-loop observations (032-59 for 68)
+
+* Poll `engine.control() -> Control<'_>`, not `status()`. It checks host
+  loss, reads counts (`files`, `hosts`, `events`), revision, `ready`,
+  `quiet`, `pending`, `running`, `executing`, `conflict`, `hold_until`,
+  `idle_due` and borrows `problem` and `last_loss`. No walk of file states
+  or cloning `Known`. Copy only bounded diagnostics into a shared snapshot.
+  `ready` is also the gate for `request` and full status. It excludes any
+  pending write, deferred batch, reconciliation, loss, conflict or recovery.
+  In quiet it means **requestable last inventory**. No file claims `current`.
+* After an idle/unused bound (`idle_due`) or a shorter owner-selected idle
+  period, call `engine.quiet()?` when ready, not running and not already
+  quiet. Service explicit refresh replies first. `Ok(true)` means closed
+  or already quiet. `Ok(false)` means not ready, still running (including
+  result ack), or work is runnable now. Drive normally, not a close loop.
+  Close is synchronous per host, with `close_timeout` for the reply and
+  again for exit. On error surface the loss and step for reconciliation.
+  Quiet does not reset idle clocks, release a tier, or retire the owner.
+* Keep calling `step_with` on input, writer ack and returned absolute wake.
+  Keep polling during writer waits. Native polls (25 ms) and full passes
+  (30 s) continue. Ack even unchanged `Write::Revision` passes. These can
+  advance the ledger epoch without publishing inventory. The engine retains
+  the old index for impact and key comparisons only. Named hints, changes,
+  touches, moved listings, HEAD state changes, watch loss and project command
+  changes wake discovery. On unchanged periodic passes also check policy,
+  pin and per-project install fingerprints, including ignored patches.
+  This is not a JS scan. Host-only changes outside those observations need a
+  wake. Neither silence nor the periodic comparison proves fresh results.
+* `request(files, until)?` on quiet promotes from that inventory and wakes
+  immediately. For new names or an explicit refresh call `reconcile()` and
+  drive until `control().ready && !control().quiet` or report unavailable.
+  `reconcile()` immediately fences requests, even before the next step.
+  On wake, normal preparation, handshake, full discovery, observation and
+  inventory ack precede dispatch. Re-key or delisting can supersede a request.
+* Held, delayed and manual work can stay queued without hosts. A real
+  scheduler sleep is remembered until its deadline or an eligibility change
+  (request, inventory, hold, idle or load threshold). Capacity denials are
+  not cached. A quiet eligibility probe supplies a synthetic local offer and
+  immediately rolls back a start with `NotStarted`. Scheduler ids may skip.
+  No external offer, host run or reservation for this probe. Only account
+  `active_tier()` after a step, through result acknowledgement.
+
+Tier estimates use the greater of whole-file time and summed case times,
+rounded up once. No measured duration means unknown, not a measured zero.
+
 ## Wave 6 writer boundary
 
 Read `pending() -> Option<(u64, Write<'_>)>` after each step. Serialize an

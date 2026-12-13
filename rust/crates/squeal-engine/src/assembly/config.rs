@@ -10,6 +10,7 @@ pub(super) struct Config {
     pub loaded: LoadedPolicy,
     pub facts: PolicyFacts,
     pub timeout: Option<u64>,
+    pub exits: (f64, f64),
     pub effective: WorktreeEnv,
     pub hosts: Vec<(HostRunner, Value)>,
     policy: Value,
@@ -90,6 +91,7 @@ impl Config {
             .node_launch(&env.pinned_node())?
             .ok_or_else(|| io::Error::other("no worktree Node executable"))?;
         Ok(Self {
+            exits: squeal_policy::worktree_exits(p),
             loaded,
             facts,
             timeout,

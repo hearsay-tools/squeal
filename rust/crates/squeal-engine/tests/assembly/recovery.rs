@@ -246,3 +246,22 @@ fn private_log_tree_lasts_until_ack_and_is_not_reused_after_restart() {
         e.shutdown().unwrap();
     }
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn quiet_request_rechecks_settled_inputs_before_watch_debounce() {
+    let t = Scratch::new("request-wake");
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let first = result(&mut e, 0);
+    assert!(e.quiet().unwrap());
+    t.write("n.mjs", "export default 3;");
+    e.request(std::slice::from_ref(&first.files[0].file), 100)
+        .unwrap();
+    assert!(!e.control().ready);
+    assert!(!e.status().files[0].current);
+    let next = result(&mut e, 0);
+    assert_ne!(next.files[0].key, first.files[0].key);
+    assert_eq!(next.files[0].decision, Decision::Accepted);
+    assert_eq!(next.files[0].states[0].outcome, Outcome::Fail);
+    e.shutdown().unwrap();
+}

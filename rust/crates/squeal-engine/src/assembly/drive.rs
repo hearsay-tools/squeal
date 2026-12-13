@@ -1,5 +1,5 @@
 use super::*;
-use squeal_scheduler::{Ask, End, Grant, Step};
+use squeal_scheduler::{Ask, Grant};
 use squeal_watch::Batch;
 use squeal_wire::Event;
 
@@ -150,17 +150,7 @@ impl WorktreeEngine {
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
             State::Ready if self.flight.is_some() => self.complete(at)?,
-            State::Ready => match self.scheduler.step(now, grant) {
-                Step::Start(tier) => {
-                    let id = tier.id;
-                    if let Err(e) = self.launch(tier) {
-                        self.scheduler.finish(id, End::NotStarted, []);
-                        return Err(e);
-                    }
-                }
-                Step::Idle(next) => return Ok(next.map_or(wake, |n| n.min(wake))),
-                Step::Cancel(..) => unreachable!("only step when no flight owns the host"),
-            },
+            State::Ready | State::Quiet => return self.schedule(wake, grant),
         }
         Ok(now)
     }
@@ -233,7 +223,10 @@ impl WorktreeEngine {
             if !self.check_project_nodes() {
                 return Ok(());
             }
-            self.publishing = Some(self.inventory.replace(&self.scan, index, &self.ledger)?);
+            self.publishing = Some(
+                self.inventory
+                    .replace(&self.scan, index, &mut self.ledger)?,
+            );
             if self.flight.is_none() {
                 self.scan = Scan::default();
             }

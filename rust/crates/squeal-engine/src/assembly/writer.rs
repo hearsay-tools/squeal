@@ -87,7 +87,19 @@ impl WorktreeEngine {
         Ok(())
     }
     pub(super) fn stage(&mut self, batch: Batch, at: i64) -> io::Result<()> {
-        self.pass = Some(self.observe(batch, at)?);
+        // A named hint can affect JS discovery even when git sees no file
+        // delta. Only a hint-free periodic pass can leave hosts asleep.
+        let hinted = !batch.paths.is_empty();
+        let full = batch.reconcile;
+        let pass = self.observe(batch, at)?;
+        if self.state == State::Quiet
+            && (hinted
+                || self.ledger.head() != Some(pass.pass.revision().head())
+                || (full && !pass.changed() && self.environment_moved()?))
+        {
+            self.state = State::Dirty;
+        }
+        self.pass = Some(pass);
         self.submit()
     }
     pub(super) fn completion_moved(&mut self, at: i64) -> io::Result<bool> {

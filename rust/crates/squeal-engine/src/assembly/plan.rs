@@ -7,19 +7,33 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Inventory {
     pub index: Option<Index>,
+    pub install_roots: Vec<(String, Option<PathId>)>,
     projects: HashMap<String, u32>,
     names: Vec<String>,
     // Host part and path table id. Project slots survive a relist in a different order.
     entries: BTreeMap<FileId, (u32, PathId)>,
 }
 impl Inventory {
-    pub fn replace(&self, scan: &Scan, index: Index, ledger: &Ledger) -> io::Result<Self> {
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn replace(&self, scan: &Scan, index: Index, ledger: &mut Ledger) -> io::Result<Self> {
         let mut next = Self {
             index: Some(index),
+            install_roots: vec![],
             projects: self.projects.clone(),
             names: self.names.clone(),
             entries: BTreeMap::new(),
         };
+        for env in &scan.environments {
+            let root = env
+                .root
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .map(|s| ledger.intern(s.as_bytes()))
+                .transpose()?;
+            next.install_roots.push((env.runner.project.clone(), root));
+        }
         for c in &scan.closures {
             let f = &c.test_file;
             let n = slot(next.names.len())?;
@@ -93,7 +107,7 @@ fn duration(known: &Known) -> Option<u64> {
 impl WorktreeEngine {
     /// Promote a named request, including an unseen baseline miss. No remote fallback.
     pub fn request(&mut self, files: &[TestFileRef], until: u64) -> io::Result<()> {
-        if self.state != State::Ready || self.pending().is_some() || self.held() {
+        if !self.control().ready {
             return Err(io::Error::other("not ready to request tests"));
         }
         let mut ids = vec![];
@@ -117,6 +131,10 @@ impl WorktreeEngine {
                 .request(id, self.inventory.key(&self.ledger, file));
         }
         self.scheduler.promote(self.now, &ids, until);
+        self.planner_wake = None;
+        if self.state == State::Quiet {
+            self.reconcile();
+        }
         Ok(())
     }
 
@@ -208,6 +226,7 @@ impl WorktreeEngine {
                 self.scheduler.enqueue(self.now, work, origin);
             }
         }
+        self.planner_wake = None;
         self.inventory = next;
         self.reschedule.clear();
         self.changed.clear();

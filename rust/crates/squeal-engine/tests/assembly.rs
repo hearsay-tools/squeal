@@ -241,6 +241,8 @@ mod lost_root;
 mod policy;
 #[path = "assembly/project_node.rs"]
 mod project_node;
+#[path = "assembly/quiet.rs"]
+mod quiet;
 #[path = "assembly/recovery.rs"]
 mod recovery;
 #[path = "assembly/reverted_inputs.rs"]
