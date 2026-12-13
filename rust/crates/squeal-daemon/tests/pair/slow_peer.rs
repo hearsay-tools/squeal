@@ -159,7 +159,8 @@ fn death_trailing_reply_or_failed_exit_cannot_confirm_and_always_reap() {
 fn cancellation_stops_a_blocked_receive_and_reaps_the_direct_child() {
     let f = Fixture::new();
     let cancelled = AtomicBool::new(true);
-    assert!(matches!(run(&f,"cancel",&cancelled),Err(e) if e.kind()==io::ErrorKind::Interrupted));
+    let attempt = run(&f, "cancel", &cancelled);
+    assert!(matches!(attempt, Err(e) if e.kind() == io::ErrorKind::Interrupted));
     assert!(!f.settings.root.join("pid").exists());
     cancelled.store(false, Ordering::Release);
     thread::scope(|s| {
@@ -170,7 +171,7 @@ fn cancellation_stops_a_blocked_receive_and_reaps_the_direct_child() {
             thread::sleep(Duration::from_millis(1));
         }
         cancelled.store(true, Ordering::Release);
-        assert!(matches!(parent.join().unwrap(), Err(e) if e.kind()==io::ErrorKind::Interrupted));
+        assert!(matches!(parent.join().unwrap(), Err(e) if e.kind() == io::ErrorKind::Interrupted));
     });
     reaped(&f.settings.root);
 }
@@ -186,9 +187,14 @@ fn forwarded_pending_reaps_without_sending_any_control() {
     };
     assert_eq!(owner.incarnation, "fe".repeat(16));
     assert!(matches!(op, Operation::Admit { engine: None, .. }));
-    assert!(
-        matches!(reply,native::Reply::Hook{route: Route::History(id), reply:H::Pending {..}} if id==format!("h{TOKEN}"))
-    );
+    let native::Reply::Hook {
+        route: Route::History(id),
+        reply: H::Pending { .. },
+    } = reply
+    else {
+        panic!("lost forwarded wait");
+    };
+    assert_eq!(id, format!("h{TOKEN}"));
     reaped(&f.settings.root);
 }
 
@@ -206,7 +212,7 @@ fn ordinary_pair_cannot_borrow_the_slow_wait_budget() {
         &packet,
         by,
     );
-    assert!(matches!(result,Err(e) if e.kind()==io::ErrorKind::TimedOut));
+    assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::TimedOut));
     reaped(&f.settings.root);
 }
 

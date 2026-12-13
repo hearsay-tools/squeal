@@ -58,3 +58,47 @@ an immediate effect or delivered verdict can already have committed, even a
 prefix across stores. Never infer success, compensate or replay on loss.
 EOF cannot interrupt a running callback. Bound its work and retain lifetime
 through cleanup, even when the caller has gone away.
+
+## Slow observation only (032-215)
+
+`socket::pair::slow::start(dev, scratch, anchor, token, &request, by,
+&cancelled)` uses the same dedicated parent, private clone, fresh public
+pair nonce, descriptor isolation and cleanup as above. Pass the original
+hook deadline and `AtomicBool`. The only input is 149's `Request::Native`
+with `Admit { engine: None, prior: Expected(stamp) }`, no leave mark,
+main `Prepare` with no generation of its own, `StopSlow { guarded: false }`.
+No progress, digest or secret. This is a separate `private-slow` entry,
+**not** an ordinary Admit or an extension to the clone socket.
+
+* `io::Result<Result<slow::First, Refusal>>`: errors are terminal. Preserve
+  the first reply. `First::Private { reply, held }` keeps `(Pair, end)`
+  only for a held answer. Use 161's private path with **that** end and
+  the original nonce for the exact vote. Private Pending is invalid.
+* `First::Ready { owner, op, reply }`: the child has exited. Use that
+  `Pong` as `Target::Ready`, that `Admit` and its checked `Reply::Hook`
+  with the original hook and settings in 161's `Exchange::received`.
+  Recheck cancellation before output. Send controls only to the same
+  engine (9) or history epoch (12), including cancellation of a forwarded
+  Pending. Never resend Prepare. The pair alone wraps this first live
+  success as `{ready:[1,token,version,clone,incarnation,engine|null,success]}`.
+  This checks shape and binding, not evidence of actual owner selection.
+* Replace the refusing closure in `slow/observer.rs::inherited` at join.
+  Capture scratch and token. It receives `(&Request, observer_time::Local,
+  &Watch)`. Authenticate the actual generation/turn. Call `watch.check()`
+  synchronously before effects, cloning it into jobs. Use `sleep_until`
+  outside ownership. Drain before returning or sleeping. Supply either
+  `Finish::Private(frame, held.map(Box::new))` with writers closed and only
+  a suspended offer, or `Finish::Ready(first_pong, Box::new(reply))` from
+  the authenticated transfer. No admission, transfer or CLI wiring here.
+
+Initial frame expiry covers startup and admission to the callback only
+(2 s). The parent caps observation at the earlier of its original deadline
+and one hour. Child clock 190 starts before input, debits pre-entry time and
+caps **all** work at one hour. Terminal I/O and verdict share at most 2 s
+within those bounds, not 2 s per frame. Parent reserves 20 ms for cleanup.
+Parent checks cancellation every 25 ms during the long wait. Child polls
+for EOF or premature data during sleep and at each check. This cannot
+interrupt arbitrary callbacks or retract a job past its final check.
+Cancellation during a short exchange can race a commit. No retry on loss.
+EOF **after** a complete verdict is required, not a second cancellation.
+EOF without a complete verdict never pays. No D15 exception.
