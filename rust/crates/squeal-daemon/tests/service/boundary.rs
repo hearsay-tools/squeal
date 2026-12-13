@@ -1,1 +1,180 @@
-//! Live boundary driver tests.
+//! Live boundary driver tests. Exercise dispatch and both halves of a host vote.
+use super::*;
+use crate::{
+    consumers::{Key, Slot},
+    service::hooks::drive::Step,
+};
+use squeal_hooks::{Answer, Reply, ReportId, header};
+
+fn event(harness: Harness, agent: &str, g: Option<Generation>, event: Event) -> Hook {
+    let mut hook = prepare(agent, g);
+    hook.harness = harness;
+    let Action::Prepare(p) = &mut hook.action else {
+        unreachable!()
+    };
+    p.started_ms = hooks::now().unwrap();
+    p.event = event;
+    hook
+}
+
+fn call(f: &Fixture, id: &str, hook: Hook) -> Result<Reply, Refusal> {
+    let v = f.service.dispatch(
+        Request::Hook {
+            registration: id.into(),
+            root: f.settings.root.clone(),
+            hook: Hook::decode(&hook.encode().unwrap()).unwrap(),
+        },
+        end(),
+    )?;
+    Ok(Reply::decode(&v).unwrap())
+}
+
+fn vote(f: &Fixture, id: &str, hook: &Hook, report: ReportId, accepted: bool) {
+    let action = Action::Verdict { report, accepted };
+    assert!(
+        call(
+            f,
+            id,
+            Hook {
+                action: action.clone(),
+                ..hook.clone()
+            }
+        )
+        .unwrap()
+        .matches_control(&action)
+    );
+}
+
+fn lifecycle(f: &Fixture, harness: Harness, agent: &str, origin: Origin) -> Generation {
+    let hook = Hook {
+        harness,
+        session: "s".into(),
+        agent: agent.into(),
+        action: Lifecycle::Open {
+            origin,
+            process: None,
+        },
+    };
+    let v = f
+        .service
+        .dispatch(
+            Request::HookLifecycle {
+                root: f.settings.root.clone(),
+                hook,
+            },
+            end(),
+        )
+        .unwrap();
+    let LifecycleReply::Opened(g) = LifecycleReply::decode(&v).unwrap() else {
+        panic!("expected open")
+    };
+    g
+}
+
+fn owed(f: &Fixture, agent: &str) -> Option<bool> {
+    let root = f.settings.root.to_str().unwrap();
+    let key = Key::new(
+        &squeal_store::layout::worktree_id_of_real_path(root),
+        "s",
+        agent,
+    )
+    .unwrap();
+    writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
+        key.resolve(tx)?
+            .unwrap()
+            .read(tx, Slot::RegistrationOwed)
+            .map(|p| p.primer())
+    })
+    .unwrap()
+}
+
+#[test]
+fn paired_start_reoffers_exact_generation_after_loss() {
+    let f = Fixture::new();
+    let g = open(&f.service, &f.settings);
+    let id = f.register();
+    let hook = event(
+        Harness::ClaudeCode,
+        "main",
+        Some(g.clone()),
+        Event::Start {
+            source: Some("resume".into()),
+        },
+    );
+    let mut previous = None;
+    for accepted in [false, true] {
+        let Reply::Answer {
+            generation: Some(got),
+            report: Some(report),
+            answer: Answer::Context(text),
+        } = call(&f, &id, hook.clone()).unwrap()
+        else {
+            panic!("expected registration")
+        };
+        assert!(got == g);
+        assert!(!text.as_str().unwrap().contains(header::OPENING));
+        if let Some(old) = previous.replace(text.clone()) {
+            assert!(old == text);
+        }
+        assert_eq!(owed(&f, "main"), Some(false));
+        vote(&f, &id, &hook, report, accepted);
+    }
+    assert_eq!(owed(&f, "main"), None);
+    assert!(call(&f, &id, hook).is_err()); // no debt is not a second start
+}
+
+#[test]
+fn compact_disposition_not_the_owed_bit_decides_whether_to_collect() {
+    let f = Fixture::new();
+    let id = f.register();
+    let source = Some(squeal_json::JsString::from("compact"));
+    let open = || {
+        lifecycle(
+            &f,
+            Harness::ClaudeCode,
+            "main",
+            Origin::Start {
+                source: source.clone(),
+            },
+        )
+    };
+    let g = open();
+    let hook = event(
+        Harness::ClaudeCode,
+        "main",
+        Some(g.clone()),
+        Event::Start {
+            source: source.clone(),
+        },
+    );
+    let paired = |kept| {
+        let v = f
+            .service
+            .event(&f.settings.root, &id, &hook, end(), |ctx, h| {
+                Step::take(ctx, h)?.paired(ctx, kept)
+            })
+            .unwrap();
+        Reply::decode(&v).unwrap()
+    };
+    let Reply::Answer {
+        report: Some(r),
+        answer: Answer::Context(text),
+        ..
+    } = paired(false)
+    else {
+        panic!("new compact")
+    };
+    assert!(text.as_str().unwrap().contains(header::OPENING));
+    vote(&f, &id, &hook, r, false);
+    assert!(open() == g);
+    let Reply::Answer {
+        report: None,
+        answer: Answer::Context(text),
+        ..
+    } = paired(true)
+    else {
+        panic!("kept compact")
+    };
+    assert!(text == header::primer(Harness::ClaudeCode, &"sq".into()));
+    assert_eq!(owed(&f, "main"), Some(true));
+}
