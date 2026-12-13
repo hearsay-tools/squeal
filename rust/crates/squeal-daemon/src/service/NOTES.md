@@ -152,7 +152,7 @@ For both Node orders set `SQUEAL_NODE` and `SQUEAL_PEER_NODE` to absolute
 
 Inside `service::hooks` (`daemon-allocator`), `drive.rs` supplies
 `fn drive(ctx: &mut Live<'_>, hook: &squeal_hooks::Hook) -> Result<squeal_hooks::Reply, socket::Refusal>`.
-The event driver is a later row. Do not retry an ambiguous operation.
+The five live adapters share one authority. Never retry an ambiguous operation.
 `ctx` borrows `scratch`, `settings`, `handle`, `env`, `owner` and `book`
 (`Authority<settlement::Held, Continuation>`). Keep `deadline`, `key`,
 `pins: Option<(consumers::Pin, receipts::Pin)>` and `fence` through the call.
@@ -170,7 +170,7 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   `registration`. No raw path, environment or generation in stats.
 * `Request::Hook` enters `Service::event` with exact root and registration.
   [032-127](hooks/drive/NOTES.md) dispatches controls and checks out polls.
-  The five event adapters refuse `Unavailable` until wired. Poll, cancel and
+  Poll, cancel and
   vote must still match their exact book tokens. Never infer a valid token from `ctx.pins`. A missing
   consumer is possible only for unpaired Prepare. The owner resolves once
   and enrolls lazily, including after a restart. Missing or invalid scratch

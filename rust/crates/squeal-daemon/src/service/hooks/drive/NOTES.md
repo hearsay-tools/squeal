@@ -6,12 +6,11 @@ wire change, extra connection, retry or event decision here.
 
 ## Driver entry
 
-Replace just your `drive/<name>.rs` refusal. Use `super::*` and
+Adapters in `drive/<name>.rs` use `super::*` and
 `pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply>`.
 117 `before`, 118 `boundary` including Ping, 119 `fast` including Settle and
 both child Stop forms, 120 `slow` including guarded StopSlow, 121 `idle`
-including guarded Stop, Interrupt, EndTurn and Wait. Remove the two temporary
-`allow(dead_code)` attributes in `drive.rs` when all callers are wired.
+including guarded Stop, Interrupt, EndTurn and Wait.
 
 - `step.harness()`, `step.prepare()` (original `&Prepare` including process)
   and `step.handed()` survive Poll. A missing pin is not authority to park.

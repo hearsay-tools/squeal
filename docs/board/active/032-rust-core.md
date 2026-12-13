@@ -90,7 +90,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-141 OpenCode with service | planned | Real callbacks and socket | Main, child, recovery and wake fencing against replacement |
 | 032-142 Suspend private authority | running (`bdb2e5d8`) | D lifetime and receipt experiment | Output cannot starve launch, old private vote cannot cross any other owner |
 | 032-143 Recorded Stop basis | running (`6a77f8a1`) | D verified history decision | 135 matrix, guarded actions without current claims |
-| 032-144 Exact child leave identity | running (`90d228f6`) | D consumer and child departure | Repeated same-ms mark invalidates old clear and removal |
+| 032-144 Exact child leave identity | review | D consumer and child departure | Repeated same-ms mark invalidates old clear and removal |
 | 032-145 Inactive-root history authority | running (`ca4bed3d`) | D live registry | No engine on this root, cross-root and engine-arrival fences hold |
 | 032-146 Trusted history presence | running (`0c84e9ba`) | D scratch evidence | Separate requested stop, prior registration grace, edit/read and outage |
 | 032-147 Relative Before cwd | planned | Native invocation | Resolve against the literal entry base and never an adjacent worktree |
