@@ -1,4 +1,4 @@
-use super::{Fence, Forget, Owner, Scope, timely};
+use super::{Fence, Forget, Open, OpenPrior, OpenTarget, Owner, Scope, timely};
 use crate::{
     consumers, context,
     hook_presence::History,
@@ -225,13 +225,40 @@ impl<F: Fence> Fence for Checked<'_, F> {
     }
 }
 
+/// Inside the validated private tag 11 callback only, under exclusive lifetime.
+/// Never take over an engine or a peer's history epoch. Supply the original
+/// literal settings and hook; the private owner has no registry to restore them.
+pub fn open_offline_checked(
+    owner: &Owner,
+    guard: &ServerGuard,
+    settings: &Settings,
+    hook: &Hook<Lifecycle>,
+    target: OpenTarget<'_>,
+    prior: &OpenPrior,
+    end: Instant,
+) -> Reply {
+    if !matches!(target, OpenTarget::Inactive { history: None }) {
+        return Err(Refusal::Conflict);
+    }
+    settings.check_size().map_err(|_| Refusal::Invalid)?;
+    let scratch = &owner.scratch;
+    open_inactive(
+        owner,
+        &mut waiter_lock::Offline(scratch),
+        settings,
+        Open::Checked(hook, prior),
+        end,
+        |at| History::private(scratch, &settings.root, guard, at, end),
+    )
+}
+
 /// Tag 11 only. The caller excludes engine transitions or holds exclusive
 /// lifetime. A seed is consumer grace, not evidence that launch took place.
-pub(crate) fn open_inactive<'a>(
+pub(crate) fn open_inactive<'a, 'h>(
     owner: &Owner,
     fence: &mut impl Fence,
     settings: &Settings,
-    hook: &Hook<Lifecycle>,
+    op: impl Into<Open<'h>>,
     deadline: Instant,
     observe: impl FnOnce(i64) -> io::Result<History<'a>>,
 ) -> Reply {
@@ -244,7 +271,7 @@ pub(crate) fn open_inactive<'a>(
         hook_registration::request(
             owner,
             &mut checked(fence, &history),
-            hook,
+            op,
             at,
             hook_registration::Inputs {
                 scratch,

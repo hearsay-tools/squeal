@@ -1,5 +1,8 @@
 use super::*;
-use crate::hook_registration::Inputs;
+use crate::{
+    hook_registration::Inputs,
+    lifecycle::{Open, OpenPrior, OpenTarget},
+};
 use squeal_hooks::{Lifecycle, LifecycleReply, header::Rest};
 use squeal_presence::{DaemonView, Down, MarkedStart, StartMark};
 
@@ -44,6 +47,19 @@ impl Engine {
         })
     }
 }
+
+impl OpenTarget<'_> {
+    fn matches(self, engine: Option<&Engine>, history: Option<&Binding>) -> bool {
+        match self {
+            Self::Engine(id) => engine.is_some_and(|e| e.handle.incarnation() == id),
+            Self::Inactive { history: expected } => {
+                engine.is_none()
+                    && expected.is_none_or(|id| history.is_some_and(|h| h.epoch() == id))
+            }
+        }
+    }
+}
+
 impl Service {
     pub(in crate::service) fn lifecycle(
         &self,
@@ -52,48 +68,105 @@ impl Service {
         hook: &Hook<Lifecycle>,
         end: Instant,
     ) -> Reply {
-        let engine;
+        self.lifecycle_with(root, supplied, hook, None, end)
+    }
+
+    /// For checked tag 11 supply both the original literal settings and
+    /// Some((target, prior)). The old unpinned routes still use `lifecycle`.
+    pub(in crate::service) fn lifecycle_with(
+        &self,
+        root: &Path,
+        supplied: Option<&Settings>,
+        hook: &Hook<Lifecycle>,
+        check: Option<(OpenTarget<'_>, &OpenPrior)>,
+        end: Instant,
+    ) -> Reply {
+        let (engine, history);
         let mut fence = LiveFence::new(self, None, hook.harness);
         fence.reserve(end)?;
-        engine = if matches!(hook.action, Lifecycle::Open { .. }) {
-            self.registry.lock().unwrap().engine(root, end)?
-        } else {
-            None
-        };
-        fence.engine = engine.as_deref();
-        let result = if !matches!(hook.action, Lifecycle::Open { .. }) {
-            hook_registration::handle(&self.lifecycle, &mut fence, root, hook, now()?, None, end)
-        } else if let Some(e) = &engine {
-            if supplied.is_some_and(|s| s != &e.settings) {
-                return Err(Refusal::Conflict);
+        if !matches!(hook.action, Lifecycle::Open { .. }) {
+            if check.is_some() {
+                return Err(Refusal::Invalid);
             }
-            self.validate(&e.settings)?;
-            let at = now()?;
-            let env = hook_registration::environment(&self.scratch, &e.settings, e.handle.temp())?;
-            hook_registration::handle(
+            let reply = hook_registration::handle(
                 &self.lifecycle,
                 &mut fence,
                 root,
                 hook,
+                now()?,
+                None,
+                end,
+            )?
+            .encode()?;
+            fence.check(end)?;
+            return Ok(reply);
+        }
+        // The reservation excludes engine and history transitions until
+        // projection. Do not retain the map lock over seeding or the drain.
+        (engine, history) = {
+            let mut registry = self.registry.lock().unwrap();
+            let engine = registry.engine(root, end)?;
+            let history = if engine.is_none() {
+                registry.bindings().into_iter().find_map(|b| match b {
+                    Active::History(h) if h.settings.root.as_os_str() == root.as_os_str() => {
+                        Some(h)
+                    }
+                    _ => None,
+                })
+            } else {
+                None
+            };
+            (engine, history)
+        };
+        let binding = engine.as_deref().map(|e| &e.binding).or(history.as_deref());
+        if supplied.is_some_and(|s| {
+            s.root.as_os_str() != root.as_os_str() || binding.is_some_and(|b| b.settings != *s)
+        }) {
+            return Err(Refusal::Conflict);
+        }
+        fence.engine = engine.as_deref();
+        let op = if let Some((target, prior)) = check {
+            supplied
+                .ok_or(Refusal::Invalid)?
+                .check_size()
+                .map_err(|_| Refusal::Invalid)?;
+            if !target.matches(engine.as_deref(), history.as_deref()) {
+                return Err(Refusal::Conflict);
+            }
+            fence.history = history.as_deref();
+            Open::Checked(hook, prior)
+        } else {
+            Open::Request(hook)
+        };
+        let result = if let Some(e) = &engine {
+            self.validate(&e.settings)?;
+            let at = now()?;
+            let env = hook_registration::environment(&self.scratch, &e.settings, e.handle.temp())?;
+            hook_registration::request(
+                &self.lifecycle,
+                &mut fence,
+                op,
                 at,
-                Some(Inputs {
+                Inputs {
                     scratch: &self.scratch,
                     env: &env,
                     presence: e.presence(self, at)?,
-                }),
+                },
+                None,
                 end,
             )
         } else {
             let settings = supplied.ok_or(Refusal::NotRegistered)?;
-            if root.as_os_str() != settings.root.as_os_str() {
-                return Err(Refusal::Conflict);
-            }
-            self.open_inactive(&mut fence, settings, hook, end)
+            self.open_inactive(&mut fence, settings, op, history.as_deref(), end)
         }?;
         let reply = result.encode()?;
         fence.check(end)?;
-        if let (Some(e), Some((_, p))) = (engine.as_ref(), fence.bound.as_ref()) {
-            e.book.current(p).map_err(refusal)?;
+        if let (Some(b), Some((_, p))) = (binding, fence.bound.as_ref()) {
+            if check.is_some() {
+                b.book.quiescent(p).map_err(refusal)?;
+            } else {
+                b.book.current(p).map_err(refusal)?;
+            }
         }
         Ok(reply)
     }
@@ -102,28 +175,15 @@ impl Service {
         &self,
         fence: &mut LiveFence<'_>,
         settings: &Settings,
-        hook: &Hook<Lifecycle>,
+        op: Open<'_>,
+        history: Option<&Binding>,
         end: Instant,
     ) -> Result<LifecycleReply> {
         self.validate(settings)?;
-        // The transition reservation excludes history creation, retirement
-        // and engine arrival. A root with an existing history binding is
-        // not vacant: compare its literal settings and keep its epoch.
-        let history = self
-            .registry
-            .lock()
-            .unwrap()
-            .bindings()
-            .into_iter()
-            .find(|b| b.settings.root.as_os_str() == settings.root.as_os_str());
-        if history.as_ref().is_some_and(|b| b.settings != *settings) {
-            return Err(Refusal::Conflict);
-        }
         let check = |_: &Scratch, path: &Path| {
             let mut registry = self.registry.lock().unwrap();
-            let valid = match &history {
-                Some(Active::History(binding)) => registry.check_history(binding, end).is_ok(),
-                Some(Active::Engine(_)) => false,
+            let valid = match history {
+                Some(binding) => registry.check_history(binding, end).is_ok(),
                 None => matches!(registry.engine(path, end), Ok(None)),
             };
             if registry.changing && valid {
@@ -132,7 +192,7 @@ impl Service {
                 Err(std::io::Error::other("inactive root lost"))
             }
         };
-        crate::lifecycle::open_inactive(&self.lifecycle, fence, settings, hook, end, |at| {
+        crate::lifecycle::open_inactive(&self.lifecycle, fence, settings, op, end, |at| {
             hook_presence::History::peer(&self.scratch, &settings.root, &check, at, end)
         })
     }

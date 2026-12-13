@@ -287,3 +287,6 @@ fn inactivity_cannot_cancel_a_real_flight_or_its_pending_result() {
 
 #[path = "hooks.rs"]
 mod hooks_test;
+
+#[path = "guarded_open.rs"]
+mod guarded_open;

@@ -51,15 +51,19 @@ pub fn handle(
     request(owner, fence, hook, at, inputs, None, deadline)
 }
 
-pub(crate) fn request(
+pub(crate) fn request<'a>(
     owner: &Owner,
     fence: &mut impl Fence,
-    hook: &Hook<Lifecycle>,
+    op: impl Into<Open<'a>>,
     at: i64,
     inputs: Inputs<'_>,
     guard: Option<MainGuard>,
     deadline: Instant,
 ) -> Result<LifecycleReply, Refusal> {
+    let op = op.into();
+    let (Open::Request(hook) | Open::Checked(hook, _)) = op else {
+        return Err(Refusal::Invalid);
+    };
     let Lifecycle::Open { process, .. } = &hook.action else {
         return Err(Refusal::Invalid);
     };
@@ -67,7 +71,7 @@ pub(crate) fn request(
     let mut seed = Header::acquire(inputs, hook.harness, process.as_ref(), at, deadline, false)?;
     seed.guard = guard;
     let opened = seed
-        .register(owner, fence, root, Open::Request(hook), deadline)?
+        .register(owner, fence, root, op, deadline)?
         .ok_or(Refusal::Failed)?;
     let generation = opened.consumer.generation().clone();
     if !opened.kept {

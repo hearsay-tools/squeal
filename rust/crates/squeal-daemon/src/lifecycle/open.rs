@@ -28,6 +28,12 @@ pub enum Open<'a> {
     AtStop(&'a Key),
 }
 
+impl<'a> From<&'a Hook<Lifecycle>> for Open<'a> {
+    fn from(hook: &'a Hook<Lifecycle>) -> Self {
+        Self::Request(hook)
+    }
+}
+
 pub struct Registered<T> {
     pub opened: Opened,
     /// No new header on a kept compact, reload or in-turn lookup.

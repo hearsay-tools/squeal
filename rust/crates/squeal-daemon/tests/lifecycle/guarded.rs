@@ -234,3 +234,35 @@ fn prompt_during_drain_rolls_back_resume_including_linked_session() {
     assert!(next_boundary("resume").removed == [child]);
     writers.close().unwrap();
 }
+
+#[test]
+fn writer_rechecks_absence_even_if_the_key_is_missing_again_after_drain() {
+    let (tmp, scratch) = fixture();
+    let root = tmp.path().canonicalize().unwrap();
+    let _guard = owner::acquire(&scratch);
+    let writers = Writers::open(&scratch).unwrap();
+    let owner = Owner::new(&scratch, &writers, forget);
+    let missing = capture(&scratch, &root);
+    // Fault injection at the FIFO boundary. Ordinary lifecycle operations
+    // cannot enter a second Owner while the first one holds exclusion.
+    let mut drain = Drain(|| {
+        let key = key(&root, "s", "main");
+        write(&writers, StoreKind::Main, move |tx| {
+            let facts = Facts::new(77, Harness::ClaudeCode);
+            let prior = consumers::open(tx, &key, &Origin::Register, &facts)?;
+            assert!(prior.consumer.end(tx, 77)?);
+            Ok(())
+        });
+    });
+    let result = owner.open(
+        &root,
+        Open::Checked(&start("startup"), &missing),
+        Header,
+        sides(),
+        &mut drain,
+        deadline(),
+    );
+    assert!(matches!(result, Err(Refusal::Failed)));
+    assert!(matches!(capture(&scratch, &root), OpenPrior::Absent(..)));
+    writers.close().unwrap();
+}
