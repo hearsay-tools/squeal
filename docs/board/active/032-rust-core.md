@@ -33,7 +33,7 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-74 Shared input growth | review | engine assembly after 72–73, live peer evidence at refinement | A peer's new observed input revokes readiness and refresh rekeys like restart, without changing an outstanding write. |
 | 032-61 Three independent writers | review | `writer`, after 58 | Each contract database runs atomic jobs in root order with priority across roots, bounded retry, metrics and idle shrink. |
 | 032-62 Revisions and exact restart evidence | review | `ledger`, after 58 | Hashes and revisions commit together. Only exact membership proven against complete rows survives same-revision crash tests. |
-| 032-63 Inventory and learned inputs | review | `inventory`, after 58 and 73 | Replacement, removal, durable observed sets and environment records round trip across roots. |
+| 032-63 Inventory and learned inputs | running (`766e301d`) | `inventory`, after 58 and 73 | Replacement, removal, durable observed sets and environment records round trip across roots. |
 | 032-64 Results and trusted history | running (`ec143fdd`) | `results`, after 58 and 72 | Atomic runs, states, transitions and only accepted keyed results restore provenance without borrowing a peer's state. |
 | 032-65 Socket and client | review | `socket`, after 58 | Slow or malformed clients cannot block ping. Routing, deadlines, lifecycle, clone and version checks hold. |
 | 032-66 Singleton and launch | review | `launch`, after 58 | Concurrent ensures join one successor. Linux scope and setsid fallback have bounded outcomes and safe restart. |
