@@ -120,14 +120,40 @@ transaction or registry lock over a wait, engine call or side read.
   Loader paths have an additional 8 MiB budget including per-path charge.
   Unknown/unkeyed closures do not prove zero loaders. Inputs must be bounded
   upstream too, particularly seeded side rows. These are not RSS limits.
-- Size boundary: TS `formatRegistration` can return an uncut overlong head
-  without failures. H can also exhaust the 10,000 UTF-16 unit budget while
-  capping overflow. This private path refuses a final text **at or above**
-  that size rather than charge a potentially clipped disclosure or line.
-  Normal disclosed `Not shown` overflow with intact remedies fits. The
-  oversized retained-line test verifies debt survives refusal. This is an
-  admission limit, not a claim of byte parity on oversized reports.
 - `tests/delivery*` uses synthetic scratch, real local result witnesses,
   lifecycle, writers and receipts. No service, 111/114/115 binding, actual
   host or producer parity proof here. Side producers and launcher comparisons
   follow in Waves 9 and 10. No live stores or public path.
+
+## Report admission (032-124)
+
+- Use H `news::render_complete` only on the spoken path. Here `None` is
+  refusal. `Warning::append_spoken` must not turn it into a warning alone.
+  For registration use `context::Registration::render_complete` inside
+  `header::with_tail` (or directly with no primer at Stop). H checks the
+  uncut head, blocks or overflow disclosure, and tail before accepting.
+  The plain renderers still reproduce TS text, not authority to settle.
+- Price in UTF-16 units. Reserve the primer or warning first. Keep the TS
+  400-unit reserve before non-final blocks. Exactly 10,000 is allowed.
+  Example: 21 failures plus Code and Lint fit at 9,999 and 10,000. One
+  more unit switches to `Not shown` (9,640). Stop adds 96 units of known
+  status in this fixture **after** `formatDelta`, without a second cap.
+  The separate D9 1 MiB success and shell context limits still apply
+  (Codex 8,000, Antigravity 10,000, no such cap for Claude Code). A fit
+  here does not prove a wrapped answer fits or a host accepted it.
+- A complete `Not shown` count and remedy cover omitted checks. The
+  40-failure fixture shows 20 individually and discloses 20 more. A
+  positive receipt pays the 40 views and both sides. In the 21-failure
+  case a negative receipt leaves the same report owed. No partial patch.
+- **Non-prose differences:** TS can cut the `status` remedy at 10,000
+  while leaving `why` intact. TS also returns an uncut 10,001-unit
+  registration with no failures. H reproduces those texts. D refuses both
+  before offer: no charge for a clipped disclosure or an over-budget
+  retained line. Release the reservation and keep the debt. Neither case
+  is a D15 wording exception.
+
+`tests/report_limit*` compares synthetic scratch projections with production
+TS formatters, not a live host. After `pnpm install --frozen-lockfile` at
+root, from `rust/` run `SQUEAL_NODE=/absolute/path/to/node ~/.cargo/bin/cargo
+test --locked -j 2 -p squeal-daemon --test report_limit -- --include-ignored`
+with Node 22.19.0 and 26.13.0. Only the TS oracle requires Node and `tsx`.

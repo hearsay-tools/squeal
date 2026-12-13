@@ -59,7 +59,9 @@ let effects = p.patch;
   the complete non-test title only if other news speaks. Otherwise `render`
   returns None. Supply the installation's exact command. The message budget
   is in UTF-16 units, normally 10,000 less any wrapper reservation. Like TS,
-  overflow counts omitted checks and leaves the tail intact. Bound input
+  overflow counts omitted checks and leaves the tail intact. For a spoken
+  bundle use `render_complete` instead: refuse `None`, including a clipped
+  overflow disclosure even at exactly the budget (032-124). Bound input
   sizes and enforce the separate exchange cap; this isn't a memory bound.
 - **95:** `Plan.entries` and `still_failing` borrow inputs. Move the owned
   `Patch` together with the prior view/mark, generation and pins into the

@@ -31,6 +31,8 @@ server projections, **not** JSON fields to accept from a hook client.
 3. For registration use `Failure::decode` in delivery order, including
    recorded facts and trusted changed imports, then
    `with_tail(harness, command, bit, |max| registration.render(&display, max))`.
+   To clear debt use `render_complete` instead. `RenderError::Incomplete`
+   refuses an over-budget head or clipped disclosure (032-124).
    `Registration` takes the worktree id and visible code and lint lines
    from the surface owner. Omit counting and linting progress, but keep
    lint off, unreadable or failed even while linting. Supply
@@ -80,7 +82,9 @@ server projections, **not** JSON fields to accept from a hook client.
    paths after the registration gap filter, prior told paths and every
    listed test's trusted closure including itself. No listing, missing proof
    or any unknown closure suppresses the warning. `Warning::append` gives
-   the delta its remaining UTF-16 budget. Recheck coverage before appending
+   the delta its remaining UTF-16 budget. For expected speech use
+   `append_spoken` so refusal cannot become a standalone warning.
+   Recheck coverage before appending
    `append_uncovered` to the consumer slot.
 
 For `Changes` and `LateNotes`, None keeps the slot, Some(null) clears it.
