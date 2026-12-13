@@ -702,3 +702,73 @@ idle continuation. No service, invocation, lifecycle or CLI edits.
   its scoped worktree temp for an unregistered root. Use `Presence::down`
   only on proven absence. `hook_registration::open` takes the owner's
   Repeat or AtStop with checked harness/process and trusted inputs.
+
+## Wave 7e: shared driver inputs and challenge
+
+Common checks at the top. Read `research/wave-7-challenge.md`. Each row
+owns only its named area, focused tests and associated NOTES. These rows
+precede driver dispatch. Test the smallest failure first, request approval
+before crossing into a sibling seam, report the interface early.
+
+## 032-122 One observation for drivers
+
+Use /worker. Start D `hook_read` at 110 `Draft` and 111
+`project_with_external`. Give 117–121 one common adapter, not five copies:
+project `delivery::Delta` and/or `stop_facts::Facts` from one paired main
+read, including `code_seen_up_to`, original External, loaded policy and
+edit probe. Outside SQL finish sides, expose recheck, and supply owned
+writer guards for immediate effects, never replan at vote. Use borrowed
+callbacks or a two-step policy acquisition to handle lifetimes. No unsafe,
+self references, second acquisition to fix a torn read or SQL over I/O.
+If needed adjust D `delivery/mod.rs` Draft ownership or D `hook_view/mod.rs`
+callbacks in separate commits, preserving other callers. Expose live fresh,
+explicit pending inspection and deliberate history-only (even no engine)
+as distinct modes. Never downgrade a failed fresh attempt. Include trusted
+per-worktree display and roots helpers. Leave Live, authority, event policy,
+service, CLI and rendering to others. Prove real scratch fresh failure,
+withdrawal, edited warning, side changes and conditional writer guard in
+both Node orders. Document how callers get bare facts without preparing news.
+
+## 032-123 No-engine contract challenge
+
+Use /researcher. Own only `research/wave-7-down.md`. Compare TS observable
+ordering to 108 (CLI commit `92b023b825`), 104, 109's planned live service
+and 113–116. Which actions require an owner without an engine? Include
+registered child leaving before ensure, existing prompt, quiet/guarded/slow
+Stop, wait, before, failed ensure, requested stop vs unknown outage. Give
+minimal reproductions, precise D15 classification and actionable split of
+follow-up rows. Challenge a scoped socketpair owner as in 104 with history
+only and a live service with root but no engine. How to preserve delayed
+receipt authority through output and prevent ambiguous replay, launch races,
+lifetime monopolization or spurious Ready? Include minimal alternative if
+necessary. No implementation, verdict or live store access. Report urgent
+constraints early. No other research or broad redesign.
+
+## 032-124 Report budget and effects
+
+Use /worker. Start D `delivery/{render,registration}.rs` at the final
+10,000-unit refusal. Compare real TS vs H reports exactly at the boundary,
+including ordinary long failures, complete remedies, overlong registration
+and mixed sides. Prove which effects can safely be charged. Fix a demonstrated
+ordinary suppression or unsafe clipping at source, not by accepting unseen
+patches. Preserve separate wire and host limits, JS UTF-16 and TS decision
+order. Own these two D files, focused tests in D `tests/report_limit*`,
+H news/header renderers if needed and NOTES. No delivery/mod.rs, existing
+tests, service or host edits. Test both Node versions. If no bug, commit
+the boundary tests and classification. Explicitly flag non-prose mismatches.
+
+## 032-125 Confirmation under edits
+
+Use /worker. Start at D `registration`'s `Handle::confirm` and 111 NOTES.
+Reproduce a currently authorized test denial after a same-ms edit between
+acquisition and confirmation, including a not-yet-delivered watcher event
+and an ignored listing. A changed input known at confirmation cannot keep a
+current claim. Require reconciliation or equivalent bounded validation without
+republishing unchanged ledger stamps that invalidate 102 and 106, preserving
+exact withdrawal, peer growth and policy checks. No external wait inside SQL,
+no weaker SQL comparisons. Own D `src/registration`, E assembly confirmation
+if needed in a separate commit and focused D `tests/confirmation*`. No
+hook_view, service or ledger edits without agreement. Prove stable no-change
+guards and changed inputs on real scratch both Node orders. Record residual
+filesystem-to-commit race, work per call, pending owner delays and the
+no-extra-Node path. If redesign needed send evidence first, not a bypass.
