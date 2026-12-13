@@ -78,7 +78,7 @@ shared writers use this protocol. It is not a general SQLite change marker.
   into `observed.` as ordinary markers even when there is no run report.
   Removing a directory changes its listing hash, not its membership in
   this set. Only the original recursive requests expand again at restart.
-  Module globs are already
-  expanded and independent of runtime observation. Never prune on delist.
+  Module globs are already expanded and independent of runtime observation.
+  Never prune on delist.
   Unlike permissive TS parsing, reject malformed stored evidence rather
   than restore a smaller set or overwrite an unreadable peer row.

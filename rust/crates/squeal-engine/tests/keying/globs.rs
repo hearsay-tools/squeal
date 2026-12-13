@@ -119,3 +119,56 @@ fn rejects_non_listing_and_escaping_glob_seeds() {
         );
     }
 }
+
+#[test]
+fn runtime_expansion_delta_excludes_reports_peer_markers_and_module_globs() {
+    let mut t = Fixture::new();
+    t.add("a", &["module"]);
+    t.add("b", &["module"]);
+    t.write("data/new/file", "local");
+    t.write("data/known/file", "seeded");
+    t.write("flat/child/file", "not recursive");
+    t.write("glob/child/file", "module");
+    t.closures[0].globs = Some(vec![ModuleGlobs {
+        path: "module".into(),
+        directories: vec!["glob".into()],
+        recursive: vec!["glob".into()],
+    }]);
+    let report = object! {"observed"=>array![object! {
+        "testFile"=>file("a").json(), "paths"=>array![],
+        "directories"=>array!["data", "data/known", "flat"], "recursive"=>array!["data"]
+    }]};
+    t.keying.learn(&mut t.ledger, &report).unwrap();
+    t.pass();
+    let index = t.index();
+    let paths = |name| {
+        index
+            .get(&t.ledger, &file(name))
+            .unwrap()
+            .closure_paths(&t.ledger)
+            .unwrap()
+    };
+    assert_eq!(
+        paths("a"),
+        [
+            "a",
+            "data/",
+            "data/known/",
+            "data/new/",
+            "flat/",
+            "glob/",
+            "glob/child/",
+            "module"
+        ]
+    );
+    assert_eq!(paths("b"), ["b", "glob/", "glob/child/", "module"]);
+    t.index();
+    assert_eq!(
+        t.keying.listing_delta(&t.ledger).unwrap(),
+        [(file("a"), vec!["data/new/".to_owned()])]
+    );
+    assert_eq!(
+        t.keying.glob_delta(&t.ledger).unwrap()[0].listings,
+        ["glob/", "glob/child/"]
+    );
+}

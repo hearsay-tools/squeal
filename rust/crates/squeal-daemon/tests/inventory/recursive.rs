@@ -3,8 +3,11 @@
 #[allow(dead_code)]
 mod fixture;
 use fixture::{Repo, ready, settle};
-use squeal_daemon::inventory::{load, stamp};
-use squeal_engine::outcomes::Outcome;
+use squeal_daemon::{
+    inventory::{Delta, load, stamp},
+    journal::Journal,
+};
+use squeal_engine::{assembly::Write, outcomes::Outcome};
 use squeal_json::array;
 use std::fs;
 
@@ -64,6 +67,7 @@ fn recursive_listing_survives_removal_and_restart_without_another_run() {
     assert_eq!(removed.1, first.1);
     assert_eq!(removed.2, first.2 + 1);
     let pass = live.engine().status().files.remove(0).known.unwrap();
+    assert!(!pass.states.is_empty());
     assert!(pass.states.iter().all(|s| s.outcome == Outcome::Pass));
     live.retire().unwrap();
 
@@ -79,4 +83,79 @@ fn recursive_listing_survives_removal_and_restart_without_another_run() {
     assert_eq!(snapshot(&repo), removed);
     assert_eq!(repo.read(stamp), shared.stamp);
     restored.retire().unwrap();
+}
+
+fn next_inventory(j: &mut Journal) {
+    assert!(
+        fixture::drive(j, |j| matches!(
+            j.engine().pending(),
+            Some((_, Write::Inventory(_)))
+        ))
+        .is_empty()
+    );
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn peer_expansions_union_on_retry_and_are_not_republished() {
+    let repo = listing_repo();
+    let peer = repo.linked();
+    fs::create_dir_all(peer.join("data/other")).unwrap();
+    fs::write(peer.join("data/other/b"), "file").unwrap();
+    for root in [&repo.root, &peer] {
+        fs::create_dir(root.join("data/shared")).unwrap();
+        fs::write(root.join("data/shared/file"), "both").unwrap();
+    }
+    let mut a = repo.start("local");
+    let mut b = repo.at(&peer, "linked");
+    next_inventory(&mut a);
+    next_inventory(&mut b);
+    assert!(a.engine().learned().is_none());
+    let additions = a.engine().inventory_expansions().unwrap();
+    assert_eq!(additions[0].1, ["data/shared/", "data/sub/"]);
+    // Roll back after the actual metadata writes, then retry with a peer in between.
+    let delta = Delta::capture(a.engine()).unwrap();
+    let mut db = repo.fault_db();
+    let tx = db.transaction().unwrap();
+    assert_eq!(delta.merge(&tx).unwrap().after, 2);
+    tx.rollback().unwrap();
+    let prior = repo.read(load);
+    assert_eq!(prior.stamp, 1);
+    assert_eq!(
+        prior.observed.unwrap()["observed"][0]["directories"],
+        array!["data"]
+    );
+    repo.rollback(&mut a);
+    assert!(fixture::commit(&mut b).is_empty());
+    assert_eq!(repo.read(stamp), 2);
+    assert_eq!(a.engine().inventory_expansions().unwrap(), additions);
+    assert!(fixture::commit(&mut a).is_empty());
+    assert!(a.engine().inventory_expansions().is_err());
+    assert!(!a.engine().control().ready);
+    assert!(b.sync_shared().unwrap());
+    let shared = repo.read(load);
+    assert_eq!(shared.stamp, 3);
+    let observed = shared.observed.unwrap();
+    let row = &observed["observed"][0];
+    assert_eq!(
+        row["directories"],
+        array!["data", "data/other", "data/shared", "data/sub"]
+    );
+    assert_eq!(row["recursive"], array!["data"]);
+    assert!(shared.globs.is_empty());
+    for owner in [&mut a, &mut b] {
+        next_inventory(owner);
+        assert!(owner.engine().inventory_expansions().unwrap().is_empty());
+        assert!(fixture::commit(owner).is_empty());
+        assert!(!owner.sync_shared().unwrap());
+        assert_eq!(repo.read(stamp), 3);
+    }
+    let key = a.engine().status().files.remove(0).key;
+    a.retire().unwrap();
+    b.retire().unwrap();
+    let mut restarted = repo.start("restart");
+    ready(&mut restarted);
+    assert_eq!(restarted.engine().status().files[0].key, key);
+    assert_eq!(repo.read(stamp), 3);
+    restarted.retire().unwrap();
 }
