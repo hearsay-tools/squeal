@@ -22,3 +22,5 @@ pub mod service;
 pub mod consumers;
 pub mod receipts;
 pub mod surfaces;
+
+pub mod session_roots;
