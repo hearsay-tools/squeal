@@ -126,16 +126,26 @@ fn combined_overflow_and_lost_vote_leave_both_news_and_count_owed() {
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn first_policy_overflow_does_not_open_or_spend_the_only_hold() {
+fn first_policy_overflow_counts_once_before_the_host_cut() {
     let c = Case::new(Harness::Codex, REQUIRED, RED);
     let before = c.f.service.writers[0].stats().failures;
-    assert_eq!(c.refused(long(false, 4000)), Refusal::Failed);
+    let (text, id) = block(c.request(long(false, 4000)));
     assert_eq!(c.f.service.writers[0].stats().failures, before);
-    assert!(c.turn("main").is_none());
-    let (text, id) = block(c.request(delayed(false)));
-    assert!(text.contains("sq run suite --wait") && text.contains("last hold"));
+    assert!(text.len() > 8000 && !text.contains("cut to fit"));
+    assert!(text.contains(&format!("{} run suite --wait", "x".repeat(4000))));
+    assert!(text.contains("last hold") && text.contains("SQUEAL · status"));
     assert!(id.is_none());
     assert_eq!(c.turn("main").unwrap().0.holds, 1);
+    for _ in 0..2 {
+        assert!(matches!(
+            c.request(delayed(false)),
+            Reply::Answer {
+                report: None,
+                answer: Answer::Silent,
+                ..
+            }
+        ));
+    }
 }
 
 fn priors(c: &Case) -> [Vec<(String, String)>; 3] {
@@ -166,32 +176,72 @@ fn priors(c: &Case) -> [Vec<(String, String)>; 3] {
     })
 }
 
-#[test]
-#[ignore = "requires paired Node executables"]
-fn first_combined_overflow_preserves_main_and_side_priors_until_admitted() {
-    let config = format!(r#"{REQUIRED},"stop":{{"requireFullSuite":true}}"#);
-    let c = Case::new(Harness::Codex, &config, RED);
+fn open_group(n: usize, at: &str) -> Case {
+    let name = "w".repeat(n);
+    let checks = format!(
+        r#""checks":[
+        {{"name":"suite","runner":"nodeTest","tests":["**/x.test.mjs"],"at":"stop"}},
+        {{"name":"{name}","runner":"nodeTest","tests":["**/y.test.mjs"],"at":"{at}"}}
+    ]"#
+    );
+    let c = Case::new(Harness::Codex, &checks, RED);
+    fs::write(c.f.settings.root.join("y.test.mjs"), "").unwrap();
+    c.handle().evidence(end()).unwrap();
     c.fail();
     c.sql(
         StoreKind::Code,
         r#"INSERT INTO meta VALUES('pass:@id','{"revision":1}');"#,
     );
-    // D15: TS 0.1.811 caps a paid 8,001-unit Codex body, losing the why
-    // action (research/wave-7-envelope.md). Refuse an irreducible overflow
-    // before payment instead. No clipped action or replacement warning.
+    c
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn first_combined_wire_overflow_preserves_main_and_side_priors() {
+    // Five copies in the reason and last-hold advice plus two long commands
+    // and the preview exceed 1 MiB. The same seed fits with a short command.
+    let c = open_group(205_000, "stop");
     let before = priors(&c);
     let failures = c.f.service.writers[0].stats().failures;
-    assert_eq!(c.refused(long(false, 4000)), Refusal::Failed);
+    let sides = || [1, 2].map(|i| c.f.service.writers[i].stats().submitted);
+    let submitted = sides();
+    assert_eq!(c.refused(long(false, 8001)), Refusal::Failed);
     assert_eq!(c.f.service.writers[0].stats().failures, failures);
+    assert_eq!(sides(), submitted);
     assert_eq!(priors(&c), before);
     let (text, id) = block(c.request(delayed(false)));
-    assert!(id.is_none());
-    assert!(
-        text.contains("sq run --all") && text.contains("red") && text.contains("sq why"),
-        "{text}"
-    );
-    assert!(text.contains("sq code"), "{text}");
-    assert!(!text.contains("Lint: linting"));
+    assert!(id.is_none() && text.len() > 1_035_000 && text.contains("last hold"));
+    assert!(text.contains("...\n\nFull output: sq why"));
+    assert_eq!(c.turn("main").unwrap().0.holds, 1);
+    let (paid, known) = fingerprints(&c);
+    assert_eq!(paid, known);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn first_combined_overflow_preserves_policy_and_seed_before_the_host_cut() {
+    let config = format!(r#"{REQUIRED},"stop":{{"requireFullSuite":true}}"#);
+    for (n, command) in [(2, "sq".to_owned()), (4000, "x".repeat(4000))] {
+        let c = Case::new(Harness::Codex, &config, RED);
+        c.fail();
+        c.sql(
+            StoreKind::Code,
+            r#"INSERT INTO meta VALUES('pass:@id','{"revision":1}');"#,
+        );
+        let hook = if n == 2 {
+            delayed(false)
+        } else {
+            long(false, n)
+        };
+        let (text, id) = block(c.request(hook));
+        assert!(id.is_none());
+        assert!(text.contains(&format!("{command} run --all")) && text.contains("red"));
+        assert!(text.contains(&format!("{command} why")));
+        assert!(text.contains(&format!("{command} code")));
+        assert!(!text.contains("Lint: linting") && !text.contains("cut to fit"));
+        let (paid, known) = fingerprints(&c);
+        assert_eq!(paid, known);
+    }
 }
 
 fn fingerprints(c: &Case) -> (String, String) {

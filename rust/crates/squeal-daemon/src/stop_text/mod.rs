@@ -7,9 +7,9 @@ mod tests;
 mod words;
 
 use crate::{context::Status, delivery, stop_facts::Facts};
+pub use envelope::{admit_fast, admit_first, fast};
 #[cfg(feature = "daemon-allocator")]
-pub(crate) use envelope::fast_answer;
-pub use envelope::{admit_fast, fast};
+pub(crate) use envelope::{fast_answer, host_answer};
 pub use recorded::{recorded_header, recorded_lines};
 use rusqlite::{Error, Result};
 use squeal_hooks::{

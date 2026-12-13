@@ -231,6 +231,18 @@ fn stopped_notice_uses_the_right_separator_and_only_capped_hosts_reduce_room() {
                 })
                 .unwrap();
                 assert_host(h, answer, &text, block);
+                let preview = js!["headline\n", "x".repeat(9991)];
+                let first = stop_text::admit_first(h, &r, f, s, d, |given| {
+                    assert_eq!(given, room);
+                    Ok(preview.clone())
+                })
+                .unwrap();
+                let full = stop_text::fast(&r, f, s, d, Some(&preview)).unwrap();
+                match h {
+                    Codex => assert!(first == Answer::Block(full)),
+                    Antigravity => assert!(first == Answer::Continue(full)),
+                    _ => assert_host(h, first, &full, block),
+                }
                 assert!(stop_text::admit_fast(h, &r, f, s, d, |_| Ok(js![body, "!"])).is_err());
             }
         }
@@ -251,8 +263,31 @@ fn policy_only_uses_status_and_never_renders_registration() {
             zone: &UTC,
         };
         assert!(stop_text::admit_fast(h, &r, f, s, &d, |_| panic!()).is_err());
+        let shorter = Display {
+            command: &"x".repeat(2000).into(),
+            zone: &UTC,
+        };
+        let status = stop_text::fast(&r, f, s, &shorter, None).unwrap();
+        assert!(status.len_utf16() > 8000);
+        assert!(
+            stop_text::admit_first(h, &r, f, s, &shorter, |_| panic!()).unwrap()
+                == Answer::Block(status)
+        );
         let r = report(f, true);
         assert!(stop_text::admit_fast(h, &r, f, s, &d, |_| panic!()).is_err());
+        let preview = J::from("b".repeat(10_000));
+        let answer = stop_text::admit_first(h, &r, f, s, &d, |room| {
+            assert_eq!(room, 0);
+            Ok(preview.clone())
+        })
+        .unwrap();
+        assert!(answer == Answer::Block(stop_text::fast(&r, f, s, &d, Some(&preview)).unwrap()));
+        assert!(matches!(
+            stop_text::admit_first(h, &r, f, s, &d, |_| Err(
+                rusqlite::Error::QueryReturnedNoRows
+            )),
+            Err(rusqlite::Error::QueryReturnedNoRows)
+        ));
     });
 }
 
@@ -272,10 +307,12 @@ fn news_alone_has_no_primer_and_must_survive_the_shell_even_below_the_cap() {
             assert_host(h, answer, &news, false);
             for body in [
                 J::new(),
+                js!["x".repeat(room), "\n\n"],
                 js![news, "\n\n"],
                 js!["\n\n", squeal_hooks::header::OPENING],
             ] {
-                assert!(stop_text::admit_fast(h, &r, f, s, d, |_| Ok(body)).is_err());
+                assert!(stop_text::admit_fast(h, &r, f, s, d, |_| Ok(body.clone())).is_err());
+                assert!(stop_text::admit_first(h, &r, f, s, d, |_| Ok(body)).is_err());
             }
         }
     });

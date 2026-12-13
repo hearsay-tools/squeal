@@ -104,31 +104,40 @@ impl context::Registration {
         max: usize,
     ) -> Result<J> {
         let (code, lint) = visible(sides);
-        let (code, lint) = (code.as_ref(), lint.as_ref());
-        let Some(confirmed) = confirmed else {
-            return self.render_recorded_complete(display, code, lint, max);
-        };
-        header::Registration {
-            header: &confirmed.header,
-            known: confirmed.known,
-            worktree: &J::from(self.worktree()),
-            now: self.at() as f64,
-            code,
-            lint,
-            ignored_config: &self.ignored_config(display.command),
-        }
-        .render_complete(display, max)
-        .map_err(render_error)
+        self.render_seed(display, code.as_ref(), lint.as_ref(), confirmed, max, false)
     }
 
-    /// Pure rendering for an original registration (also usable before a
-    /// debtless first Stop commits). Supply only visible, same-seed lines.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn render_first_stop(
+        &self,
+        display: &Display<'_>,
+        sides: &lifecycle::Lines,
+        confirmed: Option<context::Confirmed<'_>>,
+        room: usize,
+    ) -> Result<J> {
+        let (code, lint) = visible(sides);
+        self.render_seed(display, code.as_ref(), lint.as_ref(), confirmed, room, true)
+    }
+
+    /// Pure rendering for an original registration. Supply only visible, same-seed lines.
     pub fn render_recorded_complete(
         &self,
         display: &Display<'_>,
         code: Option<&J>,
         lint: Option<&J>,
         max: usize,
+    ) -> Result<J> {
+        self.render_seed(display, code, lint, None, max, false)
+    }
+
+    fn render_seed(
+        &self,
+        display: &Display<'_>,
+        code: Option<&J>,
+        lint: Option<&J>,
+        confirmed: Option<context::Confirmed<'_>>,
+        room: usize,
+        first_stop: bool,
     ) -> Result<J> {
         // An unlisted startup without results or tiers makes no match claim.
         // Preserve the original startup advice and its exact cap budget.
@@ -141,22 +150,46 @@ impl context::Registration {
                 .group_tiers
                 .as_ref()
                 .is_none_or(Vec::is_empty);
-        let Some(recorded) = self.recorded().filter(|r| !empty && r.witnessed()) else {
-            return self
-                .render_complete(display, code, lint, max)
-                .map_err(render_error);
+        let worktree = &J::from(self.worktree());
+        let ignored_config = &self.ignored_config(display.command);
+        let now = self.at() as f64;
+        let (header, known) = if let Some(c) = &confirmed {
+            (&c.header, c.known)
+        } else if let Some(r) = self.recorded().filter(|r| !empty && r.witnessed()) {
+            let view = header::RecordedRegistration {
+                header: &header::RecordedHeader::decode(&r.header).map_err(invalid)?,
+                known: &r.known,
+                worktree,
+                now,
+                code,
+                lint,
+                ignored_config,
+            };
+            return if first_stop {
+                view.render_first_stop(display, room).map_err(invalid)
+            } else {
+                view.render_complete(display, room).map_err(render_error)
+            };
+        } else if first_stop {
+            // No unwitnessed legacy or empty-startup fallback for first news.
+            return Err(Error::InvalidQuery);
+        } else {
+            (&self.header, self.known.as_slice())
         };
-        header::RecordedRegistration {
-            header: &header::RecordedHeader::decode(&recorded.header).map_err(invalid)?,
-            known: &recorded.known,
-            worktree: &J::from(self.worktree()),
-            now: self.at() as f64,
+        let view = header::Registration {
+            header,
+            known,
+            worktree,
+            now,
             code,
             lint,
-            ignored_config: &self.ignored_config(display.command),
+            ignored_config,
+        };
+        if first_stop {
+            view.render_first_stop(display, room).map_err(invalid)
+        } else {
+            view.render_complete(display, room).map_err(render_error)
         }
-        .render_complete(display, max)
-        .map_err(render_error)
     }
 }
 

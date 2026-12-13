@@ -188,7 +188,7 @@ impl First {
         let at = self.clock.now();
         let (answer, effect, nudge) = match machine.poll(at, &view, &required, &d.facts.fast) {
             FastAction::Speak(report) => {
-                let answer = stop_text::admit_fast(
+                let answer = stop_text::admit_first(
                     self.harness,
                     &report,
                     &d.facts,
@@ -196,7 +196,7 @@ impl First {
                     &d.display,
                     |room| {
                         d.registration
-                            .render_visible_complete(&d.display, lines, d.confirmed, room)
+                            .render_first_stop(&d.display, lines, d.confirmed, room)
                     },
                 )?;
                 let count = report
@@ -211,7 +211,7 @@ impl First {
                     at_revision: end.at_revision,
                 };
                 (
-                    stop_text::fast_answer(self.harness, None)?,
+                    stop_text::host_answer(self.harness, None)?,
                     Some(effect),
                     end.nudge,
                 )
