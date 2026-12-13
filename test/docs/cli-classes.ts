@@ -101,7 +101,7 @@ export const FOREIGN: Readonly<Record<string, readonly ForeignFlags[]>> = {
         "--loader",
         "--redirect-warnings",
         "--require",
-        `--${"test"}`,
+        "--test",
         "--test-concurrency",
         "--test-coverage-exclude",
         "--test-coverage-include",

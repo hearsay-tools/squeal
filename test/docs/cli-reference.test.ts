@@ -18,23 +18,16 @@ const found = discover(files, helps);
 const mainText = files.get("src/cli/main.ts")?.text ?? "";
 
 describe("reference/commands.json", () => {
-  it("is a valid catalog", () => {
-    const parsed = parseCatalog(catalogText());
-    expect("errors" in parsed ? parsed.errors : []).toEqual([]);
-  });
-
   it("lists every public command path and flag, and nothing else", () => {
     const parsed = parseCatalog(catalogText());
-    if ("errors" in parsed) throw new Error(parsed.errors.join("\n"));
-    expect(compare(parsed.catalog, found)).toEqual([]);
+    expect(compare(parsed, found)).toEqual([]);
   });
 });
 
 describe("the catalog's examples", () => {
   it("each run their own command; a help example prints help and runs nothing", () => {
     const parsed = parseCatalog(catalogText());
-    if ("errors" in parsed) throw new Error(parsed.errors.join("\n"));
-    for (const { name, example } of parsed.catalog) {
+    for (const { name, example } of parsed) {
       const argv = example.slice("squeal ".length).split(" ");
       expect(argv.slice(0, name.split(" ").length).join(" "), example).toBe(name);
       // `main` answers `--help` before the command's parser runs.
