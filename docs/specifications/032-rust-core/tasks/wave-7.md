@@ -3416,3 +3416,24 @@ launch, expiry, withdrawal, changed handoff. Check mixed names including a
 still-needed miss. Run movement and `endings::slow::` serial on both Node
 orders with matching CLI. Stop and report if outside scope or evidence
 requires a different owner. No workflow or process assertion changes.
+
+## 032-263 Serialize competing live hook pin reads
+
+Use /worker. Repair 1 at live pin acquisition (before 156 and 262).
+261 aligned Fast EnginePreflight and first Slow Poll just before
+`service/hooks.rs::event_encoded` on both Node orders. Poll and Cancel
+lose to a 6–8 ms requester read and bind, returning Busy before checkout,
+Fast completes End, no Slow hold. No sleep under exclusion.
+
+Own D `src/lifecycle/mod.rs`, `src/service/hooks.rs`, narrow live entry
+helpers, lifecycle NOTES and focused service fixture/tests only. Make
+competing **live requester** reads take turns before entry under the
+original deadline, not by retrying Busy. Preserve fail-fast for conflicting
+lifecycle mutations and real Busy inside work. No SQL, registry or map lock
+across waits. Keep resolve/bind once, stale pin and retirement refusal,
+closed-owner handling and driver rechecks. No queue across caller work,
+no generic lifecycle waiting. Prefer one small owner primitive. Prove with
+a barrier both orders, deadline and cancellation, replacement and genuine
+busy rejection. Run focused tests and `endings::slow::` in both Node
+orders. No change to 262's registration, Slow driver or movement tests,
+CI or process assertions. Relay first red and chosen boundary.

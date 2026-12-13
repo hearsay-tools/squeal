@@ -199,6 +199,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-260 Waiter grace on macOS | review | C desk waiter, Rust CI 49174388520 macOS | Real opening through grace, exclusion, vote and cleanup survive the CI schedule |
 | 032-261 Isolate post-settlement Slow loss | running (`e80307ef`) | Research, Rust parity 49174388493 | Trace silent required group Stop after Fast handoff, separate the mechanism and demonstrate a focused regression |
 | 032-262 Settle before one group dispatch | running (`5377ff00`) | D registration owner and Slow proof, 49174388493 | Preserve one live request across pending terminal publication with original authority and clock, no lost hold or replay |
+| 032-263 Live hook pin admission | planned | D event entry and lifecycle exclusion, 49174388493 | Competing preflight and Slow Poll acquire requester once without losing the handoff or retrying real Busy |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
