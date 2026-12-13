@@ -1,0 +1,112 @@
+//! Registration-relative changedAfter, excluding gaps and keeping ambiguous
+//! start-scan paths out of the definite set.
+use super::{Budget, Read};
+use crate::consumers::Pin;
+use rusqlite::{Error, Result, Transaction, params};
+use squeal_hooks::news::Changes;
+use squeal_json::{JsString, Value, parse};
+
+pub(super) struct Registration {
+    pub keys: Value,
+    pub commit: Option<JsString>,
+}
+
+pub(super) fn registration(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    read: &mut Read,
+    b: &mut Budget,
+) -> Result<Option<Registration>> {
+    let Some(v) = pin.key().registration(tx)? else {
+        return Ok(None);
+    };
+    let since = v
+        .as_i64()
+        .or_else(|| v["since"].as_i64())
+        .ok_or(Error::InvalidQuery)?;
+    let scanned = v["scanned"].as_i64();
+    let mut gaps = vec![];
+    if v.as_i64().is_none() {
+        for pair in v["gaps"].as_array().ok_or(Error::InvalidQuery)? {
+            gaps.push((
+                pair[0].as_i64().ok_or(Error::InvalidQuery)?,
+                pair[1].as_i64().ok_or(Error::InvalidQuery)?,
+            ));
+        }
+    }
+    let mut commit = None;
+    let mut changes = Changes::default();
+    let wt = &pin.key().identity().worktree_id;
+    if let Some(at) = scanned {
+        let mut q = tx.prepare("SELECT daemon_started_at FROM worktrees WHERE id=?")?;
+        if let Some(r) = q.query([wt])?.next()? {
+            b.row(r)?;
+            changes.sees_every_change = Some(at) == r.get(0)?;
+        }
+    }
+    let mut q = tx.prepare("SELECT number,trigger,changes,head FROM revisions WHERE worktree_id=? AND number>=? ORDER BY number")?;
+    let mut rows = q.query(params![wt, since])?;
+    while let Some(r) = rows.next()? {
+        b.row(r)?;
+        let n: i64 = r.get(0)?;
+        let start = r.get_ref(1)?.as_str()? == "start";
+        if n == since {
+            commit = super::rows::js(r, 3)?;
+            if !start || scanned.is_some() {
+                continue;
+            }
+        }
+        if gaps.iter().any(|&(after, to)| n > after && n <= to) {
+            continue;
+        }
+        let json = parse(r.get_ref(2)?.as_str()?).map_err(|_| Error::InvalidQuery)?;
+        let paths = if start {
+            &mut changes.unknown
+        } else {
+            &mut changes.changed
+        };
+        for change in json.as_array().ok_or(Error::InvalidQuery)? {
+            paths.insert(
+                change["path"]
+                    .as_js_str()
+                    .ok_or(Error::InvalidQuery)?
+                    .clone(),
+            );
+        }
+    }
+    read.changes = Some(changes);
+    Ok(Some(Registration {
+        keys: pin.keys(tx)?,
+        commit,
+    }))
+}
+
+/// The exact installed file set, not any tracked manifest or lockfile.
+pub(super) fn installed(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<Option<bool>> {
+    const LOCKS: [&str; 9] = [
+        "node_modules/.package-lock.json",
+        "node_modules/.yarn-state.yml",
+        ".pnp.cjs",
+        ".pnp.js",
+        "node_modules/.yarn-integrity",
+        "node_modules/.pnpm/lock.yaml",
+        ".rush/temp/shrinkwrap-deps.json",
+        "bun.lock",
+        "bun.lockb",
+    ];
+    let mut q = tx.prepare("SELECT path FROM file_hashes WHERE worktree_id=? ORDER BY path")?;
+    let mut rows = q.query([wt])?;
+    let mut result = None;
+    while let Some(r) = rows.next()? {
+        b.row(r)?;
+        let path = r.get_ref(0)?.as_str()?;
+        if LOCKS.iter().any(|s| {
+            path.strip_suffix(s)
+                .is_some_and(|p| p.is_empty() || p.ends_with('/'))
+        }) {
+            return Ok(Some(true));
+        }
+        result = Some(false);
+    }
+    Ok(result)
+}
