@@ -1,0 +1,32 @@
+[
+  {
+    "name": "capacity.hostSlots",
+    "description": "Test slots for this user on this machine, a positive integer; defaults to the CPU count minus one, at least 1, and is cut to the CPU count.",
+    "default": "automatic"
+  },
+  {
+    "name": "capacity.projects",
+    "description": "Per-repository caps across its worktrees: an object from the absolute path of a repository's main checkout to its entry; the host cap still applies.",
+    "default": "{}"
+  },
+  {
+    "name": "capacity.projects.<path>.slots",
+    "description": "The repository's slot cap, a positive integer; two spellings of one path keep the lower cap.",
+    "default": "required"
+  },
+  {
+    "name": "capacity.groupSlotScope",
+    "description": "Scope of `slow.maxParallel` and a check group's `maxParallel`: `repository`, or `user` across every repository on the machine.",
+    "default": "\"repository\""
+  },
+  {
+    "name": "capacity.backgroundShare",
+    "description": "Busy CPU share, from 0 to 1, above which baseline and backlog work yields; edit tiers and named waits are outside it.",
+    "default": "0.75"
+  },
+  {
+    "name": "runner.hostIdleMinutes",
+    "description": "Whole minutes with no call after which a local runner host closes, `0` for never; a value overrides the repository's setting, `null` leaves it.",
+    "default": "null"
+  }
+]

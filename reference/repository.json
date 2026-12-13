@@ -1,0 +1,677 @@
+[
+  {
+    "name": "interrupt.onRegression",
+    "description": "After a check that passed here starts failing, deny the agent's next file edit once so it sees the regression.",
+    "default": "true"
+  },
+  {
+    "name": "testCommand.denyWhenCurrent",
+    "description": "Deny an agent's test command once when every test file it names already has a current result; the denial carries those results.",
+    "default": "false"
+  },
+  {
+    "name": "stop.blockOnKnownFailures",
+    "description": "Keep the agent going once per Stop while known failures exist at the current revision.",
+    "default": "false"
+  },
+  {
+    "name": "stop.requireFullSuite",
+    "description": "Keep the agent going once per Stop until a full-suite checkpoint has completed at the current revision.",
+    "default": "false"
+  },
+  {
+    "name": "stop.waitMs",
+    "description": "Milliseconds Stop waits for pending fast checks of the current revision before it answers.",
+    "default": "0"
+  },
+  {
+    "name": "stop.requireSlowSuite",
+    "description": "At Stop, wait for slow files that are not current at this revision, then hold the agent naming those still running.",
+    "default": "false"
+  },
+  {
+    "name": "stop.slowWaitMs",
+    "description": "Milliseconds Stop waits for slow files and `stop` check groups before it holds the agent; at most 3540000.",
+    "default": "120000"
+  },
+  {
+    "name": "stop.maxHolds",
+    "description": "How many times Stop may hold the agent in one turn for the checks it requires; a positive integer.",
+    "default": "1"
+  },
+  {
+    "name": "checks",
+    "description": "Named check groups, each a test group (`runner`) or a lint group (`lint`) with a moment; a bad group is a problem and is left out, and checks no group owns stay in the default groups `tests` and `slow`.",
+    "default": "[]"
+  },
+  {
+    "name": "checks[].name",
+    "description": "The group's unique name of letters, digits, `-` and `_`, used by `squeal run <group>` and `after`; never `tests` or `slow`.",
+    "default": "required"
+  },
+  {
+    "name": "checks[].at",
+    "description": "When the group runs on its own: `edit`, `pause`, `stop`, `commit` or `manual` (only when asked for).",
+    "default": "required"
+  },
+  {
+    "name": "checks[].description",
+    "description": "What the group is for, one line of at most 200 characters, shown by `squeal checks`.",
+    "default": "none"
+  },
+  {
+    "name": "checks[].runner",
+    "description": "The runner of a test group: `vitest`, `nodeTest` or `pytest`; a group has `runner` or `lint`, never both.",
+    "default": "required for a test group"
+  },
+  {
+    "name": "checks[].project",
+    "description": "Test groups only: one Vitest project, or one `nodeTest` or `pytest` entry, by name; absent means every project of the runner.",
+    "default": "none"
+  },
+  {
+    "name": "checks[].tests",
+    "description": "Test groups only: worktree-relative test-file globs that narrow the selection; absent means every file of the runner or project.",
+    "default": "none"
+  },
+  {
+    "name": "checks[].lint",
+    "description": "Makes a lint group: `true` for every tool, or a non-empty array of `eslint` and `oxlint` that `lint.tools` runs; lint runs only with `lint.enabled`.",
+    "default": "required for a lint group"
+  },
+  {
+    "name": "checks[].after",
+    "description": "Test groups only: names of groups this group follows at its moment.",
+    "default": "none"
+  },
+  {
+    "name": "checks[].quietMs",
+    "description": "Test groups only, at `edit`: milliseconds the latest revision must be quiet before the group starts; absent means 0.",
+    "default": "none"
+  },
+  {
+    "name": "checks[].limits",
+    "description": "Test groups only: resource limits for the group's runs; every key is optional and an absent key is no limit.",
+    "default": "none"
+  },
+  {
+    "name": "checks[].limits.maxParallel",
+    "description": "The most of the group's files running at once across every worktree of the user; a positive integer.",
+    "default": "none"
+  },
+  {
+    "name": "checks[].limits.maxWorkers",
+    "description": "Workers inside one run of the group; a positive integer.",
+    "default": "none"
+  },
+  {
+    "name": "checks[].limits.priority",
+    "description": "`normal`, the default, or `low`, which runs the group's processes under `nice` 10 and `ionice -c 3`.",
+    "default": "none"
+  },
+  {
+    "name": "checks[].limits.deferUnderLoad",
+    "description": "Defers the group's runs while the machine is loaded, as the slow tier does; an empty object takes the slow defaults.",
+    "default": "none"
+  },
+  {
+    "name": "checks[].limits.deferUnderLoad.maxLoadPerCpu",
+    "description": "One-minute load average per CPU above which a run waits; a number above 0, absent means 1.0.",
+    "default": "none"
+  },
+  {
+    "name": "checks[].limits.deferUnderLoad.maxDeferMs",
+    "description": "Milliseconds a run waits at most before it starts anyway; absent means 600000.",
+    "default": "none"
+  },
+  {
+    "name": "baseline.onStart",
+    "description": "What a daemon does at start: `lookup-only` reuses stored results, `lookup-then-run-missing` also runs files with no stored result.",
+    "default": "\"lookup-only\""
+  },
+  {
+    "name": "inputs",
+    "description": "Extra input globs Squeal cannot observe: an array for every test file, or an object from test-file glob to input globs; `!` globs exclude.",
+    "default": "[]"
+  },
+  {
+    "name": "runtimeFiles",
+    "description": "Exact data files tests rewrite at run time whose bytes do not change matching tests' results, so a rewrite does not re-key them; never list them in `inputs`.",
+    "default": "[]"
+  },
+  {
+    "name": "runtimeFiles[].project",
+    "description": "The project whose test files the rule applies to, by name.",
+    "default": "required"
+  },
+  {
+    "name": "runtimeFiles[].tests",
+    "description": "Non-empty array of test-file globs the rule applies to; no `!` globs.",
+    "default": "required"
+  },
+  {
+    "name": "runtimeFiles[].paths",
+    "description": "Non-empty array of worktree-relative data file paths those tests rewrite.",
+    "default": "required"
+  },
+  {
+    "name": "runtimeFiles[].createdByRun",
+    "description": "`true` when the test run itself creates the paths: a missing one is keyed as present and checked at the run's end; absent means false.",
+    "default": "none"
+  },
+  {
+    "name": "observe.runtimeInputs",
+    "description": "Record the files each test reads, spawns or loads at run time as its inputs; `false` keys by static imports and `inputs` alone.",
+    "default": "true"
+  },
+  {
+    "name": "env.allowlist",
+    "description": "Names of environment variables whose values join the result keys.",
+    "default": "[]"
+  },
+  {
+    "name": "runner.tierSize",
+    "description": "Test files per edit tier; a positive integer.",
+    "default": "4"
+  },
+  {
+    "name": "runner.backlogTierSize",
+    "description": "Test files per run while only backlog work is queued; a positive integer.",
+    "default": "200"
+  },
+  {
+    "name": "runner.timeoutMs",
+    "description": "Milliseconds one test run may take before it is stopped; `null` for no limit.",
+    "default": "600000"
+  },
+  {
+    "name": "runner.hostIdleMinutes",
+    "description": "Whole minutes with no call after which a local runner host closes; `0` keeps hosts up; `null` derives 2 to 10 from total memory; the host config's value wins.",
+    "default": "null"
+  },
+  {
+    "name": "runner.nice",
+    "description": "Niceness, an integer from 0 to 19, that test processes start at; `0` keeps the daemon's priority. Read when the daemon starts.",
+    "default": "10"
+  },
+  {
+    "name": "nodeTest",
+    "description": "`node:test` projects; a bad entry is a problem and that project is skipped.",
+    "default": "[]"
+  },
+  {
+    "name": "nodeTest[].name",
+    "description": "The project's name, unique among `nodeTest` entries; a `jest` project may not reuse it.",
+    "default": "required"
+  },
+  {
+    "name": "nodeTest[].cwd",
+    "description": "Directory the project runs from, relative to the worktree root; absent means the root.",
+    "default": "none"
+  },
+  {
+    "name": "nodeTest[].node",
+    "description": "Node executable path or name; absent means the `node` on the daemon's PATH.",
+    "default": "none"
+  },
+  {
+    "name": "nodeTest[].argv",
+    "description": "Flags before `--test`, in order, such as `--import` and `tsx`.",
+    "default": "[]"
+  },
+  {
+    "name": "nodeTest[].env",
+    "description": "Variables merged over the daemon's environment, an object from name to string.",
+    "default": "{}"
+  },
+  {
+    "name": "nodeTest[].include",
+    "description": "Non-empty array of test-file globs relative to `cwd`.",
+    "default": "required"
+  },
+  {
+    "name": "nodeTest[].exclude",
+    "description": "Globs relative to `cwd` removed from `include`.",
+    "default": "none"
+  },
+  {
+    "name": "nodeTest[].slow",
+    "description": "`true` makes every file `include` lists a slow file; absent means false.",
+    "default": "none"
+  },
+  {
+    "name": "nodeTest[].prepare",
+    "description": "A command `squeal code --base` runs before the project's first selected file; the daemon does not open a project that has one.",
+    "default": "none"
+  },
+  {
+    "name": "nodeTest[].prepare.command",
+    "description": "The command as an argument list, executable first, never a shell string.",
+    "default": "required"
+  },
+  {
+    "name": "nodeTest[].prepare.timeoutSeconds",
+    "description": "Seconds the command may take, a positive number; absent, the gate's own budget caps it.",
+    "default": "none"
+  },
+  {
+    "name": "nodeTest[].container",
+    "description": "Name of a `containers` target the project runs in; absent means this machine.",
+    "default": "none"
+  },
+  {
+    "name": "pytest",
+    "description": "pytest projects; a bad entry is a problem and that project is skipped.",
+    "default": "[]"
+  },
+  {
+    "name": "pytest[].name",
+    "description": "The project's name, unique among `pytest` entries; a `jest` project may not reuse it.",
+    "default": "required"
+  },
+  {
+    "name": "pytest[].cwd",
+    "description": "Directory pytest runs from, relative to the worktree root; absent means the root.",
+    "default": "none"
+  },
+  {
+    "name": "pytest[].python",
+    "description": "Environment directory or interpreter path relative to `cwd`, inside the worktree, or absolute for an environment outside it; absent means `.venv`, then `.pdm-python`.",
+    "default": "none"
+  },
+  {
+    "name": "pytest[].args",
+    "description": "Arguments the project's own command passes that change results, such as `--ds=settings`.",
+    "default": "[]"
+  },
+  {
+    "name": "pytest[].env",
+    "description": "Variables merged over the run environment, an object from name to string.",
+    "default": "{}"
+  },
+  {
+    "name": "pytest[].include",
+    "description": "Non-empty array of test-file globs relative to `cwd`.",
+    "default": "required"
+  },
+  {
+    "name": "pytest[].exclude",
+    "description": "Globs relative to `cwd` removed from `include`.",
+    "default": "none"
+  },
+  {
+    "name": "pytest[].slow",
+    "description": "`true` makes every file `include` lists a slow file; absent means false.",
+    "default": "none"
+  },
+  {
+    "name": "pytest[].batchSize",
+    "description": "Test files per pytest process, a positive integer; absent means 5.",
+    "default": "none"
+  },
+  {
+    "name": "pytest[].slots",
+    "description": "Per-batch slots: each batch runs with its slot number in `SQUEAL_WORKTREE_SLOT`; takes only `toxParallelEnv` and `max`.",
+    "default": "none"
+  },
+  {
+    "name": "pytest[].slots.toxParallelEnv",
+    "description": "`true` also exports the slot as `TOX_PARALLEL_ENV`, for pytest-django's test database; absent means false.",
+    "default": "none"
+  },
+  {
+    "name": "pytest[].slots.max",
+    "description": "At most this many batches at once, slots 1 to `max`; absent means the tier's concurrency.",
+    "default": "none"
+  },
+  {
+    "name": "pytest[].container",
+    "description": "Name of a `containers` target the project runs in; absent means this machine.",
+    "default": "none"
+  },
+  {
+    "name": "jest",
+    "description": "Jest projects by config file; a bad entry, or one whose name another project holds, is a problem and that project is skipped.",
+    "default": "[]"
+  },
+  {
+    "name": "jest[].name",
+    "description": "The project's name, unique among the repository's projects of every runner.",
+    "default": "required"
+  },
+  {
+    "name": "jest[].config",
+    "description": "Worktree-relative Jest config file (`.js`, `.ts`, `.mjs`, `.cjs`, `.mts`, `.cts`, `.json`) or a `package.json` with a `jest` key.",
+    "default": "required"
+  },
+  {
+    "name": "jest[].project",
+    "description": "One inline project of the config's `projects` array: its unique `displayName`, or `#` and its 0-based index; absent means the config itself.",
+    "default": "none"
+  },
+  {
+    "name": "jest[].cwd",
+    "description": "Directory Jest runs from, relative to the worktree root; absent means the config file's directory.",
+    "default": "none"
+  },
+  {
+    "name": "jest[].include",
+    "description": "Test-file globs relative to `cwd` that narrow what Jest lists; empty means every file Jest lists.",
+    "default": "[]"
+  },
+  {
+    "name": "jest[].exclude",
+    "description": "Globs relative to `cwd` removed from what Jest lists.",
+    "default": "[]"
+  },
+  {
+    "name": "jest[].args",
+    "description": "Arguments the project's own command passes that change results.",
+    "default": "[]"
+  },
+  {
+    "name": "jest[].env",
+    "description": "Variables merged over the run environment, an object from name to string.",
+    "default": "{}"
+  },
+  {
+    "name": "jest[].slow",
+    "description": "`true` makes every file the project lists a slow file; absent means false.",
+    "default": "none"
+  },
+  {
+    "name": "jest[].batchSize",
+    "description": "Test files per Jest process, a positive integer; absent means 5.",
+    "default": "none"
+  },
+  {
+    "name": "jest[].warmMemoryLimitMb",
+    "description": "Resident MiB above which a warm Jest worker is replaced after its batch; absent means 10% of memory, from 256 to 1024.",
+    "default": "none"
+  },
+  {
+    "name": "jest[].container",
+    "description": "Name of a `containers` target the project runs in; absent means this machine.",
+    "default": "none"
+  },
+  {
+    "name": "containers",
+    "description": "Container targets by name, which a project names with `container`; a declaration grants nothing until the user runs `squeal setup --allow-container` with the name.",
+    "default": "{}"
+  },
+  {
+    "name": "containers.<name>.image",
+    "description": "Local image name or tag; Squeal inspects it and never builds or pulls it.",
+    "default": "required"
+  },
+  {
+    "name": "containers.<name>.network",
+    "description": "Docker network, which may hold `{composeProject}`; absent means Docker's default.",
+    "default": "none"
+  },
+  {
+    "name": "containers.<name>.workdir",
+    "description": "Absolute POSIX path inside the container, such as `/app`; absent means the image's own.",
+    "default": "none"
+  },
+  {
+    "name": "containers.<name>.keyMode",
+    "description": "How results are keyed: `build-content` hashes `dockerfileInputs`, `image-id` pins the local image ID.",
+    "default": "\"build-content\""
+  },
+  {
+    "name": "containers.<name>.dockerfileInputs",
+    "description": "Repository-relative files the `build-content` key hashes.",
+    "default": "[]"
+  },
+  {
+    "name": "containers.<name>.dependencyServices",
+    "description": "Compose service names whose image IDs join the key when they run.",
+    "default": "[]"
+  },
+  {
+    "name": "containers.<name>.env",
+    "description": "Extra non-secret variables passed into the container, an object from name to string.",
+    "default": "{}"
+  },
+  {
+    "name": "vitest.excludeProjects",
+    "description": "Vitest project names Squeal never runs, keys or counts; a name no project has is a problem.",
+    "default": "[]"
+  },
+  {
+    "name": "vitest.exclude",
+    "description": "Worktree-relative Vitest test-file globs Squeal never lists, runs, keys or counts.",
+    "default": "[]"
+  },
+  {
+    "name": "slow.include",
+    "description": "Test-file globs whose files are slow, across every runner; a glob that does not compile is left out.",
+    "default": "[]"
+  },
+  {
+    "name": "slow.rank",
+    "description": "Order of slow files: `tokens` by how well they match the changed files, then duration; `duration` by duration alone.",
+    "default": "\"tokens\""
+  },
+  {
+    "name": "slow.trigger",
+    "description": "When the slow tier starts: `continuous` once fast work is done and the revision is `quietMs` old, `idle` once every agent pauses.",
+    "default": "\"continuous\""
+  },
+  {
+    "name": "slow.quietMs",
+    "description": "Milliseconds the latest revision must be quiet before a continuous slow tier starts.",
+    "default": "3000"
+  },
+  {
+    "name": "slow.maxWorkers",
+    "description": "Workers of one slow run; a positive integer.",
+    "default": "2"
+  },
+  {
+    "name": "slow.maxParallel",
+    "description": "Slow files one slow tier runs at once when the machine is idle, also the user's slots for slow work; a positive integer.",
+    "default": "4"
+  },
+  {
+    "name": "slow.maxLoadPerCpu",
+    "description": "One-minute load average per CPU above which slow runs are deferred; a number above 0.",
+    "default": "1"
+  },
+  {
+    "name": "slow.maxDeferMs",
+    "description": "Milliseconds a slow file is deferred under load at most before it runs anyway.",
+    "default": "600000"
+  },
+  {
+    "name": "delivery.uncoveredEdits",
+    "description": "After an edit, name the changed code files that no test Squeal runs reads, once per file per session.",
+    "default": "true"
+  },
+  {
+    "name": "daemon.idleExitMinutes",
+    "description": "Minutes with no registered session after which a daemon exits; with no group at `edit` or `pause` and this unset, the lesser of it and `unusedExitMinutes`.",
+    "default": "60"
+  },
+  {
+    "name": "daemon.unusedExitMinutes",
+    "description": "Minutes a daemon with a registered session but no edit, run, wait or request stays up; unset with no group at `edit` or `pause`, 2.",
+    "default": "30"
+  },
+  {
+    "name": "daemon.maxCommitDaemons",
+    "description": "The most commit worktrees with daemons for `squeal status --at --run` on this machine, a positive integer; unset or `null` allows one per GB of free memory.",
+    "default": "automatic"
+  },
+  {
+    "name": "store.retentionDays",
+    "description": "Days to keep results and logs of file contents no worktree holds any more; a number of at least 0.",
+    "default": "7"
+  },
+  {
+    "name": "store.maxSizeMb",
+    "description": "Store size cap in MB, a number above 0; `null` for no cap.",
+    "default": "null"
+  },
+  {
+    "name": "ci.proof.ignore",
+    "description": "Ordered globs `squeal ci proof` ignores when it compares trees; a later `!` glob restores paths.",
+    "default": "[]"
+  },
+  {
+    "name": "complexity.enabled",
+    "description": "Count function complexity; coverage checks need it too.",
+    "default": "true"
+  },
+  {
+    "name": "complexity.threshold",
+    "description": "Cyclomatic complexity above which a function is reported; a positive integer.",
+    "default": "20"
+  },
+  {
+    "name": "complexity.include",
+    "description": "Files to count; `node_modules` and Git-ignored files are never counted.",
+    "default": "[\"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"]"
+  },
+  {
+    "name": "complexity.exclude",
+    "description": "Files not counted; a value replaces the default list.",
+    "default": "[\"**/dist/**\",\"**/build/**\",\"**/vendor/**\",\"**/*.min.js\"]"
+  },
+  {
+    "name": "complexity.maxFileBytes",
+    "description": "Files larger than this many bytes are skipped and named in `squeal code`.",
+    "default": "524288"
+  },
+  {
+    "name": "complexity.blocking",
+    "description": "Hold Stop once for functions that went over the threshold during the session.",
+    "default": "false"
+  },
+  {
+    "name": "coverage.enabled",
+    "description": "Take V8 coverage in Vitest, Jest and `node:test`, not pytest; changing it invalidates those results.",
+    "default": "true"
+  },
+  {
+    "name": "coverage.untested",
+    "description": "Report functions no test runs, when coverage is on.",
+    "default": "true"
+  },
+  {
+    "name": "coverage.exclude",
+    "description": "Files skipped by the CRAP and untested checks; complexity still counts them.",
+    "default": "[]"
+  },
+  {
+    "name": "coverage.children",
+    "description": "Also cover child Node processes and workers in Vitest and `node:test`.",
+    "default": "false"
+  },
+  {
+    "name": "crap.enabled",
+    "description": "Check complexity weighted by uncovered lines; needs coverage.",
+    "default": "true"
+  },
+  {
+    "name": "crap.threshold",
+    "description": "CRAP score above which a function is reported; a number above 0.",
+    "default": "30"
+  },
+  {
+    "name": "lint.enabled",
+    "description": "Run lint, including lint check groups; `squeal lint` shows the findings.",
+    "default": "false"
+  },
+  {
+    "name": "lint.tools",
+    "description": "Tools Squeal runs when installed: `eslint`, `oxlint` or both.",
+    "default": "[\"eslint\",\"oxlint\"]"
+  },
+  {
+    "name": "lint.include",
+    "description": "Globs of files the lint tools check.",
+    "default": "[\"**\"]"
+  },
+  {
+    "name": "lint.exclude",
+    "description": "Globs of files excluded from lint.",
+    "default": "[]"
+  },
+  {
+    "name": "lint.blocking",
+    "description": "Hold Stop once for files whose lint state turned failing during the session.",
+    "default": "false"
+  },
+  {
+    "name": "shared.ref",
+    "description": "Ref prefix under which CI publishes results to reuse, such as `refs/squeal`, outside `refs/heads`, `refs/tags` and `refs/remotes`; `null` turns it off.",
+    "default": "null"
+  },
+  {
+    "name": "shared.lookAgain.everySeconds",
+    "description": "Seconds between looks for CI results that are missing, a whole number of at least 1.",
+    "default": "30"
+  },
+  {
+    "name": "shared.lookAgain.forSeconds",
+    "description": "Seconds to keep looking after the start point moves; `0` looks once.",
+    "default": "600"
+  },
+  {
+    "name": "requires.commands",
+    "description": "Commands the tests need on `PATH` here and on remotes: an array of names, or an object from test-file glob (`*` for every file) to a list of names or command objects.",
+    "default": "[]"
+  },
+  {
+    "name": "requires.commands.<glob>[].command",
+    "description": "The command's name as `PATH` finds it, such as `git`; with no directory, space or leading `-`.",
+    "default": "required"
+  },
+  {
+    "name": "requires.commands.<glob>[].version",
+    "description": "An argument, such as `--version`, whose first output line must match here and on the remote.",
+    "default": "none"
+  },
+  {
+    "name": "remote.allowed",
+    "description": "`false` keeps every run of this repository on the user's machine.",
+    "default": "true"
+  },
+  {
+    "name": "remote.needsRepository",
+    "description": "Test-file globs that read the repository itself and so always run here.",
+    "default": "[]"
+  },
+  {
+    "name": "remote.alwaysLocal",
+    "description": "Test-file globs that read this machine itself (kernel, processes, tools) and always run here.",
+    "default": "[]"
+  },
+  {
+    "name": "remote.ignoredInputs",
+    "description": "A test file whose proof names a Git-ignored local input, which is never synced: `here` runs it on this machine, `refuse` refuses it.",
+    "default": "\"here\""
+  },
+  {
+    "name": "remote.setup",
+    "description": "Repository-relative path to a script that prepares each remote machine; `null` for none.",
+    "default": "null"
+  },
+  {
+    "name": "gate.groups",
+    "description": "Check-group names `squeal code --base` covers; `null` means every test group that is not `manual`.",
+    "default": "null"
+  },
+  {
+    "name": "node",
+    "description": "Which Node the daemon runs on: `project` uses the repository's pinned version when installed, `session` the Node that starts it.",
+    "default": "\"project\""
+  },
+  {
+    "name": "watcher.legacy",
+    "description": "`true` makes the daemon on Linux watch every file as well as every directory; read when the daemon starts; ignored elsewhere.",
+    "default": "off"
+  }
+]
