@@ -27,6 +27,9 @@ pub struct ProjectKey {
     pub installed: String,
     pub note: Option<JsString>,
     pub patches: String,
+    // Physical patch directories and link dependencies, never hash inputs.
+    pub(super) patch_components: BTreeSet<PathId>,
+    pub(super) patch_directories: BTreeSet<PathId>,
     pub roots: Option<Vec<PathId>>,
     pub imports: Option<Vec<Imports>>,
 }
@@ -137,6 +140,8 @@ impl Index {
             }
         }
         affected.extend(&listed);
+        let mut prefixes = BTreeSet::new();
+        let mut changed = BTreeSet::new();
         let rev = pass.revision();
         let changes = rev.changes().iter().map(|c| {
             (
@@ -155,11 +160,15 @@ impl Index {
             if let Some(readers) = self.readers.get(&id) {
                 affected.extend(readers);
             }
+            changed.insert(id);
+            // The new member itself need not have existed at selection time.
+            prefixes.extend(
+                std::iter::successors(Some(name), |p| p.rsplit_once('/').map(|(dir, _)| dir))
+                    .filter_map(|prefix| ledger.paths().lookup(prefix.as_bytes())),
+            );
             if name == "squeal.config.json"
                 || name.ends_with(".gitignore")
-                || name
-                    .split('/')
-                    .any(|p| matches!(p, "node_modules" | "patches"))
+                || name.split('/').any(|p| p == "node_modules")
             {
                 affected.extend(self.slots.values());
             } else if matches!(kind, Change::Add | Change::Delete) {
@@ -177,6 +186,22 @@ impl Index {
                 path: name.into(),
                 kind,
             });
+        }
+        let patches: BTreeSet<_> = self
+            .projects
+            .iter()
+            .filter(|(_, key)| {
+                !key.patch_directories.is_disjoint(&prefixes)
+                    || !key.patch_components.is_disjoint(&changed)
+            })
+            .map(|(project, _)| project)
+            .collect();
+        if !patches.is_empty() {
+            for ((project, _), slot) in &self.slots {
+                if patches.contains(project) {
+                    affected.insert(*slot);
+                }
+            }
         }
         Ok(Impact {
             affected: self.refs(ledger, affected)?,

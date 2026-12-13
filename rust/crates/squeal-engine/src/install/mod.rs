@@ -10,19 +10,27 @@ use squeal_keys::{
     packages::{EntryKind, InstallSource},
 };
 use std::{
-    cell::OnceCell,
+    cell::{OnceCell, RefCell},
+    collections::BTreeSet,
     ffi::OsStr,
     fs::File,
     io::{self, Read},
     os::fd::OwnedFd,
-    path::Path,
+    path::{Path, PathBuf},
 };
+
+#[derive(Default)]
+pub(crate) struct PatchPaths {
+    pub components: BTreeSet<PathBuf>,
+    pub directories: BTreeSet<PathBuf>,
+}
 
 /// Construct once per observation. Check [`Self::finish`] after the last
 /// dependency segment: compatibility readers can turn I/O errors into bytes.
 pub struct DiskInstall {
     root: Root,
     failure: OnceCell<io::Error>,
+    patches: RefCell<PatchPaths>,
     #[cfg(test)]
     fault: Option<(&'static str, rustix::io::Errno)>,
 }
@@ -34,6 +42,7 @@ impl DiskInstall {
                 io::Error::new(e.kind(), format!("install root {}: {e}", root.display()))
             })?,
             failure: OnceCell::new(),
+            patches: RefCell::default(),
             #[cfg(test)]
             fault: None,
         })
@@ -43,6 +52,20 @@ impl DiskInstall {
     /// A retry must start a new observation, never clear this failure.
     pub fn finish(self) -> io::Result<()> {
         self.failure.into_inner().map_or(Ok(()), Err)
+    }
+
+    pub(crate) fn finish_patches(self) -> io::Result<PatchPaths> {
+        let paths = self.patches.take();
+        self.finish()?;
+        Ok(paths)
+    }
+
+    // A closure absence check is not a patch observation.
+    pub(crate) fn is_directory(&self, path: &str) -> io::Result<bool> {
+        let result = self.root.at(path, true, |_, _, s| {
+            Ok(FileType::from_raw_mode(s.st_mode) == FileType::Directory)
+        });
+        Ok(self.observe("directory", path, optional(result))? == Some(true))
     }
 
     fn observe<T>(&self, op: &str, path: &str, result: io::Result<T>) -> io::Result<T> {
@@ -109,10 +132,15 @@ impl InstallSource for DiskInstall {
     }
 
     fn patch_directory_id(&self, path: &str) -> io::Result<Option<String>> {
-        let result = self.root.at(path, true, |_, _, s| {
-            Ok((FileType::from_raw_mode(s.st_mode) == FileType::Directory)
-                .then(|| format!("{}:{}", s.st_dev, s.st_ino)))
-        });
+        let result = self.root.walk(
+            path,
+            true,
+            Some(&mut self.patches.borrow_mut()),
+            |_, _, s| {
+                Ok((FileType::from_raw_mode(s.st_mode) == FileType::Directory)
+                    .then(|| format!("{}:{}", s.st_dev, s.st_ino)))
+            },
+        );
         self.observe("patch directory", path, optional(result))
             .map(Option::flatten)
     }

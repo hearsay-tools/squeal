@@ -241,3 +241,64 @@ fn native_project_keys_are_distinct_from_host_keys_and_reject_a_js_runner() {
         "native"
     );
 }
+
+#[test]
+fn patch_walk_tracks_links_targets_and_membership_but_not_siblings() {
+    use std::{fs, os::unix::fs::symlink};
+    let mut t = Fixture::new();
+    t.add("a", &[]);
+    t.write("bun.lock", "lock");
+    let root = t.env.root().to_owned();
+    fs::create_dir_all(root.join("store/empty")).unwrap();
+    fs::create_dir(root.join("patches")).unwrap();
+    symlink("../redirect", root.join("patches/linked")).unwrap();
+    symlink("store/empty/.", root.join("redirect")).unwrap();
+    symlink("../store/file", root.join("patches/file")).unwrap();
+    t.pass();
+    let first = t.index();
+    t.write("store/unrelated", "none");
+    let p = t.stage();
+    assert!(first.impact(&t.ledger, &p).unwrap().affected.is_empty());
+    t.accept(p);
+    for name in ["store/file", "store/empty/nested/member"] {
+        let before = t.index();
+        t.write(name, "patch");
+        let p = t.stage();
+        assert_eq!(before.impact(&t.ledger, &p).unwrap().affected, [file("a")]);
+        t.accept(p);
+        let after = t.index();
+        assert_ne!(t.key(&before, "a"), t.key(&after, "a"));
+    }
+    let before = t.index();
+    fs::remove_file(root.join("redirect")).unwrap();
+    symlink(root.join("store/empty"), root.join("redirect")).unwrap();
+    let p = t.stage();
+    assert_eq!(before.impact(&t.ledger, &p).unwrap().affected, [file("a")]);
+    t.accept(p);
+    let after = t.index();
+    assert_eq!(t.key(&before, "a"), t.key(&after, "a"));
+}
+
+#[test]
+fn new_link_replacing_parent_of_an_empty_patch_target_is_a_barrier() {
+    use std::{fs, os::unix::fs::symlink};
+    let mut t = Fixture::new();
+    t.add("a", &[]);
+    t.write("bun.lock", "lock");
+    let root = t.env.root().to_owned();
+    fs::create_dir_all(root.join("store/empty")).unwrap();
+    symlink("store/empty", root.join("patches")).unwrap();
+    t.write("elsewhere/empty/one.patch", "yes");
+    t.pass();
+    let before = t.index();
+    fs::rename(root.join("store"), root.join("parked")).unwrap();
+    symlink("elsewhere", root.join("store")).unwrap();
+    let pass = t.stage();
+    assert_eq!(
+        before.impact(&t.ledger, &pass).unwrap().affected,
+        [file("a")]
+    );
+    t.accept(pass);
+    let after = t.index();
+    assert_ne!(t.key(&before, "a"), t.key(&after, "a"));
+}

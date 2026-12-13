@@ -66,7 +66,7 @@ fn revert(t: &Scratch, e: &mut WorktreeEngine, path: &str) -> (ResultBatch, u64)
     (batch, now)
 }
 
-fn held_revert(t: &Scratch, path: &str, inputs: Option<Value>) {
+fn held_revert(t: &Scratch, path: &str, physical: &str, inputs: Option<Value>) {
     let mut e = start(t, path, inputs);
     // Hold admission and preemption, not observation, once the run has started.
     until(|| {
@@ -74,7 +74,7 @@ fn held_revert(t: &Scratch, path: &str, inputs: Option<Value>) {
         e.status().executing
     });
     e.hold_until(Some(10_000));
-    let (batch, now) = revert(t, &mut e, path);
+    let (batch, now) = revert(t, &mut e, physical);
     let file = &batch.files[0];
     assert_eq!(file.decision, Decision::Stale, "{batch:?}");
     assert!(file.states.is_empty());
@@ -105,7 +105,7 @@ fn held_revert(t: &Scratch, path: &str, inputs: Option<Value>) {
 #[ignore = "requires SQUEAL_NODE"]
 fn reverted_declared_member() {
     let t = Scratch::new("declared");
-    held_revert(&t, "flag.txt", Some(array!["*.txt"]));
+    held_revert(&t, "flag.txt", "flag.txt", Some(array!["*.txt"]));
 }
 
 #[test]
@@ -118,7 +118,22 @@ fn reverted_install_patch() {
         "node_modules/.package-lock.json",
         r#"{"lockfileVersion":3,"packages":{}}"#,
     );
-    held_revert(&t, "patches/flag.patch", None);
+    held_revert(&t, "patches/flag.patch", "patches/flag.patch", None);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn reverted_linked_patch() {
+    let t = Scratch::new("linked");
+    for dir in ["patches", "other", "node_modules"] {
+        fs::create_dir(t.0.join("repo").join(dir)).unwrap();
+    }
+    t.write(
+        "node_modules/.package-lock.json",
+        r#"{"lockfileVersion":3,"packages":{}}"#,
+    );
+    std::os::unix::fs::symlink("../other", t.0.join("repo/patches/linked")).unwrap();
+    held_revert(&t, "patches/linked/flag.patch", "other/flag.patch", None);
 }
 
 #[test]

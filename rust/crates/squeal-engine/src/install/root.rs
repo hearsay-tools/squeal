@@ -1,6 +1,6 @@
 //! Resolve one component at a time under a pinned worktree. No open follows
 //! a symlink, including after a rename between a stat and an open.
-use super::changed;
+use super::{PatchPaths, changed};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, Stat, open, openat, readlinkat, statat};
 use rustix::io::Errno;
 use std::{
@@ -70,6 +70,19 @@ impl Root {
         follow: bool,
         action: impl FnOnce(&OwnedFd, &OsStr, Stat) -> io::Result<T>,
     ) -> io::Result<T> {
+        self.walk(path, follow, None, action)
+    }
+
+    // Trace patch membership on the same descriptor walk that proves identity.
+    // The logical name passed to the key encoder never changes.
+    pub(super) fn walk<T>(
+        &self,
+        path: &str,
+        follow: bool,
+        mut trace: Option<&mut PatchPaths>,
+        action: impl FnOnce(&OwnedFd, &OsStr, Stat) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let mut physical = PathBuf::new();
         if !path.is_empty() {
             crate::paths::validate(path.as_bytes())?;
         }
@@ -81,6 +94,7 @@ impl Root {
                 b"" | b"." => continue,
                 b".." => {
                     dirs.pop().ok_or_else(escape)?;
+                    physical.pop();
                     continue;
                 }
                 _ => (),
@@ -88,16 +102,31 @@ impl Root {
             let parent = dirs.last().unwrap_or(&self.fd);
             let stat = match statat(parent, &name, AtFlags::SYMLINK_NOFOLLOW) {
                 Ok(stat) => stat,
-                Err(Errno::NOENT) => return Err(absent(dirs.len(), &pending, Errno::NOENT)),
+                Err(Errno::NOENT) => {
+                    if let Some(paths) = trace {
+                        paths.directories.insert(physical.join(name));
+                    }
+                    return Err(absent(dirs.len(), &pending, Errno::NOENT));
+                }
                 Err(e) => return Err(e.into()),
             };
             let kind = FileType::from_raw_mode(stat.st_mode);
+            if let Some(paths) = &mut trace {
+                // A parent can itself become a link. Its other children
+                // are not members of this patch directory.
+                if kind == FileType::Directory && pending.is_empty() {
+                    paths.directories.insert(physical.join(&name));
+                } else {
+                    paths.components.insert(physical.join(&name));
+                }
+            }
             if kind == FileType::Symlink && (follow || !pending.is_empty()) {
                 hops = hops.checked_sub(1).ok_or(Errno::LOOP)?;
                 let link = readlinkat(parent, &name, Vec::new()).map_err(|e| changed(e.into()))?;
                 let target = Path::new(OsStr::from_bytes(link.as_bytes()));
                 let relative = if target.is_absolute() {
                     dirs.clear();
+                    physical.clear();
                     target.strip_prefix(&self.path).map_err(|_| escape())?
                 } else {
                     target
@@ -108,10 +137,16 @@ impl Root {
             } else if kind == FileType::Directory {
                 let dir = openat(parent, &name, DIRECTORY, Mode::empty())
                     .map_err(|e| changed(e.into()))?;
+                if trace.is_some() {
+                    physical.push(name);
+                }
                 dirs.push(dir);
             } else {
                 return Err(absent(dirs.len(), &pending, Errno::NOTDIR));
             }
+        }
+        if let Some(paths) = trace {
+            paths.directories.insert(physical);
         }
         let dir = dirs.last().unwrap_or(&self.fd);
         action(dir, OsStr::new("."), rustix::fs::fstat(dir)?)

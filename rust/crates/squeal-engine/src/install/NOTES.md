@@ -38,3 +38,15 @@ Local filesystem calls are synchronous, not deadlines on a stalled disk.
 Only regular files are read, at most their opened size plus one byte. A size
 mismatch requires retry. Completeness is not an atomic snapshot or proof of
 stability across a run. Reobserve after changes and at acceptance.
+
+## Patch invalidation (032-51, Wave 5 R2 B1)
+
+`finish_patches` checks `finish` and returns the physical paths encountered
+by `patch_directory_id` on this attempt. That walk visits the patch root,
+directories (even empty), links, intermediate links and their targets. A
+missing component contributes a conservative prefix. Changes under a walked
+directory or to the exact components used to reach it affect the project's
+readers. This includes a parent replaced by a symlink, not its other children.
+The writer latches those impacts at revision ack. The paths are neither logical digest
+inputs nor additional file rows. This covers acknowledged changes, not a
+transient change unseen by listing (for example inside an ignored subtree).

@@ -195,20 +195,20 @@ impl Inputs<'_> {
 }
 
 pub(super) fn build(
-    ledger: &Ledger,
+    ledger: &mut Ledger,
     listing: &Listing,
     read: &Observation<'_>,
     plan: Plan<'_>,
     live: std::sync::Weak<()>,
 ) -> io::Result<Index> {
-    let inputs = Inputs {
-        ledger,
-        listing,
-        root: read.env.root(),
-    };
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
     let mut checked = BTreeSet::new();
     for (name, project_plan) in plan.projects {
+        let inputs = Inputs {
+            ledger,
+            listing,
+            root: read.env.root(),
+        };
         let source = DiskInstall::new(inputs.root)?;
         // 52 drops old members at scope boundaries. That is not proof of
         // absence for a path still named by a closure. Check once per id.
@@ -220,7 +220,7 @@ pub(super) fn build(
             if ledger.hash(id) == Content::Absent
                 && checked.insert(id)
                 && source.modified(p)?.is_some()
-                && source.patch_directory_id(p)?.is_none()
+                && !source.is_directory(p)?
             {
                 return Err(invalid(format!("unproved absence of {p}")));
             }
@@ -258,7 +258,9 @@ pub(super) fn build(
                     .collect::<io::Result<_>>()
             })
             .transpose()?;
-        let project = ProjectKey {
+        let mut project = ProjectKey {
+            patch_components: BTreeSet::new(),
+            patch_directories: BTreeSet::new(),
             environment,
             installed: keys.installed.clone(),
             note,
@@ -282,7 +284,18 @@ pub(super) fn build(
         // Q2: lazy scans can suppress disk failures and still return a digest.
         // Nothing escapes this attempt before every source passes finish().
         drop(keys);
-        source.finish()?;
+        let paths = source.finish_patches()?;
+        let mut intern = |p: std::path::PathBuf| ledger.intern(p.as_os_str().as_encoded_bytes());
+        project.patch_components = paths
+            .components
+            .into_iter()
+            .map(&mut intern)
+            .collect::<io::Result<_>>()?;
+        project.patch_directories = paths
+            .directories
+            .into_iter()
+            .map(intern)
+            .collect::<io::Result<_>>()?;
         index.projects.insert(name, project);
     }
     Ok(index)
