@@ -87,6 +87,9 @@ impl Mode {
                 consumers::open(tx, key, origin, &facts)?
             }
             Self::Repeat(pin) => {
+                if pin.harness(tx)? != facts.harness {
+                    return Err(rusqlite::Error::InvalidQuery);
+                }
                 let Some(consumer) = pin.repeat_owed(tx, &facts)? else {
                     return Ok(None);
                 };
@@ -140,6 +143,13 @@ impl Owner {
                 Open::AtStop(key) => (key.clone(), Mode::AtStop),
             };
             check_root(&wt, &key)?;
+            if let Mode::Request(harness, _) = &mode {
+                self.check_harness(
+                    &key,
+                    matches!(mode.scope(&key), Scope::Session(_)),
+                    *harness,
+                )?;
+            }
             let old = self.resolve(&key)?;
             if let Some(pin) = &old
                 && mode.keeps(&key)

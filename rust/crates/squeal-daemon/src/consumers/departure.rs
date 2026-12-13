@@ -44,20 +44,25 @@ pub fn end_session(
     sweep(tx, main, false, at).map(Some)
 }
 
-pub(super) fn sweep(tx: &Transaction<'_>, main: &Key, except: bool, at: i64) -> Result<Vec<Pin>> {
-    let mut q = tx.prepare(
-        "SELECT worktree_id,agent_id FROM consumers
+impl Key {
+    pub(crate) fn session_keys(&self, tx: &Transaction<'_>) -> Result<Vec<Key>> {
+        let mut q = tx.prepare(
+            "SELECT worktree_id,agent_id FROM consumers
          WHERE session_id=? ORDER BY worktree_id,agent_id",
-    )?;
-    let keys = q
-        .query_map([&main.0.session_id], |r| {
+        )?;
+        q.query_map([&self.0.session_id], |r| {
             Key::new(
                 r.get_ref(0)?.as_str()?,
-                &main.0.session_id,
+                &self.0.session_id,
                 r.get_ref(1)?.as_str()?,
             )
         })?
-        .collect::<Result<Vec<_>>>()?;
+        .collect()
+    }
+}
+
+pub(super) fn sweep(tx: &Transaction<'_>, main: &Key, except: bool, at: i64) -> Result<Vec<Pin>> {
+    let keys = main.session_keys(tx)?;
     let mut removed = vec![];
     for k in keys {
         if except && k == *main {

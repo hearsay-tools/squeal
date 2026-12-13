@@ -1,11 +1,19 @@
 use super::{Fence, Owner, Scope, check_root, identity, sides, timely};
 use crate::{
-    consumers::{self, Cleanup, Pin},
+    consumers::{self, Cleanup, Key, Pin},
     socket::Refusal,
-    writer::{Job, Priority},
+    writer::{self, Job, Priority},
 };
-use squeal_hooks::{Hook, Lifecycle};
+use squeal_hooks::{Generation, Harness, Hook, Lifecycle};
+use squeal_store::StoreKind;
 use std::{path::Path, time::Instant};
+
+struct Target<'a> {
+    key: Key,
+    session: bool,
+    expected: Option<&'a Generation>,
+    harness: Harness,
+}
 
 impl Owner {
     /// A successful call processed one target, even if it removed no rows.
@@ -17,14 +25,103 @@ impl Owner {
         fence: &mut impl Fence,
         end: Instant,
     ) -> Result<Vec<Pin>, Refusal> {
+        let (session, expected) = match &hook.action {
+            Lifecycle::EndSession { generation } => (true, generation.as_ref()),
+            Lifecycle::EndConsumer { generation } => (false, generation.as_ref()),
+            _ => return Err(Refusal::Invalid),
+        };
+        let key = identity(&self.worktree(root)?, hook)?;
+        self.depart(
+            root,
+            Target {
+                key,
+                session,
+                expected,
+                harness: hook.harness,
+            },
+            at,
+            fence,
+            end,
+        )
+    }
+
+    /// Internal Stop cleanup. Not a wire operation, never an unpinned lookup.
+    pub fn end_child(
+        &self,
+        root: &Path,
+        pin: &Pin,
+        harness: Harness,
+        at: i64,
+        fence: &mut impl Fence,
+        end: Instant,
+    ) -> Result<(), Refusal> {
+        if pin.key().identity().agent_id == "main" {
+            return Err(Refusal::Invalid);
+        }
+        self.depart(
+            root,
+            Target {
+                key: pin.key().clone(),
+                session: false,
+                expected: Some(pin.generation()),
+                harness,
+            },
+            at,
+            fence,
+            end,
+        )
+        .map(drop)
+    }
+
+    // Called only under Owner exclusion, including on the offline path.
+    pub(super) fn check_harness(
+        &self,
+        key: &Key,
+        session: bool,
+        harness: Harness,
+    ) -> Result<(), Refusal> {
+        let matches = writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
+            let keys = if session {
+                key.session_keys(tx)?
+            } else {
+                vec![key.clone()]
+            };
+            for k in keys {
+                if let Some(pin) = k.resolve(tx)?
+                    && pin.harness(tx)? != harness
+                {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })
+        .map_err(|_| Refusal::Failed)?;
+        if matches {
+            Ok(())
+        } else {
+            Err(Refusal::Conflict)
+        }
+    }
+
+    fn depart(
+        &self,
+        root: &Path,
+        target: Target<'_>,
+        at: i64,
+        fence: &mut impl Fence,
+        end: Instant,
+    ) -> Result<Vec<Pin>, Refusal> {
         self.exclusive(end, || {
             let wt = self.worktree(root)?;
-            let key = identity(&wt, hook)?;
-            let (session, expected) = match &hook.action {
-                Lifecycle::EndSession { generation } => (true, generation.clone()),
-                Lifecycle::EndConsumer { generation } => (false, generation.clone()),
-                _ => return Err(Refusal::Invalid),
-            };
+            let Target {
+                key,
+                session,
+                expected,
+                harness,
+            } = target;
+            check_root(&wt, &key)?;
+            self.check_harness(&key, session, harness)?;
+            let expected = expected.cloned();
             let prior = self.resolve(&key)?;
             if expected.is_some() && prior.as_ref().map(Pin::generation) != expected.as_ref() {
                 return Err(Refusal::Conflict);

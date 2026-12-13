@@ -235,3 +235,115 @@ fn one_bad_side_does_not_skip_the_other_cleanup_or_hide_the_failure() {
     .unwrap();
     writers.close().unwrap();
 }
+
+#[test]
+fn offline_cross_harness_end_or_keep_cannot_take_a_child() {
+    let (tmp, scratch) = fixture();
+    let root = tmp.path().canonicalize().unwrap();
+    let guard = ServerGuard::acquire(&scratch).unwrap();
+    let writers = Writers::open(&scratch).unwrap();
+    let owner = Owner::new(&scratch, &writers, forget);
+    let child = Hook {
+        agent: "child".into(),
+        ..start("startup")
+    };
+    let pin = owner
+        .open(
+            &root,
+            Open::Request(&child),
+            Header,
+            sides(),
+            &mut lifecycle::Offline,
+            deadline(),
+        )
+        .unwrap()
+        .unwrap()
+        .opened
+        .consumer;
+    writers.close().unwrap();
+    drop(guard);
+    for hook in [
+        Hook {
+            harness: Harness::Codex,
+            action: Lifecycle::Open {
+                process: None,
+                origin: Origin::InTurn { primed: true },
+            },
+            ..child.clone()
+        },
+        Hook {
+            harness: Harness::Codex,
+            action: Lifecycle::EndSession { generation: None },
+            ..start("startup")
+        },
+    ] {
+        let result = lifecycle::call(
+            &scratch,
+            &root,
+            hook,
+            deadline(),
+            forget,
+            |owner, root, hook, by| {
+                match hook.action {
+                    Lifecycle::Open { .. } => {
+                        owner.open(
+                            &root,
+                            Open::Request(&hook),
+                            Header,
+                            sides(),
+                            &mut lifecycle::Offline,
+                            by,
+                        )?;
+                    }
+                    _ => {
+                        owner.end(&root, &hook, 81, &mut lifecycle::Offline, by)?;
+                    }
+                }
+                Ok(LifecycleReply::Miss)
+            },
+        );
+        assert!(matches!(result, Ok(Err(Refusal::Conflict))));
+        assert_sides(&scratch, &pin, true);
+    }
+}
+
+#[test]
+fn exact_child_departure_preserves_main_and_rejects_replaced_or_foreign_pin() {
+    let (tmp, scratch) = fixture();
+    let root = tmp.path().canonicalize().unwrap();
+    let _guard = ServerGuard::acquire(&scratch).unwrap();
+    let writers = Writers::open(&scratch).unwrap();
+    let owner = Owner::new(&scratch, &writers, forget);
+    let open = |agent: &str| {
+        owner
+            .open(
+                &root,
+                Open::Request(&Hook {
+                    agent: agent.into(),
+                    ..start("startup")
+                }),
+                Header,
+                sides(),
+                &mut lifecycle::Offline,
+                deadline(),
+            )
+            .unwrap()
+            .unwrap()
+            .opened
+            .consumer
+    };
+    let main = open("main");
+    let first = open("child");
+    let next = open("child");
+    let end = |pin, harness| {
+        owner.end_child(&root, pin, harness, 80, &mut lifecycle::Offline, deadline())
+    };
+    assert_eq!(end(&main, Harness::ClaudeCode), Err(Refusal::Invalid));
+    assert_eq!(end(&first, Harness::ClaudeCode), Err(Refusal::Conflict));
+    assert_eq!(end(&next, Harness::Codex), Err(Refusal::Conflict));
+    assert_sides(&scratch, &next, true);
+    end(&next, Harness::ClaudeCode).unwrap();
+    assert_sides(&scratch, &next, false);
+    assert_sides(&scratch, &main, true);
+    writers.close().unwrap();
+}
