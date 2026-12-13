@@ -388,3 +388,14 @@ will be independent of this challenge.
   Advance to the snapshot stamp only on success. A true return requests
   reconciliation and revokes readiness. Recheck after writes and before
   answering a refresh. Do not retain duplicate path sets in the journal.
+
+### 032-63 follow-up: environment walk order
+
+Use /worker. Repair the identified order difference in `environment_walks.files`.
+First pin TypeScript's stored sequence, including unsorted runner inputs and
+observed startup names. Carry that order through `squeal-engine/src/keying`
+(`plan.rs`, `reads.rs`, `index.rs`) to inventory capture; preserve D3 key
+bytes, sorted descriptor and current SQL and journal API. Keep path ids, not
+another tree of strings. Own these files and inventory code, tests and notes.
+Test stored JSON against TS and prove unchanged hashes. No shared growth,
+assembly or journal edits. If the rows already match, document that proof.
