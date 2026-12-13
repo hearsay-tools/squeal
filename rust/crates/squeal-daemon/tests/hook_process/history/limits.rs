@@ -202,3 +202,142 @@ fn oversized_first_failure() {
         });
     }
 }
+
+const A_CUT: &str = "\nSQUEAL · cut to fit an Antigravity hook; `squeal status` has the rest.";
+const WAIT: &str = ", and Stop waits up to 2 min for them";
+
+// 245: the same 7906 w's, whether there was a delta or only a policy decision.
+fn block(h: Harness, rev: i64, body: &str) -> String {
+    if h == Codex {
+        return format!("Squeal policy checks puts the {}{X_CUT}", "w".repeat(7906));
+    }
+    let g = "w".repeat(8000);
+    format!("Squeal policy checks puts the {g} group at stop and 1 {g} test file is not current at revision {rev}: y.test.mjs. `squeal run {g} --wait` runs them and waits for their results.
+This is Stop's last hold this turn: no later Stop in it waits for the {g} group, and `squeal run {g} --wait` runs it and waits for its results.\n\n{body}")
+}
+
+fn policy(h: Harness) -> String {
+    if h == Antigravity {
+        return String::new();
+    } // Its waiting entry owns the hold.
+    let g = "w".repeat(8000);
+    block(h,1,&format!("SQUEAL · status at revision 1
+Revision 1 (changed helper.mjs).
+Known failures: 0; {COUNTS}
+{g}: 1 test file; 1 not run at revision 1. Squeal has not queued them{WAIT}; `squeal run {g} --wait 60000` runs it now and waits for its result."))
+}
+
+fn delta(h: Harness, required: bool, rev: i64) -> String {
+    let head = format!(
+        "SQUEAL · 1 check changed (1 test) at revision {rev}\nRevision {rev} (changed helper.mjs)."
+    );
+    let body = if h == ClaudeCode {
+        let wait = if required { WAIT } else { "" };
+        let (why, failures) = if rev == 2 {
+            (WHY, "1 ([app] x.test.mjs > linked)")
+        } else {
+            ("", "0")
+        };
+        let tier = format!(
+            "{head}\n{}: 1 test file; 1 not run at revision {rev}. Squeal has not queued them{wait}; `squeal run ",
+            "w".repeat(8000)
+        );
+        let visible = 10000 - tier.encode_utf16().count() - 3 - why.encode_utf16().count();
+        format!(
+            "{tier}{}...{why}\nKnown failures: {failures}; {COUNTS}",
+            "w".repeat(visible)
+        )
+    } else {
+        head + if h == Codex { X_CUT } else { A_CUT }
+    };
+    if required && rev == 2 && h != Antigravity {
+        block(h, rev, &body)
+    } else {
+        body
+    }
+}
+
+fn passes(pair: &Pair<'_>, d: &Live) {
+    let r = &pair.roots[0];
+    producer::invoke(
+        &r.path,
+        "request",
+        &[&d.server.id, r.name(), &r.reg, "5000", "app", "x.test.mjs"],
+        "",
+        0,
+    );
+    result(pair, d, 0, 0);
+}
+
+fn register(pair: &Pair<'_>, h: Harness, session: &str) -> Pin {
+    stop(pair, h, session, "", false);
+    let c = pin(pair, h, session);
+    assert_eq!(state(pair, &c, Outcome::Pass, 0, true), None);
+    c
+}
+
+fn accept(pair: &Pair<'_>, h: Harness, c: &Pin, holds: i64, answer: &str) {
+    let s = &c.key().identity().session_id;
+    lost_live(pair, 0, h, "stop", event(pair, h, s));
+    assert_eq!(state(pair, c, Outcome::Pass, 0, true), None);
+    stop(pair, h, s, answer, holds == 1);
+    let paid = state(pair, c, Outcome::Fail, holds, false).unwrap();
+    stop(pair, h, s, "", false);
+    assert_eq!(state(pair, c, Outcome::Fail, holds, true), Some(paid));
+}
+
+#[test]
+#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+fn registered_delta_needs_a_vote_but_policy_alone_spends_before_output() {
+    for required in [false, true] {
+        fixture::with_clone(|pair| {
+            let d = setup(pair, if required { "stop" } else { "manual" }, 8000);
+            passes(pair, &d);
+            let listeners = HOSTS.map(|h| (h, register(pair, h, h.name())));
+            let policy_only = required
+                .then(|| HOSTS.map(|h| (h, register(pair, h, &format!("only-{}", h.name())))));
+            let broken = required.then(|| register(pair, Codex, "broken"));
+            pair.roots[0].edit("good", "first edit");
+            result(pair, &d, 1, 0);
+            if let (Some(only), Some(c)) = (policy_only, broken) {
+                for (h, p) in only {
+                    stop(pair, h, &p.key().identity().session_id, &policy(h), true);
+                    assert_eq!(
+                        state(
+                            pair,
+                            &p,
+                            Outcome::Pass,
+                            i64::from(h != Antigravity),
+                            h == Antigravity
+                        ),
+                        None
+                    );
+                }
+                lost_live(pair, 0, Codex, "stop", event(pair, Codex, "broken"));
+                assert_eq!(state(pair, &c, Outcome::Pass, 1, false), None);
+                stop(pair, Codex, "broken", "", false);
+                assert_eq!(state(pair, &c, Outcome::Pass, 1, true), None);
+            }
+            pair.roots[0].edit("broken", "failure");
+            result(pair, &d, 2, 1);
+            for (h, c) in &listeners {
+                accept(
+                    pair,
+                    *h,
+                    c,
+                    i64::from(required && *h != Antigravity),
+                    &delta(*h, required, 2),
+                );
+            }
+            pair.roots[0].edit("good", "recovery");
+            result(pair, &d, 3, 0);
+            for (h, c) in listeners {
+                let holds = i64::from(required && h != Antigravity);
+                let before = state(pair, &c, Outcome::Fail, holds, true).unwrap();
+                stop(pair, h, h.name(), &delta(h, required, 3), false);
+                assert!(state(pair, &c, Outcome::Pass, holds, false).unwrap() > before);
+            }
+            pair.shutdown(d);
+        });
+    }
+}
