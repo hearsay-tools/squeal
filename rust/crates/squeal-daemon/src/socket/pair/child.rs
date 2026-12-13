@@ -23,6 +23,13 @@ use std::{
 /// Dedicated dev process only. The inherited socket is stdin, never stdout.
 pub fn inherited(args: &[OsString]) -> io::Result<()> {
     let end = Instant::now() + LIMIT;
+    let (scratch, token, mut stream) = bootstrap(args)?;
+    serve(&mut stream, &scratch, token, end, |request, by| {
+        private::dispatch(&scratch, token, request, by)
+    })
+}
+
+pub(super) fn bootstrap(args: &[OsString]) -> io::Result<(Scratch, &str, UnixStream)> {
     let [anchor, clone, token, version] = args else {
         return Err(invalid());
     };
@@ -37,7 +44,7 @@ pub fn inherited(args: &[OsString]) -> io::Result<()> {
     if clone != scratch.clone_id() {
         return Err(invalid());
     }
-    let mut stream = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
+    let stream = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
     if !is_stream(&stream)?
         || !stream.local_addr()?.is_unnamed()
         || !stream.peer_addr()?.is_unnamed()
@@ -45,9 +52,7 @@ pub fn inherited(args: &[OsString]) -> io::Result<()> {
         return Err(invalid());
     }
     stream.set_nonblocking(true)?;
-    serve(&mut stream, &scratch, token, end, |request, by| {
-        private::dispatch(&scratch, token, request, by)
-    })
+    Ok((scratch, token, stream))
 }
 
 // A connected Unix datagram pair also has two unnamed addresses. It cannot
