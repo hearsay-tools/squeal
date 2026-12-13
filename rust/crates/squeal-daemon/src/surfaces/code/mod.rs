@@ -2,6 +2,7 @@
 //! policy decision separate from admission of the delivery itself.
 mod coverage;
 mod delta;
+pub(super) use delta::{Crossing, reason};
 mod files;
 mod render;
 mod summary;
@@ -20,7 +21,7 @@ use squeal_json::{Value, number, parse, to_string};
 use squeal_store::repos::Consumer;
 use std::{collections::HashMap, io};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Complexity {
     pub threshold: i64,
     pub max_file_bytes: i64,
@@ -165,13 +166,19 @@ impl<'a> Data<'a> {
         next.marks.insert("seeded", at.to_string());
     }
     fn counted(&self, s: &State) -> Result<Value> {
+        self.counted_with(s, &mut Budget::ordinary())
+    }
+    fn counted_with(&self, s: &State, budget: &mut Budget) -> Result<Value> {
         let raw: Option<String> = self
             .db
             .query_row(
                 "SELECT c.functions FROM files f JOIN counts c USING(blob,language,counter_version)
              WHERE f.worktree_id=? AND f.path=?",
                 (self.wt, &s.path),
-                |r| r.get(0),
+                |r| {
+                    budget.row(r)?;
+                    r.get(0)
+                },
             )
             .optional()?;
         let Some(raw) = raw else {
@@ -211,7 +218,7 @@ pub(crate) fn seed_code_with<T>(
         target.consumer.worktree_id.clone(),
         Priority::Edit,
         move |db| {
-            let seed = plan(
+            let (seed, _) = plan(
                 db,
                 &target.consumer,
                 at,
@@ -232,7 +239,7 @@ pub(super) fn plan(
     policy: Complexity,
     not_measured: &[String],
     budget: &mut Budget,
-) -> Result<Seed> {
+) -> Result<(Seed, Vec<Crossing>)> {
     let data = Data::load(db, consumer, budget)?;
     let mut record = Record::default();
     data.seed(&mut record, at.max(data.recount_at()));
@@ -245,11 +252,19 @@ pub(super) fn plan(
         };
         line.after.as_mut().unwrap_or(&mut line.before).push_str(&format!(" Coverage comes from Vitest, node:test and Jest runs only; functions that only {names} tests run read not measured."));
     }
-    Ok(Seed {
-        record,
-        line,
-        awaited,
-    })
+    let crossings = if budget.bounded() {
+        data.crossings(None, budget)?
+    } else {
+        Vec::new()
+    };
+    Ok((
+        Seed {
+            record,
+            line,
+            awaited,
+        },
+        crossings,
+    ))
 }
 
 pub fn prepare_code(

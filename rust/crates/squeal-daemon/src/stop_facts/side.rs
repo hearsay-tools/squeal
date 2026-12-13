@@ -2,10 +2,8 @@
 use super::*;
 use crate::{
     scratch::Scratch,
-    surfaces::{self, Alongside, Boundary, Read, Target},
-    writer,
+    surfaces::{self, Alongside, Boundary, Read, StopEvidence, Target},
 };
-use squeal_store::StoreKind;
 use std::io;
 
 #[derive(PartialEq)]
@@ -33,34 +31,49 @@ pub struct SideFacts<'a> {
     probed: bool,
 }
 
-fn open<'a>(s: &Scratch, policy: &'a Policy) -> io::Result<Vec<LintFile<'a>>> {
-    writer::snapshot(s, StoreKind::Lint, |tx| {
-        let mut q = tx.prepare(
-            "SELECT c.path,c.tool FROM states s LEFT JOIN checks c ON c.id=s.check_id
-            WHERE s.worktree_id=? AND (s.stale=1 OR s.outcome='pending') ORDER BY c.path,c.tool",
-        )?;
-        let mut rows = q.query([&policy.worktree])?;
-        let mut result = vec![];
+impl<'a> SideFacts<'a> {
+    fn collect_open(&mut self, policy: &'a Policy) -> impl FnMut(&str, &str) -> Result<()> {
         let mut remaining = 1usize << 20;
-        while let Some(row) = rows.next()? {
-            let tool = row.get_ref(1)?.as_str()?;
+        move |path, tool| {
             if let Some(group) = policy.lint_group(tool) {
-                let path = row.get_ref(0)?.as_str()?;
                 remaining = remaining
                     .checked_sub(tool.len() + path.len())
                     .ok_or(Error::InvalidQuery)?;
-                if result.len() == 16384 {
+                if self.open.len() == 16_384 {
                     return Err(Error::InvalidQuery);
                 }
-                result.push(LintFile {
+                self.open.push(LintFile {
                     group,
                     tool: tool.into(),
                     path: path.into(),
                 });
             }
+            Ok(())
         }
-        Ok(result)
-    })
+    }
+    fn lint(&mut self, policy: &'a Policy, command: &str, lint: surfaces::Lint) {
+        self.lint_prior = lint.patch.as_ref().map(|p| p.prior_mark().to_owned());
+        self.open_groups = self.open.iter().map(|f| f.group).collect();
+        self.required_reason =
+            lint.blocking_reason(command, |tool| policy.lint_group(tool).is_some());
+        self.other_reason = lint.blocking_reason(command, |tool| policy.lint_group(tool).is_none());
+        for c in &lint.untold {
+            if let Some(group) = policy.lint_group(&c.tool) {
+                self.untold_groups.push(group);
+                self.untold_at.push((c.findings, c.revision));
+                self.untold.push(LintFile {
+                    group,
+                    tool: c.tool.clone(),
+                    path: c.path.clone(),
+                });
+            }
+        }
+        self.blocking = lint
+            .blocking
+            .into_iter()
+            .map(|c| (c.tool, c.path, c.findings, c.revision))
+            .collect();
+    }
 }
 impl<'a> Facts<'a> {
     fn probe(&self, s: &Scratch, at: i64, command: &str) -> SideFacts<'a> {
@@ -85,36 +98,14 @@ impl<'a> Facts<'a> {
         if policy.lint_blocking || !policy.lint_groups.is_empty() {
             let lint = surfaces::prepare_lint(s, read).and_then(|lint| {
                 if !policy.lint_groups.is_empty() {
-                    result.open = open(s, policy)?;
+                    surfaces::open_files(s, &policy.worktree, result.collect_open(policy))?;
                 }
-                Ok(lint)
+                result.lint(policy, command, lint);
+                Ok(())
             });
-            match lint {
-                Ok(lint) => {
-                    result.lint_prior = lint.patch.as_ref().map(|p| p.prior_mark().to_owned());
-                    result.open_groups = result.open.iter().map(|f| f.group).collect();
-                    result.required_reason =
-                        lint.blocking_reason(command, |tool| policy.lint_group(tool).is_some());
-                    result.other_reason =
-                        lint.blocking_reason(command, |tool| policy.lint_group(tool).is_none());
-                    for c in &lint.untold {
-                        if let Some(group) = policy.lint_group(&c.tool) {
-                            result.untold_groups.push(group);
-                            result.untold_at.push((c.findings, c.revision));
-                            result.untold.push(LintFile {
-                                group,
-                                tool: c.tool.clone(),
-                                path: c.path.clone(),
-                            });
-                        }
-                    }
-                    result.blocking = lint
-                        .blocking
-                        .into_iter()
-                        .map(|c| (c.tool, c.path, c.findings, c.revision))
-                        .collect();
-                }
-                Err(e) => result.lint_error = Some(e.kind()),
+            if let Err(e) = lint {
+                result.open.clear();
+                result.lint_error = Some(e.kind());
             }
         }
         if let Some(code) = policy.code {
@@ -135,7 +126,37 @@ impl<'a> Facts<'a> {
     }
     /// Call after releasing main SQL. Missing evidence is not a clean side.
     pub fn probe_sides(&mut self, s: &Scratch, at: i64, command: &str) {
-        self.sides = self.probe(s, at, command);
+        self.set_sides(self.probe(s, at, command));
+    }
+    /// Inside the first Main job, on its actual just-opened generation. No I/O.
+    pub fn attach_sides(&mut self, evidence: &StopEvidence) -> Result<()> {
+        let pin = &self.guard.pin;
+        if pin.key() != &evidence.key || pin.registered_at() != evidence.at {
+            return Err(Error::InvalidQuery);
+        }
+        let policy = self.policy;
+        let mut result = SideFacts {
+            probed: true,
+            ..Default::default()
+        };
+        if policy.lint_blocking || !policy.lint_groups.is_empty() {
+            let (open, lint) = evidence.lint(self.code_bound(), policy.lint_blocking)?;
+            {
+                let mut visit = result.collect_open(policy);
+                for (path, tool) in open {
+                    visit(path, tool)?;
+                }
+            }
+            result.lint(policy, &evidence.command, lint);
+        }
+        if let Some(code) = policy.code {
+            result.code_reason = evidence.code_reason(self.code_bound(), code)?;
+        }
+        self.set_sides(result);
+        Ok(())
+    }
+    fn set_sides(&mut self, sides: SideFacts<'a>) {
+        self.sides = sides;
         self.fast.newly_over = self.sides.code_reason.is_some();
         self.fast.other_lint_failure = self.sides.other_reason.is_some();
     }

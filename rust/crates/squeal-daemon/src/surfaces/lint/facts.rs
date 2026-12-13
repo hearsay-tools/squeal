@@ -144,7 +144,7 @@ impl Facts {
             let released = budget.json(db, &format!("lint-release:{scope}"))?;
             let mut stmt = db.prepare(
                 "SELECT path FROM states s JOIN checks c ON c.id=s.check_id
-                 WHERE worktree_id=? AND tool=? AND outcome='pending'",
+                 WHERE worktree_id=? AND tool=? AND outcome='pending' ORDER BY path",
             )?;
             for path in stmt.query_map([wt, tool], |r| {
                 budget.row(r)?;

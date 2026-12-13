@@ -27,7 +27,7 @@ impl Data<'_> {
         let mut stmt = self.db.prepare(
             "SELECT f.path,f.blob,c.blob IS NOT NULL FROM files f
              LEFT JOIN counts c USING(blob,language,counter_version)
-             WHERE f.worktree_id=? AND f.too_big=0",
+             WHERE f.worktree_id=? AND f.too_big=0 ORDER BY f.path",
         )?;
         let mut rows = stmt.query([self.wt])?;
         let (mut done, mut total) = (0, 0);

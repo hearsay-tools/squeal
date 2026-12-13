@@ -7,9 +7,10 @@ mod patch;
 mod stop;
 
 use budget::Budget;
+pub(crate) use lint::open_files;
 pub(crate) use stop::Guarded;
 use stop::Seed;
-pub use stop::StopSides;
+pub use stop::{StopEvidence, StopSides};
 
 pub(crate) use code::seed_code_with;
 pub use code::{Alongside, Code, Complexity, prepare_code, seed_code};
@@ -19,7 +20,7 @@ pub use patch::{Patch, Side, cleanup};
 
 /// The display command arrives at prepare, not lifecycle open. Never search
 /// for a placeholder in user text (e.g. a lint failure or runner name).
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct RegistrationLine {
     pub before: String,
     pub after: Option<String>,
@@ -82,10 +83,13 @@ pub struct Read<'a> {
 
 impl Read<'_> {
     fn own(&self, revision: i64) -> bool {
-        let n = revision as f64;
-        self.since
-            .is_none_or(|r| n > r.since && !r.gaps.iter().any(|&(a, b)| n > a && n <= b))
+        self.since.is_none_or(|r| own(r, revision))
     }
+}
+
+fn own(r: &Registration, revision: i64) -> bool {
+    let n = revision as f64;
+    n > r.since && !r.gaps.iter().any(|&(a, b)| n > a && n <= b)
 }
 
 fn meta(db: &Connection, key: &str) -> Result<Option<String>> {

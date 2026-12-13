@@ -118,3 +118,6 @@ fn actual_sides_sixth_failure_waiting_lint_new_crossing_and_recheck() {
     assert!(facts.recheck_sides(&s, 50, "sq").is_err());
     w.close().unwrap();
 }
+
+#[path = "first_sides.rs"]
+mod first;

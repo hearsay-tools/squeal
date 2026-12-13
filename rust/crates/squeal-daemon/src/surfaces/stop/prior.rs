@@ -1,8 +1,7 @@
 //! Bounds are per side, before copying producer text or old views. Recheck
 //! the exact stamp, marks and *all* views (seed also deletes pass rows).
 use super::{Budget, Consumer, Side, patch};
-use rusqlite::{Connection, Error, Result, types::ValueRef};
-use sha2::{Digest, Sha256};
+use rusqlite::{Connection, Error, Result};
 
 // An ordinary seed may replace an old generation. Do not infer the right
 // to do so from a damaged stamp before irreversible Main admission.
@@ -52,7 +51,6 @@ impl Prior {
             Side::Code => "measure,threshold",
             Side::Lint => "'',fingerprint",
         };
-        let mut hash = Sha256::new();
         let mut stmt = db.prepare(&format!(
             "SELECT check_id,{fields},outcome,told,told_at FROM views
             WHERE worktree_id=? AND session_id=? AND agent_id=? ORDER BY 1,2"
@@ -60,28 +58,9 @@ impl Prior {
         let mut rows = stmt.query([&c.worktree_id, &c.session_id, &c.agent_id])?;
         while let Some(row) = rows.next()? {
             budget.row(row)?;
-            for i in 0..row.as_ref().column_count() {
-                match row.get_ref(i)? {
-                    ValueRef::Null => hash.update(b"N"),
-                    ValueRef::Integer(n) => {
-                        hash.update(b"I");
-                        hash.update(n.to_le_bytes());
-                    }
-                    ValueRef::Real(n) => {
-                        hash.update(b"F");
-                        hash.update(n.to_le_bytes());
-                    }
-                    ValueRef::Text(s) => {
-                        hash.update(b"T");
-                        hash.update(s.len().to_le_bytes());
-                        hash.update(s);
-                    }
-                    ValueRef::Blob(_) => return Err(Error::InvalidQuery),
-                }
-            }
         }
         Ok(Self {
-            views: hash.finalize().into(),
+            views: budget.finish(),
             marks,
         })
     }

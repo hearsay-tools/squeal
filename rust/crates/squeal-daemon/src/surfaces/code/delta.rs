@@ -1,3 +1,4 @@
+use super::super::{Budget, Registration, own};
 use super::{Complexity, Data, Read, Record, Result, State, json, list, number, plural};
 use std::collections::HashMap;
 
@@ -106,50 +107,97 @@ impl Data<'_> {
         if !read.blocking || read.since.is_none() {
             return Ok(None);
         }
-        let mut functions: Vec<(String, Vec<String>)> = Vec::new();
-        let mut positions = HashMap::new();
-        let mut coverage = false;
-        for s in self
-            .states
-            .iter()
-            .filter(|s| s.failing() && s.to.as_deref() == Some("fail") && read.own(s.revision))
-        {
-            let i = *positions.entry(s.id).or_insert(functions.len());
-            if i == functions.len() {
-                let line = self.counted(s)?["range"]["startLine"].as_i64();
-                functions.push((s.name_at(line), Vec::new()));
+        let crossings = self.crossings(read.since, &mut Budget::ordinary())?;
+        Ok(reason(&crossings, read.since, policy, read.command))
+    }
+
+    // Before registration the precise gap bound does not exist. Keep all
+    // candidates, in delivery order, until Main has taken up the real session.
+    pub(super) fn crossings(
+        &self,
+        bound: Option<&Registration>,
+        budget: &mut Budget,
+    ) -> Result<Vec<Crossing>> {
+        let mut out = vec![];
+        let mut lines = HashMap::new();
+        for s in &self.states {
+            if !s.failing()
+                || s.to.as_deref() != Some("fail")
+                || bound.is_some_and(|r| !own(r, s.revision))
+            {
+                continue;
             }
-            coverage |= s.measure != "complexity";
-            let threshold = s.threshold.map(number).unwrap_or_else(|| "null".into());
-            functions[i].1.push(match s.measure.as_str() {
-                "uncovered" => "untested".into(),
-                "crap" => format!("over CRAP {threshold}"),
-                _ => format!("over complexity {threshold}"),
+            let line = match lines.entry(s.id) {
+                std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    *e.insert(self.counted_with(s, budget)?["range"]["startLine"].as_i64())
+                }
+            };
+            out.push(Crossing {
+                id: s.id,
+                revision: s.revision,
+                name: s.name_at(line),
+                measure: s.measure.clone(),
+                threshold: s.threshold,
             });
         }
-        if functions.is_empty() {
-            return Ok(None);
-        }
-        let names = functions
-            .into_iter()
-            .map(|(name, words)| {
-                if coverage {
-                    format!("{name} {}", words.join(" and "))
-                } else {
-                    name
-                }
-            })
-            .collect::<Vec<_>>();
-        let what = if coverage {
-            "went to fail".into()
-        } else {
-            format!("went over the complexity threshold {}", policy.threshold)
-        };
-        Ok(Some(format!(
-            "Squeal policy complexity.blocking is on and {} {what} since this session started: {}. `{} code --changed` lists them.",
-            plural(names.len(), "function"),
-            list(&names, 5),
-            read.command
-        )))
+        Ok(out)
     }
+}
+
+pub(in crate::surfaces) struct Crossing {
+    id: i64,
+    revision: i64,
+    name: String,
+    measure: String,
+    threshold: Option<f64>,
+}
+
+pub(in crate::surfaces) fn reason(
+    crossings: &[Crossing],
+    bound: Option<&Registration>,
+    policy: Complexity,
+    command: &str,
+) -> Option<String> {
+    let bound = bound?;
+    let mut functions: Vec<(String, Vec<String>)> = Vec::new();
+    let mut positions = HashMap::new();
+    let mut coverage = false;
+    for s in crossings.iter().filter(|s| own(bound, s.revision)) {
+        let i = *positions.entry(s.id).or_insert(functions.len());
+        if i == functions.len() {
+            functions.push((s.name.clone(), Vec::new()));
+        }
+        coverage |= s.measure != "complexity";
+        let threshold = s.threshold.map(number).unwrap_or_else(|| "null".into());
+        functions[i].1.push(match s.measure.as_str() {
+            "uncovered" => "untested".into(),
+            "crap" => format!("over CRAP {threshold}"),
+            _ => format!("over complexity {threshold}"),
+        });
+    }
+    if functions.is_empty() {
+        return None;
+    }
+    let names = functions
+        .into_iter()
+        .map(|(name, words)| {
+            if coverage {
+                format!("{name} {}", words.join(" and "))
+            } else {
+                name
+            }
+        })
+        .collect::<Vec<_>>();
+    let what = if coverage {
+        "went to fail".into()
+    } else {
+        format!("went over the complexity threshold {}", policy.threshold)
+    };
+    Some(format!(
+        "Squeal policy complexity.blocking is on and {} {what} since this session started: {}. `{} code --changed` lists them.",
+        plural(names.len(), "function"),
+        list(&names, 5),
+        command
+    ))
 }

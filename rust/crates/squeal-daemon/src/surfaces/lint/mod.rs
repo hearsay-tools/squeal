@@ -1,7 +1,7 @@
 //! Spec 017 D8. Transition ids, not hook clocks, delimit the held report.
 mod changes;
 mod facts;
-mod stop;
+pub(super) mod stop;
 
 use super::{
     Boundary, Budget, Patch, Read, RegistrationLine, Seed, Side, Target, list,
@@ -98,7 +98,7 @@ fn failures(db: &Connection, wt: &str, at: i64, budget: &mut Budget) -> Result<R
     let mut record = Record::default();
     let mut stmt = db.prepare(
         "SELECT check_id,judged_fingerprint FROM states
-         WHERE worktree_id=? AND judged_outcome='fail'",
+         WHERE worktree_id=? AND judged_outcome='fail' ORDER BY check_id",
     )?;
     let mut rows = stmt.query([wt])?;
     while let Some(row) = rows.next()? {
@@ -129,7 +129,7 @@ pub(crate) fn seed_lint_with<T>(
         target.consumer.worktree_id.clone(),
         Priority::Edit,
         move |db| {
-            let seed = plan(
+            let (seed, _) = plan(
                 db,
                 &target.consumer.worktree_id,
                 at,
@@ -141,14 +141,27 @@ pub(crate) fn seed_lint_with<T>(
     )
 }
 
-pub(super) fn plan(db: &Connection, wt: &str, at: i64, budget: &mut Budget) -> Result<Seed> {
+pub(super) fn plan(db: &Connection, wt: &str, at: i64, budget: &mut Budget) -> Result<(Seed, i64)> {
     let f = Facts::read(db, wt, at, None, budget)?;
     let mut record = failures(db, wt, at, budget)?;
     record.marks.insert("lint-told", f.mark.encode());
-    Ok(Seed {
-        record,
-        line: f.registration(),
-        awaited: false,
+    Ok((
+        Seed {
+            record,
+            line: f.registration(),
+            awaited: false,
+        },
+        f.cut,
+    ))
+}
+
+pub(crate) fn open_files(
+    scratch: &Scratch,
+    wt: &str,
+    visit: impl FnMut(&str, &str) -> Result<()>,
+) -> io::Result<()> {
+    snapshot(scratch, Side::Lint.store(), |db| {
+        stop::open(db, wt, &mut Budget::ordinary(), visit)
     })
 }
 

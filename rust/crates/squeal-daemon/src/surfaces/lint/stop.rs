@@ -1,16 +1,51 @@
-use super::{Connection, Lint, LintCheck, Read, Result, list, plural};
+use super::{Budget, Connection, Lint, LintCheck, Read, Result, list, plural};
+
+pub(in crate::surfaces) fn open(
+    db: &Connection,
+    wt: &str,
+    budget: &mut Budget,
+    mut visit: impl FnMut(&str, &str) -> Result<()>,
+) -> Result<()> {
+    let mut q = db.prepare(
+        "SELECT c.path,c.tool,s.outcome,s.stale,s.check_id,s.judged_key,s.judged_revision FROM states s LEFT JOIN checks c ON c.id=s.check_id
+        WHERE s.worktree_id=? AND (s.stale=1 OR s.outcome='pending') ORDER BY c.path,c.tool",
+    )?;
+    let mut rows = q.query([wt])?;
+    while let Some(row) = rows.next()? {
+        budget.row(row)?;
+        visit(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?)?;
+    }
+    Ok(())
+}
 
 pub(super) fn blocking(db: &Connection, read: Read<'_>, cut: i64) -> Result<Vec<LintCheck>> {
     if !read.blocking || read.since.is_none() {
         return Ok(vec![]);
     }
+    candidates(
+        db,
+        &read.target.consumer.worktree_id,
+        cut,
+        &mut Budget::ordinary(),
+        |n| read.own(n),
+    )
+}
+
+pub(in crate::surfaces) fn candidates(
+    db: &Connection,
+    wt: &str,
+    cut: i64,
+    budget: &mut Budget,
+    include: impl Fn(i64) -> bool,
+) -> Result<Vec<LintCheck>> {
     // Last entry into failure after keying, not the revision of a later
     // fingerprint change. The last transition must still leave it failing.
     let mut stmt = db.prepare(
         "SELECT c.path,c.tool,json_array_length(r.findings),
             (SELECT revision FROM transitions
              WHERE worktree_id=s.worktree_id AND check_id=s.check_id AND id>?
-               AND kind IN ('first-seen-fail','pass-to-fail') ORDER BY id DESC LIMIT 1)
+               AND kind IN ('first-seen-fail','pass-to-fail') ORDER BY id DESC LIMIT 1),
+            s.check_id,s.judged_key,s.judged_revision
          FROM states s JOIN checks c ON s.check_id=c.id
          LEFT JOIN results r ON r.check_id=c.id AND r.key=s.judged_key
          WHERE s.worktree_id=? AND s.outcome='fail' AND s.stale=0 AND
@@ -18,11 +53,12 @@ pub(super) fn blocking(db: &Connection, read: Read<'_>, cut: i64) -> Result<Vec<
              ORDER BY id DESC LIMIT 1) IN ('first-seen-fail','pass-to-fail','fail-changed')
          ORDER BY c.path,c.tool",
     )?;
-    let mut rows = stmt.query((cut, &read.target.consumer.worktree_id))?;
+    let mut rows = stmt.query((cut, wt))?;
     let mut files = Vec::new();
     while let Some(row) = rows.next()? {
+        budget.row(row)?;
         if let Some(revision) = row.get::<_, Option<i64>>(3)?
-            && read.own(revision)
+            && include(revision)
         {
             files.push(LintCheck {
                 path: row.get(0)?,

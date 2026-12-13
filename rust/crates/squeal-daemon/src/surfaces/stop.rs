@@ -12,7 +12,7 @@ use crate::{
     writer::{self, Job, Priority},
 };
 use rusqlite::{Connection, Result};
-use squeal_store::repos::Consumer;
+use squeal_store::repos::{Consumer, Registration};
 use std::time::Instant;
 
 /// The owner keeps lifecycle exclusion from preparation through binding.
@@ -29,6 +29,7 @@ pub struct StopSides<'a> {
 }
 
 /// Ordinary registrations calculate and apply this in one writer job.
+#[derive(PartialEq)]
 pub(super) struct Seed {
     pub record: patch::Record,
     pub line: RegistrationLine,
@@ -48,6 +49,9 @@ pub(crate) struct Guarded {
     side: Side,
     prior: prior::Prior,
     seed: Seed,
+    clone_id: String,
+    policy: Sides,
+    producer: [u8; 32],
 }
 
 impl Guarded {
@@ -63,23 +67,40 @@ impl Guarded {
             Side::Lint if !policy.lint => return Ok(None),
             _ => {}
         }
-        writer::snapshot(scratch, side.store(), |db| {
-            let mut budget = Budget::stop();
-            let seed = match side {
-                Side::Code => code::plan(
-                    db,
-                    c,
-                    at,
-                    policy.code.ok_or(rusqlite::Error::InvalidQuery)?,
-                    &policy.not_measured,
-                    &mut budget,
-                )?,
-                Side::Lint => lint::plan(db, &c.worktree_id, at, &mut budget)?,
-            };
-            let prior = prior::Prior::read(db, side, c, seed.awaited)?;
-            Ok(Some(Self { side, prior, seed }))
-        })
-        .map_err(|_| Refusal::Failed)
+        let policy = Sides {
+            code: policy.code,
+            lint: policy.lint,
+            not_measured: if side == Side::Code {
+                policy.not_measured.clone()
+            } else {
+                vec![]
+            },
+        };
+        let (seed, prior, producer, _) = sample(scratch, side, c, at, &policy)?;
+        Ok(Some(Self {
+            side,
+            prior,
+            seed,
+            clone_id: scratch.clone_id().into(),
+            policy,
+            producer,
+        }))
+    }
+
+    fn recheck(
+        &self,
+        scratch: &Scratch,
+        c: &Consumer,
+        at: i64,
+    ) -> std::result::Result<Decision, Refusal> {
+        if self.clone_id != scratch.clone_id() {
+            return Err(Refusal::Invalid);
+        }
+        let (seed, prior, producer, decision) = sample(scratch, self.side, c, at, &self.policy)?;
+        if self.seed != seed || self.prior != prior || self.producer != producer {
+            return Err(Refusal::Conflict);
+        }
+        Ok(decision)
     }
 
     pub(crate) fn line(&self) -> &RegistrationLine {
@@ -104,5 +125,127 @@ impl Guarded {
                 Ok(true)
             },
         )
+    }
+}
+
+enum Decision {
+    Code(code::Complexity, Vec<code::Crossing>),
+    Lint {
+        open: Vec<(String, String)>,
+        blocking: Vec<lint::LintCheck>,
+    },
+}
+
+fn sample(
+    scratch: &Scratch,
+    side: Side,
+    c: &Consumer,
+    at: i64,
+    policy: &Sides,
+) -> std::result::Result<(Seed, prior::Prior, [u8; 32], Decision), Refusal> {
+    writer::snapshot(scratch, side.store(), |db| {
+        let mut budget = Budget::stop();
+        let (seed, decision) = match side {
+            Side::Code => {
+                let complexity = policy.code.ok_or(rusqlite::Error::InvalidQuery)?;
+                let (seed, crossings) =
+                    code::plan(db, c, at, complexity, &policy.not_measured, &mut budget)?;
+                (seed, Decision::Code(complexity, crossings))
+            }
+            Side::Lint => {
+                let wt = &c.worktree_id;
+                let (seed, cut) = lint::plan(db, wt, at, &mut budget)?;
+                let mut open = Vec::new();
+                lint::stop::open(db, wt, &mut budget, |path, tool| {
+                    open.push((path.to_owned(), tool.to_owned()));
+                    Ok(())
+                })?;
+                let blocking = lint::stop::candidates(db, wt, cut, &mut budget, |_| true)?;
+                (seed, Decision::Lint { open, blocking })
+            }
+        };
+        let prior = prior::Prior::read(db, side, c, seed.awaited)?;
+        Ok((seed, prior, budget.finish(), decision))
+    })
+    .map_err(|_| Refusal::Failed)
+}
+
+/// Validated input to the Main job, not permission to register or pay a view.
+pub struct StopEvidence {
+    pub(crate) key: Key,
+    pub(crate) at: i64,
+    pub(crate) command: String,
+    code: Option<Decision>,
+    lint: Option<Decision>,
+}
+
+impl StopSides<'_> {
+    /// Call last before submission. The returned data matches both original
+    /// seeds, including their producer reads. Never refresh a moved plan.
+    pub fn decision_evidence(
+        &self,
+        scratch: &Scratch,
+        command: &str,
+    ) -> std::result::Result<StopEvidence, Refusal> {
+        self.render(command)?;
+        let check = |plan: &Option<Guarded>| {
+            if Instant::now() >= self.end {
+                return Err(Refusal::Unavailable);
+            }
+            plan.as_ref()
+                .map(|p| p.recheck(scratch, self.key.identity(), self.at))
+                .transpose()
+        };
+        let code = check(&self.code)?;
+        let lint = check(&self.lint)?;
+        if Instant::now() >= self.end {
+            return Err(Refusal::Unavailable);
+        }
+        Ok(StopEvidence {
+            key: self.key.clone(),
+            at: self.at,
+            command: command.into(),
+            code,
+            lint,
+        })
+    }
+}
+
+impl StopEvidence {
+    pub(crate) fn code_reason(
+        &self,
+        bound: Option<&Registration>,
+        policy: code::Complexity,
+    ) -> Result<Option<String>> {
+        let Some(Decision::Code(expected, crossings)) = &self.code else {
+            return Err(rusqlite::Error::InvalidQuery);
+        };
+        if policy != *expected {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        Ok(code::reason(crossings, bound, policy, &self.command))
+    }
+
+    pub(crate) fn lint(
+        &self,
+        bound: Option<&Registration>,
+        enabled: bool,
+    ) -> Result<(&[(String, String)], lint::Lint)> {
+        let Some(Decision::Lint { open, blocking }) = &self.lint else {
+            return Err(rusqlite::Error::InvalidQuery);
+        };
+        // The seed's mark is max(transition), with no deferred ids. At this
+        // same producer cut changes::plan has no candidates. Even failures
+        // past the display cap are told by count, not untold deltas.
+        let mut lint = lint::Lint::default();
+        if enabled && let Some(bound) = bound {
+            lint.blocking.extend(
+                blocking
+                    .iter()
+                    .filter(|c| super::own(bound, c.revision))
+                    .cloned(),
+            );
+        }
+        Ok((open, lint))
     }
 }
