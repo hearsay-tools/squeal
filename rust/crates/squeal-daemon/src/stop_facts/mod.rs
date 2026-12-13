@@ -1,3 +1,223 @@
 //! Decision inputs for native Stop on private scratch stores.
 mod tree;
 pub use tree::clean_head;
+mod files;
+mod side;
+pub use side::{LintFile, SideFacts};
+mod guard;
+mod policy;
+use crate::{
+    consumers::{Pin, Slot},
+    context::{External, Status},
+    registration::evidence::Evidence,
+    settlement, test_news,
+};
+pub use guard::{Guard, code_seen_up_to};
+pub use policy::Policy;
+use rusqlite::{Error, Result, Transaction};
+use squeal_hooks::{Harness, news, stop};
+use squeal_json::{JsString as J, Value};
+use squeal_store::repos::Registration;
+use squeal_text::daemon::{Daemon, StartMark};
+
+/// Inputs from one pinned main snapshot. Never pair an inspection with a fresh proof.
+pub struct Inputs<'a> {
+    pub pin: &'a Pin,
+    pub turn: u64,
+    pub harness: Harness,
+    pub endpoint: bool,
+    pub external: &'a External,
+    pub status: &'a Status,
+    pub tests: &'a test_news::Read,
+    pub roots: &'a news::TempRoots,
+    pub engine: Option<&'a Evidence>,
+}
+
+pub struct Facts<'a> {
+    policy: &'a Policy,
+    pub guard: Guard,
+    pub fast: stop::FastRead,
+    pub sides: SideFacts<'a>,
+    pub idle: Option<stop::Idle>,
+    pub fresh: bool,
+    turn: u64,
+    holds: u64,
+    revision: u64,
+    daemon: stop::Daemon,
+    endpoint: bool,
+    files: files::Files<'a>,
+    tests: Vec<&'a str>,
+    lint: Vec<&'a str>,
+}
+
+fn unsigned(n: i64) -> Result<u64> {
+    n.try_into().map_err(|_| Error::InvalidQuery)
+}
+fn daemon(s: &Status) -> Result<stop::Daemon> {
+    Ok(match s.header.daemon.as_ref().ok_or(Error::InvalidQuery)? {
+        Daemon::Alive(_) => stop::Daemon::Up,
+        Daemon::Down(d) if d.stopped => stop::Daemon::StoppedByRequest,
+        Daemon::Down(d) if d.start_mark == Some(StartMark::Start) && !d.start_stopped => {
+            stop::Daemon::Starting
+        }
+        Daemon::Down(_) => stop::Daemon::Down,
+    })
+}
+
+pub fn read<'a>(tx: &Transaction<'_>, policy: &'a Policy, i: Inputs<'_>) -> Result<Facts<'a>> {
+    let status = i.status;
+    let snap = i.tests.snapshot(i.roots);
+    if i.external.worktree() != policy.worktree
+        || i.pin.key().identity().worktree_id != policy.worktree
+        || policy.loaded != i.external.policy().policy
+        || status.revision != snap.revision
+        || snap.fresh != i.engine.is_some_and(|e| e.fresh)
+    {
+        return Err(Error::InvalidQuery);
+    }
+    if let Some(e) = i.engine
+        && (e.revision != snap.revision
+            || *e.policy() != policy.loaded
+            || (e.fresh
+                && (!e.ready
+                    || e.quiet
+                    || e.refining
+                    || e.omitted != Some(0)
+                    || e.growth != Some(crate::inventory::stamp(tx)?))))
+    {
+        return Err(Error::InvalidQuery);
+    }
+    let guard = Guard::capture(tx, &i)?;
+    let turn = i.pin.turn(tx)?;
+    let idle = turn
+        .idle
+        .as_ref()
+        .map(settlement::idle)
+        .transpose()
+        .map_err(|_| Error::InvalidQuery)?;
+    let files = files::read(policy, &i, &snap)?;
+    let stop = policy.loaded.get("stop").ok_or(Error::InvalidQuery)?;
+    let raw = &status.raw;
+    let lanes = raw.get("lanePending").or_else(|| raw.get("slowPending"));
+    let count = |v: &Value| v.as_i64().ok_or(Error::InvalidQuery);
+    let fast_pending = count(&raw["counts"]["pending"])?
+        + count(&raw["testFilesWithoutChecks"]["pending"])?
+        > match lanes {
+            Some(l) => count(&l["checks"])? + count(&l["testFilesWithoutChecks"])?,
+            None => 0,
+        };
+    let fast = stop::FastRead {
+        recorded: i.pin.read(tx, Slot::StopWait)?.waits(i.harness),
+        fast_pending: fast_pending || files.refining || files.fast_pending,
+        lane_pending: files.lane_pending
+            || lanes.is_some_and(|l| l["testFiles"].as_i64().is_some_and(|n| n > 0)),
+        worktree_held: !status.header.holds.is_empty()
+            || i.engine
+                .is_some_and(|e| e.hold_until.is_some() || e.conflict),
+        current_failure: files.current_failure,
+        block_known: stop["blockOnKnownFailures"]
+            .as_bool()
+            .ok_or(Error::InvalidQuery)?,
+        require_full: stop["requireFullSuite"]
+            .as_bool()
+            .ok_or(Error::InvalidQuery)?,
+        full_at_revision: snap.fresh
+            && raw["fullSuite"]["atCurrentRevision"]
+                .as_bool()
+                .ok_or(Error::InvalidQuery)?,
+        complexity_blocking: policy.code.is_some(),
+        registration_failures: !status.known.is_empty(),
+        ..Default::default()
+    };
+    let tests = policy
+        .groups
+        .groups()
+        .iter()
+        .filter(|g| g.select_kind() != "lint" && g.stop_requires)
+        .map(|g| g.name.as_str().ok_or(Error::InvalidQuery))
+        .collect::<Result<_>>()?;
+    Ok(Facts {
+        policy,
+        guard,
+        fast,
+        sides: SideFacts::default(),
+        idle,
+        files,
+        tests,
+        lint: policy.lint_groups.iter().map(String::as_str).collect(),
+        fresh: snap.fresh,
+        turn: i.turn,
+        holds: unsigned(turn.holds)?,
+        revision: unsigned(status.revision)?,
+        daemon: daemon(status)?,
+        endpoint: i.endpoint,
+    })
+}
+
+impl Facts<'_> {
+    pub fn code_bound(&self) -> Option<&Registration> {
+        self.guard.bound.as_ref()
+    }
+    pub fn view<'a>(&'a self, clean_head: Option<&'a str>) -> stop::View<'a> {
+        let registered = self.guard.registration.as_ref();
+        let scanned = registered.and_then(|r| r.scanned);
+        stop::View {
+            turn: self.turn,
+            holds: self.holds,
+            idle: self.idle.is_some(),
+            handoff_ms: self.idle.as_ref().and_then(|i| i.handoff_ms),
+            revision: self.revision,
+            daemon: self.daemon,
+            endpoint: self.endpoint,
+            edits: stop::Edits {
+                since: registered.map(|r| r.since as u64),
+                same_scanned_daemon: self
+                    .guard
+                    .daemon
+                    .as_ref()
+                    .is_some_and(|d| scanned == Some(d.started_at as f64)),
+                registered_head: registered.and_then(|r| r.head.as_ref()?.as_str()),
+                clean_head,
+            },
+        }
+    }
+    pub fn required(&self) -> stop::Required<'_> {
+        stop::Required {
+            tests: &self.tests,
+            lint: &self.lint,
+            refining: self.files.refining,
+            open_tests: &self.files.open,
+            untold_tests: &self.files.untold,
+            open_lint: &self.sides.open_groups,
+            untold_lint: &self.sides.untold_groups,
+            blocking_lint: self.sides.required_reason.is_some(),
+            max_holds: self.policy.max_holds,
+            group_texts: self.policy.groups.checks(),
+        }
+    }
+    pub fn end_turn(&self, pending_only: bool, handoff_ms: Option<u64>) -> stop::Idle {
+        stop::end_turn(
+            &self.files(),
+            self.revision,
+            self.files.refining,
+            pending_only,
+            handoff_ms,
+        )
+    }
+    pub fn files(&self) -> stop::Files<'_> {
+        self.files.borrow()
+    }
+    pub fn entries(&self) -> Vec<stop::Delta<'_>> {
+        self.files.entries()
+    }
+    /// Indices into this read's news::Snapshot.states, preserving store order.
+    pub fn untold_indices(&self) -> &[usize] {
+        &self.files.indices
+    }
+    pub fn open_files(&self) -> &[J] {
+        &self.files.open_files
+    }
+    pub fn pending_before(&self, group: &str) -> (bool, Vec<(&str, u64)>) {
+        self.files.pending_before(self.policy, group)
+    }
+}
