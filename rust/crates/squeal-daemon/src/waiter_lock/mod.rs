@@ -1,5 +1,9 @@
 //! One native waiter per clone and consumer, including before registration.
 //! No database access. A file left behind on process death is liveness evidence.
+mod cleanup;
+
+pub use cleanup::{Offline, departed};
+
 use crate::{consumers::Key, scratch::Scratch};
 use rustix::process::geteuid;
 use squeal_keys::digest::sha256_hex;
@@ -164,4 +168,36 @@ fn claim(file: &File, path: &Path) -> io::Result<Option<bool>> {
         Err(TryLockError::Error(e)) => return Err(e),
     };
     Ok(current(file, path)?.then_some(won))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descriptor_open_before_cleanup_cannot_win_on_an_unlinked_inode() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("waiter");
+        let create = || {
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+                .unwrap()
+        };
+        let delayed = create();
+        let cleanup = File::open(&path).unwrap();
+        assert_eq!(claim(&cleanup, &path).unwrap(), Some(true));
+        fs::remove_file(&path).unwrap();
+        drop(cleanup);
+        let successor = create();
+        assert_eq!(claim(&successor, &path).unwrap(), Some(true));
+        // flock alone would succeed on delayed, giving two winners.
+        assert_eq!(claim(&delayed, &path).unwrap(), None);
+        assert_eq!(
+            claim(&File::open(&path).unwrap(), &path).unwrap(),
+            Some(false)
+        );
+    }
 }
