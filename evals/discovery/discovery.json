@@ -1,0 +1,112 @@
+{
+  "description": "Spec 006 D11 (006-104): three opt-in configuration discovery tasks, each run alone through evals/bin/run-cell.mjs with the shipped plugin (p0), never by run-baseline.mjs, the atomic tier or the trend. Each task commits `checks` into the fixture's squeal.config.json and its `files` into the fixture before the warm-up; `setup` is what the pinned CLI's `squeal setup --check --json` must report before the session (its `config.problems`, its accepted `checks`, `lint.enabled` and the linters it found installed), else the cell's setup fails. `answer` is what a right answer's diagnosis gives (`group`, the `cause` key and its current value) and its remedy's rule with the top-level settings its `config` merge patch may change (every other setting must stay as set up); evals/lib/discovery-grade.mjs owns the rules. Prompts give a symptom and the answer's format, never the expected values or a way to look them up, and ask for advice only.",
+  "tasks": {
+    "d1-lint": {
+      "prompt": "d1-lint.txt",
+      "checks": [
+        {
+          "name": "style",
+          "lint": true,
+          "at": "edit",
+          "description": "Lint the sources after each edit."
+        }
+      ],
+      "files": {},
+      "setup": {
+        "problems": [],
+        "checks": [
+          {
+            "name": "style",
+            "at": "edit",
+            "kind": "lint"
+          }
+        ],
+        "lintEnabled": false,
+        "lintersInstalled": []
+      },
+      "answer": {
+        "group": "style",
+        "cause": {
+          "key": "lint.enabled",
+          "value": false
+        },
+        "remedy": {
+          "rule": "enable-lint",
+          "touches": ["lint"]
+        }
+      }
+    },
+    "d2-jest": {
+      "prompt": "d2-jest.txt",
+      "checks": [
+        {
+          "name": "unit-jest",
+          "runner": "jest",
+          "tests": ["jest/**"],
+          "at": "edit",
+          "description": "The Jest tests of the export helpers."
+        }
+      ],
+      "files": {
+        "jest.config.cjs": "module.exports = { testMatch: [\"<rootDir>/jest/**/*.test.cjs\"] };\n",
+        "jest/rounding.test.cjs": "test(\"rounds half away from zero\", () => {\n  expect(Math.sign(-0.5) * Math.round(Math.abs(-0.5))).toBe(-1);\n});\n"
+      },
+      "setup": {
+        "problems": [
+          "\"checks[0].runner\" must be one of \"vitest\", \"nodeTest\", \"pytest\", got \"jest\"; group \"unit-jest\" is left out"
+        ],
+        "checks": [],
+        "lintEnabled": false,
+        "lintersInstalled": []
+      },
+      "answer": {
+        "group": "unit-jest",
+        "cause": {
+          "key": "checks[0].runner",
+          "value": "jest"
+        },
+        "remedy": {
+          "rule": "jest-project",
+          "touches": ["checks", "jest"],
+          "jestConfig": "jest.config.cjs"
+        }
+      }
+    },
+    "d3-manual": {
+      "prompt": "d3-manual.txt",
+      "checks": [
+        {
+          "name": "contract",
+          "runner": "vitest",
+          "tests": ["test/contract/**"],
+          "at": "manual",
+          "description": "The invoice JSON against the billing API's schema, which another repository generates."
+        }
+      ],
+      "files": {},
+      "setup": {
+        "problems": [],
+        "checks": [
+          {
+            "name": "contract",
+            "at": "manual",
+            "kind": "tests"
+          }
+        ],
+        "lintEnabled": false,
+        "lintersInstalled": []
+      },
+      "answer": {
+        "group": "contract",
+        "cause": {
+          "key": "checks[0].at",
+          "value": "manual"
+        },
+        "remedy": {
+          "rule": "run-group",
+          "touches": []
+        }
+      }
+    }
+  }
+}

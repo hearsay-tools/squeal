@@ -33,6 +33,11 @@
 // redacted or its file removed. A secret that survives fails the cell and drops its grade. Once
 // the teardown has begun the lifecycle starts no process: a signal's teardown runs beside it,
 // and its next session, Squeal command, ground truth, grade or judge call throws (006-97).
+// A configuration discovery task (evals/discovery/discovery.json, D11, 006-104) runs only here,
+// with p0: its checks and files are committed before the warm-up, the pinned CLI's `squeal setup
+// --check --json` must report its declared setup before the session (else the setup fails), and
+// the worktree's git state is kept before and after the session (out/worktree.json). It has one
+// turn, no TESTS: ending, no ground truth and no judge call; grade.json's `discovery` is its grade.
 
 import { spawnSync } from "node:child_process";
 import {
@@ -59,6 +64,7 @@ import { declarations } from "../lib/behaviours.mjs";
 import { calibratedIdentity, judgeRecord } from "../lib/calibration.mjs";
 import { addChecks, assertChecksAccepted } from "../lib/check-knobs.mjs";
 import { daemonPids, stopDaemons, stopLeftovers } from "../lib/daemon.mjs";
+import { confirmSetup, discoveryOf, stageDiscovery, worktreeState } from "../lib/discovery.mjs";
 import { claudeRunner, identityKey } from "../lib/judge.mjs";
 import {
   buildFixture,
@@ -118,9 +124,16 @@ const commit = resolveCommit(args.commit);
 
 const variant = JSON.parse(readFileSync(join(EVALS, "variants", `${variantName}.json`), "utf8"));
 const scenario = scenarioOf(task);
+const discovery = scenario ? null : discoveryOf(task);
+if (discovery && variantName !== "p0") {
+  console.error(`${task} runs with the shipped plugin only (p0), not ${variantName} (D11)`);
+  process.exit(2);
+}
 const knobs = scenario
   ? scenario.knobs
-  : (JSON.parse(readFileSync(join(EVALS, "tasks", "tasks.json"), "utf8")).tasks[task] ?? {});
+  : discovery
+    ? {}
+    : (JSON.parse(readFileSync(join(EVALS, "tasks", "tasks.json"), "utf8")).tasks[task] ?? {});
 const id = cellId({ task, variant: variantName, harness, model, effort, rep, cold });
 const CELL = join(ROOT, "cells", commit.slice(0, 12), run, id);
 const OUT = join(CELL, "out");
@@ -216,6 +229,7 @@ async function lifecycle() {
   const git = (a) => sh("git", a); // cellEnv's author and committer
   addService(knobs, { work: WORK, home: env.HOME, git, sh, log });
   addChecks(knobs, { work: WORK, git, log }); // 005-127: check groups, before the warm-up
+  if (discovery) stageDiscovery(discovery, { work: WORK, git, log }); // D11, before the warm-up
   // Review exp-minimal-primer-design B2: a config the pinned CLI rejects fails the cell's setup
   // loudly, so the run reports it among its failed cells; never a skip that drops the scenario.
   if (plugin && knobs.checks) assertChecksAccepted(squeal(["status"]).stdout);
@@ -296,6 +310,9 @@ async function lifecycle() {
     appendFileSync(join(WORK, knobs.staleEdit.path), knobs.staleEdit.append);
     log(`stale edit: ${knobs.staleEdit.path}`);
   }
+  // D11: the pinned CLI's own setup report, exactly the task's, and a clean worktree whose
+  // commit is the edit check's comparison point; else the setup fails before any session.
+  const setupState = discovery && confirmSetup(discovery, { squeal, sh, out: OUT, log });
   const setupS = (Date.now() - t0Setup) / 1000;
   if (dry) {
     writeFileSync(
@@ -307,9 +324,10 @@ async function lifecycle() {
   }
 
   // The session: one turn for a task, each of its turns for an atomic scenario.
-  const prompts = scenario?.prompts ?? [
-    `${readFileSync(join(EVALS, "tasks", `${task}.txt`), "utf8").trim()}\n${readFileSync(join(EVALS, "tasks", "_ending.txt"), "utf8")}`,
-  ];
+  const prompts = scenario?.prompts ??
+    discovery?.prompts ?? [
+      `${readFileSync(join(EVALS, "tasks", `${task}.txt`), "utf8").trim()}\n${readFileSync(join(EVALS, "tasks", "_ending.txt"), "utf8")}`,
+    ];
   const {
     exits,
     turnStarts,
@@ -348,6 +366,11 @@ async function lifecycle() {
     load: () => load1().toFixed(1),
   });
   const exit = exits.at(-1);
+  if (discovery)
+    writeFileSync(
+      join(OUT, "worktree.json"),
+      JSON.stringify({ setup: setupState, end: worktreeState(sh, setupState.head) }, null, 2),
+    );
 
   // After: Squeal's view, ground truth, diff against the fixture, store copy, daemons stopped.
   if (plugin) {
@@ -355,12 +378,15 @@ async function lifecycle() {
     writeFileSync(join(OUT, "status-end.txt"), st.stdout + st.stderr);
     writeFileSync(join(OUT, "status-end.json"), squeal(["status", "--json"]).stdout);
   }
-  serviceForTruth(knobs, { work: WORK, home: env.HOME, out: OUT, sh, log });
-  await groundTruth({ cwd: WORK, env, out: OUT, log, graceMs: graceS * 1000 });
+  if (!discovery) {
+    serviceForTruth(knobs, { work: WORK, home: env.HOME, out: OUT, sh, log });
+    await groundTruth({ cwd: WORK, env, out: OUT, log, graceMs: graceS * 1000 });
+  }
   const said = (a) => sh("git", a, { check: false }).stdout;
+  const base = setupState ? setupState.head : head; // D11: against the configured fixture
   writeFileSync(
     join(OUT, "diff.patch"),
-    `${said(["diff", "--stat", head])}\n${said(["status", "--short"])}\n${said(["diff", head])}`,
+    `${said(["diff", "--stat", base])}\n${said(["status", "--short"])}\n${said(["diff", base])}`,
   );
   if (plugin) {
     delete env.SQUEAL_CLI;
@@ -390,6 +416,7 @@ async function lifecycle() {
     setupS: +setupS.toFixed(1),
     wallS: +((T1 - T0) / 1000).toFixed(1),
     exit,
+    ...(discovery && { kind: "discovery" }),
     ...(scenario && {
       kind: "atomic",
       userTurns: prompts.length,
@@ -420,6 +447,7 @@ async function lifecycle() {
   else {
     log(`graded: ${g.stdout.trim().split("\n").at(-1)}`);
     if (scenario) pilot(meta);
+    else if (discovery) discoveryLine();
     else await judge();
   }
 }
@@ -444,6 +472,13 @@ function pilot(meta) {
   writeFileSync(file, JSON.stringify(grade, null, 2));
   const m = Object.entries(grade.atomic.measures).map(([k, v]) => `${k} ${v}`);
   log(`pilot: ${m.join(", ") || "nothing scored"}`);
+}
+
+/** D11: a discovery cell's grade in one line; grade.mjs's line counts what it does not grade. */
+function discoveryLine() {
+  const { discovery: d } = JSON.parse(readFileSync(join(OUT, "grade.json"), "utf8"));
+  const said = ["session", "answer", "diagnosis", "remedy", "noEdits", "success"];
+  log(`discovery: ${said.map((k) => `${k} ${d?.[k]}`).join(", ")}`);
 }
 
 /**

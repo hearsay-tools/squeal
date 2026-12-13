@@ -8,6 +8,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pilotRecord } from "./atomic-measures.mjs";
 import { expectationsOf, parserOf } from "./behaviours.mjs";
+import { discoveryOf } from "./discovery.mjs";
+import { gradeDiscovery } from "./discovery-grade.mjs";
 import { gradeCell, serviceStartsOf } from "./grade.mjs";
 import { cellRecord, stamped } from "./results.mjs";
 import { STARTS_FILE } from "./retry-knobs.mjs";
@@ -49,6 +51,20 @@ export function gradeOut(out) {
     .flatMap(jsonl);
   const timeline =
     meta.harness === "claude" ? claudeTimeline(events) : codexTimeline(events, records, t0);
+  // 006-104: a discovery cell (D11) is graded on its answer, session and worktree alone; it
+  // keeps no claim, truth or transcript.
+  if (meta.kind === "discovery") {
+    const d = discoveryOf(meta.task);
+    const { edits } = gradeCell({ timeline, diff: read("diff.patch") });
+    const worktree = readJson("worktree.json");
+    const at = { meta, events, final: timeline.final, worktree, edits };
+    return {
+      ...meta,
+      effortReported: reportedEffort(meta.harness, records),
+      edits,
+      discovery: d && gradeDiscovery(d, at),
+    };
+  }
   // A cell without truth files (the 005-07 import) has no truth; one with any has to have both.
   const truth = ["truth.json", "truth.vitest.json", "truth.txt"].some((f) =>
     existsSync(join(out, f)),

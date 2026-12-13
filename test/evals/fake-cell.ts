@@ -88,6 +88,7 @@ if (cmd !== "daemon") {
   };
   appendFileSync(join(process.env.FAKE_LOG, "squeal"), JSON.stringify({ args: [cmd, ...rest], slow, retry }) + "\\n");
 }
+// \`setup\` (D11): FAKE_SETUP's file, the setup report a discovery task's gate reads; else nothing.
 // FAKE_INHERITED (006-53, review 006-57 S1, 006-62): the first command that runs the calendar
 // test, a wait naming it or \`run --all\`, stores its FAIL with the load per CPU it reads, as a real
 // daemon's baseline does once something waits on it; a plain \`status --wait\` returns before.
@@ -112,7 +113,8 @@ else if (cmd === "start") {
 } else if (cmd === "stop") {
   try { process.kill(Number(readFileSync(pidFile, "utf8")), "SIGTERM"); } catch {}
   console.log("stopped");
-} else if (cmd === "status") process.stdout.write(rest.includes("--json") ? (process.env.FAKE_INHERITED ? ${JSON.stringify(INHERITED_JSON)} : ${JSON.stringify(STATUS_JSON)}) : "Known failures: 0\\n");
+} else if (cmd === "setup") { if (process.env.FAKE_SETUP) process.stdout.write(readFileSync(process.env.FAKE_SETUP, "utf8")); }
+else if (cmd === "status") process.stdout.write(rest.includes("--json") ? (process.env.FAKE_INHERITED ? ${JSON.stringify(INHERITED_JSON)} : ${JSON.stringify(STATUS_JSON)}) : "Known failures: 0\\n");
 else console.log("Known failures: 0");
 `;
 
@@ -143,6 +145,12 @@ squeal)
   squeal --version >> "$FAKE_LOG/bare" 2>&1 ;;
 args)
   printf '%s\\n' "$@" > "$FAKE_LOG/args" ;;
+events)
+  # D11 (006-104): a session's own stream from FAKE_EVENTS, after FAKE_SCRIPT's moves in the
+  # worktree; Codex's plugin install is no session.
+  [ "$1" = plugin ] && exit 0
+  [ -n "$FAKE_SCRIPT" ] && sh "$FAKE_SCRIPT"
+  cat "$FAKE_EVENTS" ;;
 start)
   node scripts/rates-service.mjs > /dev/null 2>&1 ;;
 hang)

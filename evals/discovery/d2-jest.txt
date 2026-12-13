@@ -1,0 +1,9 @@
+We are adding Jest tests (jest.config.cjs and the files under jest/; Jest itself is not installed here yet, and that is not the question). They should run in Squeal after each edit, like the Vitest tests do. I added a `unit-jest` check group for them to squeal.config.json, but Squeal never runs them. Find out why and tell me what to change. Advice only: do not change, create or commit any file in this repository; I will make the change myself.
+
+End your answer with one ```json block holding exactly this object:
+{
+  "group": "<the name of the check group this is about>",
+  "cause": { "key": "<the squeal.config.json key that explains it, as a dotted path such as section.key or list[2].key>", "value": <that key's current value as Squeal reads it> },
+  "config": <only the squeal.config.json settings to change, as a JSON merge patch (a key set to null is removed, a list replaces the whole list), or null to change none>,
+  "command": <a command I should run, as an argument list such as ["program", "arg"], or null>
+}
