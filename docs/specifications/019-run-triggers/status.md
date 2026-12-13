@@ -53,3 +53,4 @@ Started: 2026-11-02
 - 2026-11-19, row 005-128 (spec 005; coordinator 4d2ecbfc; the human: "Yes, ship all of it"): D6 amended. The start message is short and names no groups; `squeal checks` lists the checks; a check may carry `description` (also D1's keys). Evidence `../005-agent-adoption/research/start-message-experiment.md`.
 - 2026-12-02, row 025-46 (spec 025; coordinator 05f096d2): D3 `priority` amended, wording only: the niceness every test process runs at is `runner.nice` (default 10), 001 D11 Priority; `"low"` keeps `ionice -c 3`.
 - 2026-12-13: 005-164, D6 amended to distinguish rejected check groups from a missing key (the human, task 6168deb7). Rust parity: 032-56.
+- 2026-12-13: 005-174, D6 amended (the human, task 6168deb7). Explain the supported Jest project setting on rejection. Rust policy in the same patch, CLI parity 032-256.
