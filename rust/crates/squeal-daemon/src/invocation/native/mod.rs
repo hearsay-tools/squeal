@@ -7,10 +7,10 @@ use crate::{
     socket::{
         self, Pong, Refusal, Request, Settings,
         native::{self, Operation, Prior, Reply, Route, Stamp},
-        pair::Pair,
+        pair::{Pair, slow},
     },
 };
-use squeal_hooks::{Hook, Reply as H};
+use squeal_hooks::{Action, Event, Hook, Reply as H};
 use std::{
     fs::File,
     io::{self, Read},
@@ -88,6 +88,12 @@ fn timely(by: Instant) -> Result<()> {
     Ok(())
 }
 
+fn nonce() -> Result<String> {
+    let mut bytes = [0; 16];
+    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
+}
+
 impl Client {
     /// Preflight, Leave or RecordWait. A stamp compares a committed observation;
     /// neither it nor eligibility is authority to launch or mutate.
@@ -115,15 +121,23 @@ impl Client {
 
     /// Supply the normalized Prepare (or paired PrepareKept) once. A missing
     /// engine targets a history book on Ready, an inherited pair on Absent.
+    /// Only unguarded Slow on confirmed absence uses the long observer.
     pub fn admit(
-        self,
+        mut self,
         engine: Option<String>,
         prior: Prior,
         hook: Hook,
         cancelled: &AtomicBool,
     ) -> Result<Exchange> {
-        let op = Operation::Admit { engine, prior };
-        let (Reply::Hook { route, reply }, private) = self.start(&op, &hook, cancelled)? else {
+        let mut op = Operation::Admit { engine, prior };
+        let (first, private) = if matches!(self.target, Target::Absent)
+            && matches!(&hook.action, Action::Prepare(p) if matches!(p.event, Event::StopSlow { guarded: false }))
+        {
+            self.observe(&mut op, &hook, cancelled)?
+        } else {
+            self.start(&op, &hook, cancelled)?
+        };
+        let Reply::Hook { route, reply } = first else {
             return Err(Error::Invalid);
         };
         Exchange {
@@ -137,12 +151,47 @@ impl Client {
         .received(cancelled)
     }
 
-    fn start(
-        &self,
-        op: &Operation,
+    fn observe(
+        &mut self,
+        op: &mut Operation,
         hook: &Hook,
         cancelled: &AtomicBool,
     ) -> Result<(Reply, Option<Private>)> {
+        self.check(hook, cancelled)?;
+        let nonce = nonce()?;
+        let first = slow::start(
+            &self.dev,
+            &self.scratch,
+            &self.anchor,
+            &nonce,
+            &self.request(op, hook),
+            self.deadline,
+            cancelled,
+        )?
+        .map_err(Error::Refused)?;
+        match first {
+            slow::First::Private { reply, held } => Ok((
+                Reply::Hook {
+                    route: Route::Private,
+                    reply,
+                },
+                held.map(|(pair, end)| Private { pair, nonce, end }),
+            )),
+            slow::First::Ready {
+                owner,
+                op: admitted,
+                reply,
+            } => {
+                // The observer already admitted this exact call. Bind both
+                // control routing and subsequent reply checks before received.
+                self.target = Target::Ready(owner);
+                *op = admitted;
+                Ok((reply, None))
+            }
+        }
+    }
+
+    fn check(&self, hook: &Hook, cancelled: &AtomicBool) -> Result<Instant> {
         let end = self.deadline.min(Instant::now() + STEP);
         active(cancelled, end)?;
         self.scratch.validate_root(&self.anchor)?;
@@ -150,6 +199,16 @@ impl Client {
         self.settings.check_size()?;
         hook.encode().map_err(|_| Error::Invalid)?;
         active(cancelled, end)?;
+        Ok(end)
+    }
+
+    fn start(
+        &self,
+        op: &Operation,
+        hook: &Hook,
+        cancelled: &AtomicBool,
+    ) -> Result<(Reply, Option<Private>)> {
+        let end = self.check(hook, cancelled)?;
         match &self.target {
             Target::Ready(owner) => {
                 if owner.lifecycle != socket::Lifecycle::Ready {
@@ -158,9 +217,7 @@ impl Client {
                 Ok((self.live(owner, op, hook, end)?, None))
             }
             Target::Absent => {
-                let mut bytes = [0; 16];
-                File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-                let nonce = format!("{:032x}", u128::from_be_bytes(bytes));
+                let nonce = nonce()?;
                 let request = self.request(op, hook);
                 let packet = native::encode_request(&self.scratch, &nonce, &request, end)?;
                 active(cancelled, end)?;

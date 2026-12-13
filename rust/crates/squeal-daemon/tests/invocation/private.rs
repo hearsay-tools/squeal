@@ -9,6 +9,9 @@ use std::{
     },
 };
 
+#[path = "slow.rs"]
+mod slow;
+
 fn read(stream: &mut UnixStream, scratch: &Scratch, nonce: &str) -> Request {
     let mut header = [0; 4];
     stream.read_exact(&mut header).unwrap();
