@@ -4,6 +4,26 @@ use squeal_json::{object, parse};
 
 const SCOPE: &str = "worktree_id=?1 AND check_id IN (SELECT id FROM checks WHERE project=?2 AND test_path=?3 AND kind IN ('test','file'))";
 
+/// Withdraw this root's inventory claims, not its membership or history.
+/// A late result will classify against NULL too. Only inventory replacement
+/// can supply a key again, revalidating matching witnessed states.
+pub(crate) fn invalidate(tx: &Transaction<'_>, worktree: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE test_file_keys SET key=NULL,pending=NULL
+         WHERE worktree_id=? AND (key IS NOT NULL OR pending IS NOT NULL)",
+        [worktree],
+    )?;
+    let (stale, _) = classify(Outcome::Pass, None, None, None);
+    let (unknown, _) = classify(Outcome::Unknown, None, None, None);
+    tx.execute(
+        "UPDATE known_states SET validity=CASE WHEN outcome='unknown' THEN ?3 ELSE ?2 END,
+         pending_phase=NULL WHERE worktree_id=?1
+         AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)",
+        params![worktree, stale, unknown],
+    )?;
+    Ok(())
+}
+
 /// After replacing test_file_keys, before committing that same transaction.
 /// No result lookup: shared rows can have the same timestamp and owner-independent key.
 pub fn reclassify(tx: &Transaction<'_>, worktree: &str, delisted: &[TestFileRef]) -> Result<()> {

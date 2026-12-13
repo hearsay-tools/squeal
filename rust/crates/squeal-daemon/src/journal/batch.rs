@@ -28,9 +28,16 @@ impl Journal {
             Write::Revision(stage) => {
                 let pass = ledger::Revision::capture(&self.cursor, &id, engine.ledger(), stage)
                     .map_err(io::Error::other)?;
-                Job::new(id, Priority::Ledger, move |tx| {
+                // A listing can move without a ledger delta, and a stat or HEAD
+                // update need not advance the revision. Discovery may never finish.
+                let revoke = engine.pending_pass_changed() || !pass.is_noop();
+                Job::new(id.clone(), Priority::Ledger, move |tx| {
+                    let cursor = ledger::apply(tx, &pass)?;
+                    if revoke {
+                        results::invalidate(tx, &id)?;
+                    }
                     Ok(Commit {
-                        cursor: Some(ledger::apply(tx, &pass)?),
+                        cursor: Some(cursor),
                         ..Default::default()
                     })
                 })

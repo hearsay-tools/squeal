@@ -23,6 +23,11 @@ struct Append {
 }
 
 impl Revision {
+    /// A quiet pass can repeat records without changing durable evidence.
+    pub(crate) fn is_noop(&self) -> bool {
+        self.updates.is_empty() && self.append.is_none() && self.base.head() == Some(&self.head)
+    }
+
     /// Resolve on this engine's own path table before crossing the queue.
     pub fn capture(base: &Cursor, worktree: &str, ledger: &Ledger, stage: &Staged) -> Result<Self> {
         if base.id != worktree || base.revision != ledger.number() {
@@ -127,7 +132,7 @@ impl Append {
 pub fn apply(tx: &Transaction<'_>, pass: &Revision) -> Result<Cursor> {
     let base = &pass.base;
     base.check(tx)?;
-    if pass.updates.is_empty() && pass.append.is_none() && base.head() == Some(&pass.head) {
+    if pass.is_noop() {
         // Quiet reconciliation may never publish another inventory.
         return Ok(base.clone());
     }

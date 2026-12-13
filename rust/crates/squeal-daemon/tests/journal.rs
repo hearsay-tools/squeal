@@ -41,3 +41,6 @@ mod peers;
 
 #[path = "journal/faults.rs"]
 mod faults;
+
+#[path = "journal/revision.rs"]
+mod revision;
