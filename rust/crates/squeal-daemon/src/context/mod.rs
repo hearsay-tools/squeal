@@ -1,5 +1,9 @@
 //! Scratch-only header facts. See NOTES.md for acquisition and vote order.
+mod delivery;
+mod edits;
 mod external;
+mod timing;
+pub use delivery::{Delivery, Event, Report};
 mod paths;
 mod proof;
 mod seed;

@@ -81,3 +81,7 @@ pub(super) fn header(
     out.insert("changedPaths", paths);
     Ok(())
 }
+
+pub(super) fn away(reg: &repos::Registration, n: i64) -> bool {
+    reg.gaps.iter().any(|&(a, b)| n as f64 > a && n as f64 <= b)
+}

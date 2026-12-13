@@ -162,3 +162,6 @@ fn exact_resume_seed_survives_owner_and_later_revision_without_current_claims() 
     });
     writers.close().unwrap();
 }
+
+#[path = "context/news.rs"]
+mod news;

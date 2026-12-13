@@ -1,0 +1,217 @@
+use super::timing::Measurement;
+use super::*;
+use crate::consumers::Change;
+use header::{Edits, LateNotes, OwedFile, Own};
+use states::{
+    lanes::LaneReads,
+    model::{Outcome, Phase},
+};
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub(super) struct Notes {
+    pub own: Option<Own>,
+    pub saw: Option<usize>,
+    pub late: LateNotes,
+    pub patches: Vec<Patch>,
+}
+
+fn created(tx: &Transaction<'_>, id: &str, rev: i64) -> Result<Option<f64>> {
+    tx.query_row(
+        "SELECT created_at FROM revisions WHERE worktree_id=? AND number=?",
+        (id, rev),
+        |r| r.get(0),
+    )
+    .optional()
+}
+fn run_all(s: &Snapshot<'_>, id: &str) -> Result<bool> {
+    let p = meta(s, "checkpoint.", id)?;
+    if p["kind"] != "run-all" {
+        return Ok(false);
+    }
+    if p.get("owed").is_some() {
+        return Ok(true);
+    }
+    Ok(
+        states::reads::checkpoint_by_id(s, p["id"].as_str().ok_or(Error::InvalidQuery)?)
+            .map_err(store)?
+            .is_some_and(|(c, _)| c.end.is_none()),
+    )
+}
+
+pub(super) struct Read<'a> {
+    pub tx: &'a Transaction<'a>,
+    pub pin: &'a Pin,
+    pub ext: &'a External,
+    pub status: &'a Status,
+    pub event: Event,
+    pub shown: bool,
+    pub report: &'a Report<'a>,
+    pub command: &'a J,
+}
+impl Read<'_> {
+    pub fn notes(&self, fresh: Option<&Fresh<'_>>) -> Result<Notes> {
+        let (tx, pin, id, h) = (self.tx, self.pin, &self.ext.id, &self.status.header);
+        let rev = self.status.revision;
+        let mut notes = Notes::default();
+        let prior = slot(tx, pin, Slot::Late)?;
+        if self.report.failed && prior.as_i64().is_some() {
+            notes.patches.push(pin.patch(tx, Change::EndLate(rev))?)
+        }
+        let Some(fresh) = fresh else { return Ok(notes) };
+        let slot = slot(tx, pin, Slot::Edits)?;
+        let Some(since) = slot["since"].as_i64().filter(|n| *n < rev) else {
+            return Ok(notes);
+        };
+        let said = slot["said"].as_bool() == Some(true);
+        let s = &Snapshot::borrowed(tx, StoreKind::Main);
+        let reg = repos::registration(s, pin.key().identity())
+            .map_err(store)?
+            .ok_or(Error::InvalidQuery)?;
+        let mut first = None;
+        paths::range(tx, id, since, |n, start, c| {
+            if !start && c["ignored"].as_bool() != Some(true) && !paths::away(&reg, n) {
+                first.get_or_insert(n);
+            }
+            Ok(())
+        })?;
+        let Some(first) = first else { return Ok(notes) };
+        let timing = Measurement::read(tx, id)?;
+        let rekeys = meta(s, "rekeyed.", id)?;
+        // Never interpret absent attribution as a completed edit.
+        if fresh.refined && rekeys.is_null() {
+            return Ok(notes);
+        }
+        let files: HashMap<_, _> = fresh.files.iter().map(|f| (f.file.id(), f)).collect();
+        let keys: HashMap<_, _> = self.status.keys.iter().map(|k| (k.id(), k)).collect();
+        let row = repos::worktree(s, id).map_err(store)?;
+        let lanes = LaneReads::new(s, id, row.as_ref());
+        let mut counted = HashSet::new();
+        let mut spans = false;
+        let mut unknown = 0;
+        let mut due = vec![];
+        if fresh.refined {
+            for (name, entry) in rekeys.as_object().ok_or(Error::InvalidQuery)?.iter() {
+                let Some(name) = name.as_str() else { continue };
+                let Some(k) = keys.get(name).filter(|k| k.key.is_some()) else {
+                    continue;
+                };
+                let Some(last) = entry[1].as_i64().filter(|n| *n >= first) else {
+                    continue;
+                };
+                let open = entry[0].as_i64();
+                if last > rev || open.is_some_and(|n| n > last) {
+                    return Err(Error::InvalidQuery);
+                }
+                if open.is_some() && self.held(s, &lanes, k)? {
+                    continue;
+                }
+                let file = files[name];
+                let missing = self
+                    .status
+                    .states
+                    .file(name)
+                    .is_some_and(|st| st.all.outcome[Outcome::Unknown.index()] > 0);
+                if let Some(from) = open {
+                    due.push((J::from(&file.file.path), from.max(first), file));
+                } else if file.current.is_empty() && !missing {
+                    return Err(Error::InvalidQuery);
+                }
+                unknown += usize::from(missing);
+                counted.insert(name);
+                spans |= last < rev;
+            }
+        }
+        let mut owed = vec![];
+        for (path, from, file) in &due {
+            owed.push(OwedFile {
+                path,
+                from: *from,
+                created_at: created(tx, id, *from)?,
+                timing: timing.bound(tx, file.file)?,
+                overrunning: file.overrunning,
+            });
+        }
+        let edits = Edits {
+            since,
+            refined: fresh.refined,
+            files: counted.len(),
+            unknown,
+            owed: &owed,
+            revision_created_at: created(tx, id, rev)?,
+            timing: timing.timings(),
+        };
+        notes.own = edits.count(spans);
+        let all = notes.own.is_some() && owed.is_empty() && self.shown;
+        if !self.report.failed {
+            let phase = if self.event == Event::Tool {
+                header::Delivery::Tool
+            } else {
+                header::Delivery::Other { shown_all: all }
+            };
+            notes.late = h.late_notes(&prior, phase, &edits, self.ext.at as f64, self.command);
+            if let Some(mark) = &notes.late.mark {
+                notes.patches.push(if mark.is_null() {
+                    pin.read(tx, Slot::Late)?.clear()
+                } else {
+                    pin.patch(tx, Change::Late(rev))?
+                });
+            }
+        }
+        let saw = !said && self.event != Event::Peek && notes.own.is_some();
+        let pending = h.pending
+            || self.status.raw["counts"]["pending"].as_i64().unwrap_or(0) > 0
+            || self.status.raw["testFilesWithoutChecks"]["pending"]
+                .as_i64()
+                .unwrap_or(0)
+                > 0;
+        if saw
+            && (pending
+                || !self
+                    .report
+                    .files
+                    .iter()
+                    .any(|f| counted.contains(f.id().as_str())))
+        {
+            notes.saw = Some(counted.len())
+        }
+        let advance =
+            all && (self.report.failed || prior.as_i64().is_none() || notes.late.mark.is_some());
+        if advance || saw {
+            notes.patches.push(pin.patch(
+                tx,
+                Change::Edits {
+                    since: if advance { rev } else { since },
+                    said: said || saw,
+                },
+            )?)
+        }
+        Ok(notes)
+    }
+
+    fn held(&self, s: &Snapshot<'_>, lanes: &LaneReads<'_, '_>, key: &KeyRow) -> Result<bool> {
+        let policy = &self.ext.policy;
+        if self.status.header.no_tests_at_edit || !policy.checks() {
+            return Ok(false);
+        }
+        let name = policy.group_of(&key.test_file);
+        let Some(group) = policy
+            .groups()
+            .iter()
+            .find(|g| g.name == name && g.index.is_some())
+        else {
+            return Ok(false);
+        };
+        let id = key.id();
+        if group.held_until_asked() {
+            return Ok(key.pending.is_none() || self.status.on_request.contains(&id));
+        }
+        if group.at != "stop" || key.pending == Some(Phase::Running) {
+            return Ok(false);
+        }
+        let requests = lanes.requests().map_err(store)?;
+        Ok(!requests.requested.contains(name)
+            && requests.narrow.get(&id) != key.key.as_ref()
+            && !run_all(s, &self.ext.id)?)
+    }
+}
