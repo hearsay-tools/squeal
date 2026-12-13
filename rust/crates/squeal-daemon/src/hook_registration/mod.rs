@@ -58,7 +58,15 @@ pub fn handle(
         deadline,
     )?
     .ok_or(Refusal::Failed)?;
-    Ok(LifecycleReply::Opened(opened.consumer.generation().clone()))
+    let generation = opened.consumer.generation().clone();
+    if !opened.kept {
+        Ok(LifecycleReply::Opened(generation))
+    } else if hook.allows_kept() {
+        Ok(LifecycleReply::Kept(generation))
+    } else {
+        // InTurn saw a missing consumer before Open. It cannot adopt the winner.
+        Err(Refusal::Conflict)
+    }
 }
 
 /// For a later eligible repeat pass the exact unpaid pin. For Stop output

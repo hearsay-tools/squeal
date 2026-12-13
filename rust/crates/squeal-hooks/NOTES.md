@@ -109,7 +109,11 @@ Events (first element is the string tag; flags are booleans):
 | opencode | `[register]`, `[prompt,true]`, `[after,tool,primer]` (request primer), `[stop,false,false]`. |
 | Both shims | `[endTurn,continued]` (false on Pi), `[wait,timeoutMs]`, `[ping]`. |
 
-Replies are `{"hook":[1,tag,...]}`. Lifecycle: `opened,g` or `ended,count`.
+Replies are `{"hook":[1,tag,...]}`. Lifecycle: `opened,g`, `kept,g` or
+`ended,count`. Only an existing main compact/reload start (Pi: reload)
+can return `kept` (032-137). A new registration for the very same source
+returns `opened`. Neither says whether a prior header was delivered. A
+raced in-turn open conflicts rather than returning the winner's generation.
 Both routes: `miss` (no answer, **not** silent Stop). Engine: `pending,w,retryMs`,
 `cancelled,w`, `verdict,r,accepted` or `answer,g|null,r|null,answer`. A
 non-null report ID requires a generation. Null report means no vote needed.

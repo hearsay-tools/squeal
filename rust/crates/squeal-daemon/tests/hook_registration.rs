@@ -130,6 +130,8 @@ fn end_needs_no_engine_or_settings_but_open_does() {
     writers.close().unwrap();
 }
 
+#[path = "hook_registration/kept.rs"]
+mod kept;
 #[path = "hook_registration/linked.rs"]
 mod linked;
 #[path = "hook_registration/offline.rs"]

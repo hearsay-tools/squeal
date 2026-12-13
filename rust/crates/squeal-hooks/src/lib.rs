@@ -159,6 +159,8 @@ pub enum Origin {
 pub enum LifecycleReply {
     Miss,
     Opened(Generation),
+    /// A main compact/reload preserved this generation, regardless of header debt.
+    Kept(Generation),
     /// Number of end targets processed, not proof of removal. One target per call.
     Ended(u32),
 }

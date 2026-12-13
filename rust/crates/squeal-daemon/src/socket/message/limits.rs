@@ -228,3 +228,57 @@ fn renewal_matches_only_the_original_unhanded_shim_prepare_and_event() {
         assert!(!check(Pi, action, run.clone()));
     }
 }
+
+#[test]
+fn kept_requires_a_main_compact_or_reload_open() {
+    use squeal_hooks::{Generation, LifecycleReply};
+    let kept = LifecycleReply::Kept(Generation(format!("g{}", "ab".repeat(16))))
+        .encode()
+        .unwrap();
+    for (h, agent, action, valid) in [
+        (
+            "claude-code",
+            "main",
+            array!["open", Value::Null, array!["start", "compact"]],
+            true,
+        ),
+        (
+            "pi",
+            "main",
+            array!["open", Value::Null, array!["start", "reload"]],
+            true,
+        ),
+        (
+            "codex",
+            "child",
+            array!["open", Value::Null, array!["start", "compact"]],
+            false,
+        ),
+        (
+            "pi",
+            "main",
+            array!["open", Value::Null, array!["start", "resume"]],
+            false,
+        ),
+        (
+            "opencode",
+            "main",
+            array!["open", Value::Null, array!["register"]],
+            false,
+        ),
+        (
+            "codex",
+            "main",
+            array!["open", Value::Null, array!["inTurn", false]],
+            false,
+        ),
+        ("pi", "main", array!["endSession", Value::Null], false),
+    ] {
+        let hook = Hook::decode_lifecycle(&array![1, h, "s", agent, action]).unwrap();
+        let expected = Expected::for_request(&Request::HookLifecycle {
+            root: "/root".into(),
+            hook,
+        });
+        assert_eq!(expected.validate(&kept).is_ok(), valid);
+    }
+}

@@ -44,6 +44,10 @@ here is evidence that tests are current.
 
 ## Delivery (110 and later drivers)
 
+- `handle` returns `Opened(g)` for a new registration, `Kept(g)` only for a
+  committed main compact/reload keep, and `Conflict` for a raced in-turn
+  keep. The lower-level `open` still returns the exact `Opened` struct.
+  Never adopt a kept in-turn pin. Keep is not header acceptance or debt.
 - Use the exact returned generation for the paired prepare. Read
   `context::owed(tx, pin)?` and `lifecycle::lines(tx, pin, command)?` in
   the same main snapshot. A missing record on debt is not silence. A

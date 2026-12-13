@@ -260,8 +260,8 @@ Tag `0x0b` is `Request::HookOpen { settings, hook }`. Params are Register's
 `[root,home,git,node,bundle,env]` followed by the unchanged lifecycle payload
 instead of `replace`. Only Claude Code, Codex or Antigravity `Open`. One root,
 validated by scratch. Both the live change lane and guarded socketpair apply
-the same schema and 256 KiB combined frame limit. Replies are `Opened` or
-`Miss`, or a refusal. Settings are not trusted evidence of engine identity,
+the same schema and 256 KiB combined frame limit. Replies are `Opened`, `Kept` (main
+compact/reload only), `Miss`, or a refusal. Settings are not trusted evidence of engine identity,
 validation, or freshness. Row 109 owns live dispatch. Until then the service
 returns `Unavailable`. Keep tag 10 for ordinary lifecycle calls including
 all ends and shim opens. No settings in inner hooks or shim requests.

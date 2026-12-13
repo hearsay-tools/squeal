@@ -136,7 +136,7 @@ fn pre_engine_start_compact_sweep_and_end_including_a_retired_linked_root() {
     let lock = key(&other, "child");
     drop(waiter_lock::acquire(&d.scratch, &lock).unwrap().unwrap());
     let v = plain(&r, start("main", "compact")).unwrap();
-    assert!(LifecycleReply::decode(&v).unwrap() == LifecycleReply::Opened(first.clone()));
+    assert!(LifecycleReply::decode(&v).unwrap() == LifecycleReply::Kept(first.clone()));
     assert!(lookup(&d, &other, "child").unwrap().generation() == &child);
     let resumed = open(&d, &r, start("main", "resume"));
     assert!(resumed != first && lookup(&d, &other, "child").is_none());
@@ -267,7 +267,17 @@ fn crash_after_lost_open_preserves_the_debt_not_the_server_pin() {
         },
     };
     assert!(socket::call(&next.scratch, &pin, &stale, by()).is_err());
-    assert!(open(&next, &r, start("main", "compact")) == *old.generation());
+    let value = call(
+        &next,
+        Request::HookOpen {
+            settings: settings(&r),
+            hook: start("main", "compact"),
+        },
+    )
+    .unwrap();
+    assert!(
+        LifecycleReply::decode(&value).unwrap() == LifecycleReply::Kept(old.generation().clone())
+    );
     writer::snapshot(&next.scratch, StoreKind::Main, |tx| {
         assert!(!context::owed(tx, &old)?.unwrap().primer);
         Ok(())

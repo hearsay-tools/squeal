@@ -160,7 +160,21 @@ impl Hook {
         })
     }
 }
+fn keep_source(harness: Harness, source: &Option<JsString>) -> bool {
+    matches!(
+        (harness, source.as_ref().and_then(JsString::as_str)),
+        (ClaudeCode | Codex, Some("compact" | "reload")) | (Pi, Some("reload"))
+    )
+}
+
 impl Hook<Lifecycle> {
+    /// Eligibility only. The lifecycle owner supplies the actual disposition.
+    pub fn allows_kept(&self) -> bool {
+        self.agent == "main"
+            && matches!(&self.action,
+            Lifecycle::Open { origin: Origin::Start { source }, .. } if keep_source(self.harness, source))
+    }
+
     pub fn encode(&self) -> Result<Value> {
         let v = self.payload(match &self.action {
             Lifecycle::Open { process, origin } => array![

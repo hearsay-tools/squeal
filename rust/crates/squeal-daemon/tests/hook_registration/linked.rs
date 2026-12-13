@@ -92,7 +92,7 @@ fn one_session_two_roots_keep_distinct_presence_policy_and_owed_primers_until_en
     assert!(second.generation() != &g);
     fs::write(main.root.join("squeal.config.json"), disabled).unwrap();
     let compact = register(&main.root, &start("compact")).unwrap();
-    assert!(matches!(compact, LifecycleReply::Opened(kept) if kept == g));
+    assert!(matches!(compact, LifecycleReply::Kept(kept) if kept == g));
     writer::snapshot(&s, StoreKind::Main, |tx| {
         let a = context::owed(tx, &first)?.unwrap();
         let b = context::owed(tx, &second)?.unwrap();

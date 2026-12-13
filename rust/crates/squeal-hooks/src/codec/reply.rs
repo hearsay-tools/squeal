@@ -16,6 +16,7 @@ impl LifecycleReply {
         Ok(match envelope(v)? {
             ("miss", []) => Self::Miss,
             ("opened", [pin]) => Self::Opened(generation(pin)?),
+            ("kept", [pin]) => Self::Kept(generation(pin)?),
             ("ended", [Value::Int(n @ 0..=1)]) => Self::Ended(*n as u32),
             _ => return Err(Invalid),
         })
@@ -24,6 +25,7 @@ impl LifecycleReply {
         let payload = match self {
             Self::Miss => array![VERSION, "miss"],
             Self::Opened(g) => array![VERSION, "opened", &g.0],
+            Self::Kept(g) => array![VERSION, "kept", &g.0],
             Self::Ended(count) => array![VERSION, "ended", i64::from(*count)],
         };
         let v = object! {"hook" => payload};

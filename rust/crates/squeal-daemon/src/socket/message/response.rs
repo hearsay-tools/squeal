@@ -94,7 +94,9 @@ pub(in crate::socket) enum Expected {
     },
     Poll(WaitId, Harness),
     Control(Action),
-    Open,
+    Open {
+        allows_kept: bool,
+    },
     End,
 }
 
@@ -111,11 +113,14 @@ impl Expected {
                 Action::Poll(id) => Self::Poll(id.clone(), hook.harness),
                 action => Self::Control(action.clone()),
             },
-            Request::HookOpen { .. } => Self::Open,
-            Request::HookLifecycle { hook, .. } => match hook.action {
-                Lifecycle::Open { .. } => Self::Open,
-                _ => Self::End,
-            },
+            Request::HookOpen { hook, .. } | Request::HookLifecycle { hook, .. } => {
+                match hook.action {
+                    Lifecycle::Open { .. } => Self::Open {
+                        allows_kept: hook.allows_kept(),
+                    },
+                    _ => Self::End,
+                }
+            }
             _ => Self::Service,
         }
     }
@@ -145,9 +150,10 @@ impl Expected {
     pub fn validate(&self, value: &Value) -> Result<(), Refusal> {
         let valid = match self {
             Self::Service => true,
-            Self::Open | Self::End => match LifecycleReply::decode(value)? {
+            Self::Open { .. } | Self::End => match LifecycleReply::decode(value)? {
                 LifecycleReply::Miss => true,
-                LifecycleReply::Opened(_) => matches!(self, Self::Open),
+                LifecycleReply::Opened(_) => matches!(self, Self::Open { .. }),
+                LifecycleReply::Kept(_) => matches!(self, Self::Open { allows_kept: true }),
                 LifecycleReply::Ended(_) => matches!(self, Self::End),
             },
             _ => match HookReply::decode(value)? {
