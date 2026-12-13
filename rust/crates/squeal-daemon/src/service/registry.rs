@@ -57,7 +57,7 @@ pub(super) struct Registry {
     pub changing: bool,
     pub failed: bool,
     failures: i64,
-    cleanup_failures: i64,
+    pub cleanup_failures: i64,
 }
 
 pub(super) fn check(end: Instant) -> Result<(), Refusal> {

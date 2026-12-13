@@ -1,6 +1,8 @@
 use super::*;
 use crate::{receipts, writer};
-use squeal_hooks::{Harness, Hook, Lifecycle, LifecycleReply, Origin};
+use squeal_hooks::{
+    Action, Event, Generation, Harness, Hook, Lifecycle, LifecycleReply, Origin, Prepare,
+};
 
 fn open(s: &Service, settings: &Settings) -> squeal_hooks::Generation {
     let hook = Hook {
@@ -43,14 +45,7 @@ fn accepted_side_ticket_survives_reply_loss_and_blocks_replacement() {
         .unwrap()
         .unwrap();
     let book = &engine.book;
-    let pin = book
-        .enroll(Hook {
-            harness: Harness::ClaudeCode,
-            session: "s".into(),
-            agent: "main".into(),
-            action: g,
-        })
-        .unwrap();
+    let (_, pin) = restored(s, &engine, g);
     let lease = book.reserve(&pin, end()).unwrap();
     let (release, rx) = mpsc::sync_channel(1);
     let (enter, entered) = mpsc::sync_channel(1);
@@ -86,4 +81,81 @@ fn accepted_side_ticket_survives_reply_loss_and_blocks_replacement() {
         Ok(())
     })
     .unwrap();
+}
+
+#[test]
+fn expiry_requires_free_waiter_evidence_unless_past_hard_limit() {
+    use crate::waiter_lock::{self, State};
+    let f = Fixture::new();
+    let s = &f.service;
+    f.register();
+    let g = open(s, &f.settings);
+    let engine = s
+        .registry
+        .lock()
+        .unwrap()
+        .engine(&f.settings.root, end())
+        .unwrap()
+        .unwrap();
+    let (key, p) = restored(s, &engine, g);
+    let at = hooks::now().unwrap() + 601_000;
+    s.expire_consumers(at, end()).unwrap();
+    assert!(engine.book.current(&p).is_ok());
+    let lock = waiter_lock::acquire(&s.scratch, &key).unwrap().unwrap();
+    s.expire_consumers(at, end()).unwrap();
+    assert!(engine.book.current(&p).is_ok());
+    drop(lock);
+    s.expire_consumers(at, end()).unwrap();
+    assert_eq!(waiter_lock::state(&s.scratch, &key).unwrap(), State::Absent);
+    assert_eq!(engine.book.current(&p), Err(receipts::Error::Stale));
+    writer::snapshot(&s.scratch, StoreKind::Main, |tx| {
+        assert!(key.resolve(tx)?.is_none());
+        Ok(())
+    })
+    .unwrap();
+    let g = open(s, &f.settings);
+    let (_, p) = restored(s, &engine, g);
+    s.expire_consumers(at + 43_200_000, end()).unwrap();
+    assert_eq!(engine.book.current(&p), Err(receipts::Error::Stale));
+}
+
+fn prepare(agent: &str, generation: Option<Generation>) -> Hook {
+    Hook {
+        harness: Harness::ClaudeCode,
+        session: "s".into(),
+        agent: agent.into(),
+        action: Action::Prepare(Box::new(Prepare {
+            generation,
+            started_ms: 1,
+            process: None,
+            command: "sq".into(),
+            skill: None,
+            event: Event::Prompt { interactive: true },
+        })),
+    }
+}
+fn restored(
+    s: &Service,
+    e: &hooks::Engine,
+    g: Generation,
+) -> (crate::consumers::Key, receipts::Pin) {
+    let mut pins = None;
+    s.event(
+        &e.settings.root,
+        e.handle.incarnation(),
+        &prepare("main", Some(g.clone())),
+        end(),
+        |ctx, _| {
+            let (c, p) = ctx.pins.as_ref().unwrap();
+            assert!(c.generation() == &g);
+            assert!(ctx.settings == &e.settings);
+            assert_eq!(ctx.env.root(), e.settings.root);
+            assert_eq!(ctx.env.temp(), e.handle.temp());
+            ctx.presence()?;
+            pins = Some((c.key().clone(), p.clone()));
+            Ok(squeal_hooks::Reply::Miss)
+        },
+    )
+    .unwrap();
+    pins.unwrap()
 }

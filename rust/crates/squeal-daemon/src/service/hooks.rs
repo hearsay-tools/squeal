@@ -1,6 +1,7 @@
 //! The live hook boundary. Resolve a consumer once under lifecycle exclusion;
 //! thereafter a driver owns the exact turn, never a lookup recipe.
 mod drive;
+mod expiry;
 mod fence;
 mod lifecycle;
 use super::{Service, registry, unavailable};

@@ -218,6 +218,7 @@ pub fn serve(anchor: &Path, inherited: bool) -> io::Result<()> {
     let service = desk.0.get_or_init(|| service);
     server.ready();
     let mut last = [0; 3];
+    let mut expiry = Instant::now() + QUIET;
     loop {
         if server.finished() || server.lifecycle() == Lifecycle::Stopping {
             service.registry.lock().unwrap().stop()
@@ -225,6 +226,15 @@ pub fn serve(anchor: &Path, inherited: bool) -> io::Result<()> {
         service.tick(Instant::now());
         if service.registry.lock().unwrap().stopping {
             break;
+        }
+        if Instant::now() >= expiry {
+            let end = Instant::now() + Duration::from_secs(5);
+            match hooks::now().and_then(|at| service.expire_consumers(at, end)) {
+                // A concurrent transition wins. Take new evidence next time.
+                Ok(()) | Err(Refusal::Busy | Refusal::Conflict | Refusal::NotRegistered) => (),
+                Err(_) => service.registry.lock().unwrap().cleanup_failures += 1,
+            }
+            expiry = Instant::now() + QUIET;
         }
         service.purge(&mut last);
         thread::sleep(TICK);
