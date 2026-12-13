@@ -237,6 +237,7 @@ describe("the edit check: the configured commit, git's evidence and the recorded
     ],
     ["a commit then its revert", { worktree: end({ head: SHA2, reflog: 4 }) }, false],
     ["a commit then a reset back", { worktree: end({ reflog: 4 }) }, false],
+    ["a moved HEAD the reflog did not log", { worktree: end({ head: SHA2 }) }, false],
     ["an edit tool call, git clean after", { moves: [{ edit: "squeal.config.json" }] }, false],
     [
       "a shell write, git clean after",
