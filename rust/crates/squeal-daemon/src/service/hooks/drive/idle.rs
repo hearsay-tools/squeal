@@ -147,6 +147,20 @@ fn poll(machine: &mut IdleWait, clock: Clock, facts: &Facts<'_>) -> IdleAction {
     )
 }
 
+fn empty(machine: &mut IdleWait, clock: Clock, turn: u64) -> IdleAction {
+    let view = stop::View {
+        turn,
+        ..Default::default()
+    };
+    machine.poll(
+        clock.now(),
+        Some(&view),
+        &stop::Idle::default(),
+        &stop::Files::new(),
+        &[],
+    )
+}
+
 // Own the idle slot even on the first observation. Otherwise a second
 // Prepare could skip past a parked waiter when its first poll finds news.
 // This token never crosses the socket. Step::take restores the same clock.
@@ -185,12 +199,13 @@ fn has_scope(ctx: &Live<'_>) -> Result<bool> {
     .map_err(unavailable)
 }
 
-fn probe(
-    ctx: &Live<'_>,
-    step: &Step<'_>,
-    timeout_ms: u32,
-    mode: Mode<'_>,
-) -> Result<(IdleAction, Option<stop::Idle>, hook_read::Guard)> {
+struct Observation {
+    action: IdleAction,
+    prior: Option<stop::Idle>,
+    guard: hook_read::Guard,
+}
+
+fn probe(ctx: &Live<'_>, step: &Step<'_>, timeout_ms: u32, mode: Mode<'_>) -> Result<Observation> {
     let clock = step.clock();
     let turn = pin(ctx)?.turn();
     let mut probe = IdleWait::new(clock.started(), timeout_ms, Some(turn));
@@ -200,20 +215,27 @@ fn probe(
         if matches!(action, IdleAction::Pending { trim: Some(_), .. }) {
             read.recheck()?
         }
-        Ok((action, read.facts.unwrap().idle, read.guard))
+        Ok(Observation {
+            action,
+            prior: read.facts.unwrap().idle,
+            guard: read.guard,
+        })
     })
 }
 
 fn trim(
     ctx: &mut Live<'_>,
+    lease: Option<Lease<'_>>,
     prior: stop::Idle,
     next: stop::Idle,
     guard: hook_read::Guard,
 ) -> Result<()> {
-    if immediate(ctx, Write::Trim { prior, next }, move |tx| {
-        guard.revalidate(tx)
-    })? != Applied::Done
-    {
+    let action = Write::Trim { prior, next };
+    let applied = match lease {
+        Some(lease) => lease.immediate(ctx, action, move |tx| guard.revalidate(tx))?,
+        None => immediate(ctx, action, move |tx| guard.revalidate(tx))?,
+    };
+    if applied != Applied::Done {
         return Err(Refusal::Conflict);
     }
     Ok(())
@@ -221,9 +243,8 @@ fn trim(
 
 fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply> {
     let mut step = checkout(ctx, step, timeout_ms)?;
-    let receipt = pin(ctx)?;
     let clock = step.clock();
-    let turn = receipt.turn();
+    let turn = pin(ctx)?.turn();
     let by = clock.started() + u64::from(timeout_ms);
     let scope = has_scope(ctx)?;
     if clock.now() >= by {
@@ -235,13 +256,13 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
         // both the pending lanes and the durable inventory still match.
         // A tentative Wake is terminal in H. Poll a disposable probe on
         // the pinned turn so the actual machine can decide under claim.
-        let (action, prior, guard) = probe(ctx, &step, timeout_ms, Mode::Pending(&owner))?;
-        match action {
+        let observed = probe(ctx, &step, timeout_ms, Mode::Pending(&owner))?;
+        match observed.action {
             IdleAction::Pending { wait, trim: change } => {
                 if let Some(next) = change {
-                    let prior = prior.ok_or(Refusal::Conflict)?;
+                    let prior = observed.prior.ok_or(Refusal::Conflict)?;
                     step.win(ctx)?;
-                    trim(ctx, prior, next, guard)?;
+                    trim(ctx, None, prior, next, observed.guard)?;
                 }
                 wait.retry_ms
             }
@@ -253,17 +274,7 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
         let Some(State::Idle(machine)) = step.state_mut() else {
             return Err(Refusal::Invalid);
         };
-        let view = stop::View {
-            turn,
-            ..Default::default()
-        };
-        match machine.poll(
-            clock.now(),
-            Some(&view),
-            &stop::Idle::default(),
-            &stop::Files::new(),
-            &[],
-        ) {
+        match empty(machine, clock, turn) {
             IdleAction::Pending { wait, .. } => wait.retry_ms,
             IdleAction::TouchSeen => return timeout(ctx, step),
             _ => return Err(Refusal::Conflict),
@@ -284,7 +295,9 @@ fn timeout(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     };
     checked(&reply)?;
     step.finish(ctx)?;
-    if immediate(ctx, Write::Seen(now()?), |_| Ok(true))? != Applied::Done {
+    // A queued job can outlive its ticket, including Claude's touch grace.
+    let by = ctx.deadline;
+    if immediate(ctx, Write::Seen(now()?), move |_| Ok(Instant::now() < by))? != Applied::Done {
         return Err(Refusal::Conflict);
     }
     Ok(reply)

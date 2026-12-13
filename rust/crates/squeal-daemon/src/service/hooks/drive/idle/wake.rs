@@ -13,9 +13,9 @@ pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -
     } else {
         Mode::Fresh(owner)
     };
-    let (outcome, delta) = read(ctx, &prepare, step_handed, clock, machine, mode)?;
-    match outcome {
-        IdleAction::Wake(_) => wake(ctx, lease, step.harness(), delta.prepared),
+    let (outcome, prepared) = read(ctx, &prepare, step_handed, clock, machine, mode)?;
+    match outcome.action {
+        IdleAction::Wake(_) => wake(ctx, lease, step.harness(), prepared),
         IdleAction::Pending { wait, .. } => {
             // Wake disappeared under reservation. Recheck trim with pending
             // lanes on the next step, not with the delivery's history view.
@@ -37,7 +37,7 @@ pub(super) fn read(
     clock: Clock,
     machine: &mut IdleWait,
     mode: Mode<'_>,
-) -> Result<(IdleAction, delivery::Delta)> {
+) -> Result<(Observation, delivery::Prepared)> {
     let news = News {
         event: context::Event::Idle,
         edited: false,
@@ -55,7 +55,12 @@ pub(super) fn read(
         if !delta.missing.is_empty() || delta.forget_rest {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        Ok((poll(machine, clock, &facts), delta))
+        let observation = Observation {
+            action: poll(machine, clock, &facts),
+            prior: facts.idle,
+            guard: read.guard,
+        };
+        Ok((observation, delta.prepared))
     })
 }
 

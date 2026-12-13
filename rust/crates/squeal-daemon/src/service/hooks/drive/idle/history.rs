@@ -41,13 +41,7 @@ impl Live<'_> {
         let news_by = news_by.min(clock.by(clock.started() + u64::from(timeout_ms)));
         self.deadline = self.deadline.min(news_by + Duration::from_secs(2));
         self.recheck()?;
-        let win = || {
-            if win() {
-                Ok(())
-            } else {
-                Err(Refusal::Conflict)
-            }
-        };
+        let win = || win().then_some(()).ok_or(Refusal::Conflict);
         if Instant::now() >= news_by {
             win()?;
             return timeout(self, step).map(Break);
@@ -55,41 +49,49 @@ impl Live<'_> {
         self.deadline = self.deadline.min(news_by);
         let delay = |ctx: &Live<'_>, ms: u32| {
             ctx.recheck()?;
-            Ok(Continue(
-                Duration::from_millis(ms.into())
-                    .min(news_by.saturating_duration_since(Instant::now())),
-            ))
+            let remaining = news_by
+                .checked_duration_since(Instant::now())
+                .ok_or(Refusal::Unavailable)?;
+            Ok(Continue(Duration::from_millis(ms.into()).min(remaining)))
         };
+        let mut machine = IdleWait::new(clock.started(), timeout_ms, Some(turn));
         if !has_scope(self)? {
-            return delay(self, 250);
+            let IdleAction::Pending { wait, .. } = empty(&mut machine, clock, turn) else {
+                return Err(Refusal::Conflict);
+            };
+            return delay(self, wait.retry_ms);
         }
         let mode = Mode::History(self.env);
-        let (action, prior, guard) = probe(self, &step, timeout_ms, mode)?;
-        match action {
-            IdleAction::Pending { wait, trim: change } => {
-                if let Some(next) = change {
-                    win()?;
-                    trim(self, prior.ok_or(Refusal::Conflict)?, next, guard)?;
-                }
-                delay(self, wait.retry_ms)
+        let mut observed = probe(self, &step, timeout_ms, mode)?;
+        let mut lease = None;
+        if matches!(observed.action, IdleAction::Wake(_)) {
+            win()?;
+            let claim = step.claim(self)?;
+            let (confirmed, prepared) =
+                wake::read(self, prepare, false, clock, &mut machine, mode)?;
+            if matches!(confirmed.action, IdleAction::Wake(_)) {
+                return wake::wake(self, claim, hook.harness, prepared).map(Break);
             }
-            IdleAction::Wake(_) => {
-                win()?;
-                let lease = step.claim(self)?;
-                let mut machine = IdleWait::new(clock.started(), timeout_ms, Some(turn));
-                let (action, delta) = wake::read(self, prepare, false, clock, &mut machine, mode)?;
-                match action {
-                    IdleAction::Wake(_) => {
-                        wake::wake(self, lease, hook.harness, delta.prepared).map(Break)
-                    }
-                    IdleAction::Pending { wait, .. } => {
-                        lease.abandon();
-                        delay(self, wait.retry_ms)
-                    }
-                    _ => Err(Refusal::Conflict),
-                }
-            }
-            _ => Err(Refusal::Conflict),
+            // Unlike a busy live engine, this owner has no pending lanes to
+            // consult later. Commit a witnessed rekey now, even if K returns
+            // before the next observation. Never trim from the earlier probe.
+            observed = confirmed;
+            lease = Some(claim);
+        } else if matches!(observed.action, IdleAction::Pending { trim: Some(_), .. }) {
+            win()?;
         }
+        let IdleAction::Pending { wait, trim: change } = observed.action else {
+            return Err(Refusal::Conflict);
+        };
+        if let Some(next) = change {
+            trim(
+                self,
+                lease,
+                observed.prior.ok_or(Refusal::Conflict)?,
+                next,
+                observed.guard,
+            )?;
+        }
+        delay(self, wait.retry_ms)
     }
 }

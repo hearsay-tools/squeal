@@ -63,7 +63,7 @@ impl Live {
     }
 }
 impl Session<'_> {
-    fn idle(&self) -> Option<Idle> {
+    pub(super) fn idle(&self) -> Option<Idle> {
         self.read(|tx, pin| {
             Ok(pin
                 .turn(tx)?
