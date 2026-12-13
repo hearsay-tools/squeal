@@ -162,6 +162,20 @@ pub(super) fn verify(
                 if s.seen.fingerprint != saved.fingerprint {
                     return Err(Error::InvalidQuery);
                 }
+                // results::load already verified the run and its complete ordered
+                // local state digest. Validity is derived and not in that digest.
+                if let Some(claim) = read.stored.get_mut(i)
+                    && claim.is_none()
+                    && k.run.worktree == wt
+                    && k.states.len() == f.states.len()
+                    && f.states.contains_key(&Check::File)
+                    && saved.outcome != Outcome::Unknown
+                    && outcome(saved.outcome) == s.seen.outcome
+                    && k.key.as_ref().is_some_and(|key| !key.is_empty())
+                    && k.key == f.key
+                {
+                    *claim = Some(super::RecordedClass::Matched);
+                }
                 s.summary.clone_from(&saved.summary);
                 if let (Some(loc), Some(p)) = (&mut s.evidence.location, &saved.location) {
                     loc.path.clone_from(&p.path);

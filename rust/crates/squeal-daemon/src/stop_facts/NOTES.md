@@ -66,10 +66,40 @@ from a packet, an inventory count, a new handle or a younger consumer.
    `Authority::immediate` or `immediate_reserved` as
    `move |tx| guard.revalidate(tx, &ext)`. This checks the durable test guard,
    slots, registration, daemon, scan bounds, holds, refinement and checkpoint.
-   It does not fence prompts with identical slot bytes. The authority must
-   fence the receipt turn through submission. False/error refuses the action.
+   Only recorded Stop also pins the durable prompt stamp against identical
+   slot bytes. Always fence the receipt turn through submission. False/error refuses the action.
    **Never** repeat the state guard at a held vote. Keep exact shown patches.
    No reservations, registry locks or transactions across polls or Git.
+
+## Explicit recorded Stop (032-143)
+
+- Before reading holds or sides for an eligible registered main StopSlow,
+  use `policy.begin_slow(harness, started, turn)?`. On `Some(slow)` record
+  the wait first. This only uses the resolved policy, not a decision read.
+- Use [122](../hook_read/NOTES.md) `Mode::RecordedStop` for the decision.
+  One test read retains each stored validity before queue substitution or
+  demotion. A match requires an actual nonempty inventory key and the same
+  key, local run, complete file and non-unknown outcome from the verified
+  scratch result witness. A claimed match without proof (including setup)
+  refuses this decision, not a guessed open file or pass. No second query.
+- `facts.fresh` stays false. Feed `facts.fast` to `Fast::poll` as policy
+  inputs only: `current_failure` means a recorded match, `full_at_revision`
+  means a qualifying completion at R without install wait. `view` uses raw
+  daemon presence before told grace. A required file needs all checks to
+  match; one matched failure still counts in a mixed file. A retry at the
+  same key stays owed at idle without reopening the file. Use the original
+  side, Git, immediate guard and held vote rules above on every new poll.
+- `facts.recorded: Some(Recorded)` selects **recorded**, not live, speech
+  even for `CurrentFailures`. `checks` excludes setup, `file_checks` is its
+  file-level subset, `files` follows header classes (including queued
+  retries). `failures` carries identity, observation revision, state index
+  and `RecordedClass` for each failure. `step.untold` and `untold_indices()`
+  identify only selected required failures, not all matches. Do not equate
+  observation and Stop revisions. Text, routing and timing are separate.
+- TS can report current files while down. An unwatched edit leaves the same
+  ledger, so private Stop uses its decisions without asserting present state.
+  `tests/recorded_stop*` compares History, recorded policy and demoted status,
+  including missing proof, same-revision races and lost output. No D15 waiver.
 
 ## Limits and differences
 
@@ -84,7 +114,7 @@ from a packet, an inventory count, a new handle or a younger consumer.
   actual stalled child with private umask. Neither path proves ignored edits
   while unwatched or an atomic filesystem snapshot. Scratch trust and
   non-stalling filesystem assumptions still apply.
-- TS can use stored current rows. Rust requires the paired engine proof,
+- TS can use stored current rows. Rust live claims need paired engine proof,
   including current keys and outcomes. The real-owner test reads the same
   failure as historical under inspection, current only on fresh proof. A
   normalized prior stays told, a changed prior holds and a same-revision key

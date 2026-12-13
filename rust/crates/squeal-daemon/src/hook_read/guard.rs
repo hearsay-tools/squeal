@@ -104,7 +104,9 @@ impl Step<'_> {
                     return Err(io::Error::other("inspection changed"));
                 }
             }
-            Mode::History(_) => hook_view::check_policy(root, g.external.policy())?,
+            Mode::History(_) | Mode::RecordedStop(_) => {
+                hook_view::check_policy(root, g.external.policy())?
+            }
         }
         if !writer::snapshot(self.scratch, StoreKind::Main, |tx| g.revalidate(tx))? {
             return Err(io::Error::other("main evidence changed"));

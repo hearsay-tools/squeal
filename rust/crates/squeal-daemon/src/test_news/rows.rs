@@ -1,4 +1,4 @@
-use super::{Budget, Read, budget::CHECKS, evidence, identity};
+use super::{Budget, Read, RecordedClass, budget::CHECKS, evidence, identity};
 use crate::consumers::{Pin, View};
 use rusqlite::{Error, Result, Row, Transaction, params};
 use squeal_hooks::news::{
@@ -226,6 +226,15 @@ pub(super) fn collect(
                 .is_none_or(|e| e.outcome == squeal_engine::outcomes::Outcome::Unknown)
         {
             state.history = history(tx, w, id, b)?;
+        }
+        if !read.fresh {
+            // Presentation may substitute Pending below, then demote to history.
+            read.stored.push(match validity {
+                Validity::Current => None,
+                Validity::Pending => Some(RecordedClass::Pending),
+                Validity::Stale => Some(RecordedClass::Stale),
+                Validity::Unknown => Some(RecordedClass::Unknown),
+            });
         }
         if r.get::<_, Option<String>>(17)?.is_some() {
             state.validity = Validity::Pending;

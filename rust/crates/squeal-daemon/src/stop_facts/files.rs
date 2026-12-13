@@ -53,6 +53,7 @@ pub(super) fn read<'a>(
     policy: &'a Policy,
     i: &Inputs<'_>,
     snapshot: &news::Snapshot<'_>,
+    mut recorded: Option<(&[RecordedClass], &mut Recorded)>,
 ) -> Result<Files<'a>> {
     let mut files = Files {
         refining: i.status.header.pending || i.engine.is_some_and(|e| e.refining),
@@ -75,12 +76,23 @@ pub(super) fn read<'a>(
                 .pending = true;
         }
     }
-    let mut current = HashSet::new();
+    let mut matched = HashMap::<J, i64>::new();
+    let untold = if recorded.is_some() {
+        recorded::untold
+    } else {
+        stop::untold
+    };
     for (index, state) in snapshot.states.iter().enumerate() {
-        if !snapshot.fresh || state.validity != Validity::Current {
+        let valid = if let Some((stored, facts)) = &mut recorded {
+            facts.check(index, state, stored[index]);
+            stored[index] == RecordedClass::Matched
+        } else {
+            snapshot.fresh && state.validity == Validity::Current
+        };
+        if !valid {
             continue;
         }
-        current.insert(id(&state.check));
+        *matched.entry(id(&state.check)).or_default() += 1;
         if state.seen.outcome != Outcome::Fail {
             continue;
         }
@@ -91,7 +103,7 @@ pub(super) fn read<'a>(
             &check.2.units().collect::<Vec<_>>(),
         );
         if owner.stop_requires
-            && stop::untold(
+            && untold(
                 snapshot.roots,
                 state.seen.fingerprint.as_ref(),
                 prior.get(&check).copied(),
@@ -111,11 +123,26 @@ pub(super) fn read<'a>(
     }
     for (index, key) in i.status.keys.iter().enumerate() {
         let id = key.id();
-        let class = class_of(Some(key), i.status.states.file(&id).map(|s| &s.all));
+        let own = i.status.states.file(&id).map(|s| &s.all);
+        let class = class_of(Some(key), own);
         let name = J::from(id);
-        if (class == Stored::Current) != current.contains(&name) {
-            return Err(Error::InvalidQuery);
-        }
+        let closed = if let Some((_, facts)) = &mut recorded {
+            // classifySlowFiles uses *all* stored checks, even setup. A retry
+            // at K keeps its idle obligation but does not reopen a matched file.
+            let all = own.is_some_and(|t| t.count > 0 && matched.get(&name) == Some(&t.count));
+            facts.files.add(match class {
+                Stored::Pending => RecordedClass::Pending,
+                Stored::Unknown => RecordedClass::Unknown,
+                _ if all => RecordedClass::Matched,
+                _ => RecordedClass::Stale,
+            });
+            all
+        } else {
+            if (class == Stored::Current) != matched.contains_key(&name) {
+                return Err(Error::InvalidQuery);
+            }
+            class == Stored::Current
+        };
         let row = files.rows.entry(name.clone()).or_default();
         row.key = Some(key.key.as_deref().map(J::from));
         row.queued = key.pending.is_some();
@@ -142,7 +169,7 @@ pub(super) fn read<'a>(
                         || l.owner.as_deref() != Some(owner)
                         || l.required != group.stop_requires
                         || key.key.as_deref() != l.keyed.then_some(l.key.as_str())
-                        || l.current != current.contains(&name))
+                        || l.current != closed)
                 {
                     return Err(Error::InvalidQuery);
                 }
@@ -158,7 +185,7 @@ pub(super) fn read<'a>(
                 files.lane_pending = true;
             }
         }
-        if group.stop_requires && !current.contains(&name) {
+        if group.stop_requires && !closed {
             if running {
                 files.running.insert(owner);
             }

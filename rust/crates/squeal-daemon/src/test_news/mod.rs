@@ -17,6 +17,15 @@ use std::collections::{HashMap, HashSet};
 
 pub use proof::{CheckProof, FileProof, Proof, RunProof};
 
+/// Classification against the recorded inventory only. Never a live validity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordedClass {
+    Matched,
+    Pending,
+    Stale,
+    Unknown,
+}
+
 pub struct Read {
     prior: View,
     view: Vec<news::View>,
@@ -24,6 +33,8 @@ pub struct Read {
     ids: HashMap<Identity, i64>,
     mark: Option<Mark>,
     changes: Option<news::Changes>,
+    // None is an assertion of a match still awaiting a local witness.
+    stored: Vec<Option<RecordedClass>>,
     history_keys: Vec<(TestFileRef, Option<String>)>,
     fresh: bool,
     at: i64,
@@ -74,6 +85,7 @@ pub fn read(tx: &Transaction<'_>, pin: &Pin, at: i64, proof: Option<Proof<'_>>) 
         states: vec![],
         ids: HashMap::new(),
         changes: None,
+        stored: vec![],
         history_keys: vec![],
         fresh: proof.is_some(),
         installed: None,
@@ -107,6 +119,20 @@ fn identity(c: &CheckId) -> Identity {
 }
 
 impl Read {
+    /// Stop policy only, indexed exactly like snapshot.states. Require a local
+    /// whole-file witness for *every* stored match. Setup and delisted checks
+    /// cannot supply one. Neither a stale row nor a retry is itself a match.
+    pub(crate) fn recorded_stop(&self) -> Result<Vec<RecordedClass>> {
+        if self.fresh || self.stored.len() != self.states.len() {
+            return Err(Error::InvalidQuery);
+        }
+        self.stored
+            .iter()
+            .copied()
+            .collect::<Option<_>>()
+            .ok_or(Error::InvalidQuery)
+    }
+
     /// Inventory in this history-only snapshot, including explicit null keys.
     /// Absence of a row is different from a row without a key.
     pub(crate) fn history_keys(&self) -> &[(TestFileRef, Option<String>)] {

@@ -32,9 +32,16 @@ req.observe(&scratch, Mode::Fresh(&owner), presence, Plan::Facts, |step| {
   `Plan::Facts`; it pairs pending lanes with historical test and status reads.
   `Mode::History(env)` explicitly uses history without engine evidence. Pass
   `owner.environment()` or stay inside 114 `before_engine` with its trusted
-  environment. Neither nonfresh mode proves a current failure, required
+  environment. Neither of these modes proves a current failure, required
   completion or full checkpoint.
   For deliberate historical idle selection only, see [129](../delivery/HISTORY_WAKE.md).
+- For an authorized historical **Stop decision only**, choose
+  `Mode::RecordedStop(env)` with `Plan::Facts` or `Plan::Both(News { event:
+  Event::Stop, .. })`. No engine proof. Use the same trusted environment and
+  outer presence/authority checks as above. Never downgrade a failed Fresh
+  or promote a Pending read. See [143](../stop_facts/NOTES.md) for what
+  `facts.recorded` proves and what the reporting layer must distinguish.
+  Neither the status nor delivery projection gains fresh claims.
 - `Plan::Facts` gives bare Stop/idle facts, **no delivery draft, report or
   receipt**. It still probes decision sides. `Plan::News(News { event, edited,
   at_revision, handed })` gives only `step.delta` plus common status and guard.

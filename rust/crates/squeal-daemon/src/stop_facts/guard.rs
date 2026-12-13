@@ -101,6 +101,7 @@ impl EditProof {
 pub struct Guard {
     pub(super) pin: Pin,
     tests: test_news::Guard,
+    stamp: Option<crate::consumers::TurnStamp>,
     slots: Vec<(Slot, Option<Value>)>,
     pub(super) edits: EditProof,
     pub(super) bound: Option<Registration>,
@@ -110,6 +111,7 @@ fn header(status: &Status) -> Vec<Value> {
     [
         "revision",
         "fullSuite",
+        "awaitingInstall",
         "refinedRevision",
         "holds",
         "daemon",
@@ -118,7 +120,7 @@ fn header(status: &Status) -> Vec<Value> {
     .into()
 }
 impl Guard {
-    pub(super) fn capture(tx: &Transaction<'_>, i: &Inputs<'_>) -> Result<Self> {
+    pub(super) fn capture(tx: &Transaction<'_>, i: &Inputs<'_>, recorded: bool) -> Result<Self> {
         let pin = i.pin;
         let slots = [
             Slot::Turn,
@@ -135,6 +137,7 @@ impl Guard {
         Ok(Self {
             pin: pin.clone(),
             tests: i.tests.guard().clone(),
+            stamp: recorded.then(|| pin.turn_stamp(tx)).transpose()?,
             slots,
             bound: adjusted(tx, pin.key(), edits.registration.clone())?,
             edits,
@@ -145,6 +148,11 @@ impl Guard {
     /// header read; its hold probes were made outside SQL.
     pub fn revalidate(&self, tx: &Transaction<'_>, ext: &External) -> Result<bool> {
         if !self.pin.current(tx)? || !self.tests.revalidate(tx)? {
+            return Ok(false);
+        }
+        if let Some(stamp) = &self.stamp
+            && !stamp.current(tx)?
+        {
             return Ok(false);
         }
         for (slot, value) in &self.slots {

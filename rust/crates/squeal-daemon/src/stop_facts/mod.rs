@@ -2,12 +2,15 @@
 mod files;
 mod guard;
 mod policy;
+mod recorded;
 mod side;
 pub(crate) mod tree;
 
 pub use guard::{EditProof, Guard, code_seen_up_to, edit_proof};
 pub use policy::Policy;
+pub use recorded::{Counts, Recorded, RecordedFailure};
 pub use side::{LintFile, SideFacts};
+pub use test_news::RecordedClass;
 pub use tree::clean_head;
 
 use crate::{
@@ -44,6 +47,9 @@ pub struct Facts<'a> {
     pub sides: SideFacts<'a>,
     pub idle: Option<stop::Idle>,
     pub fresh: bool,
+    /// When present, FastRead's failure and checkpoint flags are recorded
+    /// policy inputs only. Use these subjects, not the live speech path.
+    pub recorded: Option<Recorded>,
     turn: u64,
     holds: u64,
     revision: u64,
@@ -57,8 +63,17 @@ pub struct Facts<'a> {
 fn unsigned(n: i64) -> Result<u64> {
     n.try_into().map_err(|_| Error::InvalidQuery)
 }
-fn daemon(s: &Status) -> Result<stop::Daemon> {
-    Ok(match s.header.daemon.as_ref().ok_or(Error::InvalidQuery)? {
+fn daemon(s: &Status, recorded: bool) -> Result<stop::Daemon> {
+    let raw;
+    let view = if recorded {
+        // Header presentation applies this consumer's told-start grace. Policy
+        // needs the original presence decision, including stopped-by-request.
+        raw = Daemon::decode(&s.raw["daemon"], "daemon").map_err(|_| Error::InvalidQuery)?;
+        &raw
+    } else {
+        s.header.daemon.as_ref().ok_or(Error::InvalidQuery)?
+    };
+    Ok(match view {
         Daemon::Alive(_) => stop::Daemon::Up,
         Daemon::Down(d) if d.stopped => stop::Daemon::StoppedByRequest,
         Daemon::Down(d) if d.start_mark == Some(StartMark::Start) && !d.start_stopped => {
@@ -71,6 +86,27 @@ fn daemon(s: &Status) -> Result<stop::Daemon> {
 /// Project the paired status and test reads before releasing their main snapshot.
 /// History is not evidence that a required test completed or a failure is current.
 pub fn read<'a>(tx: &Transaction<'_>, policy: &'a Policy, i: Inputs<'_>) -> Result<Facts<'a>> {
+    project(tx, policy, i, None)
+}
+
+pub(crate) fn recorded<'a>(
+    tx: &Transaction<'_>,
+    policy: &'a Policy,
+    i: Inputs<'_>,
+) -> Result<Facts<'a>> {
+    if i.engine.is_some() {
+        return Err(Error::InvalidQuery);
+    }
+    let stored = i.tests.recorded_stop()?;
+    project(tx, policy, i, Some(&stored))
+}
+
+fn project<'a>(
+    tx: &Transaction<'_>,
+    policy: &'a Policy,
+    i: Inputs<'_>,
+    stored: Option<&[RecordedClass]>,
+) -> Result<Facts<'a>> {
     let status = i.status;
     let snap = i.tests.snapshot(i.roots);
     if i.external.worktree() != policy.worktree
@@ -93,7 +129,7 @@ pub fn read<'a>(tx: &Transaction<'_>, policy: &'a Policy, i: Inputs<'_>) -> Resu
     {
         return Err(Error::InvalidQuery);
     }
-    let guard = Guard::capture(tx, &i)?;
+    let guard = Guard::capture(tx, &i, stored.is_some())?;
     let turn = i.pin.turn(tx)?;
     let idle = turn
         .idle
@@ -101,7 +137,8 @@ pub fn read<'a>(tx: &Transaction<'_>, policy: &'a Policy, i: Inputs<'_>) -> Resu
         .map(settlement::idle)
         .transpose()
         .map_err(|_| Error::InvalidQuery)?;
-    let files = files::read(policy, &i, &snap)?;
+    let mut recorded = stored.map(|_| Recorded::default());
+    let files = files::read(policy, &i, &snap, stored.zip(recorded.as_mut()))?;
     let stop = policy.loaded.get("stop").ok_or(Error::InvalidQuery)?;
     let raw = &status.raw;
     let lanes = raw.get("lanePending").or_else(|| raw.get("slowPending"));
@@ -114,8 +151,8 @@ pub fn read<'a>(tx: &Transaction<'_>, policy: &'a Policy, i: Inputs<'_>) -> Resu
         };
     let fast = stop::FastRead {
         recorded: i.pin.read(tx, Slot::StopWait)?.waits(i.harness),
-        fast_pending: fast_pending || files.refining || files.fast_pending,
-        lane_pending: files.lane_pending
+        fast_pending: fast_pending || files.refining || (stored.is_none() && files.fast_pending),
+        lane_pending: (stored.is_none() && files.lane_pending)
             || lanes.is_some_and(|l| l["testFiles"].as_i64().is_some_and(|n| n > 0)),
         worktree_held: !status.header.holds.is_empty()
             || i.engine
@@ -127,7 +164,7 @@ pub fn read<'a>(tx: &Transaction<'_>, policy: &'a Policy, i: Inputs<'_>) -> Resu
         require_full: stop["requireFullSuite"]
             .as_bool()
             .ok_or(Error::InvalidQuery)?,
-        full_at_revision: snap.fresh
+        full_at_revision: (snap.fresh || stored.is_some())
             && raw["fullSuite"]["atCurrentRevision"]
                 .as_bool()
                 .ok_or(Error::InvalidQuery)?,
@@ -146,10 +183,11 @@ pub fn read<'a>(tx: &Transaction<'_>, policy: &'a Policy, i: Inputs<'_>) -> Resu
         tests,
         lint: policy.lint_groups.iter().map(String::as_str).collect(),
         fresh: snap.fresh,
+        recorded,
         turn: i.turn,
         holds: unsigned(turn.holds)?,
         revision: unsigned(status.revision)?,
-        daemon: daemon(status)?,
+        daemon: daemon(status, stored.is_some())?,
         endpoint: i.endpoint,
     })
 }

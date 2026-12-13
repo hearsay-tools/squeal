@@ -30,12 +30,14 @@ pub enum Mode<'a> {
     Pending(&'a Owner<'a>),
     /// Deliberately read recorded history, including before engine admission.
     History(&'a WorktreeEnv),
+    /// No engine proof. Use witnessed recorded validity for Stop decisions only.
+    RecordedStop(&'a WorktreeEnv),
 }
 impl<'a> Mode<'a> {
     fn environment(self) -> &'a WorktreeEnv {
         match self {
             Self::Fresh(owner) | Self::Pending(owner) => owner.environment(),
-            Self::History(env) => env,
+            Self::History(env) | Self::RecordedStop(env) => env,
         }
     }
 }
@@ -105,6 +107,19 @@ impl Request<'_> {
         if matches!(mode, Mode::Pending(_)) && news.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        let recorded = matches!(mode, Mode::RecordedStop(_));
+        if recorded
+            && !matches!(
+                &plan,
+                Plan::Facts
+                    | Plan::Both(News {
+                        event: Event::Stop,
+                        ..
+                    })
+            )
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         self.check_time()?;
         scratch.validate_root(env.root())?;
         let presentation = Presentation::new(env)?;
@@ -153,6 +168,7 @@ impl Request<'_> {
             self.check_time()?;
             Ok(project::Prepared {
                 request: self,
+                recorded,
                 roots: &presentation.roots,
                 policy: inputs.policy.as_ref(),
                 delivery,
@@ -181,7 +197,7 @@ impl Request<'_> {
                 )?;
                 (main, Some(guard), ext)
             }
-            Mode::Pending(_) | Mode::History(_) => {
+            Mode::Pending(_) | Mode::History(_) | Mode::RecordedStop(_) => {
                 if let Mode::Pending(owner) = mode {
                     pending = Some(owner.inspect(self.end)?);
                 }

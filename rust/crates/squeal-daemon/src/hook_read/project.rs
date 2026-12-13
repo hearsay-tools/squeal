@@ -4,6 +4,7 @@ use crate::context::Fresh;
 use rusqlite::{Error, Result, Transaction};
 
 pub(super) struct Prepared<'a> {
+    pub recorded: bool,
     pub request: &'a Request<'a>,
     pub roots: &'a news::TempRoots,
     pub policy: Option<&'a Policy>,
@@ -33,7 +34,12 @@ impl<'a> Prepared<'a> {
         let facts = self
             .policy
             .map(|policy| {
-                stop_facts::read(
+                let read = if self.recorded {
+                    stop_facts::recorded
+                } else {
+                    stop_facts::read
+                };
+                read(
                     tx,
                     policy,
                     stop_facts::Inputs {
