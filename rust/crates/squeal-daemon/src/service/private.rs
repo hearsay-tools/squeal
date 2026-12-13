@@ -1,4 +1,5 @@
 //! One inherited event. There is deliberately no Service, engine, or listener.
+mod first;
 mod idle;
 pub(crate) mod slow;
 mod step;
@@ -48,11 +49,10 @@ pub(crate) fn dispatch(
     by: Instant,
 ) -> Result<Output> {
     if let Request::Native {
-        op:
-            Operation::Admit {
-                engine: None,
-                prior: prior @ Prior::Expected(_),
-            },
+        op: Operation::Admit {
+            engine: None,
+            prior,
+        },
         hook: Hook {
             action: Action::Prepare(p),
             ..
@@ -60,9 +60,17 @@ pub(crate) fn dispatch(
         ..
     } = request
     {
-        match p.event {
-            Event::Wait { .. } => return idle::observe(scratch, token, request, by),
-            Event::Stop { guarded: false, .. } | Event::SubagentStop { .. } => {
+        match (prior, &p.event) {
+            (Prior::Missing, Event::Stop { guarded: false, .. }) => {
+                return Packet::new(scratch, token, request)?.first(prior, by);
+            }
+            (Prior::Expected(_), Event::Wait { .. }) => {
+                return idle::observe(scratch, token, request, by);
+            }
+            (
+                Prior::Expected(_),
+                Event::Stop { guarded: false, .. } | Event::SubagentStop { .. },
+            ) => {
                 return Packet::new(scratch, token, request)?.fast(prior, by);
             }
             _ => {}

@@ -33,6 +33,13 @@ impl Service {
                 engine: None,
                 prior,
             } => {
+                if let (Prior::Missing, Action::Prepare(p)) = (prior, &hook.action)
+                    && matches!(p.event, Event::Stop { guarded: false, .. })
+                {
+                    let expiry = peer_fast::expiry(hook, end)?;
+                    let slot = self.observations.reserve(settings, hook, expiry)?;
+                    return self.first_observation(settings, slot, None, end, observation);
+                }
                 if let (Prior::Expected(stamp), Action::Prepare(p)) = (prior, &hook.action) {
                     match p.event {
                         Event::StopSlow { guarded: false } => {

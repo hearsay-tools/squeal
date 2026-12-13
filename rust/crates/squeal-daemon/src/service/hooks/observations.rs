@@ -1,5 +1,6 @@
 //! 032-223. An unbound ID follows this service, not a retiring peer book.
 //! Encode under the selected authority; publish only after its final check.
+mod first;
 mod output;
 use super::*;
 use crate::{
@@ -22,12 +23,17 @@ use std::{
 pub(in crate::service) enum Progress {
     Slow(Box<SlowObserver>),
     Fast(peer_fast::Resume),
+    First(first::First),
     Idle(peer_idle::IdleResume),
 }
 
 impl unbound::Progress for Progress {
     fn retained(&self) -> Result<unbound::Retained<'_>> {
         match self {
+            Self::First(state) => Ok(unbound::Retained {
+                slow: None,
+                other_bytes: state.retained_bytes()?,
+            }),
             Self::Fast(state) => Ok(unbound::Retained {
                 slow: None,
                 other_bytes: state.retained_bytes()?,
@@ -133,6 +139,9 @@ impl Service {
         }
         let (slot, progress) = self.observations.poll(settings, hook)?;
         match progress {
+            Progress::First(state) => {
+                self.first_observation(settings, slot, Some(state), end, encode)
+            }
             Progress::Fast(state) => {
                 self.fast_observation(settings, slot, peer_fast::Input::Resume(state), end, encode)
             }

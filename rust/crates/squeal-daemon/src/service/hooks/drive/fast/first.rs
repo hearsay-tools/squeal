@@ -1,9 +1,5 @@
 //! A missing main has no receipt. Admit the entire answer and apply its
 //! immediate effect on the uncommitted consumer, or roll back the opening.
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "032-231: pending dispatch joins")
-)]
 pub(in crate::service::hooks::drive) mod recorded;
 use super::*;
 use crate::{
