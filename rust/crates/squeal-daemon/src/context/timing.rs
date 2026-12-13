@@ -75,8 +75,12 @@ impl Measurement {
             .unwrap_or((1., &self.empty));
         let mut q = tx.prepare(
             "SELECT c.kind,r.duration_ms FROM results r JOIN checks c ON c.id=r.check_id
-          WHERE c.project=?1 AND c.test_path=?2 AND r.key=(SELECT r2.key FROM results r2 JOIN checks c2 ON c2.id=r2.check_id
-          WHERE c2.project=?1 AND c2.test_path=?2 ORDER BY r2.recorded_at DESC,r2.rowid DESC LIMIT 1) ORDER BY c.kind,c.full_name")?;
+             WHERE c.project=?1 AND c.test_path=?2 AND r.key=(
+               SELECT r2.key FROM results r2 JOIN checks c2 ON c2.id=r2.check_id
+               WHERE c2.project=?1 AND c2.test_path=?2
+               ORDER BY r2.recorded_at DESC,r2.rowid DESC LIMIT 1
+             ) ORDER BY c.kind,c.full_name",
+        )?;
         let mut rows = q.query((&file.project, &file.path))?;
         let (mut longest, mut total, mut ms) = (0.0_f64, 0., None);
         while let Some(r) = rows.next()? {

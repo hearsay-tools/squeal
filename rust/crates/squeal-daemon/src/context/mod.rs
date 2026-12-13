@@ -11,7 +11,7 @@ mod warning;
 pub use delivery::{Delivery, Event, Report};
 pub use external::{External, Presence};
 pub use proof::{CheckProof, FileProof, Fresh};
-pub use seed::{Owed, Seed, forget, owed};
+pub use seed::{Owed, Registration, Seed, forget, owed};
 pub use warning::Existing;
 
 use crate::consumers::{Facts, Key, Patch, Pin, Slot};

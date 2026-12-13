@@ -227,7 +227,8 @@ pub(super) fn command_row(tx: &Transaction<'_>, id: &str) -> Result<Value> {
     let key = format!("command-hold:{id}");
     let row: Option<String> = tx.query_row(
         "SELECT CASE WHEN length(CAST(value AS BLOB))<=1048576 THEN value END FROM meta WHERE key=?",
-        [key], |r|r.get(0),
+        [key],
+        |r| r.get(0),
     ).optional()?;
     row.map(|s| squeal_json::parse(&s).map_err(invalid))
         .unwrap_or(Ok(Value::Null))

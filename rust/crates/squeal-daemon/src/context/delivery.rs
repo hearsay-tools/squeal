@@ -138,12 +138,10 @@ impl External {
             || !held.is_empty()
             || notes.late.line.is_some()
             || (event.live() && !stop && notes.saw.is_some());
-        if speaks {
-            held.append(&mut silent);
-        }
         let mut slow = false;
         let mut groups = vec![];
         if speaks {
+            held.append(&mut silent);
             held.push(pin.patch(tx, Change::Revision(status.revision))?);
             if counts {
                 held.push(pin.read(tx, Slot::CountsOwed)?.clear())

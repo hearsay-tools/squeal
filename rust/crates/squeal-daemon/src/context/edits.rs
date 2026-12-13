@@ -79,7 +79,8 @@ impl Read<'_> {
         let timing = Measurement::read(tx, id)?;
         let rekeys = meta(s, "rekeyed.", id)?;
         // Never interpret absent attribution as a completed edit.
-        if fresh.refined && rekeys.is_null() {
+        let unread = self.status.raw["daemon"].get("late").is_some();
+        if fresh.refined && rekeys.is_null() && !unread {
             return Ok(notes);
         }
         let files: HashMap<_, _> = fresh.files.iter().map(|f| (f.file.id(), f)).collect();
@@ -90,7 +91,7 @@ impl Read<'_> {
         let mut spans = false;
         let mut unknown = 0;
         let mut due = vec![];
-        if fresh.refined {
+        if fresh.refined && !rekeys.is_null() {
             for (name, entry) in rekeys.as_object().ok_or(Error::InvalidQuery)?.iter() {
                 let Some(name) = name.as_str() else { continue };
                 let Some(k) = keys.get(name).filter(|k| k.key.is_some()) else {
@@ -100,7 +101,10 @@ impl Read<'_> {
                     continue;
                 };
                 let open = entry[0].as_i64();
-                if last > rev || open.is_some_and(|n| n > last) {
+                if (!entry[0].is_null() && open.is_none())
+                    || last > rev
+                    || open.is_some_and(|n| n < 0 || n > last)
+                {
                     return Err(Error::InvalidQuery);
                 }
                 if open.is_some() && self.held(s, &lanes, k)? {
@@ -114,7 +118,7 @@ impl Read<'_> {
                     .is_some_and(|st| st.all.outcome[Outcome::Unknown.index()] > 0);
                 if let Some(from) = open {
                     due.push((J::from(&file.file.path), from.max(first), file));
-                } else if file.current.is_empty() && !missing {
+                } else if file.pending.is_some() || (file.current.is_empty() && !missing) {
                     return Err(Error::InvalidQuery);
                 }
                 unknown += usize::from(missing);

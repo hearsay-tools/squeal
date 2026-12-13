@@ -10,7 +10,15 @@ const MAX_BYTES: usize = 1 << 20;
 pub struct Seed {
     key: Key,
     at: i64,
-    data: Value,
+    header: Value,
+    failures: Vec<Value>,
+    rules: Vec<Value>,
+}
+
+/// Only an opened seed has attribution for the consumer's actual registration.
+pub struct Registration {
+    key: Key,
+    at: i64,
     pub header: header::Header,
     pub known: Vec<header::Failure>,
     config: ConfigView,
@@ -51,17 +59,14 @@ impl External {
             .filter(|_| self.live.header.stopping().is_none());
         let ignored = squeal_policy::status::ignored_config(&self.loaded, version, crate::VERSION);
         let rules: Vec<_> = ignored.iter().map(|r| r.to_value()).collect();
-        let data = object! {"v"=>1,"runtime"=>crate::VERSION,"at"=>self.at,"header"=>status.raw,"failures"=>status.failures,"ignoredConfig"=>rules};
-        let config = ConfigView::decode(&data, "config").map_err(invalid)?;
         Ok((
             facts,
             Seed {
                 key: key.clone(),
                 at: self.at,
-                data,
-                header: status.header,
-                known: status.known,
-                config,
+                header: status.raw,
+                failures: status.failures,
+                rules,
             },
         ))
     }
@@ -86,13 +91,12 @@ impl Seed {
         if pin.read(tx, Slot::RegistrationOwed)?.primer().is_none() {
             return Ok(());
         }
-        let mut data = self.data.as_object().ok_or(Error::InvalidQuery)?.clone();
-        let mut failures = self.data["failures"]
-            .as_array()
-            .ok_or(Error::InvalidQuery)?
-            .clone();
+        let mut failures = self.failures.clone();
         paths::annotate(tx, pin, &mut failures)?;
-        data.insert("failures", failures);
+        let data = object! {
+            "v"=>1, "runtime"=>crate::VERSION, "at"=>self.at,
+            "header"=>self.header.clone(), "failures"=>failures, "ignoredConfig"=>self.rules.clone()
+        };
         let raw = to_string(&object! {"generation"=>&pin.generation().0,"data"=>data});
         if raw.len() > MAX_BYTES {
             return Err(Error::InvalidQuery);
@@ -103,6 +107,9 @@ impl Seed {
         )?;
         Ok(())
     }
+}
+
+impl Registration {
     pub fn render(
         &self,
         display: &header::Display<'_>,
@@ -125,7 +132,7 @@ impl Seed {
 }
 
 pub struct Owed {
-    pub seed: Seed,
+    pub seed: Registration,
     pub primer: bool,
     pub clear: Patch,
 }
@@ -154,10 +161,9 @@ pub fn owed(tx: &Transaction<'_>, pin: &Pin) -> Result<Option<Owed>> {
     {
         return Err(Error::InvalidQuery);
     }
-    let seed = Seed {
+    let seed = Registration {
         key: pin.key().clone(),
         at: pin.registered_at(),
-        data: data.clone(),
         header: header::Header::decode(&data["header"], false).map_err(invalid)?,
         known: decode(data["failures"].as_array().ok_or(Error::InvalidQuery)?)?,
         config: ConfigView::decode(data, "config").map_err(invalid)?,
