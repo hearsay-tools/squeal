@@ -1,0 +1,95 @@
+# Conditional delivery and turn writes (032-103)
+
+Private scratch path. Use one shared `receipts::Authority<settlement::Held, P>`
+per engine registration. `P` is the assembly's bounded continuation state.
+Keep the registration, lifecycle, route, enrollment and wait ordering from
+`../receipts/NOTES.md`. For delivery use the methods below **instead** of raw
+`prepare`, `vote`, `submit`, `synchronize` or `advance`. The settlement gate
+keeps the consumer busy through writer completion, not just enqueue.
+
+## Build and settle
+
+1. Resolve the actual requester on the pinned route. Keep both that
+   `receipts::Pin` (`p`) and the current `consumers::Pin` (`c`). Call
+   `book.reserve(&p, report_deadline)` before reading, or `book.claim(poll,
+   report_deadline)` and read again. Do not hold a lease across Pending.
+   Release an abandoned preparation with `book.release(lease)`. Recheck
+   registration and fresh evidence after projection, before issuing output.
+2. Start `Bundle::new(&c)` in the main snapshot. Set `tests` to
+   `Some(Tests { view, updates, advance })` from the exact selected plan.
+   `advance` is `Some(prepared_at)` only for a complete unrestricted plan.
+   Use `None` for a peek or waiter. Add consumer slot patches or guards to
+   `patches`, at most one per slot. Attach only admitted side effects via
+   `bundle = bundle.side(patch)?` once per side. Keep nested silent effects
+   with the outer report. The main and side snapshots are independent.
+3. Set `contact` to `Contact::{None, Seen, Delivered}` as appropriate. For a
+   tool or peek use `bundle.heard(tx, delivered)?` to include contact, clear
+   leaving and retake idle. `heard_at_stop(tx, delivered)?` preserves leaving.
+   Both leave active holds alone. `wake(tx)?` requires idle and binds delivery
+   and takeover to its exact prior turn. Do not add a second turn patch.
+   For an owed header attach `bundle.registration(owed.clear, |tx, c| {
+   context::forget(tx, c)?; lifecycle::forget_lines(tx, c) })?`. `Cleanup`
+   is a noncapturing function pointer. Run only local SQL there: failure
+   rolls back the main batch. Even a silent Pi suppression needs this receipt.
+4. `book.offer(lease, bundle)?` returns the one-shot `ReportId`. Ordinary
+   EOF does nothing. On timely verdict call `book.verdict(&p, &id, accepted,
+   at, by)`. Use actual contact time `at` in ms, not preparation time. `by`
+   is the absolute operation deadline (`Instant`), also capped by the lease.
+   `Ok(None)` consumes a rejection without writing. Acceptance acknowledges
+   the displayed snapshot against the **prior consumer view**, never today's
+   result. For standalone silence only, `book.silent(lease, bundle, at, by,
+   check)` settles directly. No delivered contact or owed clear that way.
+5. A `Settled` means main committed. Keep its `pin`. Check `code` and `lint`
+   separately: `None` absent, `Some(Ok(true))` committed, `Some(Ok(false))`
+   superseded, `Some(Err(e))` definite failure for that side. Submission order
+   is main, code, lint. A main miss stops both sides. A definite code miss
+   does not retire or suppress lint. No atomicity across stores. Retirement
+   can return `Stale` after a prefix committed. Never replay a mutation.
+
+## Immediate work
+
+`book.immediate(&p, &c, action, by, check)` returns the pin to use next.
+`book.immediate_reserved(lease, &c, action, by, check)` transfers a preparing
+lease directly, e.g. after deciding a recognized test denial. Both and
+`silent` require a read-only `Fn(&Transaction) -> rusqlite::Result<bool> +
+Send + 'static`. Supply transaction-local proof such as `revalidate(tx)`.
+False means `Stale`. Check all other decision inputs, including current
+keys and withdrawals, handoff eligibility, policy and hold budget. No waits
+or external I/O inside SQL. Recheck live authority and budget before reply.
+
+- `Action::Prompt` resets holds and rotates on **every** prompt. `Resume`
+  clears leaving and keeps holds. Taking idle rotates too. Use `p.turn()`
+  only within this enrollment for `stop::View`. Pin identity is the fence,
+  not that number or a stored timestamp. As in 94, TS's repeated idle check
+  can see identical bytes after an intervening prompt. The native pin rejects
+  that old wake and poll, even in the same ms (`tests/settlement/turns.rs`).
+- `Leaving(Some(at))` marks, `Leaving(None)` clears. `RecordWait` records
+  this pin's harness. Both, prompt and `CountHold { holds }` may run beside
+  preparing or held news, not an in-flight write. Count before capturing an
+  idle turn. `TakeHold { holds, handoff_ms, revision }` checks the slow
+  takeover and increments before output. `Deny { revision, resume }` spends
+  the absent slot before output. Lost output does not undo these actions.
+- `End { idle, at_revision }` and `Trim { prior, next }` preserve turn epoch.
+  Only `Moved` counts as a confirmed guarded end revision miss. Use
+  `settlement::idle(&stored_idle)` to preserve legacy versus null keys.
+  `Seen(at)` touches without delivery. A rejected wake stays idle.
+
+## Limits and failure handling
+
+- One held bundle per consumer, 256 consumers per registration. Reject over
+  2 MiB of admission units or slot JSON nesting over 32. Charge by reference
+  for retained identities, views including implied passes, update and patch
+  vectors, fingerprints, slot values and both side records. This is not an
+  RSS cap or a bound on upstream reads. Bound inputs and reply bytes there.
+- A writer in flight excludes new submissions for that consumer. Cancellation
+  still works. A checked-out claim or defer losing to a write ends with Busy.
+  No gate held during ticket waits. After accepted enqueue, timeout or lost
+  completion means `Ambiguous`, not cancellation. The slot stays quarantined
+  even past expiry. Under lifecycle exclusion revoke the pin, drain **outside
+  locks**, reread durable state before enrollment. For retirement use `retire`
+  then `fence` on all three FIFOs. Failed fence forbids replacement.
+- `tests/settlement*` exercise actual writers on disposable clones, including
+  a paused writer after commit, retirement between stores, changed priors,
+  same-ms replacement, competing consumers and lost output. No service,
+  process, host acceptance, live evidence acquisition or wire proof here.
+  A crash after output can repeat news. Assembly still owns these boundaries.
