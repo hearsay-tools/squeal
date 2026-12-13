@@ -6,6 +6,7 @@ pub(super) struct PendingPass {
     pass: Pass,
     impact: Option<Impact>,
     lost: bool,
+    woke_quiet: bool,
 }
 
 impl PendingPass {
@@ -29,10 +30,13 @@ impl WorktreeEngine {
         };
         Some((self.token, write))
     }
-    /// Includes listing movement and watch loss, neither of which needs a
-    /// numbered revision or a durable file update. Capture with the pass.
+    /// Capture with the revision. Listing movement, watch loss and a quiet
+    /// wake can invalidate published keys without a durable ledger update.
+    /// A wake by itself is not a scheduling change in `PendingPass::changed`.
     pub fn pending_pass_changed(&self) -> bool {
-        self.pass.as_ref().is_some_and(PendingPass::changed)
+        self.pass
+            .as_ref()
+            .is_some_and(|p| p.changed() || p.woke_quiet)
     }
 
     /// Copy alongside the pending inventory. Only use after committing that
@@ -111,12 +115,13 @@ impl WorktreeEngine {
         // delta. Only a hint-free periodic pass can leave hosts asleep.
         let hinted = !batch.paths.is_empty();
         let full = batch.reconcile;
-        let pass = self.observe(batch, at)?;
+        let mut pass = self.observe(batch, at)?;
         if self.state == State::Quiet
             && (hinted
                 || self.ledger.head() != Some(pass.pass.revision().head())
                 || (full && !pass.changed() && self.environment_moved()?))
         {
+            pass.woke_quiet = true;
             self.state = State::Dirty;
         }
         self.pass = Some(pass);
@@ -168,6 +173,7 @@ impl WorktreeEngine {
             pass,
             impact,
             lost: batch.lost.is_some(),
+            woke_quiet: false,
         })
     }
     fn accept_pass(&mut self, batch: PendingPass) -> io::Result<()> {
