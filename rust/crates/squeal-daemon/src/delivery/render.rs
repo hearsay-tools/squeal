@@ -1,4 +1,5 @@
 use super::*;
+use crate::stop_text;
 use squeal_hooks::header::{self, Headline};
 use squeal_text::{js, words::plural};
 
@@ -48,6 +49,7 @@ pub(super) fn delta(
     code: surfaces::Code,
     lint: surfaces::Lint,
     warning: Option<Warning>,
+    recorded: Option<&Recorded>,
 ) -> Result<Option<J>> {
     if !d.speaks {
         return warning
@@ -71,8 +73,13 @@ pub(super) fn delta(
     // Reserve it with an empty title so the first hold stays a header line.
     let title = J::new();
     let side = (!tests && !ctx.side_words.is_empty()).then(|| js::join(&ctx.side_words, " and "));
-    let head = s
-        .header
+    // Change the display only, not the status used to plan or guard delivery.
+    let history = recorded
+        .map(|_| stop_text::recorded_header(s))
+        .transpose()?;
+    let head = history
+        .as_ref()
+        .unwrap_or(&s.header)
         .context(
             req.display,
             d.news(),
@@ -127,7 +134,10 @@ pub(super) fn delta(
     // stop.ts adds this *after* formatDelta. The wrapped reply still has its
     // own wire and host limits, not another formatDelta budget.
     if stop {
-        let lines = header::known_lines(&s.header, &s.known, cmd, true).map_err(invalid)?;
+        let lines = match recorded {
+            Some(r) => stop_text::recorded_lines(r, s, req.display)?,
+            None => header::known_lines(&s.header, &s.known, cmd, true).map_err(invalid)?,
+        };
         text = js![text, "\n", js::join(&lines, "\n")];
     }
     Ok(Some(text))

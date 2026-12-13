@@ -14,6 +14,7 @@ use crate::{
     lifecycle,
     scratch::Scratch,
     settlement::{Bundle, Contact, Tests},
+    stop_facts::Recorded,
     surfaces::{self, Side},
     test_news::{self, Proof},
 };
@@ -222,6 +223,15 @@ impl Draft<'_> {
     /// Call outside SQL. Missing sides never contribute a patch. An incomplete
     /// read with no other text is a miss, not a successful silent decision.
     pub fn finish(self, scratch: &Scratch) -> io::Result<Delta> {
+        self.finish_with_basis(scratch, None)
+    }
+
+    /// Only hook_read can supply the recorded Stop facts paired with this draft.
+    pub(crate) fn finish_with_basis(
+        self,
+        scratch: &Scratch,
+        recorded: Option<&Recorded>,
+    ) -> io::Result<Delta> {
         let (mut code, mut lint, missing) = self.sides(scratch)?;
         let req = self.request;
         let side = !code.lines.is_empty() || !lint.lines.is_empty();
@@ -248,7 +258,8 @@ impl Draft<'_> {
         // H borrows its ordered entries. Project the same immutable input, not
         // current SQL, to render them together with the admitted side tails.
         let plan = self.scope.plan(&self.read.snapshot(req.roots));
-        let text = render::delta(req, &d, &plan, code, lint, shown).map_err(io::Error::other)?;
+        let text =
+            render::delta(req, &d, &plan, code, lint, shown, recorded).map_err(io::Error::other)?;
         if text.is_none() && !missing.is_empty() {
             return Err(io::Error::other("incomplete silent delivery"));
         }

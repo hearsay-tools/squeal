@@ -232,7 +232,18 @@ impl Request<'_> {
         if let Some(f) = &mut facts {
             f.probe_sides(scratch, self.at, command);
         }
-        let delta = main.draft.map(|d| d.finish(scratch)).transpose()?;
+        let delta = main
+            .draft
+            .map(|d| {
+                // RecordedStop permits a draft only for Stop/Both. Keep its basis
+                // paired with this read, even for side-only news.
+                let basis = facts.as_ref().and_then(|f| f.recorded.as_ref());
+                if recorded != basis.is_some() {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                d.finish_with_basis(scratch, basis)
+            })
+            .transpose()?;
         self.check_time()?;
         let guard = Guard::new(self, mode, fresh, external, main.check);
         decide(Step {

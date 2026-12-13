@@ -84,6 +84,9 @@ fn old_take_hold_cannot_cross_withdrawal_or_a_changed_view_even_at_the_same_revi
         )
         .unwrap();
     assert!(draft.vote);
+    let text = draft.text.as_ref().unwrap().as_str().unwrap();
+    assert!(text.contains("workspace not verified."), "{text}");
+    assert!(!text.contains("Known failures: 0"));
     let id = r.book.offer(lease, draft.bundle).unwrap();
     assert!(r.book.verdict(&p, &id, false, 61, end()).unwrap().is_none());
     r.facts(&c, stopped(), |s| {
