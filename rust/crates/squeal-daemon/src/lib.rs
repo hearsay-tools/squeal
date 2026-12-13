@@ -27,6 +27,7 @@ pub mod hook_read;
 pub mod hook_registration;
 pub mod invocation;
 pub mod lifecycle;
+mod observer_proof;
 pub mod receipts;
 pub mod session_roots;
 pub mod settlement;
