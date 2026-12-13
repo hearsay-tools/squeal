@@ -16,7 +16,7 @@ use squeal_scheduler::capacity::{Admission, Capacity};
 use squeal_store::layout;
 use squeal_worktree::WorktreeEnv;
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     io,
     panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
@@ -25,6 +25,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use temp::Temp;
+pub use temp::cleanup_abandoned;
 
 /// Construct once per clone. Clones share a clock, root exclusion and capacity.
 #[derive(Clone)]
@@ -36,7 +37,9 @@ struct Pool {
     temp_parent: PathBuf,
     quiet_after: Duration,
     origin: Instant,
-    roots: Mutex<HashSet<String>>,
+    // Only the owner accesses the inner cell. Keep a second reference until
+    // proof, so even an unwind outside the engine cannot release its charge.
+    roots: Mutex<HashMap<String, Arc<Mutex<Admission>>>>,
 }
 impl Owners {
     pub fn new(
@@ -66,9 +69,15 @@ impl Owners {
             .ok_or_else(|| io::Error::other("non-UTF8 registration root"))?;
         let id = layout::worktree_id_of_real_path(root);
         let pool = &self.0;
-        let admission = pool.capacity.register().ok_or(io::ErrorKind::WouldBlock)?;
-        if !pool.roots.lock().unwrap().insert(id.clone()) {
-            return Err(io::ErrorKind::AlreadyExists.into());
+        let admission = Arc::new(Mutex::new(
+            pool.capacity.register().ok_or(io::ErrorKind::WouldBlock)?,
+        ));
+        {
+            let mut roots = pool.roots.lock().unwrap();
+            if roots.contains_key(&id) {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            roots.insert(id.clone(), admission.clone());
         }
         let result = pool.spawn(&id, settings, admission);
         if result.is_err() {
@@ -90,7 +99,7 @@ impl Pool {
         self: &Arc<Self>,
         id: &str,
         settings: Settings,
-        admission: Admission,
+        admission: Arc<Mutex<Admission>>,
     ) -> io::Result<Handle> {
         let temp = Arc::new(Temp::create(&self.temp_parent)?);
         let (handle, mail) = Handle::channel(&temp);
@@ -139,10 +148,10 @@ impl Owner {
         )
     }
 
-    fn run(self, settings: Settings, admission: Admission) -> io::Result<Exit> {
+    fn run(self, settings: Settings, seat: Arc<Mutex<Admission>>) -> io::Result<Exit> {
         // Never drop admission on an unwind or failed fence. The tombstone and
         // one small capacity slot then last for the lifetime of this clone.
-        let mut admission = std::mem::ManuallyDrop::new(admission);
+        let mut admission = seat.lock().unwrap();
         let result = catch_unwind(AssertUnwindSafe(|| -> io::Result<bool> {
             let mut j = self.start(settings)?;
             let failed = self.drive(&mut j, &mut admission).is_err();
@@ -160,7 +169,8 @@ impl Owner {
             }
         };
         let cleanup_failed = self.temp.cleanup().is_err();
-        drop(std::mem::ManuallyDrop::into_inner(admission));
+        drop(admission);
+        drop(seat);
         self.pool.release(&self.id);
         Ok(Exit {
             failed,

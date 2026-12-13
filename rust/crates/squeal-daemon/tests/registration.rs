@@ -67,3 +67,65 @@ fn quiet_releases_hosts_but_request_and_refresh_wake_validation() {
     assert!(fresh.detail.unwrap().files[0].current);
     assert!(!a.retire(end()).unwrap().failed);
 }
+
+#[test]
+fn unproven_fence_quarantines_the_slot_root_and_temp_until_pool_drop() {
+    use squeal_daemon::registration::Owners;
+    use squeal_scheduler::capacity::Capacity;
+    use std::time::Duration;
+    let repo = Repo::new();
+    let closed = Repo::new().writer.clone();
+    assert!(closed.stats().closed);
+    let capacity = Capacity::new(1.try_into().unwrap(), 1.try_into().unwrap());
+    let pool = Owners::new(
+        repo.scratch.clone(),
+        closed,
+        capacity.clone(),
+        temp(&repo),
+        Duration::ZERO,
+    )
+    .unwrap();
+    let a = pool.start(settings(&repo.root)).unwrap();
+    wait(|| a.finished());
+    assert!(a.retire(end()).is_err());
+    assert!(a.retire(end()).is_err());
+    assert!(pool.start(settings(&repo.root)).is_err());
+    assert!(a.temp().exists());
+    assert!(capacity.register().is_none());
+    drop(pool);
+    assert!(capacity.register().is_some());
+}
+
+#[test]
+fn abandoned_cleanup_is_confined_to_one_private_child_and_bounded() {
+    use squeal_daemon::registration::cleanup_abandoned;
+    use std::{
+        fs,
+        os::unix::fs::{DirBuilderExt, symlink},
+    };
+    let repo = Repo::new();
+    let parent = temp(&repo);
+    let name = "registration-00112233445566778899aabbccddeeff";
+    let dir = parent.join(name);
+    for wrong in [
+        ".",
+        "..",
+        "../repo",
+        "registration-nothex",
+        "registration-00112233445566778899aabbccddeeff/../repo",
+    ] {
+        assert!(cleanup_abandoned(&parent, wrong.as_ref()).is_err());
+    }
+    symlink(&repo.root, &dir).unwrap();
+    assert!(cleanup_abandoned(&parent, name.as_ref()).is_err());
+    fs::remove_file(&dir).unwrap();
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let deep = dir.join("sub/".repeat(18));
+    fs::create_dir_all(&deep).unwrap();
+    assert!(cleanup_abandoned(&parent, name.as_ref()).is_err());
+    fs::remove_dir_all(dir.join("sub")).unwrap();
+    symlink(&repo.root, dir.join("external")).unwrap();
+    cleanup_abandoned(&parent, name.as_ref()).unwrap();
+    assert!(!dir.exists());
+    assert!(repo.root.join("tracked").is_file());
+}

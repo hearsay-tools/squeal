@@ -1,6 +1,7 @@
 //! Only clean an exclusively created directory through its original descriptor.
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, open, openat, statat, unlinkat};
 use std::{
+    ffi::OsStr,
     fs::{self, File},
     io::{self, Read},
     os::{
@@ -86,4 +87,24 @@ fn clear(dir: &OwnedFd, depth: usize, left: &mut usize) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Under the clone lifetime guard, BEFORE registration opens, never on a live
+/// pool. The caller bounds enumeration and supplies its private clone parent.
+pub fn cleanup_abandoned(parent: &Path, name: &OsStr) -> io::Result<()> {
+    let incarnation = name
+        .to_str()
+        .and_then(|n| n.strip_prefix("registration-"))
+        .filter(|s| s.len() == 32 && s.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f')))
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    validate(parent)?;
+    let path = parent.join(name);
+    validate(&path)?;
+    let dir = open(&path, DIR, Mode::empty())?;
+    Temp {
+        path,
+        dir,
+        incarnation: incarnation.to_owned(),
+    }
+    .cleanup()
 }
