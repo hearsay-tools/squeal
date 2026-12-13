@@ -1,10 +1,6 @@
 //! Waiting Stop: record first, park the policy machine, take the idle turn before delivery.
 mod admission;
 mod observation;
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "032-214: joined by trusted observer dispatch")
-)]
 pub(super) mod observer;
 #[cfg(test)]
 mod probe;

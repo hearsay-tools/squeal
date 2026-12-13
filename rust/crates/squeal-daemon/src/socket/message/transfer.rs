@@ -2,7 +2,7 @@
 mod exchange;
 pub(super) use exchange::check_finish;
 pub(in crate::socket) use exchange::receive;
-#[allow(unused_imports, reason = "032-233: private caller not joined yet")]
+#[cfg(any(test, feature = "daemon-allocator"))]
 pub(crate) use exchange::send;
 #[cfg(test)]
 mod tests;
@@ -17,7 +17,9 @@ use crate::{
     socket::{Refusal, Settings, native},
 };
 use squeal_hooks::{Action, Event, Hook, Reply as HookReply};
-use squeal_json::{Value, array, object};
+#[cfg(any(test, feature = "daemon-allocator"))]
+use squeal_json::object;
+use squeal_json::{Value, array};
 use squeal_keys::digest::hex;
 use std::io;
 
@@ -210,10 +212,7 @@ impl Frame {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "032-233: service still refuses Open")
-)]
+#[cfg(any(test, feature = "daemon-allocator"))]
 pub(crate) fn echo(value: &Echo) -> Value {
     object! {"echo" => array![hex(&value.nonce.0),hex(&value.opening.0)]}
 }
@@ -253,10 +252,7 @@ impl FinishReply<'_> {
         })
     }
 
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "032-233: service still refuses Finish")
-    )]
+    #[cfg(any(test, feature = "daemon-allocator"))]
     pub(crate) fn encode(&self, reply: HookReply) -> Result<Value, Refusal> {
         native::Reply::Hook {
             route: self.route.clone(),

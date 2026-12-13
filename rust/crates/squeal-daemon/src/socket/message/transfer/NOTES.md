@@ -2,14 +2,15 @@
 
 Internal only. Same [scratch desk](../../NOTES.md), greeting, change lanes,
 canonical D9 envelopes and closed refusal codes. Not a runner protocol,
-public client, inherited pair, new listener or authorization. The development
-service **still refuses** `Request::Transfer` with `Unavailable`. Tests use
-an injected handler, synthetic inputs and explicitly initialized scratch.
+public client, inherited pair, new listener or authorization. The inherited observer contacts the first Ready service only. Its
+`Service::transfer` handler reserves observation capacity before Open and
+uses that exact reservation to restore on Finish. Tests use synthetic inputs
+and explicitly initialized scratch.
 
 ## Sender
 
-Use `socket::transfer::send(&scratch, &ready, window, open, frozen, &stamp,
-selected) -> io::Result<Result<(native::Route, squeal_hooks::Reply), Refusal>>`.
+Use `socket::transfer::send(&scratch, &ready, window, open, frozen, (&stamp,
+selected), || watch.check()) -> io::Result<Result<(native::Route, squeal_hooks::Reply), Refusal>>`.
 Start one `observer_proof::Window` at first Ready contact, before freezing.
 Use that exact window and incarnation in `Frozen::new`, its `opening()` in
 `transfer::Open { settings, hook, clock, secret: a, opening }`. Retain the
@@ -19,7 +20,8 @@ original main, unguarded Slow stamp. Supply `Some(&route)` if already known;
 in the request. The client checks the original harness and generation. Keep
 the same Ready pin, route and original Slow inputs through later controls.
 
-Both calls use the same local deadline and epoch expiry, at most two seconds,
+Check cancellation before each exchange. It cannot retract an in-flight
+effect. Both calls use the same local deadline and epoch expiry, at most two seconds,
 including validation, connect, transfer and replies. Each request is capped
 at 256 KiB **including** the four-byte length. Each leg verifies the same
 Ready greeting before sending. No retry, re-probe, fallback or inference

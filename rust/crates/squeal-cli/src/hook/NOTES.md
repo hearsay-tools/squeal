@@ -78,39 +78,29 @@ service/NOTES for pinned shutdown and proof of exit before discarding data.
   end/interrupt 3 s, Antigravity pre-tool 5 s (1,500 ms decision after
   stdin), waiter and slow Stop 3,600 s. `fast_gate` precedes retained lookup.
   The same `SessionRoots` rechecks each routed location.
-- `Client: invocation::Provider` opens a start on a prior store via
-  `lifecycle::open_with` (`HookOpen`), or a missing interactive prompt
-  including first PreInvocation with `Origin::InTurn { primed: false }`.
-  Proven offline only: `hook_registration::before_engine` and `handle`
-  under the scoped owner with `Presence::down`, `waiter_lock::Offline` and
-  `context::forget`. Release before `launch::ensure` (literal dev
-  `serve-inherited` and anchor, no bus overrides). Even on registration
-  error attempt ensure within budget. No replay or inferred success. A
-  lost open or changed live incarnation cannot proceed to Prepare. An empty
-  store starts and joins only. End uses `lifecycle::call` without ensure.
-- Ensure plus `Register { replace: None }` joins without replacement. Pass
-  `Opened(g)` to the paired Prepare, not a second registration. Tool and
-  nonquiet main Stop ensure first. Other calls require the existing greeting
-  and `Stats.server`, one `roots` row for `worktree_id_of_real_path(root)`,
-  active phase and exact registration. No freshness claim. Registered
-  prompt checks presence only, then `Prepare(None)` for owner-side renewal.
-  Child Stop pins the observed generation, absent is silent. The driver owns
-  polls, stream handoff and verdict. No write retries, including lost votes.
-- Claude waiter holds `waiter_lock` through grace, output and vote. Poll short
-  main snapshots every 100 ms within the original timeout and 10 s grace.
-  Pin the first generation, await initial engine admission within grace,
-  never switch servers after greeting. Drop leaves a free file; only proven
-  absence after full grace allows removal. The owner must enforce the idle
-  turn, remaining time and timeout touch, not restart the clock.
-- Without an active engine, registered prompt, before, quiet/guarded/slow
-  Stop, interrupt, child/fork cleanup and registered waiter work cannot be
-  performed via this wire. In particular TS marks a real child leaving
-  **before** ensuring if stale. There is no pre-ensure leaving request.
-  Require an owner-side follow-up, not a launch, client write or invented
-  receipt. No D15 waiver. `--test hook` exercises actual CLI pipes, offline
-  writers, a scripted live D socket, injected lost replies and stub dev and
-  Node executables. It does not prove live engine decisions, durable votes,
-  successful daemon launch or shipping parity. Full service proof follows.
+- `provider/native.rs` captures the original Main prior. `Preflight` can
+  disprove it, never replace it. A start or missing interactive prompt uses
+  `lifecycle::open_seeded` with `OpenCheck` before ensure. Empty Main is
+  ensure-only. Pair the returned generation (`Opened` or `Kept`) with
+  admission. Missing noninteractive prompts stay silent. A real departing
+  child commits `Leave` before preflight and retains its exact mark.
+- Only an eligible preflight permits ensure. Use the pinned Ready or launch
+  the explicit dev executable, then `Register { replace: None }`. End never
+  ensures. A changed server, replaced engine or lost mutation response is
+  terminal. Never replay a vote. On confirmed absence an inherited pair
+  can read history and perform guarded writes without creating a service.
+  Recorded matches are not proof of the current workspace.
+- `provider/slow.rs` captures the main turn before selection. The owner
+  records the wait. The inherited observer can transfer unfinished progress
+  to the first Ready server, never restart the observation. See the daemon's
+  `socket/message/transfer/NOTES.md` for its two-leg window.
+- `provider/wait.rs` holds the Claude waiter lock through registration grace,
+  output and vote. Grace is at most 10 s from entry, not 10 s of waiting for
+  an engine. Keep the original news cutoff, turn and policy across private
+  steps. A read-only hint cannot authorize a wake or timeout touch.
+- `--test hook` exercises CLI pipes and scripted peers. The daemon's
+  `--test hook_process` uses matching binaries and disposable stores. These
+  checks do not exercise an installed launcher.
 
 ## Ordering a missing socket (032-246)
 

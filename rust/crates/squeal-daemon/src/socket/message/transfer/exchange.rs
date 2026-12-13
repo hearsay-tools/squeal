@@ -41,8 +41,11 @@ pub(in crate::socket) fn receive(
 /// inputs. Use the same Window for freezing and sending. Check cancellation
 /// before each exchange. It cannot retract a leg in flight. Never replay.
 #[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "032-233: private caller not joined yet")
+    not(any(test, feature = "daemon-allocator")),
+    allow(
+        dead_code,
+        reason = "only the inherited daemon child initiates a transfer"
+    )
 )]
 pub(crate) fn send(
     scratch: &Scratch,
