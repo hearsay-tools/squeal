@@ -11,7 +11,7 @@ use squeal_daemon::{
     stop_facts,
     writer::{Completion, Job, Priority, Writers, snapshot},
 };
-use squeal_hooks::{Harness, Hook, Origin, header::Display, news::TempRoots, stop::Idle};
+use squeal_hooks::{Harness, Hook, header::Display, news::TempRoots, stop::Idle};
 use squeal_keys::volatile::VtPattern;
 use squeal_store::{StoreKind::Main, layout};
 use squeal_text::zone::UTC;
@@ -99,13 +99,11 @@ impl Rig {
                 INSERT INTO test_file_keys VALUES('@wt','app','x','K',1,NULL);
                 INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','case',0,1);
                 INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES('@wt',1,'pass','current');".replace("@wt", &wt))?;
-                Ok(consumers::open(
-                    tx,
-                    &Key::new(&wt, "s", "main")?,
-                    &Origin::Register,
-                    &Facts::new(2, H),
-                )?
-                .consumer)
+                // Seed the pass through the birth mark. No registration text is owed.
+                Ok(
+                    consumers::open_at_stop(tx, &Key::new(&wt, "s", "main")?, &Facts::new(2, H))?
+                        .unwrap(),
+                )
             }),
         );
         let pin = book
@@ -139,9 +137,12 @@ impl Rig {
         snapshot(&self.scratch, Main, f).unwrap()
     }
     pub fn end(&self, idle: Idle) -> Pin {
+        self.end_on(&self.pin, idle)
+    }
+    pub fn end_on(&self, pin: &Pin, idle: Idle) -> Pin {
         self.book
             .immediate(
-                &self.pin,
+                pin,
                 &self.consumer,
                 Action::End {
                     idle,
@@ -153,6 +154,9 @@ impl Rig {
             .unwrap()
     }
     pub fn read(&self) -> std::io::Result<delivery::Delta> {
+        self.read_then(|| {})
+    }
+    pub fn read_then(&self, after_main: impl FnOnce()) -> std::io::Result<delivery::Delta> {
         let ext = External::acquire(
             &self.scratch,
             &self.env,
@@ -186,7 +190,30 @@ impl Rig {
             let since = stop_facts::code_seen_up_to(tx, self.consumer.key())?;
             delivery::read(tx, &req, &ext, None, None, since)
         })?;
+        after_main();
         draft.finish(&self.scratch)
+    }
+    pub fn quiet(&self, pin: &Pin) {
+        let lease = self.book.reserve(pin, by()).unwrap();
+        let d = self.read().unwrap().prepared;
+        assert!(!d.vote && d.text.is_none());
+        let tests = d.bundle.tests.unwrap();
+        assert!(tests.updates.is_empty() && tests.advance.is_none());
+        self.book.release(lease).unwrap();
+    }
+    pub fn accept(&self, pin: &Pin, words: &str) -> Pin {
+        let lease = self.book.reserve(pin, by()).unwrap();
+        let d = self.read().unwrap();
+        assert!(d.prepared.vote && d.missing.is_empty());
+        let text = d.prepared.text.unwrap();
+        let s = text.as_str().unwrap();
+        assert!(s.contains(words) && s.contains("stale"), "{s}");
+        let id = self.book.offer(lease, d.prepared.bundle).unwrap();
+        self.book
+            .verdict(pin, &id, true, 11, by())
+            .unwrap()
+            .unwrap()
+            .pin
     }
     pub fn close(self) {
         self.writers.close().unwrap();
