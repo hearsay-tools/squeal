@@ -1,5 +1,5 @@
 //! Real Node observations. Only the recorded keys survive engine retirement.
-use super::super::history::{prior, stopped, write};
+use super::super::history::{leave, prior, stopped, write};
 use super::*;
 use crate::service::{HistoryAccess, HistoryRequest};
 use policy::block;
@@ -161,7 +161,7 @@ fn pass_matches_only_recorded_keys_and_pending_work_is_not_a_pass() {
 fn private_blocked_child_clears_the_original_mark_only_after_accepted_news() {
     use crate::{
         receipts::Private,
-        socket::native::{Operation, Prior, Reply as Native},
+        socket::native::{Prior, Reply as Native},
     };
     let mut c = recorded("child", RED);
     let scratch = c.f.service.scratch.clone();
@@ -190,9 +190,7 @@ fn private_blocked_child_clears_the_original_mark_only_after_accepted_news() {
         let Native::Prelude {
             stamp: Some(stamp), ..
         } = prelude
-            .with_call(&settings, &h, None, |ctx| {
-                ctx.prelude(&h, &Operation::Leave, false)
-            })
+            .with_call(&settings, &h, None, |ctx| leave(ctx, &h))
             .unwrap()
         else {
             panic!()

@@ -20,6 +20,23 @@ pub(super) fn prior(f: &Fixture, h: &Hook) -> Prior {
     })
     .unwrap()
 }
+pub(super) fn leave(ctx: &mut hooks::Live<'_>, hook: &Hook) -> Result<Native, Refusal> {
+    let Native::Prelude {
+        stamp: Some(expected),
+        ..
+    } = ctx.prelude(hook, &Operation::Preflight, false)?
+    else {
+        panic!("expected a registered child")
+    };
+    ctx.prelude(
+        hook,
+        &Operation::Leave {
+            engine: None,
+            expected,
+        },
+        false,
+    )
+}
 fn turn(f: &Fixture, h: &Hook) -> Option<Turn> {
     writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
         key(f, h).resolve(tx)?.map(|c| c.turn(tx)).transpose()
@@ -171,10 +188,7 @@ fn child_mark_is_never_reissued_across_a_delay_and_fork_skips_launch() {
     write(&f, PENDING);
     let Native::Prelude {
         stamp: Some(stamp), ..
-    } = peer(&f, &child, |ctx| {
-        ctx.prelude(&child, &Operation::Leave, false)
-    })
-    .unwrap()
+    } = peer(&f, &child, |ctx| leave(ctx, &child)).unwrap()
     else {
         panic!()
     };
