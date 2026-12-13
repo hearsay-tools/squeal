@@ -78,19 +78,28 @@ describe("each task's setup, as the pinned CLI reports it", { timeout: 60_000 },
       expect(readdirSync(ENV.HOME)).toEqual([]);
     });
 
-  it("rejects a d2 whose runner is another the CLI does not take, which `checks` prints alike", () => {
+  // Row 005-174 (019 D6): only the exact runner "jest" points to the top-level `jest` list, in
+  // `checks` without the value; Mocha keeps the plain rejection, and the gate still tells them apart.
+  it("rejects a d2 whose runner is another the CLI does not take, which `checks` prints without the Jest hint", () => {
     const d = task("d2-jest");
     const mocha = task("d2-jest", {
       checks: d.checks.map((g) => ({ ...g, runner: "mocha" })),
     });
     const [jestRun, mochaRun] = [staged(d), staged(mocha)];
     const rejection = (t: string) => t.split("\n").find((l) => /must be one of/.test(l));
-    expect(rejection(mochaRun.squeal(["checks"]).stdout)).toBe(
-      rejection(jestRun.squeal(["checks"]).stdout),
-    );
+    // d2's own setup problem as `checks` shows it: cut at `, got <value>`, the group kept.
+    const own = d.setup.problems[0] ?? "";
+    const shown = `  ${own.slice(0, own.indexOf(", got "))}; group "unit-jest" is left out`;
+    const hint =
+      '; Jest is supported through the top-level "jest" project list, not "checks[].runner"';
+    expect(shown).toContain(hint);
+    expect(rejection(jestRun.squeal(["checks"]).stdout)).toBe(shown);
+    expect(rejection(mochaRun.squeal(["checks"]).stdout)).toBe(shown.replace(hint, ""));
     expect(() =>
       assertDiscoverySetup(d, mochaRun.squeal(["setup", "--check", "--json"]).stdout),
-    ).toThrow(/problems .*got \\"mocha\\".*expected .*got \\"jest\\"/);
+    ).toThrow(
+      /problems .*got \\"mocha\\".*expected .*top-level \\"jest\\" project list.*got \\"jest\\"/,
+    );
   });
 
   it("rejects an extra problem beside d2's own", () => {

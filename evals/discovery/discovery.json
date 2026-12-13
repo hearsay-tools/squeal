@@ -53,7 +53,7 @@
       },
       "setup": {
         "problems": [
-          "\"checks[0].runner\" must be one of \"vitest\", \"nodeTest\", \"pytest\", got \"jest\"; group \"unit-jest\" is left out"
+          "\"checks[0].runner\" must be one of \"vitest\", \"nodeTest\", \"pytest\"; Jest is supported through the top-level \"jest\" project list, not \"checks[].runner\", got \"jest\"; group \"unit-jest\" is left out"
         ],
         "checks": [],
         "lintEnabled": false,

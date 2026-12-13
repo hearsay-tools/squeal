@@ -100,9 +100,23 @@ const COMMON: Readonly<Record<string, Rule>> = {
   quietMs: atLeastZero,
   limits,
 };
+/**
+ * Row 005-174 (019 D6): Jest runs through the top-level `jest` project list,
+ * never as a group's runner. Exactly `"jest"` gets that pointer, before the
+ * `, got` that `squeal checks` cuts, so it shows without the value.
+ */
+export const JEST_RUNNER_HINT =
+  'Jest is supported through the top-level "jest" project list, not "checks[].runner"';
+const runnerRule = oneOf(CHECK_RUNNERS);
+const jestRunnerRule = must(
+  `one of ${CHECK_RUNNERS.map((v) => `"${v}"`).join(", ")}; ${JEST_RUNNER_HINT}`,
+  () => false,
+);
+const runner: Rule = (value, path) =>
+  value === "jest" ? jestRunnerRule(value, path) : runnerRule(value, path);
 const TEST_RULES = object({
   ...COMMON,
-  runner: oneOf(CHECK_RUNNERS),
+  runner,
   project: must("a non-empty string", (v) => typeof v === "string" && v.length > 0),
   tests,
 });

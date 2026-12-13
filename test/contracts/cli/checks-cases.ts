@@ -10,12 +10,15 @@ import type { CliCase } from "./cases.js";
  * loader left out. With none accepted, the defaults under the rejected
  * groups; with accepted siblings, those under them. No store: the listing
  * is the config's alone. `../../cli/checks-config.test.ts` holds the
- * absent, empty and malformed files.
+ * absent, empty and malformed files. Row 005-174 adds a rejected
+ * `runner: "jest"`, for rust-parity row 032-256.
  */
 
 const UNIT = { name: "unit", runner: "vitest", tests: ["test/unit/**"], at: "edit" };
 const ON_DEMAND = { name: "e2e", runner: "vitest", tests: ["test/e2e/**"], at: "on-demand" };
 const NO_PROJECT = { name: "py", runner: "pytest", project: "nope", at: "stop" };
+/** Row 005-174 (019 D6): the runner the loader rejects with a pointer to the top-level `jest` list. */
+const JEST = { name: "unit-jest", runner: "jest", tests: ["jest/**"], at: "edit" };
 
 /** A repository with `checks` in squeal.config.json and no store. */
 function checksRecipe(checks: readonly unknown[]): () => string {
@@ -38,5 +41,11 @@ export const CHECKS_CASES: readonly CliCase[] = [
     argv: ["checks"],
     nowMs: NOW,
     recipe: checksRecipe([UNIT, ON_DEMAND, NO_PROJECT]),
+  },
+  {
+    id: "checks-rejected-jest",
+    argv: ["checks"],
+    nowMs: NOW,
+    recipe: checksRecipe([UNIT, JEST]),
   },
 ];

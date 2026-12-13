@@ -150,7 +150,7 @@ describe("policy checks across keys (spec 019 D1)", () => {
   it("names a group after one the checks leaf left out as no group", () => {
     const checks = [{ name: "unit", runner: "jest", at: "edit" }, group("e2e", "stop", ["unit"])];
     expect(load({ checks }).problems).toEqual([
-      `"checks[0].runner" must be one of "vitest", "nodeTest", "pytest", got "jest"; group "unit" is left out`,
+      `"checks[0].runner" must be one of "vitest", "nodeTest", "pytest"; Jest is supported through the top-level "jest" project list, not "checks[].runner", got "jest"; group "unit" is left out`,
       leftOut("e2e", `"after" names no group "unit"`),
     ]);
   });

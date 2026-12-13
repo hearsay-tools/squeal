@@ -57,7 +57,17 @@ fn moment(v: &Value, p: &JsString) -> Option<JsString> {
     one_of(v, p, &MOMENTS)
 }
 
+/// Row 005-174 (019 D6, `JEST_RUNNER_HINT`): exactly `"jest"` points to the top-level `jest`
+/// list, before the `, got` that `squeal checks` cuts.
+const JEST_RUNNER_HINT: &str =
+    "Jest is supported through the top-level \"jest\" project list, not \"checks[].runner\"";
+
 fn runner(v: &Value, p: &JsString) -> Option<JsString> {
+    if v == &"jest" {
+        let quoted: Vec<String> = RUNNERS.iter().map(|r| format!("\"{r}\"")).collect();
+        let expected = format!("one of {}; {JEST_RUNNER_HINT}", quoted.join(", "));
+        return must(v, p, &expected, false);
+    }
     one_of(v, p, &RUNNERS)
 }
 

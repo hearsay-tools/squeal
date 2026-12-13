@@ -297,6 +297,26 @@ const CHECKS: readonly (readonly [string, unknown])[] = [
     },
   ],
   [
+    // Row 005-174 (019 D6): only the exact runner "jest" points to the top-level `jest` list.
+    "checks: a rejected jest runner beside valid siblings and other runners",
+    {
+      jest: [{ name: "j", config: "jest.config.js" }],
+      checks: [
+        group,
+        { name: "jest-unit", at: "edit", runner: "jest", tests: ["jest/**"] },
+        { name: "x-1", at: "edit", runner: "Jest" },
+        { name: "x-2", at: "edit", runner: "jest " },
+        { name: "x-3", at: "edit", runner: "mocha" },
+        { name: "x-4", at: "edit", runner: ["jest"] },
+        { name: "x-5", at: "soon", runner: "jest" },
+        { name: "x 6", at: "edit", runner: "jest" },
+        { name: "x-7", at: "edit", runner: "jest", lint: true },
+        { name: "x-8", at: "edit", runner: "jest", other: 1 },
+        { name: "lint", at: "stop", lint: true, after: ["jest-unit"] },
+      ],
+    },
+  ],
+  [
     "checks: projects and lint tools settle against the other keys",
     {
       nodeTest: [unit],

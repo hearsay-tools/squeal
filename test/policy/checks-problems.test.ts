@@ -11,6 +11,9 @@ const load = useLoad();
 const unit = { name: "unit", runner: "vitest", at: "edit" };
 /** What a case is, the group, and the one problem it gives. */
 type Row = [string, unknown, string];
+/** Row 005-174 (019 D6): what a rejected `runner: "jest"` adds before its `, got`. */
+const JEST_HINT =
+  'Jest is supported through the top-level "jest" project list, not "checks[].runner"';
 
 describe("policy checks problems (spec 019 D1)", () => {
   it.each([
@@ -60,9 +63,26 @@ describe("policy checks problems (spec 019 D1)", () => {
       ],
     ),
     [
-      "an unknown runner",
+      "the runner jest, pointed to the top-level jest list (row 005-174)",
       { ...unit, runner: "jest" },
-      `${at0}.runner" must be one of "vitest", "nodeTest", "pytest", got "jest"; group "unit" is left out`,
+      `${at0}.runner" must be one of "vitest", "nodeTest", "pytest"; ${JEST_HINT}, got "jest"; group "unit" is left out`,
+    ],
+    ...["mocha", "Jest", "jest ", "vitest-jest"].map(
+      (runner): Row => [
+        `an unknown runner ${JSON.stringify(runner)}, with no Jest hint`,
+        { ...unit, runner },
+        `${at0}.runner" must be one of "vitest", "nodeTest", "pytest", got ${JSON.stringify(runner)}; group "unit" is left out`,
+      ],
+    ),
+    [
+      "an unknown moment before the runner jest: the moment is the problem",
+      { ...unit, runner: "jest", at: "push" },
+      `${at0}.at" must be one of "edit", "pause", "stop", "commit", "manual", got "push"; group "unit" is left out`,
+    ],
+    [
+      "a runner of the wrong type, with no Jest hint",
+      { ...unit, runner: ["jest"] },
+      `${at0}.runner" must be one of "vitest", "nodeTest", "pytest", got ["jest"]; group "unit" is left out`,
     ],
     [
       "an unknown moment",

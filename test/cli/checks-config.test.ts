@@ -2,6 +2,8 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type CliIo, main } from "../../src/cli/main.js";
+import { CHECK_RUNNERS } from "../../src/core/daemon/check-groups.js";
+import { JEST_RUNNER_HINT } from "../../src/core/daemon/policy-checks.js";
 import { fakeRepo } from "../status/helpers.js";
 
 /*
@@ -123,6 +125,21 @@ describe("squeal checks names rejected checks (row 005-164)", () => {
         "",
       ].join("\n"),
     );
+  });
+
+  it("points a rejected jest runner to the top-level jest list, without its value (row 005-174)", () => {
+    const jest = { name: "unit-jest", runner: "jest", tests: ["jest/**"], at: "edit" };
+    const mocha = { name: "unit-mocha", runner: "mocha", tests: ["mocha/**"], at: "edit" };
+    const { code, stdout } = run(repo(JSON.stringify({ checks: [UNIT, jest, mocha] })));
+    expect(code).toBe(0);
+    const rejected = stdout.split("\n").filter((line) => line.startsWith('  "checks['));
+    const oneOf = `must be one of ${CHECK_RUNNERS.map((r) => `"${r}"`).join(", ")}`;
+    expect(rejected).toEqual([
+      `  "checks[1].runner" ${oneOf}; ${JEST_RUNNER_HINT}; group "unit-jest" is left out`,
+      `  "checks[2].runner" ${oneOf}; group "unit-mocha" is left out`,
+    ]);
+    expect(stdout).toContain("\nunit\n  Selects: Vitest test files matching test/unit/**\n");
+    expect(stdout).not.toContain("got");
   });
 
   it("names a checks key of the wrong type without printing its value, however short", () => {

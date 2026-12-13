@@ -74,6 +74,11 @@ export const BINARY_GAPS: BinaryGaps = {
       spec: "checks not in Rust yet (row 032-56)",
       fails: ["exit code", "stdout"],
     },
+    // Row 005-174 for spec 032 D13: the Jest hint, ported with `checks` by row 032-256.
+    "cli/checks-rejected-jest": {
+      spec: "checks not in Rust yet (rows 032-56, 032-256)",
+      fails: ["exit code", "stdout"],
+    },
   },
   // The reference: the bundle meets every contract it is built from, but names its own path.
   typescript: { ...COMMAND_PATH_GAPS },
