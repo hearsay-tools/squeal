@@ -245,6 +245,8 @@ impl lifecycle::Seed for Seed {
     }
 }
 
+#[path = "delivery/fresh.rs"]
+mod fresh;
 #[path = "delivery/news.rs"]
 mod news;
 #[path = "delivery/registration.rs"]
