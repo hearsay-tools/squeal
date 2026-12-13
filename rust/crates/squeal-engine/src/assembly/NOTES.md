@@ -13,7 +13,12 @@ There is no store connection, socket, shared capacity manager or runtime here.
   changes the host executable and PATH; otherwise the explicit session Node
   starts the host. A `nodeTest` entry's own `node` (default `node` on that
   PATH) runs tests. It need not equal the host. The handshake supplies host
-  identity. No `chdir`, process environment mutation or inherited engine config.
+  identity. The project probe belongs to the host session. A change to the
+  resolved node:test command, link or target metadata invalidates the session
+  and bars an in-flight result. This check also runs at writer ack, without
+  changing the submitted batch. It cannot see a wrapper changing its backend
+  internally or a swap entirely between observations with identical metadata.
+  No `chdir`, process environment mutation or inherited engine config.
 * `WorktreeEngine::start(reg, Seed::default(), now)?` reads ordinary policy
   and registers the native feed. Startup can fail. The first step requests a
   full pass. `now` and returned wakes are absolute monotonic ms. Call
@@ -74,8 +79,11 @@ The writer never waits on the engine within a transaction.
 1. `Write::Revision(stage)` includes stat-only and no-revision passes. Persist
    `updates` (including removals) and the numbered revision, if any, in one
    transaction as in the crate notes. Acknowledge even a no-op. Impact is
-   computed against the old index **before** accepting each pass. Directory
-   readers stay barred through reverts. Raw changes that cannot be sent to JS
+   computed against the old index **before** accepting each pass. Affected
+   files stay barred through reverts, including changes to directory views,
+   declared membership and install patches. First discovery of an ignored
+   input seeds it without an edit. Restored ignored rows may be unverified
+   until discovery resolves the exact inputs. Raw changes that cannot be sent to JS
    force a whole-host restart, not lossy path substitution.
 2. `Write::Inventory(index)` is a **full replacement**. Diff prior persisted
    membership including deleted files. Iterate `inventory_files()` and
@@ -89,7 +97,8 @@ The writer never waits on the engine within a transaction.
 3. `Write::Results(batch)` follows verification (or explicit loss). Follow
    `../outcomes/NOTES.md` for provenance, latest states, retired checks,
    failures and transitions. Only `Decision::Accepted` can write keyed results.
-   A stale run may have no state delta. Copy notifications out, but publish
+   A stale run may have no state delta. A lost run without results can
+   submit its terminal batch even if the root is no longer readable. Copy notifications out, but publish
    them **only after commit**, tagged with their revision. A later edit may
    already be pending. Do not equate committed with current.
 
