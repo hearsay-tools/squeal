@@ -1,11 +1,37 @@
 //! Private Slow observer material (032-207). Never take this from an ordinary
 //! request, persist it, derive Debug or include it in diagnostics.
+//!
+//! Join order (private, trusted, matching binaries only):
+//! 1. Capture Entry before input. Under lifetime and proven absence, resolve
+//!    the actual consumer, harness and durable turn. Use Original::new and
+//!    sample for 192 record_wait_issue; keep a,b only on confirmed commit.
+//! 2. First pinned Ready: start 193's single Window. Freeze once, then use
+//!    Frozen::new(binding, server, &bytes, b, window). The opening carries
+//!    settings.params(hook.encode()), clock::clock_bytes, a and D. No peer
+//!    supplies the binding, policy, generation, durable turn or commitment.
+//! 3. Under owner exclusion validate root, literal settings, pins, harness,
+//!    wait record, durable priors and quiescence. Read clock::read_clock,
+//!    rebuild Original using the local policy and turn. Use sample again
+//!    outside SQL, and transaction guards at consume_observer. Only a
+//!    confirmed burn supplies H(b) for Challenges::open. Retain the bounded
+//!    opening inputs in memory through that challenge only, not in Main.
+//! 4. Echo verification releases only (nonce,b,P). Use lower hex for binary
+//!    fields, enforce both complete frame caps, cancel even on a malformed
+//!    finish with a known nonce. Original::finish spends before decoding P
+//!    and resumes the clock. No retries on loss, cancellation or ambiguity.
+//! 5. Reobserve under that owner by the same deadline. Verify recorded wait,
+//!    rebuild Original, restore with the actual same-snapshot handoff, new
+//!    view and required policy. Poll immediately using the returned Git cache
+//!    and epoch + anchor.elapsed(). Win cancellation and recheck movement,
+//!    authority and admit_by before admission. Preserve the accepted stamp
+//!    through polls and the guarded effect. Never re-record, restart or rebind.
 #![cfg_attr(
     not(test),
     allow(dead_code, reason = "032-207: remove with trusted observer dispatch")
 )]
 
 pub(crate) mod clock;
+pub(crate) mod progress;
 #[cfg(test)]
 mod tests;
 
@@ -28,7 +54,7 @@ pub(crate) struct Original {
     binding: Binding,
     clock: Evidence,
     harness: Harness,
-    turn: TurnStamp,
+    generation: String,
 }
 
 impl Original {
@@ -47,7 +73,7 @@ impl Original {
         if clone_id.len() != 16
             || !clone_id
                 .bytes()
-                .all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f'))
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
             || id.worktree_id != worktree_id(settings.root.to_str()?)
             || id.session_id != hook.session.as_str()?
             || id.agent_id != "main"
@@ -81,7 +107,7 @@ impl Original {
             binding: Binding::new(&bytes)?,
             clock,
             harness: hook.harness,
-            turn: turn.clone(),
+            generation: stamp.generation.0,
         })
     }
 

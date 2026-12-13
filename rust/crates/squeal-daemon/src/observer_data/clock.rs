@@ -13,7 +13,7 @@ pub(crate) fn clock_bytes(e: Evidence) -> Option<[u8; 64]> {
         e.started_ms,
         e.expiry_ns().ok()?,
     ];
-    for (field, slot) in fields.into_iter().zip(bytes[16..].chunks_exact_mut(8)) {
+    for (field, slot) in fields.into_iter().zip(bytes[16..].as_chunks_mut::<8>().0) {
         slot.copy_from_slice(&field.to_be_bytes());
     }
     Some(bytes)
@@ -21,19 +21,23 @@ pub(crate) fn clock_bytes(e: Evidence) -> Option<[u8; 64]> {
 
 pub(crate) fn read_clock(bytes: &[u8]) -> Option<Evidence> {
     let bytes: &[u8; 64] = bytes.try_into().ok()?;
-    let mut fields = bytes[16..].chunks_exact(8);
-    let mut next = || Some(u64::from_be_bytes(fields.next()?.try_into().ok()?));
+    let mut fields = bytes[16..]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .copied()
+        .map(u64::from_be_bytes);
     let e = Evidence {
         domain: Domain {
             boot: bytes[..16].try_into().ok()?,
-            dev: next()?,
-            ino: next()?,
+            dev: fields.next()?,
+            ino: fields.next()?,
         },
-        origin_ns: next()?,
-        epoch_ms: next()?,
-        started_ms: next()?,
+        origin_ns: fields.next()?,
+        epoch_ms: fields.next()?,
+        started_ms: fields.next()?,
     };
-    (e.expiry_ns().ok()? == next()?).then_some(e)
+    (e.expiry_ns().ok()? == fields.next()?).then_some(e)
 }
 
 impl Original {
