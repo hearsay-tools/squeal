@@ -101,7 +101,7 @@ export function sessions(host, binding) {
 
 // As in bridge-client's heldAnswer, acceptance is a timely answer at
 // the plugin. A refused prompt or an invalid part id is not a rollback.
-export async function ask(c, event, limit, signal) {
+export async function ask(c, event, limit, signal, onAccept) {
   if (c.retired || limit.left() <= 0) return null;
   const generation = c.generation;
   const result = await c.client.prepare(event, {
@@ -116,8 +116,9 @@ export async function ask(c, event, limit, signal) {
   const same = c.generation === generation || c.generation === result.generation;
   const accept = same && !c.retired && !signal?.aborted && limit.left() > 0;
   if (accept && c.generation === generation) c.generation = result.generation;
+  if (accept) onAccept?.(result.answer);
   if (result.vote) await result.vote(accept);
-  return accept ? result.answer : null;
+  return accept && !c.retired && c.generation === result.generation ? result.answer : null;
 }
 
 export async function register(c, limit) {

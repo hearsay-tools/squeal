@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fixture, generation, report } from "../client/fixture.mjs";
+import { barrier, instance, peer } from "./fixture.mjs";
 import { squealPlugin } from "./index.mjs";
 
 test("two first messages share one child open, prepared header and timely vote", async (t) => {
@@ -43,8 +44,6 @@ test("two first messages share one child open, prepared header and timely vote",
   assert.deepEqual(calls[1][4].at(-1), ["register"]);
   assert.deepEqual(calls[2][4], ["verdict", report, true]);
 });
-
-import { instance, peer } from "./fixture.mjs";
 
 test("parent lookup fails closed, retries, permits eight hops, and preserves shell PATH", async (t) => {
   const p = await peer(t);
@@ -127,4 +126,24 @@ test("learns an unpinned generation, but never disposes someone else's registrat
     p.calls.map(({ action }) => action[1]),
     [null, generation],
   );
+});
+
+test("a delayed unpinned tool cannot overwrite a concurrent opening or dispose its predecessor", async (t) => {
+  const delayed = barrier();
+  const p = await peer(t, (call) => {
+    if (call.event[0] !== "after") return false;
+    delayed.resolve(call);
+    return true;
+  });
+  const h = await instance(p);
+  const tool = h.after();
+  const previous = await delayed.read();
+  await h.chat();
+  previous.answer(["delta", "old", null], true, `g${"5".repeat(32)}`);
+  assert.equal(await tool, "ok");
+  await h.hooks.dispose();
+  assert.deepEqual(p.events().slice(-2), [
+    ["verdict", report, false],
+    ["endConsumer", generation],
+  ]);
 });

@@ -33,9 +33,13 @@ export function turns(host) {
     turn.open = true;
     turn.epoch++;
     turn.last = last;
+    // A verdict may already have reached the writer. Take possession before
+    // aborting the ACK read, never by asking for the same report again.
+    if (turn.wake) turn.held.push(turn.wake);
+    turn.wake = null;
     cancel(turn);
     if (turn.own !== null && parts.some((p) => text(p) === turn.own)) {
-      turn.held = turn.held.filter((held) => held !== turn.own);
+      turn.held = turn.held.filter((held) => held.news !== turn.own);
       turn.own = null;
       return;
     }
@@ -53,8 +57,10 @@ export function turns(host) {
     if (c.agent !== "main") return delta;
     const turn = all.get(c.session);
     if (!turn?.held.length) return delta;
-    const held = turn.held.join("\n\n");
+    const due = turn.held.filter((item) => item.generation === c.generation);
     turn.held = [];
+    if (!due.length) return delta;
+    const held = due.map((item) => item.news).join("\n\n");
     return delta === null ? held : `${held}\n\n${delta}`;
   }
 
@@ -69,16 +75,17 @@ export function turns(host) {
     );
   }
 
-  async function say(id, turn, epoch, news, limit) {
+  async function say(c, turn, epoch, news, limit) {
+    const { session: id, generation } = c;
     const store = stopping !== null;
     if (store) limit = stopping;
-    const live = () => all.get(id) === turn && turn.epoch === epoch;
+    const live = () => all.get(id) === turn && turn.epoch === epoch && c.generation === generation;
     if (
       !live() ||
       limit.left() <= 0 ||
       (store && (!(await latest(id, turn, limit)) || count(id) !== turn.arrivals || !live()))
     ) {
-      turn.held.push(news);
+      turn.held.push({ news, generation });
       return false;
     }
     // Set these before sending: the echo can precede the SDK response.
@@ -96,7 +103,7 @@ export function turns(host) {
         : host.promptAsync({ path, body: { parts: [part] }, signal }),
     );
     if (accepted !== null) return true;
-    if (turn.own === news) turn.held.push(news);
+    if (turn.own === news) turn.held.push({ news, generation });
     return false;
   }
 
@@ -123,11 +130,15 @@ export function turns(host) {
       }
       if (signal.aborted) return;
       const limit = deadline(WAIT_MS);
-      const news = (await ask(c, ["wait", WAIT_MS], limit, signal))?.[1];
+      const answer = await ask(c, ["wait", WAIT_MS], limit, signal, ([, news]) => {
+        if (news !== null) turn.wake = { news, generation: c.generation };
+      });
       if (signal.aborted) return;
+      turn.wake = null;
+      const news = answer?.[1];
       if (news != null) {
         turn.waiter = null;
-        await say(c.session, turn, epoch, news, deadline());
+        await say(c, turn, epoch, news, deadline());
         return;
       }
       if (limit.left() <= 0) break;
@@ -147,7 +158,7 @@ export function turns(host) {
       await ask(c, ["endTurn", turn.continued], limit);
     } else {
       const news = (await ask(c, ["stop", false, false], limit))?.[1];
-      if (news != null && (await say(id, turn, epoch, news, limit))) return;
+      if (news != null && (await say(c, turn, epoch, news, limit))) return;
     }
     if (!stopping && all.get(id) === turn && turn.epoch === epoch) void wait(c, turn, epoch);
   }
