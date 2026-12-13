@@ -12,6 +12,7 @@ use crate::{
     socket::Settings,
     writer::Writer,
 };
+#[cfg(feature = "daemon-allocator")]
 pub(crate) use groups::GroupPin;
 use handle::Mailbox;
 pub use handle::{Exit, Handle, Observation, Snapshot};
