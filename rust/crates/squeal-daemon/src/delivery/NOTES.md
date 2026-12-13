@@ -33,12 +33,16 @@ transaction or registry lock over a wait, engine call or side read.
   for Pi registration, `Cleared` only for an observed absence of debt, `None`
   during suppression. Do not infer clearing from a sent verdict. A negative
   vote on a silent suppression still leaves the header owed.
-- For a missing nonquiet main registered at Stop, pass **only** 114's paired
-  `(opened, seed)` from the original transaction to `delivery::at_stop(tx,
-  &opened.consumer, &seed, &display)?`. The caller owns that association.
-  This requires a current main pin and no debt. It yields registration text
-  only with known failures, no primer and no owed clear. Never reconstruct
-  this seed from a later status. The Stop caller owns the outer report.
+- For a missing nonquiet main at Stop (032-249), use the **original**
+  registration inside `FirstStop::decide`. Only known failures are news.
+  Pass `seed.render_first_stop(&display, lines, confirmed, room)` to
+  [first admission](../stop_text/NOTES.md#fast-envelope-032-201-249).
+  Use the planned side lines and the same visibility filter as owed
+  registration. A live driver alone does not confirm the seed. Validate
+  the recorded view before attempting to pack it: a later observation can
+  itself return `Incomplete`, never permission for a preview. Do not infer
+  marks or provenance from clipped text. No primer, debt or vote. The
+  standalone `delivery::at_stop` and owed paths remain strict.
 
 ## Delta
 
@@ -126,12 +130,12 @@ transaction or registry lock over a wait, engine call or side read.
   host or producer parity proof here. Side producers and launcher comparisons
   follow in Waves 9 and 10. No live stores or public path.
 
-## Report admission (032-124)
+## Strict report admission (032-124)
 
 - Use H `news::render_complete` only on the spoken path. Here `None` is
   refusal. `Warning::append_spoken` must not turn it into a warning alone.
   For registration use `context::Registration::render_complete` inside
-  `header::with_tail` (or directly with no primer at Stop). H checks the
+  `header::with_tail`. For first Stop see Registration above. H checks the
   uncut head, blocks or overflow disclosure, and tail before accepting.
   The plain renderers still reproduce TS text, not authority to settle.
 - Price in UTF-16 units. Reserve the primer or warning first. Keep the TS

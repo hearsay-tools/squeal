@@ -54,35 +54,34 @@ Pure formatting for 119 (fast) and 120 (waiting). `J` below is
   still check transport and own the exact shown effects. No launcher
   benchmark before Wave 10.
 
-## Fast envelope (032-201)
+## Fast envelope (032-201, 249)
 
-* For **first** Stop `Speak`, call `stop_text::admit_fast(harness, &report,
+* For **first** Stop `Speak`, call `stop_text::admit_first(harness, &report,
   &facts, &status, &display, |room| ...) -> Result<squeal_hooks::Answer>`
   in the guarded Main preview. Set `registration_failures` from the original
-  seed. The closure runs once only for `report.news`, with positive UTF-16
-  room. Call that seed's `render_complete` with the same display, visible
-  Code and Lint lines, and `room`. No primer or skill. A policy-only block
-  uses paired status. Encode the exact reply with this pin before commit.
-  Propagate refusal to roll back. Return that answer, never a second render.
-  This is the preview seam, **not** wiring into the old post-open reader.
-* `fast` is still text only. Fast `Driver::reply` and `admit_fast` share
-  `fast_answer` before offering a delta or counting, including a third
-  revision miss. Keep the whole ordered policy, last-hold commands and
-  notice. Reject instead of clipping. Match H `shell/output.rs` on Codex
-  (8,000) and Antigravity (10,000), including its paragraph-break handling.
-  Claude has no shell cut; Pi/OpenCode have no shell. The registration
-  body itself still has the shared 10,000 limit. Claude news is context,
-  policy is block. A suppressed Codex child still has its silent vote.
-* **Unresolved D15:** [196](../../../../../docs/specifications/032-rust-core/research/wave-7-envelope.md)
-  found TS 0.1.811 and the Rust shell both cut the 8,001-unit Codex reason
-  and lose `sq why` after a successful exchange. At 8,000 both preserve it.
-  Rust admission now refuses the larger report, which can lose a block or
-  continuation. No equivalent lookup is approved. Never pay an omitted
-  remedy. `tests/stop_text/envelope.rs` checks the shell and D9 bytes,
-  including a non-BMP manual name and both sides. `--lib fast::live::envelope::`
-  with `--features daemon-allocator -- --include-ignored --test-threads=1`
-  exercises registered holds, refusal and both votes. No first-open
-  rollback, host write, or cross-store atomicity proof in this row.
+  seed. The closure runs once only for `report.news`, with the UTF-16 room
+  left after reserving the entire ordered policy or stopped suffix. Call
+  `seed.render_first_stop(&display, lines, confirmed, room)`. No primer or
+  skill. A policy-only block uses paired status, never a registration.
+* `admit_fast` and `fast_answer` remain strict. `admit_first` uses the same
+  frame, including a zero-room case. Try Full, Compact, then Brief within
+  the budget. Only if none fits, use the same validated seed's TS Preview
+  at 10,000, not at `room`. `host_answer(harness, speech)` maps the original
+  decision without recapping or accepting malformed paragraph breaks. Claude
+  news is context, policy is block. Pi/OpenCode have no shell. Codex blocks
+  and Antigravity continues. Only their shell applies the final cut (8,000
+  and 10,000 respectively), including TS negative slice for long commands.
+* [245](../../../../../docs/specifications/032-rust-core/research/wave-7-host-limit.md):
+  TS 0.1.811's 8,000-unit manual name loses even the omission disclosure
+  in Preview. Codex also loses `why`. Refusing instead lost the action.
+  Preserve complete remedies when possible, not a substitute lookup. Check
+  the full encoded 1 MiB reply with this pin and no receipt before commit.
+  No second decision or payment. Output loss does not restore a first view
+  or immediate hold. A held delta still requires a vote.
+* `tests/stop_text/envelope.rs` checks strict and compatibility admission.
+  `--lib fast::live::envelope::` with `--features daemon-allocator --
+  --include-ignored --test-threads=1` exercises side marks, broken pipe,
+  actual SQL and wire rollback, holds and votes. No cross-store atomicity.
 
 ## Focused proof
 
