@@ -1,0 +1,126 @@
+# Main-store consumer calls (032-87)
+
+Private `squeal_daemon::consumers` only. `tx` below is the borrowed
+`rusqlite::Transaction` in one `writer::Job::new(worktree_id, priority, ...)`
+submitted to `writers.writer(StoreKind::Main)`. Reads may also use
+`writer::snapshot(&scratch, StoreKind::Main, ...)`. Propagate SQL errors with
+`?` to roll the whole job back. Publish only `Completion::Committed` results.
+Never replay a mutation on ambiguous completion. No external probe, side
+store, socket or host wait inside a transaction.
+
+## Open and registration text
+
+1. Validate the supplied root in the explicit scratch clone. Use the retained
+   real root's `squeal_keys::files::worktree_id`, not the current cwd or clone
+   id. `Key::new(worktree_id, session, agent)?` takes `&str` (main is `"main"`).
+   Use H's bounded decoder, refuse a `JsString` without `as_str()`, never a
+   lossy conversion. `key.identity()` borrows the store `Consumer`.
+2. If no service, prove absence under exclusive lifetime. Before opening any
+   writer check `has_store(&scratch)?`. False means empty, not a usable old
+   store: no registration or end. True still requires normal writer validation.
+   A temporary owner must not advertise Ready. Close its writers before
+   releasing lifetime, release before ensure. Assembly owns this sequence,
+   including ensure on a registration error and **no launch on end**.
+3. Resolve process and Git facts before SQL. Build `Facts::new(at, harness)`
+   (epoch ms), filling `process: Option<ProcessId>` (pid, start ticks, PID
+   namespace), `head`, `scanned` (startedAt only for a proven live bootstrapped
+   daemon), and the actual header's told facts in the registration snapshot:
+   `liveness` (stored Value), `slow_tier` and `groups` (JSON *strings*),
+   `commit` (told id including any `+`, absent means keep), `unlisted`
+   (`testFilesListed === false`) and `holds` (stored `{id,ended}` values).
+   These are trusted server inputs, not request parameters. No default proves
+   the engine is ready. `open(tx, &key, &origin, &facts)?` reads revision and
+   seeds the view in this transaction. Capture the header and failure facts to
+   render in the **same job**. No second registration on the paired prepare.
+4. `Opened { consumer: pin, kept, removed }`: main startup/resume sweep that
+   session's other consumers across this clone. Clean the `removed` pins' side
+   views after commit, not waiter locks. Main compact/reload keep a live pin
+   and view (primer only if applicable). `Origin::InTurn` keeps any existing
+   pin. A replacement has a fresh `pin.generation()` (`g` and 32 lowercase
+   hex digits in `dev.consumer-generation:<worktree>` only). On entry use
+   `key.resolve(tx)?` and require any supplied generation to match. Do not
+   re-resolve to a successor across a wait. `pin.current(tx)?` also checks
+   `registered_at`; that timestamp alone is not identity.
+5. `let debt = pin.read(tx, Slot::RegistrationOwed)?;` `debt.primer()` is
+   `Some(false)` for header only, `Some(true)` with primer, `None` for no debt.
+   Hold `debt.clear()` until accepted. On a **later** eligible prompt/tool
+   after lost output, `pin.repeat_owed(tx, &facts)?` returns a new in-turn pin
+   with the original primer bit, or `None` if stale or paid. For a missing
+   nonquiet main at Stop only, `open_at_stop(tx, &key, &facts)?` registers in
+   turn with no text debt. It does not decide which failures to say.
+
+The durable debt is a primer choice, not rendered text or a receipt. A
+lifecycle-only owner cannot transfer a prepared vote. Assembly must reconcile
+header collection across owner change with the seed: do not present a newer
+snapshot as the one seeded or clear the debt on missing evidence. These tests
+prove persistence and retry at SQL boundaries, not that handoff or launch.
+
+## Preparing and voting
+
+- In **one** decision snapshot, `pin.view(tx)?` captures the prior mark, stored
+  entries and implicit pass membership. Join `view.stored()` by SQLite check
+  id for explicit rows and retirements. `view.told(id)` also returns a pass
+  for an unlisted entry born through the trusted mark. Order by TS check
+  identity in the planner, not numeric id. `pin.keys(tx)?` returns registration
+  keys by `project\0path`, not live keys. `key.registration(tx)?` reads the
+  stored revision or `{since,gaps,scanned?,head?}` even after 12-hour expiry.
+- `pin.read(tx, slot)?.stored()` borrows the exact optional JSON. Build
+  `pin.patch(tx, Change::...)?` in that snapshot, not at verdict. For a clear
+  use `prior.clear()`, for comparison only `prior.guard()`. `apply(tx, &patches)?`
+  checks one pin and distinct prior slots before patching the latest shared
+  rows. `false` means refused with no writes by this call. Stale reads error.
+  Commit immediate effects separately (e.g. `Change::Deny(revision)` only on
+  an absent `TestCommandDenied` slot). An edit peek's view stays held.
+- `pin.turn(tx)?` returns `Turn { idle: Option<Idle>, holds }`. Missing starts
+  idle, `None` means in-turn. Idle files and ordered keys use test file ids.
+  Preserve `None` key map vs recorded null keys. Supply revision, handoff and
+  hold count explicitly to `Change::Turn`; preserve holds across wake and
+  trim, reset on prompt. `Change::Leaving(at)` is cleared on resume.
+  `Change::StopWait(harness)` records waiting entry; check with
+  `pin.read(tx, Slot::StopWait)?.waits(harness)`. Use `pin.touch(tx, at,
+  delivered)?` with the actual contact time, not an old preparation time.
+- Hold that `View`, exact shown `[(i64, Option<Entry>)]` and patches in the
+  server. `Entry { outcome, fingerprint, told_at }` uses engine `Outcome`.
+  `None` retires a stored check. On acceptance call **one** of
+  `view.commit(tx, &updates, &patches)?` (restricted) or
+  `view.commit_complete(tx, &updates, &patches, prepared_at)?` (unrestricted,
+  accounting for every state, including silent first passes). The latter
+  compresses those passes with the captured high mark. Both compare prior
+  entries, mark and pin, not current outcomes. Later results remain owed.
+  A changed prior or duplicate update returns false, not a partial write.
+- Drop held effects on rejection or expiry. EOF is not a verdict. The caller
+  owns bounded retention, one-shot admission, turn identity (including idle
+  ABA), server and engine fences through enqueue and across *all* stores.
+  Neither stored views nor these comparisons establish currentness. Recheck
+  live keys, withdrawals and engine evidence even at unchanged revision.
+
+## End and cleanup
+
+`pin.end(tx, at)?` ends one exact generation. `end_session(tx, &main,
+expected_generation.as_ref(), at)?` returns `None` on mismatch or a list of
+removed pins across this clone. Without a generation this is a fresh session
+lookup, not permission to replay. Count processed targets, not pins, for H.
+Remove side views and free locks outside SQL under the retirement gate.
+
+`candidates(tx, worktree_id)?` returns pins, contact times, process and leaving
+mark. Probe locks and process identity outside SQL. `candidate.pin.expire(tx,
+now, &Cleanup { free_lock, gone })?` rechecks generation and predicates.
+Only an existing free lock qualifies (>10 min idle). `gone` must be the exact
+confirmed-gone `ProcessId`, not a missing or foreign probe. Leaving >10 s
+also qualifies. These drops and explicit ends park registration, edits and
+uncovered paths, keeping original keys. Idle >12 h takes precedence: no park,
+forget keys, retain registration for Stop until the next registration write.
+
+## Boundaries and differences
+
+TS `slots.readAll` treats unreadable JSON as empty. This private writer errors
+on a malformed shared object or missing live generation rather than replacing
+sibling evidence or adopting unknown authority (`invalid_identity_or_unreadable_evidence...`).
+TS session sweep attempts separate unregister transactions. Here the ordered
+main writer sweeps atomically, so a failed job cannot publish half a sweep.
+Valid rows keep the TS encodings and property order; the extra generation is
+scratch-only. No schema change, migration or public output difference claimed.
+The unarmed full-copy fallback is not exercised: D validates the exact D5
+schema including both birth triggers. This is not a bounded projection:
+`view` reads explicit entries and implied ids for that worktree, and snapshot
+packing reads the registered key maps. No launcher or timing proof here.
