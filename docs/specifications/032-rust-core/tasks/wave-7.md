@@ -1326,3 +1326,124 @@ Provide recheck after waits and a safe LegacyChange callback contract.
 Test rowless, peer, stale/fresh, later stop, edit and unreadable races;
 link to 130. State exactly which producers exist versus need wiring.
 No invented private evidence producers, child launch or public start.
+
+## Wave 7k: native admission and remaining live cuts
+
+Use /worker unless specified. Read 123, 134 and 135 (`research/wave-7-{down,route,required}.md`),
+D `src/{invocation,settlement,service}/NOTES.md`, the earlier briefs for
+your seam and rows 142–146. 134's risks require tests, not waivers. C =
+`rust/crates/squeal-cli`. Preserve the existing hot path and gated service.
+No parallel daemon, fallback on uncertainty, replay, current claims from
+history or weakening pins. No change to public commands, TS or shim wire.
+Check standalone builds as well as `daemon-allocator`. Send APIs early.
+
+## 032-147 Relative Before cwd
+
+Correction (117). Start D `invocation/exchange.rs`, where `Call::prepare`
+creates the normalized event. Add a default optional Provider entry cwd
+method supplied by C `hook/provider.rs` using `fixture.cwd`. Resolve relative
+Before tool cwd against that explicit absolute base, matching TS lexical path
+semantics before 106 realpath. Not the registration root or ambient cwd.
+Preserve absolute inputs, explicit missing base as safe miss, shell limits,
+malformed paths, non-Before events and location lookup. Own D invocation
+module and focused invocation tests, C provider.rs and hook tests. No H
+or service changes. See `drive/before/NOTES.md`. Test three native adapters
+with relative cwd, A override, symlink/parent and linked root, foreign process
+cwd; assert actual wire input through scripted desk. Test unchanged 117
+containment. Coordinate with 138 who owns real process tests separately.
+
+## 032-148 First Stop timing
+
+Correction (119). Start with `failure_after_at_stop_seed_stays_owed_not_a_reconstructed_header`.
+Follow TS Stop wait **before** missing-main `at_stop`, not a second or
+reconstructed seed. Own D `service/hooks/drive/fast*` and `tests/service/fast*`
+only. Offer an absence-only observation using 101 inspection and stored
+pending lanes, original capped clock. Send design for any additional wait
+storage before implementation. No fake registration, authority, held lane
+sleep or new service thread per wait. Preserve absence fence including ABA,
+actual registration before speech, no competing adoption or lost payment.
+Test same gated producer fails during grace (first hook speaks), timeout,
+no pending, register/replace during wait and cancellation. Preserve already
+registered cases and no duplicate on next boundary. 150 owns settlement;
+leave existing mark interface intact pending integration. Coordinate any H
+edit first.
+
+## 032-149 Native admission codec
+
+Slice. Start D `socket/message.rs`, private tag 12 `Request::Native` with
+literal Settings. Own `src/socket` except future pair module, tests/socket*,
+one exhaustive refusal arm in service/mod.rs. No event handler. Expose typed
+requests, replies and encode/decode reusable by an inherited pair. Per 134:
+native Hook only. Separate preflight, real-child Leave and unguarded main
+RecordWait preludes, admission with explicit engine id or absent-root,
+controls bound to history epoch (engine controls stay tag 9). Use only
+bounded compare conditions for g, u64 turn and optional leave id; no trusted
+presence, policy, SQL, result, mark or persisted state from client. Distinguish
+pinned paired starts, unpinned renewal, missing vs expected, kept. Reply to
+prelude includes eligibility, confirmed stamp when applicable. Return exact
+chosen route with first Hook reply. Preserve limits, token rotation, controls,
+version and identity checks; strict malformed/wrong-family/foreign host,
+wrong-route, oversized, changed reply and desk tests. Keep 9–11 unchanged.
+Coordinate precise shape early with parent; 151 handles subprocess only.
+
+## 032-150 Carry child leave proof
+
+Slice. Start `settlement/turn.rs`, add an authority operation returning
+144's new LeaveStamp from the same committed writer job under the receipt
+turn, not a reread. Own D `src/settlement`, `tests/settlement*` only.
+Supply a typed held marked-child departure method on Bundle binding that
+stamp and exact prior, enforce at acceptance, carry stamp in Settled to
+final removal independently of any subsequent active resume. Keep other
+APIs working for unmarked caller tests. Preserve size/precondition checks,
+refuse missing/corrupt stamps, no retargeting on Busy or ambiguity. Test
+same-ms replacement before and after acceptance, blocked clear, lost vote,
+active resume and definite rejection. Send exact methods to join with 119
+and 142. Do not edit service, receipts, consumers or lifecycle.
+
+## 032-151 Private operation channel
+
+Slice. Start D `socket/transport.rs`, add `socket/pair.rs` and minimal
+module export for explicit configured dev executable launched on one
+inherited Unix socketpair with scratch anchor. Own new module, tests/pair*,
+private entry in `src/bin/squeal-dev.rs` before stdout wrapper, isolated
+stub handler returning refusal until joined. Coordinate with 149: use
+bounded framing, opaque transport only; typed tag 12 validation belongs to
+149 and join, never let unvalidated bytes reach state. One operation,
+optional one terminal verdict on same channel, no Ready, listener, ensure,
+state mutations, shell, detached worker, env/cwd leakage, fd leaks or
+process-global changes. Parent deadline covers spawn and reap. Child binds
+clone, independent hard receive budget and EOF including caller watchdog;
+never kill a service owner. Test malformed, partial, missing reply, stalled
+client/child, no stdio contamination and full cleanup on scratch. No new
+dependency. Explain EOF and kill behavior during future writer work.
+
+## 032-152 Recorded Stop reporting
+
+Slice. Start `stop_text/mod.rs`. Own D `src/stop_text` and `tests/stop_text*`.
+Handle 143 recorded-only `Facts` in fast and waiting text without ever
+rendering them as current. Read 135 matrix and TS 0.1.811. Preserve remedies,
+reasons, ordering and decided fallback, distinguish actual matched failures,
+pending and stale, observation revisions, install wait and prior checkpoint.
+Do not contradict the recorded reason with a demoted zero status. Test with
+actual recorded projections including stale after unwatched change, same-key
+retry, mixed groups, required and no-news, checkpoint, stopped and down,
+told grace, same-revision news and bounds. Existing Fresh unchanged. Compare
+TS and document uncertainty differences and any unresolved D15 decision.
+No assumption this changes registration or other news surfaces. No driver edits.
+
+## 032-153 Waiting across arrival
+
+Use /researcher. Challenge the unbound observation plan after 134, not a
+repeat of its survey. Own `research/wave-7-arrival.md` only. Trace actual
+119–121 H machines, 133, 142–146 briefs and TS. Proposed: retain policy
+state in the caller until first terminal private admission or first binding
+to service; compare 133 and handoff, reobserve at owner, carry bounded prior
+clock/asked group conditions only. No private wait token, lifetimes over
+sleep, claims or client authority. Arrival after first group observation
+must not reset a budget, reissue an asked name or suppress an eligible hold.
+Can the owner revalidate those conditions, or should a trusted one-event
+child keep the entire unbound loop? Give minimal safe typed split, what
+can be done locally without new wire, concrete counterexamples, and
+race fixtures for slow, idle, missing fast. Distinguish private acquisition
+invalidating unrelated blocked output from active replacement. No verdict,
+changes, real stores or full suite. Bound report to 1800 words.
