@@ -114,18 +114,18 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-168 Publish before replying | review | D registration owner | Fresh success cannot outrun its ready observation even if the driver pauses immediately |
 | 032-170 Recorded delta join | review | D Stop news and policy | Typed recorded counts and tiers before admission; guards and exact acknowledgements survive |
 | 032-172 Absence across owners | review | D consumer registration | Bounded scratch witness detects open then end before first Stop admission without a synthetic pin |
-| 032-173 Fresh presence sampling | planned | D hook_read and live drivers | Sample the pinned presence after refresh and before projection; both overlapping handoffs survive |
-| 032-174 Recorded Stop marks | planned | D context delivery | Accepted recorded groups and slow tiers pay actual reported classifications, not manufactured not-run |
-| 032-175 Registration presentation | planned | D 118 collect, 163–165 | Paid speech is confirmed at its seed or explicitly historical, preserving debt and votes |
-| 032-176 First Stop sides | planned | D surfaces and lifecycle plans | Both side lines and exact seed patches can be frozen before irreversible registration |
-| 032-177 Registration overflow | planned | H header admission | Fit actionable registration overflow with truthful disclosure and intact command and failure contracts |
-| 032-178 Native invocation join | planned | D invocation | Native decisions and exact output votes use 161 without duplicate Prepare or route reselection |
-| 032-179 Native service admission | planned | D service and hooks | Only an exact target, settings and prior reach checked drivers or controls; no fallback or repeated prelude |
-| 032-180 Native prelude actions | planned | D event owner | One confirmed record, leave or preflight result on the actual owner before launch or later admission |
-| 032-181 Private admission | planned | D inherited event child | Single native request and exact suspended verdict, authority released across output, no listener |
-| 032-182 History effect fences | planned | D driver effects | All historical immediate actions compare owner evidence at mutation, never on a later held vote |
-| 032-183 Trusted observer cut | planned | Arrival and handoff contract challenge | Demonstrate a bounded, authenticated first admission without trusting CLI progress or rebinding reports |
-| 032-184 Trusted launch decision | planned | D presence preflight at owner | Git outside scoped lifetime, guarded conditional legacy compare on same root, no launch from ambiguity |
+| 032-173 Fresh presence sampling | running (`8d62ac3b`) | D hook_read and live drivers | Sample the pinned presence after refresh and before projection; both overlapping handoffs survive |
+| 032-174 Recorded Stop marks | running (`f94d2836`) | D context delivery | Accepted recorded groups and slow tiers pay actual reported classifications, not manufactured not-run |
+| 032-175 Registration presentation | running (`d66cc608`) | D 118 collect, 163–165 | Paid speech is confirmed at its seed or explicitly historical, preserving debt and votes |
+| 032-176 First Stop sides | running (`24a35966`) | D surfaces and lifecycle plans | Both side lines and exact seed patches can be frozen before irreversible registration |
+| 032-177 Registration overflow | running (`9ecf2a1e`) | H header admission | Fit actionable registration overflow with truthful disclosure and intact command and failure contracts |
+| 032-178 Native invocation join | running (`6bfbc3dd`) | D invocation | Native decisions and exact output votes use 161 without duplicate Prepare or route reselection |
+| 032-179 Native service admission | running (`1667ab1f`) | D service and hooks | Only an exact target, settings and prior reach checked drivers or controls; no fallback or repeated prelude |
+| 032-180 Native prelude actions | running (`eb03543e`) | D event owner | One confirmed record, leave or preflight result on the actual owner before launch or later admission |
+| 032-181 Private admission | running (`79a17ff7`) | D inherited event child | Single native request and exact suspended verdict, authority released across output, no listener |
+| 032-182 History effect fences | running (`bdb243a1`) | D driver effects | All historical immediate actions compare owner evidence at mutation, never on a later held vote |
+| 032-183 Trusted observer cut | running (`7f73bbdb`) | Arrival and handoff contract challenge | Demonstrate a bounded, authenticated first admission without trusting CLI progress or rebinding reports |
+| 032-184 Trusted launch decision | running (`280a4621`) | D presence preflight at owner | Git outside scoped lifetime, guarded conditional legacy compare on same root, no launch from ambiguity |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
