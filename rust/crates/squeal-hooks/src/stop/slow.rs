@@ -59,6 +59,16 @@ impl Slow {
         })
     }
 
+    /// Admission check for parking a continuation. Never forget an earlier request.
+    pub fn fits(&self, groups: usize, bytes: usize) -> bool {
+        self.asked.len() <= groups
+            && self
+                .asked
+                .iter()
+                .try_fold(bytes, |left, name| left.checked_sub(name.capacity()))
+                .is_some()
+    }
+
     pub fn deadline(&self) -> u64 {
         self.started.saturating_add(3_600_000)
     }
@@ -146,4 +156,40 @@ impl Slow {
             .hold(view, true, Some(elapsed))
             .map_or(SlowAction::Silent, SlowAction::TakeTurn)
     }
+}
+
+#[test]
+fn retained_groups_must_fit_both_limits_across_polls() {
+    let mut slow = Slow::begin(
+        Harness::ClaudeCode,
+        0,
+        0,
+        1000.,
+        &Required {
+            tests: &["a"],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let view = View {
+        idle: true,
+        handoff_ms: Some(0),
+        endpoint: true,
+        ..Default::default()
+    };
+    for group in ["a", "é", "a"] {
+        let groups = [group];
+        slow.poll(
+            1,
+            &view,
+            &Required {
+                tests: &groups,
+                open_tests: &groups,
+                ..Default::default()
+            },
+        );
+    }
+    assert!(slow.fits(2, 3));
+    assert!(!slow.fits(1, 3));
+    assert!(!slow.fits(2, 2));
 }
