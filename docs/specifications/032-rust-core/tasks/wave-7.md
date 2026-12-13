@@ -3110,3 +3110,21 @@ receipt after lost output. Include real child Leave. Distinguish stale
 recorded attribution from Fresh. Compare 232 private checks and TS.
 No missing main or private transfer yet. Run focused serial both pairings.
 No shared fixture, runtime or socket changes; report any joined defect.
+
+## 032-245 Irreducible host boundary
+
+Use /researcher. Own only `research/wave-7-host-limit.md`. Read 169,196 and
+234; do not repeat their fitting examples. Decide the remaining D15 case
+against actual 0.1.811. When the **command alone** exceeds Codex's cap, what
+does TS really show, omit, mark cut and pay? Include a genuine many-group
+example, stopped status and a registered delta or required policy only.
+Inspect supported command lengths before treating synthetic long commands
+as reachable. Compare Claude and Antigravity. Use minimal disposable
+fixtures with actual TS format/host and current H when needed. Distinguish
+headline, why, client action, ambiguity, disclosure, receipts and holds.
+Identify the narrowest **exact parity** path for unavoidable host cuts
+(keep 234 for complete answers), including whether existing H renderers
+and shell can already produce that precise result. No new lookup,
+change of command, arbitrary clip, D15 waiver, or further refusal in lieu
+of the TS action. Name exact tests, seams and any impossible contract
+conflict. Send conclusion early. No code change or new product proposal.

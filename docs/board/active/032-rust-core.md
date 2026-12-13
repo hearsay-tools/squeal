@@ -172,7 +172,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-232 Private Stop process proof | review | D hook_process | Real native Stops with no service prove exact output, payment and no launch, including a real child and a fork |
 | 032-233 Scratch observation messages | running (`f82a8a04`) | D internal scratch socket | Deliver the two bounded 219 messages through existing checked clone service infrastructure with one deadline and no fallback |
 | 032-234 Compact first answer | review | H registration packing | Recover the demonstrated fitting actions at the one-unit and long-name boundaries without losing a line, reason, path or remedy |
-| 032-235 First Fast observation reply | running (`ee76f7d4`) | D native response and caller tests | Permit only eligible missing main Fast to park for first peer registration, bind its new generation on a terminal history answer, never follow an engine |
+| 032-235 First Fast observation reply | review | D native response and caller tests | Permit only eligible missing main Fast to park for first peer registration, bind its new generation on a terminal history answer, never follow an engine |
 | 032-236 Native hook parity gates | review | Rust parity workflow | All explicit native hook and service targets run in both Node orders within bounded separate steps; no user bus or live store required |
 | 032-237 Private Git handoff refusal | running (`9669cfb1`) | D private entry | Resolve integrated launch/entry.rs:276 Unavailable after the Git barrier and prove both private mutations in order, not a retry |
 | 032-238 Service observation dispatch | planned | D native and observations | Bind registered peer Fast, Slow and Idle in one checked table, with cancellation before binding and controls after engine arrival |
@@ -182,6 +182,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-242 Waiting Stop process proof | planned | D hook_process | Real native Slow with existing engine and after service exit preserves one RecordWait, response, hold, silence and no extra launch |
 | 032-243 Idle process proof | planned | D hook_process | Real Claude Wait across private, peer and live proves one waiter, wake, votes, timeout and authority checks |
 | 032-244 Peer Stop process proof | planned | D hook_process | Real Fast and Slow on linked-root service keep the original turn and handoff, notices and refusal of retired votes |
+| 032-245 Irreducible host boundary | planned | 032 D15 parity research | Specify the exact TypeScript action, visible output and payment when a whole rendered answer cannot fit, and the smallest lossless compatibility path |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
