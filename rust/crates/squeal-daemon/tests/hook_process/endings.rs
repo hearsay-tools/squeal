@@ -231,3 +231,5 @@ fn antigravity_guards() {
 mod claude;
 #[path = "endings/gate.rs"]
 mod gate;
+#[path = "endings/slow.rs"]
+mod slow;
