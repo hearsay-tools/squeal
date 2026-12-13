@@ -73,7 +73,13 @@ impl<E, P> Authority<E, P> {
         state: P,
     ) -> Result<WaitId, Error> {
         let id = WaitId(token('w')?);
-        self.with_slot(pin, |slot| {
+        self.access(pin, |slot| {
+            // Slow records its presence before parking. Fast can already be
+            // writing End. Parking grants no access to the state: checkout
+            // still excludes the writer, and a turn advance clears the wait.
+            if slot.writing && kind != WaitKind::Slow {
+                return Err(Error::Busy);
+            }
             timely(deadline)?;
             let now = Instant::now();
             slot.waits.retain(|w| w.deadline > now);
@@ -108,9 +114,9 @@ impl<E, P> Authority<E, P> {
         let next = WaitId(token('w')?);
         self.access(&poll.pin, |slot| {
             let index = slot.wait_index(&poll.id)?;
-            // A consumed Poll cannot return state later. End on Busy as
-            // claim does, rather than stranding this kind until expiry.
-            if slot.writing {
+            // Slow can return its machine under the same restriction as
+            // first park. Other kinds still end on Busy, as claim does.
+            if slot.writing && slot.waits[index].kind != WaitKind::Slow {
                 slot.waits.swap_remove(index);
                 return Err(Error::Busy);
             }
