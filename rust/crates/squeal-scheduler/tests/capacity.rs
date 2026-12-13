@@ -78,3 +78,223 @@ fn multiple_real_asks_and_rounding_retain_only_the_actual_allocation() {
     a.turn(3).finish(None); // successful result ack
     assert_eq!(capacity.usage().local, 0);
 }
+
+#[test]
+fn alternative_offers_share_a_high_water_mark_until_the_step_chooses() {
+    let capacity = pool(6);
+    let mut a = capacity.register().unwrap();
+    let mut b = capacity.register().unwrap();
+    let mut turn = a.turn(0);
+    for (want, expected) in [(2, 2), (5, 5), (1, 5)] {
+        let grant = turn.offer(ask(Kind::Backlog, want, 1)).unwrap();
+        assert_eq!(grant.workers, want);
+        assert_eq!(capacity.usage().reserved, expected);
+    }
+    let mut peer = b.turn(0);
+    assert_eq!(peer.offer(ask(Kind::Backlog, 6, 1)).unwrap().workers, 1);
+    assert_eq!(capacity.usage().reserved, 6);
+    turn.finish(None);
+    assert_eq!(capacity.usage().reserved, 1);
+    peer.finish(None);
+    assert_eq!(capacity.usage(), Default::default());
+}
+
+fn denied(admission: &mut capacity::Admission, now: u64, request: Ask) {
+    let mut turn = admission.turn(now);
+    assert!(turn.offer(request).is_none());
+    assert_eq!(turn.finish(None).retry_at, Some(now + 25));
+}
+
+#[test]
+fn edits_bypass_asks_and_denied_batches_still_cost_cpu_through_ack() {
+    let capacity = pool(1);
+    let mut edit = capacity.register().unwrap();
+    let mut batch = capacity.register().unwrap();
+    let mut peer = capacity.register().unwrap();
+    let mut planner = Scheduler::new(Policy::new(2, 4, None));
+    let mut promoted = Scheduler::new(Policy::new(2, 4, None));
+    for path in 0..2 {
+        planner.enqueue(0, work(path), Origin::Edit);
+        promoted.enqueue(0, work(path), Origin::Backlog);
+    }
+    promoted.promote(0, &[work(0).id, work(1).id], 1000);
+    let Step::Start(first) = planner.step(0, |_| unreachable!()) else {
+        panic!()
+    };
+    assert_eq!(first.allocation, Allocation::Unleased);
+    edit.turn(0).finish(Some(&first));
+    let mut turn = batch.turn(1);
+    let Step::Start(second) = promoted.step(1, |q| {
+        assert_eq!(q.kind, Kind::Batch);
+        assert!(turn.offer(q).is_none());
+        None
+    }) else {
+        panic!()
+    };
+    assert_eq!(second.allocation, Allocation::Unleased);
+    assert_eq!(turn.finish(Some(&second)).retry_at, None);
+    assert_eq!(capacity.usage().unleased, 4);
+    edit.turn(2).finish(None);
+    assert_eq!(capacity.usage().unleased, 2);
+    denied(&mut peer, 3, ask(Kind::Backlog, 1, 1));
+    batch.turn(4).finish(None);
+    assert!(peer.turn(28).offer(ask(Kind::Backlog, 1, 1)).is_some());
+}
+
+#[test]
+fn edit_route_first_then_fifo_even_if_a_younger_peer_retries_first() {
+    let capacity = pool(2);
+    let mut a = capacity.register().unwrap();
+    let mut b = capacity.register().unwrap();
+    let mut c = capacity.register().unwrap();
+    let mut d = capacity.register().unwrap();
+    let wide = ask(Kind::Backlog, 2, 2);
+    let narrow = ask(Kind::Turn, 1, 1);
+    let urgent = ask(Kind::Batch, 1, 1);
+    let mut running = a.turn(0);
+    running.offer(wide).unwrap();
+    denied(&mut b, 1, wide);
+    denied(&mut c, 2, narrow);
+    denied(&mut d, 3, urgent);
+    running.finish(None);
+    denied(&mut b, 26, wide);
+    let mut promoted = d.turn(28);
+    promoted.offer(urgent).unwrap();
+    denied(&mut c, 29, narrow); // leave room for b to get both
+    promoted.finish(None);
+    denied(&mut c, 54, narrow);
+    b.turn(55).offer(wide).unwrap();
+    denied(&mut b, 56, wide); // rejoins behind c
+    c.turn(79).offer(narrow).unwrap();
+}
+
+#[test]
+fn impossible_minimum_never_queues_and_stalled_waiters_expire_not_grants() {
+    let capacity = pool(1);
+    let mut a = capacity.register().unwrap();
+    let mut b = capacity.register().unwrap();
+    let mut c = capacity.register().unwrap();
+    let mut impossible = b.turn(0);
+    assert!(impossible.offer(ask(Kind::Slow, 3, 3)).is_none());
+    let decision = impossible.finish(None);
+    assert_eq!(decision.retry_at, None);
+    assert_eq!(decision.unsatisfiable.unwrap().least, 3);
+    let one = ask(Kind::Slow, 1, 1);
+    let mut launch = a.turn(1);
+    launch.offer(one).unwrap();
+    denied(&mut b, 1, one);
+    denied(&mut c, 251, one); // b expired but a is still launching
+    denied(&mut b, 252, one);
+    launch.finish(None);
+    denied(&mut b, 277, one);
+    c.turn(278).finish(None); // no ask this step: withdraw interest
+    b.turn(302).offer(one).unwrap();
+}
+
+#[test]
+fn panic_shutdown_and_registration_reuse_do_not_leak_or_release_a_peer() {
+    let capacity = Capacity::new(2.try_into().unwrap(), 2.try_into().unwrap());
+    let one = ask(Kind::Backlog, 1, 1);
+    let mut peer = capacity.register().unwrap();
+    let mut launching = peer.turn(0);
+    launching.offer(one).unwrap();
+    for panic_after_launch in [false, true] {
+        let pool = capacity.clone();
+        let panic = std::thread::spawn(move || {
+            let mut slot = pool.register().unwrap();
+            assert!(pool.register().is_none());
+            let mut planner = Scheduler::new(Policy::new(1, 1, None));
+            planner.enqueue(0, work(0), Origin::Backlog);
+            let mut turn = slot.turn(0);
+            let Step::Start(tier) = planner.step(0, |q| turn.offer(q)) else {
+                panic!()
+            };
+            if panic_after_launch {
+                turn.finish(Some(&tier));
+                assert_eq!(pool.usage().local, 1);
+            }
+            panic!("owner failed")
+        })
+        .join()
+        .unwrap_err();
+        assert_eq!(panic.downcast_ref::<&str>(), Some(&"owner failed"));
+        assert_eq!(capacity.usage().reserved, 1);
+        assert_eq!(capacity.usage().local, 0);
+    }
+    let mut replacement = capacity.register().unwrap();
+    denied(&mut replacement, 10, ask(Kind::Backlog, 2, 2));
+    drop(replacement);
+    let mut fresh = capacity.register().unwrap();
+    fresh.turn(11).offer(one).unwrap();
+    launching.finish(None);
+    assert_eq!(capacity.usage(), Default::default());
+}
+
+#[test]
+fn simultaneous_callers_cannot_spend_the_same_slots() {
+    use std::{
+        sync::{Barrier, mpsc},
+        time::Duration,
+    };
+    let capacity = pool(3);
+    let start = Barrier::new(8);
+    let (send, results) = mpsc::sync_channel(8);
+    let (release, gates): (Vec<_>, Vec<_>) = (0..8).map(|_| mpsc::sync_channel(1)).unzip();
+    let bound = Duration::from_secs(5);
+    let slots: Vec<_> = (0..8).map(|_| capacity.register().unwrap()).collect();
+    std::thread::scope(|scope| {
+        for (gate, mut slot) in gates.into_iter().zip(slots) {
+            let (start, send) = (&start, send.clone());
+            scope.spawn(move || {
+                start.wait();
+                let mut turn = slot.turn(0);
+                let grant = turn.offer(ask(Kind::Backlog, 2, 1));
+                send.send(grant.map_or(0, |g| g.workers)).unwrap();
+                gate.recv_timeout(bound).unwrap();
+                turn.finish(None);
+            });
+        }
+        let offered: usize = (0..8).map(|_| results.recv_timeout(bound).unwrap()).sum();
+        assert_eq!(offered, 3);
+        assert_eq!(capacity.usage().reserved, 3);
+        for tx in release {
+            tx.send(()).unwrap();
+        }
+    });
+    assert_eq!(capacity.usage(), Default::default());
+}
+
+#[test]
+fn narrow_batch_grant_is_not_a_lease_when_the_planner_falls_back() {
+    let capacity = pool(1);
+    for first in [Placement::Local, Placement::Remote(Some(4))] {
+        let mut slot = capacity.register().unwrap();
+        let mut planner = Scheduler::new(Policy::new(2, 20, Some(12_000)));
+        let mut ids = Vec::new();
+        for path in 0..6 {
+            let mut w = work(path);
+            w.duration_ms = Some(2_000);
+            if path < 4 {
+                w.promoted_placement = first;
+            }
+            ids.push(w.id);
+            planner.enqueue(0, w, Origin::Backlog);
+        }
+        planner.promote(0, &ids, 1000);
+        let mut turn = slot.turn(0);
+        let Step::Start(tier) = planner.step(0, |q| turn.offer(q)) else {
+            panic!()
+        };
+        assert_eq!(capacity.usage().reserved, 1);
+        turn.finish(Some(&tier));
+        let usage = capacity.usage();
+        assert_eq!((usage.local, usage.reserved), (0, 0));
+        if first == Placement::Local {
+            assert_eq!(tier.allocation, Allocation::Unleased);
+            assert_eq!(usage.unleased, 2);
+        } else {
+            assert_eq!(tier.allocation, Allocation::Remote(Some(4)));
+            assert_eq!(usage.unleased, 0);
+        }
+    }
+}

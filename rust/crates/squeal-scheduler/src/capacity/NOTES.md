@@ -1,0 +1,88 @@
+# Clone admission (032-60) for 68 and 69
+
+Create one `squeal_scheduler::capacity::Capacity::new(limit, registrations)`
+per clone. Both arguments are `NonZeroUsize`. Clone the handle, not the
+budget. `register() -> Option<Admission>` takes one place until drop. Refuse
+registration on `None` (full or checked u64 incarnation ids exhausted).
+Use a fresh handle on restart. The handle is not cloneable. A retiring owner
+can affect only its own place, even if a replacement has the same root,
+writer token or planner run id. Do not send handles to writers. Filter old
+replies by incarnation **before** calling the engine or touching admission.
+
+## Drive one engine
+
+Use one monotonic ms origin across the clone. Drive on input, ack and wake.
+One turn per step, even with no asks or while waiting on the writer:
+
+```rust
+let mut turn = admission.turn(now);
+let stepped = engine.step_with(now, epoch_ms, |ask| turn.offer(ask), event);
+let decision = turn.finish(engine.active_tier()); // before ?, publish or wait
+let mut wake = stepped?;
+if let Some(retry) = decision.retry_at {
+    wake = wake.min(retry);
+}
+// Surface decision.unsatisfiable in the last observation, if present.
+```
+
+After `engine.ack(token)?`, immediately call
+`admission.turn(now).finish(engine.active_tier())`. No other step between
+ack and that observation. `active_tier()` stays present through cancel,
+report, rekey, write and rollback. Neither `executing == false` nor a failed
+ack is release. Fence and retire on ambiguity. Resolve outstanding writes,
+shut down the engine, then drop `Admission`. On owner panic discard that
+engine, never resume an interrupted turn. Dropping an unfinished turn clears
+provisional width and queue position, not previously admitted work. Dropping
+the registration removes all its accounting. This does not stop children.
+
+## Rules and bounds
+
+- One flight per engine. No call to `engine.step()` (unlimited grant), no
+  lease from a callback count. Under the pool mutex, an offer reserves its
+  width **before returning**. Alternative asks in one decision can reuse
+  that width and grow it to the maximum granted, never the sum. Each
+  `Grant.full_width` is `Some(limit)`. No lock spans a step, event, I/O,
+  host call or writer wait. An owner that stalls after an offer keeps that
+  reservation: expiring it could spend the same slots twice.
+- `finish` replaces the reservation atomically with `Allocation::Local(n)`
+  or returns it all on no launch or other allocation. A local width larger
+  than this owner's reservation or continuing charge is a programming error.
+  `usage().local + reserved <= limit` in one snapshot. `Unleased` starts
+  without permission (edits, requested groups and batch fallback). Charge
+  `tier.files.len()` separately as `unleased`, like `tiers.ts:unleasedCpu`.
+  Only new offers shrink, by this footprint down to zero. An unleased start
+  can exceed the limit and race a prior offer. This is **not** a hard bound
+  on processes or host CPU. `Remote` costs nothing here. No remote dispatch
+  or cross-clone arbitration.
+- `Edit` and promoted `Batch` asks precede `Turn`, `Backlog` and `Slow`.
+  No preemption. FIFO within each class, including a wide head waiting for
+  room. A change of class rejoins at the tail. A busy higher class can delay
+  lower work. A denied turn without a grant or launch keeps one place and
+  gives `retry_at = now + 25` (saturating). No release notification or
+  sleep in the pool. Keep earlier engine wakes, including 5 ms runner polls.
+  Bound same-time turns. No further ask withdraws interest. After 250 ms
+  without renewal another caller may bypass a stalled waiter, never a lease.
+- `least > limit`, `least > want` or zero minimum: refuse, report the first
+  such `Ask` in `unsatisfiable`, do not queue it or add a retry wake. A later
+  lane can still run. Keep stepping on normal inputs and engine deadlines.
+  Bound memory by one slot and at most one waiter per registration, no file
+  lists or history. Pool work is at most linear in that registration bound
+  per offer or observation. The engine owns its lane count and I/O deadlines.
+
+## Evidence at the engine boundary
+
+`cargo test --locked -j 2 -p squeal-scheduler --test capacity` includes real
+planner alternatives, rounding, fallback and simultaneous owners. A scratch
+probe linked to the Wave 5 `WorktreeEngine` also passed with the bundled
+node:test host on 22.19.0 and 26.13.0 in both orders. Reproduce in 68's
+engine fixture (no scheduler dependency on the engine):
+
+1. Two node:test projects selecting the same file, lookup-then-run-missing,
+   one edit-triggered check per project with `limits.maxWorkers` 3 then 2,
+   clone limit 2. First ready step asks `[3, 2]`, admits `Local(2)`. Cancel,
+   keep stepping, reject `token + 1` before each ack. Still charged 2 until
+   the exact results ack, then 0.
+2. As in `assembly/project_node.rs:changed_at_grant_does_not_launch_the_old_selection`,
+   swap a project executable symlink to the peer Node **after** `turn.offer`
+   grants 1. Reservation still 1 on step return, no active tier. `finish`
+   gives no capacity retry and zero usage. Honor the engine's own wake.
