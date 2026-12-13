@@ -1,0 +1,213 @@
+//! One short submission gate per engine registration. Never hand a raw writer to
+//! a hook. See NOTES.md for lifecycle ordering and the limits of this fence.
+mod reports;
+
+pub use reports::Reservation;
+
+use crate::journal;
+use crate::writer::{Job, Priority, Rejected, Ticket, Writer, Writers};
+use rusqlite::Transaction;
+use squeal_hooks::{Generation, Hook, MAX_WAIT_MS};
+use squeal_store::{StoreKind, layout};
+use std::io::{self, Read};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub const MAX_CONSUMERS: usize = 256;
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Route {
+    pub server: String,
+    pub root: String,
+    pub registration: String,
+}
+
+/// Pointer identity is the local turn incarnation. Never reconstruct it from
+/// a timestamp, or re-resolve a pin to finish an operation after a wait.
+#[derive(Clone)]
+pub struct Pin(Arc<Hook<Generation>>);
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Stale,
+    Busy,
+    Expired,
+    Closed,
+    Entropy,
+}
+
+struct Slot<E, P> {
+    pin: Pin,
+    report: Option<reports::Report<E>>,
+    waits: Vec<P>,
+}
+
+impl<E, P> Slot<E, P> {
+    fn new(consumer: Hook<Generation>) -> Self {
+        Self {
+            pin: Pin(Arc::new(consumer)),
+            report: None,
+            waits: vec![],
+        }
+    }
+}
+
+/// E is the exact held effect bundle. P is the state between short polls.
+pub struct Authority<E, P> {
+    route: Route,
+    slots: Mutex<Option<Vec<Slot<E, P>>>>,
+    worktree: Arc<str>,
+    writers: [Writer; 3],
+}
+
+impl<E, P> Authority<E, P> {
+    /// Trusted service facts only. Root is the canonical, validated UTF-8 path.
+    pub fn new(route: Route, writers: &Writers) -> Self {
+        Self {
+            worktree: layout::worktree_id_of_real_path(&route.root).into(),
+            route,
+            slots: Mutex::new(Some(Vec::new())),
+            writers: StoreKind::ALL.map(|kind| writers.writer(kind)),
+        }
+    }
+
+    /// Lifecycle owner only, after reading the authoritative durable generation.
+    /// A request cannot evict an existing consumer, even across harnesses.
+    pub fn enroll(&self, consumer: Hook<Generation>) -> Result<Pin, Error> {
+        let mut guard = self.slots.lock().unwrap();
+        let slots = guard.as_mut().ok_or(Error::Stale)?;
+        if slots.len() == MAX_CONSUMERS
+            || slots.iter().any(|slot| {
+                let known = &slot.pin.0;
+                known.session == consumer.session && known.agent == consumer.agent
+            })
+        {
+            return Err(Error::Busy);
+        }
+        let slot = Slot::new(consumer);
+        let pin = slot.pin.clone();
+        slots.push(slot);
+        Ok(pin)
+    }
+
+    pub fn resolve(&self, route: &Route, consumer: &Hook<Generation>) -> Result<Pin, Error> {
+        if route != &self.route {
+            return Err(Error::Stale);
+        }
+        self.slots
+            .lock()
+            .unwrap()
+            .as_ref()
+            .ok_or(Error::Stale)?
+            .iter()
+            .find(|s| s.pin.0.as_ref() == consumer)
+            .map(|s| s.pin.clone())
+            .ok_or(Error::Stale)
+    }
+
+    fn with_slot<T>(
+        &self,
+        pin: &Pin,
+        f: impl FnOnce(&mut Slot<E, P>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut guard = self.slots.lock().unwrap();
+        let slot = guard
+            .as_mut()
+            .ok_or(Error::Stale)?
+            .iter_mut()
+            .find(|s| Arc::ptr_eq(&s.pin.0, &pin.0))
+            .ok_or(Error::Stale)?;
+        f(slot)
+    }
+
+    /// Invalidate outstanding operations on a superseding prompt, even if the
+    /// same generation is idle again by the time an old poll finishes.
+    pub fn advance(&self, pin: &Pin) -> Result<Pin, Error> {
+        let fresh = Slot::new((*pin.0).clone());
+        let next = fresh.pin.clone();
+        let _old = self.with_slot(pin, |slot| Ok(std::mem::replace(slot, fresh)))?;
+        Ok(next)
+    }
+
+    /// Invalidate before ending or replacing this generation. Fence before reseeding.
+    pub fn revoke(&self, pin: &Pin) -> Result<(), Error> {
+        let mut guard = self.slots.lock().unwrap();
+        let slots = guard.as_mut().ok_or(Error::Stale)?;
+        let index = slots
+            .iter()
+            .position(|s| Arc::ptr_eq(&s.pin.0, &pin.0))
+            .ok_or(Error::Stale)?;
+        let old = slots.swap_remove(index);
+        drop(guard);
+        drop(old);
+        Ok(())
+    }
+
+    /// Close admission synchronously, before releasing the registry lock.
+    pub fn retire(&self) {
+        let _old = self.slots.lock().unwrap().take();
+    }
+
+    /// Blocking, outside every registry lock. Failure forbids replacement.
+    pub fn fence(&self) -> io::Result<()> {
+        if self.slots.lock().unwrap().is_some() {
+            return Err(io::Error::other("receipt producers still active"));
+        }
+        self.drain()
+    }
+
+    /// Also used after revoke, under lifecycle exclusion for the affected slot.
+    pub fn drain(&self) -> io::Result<()> {
+        for writer in &self.writers {
+            journal::fence(writer, &self.worktree)?;
+        }
+        Ok(())
+    }
+
+    /// Immediate turn/Stop records. Not for held news. A competing preparation
+    /// must not block synchronization between the fast and waiting entries.
+    pub fn synchronize<T: Send + 'static>(
+        &self,
+        pin: &Pin,
+        deadline: Instant,
+        apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<Ticket<T>, Error> {
+        let job = Job::new(self.worktree.clone(), Priority::Edit, apply);
+        self.with_slot(pin, |_| {
+            timely(deadline)?;
+            self.enqueue(StoreKind::Main, job)
+        })
+    }
+
+    fn enqueue<T: Send + 'static>(&self, kind: StoreKind, job: Job<T>) -> Result<Ticket<T>, Error> {
+        self.writers[index(kind)].submit(job).map_err(|e| match e {
+            Rejected::Full(_) => Error::Busy,
+            Rejected::Closed(_) => Error::Closed,
+        })
+    }
+}
+
+fn index(kind: StoreKind) -> usize {
+    StoreKind::ALL.iter().position(|k| *k == kind).unwrap()
+}
+
+fn timely(end: Instant) -> Result<(), Error> {
+    if Instant::now() >= end {
+        Err(Error::Expired)
+    } else {
+        Ok(())
+    }
+}
+
+fn bounded(end: Instant) -> Instant {
+    end.min(Instant::now() + Duration::from_millis(MAX_WAIT_MS.into()))
+}
+
+// Always mint outside the gate. The wire token alone never proves identity.
+fn token(prefix: char) -> Result<String, Error> {
+    let mut bytes = [0; 16];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .map_err(|_| Error::Entropy)?;
+    Ok(format!("{prefix}{:032x}", u128::from_be_bytes(bytes)))
+}

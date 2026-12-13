@@ -1,0 +1,144 @@
+use super::{Authority, Error, Pin, bounded, index, timely, token};
+use crate::writer::{Job, Priority, Ticket};
+use rusqlite::Transaction;
+use squeal_hooks::ReportId;
+use squeal_store::StoreKind;
+use std::time::Instant;
+
+/// Not a wire token. Held by the preparer or, after a positive vote, the
+/// submitter. The gate checks it anew on each writer submission.
+pub struct Reservation {
+    pin: Pin,
+    id: ReportId,
+}
+
+pub(super) struct Report<E> {
+    id: ReportId,
+    deadline: Instant,
+    phase: Phase<E>,
+}
+
+enum Phase<E> {
+    Preparing,
+    Held(E),
+    Accepted { submitted: [bool; 3] },
+}
+
+impl<E, P> Authority<E, P> {
+    pub fn reserve(&self, pin: &Pin, deadline: Instant) -> Result<Reservation, Error> {
+        let id = ReportId(token('r')?);
+        let deadline = bounded(deadline);
+        self.with_slot(pin, |slot| {
+            timely(deadline)?;
+            if slot
+                .report
+                .as_ref()
+                .is_some_and(|r| r.deadline > Instant::now())
+            {
+                return Err(Error::Busy);
+            }
+            slot.report = Some(Report {
+                id: id.clone(),
+                deadline,
+                phase: Phase::Preparing,
+            });
+            Ok(Reservation {
+                pin: pin.clone(),
+                id,
+            })
+        })
+    }
+
+    /// Publish the token only after capturing the exact shown effect and prior marks.
+    pub fn prepare(&self, lease: Reservation, effects: E) -> Result<ReportId, Error> {
+        self.with_slot(&lease.pin, |slot| {
+            let report = current(&mut slot.report, &lease.id)?;
+            if !matches!(report.phase, Phase::Preparing) {
+                return Err(Error::Stale);
+            }
+            report.phase = Phase::Held(effects);
+            Ok(lease.id)
+        })
+    }
+
+    /// Negative consumes the token without returning effects. Ordinary EOF doesn't vote.
+    pub fn vote(
+        &self,
+        pin: &Pin,
+        id: &ReportId,
+        accepted: bool,
+    ) -> Result<Option<(Reservation, E)>, Error> {
+        self.with_slot(pin, |slot| {
+            let report = current(&mut slot.report, id)?;
+            if !matches!(report.phase, Phase::Held(_)) {
+                return Err(Error::Stale);
+            }
+            let Phase::Held(effects) = std::mem::replace(
+                &mut report.phase,
+                Phase::Accepted {
+                    submitted: [false; 3],
+                },
+            ) else {
+                unreachable!()
+            };
+            if !accepted {
+                slot.report = None;
+                return Ok(None);
+            }
+            Ok(Some((
+                Reservation {
+                    pin: pin.clone(),
+                    id: id.clone(),
+                },
+                effects,
+            )))
+        })
+    }
+
+    /// One batch per store. A standalone silent effect can submit directly
+    /// from Preparing. Never resubmit a returned ticket or a rolled-back job.
+    pub fn submit<T: Send + 'static>(
+        &self,
+        lease: &Reservation,
+        kind: StoreKind,
+        apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<Ticket<T>, Error> {
+        let job = Job::new(self.worktree.clone(), Priority::Edit, apply);
+        self.with_slot(&lease.pin, |slot| {
+            let report = current(&mut slot.report, &lease.id)?;
+            if matches!(report.phase, Phase::Preparing) {
+                report.phase = Phase::Accepted {
+                    submitted: [false; 3],
+                };
+            }
+            let Phase::Accepted { submitted } = &mut report.phase else {
+                return Err(Error::Stale);
+            };
+            let sent = &mut submitted[index(kind)];
+            if *sent {
+                return Err(Error::Stale);
+            }
+            let ticket = self.enqueue(kind, job)?;
+            *sent = true;
+            Ok(ticket)
+        })
+    }
+
+    /// Abort preparation or release after settlement. Never release a successor.
+    pub fn release(&self, lease: Reservation) -> Result<(), Error> {
+        self.with_slot(&lease.pin, |slot| {
+            current(&mut slot.report, &lease.id)?;
+            slot.report = None;
+            Ok(())
+        })
+    }
+}
+
+fn current<'a, E>(
+    slot: &'a mut Option<Report<E>>,
+    id: &ReportId,
+) -> Result<&'a mut Report<E>, Error> {
+    let report = slot.as_mut().filter(|r| r.id == *id).ok_or(Error::Stale)?;
+    timely(report.deadline)?;
+    Ok(report)
+}
