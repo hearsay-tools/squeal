@@ -12,6 +12,52 @@ use std::{
     time::{Duration, Instant},
 };
 
+// A fork in another libtest thread can keep our flock alive until exec,
+// even with CLOEXEC. Give immediate lock observations a private fd table.
+fn ran_in_child() -> bool {
+    use std::{env, thread};
+    const MARKER: &str = "SQUEAL_TEST_LAUNCH_ISOLATED";
+    if let Some(marker) = env::var_os(MARKER) {
+        fs::create_dir(marker).unwrap();
+        return false;
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("entered");
+    let current = thread::current();
+    let name = current.name().unwrap();
+    let pass = [
+        "PATH",
+        "TMPDIR",
+        "XDG_RUNTIME_DIR",
+        "DBUS_SESSION_BUS_ADDRESS",
+    ];
+    let mut child = Command::new(env::current_exe().unwrap())
+        .args(["--exact", name, "--include-ignored", "--nocapture"])
+        .env_clear()
+        .envs(
+            pass.into_iter()
+                .filter_map(|k| env::var_os(k).map(|v| (k, v))),
+        )
+        .env(MARKER, &marker)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let bound = Instant::now() + Duration::from_secs(12);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= bound {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("{name} timed out");
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(child.wait().unwrap().success(), "{name} failed");
+    // libtest also exits successfully when --exact selected zero tests.
+    assert!(marker.is_dir(), "{name} did not run");
+    true
+}
+
 fn fixture() -> (tempfile::TempDir, Scratch) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
@@ -44,6 +90,9 @@ fn deadline() -> Instant {
 
 #[test]
 fn join_through_registration_while_predecessor_claim_is_live() {
+    if ran_in_child() {
+        return;
+    }
     use Lifecycle::*;
     for stale in [false, true] {
         let (_dir, s) = fixture();
@@ -115,6 +164,9 @@ fn registration_between_observations_beats_the_absent_socket() {
 
 #[test]
 fn starting_or_replacement_after_stopping_waits_for_ready_without_a_claim() {
+    if ran_in_child() {
+        return;
+    }
     use Lifecycle::*;
     for first in [Starting, Stopping] {
         let (_dir, s) = fixture();
@@ -195,6 +247,9 @@ fn reject_wrong_identity_ambiguous_probes_and_late_readiness() {
 
 #[test]
 fn held_lifetime_without_a_socket_blocks_start_and_releases_on_drop() {
+    if ran_in_child() {
+        return;
+    }
     let (_dir, s) = fixture();
     let first = ServerGuard::acquire(&s).unwrap();
     let id = first.incarnation().to_owned();

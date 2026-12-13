@@ -148,34 +148,45 @@ pub(super) fn finish(root: &Path, s: &Scratch) {
 
 #[test]
 fn real_setsid_launch_has_one_claim_until_ready_and_no_lock_leak() {
+    if ran_in_child() {
+        return;
+    }
     let (dir, s) = fixture();
     let root = dir.path().canonicalize().unwrap();
-    let mut starting = false;
+    let mut starting = None;
     let result = ensure(&s, &launch(&root), deadline(), |s, d| {
         let reply = probe(s, d)?;
+        // The claim must still be held when the Ready reply arrives.
+        assert!(matches!(
+            File::open(s.launch_lock()?)?.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
         if reply.lifecycle == Lifecycle::Starting {
-            starting = true;
-            assert!(
-                File::open(s.launch_lock()?)?.try_lock().is_err(),
-                "claim lost before readiness"
-            );
+            starting = Some(reply.incarnation.clone());
             fs::write(root.join("registered"), [])?;
         }
         Ok(reply)
     })
     .unwrap();
-    assert!(starting);
+    File::open(s.launch_lock().unwrap())
+        .unwrap()
+        .try_lock()
+        .unwrap();
+    assert_eq!(
+        ServerGuard::acquire(&s).unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
     assert_eq!(result.launched, Some(Mode::Setsid));
+    assert_eq!(starting.unwrap(), result.incarnation);
+    let live = probe(&s, deadline()).unwrap();
+    assert_eq!(live.lifecycle, Lifecycle::Ready);
+    assert_eq!(live.incarnation, result.incarnation);
+    assert_eq!(fs::read(root.join("starts")).unwrap(), b"x");
     #[cfg(target_os = "linux")]
     assert_eq!(
         fs::read(root.join("group")).unwrap(),
         fs::read("/proc/self/cgroup").unwrap()
     );
-    File::open(s.launch_lock().unwrap())
-        .unwrap()
-        .try_lock()
-        .unwrap();
-    assert!(ServerGuard::acquire(&s).is_err());
     finish(&root, &s);
 }
 
@@ -183,6 +194,9 @@ fn real_setsid_launch_has_one_claim_until_ready_and_no_lock_leak() {
 #[test]
 #[ignore = "requires a working user systemd bus"]
 fn real_scope_runs_in_its_own_cgroup_and_does_not_retry_a_failed_server() {
+    if ran_in_child() {
+        return;
+    }
     let (dir, s) = fixture();
     let root = dir.path().canonicalize().unwrap();
     let mut launch = launch(&root);
@@ -209,6 +223,9 @@ fn real_scope_runs_in_its_own_cgroup_and_does_not_retry_a_failed_server() {
 
 #[test]
 fn timeout_does_not_free_the_childs_lifetime_or_launch_again() {
+    if ran_in_child() {
+        return;
+    }
     let (dir, s) = fixture();
     let root = dir.path().canonicalize().unwrap();
     let launch = launch(&root);

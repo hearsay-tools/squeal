@@ -68,8 +68,8 @@ launcher exits first, its children are reparented by the OS.
 ## Evidence and limits
 
 From `rust/`: `~/.cargo/bin/cargo test --locked -j 1 -p squeal-daemon
---test launch`. On Linux with a working user bus, append
-`-- --include-ignored --test-threads=1 --nocapture`. `process::server` and
+--features daemon-allocator --test launch`. On Linux with a working user bus,
+append `-- --include-ignored --test-threads=8 --nocapture`. `process::server` and
 `race::client` are child entry fixtures. The live proofs check sessions,
 Linux cgroups and reaping, literal arguments, crash/restart with four clients
 still alive, loss before adoption (isolated Linux subreaper), and a late
@@ -79,3 +79,40 @@ socket is a stand-in, not 65's wire. No local macOS proof. 032-57's shared
 `tests/launch.rs` covers those interleavings against the probe seam. No
 TypeScript handoff-record dependency. 69 joins the server, 70 exercises the
 integrated binary. Launcher comparisons wait for Wave 10.
+
+### Repair 2: observing release (2026-12-13)
+
+Rust 49113992824 reported `WouldBlock` at `tests/launch/process.rs:177`
+on macOS and Ubuntu ARM. A sibling test can fork while `ensure` holds the
+claim. Its child shares the locked open file description until exec, even
+with CLOEXEC. Closing the launcher's copy cannot release that other copy.
+
+Controlled Linux x64 probe on `1893b83448` (same Rust tree as `cca4bcd06c`):
+run the command above with `-- --exact
+process::real_setsid_launch_has_one_claim_until_ready_and_no_lock_leak
+--nocapture`. Temporary instrumentation, not shipped: at Starting, before
+writing `registered`, have another test thread spawn `/bin/cat` with piped
+stdin. In `pre_exec`, send its PID and block on a socket pair. After `ensure`
+returns, sample `/proc/<pid>/fd` and try the claim once. Release the barrier,
+wait for `spawn` to return, check again with cat still alive, then close
+stdin and reap. The same server incarnation answered after exec.
+
+| At Ready | Claim fd in launcher / server / paused sibling | Immediate lock | After exec |
+| --- | --- | --- | --- |
+| Shared test process | no / no / yes | `WouldBlock` | `Ok(())` |
+| Isolated test, same fork in outer libtest process | no / no / no | `Ok(())` | `Ok(())` |
+
+This reproduces the failure mechanism, not the exact CI schedule. The
+`squeal-dev ensure` process has one request. Its own scope check completes
+before server launch, and the server has execed before it can reply. No
+unrelated fork there. A future caller forking concurrently could see the
+same transient contention. Do not explicitly unlock the shared lifetime fd.
+
+Run lock-release cases in separate `--exact` children, still in parallel.
+This covers guard replacement, repeated temporary locks, restart and final
+cleanup as well as the live claim. The child marks entry because an empty
+libtest selection also exits zero. No lock retry: require `WouldBlock` even
+inside the Ready probe, immediate claim acquisition on return, lifetime
+exclusion and a fresh Ready reply from the same server before cleanup.
+Linux x64 with the allocator feature and eight threads: 12 passed, 1 ignored;
+with the user scope enabled: 13 passed. No macOS or ARM run locally.

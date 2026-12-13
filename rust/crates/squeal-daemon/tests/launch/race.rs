@@ -32,6 +32,9 @@ fn client() {
 
 #[test]
 fn concurrent_processes_join_then_restart_after_abrupt_loss_with_all_clients_alive() {
+    if ran_in_child() {
+        return;
+    }
     let (dir, s) = fixture();
     let root = dir.path().canonicalize().unwrap();
     let mut clients: Vec<_> = (0..4)
@@ -81,28 +84,10 @@ fn concurrent_processes_join_then_restart_after_abrupt_loss_with_all_clients_ali
 #[cfg(target_os = "linux")]
 #[test]
 fn launcher_death_before_guard_adoption_leaves_one_successor() {
-    use rustix::process::{Pid, WaitOptions, set_child_subreaper, waitpid};
-    // Isolate the Linux subreaper flag and waitpid from every other test.
-    if env::var_os("SQUEAL_TEST_SUBREAPER").is_none() {
-        let mut supervisor = Command::new(env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "race::launcher_death_before_guard_adoption_leaves_one_successor",
-                "--nocapture",
-            ])
-            .env_clear()
-            .env("PATH", env::var_os("PATH").unwrap())
-            .env("SQUEAL_TEST_SUBREAPER", "1")
-            .spawn()
-            .unwrap();
-        let bound = Instant::now() + Duration::from_secs(12);
-        while supervisor.try_wait().unwrap().is_none() {
-            assert!(Instant::now() < bound);
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(supervisor.wait().unwrap().success());
+    if ran_in_child() {
         return;
     }
+    use rustix::process::{Pid, WaitOptions, set_child_subreaper, waitpid};
     set_child_subreaper(Some(Pid::INIT)).unwrap();
     let (dir, s) = fixture();
     let root = dir.path().canonicalize().unwrap();
