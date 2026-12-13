@@ -22,6 +22,11 @@ impl Engine {
             Err(e) => return Err(unavailable(e)),
         };
         let last = service.origin.saturating_add(obs.at_ms as i64).min(at);
+        // The TS default heartbeat is five seconds. An overdue observation
+        // proves neither a responsive engine nor a common down view.
+        if at.saturating_sub(last) > 5_000 * squeal_presence::HEARTBEAT_GRACE_INTERVALS {
+            return Err(Refusal::Unavailable);
+        }
         let header = DaemonView::Alive {
             last_heartbeat_at: last,
             stopping: None,
@@ -99,6 +104,9 @@ impl Service {
         }?;
         let reply = result.encode()?;
         fence.check(end)?;
+        if let (Some(e), Some((_, p))) = (engine.as_ref(), fence.bound.as_ref()) {
+            e.book.current(p).map_err(refusal)?;
+        }
         Ok(reply)
     }
 }

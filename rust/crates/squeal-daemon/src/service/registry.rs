@@ -174,7 +174,9 @@ impl Service {
             }
             // A timed-out lifecycle ticket closes Owner. Never authorize
             // reuse even when that write was for an engine-less root.
-            self.lifecycle.exclusive(end, || Ok(()))?;
+            if self.lifecycle.closed() {
+                return Err(Refusal::Unavailable);
+            }
             match r.roots.get_mut(&root) {
                 Some(Slot::Active { engine, activity }) => {
                     let handle = &engine.handle;

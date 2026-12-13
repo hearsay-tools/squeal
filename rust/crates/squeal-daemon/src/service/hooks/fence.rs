@@ -15,6 +15,7 @@ pub(crate) struct LiveFence<'a> {
     pub(super) bound: Option<Pins>,
     changes: u64,
     reserved: bool,
+    revoked: bool,
 }
 impl Drop for LiveFence<'_> {
     fn drop(&mut self) {
@@ -32,6 +33,7 @@ impl<'a> LiveFence<'a> {
             bound: None,
             changes: 0,
             reserved: false,
+            revoked: false,
         }
     }
     pub(super) fn driver(
@@ -57,8 +59,15 @@ impl<'a> LiveFence<'a> {
     }
     fn release(&mut self) {
         if self.reserved {
-            self.service.registry.lock().unwrap().changing = false;
+            let mut r = self.service.registry.lock().unwrap();
+            // A lost accepted ticket closes Owner, including pre-engine writes.
+            // Keep the reservation until shutdown closes every receipt gate.
+            if self.service.lifecycle.closed() {
+                r.fail();
+            }
+            r.changing = false;
             self.reserved = false;
+            self.revoked = false;
         }
     }
     pub(super) fn check(&self, end: Instant) -> Result<()> {
@@ -88,7 +97,7 @@ impl Fence for LiveFence<'_> {
         self.reserve(end)?;
         self.check(end)?;
         if let Some(key) = &self.driver {
-            if !matches!(&scope,Scope::One(k) if *k==key) {
+            if !matches!(&scope, Scope::One(k) if *k == key) {
                 return Err(Refusal::Conflict);
             }
             if self.expected.is_none() {
@@ -125,11 +134,13 @@ impl Fence for LiveFence<'_> {
                 return Err(Refusal::Unavailable);
             }
         }
-        self.check(end)
+        self.check(end)?;
+        self.revoked = true;
+        Ok(())
     }
     fn bind(&mut self, pin: &consumers::Pin) -> Result<()> {
         // InTurn's raced keep is not the driver's own missing registration.
-        if self.driver.is_some() && !self.reserved {
+        if self.driver.is_some() && !self.revoked {
             return Err(Refusal::Conflict);
         }
         if let Some(e) = self.engine {

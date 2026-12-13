@@ -159,3 +159,111 @@ fn restored(
     .unwrap();
     pins.unwrap()
 }
+
+#[path = "driver.rs"]
+mod driver;
+
+#[test]
+fn unproven_lifecycle_write_closes_service_before_reuse() {
+    let f = Fixture::new();
+    let s = &f.service;
+    let g = open(s, &f.settings);
+    let release = f.stall();
+    let before = s.writers[0].stats().submitted;
+    let outcome = s.dispatch(
+        Request::HookLifecycle {
+            root: f.settings.root.clone(),
+            hook: Hook {
+                harness: Harness::ClaudeCode,
+                session: "s".into(),
+                agent: "main".into(),
+                action: Lifecycle::EndSession {
+                    generation: Some(g),
+                },
+            },
+        },
+        Instant::now() + Duration::from_millis(250),
+    );
+    release.send(()).unwrap();
+    assert_eq!(outcome, Err(Refusal::Unavailable));
+    assert!(s.writers[0].stats().submitted > before);
+    assert!(s.registry.lock().unwrap().failed);
+    assert_eq!(
+        s.register(f.settings.clone(), None, end()),
+        Err(Refusal::Unavailable)
+    );
+}
+
+#[test]
+fn no_restore_or_replacement_while_a_consumer_is_being_reseeded() {
+    let f = Fixture::new();
+    let s = &f.service;
+    let id = f.register();
+    let g = open(s, &f.settings);
+    let engine = s
+        .registry
+        .lock()
+        .unwrap()
+        .engine(&f.settings.root, end())
+        .unwrap()
+        .unwrap();
+    let (_, p) = restored(s, &engine, g.clone());
+    let release = f.stall();
+    thread::scope(|scope| {
+        let renewal = scope.spawn(|| open(s, &f.settings));
+        wait(|| engine.book.current(&p) == Err(receipts::Error::Stale));
+        assert_eq!(
+            s.event(
+                &f.settings.root,
+                &id,
+                &prepare("main", None),
+                end(),
+                |_, _| panic!("would enroll predecessor")
+            ),
+            Err(Refusal::Busy)
+        );
+        let mut next = f.settings.clone();
+        next.home = "/".into();
+        assert_eq!(
+            s.register(next, Some(id.clone()), end()),
+            Err(Refusal::Busy)
+        );
+        assert_eq!(
+            s.unregister(&f.settings.root, &id, end()),
+            Err(Refusal::Busy)
+        );
+        assert_eq!(s.stats()["roots"][0]["registration"], id.as_str());
+        release.send(()).unwrap();
+        let fresh = renewal.join().unwrap();
+        assert!(fresh != g);
+        restored(s, &engine, fresh);
+        assert_eq!(engine.book.current(&p), Err(receipts::Error::Stale));
+    });
+}
+
+#[test]
+fn stale_observation_does_not_authorize_live_presence() {
+    let mut f = Fixture::new();
+    f.service.origin -= 60_000;
+    let id = f.register();
+    let s = &f.service;
+    let engine = s
+        .registry
+        .lock()
+        .unwrap()
+        .engine(&f.settings.root, end())
+        .unwrap()
+        .unwrap();
+    wait(|| engine.handle.last().is_ok());
+    let result = s.event(
+        &f.settings.root,
+        &id,
+        &prepare("main", None),
+        end(),
+        |ctx, _| {
+            ctx.presence()?;
+            Ok(squeal_hooks::Reply::Miss)
+        },
+    );
+    assert_eq!(result, Err(Refusal::Unavailable));
+}
