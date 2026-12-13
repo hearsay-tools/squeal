@@ -1,4 +1,8 @@
 use super::*;
+use squeal_daemon::{
+    receipts::{Authority, Route},
+    settlement::{Bundle, Held},
+};
 
 #[test]
 fn main_keep_preserves_both_paid_and_unpaid_and_in_turn_refuses_the_race() {
@@ -37,19 +41,53 @@ fn main_keep_preserves_both_paid_and_unpaid_and_in_turn_refuses_the_race() {
             assert!(pin.generation() == &g);
             let owed =
                 || writer::snapshot(&s, StoreKind::Main, |tx| context::owed(tx, &pin)).unwrap();
-            let clear = owed().unwrap().clear;
+            let book = Authority::<Held, ()>::new(
+                Route {
+                    server: "a".repeat(32),
+                    registration: "b".repeat(32),
+                    root: settings.root.to_str().unwrap().into(),
+                },
+                &w,
+            );
+            let receipt = book
+                .enroll(Hook {
+                    harness,
+                    session: hook.session.clone(),
+                    agent: hook.agent.clone(),
+                    action: g.clone(),
+                })
+                .unwrap();
+            // The kept start has no receipt. Only the original header can pay this debt.
+            let offer = || {
+                let lease = book.reserve(&receipt, end()).unwrap();
+                let bundle = Bundle::new(&pin)
+                    .registration(owed().unwrap().clear, |tx, c| {
+                        context::forget(tx, c)?;
+                        lifecycle::forget_lines(tx, c)
+                    })
+                    .unwrap();
+                book.offer(lease, bundle).unwrap()
+            };
+            let rejected = offer();
+            assert!(
+                book.verdict(&receipt, &rejected, false, 12, end())
+                    .unwrap()
+                    .is_none()
+            );
             assert!(run(&hook)? == LifecycleReply::Kept(g.clone()));
             assert!(matches!(run(&in_turn), Err(Refusal::Conflict)));
             assert!(owed().is_some());
-            let paid = pin.clone();
-            write(&w, StoreKind::Main, move |tx| {
-                assert!(consumers::apply(tx, std::slice::from_ref(&clear))?);
-                context::forget(tx, &paid)?;
-                lifecycle::forget_lines(tx, &paid)
-            });
+            assert!(book.verdict(&receipt, &rejected, true, 12, end()).is_err());
+            assert!(
+                book.verdict(&receipt, &offer(), true, 12, end())
+                    .unwrap()
+                    .is_some()
+            );
             assert!(run(&hook)? == LifecycleReply::Kept(g));
             assert!(matches!(run(&in_turn), Err(Refusal::Conflict)));
             assert!(owed().is_none());
+            book.retire();
+            book.fence().unwrap();
             // Same-ms replacement before a missing-prompt open: never return its pin.
             let LifecycleReply::Opened(next) = run(&Hook {
                 harness,
