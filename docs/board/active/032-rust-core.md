@@ -63,7 +63,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-111 Pinned decision inputs | running (`18460bb3`) | D evidence adapters | Real engine and scratch agree, changed proof refuses current claims |
 | 032-112 Shim renewal | review | Pi and OpenCode callbacks | Only explicit bound renewal replaces the original generation, never on a late reply |
 | 032-113 Session settings | review | D native pre-engine transport | Live owner without registration receives explicit settings, no env in H or shims |
-| 032-114 Registration adapter | running (`61b604f5`) | D common lifecycle calls | Seed and side policy at offline and live boundaries, no ambient inputs |
+| 032-114 Registration adapter | review | D common lifecycle calls | Seed and side policy at offline and live boundaries, no ambient inputs |
 | 032-115 Stop facts | running (`c429eb16`) | D evidence for H Stop policy | Required groups, holds, turns, idle and clean-edit proofs from real scratch |
 | 032-116 Waiter exclusion | review | D Claude lock lifetime | One waiter across startup grace and sweeps, safe end and expiry cleanup |
 
