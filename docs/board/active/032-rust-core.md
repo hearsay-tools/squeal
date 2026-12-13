@@ -25,8 +25,8 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 032-58 Scratch boundary and allocator | running (`540a1a25`) | `squeal-daemon`, private clone layout, dependencies and jemalloc | Linked roots share private paths, live aliases fail closed, background and explicit purge controls verified. |
-| 032-59 Estimate and quiet engine | running (`04425390`) | `squeal-engine` assembly, Wave 5 S1 and idle release | File and case time are not double counted. Quiet releases hosts, not evidence or scheduled work. Edits and requests wake validation. |
+| 032-58 Scratch boundary and allocator | review | `squeal-daemon`, private clone layout, dependencies and jemalloc | Linked roots share private paths, live aliases fail closed, background and explicit purge controls verified. |
+| 032-59 Estimate and quiet engine | review | `squeal-engine` assembly, Wave 5 S1 and idle release | File and case time are not double counted. Quiet releases hosts, not evidence or scheduled work. Edits and requests wake validation. |
 | 032-60 Shared admission | review | `squeal-scheduler` clone capacity | Simultaneous offers respect the budget, prefer edits and return slots exactly once even on panic. |
 | 032-72 Terminal settlement and run identity | planned | engine flight after 59, quality Q2 and Q12 | A report under conflict reaches stale ack without new dispatch. The writer sees original run facts even on loss. |
 | 032-73 Keyed closure and module glob evidence | planned | engine keying after 59, quality Q4 and Q5 | Pending inventory exposes ordered closure paths distinct from stability inputs. Restored module globs still affect importers. |
