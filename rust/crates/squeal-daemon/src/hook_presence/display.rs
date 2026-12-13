@@ -43,12 +43,11 @@ impl Decision {
             if ensured != Ensure::Skipped {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
-            down = Down {
-                since: down.since,
-                stopped: true,
-                until_start,
-                ..Down::default()
-            };
+            // The request suppresses ensure even if an independently observed
+            // start wins the display (TS decidePresence.stopped).
+            down.stopped = down.starting.is_none();
+            down.until_start = down.stopped && until_start;
+            down.heartbeat_late = None;
         } else if down.stopped || down.until_start {
             // Lost the preflight race. The caller must not reuse this decision.
             return Err(io::ErrorKind::InvalidInput.into());
@@ -58,6 +57,11 @@ impl Decision {
             edit = paid_edit.filter(|d| !d.stopped && !d.until_start && d.starting.is_none());
         }
         let mut presence = Presence::down(down);
+        if let DaemonView::Down(news) = &mut presence.news
+            && news.stopped
+        {
+            news.died = None; // TS newsView does not report death under stop.
+        }
         presence.edit_down = edit;
         Ok(presence)
     }

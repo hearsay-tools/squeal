@@ -77,3 +77,30 @@ fn a_stop_is_not_an_outage_and_a_spawn_is_not_a_running_start() {
         DaemonView::Down(running)
     );
 }
+
+#[path = "hook_presence/marks.rs"]
+mod marks;
+
+#[test]
+fn deliberate_stop_suppresses_death_news_not_an_independently_proven_start() {
+    let pre = Decision::Stopped { until_start: true };
+    let dead = Down {
+        died: Some(vec![]),
+        ..Down::default()
+    };
+    let stopped = pre.seed(31, dead).unwrap();
+    let DaemonView::Down(news) = stopped.news else {
+        panic!()
+    };
+    assert!(news.stopped && news.until_start && news.died.is_none());
+    let running = Down {
+        starting: Some(MarkedStart {
+            since: 20.,
+            mark: StartMark::Start,
+        }),
+        ..Down::default()
+    };
+    let display = pre.seed(31, running.clone()).unwrap();
+    assert_eq!(display.header, DaemonView::Down(running));
+    assert_eq!(display.edit_down, None);
+}
