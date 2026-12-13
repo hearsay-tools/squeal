@@ -42,7 +42,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-90 Pre-tool | review | H command recognition, resolution and denial | Compare TS decisions. No denial on partial or stale test evidence |
 | 032-91 Hook transport | review | D socket and lifecycle-only socketpair | Strict frames, routing, deadline and lifecycle isolation under concurrent calls |
 | 032-92 JS socket client | review | Thin client for Pi and OpenCode | Bound calls and votes across EOF, cancellation, stale endpoints and interleaving |
-| 032-93 Registration and context | running (`a52ec510`) | H header, primer and supplemental text | TS vectors for registration, liveness and lateness preserve orders, marks and commands |
+| 032-93 Registration and context | review | H header, primer and supplemental text | TS vectors for registration, liveness and lateness preserve orders, marks and commands |
 | 032-94 Stop policy | review | H fast, slow, idle and wake decisions | Prove deadlines, holds, turn changes and handoff races under controlled clocks |
 | 032-95 Receipt authority | review | D reservations, waits and verdicts | No late submissions after retirement or cross-votes. No occupied lane between polls |
 | 032-96 Continuation wire | running (`505a9a72`) | D, H and JS client | Rotating wait pins and explicit Pi registration handover survive multi-poll and mixed news |
