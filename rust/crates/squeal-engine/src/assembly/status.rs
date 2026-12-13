@@ -223,6 +223,10 @@ impl<'a> StatusView<'a> {
     pub fn incarnation(&self) -> &'a str {
         &self.engine.reg.incarnation
     }
+    /// Share the settled configuration of this view, never reread the workspace.
+    pub fn policy(&self) -> std::sync::Arc<squeal_policy::LoadedPolicy> {
+        self.engine.config.loaded.clone()
+    }
     pub fn withdrawals(&self) -> u64 {
         self.engine.withdrawals
     }

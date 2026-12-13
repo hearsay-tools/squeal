@@ -1,0 +1,107 @@
+use super::{Check, Known};
+use crate::registration::projection;
+use squeal_engine::assembly::HookFileView;
+use std::io::{self, ErrorKind::FileTooLarge};
+
+pub(super) struct Budget {
+    bytes: usize,
+    checks: usize,
+}
+impl Budget {
+    pub(super) fn new(files: usize, hosts: usize, registration: &str) -> io::Result<Self> {
+        let mut budget = Self {
+            bytes: projection::budget(files, hosts).map_err(|_| FileTooLarge)?,
+            checks: 65_536,
+        };
+        budget.charge(registration.len())?;
+        Ok(budget)
+    }
+    fn charge(&mut self, n: usize) -> io::Result<()> {
+        self.bytes = self.bytes.checked_sub(n).ok_or(FileTooLarge)?;
+        Ok(())
+    }
+    pub(super) fn admit(&mut self, row: &HookFileView<'_>) -> io::Result<()> {
+        let f = &row.file;
+        for s in [
+            f.project,
+            f.path,
+            f.key,
+            row.owner.unwrap_or_default(),
+            row.dependencies,
+            row.runtime,
+            row.view.unwrap_or_default(),
+        ] {
+            self.charge(s.len())?;
+        }
+        if let Some(k) = f.known {
+            self.history(k)?;
+        }
+        Ok(())
+    }
+    fn history(&mut self, k: &Known) -> io::Result<()> {
+        self.checks = self
+            .checks
+            .checked_sub(k.states.len())
+            .ok_or(FileTooLarge)?;
+        for s in [
+            Some(&k.run.run_id),
+            Some(&k.run.worktree),
+            k.run.commit.as_ref(),
+            k.key.as_ref(),
+            k.remote.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            self.charge(s.len())?;
+        }
+        for state in &k.states {
+            if let Check::Test(name) = &state.check {
+                // JsString stores ill-formed names as UTF-16, never lossy TEXT.
+                self.charge(name.as_str().map_or_else(|| name.len_utf16() * 2, str::len))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn checks_and_all_projected_run_fields_share_the_admission_budget() {
+    use super::{Outcome, Provenance, history};
+    use squeal_engine::outcomes::State;
+    use squeal_json::JsString;
+    let known = Known {
+        run: Provenance {
+            worktree: "w".into(),
+            run_id: "run".into(),
+            revision: 1,
+            commit: Some("sha".into()),
+            dirty: false,
+        },
+        key: Some("key".into()),
+        remote: Some("peer".into()),
+        recorded_at: 4,
+        states: vec![State {
+            check: Check::Test(JsString::from_utf16(vec![0xd800])),
+            outcome: Outcome::Pass,
+            duration_ms: None,
+            location: None,
+            summary: Some("not projected".into()),
+            fingerprint: None,
+        }],
+    };
+    // 1 + 3 + 3 + 3 + 4 + 2; no diagnostic charge or replacement character.
+    let mut budget = Budget {
+        bytes: 16,
+        checks: 1,
+    };
+    budget.history(&known).unwrap();
+    assert_eq!(budget.bytes, 0);
+    assert_eq!(history(&known).checks[0].check, known.states[0].check);
+    for (bytes, checks) in [(15, 1), (16, 0)] {
+        assert_eq!(
+            Budget { bytes, checks }.history(&known).unwrap_err().kind(),
+            FileTooLarge
+        );
+    }
+}

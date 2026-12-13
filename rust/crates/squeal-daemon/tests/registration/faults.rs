@@ -189,7 +189,7 @@ fn peer_growth_after_snapshot_forces_another_reconciliation() {
             h.status(true, end())
         };
         let file = snapshot.unwrap().detail.unwrap().files.remove(0);
-        (file.key, file.current, file.known)
+        (file.key, file.current, file.known, None)
     });
 }
 
@@ -203,7 +203,7 @@ fn peer_growth_after_projection_forces_another_reconciliation() {
             h.projected_status(true, end())
         };
         let file = snapshot.unwrap().detail.unwrap().unwrap().files.remove(0);
-        (file.key, file.current, file.known)
+        (file.key, file.current, file.known, None)
     });
 }
 
@@ -214,12 +214,14 @@ fn peer_growth_after_hook_projection_forces_another_reconciliation() {
         let snapshot = h.evidence(end()).unwrap();
         let file = snapshot.files.into_iter().next().unwrap();
         assert!(snapshot.fresh);
-        (file.key, file.current, file.known)
+        assert!(snapshot.growth.is_some());
+        (file.key, file.current, file.known, snapshot.growth)
     });
 }
 
+type Observed<K> = (String, bool, Option<K>, Option<u64>);
 fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
-    observe: fn(&Handle, bool) -> (String, bool, Option<K>),
+    observe: fn(&Handle, bool) -> Observed<K>,
 ) {
     let repo = Repo::live(
         r#"import test from 'node:test';import path from 'node:path';
@@ -254,7 +256,7 @@ fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
     };
     let a = pool.start(settings(&repo.root)).unwrap();
     settle(&a);
-    let (key, current, history) = observe(&a, false);
+    let (key, current, history, growth) = observe(&a, false);
     assert!(current && history.is_some());
     armed.store(true, Ordering::SeqCst);
     let waiter = a.clone();
@@ -267,7 +269,12 @@ fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
     assert!(compact.detail.is_none());
     assert!(a.projected_status(false, end()).unwrap().detail.is_none());
     resume.send(()).unwrap();
-    let (new_key, current, new_history) = reply.join().unwrap();
+    let (new_key, current, new_history, new_growth) = reply.join().unwrap();
+    if let Some(before) = growth {
+        let stamp = repo.read(crate::inventory::stamp);
+        assert!(stamp > before);
+        assert_eq!(new_growth, Some(stamp));
+    }
     assert_ne!(key, new_key);
     assert!(!current);
     assert_eq!(history, new_history);

@@ -7,7 +7,7 @@ use squeal_wire::{HostRunner, Launch};
 use std::io::Read;
 
 pub(super) struct Config {
-    pub loaded: LoadedPolicy,
+    pub loaded: std::sync::Arc<LoadedPolicy>,
     pub facts: PolicyFacts,
     pub timeout: Option<u64>,
     pub exits: (f64, f64),
@@ -92,7 +92,7 @@ impl Config {
             .ok_or_else(|| io::Error::other("no worktree Node executable"))?;
         Ok(Self {
             exits: squeal_policy::worktree_exits(p),
-            loaded,
+            loaded: loaded.into(),
             facts,
             timeout,
             effective: WorktreeEnv::new(

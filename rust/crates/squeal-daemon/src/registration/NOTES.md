@@ -135,3 +135,46 @@ writer submission, retry and the final freshness check.
 Real scratch writer and bundled node:test. Both orders passed locally.
 Not a process restart or socket proof (70), platform matrix, benchmark,
 D15 exception or resolution of the D14 patch exception.
+
+## Hook caller (032-101, private, not a status reply)
+
+1. Pin the server, root, `Handle::incarnation()` and consumer generation.
+   Drop map locks. For pending work use `handle.hook_status(deadline)?`.
+   This is inspection only: `fresh`, `keyed` and `current` are false, `growth`
+   is absent. `ready` is not freshness. Check `quiet`, `refining`, `conflict`,
+   `hold_until`, `phase` and running `tier`. Unknown ownership or omissions
+   are not proof of no required tests. An active JS call can delay a full
+   reconciliation until it ends. Use bounded polls under the original budget.
+2. For current claims `let proof = handle.evidence(deadline)?;` takes the
+   same refresh slot as `refresh`. Requires ready, nonquiet, nonrefining,
+   `omitted == Some(0)`. `proof.policy()` borrows the settled `squeal_json::Object`
+   pinned with these rows. Never log it. `files` are in SQLite `(project,path)`
+   order. `keyed` validates the inventory key, `current` also requires settled
+   history at that key. Current **includes failures**. `known` can be old:
+   compare its optional key, provenance, remote, record time and exact check
+   identities/outcomes. `closure` carries the dependency/runtime/view digests
+   and unmade count, not the ordered walk, released by E on inventory ack.
+3. In the short main read require `proof.growth == Some(inventory::stamp(tx)?)`,
+   matching revision, ordered key/closure rows and independent result evidence.
+   The owner samples the stamp **before** its final forced journal check. Peer
+   invalidation or restoration retries discovery. An unrelated later advance
+   can conservatively reject the join. Do not fetch a stamp after the fact.
+4. Release the read before waiting. `handle.recheck(&proof, deadline)?` requires
+   equality with another forced projection, including registration, policy,
+   revision, withdrawals (even unnumbered), growth, phase and run details.
+   On false/error discard the claim. Recheck outer pins after waits. Revalidate
+   store evidence at submission too. This is not a reservation or atomic disk
+   snapshot. No socket, receipt, consumer, denial or delivery is bound here.
+
+Excess returns `FileTooLarge`, not a prefix. Same 2,048 file/host counts as
+service detail, 65,536 checks, 1 MiB combined variable fields including
+registration, owner, closure, history and names before copies. Ill-formed
+names charge UTF-16 bytes. No diagnostics. Policy shares an immutable Arc.
+
+`handle.request_groups(&[&str], deadline)?` once for open required **test**
+groups. Deduplicate names before dispatch (1..=1,024 input names, 256 KiB,
+2 s max). Unknown, non-required and unsupported groups reject the entire
+request. A ready inventory with no runnable misses returns zero. The count
+includes joined flights, not completion. Do not replay ambiguous submissions.
+`handle.nudge_pending(deadline)?` after successful end-turn (100 ms max)
+wakes the planner only. It does not record a turn or establish idleness.

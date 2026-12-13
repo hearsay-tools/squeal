@@ -202,7 +202,16 @@ impl Driver {
         if !c.ready || c.quiet {
             return Ok(false);
         }
-        let snapshot = self.snapshot(j.engine(), pool, call);
+        let mut snapshot = self.snapshot(j.engine(), pool, call);
+        if let Response::Evidence(Ok(proof)) = &mut snapshot {
+            // Never stamp *after* refresh_shared: that could certify a peer write
+            // we have not processed. The final forced check covers this sample.
+            proof.growth = Some(crate::writer::snapshot(
+                &pool.scratch,
+                squeal_store::StoreKind::Main,
+                crate::inventory::stamp,
+            )?);
+        }
         #[cfg(test)]
         (pool.probe)(faults::Cut::Fresh, j);
         if j.refresh_shared()? {

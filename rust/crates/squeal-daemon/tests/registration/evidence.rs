@@ -16,6 +16,7 @@ fn fresh_evidence_carries_actual_results_and_expires_with_its_owner() {
     let quiet = h.hook_status(end()).unwrap();
     assert!(quiet.quiet && !quiet.fresh && !quiet.files[0].current && !quiet.files[0].keyed);
     assert_eq!(quiet.omitted, None);
+    assert_eq!(quiet.growth, None);
     assert!(!h.recheck(&quiet, end()).unwrap());
     let proof = h.evidence(end()).unwrap();
     assert!(proof.fresh && proof.ready && !proof.quiet && !proof.refining);
@@ -241,5 +242,38 @@ fn same_path_in_different_projects_keeps_store_order_not_discovery_order() {
     assert_eq!(files[1].project, "z");
     assert_eq!(files[0].path, files[1].path);
     assert_ne!(files[0].key, files[1].key);
+    h.retire(end()).unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn policy_is_the_settled_object_pinned_with_the_inventory() {
+    use squeal_json::Value;
+    let repo = Repo::live("import test from 'node:test';test('works',()=>{});", false);
+    let pool = owners(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    let before = h.evidence(end()).unwrap();
+    assert_eq!(
+        before.growth,
+        Some(repo.read(squeal_daemon::inventory::stamp))
+    );
+    assert!(before.policy().get("runner").is_some()); // supplied by the loader
+    let path = repo.root.join("squeal.config.json");
+    let edited = fs::read_to_string(&path).unwrap().replacen(
+        '{',
+        r#"{"stop":{"requireSlowSuite":true},"#,
+        1,
+    );
+    fs::write(path, edited).unwrap();
+    assert!(!h.recheck(&before, end()).unwrap());
+    let after = h.evidence(end()).unwrap();
+    assert_eq!(
+        before.policy().get("stop").unwrap()["requireSlowSuite"],
+        Value::Bool(false)
+    );
+    assert_eq!(
+        after.policy().get("stop").unwrap()["requireSlowSuite"],
+        Value::Bool(true)
+    );
     h.retire(end()).unwrap();
 }
