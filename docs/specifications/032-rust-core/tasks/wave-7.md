@@ -142,3 +142,180 @@ fast-path reads, pre-start owed registration and code/lint evidence. Separate
 contract risks from incidental prose and launcher-only work. Read-only source
 analysis, no tests or probes. No verdict. Commit that file only. The final
 review will be independent.
+
+## Wave 7b: adapter and state primitives
+
+Use /worker. Common checks at top still apply. Read H `NOTES.md`,
+`src/lib.rs`, `research/wave-7-challenge.md` and the cited TS source and
+tests for your row. Start from the named seam. 86–95 run together. Each
+Rust module owns only `src/<name>/`, its NOTES there and `tests/<name>*`
+in its crate. Put your `pub mod <name>;` export at the end of `src/lib.rs`
+in a separate commit. No manifest changes except 86. Prefer existing
+`JsString`, store and policy types. If necessary use a local borrowed
+input for a fact another row will supply. No generic rule engine, SQL
+strings on wire or mock implementation in production. Leave exact integration
+calls and unmet constraints in NOTES. No new public product surface.
+
+### Disposition of 85
+
+- 87, 91 and later assembly: distinct lifecycle-only calls for registration
+  before ensure and end without launch. On proven absence only, a short-lived
+  in-process clone writer with the same lifetime guard, private socketpair,
+  no public Ready, engine or detached process. Recheck under the guard, close
+  writer before release, release before ensure. Empty scratch DB is not a
+  prior usable store. Only a durable consumer generation may survive, never
+  a receipt. Existing daemon serves lifecycle without engine readiness.
+- 87, 89 and later receipts: patch just one consumer slot in the latest
+  row. Commit the exact shown snapshot, not an updated view. Match generation,
+  prior mark and registration. Retire under a submission gate, fencing all
+  three writers. EOF does nothing. Submitted work may complete on lost reply.
+  Test same-ms replacement, independent consumers, changed keys, reverse and
+  dropped votes. Never replay a mutation on ambiguous reply.
+- 88, 90, 93–95 and assembly: require fresh proof for current claims.
+  Enforce original budget, handoff and turn identity on waiting Stop; no
+  reservation across a waiting call. A new prompt invalidates an old idle
+  wait. Distinguish handoff, slow hold and waiter. Stop news, late messages,
+  code and lint effects obey TS admission and ordering. Exercise seeded side
+  stores now; their producers come in Wave 9. Lost denial of a current test
+  differs from lost edit peek. Use challenge checks again at process proof.
+- 86, 92 and later host rows: receipt follows stream callback or timely host
+  acceptance, not model display. Pi suppresses a repeated handed registration
+  in that worker. Disposal and cancellation affect that instance only.
+  Scratch context and root routing stay outside live TS directories.
+
+## 032-86 Native shell adapters
+
+Start H `shell` from `test/contracts/hooks-shell/README.md`. Port C/X/A
+runtime parsers, entry guards, typed event normalization, root effects via
+an injected port, output, caps, skills, receipt and exit semantics. Provide
+production functions for the later CLI; compare all 114 cases (actual ordered
+calls, bytes, traits, receipts) via injected decisions and virtual roots.
+Keep test-only tracing out of production decisions. No OS driver yet. Own
+H module, H manifest and lock. Add `squeal-keys` for identity/hash if needed;
+coordinate any other dependencies. Do not edit the oracle to fit the port.
+
+## 032-87 Consumers and lifecycle
+
+Start D `consumers` with `src/core/store/repos/consumers.ts`,
+`src/core/delivery/{register,registered,registration-owed,slots,session-rows}`.
+Implement the **transaction-local** consumer lifecycle, not engine launch,
+root discovery or transport. Own consumer keys and generations (fresh g +
+128 bits, scratch meta only), typed per-slot read/patch helpers for later
+turns and news with exact conditional checks, register/seed pass and
+nonpass views, registration evidence and owed primer, compact/reload,
+resume, end and sweep. Preserve unrelated slots, linked worktrees and TS
+stored encodings. Accept explicit facts for live registration and cleanup.
+Prove 85 §1 and concurrent consumers §2 at SQL boundary, stale acknowledgments,
+same-ms re-register, expiry/park and registration owed. Document exact API
+for view, turn, lifecycle and expiry integration. No schema, code/lint or
+writer changes. Execute in disposable scratch via D `writer`.
+
+## 032-88 Test delivery delta and formatting
+
+Start H `news` with `src/core/delivery/{delta,format,failure-groups,collapse,
+attribution,provenance}.ts`. Port test transition selection, ordering,
+peek, recovery, changed fingerprint, validity and provenance, grouping and
+rendering including command advice. Use data inputs, not SQL. Preserve
+D14 fingerprints and UTF-16. Return exact view updates separately from
+formatted lines. Feed registration and other news as explicit facts, not
+inferred from a transition id. Check 85 §2, `test/delivery/` and `test/state/`
+with two consumers across pass, failure A, repeat, failure B, unknown, pass,
+retirement, skips and lost peek. Add TS drift vectors using production
+functions at `test/contracts/hooks-news/` with ordered bytes and effects.
+No side-store or registration formatter.
+
+## 032-89 Code and lint surfaces
+
+Start D `surfaces` from `src/core/delivery/code-deliver.ts`,
+`src/core/lint/surface/deliver.ts`, `src/harness/shared/stop-{code,lint}.ts`.
+Own scratch side-store consumer evidence, seed, cleanup, delta rendering,
+blocking decisions and conditional acknowledgment. Reuse D writer/snapshot,
+never a transaction across another store or wait. Supply a prepared typed
+patch and exact prior mark to higher layers. Keep SQL schema unchanged.
+Prove challenge §3 last row, including sixth lint failure, reverse and
+late votes, clean summary and changed threshold, Stop admission, sibling
+isolation and failures independently on seeded scratch stores. Match TS
+output using concrete fixtures. No production of complexity or lint runs.
+
+## 032-90 Pre-tool decisions
+
+Start H `before` with `src/harness/shared/{before-tool,deny,test-command*,traits}.ts`.
+Implement tool and command recognition, resolution and decision with explicit
+policy, closure and state facts. No SQL or I/O, no shell execution. Carry
+complete selection, omissions and live matching including cwd. Reuse H traits.
+Return separate action for immediate once-only test-denial slot vs held
+regression peek; 88 owns rendering the test delta. Provide actual reason
+formatting. Check grammar and controls against production TS (own
+`test/contracts/hooks-before/` vectors). Cover 85 lost denial, live failure,
+unrefined, stale/partial, missing check, policy and continuation rules plus
+`test/harness/{pre-tool-use,test-command-deny,codex/test-command-deny}`.
+
+## 032-91 Clone transport
+
+Start D `src/socket/message.rs`. Own D `src/socket/`, `tests/socket*`,
+exhaustive matches elsewhere only (separate commit, refuse unsupported until
+assembly). Add H `NOTES.md` variants: tag 9 Hook `[root,registration,payload]`,
+10 HookLifecycle `[root,payload]`, each in existing params position. Strict
+codec both ways, deadline and pin checks. No waits in desk. Include a scoped
+one-operation lifecycle-only socketpair helper for a caller already holding
+exclusive lifetime (no advertised endpoint or Ready). Reuse framing, never
+allow a claim or vote over that helper. Verify pins, exhausted lanes, bad
+forms, EOF, ordinary cancellation and lifecycle rejection of engine actions.
+No service business logic, no launch changes. Document bytes for 92.
+
+## 032-92 JS socket client
+
+Start `rust/shims/client/` from D `src/socket/{NOTES.md,message.rs}` and
+H NOTES. Own ESM source, node:test and NOTES there only. Supply one thin
+client to Pi and OpenCode, no dependencies, SQLite, graph, Node subprocess,
+launch, ambient lookup or policy. Inject trusted scratch endpoint, root,
+version, clone, pinned server, registration and explicit host facts. Use
+`node:net` Unix framing (Bun-capable), 91 tags and params. Verify credentials
+of endpoint by private layout/mode and greeting, bound bytes, exact replies,
+absolute deadlines and polls; abort/unref background work. Never reconnect
+and replay a mutation. Separate lifecycle, prepared answer and timely vote,
+miss vs null, no leak between consumers. Test split/coalesced, malformed,
+wrong server/version, EOF, cancellation, lost verdict and concurrent calls
+with disposable sockets on both Node versions. Real daemon proof later.
+
+## 032-93 Registration, primer and contextual lines
+
+Start H `header` from `src/harness/shared/{primer,primer-forms,text}.ts`
+and `src/core/delivery/{header,header-daemon,liveness,late,late-format,
+late-timings,stop-news}.ts`. Port registration and primer choice, liveness,
+holds, late/caught-up and stop news admission with explicit facts. No SQL,
+filesystem, consumer mutations or test/side-store delta. Supply text and
+requested marks for the assembly. Own production TS drift vectors under
+`test/contracts/hooks-header/`. Check startup/resume/compact/reload,
+registration down/starting, uncovered warnings, distinct skills/commands,
+first late, repeat silence and caught up, blocked holds, quiet and stale
+views. Preserve advice and ordering, not just headings.
+
+## 032-94 Stop and wait policy
+
+Start H `stop` from `src/harness/shared/{stop*,no-edit}.ts`,
+`src/core/{slow/stop-wait,state/required,delivery/turn}.ts`. Own pure fast
+and waiting Stop, end-turn, idle-wake eligibility and hold rules. Given
+explicit clocks, policies, turn, handoff, group, failure, daemon and pending
+facts, return next action, deadlines, request/hold/turn effects and remedies;
+no polling thread, SQL or calling a runner. Keep quiet and subagent traits,
+three retries, required vs requested stop, matching recorded or sequential
+handoff, latest untold failure vs saved waiter key. Test challenge §3 races
+and `test/harness/stop-*` controls with deterministic clocks. Show short
+polls release service lanes and bound total by original entry budget in the
+state machine. Document all required facts for D. No delivery formatter.
+
+## 032-95 Receipt and continuation authority
+
+Start D `receipts` at `src/writer/mod.rs:Writer::submit`. Own bounded
+in-memory reservations and one-shot report and wait tokens for assembly.
+Use H identity types, typed generic held effects and poll state. Pin server,
+root, registration, consumer generation, harness, session, agent and turn
+when applicable. No stale takeover, even same timestamp. Serialize only
+short decisions and nonblocking enqueue, not polling or external waits.
+Fence retirement against late submissions for **all** writers, including
+when reply lost. Pending reports exclude competing preparation for that
+consumer, not fast/slow Stop synchronization. Handle expiry, cancellation,
+negative vote, duplicates and disconnect (ordinary EOF not cancellation).
+Check 85 §2 with barriers, competing consumers and real scratch writer,
+including after accepted ticket loss. No service wiring or consumer SQL.

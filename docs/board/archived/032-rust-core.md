@@ -146,3 +146,9 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-76 Shell event contracts | done (311f529a) | Claude Code, Codex and Antigravity | `research/wave-7-shell.md` maps executable events and parity evidence |
 | 032-77 Delivery decisions | done (8671e9a2) | Session state, shared hooks and scratch service | `research/wave-7-delivery.md` maps effects, missing facts and regressions |
 | 032-78 In-process adapters | done (74257c18) | Pi and OpenCode | `research/wave-7-shims.md` maps host lifetimes, calls and tests |
+
+### Wave 7: native hooks and in-process adapters
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 032-85 Early challenge | done (`0e489556`, challenge recorded in brief) | Independent risk analysis | Minimal adversarial checks before hook assembly, not the final review |

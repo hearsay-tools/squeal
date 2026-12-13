@@ -30,12 +30,21 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 | 032-79 Bounded projection | running (`78efe9ec`) | Q1 engine and service file detail | Cap before copies, preserve counts and fence peer and registration changes |
-| 032-80 Request rules | running (`e4def38a`) | Q4–5 socket and registration | One literal settings equality and one set of request bounds proven at both entries |
-| 032-81 Cold discovery | running (`9e2b76a2`) | Q2 engine scan before first inventory | Count first publication and offers under unrelated growth. Fix reproduced loss without weakening relevant growth fences |
-| 032-82 Idle journal | running (`9bb6d93c`) | Q7 ordered no-op passes | Separate no-op and changed jobs. Avoid needless write locks where safe without skipping stale cursor and withdrawal checks |
-| 032-83 Hook exchange | running (`f07d1c8c`) | Typed hook payload and Q6 dependency | Strict codec, bounded events and exact verdicts with JS examples |
-| 032-84 Shell oracle | running (`0236ce8b`) | Selected runtime 0.1.811 | Golden shell cases checked by production TypeScript adapters cover controls and bytes |
-| 032-85 Early challenge | running (`0e489556`) | Independent risk analysis | Minimal adversarial checks before hook assembly, not the final review |
+| 032-80 Request rules | review | Q4–5 socket and registration | One literal settings equality and one set of request bounds proven at both entries |
+| 032-81 Cold discovery | review | Q2 engine scan before first inventory | Count first publication and offers under unrelated growth. Fix reproduced loss without weakening relevant growth fences |
+| 032-82 Idle journal | review | Q7 ordered no-op passes | Separate no-op and changed jobs. Avoid needless write locks where safe without skipping stale cursor and withdrawal checks |
+| 032-83 Hook exchange | review | Typed hook payload and Q6 dependency | Strict codec, bounded events and exact verdicts with JS examples |
+| 032-84 Shell oracle | review | Selected runtime 0.1.811 | Golden shell cases checked by production TypeScript adapters cover controls and bytes |
+| 032-86 Native shell adapters | planned | H shell entry, controls, output and receipts | Native replay matches all 114 cases and trait table |
+| 032-87 Consumers | planned | D transaction-local lifecycle and slot updates | Seed, owe, park and sweep correctly across replacement, resume and independent sessions |
+| 032-88 Test delivery | planned | H delta, provenance and formatting | Ordered transitions and held updates match production TS vectors |
+| 032-89 Side stores | planned | D code and lint evidence for hooks | Seeded stores match Stop and acknowledgement races, including unseen failures |
+| 032-90 Pre-tool | planned | H command recognition, resolution and denial | Compare TS decisions. No denial on partial or stale test evidence |
+| 032-91 Hook transport | planned | D socket and lifecycle-only socketpair | Strict frames, routing, deadline and lifecycle isolation under concurrent calls |
+| 032-92 JS socket client | planned | Thin client for Pi and OpenCode | Bound calls and votes across EOF, cancellation, stale endpoints and interleaving |
+| 032-93 Registration and context | planned | H header, primer and supplemental text | TS vectors for registration, liveness and lateness preserve orders, marks and commands |
+| 032-94 Stop policy | planned | H fast, slow, idle and wake decisions | Prove deadlines, holds, turn changes and handoff races under controlled clocks |
+| 032-95 Receipt authority | planned | D reservations, waits and verdicts | No late submissions after retirement or cross-votes. No occupied lane between polls |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
