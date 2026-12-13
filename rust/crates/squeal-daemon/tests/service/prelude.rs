@@ -243,3 +243,41 @@ fn guarded_and_unrequired_wait_never_submit_but_full_budget_still_records() {
         )
         .unwrap();
 }
+
+#[path = "prelude/races.rs"]
+mod races;
+
+#[test]
+fn leave_requires_a_real_registered_child_and_only_preflight_can_offer_launch() {
+    let hook = child(false);
+    let f = registered(&hook);
+    let before = f.service.writers[0].stats().submitted;
+    assert!(matches!(
+        peer(&f, &child(true), Operation::Leave),
+        Err(Refusal::Invalid)
+    ));
+    let mut absent = hook.clone();
+    absent.agent = "another".into();
+    assert!(matches!(
+        peer(&f, &absent, Operation::Leave),
+        Err(Refusal::NotRegistered)
+    ));
+    assert_eq!(f.service.writers[0].stats().submitted, before);
+    let Reply::Prelude {
+        eligible: false,
+        stamp: Some(marked),
+    } = peer(&f, &hook, Operation::Leave).unwrap()
+    else {
+        panic!("expected leave")
+    };
+    let Reply::Prelude {
+        eligible: true,
+        stamp: Some(plain),
+    } = peer(&f, &hook, Operation::Preflight).unwrap()
+    else {
+        panic!("expected separate preflight")
+    };
+    assert!(marked.leave.is_some() && plain.leave.is_none());
+    assert!(marked.generation == plain.generation && marked.turn == plain.turn);
+    assert_eq!(f.service.writers[0].stats().submitted, before + 1);
+}
