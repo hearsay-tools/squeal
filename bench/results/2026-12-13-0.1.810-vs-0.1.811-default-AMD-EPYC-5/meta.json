@@ -1,0 +1,228 @@
+{
+  "startedAt": "2026-12-13T13:02:36.427Z",
+  "squealVersion": "0.1.810 vs 0.1.811",
+  "plugins": [
+    {
+      "version": "0.1.810",
+      "label": "0.1.810"
+    },
+    {
+      "version": "0.1.811",
+      "label": "0.1.811"
+    }
+  ],
+  "repeat": 3,
+  "node": "v24.22.1",
+  "cpuModel": "AMD EPYC",
+  "vcpus": 4,
+  "memGiB": 7.7,
+  "freeMemGiB": 6.8,
+  "sha256MiBPerS": [
+    1331,
+    1371.3333333333333,
+    1344
+  ],
+  "loadavgAtStart": "0.51 0.32 0.13 1/398 7150",
+  "cells": [
+    {
+      "name": "store-1.7g@0.1.810-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 70,
+      "base": "store-1.7g",
+      "plugin": "0.1.810",
+      "rep": 1
+    },
+    {
+      "name": "store-1.7g@0.1.811-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 70,
+      "base": "store-1.7g",
+      "plugin": "0.1.811",
+      "rep": 1
+    },
+    {
+      "name": "store-1.7g@0.1.811-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 70,
+      "base": "store-1.7g",
+      "plugin": "0.1.811",
+      "rep": 2
+    },
+    {
+      "name": "store-1.7g@0.1.810-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 70,
+      "base": "store-1.7g",
+      "plugin": "0.1.810",
+      "rep": 2
+    },
+    {
+      "name": "store-1.7g@0.1.810-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 70,
+      "base": "store-1.7g",
+      "plugin": "0.1.810",
+      "rep": 3
+    },
+    {
+      "name": "store-1.7g@0.1.811-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 70,
+      "base": "store-1.7g",
+      "plugin": "0.1.811",
+      "rep": 3
+    },
+    {
+      "name": "store-7g@0.1.811-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g",
+      "plugin": "0.1.811",
+      "rep": 1
+    },
+    {
+      "name": "store-7g@0.1.810-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g",
+      "plugin": "0.1.810",
+      "rep": 1
+    },
+    {
+      "name": "store-7g@0.1.810-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g",
+      "plugin": "0.1.810",
+      "rep": 2
+    },
+    {
+      "name": "store-7g@0.1.811-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g",
+      "plugin": "0.1.811",
+      "rep": 2
+    },
+    {
+      "name": "store-7g@0.1.811-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g",
+      "plugin": "0.1.811",
+      "rep": 3
+    },
+    {
+      "name": "store-7g@0.1.810-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "base": "store-7g",
+      "plugin": "0.1.810",
+      "rep": 3
+    },
+    {
+      "name": "churn@0.1.810-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "spanDays": 8,
+      "churn": true,
+      "base": "churn",
+      "plugin": "0.1.810",
+      "rep": 1
+    },
+    {
+      "name": "churn@0.1.811-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "spanDays": 8,
+      "churn": true,
+      "base": "churn",
+      "plugin": "0.1.811",
+      "rep": 1
+    },
+    {
+      "name": "churn@0.1.811-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "spanDays": 8,
+      "churn": true,
+      "base": "churn",
+      "plugin": "0.1.811",
+      "rep": 2
+    },
+    {
+      "name": "churn@0.1.810-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "spanDays": 8,
+      "churn": true,
+      "base": "churn",
+      "plugin": "0.1.810",
+      "rep": 2
+    },
+    {
+      "name": "churn@0.1.810-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "spanDays": 8,
+      "churn": true,
+      "base": "churn",
+      "plugin": "0.1.810",
+      "rep": 3
+    },
+    {
+      "name": "churn@0.1.811-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ageRounds": 326,
+      "spanDays": 8,
+      "churn": true,
+      "base": "churn",
+      "plugin": "0.1.811",
+      "rep": 3
+    }
+  ],
+  "deps": {
+    "p500": {
+      "vitest": "5.0.3",
+      "vite": "8.4.0",
+      "@vitest/coverage-v8": "5.0.3"
+    }
+  },
+  "endedAt": "2026-12-13T16:04:36.972Z"
+}

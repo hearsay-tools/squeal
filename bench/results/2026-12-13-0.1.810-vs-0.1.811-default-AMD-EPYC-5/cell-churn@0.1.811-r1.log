@@ -1,0 +1,8 @@
+[2026-12-13T15:08:33.388Z] churn@0.1.811-r1: plain vitest run
+[2026-12-13T15:09:22.024Z] churn@0.1.811-r1: squeal start + run --all
+[2026-12-13T15:10:27.190Z] churn@0.1.811-r1: age store: 326 rounds
+[2026-12-13T15:14:02.000Z] churn@0.1.811-r1: wait for the store process to go quiet
+[2026-12-13T15:14:04.000Z] churn@0.1.811-r1: idle
+[2026-12-13T15:15:04.018Z] churn@0.1.811-r1: sessions
+[2026-12-13T15:19:29.997Z] churn@0.1.811-r1: collect
+[2026-12-13T15:19:33.951Z] churn@0.1.811-r1: done

@@ -1,0 +1,4 @@
+2026-12-13T15:34:15.079Z [362572] squeal daemon: serving /home/user/results/cells/ff-known@0.1.811-r1/work/upstream on /home/user/results/cells/ff-known@0.1.811-r1/work/run/squeal-db5a289e85038dba.sock
+2026-12-13T15:34:44.461Z [362572] squeal daemon: daemon stopped: squeal stop
+2026-12-13T15:34:44.467Z [362572] squeal daemon: code store: last minute: 81 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T15:34:44.519Z [362572] squeal daemon: daemon stopped: squeal stop

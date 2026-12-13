@@ -1,0 +1,8 @@
+[2026-12-13T14:55:11.317Z] ff-rebase@0.1.811-r2: plain vitest run
+[2026-12-13T14:55:55.369Z] ff-rebase@0.1.811-r2: squeal start + run --all
+[2026-12-13T14:56:55.624Z] ff-rebase@0.1.811-r2: upstream commit: 125 modules, cold
+[2026-12-13T14:56:55.768Z] ff-rebase@0.1.811-r2: wait for the store process to go quiet
+[2026-12-13T14:56:57.768Z] ff-rebase@0.1.811-r2: idle
+[2026-12-13T14:57:57.779Z] ff-rebase@0.1.811-r2: sessions
+[2026-12-13T15:02:25.412Z] ff-rebase@0.1.811-r2: collect
+[2026-12-13T15:02:29.807Z] ff-rebase@0.1.811-r2: done

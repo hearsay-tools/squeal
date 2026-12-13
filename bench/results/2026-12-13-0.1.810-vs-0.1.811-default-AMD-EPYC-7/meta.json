@@ -1,0 +1,222 @@
+{
+  "startedAt": "2026-12-13T13:02:36.674Z",
+  "squealVersion": "0.1.810 vs 0.1.811",
+  "plugins": [
+    {
+      "version": "0.1.810",
+      "label": "0.1.810"
+    },
+    {
+      "version": "0.1.811",
+      "label": "0.1.811"
+    }
+  ],
+  "repeat": 3,
+  "node": "v24.22.1",
+  "cpuModel": "AMD EPYC",
+  "vcpus": 4,
+  "memGiB": 7.7,
+  "freeMemGiB": 6.8,
+  "sha256MiBPerS": [
+    1320.3333333333333,
+    1356.3333333333333,
+    1311
+  ],
+  "loadavgAtStart": "1.35 0.70 0.28 5/404 7747",
+  "cells": [
+    {
+      "name": "ff@0.1.810-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.810",
+      "rep": 1
+    },
+    {
+      "name": "ff@0.1.811-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.811",
+      "rep": 1
+    },
+    {
+      "name": "ff@0.1.811-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.811",
+      "rep": 2
+    },
+    {
+      "name": "ff@0.1.810-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.810",
+      "rep": 2
+    },
+    {
+      "name": "ff@0.1.810-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.810",
+      "rep": 3
+    },
+    {
+      "name": "ff@0.1.811-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "base": "ff",
+      "plugin": "0.1.811",
+      "rep": 3
+    },
+    {
+      "name": "ff-ci@0.1.811-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.811",
+      "rep": 1
+    },
+    {
+      "name": "ff-ci@0.1.810-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.810",
+      "rep": 1
+    },
+    {
+      "name": "ff-ci@0.1.810-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.810",
+      "rep": 2
+    },
+    {
+      "name": "ff-ci@0.1.811-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.811",
+      "rep": 2
+    },
+    {
+      "name": "ff-ci@0.1.811-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.811",
+      "rep": 3
+    },
+    {
+      "name": "ff-ci@0.1.810-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "ci",
+      "base": "ff-ci",
+      "plugin": "0.1.810",
+      "rep": 3
+    },
+    {
+      "name": "ff-rebase@0.1.810-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "ffMode": "rebase",
+      "base": "ff-rebase",
+      "plugin": "0.1.810",
+      "rep": 1
+    },
+    {
+      "name": "ff-rebase@0.1.811-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "ffMode": "rebase",
+      "base": "ff-rebase",
+      "plugin": "0.1.811",
+      "rep": 1
+    },
+    {
+      "name": "ff-rebase@0.1.811-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "ffMode": "rebase",
+      "base": "ff-rebase",
+      "plugin": "0.1.811",
+      "rep": 2
+    },
+    {
+      "name": "ff-rebase@0.1.810-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "ffMode": "rebase",
+      "base": "ff-rebase",
+      "plugin": "0.1.810",
+      "rep": 2
+    },
+    {
+      "name": "ff-rebase@0.1.810-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "ffMode": "rebase",
+      "base": "ff-rebase",
+      "plugin": "0.1.810",
+      "rep": 3
+    },
+    {
+      "name": "ff-rebase@0.1.811-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "ff": "cold",
+      "ffMode": "rebase",
+      "base": "ff-rebase",
+      "plugin": "0.1.811",
+      "rep": 3
+    }
+  ],
+  "deps": {
+    "p500": {
+      "vitest": "5.0.3",
+      "vite": "8.4.0",
+      "@vitest/coverage-v8": "5.0.3"
+    }
+  },
+  "endedAt": "2026-12-13T15:25:27.404Z"
+}

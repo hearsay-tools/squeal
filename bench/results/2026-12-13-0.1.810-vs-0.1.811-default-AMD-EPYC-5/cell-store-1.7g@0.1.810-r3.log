@@ -1,0 +1,8 @@
+[2026-12-13T13:33:39.244Z] store-1.7g@0.1.810-r3: plain vitest run
+[2026-12-13T13:34:22.642Z] store-1.7g@0.1.810-r3: squeal start + run --all
+[2026-12-13T13:35:27.280Z] store-1.7g@0.1.810-r3: age store: 70 rounds
+[2026-12-13T13:35:55.477Z] store-1.7g@0.1.810-r3: wait for the store process to go quiet
+[2026-12-13T13:36:01.480Z] store-1.7g@0.1.810-r3: idle
+[2026-12-13T13:37:01.492Z] store-1.7g@0.1.810-r3: sessions
+[2026-12-13T13:41:11.923Z] store-1.7g@0.1.810-r3: collect
+[2026-12-13T13:41:15.545Z] store-1.7g@0.1.810-r3: done

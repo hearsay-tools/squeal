@@ -1,0 +1,39 @@
+[2026-12-13T13:03:01.510Z] machine AMD EPYC x4, sha256 1874/1985/1980 MiB/s
+[2026-12-13T13:03:01.511Z] template p500
+[2026-12-13T13:03:03.690Z] cell store-7g-wt3@0.1.810-r1: 500 files, 3 worktrees, 0% load
+[2026-12-13T13:11:56.403Z] cell store-7g-wt3@0.1.810-r1 exit 0 in 8.8 min, SHA-256 1989→1965 MiB/s, steal 0.1%
+[2026-12-13T13:11:56.404Z] cell store-7g-wt3@0.1.811-r1: 500 files, 3 worktrees, 0% load
+[2026-12-13T13:21:52.167Z] cell store-7g-wt3@0.1.811-r1 exit 0 in 9.8 min, SHA-256 2004→1990 MiB/s, steal 0.2%
+[2026-12-13T13:21:52.167Z] cell store-7g-wt3@0.1.811-r2: 500 files, 3 worktrees, 0% load
+[2026-12-13T13:31:22.040Z] cell store-7g-wt3@0.1.811-r2 exit 0 in 9.4 min, SHA-256 1996→1997 MiB/s, steal 0.1%
+[2026-12-13T13:31:22.040Z] cell store-7g-wt3@0.1.810-r2: 500 files, 3 worktrees, 0% load
+[2026-12-13T13:40:25.191Z] cell store-7g-wt3@0.1.810-r2 exit 0 in 9.0 min, SHA-256 2004→1990 MiB/s, steal 0.1%
+[2026-12-13T13:40:25.191Z] cell store-7g-wt3@0.1.810-r3: 500 files, 3 worktrees, 0% load
+[2026-12-13T13:49:15.691Z] cell store-7g-wt3@0.1.810-r3 exit 0 in 8.7 min, SHA-256 1980→2001 MiB/s, steal 0.1%
+[2026-12-13T13:49:15.691Z] cell store-7g-wt3@0.1.811-r3: 500 files, 3 worktrees, 0% load
+[2026-12-13T13:58:36.126Z] cell store-7g-wt3@0.1.811-r3 exit 0 in 9.2 min, SHA-256 2004→1993 MiB/s, steal 0.1%
+[2026-12-13T13:58:36.126Z] cell store-7g-upgrade@0.1.811-r1: 500 files, 3 worktrees, 0% load
+[2026-12-13T14:11:21.323Z] cell store-7g-upgrade@0.1.811-r1 exit 0 in 12.7 min, SHA-256 1992→1986 MiB/s, steal 0.4%
+[2026-12-13T14:11:21.323Z] cell store-7g-upgrade@0.1.810-r1: 500 files, 3 worktrees, 0% load
+[2026-12-13T14:23:40.917Z] cell store-7g-upgrade@0.1.810-r1 exit 0 in 12.2 min, SHA-256 1992→1994 MiB/s, steal 0.2%
+[2026-12-13T14:23:40.934Z] cell store-7g-upgrade@0.1.810-r2: 500 files, 3 worktrees, 0% load
+[2026-12-13T14:37:18.786Z] cell store-7g-upgrade@0.1.810-r2 exit 0 in 13.5 min, SHA-256 1993→1997 MiB/s, steal 2.3%
+[2026-12-13T14:37:18.786Z] cell store-7g-upgrade@0.1.811-r2: 500 files, 3 worktrees, 0% load
+[2026-12-13T14:49:17.277Z] cell store-7g-upgrade@0.1.811-r2 exit 0 in 11.9 min, SHA-256 1997→1968 MiB/s, steal 0.1%
+[2026-12-13T14:49:17.277Z] cell store-7g-upgrade@0.1.811-r3: 500 files, 3 worktrees, 0% load
+[2026-12-13T15:05:55.449Z] cell store-7g-upgrade@0.1.811-r3 exit 0 in 16.5 min, SHA-256 1982→1373 MiB/s, steal 0.8%
+[2026-12-13T15:05:55.453Z] cell store-7g-upgrade@0.1.810-r3: 500 files, 3 worktrees, 0% load
+[2026-12-13T15:25:43.599Z] cell store-7g-upgrade@0.1.810-r3 exit 0 in 19.7 min, SHA-256 1864→1958 MiB/s, steal 10.4%
+[2026-12-13T15:25:43.600Z] cell ff-known@0.1.810-r1: 500 files, 1 worktrees, 0% load
+[2026-12-13T15:32:43.889Z] cell ff-known@0.1.810-r1 exit 0 in 6.9 min, SHA-256 1988→1991 MiB/s, steal 0.5%
+[2026-12-13T15:32:43.889Z] cell ff-known@0.1.811-r1: 500 files, 1 worktrees, 0% load
+[2026-12-13T15:39:25.614Z] cell ff-known@0.1.811-r1 exit 0 in 6.6 min, SHA-256 1993→1990 MiB/s, steal 0.1%
+[2026-12-13T15:39:25.614Z] cell ff-known@0.1.811-r2: 500 files, 1 worktrees, 0% load
+[2026-12-13T15:46:07.396Z] cell ff-known@0.1.811-r2 exit 0 in 6.6 min, SHA-256 1993→1999 MiB/s, steal 0.1%
+[2026-12-13T15:46:07.396Z] cell ff-known@0.1.810-r2: 500 files, 1 worktrees, 0% load
+[2026-12-13T15:53:22.458Z] cell ff-known@0.1.810-r2 exit 0 in 7.2 min, SHA-256 2005→1941 MiB/s, steal 0.4%
+[2026-12-13T15:53:22.459Z] cell ff-known@0.1.810-r3: 500 files, 1 worktrees, 0% load
+[2026-12-13T16:00:15.571Z] cell ff-known@0.1.810-r3 exit 0 in 6.8 min, SHA-256 1986→1993 MiB/s, steal 0.1%
+[2026-12-13T16:00:15.571Z] cell ff-known@0.1.811-r3: 500 files, 1 worktrees, 0% load
+
+Sandbox restarted during ff-known@0.1.811-r3; 17 of 18 runs complete. Recovered via summarize.mjs; do not treat as a complete pair.

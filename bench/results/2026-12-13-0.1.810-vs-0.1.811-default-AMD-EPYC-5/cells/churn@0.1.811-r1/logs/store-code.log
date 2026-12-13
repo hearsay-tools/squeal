@@ -1,0 +1,10 @@
+2026-12-13T15:09:28.888Z [245766] store process: serving /home/user/results/cells/churn@0.1.811-r1/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/churn@0.1.811-r1/work/run/squeal-code-0eae5ad29850d4d6.sock
+2026-12-13T15:10:27.386Z [245766] store process: stopping (stopped): edit: 43 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 227 ms; record: 62 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 460 ms
+2026-12-13T15:10:27.407Z [245766] store process: ended (stopped)
+2026-12-13T15:15:40.183Z [252735] store process: serving /home/user/results/cells/churn@0.1.811-r1/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/churn@0.1.811-r1/work/run/squeal-code-0eae5ad29850d4d6.sock
+2026-12-13T15:16:04.893Z [252735] store process: long write: code.sqlite write lock held 586 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 5 rows written
+2026-12-13T15:16:40.184Z [252735] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 69 ms; record: 70 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1400 ms
+2026-12-13T15:17:40.184Z [252735] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 134 ms; record: 69 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 635 ms
+2026-12-13T15:18:40.184Z [252735] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 69 ms; record: 39 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 120 ms
+2026-12-13T15:19:30.235Z [252735] store process: stopping (stopped): record: 37 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 274 ms
+2026-12-13T15:19:30.280Z [252735] store process: ended (stopped)

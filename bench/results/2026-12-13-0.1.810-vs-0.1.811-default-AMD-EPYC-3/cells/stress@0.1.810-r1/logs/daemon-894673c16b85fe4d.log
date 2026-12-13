@@ -1,0 +1,43 @@
+2026-12-13T14:45:06.377Z [407888] squeal daemon: serving /home/user/results/cells/stress@0.1.810-r1/work/wt1 on /home/user/results/cells/stress@0.1.810-r1/work/run/squeal-894673c16b85fe4d.sock
+2026-12-13T14:46:04.433Z [407888] squeal daemon: code store: last minute: 44 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:46:09.579Z [407888] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 219 to 142 MiB in a 61 ms pause
+2026-12-13T14:46:09.580Z [407888] squeal daemon: idle: gave back the page cache of 2 SQLite connections
+2026-12-13T14:46:23.511Z [407888] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-13T14:46:38.147Z [407888] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-13T14:46:52.074Z [407888] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-13T14:47:04.352Z [407888] squeal daemon: hook writes: 14 taken, queue wait p95 5 ms max 5 ms
+2026-12-13T14:47:04.437Z [407888] squeal daemon: code store: last minute: 34 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:47:09.908Z [407888] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-13T14:47:23.113Z [407888] squeal daemon: promotion: 25 test files for 59 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T14:47:55.784Z [407888] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T14:48:04.357Z [407888] squeal daemon: hook writes: 11 taken, queue wait p95 5 ms max 5 ms
+2026-12-13T14:48:04.437Z [407888] squeal daemon: code store: last minute: 44 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:48:45.564Z [407888] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T14:48:46.312Z [407888] squeal daemon: busy, heap in use 54 MiB over twice the last live size of 23 MiB: a last-resort GC took private memory from 171 to 123 MiB in a 127 ms pause; 26 MiB of heap in use after it
+2026-12-13T14:49:00.687Z [407888] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-13T14:49:04.357Z [407888] squeal daemon: hook writes: 7 taken, queue wait p95 1 ms max 1 ms
+2026-12-13T14:49:04.437Z [407888] squeal daemon: code store: last minute: 64 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:49:13.031Z [407888] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-13T14:49:26.285Z [407888] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-13T14:49:42.407Z [407888] squeal daemon: promotion: 25 test files for 59 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T14:50:04.362Z [407888] squeal daemon: hook writes: 13 taken, queue wait p95 3 ms max 3 ms
+2026-12-13T14:50:04.439Z [407888] squeal daemon: code store: last minute: 55 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:50:10.409Z [407888] squeal daemon: promotion: 3 test files for 60 s, 3 selected, capped: no, catch-up woken: no
+2026-12-13T14:50:22.663Z [407888] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T14:50:25.571Z [407888] squeal daemon: busy, heap in use 54 MiB over twice the last live size of 26 MiB: a last-resort GC took private memory from 181 to 126 MiB in a 74 ms pause; 26 MiB of heap in use after it
+2026-12-13T14:51:04.370Z [407888] squeal daemon: hook writes: 9 taken, queue wait p95 3 ms max 3 ms
+2026-12-13T14:51:04.439Z [407888] squeal daemon: code store: last minute: 45 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:51:14.416Z [407888] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-13T14:51:34.036Z [407888] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-13T14:51:47.076Z [407888] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-13T14:52:04.374Z [407888] squeal daemon: hook writes: 11 taken, queue wait p95 3 ms max 3 ms
+2026-12-13T14:52:04.440Z [407888] squeal daemon: code store: last minute: 50 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:52:05.825Z [407888] squeal daemon: promotion: 0 test files for 286 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-13T14:52:08.856Z [407888] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (4 of 4 cores in use; Squeal's daemons hold 1 of 3 test slots); the daemon asks again every 2 s
+2026-12-13T14:52:42.467Z [407888] squeal daemon: the background ceiling refused a backlog tier: 4 busy CPUs, ceiling 3 (0.75 of 4 CPUs)
+2026-12-13T14:53:04.439Z [407888] squeal daemon: code store: last minute: 4 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:53:09.667Z [407888] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 175 to 112 MiB in a 76 ms pause
+2026-12-13T14:53:09.667Z [407888] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-13T14:56:57.511Z [407888] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended
+2026-12-13T14:56:57.528Z [407888] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-12-13T14:56:57.534Z [407888] squeal daemon: daemon stopped: no session registered for 3 s after its last one ended

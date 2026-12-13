@@ -1,0 +1,8 @@
+[2026-12-13T15:46:15.519Z] ff-known@0.1.810-r2: plain vitest run
+[2026-12-13T15:46:49.560Z] ff-known@0.1.810-r2: squeal start + run --all
+[2026-12-13T15:47:44.323Z] ff-known@0.1.810-r2: upstream commit: 125 modules, known
+[2026-12-13T15:48:24.891Z] ff-known@0.1.810-r2: wait for the store process to go quiet
+[2026-12-13T15:48:26.892Z] ff-known@0.1.810-r2: idle
+[2026-12-13T15:49:26.899Z] ff-known@0.1.810-r2: sessions
+[2026-12-13T15:53:15.971Z] ff-known@0.1.810-r2: collect
+[2026-12-13T15:53:19.434Z] ff-known@0.1.810-r2: done

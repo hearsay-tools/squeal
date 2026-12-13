@@ -1,0 +1,142 @@
+{
+  "name": "store-7g@0.1.810-r2",
+  "files": 500,
+  "worktrees": 1,
+  "load": 0,
+  "ageRounds": 326,
+  "ageLists": "none",
+  "ff": null,
+  "churn": false,
+  "cli": "bin/squeal",
+  "phases": {
+    "plainVitest": {
+      "ms": 45966.481481999996,
+      "code": 0
+    },
+    "startMain": {
+      "ms": 727.3726899999965,
+      "code": 0,
+      "out": "Squeal daemon spawned for /home/user/results/cells/store-7g@0.1.810-r2/work/wt0\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore:"
+    },
+    "runAll": {
+      "ms": 64365.789337,
+      "code": 0,
+      "tail": "w\nCheckpoint ab079bb5-04a1-4f9c-87e5-6d3b2354752c started at revision 0: 500 test files to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 500 test files current\nAffected checks: 3500 passed (3000 tests, 500 test files loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 138 files wait for coverage records; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "busyMean": 0.767824028329333
+    },
+    "age": {
+      "ms": 202604,
+      "code": 0,
+      "rounds": 326,
+      "spanDays": 7,
+      "lists": "none",
+      "churn": false,
+      "testFiles": 500,
+      "resultsAdded": 1141000,
+      "listsAdded": 0,
+      "runsAdded": 20538,
+      "listBytes": 53087,
+      "storeBytes": 823341056,
+      "codeStore": {
+        "filesWithCoverage": 500,
+        "coverageAdded": 163000,
+        "partsAdded": 163000,
+        "codeBytes": 1514074112
+      }
+    },
+    "startAged": {
+      "ms": 525.1043790000258,
+      "code": 0,
+      "at": 1797171427814
+    },
+    "firstStatusAged": {
+      "ms": 201.24910499999532,
+      "code": 0
+    },
+    "startOthers": [],
+    "storeQuiet": {
+      "ms": 2001.2737319999724,
+      "settled": true,
+      "polls": 1,
+      "lastPct": 0
+    },
+    "idle": {
+      "ms": 60000,
+      "daemons": 1,
+      "storeProcessCpuPct": 0,
+      "perDaemonCpuPct": [
+        0.33333333333333337
+      ]
+    },
+    "sessions": [
+      {
+        "worktree": 0,
+        "ms": 260653.30348299997,
+        "code": 0
+      }
+    ],
+    "sessionsBusyMean": 0.38614345598397987,
+    "sessionDaemonCpuS": [
+      31.439999999999998
+    ],
+    "edits": 19,
+    "sessionStoreProcessCpuS": 1.6400000000000001,
+    "impact": {
+      "command": "impact",
+      "ms": 406.62351499998476,
+      "code": 0,
+      "peakRssBytes": 136048640
+    }
+  },
+  "store": {
+    "storeBytes": 826400768,
+    "walBytes": 20249832,
+    "codeBytes": 1514479616,
+    "runsDirs": 68,
+    "rows": {
+      "results": 1149190,
+      "runs": 20606,
+      "revisions": 19,
+      "transitions": 336
+    },
+    "listsLeft": 0,
+    "longWrites": 2,
+    "lockFailures": 0,
+    "longWriteHoldsMs": [
+      930,
+      718
+    ]
+  },
+  "daemonRss": {
+    "maxDaemonBytes": 309288960,
+    "maxTreeBytes": 939175936
+  },
+  "storeProcess": {
+    "seen": 2,
+    "cpuS": 2.7199999999999998,
+    "maxRssBytes": 145399808,
+    "written": 418,
+    "failed": 0,
+    "queueWaitMaxMs": 1,
+    "busyMs": 3166,
+    "stops": 2,
+    "failedLines": 0,
+    "relay": {
+      "sent": 418,
+      "direct": 5,
+      "failed": 0
+    }
+  },
+  "hookWriteWait": {
+    "seen": true,
+    "taken": 50,
+    "p95MaxMs": 17,
+    "maxMs": 17,
+    "longWaitsMs": []
+  },
+  "machine": {
+    "sha256Before": 1361.3333333333333,
+    "sha256After": 1361.6666666666667,
+    "stealPct": 0.040539170973953584
+  }
+}

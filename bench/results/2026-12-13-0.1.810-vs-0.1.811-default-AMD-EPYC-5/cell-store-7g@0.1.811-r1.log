@@ -1,0 +1,8 @@
+[2026-12-13T13:49:08.488Z] store-7g@0.1.811-r1: plain vitest run
+[2026-12-13T13:50:02.431Z] store-7g@0.1.811-r1: squeal start + run --all
+[2026-12-13T13:51:17.762Z] store-7g@0.1.811-r1: age store: 326 rounds
+[2026-12-13T13:55:19.210Z] store-7g@0.1.811-r1: wait for the store process to go quiet
+[2026-12-13T13:55:21.211Z] store-7g@0.1.811-r1: idle
+[2026-12-13T13:56:21.220Z] store-7g@0.1.811-r1: sessions
+[2026-12-13T14:00:42.973Z] store-7g@0.1.811-r1: collect
+[2026-12-13T14:00:46.880Z] store-7g@0.1.811-r1: done

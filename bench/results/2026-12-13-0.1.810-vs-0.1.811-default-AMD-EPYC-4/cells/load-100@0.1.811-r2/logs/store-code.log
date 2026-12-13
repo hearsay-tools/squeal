@@ -1,0 +1,14 @@
+2026-12-13T14:45:16.419Z [171443] store process: serving /home/user/results/cells/load-100@0.1.811-r2/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/load-100@0.1.811-r2/work/run/squeal-code-f5a1fe043d02c84c.sock
+2026-12-13T14:46:16.420Z [171443] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 111 ms; record: 2 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 121 ms
+2026-12-13T14:47:16.419Z [171443] store process: last minute: record: 23 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 118 ms
+2026-12-13T14:48:16.419Z [171443] store process: last minute: record: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 69 ms
+2026-12-13T14:49:16.419Z [171443] store process: last minute: record: 12 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 42 ms
+2026-12-13T14:50:16.419Z [171443] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 29 ms; record: 10 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 58 ms
+2026-12-13T14:51:16.419Z [171443] store process: last minute: edit: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 27 ms; record: 50 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 152 ms
+2026-12-13T14:52:16.419Z [171443] store process: last minute: edit: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 26 ms; record: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 129 ms
+2026-12-13T14:53:16.421Z [171443] store process: last minute: edit: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 15 ms; record: 52 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 160 ms
+2026-12-13T14:54:16.420Z [171443] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 40 ms; record: 41 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 107 ms
+2026-12-13T14:55:16.420Z [171443] store process: last minute: edit: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 14 ms; record: 16 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 24 ms
+2026-12-13T14:58:16.427Z [171443] store process: last minute: record: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 44 ms
+2026-12-13T14:59:49.100Z [171443] store process: stopping (stopped): record: 27 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 45 ms
+2026-12-13T14:59:49.114Z [171443] store process: ended (stopped)

@@ -1,0 +1,8 @@
+[2026-12-13T15:06:04.527Z] store-7g-upgrade@0.1.810-r3: squeal start + run --all
+[2026-12-13T15:07:07.707Z] store-7g-upgrade@0.1.810-r3: age store: 326 rounds
+[2026-12-13T15:16:47.378Z] store-7g-upgrade@0.1.810-r3: wait for the other worktrees' baselines
+[2026-12-13T15:16:50.229Z] store-7g-upgrade@0.1.810-r3: wait for the store process to go quiet
+[2026-12-13T15:16:54.231Z] store-7g-upgrade@0.1.810-r3: idle
+[2026-12-13T15:17:54.240Z] store-7g-upgrade@0.1.810-r3: sessions
+[2026-12-13T15:25:34.690Z] store-7g-upgrade@0.1.810-r3: collect
+[2026-12-13T15:25:40.580Z] store-7g-upgrade@0.1.810-r3: done

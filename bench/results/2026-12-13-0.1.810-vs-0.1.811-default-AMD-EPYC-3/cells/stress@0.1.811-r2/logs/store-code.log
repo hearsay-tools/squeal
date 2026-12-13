@@ -1,0 +1,14 @@
+2026-12-13T15:16:43.317Z [457577] store process: serving /home/user/results/cells/stress@0.1.811-r2/work/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results/cells/stress@0.1.811-r2/work/run/squeal-code-5f62ee91c44f683a.sock
+2026-12-13T15:17:43.320Z [457577] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 240 ms; record: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 161 ms
+2026-12-13T15:18:43.320Z [457577] store process: last minute: record: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 66 ms
+2026-12-13T15:20:43.321Z [457577] store process: last minute: edit: 184 written, 0 failed, queue wait p50 0 ms max 82 ms, busy 738 ms; record: 62 written, 0 failed, queue wait p50 0 ms max 69 ms, busy 989 ms
+2026-12-13T15:21:43.321Z [457577] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 36 ms; record: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 186 ms
+2026-12-13T15:22:43.321Z [457577] store process: last minute: edit: 63 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 106 ms; record: 140 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 317 ms
+2026-12-13T15:23:43.322Z [457577] store process: last minute: edit: 57 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 74 ms; record: 219 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 572 ms
+2026-12-13T15:24:43.321Z [457577] store process: last minute: edit: 77 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 88 ms; record: 207 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 536 ms
+2026-12-13T15:25:43.321Z [457577] store process: last minute: edit: 64 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 78 ms; record: 229 written, 0 failed, queue wait p50 0 ms max 5 ms, busy 586 ms
+2026-12-13T15:26:43.322Z [457577] store process: last minute: edit: 47 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 50 ms; record: 142 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 427 ms
+2026-12-13T15:27:43.321Z [457577] store process: last minute: edit: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 48 ms; record: 104 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 260 ms
+2026-12-13T15:28:43.321Z [457577] store process: last minute: edit: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 21 ms; record: 31 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 71 ms
+2026-12-13T15:31:43.321Z [457577] store process: last minute: record: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 40 ms
+2026-12-13T15:33:43.326Z [457577] store process: last minute: record: 79 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 85 ms

@@ -1,0 +1,16 @@
+2026-12-13T14:01:54.126Z [131515] squeal daemon: serving /home/user/results/cells/size-s@0.1.810-r3/work/wt0 on /home/user/results/cells/size-s@0.1.810-r3/work/run/squeal-8da6ac6d9ec199a2.sock
+2026-12-13T14:01:54.147Z [131515] squeal daemon: full integrity check: ok
+2026-12-13T14:02:53.472Z [131515] squeal daemon: code store: last minute: 27 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:03:03.503Z [131515] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 156 to 123 MiB in a 28 ms pause
+2026-12-13T14:03:03.503Z [131515] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-13T14:03:07.914Z [131515] squeal daemon: promotion: 7 test files for 60 s, 7 selected, capped: no, catch-up woken: no
+2026-12-13T14:03:22.706Z [131515] squeal daemon: promotion: 15 test files for 60 s, 15 selected, capped: no, catch-up woken: no
+2026-12-13T14:03:53.454Z [131515] squeal daemon: hook writes: 16 taken, queue wait p95 1 ms max 1 ms
+2026-12-13T14:03:53.473Z [131515] squeal daemon: code store: last minute: 59 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:04:53.453Z [131515] squeal daemon: hook writes: 20 taken, queue wait p95 1 ms max 1 ms
+2026-12-13T14:04:53.473Z [131515] squeal daemon: code store: last minute: 66 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:05:34.322Z [131515] squeal daemon: promotion: 0 test files for 300 s, 100 selected, capped: yes, catch-up woken: yes
+2026-12-13T14:05:41.649Z [131515] squeal daemon: daemon stopped: squeal stop
+2026-12-13T14:05:41.653Z [131515] squeal daemon: code store: last minute: 48 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-13T14:05:41.692Z [131515] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-12-13T14:05:41.692Z [131515] squeal daemon: daemon stopped: squeal stop
