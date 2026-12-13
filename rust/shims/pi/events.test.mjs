@@ -86,3 +86,39 @@ test("cap cached primer by UTF-16 units, signal actual insertion, ask only write
     ],
   );
 });
+
+test("one continuation across steer, endTurn after continuation, abort and misses, not silent Stop", async () => {
+  const replies = [answer(["report", "hold"]), answer(["report", null]), { kind: "miss" }];
+  const { start, fire, calls } = fixture(([tag]) =>
+    tag === "settle" ? replies.shift() : { kind: "miss" },
+  );
+  const settle = (outcome = "completed") => fire("agent_before_settle", { outcome });
+  await start();
+  await fire("before_agent_start");
+  assert.deepEqual(await settle(), { continue: true, entries: [entry("hold")] });
+  await fire("input");
+  assert.equal(await settle(), undefined);
+  await fire("agent_settled");
+  for (const outcome of ["completed", "completed", "aborted", "error"]) {
+    await fire("before_agent_start");
+    assert.equal(await settle(outcome), undefined);
+    await fire("agent_settled");
+  }
+  assert.deepEqual(
+    calls.slice(2).map((c) => c.event),
+    [
+      ["run"],
+      ["settle"],
+      ["endTurn", false],
+      ["run"],
+      ["settle"],
+      ["run"],
+      ["settle"],
+      ["endTurn", false],
+      ["run"],
+      ["endTurn", false],
+      ["run"],
+      ["endTurn", false],
+    ],
+  );
+});

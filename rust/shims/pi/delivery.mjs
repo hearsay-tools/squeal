@@ -5,24 +5,23 @@ function bounded(ms, parent, background, work) {
   const by = startedMs + ms;
   const end = performance.now() + ms;
   const clock = new AbortController();
-  const signal = AbortSignal.any([parent, clock.signal]);
+  const signal = clock.signal;
   const live = () => !signal.aborted && Date.now() < by && performance.now() < end;
-  if (!live()) return Promise.resolve();
-  const timer = setTimeout(() => clock.abort(), ms);
+  if (parent?.aborted || !live()) return Promise.resolve();
+  const abort = () => clock.abort();
+  parent?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(abort, ms);
   if (background) timer.unref();
-  return new Promise((resolve) => {
-    const stop = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    signal.addEventListener("abort", stop, { once: true });
-    work({ startedMs, by, signal, live })
-      .then(resolve, stop)
-      .finally(() => {
-        signal.removeEventListener("abort", stop);
-        clearTimeout(timer);
-      });
+  const stopped = new Promise((resolve) => {
+    signal.addEventListener("abort", () => resolve(), { once: true });
   });
+  return Promise.race([stopped, work({ startedMs, by, signal, live })])
+    .catch(() => undefined) // Pi treats an unavailable binding or a lost answer as silence.
+    .finally(() => {
+      // A sent vote keeps its original client deadline even during shutdown.
+      parent?.removeEventListener("abort", abort);
+      clearTimeout(timer);
+    });
 }
 
 // One lane per Pi session, local to this extension instance. The host has
@@ -44,32 +43,43 @@ export function delivery(session, resolve, client, disposed) {
     return connection;
   }
 
-  function ask(cwd, event, accept, cancel = disposed) {
+  async function open(cwd, current, event, budget) {
+    const lifecycle = await bind("open", cwd, budget);
+    if (!lifecycle || !budget.live() || !current()) return false;
+    const opened = await lifecycle.open(event, { by: budget.by, signal: budget.signal });
+    if (opened.kind !== "opened" || !budget.live()) return false;
+    generation = opened.generation;
+    return current();
+  }
+
+  function ask({ cwd, current }, event, accept, cancel = disposed) {
     const previous = tail;
     const background = event[0] === "wait";
     let sent;
     const response = bounded(background ? event[1] : 2000, cancel, background, async (budget) => {
       await previous;
-      if (!budget.live()) return;
-      if (event[0] === "start") {
-        const lifecycle = await bind("open", cwd, budget);
-        if (!lifecycle || !budget.live()) return;
-        const opened = await lifecycle.open(event, budget);
-        if (opened.kind !== "opened" || !budget.live()) return;
-        generation = opened.generation;
-      }
+      if (!budget.live() || !current()) return;
+      const { by, signal, startedMs } = budget;
+      if (event[0] === "start" && !(await open(cwd, current, event, budget))) return;
       const engine = await bind("prepare", cwd, budget);
-      if (!engine || !budget.live()) return;
+      if (!engine || !budget.live() || !current()) return;
       const pin = generation;
-      const result = await engine.prepare(event, { ...budget, generation: pin, handed });
+      const result = await engine.prepare(event, {
+        by,
+        signal,
+        startedMs,
+        generation: pin,
+        handed,
+      });
       if (result.kind !== "answer" || !budget.live() || generation !== pin) return;
 
       // Only a validated answer can supply the next pin. No parsing mixed
       // news and no inference about header clearance from a verdict reply.
-      generation = result.generation;
-      if (generation !== pin || result.registration === "cleared") handed = null;
       let accepted = false;
       try {
+        if (!current()) return;
+        generation = result.generation;
+        if (generation !== pin || result.registration === "cleared") handed = null;
         const output = accept(result.answer);
         if (!budget.live()) return;
         accepted = true;
@@ -77,7 +87,7 @@ export function delivery(session, resolve, client, disposed) {
         return output;
       } finally {
         if (result.vote) {
-          sent = bounded(1000, disposed, true, async () => result.vote(accepted));
+          sent = bounded(1000, null, true, async () => result.vote(accepted));
         }
       }
     });
@@ -88,9 +98,12 @@ export function delivery(session, resolve, client, disposed) {
 
   function end(cwd) {
     if (!generation) return;
-    return bounded(3000, new AbortController().signal, false, async (budget) => {
+    return bounded(3000, null, false, async (budget) => {
+      await tail;
+      if (!budget.live()) return;
       const lifecycle = await bind("end", cwd, budget);
-      if (lifecycle && budget.live()) await lifecycle.end("endSession", { ...budget, generation });
+      if (lifecycle && budget.live())
+        await lifecycle.end("endSession", { by: budget.by, signal: budget.signal, generation });
     });
   }
   return { ask, end };

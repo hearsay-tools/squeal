@@ -1,0 +1,74 @@
+# Pi host callbacks (032-97)
+
+Private Pi 1.0.4 ESM, **not** a package entry. Only use explicitly initialized
+disposable scratch and synthetic events. No worker, launch, DB, policy or
+installation here. See [client](../client/NOTES.md) for facts, endpoint
+trust and the envelope, [hooks](../../crates/squeal-hooks/NOTES.md) for tuples.
+
+## Assembly
+
+```js
+import { squealExtension } from './index.mjs';
+
+const install = squealExtension(async ({ session, cwd, phase, by, signal }) => {
+  // Supplied by the scratch owner. Resolve this session's retained root,
+  // not ambient cwd. Return null if unavailable. No launch on open or end.
+  const facts = await lookup({ session, cwd, phase, by, signal });
+  return facts; // lifecycle or registered client pins as below
+});
+install(pi); // one instance; install again on the replacement Pi API
+```
+
+- The resolver is trusted, not a host event. Give `endpoint`, `version`,
+  `clone`, `server`, `root`, `process` as for `createClient`; for `prepare`
+  also give `registration`, `command`, `skill`. The shim sets `session`,
+  `agent:'main'`, `harness:'pi'`. Per-session first binding fixes clone and
+  canonical root. Re-resolve on each event. No retargeting on cwd changes.
+  One immutable client takes a prepare through polls, cancellation and vote.
+  The optional second argument `{ client }` replaces `createClient` for tests.
+- `session_start` coalesces by ID before awaiting. Resolve `open`, then
+  `client.open(['start',reason],{by,signal})`. Only on `opened` acquire
+  `prepare` facts (the owner's engine handoff point) and prepare the same
+  event. No replay on a miss. Later events can resolve even after a missed
+  start. `session_shutdown` silences the instance and cancels all its wakes.
+  With usable outgoing context and known generation only, except on reload,
+  resolve `end` and call `end('endSession',{by,signal,generation})` once.
+  A missing pin leaves cleanup to expiry. Never retire an engine.
+- `prepare(event,{generation,handed,startedMs,by,signal})`: null generation
+  only until the first pin. Preserve that pin through every request. Adopt
+  `result.generation` only from a validated current client answer. A future
+  explicit renewal needs client verification of old and new pins, never a
+  retry with null. `handed` is null or this instance's accepted generation.
+  Only `registration:'included'` on timely acceptance records it. Forget on
+  explicit `cleared` evidence or generation change, never on a verdict reply.
+  Do not split or deduplicate mixed text in JS.
+- One serial lane per session. The **original** 2 s event budget includes the
+  prior write gate, lookup and any open. Return Pi output on admission to the
+  callback result, or after synchronous `sendMessage` for start/wake. Vote
+  once at that boundary, not on model display. The client enforces the same
+  deadline. A lost vote is ambiguous. Gate the next call for up to 1 s on
+  that vote (TS `daemon-writer.ts` request timeout), not a new vote budget.
+  End has 3 s including that gate. Input and run cancel wake before new work,
+  even during `endTurn`. Idle waits only in rpc/tui: 59 minutes per arm,
+  at most three re-arms 1 s apart after early empties. Timers unref in the
+  background. Resolvers must honor cancellation and avoid keeping Pi alive.
+  JS cannot preempt synchronous host work, filesystem stalls or late timers.
+
+## Proof and limits
+
+`node --test rust/shims/pi/*.test.mjs` on 22.19.0 and 26.13.0. Tests use the
+production callbacks with a Pi API recorder. `socket.test.mjs` uses the real
+client and disposable synthetic sockets for lifecycle, concurrent votes,
+EOF and wait cancellation. Only the exit test spawns Node. Client doubles
+exercise stalled writes, deadline cuts, the 96 registration fields and a
+future validated renewal. Baseline 92 alone does not carry registration
+evidence; recheck after 96. Prove real daemon clearance, generation rotation,
+expiry, offline lifecycle and engine startup in assembly. No real Pi, store,
+launcher, process timing or installation parity claim.
+
+TS `pi/host.ts` votes when its worker answer arrives, before `sendMessage`.
+Here an exception from `sendMessage` rejects the vote and does not remember
+that header. A stale context cannot accept a late wake. This is the wave's
+explicit host-acceptance fence, not a D15 prose waiver. A missed settle
+still owes endTurn, a silent report does not. Re-entry on reload starts a
+fresh instance, so an uncleared header may repeat there as in TS.

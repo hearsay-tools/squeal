@@ -8,10 +8,52 @@ const entry = (content) => ({ type: "custom_message", ...message(content) });
 // Pi throws on any use of an outgoing context after replacement or reload.
 function identity(ctx) {
   try {
-    return { session: ctx.sessionManager.getSessionId(), cwd: ctx.cwd };
+    const session = ctx.sessionManager.getSessionId();
+    const cwd = ctx.cwd;
+    function current() {
+      try {
+        return ctx.sessionManager.getSessionId() === session && ctx.cwd === cwd;
+      } catch {
+        return false;
+      }
+    }
+    return { session, cwd, current };
   } catch {
     return null;
   }
+}
+
+const WAIT_MS = 3540000;
+
+function cancelWake(state) {
+  state.wake?.abort();
+  state.wake = null;
+}
+
+function arm(pi, state, ctx, wake, retries = 3) {
+  if (wake.signal.aborted) return;
+  const id = identity(ctx);
+  try {
+    if (!id || id.session !== state.session || !["rpc", "tui"].includes(ctx.mode)) return;
+  } catch {
+    return; // Pi can invalidate mode independently of cwd.
+  }
+  const since = performance.now();
+  const until = Date.now() + WAIT_MS;
+  let received = false;
+  const deliver = ([, text]) => {
+    if (text === null) return;
+    received = true;
+    state.wake = null;
+    pi.sendMessage(message(text), { triggerTurn: true, deliverAs: "followUp" });
+  };
+  void state.ask(id, ["wait", WAIT_MS], deliver, wake.signal).then(() => {
+    if (received || wake.signal.aborted || retries === 0) return;
+    if (performance.now() - since >= WAIT_MS || Date.now() >= until) return;
+    const timer = setTimeout(() => arm(pi, state, ctx, wake, retries - 1), 1000);
+    timer.unref();
+    wake.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  });
 }
 
 /** Pi 1.0.4 extension factory. Supply trusted scratch bindings, never ambient discovery. */
@@ -23,9 +65,13 @@ export function squealExtension(resolve, { client = createClient } = {}) {
     pi.on("session_start", (event, ctx) => {
       const id = identity(ctx);
       if (!id || instance.signal.aborted || sessions.has(id.session)) return;
-      const state = delivery(id.session, resolve, client, instance.signal);
+      const state = {
+        ...delivery(id.session, resolve, client, instance.signal),
+        session: id.session,
+        run: {},
+      };
       sessions.set(id.session, state);
-      return state.ask(id.cwd, ["start", event.reason], ([, text]) => {
+      return state.ask(id, ["start", event.reason], ([, text]) => {
         if (text !== null) pi.sendMessage(message(text), { deliverAs: "nextTurn" });
       });
     });
@@ -34,23 +80,27 @@ export function squealExtension(resolve, { client = createClient } = {}) {
       pi.on(name, (event, ctx) => {
         const id = identity(ctx);
         const state = id && sessions.get(id.session);
-        if (state) return handle(state, event, id.cwd, ctx);
+        if (state) return handle(state, event, id, ctx);
       });
     }
 
-    on("before_agent_start", async (state, event, cwd) => {
-      state.primed = false;
+    on("input", cancelWake);
+
+    on("before_agent_start", async (state, event, id) => {
+      cancelWake(state);
+      const run = {};
+      state.run = run;
       const insert = () => {
-        if (state.primer == null || instance.signal.aborted) return;
+        if (state.primer == null || instance.signal.aborted || !id.current()) return;
         try {
           event.systemPromptOptions.sections.squeal = state.primer;
-          state.primed = true;
+          run.primed = true;
         } catch {
           // Frozen options: a later registration must still include the primer.
         }
       };
       let received = false;
-      const result = await state.ask(cwd, ["run"], ([, primer, news]) => {
+      const result = await state.ask(id, ["run"], ([, primer, news]) => {
         received = true;
         if (primer !== null) state.primer = primer.slice(0, 8000);
         insert();
@@ -60,21 +110,61 @@ export function squealExtension(resolve, { client = createClient } = {}) {
       return result;
     });
 
-    on("tool_call", (state, { toolName, input }, cwd) => {
+    on("tool_call", (state, { toolName, input }, id) => {
       if (!["edit", "write", "bash"].includes(toolName)) return;
       const command =
         toolName === "bash" && typeof input?.command === "string" ? input.command : null;
-      return state.ask(cwd, ["before", toolName, command, cwd], ([, reason]) => {
+      return state.ask(id, ["before", toolName, command, id.cwd], ([, reason]) => {
         if (reason !== null) return { block: true, reason };
       });
     });
 
-    on("turn_end", (state, { toolResults }, cwd) => {
+    on("turn_end", (state, { toolResults }, id) => {
       if (!toolResults.length) return;
       const edited = toolResults.some(({ toolName }) => !readOnly.has(toolName));
-      return state.ask(cwd, ["boundary", edited, !!state.primed], ([, text]) => {
+      return state.ask(id, ["boundary", edited, !!state.run.primed], ([, text]) => {
         if (text !== null) return { entries: [entry(text)] };
       });
+    });
+
+    on("agent_before_settle", (state, event, id) => {
+      const run = state.run;
+      if (event.outcome !== "completed" || run.continued || run.ended || run.settling) return;
+      run.settling = true;
+      return state
+        .ask(id, ["settle"], ([, report]) => {
+          if (report === null) {
+            run.ended = true;
+            return;
+          }
+          run.continued = true;
+          return { entries: [entry(report)], continue: true };
+        })
+        .finally(() => {
+          run.settling = false;
+        });
+    });
+
+    on("agent_settled", async (state, _event, id, ctx) => {
+      cancelWake(state);
+      // Input may overtake endTurn. Reserve the cancellation handle first.
+      const wake = new AbortController();
+      state.wake = wake;
+      if (!state.run.ended) {
+        state.run.ended = true;
+        await state.ask(id, ["endTurn", false], () => {});
+      }
+      arm(pi, state, ctx, wake);
+    });
+
+    pi.on("session_shutdown", (event, ctx) => {
+      if (instance.signal.aborted) return;
+      instance.abort();
+      for (const state of sessions.values()) cancelWake(state);
+      const id = identity(ctx);
+      const outgoing = id && sessions.get(id.session);
+      sessions.clear();
+      if (outgoing && event.reason !== "reload") return outgoing.end(id.cwd);
     });
   };
 }
