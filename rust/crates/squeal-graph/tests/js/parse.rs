@@ -89,3 +89,27 @@ fn syntax_error_carries_the_module_name() {
         ["broken.ts does not parse as a module: Parse error broken.ts:1:9"]
     );
 }
+
+#[test]
+fn inline_type_records_are_kept_and_jsx_and_division_do_not_hide_values() {
+    let source = r#"
+        import { type T } from './inline';
+        export { type U } from './reexport';
+        export type * from './type-only';
+        import { type as Value } from './value';
+        const el = <div v={Value} />;
+        const d = { valueOf: () => 8 } / require('./cjs') / 2;
+        const e = ({return: 8}).return / Value / 2;
+        export const f = () => import(`./sub.js`);
+    "#;
+    let parsed = parse_module(source, "test.tsx");
+    assert!(parsed.incomplete.is_empty(), "{parsed:?}");
+    assert_eq!(
+        parsed
+            .specifiers
+            .iter()
+            .map(|s| s.specifier.as_str())
+            .collect::<Vec<_>>(),
+        ["./inline", "./reexport", "./value", "./sub.js", "./cjs"]
+    );
+}

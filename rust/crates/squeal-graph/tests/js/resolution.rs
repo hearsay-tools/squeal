@@ -244,3 +244,18 @@ fn aliased_extensions_pairs_and_custom_extension_order() {
         Graph::with_options(t.path(), ".", read_loader_chain(TSX), options, &["a.ts"]).unwrap();
     assert_eq!(custom.imports_of("a.ts")[0].static_paths, ["b.js", "e.js"]);
 }
+
+#[test]
+fn failed_cross_scope_lookups_keep_target_manifest_for_every_importer() {
+    let t = tree(&[
+        ("a/package.json", "{}"),
+        ("b/package.json", "{}"),
+        ("a/one.ts", "import '../b/not-there.js';"),
+        ("a/two.ts", "import '../b/not-there.js';"),
+    ]);
+    let graph = Graph::new(t.path(), ".", TSX, &["a/one.ts", "a/two.ts"]).unwrap();
+    assert_eq!(
+        graph.affected(&["b/package.json"]).direct,
+        ["a/one.ts", "a/two.ts"]
+    );
+}

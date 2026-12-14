@@ -84,3 +84,33 @@ fn incomplete_closures_sort_reasons_but_retain_listing_order() {
     );
     assert!(graph.closure("ok.ts").unwrap().complete);
 }
+
+#[test]
+fn computed_commonjs_fixture_has_exact_reason_and_unknown_package() {
+    let file = "packages/legacy/test/computed.test.ts";
+    let graph = Graph::new(fixture("monorepo"), "packages/legacy", TSX, &[file]).unwrap();
+    assert_eq!(
+        graph.closure(file).unwrap().incomplete,
+        ["require() with a computed specifier at packages/legacy/test/computed.test.ts:7:16"]
+    );
+    assert_eq!(
+        graph.packages(file).unwrap().builtins,
+        ["assert", "module", "test"]
+    );
+}
+
+#[test]
+fn commonjs_directory_main_and_node_extensions() {
+    let t = tree(&[
+        ("a.cjs", "require('./dir'); require('./x')"),
+        ("dir/package.json", r#"{"main":"entry.js"}"#),
+        ("dir/entry.js", ""),
+        ("x.js", ""),
+        ("x.ts", ""),
+    ]);
+    let graph = Graph::new(t.path(), ".", &[], &["a.cjs"]).unwrap();
+    assert_eq!(
+        graph.closure("a.cjs").unwrap().paths,
+        ["a.cjs", "dir/entry.js", "dir/package.json", "x.js"]
+    );
+}

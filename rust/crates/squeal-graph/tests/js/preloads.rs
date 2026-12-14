@@ -137,3 +137,20 @@ fn path_loader_falls_back_to_node_and_unknown_fingerprint() {
         ]
     );
 }
+
+#[test]
+fn file_url_preload_decodes_the_path() {
+    let t = tree(&[
+        ("a.ts", ""),
+        ("dir/setup file.mjs", "import './marker.mjs';"),
+        ("dir/marker.mjs", ""),
+    ]);
+    let url = format!(
+        "file://{}/dir/setup%20file.mjs",
+        t.path().canonicalize().unwrap().display()
+    );
+    let graph = Graph::new(t.path(), ".", &["--import", &url], &["a.ts"]).unwrap();
+    let c = graph.preload_closure();
+    assert!(c.complete, "{c:?}");
+    assert_eq!(c.paths, ["dir/marker.mjs", "dir/setup file.mjs"]);
+}

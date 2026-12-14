@@ -136,7 +136,11 @@ impl<'a> Batch<'a> {
         let resolver = if require { &self.require } else { &self.import };
         let mut ctx = ResolveContext::default();
         let mut out = Resolution::default();
+        let mut attempted = Vec::new();
         for candidate in aliases.iter().map(String::as_str).chain([asked]) {
+            if candidate.starts_with(['.', '/']) {
+                attempted.push(normalize(&dir.join(candidate)));
+            }
             match resolver.resolve_with_context(dir, candidate, None, &mut ctx) {
                 Ok(found) => {
                     if let Some(pkg) = found.package_json() {
@@ -158,6 +162,16 @@ impl<'a> Batch<'a> {
             && self.tsx
         {
             out.pair = Self::pair(asked, target, &resolver.options().extension_alias);
+        }
+        // An unsuccessful lookup (including an earlier alias in a fallback
+        // list) reads the requested path's scope even without a result.
+        for path in &attempted {
+            if let Some(parent) = path.parent() {
+                ctx.file_dependencies.extend(self.scope(parent));
+                if out.target.is_none() {
+                    self.probe_scope(parent, &mut ctx.missing_dependencies);
+                }
+            }
         }
         // enhanced-resolve reads the scope enclosing a searched install
         // directory too, including the root of a symlinked workspace.
@@ -204,14 +218,6 @@ impl<'a> Batch<'a> {
             }
         }
         if out.target.is_none() {
-            for path in aliases.iter().map(String::as_str).chain([asked]) {
-                if path.starts_with(['.', '/']) {
-                    let path = normalize(&dir.join(path));
-                    if let Some(parent) = path.parent() {
-                        self.probe_scope(parent, &mut ctx.missing_dependencies);
-                    }
-                }
-            }
             self.probe_scope(dir, &mut ctx.missing_dependencies);
             out.candidates.extend(
                 ctx.missing_dependencies

@@ -1,11 +1,10 @@
 //! JS/TS static import graph via `oxc_parser` and `oxc_resolver` (row 032-281).
-mod parse;
-pub use parse::{ParsedModule, ParsedSpecifier, SpecifierKind, parse_module};
 mod closures;
 mod glob;
 mod loader;
 mod modules;
 mod packages;
+mod parse;
 mod paths;
 mod preloads;
 mod queries;
@@ -15,6 +14,7 @@ mod tsconfig;
 use closures::ClosureIndex;
 pub use loader::{GraphOptions, LoaderChain, Preload, read_loader_chain};
 use modules::ModuleTable;
+pub use parse::{ParsedModule, ParsedSpecifier, SpecifierKind, parse_module};
 use paths::Id;
 pub use preloads::INPUTS_HINT;
 use preloads::Preloads;
