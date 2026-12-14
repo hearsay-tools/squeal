@@ -4,6 +4,7 @@
 //! [--repo] --json` (row 032-23), as TypeScript answers them (`src/cli/main.ts`).
 
 mod code;
+mod impact;
 mod ps;
 mod status;
 
@@ -83,6 +84,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             status::status(rest, io, origin)
         }
         "ps" => ps::ps(rest, io),
+        "impact" | "reach" => impact::run(first, rest, io),
         _ => unsupported(io.stderr),
     }
 }

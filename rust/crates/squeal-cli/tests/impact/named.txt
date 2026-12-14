@@ -1,0 +1,36 @@
+Impact: what edits of each file re-run, of 2 test files and 4.5 s recorded; 1 test file of manual groups left out.
+Edits: 3 from 2026-11-03 to 2026-11-05, every worktree's watch revisions in which HEAD did not move, of files this worktree has; they re-ran 14 s in all, 14 s of it at the edit.
+Coverage: on, read from each test file's record at its current inputs.
+
+Groups:
+  nightly (manual, not in the suite): 1 test file, 2.3 s; the window's edits would re-run 0 s
+  tests (edit): 2 test files, 4.5 s; the window's edits re-ran 14 s, 100%
+
+Routes, by the window's re-run seconds through each (a re-run with several routes counts under each; alone: through no other):
+  setup: 4.5 s, 33%; alone 4.5 s, 33%
+  declared input: 1.1 s, 8%
+  import: 9 s, 67%; alone 4.5 s, 33%
+  runtime read: 3.4 s, 25%
+    observed path data.json: 1 test file, 3.4 s, 25%
+
+src/index.ts: re-runs 100% of the suite: 2 test files, 4.5 s; 0 edits in the window
+  routes: import 4.5 s (alone 4.5 s)
+  coverage: not loaded 100%
+  cuts:
+    import edge c.ts -> src/index.ts: saves 3.4 s per edit; 1 test file; not loaded 100%
+    import edge a.ts -> src/index.ts: saves 1.1 s per edit; 1 test file; not loaded 100%
+  test files:
+    c.ts  3.4 s  import  not loaded
+    … and 1 more test file; --offset 1 lists the next page, or --limit lists more.
+src/x.ts: re-runs 100% of the suite: 2 test files, 4.5 s; 2 edits in the window re-ran 9 s, 67% of the window's re-run seconds
+  routes: import 4.5 s (alone 4.5 s)
+  coverage: loaded only 75%, called 25%
+  cuts:
+    import edge a.ts -> src/index.ts: saves 1.1 s, 8% of the window's re-run seconds, 0.6 s per edit; 1 test file; called 100%
+    import edge src/index.ts -> src/x.ts: saves 1.1 s, 8% of the window's re-run seconds, 0.6 s per edit; 1 test file; called 100%
+    import node src/index.ts (barrel): saves 1.1 s, 8% of the window's re-run seconds, 0.6 s per edit; 1 test file; called 100%
+  test files:
+    c.ts  3.4 s  import  loaded only
+    … and 1 more test file; --offset 1 lists the next page, or --limit lists more.
+
+For a code-aware audit and refactoring plan, run /squeal:optimize.

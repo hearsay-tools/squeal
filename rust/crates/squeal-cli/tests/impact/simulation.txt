@@ -1,0 +1,31 @@
+Impact: what edits of each file re-run, of 2 test files and 4.5 s recorded; 1 test file of manual groups left out.
+Edits: 3 from 2026-11-03 to 2026-11-05, every worktree's watch revisions in which HEAD did not move, of files this worktree has; they re-ran 14 s in all, 14 s of it at the edit.
+Stale: this worktree has no closure or walk at its current inputs for some test files, so 1 test file uses the newest stored closure and 1 test file uses the newest stored import walk, stored on 1970-01-01; squeal start or squeal warmup refreshes them.
+Coverage: on, read from each test file's record at its current inputs.
+
+Groups:
+  nightly (manual, not in the suite): 1 test file, 2.3 s; the window's edits would re-run 6.8 s
+  tests (edit): 2 test files, 4.5 s; the window's edits re-ran 14 s, 100%
+
+Routes, by the window's re-run seconds through each (a re-run with several routes counts under each; alone: through no other):
+  setup: 4.5 s, 33%; alone 4.5 s, 33%
+  declared input: 1.1 s, 8%
+  import: 9 s, 67%; alone 4.5 s, 33%
+  runtime read: 3.4 s, 25%
+    observed path data.json: 1 test file, 3.4 s, 25%
+
+Simulation of --cut src/index.ts --without-input *.json --group nightly=edit, applied together:
+  the window's re-run seconds: 14 s -> 16 s, adds 2.3 s (17%)
+  of them at the edit: 14 s -> 16 s, adds 2.3 s (17%)
+  1 test file no longer re-run on some edit; saved seconds by coverage: called 100%
+  most saved on edits of: src/x.ts 2.3 s (1 test file), data.json 1.1 s (1 test file)
+
+Files, by seconds re-run over the window's edits:
+  1. src/x.ts: 2 edits re-ran 9 s, 67% of the window's re-run seconds; one edit re-runs 2 test files, 4.5 s, 100% of the suite
+     routes: import 4.5 s (alone 4.5 s); coverage: loaded only 75%, called 25%
+  2. data.json: 1 edit re-ran 4.5 s, 33% of the window's re-run seconds; one edit re-runs 2 test files, 4.5 s, 100% of the suite
+     routes: runtime read 3.4 s (alone 3.4 s), declared input 1.1 s (alone 1.1 s); coverage: outside the test's process 100%
+  3. side.ts: 1 edit re-ran 4.5 s, 33% of the window's re-run seconds; one edit re-runs 2 test files, 4.5 s, 100% of the suite
+     routes: setup 4.5 s (alone 4.5 s); coverage: outside the test's process 100%
+
+For a code-aware audit and refactoring plan, run /squeal:optimize.

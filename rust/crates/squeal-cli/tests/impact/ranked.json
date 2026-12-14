@@ -1,0 +1,195 @@
+{
+  "v": 3,
+  "history": true,
+  "suite": {
+    "testFiles": 2,
+    "seconds": 4.5,
+    "withoutSeconds": 0,
+    "withoutClosure": 0,
+    "leftOut": 1
+  },
+  "coverageSource": "current",
+  "window": {
+    "from": 1793664000000,
+    "to": 1793836800000,
+    "edits": 3,
+    "rerunSeconds": 13.5,
+    "editMomentSeconds": 13.5
+  },
+  "stale": null,
+  "coverage": "on",
+  "unmeasured": [],
+  "edges": true,
+  "notRecorded": 0,
+  "absent": 0,
+  "offset": 1,
+  "groups": [
+    {
+      "name": "nightly",
+      "at": "manual",
+      "inSuite": false,
+      "testFiles": 1,
+      "seconds": 2.25,
+      "editSeconds": 0,
+      "editShare": 0
+    },
+    {
+      "name": "tests",
+      "at": "edit",
+      "inSuite": true,
+      "testFiles": 2,
+      "seconds": 4.5,
+      "editSeconds": 13.5,
+      "editShare": 1
+    },
+    {
+      "name": "slow",
+      "at": "edit",
+      "inSuite": true,
+      "testFiles": 0,
+      "seconds": 0,
+      "editSeconds": 0,
+      "editShare": 0
+    }
+  ],
+  "buckets": [
+    {
+      "mechanism": "setup",
+      "editSeconds": 4.5,
+      "editShare": 0.3333333333333333,
+      "exclusiveEditSeconds": 4.5,
+      "exclusiveEditShare": 0.3333333333333333
+    },
+    {
+      "mechanism": "declared",
+      "editSeconds": 1.125,
+      "editShare": 0.08333333333333333,
+      "exclusiveEditSeconds": 0,
+      "exclusiveEditShare": 0
+    },
+    {
+      "mechanism": "import",
+      "editSeconds": 9,
+      "editShare": 0.6666666666666666,
+      "exclusiveEditSeconds": 4.5,
+      "exclusiveEditShare": 0.3333333333333333
+    },
+    {
+      "mechanism": "childProcess",
+      "editSeconds": 0,
+      "editShare": 0,
+      "exclusiveEditSeconds": 0,
+      "exclusiveEditShare": 0,
+      "observers": []
+    },
+    {
+      "mechanism": "runtimeRead",
+      "editSeconds": 3.375,
+      "editShare": 0.25,
+      "exclusiveEditSeconds": 0,
+      "exclusiveEditShare": 0,
+      "observers": [
+        {
+          "mode": "observed path",
+          "group": "data.json",
+          "testFiles": 1,
+          "editSeconds": 3.375,
+          "editShare": 0.25
+        }
+      ]
+    }
+  ],
+  "cuts": [
+    {
+      "kind": "import-node",
+      "from": "setup.ts",
+      "to": null,
+      "barrel": false,
+      "savedEditSeconds": 4.5,
+      "savedEditShare": 0.3333333333333333,
+      "savedPerEditSeconds": 1.5,
+      "testFiles": 2,
+      "byCoverage": {
+        "called": 0,
+        "loadedOnly": 0,
+        "notLoaded": 0,
+        "outside": 4.5,
+        "noRecord": 0,
+        "unknown": 0
+      }
+    }
+  ],
+  "totalCuts": 5,
+  "moreCuts": 3,
+  "byEdits": [
+    {
+      "path": "data.json",
+      "testFiles": 2,
+      "seconds": 4.5,
+      "mechanisms": {
+        "declared": 1.125,
+        "runtimeRead": 3.375
+      },
+      "exclusive": {
+        "declared": 1.125,
+        "runtimeRead": 3.375
+      },
+      "coverage": {
+        "called": 0,
+        "loadedOnly": 0,
+        "notLoaded": 0,
+        "outside": 4.5,
+        "noRecord": 0,
+        "unknown": 0
+      },
+      "share": 1,
+      "edits": 1,
+      "editSeconds": 4.5,
+      "editShare": 0.3333333333333333
+    }
+  ],
+  "totalByEdits": 3,
+  "moreByEdits": 1,
+  "files": [
+    {
+      "path": "setup.ts",
+      "testFiles": 2,
+      "seconds": 4.5,
+      "mechanisms": {
+        "setup": 4.5
+      },
+      "exclusive": {
+        "setup": 4.5
+      },
+      "coverage": {
+        "called": 0,
+        "loadedOnly": 0,
+        "notLoaded": 0,
+        "outside": 4.5,
+        "noRecord": 0,
+        "unknown": 0
+      },
+      "share": 1,
+      "edits": 0,
+      "editSeconds": 0,
+      "editShare": 0
+    }
+  ],
+  "totalFiles": 5,
+  "moreFiles": 3,
+  "testFiles": [
+    {
+      "project": "",
+      "path": "a.ts",
+      "seconds": 1.125,
+      "sources": 5,
+      "called": 1,
+      "edits": 3,
+      "outside": 0,
+      "coverageFresh": true
+    }
+  ],
+  "totalTestFiles": 2,
+  "moreTestFiles": 0,
+  "proposals": []
+}

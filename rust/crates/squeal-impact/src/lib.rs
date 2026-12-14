@@ -6,6 +6,8 @@ mod coverage;
 mod cuts;
 mod declared;
 mod facts;
+mod format;
+pub use format::format_report;
 mod model;
 mod rank;
 mod read;
