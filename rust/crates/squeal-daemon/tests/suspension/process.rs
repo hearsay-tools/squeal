@@ -56,7 +56,11 @@ fn command(f: &Fixture) -> Command {
     cmd.env_clear()
         .env(ROOT, &f.root)
         .env("GIT_NO_REPLACE_OBJECTS", "1")
-        .args(["--exact", "private::process::child", "--nocapture"])
+        .args([
+            "--exact",
+            "suspension::private::process::child",
+            "--nocapture",
+        ])
         .stdout(Stdio::null());
     cmd
 }

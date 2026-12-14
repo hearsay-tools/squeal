@@ -159,7 +159,7 @@ fn setup(scenario: &str) -> (Fixture, Client) {
     c.dev = root.join("dev");
     fs::write(
         &c.dev,
-        "#!/bin/sh\nexec \"$2/suite\" --exact private::peer -- \"$@\"\n",
+        "#!/bin/sh\nexec \"$2/suite\" --exact native_caller::private::peer -- \"$@\"\n",
     )
     .unwrap();
     fs::set_permissions(&c.dev, fs::Permissions::from_mode(0o700)).unwrap();

@@ -223,7 +223,7 @@ fn damaged_stamp_refuses_offer_and_rolls_back_an_in_flight_vote() {
 fn lost_prelude_ticket_never_returns_a_later_mark_or_admits_a_retry() {
     let r = Rig::new();
     let (p, c) = r.register_agent("a", "child");
-    let release = crate::sides::pause(&r, StoreKind::Main);
+    let release = crate::settlement::sides::pause(&r, StoreKind::Main);
     let by = Instant::now() + Duration::from_millis(150);
     assert!(matches!(
         r.book.mark_leaving(&p, &c, 3, by, |_| Ok(true)),

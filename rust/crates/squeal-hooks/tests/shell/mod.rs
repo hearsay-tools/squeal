@@ -1,231 +1,143 @@
-use super::*;
-use squeal_hooks::{Action, Answer, Hook, Process};
+use squeal_hooks::{Event, Harness, WaitingStop, shell::*};
+use squeal_json::{JsString, Value, object, parse};
+use std::collections::BTreeMap;
 
-// Project the TS observations onto one normalized event per admitted entry.
-// This is an assertion after run(), never an input to the scripted port.
-fn expected_event(entry: &str, calls: &[Value]) -> Event {
-    let op = &calls[0];
-    let input = &op["input"];
-    let child = input.get("agent_id").is_some();
-    match op["op"].as_str().unwrap() {
-        "startSession" => {
-            let source = input["source"].as_js_str().cloned();
-            if child {
-                Event::SubagentStart { source }
-            } else {
-                Event::Start { source }
-            }
-        }
-        "submitPrompt" if entry == "pre-invocation" => Event::PreInvocation {
-            first: op["register"].as_bool().unwrap(),
-        },
-        "submitPrompt" => Event::Prompt {
-            interactive: op["register"].as_bool().unwrap(),
-        },
-        "beforeTool" => Event::Before {
-            tool: op["call"]["toolName"].as_js_str().unwrap().clone(),
-            command: op["call"]["command"].as_js_str().cloned(),
-            cwd: op["call"]["cwd"].as_js_str().unwrap().clone(),
-        },
-        "open" => match (entry, calls[1]["op"].as_str().unwrap()) {
-            ("post-tool-batch", "deliver") => Event::PostToolBatch {
-                edited: calls[1]["edited"].as_bool().unwrap(),
-            },
-            ("post-tool-use", "deliver") => Event::PostToolUse,
-            ("pre-invocation", "deliver") => Event::PreInvocation { first: false },
-            ("interrupt", "endTurn") => Event::Interrupt,
-            ("stop", "endTurn") => Event::Stop {
-                active: false,
-                guarded: true,
-            },
-            other => panic!("unexpected open: {other:?}"),
-        },
-        "stopFork" => Event::SubagentStop {
-            active: input["stop_hook_active"].as_bool().unwrap_or(false),
-            fork: true,
-        },
-        "stopTurn" => {
-            let active = input["stopHookActive"].as_bool().unwrap();
-            if child {
-                Event::SubagentStop {
-                    active,
-                    fork: false,
-                }
-            } else {
-                Event::Stop {
-                    active,
-                    guarded: false,
-                }
-            }
-        }
-        "stopSlow" => Event::StopSlow { guarded: false },
-        "waitIdle" => Event::Wait {
-            timeout_ms: op["timeoutMs"].as_i64().unwrap().try_into().unwrap(),
-        },
-        other => panic!("unexpected decision: {other}"),
+mod injected;
+
+const CASES: &str = include_str!("../../../../../test/contracts/hooks-shell/cases.jsonl");
+const SHELLS: [Harness; 3] = [Harness::ClaudeCode, Harness::Codex, Harness::Antigravity];
+
+fn waiting(w: WaitingStop) -> Value {
+    object! {"recorded" => w.recorded, "recordKey" => w.record_key}
+}
+
+#[test]
+fn traits() {
+    let header = parse(CASES.lines().next().unwrap()).unwrap();
+    let table = SHELLS.map(|h| {
+        let t = h.traits();
+        (h.name(), object! {
+            "waitingStop" => waiting(t.waiting_stop.unwrap()),
+            "registrationPrimer" => t.registration_primer, "skill" => t.skill,
+            "editTools" => t.edit_tools, "readOnlyTools" => t.read_only_tools,
+            "shellTool" => t.shell_tool,
+            "beforeTool" => if t.before_every_call {"every-call"} else {"edits-and-test-commands"},
+        })
+    });
+    assert_eq!(
+        header,
+        object! {"contract" => "hooks-shell", "version" => 1_i64,
+        "runtime" => "0.1.811", "traits" => Value::Object(table.into_iter().collect())}
+    );
+}
+
+#[derive(Default)]
+struct Fixture {
+    roots: BTreeMap<JsString, Location>,
+    reply: Option<Value>,
+    held: bool,
+    elapsed: u64,
+    write: String,
+    calls: Vec<Value>,
+    events: Vec<Event>,
+    receipt: Vec<&'static str>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+fn location(root: &str) -> Location {
+    Location {
+        root: root.into(),
+        common_dir: format!("{root}/.git"),
     }
 }
 
-pub(super) fn assert_calls(row: &Value, f: &Fixture) {
-    let name = row["name"].as_str().unwrap();
-    let entry = row["entry"].as_str().unwrap();
-    let calls = row["calls"].as_array().unwrap();
-    let mut trace = Vec::new();
-    let mut events = Vec::new();
-    for (index, call) in calls.iter().enumerate() {
-        let input = &call["input"];
-        let session = input["session_id"].as_js_str();
-        let agent = input["agent_id"].as_js_str();
-        match call["op"].as_str().unwrap() {
-            "locate" | "setRoot" | "forgetRoot" => trace.push(call.clone()),
-            "endSession" => trace.push(object! {
-                "op" => "endSession", "session" => session, "agent" => agent,
-                "roots" => call["roots"].clone(),
-            }),
-            // These are owner-side operations inside one Before, delivery or end-turn.
-            "testCommandOf"
-            | "denyOnRegression"
-            | "denyCurrentTestCommand"
-            | "deliver"
-            | "endTurn" => (),
-            "open" if entry == "pre-tool-use" => (),
-            _ => {
-                events.push(expected_event(entry, &calls[index..]));
-                trace.push(object! {
-                    "op" => "prepare", "session" => session, "agent" => agent,
-                    "root" => call["root"].clone(),
-                });
-            }
-        }
+impl Roots for Fixture {
+    fn locate(&mut self, cwd: &JsString) -> Option<Location> {
+        self.calls.push(object! {"op" => "locate", "cwd" => cwd});
+        cwd.as_str()
+            .filter(|s| matches!(*s, "/repo" | "/other"))
+            .map(location)
     }
-    assert_eq!(f.calls, trace, "{name} calls");
-    assert!(f.events == events, "{name} normalized event");
+    fn get(&mut self, key: &JsString) -> Option<Location> {
+        self.roots.get(key).cloned()
+    }
+    fn set(&mut self, key: &JsString, at: &Location) {
+        self.calls
+            .push(object! {"op" => "setRoot", "key" => key, "root" => &at.root});
+        self.roots.insert(key.clone(), at.clone());
+    }
+    fn forget(&mut self, key: &JsString) {
+        self.calls
+            .push(object! {"op" => "forgetRoot", "key" => key});
+        self.roots.remove(key);
+    }
 }
 
-// The oracle scripts shared decisions, not native Answer variants.
-fn answer(event: &Event, harness: Harness, reply: Value) -> Result<Answer, Fault> {
-    use Answer::*;
-    if reply["fault"].as_bool() == Some(true) {
-        return Err(Fault("Error: fixture fault"));
-    }
-    if reply.is_null() {
-        return Ok(Silent);
-    }
-    let hold = if harness == Harness::Antigravity {
-        Continue
-    } else {
-        Block
-    };
-    Ok(match event {
-        Event::Stop { .. } | Event::SubagentStop { .. } => {
-            if let Some(news) = reply["news"].as_js_str() {
-                match (harness, event) {
-                    (Harness::ClaudeCode, _) => Context(news.clone()),
-                    (_, Event::SubagentStop { .. }) => Silent,
-                    _ => hold(news.clone()),
-                }
-            } else {
-                hold(reply["block"].as_js_str().unwrap().clone())
-            }
-        }
-        _ => {
-            let Value::String(text) = reply else {
-                panic!("expected text")
-            };
-            match event {
-                Event::Before { .. } => Deny(text),
-                Event::Wait { .. } => Wake(text),
-                Event::StopSlow { .. } => hold(text),
-                _ => Context(text),
-            }
-        }
-    })
-}
-
-impl Port for Fixture {
-    type Report = ();
-    fn end_session(&mut self, i: &Input, roots: &[Location]) -> Result<(), Fault> {
-        self.calls.push(object! {
-            "op" => "endSession", "session" => &i.session, "agent" => i.agent.as_ref(),
-            "roots" => roots.iter().map(|r| &r.root).collect::<Vec<_>>(),
-        });
-        Ok(())
-    }
-    fn decide(&mut self, c: &Call) -> (Result<Answer, Fault>, Option<()>) {
-        let hook = c.prepare(None, 123, Some(Process::Pid(42)));
-        let decoded = Hook::decode(&hook.encode().unwrap()).unwrap();
-        assert!(decoded == hook);
-        let Action::Prepare(p) = decoded.action else {
-            panic!("expected prepare")
+#[test]
+fn replay() {
+    let mut entries = std::collections::BTreeSet::new();
+    let cases = CASES.lines().skip(1);
+    assert_eq!(cases.clone().count(), 114);
+    for line in cases {
+        let row = parse(line).unwrap();
+        let name = row["name"].as_str().unwrap();
+        let harness = SHELLS
+            .into_iter()
+            .find(|h| row["harness"] == h.name())
+            .unwrap();
+        let entry = row["entry"].as_str().unwrap();
+        entries.insert((harness.name(), entry.to_owned()));
+        let mut f = Fixture {
+            reply: Some(row["reply"].clone()),
+            held: row["held"].as_bool().unwrap_or(false),
+            write: row["write"].as_str().unwrap_or_default().into(),
+            ..Fixture::default()
         };
-        assert_eq!(decoded.session, c.input.session);
-        assert_eq!(
-            decoded.agent,
-            c.input.agent.clone().unwrap_or_else(|| "main".into())
+        if let Some(roots) = row["roots"].as_object() {
+            for (key, root) in roots.iter() {
+                f.roots
+                    .insert(key.clone(), location(root.as_str().unwrap()));
+            }
+        }
+        let mut options = Options::new(
+            harness,
+            row["command"].as_js_str().unwrap().clone(),
+            |key| row["env"][key].as_str(),
         );
-        assert_eq!(&p.command, c.command);
-        assert_eq!(p.skill.as_ref(), c.skill);
-        self.calls.push(object! {
-            "op" => "prepare", "session" => decoded.session, "agent" => c.input.agent.as_ref(),
-            "root" => &c.at.root,
-        });
-        self.events.push(p.event);
-        // Only edits and recognized test commands consult the scripted denial.
-        match c.event {
-            Event::Before { tool, command, .. } => {
-                let traits = c.harness.traits();
-                let edit = traits.edit_tools.iter().any(|name| tool == *name);
-                let test =
-                    tool == traits.shell_tool && command.as_ref().is_some_and(|s| !s.is_empty());
-                if !edit && !test {
-                    return (Ok(Answer::Silent), None);
-                }
-            }
-            Event::Interrupt
-            | Event::Stop { guarded: true, .. }
-            | Event::SubagentStop { fork: true, .. } => return (Ok(Answer::Silent), None),
-            _ => (),
+        options.skill = row["skill"].as_js_str().cloned();
+        if let Some(ms) = row["waiterTimeoutMs"].as_i64() {
+            options.waiter_ms = ms.try_into().unwrap();
         }
-        if self.held {
-            self.receipt.push("prepare");
+        if f.write == "stall" {
+            options.write_ms = 1;
         }
-        let answer = answer(c.event, c.harness, self.reply.take().unwrap());
-        (answer, self.held.then_some(()))
+        let exit = run(entry, row["stdin"].as_str().unwrap(), &options, &mut f);
+        injected::assert_calls(&row, &f);
+        assert_eq!(
+            f.stdout,
+            row["stdout"].as_str().unwrap().as_bytes(),
+            "{name} stdout"
+        );
+        assert_eq!(
+            f.stderr,
+            row["stderr"].as_str().unwrap().as_bytes(),
+            "{name} stderr"
+        );
+        assert_eq!(row["exit"], i64::from(exit), "{name} exit");
+        // The TS context's close and flush callbacks have no native counterpart.
+        let receipt: Vec<_> = row["receipt"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| step.as_str().unwrap())
+            .filter(|step| !matches!(*step, "close" | "sent"))
+            .collect();
+        assert_eq!(f.receipt, receipt, "{name} receipt");
     }
-    fn elapsed_ms(&self) -> u64 {
-        self.elapsed
-    }
-    fn write(&mut self, stream: Stream, bytes: &[u8], bound_ms: Option<u32>) -> bool {
-        if self.held && self.write != "stall" {
-            assert_eq!(bound_ms, Some(2000));
-        }
-        match stream {
-            Stream::Out => {
-                self.stdout.extend(bytes);
-                self.receipt.push("stdout");
-            }
-            Stream::Err => {
-                self.stderr.extend(bytes);
-                self.receipt.push("stderr");
-            }
-        }
-        match self.write.as_str() {
-            "stall" => {
-                assert_eq!(bound_ms, Some(1));
-                false
-            }
-            "error" => {
-                self.receipt.push("error");
-                false
-            }
-            _ => {
-                self.receipt.push("ok");
-                true
-            }
-        }
-    }
-    fn verdict(&mut self, _: (), accepted: bool) {
-        self.receipt
-            .push(if accepted { "commit" } else { "abandon" });
-    }
+    assert_eq!(entries.len(), 23);
 }
+
+mod controls;
+
+mod budget;

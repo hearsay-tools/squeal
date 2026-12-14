@@ -16,7 +16,7 @@ pub fn dev(path: &Path, launch: &str) {
     let script = r#"#!/bin/sh
 if [ "$1" = private-pair ]; then
     export TEST_PAIR_ANCHOR="$2" TEST_PAIR_TOKEN="$4"
-    exec "${0%/*}/pair" --exact pair::respond --ignored
+    exec "${0%/*}/pair" --exact dev_hook::pair::respond --ignored
 fi
 [ "$#" = 2 ] && [ "$1" = serve-inherited ] && [ "$2" = "${0%/*}/main" ] || exit 1
 : > "${0%/*}/launched"

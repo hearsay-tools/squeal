@@ -22,7 +22,7 @@ pub(super) fn launch(root: &Path) -> Launch {
     let mut launch = Launch::new(Path::new("/bin/sh"));
     launch.args = vec![
         "-c".into(),
-        r#"umask 177; export SQUEAL_TEST_LAUNCH_FIXTURE="$1" LITERAL="$2"; exec "$3" --exact process::server --nocapture"#.into(),
+        r#"umask 177; export SQUEAL_TEST_LAUNCH_FIXTURE="$1" LITERAL="$2"; exec "$3" --exact launch::process::server --nocapture"#.into(),
         "fixture".into(),
         root.into(),
         LITERAL.into(),

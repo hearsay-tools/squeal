@@ -50,7 +50,11 @@ fn holder() {
 
 fn hold(f: &Fixture) -> std::process::Child {
     let mut child = Command::new(env::current_exe().unwrap())
-        .args(["--exact", "private::entry::holder", "--nocapture"])
+        .args([
+            "--exact",
+            "suspension::private::entry::holder",
+            "--nocapture",
+        ])
         .env_clear()
         .env(ROOT, &f.root)
         .stdout(Stdio::null())

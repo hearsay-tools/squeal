@@ -40,7 +40,7 @@ fn concurrent_processes_join_then_restart_after_abrupt_loss_with_all_clients_ali
     let mut clients: Vec<_> = (0..4)
         .map(|i| {
             Command::new(env::current_exe().unwrap())
-                .args(["--exact", "race::client"])
+                .args(["--exact", "launch::race::client"])
                 .env_clear()
                 .env("SQUEAL_TEST_CLIENT_INDEX", i.to_string())
                 .current_dir(&root)
@@ -94,7 +94,7 @@ fn launcher_death_before_guard_adoption_leaves_one_successor() {
     let gate = root.join("before-adoption");
     fs::write(&gate, []).unwrap();
     let mut starter = Command::new(env::current_exe().unwrap())
-        .args(["--exact", "race::client"])
+        .args(["--exact", "launch::race::client"])
         .env_clear()
         .env("SQUEAL_TEST_CLIENT_INDEX", "abandon")
         .current_dir(&root)

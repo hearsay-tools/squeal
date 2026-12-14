@@ -16,7 +16,7 @@ fn fixture(case: &str) -> Fixture {
     let dev = root.join("dev");
     fs::write(
         &dev,
-        "#!/bin/sh\nexec \"$2/suite\" --exact join::private::slow::child -- \"$@\"\n",
+        "#!/bin/sh\nexec \"$2/suite\" --exact invocation::join::private::slow::child -- \"$@\"\n",
     )
     .unwrap();
     fs::set_permissions(dev, fs::Permissions::from_mode(0o700)).unwrap();
