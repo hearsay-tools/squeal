@@ -7,14 +7,14 @@ lock while the waiter is in registration grace or winding down.
 
 ## Native caller (108)
 
-- In `invocation::Provider::connect` for the admitted Claude `Event::Wait`,
+- In `invocation::Provider::prepare` for the admitted Claude `Event::Wait`,
   validate the retained canonical root against the authorized `Scratch`.
   Build `consumers::Key::new(&worktree_id_of_real_path(root), session,
   "main")` from the lossless bounded session and the store layout helper.
   Not the current cwd. Call `waiter_lock::acquire(&scratch, &key)` **once**
   before registration grace. `Ok(None)` loses silently, `Err` is a fault,
   never permission to proceed. Keep `Some(WaiterLock)` on the provider,
-  not in a local dropped on return from `connect`.
+  not in a local dropped on return from `prepare`.
 - The **caller**, not `invocation` or the lock, owns pre-binding grace.
   Charge setup to the entry clock. Check cancellation and the original
   deadline. Poll proven registration absence at most every 100 ms for at
