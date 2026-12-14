@@ -249,6 +249,26 @@ fn wrong_mode_after_interrupted_bind_is_not_stale_authority() {
 }
 
 #[test]
+fn ping_rejects_an_uppercase_incarnation() {
+    let (_tmp, scratch, _lock) = fixture();
+    let path = scratch.socket().unwrap();
+    let listener = UnixListener::bind(&path).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let greeting = array![1, VERSION, scratch.clone_id(), "AF".repeat(16), "ready"];
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let (mut peer, _) = listener.accept().unwrap();
+            peer.write_all(&framed(squeal_json::to_string(&greeting).as_bytes()))
+                .unwrap();
+        });
+        assert_eq!(
+            ping(&scratch, soon()).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    });
+}
+
+#[test]
 fn an_unverified_peer_receives_no_registration_bytes() {
     let (_tmp, scratch, _lock) = fixture();
     let path = scratch.socket().unwrap();

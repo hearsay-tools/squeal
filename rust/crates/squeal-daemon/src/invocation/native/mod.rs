@@ -14,8 +14,7 @@ use crate::{
 };
 use squeal_hooks::{Hook, Reply as H};
 use std::{
-    fs::File,
-    io::{self, Read},
+    io,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
@@ -88,12 +87,6 @@ fn timely(by: Instant) -> Result<()> {
         return Err(Error::Expired);
     }
     Ok(())
-}
-
-fn nonce() -> Result<String> {
-    let mut bytes = [0; 16];
-    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-    Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
 }
 
 impl Client {
@@ -185,7 +178,7 @@ impl Client {
                 Ok(Break((self.live(owner, op, hook, end)?, None)))
             }
             Target::Absent => {
-                let nonce = nonce()?;
+                let nonce = crate::primitives::random_hex()?;
                 let request = self.request(op, hook);
                 let packet = native::encode_request(&self.scratch, &nonce, &request, end)?;
                 active(cancelled, end)?;

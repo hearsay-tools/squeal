@@ -84,9 +84,7 @@ impl<'a> Slot<'a> {
         let Some(raw) = replacement else {
             return fs::remove_file(path);
         };
-        let mut random = [0; 16];
-        File::open("/dev/urandom")?.read_exact(&mut random)?;
-        let temp = path.with_extension(format!("{:032x}.tmp", u128::from_be_bytes(random)));
+        let temp = path.with_extension(format!("{}.tmp", crate::primitives::random_hex()?));
         let mut file = OpenOptions::new()
             .create_new(true)
             .write(true)

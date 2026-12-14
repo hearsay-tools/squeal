@@ -30,7 +30,7 @@ fn text(v: &Value) -> io::Result<&str> {
 }
 fn registration(v: &Value) -> io::Result<String> {
     let id = text(v)?;
-    if id.len() != 32 || !id.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) {
+    if !crate::primitives::valid_token(id) {
         return Err(invalid());
     }
     Ok(id.into())
@@ -112,7 +112,7 @@ impl Request {
         end: Instant,
         private: bool,
     ) -> io::Result<Vec<u8>> {
-        if token.len() != 32 {
+        if !crate::primitives::valid_token(token) {
             return Err(invalid());
         }
         let now = now_ms()?;

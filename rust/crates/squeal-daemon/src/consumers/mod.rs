@@ -80,13 +80,7 @@ impl Key {
         let id = row
             .get(&self.slot())
             .and_then(Value::as_str)
-            .filter(|s| {
-                s.len() == 33
-                    && s.starts_with('g')
-                    && s.bytes()
-                        .skip(1)
-                        .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-            })
+            .filter(|s| crate::primitives::valid_generation(s))
             .ok_or(Error::InvalidQuery)?;
         let pin = Pin {
             key: self.clone(),

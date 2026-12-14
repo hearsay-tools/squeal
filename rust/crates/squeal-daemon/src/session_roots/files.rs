@@ -180,9 +180,7 @@ fn replace(dir: &File, key: &Key, slots: Slots) -> io::Result<()> {
         body.extend(id);
     }
     body.extend(sha256(&[&body]));
-    let mut random = [0; 16];
-    File::open("/dev/urandom")?.read_exact(&mut random)?;
-    let tmp = format!(".routes-{:032x}", u128::from_be_bytes(random));
+    let tmp = format!(".routes-{}", crate::primitives::random_hex()?);
     let mut file = File::from(openat(
         dir,
         &tmp,

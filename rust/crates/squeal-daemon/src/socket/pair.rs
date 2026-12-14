@@ -10,6 +10,7 @@ mod child;
 pub use child::inherited;
 
 use super::{Scratch, VERSION, check, invalid, sys, transport};
+use crate::primitives::valid_token;
 use std::io::{self, Read};
 use std::net::Shutdown;
 use std::os::fd::OwnedFd;
@@ -187,13 +188,6 @@ impl Drop for Pair {
             let _ = self.child.wait();
         }
     }
-}
-
-fn valid_token(token: &str) -> bool {
-    token.len() == 32
-        && token
-            .bytes()
-            .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn frame(packet: &[u8], max: usize) -> io::Result<()> {

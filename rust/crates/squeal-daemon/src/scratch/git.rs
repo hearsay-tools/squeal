@@ -77,8 +77,7 @@ pub(super) fn validate(common: &Path) -> io::Result<()> {
     directory(&common.join("refs"))?;
     let head = line(&common.join("HEAD"))?;
     check(
-        head.starts_with("ref: refs/")
-            || (matches!(head.len(), 40 | 64) && head.bytes().all(|b| b.is_ascii_hexdigit())),
+        head.starts_with("ref: refs/") || crate::primitives::git_oid(head.as_bytes()),
         common,
     )
 }

@@ -8,7 +8,7 @@ use squeal_daemon::{
         native::{Client, Target},
     },
     launch::{self, Launch},
-    socket::{self, Lifecycle, Pong, Request},
+    socket::{self, Lifecycle, Pong, Request, lower_hex as hex},
 };
 use squeal_hooks::shell::Fault;
 use squeal_json::Value;
@@ -37,10 +37,6 @@ fn missing(e: &io::Error) -> bool {
         e.kind(),
         io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
     )
-}
-
-fn hex(s: &str, len: usize) -> bool {
-    s.len() == len && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn binding(root: &Root, owner: Pong, data: &Value) -> Result<Binding, Fault> {

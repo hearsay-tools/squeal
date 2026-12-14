@@ -17,7 +17,7 @@ pub fn tree_print(scratch: &Scratch, env: &WorktreeEnv, deadline: Instant) -> Op
     let head = match git(&["rev-parse", "--verify", "-q", "HEAD"], 65)? {
         (0, bytes) => {
             let oid = bytes.strip_suffix(b"\n")?;
-            if !matches!(oid.len(), 40 | 64) || !oid.iter().all(u8::is_ascii_hexdigit) {
+            if !crate::primitives::git_oid(oid) {
                 return None;
             }
             oid.to_vec()

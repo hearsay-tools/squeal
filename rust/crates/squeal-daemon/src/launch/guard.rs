@@ -1,6 +1,6 @@
 use crate::scratch::Scratch;
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read};
+use std::io;
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
@@ -108,9 +108,7 @@ impl ServerGuard {
     }
 
     fn new(file: File) -> io::Result<Self> {
-        let mut bytes = [0; 16];
-        File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-        let incarnation = format!("{:032x}", u128::from_ne_bytes(bytes));
+        let incarnation = crate::primitives::random_hex()?;
         Ok(Self { file, incarnation })
     }
 

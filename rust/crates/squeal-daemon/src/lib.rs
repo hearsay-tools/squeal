@@ -2,6 +2,8 @@
 
 pub const VERSION: &str = env!("SQUEAL_VERSION");
 
+mod primitives;
+
 pub mod inventory;
 pub mod journal;
 pub mod launch;

@@ -2,7 +2,6 @@
 //! service can construct the access capability. No endpoint or driver here.
 use super::*;
 use crate::consumers::TurnStamp;
-use std::io::Read;
 
 pub struct HistoryAccess<'a>(pub(in crate::service) &'a Service);
 
@@ -42,11 +41,8 @@ impl<'a> History<'a> {
 }
 
 pub(in crate::service) fn mint() -> Result<String> {
-    let mut nonce = [0; 16];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut nonce))
-        .map_err(|_| Refusal::Failed)?;
-    Ok(format!("h{:032x}", u128::from_be_bytes(nonce)))
+    let nonce = crate::primitives::random_hex().map_err(|_| Refusal::Failed)?;
+    Ok(format!("h{nonce}"))
 }
 
 impl HistoryAccess<'_> {

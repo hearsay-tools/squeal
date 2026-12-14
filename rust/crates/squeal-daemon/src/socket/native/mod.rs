@@ -10,6 +10,7 @@ pub use response::{Reply, Route};
 pub use resume::SlowResume;
 
 use super::invalid;
+pub(super) use crate::primitives::valid_token as hex;
 use squeal_hooks::{Action, Event, Generation, Harness, Hook};
 use squeal_json::{MAX_SAFE_INTEGER, Value, array};
 use std::io;
@@ -68,9 +69,6 @@ pub struct Leave {
     pub nonce: String,
 }
 
-pub(super) fn hex(s: &str) -> bool {
-    s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
 pub(super) fn history(s: &str) -> bool {
     s.strip_prefix('h').is_some_and(hex)
 }
@@ -87,7 +85,7 @@ impl Stamp {
         };
         let generation = generation.as_str()?;
         let digits = turn.as_str()?;
-        if !hex(generation.strip_prefix('g')?) || digits.len() > 20 {
+        if !crate::primitives::valid_generation(generation) || digits.len() > 20 {
             return None;
         }
         let turn = digits.parse::<u64>().ok()?;

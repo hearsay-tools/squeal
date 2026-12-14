@@ -16,8 +16,7 @@ fn validate_stamp(raw: &str, c: &Consumer) -> Result<()> {
         .ok_or(Error::InvalidQuery)?;
     if session.as_str() != Some(&c.session_id)
         || agent.as_str() != Some(&c.agent_id)
-        || token.len() != 32
-        || !token.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f'))
+        || !crate::primitives::valid_token(token)
         || !serial.as_i64().is_some_and(|n| (1..i64::MAX).contains(&n))
     {
         return Err(Error::InvalidQuery);

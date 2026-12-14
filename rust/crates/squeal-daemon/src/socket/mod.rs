@@ -12,6 +12,7 @@ pub(crate) mod selection;
 mod sys;
 mod transport;
 
+pub use crate::primitives::lower_hex;
 use crate::{VERSION, launch::ServerGuard, scratch::Scratch};
 pub use client::{call, ping};
 use squeal_hooks::LifecycleReply;
@@ -20,7 +21,7 @@ use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::{
@@ -248,9 +249,7 @@ impl<'a> Server<'a> {
         lifetime: &'a File,
         handler: Arc<impl Handler>,
     ) -> io::Result<Self> {
-        let mut random = [0; 16];
-        File::open("/dev/urandom")?.read_exact(&mut random)?;
-        let incarnation = format!("{:032x}", u128::from_be_bytes(random));
+        let incarnation = crate::primitives::random_hex()?;
         let state = Arc::new(AtomicU8::new(Lifecycle::Starting as u8));
         let (stop, wake) = UnixStream::pair()?;
         let (owner, listener) = owner::Owner::bind(scratch, lifetime)?;

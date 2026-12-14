@@ -2,8 +2,7 @@
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, open, openat, statat, unlinkat};
 use std::{
     ffi::OsStr,
-    fs::{self, File},
-    io::{self, Read},
+    fs, io,
     os::{
         fd::OwnedFd,
         unix::fs::{DirBuilderExt, MetadataExt},
@@ -37,9 +36,7 @@ pub(super) struct Temp {
 }
 impl Temp {
     pub fn create(parent: &Path) -> io::Result<Self> {
-        let mut bytes = [0; 16];
-        File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-        let incarnation = format!("{:032x}", u128::from_be_bytes(bytes));
+        let incarnation = crate::primitives::random_hex()?;
         validate(parent)?;
         let path = parent.join(format!("registration-{incarnation}"));
         fs::DirBuilder::new().mode(0o700).create(&path)?;
@@ -95,7 +92,7 @@ pub fn cleanup_abandoned(parent: &Path, name: &OsStr) -> io::Result<()> {
     let incarnation = name
         .to_str()
         .and_then(|n| n.strip_prefix("registration-"))
-        .filter(|s| s.len() == 32 && s.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f')))
+        .filter(|s| crate::primitives::valid_token(s))
         .ok_or(io::ErrorKind::InvalidInput)?;
     validate(parent)?;
     let path = parent.join(name);

@@ -2,7 +2,7 @@
 //! report, wait id or decision has been made. Only compare these inputs with
 //! local evidence; the original Prepare and generation/turn stay with the caller.
 use super::{Stamp, hex, invalid};
-use crate::socket::transport;
+use crate::socket::{lower_hex, transport};
 use squeal_json::{MAX_SAFE_INTEGER, Value, array};
 use std::io;
 
@@ -29,10 +29,9 @@ impl SlowResume {
         else {
             return Err(invalid());
         };
-        let lower_hex = |s: &str| s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
         let policy = policy
             .as_str()
-            .filter(|s| s.len() == 64 && lower_hex(s))
+            .filter(|s| lower_hex(s, 64))
             .ok_or_else(invalid)?;
         let handoff = if handoff.is_null() {
             None
@@ -55,7 +54,7 @@ impl SlowResume {
         } else {
             let head = head
                 .as_str()
-                .filter(|s| handoff.is_some() && matches!(s.len(), 40 | 64) && lower_hex(s))
+                .filter(|s| handoff.is_some() && crate::primitives::lower_oid(s))
                 .ok_or_else(invalid)?;
             Some(head.into())
         };

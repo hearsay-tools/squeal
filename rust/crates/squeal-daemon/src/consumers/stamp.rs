@@ -49,12 +49,7 @@ pub(super) fn read(
         .strip_prefix(&pin.generation.0)
         .and_then(|s| s.strip_prefix('/'))
         .ok_or(Error::InvalidQuery)?;
-    if time != at.to_string()
-        || nonce.len() != 32
-        || !nonce
-            .bytes()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-    {
+    if time != at.to_string() || !crate::primitives::valid_token(nonce) {
         return Err(Error::InvalidQuery);
     }
     Ok(Some(Stamp {

@@ -70,13 +70,7 @@ fn latest(tx: &Transaction<'_>, key: &Key) -> Result<Option<Generation>> {
                 .strip_prefix('"')
                 .and_then(|s| s.strip_suffix('"'))
                 .ok_or(Error::InvalidQuery)?;
-            if id.len() != 33
-                || !id.starts_with('g')
-                || !id
-                    .bytes()
-                    .skip(1)
-                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-            {
+            if !crate::primitives::valid_generation(id) {
                 return Err(Error::InvalidQuery);
             }
             Ok(Generation(id.into()))

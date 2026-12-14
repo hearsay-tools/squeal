@@ -21,8 +21,7 @@ fn open(scratch: &Scratch, deadline: Instant) -> io::Result<(UnixStream, Pong)> 
     if *v != 1
         || version.as_str() != Some(VERSION)
         || id.as_str() != Some(scratch.clone_id())
-        || token.len() != 32
-        || !token.bytes().all(|c| c.is_ascii_hexdigit())
+        || !crate::primitives::valid_token(token)
     {
         return Err(invalid());
     }

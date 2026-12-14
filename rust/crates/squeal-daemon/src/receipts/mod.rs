@@ -19,7 +19,7 @@ use crate::writer::{Job, Priority, Rejected, Ticket, Writer, Writers};
 use rusqlite::Transaction;
 use squeal_hooks::{Generation, Hook, MAX_WAIT_MS};
 use squeal_store::{StoreKind, layout};
-use std::io::{self, Read};
+use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -296,9 +296,7 @@ pub(crate) fn token(prefix: char) -> Result<String, Error> {
 }
 
 fn entropy() -> Result<u128, Error> {
-    let mut bytes = [0; 16];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|_| Error::Entropy)?;
-    Ok(u128::from_be_bytes(bytes))
+    crate::primitives::random_bytes()
+        .map(u128::from_be_bytes)
+        .map_err(|_| Error::Entropy)
 }

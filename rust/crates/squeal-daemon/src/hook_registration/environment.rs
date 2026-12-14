@@ -6,8 +6,7 @@ use crate::{
 };
 use squeal_worktree::WorktreeEnv;
 use std::{
-    fs,
-    io::{self, Read},
+    fs, io,
     os::unix::fs::{DirBuilderExt, MetadataExt},
     path::Path,
     time::Instant,
@@ -89,11 +88,8 @@ fn scoped<T>(
     let socket = scratch.socket().map_err(|_| Refusal::Invalid)?;
     let parent = socket.parent().ok_or(Refusal::Invalid)?;
     separate(scratch, &settings.root, parent)?;
-    let mut nonce = [0; 16];
-    fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut nonce))
-        .map_err(|_| Refusal::Failed)?;
-    let path = parent.join(format!("hook-{:032x}", u128::from_be_bytes(nonce)));
+    let nonce = crate::primitives::random_hex().map_err(|_| Refusal::Failed)?;
+    let path = parent.join(format!("hook-{nonce}"));
     fs::DirBuilder::new()
         .mode(0o700)
         .create(&path)
