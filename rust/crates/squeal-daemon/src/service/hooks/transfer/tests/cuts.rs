@@ -13,6 +13,9 @@ fn slots(c: &Case) -> i64 {
 
 #[test]
 fn peer_open_can_finish_on_first_engine_but_engine_open_cannot_change_target() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for first in [false, true] {
         let c = Case::new();
         let engine = first.then(|| c.register());
@@ -40,6 +43,9 @@ fn peer_open_can_finish_on_first_engine_but_engine_open_cannot_change_target() {
 
 #[test]
 fn changed_policy_and_turn_are_checked_at_readmission() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for policy in [true, false] {
         let c = Case::new();
         let nonce = c.open(end()).unwrap();
@@ -69,6 +75,9 @@ fn changed_policy_and_turn_are_checked_at_readmission() {
 
 #[test]
 fn malformed_cancelled_or_foreign_finish_cannot_be_replayed() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for attempt in 0..3 {
         let c = Case::new();
         let nonce = c.open(end()).unwrap();
@@ -91,6 +100,9 @@ fn malformed_cancelled_or_foreign_finish_cannot_be_replayed() {
 
 #[test]
 fn refused_burn_does_not_issue_an_echo_or_remove_the_slot() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let mut c = Case::new();
     c.a[0] ^= 1;
     assert!(matches!(c.open(end()), Err(Refusal::Conflict)));
@@ -111,6 +123,9 @@ impl Drop for Ack {
 
 #[test]
 fn lost_writer_ack_never_creates_a_challenge_even_after_commit() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let c = Case::new();
     let (release, wait) = std::sync::mpsc::channel();
     CUT.set(Some(Ack(wait)));
@@ -129,6 +144,9 @@ fn lost_writer_ack_never_creates_a_challenge_even_after_commit() {
 
 #[test]
 fn actual_wait_required_at_both_admissions() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for burn_first in [false, true] {
         let c = Case::new();
         let nonce = burn_first.then(|| c.open(end()).unwrap());

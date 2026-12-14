@@ -6,6 +6,9 @@ use std::{
 
 #[test]
 fn equal_ms_end_after_acceptance_invalidates_the_original_hold() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let (f, request) = setup();
     group(&f, 2000);
     let f = Arc::new(f);
@@ -28,6 +31,9 @@ impl socket::Handler for NoCalls {
 
 #[test]
 fn ready_after_a_quiet_group_poll_keeps_the_spent_name_and_failed_git() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let (f, mut request) = setup();
     group(&f, 5000);
     let Request::Native { settings, .. } = &mut request else {
@@ -93,6 +99,9 @@ fn ready_after_a_quiet_group_poll_keeps_the_spent_name_and_failed_git() {
 
 #[test]
 fn a_stop_during_group_wait_wakes_the_guarded_finish_but_invalid_evidence_refuses() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for valid in [false, true] {
         let (f, request) = setup();
         group(&f, 5000);

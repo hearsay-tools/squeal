@@ -66,6 +66,9 @@ impl Case {
 
 #[test]
 fn peer_finish_uses_the_retained_wait_once() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let c = Case::ready();
     let prior = c.service.writers[0].stats().submitted;
     let n = c.start(end()).unwrap();
@@ -84,6 +87,9 @@ fn peer_finish_uses_the_retained_wait_once() {
 
 #[test]
 fn first_engine_can_receive_a_peer_or_its_own_opening() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for initially_registered in [false, true] {
         let c = Case::ready();
         let id = initially_registered.then(|| c.register());
@@ -104,6 +110,9 @@ fn first_engine_can_receive_a_peer_or_its_own_opening() {
 
 #[test]
 fn replacing_the_selected_engine_consumes_but_cannot_retarget() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let c = Case::ready();
     let id = c.register();
     let n = c.start(end()).unwrap();
@@ -115,6 +124,9 @@ fn replacing_the_selected_engine_consumes_but_cannot_retarget() {
 
 #[test]
 fn malformed_material_spends_the_recognized_nonce_and_frees_capacity() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let c = Case::ready();
     let n = c.start(end()).unwrap();
     // The 233 codec delivers a recognizable but malformed Finish this way.
@@ -133,6 +145,9 @@ fn malformed_material_spends_the_recognized_nonce_and_frees_capacity() {
 
 #[test]
 fn invalid_fixture_id_disables_the_receiver_before_burn() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let c = Case::issue(1, 120_000.0, "test").0;
     let before = c.service.writers[0].stats().submitted;
     assert!(matches!(c.start(end()), Err(Refusal::Unavailable)));
@@ -141,6 +156,9 @@ fn invalid_fixture_id_disables_the_receiver_before_burn() {
 
 #[test]
 fn expired_packet_or_altered_progress_spends_even_an_unexpired_opening() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for expired in [true, false] {
         let c = Case::ready();
         let n = c.start(end()).unwrap();
@@ -169,6 +187,9 @@ fn expired_packet_or_altered_progress_spends_even_an_unexpired_opening() {
 
 #[test]
 fn a_turn_change_after_open_cannot_restore_on_the_new_turn() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let c = Case::ready();
     let n = c.start(end()).unwrap();
     c.peer(end(), |ctx| {
@@ -188,6 +209,9 @@ fn a_turn_change_after_open_cannot_restore_on_the_new_turn() {
 
 #[test]
 fn changed_literal_prior_is_not_the_issued_event() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let mut c = Case::ready();
     c.settings.home.push(".");
     assert!(matches!(c.start(end()), Err(Refusal::Conflict)));
@@ -195,6 +219,9 @@ fn changed_literal_prior_is_not_the_issued_event() {
 
 #[test]
 fn thirty_two_lost_finishes_release_capacity_by_the_last_open_deadline() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let (mut c, more) = Case::issue(32, 120_000.0, SERVER);
     c.register();
     // Each event has its own two-second window. Don't turn this into a

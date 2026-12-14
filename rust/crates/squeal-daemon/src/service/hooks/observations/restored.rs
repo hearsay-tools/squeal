@@ -4,6 +4,9 @@ use squeal_hooks::Reply;
 
 #[test]
 fn lost_finishes_release_capacity_even_without_challenge_cleanup() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let c = Case::new();
     let by = Instant::now() + Duration::from_millis(500);
     let reserve = |end| {
@@ -47,6 +50,9 @@ impl Case {
 
 #[test]
 fn authenticated_finish_after_peer_burn_can_bind_or_park_without_recording() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for first_engine in [false, true] {
         let mut c = Case::new();
         // 220's proof fixture uses a synthetic 20 s wait. Actual admission
@@ -131,6 +137,9 @@ fn authenticated_finish_after_peer_burn_can_bind_or_park_without_recording() {
 
 #[test]
 fn proof_alone_cannot_restore_a_different_group_budget() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let c = Case::new();
     let reservation = c
         .service

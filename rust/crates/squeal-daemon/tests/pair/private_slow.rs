@@ -179,6 +179,9 @@ fn timestamp() -> i64 {
 
 #[test]
 fn empty_polls_dont_open_or_invalidate_an_unrelated_suspension() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let (f, request) = setup();
     let scratch = f.scratch.clone();
     let result = run(&f, &request, |peer| {

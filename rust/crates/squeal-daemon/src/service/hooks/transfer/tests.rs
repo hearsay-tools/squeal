@@ -288,6 +288,9 @@ impl Drop for Case {
 
 #[test]
 fn private_issue_to_peer_burns_once_then_finishes_with_exact_inputs() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let c = Case::new();
     let n = c.open(end()).unwrap();
     assert!(c.open(end()).is_err());

@@ -273,28 +273,43 @@ fn success(case: Case, prior: &Prior) -> (Operation, native::Reply) {
 
 #[test]
 fn inherited_pending_and_engine_answer_keep_entry_and_progress() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     exercise(Case::Pending);
     exercise(Case::Terminal);
 }
 
 #[test]
 fn cancellation_during_open_suppresses_finish() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     exercise(Case::Cancel);
 }
 
 #[test]
 fn lost_finish_response_or_server_movement_is_final() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     exercise(Case::Lost);
     exercise(Case::Moved);
 }
 
 #[test]
 fn expiry_at_open_is_final() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     exercise(Case::Expired);
 }
 
 #[test]
 fn only_the_original_harness_and_generation_can_answer() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     exercise(Case::WrongHost);
     exercise(Case::WrongGeneration);
 }

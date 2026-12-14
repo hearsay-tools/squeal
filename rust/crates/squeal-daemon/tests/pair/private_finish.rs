@@ -2,6 +2,9 @@ use super::*;
 
 #[test]
 fn expired_handoff_issues_and_burns_once_without_a_receipt() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let (f, mut request) = setup();
     let Request::Native { hook, .. } = &mut request else {
         unreachable!()
@@ -35,6 +38,9 @@ fn expired_handoff_issues_and_burns_once_without_a_receipt() {
 
 #[test]
 fn wrong_expected_or_no_required_group_cannot_issue() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for wrong in [false, true] {
         let (f, mut request) = setup();
         if wrong {
@@ -68,6 +74,9 @@ fn wrong_expected_or_no_required_group_cannot_issue() {
 
 #[test]
 fn terminal_hold_and_cancel_between_win_and_writer() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for cancel in [true, false] {
         let (f, request) = setup();
         group(&f, 0);
@@ -109,6 +118,9 @@ fn terminal_hold_and_cancel_between_win_and_writer() {
 
 #[test]
 fn suspended_answer_accepts_only_the_vote_on_this_pair() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for accepted in [false, true] {
         let (f, request) = setup();
         group(&f, 0);
