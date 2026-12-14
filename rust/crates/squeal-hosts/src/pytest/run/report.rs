@@ -2,6 +2,7 @@ use super::super::{real, text};
 use super::{
     BatchFile,
     errors::{error, location},
+    events::Failures,
     observed::{Graph, Observed},
     parse_events,
 };
@@ -46,6 +47,8 @@ pub struct FileReport {
 #[derive(Debug, Default)]
 pub struct BatchReport {
     pub completed: Vec<FileReport>,
+    /// A failed phase or collector did not reach exactly one reported file.
+    pub unmatched_failure: bool,
     pub session_finished: bool,
     pub session: Vec<String>,
     pub refused: Vec<String>,
@@ -157,6 +160,7 @@ pub(super) fn read_files(
     let mut graph = Graph::default();
     let events = parse_events(input).collect::<Vec<_>>();
     let mut phases: BTreeMap<&JsString, Vec<&Value>> = BTreeMap::new();
+    let mut failures = Failures::default();
     let mut collects = vec![];
     let mut items = None;
     let mut counts = &Value::Null;
@@ -171,10 +175,14 @@ pub(super) fn read_files(
                     .filter_map(Value::as_str)
                     .map(str::to_owned),
             ),
+            Some("collect") if event["outcome"] == "failed" => failures.collector(event, files),
             Some("collect") => collects.push(event),
             Some("focused") => counts = &event["files"],
             Some("collected") if items.is_none() => items = event["items"].as_array(),
             Some("phase") => {
+                if event["outcome"] == "failed" {
+                    failures.phase(event);
+                }
                 if let Some(id) = event["nodeid"].as_js_str() {
                     phases.entry(id).or_default().push(event);
                 }
@@ -182,11 +190,13 @@ pub(super) fn read_files(
             _ => graph.add(event),
         }
     }
+    report.unmatched_failure = failures.unmatched();
     let Some(items) = items else { return report };
     for item in items {
         let Some(id) = item["nodeid"].as_js_str() else {
             return report;
         };
+        failures.item(id);
         if item["path"].as_str().is_none() {
             return report;
         }
@@ -205,21 +215,20 @@ pub(super) fn read_files(
         ..
     } in files
     {
+        if report.unmatched_failure && files.iter().filter(|f| f.real == *path).count() != 1 {
+            continue;
+        }
         let own = items.iter().filter(|i| i["path"] == path.as_str());
         let Some(mut results) = own
-            .map(|i| context.join(i, file, phases.get(i["nodeid"].as_js_str()?)?))
+            .map(|i| {
+                let id = i["nodeid"].as_js_str()?;
+                Some((id, context.join(i, file, phases.get(id)?)?))
+            })
             .collect::<Option<Vec<_>>>()
         else {
             continue;
         };
-        let failed = collects.iter().find(|e| {
-            e["outcome"] == "failed"
-                && (e["path"] == path.as_str()
-                    || results.is_empty()
-                        && e["path"].as_str().is_some_and(|p| {
-                            Path::new(p).is_absolute() && Path::new(path).starts_with(p)
-                        }))
-        });
+        let empty = results.is_empty();
         let skipped = collects
             .iter()
             .find(|e| e["outcome"] == "skipped" && e["path"] == path.as_str())
@@ -230,7 +239,7 @@ pub(super) fn read_files(
                     .unwrap_or_else(|| "skipped".into())
             });
         let focused = checks.get(file).map(|texts| {
-            results.retain(|r| {
+            results.retain(|(_, r)| {
                 texts
                     .iter()
                     .any(|t| r.full_name.to_string_lossy().contains(t))
@@ -240,6 +249,14 @@ pub(super) fn read_files(
                 matched: results.len(),
             }
         });
+        if !results
+            .iter()
+            .all(|(id, r)| failures.report_phases(id, r.errors.len()))
+        {
+            continue;
+        }
+        let failed = failures.report_collector(path, empty);
+        let results: Vec<_> = results.into_iter().map(|(_, r)| r).collect();
         let observed = focused.is_none().then(|| graph.file(root, path));
         let duration_ms = results.iter().map(|r| r.duration_ms).sum::<f64>().round() as u64;
         report.completed.push(FileReport {
@@ -251,6 +268,12 @@ pub(super) fn read_files(
             duration_ms,
             file_error: failed.map(|e| context.collection_error(e)),
         });
+    }
+    report.unmatched_failure = failures.unmatched();
+    if report.unmatched_failure {
+        report
+            .completed
+            .retain(|f| f.file_error.is_some() || !f.results.is_empty());
     }
     if files.iter().any(|f| !checks.contains_key(&f.path)) {
         report.session = graph.session(root, files);

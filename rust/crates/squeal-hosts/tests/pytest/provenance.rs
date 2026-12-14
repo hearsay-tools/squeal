@@ -88,3 +88,107 @@ assert False, 'original'"#,
     assert_eq!(run.batches[0].exit.code, Some(1));
     assert!(run.completed.is_empty() && run.failure.is_some(), "{run:?}");
 }
+
+#[test]
+fn interrupted_session_cannot_hide_a_failure_after_truncation() {
+    let (_dir, w) = tree();
+    if !super::real::install(w.root()) {
+        eprintln!("skipped: pytest unavailable offline");
+        return;
+    }
+    write(
+        w.root(),
+        "test_a.py",
+        r#"import os, pathlib
+def test_a():
+    pathlib.Path(os.environ['SQUEAL_PYTEST_EVENTS']).write_text('{"type":"collected","items":[]}\n')
+    assert False, 'failed after truncate'
+def test_b():
+    raise KeyboardInterrupt()
+"#,
+    );
+    let p = Project::default();
+    let env = read_environment(&w, &p).unwrap();
+    let run = run_pytest(&env, &["test_a.py".into()], &Default::default()).unwrap();
+    assert_eq!(run.batches[0].exit.code, Some(2));
+    assert!(run.completed.is_empty() && run.failure.is_some(), "{run:?}");
+}
+
+#[test]
+fn another_reported_failure_does_not_cover_a_retargeted_file() {
+    let (_dir, w) = tree();
+    let root = w.root();
+    if !super::real::install(root) {
+        eprintln!("skipped: pytest unavailable offline");
+        return;
+    }
+    write(root, "other.py", "pass");
+    write(
+        root,
+        "test_a.py",
+        "import os; os.unlink('test_a.py'); os.symlink('other.py','test_a.py')\ndef test_a(): assert False",
+    );
+    write(root, "test_b.py", "def test_b(): assert False");
+    let p = Project::default();
+    let env = read_environment(&w, &p).unwrap();
+    let files = ["test_a.py".into(), "test_b.py".into()];
+    let run = run_pytest(&env, &files, &Default::default()).unwrap();
+    assert_eq!(run.batches.len(), 1);
+    assert_eq!(run.batches[0].exit.code, Some(1));
+    assert!(run.failure.is_some(), "{run:?}");
+    assert_eq!(run.completed.len(), 1);
+    assert_eq!(run.completed[0].path, "test_b.py");
+    assert_eq!(run.completed[0].results[0].outcome, Outcome::Fail);
+}
+
+#[test]
+fn unassigned_collection_error_is_not_an_empty_pass_even_on_exit_zero() {
+    let (_dir, w) = tree();
+    let root = w.root();
+    harness(root);
+    write(
+        root,
+        "test.py",
+        r#"import os, pathlib
+pathlib.Path(os.environ['SQUEAL_PYTEST_EVENTS']).write_text('''{"type":"collect","path":"/unrequested.py","outcome":"failed"}
+{"type":"collected","items":[]}
+''')"#,
+    );
+    let p = Project::default();
+    let env = read_environment(&w, &p).unwrap();
+    let run = run_pytest(&env, &["test.py".into()], &Default::default()).unwrap();
+    assert_eq!(run.batches[0].exit.code, Some(0));
+    assert!(run.completed.is_empty() && run.failure.is_some(), "{run:?}");
+}
+
+#[test]
+fn ambiguous_failures_cannot_certify_completion() {
+    use squeal_hosts::pytest::run::read_batch;
+    use std::path::Path;
+    let root = Path::new("/repo");
+    for input in [
+        r#"{"type":"collected","items":[{"nodeid":"same","path":"/repo/a.py"},{"nodeid":"same","path":"/repo/b.py"}]}
+{"type":"phase","nodeid":"same","when":"call","outcome":"failed"}
+{"type":"phase","nodeid":"same","when":"teardown","outcome":"passed"}"#,
+        r#"{"type":"collected","items":[{"nodeid":"a","path":"/repo/a.py"}]}
+{"type":"phase","nodeid":"a","when":"call","outcome":"passed"}
+{"type":"phase","nodeid":"a","when":"call","outcome":"failed"}
+{"type":"phase","nodeid":"a","when":"teardown","outcome":"passed"}"#,
+        r#"{"type":"collect","path":"/repo","outcome":"failed"}
+{"type":"collected","items":[]}"#,
+    ] {
+        let report = read_batch(
+            root,
+            root,
+            root,
+            root,
+            &["a.py".into(), "b.py".into()],
+            &Default::default(),
+            input,
+        );
+        assert!(
+            report.unmatched_failure && report.completed.is_empty(),
+            "{report:?}"
+        );
+    }
+}

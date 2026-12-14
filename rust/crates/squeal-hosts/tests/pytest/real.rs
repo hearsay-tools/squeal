@@ -29,7 +29,7 @@ fn copy_fixture(source: &Path, target: &Path) {
 // Setup only. No package download, no sync in the checkout, no inherited PATH
 // in the actual pytest process. Use a fresh venv even for an installed pytest:
 // putting a system bin directory on PATH could also make node resolvable.
-fn install(root: &Path) -> bool {
+pub(super) fn install(root: &Path) -> bool {
     let py = python();
     let system = Command::new(&py)
         .args([
@@ -126,6 +126,7 @@ fn real_pytest_on_small_fixture_without_node() {
     let mut opts = RunOptions::default();
     opts.pool.timeout_ms = Some(30000);
     let run = run_pytest(&env, &files, &opts).unwrap();
+    assert!(run.failure.is_none(), "{run:?}");
     assert_eq!(run.completed.len(), 5, "{run:?}");
     let a = &run.completed[0];
     assert_eq!(a.results[0].outcome, Outcome::Pass);

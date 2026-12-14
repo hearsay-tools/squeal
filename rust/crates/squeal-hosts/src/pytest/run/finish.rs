@@ -95,6 +95,14 @@ impl RunReport {
                 files.join(", ")
             ));
         }
+        if parsed.unmatched_failure {
+            self.failure.get_or_insert_with(|| {
+                format!(
+                    "pytest: failed phase or collection error without a unique reported file in {}",
+                    files.join(", ")
+                )
+            });
+        }
         // Exit 1 means tests failed. An apparently complete stream with no
         // failure evidence (e.g. truncated in place) cannot certify a pass.
         let lost_failure = exit.code == Some(1)
