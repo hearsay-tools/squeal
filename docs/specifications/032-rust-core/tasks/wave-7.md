@@ -3523,3 +3523,15 @@ exceptions before edits. Flag a production gap immediately. Prove a retained
 descriptor at a new cut, compare test list, run targeted affected and
 neighbor filters at four threads and serial, both Node orders, fmt and
 Clippy. Record the coverage rationale in a short test comment. No benchmark.
+
+## Independent Wave 7 fourth review
+
+Use /reviewer. Own only `reviews/wave-7-r4.md`. Read the original review
+brief and previous reports. Review the delta since `1512ba98f2` against
+all open findings, especially the R3 private lock cuts. Inspect actual
+fixture entry, ignored selection, child failure propagation and whether
+any other library transition still assumes immediate reacquisition.
+Check the exact candidate on all four workflows, including both Node
+orders and all three ordinary Cargo runners. No retries, pushes or product
+edits. Report exact verdict, checks, follow-ups and the smallest isolating
+case for any blocker. No benchmark or release: still private scratch only.
