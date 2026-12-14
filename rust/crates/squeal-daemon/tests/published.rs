@@ -145,9 +145,9 @@ fn idle_failure_is_confirmed_but_republication_at_equal_revision_refuses() {
     guard.recheck(&owner).unwrap();
     assert_eq!(repo.writer.stats().submitted, submitted);
     // The full refresh republishes identical rows with a new ledger nonce.
-    let later = owner.fresh(end()).unwrap();
-    assert_eq!(later.evidence().revision, cut.evidence().revision);
-    assert_eq!(later.evidence().files, cut.evidence().files);
+    let later = h.evidence(end()).unwrap();
+    assert_eq!(later.revision, cut.evidence().revision);
+    assert_eq!(later.files, cut.evidence().files);
     assert!(!h.confirm(cut.evidence(), end()).unwrap());
     assert!(!repo.read(|tx| guard.revalidate(tx)));
     assert!(

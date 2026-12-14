@@ -152,12 +152,12 @@ fn denial(listing: bool) {
     assert!(
         error.kind() == std::io::ErrorKind::WouldBlock || error.to_string() == "engine changed"
     );
-    let changed = owner.fresh(end()).unwrap();
+    let changed = h.evidence(end()).unwrap();
     if listing {
-        assert_eq!(changed.evidence().revision, cut.evidence().revision);
+        assert_eq!(changed.revision, cut.evidence().revision);
     }
-    assert_ne!(changed.evidence().files[0].key, cut.evidence().files[0].key);
-    assert!(changed.evidence().withdrawals > cut.evidence().withdrawals);
+    assert_ne!(changed.files[0].key, cut.evidence().files[0].key);
+    assert!(changed.withdrawals > cut.evidence().withdrawals);
     assert!(!authorized());
     h.retire(end()).unwrap();
 }

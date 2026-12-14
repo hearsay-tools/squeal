@@ -151,18 +151,19 @@ fn unnumbered_withdrawal_survives_revert_and_invalidates_the_guard() {
         .unwrap();
     let before = cut.evidence();
     fs::write(dir.join("entry"), "new").unwrap();
-    let changed = owner.fresh(end()).unwrap();
-    let after = changed.evidence();
+    // Wait for full reconciliation on both sides of the revert. A fresh
+    // projection can refuse while the changed file is still running.
+    let after = h.evidence(end()).unwrap();
     assert_eq!(before.revision, after.revision);
     assert_ne!(before.files[0].key, after.files[0].key);
     assert!(before.withdrawals < after.withdrawals);
     assert!(guard.recheck(&owner).is_err());
     assert!(!repo.read(|tx| guard.revalidate(tx)));
     fs::remove_file(dir.join("entry")).unwrap();
-    let reverted = owner.fresh(end()).unwrap();
-    assert_eq!(before.revision, reverted.evidence().revision);
-    assert_eq!(before.files[0].key, reverted.evidence().files[0].key);
-    assert!(after.withdrawals < reverted.evidence().withdrawals);
+    let reverted = h.evidence(end()).unwrap();
+    assert_eq!(before.revision, reverted.revision);
+    assert_eq!(before.files[0].key, reverted.files[0].key);
+    assert!(after.withdrawals < reverted.withdrawals);
     assert_refused(h.confirm(before, end()));
     assert!(guard.recheck(&owner).is_err());
     h.retire(end()).unwrap();

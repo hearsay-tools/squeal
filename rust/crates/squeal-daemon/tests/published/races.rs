@@ -34,12 +34,9 @@ fn unobserved_edit_during_acquisition_is_not_a_proof() {
         fs::remove_file(gate).unwrap();
         assert!(checking.join().unwrap().unwrap().is_none());
     });
-    let after = owner.fresh(end()).unwrap();
-    assert_ne!(
-        before.evidence().files[0].key,
-        after.evidence().files[0].key
-    );
-    assert!(after.evidence().withdrawals > before.evidence().withdrawals);
+    let after = h.evidence(end()).unwrap();
+    assert_ne!(before.evidence().files[0].key, after.files[0].key);
+    assert!(after.withdrawals > before.evidence().withdrawals);
     h.retire(end()).unwrap();
 }
 
@@ -88,9 +85,9 @@ fn ignored_listing_changed_after_projection_refuses_before_return() {
             ErrorKind::WouldBlock
         );
     });
-    let after = owner.fresh(end()).unwrap();
-    assert_eq!(cut.evidence().revision, after.evidence().revision);
-    assert_ne!(cut.evidence().files[0].key, after.evidence().files[0].key);
+    let after = h.evidence(end()).unwrap();
+    assert_eq!(cut.evidence().revision, after.revision);
+    assert_ne!(cut.evidence().files[0].key, after.files[0].key);
     h.retire(end()).unwrap();
 }
 
