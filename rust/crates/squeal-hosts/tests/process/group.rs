@@ -1,5 +1,5 @@
 use super::shell;
-use rustix::process::{Pid, test_kill_process};
+use rustix::process::{Pid, Signal, test_kill_process};
 use squeal_hosts::process::group::start_group;
 use std::fs;
 use std::path::Path;
@@ -52,6 +52,20 @@ fn group_appends_both_logs_and_reports_exit() {
 }
 
 #[test]
+fn signalling_during_and_after_a_clean_exit_is_harmless() {
+    let dir = tempdir().unwrap();
+    let mut group = start_group(&shell(dir.path(), "exit 0"));
+    wait_for(|| {
+        group.kill(Signal::CONT).unwrap();
+        group.try_wait().is_some()
+    });
+    group.kill(Signal::TERM).unwrap();
+    let exit = group.wait();
+    assert_eq!(exit.error, None);
+    assert_eq!(exit.code, Some(0));
+}
+
+#[test]
 fn missing_program_is_not_a_test_failure() {
     let dir = tempdir().unwrap();
     let mut opts = shell(dir.path(), "");
@@ -66,7 +80,9 @@ fn reaps_survivors_even_before_caller_waits() {
     let dir = tempdir().unwrap();
     let proc = start_group(&shell(dir.path(), "/bin/sleep 30 & echo $! > pid; exit 0"));
     assert_gone(read_pid(dir.path()));
-    assert_eq!(proc.wait().code, Some(0));
+    let exit = proc.wait();
+    assert_eq!(exit.error, None);
+    assert_eq!(exit.code, Some(0));
 }
 
 #[test]
