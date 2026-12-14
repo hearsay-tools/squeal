@@ -193,3 +193,28 @@ fn panic_in_start_or_ended_releases_after_cleanup() {
         assert_eq!(*slots.0.borrow(), [7]);
     }
 }
+
+#[test]
+fn a_completed_group_is_not_signalled_when_the_queue_is_cancelled() {
+    let dir = tempdir().unwrap();
+    let cancel = AtomicBool::new(false);
+    let before = Cell::new(0);
+    let result = run_process_pool(
+        &[0, 1],
+        &ProcessPoolOptions {
+            cancel: Some(&cancel),
+            before_signal: Some(&|_| before.set(before.get() + 1)),
+            ..Default::default()
+        },
+        |_, _| {
+            let mut group = start_group(&shell(dir.path(), "exit 0"));
+            super::group::wait_for(|| group.try_wait().is_some());
+            cancel.store(true, Ordering::Release);
+            group
+        },
+    );
+    assert!(result.cancelled);
+    assert_eq!(result.units.len(), 1);
+    assert!(!result.units[0].signalled);
+    assert_eq!(before.get(), 0);
+}

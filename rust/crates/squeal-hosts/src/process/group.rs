@@ -104,7 +104,7 @@ impl GroupProcessOptions {
         None
     }
 
-    fn spawn(&self) -> io::Result<GroupProcess> {
+    fn spawn(&self, logs: impl FnOnce(&File, &File)) -> io::Result<GroupProcess> {
         if !self.cwd.is_absolute() || !self.stdout.is_absolute() || !self.stderr.is_absolute() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -113,6 +113,7 @@ impl GroupProcessOptions {
         }
         let stdout = append(&self.stdout)?;
         let stderr = append(&self.stderr)?;
+        logs(&stdout, &stderr);
         let program = self.resolve(&self.command)?;
         let mut command = if let Some(mut wrapper) = self.idle_wrapper() {
             wrapper.arg(program);
@@ -159,7 +160,15 @@ impl ProcessExit {
 
 /// Start errors are exits too: the pool delivers them through the same cleanup path.
 pub fn start_group(options: &GroupProcessOptions) -> GroupProcess {
-    options.spawn().unwrap_or_else(|e| GroupProcess {
+    start_with_logs(options, |_, _| {})
+}
+
+/// Pin diagnostic readers to the actual append handles before the child starts.
+pub(super) fn start_with_logs(
+    options: &GroupProcessOptions,
+    logs: impl FnOnce(&File, &File),
+) -> GroupProcess {
+    options.spawn(logs).unwrap_or_else(|e| GroupProcess {
         child: Arc::default(),
         waiter: None,
         exit: Some(ProcessExit::error(format!(

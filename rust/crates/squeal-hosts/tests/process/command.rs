@@ -105,3 +105,27 @@ fn spawn_signal_and_stopped_commands_are_errors_not_failures_or_passes() {
     assert!(matches!(timed_out.outcome, HostOutcome::Error(_)));
     assert_eq!(timed_out.exit.unwrap().code, Some(0));
 }
+
+#[test]
+fn cleanup_cannot_substitute_another_runs_diagnostic() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let env = worktree(root);
+    let host = GenericProcessHost::new(&env);
+    let mut cmd = command(root, "echo original >&2; exit 1");
+    cmd.command = "/bin/sh".into();
+    let result = host.run(
+        &cmd,
+        &ProcessPoolOptions {
+            cleanup: Some(&|unit| {
+                fs::rename(&unit.stderr, root.join("previous")).unwrap();
+                fs::write(&unit.stderr, "next run").unwrap();
+            }),
+            ..Default::default()
+        },
+    );
+    let HostOutcome::Fail(failure) = result.outcome else {
+        panic!()
+    };
+    assert_eq!(failure.described.summary, "original");
+}

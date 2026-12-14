@@ -1,6 +1,6 @@
 //! Configured and manual commands share one argv-based execution path. The
 //! caller owns consent and the log directory. This host writes no result store.
-use super::group::{GroupProcessOptions, ProcessExit, start_group};
+use super::group::{GroupProcessOptions, ProcessExit, start_with_logs};
 use super::pool::{ProcessPoolOptions, run_process_pool};
 use crate::identity::NativeIdentity;
 use rustix::fs::{Mode, OFlags, open};
@@ -92,17 +92,17 @@ impl<'a> GenericProcessHost<'a> {
         command: &ProcessCommand,
         options: &ProcessPoolOptions<'_, ProcessCommand>,
     ) -> CommandReport {
-        let mut offsets = None;
+        let mut logs = Vec::new();
         let mut pool = run_process_pool(std::slice::from_ref(command), options, |cmd, _| {
             let mut group =
                 GroupProcessOptions::new(self.worktree, &cmd.command, &cmd.stdout, &cmd.stderr);
             group.args.clone_from(&cmd.args);
             group.nice = self.nice;
             group.idle_io = self.idle_io;
-            if cmd.stderr.is_absolute() && cmd.stdout.is_absolute() {
-                offsets = Some([Log::snapshot(&cmd.stderr), Log::snapshot(&cmd.stdout)]);
-            }
-            start_group(&group)
+            start_with_logs(&group, |stdout, stderr| {
+                logs.push((cmd.stderr.clone(), diagnostic_reader(&cmd.stderr, stderr)));
+                logs.push((cmd.stdout.clone(), diagnostic_reader(&cmd.stdout, stdout)));
+            })
         });
         let exit = pool.units.pop().map(|unit| unit.exit);
         let outcome = if pool.cancelled {
@@ -110,7 +110,7 @@ impl<'a> GenericProcessHost<'a> {
         } else if pool.expired {
             self.error("command timed out")
         } else if let Some(exit) = &exit {
-            self.outcome(exit, offsets)
+            self.outcome(exit, logs)
         } else {
             self.error("command not started")
         };
@@ -125,7 +125,7 @@ impl<'a> GenericProcessHost<'a> {
         }
     }
 
-    fn outcome(&self, exit: &ProcessExit, logs: Option<[Log; 2]>) -> HostOutcome {
+    fn outcome(&self, exit: &ProcessExit, logs: Vec<(PathBuf, io::Result<File>)>) -> HostOutcome {
         if let Some(error) = &exit.error {
             return self.error(error);
         }
@@ -139,14 +139,14 @@ impl<'a> GenericProcessHost<'a> {
             return HostOutcome::Pass;
         }
         let mut message = format!("command exited with code {code}");
-        for log in logs.into_iter().flatten() {
-            match log.diagnostic() {
+        for (path, reader) in logs {
+            match reader.and_then(diagnostic) {
                 Ok(text) if text.trim().is_empty() => continue,
                 Ok(text) => {
                     message = text;
                     break;
                 }
-                Err(error) => return self.error(&format!("read {}: {error}", log.path.display())),
+                Err(error) => return self.error(&format!("read {}: {error}", path.display())),
             }
         }
         HostOutcome::Fail(self.failure("ProcessError", &message))
@@ -163,35 +163,24 @@ impl<'a> GenericProcessHost<'a> {
     }
 }
 
-struct Log {
-    path: PathBuf,
-    offset: io::Result<u64>,
+// Keep a reader independent of the child's write-only descriptor. A log
+// rotated at cleanup must not contribute the next run's diagnostic.
+fn diagnostic_reader(path: &Path, writer: &File) -> io::Result<File> {
+    use std::os::unix::fs::MetadataExt;
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let mut reader = File::from(open(path, flags, Mode::empty())?);
+    let before = writer.metadata()?;
+    let opened = reader.metadata()?;
+    if (opened.dev(), opened.ino()) != (before.dev(), before.ino()) {
+        return Err(io::Error::other("log replaced before command start"));
+    }
+    reader.seek(SeekFrom::Start(before.len()))?;
+    Ok(reader)
 }
 
-impl Log {
-    fn snapshot(path: &Path) -> Self {
-        let offset = match path.symlink_metadata() {
-            Ok(metadata) => Ok(metadata.len()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0),
-            Err(e) => Err(e),
-        };
-        Self {
-            path: path.into(),
-            offset,
-        }
-    }
-
-    /// Only project a bounded prefix. Full output stays in the append-only logs.
-    fn diagnostic(&self) -> io::Result<String> {
-        let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
-        let mut file = File::from(open(&self.path, flags, Mode::empty())?);
-        let offset = self
-            .offset
-            .as_ref()
-            .map_err(|e| io::Error::other(e.to_string()))?;
-        file.seek(SeekFrom::Start(*offset))?;
-        let mut bytes = vec![];
-        file.take(64 * 1024).read_to_end(&mut bytes)?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
-    }
+/// Only project a bounded prefix. Full output stays in the append-only logs.
+fn diagnostic(reader: File) -> io::Result<String> {
+    let mut bytes = vec![];
+    reader.take(64 * 1024).read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }

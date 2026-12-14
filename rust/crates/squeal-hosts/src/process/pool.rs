@@ -133,6 +133,30 @@ pub fn run_process_pool<U>(
     let mut term_at: Option<Instant> = None;
     let mut stopped = false;
     loop {
+        running.retain_mut(|active| {
+            let Some(mut exit) = active.process.try_wait() else {
+                return true;
+            };
+            if let Some(error) = active.signal_error.take() {
+                exit.error = Some(error);
+            }
+            if let Some(ended) = options.ended {
+                ended(active.started.unit, &exit, stopped);
+            }
+            finished.push((
+                active.index,
+                UnitExit {
+                    exit,
+                    signalled: stopped,
+                },
+            ));
+            false
+        });
+        // A stop can race a completed exit between polls. Only signal groups
+        // still running, and do not expire a pool whose last unit finished.
+        if running.is_empty() && next == units.len() && !finished.is_empty() {
+            break;
+        }
         if !stopped && (deadline.cancelled() || deadline.expired()) {
             stopped = true;
             result.cancelled = deadline.cancelled();
@@ -153,25 +177,6 @@ pub fn run_process_pool<U>(
             }
             term_at = None;
         }
-        running.retain_mut(|active| {
-            let Some(mut exit) = active.process.try_wait() else {
-                return true;
-            };
-            if let Some(error) = active.signal_error.take() {
-                exit.error = Some(error);
-            }
-            if let Some(ended) = options.ended {
-                ended(active.started.unit, &exit, stopped);
-            }
-            finished.push((
-                active.index,
-                UnitExit {
-                    exit,
-                    signalled: stopped,
-                },
-            ));
-            false
-        });
         if !stopped && next < units.len() && running.len() < width {
             let keep_going = || options.should_continue.is_none_or(|check| check());
             if !keep_going() {
