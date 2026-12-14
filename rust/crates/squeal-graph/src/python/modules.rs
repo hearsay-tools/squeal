@@ -60,8 +60,8 @@ impl Modules {
                 continue;
             }
             let parsed = self.parses.entry(id).or_insert_with(|| {
-                fs::read_to_string(paths.abs(id))
-                    .map(|source| parse::parse(&mut self.parser, &source))
+                fs::read(paths.abs(id))
+                    .map(|bytes| parse::parse(&mut self.parser, &String::from_utf8_lossy(&bytes)))
                     .map_err(|e| format!("{}: cannot read: {e}", paths.rel(id)))
             });
             let node = match parsed {

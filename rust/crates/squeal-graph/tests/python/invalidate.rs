@@ -220,3 +220,42 @@ fn reparse_only_changed_file_and_propagate_changed_reasons() {
     assert_eq!(graph.closure("test.py").unwrap().paths, ["test.py"]);
     assert!(graph.incomplete_closures().is_empty());
 }
+
+#[test]
+fn latin1_comment_preserves_transitive_imports_across_reparse() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let path = "unicode_dep.py";
+    write(root, "test.py", "import unicode_dep");
+    write(root, "foo.py", "");
+    write(root, "bar.py", "");
+    std::fs::write(
+        root.join(path),
+        b"# coding: latin-1\n# caf\xe9\nimport foo\n",
+    )
+    .unwrap();
+    let cold = || PytestGraph::new(PytestGraphOptions::new(root, &["test.py"])).unwrap();
+    let mut graph = cold();
+    let check = |graph: &mut PytestGraph, imported: &str, other: &str| {
+        let closure = graph.closure("test.py").unwrap();
+        assert_eq!(closure.paths, [imported, "test.py", path]);
+        assert!(closure.complete && closure.incomplete.is_empty());
+        let plugin = graph.plugin_closure(&["unicode_dep"]);
+        assert_eq!(plugin.paths, [imported, path]);
+        assert!(plugin.complete && plugin.incomplete.is_empty());
+        let affected = graph.affected(&[imported]);
+        assert!(affected.direct.is_empty());
+        assert_eq!(affected.transitive, ["test.py"]);
+        let stale = graph.affected(&[other]);
+        assert!(stale.direct.is_empty() && stale.transitive.is_empty());
+    };
+    check(&mut graph, "foo.py", "bar.py");
+    std::fs::write(
+        root.join(path),
+        b"# coding: latin-1\n# caf\xe9\nimport bar\n",
+    )
+    .unwrap();
+    graph.invalidate(&[InvalidatedPath { path, kind: Change }]);
+    check(&mut graph, "bar.py", "foo.py");
+    check(&mut cold(), "bar.py", "foo.py");
+}
