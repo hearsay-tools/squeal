@@ -50,8 +50,8 @@ fn projection_requires_an_unchanged_turn_debt_seed_and_both_lines() {
         for change in [
             "UPDATE meta SET value='{}' WHERE key LIKE 'registration-owed:%'",
             "UPDATE meta SET value=value||' ' WHERE key LIKE 'dev.hook-seed:%'",
-            r#"UPDATE meta SET value='[["new code",null],null]' WHERE key LIKE 'dev.lifecycle-lines:%'"#,
-            r#"UPDATE meta SET value='[null,["new lint",null]]' WHERE key LIKE 'dev.lifecycle-lines:%'"#,
+            r#"UPDATE meta SET value='[["new code",null,false],null]' WHERE key LIKE 'dev.lifecycle-lines:%'"#,
+            r#"UPDATE meta SET value='[null,["new lint",null,false]]' WHERE key LIKE 'dev.lifecycle-lines:%'"#,
         ] {
             assert!(guard.revalidate(tx, &display)?);
             tx.execute_batch("SAVEPOINT admission")?;
