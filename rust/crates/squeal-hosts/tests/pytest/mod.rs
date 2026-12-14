@@ -4,6 +4,7 @@ mod events;
 mod live;
 mod path_bounds;
 mod real;
+mod slots;
 
 use squeal_worktree::WorktreeEnv;
 use std::{fs, path::Path};

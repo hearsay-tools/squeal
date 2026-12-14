@@ -9,6 +9,7 @@ pub use report::{BatchReport, CheckResult, FileReport, Focused, Outcome, read_ba
 mod bytecode;
 mod command;
 mod finish;
+mod slots;
 use super::{
     batches::{BatchFile, split},
     environment::Environment,
@@ -139,12 +140,14 @@ pub fn run_pytest(
     })
     .collect::<Vec<_>>();
     let keep_going = || scratch.check().is_ok() && opts.pool.should_continue.is_none_or(|f| f());
+    let defaults = slots::ProjectSlots(real(tree.root()), env.project.name.clone());
     let options = ProcessPoolOptions {
+        slots: Some(opts.pool.slots.unwrap_or(&defaults)),
         should_continue: Some(&keep_going),
         ..opts.pool
     };
     let pool = run_process_pool(&batches, &options, |batch, slot| {
-        start_group(&command.group(batch, slot.unwrap_or(batch.index + 1)))
+        start_group(&command.group(batch, slot.expect("pytest pool has slots")))
     });
     if !env.is_current()? {
         return Ok(report.changed());

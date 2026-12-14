@@ -50,7 +50,7 @@ for item in items:
 plugin.pytest_sessionfinish(None,int(failed))
 sys.exit(int(failed))
 "#;
-fn harness(r: &Path) {
+pub(super) fn harness(r: &Path) {
     venv(r);
     write(
         r,
