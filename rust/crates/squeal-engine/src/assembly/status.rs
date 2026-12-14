@@ -54,36 +54,6 @@ impl WorktreeEngine {
         self.hold = until;
         self.scheduler.hold_until(until);
     }
-    pub fn set_idle(&mut self, idle: bool) {
-        if self.idle_since.is_some() != idle {
-            self.planner_wake = None;
-        }
-        self.scheduler.set_idle(idle);
-        if idle {
-            self.idle_since.get_or_insert(self.now);
-        } else {
-            self.idle_since = None;
-        }
-    }
-    pub fn set_unused(&mut self, unused: bool) {
-        if unused {
-            self.unused_since.get_or_insert(self.now);
-        } else {
-            self.unused_since = None;
-        }
-    }
-    pub(super) fn idle_deadline(&self) -> Option<u64> {
-        if self.idle_since.is_none() && self.unused_since.is_none() {
-            return None;
-        }
-        let (idle, unused) = self.config.exits;
-        [(self.idle_since, idle), (self.unused_since, unused)]
-            .into_iter()
-            .filter_map(|(since, minutes)| {
-                Some(since?.saturating_add((minutes * 60_000.).ceil() as u64))
-            })
-            .min()
-    }
     /// A caller measurement, never process state read from inside this registration.
     pub fn set_load_per_cpu(&mut self, load: f64) -> io::Result<()> {
         if !load.is_finite() || load < 0. {
@@ -124,7 +94,7 @@ impl WorktreeEngine {
             && !self.restart
             && matches!(self.state, State::Ready | State::Quiet)
             && !self.held()
-            && self.hosts.iter().all(|h| h.lost().is_none());
+            && self.hosts.iter().all(|h| h.healthy());
         Control {
             revision: self.ledger.number(),
             ready,
@@ -213,7 +183,7 @@ impl<'a> StatusView<'a> {
         self.control
     }
     pub fn hosts(&self) -> impl Iterator<Item = i64> {
-        self.engine.hosts.iter().map(|h| h.started().host.pid)
+        self.engine.hosts.iter().map(|h| h.pid())
     }
     /// Allocates one ordered list of borrowed rows. No file visits until this call.
     pub fn files(&self) -> impl Iterator<Item = FileView<'a>> {
@@ -244,9 +214,9 @@ impl<'a> StatusView<'a> {
         if !self.control.ready || self.control.quiet || e.hosts.len() != e.config.hosts.len() {
             return None;
         }
-        e.hosts.iter().try_fold(0usize, |n, h| {
-            n.checked_add(h.values().omitted_test_files.try_into().ok()?)
-        })
+        e.hosts
+            .iter()
+            .try_fold(0usize, |n, h| n.checked_add(h.omitted().try_into().ok()?))
     }
     pub fn groups(&self) -> &'a [squeal_policy::ResolvedGroup] {
         self.engine.config.facts.groups()

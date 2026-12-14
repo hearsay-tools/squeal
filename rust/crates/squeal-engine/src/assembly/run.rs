@@ -4,8 +4,9 @@ use crate::{
     outcomes::{Completion, Decision, End},
     revision::Disk,
 };
+use host::Run;
 use squeal_scheduler::{Allocation, End as Finish, Kind, Report, Tier};
-use squeal_wire::{Cancel, ClientError, Event, runner::Pending};
+use squeal_wire::{ClientError, runner::Pending};
 
 /// Dispatch facts for the writer (032-64). `batch.run.run_id` is the id sent
 /// to the host. `batch.files` has one `file` per original selection, in order,
@@ -23,8 +24,8 @@ pub(super) struct Flight {
     pub tier: Tier,
     pub logs: logs::RunLogs,
     sequence: u64,
-    part: usize,
-    call: Option<Pending<Value>>,
+    pub(super) part: usize,
+    pub(super) call: Option<Run>,
     cancel: Option<Pending<bool>>,
     stop_at: Option<u64>,
     timed_out: bool,
@@ -38,28 +39,19 @@ impl Flight {
     pub fn active(&self) -> bool {
         self.call.is_some()
     }
-    pub fn stop(
-        &mut self,
-        hosts: &mut [Session],
-        timeout: bool,
-        budget: Duration,
-    ) -> io::Result<()> {
+    pub fn stop(&mut self, hosts: &mut [Host], timeout: bool, budget: Duration) -> io::Result<()> {
         let Some(call) = &self.call else {
             return Ok(());
         };
         if self.stop_at.is_none() {
             self.timed_out = timeout;
-            self.cancel = Some(
-                hosts[self.part]
-                    .cancel(call.id(), Cancel::Stop, None, budget)
-                    .map_err(io::Error::other)?,
-            );
+            self.cancel = call.stop(&mut hosts[self.part], budget)?;
         }
         Ok(())
     }
     pub fn cancel(
         &mut self,
-        hosts: &mut [Session],
+        hosts: &mut [Host],
         now: u64,
         budget: Duration,
         timeout: bool,
@@ -197,41 +189,6 @@ impl WorktreeEngine {
         });
         self.flight.as_mut().unwrap().call = Some(call.map_err(io::Error::other)?);
         Ok(())
-    }
-    /// Return true when the event budget was consumed. Drain before using HostValues.
-    pub(super) fn drain(&mut self, sink: &mut impl FnMut(Event)) -> io::Result<bool> {
-        for (part, h) in self.hosts.iter_mut().enumerate() {
-            for i in 0..64 {
-                let Some(event) = h.try_event() else { break };
-                self.events = self.events.saturating_add(1);
-                match &event {
-                    Event::BeforeForce { run, .. } => {
-                        let id = *run;
-                        sink(event);
-                        h.forced(id).map_err(io::Error::other)?;
-                    }
-                    Event::FileEnded { run, test_file } => {
-                        if let Some(f) = &self.flight
-                            && f.part == part
-                            && f.call.as_ref().is_some_and(|p| p.id() == *run)
-                            && let Some(file) = TestFileRef::from_json(test_file)
-                            && let Some(id) = self.inventory.id(&self.ledger, &file)
-                        {
-                            self.scheduler.file_ended(f.tier.id, id);
-                        }
-                        sink(event);
-                    }
-                    _ => sink(event),
-                }
-                if i == 63 {
-                    return Ok(true);
-                }
-            }
-            if let Some(e) = h.lost() {
-                return Err(io::Error::other(e.clone()));
-            }
-        }
-        Ok(false)
     }
     pub(super) fn poll_run(&mut self) -> io::Result<()> {
         let Some(f) = self.flight.as_mut().filter(|f| f.active()) else {

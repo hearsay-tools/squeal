@@ -18,7 +18,7 @@ impl Scratch {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
             "assembly-{}-{}-{name}",
             std::process::id(),
-            std::thread::current().name().unwrap()
+            std::thread::current().name().unwrap().replace(":", "-")
         ));
         fs::create_dir(&dir).unwrap();
         let t = Self(dir.canonicalize().unwrap());
@@ -160,16 +160,13 @@ fn rejects_unsupported_execution_and_waits_for_exact_revision_ack() {
     assert!(e.ack(token).is_err());
     assert_eq!(e.ledger().epoch(), 1);
     e.shutdown().unwrap();
-    t.write(
-        "squeal.config.json",
-        r#"{"pytest":[{"name":"p","include":["test.py"]}]}"#,
-    );
+    t.write("squeal.config.json", r#"{"lint":{"enabled":true}}"#);
     assert!(
         WorktreeEngine::start(t.reg(), Seed::default(), 0)
             .err()
             .unwrap()
             .to_string()
-            .contains("pytest")
+            .contains("lint")
     );
 }
 
@@ -281,3 +278,6 @@ fn separate_tiers_cannot_learn_one_anothers_graphs() {
     assert!(e.status().files.iter().any(|f| f.key == key && f.current));
     e.shutdown().unwrap();
 }
+
+#[path = "assembly/native.rs"]
+mod native;

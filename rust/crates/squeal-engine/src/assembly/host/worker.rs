@@ -1,0 +1,205 @@
+use super::*;
+use std::{
+    sync::mpsc::{self, Receiver, Sender, TryRecvError},
+    thread::{self, JoinHandle},
+    time::Instant,
+};
+
+pub(super) enum Request {
+    Discover(Sender<io::Result<Discovery>>),
+    Run(Job, Sender<io::Result<Value>>),
+}
+
+pub(super) struct Job {
+    pub files: Vec<TestFileRef>,
+    pub logs: PathBuf,
+    pub timeout: u64,
+    pub workers: usize,
+    pub cancel: Arc<AtomicBool>,
+}
+impl Job {
+    pub fn pool<U>(&self) -> ProcessPoolOptions<'_, U> {
+        ProcessPoolOptions {
+            timeout_ms: Some(self.timeout),
+            concurrency: Some(self.workers),
+            cancel: Some(&self.cancel),
+            kill_grace_ms: 250,
+            ..Default::default()
+        }
+    }
+}
+
+pub(in crate::assembly) struct Reply<T> {
+    rx: Receiver<io::Result<T>>,
+    started: Instant,
+    budget: Duration,
+}
+impl<T> Reply<T> {
+    pub fn try_take(&self) -> Option<Result<T, ClientError>> {
+        Some(match self.rx.try_recv() {
+            Ok(v) => v.map_err(Into::into),
+            Err(TryRecvError::Disconnected) => Err(ClientError::Closed),
+            Err(TryRecvError::Empty) if self.started.elapsed() < self.budget => return None,
+            Err(_) => Err(ClientError::Lost {
+                reason: "native host deadline".into(),
+                timed_out: true,
+                stderr: String::new(),
+            }),
+        })
+    }
+}
+
+pub(in crate::assembly) struct Worker {
+    tx: Option<Sender<Request>>,
+    thread: Option<JoinHandle<io::Result<()>>>,
+    cancel: Arc<AtomicBool>,
+}
+impl Worker {
+    pub(super) fn start(
+        serve: impl FnOnce(Receiver<Request>) -> io::Result<()> + Send + 'static,
+    ) -> io::Result<Self> {
+        let (tx, rx) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("native runner".into())
+            .spawn(move || serve(rx))?;
+        Ok(Self {
+            tx: Some(tx),
+            thread: Some(thread),
+            cancel: Arc::default(),
+        })
+    }
+    fn send<T>(
+        &self,
+        budget: Duration,
+        request: impl FnOnce(Sender<io::Result<T>>) -> Request,
+    ) -> Result<Reply<T>, ClientError> {
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .as_ref()
+            .unwrap()
+            .send(request(tx))
+            .map_err(|_| ClientError::Closed)?;
+        Ok(Reply {
+            rx,
+            started: Instant::now(),
+            budget,
+        })
+    }
+    pub fn discover(&self, budget: Duration) -> Result<Reply<Discovery>, ClientError> {
+        self.send(budget, Request::Discover)
+    }
+    pub(super) fn run(
+        &mut self,
+        files: &[TestFileRef],
+        options: Value,
+        budget: Duration,
+    ) -> Result<Run, ClientError> {
+        self.cancel = Arc::default();
+        let job = Job {
+            files: files.to_vec(),
+            logs: options["logDir"].as_str().unwrap().into(),
+            timeout: options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64,
+            workers: options["workers"].as_i64().unwrap() as usize,
+            cancel: self.cancel.clone(),
+        };
+        Ok(Run::Native(
+            self.send(budget, |tx| Request::Run(job, tx))?,
+            self.cancel.clone(),
+        ))
+    }
+    fn stop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+        self.tx.take();
+    }
+    pub(super) fn finished(&self) -> bool {
+        self.thread.as_ref().unwrap().is_finished()
+    }
+    pub(in crate::assembly) fn join(mut self) -> io::Result<()> {
+        self.stop();
+        self.thread
+            .take()
+            .unwrap()
+            .join()
+            .map_err(|_| io::Error::other("native runner panicked"))?
+    }
+}
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.stop();
+        if let Some(worker) = self.thread.take()
+            && !matches!(worker.join(), Ok(Ok(())))
+        {
+            eprintln!("native runner cleanup failed");
+        }
+    }
+}
+
+impl WorktreeEngine {
+    pub(in crate::assembly) fn retire_hosts(&mut self) {
+        for host in self.hosts.drain(..) {
+            if let Host::Pytest(mut w) | Host::Process(mut w) = host {
+                w.stop();
+                self.retiring.push(w);
+            }
+        }
+    }
+    pub(in crate::assembly) fn reaped(&mut self) -> io::Result<bool> {
+        while self.retiring.last().is_some_and(Worker::finished) {
+            self.retiring.pop().unwrap().join()?;
+        }
+        Ok(self.retiring.is_empty())
+    }
+}
+
+pub(super) fn process(
+    tree: Arc<WorktreeEnv>,
+    project: ProcessProject,
+    nice: u8,
+    rx: Receiver<Request>,
+) -> io::Result<()> {
+    let mut host = GenericProcessHost::new(&tree);
+    host.nice = nice;
+    for request in rx {
+        match request {
+            Request::Discover(tx) => {
+                let producer = Producer {
+                    identity: Identity::native(),
+                    env: tree.clone(),
+                };
+                let runner = RunnerEnvironment {
+                    project: project.project.clone(),
+                    runner_name: "process".into(),
+                    runner_version: "1".into(),
+                    adapter_version: "1".into(),
+                    resolved_config: squeal_json::to_string(&object! {"argv"=>&project.argv}),
+                    files: vec![],
+                };
+                let _ = tx.send(Ok(Discovery::new(
+                    producer,
+                    runner,
+                    vec![project.file.clone()],
+                )));
+            }
+            Request::Run(job, tx) => {
+                let command = ProcessCommand::new(
+                    &project.argv[0],
+                    &project.argv[1..],
+                    job.logs.join("out"),
+                    job.logs.join("err"),
+                );
+                let start = Instant::now();
+                let result = host.run(&command, &job.pool());
+                let mut report = report::Report::default();
+                report.command(
+                    &job.files[0],
+                    result.outcome,
+                    result.expired,
+                    result.cancelled,
+                    start.elapsed(),
+                );
+                let _ = tx.send(Ok(report.finish()));
+            }
+        }
+    }
+    Ok(())
+}

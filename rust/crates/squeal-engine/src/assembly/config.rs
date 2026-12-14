@@ -11,7 +11,7 @@ pub(super) struct Config {
     pub timeout: Option<u64>,
     pub exits: (f64, f64),
     pub effective: Arc<WorktreeEnv>,
-    pub hosts: Vec<(HostRunner, Value)>,
+    pub hosts: Vec<Spec>,
     policy: Value,
 }
 
@@ -43,10 +43,8 @@ impl Config {
             PolicyFacts::of(env.root(), &loaded).map_err(|e| io::Error::other(e.to_string()))?;
         let p = &loaded.policy;
         let get = |key: &str| p.get(key).unwrap();
-        if !get("pytest").as_array().unwrap().is_empty()
-            || get("lint")["enabled"] == Value::Bool(true)
-        {
-            return Err(io::Error::other("pytest and lint are not JS test hosts"));
+        if get("lint")["enabled"] == Value::Bool(true) {
+            return Err(io::Error::other("lint execution not supported"));
         }
         let timeout = get("runner")
             .get("timeoutMs")
@@ -56,27 +54,38 @@ impl Config {
             .map(|n| n as u64);
         let temp = text(env.temp())?;
         let mut hosts = vec![];
-        if facts.listing_runners().contains(&Kind::Vitest) {
+        if facts.listing_runners().contains(&Kind::Vitest)
+            && (reg.processes.is_empty() || squeal_policy::status::vitest_detected(env.root()))
+        {
             let mut options = object! {"childEnv"=>object!{}};
             if let Some(provider) = &reg.coverage_provider {
                 options = object! {"childEnv"=>object!{},"coverage"=>object!{"provider"=>text(provider)?,"tempDir"=>temp}};
             }
-            hosts.push((HostRunner::Vitest, options));
+            hosts.push(Spec::Js(HostRunner::Vitest, options));
         }
         for (kind, key) in [
             (HostRunner::NodeTest, "nodeTest"),
             (HostRunner::Jest, "jest"),
+            (HostRunner::Pytest, "pytest"),
         ] {
             for project in get(key).as_array().unwrap() {
                 if project.get("container").is_some() {
                     return Err(io::Error::other("container execution not supported"));
                 }
+                if kind == HostRunner::Pytest {
+                    hosts.push(Spec::Pytest(project.clone()));
+                    continue;
+                }
                 let cache = env.temp().join(format!("cache-{}", hosts.len()));
                 let options = object! {"childEnv"=>object!{},"process"=>object!{
                     "project"=>project.clone(),"tempDir"=>temp,"cacheDir"=>text(&cache)?,"coverage"=>true
                 }};
-                hosts.push((kind, options));
+                hosts.push(Spec::Js(kind, options));
             }
+        }
+        for command in &reg.processes {
+            command.validate()?;
+            hosts.push(Spec::Process(command.clone()));
         }
         let policy = object! {
             "observe"=>get("observe")["runtimeInputs"].clone(),
@@ -86,12 +95,7 @@ impl Config {
             "coverageChildren"=>get("coverage")["children"].clone(),
             "tierSize"=>get("runner")["tierSize"].clone(),"inputs"=>get("inputs").clone()
         };
-        let needs_node = hosts.iter().any(|(kind, _)| {
-            matches!(
-                kind,
-                HostRunner::Vitest | HostRunner::NodeTest | HostRunner::Jest
-            )
-        });
+        let needs_node = hosts.iter().any(|spec| matches!(spec, Spec::Js(..)));
         let (program, vars) = if needs_node {
             let node = env
                 .node_launch(&env.pinned_node())?
@@ -119,8 +123,14 @@ impl Config {
         })
     }
 
-    pub fn start(&self, reg: &Registration, id: usize) -> io::Result<Session> {
-        let (kind, options) = &self.hosts[id];
+    pub fn start(&self, reg: &Registration, id: usize) -> io::Result<Host> {
+        let Spec::Js(kind, options) = &self.hosts[id] else {
+            return Host::native(
+                reg,
+                self.hosts[id].clone(),
+                squeal_hosts::process::runner_nice(&self.loaded),
+            );
+        };
         let launch = Launch {
             program: self.effective.session_node().unwrap().into(),
             cwd: reg.env.root().into(),
@@ -135,6 +145,7 @@ impl Config {
             self.policy.clone(),
             reg.call_timeout,
         )
+        .map(|s| Host::Js(Box::new(s)))
         .map_err(io::Error::other)
     }
 

@@ -3,6 +3,9 @@ mod config;
 mod drive;
 mod executable;
 mod groups;
+mod host;
+pub use host::ProcessProject;
+use host::{Host, Spec};
 mod learn;
 mod logs;
 mod plan;
@@ -51,6 +54,8 @@ fn slot(n: usize) -> io::Result<u32> {
 pub struct Registration {
     pub env: WorktreeEnv,
     pub cli: PathBuf,
+    /// Explicit, trusted commands only. `requires.commands` is not execution permission.
+    pub processes: Vec<ProcessProject>,
     /// Unique per registration, including after a restart. Prefix for durable run ids.
     pub incarnation: String,
     pub git_timeout: Duration,
@@ -65,6 +70,7 @@ impl Registration {
         Self {
             env,
             cli,
+            processes: vec![],
             incarnation,
             git_timeout: Duration::from_secs(5),
             call_timeout: Duration::from_secs(30),
@@ -119,7 +125,8 @@ pub struct WorktreeEngine {
     reg: Registration,
     worktree: String,
     config: Config,
-    hosts: Vec<Session>,
+    hosts: Vec<Host>,
+    retiring: Vec<host::Worker>,
     project_nodes: Vec<executable::Executable>,
     watch: Watch,
     deferred: Option<squeal_watch::Batch>,
@@ -205,6 +212,7 @@ impl WorktreeEngine {
             worktree,
             config,
             hosts: vec![],
+            retiring: vec![],
             project_nodes: vec![],
             watch,
             deferred: None,

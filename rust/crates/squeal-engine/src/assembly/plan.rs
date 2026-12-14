@@ -191,7 +191,10 @@ impl WorktreeEngine {
         w.part = part;
         w.placement = self.reg.background;
         w.promoted_placement = self.reg.promoted;
-        if self.config.hosts[part as usize].0 == HostRunner::NodeTest {
+        if matches!(
+            &self.config.hosts[part as usize],
+            Spec::Js(HostRunner::NodeTest, _)
+        ) {
             w.slot = Some(1);
         }
         let group = inventory.owner(id);

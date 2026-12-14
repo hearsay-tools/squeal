@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+squeal-hosts = { path = "../squeal-hosts" }
 # Descriptor-relative stat, readlink and no-follow opens under the supplied worktree.
 rustix = { version = "1", features = ["fs"] }
 # Shared blob, install, listing and check key encodings (032 D4).

@@ -1,0 +1,182 @@
+//! The owner loop only polls. Native workers own their admission snapshots and
+//! all process waits, including retirement before a replacement can start.
+mod events;
+mod python;
+mod report;
+mod worker;
+use super::*;
+use crate::keying::{Identity, Producer};
+use squeal_hosts::process::command::{GenericProcessHost, ProcessCommand};
+use squeal_hosts::process::pool::ProcessPoolOptions;
+use squeal_keys::environment::RunnerEnvironment;
+use squeal_wire::{
+    Cancel, ClientError, HostRunner,
+    runner::{Closure, Environment, Pending},
+};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+pub(super) use worker::{Reply, Worker};
+
+/// One caller-authorized argv and the worktree file it checks. No shell,
+/// no implicit file argument. Declare other inputs with policy.inputs.
+#[derive(Clone, PartialEq)]
+pub struct ProcessProject {
+    pub project: String,
+    pub file: String,
+    pub argv: Vec<String>,
+}
+impl ProcessProject {
+    pub(super) fn validate(&self) -> io::Result<()> {
+        crate::paths::validate(self.file.as_bytes())?;
+        if self.project.is_empty()
+            || self.argv.first().is_none_or(String::is_empty)
+            || self.argv.iter().any(|a| a.contains('\0'))
+        {
+            return Err(io::Error::other("invalid process project or argv"));
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, PartialEq)]
+pub(super) enum Spec {
+    Js(HostRunner, Value),
+    Pytest(Value),
+    Process(ProcessProject),
+}
+impl Spec {
+    pub fn required_project(&self) -> Option<&str> {
+        match self {
+            Self::Js(_, v) => v["process"]["project"]["name"].as_str(),
+            Self::Pytest(v) => v["name"].as_str(),
+            Self::Process(p) => Some(&p.project),
+        }
+    }
+}
+pub(super) enum Host {
+    Js(Box<Session>),
+    Pytest(Worker),
+    Process(Worker),
+}
+
+pub(super) struct Discovery {
+    pub producer: Producer,
+    pub environment: Environment,
+    pub closures: Vec<Closure>,
+}
+impl Discovery {
+    fn new(producer: Producer, runner: RunnerEnvironment, files: Vec<String>) -> Self {
+        let closures = files
+            .into_iter()
+            .map(|path| Closure {
+                test_file: TestFileRef::new(&runner.project, &path),
+                paths: vec![path],
+                packages: None,
+                imports: None,
+                globs: None,
+            })
+            .collect();
+        Self {
+            producer,
+            environment: Environment {
+                runner,
+                root: None,
+                observed_loads: true,
+                packages: None,
+                imports: None,
+                roots: None,
+            },
+            closures,
+        }
+    }
+}
+
+impl Host {
+    pub fn native(reg: &Registration, spec: Spec, nice: u8) -> io::Result<Self> {
+        let e = &reg.env;
+        let tree = Arc::new(WorktreeEnv::new(
+            e.root().into(),
+            e.temp().into(),
+            e.home().into(),
+            e.git().into(),
+            None,
+            e.vars().clone(),
+        )?);
+        match spec {
+            Spec::Pytest(v) => Ok(Self::Pytest(Worker::start(move |rx| {
+                python::serve(&tree, &v, nice, rx)
+            })?)),
+            Spec::Process(p) => Ok(Self::Process(Worker::start(move |rx| {
+                worker::process(tree, p, nice, rx)
+            })?)),
+            Spec::Js(..) => unreachable!(),
+        }
+    }
+    pub fn healthy(&self) -> bool {
+        match self {
+            Self::Js(h) => h.lost().is_none(),
+            Self::Pytest(w) | Self::Process(w) => !w.finished(),
+        }
+    }
+    pub fn omitted(&self) -> i64 {
+        match self {
+            Self::Js(h) => h.values().omitted_test_files,
+            _ => 0,
+        }
+    }
+    pub fn pid(&self) -> i64 {
+        match self {
+            Self::Js(h) => h.started().host.pid,
+            _ => std::process::id().into(),
+        }
+    }
+    pub fn close(self, budget: Duration) -> io::Result<()> {
+        match self {
+            Self::Js(h) => h.close(budget).map_err(io::Error::other),
+            Self::Pytest(w) | Self::Process(w) => w.join(),
+        }
+    }
+    pub fn run(
+        &mut self,
+        files: &[TestFileRef],
+        options: Value,
+        budget: Duration,
+    ) -> Result<Run, ClientError> {
+        match self {
+            Self::Js(h) => h.run(files, options, budget).map(Run::Js),
+            Self::Pytest(w) | Self::Process(w) => w.run(files, options, budget),
+        }
+    }
+}
+pub(super) enum Run {
+    Js(Pending<Value>),
+    Native(Reply<Value>, Arc<AtomicBool>),
+}
+impl Run {
+    pub fn id(&self) -> Option<i64> {
+        match self {
+            Self::Js(p) => Some(p.id()),
+            _ => None,
+        }
+    }
+    pub fn try_take(&mut self) -> Option<Result<Value, ClientError>> {
+        match self {
+            Self::Js(p) => p.try_take(),
+            Self::Native(p, _) => p.try_take(),
+        }
+    }
+    pub fn stop(&self, host: &mut Host, budget: Duration) -> io::Result<Option<Pending<bool>>> {
+        match (self, host) {
+            (Self::Js(p), Host::Js(h)) => h
+                .cancel(p.id(), Cancel::Stop, None, budget)
+                .map(Some)
+                .map_err(io::Error::other),
+            (Self::Native(_, cancel), _) => {
+                cancel.store(true, Ordering::Release);
+                Ok(None)
+            }
+            _ => Err(io::Error::other("run no longer belongs to host")),
+        }
+    }
+}

@@ -588,6 +588,7 @@ name = "squeal-engine"
 version = "0.0.0"
 dependencies = [
  "rustix",
+ "squeal-hosts",
  "squeal-json",
  "squeal-keys",
  "squeal-policy",

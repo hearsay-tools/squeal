@@ -21,15 +21,12 @@ pub(super) struct Scan {
 enum Call {
     #[default]
     Begin,
+    Native(host::Reply<host::Discovery>),
     Invalidate(Pending<Invalidation>),
     List(Pending<Vec<TestFileRef>>),
     Environment(Pending<Vec<Environment>>),
     Closure(Pending<Closure>),
 }
-fn required_project(options: &Value) -> Option<&str> {
-    options["process"]["project"]["name"].as_str()
-}
-
 impl Scan {
     /// A valid scan must include exactly the returned environments plus the
     /// required project of each remaining host. One open-ended host (e.g.
@@ -38,7 +35,7 @@ impl Scan {
         let pending = self.part + usize::from(matches!(self.call, Call::Closure(_)));
         let mut projects: HashSet<_> = config.hosts[pending..]
             .iter()
-            .map(|(_, options)| required_project(options))
+            .map(Spec::required_project)
             .collect::<Option<_>>()?;
         projects.extend(self.parts.keys().map(String::as_str));
         (!projects.is_empty()).then_some(projects)
@@ -47,7 +44,7 @@ impl Scan {
     /// A complete list, environment and every closure, including unchanged files.
     pub fn poll(
         &mut self,
-        hosts: &mut [Session],
+        hosts: &mut [Host],
         changes: &[InvalidatedPath],
         config: &Config,
         budget: Duration,
@@ -63,7 +60,36 @@ impl Scan {
                 }
             };
         }
+        let Host::Js(host) = host else {
+            match &mut self.call {
+                Call::Begin => {
+                    let (Host::Pytest(worker) | Host::Process(worker)) = host else {
+                        unreachable!()
+                    };
+                    self.call = Call::Native(worker.discover(budget)?);
+                }
+                Call::Native(call) => {
+                    let reply = take!(call);
+                    let name = &reply.environment.runner.project;
+                    if Some(name.as_str()) != config.hosts[self.part].required_project()
+                        || self.parts.insert(name.clone(), slot(self.part)?).is_some()
+                    {
+                        return Err(ClientError::Invalid(format!(
+                            "wrong or duplicate project {name}"
+                        )));
+                    }
+                    self.producers.push((name.clone(), reply.producer));
+                    self.environments.push(reply.environment);
+                    self.closures.extend(reply.closures);
+                    self.part += 1;
+                    self.call = Call::Begin;
+                }
+                _ => unreachable!(),
+            }
+            return Ok(false);
+        };
         self.call = match &mut self.call {
+            Call::Native(_) => unreachable!(),
             Call::Begin if !changes.is_empty() => {
                 Call::Invalidate(host.invalidate(changes, budget)?)
             }
@@ -80,8 +106,10 @@ impl Scan {
             Call::Environment(p) => {
                 let part = slot(self.part)?;
                 let envs = take!(p);
-                let (kind, options) = &config.hosts[self.part];
-                let expected = required_project(options);
+                let Spec::Js(kind, _) = &config.hosts[self.part] else {
+                    unreachable!()
+                };
+                let expected = config.hosts[self.part].required_project();
                 if envs.is_empty()
                     || envs.iter().any(|e| {
                         e.runner.runner_name != kind.as_str()

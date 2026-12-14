@@ -27,7 +27,7 @@ impl WorktreeEngine {
                 self.loss(message.clone());
                 self.problem = Some(message);
                 self.keying.invalidate();
-                self.hosts.clear();
+                self.retire_hosts();
                 self.scan = Scan::default();
                 if let Some(f) = &mut self.flight {
                     f.lost();
@@ -65,6 +65,9 @@ impl WorktreeEngine {
         }
         if now < self.retry_at {
             return Ok(self.retry_at);
+        }
+        if !self.reaped()? {
+            return Ok(now.saturating_add(5));
         }
         let more = self.drain(event)?;
         self.poll_run()?;
@@ -196,7 +199,7 @@ impl WorktreeEngine {
             self.invalidate_hosts();
         }
         if self.restart {
-            self.hosts.clear();
+            self.retire_hosts();
             self.invalidations.clear();
             self.restart = false;
         }
@@ -208,11 +211,7 @@ impl WorktreeEngine {
         if self.hosts.is_empty() {
             return Err(io::Error::other("no runner host"));
         }
-        if self
-            .hosts
-            .iter()
-            .any(|h| h.values().omitted_test_files != 0)
-        {
+        if self.hosts.iter().any(|h| h.omitted() != 0) {
             return Err(io::Error::other("host omitted test files"));
         }
         let observation = Observation {

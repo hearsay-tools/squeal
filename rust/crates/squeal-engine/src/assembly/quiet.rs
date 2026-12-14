@@ -6,6 +6,36 @@ use squeal_keys::packages::installed_dependencies;
 use squeal_scheduler::{Ask, End, Grant, Step};
 
 impl WorktreeEngine {
+    pub fn set_idle(&mut self, idle: bool) {
+        if self.idle_since.is_some() != idle {
+            self.planner_wake = None;
+        }
+        self.scheduler.set_idle(idle);
+        if idle {
+            self.idle_since.get_or_insert(self.now);
+        } else {
+            self.idle_since = None;
+        }
+    }
+    pub fn set_unused(&mut self, unused: bool) {
+        if unused {
+            self.unused_since.get_or_insert(self.now);
+        } else {
+            self.unused_since = None;
+        }
+    }
+    pub(super) fn idle_deadline(&self) -> Option<u64> {
+        if self.idle_since.is_none() && self.unused_since.is_none() {
+            return None;
+        }
+        let (idle, unused) = self.config.exits;
+        [(self.idle_since, idle), (self.unused_since, unused)]
+            .into_iter()
+            .filter_map(|(since, minutes)| {
+                Some(since?.saturating_add((minutes * 60_000.).ceil() as u64))
+            })
+            .min()
+    }
     /// Close only settled hosts. False means busy or not ready. Idempotent.
     /// Keep stepping on absolute wakes, including while a write is pending.
     pub fn quiet(&mut self) -> io::Result<bool> {

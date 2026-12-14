@@ -1,0 +1,144 @@
+use super::*;
+use squeal_hosts::pytest::{
+    Project,
+    enumerate::list_test_files,
+    environment::{self, read_environment},
+    run::{RunOptions, run_pytest},
+};
+use std::{ffi::OsStr, sync::mpsc::Receiver};
+use worker::Request;
+
+pub(super) fn string(v: &Value) -> io::Result<String> {
+    v.as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| io::Error::other("invalid project string"))
+}
+fn project(v: &Value) -> io::Result<Project> {
+    let list = |key: &str| {
+        v[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(string)
+            .collect::<io::Result<_>>()
+    };
+    let mut project = Project {
+        name: string(&v["name"])?,
+        cwd: v
+            .get("cwd")
+            .map(string)
+            .transpose()?
+            .unwrap_or_default()
+            .into(),
+        python: v.get("python").map(string).transpose()?,
+        args: list("args")?,
+        include: list("include")?,
+        exclude: list("exclude")?,
+        tox_parallel_env: v["slots"]["toxParallelEnv"] == Value::Bool(true),
+        ..Default::default()
+    };
+    for (name, value) in v["env"].as_object().unwrap().iter() {
+        let name = name
+            .as_str()
+            .ok_or_else(|| io::Error::other("invalid pytest env name"))?;
+        project.env.insert(name.into(), string(value)?);
+    }
+    Ok(project)
+}
+// Mirror pytest's activation, not the JS host's pin or a daemon-global PATH.
+fn activated(tree: &WorktreeEnv, p: &Project, venv: &Path) -> io::Result<Arc<WorktreeEnv>> {
+    let mut vars = tree.vars().clone();
+    let foreign = ["VIRTUAL_ENV", "CONDA_PREFIX"]
+        .into_iter()
+        .filter_map(|k| vars.remove(OsStr::new(k)))
+        .map(|p| PathBuf::from(p).join("bin"))
+        .collect::<Vec<_>>();
+    vars.remove(OsStr::new("PYTHONHOME"));
+    if vars
+        .get(OsStr::new("SQUEAL_OWN_COMPILE_CACHE"))
+        .is_some_and(|s| s == "1")
+    {
+        vars.remove(OsStr::new("SQUEAL_OWN_COMPILE_CACHE"));
+        vars.remove(OsStr::new("NODE_COMPILE_CACHE"));
+    }
+    for (k, v) in &p.env {
+        vars.insert(k.into(), v.into());
+    }
+    let path = vars
+        .get(OsStr::new("PATH"))
+        .into_iter()
+        .flat_map(std::env::split_paths)
+        .filter(|p| !p.as_os_str().is_empty() && !foreign.contains(p));
+    let path = std::env::join_paths(std::iter::once(venv.join("bin")).chain(path))
+        .map_err(io::Error::other)?;
+    vars.insert("PATH".into(), path);
+    vars.insert("VIRTUAL_ENV".into(), venv.into());
+    Ok(Arc::new(WorktreeEnv::new(
+        tree.root().into(),
+        tree.temp().into(),
+        tree.home().into(),
+        tree.git().into(),
+        None,
+        vars,
+    )?))
+}
+
+fn discover<'a>(
+    tree: &'a WorktreeEnv,
+    p: &'a Project,
+    selected: &mut Option<environment::Environment<'a>>,
+) -> io::Result<Discovery> {
+    let files = list_test_files(tree, p)?.files;
+    let env = read_environment(tree, p)?;
+    let producer = Producer {
+        identity: Identity::native(),
+        env: activated(tree, p, &env.discovery.env)?,
+    };
+    let runner = env.runner_environment(vec![]);
+    *selected = Some(env);
+    Ok(Discovery::new(producer, runner, files))
+}
+
+pub(super) fn serve(
+    tree: &WorktreeEnv,
+    v: &Value,
+    nice: u8,
+    rx: Receiver<Request>,
+) -> io::Result<()> {
+    let p = project(v)?;
+    let mut selected = None;
+    for request in rx {
+        match request {
+            Request::Discover(tx) => {
+                let _ = tx.send(discover(tree, &p, &mut selected));
+            }
+            Request::Run(job, tx) => {
+                let env = selected.as_ref().unwrap();
+                let paths = job.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+                let mut pool = job.pool();
+                if let Some(max) = v["slots"]["max"].as_i64() {
+                    pool.concurrency = Some(job.workers.min(max as usize));
+                }
+                let options = RunOptions {
+                    pool,
+                    nice,
+                    batch_size: v["batchSize"].as_i64().unwrap_or(5) as usize,
+                    ..Default::default()
+                };
+                let result = run_pytest(env, &paths, &options).map(|r| {
+                    if r.moved {
+                        report::Report::rekey(
+                            &job.files,
+                            r.failure
+                                .unwrap_or_else(|| "pytest environment moved".into()),
+                        )
+                    } else {
+                        report::Report::pytest(r).finish()
+                    }
+                });
+                let _ = tx.send(result);
+            }
+        }
+    }
+    Ok(())
+}
