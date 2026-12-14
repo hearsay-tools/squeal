@@ -81,3 +81,4 @@ fn shell(root: &Path, script: &str) -> GroupProcessOptions {
     options.args = vec!["-c".into(), script.into()];
     options
 }
+mod pool;
