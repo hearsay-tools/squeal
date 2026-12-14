@@ -74,6 +74,9 @@ impl Offline {
 
 #[test]
 fn private_stopped_tool_registers_and_renews_without_inventing_edit_evidence() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let f = Fixture::new();
     stop(&f);
     fs::write(
@@ -95,6 +98,9 @@ fn private_stopped_tool_registers_and_renews_without_inventing_edit_evidence() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn paid_history_resets_holds_but_keeps_idle_and_known_failure_on_loss() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let (f, id) = live();
     let g = open(&f.service, &f.settings);
     let paired = prepare("main", Some(g.clone()));

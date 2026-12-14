@@ -101,6 +101,9 @@ fn commit(s: &Service, job: Job<usize>) {
 
 #[test]
 fn private_rejects_a_retained_beat_change_on_reserved_hold_and_silent_payment() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for silent in [false, true] {
         let mut f = Fixture::new();
         let settings = f.settings.clone();

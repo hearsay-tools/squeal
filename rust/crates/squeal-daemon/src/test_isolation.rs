@@ -6,6 +6,12 @@
 //! the next acquire returned WouldBlock. After exec (child still alive) it
 //! succeeded immediately. A real second guard still blocked. The hosted
 //! interleavings are unknown.
+//!
+//! 032-266: isolate tests that need a fresh lifetime lock on the same clone,
+//! including implicit service drops in offline fixtures, repeated private
+//! dispatch and suspend -> verdict. A paused fork reproduced WouldBlock at
+//! both service -> Private and suspend -> verdict in boundary history. Scratch
+//! initialization alone takes no lock. Keep single-owner and busy probes real.
 
 use std::{
     env, fs,

@@ -39,6 +39,9 @@ fn change_after_projection(ctx: &mut hooks::Live<'_>) -> Reply {
 
 #[test]
 fn peer_and_private_reject_the_changed_projection_and_guard_the_immediate_job() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let f = Fixture::new();
     let s = &f.service;
     let hook = prepare("main", Some(open(s, &f.settings)));

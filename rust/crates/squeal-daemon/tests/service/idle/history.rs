@@ -212,6 +212,9 @@ fn historical_ends_keep_pending_and_untold_but_not_a_handoff() {
 
 #[test]
 fn private_delay_then_lost_rejected_and_accepted_wake_use_distinct_owners() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let mut f = Fixture::new();
     let s = seed(&f, Harness::ClaudeCode, Some(at_k()));
     let hook = s.hook(s.wait());

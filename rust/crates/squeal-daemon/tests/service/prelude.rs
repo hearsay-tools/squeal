@@ -172,6 +172,9 @@ fn checked(ctx: &mut hooks::Call<'_>, hook: &Hook, mutate: bool) -> Result<(), R
 
 #[test]
 fn preflight_wait_and_leave_use_the_same_real_evidence_on_all_three_owners() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for (hook, mutate) in [(slow(), false), (slow(), true), (child(false), true)] {
         let f = registered(&hook);
         let id = f.register();

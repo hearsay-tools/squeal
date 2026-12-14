@@ -5,6 +5,9 @@ use squeal_hooks::{Answer, Reply as HookReply};
 
 #[test]
 fn private_collects_only_the_exact_paired_generation() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let (_tmp, scratch, settings, g) = private::offline();
     let mut owner = Private::<hooks::Continuation>::open(&scratch, &settings.root, end()).unwrap();
     let hook = prepare("main", Some(g.clone()));

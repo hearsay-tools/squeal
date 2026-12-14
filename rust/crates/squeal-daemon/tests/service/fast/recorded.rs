@@ -168,6 +168,9 @@ fn pass_matches_only_recorded_keys_and_pending_work_is_not_a_pass() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn private_blocked_child_clears_the_original_mark_only_after_accepted_news() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     use crate::{
         receipts::Private,
         socket::native::{Prior, Reply as Native},

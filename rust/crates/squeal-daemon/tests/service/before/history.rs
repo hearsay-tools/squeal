@@ -162,6 +162,9 @@ fn private(
 #[test]
 #[ignore = "requires paired Node executables"]
 fn private_output_loss_expiry_and_rejection_preserve_the_exact_peek() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let (f, g) = regression();
     let (_dir, scratch, settings) = release(f);
     let offer = || {
@@ -208,6 +211,9 @@ fn private_output_loss_expiry_and_rejection_preserve_the_exact_peek() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn retired_current_command_is_a_miss_and_resumes_without_spending_or_hearing_news() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     use hooks::drive::{Applied, immediate};
     for private_call in [false, true] {
         let (f, g) = regression();
@@ -266,6 +272,9 @@ fn retired_current_command_is_a_miss_and_resumes_without_spending_or_hearing_new
 
 #[test]
 fn native_shell_misses_resume_without_a_host_or_git() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Antigravity] {
         let mut f = Fixture::new();

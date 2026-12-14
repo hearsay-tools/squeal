@@ -22,6 +22,9 @@ pub(super) fn assert_history(ctx: &mut hooks::Live<'_>) {
 
 #[test]
 fn private_uses_the_same_book_and_original_deadline_for_a_guarded_turn() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let (_tmp, scratch, settings, g) = offline();
     let by = end();
     let mut private = Private::<Continuation>::open(&scratch, &settings.root, by).unwrap();
@@ -69,6 +72,9 @@ fn private_uses_the_same_book_and_original_deadline_for_a_guarded_turn() {
 
 #[test]
 fn private_missing_child_binds_only_its_open_and_drains_before_waiter_cleanup() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     use crate::{
         hook_registration::{self, Inputs},
         lifecycle::Open,
@@ -156,6 +162,9 @@ fn private_missing_child_binds_only_its_open_and_drains_before_waiter_cleanup() 
 
 #[test]
 fn private_refuses_wrong_root_harness_generation_controls_and_oversize() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let (_tmp, scratch, settings, g) = offline();
     let hook = prepare("main", Some(g));
     let denied = |s: &Settings, h: &Hook| {
@@ -188,6 +197,9 @@ fn private_refuses_wrong_root_harness_generation_controls_and_oversize() {
 
 #[test]
 fn same_private_pin_and_report_survive_suspension_for_a_vote() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let (_tmp, scratch, settings, g) = offline();
     let mut private = Private::<Continuation>::open(&scratch, &settings.root, end()).unwrap();
     let hook = prepare("main", Some(g));

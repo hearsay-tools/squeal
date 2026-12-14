@@ -2,6 +2,9 @@ use super::*;
 
 #[test]
 fn a_quiet_wait_does_not_invalidate_an_unrelated_private_wake() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let mut f = Fixture::new();
     let s = seed(&f, Harness::ClaudeCode, Some(at_k()));
     let ready = Poll::new(&s);

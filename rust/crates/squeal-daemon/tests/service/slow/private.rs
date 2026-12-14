@@ -16,6 +16,9 @@ fn call<T>(
 #[test]
 #[ignore = "requires paired Node executables"]
 fn private_terminal_burn_and_hold_are_one_effect() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     for (green, invalid) in [(false, true), (false, false), (true, false)] {
         let mut c = if green {
             recorded("import test from 'node:test';test('green',()=>{});")

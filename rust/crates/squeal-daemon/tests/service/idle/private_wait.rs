@@ -60,6 +60,9 @@ impl Wait {
 
 #[test]
 fn guarded_trim_returns_only_a_checked_pair_delay_and_closes_the_owner() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let mut w = Wait::new("UPDATE test_file_keys SET key='L'");
     let (frame, held) = w.dispatch().unwrap();
     assert!(held.is_none());
@@ -99,6 +102,9 @@ fn guarded_trim_returns_only_a_checked_pair_delay_and_closes_the_owner() {
 
 #[test]
 fn timeout_with_owed_red_touches_seen_without_waking_or_paying() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let mut w = Wait::new(RED);
     let Request::Native {
         hook: Hook {
@@ -138,6 +144,9 @@ fn timeout_with_owed_red_touches_seen_without_waking_or_paying() {
 
 #[test]
 fn suspended_wake_needs_the_exact_vote_and_turn() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let w = Wait::new(RED);
     for accepted in [false, true] {
         let (frame, held) = w.dispatch().unwrap();
