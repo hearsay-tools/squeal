@@ -15,7 +15,7 @@ fn synced_and_derived_closures_match_including_all_candidates() {
         write(&site, "_app.pth", "../../../../src");
         write(&site, "__other.pth", "../../../../packages/other/src");
         write(&site, "pytest/__init__.py", "import not_in_worktree");
-        let mut synced = PytestGraph::new(opts.clone()).unwrap();
+        let synced = PytestGraph::new(opts.clone()).unwrap();
         assert_eq!(synced.search_path().source, SearchSource::Environment);
         assert!(files.len() > 5);
         for file in &files {
@@ -75,7 +75,7 @@ fn all_batch_origins_independent_of_listing_order() {
         write(root, f, "");
     }
     for files in [[a, b], [b, a]] {
-        let mut graph = PytestGraph::new(PytestGraphOptions::new(root, &files)).unwrap();
+        let graph = PytestGraph::new(PytestGraphOptions::new(root, &files)).unwrap();
         for helper in helpers {
             assert_eq!(graph.affected(&[helper]).direct, [a, b]);
         }
@@ -96,7 +96,7 @@ fn stdlib_beats_namespace_but_real_pythonpath_shadow_wins() {
     write(root, "json.py", "import wrong");
     let mut options = PytestGraphOptions::new(root, &["tests/test_x.py"]);
     options.pythonpath.push("src".into());
-    let mut graph = PytestGraph::new(options).unwrap();
+    let graph = PytestGraph::new(options).unwrap();
     let paths = graph.closure("tests/test_x.py").unwrap().paths;
     for p in [
         "tests/typing.py",
@@ -204,7 +204,7 @@ fn plugin_recursion_is_distinct_from_ordinary_imports_and_stops_on_cycles() {
 fn syntax_and_read_failures_retain_file_and_uncertainty() {
     let tmp = tempfile::tempdir().unwrap();
     write(tmp.path(), "bad.py", "import sys\ndef (:\n");
-    let mut graph = PytestGraph::new(PytestGraphOptions::new(
+    let graph = PytestGraph::new(PytestGraphOptions::new(
         tmp.path(),
         &["missing.py", "bad.py"],
     ))

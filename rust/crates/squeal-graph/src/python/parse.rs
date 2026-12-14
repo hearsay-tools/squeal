@@ -1,4 +1,5 @@
 //! Syntactic imports only. Neither modules nor import hooks are executed.
+use squeal_keys::js::is_js_whitespace;
 use tree_sitter::{Node, Parser};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -128,7 +129,7 @@ fn from_import(node: Node<'_>, source: &str, line: usize) -> PythonImport {
             module = source[target.byte_range()].into();
         }
     }
-    module.retain(|c| !c.is_whitespace());
+    module.retain(|c| !is_js_whitespace(c));
     let names = node
         .children_by_field_name("name", &mut node.walk())
         .filter_map(unaliased)
@@ -192,7 +193,7 @@ fn type_checking_body<'a>(node: Node<'a>, source: &str) -> Option<Node<'a>> {
         return None;
     }
     let test = node.child_by_field_name("condition")?;
-    let name = source[test.byte_range()].replace(char::is_whitespace, "");
+    let name = source[test.byte_range()].replace(is_js_whitespace, "");
     if name == "TYPE_CHECKING" || name.strip_suffix(".TYPE_CHECKING").is_some_and(dotted) {
         return node.child_by_field_name("consequence");
     }

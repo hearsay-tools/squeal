@@ -1,14 +1,22 @@
 //! Python static import graph via `tree-sitter-python` (row 032-282).
-mod parse;
-pub use parse::{ImportKind, ParsedPython, PythonImport, parse_python};
+mod closures;
 mod derive;
+mod graph;
 mod layout;
+mod modules;
+mod parse;
+mod paths;
 mod project;
-mod setup;
-pub use derive::{DerivedRoots, Finder, MappedModule, derive_roots};
+mod resolver;
 mod search;
+mod setup;
 mod site;
 mod stdlib;
+
+pub use closures::{AffectedPaths, StaticClosure, TestFileClosure};
+pub use derive::{DerivedRoots, Finder, MappedModule, derive_roots};
+pub use graph::{ChangeKind, InvalidatedPath, PytestGraph};
+pub use parse::{ImportKind, ParsedPython, PythonImport, parse_python};
 pub use search::{ImportMode, Location, SearchPath, SearchSource, basedir, search_path};
 pub use stdlib::stdlib_names;
 
@@ -42,10 +50,3 @@ impl PytestGraphOptions {
         }
     }
 }
-mod closures;
-mod graph;
-mod modules;
-mod paths;
-mod resolver;
-pub use closures::{AffectedPaths, StaticClosure, TestFileClosure};
-pub use graph::{ChangeKind, InvalidatedPath, PytestGraph};

@@ -11,6 +11,7 @@ use std::{
     collections::HashSet,
     io,
     path::{Component, Path, PathBuf},
+    sync::OnceLock,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +33,7 @@ pub struct PytestGraph {
     chains: Vec<(Id, Vec<Id>)>,
     table: Modules,
     search: SearchPath,
-    index: Option<ClosureIndex>,
+    index: OnceLock<ClosureIndex>,
 }
 
 impl PytestGraph {
@@ -58,12 +59,12 @@ impl PytestGraph {
             chains,
             table,
             search,
-            index: None,
+            index: OnceLock::new(),
         })
     }
-    fn current(&mut self) -> &ClosureIndex {
+    fn current(&self) -> &ClosureIndex {
         self.index
-            .get_or_insert_with(|| ClosureIndex::build(&self.table, &self.chains))
+            .get_or_init(|| ClosureIndex::build(&self.table, &self.chains))
     }
     pub fn search_path(&self) -> &SearchPath {
         &self.search
@@ -75,14 +76,12 @@ impl PytestGraph {
             .map(|s| format!("pytest: {s}"))
             .collect()
     }
-    pub fn closure(&mut self, test_file: &str) -> Result<TestFileClosure, String> {
+    pub fn closure(&self, test_file: &str) -> Result<TestFileClosure, String> {
         let id = self.paths.find(test_file);
-        self.current();
-        let raw = id
-            .and_then(|id| self.index.as_ref()?.closures.get(&id))
-            .ok_or_else(|| {
-                format!("pytest graph: {test_file} is not a test file of this project")
-            })?;
+        let index = self.current();
+        let raw = id.and_then(|id| index.closures.get(&id)).ok_or_else(|| {
+            format!("pytest graph: {test_file} is not a test file of this project")
+        })?;
         let StaticClosure {
             paths,
             complete,
@@ -117,21 +116,20 @@ impl PytestGraph {
         closure.members.extend(candidates);
         closure.present(&self.paths)
     }
-    pub fn incomplete_closures(&mut self) -> Vec<(String, Vec<String>)> {
-        self.current();
+    pub fn incomplete_closures(&self) -> Vec<(String, Vec<String>)> {
+        let index = self.current();
         self.chains
             .iter()
             .filter_map(|(id, _)| {
-                let raw = self.index.as_ref()?.closures.get(id)?;
+                let raw = index.closures.get(id)?;
                 (!raw.incomplete.is_empty())
                     .then(|| (self.paths.rel(*id).into(), raw.incomplete.clone()))
             })
             .collect()
     }
     /// Direct wins over transitive even across different changes in a batch.
-    pub fn affected(&mut self, changed: &[&str]) -> AffectedPaths {
-        self.current();
-        let index = self.index.as_ref().unwrap();
+    pub fn affected(&self, changed: &[&str]) -> AffectedPaths {
+        let index = self.current();
         let mut direct = HashSet::new();
         let mut transitive = HashSet::new();
         for &path in changed {
@@ -172,7 +170,7 @@ impl PytestGraph {
     }
     fn rebuild(&mut self, tests: Vec<Id>) {
         (self.chains, self.search) = build(&self.opts, &mut self.paths, &mut self.table, tests);
-        self.index = None;
+        self.index.take();
     }
     pub fn invalidate(&mut self, changes: &[InvalidatedPath<'_>]) {
         let structural = changes.iter().any(|change| {
@@ -205,7 +203,7 @@ impl PytestGraph {
             if structural {
                 self.table.drop_parse(id);
             } else if self.table.reparse(&mut self.paths, &self.search, id) {
-                self.index = None;
+                self.index.take();
             }
         }
         if structural {

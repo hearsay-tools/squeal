@@ -121,3 +121,34 @@ fn malformed_and_unsupported_layouts_produce_actionable_notes() {
         ["pytest: .: setup.py present; its code is not read, resolved with an environment only"]
     );
 }
+
+#[test]
+fn workspace_then_path_dependency_preserve_finder_precedence() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    write(
+        root,
+        "pyproject.toml",
+        r#"
+        [project]
+        name = "top"
+        dependencies = ["member", "second"]
+        [tool.uv.workspace]
+        members = ["members/*"]
+        [tool.uv.sources]
+        second = {path="vendor/second", editable=true}
+    "#,
+    );
+    for (dir, name) in [("members/a", "member"), ("vendor/second", "second")] {
+        let sub = root.join(dir);
+        write(
+            &sub,
+            "pyproject.toml",
+            &format!("project.name='{name}'\nbuild-system.build-backend='setuptools.build_meta'"),
+        );
+        write(&sub, "shared/__init__.py", "");
+    }
+    let roots = derive_roots(root);
+    assert_eq!(roots.mapped[0].path, root.join("members/a/shared"));
+    assert_eq!(roots.mapped[1].path, root.join("vendor/second/shared"));
+}

@@ -187,48 +187,59 @@ pub fn derive_roots(root: &Path) -> DerivedRoots {
     let mut entries = vec![];
     let mut installed = HashSet::new();
     let mut seen = HashSet::new();
-    let mut todo = vec![(root, &top)];
-    while let Some((dir, project)) = todo.pop() {
-        if name(project).is_some() && is_package(project) && installed.insert(dir.to_owned()) {
-            layout::add(root, dir, project, &mut out, &mut entries);
+    if name(&top).is_some() && is_package(&top) {
+        installed.insert(root.to_owned());
+        layout::add(root, root, &top, &mut out, &mut entries);
+    }
+    // Walk dependencies depth-first, including editable path sources at their
+    // position in the walk. The first finder mapping for a name wins.
+    let mut todo: Vec<_> = dependencies(&top)
+        .into_iter()
+        .rev()
+        .map(|dep| (root, &top, dep))
+        .collect();
+    while let Some((dir, project, dep)) = todo.pop() {
+        if !seen.insert(dep.clone()) {
+            continue;
         }
-        let sources = project
+        let source = project
             .get("tool.uv.sources")
             .or_else(|| top.get("tool.uv.sources"))
-            .and_then(Value::table);
-        let mut next = vec![];
-        for dep in dependencies(project) {
-            if !seen.insert(dep.clone()) {
-                continue;
-            }
-            let source = sources.and_then(|table| {
+            .and_then(Value::table)
+            .and_then(|table| {
                 table
                     .iter()
                     .find(|(k, _)| normalize(k) == dep)
                     .map(|(_, v)| v)
             });
-            if let Some((path, member)) = members.get(&dep)
-                && source.is_none_or(|s| s.flag("workspace") == Some(true))
+        if let Some((path, member)) = members.get(&dep)
+            && source.is_none_or(|s| s.flag("workspace") == Some(true))
+        {
+            if is_package(member) && installed.insert(path.clone()) {
+                layout::add(root, path, member, &mut out, &mut entries);
+            }
+            todo.extend(
+                dependencies(member)
+                    .into_iter()
+                    .rev()
+                    .map(|d| (path.as_path(), member, d)),
+            );
+        } else if let Some(s) = source
+            && s.flag("editable") == Some(true)
+            && let Some(rel) = s.string("path")
+        {
+            let path = clean(&dir.join(rel));
+            if !path.starts_with(root) || path == root {
+                out.notes.push(format!(
+                    "editable path source {dep} outside the worktree: {rel}"
+                ));
+            } else if installed.insert(path.clone())
+                && let Some(doc) = read(&path, &mut out.notes)
+                && name(&doc).is_some()
             {
-                next.push((path.as_path(), member));
-            } else if let Some(s) = source
-                && s.flag("editable") == Some(true)
-                && let Some(rel) = s.string("path")
-            {
-                let path = clean(&dir.join(rel));
-                if !path.starts_with(root) || path == root {
-                    out.notes.push(format!(
-                        "editable path source {dep} outside the worktree: {rel}"
-                    ));
-                } else if installed.insert(path.clone())
-                    && let Some(doc) = read(&path, &mut out.notes)
-                    && name(&doc).is_some()
-                {
-                    layout::add(root, &path, &doc, &mut out, &mut entries);
-                }
+                layout::add(root, &path, &doc, &mut out, &mut entries);
             }
         }
-        todo.extend(next.into_iter().rev());
     }
     entries.sort_by(|a, b| compare_utf16(&a.0, &b.0));
     for (_, path) in entries {
