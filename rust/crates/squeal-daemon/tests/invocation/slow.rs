@@ -1,8 +1,10 @@
 //! Controlled private child. Exercise the real Admission, pair and control routes.
 use super::*;
+use rustix::process::{Pid, WaitOptions, waitpid};
 use socket::pair::ENTRY;
 use squeal_hooks::Event;
 use squeal_json::{Value, array};
+use std::os::unix::net::UnixDatagram;
 
 fn fixture(case: &str) -> Fixture {
     let mut f = Fixture::new();
@@ -62,6 +64,17 @@ fn child() {
         .unwrap();
     trace.write_all(b"start").unwrap();
     let case = fs::read_to_string(root.join("case")).unwrap();
+    if case == "stall" {
+        // Signal receipt out of band: the pair must not see even a reply header.
+        UnixDatagram::unbound()
+            .unwrap()
+            .send_to(&std::process::id().to_ne_bytes(), root.join("received"))
+            .unwrap();
+        if stream.read(&mut [0]).unwrap() != 0 {
+            trace.write_all(b":unexpected-frame").unwrap();
+        }
+        return;
+    }
     if case == "lost" {
         return;
     }
@@ -153,6 +166,36 @@ fn lost_first_reply_is_not_silence_or_permission_to_retry() {
         assert!(text.is_empty() && out.verdict.is_none());
         assert_eq!(trace, "start");
     }
+}
+
+#[test]
+fn cancellation_stops_the_first_byte_wait_and_reaps_the_direct_child() {
+    let f = fixture("stall");
+    let received = UnixDatagram::bind(Path::new(&f.at.root).join("received")).unwrap();
+    received.set_read_timeout(Some(f.budget)).unwrap();
+    let flag = f.cancelled.clone();
+    let cancel = std::thread::spawn(move || {
+        let mut bytes = [0; 4];
+        assert_eq!(received.recv(&mut bytes).unwrap(), bytes.len());
+        let pid = Pid::from_raw(i32::from_ne_bytes(bytes)).unwrap();
+        let now = Instant::now();
+        flag.store(true, Ordering::Release);
+        (pid, now)
+    });
+    let (out, text, trace) = invoke(&f);
+    let returned = Instant::now();
+    let (pid, cancelled) = cancel.join().unwrap();
+    // Exclude fixture startup. Neither the ordinary 2 s pair timeout nor the
+    // 5 s invocation deadline should be needed to interrupt this receive.
+    let elapsed = returned.checked_duration_since(cancelled).unwrap();
+    assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+    assert_eq!(out.decision, Decision::Miss);
+    assert!(text.is_empty() && out.verdict.is_none());
+    assert_eq!(trace, "start");
+    assert_eq!(
+        waitpid(Some(pid), WaitOptions::NOHANG).unwrap_err(),
+        rustix::io::Errno::CHILD
+    );
 }
 
 struct Controls {

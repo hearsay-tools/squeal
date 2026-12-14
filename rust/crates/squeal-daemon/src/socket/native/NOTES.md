@@ -8,9 +8,9 @@ Keep the same literal settings, identity, Ready owner and original deadline.
 * A registered, unguarded main Slow, Claude Wait or registered Fast (including
   a marked real child) can begin with `Admit { engine: None, prior: Expected(_) }`
   and `Route::Unbound` (`"unbound"`) Pending. No peer epoch or receipt yet.
-  A forwarded Ready success on 215 uses the same Admit with null engine.
-  Keep `First::Ready { owner, op, reply }`, not a new Prepare. The ordinary
-  private reply still cannot carry Pending.
+  After a checked private Slow redirect and clean child exit, send one
+  [`ResumeSlow`](../NOTES.md#native-admission-032-149) to the named Ready
+  owner. The ordinary private reply still cannot carry Pending.
 * At service integration, handle `Operation::Observe` **before** history
   lookup. Encode `Reply::Hook { route: route.unwrap_or(Route::Unbound), reply }`
   with `.encode(op, hook)` under the owner. None means unfinished work or
