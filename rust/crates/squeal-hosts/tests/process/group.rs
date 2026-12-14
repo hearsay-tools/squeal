@@ -128,3 +128,88 @@ fn nice_lowers_only_the_child() {
     drop(proc);
     assert_gone(leader);
 }
+
+// Exercise the private signal paths without exposing a fake kernel in the host API.
+#[path = "../../src/process/pgrp.rs"]
+mod pgrp;
+
+fn with_zombie(check: impl FnOnce(Pid)) {
+    use rustix::process::WaitIdOptions;
+    use std::os::unix::process::CommandExt;
+    let mut child = std::process::Command::new("/usr/bin/true")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = Pid::from_child(&child);
+    assert_eq!(pgrp::exited(pid, WaitIdOptions::empty()), Ok(true));
+    check(pid);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn caller_permission_denied_needs_positive_membership_evidence() {
+    use pgrp::GroupMembership::*;
+    use rustix::io::Errno;
+    with_zombie(|pid| {
+        for membership in [EmptyOrOnlyLeader, HasOtherMember, Unknown] {
+            let result = pgrp::caller(pid, Err(Errno::PERM), |_| membership);
+            let expected = if membership == EmptyOrOnlyLeader {
+                Ok(())
+            } else {
+                Err(Errno::PERM)
+            };
+            assert_eq!(result, expected, "{membership:?}");
+        }
+    });
+}
+
+#[test]
+fn waiter_permission_denied_needs_positive_membership_evidence() {
+    use pgrp::GroupMembership::*;
+    use rustix::io::Errno;
+    with_zombie(|pid| {
+        for membership in [EmptyOrOnlyLeader, HasOtherMember, Unknown] {
+            let mut errors = vec![];
+            pgrp::cleanup(pid, Ok(true), Err(Errno::PERM), |_| membership, &mut errors);
+            assert_eq!(
+                errors.is_empty(),
+                membership == EmptyOrOnlyLeader,
+                "{membership:?}"
+            );
+            if let Some(error) = errors.first() {
+                assert_eq!(
+                    *error,
+                    format!("killpg {pid} during cleanup: {}", Errno::PERM)
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn membership_retries_full_buffers_and_rejects_incomplete_answers() {
+    use pgrp::GroupMembership::*;
+    with_zombie(|pid| {
+        let expected = if cfg!(target_os = "macos") {
+            EmptyOrOnlyLeader
+        } else {
+            Unknown
+        };
+        assert_eq!(pgrp::membership(pid), expected);
+        assert_eq!(pgrp::members(pid, |_, _| None), Unknown);
+        assert_eq!(pgrp::members(pid, |_, _| Some(1)), Unknown);
+        assert_eq!(pgrp::members(pid, |_, _| Some(0)), EmptyOrOnlyLeader);
+        let mut first = None;
+        let answer = pgrp::members(pid, |leader, pids| {
+            if let Some(size) = first {
+                assert!(pids.len() > size);
+                pids[0] = 1;
+                return Some(size_of::<i32>());
+            }
+            first = Some(pids.len());
+            pids.fill(leader.as_raw_nonzero().get());
+            Some(std::mem::size_of_val(pids))
+        });
+        assert_eq!(answer, HasOtherMember);
+    });
+}

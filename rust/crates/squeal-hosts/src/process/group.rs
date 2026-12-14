@@ -1,10 +1,10 @@
 //! One independently signalled process group, with append-only logs.
+#[path = "pgrp.rs"]
+mod pgrp;
 use rustix::fs::{Access, access};
-use rustix::io::Errno;
 pub use rustix::process::Signal;
 use rustix::process::{
-    Pid, WaitId, WaitIdOptions, getpriority_process, kill_process_group, setpriority_process,
-    waitid,
+    Pid, WaitIdOptions, getpriority_process, kill_process_group, setpriority_process,
 };
 use squeal_worktree::WorktreeEnv;
 use std::collections::BTreeMap;
@@ -203,17 +203,16 @@ impl GroupProcess {
         group.waiter = Some(thread::Builder::new().spawn(move || {
             // Keep the leader waitable until the last group signal. Its pid cannot
             // be recycled between observing exit and killing the survivors.
-            let observed = exited(pid, WaitIdOptions::empty());
+            let observed = pgrp::exited(pid, WaitIdOptions::empty());
             let mut child = shared.lock().unwrap().take().unwrap();
             let mut errors = Vec::new();
-            match observed {
-                Ok(true) => {}
-                Ok(false) => errors.push(format!("waitid {pid}: no exit status")),
-                Err(e) => errors.push(format!("waitid {pid}: {e}")),
-            }
-            if let Err(e) = signal(pid, Signal::KILL, || observed == Ok(true)) {
-                errors.push(format!("killpg {pid} during cleanup: {e}"));
-            }
+            pgrp::cleanup(
+                pid,
+                observed,
+                kill_process_group(pid, Signal::KILL),
+                pgrp::membership,
+                &mut errors,
+            );
             let mut exit = ProcessExit::default();
             match child.wait() {
                 Ok(status) => {
@@ -231,7 +230,7 @@ impl GroupProcess {
     pub fn kill(&self, sig: Signal) -> io::Result<()> {
         if let Some(child) = self.child.lock().unwrap().as_ref() {
             let pid = Pid::from_child(child);
-            signal(pid, sig, || exited(pid, WaitIdOptions::NOHANG) == Ok(true))?;
+            pgrp::caller(pid, kill_process_group(pid, sig), pgrp::membership)?;
         }
         Ok(())
     }
@@ -256,28 +255,6 @@ impl GroupProcess {
                     .unwrap_or_else(|_| ProcessExit::error("group waiter panicked")),
             );
         }
-    }
-}
-
-fn exited(pid: Pid, options: WaitIdOptions) -> Result<bool, Errno> {
-    rustix::io::retry_on_intr(|| {
-        waitid(
-            WaitId::Pid(pid),
-            WaitIdOptions::EXITED | WaitIdOptions::NOWAIT | options,
-        )
-    })
-    .map(|status| status.is_some())
-}
-
-fn signal(pid: Pid, sig: Signal, _observed_exit: impl FnOnce() -> bool) -> Result<(), Errno> {
-    match kill_process_group(pid, sig) {
-        Err(Errno::SRCH) => Ok(()),
-        // XNU returns EPERM for a group containing just the zombie leader.
-        // A caller racing the waiter still holds the child lock: confirm exit
-        // without reaping or blocking, never excuse EPERM for a live leader.
-        #[cfg(target_os = "macos")]
-        Err(Errno::PERM) if _observed_exit() => Ok(()),
-        other => other,
     }
 }
 
