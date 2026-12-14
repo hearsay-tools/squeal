@@ -44,15 +44,22 @@ impl Live<'_> {
 
 pub(in crate::service) fn committed(ctx: &mut Live<'_>, result: Settled) -> Result<()> {
     ctx.advance(result.pin)?;
-    // A definite side failure cannot undo the accepted main decision. A
-    // superseded side mark is an intentional no-op, not a failed ticket.
     if result.end_child {
         match result.leave {
             Some(stamp) => ctx.end_marked_child(stamp)?,
             None => ctx.end_child()?, // Explicit unmarked legacy bundle only.
         }
     }
-    for ack in [result.code, result.lint].into_iter().flatten() {
+    check_sides(result.code, result.lint)
+}
+
+// Neither route may replay the committed main decision. A superseded
+// side mark is a successful no-op, not a failed ticket.
+pub(in crate::service) fn check_sides(
+    code: Option<std::result::Result<bool, Error>>,
+    lint: Option<std::result::Result<bool, Error>>,
+) -> Result<()> {
+    for ack in [code, lint].into_iter().flatten() {
         ack?;
     }
     Ok(())
@@ -245,4 +252,13 @@ fn settlement_refusals_preserve_moved_and_too_large() {
     }
     assert_eq!(propagate(Error::Moved), Err(Refusal::Conflict));
     assert_eq!(propagate(Error::TooLarge), Err(Refusal::TooLarge));
+}
+
+#[test]
+fn committed_sides_distinguish_rollback_from_superseded_marks() {
+    assert_eq!(check_sides(Some(Ok(false)), None), Ok(()));
+    assert_eq!(
+        check_sides(Some(Err(Error::RolledBack)), Some(Ok(false))),
+        Err(Refusal::Failed)
+    );
 }

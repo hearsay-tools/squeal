@@ -13,8 +13,9 @@ use crate::{
     consumers,
     hook_presence::Decision,
     launch::with_private_entry,
-    receipts::{Private, Suspended},
+    receipts::{Private, PrivateError, Suspended},
     scratch::Scratch,
+    settlement::Settled,
     socket::{
         Refusal, Request, Settings,
         native::{self, Operation, Prior, Route},
@@ -251,34 +252,27 @@ impl Offer {
             return Err(Refusal::Conflict);
         }
         let at = now()?;
-        let settled = self
-            .book
-            .verdict(
-                report,
-                *accepted,
-                at,
-                by,
-                |owner, book, (advanced, stamp), end| {
-                    // No other producers under the resumed lifetime. Revoke the
-                    // *advanced* receipt, not the one suspended before output.
-                    book.revoke(advanced).map_err(|_| Refusal::Conflict)?;
-                    book.drain().map_err(|_| Refusal::Unavailable)?;
-                    owner.end_marked_child(
-                        &settings.root,
-                        (&self.consumer, &stamp),
-                        hook.harness,
-                        at,
-                        &mut waiter_lock::Offline(scratch),
-                        end,
-                    )
-                },
-            )
-            .map_err(|_| Refusal::Unavailable)?;
-        if let Some(result) = settled {
-            for side in [result.code, result.lint].into_iter().flatten() {
-                side.map_err(|_| Refusal::Unavailable)?;
-            }
-        }
+        let settled = self.book.verdict(
+            report,
+            *accepted,
+            at,
+            by,
+            |owner, book, (advanced, stamp), end| {
+                // No other producers under the resumed lifetime. Revoke the
+                // *advanced* receipt, not the one suspended before output.
+                book.revoke(advanced).map_err(|_| Refusal::Conflict)?;
+                book.drain().map_err(|_| Refusal::Unavailable)?;
+                owner.end_marked_child(
+                    &settings.root,
+                    (&self.consumer, &stamp),
+                    hook.harness,
+                    at,
+                    &mut waiter_lock::Offline(scratch),
+                    end,
+                )
+            },
+        );
+        verdict_status(settled)?;
         Ok(native::Reply::Hook {
             route: Route::Private,
             reply: Reply::Verdict {
@@ -287,4 +281,57 @@ impl Offer {
             },
         })
     }
+}
+
+fn verdict_status(result: std::result::Result<Option<Settled>, PrivateError>) -> Result<()> {
+    match result {
+        Ok(Some(settled)) => super::hooks::drive::check_sides(settled.code, settled.lint),
+        Ok(None) => Ok(()),
+        Err(PrivateError::Settlement(error)) => Err(error.into()),
+        // Departure and transport failures still invalidate the private exchange.
+        Err(_) => Err(Refusal::Unavailable),
+    }
+}
+
+#[test]
+fn private_verdict_distinguishes_rollback_from_superseded_side() {
+    use crate::settlement::Error;
+    use squeal_hooks::{Generation, Harness};
+    let tmp = super::faults::repo::repo();
+    let root = tmp.path().join("repo").canonicalize().unwrap();
+    let scratch = Scratch::initialize(&root).unwrap();
+    let guard = crate::launch::ServerGuard::acquire(&scratch).unwrap();
+    let writers = crate::writer::Writers::open(&scratch).unwrap();
+    let book = crate::receipts::Authority::<(), ()>::new(
+        crate::receipts::Route {
+            server: guard.incarnation().into(),
+            root: root.to_str().unwrap().into(),
+            registration: "r".into(),
+        },
+        &writers,
+    );
+    let pin = book
+        .enroll(Hook {
+            harness: Harness::ClaudeCode,
+            session: "s".into(),
+            agent: "main".into(),
+            action: Generation("g".into()),
+        })
+        .unwrap();
+    let status = |side| {
+        verdict_status(Ok(Some(Settled {
+            pin: pin.clone(),
+            end_child: false,
+            leave: None,
+            code: None,
+            lint: Some(side),
+        })))
+    };
+    assert_eq!(status(Ok(false)), Ok(()));
+    assert_eq!(status(Err(Error::RolledBack)), Err(Refusal::Failed));
+    assert_eq!(
+        verdict_status(Err(PrivateError::Settlement(Error::TooLarge))),
+        Err(Refusal::TooLarge)
+    );
+    writers.close().unwrap();
 }
