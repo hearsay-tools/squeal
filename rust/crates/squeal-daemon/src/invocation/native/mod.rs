@@ -9,10 +9,10 @@ use crate::{
     socket::{
         self, Pong, Refusal, Request, Settings,
         native::{self, Operation, Prior, Reply, Route, Stamp},
-        pair::{Pair, slow},
+        pair::Pair,
     },
 };
-use squeal_hooks::{Action, Event, Hook, Reply as H};
+use squeal_hooks::{Hook, Reply as H};
 use std::{
     fs::File,
     io::{self, Read},
@@ -100,8 +100,8 @@ impl Client {
     /// Preflight, Leave or RecordWait. A stamp compares a committed observation;
     /// neither it nor eligibility is authority to launch or mutate.
     pub fn prelude(
-        self,
-        op: Operation,
+        mut self,
+        mut op: Operation,
         hook: Hook,
         cancelled: &AtomicBool,
     ) -> Result<(bool, Option<Stamp>)> {
@@ -114,7 +114,8 @@ impl Client {
         ) {
             return Err(Error::Invalid);
         }
-        let (Reply::Prelude { eligible, stamp }, None) = self.start(&op, &hook, cancelled)? else {
+        let (Reply::Prelude { eligible, stamp }, None) = self.start(&mut op, &hook, cancelled)?
+        else {
             return Err(Error::Invalid);
         };
         active(cancelled, self.deadline)?;
@@ -123,7 +124,6 @@ impl Client {
 
     /// Supply the normalized Prepare (or paired PrepareKept) once. A missing
     /// engine targets a history book on Ready, an inherited pair on Absent.
-    /// Only unguarded Slow on confirmed absence uses the long observer.
     pub fn admit(
         mut self,
         engine: Option<String>,
@@ -132,13 +132,7 @@ impl Client {
         cancelled: &AtomicBool,
     ) -> Result<Exchange> {
         let mut op = Operation::Admit { engine, prior };
-        let (first, private) = if matches!(self.target, Target::Absent)
-            && matches!(&hook.action, Action::Prepare(p) if matches!(p.event, Event::StopSlow { guarded: false }))
-        {
-            self.observe(&mut op, &hook, cancelled)?
-        } else {
-            self.start(&op, &hook, cancelled)?
-        };
+        let (first, private) = self.start(&mut op, &hook, cancelled)?;
         let Reply::Hook { route, reply } = first else {
             return Err(Error::Invalid);
         };
@@ -153,46 +147,6 @@ impl Client {
         .received(cancelled)
     }
 
-    fn observe(
-        &mut self,
-        op: &mut Operation,
-        hook: &Hook,
-        cancelled: &AtomicBool,
-    ) -> Result<(Reply, Option<Private>)> {
-        self.check(hook, cancelled)?;
-        let nonce = nonce()?;
-        let first = slow::start(
-            &self.dev,
-            &self.scratch,
-            &self.anchor,
-            &nonce,
-            &self.request(op, hook),
-            self.deadline,
-            cancelled,
-        )?
-        .map_err(Error::Refused)?;
-        match first {
-            slow::First::Private { reply, held } => Ok((
-                Reply::Hook {
-                    route: Route::Private,
-                    reply,
-                },
-                held.map(|(pair, end)| Private { pair, nonce, end }),
-            )),
-            slow::First::Ready {
-                owner,
-                op: admitted,
-                reply,
-            } => {
-                // The observer already admitted this exact call. Bind both
-                // control routing and subsequent reply checks before received.
-                self.target = Target::Ready(owner);
-                *op = admitted;
-                Ok((reply, None))
-            }
-        }
-    }
-
     fn check(&self, hook: &Hook, cancelled: &AtomicBool) -> Result<Instant> {
         let end = self.deadline.min(Instant::now() + STEP);
         active(cancelled, end)?;
@@ -205,8 +159,8 @@ impl Client {
     }
 
     fn start(
-        &self,
-        op: &Operation,
+        &mut self,
+        op: &mut Operation,
         hook: &Hook,
         cancelled: &AtomicBool,
     ) -> Result<(Reply, Option<Private>)> {
@@ -216,7 +170,12 @@ impl Client {
         }
     }
 
-    fn first(&self, op: &Operation, hook: &Hook, cancelled: &AtomicBool) -> Result<idle::First> {
+    fn first(
+        &mut self,
+        op: &mut Operation,
+        hook: &Hook,
+        cancelled: &AtomicBool,
+    ) -> Result<idle::First> {
         let end = self.check(hook, cancelled)?;
         match &self.target {
             Target::Ready(owner) => {
@@ -230,8 +189,43 @@ impl Client {
                 let request = self.request(op, hook);
                 let packet = native::encode_request(&self.scratch, &nonce, &request, end)?;
                 active(cancelled, end)?;
-                let (pair, body) =
-                    Pair::start(&self.dev, &self.scratch, &self.anchor, &nonce, &packet, end)?;
+                let waiting = op.private_slow(hook);
+                let (pair, body) = Pair::exchange(
+                    &self.dev,
+                    &self.scratch,
+                    &self.anchor,
+                    &nonce,
+                    &packet,
+                    if waiting { self.deadline } else { end },
+                    waiting.then_some(cancelled),
+                )?;
+                let end = pair.deadline();
+                if waiting
+                    && let Operation::Admit {
+                        prior: Prior::Expected(expected),
+                        ..
+                    } = op
+                    && let Some((incarnation, resume)) =
+                        native::SlowResume::decode(&nonce, expected, &body)?
+                {
+                    // Only a clean, explicit redirect after RecordWait can
+                    // resume. Never rediscover or retry on transport loss.
+                    pair.finish()?;
+                    let end = self.check(hook, cancelled)?;
+                    let owner = Pong {
+                        version: crate::VERSION.into(),
+                        clone_id: self.scratch.clone_id().into(),
+                        incarnation,
+                        lifecycle: socket::Lifecycle::Ready,
+                    };
+                    *op = Operation::ResumeSlow {
+                        expected: expected.clone(),
+                        resume,
+                    };
+                    let reply = self.live(&owner, op, hook, end)?;
+                    self.target = Target::Ready(owner);
+                    return Ok(Break((reply, None)));
+                }
                 if let Some(delay) = native::idle::decode(&nonce, &request, &body)? {
                     pair.finish()?;
                     timely(end)?;

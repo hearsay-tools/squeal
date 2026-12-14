@@ -4,14 +4,11 @@ mod first;
 mod output;
 use super::*;
 use crate::{
-    observer_data::{clock::read_clock, progress::Authenticated},
-    observer_proof::Window,
-    observer_time::{Entry, Local},
     service::unbound,
     settlement,
-    socket::native::{Prior, Route as Target, Stamp},
+    socket::native::{Prior, Route as Target, SlowResume, Stamp},
 };
-use drive::{SlowObserver, SlowStep};
+use drive::{Clock, SlowStep, SlowWait};
 use output::Candidate;
 pub(in crate::service) use output::{Outcome, Output};
 use squeal_hooks::{Event, Reply as Answer};
@@ -21,7 +18,7 @@ use std::{
 };
 
 pub(in crate::service) enum Progress {
-    Slow(Box<SlowObserver>),
+    Slow(Box<SlowWait>),
     Fast(peer_fast::Resume),
     First(first::First),
     Idle(peer_idle::IdleResume),
@@ -47,7 +44,7 @@ impl unbound::Progress for Progress {
                 Ok(unbound::Retained {
                     slow: Some(machine),
                     other_bytes: other_bytes
-                        .checked_add(size_of::<Box<SlowObserver>>())
+                        .checked_add(size_of::<Box<SlowWait>>())
                         .ok_or(Refusal::TooLarge)?,
                 })
             }
@@ -56,24 +53,21 @@ impl unbound::Progress for Progress {
 }
 
 type Slot = unbound::Checkout<Progress>;
-mod restore;
-pub(in crate::service) use restore::Reservation;
 
 enum Input<'a> {
-    Start(&'a Stamp, &'a Local),
-    Restore(&'a transfer::Retained, Authenticated),
-    Continue(SlowObserver),
+    Start(&'a Stamp, Clock),
+    Ready(&'a Stamp, Clock, &'a SlowResume),
+    Continue(Box<SlowWait>),
 }
 
 impl Input<'_> {
-    fn admit(self, ctx: &mut Call<'_>, hook: &Hook) -> Result<SlowObserver> {
+    fn admit(self, ctx: &mut Call<'_>, hook: &Hook) -> Result<SlowWait> {
         match self {
-            Self::Start(stamp, local) => record(ctx, hook, stamp, local),
-            Self::Restore(retained, auth) => {
-                retained.check(ctx)?;
-                ctx.restore_slow(hook, &retained.original, auth)
+            Self::Start(stamp, clock) => {
+                record(ctx, hook, stamp, clock, || true).map(|(state, _)| state)
             }
-            Self::Continue(state) => Ok(state),
+            Self::Ready(stamp, clock, resume) => ctx.recorded_slow(hook, stamp, clock, resume),
+            Self::Continue(state) => Ok(*state),
         }
     }
 }
@@ -98,7 +92,7 @@ impl Service {
     }
 
     /// Only Admit(None, Expected) on the first Ready. Never after a prelude
-    /// RecordWait, private issue, or any previous admission of this event.
+    /// RecordWait or any previous admission of this event.
     pub(in crate::service) fn peer_slow(
         &self,
         settings: &Settings,
@@ -116,11 +110,33 @@ impl Service {
         {
             return Err(Refusal::Invalid);
         }
-        let local = Entry::capture()
-            .and_then(|e| e.start(p.started_ms))
-            .map_err(unavailable)?;
-        let slot = self.observations.reserve(settings, hook, local.deadline)?;
-        self.slow_observation(settings, slot, Input::Start(expected, &local), end, encode)
+        let clock = Clock::slow(hook)?;
+        let slot = self
+            .observations
+            .reserve(settings, hook, clock.slow_deadline())?;
+        self.slow_observation(settings, slot, Input::Start(expected, clock), end, encode)
+    }
+
+    pub(super) fn ready_slow(
+        &self,
+        settings: &Settings,
+        hook: &Hook,
+        expected: &Stamp,
+        resume: &SlowResume,
+        end: Instant,
+        encode: impl FnOnce(Option<Target>, Answer) -> Reply,
+    ) -> Reply {
+        let clock = Clock::slow(hook)?;
+        let slot = self
+            .observations
+            .reserve(settings, hook, clock.slow_deadline())?;
+        self.slow_observation(
+            settings,
+            slot,
+            Input::Ready(expected, clock, resume),
+            end,
+            encode,
+        )
     }
 
     /// Observe never reaches the history control path. Cancel can still win
@@ -153,7 +169,7 @@ impl Service {
                 encode,
             ),
             Progress::Slow(state) => {
-                self.slow_observation(settings, slot, Input::Continue(*state), end, encode)
+                self.slow_observation(settings, slot, Input::Continue(state), end, encode)
             }
         }
     }
@@ -207,7 +223,7 @@ impl Service {
         let mut output = Candidate::new(slot, encode);
         loop {
             // Admit(None) must still find a peer. Only after confirmed record
-            // (or authenticated transfer) can this event bind the first engine.
+            // can this event bind the first engine.
             if !matches!(input, Input::Start(..))
                 && let Some(id) = self.observation_engine(settings, end)?
             {
@@ -236,7 +252,7 @@ impl Service {
                 |history| {
                     let ctx = history.call()?;
                     let state = input.admit(ctx, &hook)?;
-                    let outcome = match ctx.history_slow(&hook, state, || output.win(), None)? {
+                    let outcome = match ctx.history_slow(&hook, state, || output.win(), || true)? {
                         SlowStep::Done(reply) => {
                             Break(output.answer(Target::History(history.epoch().into()), reply)?)
                         }
@@ -264,30 +280,33 @@ impl Service {
                 Err(e) if e.kind() == io::ErrorKind::TimedOut => None,
                 Err(e) => return Err(unavailable(e)),
             };
-            input = Input::Continue(tree.complete(head)?);
+            input = Input::Continue(Box::new(tree.complete(head)?));
         }
     }
 }
 
-fn record(
+pub(in crate::service) fn record(
     ctx: &mut Call<'_>,
     hook: &Hook,
     expected: &Stamp,
-    local: &Local,
-) -> Result<SlowObserver> {
+    clock: Clock,
+    active: impl Fn() -> bool + Send + 'static,
+) -> Result<(SlowWait, consumers::TurnStamp)> {
     ctx.owner.exclusive(ctx.deadline, || {
         ctx.recheck()?;
         let (consumer, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
         let turn = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| consumer.turn_stamp(tx))
             .map_err(unavailable)?;
-        if turn.stamp(None) != *expected {
+        if pin.identity().harness != hook.harness || turn.stamp(None) != *expected {
             return Err(Refusal::Conflict);
         }
-        let seed = ctx.slow_seed(hook, local)?;
+        let seed = ctx.slow_seed(hook, clock)?;
         let guard = ctx.main_guard()?;
         let (next, stamp) = ctx
             .book
-            .record_wait_stamped(pin, &turn, ctx.deadline, move |tx| guard.revalidate(tx))
+            .record_wait_stamped(pin, &turn, ctx.deadline, move |tx| {
+                Ok(guard.revalidate(tx)? && active())
+            })
             .map_err(|e| match e {
                 settlement::Error::Busy => Refusal::Busy,
                 settlement::Error::Stale => Refusal::Conflict,
@@ -295,6 +314,6 @@ fn record(
                 _ => Refusal::Unavailable,
             })?;
         ctx.advance(next)?;
-        Ok(seed.recorded(stamp))
+        Ok((seed.recorded(stamp), turn))
     })
 }

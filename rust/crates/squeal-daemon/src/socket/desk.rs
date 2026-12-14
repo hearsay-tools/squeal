@@ -181,7 +181,12 @@ impl Desk {
     }
     fn run(&self, mut peer: Peer) -> io::Result<()> {
         let tag = peer.data[4];
-        let (request, end) = message::receive(&peer.data, &self.scratch, &self.token, peer.end)?;
+        let (request, end) = super::Request::decode(
+            tag,
+            &transport::parse(&peer.data[5..])?,
+            self.scratch.clone_id(),
+            &self.token,
+        )?;
         drop(peer.data);
         let expected = message::Expected::for_request(&request);
         if let Some(root) = request.hook_root() {

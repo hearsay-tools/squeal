@@ -1,143 +1,68 @@
 use super::*;
-use crate::observer_proof::{Challenges, Frozen, Window};
-use squeal_keys::digest::sha256;
+use crate::socket::native::{Operation, Route};
 
 #[test]
-#[ignore = "requires paired Node executables"]
-fn outage_spends_name_and_arrival_keeps_the_same_budget() {
-    for peer in [false, true] {
-        arrival(peer);
-    }
-}
-
-fn arrival(peer: bool) {
-    let mut c = live(Harness::ClaudeCode, 1500, RED);
-    c.f.service
-        .unregister(&c.f.settings.root, &c.id, end())
-        .unwrap();
-    let mut hook = c.hook();
-    let Action::Prepare(p) = &mut hook.action else {
-        unreachable!()
-    };
-    p.generation = None;
-    let clock = observer_time::Entry::capture()
-        .unwrap()
-        .start(p.started_ms)
-        .unwrap();
-    let old_turn = history(&c, &hook, |ctx| {
-        assert_eq!(immediate(ctx, Write::Prompt, |_| Ok(true))?, Applied::Done);
-        assert_eq!(
-            immediate(
-                ctx,
-                Write::End {
-                    idle: Idle {
-                        handoff_ms: Some(hooks::now()? as u64),
-                        ..Idle::default()
-                    },
-                    at_revision: None,
-                },
-                |_| Ok(true)
-            )?,
-            Applied::Done
-        );
-        Ok(ctx.pins.as_ref().unwrap().1.turn())
-    })
-    .unwrap();
-    let observer = record_at(&c, &hook, &clock);
-    Step::before_slow_check(|s| {
-        let facts = s.facts.as_ref().unwrap();
-        assert!(!facts.view(None).endpoint && !facts.fresh && facts.recorded.is_some());
-        assert_eq!(facts.required().open_tests, &["suite"]);
-        assert_eq!(facts.view(None).daemon, squeal_hooks::stop::Daemon::Down);
-    });
-    let SlowStep::Delay(observer, delay) = past_git(&c, &hook, observer) else {
-        panic!("expected a local delay")
-    };
-    assert!(delay <= Duration::from_millis(250));
-    let (machine, bytes) = observer.retention();
-    assert!(bytes >= 33);
-    let progress = machine.clone().into_progress().unwrap();
-    let squeal_hooks::stop::SlowPhase::Groups {
-        since_ms,
-        down_since_ms,
-        ref asked,
-        ..
-    } = progress.phase
-    else {
-        panic!("lost groups")
-    };
-    assert_eq!(asked, &["suite"]);
-    assert_eq!(down_since_ms, Some(since_ms));
-    let by = clock.anchor + Duration::from_millis(since_ms - clock.evidence.epoch_ms + 1500);
-    let original = history(&c, &hook, |ctx| {
-        let (consumer, _) = ctx.pins.as_ref().unwrap();
-        let turn =
-            writer::snapshot(ctx.scratch, StoreKind::Main, |tx| consumer.turn_stamp(tx)).unwrap();
-        crate::observer_data::Original::new(
-            ctx.scratch.clone_id(),
-            ctx.settings,
-            &hook,
-            &squeal_policy::load_policy(ctx.env.root()),
-            &turn,
-            clock.evidence,
-        )
-        .ok_or(Refusal::Invalid)
-    })
-    .unwrap();
-    let window = Window::new(Instant::now(), clock.deadline).unwrap();
-    let bytes = observer.freeze(&original, clock).unwrap();
-    let server = "00000000000000000000000000000000";
-    let challenges = Challenges::new(server).unwrap();
-    let secret = [23; 32];
-    let frozen = Frozen::new(original.binding(), server, &bytes, secret, window).unwrap();
-    let echo = challenges
-        .open(
-            original.binding(),
-            frozen.opening(),
-            sha256(&[&secret]),
-            window,
-        )
-        .unwrap();
-    let auth = original
-        .finish(&challenges, server, frozen.answer(server, echo).unwrap())
-        .unwrap();
-    let mut auth = Some(auth);
-    let state = peer.then(|| {
-        history(&c, &hook, |ctx| {
-            let state = ctx.restore_slow(&hook, &original, auth.take().unwrap())?;
-            let SlowStep::Delay(state, _) =
-                ctx.history_slow(&hook, state, || panic!("unexpected terminal"), None)?
-            else {
-                panic!("not waiting after restore")
-            };
-            Ok(state)
+fn ready_resumes_the_recorded_turn_without_another_write_or_a_new_clock() {
+    for engine in [false, true] {
+        let mut c = required(Harness::Codex);
+        let (mut hook, stamp) = observations::peer(&c);
+        let Action::Prepare(p) = &mut hook.action else {
+            unreachable!()
+        };
+        // A new clock would park for three seconds awaiting End. The
+        // original handoff window has already closed, so finish now.
+        p.started_ms -= 4000;
+        // A valid stamp and policy without RecordWait are insufficient.
+        let before = c.f.service.writers[0].stats().submitted;
+        let policy = history(&c, &hook, |ctx| {
+            Ok(ctx.slow_seed(&hook, Clock::slow(&hook)?)?.policy)
         })
-        .unwrap()
-    });
-    // Arrival is still inside the budget, but a reset would give us extra time.
-    thread::sleep(Duration::from_millis(100));
-    c.id = c.f.register();
-    let mut answer = None;
-    c.event(|ctx| {
-        assert_ne!(old_turn, ctx.pins.as_ref().unwrap().1.turn());
-        let observer =
-            state.unwrap_or_else(|| ctx.restore_slow(&hook, &original, auth.unwrap()).unwrap());
-        assert!(observer.retention().0.clone().into_progress().is_none());
-        answer = Some(ctx.resume_slow(&hook, observer, || true).unwrap());
-    });
-    let token = pending(answer.unwrap());
-    assert_eq!(Step::slow_calls(), (0, 0));
-    thread::sleep(by.saturating_duration_since(Instant::now()) + Duration::from_millis(2));
-    let Reply::Answer {
-        answer: Answer::Block(text),
-        ..
-    } = c.send(Action::Poll(token)).unwrap()
-    else {
-        panic!("lost original timeout")
-    };
-    assert!(text.as_str().unwrap().contains("after 1.5 s"));
-    assert_eq!(Step::slow_calls(), (0, 0));
-    assert_eq!(c.state().0.holds, 1);
+        .unwrap();
+        let missing = Operation::ResumeSlow {
+            expected: stamp,
+            resume: crate::socket::native::SlowResume {
+                policy: squeal_keys::digest::hex(&policy),
+                handoff: None,
+                since_ms: None,
+                clean_head: None,
+            },
+        };
+        assert!(matches!(
+            native_hook(&c.f, &hook, missing),
+            Err(Refusal::Conflict)
+        ));
+        assert_eq!(c.f.service.writers[0].stats().submitted, before);
+        let (expected, resume) = record_at(&c, &hook).resume_inputs().unwrap();
+        if engine {
+            c.id = c.f.register();
+        }
+        let before = c.f.service.writers[0].stats().submitted;
+        let send = |expected| {
+            native_hook(
+                &c.f,
+                &hook,
+                Operation::ResumeSlow {
+                    expected,
+                    resume: resume.clone(),
+                },
+            )
+        };
+        let mut stale = expected.clone();
+        stale.turn += 1;
+        assert!(matches!(send(stale), Err(Refusal::Conflict)));
+        let (route, reply) = send(expected).unwrap();
+        if engine {
+            assert!(route == Route::Engine(c.id.clone()));
+        } else {
+            assert!(matches!(route, Route::History(_)));
+        }
+        silent(reply);
+        // A live engine has independent background journal writes.
+        if !engine {
+            assert_eq!(c.f.service.writers[0].stats().submitted, before);
+        }
+        assert_eq!(Step::slow_calls(), (0, 0));
+    }
 }
 
 #[test]
@@ -194,4 +119,30 @@ fn movement_discards_tentative_stamp_and_writer_rejects_late_replacement() {
         Ok(())
     })
     .unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn ready_can_bind_after_a_private_git_probe_before_the_group_clock_starts() {
+    let mut c = live(Harness::ClaudeCode, 0, RED);
+    c.handoff(hooks::now().unwrap());
+    let (hook, _) = observations::peer(&c);
+    let state = record_at(&c, &hook);
+    let SlowStep::Tree(probe, _) = poll(&c, &hook, state).unwrap() else {
+        panic!("expected Git outside ownership")
+    };
+    let (expected, resume) = probe.complete(None).unwrap().resume_inputs().unwrap();
+    assert!(resume.handoff.is_some() && resume.since_ms.is_none());
+    c.id = c.f.register();
+    let (route, reply) =
+        native_hook(&c.f, &hook, Operation::ResumeSlow { expected, resume }).unwrap();
+    assert!(route == Route::Engine(c.id.clone()));
+    assert!(matches!(
+        reply,
+        Reply::Answer {
+            answer: Answer::Block(_),
+            ..
+        }
+    ));
+    assert_eq!(c.state().0.holds, 1);
 }

@@ -43,7 +43,6 @@ struct State {
     epoch: u64,
     turn: consumers::Turn,
     record: Option<i64>,
-    issues: i64,
     delivered: Option<i64>,
 }
 
@@ -66,10 +65,11 @@ fn snapshot(pair: &Pair<'_>, pin: &Pin) -> std::io::Result<State> {
         // stop-wait uses INSERT OR REPLACE. Require one durable record and
         // the same rowid through takeover and the next Stop. Equal-value
         // patches are no-ops, so this cannot count attempted calls.
-        let (count, record, issues): (i64, Option<i64>, i64) = tx.query_row(
-            "SELECT count(*), max(rowid), (SELECT count(*) FROM meta WHERE key GLOB 'dev.observer:*')
+        let (count, record): (i64, Option<i64>) = tx.query_row(
+            "SELECT count(*), max(rowid)
              FROM meta WHERE key GLOB 'stop-wait:*'",
-            [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         assert_eq!(count, i64::from(wait.waits(Codex)));
         let row = consumers::candidates(tx, &pin.key().identity().worktree_id)?
@@ -80,7 +80,6 @@ fn snapshot(pair: &Pair<'_>, pin: &Pin) -> std::io::Result<State> {
             epoch: stamp.turn,
             turn: pin.turn(tx)?,
             record,
-            issues,
             delivered: row.last_delivered_at,
         })
     })
@@ -144,10 +143,7 @@ fn handoff(
     schedule: Schedule,
     before: &State,
 ) -> (command::Output, Option<i64>) {
-    assert_eq!(
-        (before.record, before.issues, before.delivered),
-        (None, 0, None)
-    );
+    assert_eq!((before.record, before.delivered), (None, None));
     let event = active_stop(pair);
     let lost = schedule == Schedule::Disconnect;
     let fast = || check(pair, "stop", event.clone(), "");
@@ -189,13 +185,12 @@ fn handoff(
         };
         assert_eq!(recorded.epoch, before.epoch);
         assert!(recorded.turn == before.turn);
-        assert_eq!(recorded.issues, i64::from(private));
         record = recorded.record;
         slow.assert_running();
         if lost {
             slow.disconnect();
             if private {
-                // Isolate stdout loss from an overlapping issue. Wait for the
+                // Isolate stdout loss from an overlapping write. Wait for the
                 // private step to drain, not for Slow (still awaiting End).
                 squeal_daemon::launch::with_private_entry(pair.scratch, deadline, || false, |_| ())
                     .unwrap();
@@ -213,7 +208,6 @@ fn run(pair: &Pair<'_>, pin: &Pin, private: bool, schedule: Schedule) {
     let (output, record) = handoff(pair, pin, private, schedule, &before);
     assert_eq!((output.code, output.err), (0, String::new()));
     let after = state(pair, pin);
-    assert_eq!(after.issues, 0);
     assert!(after.record.is_some());
     if record.is_some() {
         assert_eq!(after.record, record);
@@ -228,8 +222,8 @@ fn run(pair: &Pair<'_>, pin: &Pin, private: bool, schedule: Schedule) {
     let quiet = state(pair, pin);
     assert!(quiet.turn == after.turn);
     assert_eq!(
-        (quiet.record, quiet.issues, quiet.epoch, quiet.delivered),
-        (after.record, 0, after.epoch, after.delivered)
+        (quiet.record, quiet.epoch, quiet.delivered),
+        (after.record, after.epoch, after.delivered)
     );
     told(pair, pin, heard);
     let prompt = input(pair, "UserPromptSubmit");
@@ -290,7 +284,7 @@ fn private_lost_output() {
 
 #[test]
 #[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
-fn private_during_issue() {
+fn private_during_record() {
     // Start Fast as soon as RecordWait is visible, without waiting for the
     // private writer to close. A busy lifetime probe must not lose End.
     required(true, Schedule::SlowFirst);

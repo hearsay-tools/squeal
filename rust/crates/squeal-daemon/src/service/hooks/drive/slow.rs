@@ -1,7 +1,7 @@
 //! Waiting Stop: record first, park the policy machine, take the idle turn before delivery.
 mod admission;
+pub(super) mod history;
 mod observation;
-pub(super) mod observer;
 #[cfg(test)]
 mod probe;
 mod report;
@@ -69,7 +69,7 @@ fn run_with_turn(
     let retry = loop {
         let mode = mode(ctx, &owner)?;
         let next = observe(ctx, harness, step.prepare(), mode, Plan::Facts, |s| {
-            observer::check_policy(&s, step.policy_digest())?;
+            history::check_policy(&s, step.policy_digest())?;
             decide(
                 s,
                 &mut machine,
@@ -127,14 +127,7 @@ fn run_with_turn(
                 step.finish(ctx)?;
                 #[cfg(test)]
                 probe::effect();
-                return report::take(
-                    ctx,
-                    Mode::Fresh(&owner),
-                    harness,
-                    &prepare,
-                    *hold,
-                    report::commit,
-                );
+                return report::take(ctx, Mode::Fresh(&owner), harness, &prepare, *hold, || true);
             }
         }
     };

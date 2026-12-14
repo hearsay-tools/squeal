@@ -67,7 +67,6 @@ struct Slot<P> {
 
 enum Phase<P> {
     Parked(P),
-    AwaitingFinish(Instant),
     CheckedOut,
     Won,
     Cancelled,
@@ -94,7 +93,7 @@ pub(super) struct Checkout<P> {
 }
 
 impl<P> Table<P> {
-    /// Call before RecordWait/transfer or any other mutation. Inputs come from
+    /// Call before RecordWait or any other mutation. Inputs come from
     /// the bounded native decoder; expiry is the original absolute host end.
     pub(super) fn reserve(
         &self,
@@ -141,7 +140,6 @@ impl<P> Table<P> {
         let now = Instant::now();
         let expired = slots
             .extract_if(.., |s| match s.phase {
-                Phase::AwaitingFinish(by) => now >= by,
                 Phase::Parked(_) => now >= s.entry.expiry,
                 _ => false,
             })
@@ -186,7 +184,7 @@ impl<P> Table<P> {
                 drop(old);
             }
             Phase::CheckedOut => slots[index].phase = Phase::Cancelled,
-            Phase::AwaitingFinish(_) | Phase::Won | Phase::Cancelled => {
+            Phase::Won | Phase::Cancelled => {
                 return Err(Refusal::Conflict);
             }
         }
@@ -222,41 +220,6 @@ impl<P> Checkout<P> {
             .iter_mut()
             .find(|s| Arc::ptr_eq(&s.entry, &self.entry) && Instant::now() < self.expiry())
             .ok_or(Refusal::Conflict)
-    }
-
-    /// A lost Finish cannot hold capacity until the one-hour event expiry.
-    pub(super) fn await_finish(&mut self, by: Instant) -> Result<()> {
-        let mut slots = self.slots.lock().unwrap();
-        let slot = self.slot(&mut slots)?;
-        if slot.id.is_some() || !matches!(slot.phase, Phase::CheckedOut) || by <= Instant::now() {
-            return Err(Refusal::Conflict);
-        }
-        slot.phase = Phase::AwaitingFinish(by.min(self.expiry()));
-        Ok(())
-    }
-
-    pub(super) fn finish(
-        &mut self,
-        table: &Table<P>,
-        settings: &Settings,
-        hook: &Hook,
-    ) -> Result<Instant> {
-        if !Arc::ptr_eq(&self.slots, &table.slots)
-            || &self.entry.settings != settings
-            || self.original() != hook
-        {
-            return Err(Refusal::Conflict);
-        }
-        let mut slots = self.slots.lock().unwrap();
-        let slot = self.slot(&mut slots)?;
-        let Phase::AwaitingFinish(by) = slot.phase else {
-            return Err(Refusal::Conflict);
-        };
-        if Instant::now() >= by {
-            return Err(Refusal::Conflict);
-        }
-        slot.phase = Phase::CheckedOut;
-        Ok(by)
     }
 
     /// Synchronously spend the current token before a reservation or effect.

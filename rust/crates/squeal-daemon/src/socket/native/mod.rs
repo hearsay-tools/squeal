@@ -3,9 +3,11 @@
 mod frames;
 pub(crate) mod idle;
 mod response;
+mod resume;
 pub use frames::{decode_reply, decode_request, encode_reply, encode_request};
 pub(super) use response::Expected;
 pub use response::{Reply, Route};
+pub use resume::SlowResume;
 
 use super::invalid;
 use squeal_hooks::{Action, Event, Generation, Harness, Hook};
@@ -29,6 +31,11 @@ pub enum Operation {
     Admit {
         engine: Option<String>,
         prior: Prior,
+    },
+    /// First Ready only. The private pair already recorded this wait.
+    ResumeSlow {
+        expected: Stamp,
+        resume: SlowResume,
     },
     /// Poll or cancel an unbound wait on the issuing Ready service.
     Observe,
@@ -172,6 +179,16 @@ fn engine_id(value: &Value, private: bool) -> io::Result<Option<String>> {
 }
 
 impl Operation {
+    pub(crate) fn private_slow(&self, hook: &Hook) -> bool {
+        matches!(
+            self,
+            Self::Admit {
+                engine: None,
+                prior: Prior::Expected(_)
+            }
+        ) && matches!(&hook.action, Action::Prepare(p) if matches!(p.event, Event::StopSlow {guarded: false}))
+    }
+
     /// None requires absence. Never select a different engine at dispatch.
     pub fn preflight(engine: Option<String>) -> Self {
         engine.map_or(Self::Preflight, Self::EnginePreflight)
@@ -198,6 +215,9 @@ impl Operation {
                 array!["recordWait", engine.as_ref(), expected.value(), h]
             }
             Self::Admit { engine, prior } => array!["admit", engine.as_ref(), prior.value(), h],
+            Self::ResumeSlow { expected, resume } => {
+                array!["resumeSlow", expected.value(), resume.value(), h]
+            }
             Self::Observe => array!["observe", h],
             Self::Control { epoch } => array!["control", epoch, h],
             Self::PrivateVerdict => array!["privateVerdict", h],
@@ -224,6 +244,10 @@ impl Operation {
                 engine: engine_id(target, private)?,
                 prior: Prior::read(prior).ok_or_else(invalid)?,
             },
+            [tag, prior, data] if *tag == "resumeSlow" && !private => Self::ResumeSlow {
+                expected: Stamp::read(prior).ok_or_else(invalid)?,
+                resume: SlowResume::read(data)?,
+            },
             [tag] if *tag == "observe" && !private => Self::Observe,
             [tag, epoch] if *tag == "control" && !private => Self::Control {
                 epoch: epoch
@@ -246,7 +270,8 @@ impl Operation {
         matches!(
             hook.harness,
             Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
-        ) && self.accepts(&hook.action)
+        ) && (!matches!(self, Self::ResumeSlow { .. }) || hook.agent == "main")
+            && self.accepts(&hook.action)
     }
 
     fn accepts(&self, action: &Action) -> bool {
@@ -268,7 +293,7 @@ impl Operation {
                             expected.leave.is_none()
                                 && matches!(p.event, Event::SubagentStop { fork: false, .. })
                         }
-                        Self::RecordWait { expected, .. } => {
+                        Self::RecordWait { expected, .. } | Self::ResumeSlow { expected, .. } => {
                             expected.leave.is_none()
                                 && matches!(p.event, Event::StopSlow { guarded: false })
                         }

@@ -28,6 +28,9 @@ impl Expected {
             {
                 Ok(Route::Unbound)
             }
+            (false, Operation::ResumeSlow { .. }) if !matches!(reply, HookReply::Cancelled(_)) => {
+                self.observe(id, reply)
+            }
             (false, Operation::Observe) => self.observe(id, reply),
             _ => Err(Invalid),
         }
@@ -51,6 +54,9 @@ impl Expected {
     }
 
     fn can_observe(&self) -> bool {
+        if matches!(self.op, Operation::ResumeSlow { .. }) {
+            return true;
+        }
         let Operation::Admit {
             engine: None,
             prior: Prior::Expected(stamp),

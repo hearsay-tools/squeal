@@ -1,5 +1,4 @@
-use super::{Request, flag, invalid, transfer};
-use crate::observer_proof::Opening;
+use super::{Request, flag, invalid};
 use crate::socket::{Refusal, Reply, native};
 use squeal_hooks::{
     Action, Answer, Event, Generation, Harness, Lifecycle, LifecycleReply, PiRegistration,
@@ -88,9 +87,6 @@ impl Renewal {
 pub(in crate::socket) enum Expected {
     Service,
     Native(native::Expected),
-    Echo(Opening),
-    Finish,
-    InvalidFinish,
     Prepare {
         pin: Option<Generation>,
         harness: Harness,
@@ -108,11 +104,6 @@ pub(in crate::socket) enum Expected {
 impl Expected {
     pub fn for_request(request: &Request) -> Self {
         match request {
-            Request::Transfer(transfer::Incoming(result)) => match result {
-                Ok(transfer::Message::Open(o)) => Self::Echo(o.opening),
-                Ok(transfer::Message::Finish(_)) => Self::Finish,
-                Err(_) => Self::InvalidFinish,
-            },
             Request::Native { op, hook, .. } => {
                 Self::Native(native::Expected::new(op, hook, false))
             }
@@ -165,9 +156,6 @@ impl Expected {
     pub fn validate(&self, value: &Value) -> Result<(), Refusal> {
         let valid = match self {
             Self::Service => true,
-            Self::Echo(opening) => transfer::read_echo(value).is_ok_and(|e| e.opening == *opening),
-            Self::Finish => return transfer::check_finish(value),
-            Self::InvalidFinish => false,
             Self::Native(expected) => return expected.decode(value).map(|_| ()),
             Self::Open { .. } | Self::End => match LifecycleReply::decode(value)? {
                 LifecycleReply::Miss => true,

@@ -195,7 +195,5 @@ mod turns;
 
 #[path = "settlement/loss.rs"]
 mod loss;
-#[path = "settlement/observer.rs"]
-mod observer;
 #[path = "settlement/prelude.rs"]
 mod prelude;

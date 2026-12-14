@@ -1,5 +1,5 @@
 //! A private child serves one operation, never a project.
-use super::{LIMIT, check, eof, invalid, transport, valid_token};
+use super::{LIMIT, check, eof, invalid, sys, transport, valid_token};
 use crate::{
     VERSION,
     scratch::Scratch,
@@ -95,9 +95,21 @@ fn serve(
     ) {
         return Err(invalid());
     }
-    let by = end.min(expiry);
+    let mut by = end.min(expiry);
     check(by)?;
-    let (reply, held) = match operation(&request, by) {
+    let result = if matches!(&request, Request::Native { op, hook, .. } if op.private_slow(hook)) {
+        let peer = std::sync::Arc::new(stream.try_clone()?);
+        let result = private::wait(scratch, token, &request, &mut by, move |until| {
+            // EOF or any input before a terminal answer cancels the wait.
+            let mut fds = [sys::interest(&*peer, libc::POLLIN)];
+            sys::poll(&mut fds, Some(until)).is_ok() && fds[0].revents == 0
+        });
+        by = by.min(Instant::now() + LIMIT);
+        result
+    } else {
+        operation(&request, by)
+    };
+    let (reply, held) = match result {
         Ok(result) => result,
         Err(reason) => (native::encode_reply(token, &request, Err(reason))?, None),
     };

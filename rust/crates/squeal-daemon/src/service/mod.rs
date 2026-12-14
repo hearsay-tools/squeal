@@ -40,7 +40,6 @@ struct Service {
     server: String,
     temp: PathBuf,
     registry: Mutex<Registry>,
-    transfers: Option<hooks::transfer::Transfers>,
     observations: unbound::Table<hooks::observations::Progress>,
     owners: Owners,
     lifecycle: crate::lifecycle::Owner,
@@ -74,7 +73,6 @@ impl Service {
             server: server.into(),
             temp,
             registry: Mutex::default(),
-            transfers: hooks::transfer::Transfers::new(server),
             observations: unbound::Table::default(),
             owners,
             origin,
@@ -133,11 +131,7 @@ impl Service {
         reply
     }
     fn dispatch(&self, req: Request, end: Instant) -> Reply {
-        // Transfer spends recognized Finish nonces before checking admission,
-        // even if the request expired between decoding and dispatch.
-        if !matches!(req, Request::Transfer(_)) {
-            self.registry.lock().unwrap().accepting(end)?;
-        }
+        self.registry.lock().unwrap().accepting(end)?;
         match req {
             Request::Shutdown => {
                 let mut r = self.registry.lock().unwrap();
@@ -163,7 +157,6 @@ impl Service {
                 end,
             ),
             Request::Native { settings, op, hook } => self.native(&settings, &op, &hook, end),
-            Request::Transfer(incoming) => self.transfer(incoming, end),
             Request::Stats => Ok(self.stats()),
             Request::Register { settings, replace } => self.register(settings, replace, end),
             Request::Unregister { root, registration } => {

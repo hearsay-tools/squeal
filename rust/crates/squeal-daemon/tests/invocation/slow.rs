@@ -1,8 +1,8 @@
-//! Controlled 215 child. Exercise the real Admission, pair and control routes.
+//! Controlled private child. Exercise the real Admission, pair and control routes.
 use super::*;
-use socket::pair::slow::ENTRY;
+use socket::pair::ENTRY;
 use squeal_hooks::Event;
-use squeal_json::{array, object};
+use squeal_json::{Value, array};
 
 fn fixture(case: &str) -> Fixture {
     let mut f = Fixture::new();
@@ -66,26 +66,13 @@ fn child() {
         return;
     }
     if let Some(owner) = case.strip_prefix("ready:") {
-        let engine = root.join("engine").exists().then(|| "a".repeat(32));
-        let (route, reply) = match &engine {
-            Some(id) => (Target::Engine(id.clone()), pending(1)),
-            None => (Target::History(epoch()), held(Answer::Block("hold".into()))),
-        };
-        let op = Operation::Admit {
-            engine: engine.clone(),
-            prior: Prior::Expected(stamp.clone()),
-        };
-        let data = Envelope::Hook { route, reply }.encode(&op, hook).unwrap();
-        let ready = array![
-            1,
+        let text = squeal_json::to_string(&array![
+            "resumeSlow",
             nonce,
-            squeal_daemon::VERSION,
-            scratch.clone_id(),
             owner,
-            engine,
-            data
-        ];
-        let text = squeal_json::to_string(&object! {"ready"=>ready});
+            array![generation().0, "8", Value::Null],
+            array!["ab".repeat(32), Value::Null, Value::Null, Value::Null]
+        ]);
         stream
             .write_all(&(text.len() as u32).to_be_bytes())
             .unwrap();
@@ -170,6 +157,7 @@ fn lost_first_reply_is_not_silence_or_permission_to_retry() {
 
 struct Controls {
     seen: Mutex<Vec<Action>>,
+    resumed: AtomicBool,
     engine: bool,
     cancel: Option<Arc<AtomicBool>>,
 }
@@ -178,6 +166,25 @@ impl Handler for Controls {
     fn handle(&self, req: Request, _: Instant) -> socket::Reply {
         let mut seen = self.seen.lock().unwrap();
         match req {
+            Request::Native {
+                op: op @ Operation::ResumeSlow { .. },
+                hook,
+                ..
+            } => {
+                assert!(!self.resumed.swap(true, Ordering::SeqCst));
+                assert!(
+                    matches!(&op, Operation::ResumeSlow {expected, ..} if expected.generation == generation() && expected.turn == 8)
+                );
+                assert!(
+                    matches!(&hook.action, Action::Prepare(p) if p.started_ms == 123 && matches!(p.event, Event::StopSlow { guarded: false }))
+                );
+                let (route, reply) = if self.engine {
+                    (Target::Engine("a".repeat(32)), pending(1))
+                } else {
+                    (Target::History(epoch()), held(Answer::Block("hold".into())))
+                };
+                Envelope::Hook { route, reply }.encode(&op, &hook)
+            }
             Request::Native { op, hook, .. } if !self.engine => {
                 assert!(matches!(&op, Operation::Control { epoch: id } if *id == epoch()));
                 seen.push(hook.action.clone());
@@ -209,11 +216,12 @@ impl Handler for Controls {
 }
 
 #[test]
-fn forwarded_engine_poll_rotation_cancel_and_terminal_history_vote_use_the_issuing_owner() {
+fn resumed_engine_poll_rotation_cancel_and_terminal_history_vote_use_the_issuing_owner() {
     for (engine, cancel) in [(true, false), (true, true), (false, false)] {
         let f = fixture("");
         let peer = Arc::new(Controls {
             seen: Mutex::default(),
+            resumed: AtomicBool::new(false),
             engine,
             cancel: cancel.then(|| f.cancelled.clone()),
         });
@@ -225,12 +233,10 @@ fn forwarded_engine_poll_rotation_cancel_and_terminal_history_vote_use_the_issui
             format!("ready:{}", fake.0.owner.incarnation),
         )
         .unwrap();
-        if engine {
-            fs::write(root.join("engine"), "").unwrap();
-        }
         let (out, text, trace) = invoke(&f);
         server.close().unwrap();
         assert_eq!(trace, "start");
+        assert!(peer.resumed.load(Ordering::Acquire));
         let seen = peer.seen.lock().unwrap();
         if cancel {
             assert!(text.is_empty() && out.verdict.is_none());

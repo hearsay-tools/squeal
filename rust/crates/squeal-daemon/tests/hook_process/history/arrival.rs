@@ -1,8 +1,6 @@
 //! 032-247: one private StopSlow crosses to a linked Ready, then its first engine.
-//! As in TS shared/stop-slow, spending an open group precedes checking the endpoint.
-//! Process evidence: stable RecordWait row (not equal-value no-op attempts),
-//! issue consumption and no second run. service/slow/arrival.rs counts dispatches;
-//! pair/private_arrival.rs covers the equal-ms End replacement and Git cache.
+//! A stable RecordWait row, the original group deadline and one terminal hold.
+//! D15 allows asking a group the private pair could not dispatch.
 use super::*;
 use rustix::{
     fd::OwnedFd,
@@ -60,9 +58,9 @@ impl Child {
     }
 }
 
-// The CLI remains paused. Only private-slow can now take and release lifetime.
+// The CLI remains paused. Only the private pair can now take and release lifetime.
 // This is an ownership barrier, not a count of internal group requests.
-fn private_step(pair: &Pair<'_>, observer: &Child) {
+fn private_step(pair: &Pair<'_>, child: &Child) {
     let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
     let wd = inotify::add_watch(
         &fd,
@@ -70,7 +68,7 @@ fn private_step(pair: &Pair<'_>, observer: &Child) {
         WatchFlags::CLOSE_WRITE,
     )
     .unwrap();
-    observer.resume();
+    child.resume();
     let mut buffer = [MaybeUninit::uninit(); 512];
     let mut events = inotify::Reader::new(&fd, &mut buffer);
     until(|| match events.next() {
@@ -84,7 +82,7 @@ fn private_step(pair: &Pair<'_>, observer: &Child) {
     });
     // Don't freeze the issuer inside teardown. No lock spans a process wait.
     drained(pair);
-    observer.pause();
+    child.pause();
 }
 
 fn drained(pair: &Pair<'_>) {
@@ -98,7 +96,6 @@ struct State {
     handoff: Option<consumers::HandoffStamp>,
     turn: consumers::Turn,
     record: Option<i64>,
-    issue: Option<i64>,
     delivered: Option<i64>,
 }
 
@@ -127,17 +124,16 @@ fn snapshot(pair: &Pair<'_>, pin: &Pin) -> std::io::Result<State> {
             handoff: pin.handoff_stamp(tx)?,
             turn: pin.turn(tx)?,
             record,
-            issue: sole("dev.observer:*")?,
             delivered: row.last_delivered_at,
         })
     })
 }
 
-fn issue(pair: &Pair<'_>, pin: &Pin, slow: &mut command::Call) -> State {
+fn record_wait(pair: &Pair<'_>, pin: &Pin, slow: &mut command::Call) -> State {
     until(|| {
         slow.assert_running();
         match snapshot(pair, pin) {
-            Ok(s) => s.issue.is_some(),
+            Ok(s) => s.record.is_some(),
             // As in waiting.rs only the read-only WAL probe may race recovery.
             Err(e)
                 if e.get_ref()
@@ -147,12 +143,12 @@ fn issue(pair: &Pair<'_>, pin: &Pin, slow: &mut command::Call) -> State {
             {
                 false
             }
-            Err(e) => panic!("private issue: {e}"),
+            Err(e) => panic!("private RecordWait: {e}"),
         }
     });
     drained(pair);
     let s = snapshot(pair, pin).unwrap();
-    assert!(s.record.is_some() && s.issue.is_some() && s.turn.idle.is_none());
+    assert!(s.record.is_some() && s.turn.idle.is_none());
     s
 }
 
@@ -204,7 +200,7 @@ fn prepare(pair: &mut Pair<'_>, open: bool) -> Pin {
     pin
 }
 
-fn unrequested(pair: &Pair<'_>, d: &Live) {
+fn gated(pair: &Pair<'_>, d: &Live, dispatched: bool) {
     let v = pair.roots[0].until(&d.server, |v| {
         v["observation"]["ready"].as_bool() == Some(true)
     });
@@ -212,7 +208,7 @@ fn unrequested(pair: &Pair<'_>, d: &Live) {
     assert_eq!(v["observation"]["revision"], 2);
     assert_eq!(file["current"].as_bool(), Some(false));
     assert_eq!(file["known"]["revision"], 0);
-    assert!(file["phase"].is_null()); // even a new run would still be gated
+    assert_eq!(file["phase"].as_str(), dispatched.then_some("running"));
 }
 
 fn arrival(open: bool) {
@@ -220,24 +216,21 @@ fn arrival(open: bool) {
         let pin = prepare(pair, open);
         let event = active_stop(pair);
         let before = snapshot(pair, &pin).unwrap();
-        assert_eq!(
-            (before.record, before.issue, before.delivered),
-            (None, None, None)
-        );
+        assert_eq!((before.record, before.delivered), (None, None));
         let sink = if open { Capture } else { Disconnect };
         let mut slow = pair.native(0, Codex, "stop-slow", event.clone(), sink);
-        let issued = issue(pair, &pin, &mut slow);
-        assert!(issued.epoch == before.epoch && issued.turn == before.turn);
+        let recorded = record_wait(pair, &pin, &mut slow);
+        assert!(recorded.epoch == before.epoch && recorded.turn == before.turn);
         let cli = Child::only(getpid(), &command::executable("SQUEAL_BIN"));
         cli.pause();
-        let observer = Child::only(cli.0, &Path::new(command::DEV).canonicalize().unwrap());
-        observer.pause();
+        let child = Child::only(cli.0, &Path::new(command::DEV).canonicalize().unwrap());
+        child.pause();
         check(pair, "stop", event.clone(), "");
         let ended = Instant::now();
-        let mut handoff = snapshot(pair, &pin).unwrap();
+        let handoff = snapshot(pair, &pin).unwrap();
         assert_eq!(
-            (handoff.epoch, handoff.record, handoff.issue),
-            (before.epoch, issued.record, issued.issue)
+            (handoff.epoch, handoff.record),
+            (before.epoch, recorded.record)
         );
         let idle = handoff.turn.idle.as_ref().unwrap();
         assert_eq!(
@@ -246,24 +239,23 @@ fn arrival(open: bool) {
         );
         assert_eq!(handoff.turn.holds, 0);
         let earliest = Instant::now();
-        private_step(pair, &observer);
+        private_step(pair, &child);
         let d = launch_peer(pair);
         let peer = debt(pair, &pair.key(1, "peer", "main"), Codex, true, false);
         assert!(snapshot(pair, &pin).unwrap() == handoff);
         // Cross Slow::accepts' 2 s look-back. A restarted observation could
         // no longer accept this End. Don't infer readiness from elapsed time.
         thread::sleep(Duration::from_millis(2001).saturating_sub(ended.elapsed()));
-        let transfer = Instant::now();
-        observer.resume();
-        observer.state("State:\tZ"); // child exited, parent cannot have polled yet
-        handoff.issue = None;
+        let arrival = Instant::now();
+        child.resume();
+        child.state("State:\tZ"); // child exited, parent cannot have polled yet
         assert!(snapshot(pair, &pin).unwrap() == handoff);
         assert_eq!(pair.stats(&d)["roots"].as_array().unwrap().len(), 1);
         let other = inputs::session_start("other", pair.roots[0].name(), "startup");
         lost_live(pair, 0, Codex, "session-start", other);
         pair.bind(&d, 0);
         if open {
-            unrequested(pair, &d);
+            gated(pair, &d, false);
         } else {
             pair.produced(&d, 0, 2, 1);
             slow.disconnect();
@@ -277,12 +269,12 @@ fn arrival(open: bool) {
         let taken = snapshot(pair, &pin).unwrap();
         assert_eq!((taken.epoch, taken.turn.holds), (before.epoch + 1, 1));
         assert!(taken.turn.idle.is_none() && taken.handoff.is_none());
-        assert_eq!((taken.record, taken.issue), (issued.record, None));
+        assert_eq!(taken.record, recorded.record);
         if open {
-            // Even resetting only the group deadline at transfer would finish too late.
+            // Even resetting only the group deadline at arrival would finish too late.
             assert!(finished >= earliest + Duration::from_secs(6));
-            assert!(finished < transfer + Duration::from_secs(6));
-            unrequested(pair, &d);
+            assert!(finished < arrival + Duration::from_secs(6));
+            gated(pair, &d, true);
             assert_eq!(
                 out.out.unwrap(),
                 to_string(&object! {"decision"=>"block","reason"=>OPEN})

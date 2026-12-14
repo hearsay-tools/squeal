@@ -1,7 +1,6 @@
 //! Scratch-only conditional delivery. A vote acknowledges the captured view,
 //! not a new read. No ticket wait under the receipt gate. See NOTES.md.
 mod bundle;
-pub mod observer;
 mod turn;
 pub use bundle::{Bundle, Cleanup, Contact, Tests};
 pub use turn::{Action, idle};

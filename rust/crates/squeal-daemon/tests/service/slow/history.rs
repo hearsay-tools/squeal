@@ -1,10 +1,7 @@
 use super::*;
-use crate::{
-    observer_time,
-    service::{
-        HistoryAccess, HistoryRequest,
-        hooks::drive::{SlowObserver, SlowStep, Step},
-    },
+use crate::service::{
+    HistoryAccess, HistoryRequest,
+    hooks::drive::{Clock, SlowStep, SlowWait, Step},
 };
 
 fn history<T>(
@@ -26,51 +23,40 @@ fn history<T>(
     Ok(result.unwrap())
 }
 
-fn start(c: &Case) -> (Hook, SlowObserver) {
+fn start(c: &Case) -> (Hook, SlowWait) {
     c.f.service
         .unregister(&c.f.settings.root, &c.id, end())
         .unwrap();
     record(c)
 }
 
-fn record(c: &Case) -> (Hook, SlowObserver) {
+fn record(c: &Case) -> (Hook, SlowWait) {
     let hook = c.hook();
-    let Action::Prepare(p) = &hook.action else {
-        unreachable!()
-    };
-    let clock = observer_time::Entry::capture()
-        .unwrap()
-        .start(p.started_ms)
-        .unwrap();
-    let state = record_at(c, &hook, &clock);
+    let state = record_at(c, &hook);
     (hook, state)
 }
 
-fn record_at(c: &Case, hook: &Hook, clock: &observer_time::Local) -> SlowObserver {
+fn record_at(c: &Case, hook: &Hook) -> SlowWait {
     history(c, hook, |ctx| {
-        let seed = ctx.slow_seed(hook, clock)?;
-        let (consumer, pin) = ctx.pins.as_ref().unwrap();
-        let turn =
-            writer::snapshot(ctx.scratch, StoreKind::Main, |tx| consumer.turn_stamp(tx)).unwrap();
-        let guard = ctx.main_guard()?;
-        let (next, stamp) = ctx
-            .book
-            .record_wait_stamped(pin, &turn, ctx.deadline, move |tx| guard.revalidate(tx))
-            .unwrap();
-        ctx.advance(next)?;
-        Ok(seed.recorded(stamp))
+        let consumer = &ctx.pins.as_ref().unwrap().0;
+        let stamp = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| consumer.turn_stamp(tx))
+            .unwrap()
+            .stamp(None);
+        let (state, _) =
+            hooks::observations::record(ctx, hook, &stamp, Clock::slow(hook)?, || true)?;
+        Ok(state)
     })
     .unwrap()
 }
 
-fn poll(c: &Case, hook: &Hook, observer: SlowObserver) -> Result<SlowStep, Refusal> {
+fn poll(c: &Case, hook: &Hook, state: SlowWait) -> Result<SlowStep, Refusal> {
     history(c, hook, |ctx| {
-        ctx.history_slow(hook, observer, || true, None)
+        ctx.history_slow(hook, state, || true, || true)
     })
 }
 
-fn past_git(c: &Case, hook: &Hook, observer: SlowObserver) -> SlowStep {
-    match poll(c, hook, observer).unwrap() {
+fn past_git(c: &Case, hook: &Hook, state: SlowWait) -> SlowStep {
+    match poll(c, hook, state).unwrap() {
         SlowStep::Tree(probe, by) => {
             assert!(by <= Instant::now() + Duration::from_secs(1));
             poll(c, hook, probe.complete(None).unwrap()).unwrap()
@@ -123,11 +109,11 @@ fn stopped_excuses_open_and_a_recorded_pass_never_holds() {
         } else {
             recorded("import test from 'node:test';test('green',()=>{});")
         };
-        let (hook, observer) = start(&c);
+        let (hook, state) = start(&c);
         if stopped {
             mark_stopped(&c);
         }
-        let SlowStep::Done(reply) = past_git(&c, &hook, observer) else {
+        let SlowStep::Done(reply) = past_git(&c, &hook, state) else {
             panic!("expected silent terminal")
         };
         silent(reply);
@@ -147,13 +133,13 @@ fn stopped_excuses_open_and_a_recorded_pass_never_holds() {
 #[ignore = "requires paired Node executables"]
 fn stopped_failure_keeps_the_hold_but_a_lost_vote_does_not_pay_news() {
     let c = recorded(RED);
-    let (hook, observer) = start(&c);
+    let (hook, state) = start(&c);
     mark_stopped(&c);
     let SlowStep::Done(Reply::Answer {
         report: Some(report),
         answer: Answer::Block(text),
         ..
-    }) = past_git(&c, &hook, observer)
+    }) = past_git(&c, &hook, state)
     else {
         panic!("expected held recorded news")
     };
@@ -210,8 +196,8 @@ fn replacement_end_prompt_policy_and_cancel_do_not_spend_a_hold() {
         let c = live(Harness::ClaudeCode, 0, RED);
         let stamp = hooks::now().unwrap();
         c.handoff(stamp);
-        let (hook, observer) = start(&c);
-        let SlowStep::Tree(probe, _) = poll(&c, &hook, observer).unwrap() else {
+        let (hook, state) = start(&c);
+        let SlowStep::Tree(probe, _) = poll(&c, &hook, state).unwrap() else {
             panic!("expected Git outside ownership")
         };
         history(&c, &hook, |ctx| {
@@ -241,7 +227,7 @@ fn replacement_end_prompt_policy_and_cancel_do_not_spend_a_hold() {
             fs::write(c.f.settings.root.join("squeal.config.json"), "{}").unwrap();
         }
         let r = history(&c, &hook, |ctx| {
-            ctx.history_slow(&hook, probe.complete(None)?, || cut != 3, None)
+            ctx.history_slow(&hook, probe.complete(None)?, || cut != 3, || true)
         });
         assert!(matches!(r, Err(Refusal::Conflict)), "cut {cut}");
         history(&c, &hook, |ctx| {

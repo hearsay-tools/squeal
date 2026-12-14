@@ -7,7 +7,7 @@ impl Client {
     /// A private delay ends this entire pair. Only a terminal answer can
     /// leave an exchange for the stream handoff and original-pair verdict.
     pub(in crate::invocation) fn idle_step(
-        self,
+        mut self,
         expected: Stamp,
         hook: Hook,
         cancelled: &AtomicBool,
@@ -15,17 +15,19 @@ impl Client {
         if !matches!(self.target, Target::Absent) {
             return Err(Error::Invalid);
         }
-        let op = Operation::Admit {
+        let mut op = Operation::Admit {
             engine: None,
             prior: Prior::Expected(expected),
         };
-        let (Reply::Hook { route, reply }, private) = (match self.first(&op, &hook, cancelled)? {
-            Continue(delay) => {
-                active(cancelled, self.deadline)?;
-                return Ok(Continue(delay));
-            }
-            Break(outcome) => outcome,
-        }) else {
+        let (Reply::Hook { route, reply }, private) =
+            (match self.first(&mut op, &hook, cancelled)? {
+                Continue(delay) => {
+                    active(cancelled, self.deadline)?;
+                    return Ok(Continue(delay));
+                }
+                Break(outcome) => outcome,
+            })
+        else {
             return Err(Error::Invalid);
         };
         Exchange {

@@ -1,6 +1,6 @@
 #[path = "idle/clock.rs"]
 mod idle_clock;
-pub(in crate::service) use super::slow::observer::*;
+pub(in crate::service) use super::slow::history::*;
 use super::*;
 use crate::consumers::HandoffStamp;
 use receipts::{Pin, Poll, WaitKind};
@@ -14,14 +14,18 @@ pub(in crate::service) struct Clock {
 }
 
 impl Clock {
-    pub(super) fn observer(local: &crate::observer_time::Local) -> Self {
-        Self {
-            started: local.evidence.started_ms,
-            epoch: local.evidence.epoch_ms,
-            anchor: local.anchor,
+    pub(in crate::service) fn slow(hook: &Hook) -> Result<Self> {
+        let p = prepare_slow(hook)?;
+        let anchor = Instant::now();
+        let clock = Self::new(p.started_ms, now()?, anchor)?;
+        if clock.slow_deadline() <= anchor {
+            return Err(Refusal::Unavailable);
         }
+        Ok(clock)
     }
-
+    pub(in crate::service) fn slow_deadline(self) -> Instant {
+        self.by(self.started.saturating_add(3_600_000))
+    }
     fn new(started: i64, epoch: i64, anchor: Instant) -> Result<Self> {
         let started = u64::try_from(started).map_err(|_| Refusal::Invalid)?;
         let epoch = u64::try_from(epoch).map_err(|_| Refusal::Failed)?;
@@ -46,7 +50,7 @@ impl Clock {
             Event::Stop { guarded: false, .. } | Event::SubagentStop { .. } | Event::Settle => {
                 2_000
             }
-            Event::StopSlow { .. } => 3_600_000,
+            Event::StopSlow { .. } => return Some(self.slow_deadline()),
             // Claude alone has a final timeout touch outside the news window.
             Event::Wait { timeout_ms } => {
                 u64::from(*timeout_ms)
@@ -79,7 +83,7 @@ pub(in crate::service) enum State {
 
 impl State {
     /// Pair an unfinished policy with the actual stamp from its first
-    /// accepted observation, including after verified observer restoration.
+    /// accepted observation.
     pub(in crate::service) fn slow(
         machine: stop::Slow,
         stamp: Option<HandoffStamp>,

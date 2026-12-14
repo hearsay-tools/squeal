@@ -288,6 +288,7 @@ No changes to tags 9 through 11.
 ["leave",engine|null,expected,H]        {"native":["leave",eligible,stamp]}
 ["recordWait",engine|null,expected,H]   {"native":["recordWait",eligible,stamp]}
 ["admit",engine|null,prior,H]           {"native":["admit",route,hookSuccess]}
+["resumeSlow",expected,resume,H]        {"native":["resumeSlow",route,hookSuccess]}
 ["control",history,H]                   {"native":["control",history,hookSuccess]}
 ["observe",H]                           {"native":["observe",route,hookSuccess]}
 ["privateVerdict",H]                    {"native":["privateVerdict","private",hookSuccess]}
@@ -315,9 +316,11 @@ No changes to tags 9 through 11.
 * `route` can be the exact requested engine or a history binding for an
   absent engine (`null`). For [unbound observations](native/NOTES.md),
   keep the Ready owner and latest wait ID until binding or cancellation.
-  The private Slow observer uses [tags 13 and 14](message/transfer/NOTES.md)
-  for a single transfer to Ready. Check literal settings, engine absence
-  and owner authority at the service. Keep the **first** hook success,
+* `resumeSlow` is Ready-only after a [private redirect](pair/NOTES.md).
+  `resume = [policyDigest,handoffNonce|null,groupSinceMs|null,cleanHead|null]`.
+  Compare the original settings, generation, durable turn, wait record,
+  policy and accepted handoff at admission. Use the original unpinned main
+  Prepare and its `started_ms`. Keep the **first** hook success,
   original identity, server pin, route and deadlines. Engine controls use
   tag 9. History controls require this epoch. Recheck the original event
   family and pin on poll: the request alone has only a token. Rotate on

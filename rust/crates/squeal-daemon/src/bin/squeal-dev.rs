@@ -38,7 +38,6 @@ fn main() -> ExitCode {
         };
     match op.as_deref().and_then(|op| op.to_str()) {
         Some(socket::pair::ENTRY) => return inherited(socket::pair::inherited),
-        Some(socket::pair::slow::ENTRY) => return inherited(socket::pair::slow::inherited),
         _ => (),
     }
     // Caught owner failures and rejected inputs must not expose session data.

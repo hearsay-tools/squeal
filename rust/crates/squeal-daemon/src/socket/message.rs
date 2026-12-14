@@ -189,7 +189,6 @@ impl Request {
                 HOOK_LIFECYCLE,
                 array![utf8(root)?, hook.encode().map_err(|_| invalid())?],
             ),
-            Self::Transfer(_) => return Err(invalid()),
             Self::Stats => (STATS, Value::Null),
             Self::Shutdown => (SHUTDOWN, Value::Null),
         };
@@ -266,27 +265,3 @@ impl Request {
 
 #[cfg(test)]
 mod limits;
-
-#[cfg(test)]
-mod transfer_tests;
-
-pub(crate) mod transfer;
-
-// The desk has checked the declared body length. Observer frames count
-// the length bytes too; pass them intact to the original bounded codec.
-pub(super) fn receive(
-    frame: &[u8],
-    scratch: &super::Scratch,
-    server: &str,
-    receive_by: Instant,
-) -> io::Result<(Request, Instant)> {
-    match *frame.get(4).ok_or_else(invalid)? {
-        transfer::OPEN | transfer::FINISH => transfer::receive(frame, scratch, server, receive_by),
-        tag => Request::decode(
-            tag,
-            &transport::parse(&frame[5..])?,
-            scratch.clone_id(),
-            server,
-        ),
-    }
-}

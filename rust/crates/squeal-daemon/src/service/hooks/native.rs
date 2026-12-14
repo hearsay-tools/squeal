@@ -21,6 +21,9 @@ impl Service {
         let observation =
             |route: Option<Target>, reply| encode(route.unwrap_or(Target::Unbound), reply);
         match op {
+            Operation::ResumeSlow { expected, resume } => {
+                self.ready_slow(settings, hook, expected, resume, end, observation)
+            }
             Operation::Observe => self.observe(settings, hook, end, observation),
             Operation::Admit {
                 engine: Some(id),

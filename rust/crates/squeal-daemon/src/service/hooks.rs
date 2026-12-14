@@ -10,7 +10,6 @@ pub(super) mod history;
 pub(in crate::service) mod peer_fast;
 mod prelude;
 mod private;
-pub(in crate::service) mod transfer;
 pub use history::{History, HistoryAccess, HistoryRequest};
 mod lifecycle;
 mod native;

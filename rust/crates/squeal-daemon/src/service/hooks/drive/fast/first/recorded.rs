@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     hook_presence::{Decision, Ensure, Git},
-    service::hooks::{EventFence, drive::slow::observer},
+    service::hooks::{EventFence, drive::slow::history},
     socket::{Settings, native::Prior},
 };
 use squeal_json::{Value, to_string};
@@ -172,7 +172,7 @@ impl Live<'_> {
             .map_err(unavailable)?;
         let inputs = inputs(self.scratch, self.settings)?;
         let binding = sha256(&[
-            &observer::digest(plan.external().policy()),
+            &history::digest(plan.external().policy()),
             &sha256(&[epoch.as_bytes()]),
             to_string(&hook.encode()?).as_bytes(),
         ]);

@@ -1,13 +1,10 @@
-//! Trusted, unbound waiting Stop. No token, owner, result or reservation survives a step.
-//! Caller holds the exact original hook/settings; only 193 may supply frozen progress.
-mod progress;
+//! A private or peer Slow wait. Keep only the policy machine and comparison
+//! inputs between entries, never the private owner or a prepared decision.
+mod ready;
 use super::*;
 use crate::{
-    consumers::{self, TurnStamp},
-    observer_time::Local,
-    service::hooks::EventFence,
-    settlement::observer::{Binding, Hold, Issued},
-    socket::native::{Prior, Stamp},
+    consumers,
+    socket::native::{Prior, SlowResume, Stamp},
     writer,
 };
 use squeal_json::{array, to_string};
@@ -22,7 +19,7 @@ pub(in crate::service) struct SlowSeed {
     pub(in crate::service::hooks::drive) machine: Slow,
 }
 
-pub(in crate::service) struct SlowObserver {
+pub(in crate::service) struct SlowWait {
     seed: SlowSeed,
     stamp: Stamp,
     accepted: Option<HandoffStamp>,
@@ -30,15 +27,15 @@ pub(in crate::service) struct SlowObserver {
 }
 
 pub(in crate::service) enum SlowStep {
-    Delay(SlowObserver, Duration),
+    Delay(SlowWait, Duration),
     Tree(SlowTree, Instant),
     Done(Reply),
 }
 
-pub(in crate::service) struct SlowTree(SlowObserver);
+pub(in crate::service) struct SlowTree(SlowWait);
 impl SlowTree {
     /// Call once after releasing ownership. A failed probe is a result too.
-    pub(in crate::service) fn complete(mut self, head: Option<String>) -> Result<SlowObserver> {
+    pub(in crate::service) fn complete(mut self, head: Option<String>) -> Result<SlowWait> {
         if head.as_ref().is_some_and(|s| s.capacity() > 128) {
             return Err(Refusal::TooLarge);
         }
@@ -48,7 +45,6 @@ impl SlowTree {
 }
 
 pub(in crate::service) fn digest(p: &LoadedPolicy) -> [u8; 32] {
-    // HEAD is separate: the one cached Git observation must survive arrival.
     let value = array![p.policy.clone(), &p.problems, p.unparsed, &p.unknown_keys];
     sha256(&[to_string(&value).as_bytes()])
 }
@@ -60,7 +56,7 @@ pub(super) fn check_policy(s: &hook_read::Step<'_>, expected: Option<[u8; 32]>) 
     Ok(())
 }
 
-fn prepare(hook: &Hook) -> Result<&Prepare> {
+pub(in crate::service) fn prepare_slow(hook: &Hook) -> Result<&Prepare> {
     let Action::Prepare(p) = &hook.action else {
         return Err(Refusal::Invalid);
     };
@@ -71,9 +67,9 @@ fn prepare(hook: &Hook) -> Result<&Prepare> {
 }
 
 impl SlowSeed {
-    /// Attach only the stamp confirmed by RecordWait/issue, never a later read.
-    pub(in crate::service) fn recorded(self, stamp: Stamp) -> SlowObserver {
-        SlowObserver {
+    /// Attach only the stamp confirmed by RecordWait, never a later read.
+    pub(in crate::service) fn recorded(self, stamp: Stamp) -> SlowWait {
+        SlowWait {
             seed: self,
             stamp,
             accepted: None,
@@ -87,22 +83,22 @@ fn compare(
     hook: &Hook,
     stamp: &Stamp,
     accepted: Option<HandoffStamp>,
-) -> Result<TurnStamp> {
+) -> Result<()> {
     let (c, p) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     if p.identity().harness != hook.harness {
         return Err(Refusal::Conflict);
     }
     ctx.recheck()?;
-    let turn = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+    writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
         consumers::compare_prior(tx, &ctx.key, Some(c), hook, &Prior::Expected(stamp.clone()))?;
         if accepted.is_some() && accepted != c.handoff_stamp(tx)? {
             return Err(rusqlite::Error::QueryReturnedNoRows);
         }
-        c.turn_stamp(tx)
+        Ok(())
     })
     .map_err(|_| Refusal::Conflict)?;
     ctx.book.quiescent(p).map_err(refusal)?;
-    Ok(turn)
+    Ok(())
 }
 
 fn external(ctx: &Live<'_>, p: &Prepare, end: Instant) -> Result<context::External> {
@@ -118,7 +114,38 @@ fn external(ctx: &Live<'_>, p: &Prepare, end: Instant) -> Result<context::Extern
     .map_err(unavailable)
 }
 
-impl SlowObserver {
+impl SlowWait {
+    /// Charge the policy machine separately (189). The table owns the literal
+    /// settings and Prepare. The only other heap data are the generation and Git.
+    pub(in crate::service) fn retention(&self) -> (&Slow, usize) {
+        let git = self
+            .head
+            .as_ref()
+            .and_then(Option::as_ref)
+            .map_or(0, String::capacity);
+        let bytes = size_of::<Self>()
+            .saturating_add(self.stamp.generation.0.capacity())
+            .saturating_add(git);
+        (&self.seed.machine, bytes)
+    }
+
+    pub(in crate::service) fn resume_inputs(self) -> Result<(Stamp, SlowResume)> {
+        let progress = self.seed.machine.into_progress().ok_or(Refusal::Conflict)?;
+        let since_ms = match progress.phase {
+            stop::SlowPhase::Groups { since_ms, .. } => Some(since_ms),
+            _ => None,
+        };
+        Ok((
+            self.stamp,
+            SlowResume {
+                policy: squeal_keys::digest::hex(&self.seed.policy),
+                handoff: self.accepted.map(|s| s.nonce().to_owned()),
+                since_ms,
+                clean_head: self.head.flatten(),
+            },
+        ))
+    }
+
     /// Discard this view after the read-only poll. Only admit can rebind it.
     pub(in crate::service) fn hint_inputs(
         &self,
@@ -139,7 +166,7 @@ impl SlowObserver {
 
     fn admit(mut self, ctx: &mut Live<'_>, hook: &Hook, bind: bool) -> Result<Self> {
         ctx.deadline = ctx.deadline.min(self.seed.deadline);
-        let p = prepare(hook)?;
+        let p = prepare_slow(hook)?;
         compare(ctx, hook, &self.stamp, self.accepted)?;
         if digest(external(ctx, p, ctx.deadline)?.policy()) != self.seed.policy {
             return Err(Refusal::Conflict);
@@ -154,25 +181,11 @@ impl SlowObserver {
     }
 }
 
-// Only ask for secrets at terminal commit. The caller resamples 192's binding
-// and gives up the original issued pair here, not on delay or Git.
-type Burn<'a> = Option<&'a mut dyn FnMut() -> Result<(Binding, Issued)>>;
-
 impl Live<'_> {
-    /// Before issue, read eligibility without inspecting holds, results or sides.
-    pub(in crate::service) fn slow_seed(&self, hook: &Hook, local: &Local) -> Result<SlowSeed> {
-        Ok(self.slow_inputs(hook, local)?.0)
-    }
-
-    fn slow_inputs(&self, hook: &Hook, local: &Local) -> Result<(SlowSeed, context::External)> {
-        self.history_presence()?;
-        let p = prepare(hook)?;
-        let started = u64::try_from(p.started_ms).map_err(|_| Refusal::Invalid)?;
-        if started.min(local.evidence.epoch_ms) != local.evidence.started_ms {
-            return Err(Refusal::Conflict);
-        }
-        let clock = Clock::observer(local);
-        let ext = external(self, p, self.deadline.min(local.deadline))?;
+    pub(in crate::service) fn slow_seed(&self, hook: &Hook, clock: Clock) -> Result<SlowSeed> {
+        let p = prepare_slow(hook)?;
+        let deadline = clock.slow_deadline();
+        let ext = external(self, p, self.deadline.min(deadline))?;
         let sides = crate::hook_registration::sides(ext.policy())?;
         let policy =
             stop_facts::Policy::read(self.env, &ext, &sides).map_err(|_| Refusal::Failed)?;
@@ -182,13 +195,12 @@ impl Live<'_> {
             .ok_or(Refusal::Unavailable)?;
         crate::hook_view::check_policy(self.env.root(), ext.policy()).map_err(unavailable)?;
         self.recheck()?;
-        let seed = SlowSeed {
+        Ok(SlowSeed {
             clock,
-            deadline: local.deadline,
+            deadline,
             policy: digest(ext.policy()),
             machine,
-        };
-        Ok((seed, ext))
+        })
     }
 
     /// Win the unbound checkout before committing to this engine, including a
@@ -196,7 +208,7 @@ impl Live<'_> {
     pub(in crate::service) fn resume_slow(
         &mut self,
         hook: &Hook,
-        state: SlowObserver,
+        state: SlowWait,
         win: impl FnOnce() -> bool,
     ) -> Result<Reply> {
         self.engine()?;
@@ -212,29 +224,13 @@ impl Live<'_> {
     pub(in crate::service) fn history_slow(
         &mut self,
         hook: &Hook,
-        state: SlowObserver,
+        state: SlowWait,
         win: impl FnOnce() -> bool,
-        burn: Burn<'_>,
-    ) -> Result<SlowStep> {
-        self.history_slow_checked(hook, state, win, burn, || true)
-    }
-
-    /// Private pairs can disappear after winning, even during writer admission.
-    /// `active` runs in the writer, so it must not block or consume input.
-    pub(in crate::service) fn history_slow_checked(
-        &mut self,
-        hook: &Hook,
-        state: SlowObserver,
-        win: impl FnOnce() -> bool,
-        burn: Burn<'_>,
         active: impl Fn() -> bool + Send + 'static,
     ) -> Result<SlowStep> {
         self.history_presence()?;
-        if matches!(self.fence, EventFence::Private(_)) != burn.is_some() {
-            return Err(Refusal::Invalid);
-        }
         let mut state = state.admit(self, hook, false)?;
-        let prepare = prepare(hook)?;
+        let prepare = prepare_slow(hook)?;
         let clock = state.seed.clock;
         let mode = Mode::RecordedStop(self.env);
         let next = observe(self, hook.harness, prepare, mode, Plan::Facts, |s| {
@@ -248,39 +244,15 @@ impl Live<'_> {
                 mode,
             )
         })?;
-        let turn = compare(self, hook, &state.stamp, state.accepted)?;
-        let commit = |ctx: &mut Live<'_>, hold: Option<Hold>, guard: hook_read::Guard| {
+        compare(self, hook, &state.stamp, state.accepted)?;
+        let finish = |guard: &hook_read::Guard| {
             if !win() {
                 return Err(Refusal::Conflict);
             }
             #[cfg(test)]
             probe::effect();
-            crate::hook_view::check_policy(ctx.env.root(), guard.external().policy())
-                .map_err(unavailable)?;
-            match burn {
-                Some(issue) => {
-                    let (binding, issued) = issue()?;
-                    let history = ctx.main_guard()?;
-                    let next = ctx
-                        .book
-                        .finish_observer(
-                            pin(ctx)?,
-                            &turn,
-                            binding,
-                            (issued, hold),
-                            ctx.deadline,
-                            move |tx| {
-                                Ok(history.revalidate(tx)? && guard.revalidate(tx)? && active())
-                            },
-                        )
-                        .map_err(failure)?;
-                    ctx.advance(next)
-                }
-                None => match hold {
-                    Some(hold) => report::commit(ctx, hold, guard),
-                    None => ctx.recheck(),
-                },
-            }
+            crate::hook_view::check_policy(self.env.root(), guard.external().policy())
+                .map_err(unavailable)
         };
         match next {
             Next::Pending(ms) => {
@@ -297,18 +269,14 @@ impl Live<'_> {
                 Ok(SlowStep::Tree(SlowTree(state), clock.by(by)))
             }
             Next::Silent(guard) => {
-                commit(self, None, *guard)?;
+                finish(&guard)?;
+                self.recheck()?;
                 Ok(SlowStep::Done(answer(self, Answer::Silent)))
             }
-            Next::Take(hold) => report::take(
-                self,
-                mode,
-                hook.harness,
-                prepare,
-                *hold,
-                |ctx, hold, guard| commit(ctx, Some(hold), guard),
-            )
-            .map(SlowStep::Done),
+            Next::Take(hold) => {
+                finish(&hold.guard)?;
+                report::take(self, mode, hook.harness, prepare, *hold, active).map(SlowStep::Done)
+            }
             Next::Request { .. } | Next::Tree(_) | Next::RecheckAbsence => Err(Refusal::Failed),
         }
     }

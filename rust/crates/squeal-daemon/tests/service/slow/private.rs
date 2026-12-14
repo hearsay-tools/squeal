@@ -15,7 +15,7 @@ fn call<T>(
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn private_terminal_burn_and_hold_are_one_effect() {
+fn private_hold_requires_an_active_pair_at_commit() {
     if crate::test_isolation::ran_in_child() {
         return;
     }
@@ -36,57 +36,28 @@ fn private_terminal_burn_and_hold_are_one_effect() {
             unreachable!()
         };
         p.generation = None;
-        let clock = observer_time::Entry::capture()
-            .unwrap()
-            .start(p.started_ms)
-            .unwrap();
-        let (consumer, state, issue, original) = call(&scratch, &settings, &hook, |ctx| {
-            let (consumer, pin) = ctx.pins.clone().unwrap();
-            let turn = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| consumer.turn_stamp(tx))
-                .unwrap();
-            let (seed, original) = ctx.slow_private_seed(&hook, &clock, &turn)?;
-            let guard = ctx.main_guard()?;
-            let (next, issued) = ctx
-                .book
-                .record_wait_issue(
-                    &pin,
-                    &turn,
-                    original.sample().unwrap(),
-                    ctx.deadline,
-                    move |tx| guard.revalidate(tx),
-                )
-                .unwrap();
-            ctx.advance(next)?;
-            Ok((
-                consumer,
-                seed.recorded(issued.stamp.clone()),
-                issued,
-                original,
-            ))
+        let (consumer, state) = call(&scratch, &settings, &hook, |ctx| {
+            let (consumer, _) = ctx.pins.clone().unwrap();
+            let stamp =
+                writer::snapshot(ctx.scratch, StoreKind::Main, |tx| consumer.turn_stamp(tx))
+                    .unwrap()
+                    .stamp(None);
+            let (state, _) =
+                hooks::observations::record(ctx, &hook, &stamp, Clock::slow(&hook)?, || true)?;
+            Ok((consumer, state))
         })
         .unwrap();
         let first = call(&scratch, &settings, &hook, |ctx| {
-            ctx.history_slow(&hook, state, || true, Some(&mut || panic!("early burn")))
+            ctx.history_slow(&hook, state, || true, || panic!("early hold"))
         })
         .unwrap();
         let SlowStep::Tree(probe, _) = first else {
             panic!("expected Git outside ownership")
         };
         let state = probe.complete(None).unwrap();
-        let mut issue = Some(issue);
         let result = call(&scratch, &settings, &hook, |ctx| {
-            ctx.history_slow(
-                &hook,
-                state,
-                || true,
-                Some(&mut || {
-                    let mut b = original.sample().unwrap();
-                    b.digest[0] += u8::from(invalid);
-                    Ok((b, issue.take().unwrap()))
-                }),
-            )
+            ctx.history_slow(&hook, state, || true, move || !invalid)
         });
-        assert!(issue.is_none());
         if invalid {
             assert!(result.is_err());
         } else if green {
@@ -103,18 +74,7 @@ fn private_terminal_burn_and_hold_are_one_effect() {
                 })
             ));
         }
-        let (turn, slots) = writer::snapshot(&scratch, StoreKind::Main, |tx| {
-            Ok((
-                consumer.turn(tx)?,
-                tx.query_row(
-                    "SELECT count(*) FROM meta WHERE key GLOB 'dev.observer:*'",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )?,
-            ))
-        })
-        .unwrap();
-        assert_eq!(slots, i64::from(invalid));
+        let turn = writer::snapshot(&scratch, StoreKind::Main, |tx| consumer.turn(tx)).unwrap();
         assert_eq!(turn.holds, i64::from(!green && !invalid));
         assert_eq!(turn.idle.is_some(), green || invalid);
     }

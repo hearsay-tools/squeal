@@ -1,7 +1,7 @@
 use super::*;
 use crate::socket::native::{Operation, Prior, Route, Stamp};
 
-fn peer(c: &Case) -> (Hook, Stamp) {
+pub(super) fn peer(c: &Case) -> (Hook, Stamp) {
     c.f.service
         .unregister(&c.f.settings.root, &c.id, end())
         .unwrap();

@@ -145,6 +145,7 @@ impl Expected {
             Operation::Leave { .. } => "leave",
             Operation::RecordWait { .. } => "recordWait",
             Operation::Admit { .. } => "admit",
+            Operation::ResumeSlow { .. } => "resumeSlow",
             Operation::Observe => "observe",
             Operation::Control { .. } => "control",
             Operation::PrivateVerdict => "privateVerdict",
@@ -260,8 +261,10 @@ impl Expected {
                 _ => false,
             };
         }
-        let Operation::Admit { prior, .. } = &self.op else {
-            return false;
+        let prior = match &self.op {
+            Operation::Admit { prior, .. } => prior,
+            Operation::ResumeSlow { expected, .. } => &Prior::Expected(expected.clone()),
+            _ => return false,
         };
         match reply {
             HookReply::Pending { .. } => {

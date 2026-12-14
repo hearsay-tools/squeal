@@ -21,29 +21,13 @@ fn block(ctx: &Live<'_>, harness: Harness, text: JsString) -> Result<Reply> {
     Ok(reply)
 }
 
-pub(super) fn commit(
-    ctx: &mut Live<'_>,
-    hold: settlement::observer::Hold,
-    guard: hook_read::Guard,
-) -> Result<()> {
-    let action = Write::TakeHold {
-        holds: hold.holds,
-        handoff_ms: hold.handoff_ms,
-        revision: hold.revision,
-    };
-    if immediate(ctx, action, move |tx| guard.revalidate(tx))? != Applied::Done {
-        return Err(Refusal::Conflict);
-    }
-    Ok(())
-}
-
 pub(super) fn take(
     ctx: &mut Live<'_>,
     mode: Mode<'_>,
     harness: Harness,
     prepare: &Prepare,
     hold: Hold,
-    commit: impl FnOnce(&mut Live<'_>, settlement::observer::Hold, hook_read::Guard) -> Result<()>,
+    active: impl Fn() -> bool + Send + 'static,
 ) -> Result<Reply> {
     let Hold {
         holds,
@@ -55,16 +39,15 @@ pub(super) fn take(
     } = hold;
     let fallback = block(ctx, harness, fallback)?;
     let policy =
-        matches!(mode, Mode::RecordedStop(_)).then(|| observer::digest(guard.external().policy()));
-    commit(
-        ctx,
-        settlement::observer::Hold {
-            holds,
-            handoff_ms: handoff,
-            revision,
-        },
-        guard,
-    )?;
+        matches!(mode, Mode::RecordedStop(_)).then(|| history::digest(guard.external().policy()));
+    let action = Write::TakeHold {
+        holds,
+        handoff_ms: handoff,
+        revision,
+    };
+    if immediate(ctx, action, move |tx| Ok(guard.revalidate(tx)? && active()))? != Applied::Done {
+        return Err(Refusal::Conflict);
+    }
     // This turn is already active. Losing the optional news must not erase the
     // decided hold or acknowledge a more recent revision.
     let Some(decided) = news else {
@@ -90,7 +73,7 @@ pub(super) fn take(
         Plan::News(news)
     };
     let news = observe(ctx, harness, prepare, mode, plan, |s| {
-        observer::check_policy(&s, policy)?;
+        history::check_policy(&s, policy)?;
         s.recheck()?;
         Ok((s.delta.unwrap(), s.guard))
     });

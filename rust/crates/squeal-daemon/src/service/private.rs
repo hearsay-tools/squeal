@@ -1,7 +1,8 @@
 //! One inherited event. There is deliberately no Service, engine, or listener.
 mod first;
 mod idle;
-pub(crate) mod slow;
+mod wait;
+pub(crate) use wait::wait;
 mod step;
 use super::{
     hooks::{Call, Continuation, now},
@@ -135,7 +136,7 @@ impl Packet<'_> {
 
     /// Check cancellation while waiting and again before acquiring lifetime.
     /// The driver must still check at each effect. Only the original caller
-    /// cutoff survives between observer steps, not this entry's two-second cap.
+    /// cutoff survives between Slow steps, not this entry's two-second cap.
     pub(crate) fn admit_step_checked<P>(
         &self,
         by: Instant,

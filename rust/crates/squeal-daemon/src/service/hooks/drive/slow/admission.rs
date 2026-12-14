@@ -73,7 +73,7 @@ pub(super) fn begin(
         #[cfg(test)]
         probe::record();
         if let Some(original) = original {
-            step.bind_policy(observer::digest(ext.policy()));
+            step.bind_policy(history::digest(ext.policy()));
             ctx.recheck()?;
             #[cfg(test)]
             probe::effect();

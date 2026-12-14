@@ -8,7 +8,6 @@
 mod child;
 #[cfg(feature = "daemon-allocator")]
 pub use child::inherited;
-pub mod slow;
 
 use super::{Scratch, VERSION, check, invalid, sys, transport};
 use std::io::{self, Read};
@@ -17,6 +16,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(2);
@@ -45,13 +45,56 @@ impl Pair {
         packet: &[u8],
         by: Instant,
     ) -> io::Result<(Self, Vec<u8>)> {
-        let by = by.min(Instant::now() + LIMIT);
-        let mut pair = Self::spawn(dev, scratch, anchor, token, ENTRY, packet, by)?;
-        let io_by = pair.io_by;
-        transport::write(&mut pair.stream, packet, io_by)?;
-        let reply = transport::read_body(&mut pair.stream, transport::MAX_REPLY, io_by)?;
-        check(io_by)?;
+        Self::exchange(dev, scratch, anchor, token, packet, by, None)
+    }
+
+    pub(crate) fn exchange(
+        dev: &Path,
+        scratch: &Scratch,
+        anchor: &Path,
+        token: &str,
+        packet: &[u8],
+        by: Instant,
+        waiting: Option<&AtomicBool>,
+    ) -> io::Result<(Self, Vec<u8>)> {
+        let mut pair = Self::spawn(
+            dev,
+            scratch,
+            anchor,
+            token,
+            packet,
+            by.min(Instant::now() + LIMIT),
+        )?;
+        transport::write(&mut pair.stream, packet, pair.io_by)?;
+        if let Some(cancelled) = waiting {
+            // Only the wait for the first byte can outlive an ordinary pair.
+            let end = by.checked_sub(REAP).ok_or(io::ErrorKind::TimedOut)?;
+            loop {
+                if Instant::now() >= end {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                if cancelled.load(Ordering::Acquire) {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                let mut fds = [sys::interest(&pair.stream, libc::POLLIN)];
+                sys::poll(
+                    &mut fds,
+                    Some(end.min(Instant::now() + Duration::from_millis(25))),
+                )?;
+                if fds[0].revents != 0 {
+                    break;
+                }
+            }
+            pair.by = by.min(Instant::now() + LIMIT);
+            pair.io_by = pair.by.checked_sub(REAP).ok_or(io::ErrorKind::TimedOut)?;
+        }
+        let reply = transport::read_body(&mut pair.stream, transport::MAX_REPLY, pair.io_by)?;
+        check(pair.io_by)?;
         Ok((pair, reply))
+    }
+
+    pub(crate) fn deadline(&self) -> Instant {
+        self.io_by
     }
 
     fn spawn(
@@ -59,7 +102,6 @@ impl Pair {
         scratch: &Scratch,
         anchor: &Path,
         token: &str,
-        entry: &str,
         packet: &[u8],
         by: Instant,
     ) -> io::Result<Self> {
@@ -75,7 +117,7 @@ impl Pair {
         peer.set_nonblocking(true)?;
         let mut command = Command::new(dev);
         command
-            .arg(entry)
+            .arg(ENTRY)
             .arg(anchor)
             .args([scratch.clone_id(), token, VERSION]);
         command

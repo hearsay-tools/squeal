@@ -12,14 +12,16 @@ use squeal_hooks::stop::{Slow, SlowAction, SlowPhase};
 impl Packet<'_> {
     pub(super) fn quiet(
         &self,
-        local: &Local,
-        issue: &Issue,
-        state: &SlowObserver,
+        clock: Clock,
+        turn: &TurnStamp,
+        state: &SlowWait,
     ) -> Result<Option<Instant>> {
         let Action::Prepare(p) = &self.hook.action else {
             return Err(Refusal::Invalid);
         };
-        let end = local.deadline.min(Instant::now() + Duration::from_secs(2));
+        let end = clock
+            .slow_deadline()
+            .min(Instant::now() + Duration::from_secs(2));
         let at = now()?;
         let root = &self.settings.root;
         let presence = History::slow_hint(self.scratch, root, at, end).map_err(unavailable)?;
@@ -32,7 +34,7 @@ impl Packet<'_> {
             socket.parent().ok_or(Refusal::Invalid)?,
         )?;
         let req = hook_read::Request {
-            pin: issue.turn.consumer(),
+            pin: turn.consumer(),
             turn: 0,
             harness: self.hook.harness,
             endpoint: false,
@@ -55,9 +57,7 @@ impl Packet<'_> {
                         .rebind_unbound(req.turn, false)
                         .ok_or(io::ErrorKind::InvalidData)?;
                     let sampled = Instant::now();
-                    let now = local.evidence.epoch_ms.saturating_add(
-                        sampled.saturating_duration_since(local.anchor).as_millis() as u64,
-                    );
+                    let now = clock.now();
                     let SlowAction::Pending(next) =
                         probe.poll(now, &facts.view(head), &facts.required())
                     else {
@@ -70,7 +70,7 @@ impl Packet<'_> {
                 },
             )
             .map_err(unavailable)?;
-        if !writer::snapshot(self.scratch, StoreKind::Main, |tx| issue.turn.current(tx))
+        if !writer::snapshot(self.scratch, StoreKind::Main, |tx| turn.current(tx))
             .map_err(unavailable)?
         {
             return Err(Refusal::Conflict);
@@ -81,7 +81,7 @@ impl Packet<'_> {
 }
 
 // The bounded progress representation excludes the local receipt turn.
-// A quiet poll changes only last_ms; elapsed time still comes from 190.
+// A quiet poll changes only last_ms; elapsed time still comes from the original clock.
 fn unchanged(before: &Slow, after: Slow) -> io::Result<bool> {
     let phase = |s: Slow| {
         s.into_progress()

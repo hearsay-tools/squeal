@@ -264,8 +264,8 @@ and identity across distinct operations. Never retry a lost response.
 * `Engine(id)` even on Pending: tag 9 only on that registration. A terminal
   peer report uses tag 12 `Control(epoch)` on its `History` route. Never
   retry an old ID or switch books after engine arrival or vote loss.
-* `hooks/observations.rs` owns one 32-slot table per service, shared with
-  Slow handoff reservations. Each slot bounds literal inputs and retained
+* `hooks/observations.rs` owns one 32-slot table per service.
+  Each slot bounds literal inputs and retained
   progress separately at 256 KiB. No receipt or engine in parked state.
   `Candidate::new(slot, encode)` stages one answer or delay inside checked
   admission. `Output::win` precedes effects. On `Continue`, publish the

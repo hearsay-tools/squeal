@@ -132,7 +132,7 @@ fn slow_enters_during_fast_record_grace_before_end() {
 }
 
 #[test]
-fn observer_admission_is_bounded_and_only_lifetime_revokes_an_unrelated_vote() {
+fn private_step_admission_is_bounded_and_only_lifetime_revokes_an_unrelated_vote() {
     fixture(|scratch, root, stamp| {
         let op = Operation::Admit {
             engine: None,

@@ -106,13 +106,6 @@ guarded skips. No new public types, wire fields, registration or launch.
   TakeHold via the same guard. No lock spans the call to the engine: a later
   End cannot recall an already submitted request. No replay. Trim retains
   the nonce. Movement before acceptance discards the tentative pair.
-- To resume 189, authenticate the observer, bind the original policy, clock,
-  generation and durable turn, restore against the local receipt turn and
-  compare any accepted stamp against Main. Use `State::slow(machine, stamp)?`
-  with that **verified** `Option<HandoffStamp>` (None before acceptance).
-  This checks time agreement only, not provenance. Supply this state in Step
-  with the original deadline, clock and Git cache. `run` then skips `begin`
-  and RecordWait. See 214 below for admission and history. Transport is separate.
 - The 157 retry also converted an expired no-handoff Silent to Pending when
   Main moved during projection. `expired_without_handoff_is_terminal_even_if_main_moves`
   forces this by changing idle without a stamp. This reproduces the symptom,
@@ -122,52 +115,36 @@ guarded skips. No new public types, wire fields, registration or launch.
   also covers the stale boundary, same-ms End before and after acceptance,
   group admission and the real takeover guard. No shipping parity claim.
 
-## Unbound observation (032-214)
+## Unbound observation and Ready resume (032-267)
 
-These are service-only calls, not dispatch. Keep the original validated
-Settings and unguarded main Prepare. Resolve pins under exclusion, compare
-the entry prior and reserve capacity **before** mutation. One event, not
-one RecordWait per observer. Do not retry refused or ambiguous effects.
+1. A private pair and a Ready peer use the same `observations::record`.
+   Compare the original turn and generation under exclusion. Begin the
+   policy from `Prepare.started_ms` and advance on confirmed RecordWait.
+   Keep the stamp returned by that commit. It is not a receipt.
+2. Each `history_slow` step checks the policy, registration, wait and
+   accepted handoff again. Release ownership before sleeping or probing Git.
+   Check cancellation at effects. Take a terminal hold through the ordinary
+   guarded writer. Only a held offer can keep the pair for its verdict.
+3. If Ready appears between private steps, the child redirects the caller
+   once. `recorded_slow` on Ready rechecks Main and the original policy,
+   including any accepted End nonce. Rebuild the wait on the local receipt
+   turn with the original start, group budget and Git result. Do not write
+   RecordWait again. Bind to the first live engine or continue unbound on
+   this service. Never retry a refused or ambiguous call.
 
-1. Peer: `ctx.slow_seed(hook, &local)` then 192 `record_wait_stamped`.
-   Private: `ctx.slow_private_seed(hook, &local, &turn)` also returns the
-   207 Original from that same policy. Use `original.sample()` for
-   `record_wait_issue`. Both require an eligible group, the original 190
-   Local and the caller's Main guard. Advance on confirmed commit, then
-   `seed.recorded(stamp)` with that commit's stamp, not a later read.
-2. `ctx.history_slow(hook, state, win, burn)` takes one RecordedStop step.
-   Pass `None` for a peer. For private, supply `Some(&mut callback)` to
-   resample the binding and surrender Issued once, only on terminal win.
-   `finish_observer` checks both guards and burns with the optional hold
-   in one writer job. Keep the same owner for `SlowStep::Done(reply)` and
-   any terminal vote. Never send a private Pending. After `Delay(state,
-   duration)` or `Tree(probe, by)`, release ownership before waiting or
-   probing. `probe.complete(head)` remembers even failure. Re-select the
-   owner on each step. `state.retention()` gives 213 the machine to bound
-   and other bytes to charge. No evidence guard or decision is retained.
-3. Private to first Ready: consume `state.freeze(&original, local)` once.
-   192 burn and 193/207 authentication belong to the trusted receiver.
-   Under its deadline call `ctx.restore_slow(hook, &original, auth)` with
-   the reverified local Original. Restoration checks a policy and handoff
-   snapshot, not an outcome. Immediately step under that same Call.
-4. First engine: `ctx.resume_slow(hook, state, win)` wins before handoff
-   to the live book. Rebase only the local receipt turn after checking g,
-   durable turn, accepted nonce and policy. The 207 admission limit caps
-   the first Call, not future Polls. Only 127 may continue a live Pending.
-
-D15: TS can speak from stored current rows. RecordedStop instead reports
-matched history, not engine freshness. A deliberate stop excuses open
-work but not an untold failure. `tests/service/slow/history.rs` and its
-children exercise both, including a rejected vote after a charged hold,
-movement, and arrival with a spent name and the original budget. These
-are scratch service tests, not process transport or launcher parity.
+D15: TS spends a group name even when it has no endpoint to ask. Ready may
+ask an open group that private could not dispatch, within the **original**
+budget. No actual request is replayed. A live Pending stays on that engine.
+`tests/hook_process/history/arrival.rs` checks dispatch, a stable wait row,
+the group deadline, one hold and delivery debt after lost output. Historical
+holds still describe matched history, not engine freshness.
 
 ## Direct engine admission (032-228)
 
 For an already selected engine, send **one** tag 12 `Admit` with that
 registration, `Prior::Expected` from preflight and an unpinned main
 `Prepare(StopSlow { guarded: false })`. No RecordWait prelude. This is a
-first entry, not 214 resumption. `Call::admit_native` uses `direct_slow`
+first entry, not a Ready resume. `Call::admit_native` uses `direct_slow`
 to compare the caller's generation and durable turn to a local `TurnStamp`
 under lifecycle exclusion. With required groups, `record_wait_stamped`
 checks that same stamp and harness in Main. The live policy starts once
@@ -181,4 +158,4 @@ concurrent Fast End writer (156). Parking is not a decision or a lease.
 A pending writer still prevents checkout, and a turn advance discards the
 token. Stale admission grants nothing. Once RecordWait commits it is
 registration evidence even if later observation or transport fails. Never
-replay on loss. No peer selection, observer transfer or CLI routing here.
+replay on loss. No peer selection, private redirect or CLI routing here.
