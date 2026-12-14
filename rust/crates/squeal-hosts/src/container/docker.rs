@@ -59,6 +59,7 @@ pub(super) fn nonce() -> String {
 // Docker can return the same code and stderr as the payload. Have the shell
 // already required by preflight record completion on the shared cache mount,
 // never in either payload log. The path is $0; all payload words stay argv.
+// Isolate the executable and interpreter probe from the payload's shell state.
 fn payload_wrapper() -> String {
     format!(
         concat!(

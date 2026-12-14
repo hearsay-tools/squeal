@@ -256,3 +256,43 @@ fn payload_can_return_shell_launch_error_codes() {
         assert_eq!(failure.described.summary, "ran payload");
     }
 }
+
+fn replacement_script(f: &Fixture, contents: &str) -> Batch {
+    use std::os::unix::fs::PermissionsExt;
+    f.allow(true);
+    f.write("gone", contents);
+    let mode = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(f.root().join("gone"), mode).unwrap();
+    let mut b = batch(f);
+    b.args.push("vanished".into());
+    b
+}
+
+#[test]
+fn an_executable_script_can_itself_exit_127() {
+    let f = Fixture::new();
+    let b = replacement_script(&f, "#!  /bin/sh -e\necho started > marker; exit 127");
+    let result = f.runner().run_batch(&b, None).unwrap();
+    assert_eq!(f.read("marker"), "started\n");
+    assert_eq!(result.exit.unwrap().code, Some(127));
+    assert!(matches!(result.outcome, HostOutcome::Fail(_)));
+}
+
+#[test]
+fn a_missing_script_interpreter_is_not_a_payload_exit() {
+    for shebang in [
+        "#!/no-such-interpreter",
+        "#!  /no-such-interpreter -x\r",
+        "#!/usr/bin/env no-such-interpreter",
+    ] {
+        let f = Fixture::new();
+        let b = replacement_script(&f, &format!("{shebang}\necho started > marker"));
+        let result = f.runner().run_batch(&b, None);
+        assert!(!f.root().join("marker").exists());
+        assert_eq!(
+            result.unwrap_err().state,
+            State::CommandMissing,
+            "{shebang}"
+        );
+    }
+}

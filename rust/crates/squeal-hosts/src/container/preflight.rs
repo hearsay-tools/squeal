@@ -53,7 +53,21 @@ pub struct Ready {
 }
 
 // Check at preflight and again in the payload shell, where the command may have changed.
-pub(super) const EXECUTABLE: &str = r#"p=$(command -v "$1") && [ -f "$p" ] && [ -x "$p" ]"#;
+// Avoid reading binary executables as text. Minimal images without dd fall
+// back to shell read. Split the shebang only in a subshell with globbing off;
+// CR attached to the interpreter or env argument is literal on Linux.
+pub(super) const EXECUTABLE: &str = concat!(
+    r#"p=$(command -v "$1") && [ -f "$p" ] && [ -x "$p" ] && ( "#,
+    r#"magic=$(command -p dd bs=2 count=1 2>/dev/null) || magic=; "#,
+    r#"case "$magic" in '#!'|'') ;; *) exit 0 ;; esac; "#,
+    r#"IFS= read -r rest || :; line=$magic$rest; "#,
+    r#"case "$line" in '#!'*) ;; *) exit 0 ;; esac; "#,
+    r#"set -f; set -- ${line#??}; interp=${1-}; "#,
+    r#"[ -f "$interp" ] && [ -x "$interp" ] && "#,
+    r#"if [ "$interp" = /usr/bin/env ]; then "#,
+    r#"case ${2-} in ''|-*|*=*) : ;; *) command -v "$2" >/dev/null ;; esac; "#,
+    r#"fi; ) < "$p""#,
+);
 
 impl Session<'_, '_> {
     pub fn inspect(&self, image: &str) -> Result<ImageInfo, Refusal> {
