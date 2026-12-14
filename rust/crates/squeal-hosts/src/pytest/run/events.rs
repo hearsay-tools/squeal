@@ -80,13 +80,18 @@ impl<'a> Owners<'a> {
             return owner;
         }
         let real = owner?;
-        (collector
+        let directory = collector
             && path? != Path::new(real)
             && self
                 .logical
                 .iter()
-                .any(|(p, &r)| r == real && p.starts_with(&logical)))
-        .then_some(real)
+                .any(|(p, &r)| r == real && p.starts_with(&logical));
+        if !directory {
+            // An unknown node ID cannot certify the physical file from its other items.
+            self.incomplete.insert(real);
+            return None;
+        }
+        Some(real)
     }
 }
 
