@@ -6,7 +6,7 @@ use squeal_daemon::{
 };
 use squeal_hooks::{
     Action, Answer, Generation, Harness, Process, Reply, ReportId, WaitId,
-    shell::{Call, Fault, Input, Location, Options, Roots},
+    shell::{Fault, Input, Location, Options, Roots},
 };
 use squeal_json::JsString;
 use std::{
@@ -126,20 +126,16 @@ fn no_entry_base_leaves_relative_before_a_recognition_miss() {
 struct Peer<F>(Mutex<Vec<Action>>, F);
 impl<F: Fn(usize) -> Reply + Send + Sync + 'static> Handler for Peer<F> {
     fn handle(&self, req: Request, _: Instant) -> socket::Reply {
-        let Request::Hook {
-            registration, hook, ..
-        } = req
-        else {
-            panic!()
-        };
-        assert_eq!(registration, "a".repeat(32));
-        assert!(hook.session == "s" && hook.agent == "main");
-        let step = {
-            let mut actions = self.0.lock().unwrap();
-            actions.push(hook.action);
-            actions.len() - 1
-        };
-        Ok((self.1)(step).encode().unwrap())
+        engine_reply(req, |registration, hook| {
+            assert_eq!(registration, "a".repeat(32));
+            assert!(hook.session == "s" && hook.agent == "main");
+            let step = {
+                let mut actions = self.0.lock().unwrap();
+                actions.push(hook.action);
+                actions.len() - 1
+            };
+            Ok((self.1)(step))
+        })
     }
 }
 
@@ -263,32 +259,52 @@ impl Roots for Route {
     fn forget(&mut self, _: &JsString) {}
 }
 
-struct Fake(Binding);
-impl Provider for Fake {
-    fn connect(&mut self, _: &Call, _: &Entry, _: Instant) -> Result<Option<Binding>, Fault> {
-        Ok(Some(self.0.clone()))
-    }
-    fn end_session(&mut self, _: &Input, _: &[Location], _: &Entry) -> Result<(), Fault> {
-        panic!()
-    }
-}
-
 fn serve<'a>(
     f: &'a Fixture,
     guard: &'a ServerGuard,
     peer: Arc<impl Handler>,
-) -> (Server<'a>, Fake) {
+) -> (Server<'a>, join::Native) {
+    let (server, owner) = listen(f, guard, peer);
+    (server, join::engine(f, owner))
+}
+
+fn listen<'a>(
+    f: &'a Fixture,
+    guard: &'a ServerGuard,
+    peer: Arc<impl Handler>,
+) -> (Server<'a>, socket::Pong) {
     let server = Server::bind(&f.scratch, guard.lifetime_file(), peer).unwrap();
     server.ready();
     let owner = socket::ping(&f.scratch, Instant::now() + Duration::from_secs(2)).unwrap();
-    let provider = Fake(Binding {
-        scratch: f.scratch.clone(),
-        owner,
-        registration: "a".repeat(32),
-        kept: false,
-        generation: f.pin.clone(),
-    });
-    (server, provider)
+    (server, owner)
+}
+
+// Initial admission is native. Only subsequent engine controls use tag 9.
+fn engine_reply(
+    req: Request,
+    answer: impl FnOnce(String, squeal_hooks::Hook) -> Result<Reply, socket::Refusal>,
+) -> socket::Reply {
+    use socket::native::{Operation, Reply as Envelope, Route};
+    match req {
+        Request::Native { op, hook, .. } => {
+            let Operation::Admit {
+                engine: Some(id), ..
+            } = &op
+            else {
+                panic!()
+            };
+            let reply = answer(id.clone(), hook.clone())?;
+            Envelope::Hook {
+                route: Route::Engine(id.clone()),
+                reply,
+            }
+            .encode(&op, &hook)
+        }
+        Request::Hook {
+            registration, hook, ..
+        } => Ok(answer(registration, hook)?.encode()?),
+        _ => panic!(),
+    }
 }
 
 fn verdict(accepted: bool) -> Reply {
@@ -303,19 +319,16 @@ fn only_the_pinned_codex_child_votes_for_suppressed_news_after_poll() {
     struct Child(Mutex<Vec<Action>>, Reply, Reply);
     impl Handler for Child {
         fn handle(&self, req: Request, _: Instant) -> socket::Reply {
-            let Request::Hook { hook, .. } = req else {
-                panic!()
-            };
-            assert!(hook.agent == "child" && hook.session == "s");
-            let mut seen = self.0.lock().unwrap();
-            seen.push(hook.action);
-            match seen.len() {
-                1 => pending(1),
-                2 => self.1.clone(),
-                _ => self.2.clone(),
-            }
-            .encode()
-            .map_err(Into::into)
+            engine_reply(req, |_, hook| {
+                assert!(hook.agent == "child" && hook.session == "s");
+                let mut seen = self.0.lock().unwrap();
+                seen.push(hook.action);
+                Ok(match seen.len() {
+                    1 => pending(1),
+                    2 => self.1.clone(),
+                    _ => self.2.clone(),
+                })
+            })
         }
     }
     let mut f = Fixture::new();
@@ -334,15 +347,13 @@ fn only_the_pinned_codex_child_votes_for_suppressed_news_after_poll() {
     use Decision::{Miss, Silent};
     use Harness::{ClaudeCode, Codex};
     let yes = Some(true);
-    let no = Some(false);
     let g = || Some(generation());
     for (host, pin, answer, ack, decision, vote, confirmed) in [
         (Codex, g(), silent(), verdict(true), Silent, yes, yes),
         (Codex, g(), silent(), Reply::Miss, Silent, yes, None),
         (Codex, g(), unheld, Reply::Miss, Silent, None, None),
         (Codex, g(), changed, Reply::Miss, Miss, None, None),
-        (Codex, None, silent(), verdict(false), Miss, no, no),
-        (ClaudeCode, g(), silent(), verdict(false), Miss, no, no),
+        (ClaudeCode, g(), silent(), verdict(false), Miss, None, None),
     ] {
         f.pin = pin;
         f.options.harness = host;

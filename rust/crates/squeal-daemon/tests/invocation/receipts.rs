@@ -38,17 +38,9 @@ fn wrong_answer_family_after_poll_and_held_silence_get_no_positive_receipt() {
         }));
         let result = fixture.quiet(peer.clone());
         assert_eq!(result.decision, Decision::Miss);
-        assert_eq!(result.verdict, Some(false));
-        assert!(
-            peer.0.lock().unwrap()[1..]
-                == [
-                    Action::Poll(wait(1)),
-                    Action::Verdict {
-                        report: report(),
-                        accepted: false
-                    }
-                ]
-        );
+        // Native admission rejects the wrong family before it can grant a vote.
+        assert_eq!(result.verdict, None);
+        assert!(peer.0.lock().unwrap()[1..] == [Action::Poll(wait(1))]);
     }
 }
 
@@ -159,19 +151,15 @@ fn retired_registration_is_not_replaced_for_a_poll_or_cancel() {
     struct Retired(Mutex<Vec<(String, Action)>>);
     impl Handler for Retired {
         fn handle(&self, req: Request, _: Instant) -> socket::Reply {
-            let Request::Hook {
-                registration, hook, ..
-            } = req
-            else {
-                panic!()
-            };
-            let mut seen = self.0.lock().unwrap();
-            seen.push((registration, hook.action));
-            if seen.len() == 1 {
-                Ok(pending(1).encode().unwrap())
-            } else {
-                Err(socket::Refusal::Conflict)
-            }
+            engine_reply(req, |registration, hook| {
+                let mut seen = self.0.lock().unwrap();
+                seen.push((registration, hook.action));
+                if seen.len() == 1 {
+                    Ok(pending(1))
+                } else {
+                    Err(socket::Refusal::Conflict)
+                }
+            })
         }
     }
     let peer = Arc::new(Retired(Mutex::default()));
@@ -193,14 +181,12 @@ fn start_can_ensure_silently_without_a_prior_store_and_end_never_connects() {
     #[derive(Default)]
     struct Lifecycle(Vec<&'static str>);
     impl Provider for Lifecycle {
-        fn connect(
-            &mut self,
-            call: &Call,
-            entry: &Entry,
-            by: Instant,
-        ) -> Result<Option<Binding>, Fault> {
-            assert!(matches!(call.event, squeal_hooks::Event::Start { .. }));
-            assert_eq!(by, entry.deadline);
+        fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
+            assert!(matches!(
+                request.call().event,
+                squeal_hooks::Event::Start { .. }
+            ));
+            assert_eq!(request.by(), request.entry().deadline);
             self.0.push("start");
             Ok(None)
         }

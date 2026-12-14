@@ -269,13 +269,9 @@ fn resumed_engine_poll_rotation_cancel_and_terminal_history_vote_use_the_issuing
             cancel: cancel.then(|| f.cancelled.clone()),
         });
         let guard = ServerGuard::acquire(&f.scratch).unwrap();
-        let (server, fake) = serve(&f, &guard, peer.clone());
+        let (server, owner) = listen(&f, &guard, peer.clone());
         let root = Path::new(&f.at.root);
-        fs::write(
-            root.join("case"),
-            format!("ready:{}", fake.0.owner.incarnation),
-        )
-        .unwrap();
+        fs::write(root.join("case"), format!("ready:{}", owner.incarnation)).unwrap();
         let (out, text, trace) = invoke(&f);
         server.close().unwrap();
         assert_eq!(trace, "start");

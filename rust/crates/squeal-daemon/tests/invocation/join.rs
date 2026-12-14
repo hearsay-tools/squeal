@@ -5,7 +5,7 @@ use std::{path::Path, sync::atomic::Ordering};
 #[path = "private.rs"]
 mod private;
 
-struct Native {
+pub(super) struct Native {
     client: Option<native::Client>,
     engine: Option<String>,
     prior: Prior,
@@ -27,12 +27,26 @@ impl Provider for Native {
             )
             .map(Some)
     }
-    fn connect(&mut self, _: &Call, _: &Entry, _: Instant) -> Result<Option<Binding>, Fault> {
-        panic!("second route")
-    }
     fn end_session(&mut self, _: &Input, _: &[Location], _: &Entry) -> Result<(), Fault> {
         panic!()
     }
+}
+
+pub(super) fn engine(f: &Fixture, owner: socket::Pong) -> Native {
+    let mut provider = native_provider(f, native::Target::Ready(owner));
+    provider.engine = Some("a".repeat(32));
+    if f.name == "pre-tool-use" {
+        provider.pin = None;
+    }
+    if f.input == CHILD_STOP
+        && let Prior::Expected(stamp) = &mut provider.prior
+    {
+        stamp.leave = Some(socket::native::Leave {
+            at: 1,
+            nonce: "d".repeat(32),
+        });
+    }
+    provider
 }
 
 fn epoch() -> String {
@@ -75,7 +89,7 @@ impl<F: Fn(usize) -> Reply + Send + Sync + 'static> Handler for Desk<F> {
     }
 }
 
-fn native_provider(f: &Fixture, target: native::Target) -> Native {
+pub(super) fn native_provider(f: &Fixture, target: native::Target) -> Native {
     let root = Path::new(&f.at.root);
     Native {
         client: Some(native::Client {
@@ -111,11 +125,11 @@ fn scripted(
 ) -> (Outcome, Vec<Action>, Vec<u8>) {
     let peer = Arc::new(Desk(Mutex::default(), reply, engine));
     let guard = ServerGuard::acquire(&f.scratch).unwrap();
-    let (server, fake) = serve(f, &guard, peer.clone());
+    let (server, owner) = listen(f, &guard, peer.clone());
     let (mut out, stdout) = pipe().unwrap();
     let (mut err, stderr) = pipe().unwrap();
-    let mut provider = native_provider(f, native::Target::Ready(fake.0.owner));
-    provider.engine = engine.then_some(fake.0.registration);
+    let mut provider = native_provider(f, native::Target::Ready(owner));
+    provider.engine = engine.then(|| "a".repeat(32));
     setup(&mut provider);
     let result = f.invoke(&mut provider, &stdout, &stderr);
     server.close().unwrap();

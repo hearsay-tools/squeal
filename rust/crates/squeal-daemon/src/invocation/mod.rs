@@ -81,24 +81,9 @@ pub trait Provider {
         None
     }
 
-    /// Override instead of connect for native admission. Return Ok(None) only
-    /// for intentional silence, never on a refusal or uncertain outcome.
-    fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
-        let binding = self.connect(request.call, request.entry, request.by)?;
-        binding.map(|binding| request.legacy(binding)).transpose()
-    }
+    /// Return Ok(None) only for intentional silence, never on a refusal or uncertain outcome.
+    fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault>;
 
-    /// Legacy only. Resolve once, including any lifecycle open and ensure in event order.
-    /// None is deliberate silence (e.g. first launch without a prior store).
-    /// Use Err on uncertainty. Honor `by` even inside the provider.
-    fn connect(
-        &mut self,
-        _call: &Call,
-        _entry: &Entry,
-        _by: Instant,
-    ) -> Result<Option<Binding>, Fault> {
-        Err(Fault("hook unavailable"))
-    }
     /// Lifecycle only, no launch. Locations are in shell order, one per clone.
     fn end_session(
         &mut self,

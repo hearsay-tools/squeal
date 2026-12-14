@@ -8,9 +8,17 @@ use std::{
 };
 
 #[test]
-fn pre_tool_drops_a_stalled_poll_reply_past_the_original_budget() {
+fn pre_tool_refuses_a_pending_reply_without_polling() {
     let mut f = Fixture::new();
     f.name = "pre-tool-use";
+    let peer = Arc::new(Peer(Mutex::default(), |_| pending(1)));
+    assert_eq!(f.quiet(peer.clone()).decision, Decision::Miss);
+    assert_eq!(peer.0.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn waiter_drops_a_stalled_poll_reply_past_the_original_budget() {
+    let mut f = Fixture::new();
     f.budget = Duration::from_millis(350);
     let (release, rx) = mpsc::channel();
     let rx = Mutex::new(rx);
@@ -20,9 +28,9 @@ fn pre_tool_drops_a_stalled_poll_reply_past_the_original_budget() {
             retry_ms: 100,
         },
         1 => {
-            // Return the denial only after the client has returned on its own.
+            // Return the wake only after the client has returned on its own.
             let _ = rx.lock().unwrap().recv_timeout(Duration::from_secs(2));
-            held(Answer::Deny("too late".into()))
+            held(Answer::Wake("too late".into()))
         }
         _ => verdict(true),
     }));
@@ -156,7 +164,7 @@ fn byte_gate_sees_only_complete_bounded_input() {
 
 struct Stall;
 impl Provider for Stall {
-    fn connect(&mut self, _: &Call, _: &Entry, _: Instant) -> Result<Option<Binding>, Fault> {
+    fn prepare(&mut self, _: Admission<'_>) -> Result<Option<Prepared>, Fault> {
         let marker = std::env::var_os("INVOCATION_CHILD").expect("only a disposable child");
         fs::write(marker, b"1").unwrap();
         thread::sleep(Duration::from_secs(3));
