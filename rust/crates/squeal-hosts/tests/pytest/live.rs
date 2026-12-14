@@ -1,0 +1,175 @@
+use super::{tree, venv, write};
+use squeal_hosts::pytest::{
+    Project,
+    environment::read_environment,
+    run::{Outcome, RunEnd, RunOptions, run_pytest},
+};
+use std::{
+    fs,
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+// A dependency-free driver for the actual embedded plugin's hooks. Imports and
+// directory changes go through its real wrappers and the child's sitecustomize.
+const DRIVER: &str = r#"
+import os, sys, shutil, subprocess, time, runpy
+from types import SimpleNamespace as Record
+assert shutil.which('node') is None
+assert not os.environ.get('PYTHONHOME')
+assert sys.argv[sys.argv.index('-p')+1]=='squeal_pytest'
+import squeal_pytest as plugin
+base = next(s.split('=',1)[1] for s in sys.argv if s.startswith('--basetemp='))
+assert all(os.path.commonpath([s,os.environ['TMPDIR']])==os.environ['TMPDIR'] for s in [base,plugin.__file__,os.environ['PYTHONPYCACHEPREFIX'],os.environ['SQUEAL_PYTEST_EVENTS']])
+files = sys.argv[sys.argv.index('--basetemp='+base)+1:]
+assert len(files)==1 or not any(len(f)>16384 or f=='alone.py' for f in files)
+items=[Record(nodeid=f+'::test_example',name='test_example',path=f) for f in files]
+plugin.pytest_collection_finish(Record(items=items))
+failed=False
+for item in items:
+    protocol=plugin.pytest_runtest_protocol(item,None)
+    next(protocol)
+    if item.path=='hang.py':
+        open('started','w').close()
+        time.sleep(60)
+    error=None
+    if len(item.path)<16384:
+        try: runpy.run_path(item.path)
+        except AssertionError as e:
+            failed=True
+            error='E   AssertionError: '+str(e)
+    for phase in ['call','teardown']:
+        bad=phase=='call' and error
+        plugin.pytest_runtest_logreport(Record(nodeid=item.nodeid,when=phase,outcome='failed' if bad else 'passed',duration=.005,location=(item.path,0,''),longrepr=error if bad else None))
+    next(protocol,None)
+plugin.pytest_sessionfinish(None,int(failed))
+sys.exit(int(failed))
+"#;
+fn harness(r: &Path) {
+    venv(r);
+    write(
+        r,
+        "pytest/__init__.py",
+        "__version__='driver'\ndef hookimpl(**kw): return lambda f:f\n",
+    );
+    write(r, "pytest/__main__.py", DRIVER);
+    write(r, "helper.py", "value=1\n");
+    write(
+        r,
+        "test_main.py",
+        r#"import helper,os,subprocess,sys
+os.makedirs('generated',exist_ok=True)
+with open('generated/tool.py','w') as f: f.write('pass')
+subprocess.run([sys.executable,'generated/tool.py'],check=True)
+assert helper.value==1, 'wrong'
+"#,
+    );
+}
+
+#[test]
+fn no_node_live_hooks_observation_fail_recovery_and_bounded_argv() {
+    let (_dir, w) = tree();
+    let r = w.root();
+    harness(r);
+    let p = Project::default();
+    let env = read_environment(&w, &p).unwrap();
+    let mut opts = RunOptions::default();
+    opts.alone.insert("alone.py".into());
+    let files = [
+        "test_main.py".into(),
+        "alone.py".into(),
+        format!("{}.py", "z".repeat(16385)),
+        "last.py".into(),
+    ];
+    for name in ["alone.py", "last.py"] {
+        write(r, name, "pass");
+    }
+    let run = run_pytest(&env, &files, &opts).unwrap();
+    assert_eq!(run.completed.len(), 4, "{run:?}");
+    assert_eq!(run.batches.len(), 4);
+    assert_eq!(run.completed[0].path, "alone.py");
+    let file = &run.completed[1];
+    assert_eq!(file.results[0].outcome, Outcome::Pass);
+    let seen = file.observed.as_ref().unwrap();
+    assert!(seen.paths.contains(&"helper.py".into()));
+    assert_eq!(seen.direct, ["generated/tool.py"]);
+    assert_eq!(seen.written, ["generated"]);
+    for (n, expected) in [(2, Outcome::Fail), (1, Outcome::Pass)] {
+        write(r, "helper.py", &format!("value={n}\n"));
+        let report = run_pytest(&env, &files[..1], &opts).unwrap();
+        let result = &report.completed[0].results[0];
+        assert_eq!(result.outcome, expected);
+        if n == 2 {
+            assert_eq!(result.failure.as_ref().unwrap().summary, "wrong");
+        }
+    }
+    assert_eq!(fs::read_dir(w.temp()).unwrap().count(), 0);
+}
+
+#[test]
+fn live_cancel_keeps_only_completed_files_and_never_starts_next_batch() {
+    let (_dir, w) = tree();
+    let r = w.root();
+    harness(r);
+    write(r, "ok.py", "pass");
+    let p = Project::default();
+    let env = read_environment(&w, &p).unwrap();
+    let stop = AtomicBool::new(false);
+    let mut opts = RunOptions {
+        batch_size: 2,
+        ..Default::default()
+    };
+    opts.pool.cancel = Some(&stop);
+    opts.pool.concurrency = Some(1);
+    opts.pool.timeout_ms = Some(10000);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let start = Instant::now();
+            while !r.join("started").exists() {
+                assert!(start.elapsed() < Duration::from_secs(8));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            stop.store(true, Ordering::Release);
+        });
+        let run = run_pytest(
+            &env,
+            &["ok.py".into(), "hang.py".into(), "never.py".into()],
+            &opts,
+        )
+        .unwrap();
+        assert!(run.cancelled, "{run:?}");
+        assert_eq!(run.completed.len(), 1);
+        assert_eq!(run.completed[0].path, "ok.py");
+        assert_eq!(run.batches.len(), 1);
+    });
+    opts.pool.cancel = None;
+    opts.pool.timeout_ms = Some(20);
+    let run = run_pytest(&env, &["hang.py".into()], &opts).unwrap();
+    assert_eq!(run.end, RunEnd::TimedOut);
+    assert!(run.completed.is_empty());
+}
+
+#[test]
+fn refused_options_and_environment_drift_do_not_publish_results() {
+    let (_dir, w) = tree();
+    let r = w.root();
+    harness(r);
+    write(r, "pytest.ini", "[pytest]\naddopts=--last-failed");
+    let p = Project::default();
+    let env = read_environment(&w, &p).unwrap();
+    let run = run_pytest(&env, &["test_main.py".into()], &Default::default()).unwrap();
+    assert!(run.batches.is_empty());
+    assert_eq!(run.end, RunEnd::Crashed);
+    assert!(run.failure.unwrap().contains("--lf"));
+    write(r, "pytest.ini", "[pytest]");
+    let env = read_environment(&w, &p).unwrap();
+    write(
+        r,
+        "move.py",
+        "open('.venv/pyvenv.cfg','a').write('changed=true')",
+    );
+    let run = run_pytest(&env, &["move.py".into()], &Default::default()).unwrap();
+    assert!(run.moved);
+    assert!(run.completed.is_empty());
+}
