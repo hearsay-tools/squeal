@@ -101,3 +101,23 @@ fn multiline_and_inline_tables_and_quoted_source_names() {
         }]
     );
 }
+
+#[test]
+fn malformed_and_unsupported_layouts_produce_actionable_notes() {
+    use squeal_graph::python::{PytestGraph, PytestGraphOptions};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    write(root, "pyproject.toml", "[project\n");
+    assert!(derive_roots(root).notes[0].contains("pyproject.toml does not parse"));
+    write(
+        root,
+        "pyproject.toml",
+        "[project]\nname='example'\n[build-system]\nbuild-backend='setuptools.build_meta'",
+    );
+    write(root, "setup.py", "raise Exception()");
+    let graph = PytestGraph::new(PytestGraphOptions::new(root, &[])).unwrap();
+    assert_eq!(
+        graph.notes(),
+        ["pytest: .: setup.py present; its code is not read, resolved with an environment only"]
+    );
+}

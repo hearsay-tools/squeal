@@ -216,3 +216,47 @@ fn syntax_and_read_failures_retain_file_and_uncertainty() {
     assert_eq!(reasons[1].1, ["bad.py:2: does not parse"]);
     assert!(graph.closure("unknown.py").is_err());
 }
+
+#[test]
+fn mapped_editables_follow_path_finder_and_exclude_environment_origins() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let site = root.join("env/lib/python3.13/site-packages");
+    write(&root, "test.py", "import pkg.child, single, installed");
+    write(&root, "env/pyvenv.cfg", "version=3.13");
+    write(
+        &site,
+        "editable.pth",
+        "import _finder; _finder.install()\n../../../../src",
+    );
+    write(
+        &site,
+        "_finder.py",
+        &format!(
+            "MAPPING = {{'pkg': '{}/lib/pkg'}}\nF.map_module('single', '{}/lib/mod.py')",
+            root.display(),
+            root.display()
+        ),
+    );
+    write(&site, "installed.py", "import should_not_load");
+    write(&root, "lib/pkg/__init__.py", "");
+    write(&root, "lib/pkg/child.py", "");
+    write(&root, "lib/mod.py", "");
+    write(&root, "src/single.py", "");
+    let mut opts = PytestGraphOptions::new(&root, &["test.py"]);
+    opts.env = Some("env".into());
+    let c = PytestGraph::new(opts).unwrap().closure("test.py").unwrap();
+    for path in [
+        "lib/pkg/__init__.py",
+        "lib/pkg/child.py",
+        "src/single.py",
+        "src/installed.py",
+    ] {
+        assert!(c.paths.contains(&path.to_string()));
+    }
+    assert!(
+        !c.paths
+            .iter()
+            .any(|p| p.starts_with("env/") || p == "lib/mod.py" || p == "should_not_load.py")
+    );
+}
