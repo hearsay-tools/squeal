@@ -1,0 +1,231 @@
+use super::super::{real, text};
+use super::{
+    errors::{error, location},
+    observed::{Graph, Observed},
+    parse_events,
+};
+use crate::process::command::CommandFailure;
+use squeal_json::{JsString, Value};
+use squeal_keys::{
+    failure::{Described, SourceLocation, describe_runner_failure},
+    volatile::TempRoots,
+};
+use std::{collections::BTreeMap, path::Path};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Pass,
+    Fail,
+    Skip,
+}
+#[derive(Debug)]
+pub struct CheckResult {
+    pub full_name: JsString,
+    pub outcome: Outcome,
+    pub duration_ms: f64,
+    pub location: Option<SourceLocation>,
+    pub errors: Vec<Value>,
+    pub failure: Option<Described>,
+}
+#[derive(Debug)]
+pub struct Focused {
+    pub collected: Option<i64>,
+    pub matched: usize,
+}
+#[derive(Debug)]
+pub struct FileReport {
+    pub path: String,
+    pub results: Vec<CheckResult>,
+    pub file_error: Option<CommandFailure>,
+    pub skipped: Option<JsString>,
+    pub duration_ms: u64,
+    pub observed: Option<Observed>,
+    pub focused: Option<Focused>,
+}
+#[derive(Debug, Default)]
+pub struct BatchReport {
+    pub completed: Vec<FileReport>,
+    pub session_finished: bool,
+    pub session: Vec<String>,
+    pub refused: Vec<String>,
+    pub address_ids: Vec<JsString>,
+}
+
+struct Context<'a> {
+    root: &'a Path,
+    rootdir: &'a Path,
+    base: &'a Path,
+    roots: TempRoots,
+}
+impl Context<'_> {
+    fn join(&self, item: &Value, file: &str, phases: &[&Value]) -> Option<CheckResult> {
+        let id = item["nodeid"].as_js_str()?;
+        let start = id
+            .to_string_lossy()
+            .split_once("::")
+            .map_or(0, |(s, _)| s.encode_utf16().count() + 2);
+        let full_name = id.slice(start, id.len_utf16());
+        let phase = |name: &str| phases.iter().copied().find(|e| e["when"] == name);
+        let setup = phase("setup");
+        let call = phase("call");
+        let teardown = phase("teardown")?;
+        let first = setup.or(call).unwrap_or(teardown);
+        let mut outcome = Outcome::Pass;
+        let mut errors = vec![];
+        for event in [setup, call, Some(teardown)].into_iter().flatten() {
+            if event["when"] == "call" && outcome != Outcome::Pass {
+                continue;
+            }
+            match event["outcome"].as_str()? {
+                "failed" => {
+                    outcome = Outcome::Fail;
+                    errors.push(error(event, self.root, self.base, item["name"].as_str()));
+                }
+                "skipped" if event["when"] != "teardown" => outcome = Outcome::Skip,
+                "passed" | "skipped" => {}
+                _ => return None,
+            }
+        }
+        let location = location(self.root, self.rootdir, &first["location"], 1, Some(file));
+        let failure = (!errors.is_empty())
+            .then(|| describe_runner_failure(&self.roots, &errors, location.as_ref()));
+        let duration_ms=phases.iter().map(|p|match p["duration"]{Value::Int(n)=>n as f64,Value::Real(n)=>n,_=>0.0}*1000.0).sum();
+        Some(CheckResult {
+            full_name,
+            outcome,
+            duration_ms,
+            location,
+            errors,
+            failure,
+        })
+    }
+    fn collection_error(&self, event: &Value) -> CommandFailure {
+        let errors = vec![error(event, self.root, self.base, None)];
+        CommandFailure {
+            described: describe_runner_failure(&self.roots, &errors, None),
+            errors,
+        }
+    }
+}
+
+/// File ids are root-relative; the plugin emits canonical absolute paths.
+/// A final session record is neither necessary nor sufficient for a completed file.
+pub fn read_batch(
+    root: &Path,
+    rootdir: &Path,
+    temp: &Path,
+    base: &Path,
+    files: &[String],
+    checks: &BTreeMap<String, Vec<String>>,
+    input: &str,
+) -> BatchReport {
+    let roots = TempRoots::new(&[text(temp), text(&real(temp)), "/tmp".into()]);
+    let context = Context {
+        root,
+        rootdir,
+        base,
+        roots,
+    };
+    let mut report = BatchReport::default();
+    let mut graph = Graph::default();
+    let events = parse_events(input).collect::<Vec<_>>();
+    let mut phases: BTreeMap<&JsString, Vec<&Value>> = BTreeMap::new();
+    let mut collects = vec![];
+    let mut items = None;
+    let mut counts = &Value::Null;
+    for event in &events {
+        match event["type"].as_str() {
+            Some("session") => report.session_finished = true,
+            Some("refused") => report.refused.extend(
+                event["flags"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned),
+            ),
+            Some("collect") => collects.push(event),
+            Some("focused") => counts = &event["files"],
+            Some("collected") if items.is_none() => items = event["items"].as_array(),
+            Some("phase") => {
+                if let Some(id) = event["nodeid"].as_js_str() {
+                    phases.entry(id).or_default().push(event);
+                }
+            }
+            _ => graph.add(event),
+        }
+    }
+    let Some(items) = items else { return report };
+    for item in items {
+        let Some(id) = item["nodeid"].as_js_str() else {
+            return report;
+        };
+        if item["path"].as_str().is_none() {
+            return report;
+        }
+        if id
+            .to_string_lossy()
+            .as_bytes()
+            .windows(6)
+            .any(|s| s[..2].eq_ignore_ascii_case(b"0x") && s[2..].iter().all(u8::is_ascii_hexdigit))
+        {
+            report.address_ids.push(id.clone());
+        }
+    }
+    let paths = files
+        .iter()
+        .map(|f| text(&real(&root.join(f))))
+        .collect::<Vec<_>>();
+    for (file, path) in files.iter().zip(&paths) {
+        let own = items.iter().filter(|i| i["path"] == path.as_str());
+        let Some(mut results) = own
+            .map(|i| context.join(i, file, phases.get(i["nodeid"].as_js_str()?)?))
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        let failed = collects.iter().find(|e| {
+            e["outcome"] == "failed"
+                && (e["path"] == path.as_str()
+                    || results.is_empty()
+                        && e["path"].as_str().is_some_and(|p| {
+                            Path::new(p).is_absolute() && Path::new(path).starts_with(p)
+                        }))
+        });
+        let skipped = collects
+            .iter()
+            .find(|e| e["outcome"] == "skipped" && e["path"] == path.as_str())
+            .map(|e| {
+                e["longrepr"]
+                    .as_js_str()
+                    .cloned()
+                    .unwrap_or_else(|| "skipped".into())
+            });
+        let focused = checks.get(file).map(|texts| {
+            results.retain(|r| {
+                texts
+                    .iter()
+                    .any(|t| r.full_name.to_string_lossy().contains(t))
+            });
+            Focused {
+                collected: counts[path.as_str()]["collected"].as_i64(),
+                matched: results.len(),
+            }
+        });
+        let observed = focused.is_none().then(|| graph.file(root, path));
+        let duration_ms = results.iter().map(|r| r.duration_ms).sum::<f64>().round() as u64;
+        report.completed.push(FileReport {
+            path: file.clone(),
+            results,
+            skipped,
+            focused,
+            observed,
+            duration_ms,
+            file_error: failed.map(|e| context.collection_error(e)),
+        });
+    }
+    if files.iter().any(|p| !checks.contains_key(p)) {
+        report.session = graph.session(root, &paths);
+    }
+    report
+}

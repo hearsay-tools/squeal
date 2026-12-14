@@ -59,3 +59,4 @@ fn venv(root: &Path) {
     fs::create_dir_all(root.join(".venv/bin")).unwrap();
     std::os::unix::fs::symlink(python(), root.join(".venv/bin/python")).unwrap();
 }
+mod events;

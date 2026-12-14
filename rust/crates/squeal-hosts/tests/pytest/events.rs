@@ -1,0 +1,85 @@
+use squeal_hosts::pytest::run::{Outcome, read_batch};
+use squeal_json::to_string;
+use std::path::Path;
+
+#[test]
+fn joined_phases_keep_utf16_and_scrub_only_the_own_counter() {
+    let input = r#"{"type":"collected","items":[{"nodeid":"a.py::test_a","path":"/repo/a.py","name":"test_a"},{"nodeid":"b.py::test_b","path":"/repo/b.py"}]}
+{"type":"phase","nodeid":"a.py::test_a","when":"call","duration":0.0025,"outcome":"failed","location":{"path":"a.py","line":1},"longrepr":"/repo/a.py:2: ValueError","crash":{"path":"/repo/help.py","line":5,"message":"ValueError: A\u001b[38:2:1:2:3mB\ud800 /scratch/0/test_a13/data2"}}
+{"type":"phase","nodeid":"a.py::test_a","when":"teardown","duration":0.001,"outcome":"failed","longrepr":"E   RuntimeError: bye"}
+{"type":"phase","nodeid":"b.py::test_b","when":"call","outcome":"passed"}
+{"type":"ses"#;
+    let report = batch(input);
+    assert!(!report.session_finished);
+    assert_eq!(report.completed.len(), 1);
+    let a = &report.completed[0];
+    assert_eq!(a.duration_ms, 4);
+    let result = &a.results[0];
+    assert_eq!(result.outcome, Outcome::Fail);
+    assert_eq!(result.duration_ms, 3.5);
+    assert_eq!(result.location.as_ref().unwrap().line, 2);
+    assert_eq!(result.errors[0]["stack"], "a.py:2: ValueError");
+    assert_eq!(result.errors[1]["message"], "[teardown] bye");
+    let failure = result.failure.as_ref().unwrap();
+    assert_eq!(
+        to_string(&failure.fingerprint.clone().into()),
+        r#""ValueError: AB\ud800 <basetemp>/test_a<n>/data2 @ help.py:5:1""#
+    );
+}
+
+fn batch(input: &str) -> squeal_hosts::pytest::run::BatchReport {
+    read_batch(
+        Path::new("/repo"),
+        Path::new("/repo"),
+        Path::new("/tmp"),
+        Path::new("/scratch/0"),
+        &["a.py".into(), "b.py".into()],
+        &Default::default(),
+        input,
+    )
+}
+
+#[test]
+fn no_results_before_collection_and_errors_are_not_passes() {
+    assert!(
+        batch(r#"{"type":"session","exitstatus":0}"#)
+            .completed
+            .is_empty()
+    );
+    let report = batch(
+        r#"{"type":"collect","path":"/repo/a.py","outcome":"failed","longrepr":"bad\nE   ImportError: missing"}
+{"type":"collect","path":"/repo/b.py","outcome":"skipped","longrepr":"no db"}
+{"type":"collected","items":[]}"#,
+    );
+    let error = report.completed[0].file_error.as_ref().unwrap();
+    assert_eq!(error.described.fingerprint, "ImportError: missing @ ?");
+    assert_eq!(report.completed[1].skipped.as_ref().unwrap(), "no db");
+}
+
+#[test]
+fn observations_follow_context_conftests_children_and_session_roots() {
+    let report = batch(
+        r#"{"type":"import","from":null,"to":"/repo/conftest.py"}
+{"type":"import","from":"/repo/conftest.py","to":"/repo/helper.py"}
+{"type":"import","from":null,"ctx":"/repo/a.py","to":"/repo/x.py"}
+{"type":"import","from":"/repo/x.py","to":"/repo/a.py"}
+{"type":"import","from":"/repo/boot.py","to":"/repo/plugin.py"}
+{"type":"import","from":"/repo/a.py","to":"/repo/../outside"}
+{"type":"spawned","ctx":"/repo/a.py","to":"/repo/tmp/tool.py"}
+{"type":"written","ctx":"/repo/a.py","path":"/repo/tmp"}
+{"type":"written","ctx":"/repo/a.py","path":"/repo/not-used"}
+{"type":"collected","items":[]}"#,
+    );
+    let seen = report.completed[0].observed.as_ref().unwrap();
+    assert_eq!(
+        seen.paths,
+        ["a.py", "conftest.py", "helper.py", "tmp/tool.py", "x.py"]
+    );
+    assert_eq!(seen.direct, ["tmp/tool.py"]);
+    assert_eq!(seen.written, ["tmp"]);
+    assert_eq!(report.session, ["boot.py", "plugin.py"]);
+    assert_eq!(
+        report.completed[1].observed.as_ref().unwrap().paths,
+        ["b.py", "conftest.py", "helper.py"]
+    );
+}
