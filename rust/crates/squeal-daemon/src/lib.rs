@@ -3,6 +3,7 @@
 pub const VERSION: &str = env!("SQUEAL_VERSION");
 
 mod primitives;
+mod sql_budget;
 
 pub mod inventory;
 pub mod journal;

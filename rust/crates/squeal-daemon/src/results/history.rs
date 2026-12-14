@@ -1,7 +1,8 @@
 //! One compact witness per file. Neither shared results nor the inventory
 //! identifies the run which produced this worktree's known_states.
 use super::*;
-use rusqlite::{Error, OptionalExtension, Row, Statement, types::ValueRef};
+use crate::sql_budget::SqlBudget;
+use rusqlite::{Error, OptionalExtension, Row, Statement};
 use sha2::{Digest, Sha256};
 use squeal_engine::outcomes::Known;
 use squeal_json::{JsString, array, object, parse};
@@ -23,29 +24,6 @@ const ROWS: &str = "SELECT s.check_id,c.kind,c.full_name,s.outcome,s.duration_ms
     FROM checks c CROSS JOIN known_states s ON s.worktree_id=? AND s.check_id=c.id
     WHERE c.project=? AND c.test_path=? AND c.kind IN ('test','file') ORDER BY c.kind,c.full_name";
 
-fn hash_row(hash: &mut Sha256, row: &Row<'_>) -> Result<()> {
-    for i in 0..row.as_ref().column_count() {
-        match row.get_ref(i)? {
-            ValueRef::Null => hash.update(b"N"),
-            ValueRef::Integer(n) => {
-                hash.update(b"I");
-                hash.update(n.to_le_bytes());
-            }
-            ValueRef::Real(n) => {
-                hash.update(b"R");
-                hash.update(n.to_le_bytes());
-            }
-            ValueRef::Text(s) => {
-                hash.update(b"T");
-                hash.update((s.len() as u64).to_le_bytes());
-                hash.update(s);
-            }
-            ValueRef::Blob(_) => return Err(Error::InvalidQuery),
-        }
-    }
-    Ok(())
-}
-
 /// One transaction only. Digest each run's ordered selection once, not
 /// once for every selected file, even when recovering a large tier.
 pub(super) struct Evidence<'a> {
@@ -53,7 +31,7 @@ pub(super) struct Evidence<'a> {
     states: Statement<'a>,
     run: Statement<'a>,
     runs: HashMap<String, [u8; 32]>,
-    budget: Option<usize>,
+    budget: SqlBudget,
 }
 
 impl<'a> Evidence<'a> {
@@ -66,7 +44,7 @@ impl<'a> Evidence<'a> {
                     ended_at,end_state FROM runs WHERE id=?",
             )?,
             runs: HashMap::new(),
-            budget: None,
+            budget: SqlBudget::history(usize::MAX),
         })
     }
 
@@ -84,8 +62,7 @@ impl<'a> Evidence<'a> {
                 return Ok(None);
             };
             let mut hash = Sha256::new();
-            charge(&mut self.budget, row)?;
-            hash_row(&mut hash, row)?;
+            self.budget.row(&mut hash, row)?;
             self.runs.insert(id.into(), hash.finalize().into());
         }
         let mut hash = Sha256::new();
@@ -94,8 +71,7 @@ impl<'a> Evidence<'a> {
         hash.update(body);
         let mut rows = self.states.query(params![wt, f.project, f.path])?;
         while let Some(row) = rows.next()? {
-            charge(&mut self.budget, row)?;
-            hash_row(&mut hash, row)?;
+            self.budget.row(&mut hash, row)?;
             visit(row)?;
         }
         Ok(Some(squeal_keys::digest::hex(&hash.finalize())))
@@ -109,10 +85,7 @@ impl<'a> Evidence<'a> {
     ) -> Result<Option<Value>> {
         let value: Option<String> = self
             .meta
-            .query_row([name(wt, f)], |r| {
-                charge(&mut self.budget, r)?;
-                r.get(0)
-            })
+            .query_row([name(wt, f)], |r| self.budget.history_meta(r))
             .optional()?;
         let Some((sum, body)) = value.as_deref().and_then(|v| v.split_once(':')) else {
             return Ok(None);
@@ -289,20 +262,6 @@ pub fn load(tx: &Transaction<'_>, worktree: &str) -> Result<Vec<(TestFileRef, Kn
     Ok(known)
 }
 
-// Charge borrowed cells before copying, hashing or decoding. The fixed cost bounds row counts.
-fn charge(budget: &mut Option<usize>, row: &Row<'_>) -> Result<()> {
-    if let Some(left) = budget {
-        let mut bytes = 64;
-        for i in 0..row.as_ref().column_count() {
-            if let ValueRef::Text(s) | ValueRef::Blob(s) = row.get_ref(i)? {
-                bytes += s.len();
-            }
-        }
-        *left = left.checked_sub(bytes).ok_or(Error::InvalidQuery)?;
-    }
-    Ok(())
-}
-
 /// One witness per requested file in request order. No partial answer or full history scan.
 pub(crate) fn load_selected(
     tx: &Transaction<'_>,
@@ -313,7 +272,7 @@ pub(crate) fn load_selected(
         return Err(Error::InvalidQuery);
     }
     let mut evidence = Evidence::new(tx)?;
-    evidence.budget = Some(1024 * 1024);
+    evidence.budget = SqlBudget::history(1 << 20);
     let mut known = Vec::new();
     for file in files {
         let Some(k) = read(&mut evidence, wt, file)? else {

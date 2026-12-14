@@ -108,6 +108,14 @@ fn partial_cancel_stores_only_completed_files_and_keeps_selection_order() {
         text(&db, "SELECT test_files FROM runs"),
         r#"[{"project":"z","path":"x.js"},{"project":"p","path":"x.js"}]"#
     );
+    // Pin the persisted witness independently of the recovery reader.
+    assert_eq!(
+        text(
+            &db,
+            "SELECT substr(value,1,64) FROM meta WHERE key LIKE 'dev.results.%'"
+        ),
+        "d47f0ac00e7287b836440ec7bcf70f80da4676cca31a8617e897d3750d7822dc"
+    );
     assert_eq!(text(&db, "SELECT DISTINCT project FROM checks"), "p");
     assert_eq!(count(&db, "SELECT count(*) FROM results"), 2);
     assert_eq!(history(&mut db, "w")[0].1.run.run_id, "partial");

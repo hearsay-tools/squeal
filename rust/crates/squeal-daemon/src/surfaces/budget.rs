@@ -1,72 +1,34 @@
 //! Bound the missing-main Stop reads at the cells we copy. Ordinary delivery
 //! and registration keep their existing behavior and use the same queries.
-use rusqlite::{Connection, Error, OptionalExtension, Result, Row, types::ValueRef};
+use crate::sql_budget::SqlBudget;
+use rusqlite::{Connection, OptionalExtension, Result, Row};
 use sha2::{Digest, Sha256};
 use squeal_json::{Value, parse};
 
-pub(super) struct Budget {
-    digest: Option<Sha256>,
-    rows: usize,
-    bytes: usize,
-}
+pub(super) struct Budget(Option<(SqlBudget, Sha256)>);
 
 impl Budget {
     pub fn stop() -> Self {
-        Self {
-            digest: Some(Sha256::new()),
-            rows: 16_384,
-            bytes: 8 * 1024 * 1024,
-        }
+        Self(Some((SqlBudget::guard(16_384), Sha256::new())))
     }
 
     pub fn ordinary() -> Self {
-        Self {
-            digest: None,
-            rows: usize::MAX,
-            bytes: usize::MAX,
-        }
+        Self(None)
     }
 
     pub fn bounded(&self) -> bool {
-        self.digest.is_some()
+        self.0.is_some()
     }
 
     pub fn finish(self) -> [u8; 32] {
-        self.digest.expect("Stop budget").finalize().into()
+        let (_, hash) = self.0.expect("Stop budget");
+        hash.finalize().into()
     }
 
     pub fn row(&mut self, row: &Row<'_>) -> Result<()> {
-        let Some(hash) = &mut self.digest else {
-            return Ok(());
-        };
-        self.rows = self.rows.checked_sub(1).ok_or(Error::InvalidQuery)?;
-        // Frame every cell, not just the rendered first five or failed views.
-        hash.update(b"R");
-        for i in 0..row.as_ref().column_count() {
-            match row.get_ref(i)? {
-                ValueRef::Null => hash.update(b"N"),
-                ValueRef::Integer(n) => {
-                    hash.update(b"I");
-                    hash.update(n.to_le_bytes());
-                }
-                ValueRef::Real(n) => {
-                    hash.update(b"F");
-                    hash.update(n.to_le_bytes());
-                }
-                ValueRef::Text(s) => {
-                    self.bytes = self.bytes.checked_sub(s.len()).ok_or(Error::InvalidQuery)?;
-                    hash.update(b"T");
-                    hash.update(s.len().to_le_bytes());
-                    hash.update(s);
-                }
-                ValueRef::Blob(_) => return Err(Error::InvalidQuery),
-            }
+        if let Some((budget, hash)) = &mut self.0 {
+            budget.row(hash, row)?;
         }
-        Ok(())
-    }
-
-    fn charge(&mut self, n: usize) -> Result<()> {
-        self.bytes = self.bytes.checked_sub(n).ok_or(Error::InvalidQuery)?;
         Ok(())
     }
 
@@ -74,11 +36,13 @@ impl Budget {
         let raw = db
             .query_row("SELECT value FROM meta WHERE key=?", [key], |r| {
                 let text = r.get_ref(0)?.as_str()?;
-                self.charge(text.len())?;
+                if let Some((budget, _)) = &mut self.0 {
+                    budget.charge(text.len())?;
+                }
                 Ok(text.to_owned())
             })
             .optional()?;
-        if let Some(hash) = &mut self.digest {
+        if let Some((_, hash)) = &mut self.0 {
             hash.update(b"M");
             hash.update(key.len().to_le_bytes());
             hash.update(key);
