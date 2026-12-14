@@ -1,6 +1,6 @@
 //! Barrel-module detection for `squeal impact` (spec 015 D11).
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{ImportDeclarationSpecifier, Statement};
+use oxc_ast::ast::{Declaration, Statement};
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 
@@ -22,24 +22,17 @@ pub fn is_barrel(source: &str, path: &str) -> bool {
     let mut value = false;
     for statement in &parsed.program.body {
         value |= match statement {
-            Statement::ImportDeclaration(import) => {
-                import.import_kind.is_value()
-                    && import.specifiers.as_ref().is_none_or(|specs| {
-                        specs.is_empty()
-                            || specs.iter().any(|s| match s {
-                                ImportDeclarationSpecifier::ImportSpecifier(i) => {
-                                    i.import_kind.is_value()
-                                }
-                                _ => true,
-                            })
-                    })
-            }
+            // The lexer's typeOnly flag belongs to the whole declaration, not
+            // to individual specifiers such as `export {type T} from './x'`.
+            Statement::ImportDeclaration(import) => import.import_kind.is_value(),
             Statement::ExportAllDeclaration(export) => export.export_kind.is_value(),
-            Statement::ExportFromDeclaration(export) => {
-                export.export_kind.is_value()
-                    && (export.specifiers.is_empty()
-                        || export.specifiers.iter().any(|s| s.export_kind.is_value()))
-            }
+            Statement::ExportFromDeclaration(export) => export.export_kind.is_value(),
+            Statement::ExportDeclaration(export) => match &export.declaration {
+                Declaration::TSTypeAliasDeclaration(_) | Declaration::TSInterfaceDeclaration(_) => {
+                    false
+                }
+                _ => return false,
+            },
             Statement::EmptyStatement(_) | Statement::ExportNamedDeclaration(_) => false,
             _ => return false,
         };

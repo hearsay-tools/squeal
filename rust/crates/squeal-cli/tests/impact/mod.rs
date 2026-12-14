@@ -228,3 +228,24 @@ fn unfinished_record_cannot_prove_a_call() {
     );
     assert_eq!(cut["byCoverage"]["called"], 0);
 }
+
+#[test]
+fn ranked_node_reports_facades_with_value_dependencies() {
+    let dir = seeded("full");
+    for (source, expected) in [
+        ("export * from './x.js'; export type T = number;", true),
+        ("import './x.js'; export interface Y {}", true),
+        ("export {type T} from './x.js';", true),
+        ("export type {T} from './x.js';", false),
+        ("import './x.js'; export const x = 1;", false),
+    ] {
+        fs::write(dir.path().join("src/index.ts"), source).unwrap();
+        let cut = index_cut(dir.path());
+        assert_eq!(cut["savedEditSeconds"], squeal_json::Value::Real(1.125));
+        assert_eq!(
+            cut["barrel"],
+            squeal_json::Value::Bool(expected),
+            "{source}"
+        );
+    }
+}

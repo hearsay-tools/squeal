@@ -8,6 +8,14 @@ use std::fs;
 
 #[test]
 fn a_barrel_requires_a_facade_with_a_value_dependency() {
+    for source in [
+        "export * from './x.js'; export type T = number;",
+        "import './x.js'; export interface Y {}",
+        "export {type T} from './x.js';",
+        "import {type T} from './x.js';",
+    ] {
+        assert!(is_barrel(source, "a.ts"), "{source}");
+    }
     for ext in ["ts", "mts", "cts", "js", "mjs", "cjs", "jsx", "tsx"] {
         for source in [
             "export * from './x'",
