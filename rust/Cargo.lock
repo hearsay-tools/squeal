@@ -1238,7 +1238,6 @@ dependencies = [
  "oxc_span",
  "squeal-json",
  "squeal-keys",
- "squeal-policy",
  "tempfile",
  "tree-sitter",
  "tree-sitter-python",
