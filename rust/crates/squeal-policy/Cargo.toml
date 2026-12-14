@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Nonblocking no-follow open for the daemon's bounded config read.
+rustix = { version = "1", features = ["fs"] }
 # `squeal.config.json` is read as `JSON.parse` reads it (spec 032 D9).
 squeal-json = { path = "../squeal-json" }
 

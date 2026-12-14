@@ -38,7 +38,7 @@ use squeal_json::{JsString, Object};
 
 pub use deferred::keying_deferred;
 pub use exits::worktree_exits;
-pub use file::{ConfigFile, POLICY_FILE, node_error, read_config};
+pub use file::{ConfigFile, POLICY_FILE, load_bounded_policy, node_error, read_config};
 pub use glob_match::InputMatcher;
 pub use groups::{ResolvedGroup, SLOW_GROUP, TESTS_GROUP};
 pub use policy::{ComplexityPolicy, CoveragePolicy, Policy};

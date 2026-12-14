@@ -5,7 +5,7 @@ use crate::socket::native::{Route as Target, Stamp};
 pub(super) use drive::digest;
 use drive::{Clock, Step};
 use squeal_hooks::Event;
-use squeal_policy::{POLICY_FILE, load_policy};
+use squeal_policy::load_bounded_policy;
 use std::ops::ControlFlow::{Break, Continue};
 use std::time::Duration;
 
@@ -69,13 +69,8 @@ impl IdleInput {
 // A quiet poll needs the same bounded policy as the projection. It does
 // not need HEAD, process probes, command records or a fresh engine view.
 pub(super) fn policy(ctx: &Call<'_>) -> Result<[u8; 32]> {
-    let root = ctx.env.root();
-    match root.join(POLICY_FILE).symlink_metadata() {
-        Ok(m) if m.is_file() && m.len() <= 1 << 20 => (),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-        _ => return Err(Refusal::Unavailable),
-    }
-    Ok(digest(&load_policy(root)))
+    let policy = load_bounded_policy(ctx.env.root()).map_err(|_| Refusal::Unavailable)?;
+    Ok(digest(&policy))
 }
 
 impl IdleEntry {

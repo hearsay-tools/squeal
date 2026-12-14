@@ -632,6 +632,7 @@ dependencies = [
 name = "squeal-policy"
 version = "0.0.0"
 dependencies = [
+ "rustix",
  "squeal-json",
 ]
 
@@ -731,6 +732,7 @@ version = "0.0.0"
 dependencies = [
  "squeal-json",
  "squeal-keys",
+ "squeal-policy",
  "squeal-zone",
 ]
 

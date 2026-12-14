@@ -161,3 +161,32 @@ fn reproduces_every_case() {
     );
     assert!(matched > 300, "only {matched} cases read");
 }
+
+#[test]
+fn bounded_policy_reads_only_a_regular_file_up_to_one_mib() {
+    use squeal_policy::load_bounded_policy;
+    let root = std::env::temp_dir().join(format!("squeal-bounded-policy-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let path = root.join(POLICY_FILE);
+    assert_eq!(
+        load_bounded_policy(&root).unwrap(),
+        LoadedPolicy::defaults()
+    );
+
+    let target = root.join("target");
+    fs::write(&target, "{}").unwrap();
+    symlink(&target, &path).unwrap();
+    assert!(load_bounded_policy(&root).is_err());
+    fs::remove_file(&path).unwrap();
+
+    let mut bytes = br#"{"runner":{"tierSize":42}}"#.to_vec();
+    bytes.resize(1 << 20, b' ');
+    fs::write(&path, &bytes).unwrap();
+    assert_eq!(load_bounded_policy(&root).unwrap(), load_policy(&root));
+    bytes.push(b' ');
+    fs::write(&path, &bytes).unwrap();
+    assert!(load_bounded_policy(&root).is_err());
+    fs::write(&path, "{").unwrap();
+    assert_eq!(load_bounded_policy(&root).unwrap(), load_policy(&root));
+    fs::remove_dir_all(&root).unwrap();
+}

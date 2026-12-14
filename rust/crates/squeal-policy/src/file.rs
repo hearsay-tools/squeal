@@ -44,7 +44,36 @@ pub fn read_config(root: &Path) -> ConfigFile {
             _ => ConfigFile::Unreadable(node_error(&error, syscall, &path)),
         };
     }
-    let text = String::from_utf8_lossy(&bytes);
+    parse_config(&bytes)
+}
+
+/// The daemon reads only a regular file up to 1 MiB. A missing file gives
+/// defaults; malformed content keeps the same problems as [`crate::load_policy`].
+pub fn load_bounded_policy(root: &Path) -> io::Result<crate::LoadedPolicy> {
+    use rustix::fs::{Mode, OFlags, open};
+    const LIMIT: u64 = 1 << 20;
+    let path = root.join(POLICY_FILE);
+    // Inspect and read the same descriptor. Even a FIFO substituted before
+    // open must not block an engine or hook.
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let file = match open(&path, flags, Mode::empty()) {
+        Err(rustix::io::Errno::NOENT) => return Ok(crate::LoadedPolicy::defaults()),
+        Err(e) => return Err(io::Error::other(format!("{}: {e}", path.display()))),
+        Ok(fd) => File::from(fd),
+    };
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("expected regular squeal.config.json"));
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > LIMIT as usize {
+        return Err(io::Error::other("squeal.config.json exceeds 1 MiB"));
+    }
+    Ok(crate::LoadedPolicy::of(&parse_config(&bytes)))
+}
+
+fn parse_config(bytes: &[u8]) -> ConfigFile {
+    let text = String::from_utf8_lossy(bytes);
     match squeal_json::parse(&text) {
         Ok(Value::Object(object)) => ConfigFile::Object(object),
         Ok(other) => ConfigFile::NotObject(other),

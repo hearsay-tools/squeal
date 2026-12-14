@@ -1,10 +1,8 @@
 //! Translate an ordinary settled project policy, never a caller-built wire frame.
 use super::*;
-use squeal_policy::ConfigFile;
 use squeal_policy::{Kind, LoadedPolicy, facts::PolicyFacts};
 use squeal_scheduler::{Group, Moment, Policy};
 use squeal_wire::{HostRunner, Launch};
-use std::io::Read;
 
 pub(super) struct Config {
     pub loaded: std::sync::Arc<LoadedPolicy>,
@@ -193,35 +191,13 @@ impl Config {
 // Registration uses the same config size limit as the Node pin resolver.
 // A FIFO must not block an engine loop or be interpreted as default policy.
 fn load(root: &Path) -> io::Result<LoadedPolicy> {
-    use rustix::fs::{Mode, OFlags, open};
-    const LIMIT: u64 = 1024 * 1024;
     let manifest = root.join("package.json");
     match manifest.symlink_metadata() {
-        Ok(m) if !m.is_file() || m.len() > 16 * LIMIT => {
+        Ok(m) if !m.is_file() || m.len() > 16 << 20 => {
             return Err(io::Error::other("unsupported worktree package.json"));
         }
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => (),
     }
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let path = root.join(squeal_policy::POLICY_FILE);
-    let file = match open(&path, flags, Mode::empty()) {
-        Err(rustix::io::Errno::NOENT) => return Ok(LoadedPolicy::defaults()),
-        Err(e) => return Err(io::Error::other(format!("{}: {e}", path.display()))),
-        Ok(fd) => std::fs::File::from(fd),
-    };
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("expected regular squeal.config.json"));
-    }
-    let mut bytes = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > LIMIT as usize {
-        return Err(io::Error::other("squeal.config.json exceeds 1 MiB"));
-    }
-    let Value::Object(object) = squeal_json::parse(&String::from_utf8_lossy(&bytes))
-        .map_err(|e| io::Error::other(format!("squeal.config.json: {e}")))?
-    else {
-        return Err(io::Error::other("expected object in squeal.config.json"));
-    };
-    Ok(LoadedPolicy::of(&ConfigFile::Object(object)))
+    squeal_policy::load_bounded_policy(root)
 }

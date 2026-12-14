@@ -12,10 +12,9 @@ use squeal_daemon::{
     waiter_lock,
 };
 use squeal_hooks::Harness;
-use squeal_policy::{LoadedPolicy, POLICY_FILE, load_policy};
+use squeal_policy::load_bounded_policy;
 use std::{
     ops::ControlFlow::{Break, Continue},
-    path::Path,
     thread,
     time::{Duration, Instant},
 };
@@ -28,16 +27,6 @@ fn registered(root: &Root, key: &Key) -> Result<Option<(TurnStamp, Stamp)>, Faul
         Ok(turn.zip(expected))
     })
     .map_err(|_| MISS)
-}
-
-// Apply the same regular-file bound as 211 before loading this policy.
-fn wait_policy(path: &Path) -> Result<LoadedPolicy, Fault> {
-    match path.join(POLICY_FILE).symlink_metadata() {
-        Ok(m) if m.is_file() && m.len() <= 1 << 20 => (),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-        _ => return Err(MISS),
-    }
-    Ok(load_policy(path))
 }
 
 fn pause(entry: &Entry, due: Instant) -> Result<(), Fault> {
@@ -104,7 +93,7 @@ impl Client<'_> {
         let by = request.by().min(news_by + Duration::from_secs(2));
         let mut selection = Selection::new(root, &self.fixture.dev, by);
         let path = &root.settings.root;
-        let policy = wait_policy(path)?;
+        let policy = load_bounded_policy(path).map_err(|_| MISS)?;
         let mut selected = false;
         loop {
             active(request.entry(), by)?;
@@ -113,7 +102,7 @@ impl Client<'_> {
             let ready = matches!(client.target, Target::Ready(_));
             // 211 checks quiet polls. Recheck after the last selection too,
             // including when a Ready peer arrived while we slept.
-            if (ready || selected) && wait_policy(path)? != policy {
+            if (ready || selected) && load_bounded_policy(path).map_err(|_| MISS)? != policy {
                 return Err(MISS);
             }
             if ready {

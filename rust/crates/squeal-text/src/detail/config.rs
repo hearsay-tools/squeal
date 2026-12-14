@@ -10,8 +10,7 @@ use crate::decode::{Decoded, Fields, list, one_of, text, texts};
 use crate::js;
 use crate::words::{PATHS_NAMED, list_paths};
 
-/// `POLICY_FILE`.
-pub const POLICY_FILE: &str = "squeal.config.json";
+pub use squeal_policy::POLICY_FILE;
 
 /// `IgnoredConfigRule`: by `command` (a key this runtime does not know) or `daemon` (one an
 /// older daemon does not apply).

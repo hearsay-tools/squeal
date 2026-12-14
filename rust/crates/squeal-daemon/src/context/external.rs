@@ -6,7 +6,7 @@ use squeal_keys::{
     files::worktree_id,
     volatile::{TempRoots, VtPattern},
 };
-use squeal_policy::{LoadedPolicy, POLICY_FILE, load_policy};
+use squeal_policy::{LoadedPolicy, load_bounded_policy};
 use squeal_presence::{DaemonView, Down, host};
 use squeal_states::{Collation, FingerprintRules, HarnessProcess, HeldPermit, PolicyFacts, Probes};
 use squeal_worktree::WorktreeEnv;
@@ -157,8 +157,7 @@ impl External {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let head = head(env.root())?.map(J::from);
-        sized(&env.root().join(POLICY_FILE), 1 << 20)?;
-        let loaded = load_policy(env.root());
+        let loaded = load_bounded_policy(env.root())?;
         let policy =
             PolicyFacts::of(env.root(), &loaded).map_err(|_| io::ErrorKind::InvalidData)?;
         let order = Collation::from_env(|k| {

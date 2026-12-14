@@ -1,7 +1,7 @@
 use super::*;
 use crate::{context, hook_read};
 use squeal_hooks::before::{self, Consumer, Decision, Immediate, Peek};
-use squeal_policy::{POLICY_FILE, load_policy};
+use squeal_policy::load_bounded_policy;
 use std::io;
 
 pub(super) fn edit(
@@ -12,12 +12,7 @@ pub(super) fn edit(
 ) -> Result<Reply> {
     // An edit does not depend on resolving the tool cwd or reading a package manifest.
     let root = ctx.env.root();
-    match root.join(POLICY_FILE).symlink_metadata() {
-        Ok(m) if m.is_file() && m.len() <= 1 << 20 => (),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-        _ => return Err(Refusal::Unavailable),
-    }
-    let policy = load_policy(root);
+    let policy = load_bounded_policy(root).map_err(|_| Refusal::Unavailable)?;
     let h = step.entry().harness;
     let p = step.prepare();
     let plan = before::plan(
