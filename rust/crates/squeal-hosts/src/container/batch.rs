@@ -1,5 +1,5 @@
 //! One command with an optional batch of worktree-relative test file arguments.
-use super::{ContainerKey, Refusal, State, docker::Session, guarded, key::SLOTS};
+use super::{ContainerKey, Refusal, State, docker::Session, key::SLOTS};
 use crate::process::{
     command::{CommandReport, HostOutcome},
     group::ProcessExit,
@@ -126,7 +126,7 @@ impl Session<'_, '_> {
             }
             options.push(format!("--env={k}={v}"));
         }
-        let mut words = vec![id.to_owned(), self.translate(&batch.command)?];
+        let mut words = vec![self.translate(&batch.command)?];
         for arg in &batch.args {
             words.push(self.translate(arg)?);
         }
@@ -139,9 +139,6 @@ impl Session<'_, '_> {
             });
         }
         let options: Vec<_> = options.iter().map(String::as_str).collect();
-        let operands: Vec<_> = words.iter().map(String::as_str).collect();
-        let args = guarded("exec", &options, &operands)
-            .map_err(|e| self.refusal(State::StartFailed, e))?;
-        self.exec(args, &batch.stdout, &batch.stderr, batch.timeout_ms)
+        self.exec(id, &options, &words, batch)
     }
 }

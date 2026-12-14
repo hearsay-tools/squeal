@@ -1,12 +1,12 @@
 //! The only Docker transport. Probe logs live in a private worktree temp directory;
 //! command logs go through the same pinned append handles as ordinary processes.
 use super::{
-    ContainerRunner, Refusal, State,
+    Batch, ContainerRunner, Refusal, State,
     consent::{Target, admit},
     guarded, read_regular,
 };
 use crate::process::{
-    command::{CommandReport, GenericProcessHost, ProcessCommand},
+    command::{CommandReport, GenericProcessHost, HostOutcome, ProcessCommand},
     pool::ProcessPoolOptions,
 };
 use squeal_worktree::WorktreeEnv;
@@ -54,6 +54,12 @@ pub(super) fn nonce() -> String {
     format!("{:016x}", RandomState::new().hash_one(std::process::id()))
 }
 
+// Docker can return the same code and stderr as the payload. Have the shell
+// already required by preflight record completion on the shared cache mount,
+// never in either payload log. The path is $0; all payload words stay argv.
+const PAYLOAD_WRAPPER: &str =
+    r#"(exec "$@"); code=$?; set -C; printf '%s' "$code" > "$0"; exit "$code""#;
+
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(parent: &Path) -> io::Result<Self> {
@@ -92,19 +98,53 @@ impl Session<'_, '_> {
 
     pub fn exec(
         &self,
-        args: Vec<String>,
-        stdout: &Path,
-        stderr: &Path,
-        timeout_ms: u64,
+        id: &str,
+        options: &[&str],
+        payload: &[String],
+        batch: &Batch,
     ) -> Result<CommandReport, Refusal> {
+        let scratch = Scratch::new(&self.host.opts.cache)
+            .map_err(|e| self.refusal(State::StartFailed, format!("docker exec scratch: {e}")))?;
+        let status = scratch.0.join("exit");
+        let path = status.to_string_lossy();
+        let mut operands = vec![id, "sh", "-c", PAYLOAD_WRAPPER, &path];
+        operands.extend(payload.iter().map(String::as_str));
+        let args =
+            guarded("exec", options, &operands).map_err(|e| self.refusal(State::StartFailed, e))?;
         self.authorize()?;
-        Ok(self.host.cli.invoke(DockerCall {
+        let report = self.host.cli.invoke(DockerCall {
             worktree: self.host.env,
-            command: ProcessCommand::new("docker", args, stdout, stderr),
-            timeout_ms,
+            command: ProcessCommand::new("docker", args, &batch.stdout, &batch.stderr),
+            timeout_ms: batch.timeout_ms,
             cancel: self.cancel,
             nice: self.host.nice,
-        }))
+        });
+        self.confirm_exit(&report, &status)?;
+        Ok(report)
+    }
+
+    fn confirm_exit(&self, report: &CommandReport, status: &Path) -> Result<(), Refusal> {
+        let detail = match &report.outcome {
+            HostOutcome::Error(_) => return Ok(()), // Includes cancellation and timeout.
+            HostOutcome::Fail(failure) => failure.described.summary.to_string(),
+            HostOutcome::Pass => "client exited successfully".into(),
+        };
+        let unconfirmed = |why: &str| {
+            self.refusal(
+                State::DockerUnreachable,
+                format!("docker exec did not confirm the payload exit ({why}): {detail}"),
+            )
+        };
+        let recorded = read_regular(status, 3).map_err(|e| unconfirmed(&e.to_string()))?;
+        let code = report.exit.as_ref().and_then(|exit| exit.code);
+        if !code.is_some_and(|c| recorded == c.to_string()) {
+            return Err(unconfirmed("exit status mismatch"));
+        }
+        // The wrapper itself can return these when exec could not start the command.
+        if matches!(code, Some(126 | 127)) {
+            return Err(self.refusal(State::CommandMissing, format!("docker exec: {detail}")));
+        }
+        Ok(())
     }
 
     pub fn probe(

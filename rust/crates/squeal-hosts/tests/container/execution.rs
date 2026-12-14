@@ -39,14 +39,17 @@ fn paths_env_and_provenance_go_through_the_real_cli() {
     );
     assert_eq!(f.read("logs/err"), "diagnostic\n");
     let calls = f.read("calls");
-    assert!(calls.contains("--workdir=/app --env=SQUEAL_SLOT=4 abcd /app/bin/tool -v"));
+    assert!(calls.lines().any(
+        |l| l.contains("--workdir=/app --env=SQUEAL_SLOT=4 abcd sh -c ")
+            && l.contains(" /app/bin/tool -v")
+    ));
     assert!(!calls.contains("PRIVATE") && !calls.contains("not-passed"));
     b.slots.insert("NOT_ALLOWED".into(), "x".into());
     assert!(r.run_batch(&b, None).is_err());
     b.slots.clear();
     b.files = vec!["../outside".into()];
     assert!(r.run_batch(&b, None).is_err());
-    assert_eq!(f.read("calls").matches("abcd /app/bin/tool -v").count(), 1);
+    assert_eq!(f.read("calls").matches(" /app/bin/tool -v").count(), 1);
 }
 
 #[test]
@@ -167,4 +170,66 @@ fn a_refusal_cannot_erase_the_last_selected_environment() {
     assert!(!f.root().join("logs/out").exists());
     r.preflight("tool").unwrap();
     assert_eq!(r.run_batch(&b, None).unwrap().outcome, HostOutcome::Pass);
+}
+
+#[test]
+fn docker_exec_without_a_payload_result_is_not_a_test_failure() {
+    for arg in [
+        "daemon-error",
+        "transport-error",
+        "cli-error",
+        "missing-exec",
+        "missing-command",
+        "lost-exit",
+        "no-result",
+    ] {
+        let f = Fixture::new();
+        f.allow(true);
+        let mut r = f.runner();
+        let mut b = batch(&f);
+        b.args.push(arg.into());
+        let error = r.run_batch(&b, None).unwrap_err();
+        assert_eq!(error.state, State::DockerUnreachable);
+        assert!(error.note.contains("docker exec"));
+        if arg == "daemon-error" {
+            assert!(
+                error
+                    .note
+                    .contains("Error response from daemon: container is not running")
+            );
+        }
+        assert!(!f.root().join("live").exists());
+    }
+}
+
+#[test]
+fn a_command_that_vanished_after_preflight_does_not_fail_a_test() {
+    let f = Fixture::new();
+    f.allow(true);
+    let mut b = batch(&f);
+    b.args.push("vanished".into());
+    let error = f.runner().run_batch(&b, None).unwrap_err();
+    assert_eq!(error.state, State::CommandMissing);
+    assert!(error.note.contains("gone"));
+}
+
+#[test]
+fn a_confirmed_payload_failure_can_have_the_same_exit_and_text_as_docker() {
+    let f = Fixture::new();
+    f.allow(true);
+    let mut b = batch(&f);
+    b.args.push("lookalike".into());
+    let result = f.runner().run_batch(&b, None).unwrap();
+    assert_eq!(result.exit.unwrap().code, Some(1));
+    let HostOutcome::Fail(failure) = result.outcome else {
+        panic!("expected a payload failure")
+    };
+    assert_eq!(
+        failure.described.summary,
+        "Error response from daemon: container is not running"
+    );
+    assert_eq!(
+        std::fs::read_dir(f.root().join("cache")).unwrap().count(),
+        0
+    );
 }

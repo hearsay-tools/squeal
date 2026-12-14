@@ -52,23 +52,32 @@ exec)
   [ -f live ]
   while [ "$1" != abcd ]; do shift; done
   shift
+  case "$*" in
+    *'tool daemon-error') echo 'Error response from daemon: container is not running' >&2; exit 1 ;;
+    *'tool transport-error') exit 1 ;;
+    *'tool cli-error') exit 125 ;;
+    *'tool missing-exec') exit 126 ;;
+    *'tool missing-command') exit 127 ;;
+    *'tool lost-exit') printf '0' > "$4"; exit 1 ;;
+    *'tool no-result') exit 0 ;;
+  esac
   case $1 in
     stat)
       if [ -f mismatch ]; then echo '0:1'; exit; fi
       /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' . ;;
     sh)
+      # Execute the real completion wrapper, substituting only the fixture payload.
+      if [ "$#" -ge 5 ] && [ "${4##*/}" = exit ]; then
+        script=$3 status=$4
+        shift 4
+        if [ "${2:-}" = vanished ]; then exec /bin/sh -c "$script" "$status" ./gone; fi
+        exec /bin/sh -c "$script" "$status" /bin/sh payload.sh "$@"
+      fi
       case "$*" in
         *dpkg-query*) printf 'dpkg\nz=2\na=1\n' ;;
         *absent*) exit 0 ;;
         *) echo /bin/tool ;;
       esac ;;
-    tool|/app/bin/tool)
-      echo "out:$*"
-      case ${2:-} in
-        block) echo "$$" >active; exec /bin/sleep 20 ;;
-        fail) printf '\033[31mfailed here\033[0m\nline two\n' >&2; exit 4 ;;
-      esac
-      echo diagnostic >&2 ;;
     *) exit 99 ;;
   esac ;;
 *) exit 95 ;;

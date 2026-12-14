@@ -39,6 +39,7 @@ impl Fixture {
         .unwrap();
         let docker = root.join("bin/docker");
         fs::write(&docker, include_str!("docker.sh")).unwrap();
+        fs::write(root.join("payload.sh"), include_str!("payload.sh")).unwrap();
         fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(
             std::env::split_paths(&env.vars()[OsStr::new("PATH")])
