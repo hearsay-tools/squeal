@@ -2,7 +2,6 @@
 
 mod client;
 mod desk;
-mod lifecycle;
 mod message;
 pub mod native;
 mod open;
@@ -13,10 +12,9 @@ pub(crate) mod selection;
 mod sys;
 mod transport;
 
-use crate::{VERSION, scratch::Scratch};
+use crate::{VERSION, launch::ServerGuard, scratch::Scratch};
 pub use client::{call, ping};
-pub use lifecycle::lifecycle_once;
-pub(crate) use lifecycle::lifecycle_request;
+use squeal_hooks::LifecycleReply;
 use squeal_json::{Value, array};
 use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
@@ -177,6 +175,47 @@ fn check(end: Instant) -> io::Result<()> {
         return Err(io::ErrorKind::TimedOut.into());
     }
     Ok(())
+}
+
+/// Run once under exclusive lifetime. Reuse the wire validators and bounds,
+/// but never send a local mutation through a second transport.
+pub(crate) fn local_lifecycle(
+    scratch: &Scratch,
+    guard: &mut ServerGuard,
+    request: Request,
+    end: Instant,
+    handle: impl FnOnce(&ServerGuard, Request) -> Result<LifecycleReply, Refusal>,
+) -> io::Result<Result<LifecycleReply, Refusal>> {
+    check(end)?;
+    owner::check(scratch, guard.lifetime_file())?;
+    let root = match &request {
+        Request::HookLifecycle { root, .. } => root,
+        Request::HookOpen { settings, .. } => &settings.root,
+        _ => return Err(invalid()),
+    };
+    request.packet(scratch.clone_id(), guard.incarnation(), end)?;
+    let expected = message::Expected::for_request(&request);
+    scratch.validate_root(root)?;
+    match sys::connect(&scratch.socket()?) {
+        Ok(_) => return Err(io::ErrorKind::AddrInUse.into()),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            ) => {}
+        Err(e) => return Err(e),
+    }
+    check(end)?;
+    let reply = handle(guard, request);
+    check(end)?;
+    if let Ok(value) = &reply {
+        let encoded = match value.encode() {
+            Ok(encoded) => encoded,
+            Err(error) => return Ok(Err(error.into())),
+        };
+        expected.validate(&encoded).map_err(|_| invalid())?;
+    }
+    Ok(reply)
 }
 
 fn greeting(clone_id: &str, incarnation: &str, state: u8) -> Value {

@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use super::{Fence, Forget, Open, OpenPrior, OpenTarget, Owner, Scope, timely};
 use crate::{
     consumers, context,
@@ -174,23 +177,18 @@ fn dispatch(
             Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())),
         );
     };
-    let result = socket::lifecycle_request(
-        scratch,
-        &mut guard,
-        &request,
-        deadline,
-        |guard, request, end| {
+    let result =
+        socket::local_lifecycle(scratch, &mut guard, request, deadline, |guard, request| {
             if !consumers::has_store(scratch).map_err(|_| Refusal::Failed)? {
                 return Ok(LifecycleReply::Miss);
             }
-            timely(end)?;
+            timely(deadline)?;
             let writers = Writers::open(scratch).map_err(|_| Refusal::Failed)?;
             let owner = Owner::new(scratch, &writers, forget);
-            let result = timely(end).and_then(|_| offline(&owner, guard, request, end));
+            let result = timely(deadline).and_then(|_| offline(&owner, guard, request, deadline));
             writers.close().map_err(|_| Refusal::Failed)?;
             result
-        },
-    )?;
+        })?;
     Ok((None, result))
 }
 

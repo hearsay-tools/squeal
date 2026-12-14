@@ -16,7 +16,7 @@ The clone has **one** lifecycle owner, not one per root or per request.
   loss, a miss, refusal or late reply. A write can already have committed.
   On a later eligible boundary, use new durable evidence, not the prior vote.
 - Only missing/refused connect, exclusive `ServerGuard`, and a second check
-  in `socket::lifecycle_once` permit the private socketpair. No endpoint,
+  in `socket::local_lifecycle` permit a direct call. No endpoint,
   Ready, launch, engine, receipt, detached work or fallback on unsafe paths.
   Zero-length main gives `Miss` before opening any writers. Otherwise the
   scoped pool validates all three schemas. The trusted service function
@@ -59,10 +59,10 @@ The clone has **one** lifecycle owner, not one per root or per request.
    stamp. No part of this is a currentness claim.
 3. On paired prepare, require the **same** durable pin, not a second open.
    Read 105's saved seed and `lifecycle::lines(tx, &pin, command)?` in the
-   same short main snapshot. `Lines {code, lint}` has the original optional
-   strings with only typed command holes filled. Use the actual display
+   same short main snapshot. `Lines` has the original optional strings with
+   only typed command holes filled and the progress bit for each side. Use the actual display
    command. No substitution inside user text. Apply H's visibility rules.
-   `dev.lifecycle-lines:<generation>` stores both optional parts in one
+   `dev.lifecycle-lines:<generation>` stores both optional `[before, after, in_progress]` triples in one
    bounded scratch meta value (64 KiB encoded, not a peak memory bound).
    Keep producer data bounded before use. Missing or invalid record is not a
    disabled side. Do not show a reconstructed newer header or pay its debt.
