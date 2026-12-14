@@ -293,7 +293,7 @@ fn unregistered_guarded_and_child_stop_do_not_select_or_launch() {
 }
 
 #[test]
-fn confirmed_absence_calls_only_the_slow_child_even_on_loss() {
+fn confirmed_absence_calls_only_the_ordinary_pair_even_on_loss() {
     let (_tmp, mut f) = fixture();
     let scratch = &f.roots[0].scratch;
     let guard = ServerGuard::acquire(scratch).unwrap();
@@ -308,6 +308,6 @@ fn confirmed_absence_calls_only_the_slow_child_even_on_loss() {
     assert_eq!(invoke(&f, MAIN), Decision::Miss);
     assert_eq!(
         fs::read_to_string(f.cwd.join("entries")).unwrap(),
-        "private-slow\n"
+        "private-pair\n"
     );
 }

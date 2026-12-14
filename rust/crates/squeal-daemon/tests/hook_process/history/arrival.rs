@@ -221,9 +221,10 @@ fn arrival(open: bool) {
         let mut slow = pair.native(0, Codex, "stop-slow", event.clone(), sink);
         let recorded = record_wait(pair, &pin, &mut slow);
         assert!(recorded.epoch == before.epoch && recorded.turn == before.turn);
-        let cli = Child::only(getpid(), &command::executable("SQUEAL_BIN"));
+        let dev = Path::new(command::DEV).canonicalize().unwrap();
+        let cli = Child::only(getpid(), &dev);
         cli.pause();
-        let child = Child::only(cli.0, &Path::new(command::DEV).canonicalize().unwrap());
+        let child = Child::only(cli.0, &dev);
         child.pause();
         check(pair, "stop", event.clone(), "");
         let ended = Instant::now();
@@ -315,13 +316,13 @@ FAIL  [app] x.test.mjs > linked
 Full output: squeal why '[app] x.test.mjs > linked'";
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_to_peer_to_engine() {
     arrival(true);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn lost_live_vote() {
     arrival(false);
 }

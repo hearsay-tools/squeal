@@ -19,7 +19,7 @@ fn register(pair: &Pair<'_>) -> Pin {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn no_required_groups() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
@@ -259,31 +259,31 @@ fn required(private: bool, schedule: Schedule) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn live_hold() {
     required(false, Schedule::SlowFirst);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_hold() {
     required(true, Schedule::FastFirst);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn live_lost_output() {
     required(false, Schedule::Disconnect);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_lost_output() {
     required(true, Schedule::Disconnect);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_during_record() {
     // Start Fast as soon as RecordWait is visible, without waiting for the
     // private writer to close. A busy lifetime probe must not lose End.

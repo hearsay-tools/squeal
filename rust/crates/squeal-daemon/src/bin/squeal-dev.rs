@@ -36,9 +36,8 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => ExitCode::FAILURE,
         };
-    match op.as_deref().and_then(|op| op.to_str()) {
-        Some(socket::pair::ENTRY) => return inherited(socket::pair::inherited),
-        _ => (),
+    if op.as_deref().and_then(|op| op.to_str()) == Some(socket::pair::ENTRY) {
+        return inherited(socket::pair::inherited);
     }
     // Caught owner failures and rejected inputs must not expose session data.
     std::panic::set_hook(Box::new(|_| eprintln!("development command failed")));
