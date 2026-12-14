@@ -115,25 +115,6 @@ fn inline_type_records_are_kept_and_jsx_and_division_do_not_hide_values() {
 }
 
 #[test]
-fn jsx_in_js_keeps_the_transitive_import() {
-    use super::*;
-    let t = tree(&[
-        ("package.json", r#"{"type":"module"}"#),
-        ("t.ts", "import './facade.js'"),
-        (
-            "facade.js",
-            r#"import "./x.js"; export const view = <div />"#,
-        ),
-        ("x.ts", ""),
-    ]);
-    let graph = Graph::new(t.path(), ".", TSX, &["t.ts"]).unwrap();
-    let closure = graph.closure("t.ts").unwrap();
-    assert_eq!(closure.paths, ["facade.js", "package.json", "t.ts", "x.ts"]);
-    assert!(closure.complete && closure.incomplete.is_empty());
-    assert_eq!(graph.affected(&["x.ts"]).transitive, ["t.ts"]);
-}
-
-#[test]
 fn unfinished_initializer_keeps_known_imports_without_a_lexer_error() {
     use super::*;
     let t = tree(&[
@@ -235,4 +216,74 @@ type V = import("./more"); import(expr).catch(g);"#;
         ]
     );
     assert!(p.unnamed);
+}
+
+#[test]
+fn recovery_keeps_imports_before_self_closing_jsx_props() {
+    for prop in ["id={id}", "{...props}", "id={id} {...props}"] {
+        let src = format!(r#"import "./x.js"; export const view = <div {prop} />"#);
+        let p = parse_module(&src, "facade.js");
+        assert!(p.incomplete.is_empty(), "{p:?}");
+        assert_eq!(p.specifiers.len(), 1);
+        assert_eq!(p.specifiers[0].specifier, "./x.js");
+    }
+}
+
+#[test]
+fn recovery_keeps_computed_import_between_jsx_tags() {
+    let p = parse_module(
+        "export const view = <div id={id} />; import(expr); const c = <br />;",
+        "facade.js",
+    );
+    assert_eq!(
+        p.incomplete,
+        ["import() with a computed specifier at facade.js:1:38"]
+    );
+}
+
+#[test]
+fn recovery_keeps_division_after_expressions() {
+    for expr in [
+        "{ if: 1 }",
+        "function f() {}",
+        "class C {}",
+        "function() {}",
+        "class {}",
+        "async function* f(a = {}) {}",
+        "class C extends Base {}",
+    ] {
+        let src = format!("const a=; const b = {expr} / import(expr) / 2;");
+        let p = parse_module(&src, "t.ts");
+        let column = src.find("import").unwrap() + 1;
+        assert_eq!(
+            p.incomplete,
+            [format!(
+                "import() with a computed specifier at t.ts:1:{column}"
+            )],
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn recovery_skips_real_regexes_after_statement_blocks() {
+    for block in [
+        "if (ok) {}",
+        "while (f()) {}",
+        "for (;;) {}",
+        "function f() {}",
+        "class C extends Base {}",
+        "const prior = 1\nfunction f() {}",
+        "export async function* f(a = {}) {}",
+        "try {} catch {}",
+        "{}",
+    ] {
+        let src = format!("const a=; import(real); {block} /import(fake)|require(fake)/.test(s);");
+        let p = parse_module(&src, "t.ts");
+        assert_eq!(
+            p.incomplete,
+            ["import() with a computed specifier at t.ts:1:11"],
+            "{block}"
+        );
+    }
 }

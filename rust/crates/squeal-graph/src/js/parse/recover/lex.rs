@@ -7,6 +7,9 @@ pub(super) struct Token<'a> {
     pub start: usize,
     pub depth: usize,
     pub close: Option<usize>,
+    // Index of the opening delimiter on a closing token, otherwise this token.
+    group_start: usize,
+    block_end: bool,
 }
 
 impl Token<'_> {
@@ -37,6 +40,8 @@ pub(super) fn scan(source: &str) -> (Vec<Token<'_>>, Option<usize>) {
         }
         let start = at;
         let mut depth = stack.len();
+        let mut group_start = tokens.len();
+        let mut block_end = false;
         let template = stack
             .last()
             .copied()
@@ -63,6 +68,8 @@ pub(super) fn scan(source: &str) -> (Vec<Token<'_>>, Option<usize>) {
                 if let Some(open) = stack.pop() {
                     tokens[open].close = Some(tokens.len());
                     depth -= 1;
+                    group_start = open;
+                    block_end = c == '}' && statement_body(&tokens[..open], source);
                 } else {
                     error.get_or_insert(at);
                 }
@@ -83,6 +90,8 @@ pub(super) fn scan(source: &str) -> (Vec<Token<'_>>, Option<usize>) {
             start,
             depth,
             close: None,
+            group_start,
+            block_end,
         });
     }
     if stack.iter().any(|&i| tokens[i].text.starts_with('`')) {
@@ -95,9 +104,62 @@ fn word(c: char) -> bool {
     super::super::word(c) || c == '$'
 }
 
+// A slash can start a statement after a block, but divides after an
+// expression. Inspect the header *before* the matching `{`, never words
+// inside an object literal or a JSX prop. Comments are already skipped.
+fn statement_body(prefix: &[Token], source: &str) -> bool {
+    let Some(last) = prefix.last() else {
+        return true;
+    };
+    match last.text {
+        ";" | "{" | "do" | "else" | "try" | "catch" | "finally" => return true,
+        "}" => return last.block_end,
+        ")" => match &prefix[..last.group_start] {
+            [.., t] if matches!(t.text, "if" | "while" | "for" | "switch" | "catch" | "with") => {
+                return true;
+            }
+            [.., a, b] if a.text == "for" && b.text == "await" => return true,
+            _ => {}
+        },
+        _ => {}
+    }
+    declaration_body(prefix, source)
+}
+
+// Jump over parameter lists (including defaults) and class heritage calls.
+// Declaration and expression bodies have the same shape; the introducer's
+// own position decides which it is, including after an inserted semicolon.
+fn declaration_body(mut prefix: &[Token], source: &str) -> bool {
+    while let Some(t) = prefix.last() {
+        prefix = &prefix[..t.group_start];
+        match t.text {
+            "function" | "class" => {
+                let mut start = t.start;
+                if t.text == "function"
+                    && let [rest @ .., modifier] = prefix
+                    && modifier.text == "async"
+                {
+                    start = modifier.start;
+                    prefix = rest;
+                }
+                return prefix.last().is_none_or(|prev| {
+                    matches!(prev.text, ";" | "{" | "}" | "export" | "default")
+                        || (!before_regex(Some(prev))
+                            && source[prev.end()..start].contains(['\n', '\r']))
+                });
+            }
+            "*" | "." | ")" | "]" => {}
+            text if text.starts_with(word) => {}
+            _ => break,
+        }
+    }
+    false
+}
+
 fn before_regex(previous: Option<&Token>) -> bool {
     previous.is_none_or(|t| {
-        "(,=:[!&|?{};+-*%<>~^".contains(t.text)
+        t.block_end
+            || "(,=:[!&|?{;+-*%<>~^".contains(t.text)
             || matches!(
                 t.text,
                 "return"

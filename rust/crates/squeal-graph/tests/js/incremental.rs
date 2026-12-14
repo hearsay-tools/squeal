@@ -229,3 +229,58 @@ fn bare_directory_index_is_probed_and_precedes_suffixed_indexes() {
         check(&graph, expected);
     }
 }
+
+#[test]
+fn slash_after_braces_preserves_paths_reasons_and_reverse_edges() {
+    let t = tree(&[
+        ("package.json", r#"{"type":"module"}"#),
+        ("t.ts", "import './facade.js'"),
+        ("facade.js", "export const view = <div />"),
+        ("x.ts", ""),
+    ]);
+    let open = || Graph::new(t.path(), ".", TSX, &["t.ts"]).unwrap();
+    let mut graph = open();
+    let mut edit = |path: &str, source: &str, paths: &[&str], reasons: &[&str]| {
+        write(t.path(), path, source);
+        graph.invalidate(&[changed(path, Change::Change)]);
+        for g in [&graph, &open()] {
+            let closure = g.closure("t.ts").unwrap();
+            assert_eq!(closure.paths, paths, "{source}");
+            assert_eq!(closure.incomplete, reasons, "{source}");
+            assert_eq!(closure.complete, reasons.is_empty());
+            let affected = g.affected(&["x.ts"]);
+            assert!(affected.direct.is_empty());
+            let transitive: &[&str] = if paths.contains(&"x.ts") {
+                &["t.ts"]
+            } else {
+                &[]
+            };
+            assert_eq!(affected.transitive, transitive);
+        }
+    };
+    for tail in [
+        "export const view = <div />",
+        "export const view = <div id={id} />",
+        "export const view = <div {...props} />",
+        "const a=; if (ok) {} /import(fake)/.test(s);",
+    ] {
+        edit(
+            "facade.js",
+            &format!("import \"./x.js\"; {tail}"),
+            &["facade.js", "package.json", "t.ts", "x.ts"],
+            &[],
+        );
+    }
+    edit(
+        "facade.js",
+        "export const view = <div id={id} />; import(expr); const c = <br />;",
+        &["facade.js", "package.json", "t.ts"],
+        &["import() with a computed specifier at facade.js:1:38"],
+    );
+    edit(
+        "t.ts",
+        "const a=; const b = { if: 1 } / import(expr) / 2;",
+        &["t.ts"],
+        &["import() with a computed specifier at t.ts:1:33"],
+    );
+}
