@@ -47,15 +47,7 @@ pub fn environment(
     {
         return Err(Refusal::Invalid);
     }
-    WorktreeEnv::new(
-        settings.root.clone(),
-        temp.into(),
-        settings.home.clone(),
-        settings.git.clone(),
-        Some(settings.node.clone()),
-        settings.env.clone(),
-    )
-    .map_err(|_| Refusal::Invalid)
+    settings.worktree_env(temp).map_err(|_| Refusal::Invalid)
 }
 
 /// The private directory must be empty at the end of each attempt. Do not

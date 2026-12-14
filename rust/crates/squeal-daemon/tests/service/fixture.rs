@@ -46,11 +46,17 @@ impl Daemon {
         Self::start(root)
     }
     pub fn start(root: &Path) -> Self {
+        Self::serve(root, dev::command(root, "serve"))
+    }
+    pub fn init_with_path(root: &Path, path: &Path) -> Self {
+        assert!(client(root, "init", &[], "").get("clone").is_some());
+        let mut cmd = dev::command(root, "serve");
+        cmd.env("PATH", path);
+        Self::serve(root, cmd)
+    }
+    fn serve(root: &Path, mut cmd: Command) -> Self {
         let scratch = Scratch::open(root).unwrap();
-        let child = dev::command(root, "serve")
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap();
+        let child = cmd.stdout(Stdio::null()).spawn().unwrap();
         let mut d = Self {
             root: root.to_owned(),
             server: String::new(),

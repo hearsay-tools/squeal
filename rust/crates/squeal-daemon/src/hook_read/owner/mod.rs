@@ -38,14 +38,7 @@ impl<'a> Owner<'a> {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         scratch.validate_root(&s.root)?;
-        let env = WorktreeEnv::new(
-            s.root.clone(),
-            handle.temp().into(),
-            s.home.clone(),
-            s.git.clone(),
-            Some(s.node.clone()),
-            s.env.clone(),
-        )?;
+        let env = s.worktree_env(handle.temp())?;
         Ok(Self {
             scratch,
             handle,

@@ -24,7 +24,7 @@ use std::{
     collections::HashMap,
     io,
     panic::{AssertUnwindSafe, catch_unwind},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -128,6 +128,20 @@ impl Pool {
     }
 }
 
+impl Settings {
+    /// Registration and hook evidence must agree on the exact session inputs.
+    pub(crate) fn worktree_env(&self, temp: &Path) -> io::Result<WorktreeEnv> {
+        WorktreeEnv::new(
+            self.root.clone(),
+            temp.into(),
+            self.home.clone(),
+            self.git.clone(),
+            self.session_node().map(Path::to_owned),
+            self.env.clone(),
+        )
+    }
+}
+
 struct Owner {
     pool: Arc<Pool>,
     id: String,
@@ -136,14 +150,7 @@ struct Owner {
 }
 impl Owner {
     fn start(&self, s: Settings) -> io::Result<Journal> {
-        let env = WorktreeEnv::new(
-            s.root,
-            self.temp.path.clone(),
-            s.home,
-            s.git,
-            Some(s.node),
-            s.env,
-        )?;
+        let env = s.worktree_env(&self.temp.path)?;
         let reg = Registration::new(env, s.bundle, self.temp.incarnation.clone());
         Journal::start(
             &self.pool.scratch,

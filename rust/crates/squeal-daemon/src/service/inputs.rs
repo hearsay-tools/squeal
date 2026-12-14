@@ -18,15 +18,7 @@ impl Service {
             return Err(Refusal::Invalid);
         }
         s.validate_runtime()?;
-        squeal_worktree::WorktreeEnv::new(
-            s.root.clone(),
-            self.temp.clone(),
-            s.home.clone(),
-            s.git.clone(),
-            Some(s.node.clone()),
-            s.env.clone(),
-        )
-        .map_err(|_| Refusal::Invalid)?;
+        s.worktree_env(&self.temp).map_err(|_| Refusal::Invalid)?;
         Ok(())
     }
 }
@@ -35,8 +27,10 @@ impl Settings {
     // History and private admissions may not have an engine environment yet.
     pub(super) fn validate_literals(&self) -> Result<(), Refusal> {
         self.check_size().map_err(|_| Refusal::TooLarge)?;
-        if [&self.root, &self.home, &self.bundle, &self.git, &self.node]
-            .iter()
+        if [&self.root, &self.home, &self.bundle, &self.git]
+            .into_iter()
+            .map(|p| p.as_path())
+            .chain(self.session_node())
             .any(|path| !path.is_absolute())
             || self
                 .env
@@ -56,11 +50,15 @@ impl Settings {
     }
 
     pub(super) fn validate_tools(&self) -> Result<(), Refusal> {
-        if !self.bundle.is_file()
-            || access(&self.bundle, Access::READ_OK).is_err()
-            || [&self.git, &self.node]
-                .iter()
-                .any(|p| !p.is_file() || access(*p, Access::EXEC_OK).is_err())
+        if !self.bundle.is_absolute()
+            || !self.git.is_file()
+            || access(&self.git, Access::EXEC_OK).is_err()
+            || self.session_node().is_some_and(|node| {
+                !node.is_file()
+                    || access(node, Access::EXEC_OK).is_err()
+                    || !self.bundle.is_file()
+                    || access(&self.bundle, Access::READ_OK).is_err()
+            })
         {
             return Err(Refusal::Invalid);
         }

@@ -6,10 +6,17 @@ use squeal_json::array;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io;
+use std::path::Path;
 
 const MAX_ENV: usize = 2048;
 
 impl Settings {
+    // Keep literal session paths for equality and existing callers. Only an
+    // explicitly empty Node slot means absent, never a failed tool probe.
+    pub(crate) fn session_node(&self) -> Option<&Path> {
+        (!self.node.as_os_str().is_empty()).then_some(&self.node)
+    }
+
     // Check before copying the caller's inputs. The encoded frame has a separate cap.
     pub(crate) fn check_size(&self) -> io::Result<()> {
         for path in [&self.root, &self.home, &self.git, &self.node, &self.bundle] {
@@ -44,7 +51,7 @@ impl Settings {
             utf8(&self.root)?,
             utf8(&self.home)?,
             utf8(&self.git)?,
-            utf8(&self.node)?,
+            self.session_node().map(utf8).transpose()?,
             utf8(&self.bundle)?,
             env,
             last
@@ -81,7 +88,11 @@ pub(super) fn split(fields: &[Value]) -> io::Result<(Settings, &Value)> {
         root: path(root)?,
         home: path(home)?,
         git: path(git)?,
-        node: path(node)?,
+        node: if node.is_null() {
+            Default::default()
+        } else {
+            path(node)?
+        },
         bundle: path(bundle)?,
         env: env(vars)?,
     };

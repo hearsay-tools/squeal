@@ -65,8 +65,10 @@ drops its registration buffers after use. This is not memory zeroization.
 * `Request::Register { settings: Settings, replace: Option<String> }`. `Settings` has
   `root`, `home`, `git`, `node`, `bundle` (`PathBuf`), `env`
   (`BTreeMap<OsString, OsString>`). Validate `scratch.validate_root(&root)`
-  in service code. Supply these values to `WorktreeEnv::new(root, private_temp,
-  home, git, Some(node), env)` and `Registration::new` with the absolute CLI
+  in service code. An empty `node` path represents no session Node (JSON
+  `null` in that slot, not a missing field or a failed executable check).
+  Use `settings.worktree_env(private_temp)` for both registration and hook
+  evidence. Pass the environment to `Registration::new` with the absolute CLI
   bundle and a **different**, per-registration incarnation. Temp belongs to
   68. No daemon defaults or `Debug`. Compare literal path bytes via
   `as_os_str()` as well as environment entries when joining: `PathBuf`

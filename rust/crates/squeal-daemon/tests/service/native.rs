@@ -278,3 +278,6 @@ mod dispatch;
 
 #[path = "native_pair.rs"]
 mod pair;
+
+#[path = "native_hosts.rs"]
+mod native_hosts;

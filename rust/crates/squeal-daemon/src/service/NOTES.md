@@ -20,10 +20,13 @@ Prepare canonical absolute UTF-8 0700 directories. Run git init/commit/worktree
 add with `umask 077` **in the git child**, never change the daemon's umask.
 `C` is a stable root of this clone. `R` is the root to register, possibly `C`
 itself. `H` is the fixture home. `G` and `N` are absolute git and session Node
-executables. `B` must match this build. For node:test use a project with an
-explicit name and the desired `node` or PATH. `tests/service.rs` gives an
-example. Supply dependencies as in the engine fixtures. No ambient worktree
-variables are copied. Feed only the environment that this session should have,
+executables. For native pytest set `N` to the empty string and pass an
+absolute `B`; only JS hosts need the matching bundle to exist. Keep PATH
+explicit even without Node. `tests/service/native_hosts.rs` exercises that
+case. For node:test use a project with an explicit name and the desired
+`node` or PATH. `tests/service/mod.rs` gives an example. Supply dependencies
+as in the engine fixtures. No ambient worktree variables are copied. Feed
+only the environment that this session should have,
 including PATH, as UTF-8 `NAME=value` records separated by NUL, then EOF. No
 `env -0`, shell expansion of secrets or variables in command arguments.
 

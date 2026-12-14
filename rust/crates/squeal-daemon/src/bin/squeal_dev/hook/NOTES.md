@@ -49,7 +49,8 @@ separately, including linked roots and any second Claude project. `anchor`
 is an initialized root of that clone. The other six fields are literal
 socket `Settings` with their own environment including PATH. No inherited
 worktree environment. Use absolute UTF-8 paths, executable dev, git and Node,
-and a readable matching bundle. Access checks are not a version probe or
+and a readable matching bundle. For a native worktree set `node` to null;
+`bundle` must still be absolute. Access checks are not a version probe or
 a host handshake. Use the same trusted artifacts across calls.
 
 These synthetic Codex events use one `printf` argument per field. The

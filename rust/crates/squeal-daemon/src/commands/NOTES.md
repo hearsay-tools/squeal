@@ -78,6 +78,6 @@ and distinguishes Turkish and English casing. `tests/commands/evidence.rs`
 uses an explicit live projection and real scratch publication, not a running
 101 service. It interposes committed writer jobs before the guard, including a
 withdrawal without revision movement. Explicit pytest selection works without
-Node; an actual pytest evidence producer is later work. The assembled service,
+Node; `tests/service/native_hosts.rs` exercises the producer. The assembled service,
 two competing settlement calls and host output are not tested here. No D15
 wording exception. Launcher comparisons wait for Wave 10.

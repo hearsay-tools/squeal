@@ -103,12 +103,19 @@ impl Root {
         {
             return None;
         }
+        let (node, bundle) = match v.get("node")? {
+            Value::Null => (PathBuf::new(), path(&v["bundle"])?),
+            node => (
+                accessible(node, libc::X_OK)?,
+                accessible(&v["bundle"], libc::R_OK)?,
+            ),
+        };
         let settings = Settings {
             root: path(&v["root"])?,
             home: path(&v["home"])?,
             git: accessible(&v["git"], libc::X_OK)?,
-            node: accessible(&v["node"], libc::X_OK)?,
-            bundle: accessible(&v["bundle"], libc::R_OK)?,
+            node,
+            bundle,
             env,
         };
         Some(Self {
