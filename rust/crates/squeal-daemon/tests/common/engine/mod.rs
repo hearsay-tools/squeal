@@ -1,8 +1,6 @@
+// The library fault probes use registration but not the journal drivers.
 #[allow(dead_code)]
-mod journal {
-    use super::super::daemon as squeal_daemon;
-    include!("../journal/fixture.rs");
-}
+pub mod journal;
 use super::daemon::{registration::Owners, socket::Settings};
 pub use journal::Repo;
 use squeal_scheduler::capacity::Capacity;
@@ -51,12 +49,8 @@ pub fn temp(repo: &Repo) -> PathBuf {
     tmp
 }
 #[track_caller]
-pub fn wait(mut done: impl FnMut() -> bool) {
-    let limit = end();
-    while !done() {
-        assert!(Instant::now() < limit);
-        std::thread::sleep(Duration::from_millis(5));
-    }
+pub fn wait(done: impl FnMut() -> bool) {
+    crate::poll::until(end(), 5, done);
 }
 
 pub fn single_slot(repo: &Repo) -> (Owners, Capacity) {

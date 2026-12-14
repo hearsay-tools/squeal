@@ -11,12 +11,8 @@ use std::{
 };
 
 #[track_caller]
-fn until(mut ready: impl FnMut() -> bool) {
-    let by = Instant::now() + Duration::from_secs(8);
-    while !ready() {
-        assert!(Instant::now() < by, "idle process barrier not reached");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+fn idle_barrier(done: impl FnMut() -> bool) {
+    crate::poll::until(Instant::now() + Duration::from_secs(8), 5, done);
 }
 
 fn waiter(pair: &Pair<'_>, sink: Sink) -> Call {
@@ -101,7 +97,7 @@ export default 'broken';
 "#,
     )
     .unwrap();
-    until(|| home.join("entered").try_exists().unwrap());
+    idle_barrier(|| home.join("entered").try_exists().unwrap());
     let running = pair.roots[0].until(&d.server, |v| v["files"][0]["phase"] == "running");
     silent(pair.native(0, ClaudeCode, "stop", input(pair, "Stop"), Capture));
     let before = state(pair, &pin);
@@ -186,9 +182,9 @@ fn private_cutoff_precedes_the_touch_grace() {
             let ms = 500;
             budget(pair, ms);
             let mut first = waiter(pair, Capture);
-            until(|| lock(pair, &pin) == Lock::Held);
+            idle_barrier(|| lock(pair, &pin) == Lock::Held);
             let held = Instant::now();
-            until(|| held.elapsed() >= Duration::from_millis(ms));
+            idle_barrier(|| held.elapsed() >= Duration::from_millis(ms));
             first.assert_running();
             drop(entry);
             silent(first);
@@ -233,7 +229,7 @@ fn peer_trim(change_policy: bool) {
             .unwrap();
         let mut first = waiter(pair, Capture);
         // A committed trim, not time since spawn, proves admission on the peer.
-        until(|| state(pair, &pin).idle.unwrap().files.is_empty());
+        idle_barrier(|| state(pair, &pin).idle.unwrap().files.is_empty());
         let trimmed = state(pair, &pin);
         assert_eq!(trimmed.seen, before.seen);
         assert_eq!(lock(pair, &pin), Lock::Held);
@@ -315,7 +311,7 @@ fn held_vote(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
     use rustix::io::ioctl_fionread;
     let expected = failure(false);
     let (mut cli, mut reader, left) = blocked(pair);
-    until(|| ioctl_fionread(&reader).unwrap() as usize > left);
+    idle_barrier(|| ioctl_fionread(&reader).unwrap() as usize > left);
     let first = ioctl_fionread(&reader).unwrap() as usize - left;
     assert!(first < expected.len());
     let witness = pair.scratch.socket().unwrap().with_extension("suspended");
@@ -330,7 +326,7 @@ fn held_vote(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
     let fd = pidfd_open(child, PidfdFlags::empty()).unwrap();
     children::host(child, parent, &fs::canonicalize(command::DEV).unwrap());
     pidfd_send_signal(&fd, Signal::STOP).unwrap();
-    until(|| {
+    idle_barrier(|| {
         fs::read_to_string(children::process(child).join("status"))
             .unwrap()
             .contains("State:\tT")
@@ -339,7 +335,7 @@ fn held_vote(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
     // With a one-page pipe the first chunk itself must be drained too.
     let mut bytes = vec![0; expected.len()];
     reader.read_exact(&mut bytes[..first]).unwrap();
-    until(|| ioctl_fionread(&reader).unwrap() as usize == bytes.len() - first);
+    idle_barrier(|| ioctl_fionread(&reader).unwrap() as usize == bytes.len() - first);
     reader.read_exact(&mut bytes[first..]).unwrap();
     assert_eq!(bytes, expected.as_bytes());
     silent(waiter(pair, Capture));
@@ -347,7 +343,7 @@ fn held_vote(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
     assert_eq!(lock(pair, pin), Lock::Held);
     unchanged(pair, pin, before);
     pidfd_send_signal(&fd, Signal::CONT).unwrap();
-    until(|| cli.try_wait().unwrap().is_some());
+    idle_barrier(|| cli.try_wait().unwrap().is_some());
     let out = cli.wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());

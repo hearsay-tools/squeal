@@ -1,12 +1,20 @@
+use squeal_daemon as daemon;
+mod common;
 mod confirmation;
 mod context_confirm;
+#[path = "common/engine/mod.rs"]
+mod engine;
 mod hook_read;
 mod hook_view;
 mod inventory;
 mod journal;
 mod ledger;
 mod mixed_flight;
+#[path = "common/poll.rs"]
+mod poll;
 mod published;
+#[path = "common/read.rs"]
+mod read;
 mod registration;
 mod results;
 mod scratch;

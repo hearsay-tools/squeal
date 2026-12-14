@@ -7,6 +7,7 @@ use squeal_daemon::{
 };
 use squeal_hooks::{Harness, Hook, Origin, ReportId};
 use squeal_store::{StoreKind, layout};
+use std::process::Command;
 use std::thread;
 
 #[path = "process.rs"]

@@ -43,3 +43,19 @@ pub mod waiter_lock;
 
 #[cfg(all(test, feature = "daemon-allocator"))]
 mod test_isolation;
+
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+#[cfg(test)]
+#[path = "../tests/common/poll.rs"]
+mod poll;
+
+#[cfg(all(test, feature = "daemon-allocator"))]
+#[path = "../tests/common/isolation.rs"]
+mod isolation;
+#[cfg(all(test, feature = "daemon-allocator"))]
+#[path = "../tests/common/settings.rs"]
+mod test_settings;
+#[cfg(all(test, feature = "daemon-allocator"))]
+use crate as daemon;

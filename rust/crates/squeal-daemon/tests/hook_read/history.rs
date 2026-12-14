@@ -1,23 +1,14 @@
 use super::*;
 use daemon::{launch::ServerGuard, ledger, scratch::Scratch, surfaces, writer::Writers};
 use squeal_store::StoreKind;
-use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+use std::{fs, os::unix::fs::PermissionsExt};
 
 #[test]
 fn no_engine_preserves_scan_bound_and_separates_side_recheck_from_conditional_write() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(
-        Command::new("/bin/sh")
-            .args(["-c", "umask 077; exec /usr/bin/git init -q"])
-            .env_clear()
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .current_dir(&root)
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::common::git(&root, &["init", "-q"]);
     fs::write(
         root.join("squeal.config.json"),
         r#"{"complexity":{"enabled":false},"lint":{"enabled":true,"blocking":true},

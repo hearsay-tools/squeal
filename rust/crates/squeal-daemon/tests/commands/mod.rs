@@ -7,7 +7,6 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::Command,
     time::{Duration, Instant},
 };
 
@@ -15,16 +14,7 @@ fn fixture() -> (tempfile::TempDir, Scratch) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(
-        Command::new("sh")
-            .args(["-c", "umask 077; exec git init -q"])
-            .current_dir(&root)
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::common::git(&root, &["init", "-q"]);
     let scratch = Scratch::initialize(&root).unwrap();
     fs::create_dir_all(root.join("svc/.venv")).unwrap();
     fs::create_dir(root.join("web")).unwrap();
@@ -158,9 +148,7 @@ fn ts_selections_with_real_session_matchers() {
 }
 
 mod evidence;
-#[path = "../results/fixture.rs"]
-#[allow(dead_code)]
-mod results_fixture;
+use crate::results_fixture;
 
 #[test]
 fn unverified_matcher_and_deadline_do_not_supply_answers() {

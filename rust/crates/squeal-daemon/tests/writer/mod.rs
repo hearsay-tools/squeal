@@ -4,23 +4,13 @@ use squeal_daemon::writer::{Completion, Job, Priority, Ticket, Writers, snapshot
 use squeal_store::StoreKind;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 fn fixture() -> (tempfile::TempDir, Scratch) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(
-        Command::new("sh")
-            .args(["-c", "umask 077; exec git init -q"])
-            .current_dir(&root)
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::common::git(&root, &["init", "-q"]);
     (tmp, Scratch::initialize(&root).unwrap())
 }
 

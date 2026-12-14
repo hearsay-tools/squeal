@@ -6,40 +6,9 @@ use squeal_worktree::{WorktreeEnv, path_first};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
-    time::{Duration, Instant},
 };
 
-fn git(dir: &Path, args: &[&str]) {
-    let mut child = Command::new("/bin/sh")
-        .env_clear()
-        .current_dir(dir)
-        .args([
-            "-c",
-            "umask 077; exec /usr/bin/git \"$@\"",
-            "git",
-            "-c",
-            "user.name=test",
-            "-c",
-            "user.email=test@example.invalid",
-        ])
-        .args(args)
-        .spawn()
-        .unwrap();
-    let start = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            assert!(status.success(), "git {args:?}: {status}");
-            return;
-        }
-        if start.elapsed() > Duration::from_secs(5) {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            panic!("git {args:?} timed out");
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
+use crate::common::git;
 
 pub struct Fixture {
     _dir: tempfile::TempDir,

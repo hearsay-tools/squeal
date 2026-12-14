@@ -19,8 +19,6 @@ use squeal_worktree::WorktreeEnv;
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
-    path::Path,
-    process::Command,
     time::{Duration, Instant},
 };
 
@@ -62,19 +60,7 @@ fn fixture() -> (
     .unwrap();
     (tmp, scratch, guard, writers, env)
 }
-fn git(root: &Path, args: &[&str]) {
-    assert!(
-        Command::new("/bin/sh")
-            .args(["-c", "umask 077; exec /usr/bin/git \"$@\"", "git"])
-            .args(args)
-            .current_dir(root)
-            .env_clear()
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .status()
-            .unwrap()
-            .success()
-    );
-}
+use crate::common::git;
 fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(3)
 }
@@ -264,10 +250,8 @@ fn history<'a>(
     )
 }
 mod sides;
+use crate::engine as engine_fixture;
 use squeal_daemon as daemon;
-#[path = "../registration/fixture.rs"]
-#[allow(dead_code)]
-mod engine_fixture;
 mod live;
 
 mod turn;

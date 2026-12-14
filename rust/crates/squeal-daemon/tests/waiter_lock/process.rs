@@ -20,12 +20,9 @@ fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(10)
 }
 
-fn until(mut ready: impl FnMut() -> bool) {
-    let end = deadline();
-    while !ready() {
-        assert!(Instant::now() < end, "waiter process barrier timed out");
-        thread::sleep(Duration::from_millis(5));
-    }
+#[track_caller]
+fn waiter_barrier(done: impl FnMut() -> bool) {
+    crate::poll::until(deadline(), 5, done);
 }
 
 struct Header;
@@ -78,7 +75,7 @@ fn start(owner: &Owner, root: &Path, scratch: &Scratch) -> Opened {
 fn compete(root: &Path, index: &str) {
     let scratch = Scratch::open(root).unwrap();
     fs::create_dir(root.join(format!("ready-{index}"))).unwrap();
-    until(|| root.join("go").exists());
+    waiter_barrier(|| root.join("go").exists());
     let k = key(root);
     let lock = acquire(&scratch, &k).unwrap();
     if lock.is_some() {
@@ -86,19 +83,19 @@ fn compete(root: &Path, index: &str) {
     }
     fs::create_dir(root.join(format!("done-{index}"))).unwrap();
     if lock.is_some() {
-        until(|| root.join("registered").exists());
+        waiter_barrier(|| root.join("registered").exists());
         let pin = writer::snapshot(&scratch, squeal_store::StoreKind::Main, |tx| k.resolve(tx))
             .unwrap()
             .unwrap();
         fs::create_dir(root.join("waiting")).unwrap();
-        until(|| root.join("swept").exists());
+        waiter_barrier(|| root.join("swept").exists());
         assert!(
             !writer::snapshot(&scratch, squeal_store::StoreKind::Main, |tx| pin
                 .current(tx))
             .unwrap()
         );
         fs::create_dir(root.join("stale")).unwrap();
-        until(|| root.join("release").exists());
+        waiter_barrier(|| root.join("release").exists());
     }
 }
 
@@ -139,14 +136,14 @@ fn one_waiter_across_registration_and_sweep_then_death_and_expiry() {
         })
         .collect();
     let marked = |tag: &str, i| root.join(format!("{tag}-{i}")).exists();
-    until(|| (0..4).all(|i| marked("ready", i)));
+    waiter_barrier(|| (0..4).all(|i| marked("ready", i)));
     fs::create_dir(root.join("go")).unwrap();
-    until(|| (0..4).all(|i| marked("done", i)));
+    waiter_barrier(|| (0..4).all(|i| marked("done", i)));
     let winners: Vec<_> = (0..4).filter(|&i| marked("winner", i)).collect();
     assert_eq!(winners.len(), 1);
     let mut winner = clients.swap_remove(winners[0]);
     for mut loser in clients {
-        until(|| loser.try_wait().unwrap().is_some());
+        waiter_barrier(|| loser.try_wait().unwrap().is_some());
         assert!(loser.wait().unwrap().success());
     }
     assert!(!consumers::has_store(&scratch).unwrap());
@@ -157,7 +154,7 @@ fn one_waiter_across_registration_and_sweep_then_death_and_expiry() {
     let peer = key(&linked);
     let original = start(&owner, &root, &scratch);
     fs::create_dir(root.join("registered")).unwrap();
-    until(|| root.join("waiting").exists());
+    waiter_barrier(|| root.join("waiting").exists());
     assert!(acquire(&scratch, &main).unwrap().is_none());
     drop(
         acquire(&Scratch::open(&linked).unwrap(), &peer)
@@ -170,7 +167,7 @@ fn one_waiter_across_registration_and_sweep_then_death_and_expiry() {
     let resumed = start(&owner, &root, &scratch);
     assert!(resumed.removed == [swept.consumer]);
     fs::create_dir(root.join("swept")).unwrap();
-    until(|| root.join("stale").exists());
+    waiter_barrier(|| root.join("stale").exists());
     assert_eq!(state(&scratch, &peer).unwrap(), State::Free);
     remove(&scratch, &peer).unwrap();
     let expire = |at| {

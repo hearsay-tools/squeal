@@ -14,28 +14,25 @@ use std::{
 #[path = "repo.rs"]
 mod repo;
 pub use repo::*;
-fn cmd(root: &Path, op: &str) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_squeal-dev"));
-    cmd.env_clear().arg(op).arg(root);
-    cmd
-}
-#[track_caller]
-pub fn client(root: &Path, op: &str, args: &[&str], input: &[u8]) -> Value {
-    let mut c = cmd(root, op)
-        .args(args)
+#[path = "../common/dev.rs"]
+mod dev;
+fn run(cmd: &mut Command, input: &str) -> (i32, String) {
+    let mut c = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    c.stdin.take().unwrap().write_all(input).unwrap();
+    c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
     let out = c.wait_with_output().unwrap();
     assert!(out.stderr.is_empty());
-    let text = std::str::from_utf8(&out.stdout).unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
     assert!(!text.contains("sensitive"));
-    let value = squeal_json::parse(text).unwrap();
-    assert_eq!(out.status.success(), value.get("error").is_none());
-    value
+    (out.status.code().expect("command signaled"), text)
+}
+#[track_caller]
+pub fn client(root: &Path, op: &str, args: &[&str], input: &str) -> Value {
+    dev::client(root, op, args, input, run).1
 }
 pub struct Daemon {
     pub root: PathBuf,
@@ -45,12 +42,15 @@ pub struct Daemon {
 }
 impl Daemon {
     pub fn init(root: &Path) -> Self {
-        assert!(client(root, "init", &[], &[]).get("clone").is_some());
+        assert!(client(root, "init", &[], "").get("clone").is_some());
         Self::start(root)
     }
     pub fn start(root: &Path) -> Self {
         let scratch = Scratch::open(root).unwrap();
-        let child = cmd(root, "serve").stdout(Stdio::null()).spawn().unwrap();
+        let child = dev::command(root, "serve")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
         let mut d = Self {
             root: root.to_owned(),
             server: String::new(),
@@ -62,7 +62,7 @@ impl Daemon {
             socket::ping(&d.scratch, Instant::now() + Duration::from_secs(1))
                 .is_ok_and(|p| p.lifecycle == Lifecycle::Ready)
         });
-        let ping = client(root, "ping", &[], &[]);
+        let ping = client(root, "ping", &[], "");
         assert_eq!(ping["lifecycle"], "ready");
         d.server = ping["server"].as_str().unwrap().into();
         assert_eq!(d.call("stats", &[])["pid"], i64::from(d.child.id()));
@@ -71,7 +71,7 @@ impl Daemon {
     pub fn call(&self, op: &str, args: &[&str]) -> Value {
         let mut all = vec![self.server.as_str()];
         all.extend_from_slice(args);
-        client(&self.root, op, &all, &[])
+        client(&self.root, op, &all, "")
     }
     pub fn register(&self, root: &str, old: Option<&str>, other: bool) -> Value {
         let node = std::env::var("SQUEAL_NODE").unwrap_or("/usr/bin/true".into());
@@ -90,7 +90,7 @@ impl Daemon {
         let path = Path::new(&node).parent().unwrap().display();
         let input =
             format!("PATH={path}:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0FLAG=sensitive{other}\0");
-        client(&self.root, "register", &args, input.as_bytes())
+        client(&self.root, "register", &args, &input)
     }
     pub fn shutdown(mut self) {
         assert!(self.call("shutdown", &[]).get("error").is_none());

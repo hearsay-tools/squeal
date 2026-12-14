@@ -1,12 +1,10 @@
 //! The live comparison is only meaningful with both proofs from one real Cut.
+use crate::engine as fixture;
+use fixture::*;
 use squeal_daemon::{self as daemon, consumers::*, context::*, hook_read::Owner, writer::*};
 use squeal_hooks::{Harness, Origin, header::Rest};
 use squeal_presence::DaemonView;
 use squeal_text::detail::checks::Validity;
-#[path = "../registration/fixture.rs"]
-#[allow(dead_code)]
-mod fixture;
-use fixture::*;
 
 fn live(at: i64) -> Presence {
     let header = DaemonView::Alive {

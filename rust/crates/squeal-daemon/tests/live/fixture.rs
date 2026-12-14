@@ -1,4 +1,4 @@
-use super::{children, git, run};
+use super::{children, git};
 use rustix::process::Pid;
 use squeal_daemon::{launch::ServerGuard, scratch::Scratch};
 use squeal_json::Value;
@@ -45,20 +45,16 @@ test('linked', async () => {
   if (value === 'broken') throw Error('fixed diagnostic');
 });
 "#;
-const BIN: &str = env!("CARGO_BIN_EXE_squeal-dev");
+#[path = "../common/dev.rs"]
+mod dev;
+use dev::BIN;
 
 #[track_caller]
 pub fn invoke(anchor: &Path, op: &str, args: &[&str], input: &str, code: i32) -> Value {
-    let (exit, out) = run(
-        Command::new(BIN)
-            .current_dir(anchor)
-            .arg(op)
-            .arg(anchor)
-            .args(args),
-        input,
-    );
-    assert_eq!(exit, code, "{op} {args:?}: {out}");
-    let reply = squeal_json::parse(&out).unwrap();
+    let (exit, reply) = dev::client(anchor, op, args, input, |cmd, data| {
+        super::run(cmd.current_dir(anchor), data)
+    });
+    assert_eq!(exit, code, "{op} {args:?}: {reply:?}");
     assert_eq!(reply.get("error").is_some(), code == 1);
     reply
 }
@@ -144,7 +140,7 @@ pub fn linked(tmp: &Path) -> [Root; 2] {
             .unwrap()
     });
     let versions = nodes.each_ref().map(|n| {
-        let (code, text) = run(Command::new(n).arg("--version"), "");
+        let (code, text) = super::run(Command::new(n).arg("--version"), "");
         assert_eq!(code, 0);
         text.trim().to_owned()
     });

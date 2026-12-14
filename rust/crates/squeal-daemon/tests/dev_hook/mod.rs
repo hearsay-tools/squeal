@@ -15,12 +15,12 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
-    sync::{Mutex, MutexGuard},
+    sync::MutexGuard,
 };
 
 // Do not fork another test's process with an open stub writer (ETXTBSY)
 // or a lifetime lock that is meant to drop before the next owner binds.
-static SERIAL: Mutex<()> = Mutex::new(());
+use crate::CHILDREN as SERIAL;
 
 #[test]
 fn invalid_entry_is_inert() {
@@ -54,20 +54,7 @@ fn private(dir: &Path) {
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
-fn git(dir: &Path, args: &[&str]) {
-    assert!(
-        Command::new("/bin/sh")
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .current_dir(dir)
-            .args(["-c", "umask 077; exec git \"$@\"", "git"])
-            .args(args)
-            .status()
-            .unwrap()
-            .success()
-    );
-}
+use crate::common::git;
 
 impl Fixture {
     fn new() -> Self {

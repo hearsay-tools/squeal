@@ -4,13 +4,12 @@ use std::{
     io::Write,
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::Command,
-    sync::{Mutex, MutexGuard},
+    sync::MutexGuard,
     time::{Duration, Instant},
 };
 
 // A fork in another test can inherit a lifetime descriptor until exec.
-static SERIAL: Mutex<()> = Mutex::new(());
+use crate::CHILDREN as SERIAL;
 
 fn end() -> Instant {
     Instant::now() + Duration::from_secs(5)
@@ -29,17 +28,7 @@ impl Fixture {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(
-            Command::new("sh")
-                .args(["-c", "umask 077; exec git init -q"])
-                .env_clear()
-                .env("GIT_NO_REPLACE_OBJECTS", "1")
-                .env("PATH", "/usr/bin:/bin")
-                .current_dir(&root)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::common::git(&root, &["init", "-q"]);
         Self {
             scratch: Scratch::initialize(&root).unwrap(),
             root,

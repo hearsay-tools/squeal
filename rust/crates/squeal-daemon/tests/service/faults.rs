@@ -35,18 +35,7 @@ impl Fixture {
             allocator::controls().unwrap(),
         )
         .unwrap();
-        let settings = Settings {
-            root,
-            home: "/tmp".into(),
-            git: "/usr/bin/git".into(),
-            node: "/usr/bin/true".into(),
-            bundle: "/usr/bin/true".into(),
-            env: [
-                ("PATH".into(), "/usr/bin:/bin".into()),
-                ("GIT_NO_REPLACE_OBJECTS".into(), "1".into()),
-            ]
-            .into(),
-        };
+        let settings = crate::test_settings::settings(&root);
         Self {
             service,
             settings,

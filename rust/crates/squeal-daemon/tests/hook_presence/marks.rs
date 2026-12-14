@@ -16,27 +16,7 @@ use std::{
 fn end() -> Instant {
     Instant::now() + Duration::from_secs(3)
 }
-fn git(root: &Path, args: &[&str]) {
-    assert!(
-        Command::new("/bin/sh")
-            .args([
-                "-c",
-                "umask 077; exec /usr/bin/git \"$@\"",
-                "git",
-                "-c",
-                "user.name=test",
-                "-c",
-                "user.email=test@example.com"
-            ])
-            .args(args)
-            .current_dir(root)
-            .env_clear()
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .status()
-            .unwrap()
-            .success()
-    );
-}
+use crate::common::git;
 struct Fixture {
     scratch: Scratch,
     env: WorktreeEnv,

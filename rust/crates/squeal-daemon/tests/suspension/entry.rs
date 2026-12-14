@@ -9,13 +9,6 @@ use std::{env, io::ErrorKind, process::Stdio};
 
 const ROOT: &str = "SQUEAL_TEST_ADMISSION_ROOT";
 
-fn until(by: Instant, mut done: impl FnMut() -> bool) {
-    while !done() {
-        assert!(Instant::now() < by);
-        thread::sleep(Duration::from_millis(5));
-    }
-}
-
 #[test]
 fn holder() {
     let Some(path) = env::var_os(ROOT) else {
@@ -37,7 +30,7 @@ fn holder() {
             let (active, pin, report) = offer(&scratch, root, &c, by);
             let book = active.suspend(pin, report.clone()).unwrap();
             fs::write(root.join("entered"), []).unwrap();
-            until(by, || root.join("resume").exists());
+            crate::poll::until(by, 5, || root.join("resume").exists());
             (book, report)
         },
     )
@@ -60,7 +53,7 @@ fn hold(f: &Fixture) -> std::process::Child {
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    until(end(), || {
+    crate::poll::until(end(), 5, || {
         assert!(child.try_wait().unwrap().is_none());
         f.root.join("entered").exists()
     });
@@ -121,10 +114,10 @@ fn launch_after_suspension_still_revokes_the_private_owner() {
         .unwrap();
     assert!(ready.launched.is_some());
     assert_eq!(hello.incarnation, ready.incarnation);
-    until(by, || process::lifetime(&f.scratch).try_lock().is_ok());
+    crate::poll::until(by, 5, || process::lifetime(&f.scratch).try_lock().is_ok());
     assert!(!f.scratch.socket().unwrap().exists());
     fs::write(f.root.join("resume"), []).unwrap();
-    until(by, || holder.try_wait().unwrap().is_some());
+    crate::poll::until(by, 5, || holder.try_wait().unwrap().is_some());
     assert!(holder.wait().unwrap().success());
     assert!(f.owed(&c));
 }

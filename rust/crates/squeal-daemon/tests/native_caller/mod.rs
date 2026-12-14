@@ -15,7 +15,6 @@ use std::{
     collections::VecDeque,
     fs,
     os::unix::fs::PermissionsExt,
-    process::Command,
     sync::{Arc, Mutex, OnceLock, atomic::AtomicBool},
     time::{Duration, Instant},
 };
@@ -33,16 +32,7 @@ impl Fixture {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(
-            Command::new("sh")
-                .args(["-c", "umask 077; exec git init -q"])
-                .env_clear()
-                .env("PATH", std::env::var_os("PATH").unwrap())
-                .current_dir(&root)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::common::git(&root, &["init", "-q"]);
         let scratch = Scratch::initialize(&root).unwrap();
         let settings = Settings {
             home: root.join("home"),

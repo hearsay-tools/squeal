@@ -155,16 +155,7 @@ fn committed_b_before_run_is_stale_to_ts_and_restarted_engine() {
     let base = tmp.path().canonicalize().unwrap();
     let repo = base.join("repo");
     fs::DirBuilder::new().mode(0o700).create(&repo).unwrap();
-    assert!(
-        Command::new("/bin/sh")
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .current_dir(&repo)
-            .args(["-ec", "umask 077; exec git init -q"])
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::common::git(&repo, &["init", "-q"]);
     let scratch = Scratch::initialize(&repo).unwrap();
     let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
     fs::write(

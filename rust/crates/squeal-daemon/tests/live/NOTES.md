@@ -7,8 +7,8 @@ export GIT_NO_REPLACE_OBJECTS=1
 for node in "$N22" "$N26"; do
   peer=$N22; if [ "$node" = "$N22" ]; then peer=$N26; fi
   SQUEAL_NODE="$node" SQUEAL_PEER_NODE="$peer" ~/.cargo/bin/cargo test \
-    --locked -j 2 -p squeal-daemon --features daemon-allocator --test live \
-    -- --include-ignored --test-threads=1
+    --locked -j 2 -p squeal-daemon --features daemon-allocator --test hook_protocol \
+    -- live:: --include-ignored --test-threads=1
 done
 ```
 

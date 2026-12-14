@@ -13,7 +13,6 @@ use std::{
     fs, io,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::Command,
     time::{Duration, Instant},
 };
 
@@ -21,12 +20,7 @@ fn end() -> Instant {
     Instant::now() + Duration::from_secs(3)
 }
 
-fn git(root: &Path, args: &[&str]) {
-    assert!(Command::new("/bin/sh")
-        .args(["-c", "umask 077; exec /usr/bin/git -c user.email=test@example.com -c user.name=test \"$@\"", "git"])
-        .args(args).env_clear().env("GIT_NO_REPLACE_OBJECTS", "1").current_dir(root)
-        .status().unwrap().success());
-}
+use crate::common::git;
 
 fn fixture() -> (tempfile::TempDir, Scratch, PathBuf) {
     let dir = tempfile::tempdir().unwrap();

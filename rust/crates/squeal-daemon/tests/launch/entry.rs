@@ -26,20 +26,7 @@ const ROOT: &str = "SQUEAL_ENTRY_CHILD_ROOT";
 fn end() -> Instant {
     Instant::now() + Duration::from_secs(2)
 }
-fn settings(root: &Path) -> Settings {
-    Settings {
-        root: root.into(),
-        home: "/tmp".into(),
-        git: "/usr/bin/git".into(),
-        bundle: "/usr/bin/true".into(),
-        node: "/usr/bin/true".into(),
-        env: [
-            ("PATH".into(), "/usr/bin:/bin".into()),
-            ("GIT_NO_REPLACE_OBJECTS".into(), "1".into()),
-        ]
-        .into(),
-    }
-}
+use crate::test_settings::settings;
 fn main_hook<T>(action: T) -> Hook<T> {
     Hook {
         harness: Harness::ClaudeCode,

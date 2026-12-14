@@ -8,22 +8,9 @@ use squeal_store::StoreKind;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
-fn git(root: &Path, args: &[&str]) {
-    assert!(
-        Command::new("sh")
-            .args(["-c", "umask 077; exec git \"$@\"", "git"])
-            .args(args)
-            .current_dir(root)
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
-            .status()
-            .unwrap()
-            .success()
-    );
-}
+use crate::common::git;
 
 fn fixture() -> (tempfile::TempDir, Scratch, ServerGuard) {
     let tmp = tempfile::tempdir().unwrap();
@@ -262,10 +249,6 @@ fn external_inputs_require_a_real_scratch_root_time_budget_and_checked_head() {
 mod recorded;
 
 mod producer;
-#[path = "../results/fixture.rs"]
-#[allow(dead_code)]
-mod results_fixture;
+use crate::results_fixture;
 
-#[path = "../delivery/evidence.rs"]
-mod evidence;
-use evidence::snapshot_data;
+use crate::evidence::snapshot_data;

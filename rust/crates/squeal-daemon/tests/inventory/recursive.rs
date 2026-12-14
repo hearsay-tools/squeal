@@ -1,7 +1,5 @@
 //! Exercise inventory through the real writer, including durable restart evidence.
-#[path = "../journal/fixture.rs"]
-#[allow(dead_code)]
-mod fixture;
+use crate::engine::journal as fixture;
 use fixture::{Repo, ready, settle};
 use squeal_daemon::{
     inventory::{Delta, load, stamp},

@@ -8,12 +8,9 @@ use std::thread;
 const LITERAL: &str = "--value= $$ $USER ${HOME} ' ; *";
 const PAUSE: Duration = Duration::from_millis(5);
 
-pub(super) fn until(mut done: impl FnMut() -> bool) {
-    let bound = deadline();
-    while !done() {
-        assert!(Instant::now() < bound, "scratch child did not progress");
-        thread::sleep(PAUSE);
-    }
+#[track_caller]
+pub(super) fn until(done: impl FnMut() -> bool) {
+    crate::poll::until(deadline(), 5, done);
 }
 
 pub(super) fn launch(root: &Path) -> Launch {
@@ -148,7 +145,7 @@ pub(super) fn finish(root: &Path, s: &Scratch) {
 
 #[test]
 fn real_setsid_launch_has_one_claim_until_ready_and_no_lock_leak() {
-    if ran_in_child() {
+    if launch_isolated() {
         return;
     }
     let (dir, s) = fixture();
@@ -194,7 +191,7 @@ fn real_setsid_launch_has_one_claim_until_ready_and_no_lock_leak() {
 #[test]
 #[ignore = "requires a working user systemd bus"]
 fn real_scope_runs_in_its_own_cgroup_and_does_not_retry_a_failed_server() {
-    if ran_in_child() {
+    if launch_isolated() {
         return;
     }
     let (dir, s) = fixture();
@@ -223,7 +220,7 @@ fn real_scope_runs_in_its_own_cgroup_and_does_not_retry_a_failed_server() {
 
 #[test]
 fn timeout_does_not_free_the_childs_lifetime_or_launch_again() {
-    if ran_in_child() {
+    if launch_isolated() {
         return;
     }
     let (dir, s) = fixture();

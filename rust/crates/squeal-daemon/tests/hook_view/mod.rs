@@ -1,8 +1,6 @@
-use squeal_daemon::{self as daemon, hook_read::Owner};
-#[path = "../registration/fixture.rs"]
-#[allow(dead_code)]
-mod fixture;
+use crate::engine as fixture;
 use fixture::*;
+use squeal_daemon::{self as daemon, hook_read::Owner};
 
 #[test]
 #[ignore = "requires paired Node executables"]

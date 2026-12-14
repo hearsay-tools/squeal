@@ -1,5 +1,8 @@
 #![cfg(all(feature = "daemon-allocator", target_os = "linux"))]
 
+mod common;
+#[path = "common/poll.rs"]
+mod poll;
 // Reuse 032-70's subreaper, paired clone, controlled producer and polling.
 #[path = "live/children.rs"]
 #[allow(dead_code)]

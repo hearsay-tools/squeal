@@ -27,20 +27,12 @@ fn call(d: &Daemon, request: Request) -> socket::Reply {
 }
 fn settings(root: &Path) -> Settings {
     Settings {
-        root: root.into(),
-        home: "/tmp".into(),
-        git: "/usr/bin/git".into(),
-        node: "/usr/bin/true".into(),
         bundle: concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../plugins/claude-code/dist/cli/squeal.mjs"
         )
         .into(),
-        env: [
-            ("PATH".into(), "/usr/bin:/bin".into()),
-            ("GIT_NO_REPLACE_OBJECTS".into(), "1".into()),
-        ]
-        .into(),
+        ..crate::test_settings::settings(root)
     }
 }
 fn start(agent: &str, source: &str) -> Hook<Lifecycle> {

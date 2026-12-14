@@ -4,24 +4,8 @@ use squeal_json::JsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("sh")
-        .args(["-c", "umask 077; exec git \"$@\"", "git"])
-        .args(args)
-        .current_dir(root)
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap())
-        .env("GIT_NO_REPLACE_OBJECTS", "1")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
+use crate::common::git;
 
 fn dir(path: PathBuf) -> PathBuf {
     fs::create_dir(&path).unwrap();

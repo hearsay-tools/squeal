@@ -153,16 +153,7 @@ impl Fixture {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().canonicalize().unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(
-            Command::new("sh")
-                .args(["-c", "umask 077; exec git init -q"])
-                .env_clear()
-                .env("PATH", std::env::var_os("PATH").unwrap())
-                .current_dir(&path)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::common::git(&path, &["init", "-q"]);
         let scratch = Scratch::initialize(&path).unwrap();
         let at = Location {
             root: path.to_str().unwrap().into(),

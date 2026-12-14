@@ -1,5 +1,5 @@
-use rusqlite::{Result, Transaction};
-use squeal_daemon::{
+pub(crate) use rusqlite::{Result, Transaction};
+pub(crate) use squeal_daemon::{
     consumers::{self, Facts, Key},
     context::{self, External, Presence},
     delivery,
@@ -10,48 +10,37 @@ use squeal_daemon::{
     settlement::Held,
     writer::{Completion, Job, Priority, Writers, snapshot},
 };
-use squeal_hooks::{
+pub(crate) use squeal_hooks::{
     Harness, Hook, Lifecycle, Origin, PiRegistration,
     header::{Display, Rest},
 };
-use squeal_store::{StoreKind, layout};
-use std::{
+pub(crate) use squeal_store::{StoreKind, layout};
+pub(crate) use std::{
     fs,
     os::unix::fs::PermissionsExt,
-    process::Command,
     thread,
     time::{Duration, Instant},
 };
 
-fn end() -> Instant {
+pub(crate) fn end() -> Instant {
     Instant::now() + Duration::from_secs(5)
 }
-struct Rig {
-    book: Authority<Held, ()>,
-    writers: Writers,
-    scratch: Scratch,
-    root: String,
-    env: WorktreeEnv,
-    owner: lifecycle::Owner,
+pub(crate) struct Rig {
+    pub(crate) book: Authority<Held, ()>,
+    pub(crate) writers: Writers,
+    pub(crate) scratch: Scratch,
+    pub(crate) root: String,
+    pub(crate) env: WorktreeEnv,
+    pub(crate) owner: lifecycle::Owner,
     _guard: ServerGuard,
     _dir: tempfile::TempDir,
 }
 impl Rig {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(
-            Command::new("sh")
-                .args(["-c", "umask 077; exec git init -q"])
-                .env_clear()
-                .env("GIT_NO_REPLACE_OBJECTS", "1")
-                .env("PATH", "/usr/bin:/bin")
-                .current_dir(&root)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::common::git(&root, &["init", "-q"]);
         let scratch = Scratch::initialize(&root).unwrap();
         let guard = ServerGuard::acquire(&scratch).unwrap();
         let writers = Writers::open(&scratch).unwrap();
@@ -89,7 +78,7 @@ impl Rig {
         });
         rig
     }
-    fn job<T: Send + 'static>(&self, kind: StoreKind, job: Job<T>) -> T {
+    pub(crate) fn job<T: Send + 'static>(&self, kind: StoreKind, job: Job<T>) -> T {
         let mut ticket = self.writers.writer(kind).submit(job).unwrap();
         let by = end();
         loop {
@@ -103,7 +92,7 @@ impl Rig {
             }
         }
     }
-    fn write<T: Send + 'static>(
+    pub(crate) fn write<T: Send + 'static>(
         &self,
         f: impl Fn(&Transaction<'_>) -> Result<T> + Send + 'static,
     ) -> T {
@@ -112,10 +101,10 @@ impl Rig {
             Job::new(self.root.clone(), Priority::Edit, f),
         )
     }
-    fn read<T>(&self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> T {
+    pub(crate) fn read<T>(&self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> T {
         snapshot(&self.scratch, StoreKind::Main, f).unwrap()
     }
-    fn sql(&self, kind: StoreKind, sql: &str) {
+    pub(crate) fn sql(&self, kind: StoreKind, sql: &str) {
         let sql = sql.replace("@wt", &self.root);
         self.job(
             kind,
@@ -124,7 +113,7 @@ impl Rig {
             }),
         )
     }
-    fn inputs(&self, at: i64, live: bool) -> External {
+    pub(crate) fn inputs(&self, at: i64, live: bool) -> External {
         let h = DaemonView::Alive {
             last_heartbeat_at: at,
             short: None,
@@ -155,7 +144,12 @@ impl Rig {
         )
         .unwrap()
     }
-    fn start(&self, session: &str, harness: Harness, source: &str) -> (Pin, consumers::Pin) {
+    pub(crate) fn start(
+        &self,
+        session: &str,
+        harness: Harness,
+        source: &str,
+    ) -> (Pin, consumers::Pin) {
         let hook = Hook {
             harness,
             session: session.into(),
@@ -169,7 +163,7 @@ impl Rig {
         };
         self.open(session, harness, lifecycle::Open::Request(&hook))
     }
-    fn open(
+    pub(crate) fn open(
         &self,
         session: &str,
         harness: Harness,
@@ -200,7 +194,13 @@ impl Rig {
             .unwrap();
         (pin, c)
     }
-    fn header(&self, p: &Pin, c: &consumers::Pin, harness: Harness, yes: bool) -> String {
+    pub(crate) fn header(
+        &self,
+        p: &Pin,
+        c: &consumers::Pin,
+        harness: Harness,
+        yes: bool,
+    ) -> String {
         let lease = self.book.reserve(p, end()).unwrap();
         let (h, admission) = self.read(|tx| prepare_header(tx, c, harness));
         assert!(self.read(|tx| admission.revalidate(tx, &display())));
@@ -213,11 +213,11 @@ impl Rig {
         h.text.unwrap().as_str().unwrap().into()
     }
 }
-use squeal_keys::volatile::VtPattern;
-use squeal_presence::DaemonView;
-use squeal_text::zone::UTC;
-use squeal_worktree::WorktreeEnv;
-fn prepare_header(
+pub(crate) use squeal_keys::volatile::VtPattern;
+pub(crate) use squeal_presence::DaemonView;
+pub(crate) use squeal_text::zone::UTC;
+pub(crate) use squeal_worktree::WorktreeEnv;
+pub(crate) fn prepare_header(
     tx: &Transaction<'_>,
     c: &consumers::Pin,
     harness: Harness,
@@ -231,7 +231,7 @@ fn prepare_header(
         delivery::Budget::Shared(squeal_hooks::header::MESSAGE_CAP),
     )
 }
-fn display() -> Display<'static> {
+pub(crate) fn display() -> Display<'static> {
     static COMMAND: std::sync::LazyLock<squeal_json::JsString> =
         std::sync::LazyLock::new(|| "my sq".into());
     Display {
@@ -239,7 +239,7 @@ fn display() -> Display<'static> {
         zone: &UTC,
     }
 }
-fn sides() -> lifecycle::Sides {
+pub(crate) fn sides() -> lifecycle::Sides {
     lifecycle::Sides {
         code: Some(squeal_daemon::surfaces::Complexity {
             threshold: 20,

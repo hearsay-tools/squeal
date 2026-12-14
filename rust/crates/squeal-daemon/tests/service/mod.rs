@@ -76,7 +76,7 @@ fn crash_leaves_a_valid_stale_socket_but_not_shutdown_authority() {
     assert!(root.join("tracked").is_file());
     assert_ne!(old, next.server);
     assert!(
-        client(&root, "shutdown", &[&old], &[])
+        client(&root, "shutdown", &[&old], "")
             .get("error")
             .is_some()
     );

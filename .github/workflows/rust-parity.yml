@@ -139,7 +139,7 @@ jobs:
             SQUEAL_BIN="$PWD/target/debug/squeal" SQUEAL_NODE="$1" SQUEAL_PEER_NODE="$2" \
               cargo test --locked -j 2 -p squeal-daemon \
               --features daemon-allocator --lib --test store_and_engine --test hooks_and_settlement \
-              --test daemon_service --test live -- --ignored --test-threads=1 \
+              --test daemon_service --test hook_protocol -- --ignored --test-threads=1 \
               --skip launch::process::real_scope_ --skip dev_hook::pair::respond
           }
           daemon "$FLOOR_NODE" "$dev"

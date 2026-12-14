@@ -18,24 +18,7 @@ pub fn executable(name: &str) -> PathBuf {
     p.canonicalize().unwrap()
 }
 
-pub fn git(dir: &Path, args: &[&str]) {
-    let (exit, _) = run(
-        Command::new("/bin/sh")
-            .current_dir(dir)
-            .args([
-                "-c",
-                "umask 077; exec /usr/bin/git \"$@\"",
-                "git",
-                "-c",
-                "user.name=test",
-                "-c",
-                "user.email=test@example.invalid",
-            ])
-            .args(args),
-        "",
-    );
-    assert_eq!(exit, 0, "git fixture");
-}
+pub use crate::common::git;
 
 pub enum Sink {
     Capture,

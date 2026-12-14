@@ -1,5 +1,5 @@
 //! Start the actual JS owner, retire it, then use only its scratch evidence.
-include!("../delivery/rig.rs");
+use crate::rig::*;
 
 use squeal_daemon::{
     context::Event,
@@ -37,18 +37,8 @@ fn recorded(test: &str) -> (Rig, Pin, consumers::Pin) {
     fs::write(root.join("squeal.config.json"), policy).unwrap();
     fs::create_dir(root.join("node_modules")).unwrap();
     fs::write(root.join("x.test.mjs"), test).unwrap();
-    let commit = "umask 077; git add . && exec git -c user.name=test -c user.email=t@example.org commit -qm init";
-    assert!(
-        Command::new("/bin/sh")
-            .args(["-c", commit])
-            .current_dir(root)
-            .env_clear()
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .env("PATH", "/usr/bin:/bin")
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::common::git(root, &["add", "."]);
+    crate::common::git(root, &["commit", "-qm", "init"]);
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().canonicalize().unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();

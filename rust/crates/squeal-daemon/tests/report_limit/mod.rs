@@ -1,5 +1,5 @@
 //! 032-124: an exact fit is not evidence that a remedy was cut.
-include!("../delivery/rig.rs");
+use crate::rig::*;
 
 use context::Event;
 use squeal_hooks::news::TempRoots;

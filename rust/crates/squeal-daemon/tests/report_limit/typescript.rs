@@ -1,6 +1,7 @@
 use super::*;
 use squeal_json::parse;
 use std::path::Path;
+use std::process::Command;
 
 #[test]
 #[ignore = "needs pnpm install and an explicit SQUEAL_NODE, see delivery/NOTES.md"]

@@ -1,4 +1,4 @@
-mod fixture;
+use crate::engine::journal as fixture;
 use fixture::*;
 use squeal_daemon::{journal::Progress, ledger};
 use squeal_engine::assembly::Write;

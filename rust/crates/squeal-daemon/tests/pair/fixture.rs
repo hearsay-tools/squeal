@@ -4,7 +4,7 @@ use super::{
     socket::{Request, Settings, native::Operation},
 };
 use squeal_hooks::{Action, Event, Harness, Hook, Prepare};
-use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+use std::{fs, os::unix::fs::PermissionsExt};
 
 pub(super) struct Fixture {
     pub(super) _dir: tempfile::TempDir,
@@ -16,25 +16,11 @@ impl Fixture {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(
-            Command::new("sh")
-                .args(["-c", "umask 077; exec git init -q"])
-                .env_clear()
-                .env("GIT_NO_REPLACE_OBJECTS", "1")
-                .env("PATH", "/usr/bin:/bin")
-                .current_dir(&root)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::common::git(&root, &["init", "-q"]);
         let scratch = Scratch::initialize(&root).unwrap();
         let settings = Settings {
-            root,
-            home: "/tmp".into(),
-            git: "/usr/bin/git".into(),
-            node: "/usr/bin/true".into(),
-            bundle: "/usr/bin/true".into(),
             env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+            ..crate::test_settings::settings(&root)
         };
         Self {
             _dir: dir,

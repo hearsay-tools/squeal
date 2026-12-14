@@ -19,53 +19,17 @@ use std::{
 
 // The private entry normally runs alone. An unrelated libtest fork could
 // otherwise inherit lifetime before exec and make the one-shot resume fail.
-fn isolated() -> bool {
-    use std::{env, process::Command};
-    const MARKER: &str = "SQUEAL_TEST_PREFLIGHT_CHILD";
-    if let Some(marker) = env::var_os(MARKER) {
-        fs::create_dir(marker).unwrap();
-        return false;
-    }
-    let tmp = tempfile::tempdir().unwrap();
-    let marker = tmp.path().join("ran");
-    let current = thread::current();
-    let mut child = Command::new(env::current_exe().unwrap())
-        .args(["--exact", current.name().unwrap(), "--nocapture"])
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env(MARKER, &marker)
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let by = Instant::now() + Duration::from_secs(15);
-    while child.try_wait().unwrap().is_none() {
-        if Instant::now() >= by {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            panic!("private preflight test stalled");
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert!(child.wait().unwrap().success() && marker.is_dir());
-    true
+fn preflight_isolated() -> bool {
+    crate::isolation::run_exact(Duration::from_secs(15), |cmd| {
+        cmd.env("PATH", "/usr/bin:/bin");
+    })
 }
 
 fn fixture() -> (tempfile::TempDir, Scratch, Settings) {
     let tmp = repo::repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let scratch = Scratch::initialize(&root).unwrap();
-    let settings = Settings {
-        root,
-        home: "/tmp".into(),
-        git: "/usr/bin/git".into(),
-        node: "/usr/bin/true".into(),
-        bundle: "/usr/bin/true".into(),
-        env: [
-            ("PATH".into(), "/usr/bin:/bin".into()),
-            ("GIT_NO_REPLACE_OBJECTS".into(), "1".into()),
-        ]
-        .into(),
-    };
+    let settings = crate::test_settings::settings(&root);
     (tmp, scratch, settings)
 }
 fn hook(event: Event) -> Hook {
@@ -88,7 +52,7 @@ fn end() -> Instant {
 }
 #[test]
 fn initial_main_can_start_but_cannot_bootstrap_a_tool_call() {
-    if isolated() {
+    if preflight_isolated() {
         return;
     }
     let (_tmp, scratch, settings) = fixture();
@@ -179,7 +143,7 @@ mod peer;
 
 #[test]
 fn private_legacy_uses_the_same_guard_through_comparison() {
-    if isolated() {
+    if preflight_isolated() {
         return;
     }
     let (_tmp, scratch, s) = fixture();
@@ -218,7 +182,7 @@ fn private_legacy_uses_the_same_guard_through_comparison() {
 
 #[test]
 fn private_ownership_can_turn_over_during_git_but_the_old_attempt_cannot_clear() {
-    if isolated() {
+    if preflight_isolated() {
         return;
     }
     let (_tmp, scratch, mut s) = fixture();
@@ -235,7 +199,7 @@ fn private_ownership_can_turn_over_during_git_but_the_old_attempt_cannot_clear()
 
 #[test]
 fn initial_stop_and_untrusted_inputs_never_open_main() {
-    if isolated() {
+    if preflight_isolated() {
         return;
     }
     let (_tmp, scratch, mut s) = fixture();

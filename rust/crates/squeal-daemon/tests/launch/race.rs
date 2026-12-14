@@ -32,7 +32,7 @@ fn client() {
 
 #[test]
 fn concurrent_processes_join_then_restart_after_abrupt_loss_with_all_clients_alive() {
-    if ran_in_child() {
+    if launch_isolated() {
         return;
     }
     let (dir, s) = fixture();
@@ -84,7 +84,7 @@ fn concurrent_processes_join_then_restart_after_abrupt_loss_with_all_clients_ali
 #[cfg(target_os = "linux")]
 #[test]
 fn launcher_death_before_guard_adoption_leaves_one_successor() {
-    if ran_in_child() {
+    if launch_isolated() {
         return;
     }
     use rustix::process::{Pid, WaitOptions, set_child_subreaper, waitpid};

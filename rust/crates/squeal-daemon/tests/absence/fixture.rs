@@ -11,7 +11,6 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::Path,
-    process::Command,
     thread,
     time::{Duration, Instant},
 };
@@ -20,20 +19,7 @@ pub(super) fn facts() -> Facts {
     Facts::new(1, Harness::Codex)
 }
 
-pub(super) fn git(root: &Path, args: &[&str]) {
-    assert!(
-        Command::new("sh")
-            .args(["-c", "umask 077; exec git \"$@\"", "git"])
-            .args(args)
-            .env_clear()
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .env("PATH", "/usr/bin:/bin")
-            .current_dir(root)
-            .status()
-            .unwrap()
-            .success()
-    );
-}
+pub(super) use crate::common::git;
 
 pub(super) fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();

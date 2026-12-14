@@ -2,12 +2,9 @@
 //! very next lookup can see either a busy launch or a Ready desk (032-260).
 use super::*;
 
-fn until(mut reached: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(3);
-    while !reached() {
-        assert!(Instant::now() < end, "waiter barrier timed out");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+#[track_caller]
+fn waiter_barrier(done: impl FnMut() -> bool) {
+    crate::poll::until(Instant::now() + Duration::from_secs(3), 5, done);
 }
 
 // Own the direct, unreaped child throughout. Never leave a stopped waiter
@@ -48,7 +45,7 @@ impl Waiter {
 
     pub(super) fn resume(mut self) -> Output {
         self.signal(libc::SIGCONT);
-        until(|| self.0.as_mut().unwrap().try_wait().unwrap().is_some());
+        waiter_barrier(|| self.0.as_mut().unwrap().try_wait().unwrap().is_some());
         self.0.take().unwrap().wait_with_output().unwrap()
     }
 }
@@ -57,13 +54,13 @@ pub(super) fn park_in_grace(f: &Fixture) -> Waiter {
     let first = Waiter(Some(f.spawn("claude-code", "waiter", event(&f.root, ""))));
     let key = f.key("main");
     let held = || waiter_lock::state(&f.scratch, &key).unwrap() == waiter_lock::State::Held;
-    until(held);
+    waiter_barrier(held);
     silent(f.run("claude-code", "waiter", event(&f.root, "")));
 
     // Sending STOP is not a barrier. Observe the stopped child before Open
     // publishes the generation. The original grace clock keeps running.
     first.signal(libc::SIGSTOP);
-    until(|| first.stopped());
+    waiter_barrier(|| first.stopped());
     assert!(held());
     assert!(!f.marker("launched") && f.debt("main").is_none());
     first
@@ -90,7 +87,7 @@ while [ ! -e "${0%/*}/done" ] && [ "$i" -lt 100 ]; do /bin/sleep 0.02; i=$((i+1)
     );
     let first = park_in_grace(&f);
     let mut opening = f.spawn("claude-code", "session-start", event(&f.root, "startup"));
-    until(|| {
+    waiter_barrier(|| {
         assert!(opening.try_wait().unwrap().is_none());
         f.marker("launched")
     });

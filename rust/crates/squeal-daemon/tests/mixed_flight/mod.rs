@@ -1,76 +1,17 @@
-use squeal_daemon::{self as daemon, hook_read::Owner};
-#[path = "../registration/fixture.rs"]
-#[allow(dead_code)]
-mod fixture;
-use daemon::{
-    consumers::{self, Pin},
-    context::Presence,
-    hook_read::Cut,
-    stop_facts,
-    writer::{Completion, Job, Priority},
-};
+use crate::engine as fixture;
+use crate::read::{consumer, live, write};
+use daemon::{consumers::Pin, hook_read::Cut, stop_facts};
 use fixture::*;
+use squeal_daemon::{self as daemon, hook_read::Owner};
 use squeal_engine::outcomes::Outcome;
-use squeal_hooks::{Harness, Origin, header::Rest, news::TempRoots};
-use squeal_presence::DaemonView;
+use squeal_hooks::{Harness, news::TempRoots};
+
 use squeal_scheduler::Phase;
 use squeal_store::repos::TestFileRef;
 use std::{
     fs,
     time::{Duration, Instant},
 };
-
-fn write<T: Send + 'static>(
-    repo: &Repo,
-    f: impl Fn(&rusqlite::Transaction<'_>, &str) -> rusqlite::Result<T> + Send + 'static,
-) -> T {
-    let id = squeal_keys::files::worktree_id(repo.root.to_str().unwrap());
-    let mut ticket = repo
-        .writer
-        .submit(Job::new(id.clone(), Priority::Edit, move |tx| f(tx, &id)))
-        .unwrap();
-    let mut value = None;
-    wait(|| match ticket.poll() {
-        None => false,
-        Some(Completion::Committed(v)) => {
-            value = Some(v);
-            true
-        }
-        Some(Completion::RolledBack { error, .. } | Completion::Ambiguous(error)) => {
-            panic!("{error}")
-        }
-    });
-    value.unwrap()
-}
-
-fn consumer(repo: &Repo) -> Pin {
-    write(repo, |tx, id| {
-        Ok(consumers::open(
-            tx,
-            &consumers::Key::new(id, "s", "main")?,
-            &Origin::Start { source: None },
-            &consumers::Facts::new(100, Harness::ClaudeCode),
-        )?
-        .consumer)
-    })
-}
-fn live() -> Presence {
-    let header = DaemonView::Alive {
-        last_heartbeat_at: 150,
-        stopping: None,
-        short: None,
-        late: None,
-    };
-    Presence {
-        news: header.clone(),
-        header,
-        edit_down: None,
-        rest: Rest::None,
-        started: Some(50),
-        version: Some(daemon::VERSION.into()),
-        scanned: true,
-    }
-}
 
 fn project(owner: &Owner<'_>, pin: &Pin, cut: &Cut<'_>) -> daemon::hook_read::CutGuard {
     let roots = TempRoots::new(&[owner.environment().temp().to_str().unwrap()]);

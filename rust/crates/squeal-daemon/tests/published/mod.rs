@@ -1,15 +1,10 @@
-use squeal_daemon::{self as daemon, hook_read::Owner};
-#[path = "../registration/fixture.rs"]
-#[allow(dead_code)]
-mod fixture;
+use crate::engine as fixture;
+use crate::read::{consumer, write};
 use fixture::*;
+use squeal_daemon::{self as daemon, hook_read::Owner};
 
-use daemon::{
-    consumers::{self, Pin},
-    context::Presence,
-    writer::{Completion, Job, Priority},
-};
-use squeal_hooks::{Harness, Origin, header::Rest};
+use daemon::{consumers, context::Presence};
+use squeal_hooks::{Harness, header::Rest};
 use squeal_presence::DaemonView;
 
 use squeal_scheduler::Phase;
@@ -21,40 +16,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn write<T: Send + 'static>(
-    repo: &Repo,
-    f: impl Fn(&rusqlite::Transaction<'_>, &str) -> rusqlite::Result<T> + Send + 'static,
-) -> T {
-    let id = squeal_keys::files::worktree_id(repo.root.to_str().unwrap());
-    let mut ticket = repo
-        .writer
-        .submit(Job::new(id.clone(), Priority::Edit, move |tx| f(tx, &id)))
-        .unwrap();
-    let mut value = None;
-    wait(|| match ticket.poll() {
-        None => false,
-        Some(Completion::Committed(v)) => {
-            value = Some(v);
-            true
-        }
-        Some(Completion::RolledBack { error, .. } | Completion::Ambiguous(error)) => {
-            panic!("{error}")
-        }
-    });
-    value.unwrap()
-}
-
-fn consumer(repo: &Repo) -> Pin {
-    write(repo, |tx, id| {
-        Ok(consumers::open(
-            tx,
-            &consumers::Key::new(id, "s", "main")?,
-            &Origin::Start { source: None },
-            &consumers::Facts::new(100, Harness::ClaudeCode),
-        )?
-        .consumer)
-    })
-}
 fn live(h: &daemon::registration::Handle) -> Presence {
     let observation = h.last().unwrap();
     assert!(observation.ready && !observation.quiet);

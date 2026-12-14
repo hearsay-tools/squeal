@@ -7,23 +7,9 @@ use squeal_hooks::Origin;
 use squeal_store::StoreKind;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
-fn git(root: &Path, args: &[&str]) {
-    assert!(
-        Command::new("sh")
-            .args(["-c", "umask 077; exec git \"$@\"", "git"])
-            .args(args)
-            .current_dir(root)
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
-            .status()
-            .unwrap()
-            .success()
-    );
-}
+use crate::common::git;
 
 fn fixture() -> (tempfile::TempDir, Scratch, ServerGuard) {
     let tmp = tempfile::tempdir().unwrap();

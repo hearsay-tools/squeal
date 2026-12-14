@@ -1,71 +1,10 @@
-use squeal_daemon::{
-    self as daemon,
-    hook_read::{Command, Owner},
-};
-#[path = "../registration/fixture.rs"]
-#[allow(dead_code)]
-mod fixture;
-use daemon::{
-    consumers::{self, Pin},
-    context::Presence,
-    writer::{Completion, Job, Priority},
-};
+use crate::engine as fixture;
+use crate::read::{consumer, live, write};
 use fixture::*;
-use squeal_hooks::{Harness, Origin, header::Rest};
-use squeal_presence::DaemonView;
+use squeal_daemon::hook_read::{Command, Owner};
+use squeal_hooks::Harness;
+
 use std::fs;
-
-fn write<T: Send + 'static>(
-    repo: &Repo,
-    f: impl Fn(&rusqlite::Transaction<'_>, &str) -> rusqlite::Result<T> + Send + 'static,
-) -> T {
-    let id = squeal_keys::files::worktree_id(repo.root.to_str().unwrap());
-    let mut ticket = repo
-        .writer
-        .submit(Job::new(id.clone(), Priority::Edit, move |tx| f(tx, &id)))
-        .unwrap();
-    let mut value = None;
-    wait(|| match ticket.poll() {
-        None => false,
-        Some(Completion::Committed(v)) => {
-            value = Some(v);
-            true
-        }
-        Some(Completion::RolledBack { error, .. } | Completion::Ambiguous(error)) => {
-            panic!("{error}")
-        }
-    });
-    value.unwrap()
-}
-
-fn consumer(repo: &Repo) -> Pin {
-    write(repo, |tx, id| {
-        Ok(consumers::open(
-            tx,
-            &consumers::Key::new(id, "s", "main")?,
-            &Origin::Start { source: None },
-            &consumers::Facts::new(100, Harness::ClaudeCode),
-        )?
-        .consumer)
-    })
-}
-fn live() -> Presence {
-    let header = DaemonView::Alive {
-        last_heartbeat_at: 150,
-        stopping: None,
-        short: None,
-        late: None,
-    };
-    Presence {
-        news: header.clone(),
-        header,
-        edit_down: None,
-        rest: Rest::None,
-        started: Some(50),
-        version: Some(daemon::VERSION.into()),
-        scanned: true,
-    }
-}
 
 #[test]
 #[ignore = "requires paired Node executables"]

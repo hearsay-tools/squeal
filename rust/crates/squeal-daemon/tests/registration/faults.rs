@@ -2,7 +2,7 @@
 use super::*;
 use crate as daemon;
 use crate::writer::{Job, Priority};
-#[path = "fixture.rs"]
+#[path = "../common/engine/mod.rs"]
 mod fixture;
 #[path = "publication.rs"]
 mod publication;
@@ -149,7 +149,7 @@ fn retirement_drops_certain_rollback_before_retry() {
             Cut::Pending => match calls.fetch_add(1, Ordering::SeqCst) {
                 0 => {
                     wait(|| writer.stats().failures == 1);
-                    journal::fence(&writer, j.engine().worktree()).unwrap();
+                    crate::journal::fence(&writer, j.engine().worktree()).unwrap();
                 }
                 1 => {
                     signal.send(1).unwrap();

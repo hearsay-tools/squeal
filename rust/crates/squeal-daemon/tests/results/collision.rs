@@ -1,8 +1,6 @@
-use squeal_daemon as daemon;
-#[allow(dead_code)]
-#[path = "../registration/fixture.rs"]
-mod fixture;
+use crate::engine as fixture;
 use fixture::*;
+use squeal_daemon as daemon;
 use squeal_engine::outcomes::{Check, Outcome};
 use squeal_json::JsString;
 use squeal_scheduler::Phase;

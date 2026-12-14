@@ -18,20 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn git(root: &Path, args: &[&str]) {
-    assert!(
-        Command::new("sh")
-            .args(["-c", "umask 077; exec git \"$@\"", "git"])
-            .args(args)
-            .current_dir(root)
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .status()
-            .unwrap()
-            .success()
-    );
-}
+use crate::common::git;
 
 fn fixture() -> (tempfile::TempDir, Scratch) {
     let tmp = tempfile::tempdir().unwrap();

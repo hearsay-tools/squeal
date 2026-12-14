@@ -5,7 +5,6 @@ use squeal_hooks::{Generation, Harness, Hook};
 use squeal_store::StoreKind;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::process::Command;
 use std::sync::Barrier;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,16 +15,7 @@ fn fixture() -> (tempfile::TempDir, Scratch, Writers, Route) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(
-        Command::new("sh")
-            .args(["-c", "umask 077; exec git init -q"])
-            .current_dir(&root)
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::common::git(&root, &["init", "-q"]);
     let scratch = Scratch::initialize(&root).unwrap();
     let writers = Writers::open(&scratch).unwrap();
     let route = Route {

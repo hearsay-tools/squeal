@@ -71,16 +71,7 @@ impl Rig {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(
-            Command::new("/bin/sh")
-                .args(["-c", "umask 077; exec /usr/bin/git init -q"])
-                .env_clear()
-                .env("GIT_NO_REPLACE_OBJECTS", "1")
-                .current_dir(&root)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::common::git(&root, &["init", "-q"]);
         fs::write(root.join("squeal.config.json"), CHECKS).unwrap();
         let scratch = Scratch::initialize(&root).unwrap();
         let guard = ServerGuard::acquire(&scratch).unwrap();

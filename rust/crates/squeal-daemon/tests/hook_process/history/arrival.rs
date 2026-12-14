@@ -15,12 +15,8 @@ use std::{
 };
 
 #[track_caller]
-fn until(mut reached: impl FnMut() -> bool) {
-    let by = Instant::now() + Duration::from_secs(3);
-    while !reached() {
-        assert!(Instant::now() < by, "arrival barrier timed out");
-        thread::sleep(Duration::from_millis(5));
-    }
+fn arrival_barrier(done: impl FnMut() -> bool) {
+    crate::poll::until(Instant::now() + Duration::from_secs(3), 5, done);
 }
 
 // Only under with_clone's exclusive subreaper. Pin before checking both
@@ -45,7 +41,7 @@ impl Child {
 
     fn state(&self, state: &str) {
         let path = children::process(self.0).join("status");
-        until(|| fs::read_to_string(&path).unwrap().contains(state));
+        arrival_barrier(|| fs::read_to_string(&path).unwrap().contains(state));
     }
 
     fn pause(&self) {
@@ -71,7 +67,7 @@ fn private_step(pair: &Pair<'_>, child: &Child) {
     child.resume();
     let mut buffer = [MaybeUninit::uninit(); 512];
     let mut events = inotify::Reader::new(&fd, &mut buffer);
-    until(|| match events.next() {
+    arrival_barrier(|| match events.next() {
         Ok(e) => {
             assert_eq!(e.wd(), wd);
             assert!(e.events().contains(ReadFlags::CLOSE_WRITE));
@@ -130,7 +126,7 @@ fn snapshot(pair: &Pair<'_>, pin: &Pin) -> std::io::Result<State> {
 }
 
 fn record_wait(pair: &Pair<'_>, pin: &Pin, slow: &mut command::Call) -> State {
-    until(|| {
+    arrival_barrier(|| {
         slow.assert_running();
         match snapshot(pair, pin) {
             Ok(s) => s.record.is_some(),

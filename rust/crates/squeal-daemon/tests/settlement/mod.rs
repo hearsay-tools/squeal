@@ -12,7 +12,6 @@ use squeal_store::{StoreKind, layout};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
-    process::Command,
     thread,
     time::{Duration, Instant},
 };
@@ -33,17 +32,7 @@ impl Rig {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(
-            Command::new("sh")
-                .args(["-c", "umask 077; exec git init -q"])
-                .env_clear()
-                .env("GIT_NO_REPLACE_OBJECTS", "1")
-                .env("PATH", "/usr/bin:/bin")
-                .current_dir(&root)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::common::git(&root, &["init", "-q"]);
         let scratch = Scratch::initialize(&root).unwrap();
         let guard = ServerGuard::acquire(&scratch).unwrap();
         let writers = Writers::open(&scratch).unwrap();

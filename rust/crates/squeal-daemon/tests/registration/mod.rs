@@ -1,5 +1,4 @@
-use squeal_daemon as daemon;
-mod fixture;
+use crate::engine as fixture;
 use fixture::*;
 
 #[test]

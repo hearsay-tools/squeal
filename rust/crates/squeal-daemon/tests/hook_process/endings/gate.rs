@@ -1,7 +1,6 @@
 use super::*;
 use std::{
     path::PathBuf,
-    thread,
     time::{Duration, Instant},
 };
 
@@ -20,15 +19,9 @@ async function gate() {
 }
 "#;
 
-pub(super) fn until(mut check: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(8);
-    while !check() {
-        assert!(
-            Instant::now() < end,
-            "producer or hook never reached barrier"
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
+#[track_caller]
+pub(super) fn until(done: impl FnMut() -> bool) {
+    crate::poll::until(Instant::now() + Duration::from_secs(8), 10, done);
 }
 
 pub(super) struct Gate(PathBuf);

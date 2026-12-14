@@ -1,9 +1,8 @@
-include!("rig.rs");
+use crate::rig::*;
 
 mod fresh;
 mod news;
 mod registration;
 mod warnings;
 
-mod evidence;
-use evidence::snapshot_data;
+use crate::evidence::snapshot_data;

@@ -1,3 +1,4 @@
+use super::super::daemon as squeal_daemon;
 use squeal_daemon::{
     journal::{Journal, Progress},
     results::Notification,
@@ -16,22 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn git(root: &Path, args: &[&str]) {
-    let out = Command::new("sh")
-        .args(["-c", "umask 077; exec git \"$@\"", "git"])
-        .args(args)
-        .current_dir(root)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("GIT_NO_REPLACE_OBJECTS", "1")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
+use crate::common::git;
 pub struct Repo {
     _writers: Writers,
     pub writer: Writer,
@@ -221,12 +207,9 @@ pub fn result(j: &mut Journal) {
     );
 }
 
-pub fn until(mut done: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < Duration::from_secs(5));
-        thread::sleep(Duration::from_millis(1));
-    }
+#[track_caller]
+pub fn until(done: impl FnMut() -> bool) {
+    crate::poll::until(Instant::now() + Duration::from_secs(5), 1, done);
 }
 
 impl Repo {
