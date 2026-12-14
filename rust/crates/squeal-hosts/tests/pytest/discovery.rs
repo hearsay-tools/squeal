@@ -141,3 +141,29 @@ fn only_explicit_or_local_python_and_portable_environment_keys() {
     }
     assert_eq!(hashes[0], hashes[1]);
 }
+
+#[test]
+fn default_walk_stays_in_project_and_reports_hidden_tests() {
+    let (_dir, w) = tree();
+    let root = w.root();
+    for path in [
+        "test_a.py",
+        "nested/b_test.py",
+        "nested/other.py",
+        ".git/test_c.py",
+        "build/test_d.py",
+        "__pypackages__/test_e.py",
+        ".venv/test_f.py",
+        "nested/__pycache__/test_g.py",
+    ] {
+        write(root, path, "");
+    }
+    let listing = list_test_files(&w, &Project::default()).unwrap();
+    assert_eq!(listing.files, ["nested/b_test.py", "test_a.py"]);
+    assert_eq!(listing.skipped, ["build"]);
+    let p = Project {
+        exclude: vec!["nested/**".into()],
+        ..Default::default()
+    };
+    assert_eq!(list_test_files(&w, &p).unwrap().files, ["test_a.py"]);
+}

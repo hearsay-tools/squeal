@@ -136,12 +136,18 @@ pub fn run_pytest(
         events: dir.join(format!("events-{index}.jsonl")),
     })
     .collect::<Vec<_>>();
-    let pool = run_process_pool(&batches, &opts.pool, |batch, slot| {
+    let keep_going = || scratch.check().is_ok() && opts.pool.should_continue.is_none_or(|f| f());
+    let options = ProcessPoolOptions {
+        should_continue: Some(&keep_going),
+        ..opts.pool
+    };
+    let pool = run_process_pool(&batches, &options, |batch, slot| {
         start_group(&command.group(batch, slot.unwrap_or(batch.index + 1)))
     });
     if !env.is_current()? {
         return Ok(report.changed());
     }
+    scratch.check()?;
     let root = real(tree.root());
     let rootdir = real(env.config.as_ref().map_or(&env.cwd, |c| c.rootdir()));
     let mut unfinished = vec![];
@@ -170,6 +176,7 @@ pub fn run_pytest(
             unfinished.push(reason);
         }
     }
+    scratch.check()?;
     report.finish(
         pool.cancelled,
         pool.expired,

@@ -173,3 +173,71 @@ fn refused_options_and_environment_drift_do_not_publish_results() {
     assert!(run.moved);
     assert!(run.completed.is_empty());
 }
+
+#[test]
+fn run_does_not_read_replacement_logs_or_delete_their_owner() {
+    let (_dir, w) = tree();
+    let r = w.root();
+    harness(r);
+    write(
+        r,
+        "swap.py",
+        r#"import os,pathlib,shutil
+logs=pathlib.Path(os.environ['SQUEAL_PYTEST_EVENTS']).parent
+logs.rename(logs.with_suffix('.retired'))
+logs.mkdir()
+(logs/'replacement').touch()
+(logs/'events-0.jsonl').write_text('{"type":"collected","items":[]}\n')
+"#,
+    );
+    let p = Project::default();
+    let env = read_environment(&w, &p).unwrap();
+    let result = run_pytest(&env, &["swap.py".into()], &Default::default());
+    assert!(result.is_err(), "{result:?}");
+    assert!(
+        fs::read_dir(w.temp())
+            .unwrap()
+            .any(|e| e.unwrap().path().join("replacement").exists())
+    );
+}
+
+#[test]
+fn exit_codes_without_trust_and_child_overrides() {
+    let (_dir, w) = tree();
+    let r = w.root();
+    harness(r);
+    write(
+        r,
+        "exit.py",
+        r#"import os
+assert os.environ['DB'] == os.environ['SQUEAL_WORKTREE_SLOT'] + '_0'
+assert os.environ['TOX_PARALLEL_ENV'] == os.environ['SQUEAL_WORKTREE_SLOT']
+assert os.environ['OVERRIDE'] == 'child'
+assert 'NODE_COMPILE_CACHE' not in os.environ
+"#,
+    );
+    let p = Project {
+        env: [
+            ("DB".into(), "{worktreeSlot}_{slot0}".into()),
+            ("OVERRIDE".into(), "template".into()),
+        ]
+        .into(),
+        tox_parallel_env: true,
+        ..Default::default()
+    };
+    let env = read_environment(&w, &p).unwrap();
+    let mut opts = RunOptions::default();
+    opts.child_env.insert("OVERRIDE".into(), "child".into());
+    let run = run_pytest(&env, &["exit.py".into()], &opts).unwrap();
+    assert_eq!(run.completed[0].results[0].outcome, Outcome::Pass);
+    for code in [3, 4] {
+        write(
+            r,
+            "pytest/__main__.py",
+            &DRIVER.replace("sys.exit(int(failed))", &format!("sys.exit({code})")),
+        );
+        let run = run_pytest(&env, &["exit.py".into()], &opts).unwrap();
+        assert_eq!(run.end, RunEnd::Crashed);
+        assert!(run.completed.is_empty());
+    }
+}

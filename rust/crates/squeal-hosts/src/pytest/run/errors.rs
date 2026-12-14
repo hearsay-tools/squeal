@@ -166,5 +166,10 @@ pub(super) fn error(event: &Value, root: &Path, base: &Path, name: Option<&str>)
     }
     let at = location(root, root, crash, 0, None)
         .map(|loc| object! {"path"=>loc.path,"line"=>loc.line,"column"=>1_i64});
-    object! {"name"=>kind,"message"=>message,"stack"=>(!body.is_empty()).then_some(stack),"location"=>at,"diff"=>Value::Null,"stage"=>if phase=="call"{"body"}else{"hook"}}
+    object! {
+        "name" => kind, "message" => message,
+        "stack" => (!body.is_empty()).then_some(stack),
+        "location" => at, "diff" => Value::Null,
+        "stage" => if phase == "call" { "body" } else { "hook" },
+    }
 }

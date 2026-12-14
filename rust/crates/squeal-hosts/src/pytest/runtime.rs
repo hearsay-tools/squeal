@@ -2,14 +2,14 @@
 use squeal_worktree::WorktreeEnv;
 use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const REPORTER: &str = include_str!("../../../../../src/runners/pytest/runtime/squeal_pytest.py");
 const SITE: &str = include_str!("../../../../../src/runners/pytest/runtime/sitecustomize.py");
 
-pub(super) struct Scratch(pub PathBuf);
+pub(super) struct Scratch(pub PathBuf, fs::File);
 impl Scratch {
     pub fn new(tree: &WorktreeEnv) -> io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -19,11 +19,28 @@ impl Scratch {
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
             let dir = temp.join(format!("pytest-{}-{id}", std::process::id()));
             match fs::DirBuilder::new().mode(0o700).create(&dir) {
-                Ok(()) => return Ok(Self(dir)),
+                Ok(()) => {
+                    let pin = fs::File::open(&dir)?;
+                    return Ok(Self(dir, pin));
+                }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
             }
         }
+    }
+
+    /// Pin the inode, not just its name. A removed/recreated directory belongs
+    /// to somebody else, including any logs now at our former paths.
+    pub fn check(&self) -> io::Result<()> {
+        let current = fs::symlink_metadata(&self.0)?;
+        let ours = self.1.metadata()?;
+        if (current.dev(), current.ino()) != (ours.dev(), ours.ino()) {
+            return Err(io::Error::other(format!(
+                "pytest scratch replaced: {}",
+                self.0.display()
+            )));
+        }
+        Ok(())
     }
 
     pub fn materialize(&self) -> io::Result<PathBuf> {
@@ -37,7 +54,8 @@ impl Scratch {
 }
 impl Drop for Scratch {
     fn drop(&mut self) {
-        if let Err(e) = fs::remove_dir_all(&self.0)
+        if self.check().is_ok()
+            && let Err(e) = fs::remove_dir_all(&self.0)
             && e.kind() != io::ErrorKind::NotFound
         {
             eprintln!("pytest: cannot clean {}: {e}", self.0.display());

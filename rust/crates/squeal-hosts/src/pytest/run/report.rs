@@ -89,7 +89,17 @@ impl Context<'_> {
         let location = location(self.root, self.rootdir, &first["location"], 1, Some(file));
         let failure = (!errors.is_empty())
             .then(|| describe_runner_failure(&self.roots, &errors, location.as_ref()));
-        let duration_ms=phases.iter().map(|p|match p["duration"]{Value::Int(n)=>n as f64,Value::Real(n)=>n,_=>0.0}*1000.0).sum();
+        let duration_ms = phases
+            .iter()
+            .map(|p| {
+                let seconds = match p["duration"] {
+                    Value::Int(n) => n as f64,
+                    Value::Real(n) => n,
+                    _ => 0.0,
+                };
+                seconds * 1000.0
+            })
+            .sum();
         Some(CheckResult {
             full_name,
             outcome,

@@ -59,7 +59,11 @@ impl Environment<'_> {
         let root = self.tree.root();
         let p = self.project;
         let cwd = super::batches::relative(root, &self.cwd);
-        let resolved = object! {"cwd"=>cwd,"python"=>p.python.as_deref(),"include"=>&p.include,"exclude"=>&p.exclude,"state"=>"ready","hash"=>&self.hash};
+        let resolved = object! {
+            "cwd" => cwd, "python" => p.python.as_deref(),
+            "include" => &p.include, "exclude" => &p.exclude,
+            "state" => "ready", "hash" => &self.hash,
+        };
         for path in self
             .config
             .iter()

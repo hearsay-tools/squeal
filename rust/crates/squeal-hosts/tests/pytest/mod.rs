@@ -20,6 +20,8 @@ fn tree() -> (tempfile::TempDir, WorktreeEnv) {
         ("PATH".into(), base.join("foreign/bin").into()),
         ("VIRTUAL_ENV".into(), base.join("foreign").into()),
         ("PYTHONHOME".into(), "unused".into()),
+        ("SQUEAL_OWN_COMPILE_CACHE".into(), "1".into()),
+        ("NODE_COMPILE_CACHE".into(), "private".into()),
     ]
     .into();
     (

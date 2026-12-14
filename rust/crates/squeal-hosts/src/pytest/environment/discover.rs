@@ -122,7 +122,11 @@ pub(super) fn query(tree: &WorktreeEnv, python: &Path) -> io::Result<Interpreter
     let mut opts =
         GroupProcessOptions::new(tree, python, scratch.0.join("out"), scratch.0.join("err"));
     opts.env.clear();
-    opts.args=["-I","-S","-c","import sys,json;print(json.dumps([sys.version,sys.implementation.name,sys.implementation.cache_tag]))"].map(Into::into).into();
+    const QUERY: &str = concat!(
+        "import sys,json; print(json.dumps([sys.version, ",
+        "sys.implementation.name, sys.implementation.cache_tag]))"
+    );
+    opts.args = ["-I", "-S", "-c", QUERY].map(Into::into).into();
     let result = run_process_pool(
         &[()],
         &ProcessPoolOptions {
@@ -140,6 +144,7 @@ pub(super) fn query(tree: &WorktreeEnv, python: &Path) -> io::Result<Interpreter
     {
         return Err(bad());
     }
+    scratch.check()?;
     let stdout = fs::read_to_string(opts.stdout)?;
     let value = squeal_json::parse(stdout.trim().lines().next_back().unwrap_or_default())
         .map_err(|_| bad())?;

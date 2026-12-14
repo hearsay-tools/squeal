@@ -38,7 +38,7 @@ pub fn find_config(root: &Path, cwd: &Path) -> io::Result<Option<Config>> {
             "setup.cfg",
         ] {
             let path = dir.join(name);
-            if path.is_dir() {
+            if !path.is_file() {
                 continue;
             }
             let Some(text) = optional(&path)? else {

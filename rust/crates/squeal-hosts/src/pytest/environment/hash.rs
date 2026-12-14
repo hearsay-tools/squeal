@@ -22,6 +22,13 @@ const VARIABLES: [&str; 7] = [
 ];
 pub(super) type Vars = BTreeMap<OsString, OsString>;
 pub(super) fn activate(mut vars: Vars, p: &Project, env: &Path) -> io::Result<Vars> {
+    if vars
+        .get(OsStr::new("SQUEAL_OWN_COMPILE_CACHE"))
+        .is_some_and(|s| s == "1")
+    {
+        vars.remove(OsStr::new("SQUEAL_OWN_COMPILE_CACHE"));
+        vars.remove(OsStr::new("NODE_COMPILE_CACHE"));
+    }
     let mut foreign = vec![];
     for key in ["VIRTUAL_ENV", "CONDA_PREFIX", "PYTHONHOME"] {
         if let Some(value) = vars.remove(OsStr::new(key))
