@@ -58,12 +58,20 @@ impl Fixture {
         fs::read_to_string(self.root().join(file)).unwrap_or_default()
     }
     pub fn policy(&self, image: &str, mode: &str) {
-        self.write("squeal.config.json",&to_string(&object!{"containers"=>object!{"backend"=>object!{
-            "image"=>image, "workdir"=>"/app", "env"=>object!{"MODE"=>mode}, "keyMode"=>"image-id"
-        }}}));
+        let backend = object! {
+            "image" => image, "workdir" => "/app", "env" => object! {"MODE" => mode},
+            "keyMode" => "image-id"
+        };
+        let config = object! {"containers" => object! {"backend" => backend}};
+        self.write("squeal.config.json", &to_string(&config));
     }
     pub fn allow(&self, enabled: bool) {
-        self.write("user/squeal/containers.json",&to_string(&object!{"allow"=>object!{self.root().to_str().unwrap()=>object!{"enabled"=>enabled,"targets"=>"all"}}}));
+        let entry = object! {"enabled" => enabled, "targets" => "all"};
+        let entries = object! {self.root().to_str().unwrap() => entry};
+        self.write(
+            "user/squeal/containers.json",
+            &to_string(&object! {"allow" => entries}),
+        );
     }
     pub fn runner(&self) -> ContainerRunner<'_> {
         ContainerRunner::new(

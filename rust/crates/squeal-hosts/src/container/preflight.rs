@@ -112,7 +112,12 @@ impl Session<'_, '_> {
         let seen = seen.trim();
         if own == "unreadable" || seen != own {
             let seen = if seen.is_empty() { "none" } else { seen };
-            return Err(self.refusal(State::MountMismatch,format!("its {} is device:inode {seen}, the worktree's is {own}; it is not the worktree mounted live, so its tests did not run",root.display())));
+            let note = format!(
+                "its {} is device:inode {seen}, the worktree's is {own}; \
+                 it is not the worktree mounted live, so its tests did not run",
+                root.display()
+            );
+            return Err(self.refusal(State::MountMismatch, note));
         }
         // Never interpolate a command or project path in shell source.
         let resolve = r#"p=$(command -v "$1") && [ -f "$p" ] && [ -x "$p" ] && echo "$p"; exit 0"#;
@@ -133,4 +138,31 @@ impl Session<'_, '_> {
         let (id, stamp) = self.ensure(&image.id)?;
         Ok((image, id, stamp))
     }
+}
+
+// Spec 027 D5.2 applies only to a JavaScript runner host. Native commands
+// require no Node probe, inside the container or on the worktree PATH.
+pub(super) fn node_admitted(version: &str) -> bool {
+    let version = version.trim();
+    let mut parts = version.strip_prefix('v').unwrap_or(version).split('.');
+    let mut numbers = [0_u32; 3];
+    for (i, n) in numbers.iter_mut().enumerate() {
+        let Some(mut part) = parts.next() else {
+            return false;
+        };
+        if i == 2 {
+            part = part
+                .split(|c: char| !c.is_ascii_digit())
+                .next()
+                .unwrap_or_default()
+        }
+        if !part.bytes().all(|c| c.is_ascii_digit()) {
+            return false;
+        }
+        let Ok(value) = part.parse() else {
+            return false;
+        };
+        *n = value;
+    }
+    numbers >= [22, 19, 0]
 }

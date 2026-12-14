@@ -67,3 +67,33 @@ fn remote_allow_with_bad_sibling_then_root_denial_wins() {
     );
     assert!(!f.root().join("live").exists());
 }
+
+#[test]
+fn malformed_consent_keeps_the_diagnostic_and_never_grants_access() {
+    let f = Fixture::new();
+    let path = "user/squeal/containers.json";
+    for (text, problem) in [
+        ("[]", "must be a JSON object, got an array"),
+        (
+            r#"{"allow":true}"#,
+            "\"allow\" must be an object from repository root path or remote URL to a consent, got true",
+        ),
+        (
+            r#"{"allow":{"a":{"enabled":true,"targets":"all","networkOverride":"-v"}}}"#,
+            "\"allow[a]\" \"networkOverride\" must be a name with no space, control character or leading \"-\"; it is left out",
+        ),
+    ] {
+        f.write(path, text);
+        let error = f.runner().preflight("tool").unwrap_err();
+        assert!(
+            error.note.ends_with(&format!(
+                "({}/{}: {problem}; the defaults apply in their place)",
+                f.root().display(),
+                path
+            )),
+            "{}",
+            error.note
+        );
+        assert!(!f.root().join("calls").exists());
+    }
+}

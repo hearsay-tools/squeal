@@ -49,6 +49,9 @@ impl ContainerKey {
             .as_str()
             .ok_or("invalid Node version")?
             .into();
+        if !super::preflight::node_admitted(&js.core.node_version) {
+            return Err("Squeal's runner host needs Node >= 22.19.0 inside the image");
+        }
         js.core.platform = host.platform.as_str().ok_or("invalid platform")?.into();
         js.core.arch = host.arch.as_str().ok_or("invalid architecture")?.into();
         Ok(js)

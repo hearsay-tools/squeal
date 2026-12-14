@@ -196,7 +196,10 @@ impl Session<'_, '_> {
         }
         let stderr = read_regular(&report.stderr, LIMIT).map_err(io_error)?;
         if command == "image inspect" && stderr.to_ascii_lowercase().contains("no such image") {
-            return Err(self.refusal(State::ImageMissing,format!("no local image {}; Squeal never builds or pulls one, so build it and its tests run", operands[1])));
+            let image = operands[1];
+            return Err(self.refusal(State::ImageMissing, format!(
+                "no local image {image}; Squeal never builds or pulls one, so build it and its tests run"
+            )));
         }
         let text = stderr.trim();
         let tail = text

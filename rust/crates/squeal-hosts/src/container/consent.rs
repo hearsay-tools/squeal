@@ -112,7 +112,7 @@ impl ConsentSettings {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return settings,
             Err(e) => {
-                settings.problems.push(e.to_string());
+                settings.problems.push(format!("could not be read: {e}"));
                 return settings;
             }
         };
@@ -123,8 +123,19 @@ impl ConsentSettings {
     }
 
     fn read(&mut self, text: &str) -> Result<(), String> {
-        let value = parse(text).map_err(|e| e.to_string())?;
-        let config = value.as_object().ok_or("expected an object")?;
+        let value = parse(text).map_err(|e| {
+            let message = squeal_policy::json_parse_error(&text.encode_utf16().collect::<Vec<_>>())
+                .unwrap_or_else(|| e.to_string().into());
+            format!("not valid JSON ({})", message.to_string_lossy())
+        })?;
+        let config = value.as_object().ok_or_else(|| {
+            let got = if value.as_array().is_some() {
+                "an array".into()
+            } else {
+                to_string(&value)
+            };
+            format!("must be a JSON object, got {got}")
+        })?;
         for (field, _) in config.iter() {
             if field != "allow" {
                 self.problems
@@ -134,13 +145,10 @@ impl ConsentSettings {
         let Some(allow) = value.get("allow") else {
             return Ok(());
         };
-        for (key, entry) in allow
-            .as_object()
-            .ok_or(
-                "\"allow\" must be an object from repository root path or remote URL to a consent",
-            )?
-            .iter()
-        {
+        let entries=allow.as_object().ok_or_else(||format!(
+            "\"allow\" must be an object from repository root path or remote URL to a consent, got {}",to_string(allow)
+        ))?;
+        for (key, entry) in entries.iter() {
             let Some(name) = key.as_str() else {
                 self.problems.push("invalid repository name".into());
                 continue;
@@ -174,6 +182,9 @@ impl ConsentSettings {
         if let Some(entry) = self.allow.get(normalized(root).to_str()?) {
             return Some(entry);
         }
+        if !common_dir.is_absolute() {
+            return None;
+        }
         let config = super::read_regular(&common_dir.join("config"), 1 << 20).ok()?;
         remote_urls(&config).find_map(|url| self.allow.get(url))
     }
@@ -193,9 +204,32 @@ pub(super) fn admit(env: &WorktreeEnv, opts: &ContainerOptions) -> Result<Target
     let name = &opts.target;
     let settings = ConsentSettings::load(env);
     let deny = |message: String| Refusal::new(State::Unconsented, name, message);
-    let consent = settings.lookup(env.root(), &opts.common_dir).filter(|entry| {
-        entry["enabled"] == Value::Bool(true) && (entry["targets"] == "all" || entry["targets"].as_array().is_some_and(|ts| ts.iter().any(|t| t == &name.as_str())))
-    }).ok_or_else(|| Refusal { state: State::Unconsented, note: format!("project {} runs in container target {}, which this machine has not allowed: its files stay unknown. Run `squeal setup --allow-container {name}` to allow it in {}. Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host.",quote(&opts.project), quote(name),settings.path.display()) })?;
+    let consent = settings
+        .lookup(env.root(), &opts.common_dir)
+        .filter(|entry| {
+            let targets = &entry["targets"];
+            let named = targets
+                .as_array()
+                .is_some_and(|ts| ts.iter().any(|t| t == &name.as_str()));
+            entry["enabled"] == Value::Bool(true) && (targets == &"all" || named)
+        });
+    let Some(consent) = consent else {
+        let mut note = format!(
+            "project {} runs in container target {}, which this machine has not allowed: its files stay unknown. \
+             Run `squeal setup --allow-container {name}` to allow it in {}. \
+             Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host.",
+            quote(&opts.project),
+            quote(name),
+            settings.path.display()
+        );
+        if let Some(problem) = settings.note() {
+            note.push_str(&format!(" ({problem})"));
+        }
+        return Err(Refusal {
+            state: State::Unconsented,
+            note,
+        });
+    };
     let policy = squeal_policy::load_bounded_policy(env.root()).map_err(|e| deny(e.to_string()))?;
     let config = policy
         .policy

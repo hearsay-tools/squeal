@@ -78,3 +78,29 @@ fn build_content_orders_packages_files_and_services_and_ignores_slot_and_image_e
     assert_ne!(hash(&first), hash(&r.preflight("tool").unwrap()));
     assert!(!f.read("calls").contains(" node "));
 }
+
+#[test]
+fn only_an_exact_js_handshake_can_change_the_runtime_identity() {
+    let f = Fixture::new();
+    f.allow(true);
+    let key = f.runner().preflight("tool").unwrap().key;
+    let mut started = squeal_wire::HostStarted::try_from(
+        &squeal_json::parse(
+            r#"{
+        "version":"1.0.0","protocol":1,
+        "host":{"pid":1,"nodeVersion":"v22.19.0","platform":"linux","arch":"arm64"},
+        "adapter":{"name":"vitest","adapterVersion":"1","focuses":false,"members":[]},
+        "values":{"omittedTestFiles":0,"widths":{}}
+    }"#,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(key.for_js_host(&started, "2.0.0").is_err());
+    let js = key.for_js_host(&started, "1.0.0").unwrap();
+    assert_eq!(js.core.node_version, "v22.19.0");
+    assert_eq!(js.core.arch, "arm64");
+    assert_eq!(key.core.node_version, "native");
+    started.host.node_version = "v22.18.9".into();
+    assert!(key.for_js_host(&started, "1.0.0").is_err());
+}
