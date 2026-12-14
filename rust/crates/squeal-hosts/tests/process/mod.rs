@@ -52,3 +52,32 @@ fn alone_emits_immediately_without_flushing_the_open_batch_like_split_tier() {
     assert_eq!(split(2), [vec![1], vec![0, 2], vec![3, 4]]);
     assert_eq!(split(0), [vec![0], vec![1], vec![2], vec![3], vec![4]]);
 }
+
+mod group;
+
+use squeal_hosts::process::group::GroupProcessOptions;
+use squeal_worktree::WorktreeEnv;
+use std::path::Path;
+
+fn worktree(root: &Path) -> WorktreeEnv {
+    WorktreeEnv::new(
+        root.into(),
+        root.join("scratch"),
+        root.into(),
+        "/usr/bin/git".into(),
+        None,
+        [("PATH".into(), root.as_os_str().to_owned())].into(),
+    )
+    .unwrap()
+}
+
+fn shell(root: &Path, script: &str) -> GroupProcessOptions {
+    let mut options = GroupProcessOptions::new(
+        &worktree(root),
+        "/bin/sh",
+        root.join("out"),
+        root.join("err"),
+    );
+    options.args = vec!["-c".into(), script.into()];
+    options
+}
