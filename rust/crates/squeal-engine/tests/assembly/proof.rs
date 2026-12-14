@@ -3,10 +3,12 @@ use super::*;
 fn addition(name: &str, body: &str) {
     let t = Scratch::new("proof");
     python(&t);
-    t.write(
-        "test_sample.py",
-        "import colorsys\ndef test_sample(): assert hasattr(colorsys, 'rgb_to_hsv')\n",
-    );
+    if name != "conftest.py" {
+        t.write(
+            "test_sample.py",
+            "import colorsys\ndef test_sample(): assert hasattr(colorsys, 'rgb_to_hsv')\n",
+        );
+    }
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
     let pass = result(&mut e, 0);
     assert_eq!(pass.files[0].states[0].outcome, Outcome::Pass);
@@ -14,6 +16,8 @@ fn addition(name: &str, body: &str) {
     e.reconcile();
     inventory(&mut e, |_| {});
     assert_ne!(pass.files[0].key, e.status().files[0].key);
+    assert!(!e.status().files[0].current);
+    assert!(e.confirm_inputs(1234).unwrap()); // inventory valid, old result still withdrawn
     assert!(!e.status().files[0].current);
     let fail = result(&mut e, 0);
     assert_eq!(fail.files[0].decision, Decision::Accepted, "{fail:?}");
@@ -133,5 +137,35 @@ fn producer_venv_quiet_wake() {
     let rerun = result(&mut e, 30_000);
     assert_eq!(rerun.revision, pass.revision);
     assert_ne!(rerun.files[0].key, pass.files[0].key);
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn package_basedir_can_be_above_pytest_rootdir() {
+    let t = Scratch::new("package-base");
+    python(&t);
+    fs::create_dir(t.0.join("repo/api")).unwrap();
+    t.write("api/__init__.py", "");
+    t.write("api/pytest.ini", "[pytest]\n");
+    t.write("api/test_x.py", "import api.helper\n");
+    t.write("squeal.config.json",r#"{"pytest":[{"name":"py","cwd":"api","python":"../.venv/bin/python","include":["test_x.py"]}]}"#);
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    until(|| {
+        e.step(0, 1000).unwrap();
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        let Some((token, write)) = e.pending() else {
+            return false;
+        };
+        if matches!(write, Write::Inventory(_)) {
+            let inputs = e.inventory_inputs().unwrap();
+            assert!(
+                inputs.names.iter().any(|p| p == b"api/helper.py"),
+                "{inputs:?}"
+            );
+            return true;
+        }
+        e.ack(token).unwrap();
+        false
+    });
     e.shutdown().unwrap();
 }

@@ -81,7 +81,12 @@ pub(super) fn build(
     }
     let config_file = config.as_ref().map(|c| relative(&c.path)).transpose()?;
     let overlay = overlay(tree, p)?;
-    let request = object! {"image"=>local.is_none(),"overlay"=>overlay,"config"=>config_file,"files"=>&files,"cwd"=>relative(&cwd)?,"rootdir"=>relative(top)?,"args"=>argv,"paths"=>roots,"mapped"=>mapped,"plugins"=>plugins,"env"=>Value::Object(vars)};
+    let request = object! {
+        "image" => local.is_none(), "overlay" => overlay, "config" => config_file,
+        "files" => &files, "cwd" => relative(&cwd)?, "rootdir" => relative(top)?,
+        "args" => argv, "paths" => roots, "mapped" => mapped, "plugins" => plugins,
+        "env" => Value::Object(vars)
+    };
     let input = dir.join("graph.json");
     fs::write(&input, to_string(&request))?;
     let output = dir.join("graph.out");
@@ -103,8 +108,11 @@ pub(super) fn build(
     )?;
     let mut data = String::new();
     fs::File::open(output)?
-        .take(64 << 20)
+        .take((64 << 20) + 1)
         .read_to_string(&mut data)?;
+    if data.len() > 64 << 20 {
+        return Err(io::Error::other("pytest graph limit exceeded"));
+    }
     let reply = parse(data.trim()).map_err(io::Error::other)?;
     let invalid = || io::Error::other("incomplete pytest graph");
     let rows = reply["files"]

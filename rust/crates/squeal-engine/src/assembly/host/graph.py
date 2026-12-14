@@ -9,6 +9,8 @@ root = Path.cwd()
 cwd = root / request['cwd']
 top = root / request['rootdir']
 env = request['env']
+# --confcutdir bounds conftests, not the package chain. A nested pytest
+# rootdir with __init__.py can put its parent on sys.path.
 locations = {cwd}
 plugins = set(request['plugins'])
 mapped = request['mapped']
@@ -21,7 +23,7 @@ if request['image']:
 
 def inside(path):
     return (path == root or root in path.parents) and not any(
-        name.startswith('.venv') for name in path.relative_to(root).parts)
+        name == '.venv' for name in path.relative_to(root).parts)
 
 
 def location(base, entry):
@@ -30,6 +32,9 @@ def location(base, entry):
         locations.add(path)
 
 
+for parent in top.parents:
+    if inside(parent):
+        locations.add(parent)
 for entry in request['paths']:
     location(top, entry)
 for entry in env.get('PYTHONPATH', '').split(os.pathsep):
@@ -109,7 +114,7 @@ def imports(path, node):
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         if any(isinstance(t, ast.Name) and t.id == 'pytest_plugins' for t in targets):
             names = ast.literal_eval(node.value)
-            for name in [names] if isinstance(names, str) else names:
+            for name in names.split(',') if isinstance(names, str) else names:
                 yield from candidates(name)
 
 
