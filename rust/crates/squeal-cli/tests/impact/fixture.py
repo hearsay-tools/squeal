@@ -82,3 +82,17 @@ if mode == 'surrogate':
     db.commit()
     code.close()
     (store / 'code.sqlite').unlink()
+
+if mode in ('surrogate-count', 'surrogate-no-count', 'replacement-count'):
+    (root / 'a�.js').touch()
+    paths = ['a.ts', 'a\ud800.js', 'a�.js', 'src/x.ts']
+    db.execute("UPDATE test_files SET closure_paths=? WHERE path='a.ts'", (json.dumps(paths),))
+    db.commit()
+    source = {'path': 'a�.js' if mode == 'replacement-count' else 'a\ud800.js',
+              'blob': 'x', 'lines': 'Aw==', 'covered': '', 'functions': [[1, 0, 2, 1, 1]]}
+    code.execute("UPDATE coverage SET record=? WHERE result_key='a.ts'",
+                 (blob({'v': 1, 'sources': [source], 'unread': []}),))
+    if mode != 'surrogate-no-count':
+        code.execute("INSERT INTO files VALUES (?,'a�.js','x','javascript',1,12,1,0)", (worktree,))
+        code.execute("INSERT INTO counts VALUES ('x','javascript',1,'[]','[]',1)")
+    code.commit()

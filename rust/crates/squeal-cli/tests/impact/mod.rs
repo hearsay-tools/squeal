@@ -281,3 +281,5 @@ fn alias_keeps_escaped_closure_name_without_a_code_store() {
             .contains("a�.js: re-runs")
     );
 }
+
+mod counts;

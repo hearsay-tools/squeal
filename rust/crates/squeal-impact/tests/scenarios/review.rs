@@ -129,3 +129,50 @@ fn walk_cut_and_coverage_keep_surrogate_identity() {
     assert_eq!(seconds(&answer["files"][0]["coverage"]["called"]), 1.);
     assert_eq!(seconds(&answer["files"][1]["coverage"]["unknown"]), 1.);
 }
+
+#[test]
+fn first_line_counts_require_the_exact_js_path() {
+    for (path, count, unknown, loaded) in [
+        (r"a\ud800.js", true, 1.125, 0.),
+        (r"a\ud800.js", false, 1.125, 0.),
+        ("a�.js", true, 0., 1.125),
+    ] {
+        let r = Repo::new();
+        r.test("a.ts", 1125, &["a�.js"]);
+        r.db.execute(
+            "UPDATE test_files SET closure_paths=?",
+            [r#"["a.ts","a\ud800.js","a�.js"]"#],
+        )
+        .unwrap();
+        let code = database(r.root.path(), "code.sqlite");
+        let source = r#"{"v":1,"sources":[{"path":"PATH","blob":"x","lines":"Aw==","covered":"","functions":[[1,0,2,1,1]]}],"unread":[]}"#.replace("PATH",path);
+        code.execute(
+            "INSERT INTO coverage VALUES ('a.ts',4,?,50)",
+            [blob(&source)],
+        )
+        .unwrap();
+        if count {
+            code.execute(
+                "INSERT INTO files VALUES (?,'a�.js','x','javascript',1,12,1,0)",
+                [&r.id],
+            )
+            .unwrap();
+            code.execute(
+                "INSERT INTO counts VALUES ('x','javascript',1,'[]','[]',1)",
+                [],
+            )
+            .unwrap();
+        }
+        let answer = r.read(&[]);
+        let file = list(&answer["files"])
+            .iter()
+            .find(|f| to_string(&f["path"]) == format!("\"{path}\""))
+            .unwrap();
+        assert_eq!(
+            seconds(&file["coverage"]["unknown"]),
+            unknown,
+            "{path}, count={count}"
+        );
+        assert_eq!(seconds(&file["coverage"]["loadedOnly"]), loaded);
+    }
+}

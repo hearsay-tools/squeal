@@ -3,7 +3,7 @@
 use crate::items;
 use miniz_oxide::inflate::decompress_to_vec;
 use rusqlite::OptionalExtension;
-use squeal_json::{Value, object};
+use squeal_json::{JsString, Value, object};
 use squeal_store::{Snapshot, decode::inflate_raw};
 use std::collections::HashMap;
 
@@ -35,10 +35,10 @@ fn part(bytes: &[u8]) -> Option<Value> {
 #[derive(Default)]
 pub struct Records {
     parts: HashMap<i64, Option<Value>>,
-    first: HashMap<String, Option<bool>>,
+    first: HashMap<JsString, Option<bool>>,
 }
 impl Records {
-    pub fn first_line(&mut self, db: &Snapshot, id: &str, path: &str) -> Option<bool> {
+    pub fn first_line(&mut self, db: &Snapshot, id: &str, path: &JsString) -> Option<bool> {
         if let Some(first) = self.first.get(path) {
             return *first;
         }
@@ -47,7 +47,9 @@ impl Records {
             .query_row(
                 "SELECT c.functions FROM files f JOIN counts c USING(blob,language,counter_version)
              WHERE f.worktree_id=? AND f.path=?",
-                [id, path],
+                // TS reads JSON keys via json_each. A lone surrogate has no exact
+                // TEXT key; binding its filesystem spelling would match U+FFFD.
+                [id, path.as_str()?],
                 |r| r.get::<_, String>(0),
             )
             .ok()?;

@@ -180,7 +180,7 @@ fn view(
         };
         let state = classify(source, || {
             if fresh {
-                records.first_line(db, id, &path.to_string_lossy())
+                records.first_line(db, id, path)
             } else {
                 None
             }
