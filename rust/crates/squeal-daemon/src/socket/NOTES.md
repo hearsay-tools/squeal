@@ -284,16 +284,18 @@ limits see [032-197](../service/NOTES.md#trusted-native-dispatch-032-197).
 No changes to tags 9 through 11.
 
 ```text
-["preflight",H]                         {"native":["preflight",eligible,stamp|null]}
-["leave",H]                             {"native":["leave",eligible,stamp]}
-["recordWait",H]                        {"native":["recordWait",eligible,stamp]}
+["preflight",engine|null,H]             {"native":["preflight",eligible,stamp|null]}
+["leave",engine|null,expected,H]        {"native":["leave",eligible,stamp]}
+["recordWait",engine|null,expected,H]   {"native":["recordWait",eligible,stamp]}
 ["admit",engine|null,prior,H]           {"native":["admit",route,hookSuccess]}
 ["control",history,H]                   {"native":["control",history,hookSuccess]}
 ["observe",H]                           {"native":["observe",route,hookSuccess]}
 ["privateVerdict",H]                    {"native":["privateVerdict","private",hookSuccess]}
 ```
 
-* Preludes use unpinned Prepare. Preflight eligibility is a launch hint,
+* Preludes use unpinned Prepare inside `H`. The outer target selects an
+  engine or requires absence. `expected` is the prior consumer stamp.
+  Preflight eligibility is a launch hint,
   never proof of death. Leave requires a real child Stop, RecordWait an
   unguarded main slow Stop. On success return the **committed** stamp, not
   a later read. No stamp available: refuse the mutation, don't fabricate

@@ -239,7 +239,7 @@ and identity across distinct operations. Never retry a lost response.
   returns the committed stamp and `eligible=false`. Do not repeat Leave
   to check launch. Use a separate Preflight and retain the original mark.
   A wait record alone does not admit an unguarded Slow decision.
-* [The original preludes](../socket/NOTES.md#native-admission-032-149)
+* [Native preludes](../socket/NOTES.md#native-admission-032-149) originally
   lacked pins. Today `Preflight` selects an engine or requires absence
   but carries no expected stamp. `Leave` and `RecordWait` specify the
   target **and** the expected consumer stamp, including generation and
