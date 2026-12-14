@@ -88,7 +88,7 @@ fn policy(pair: &Pair<'_>, field: &str, value: Value) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn messages_follow_the_registered_root() {
     fixture::with_clone(|pair| {
         policy(pair, "testCommand", object! {"denyWhenCurrent"=>true});
@@ -144,7 +144,7 @@ fn messages_follow_the_registered_root() {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn late_vote_cannot_pay_or_dispose_a_replacement() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
@@ -191,7 +191,7 @@ fn late_vote_cannot_pay_or_dispose_a_replacement() {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn idle_wake_echo_and_cancellation() {
     fixture::with_clone(|pair| {
         // Exercise the configured 2 s idle case, not a race against the

@@ -211,25 +211,25 @@ fn first(linked: bool, failing: bool) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_first() {
     first(false, true);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn peer_first() {
     first(true, true);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_ends_at_open() {
     first(false, false);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn peer_ends_at_open() {
     first(true, false);
 }
@@ -325,13 +325,13 @@ fn suppression(linked: bool) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_loses_suppression() {
     suppression(false);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn peer_loses_suppression() {
     suppression(true);
 }

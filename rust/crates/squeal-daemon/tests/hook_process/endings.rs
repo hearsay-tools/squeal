@@ -152,7 +152,7 @@ fn delivered(pair: &Pair<'_>, pin: &Pin, before: &State) -> State {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn codex_stop_lost_then_paid_once() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
@@ -238,14 +238,14 @@ fn quiet(h: Harness, entry: &str, flag: &str) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn codex_quiet_and_interrupt() {
     quiet(Codex, "stop", "active");
     quiet(Codex, "interrupt", "interrupt");
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn antigravity_guards() {
     quiet(Antigravity, "stop", "cancelled");
     quiet(Antigravity, "stop", "busy");

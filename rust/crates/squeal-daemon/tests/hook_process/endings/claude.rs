@@ -6,7 +6,7 @@ fn child(pair: &Pair<'_>, name: &str, active: bool) -> Value {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn child_block_and_release() {
     fixture::with_clone(|pair| {
         let config = pair.roots[0].path.join("squeal.config.json");
@@ -97,7 +97,7 @@ fn pending_stop(pair: &mut Pair<'_>) -> (gate::Gate, Live, Pin, Value, State) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn waiter_rejects_then_wakes_at_the_saved_key() {
     use squeal_daemon::waiter_lock::{self, State as Lock};
     fixture::with_clone(|pair| {
@@ -138,7 +138,7 @@ fn waiter_rejects_then_wakes_at_the_saved_key() {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_waiter_rejects_then_wakes_without_restarting_the_clone() {
     fixture::with_clone(|pair| {
         let (gate, d, pin, stop, before) = pending_stop(pair);
@@ -164,7 +164,7 @@ fn private_waiter_rejects_then_wakes_without_restarting_the_clone() {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_waiter_trims_a_rekey_then_reselects_for_timeout_seen() {
     fixture::with_clone(|pair| {
         let (gate, d, pin, stop, before) = pending_stop(pair);

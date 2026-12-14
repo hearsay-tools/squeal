@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn header_debt() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
@@ -53,7 +53,7 @@ fn header_debt() {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn fresh_then_kept_compact() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
@@ -77,7 +77,7 @@ fn fresh_then_kept_compact() {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn linked_child() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);

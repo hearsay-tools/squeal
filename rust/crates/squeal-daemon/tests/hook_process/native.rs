@@ -209,7 +209,7 @@ impl Shell {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn late_prompt() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);

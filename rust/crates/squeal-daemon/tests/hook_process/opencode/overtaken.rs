@@ -1,13 +1,13 @@
 use super::*;
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn message_before_wake_acceptance_leaves_the_report_owed() {
     overtake(false);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn message_after_wake_vote_takes_the_local_copy_once() {
     overtake(true);
 }

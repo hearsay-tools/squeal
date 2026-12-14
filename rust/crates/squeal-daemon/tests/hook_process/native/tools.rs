@@ -56,7 +56,7 @@ impl Shell {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn paid_command() {
     fixture::with_clone(|pair| {
         configure(pair);
@@ -104,7 +104,7 @@ fn paid_command() {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn transitions() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
@@ -144,7 +144,7 @@ PASS  [app] x.test.mjs > linked
       at x.test.mjs:9:1";
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn uncovered() {
     fixture::with_clone(|pair| {
         configure(pair);
@@ -203,7 +203,7 @@ fn transition(pair: &Pair<'_>, host: Shell, rev: i64, report: &str) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn lost_edit_denial() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);

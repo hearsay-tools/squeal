@@ -12,7 +12,7 @@ use squeal_json::{Value, array, object, parse, to_string};
 use std::{path::Path, process::Command};
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_shim_bindings_on_both_roots() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);

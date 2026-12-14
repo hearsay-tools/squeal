@@ -263,13 +263,13 @@ fn prompt(pair: &Pair<'_>, pin: &Pin, failure: &str) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_prompt() {
     regression(false, prompt);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn peer_prompt() {
     regression(true, prompt);
 }
@@ -308,13 +308,13 @@ fn edit(pair: &Pair<'_>, pin: &Pin, failure: &str) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_edit() {
     regression(false, edit);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn peer_edit() {
     regression(true, edit);
 }

@@ -130,7 +130,7 @@ fn first_stop(pair: &Pair<'_>, session: &str) -> String {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn linked_replacement() {
     fixture::with_clone(|pair| {
         for r in &pair.roots {

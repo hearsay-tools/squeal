@@ -196,7 +196,7 @@ See `squeal status`.{WHY}"),
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn oversized_first_failure() {
     for width in [8000, 9550, 10000] {
         fixture::with_clone(|pair| {
@@ -221,7 +221,7 @@ fn oversized_first_failure() {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn live_only_queue_prevents_confirmation_of_the_first_seed() {
     fixture::with_clone(|pair| {
         let d = setup(pair, "manual", 8000);
@@ -346,7 +346,7 @@ fn accept(pair: &Pair<'_>, h: Harness, c: &Pin, holds: i64, answer: &str) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn registered_delta_needs_a_vote_but_policy_alone_spends_before_output() {
     for required in [false, true] {
         fixture::with_clone(|pair| {
@@ -406,7 +406,7 @@ Recorded failures: 1 failure (matched): [app] x.test.mjs > linked (failed at rev
 Checks (excluding setup): 2 matched, 0 pending, 0 stale, 0 unknown. File-level subset: 1 matched, 0 pending, 0 stale, 0 unknown. Listed test files: 1 matched, 0 pending, 0 stale, 1 unknown. `squeal status` shows details.";
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn stopped_status_keeps_stale_attribution_before_the_cut() {
     fixture::with_clone(|pair| {
         let d = setup(pair, "manual", 8000);

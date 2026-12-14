@@ -116,7 +116,7 @@ fn quiet_tail(r: &Value, at: usize, g: &str) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn rejected_start_keeps_debt_until_the_run_renews_and_pays_once() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
@@ -162,7 +162,7 @@ fn rejected_start_keeps_debt_until_the_run_renews_and_pays_once() {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn stale_shutdown_cannot_end_the_replacement_from_a_linked_cwd() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);

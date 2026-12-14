@@ -132,7 +132,7 @@ fn lost_start(pair: &mut Pair<'_>, n: usize, source: &str) -> (Live, Pin) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn empty_start_then_disconnected_startup_and_resume() {
     fixture::with_clone(|pair| {
         let initial = empty_start(pair);
@@ -177,19 +177,19 @@ fn remaining(pair: &Pair<'_>, n: i64) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn linked_end_preserves_the_peer_and_both_engines() {
     linked_end(AtEnd::Both);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn linked_end_after_child_engine_retired() {
     linked_end(AtEnd::ChildRetired);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn offline_linked_end_never_launches() {
     linked_end(AtEnd::Offline);
 }

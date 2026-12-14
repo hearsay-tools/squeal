@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn suppressed_child_news_unregisters_only_the_child() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);

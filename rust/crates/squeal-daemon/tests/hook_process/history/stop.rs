@@ -25,7 +25,7 @@ fn enter(pair: &Pair<'_>, pin: &Pin) -> Paid {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn quiet_keeps_unheard_failure() {
     regression(false, |pair, pin, failure| {
         let before = enter(pair, pin);
@@ -108,7 +108,7 @@ Recorded failures: 1 failure (matched): [app] x.test.mjs > linked (failed at rev
 Checks (excluding setup): 2 matched, 0 pending, 0 stale, 0 unknown. File-level subset: 1 matched, 0 pending, 0 stale, 0 unknown. Listed test files: 1 matched, 0 pending, 0 stale, 0 unknown. `squeal status` shows details.";
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn stopped_main_rejects_lost_output_then_pays_once() {
     regression(false, |pair, pin, _| {
         let before = enter(pair, pin);
@@ -270,19 +270,19 @@ fn real_child(block: bool) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn stopped_child_suppressed_news_departs() {
     real_child(false);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn stopped_child_lost_then_blocked_then_active() {
     real_child(true);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn claude_fork_removes_stale_registration_without_ensure() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);

@@ -4,8 +4,6 @@ From `rust/` with absolute `N22` (22.19.0) and `N26` (26.13.0) executables:
 
 ```sh
 export GIT_NO_REPLACE_OBJECTS=1
-~/.cargo/bin/cargo build --locked -j 2 -p squeal-cli --bin squeal
-export SQUEAL_BIN="$PWD/target/debug/squeal"
 for node in "$N22" "$N26"; do
   peer=$N22; if [ "$node" = "$N22" ]; then peer=$N26; fi
   SQUEAL_NODE="$node" SQUEAL_PEER_NODE="$peer" ~/.cargo/bin/cargo test \
@@ -14,10 +12,10 @@ for node in "$N22" "$N26"; do
 done
 ```
 
-Linux only, cases ignored by default. Cargo builds `squeal-dev`.
-Build the CLI from the same commit: the fixture checks `--version`, not
-source identity. Use the committed matching Claude Code CLI bundle for the
-JS host. No project dependency install, user bus or plugin rebuild. Requires
+Linux only, cases ignored by default. Cargo builds `squeal-dev` for both
+`hook --scratch` and the daemon. The fixture no longer needs `SQUEAL_BIN`.
+Use the committed matching Claude Code CLI bundle for the JS host.
+No project dependency install, user bus or plugin rebuild. Requires
 `/usr/bin/git`, `/bin/sh`, `/bin/bash`, writable executable local `/tmp`
 with flock, private Unix sockets and FIFOs, `/proc`, pidfds and subreaper
 support. As in [70](../live/NOTES.md), use trusted synthetic inputs and stable
@@ -35,7 +33,8 @@ private paths, no concurrent changes to the layout. Not a sandbox.
 - `empty_start(pair)` returns `Live` after the real Codex CLI starts the
   clone, joins main, produces two passes and creates no consumer. Or call
   `pair.native(i, harness, basename, payload, sink)` yourself. `i` selects
-  entry cwd, **not** payload cwd. Use 108's unmodified [shell shapes](../../../squeal-cli/src/hook/NOTES.md).
+  entry cwd, **not** payload cwd. Use 108's unmodified
+  [shell shapes](../../src/bin/squeal_dev/hook/NOTES.md).
   On each expected new launch, `pair.launcher.wait(n, &mut call)` waits for
   launch number `n` starting at 1. Inspect scratch, then `release()` and
   `call.finish()` before `pair.connect(n, i)`. Never release on a join.

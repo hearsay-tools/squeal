@@ -220,7 +220,7 @@ impl Launcher {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_pair_bypasses_only_the_inherited_launch_gate() {
     use squeal_daemon::{
         invocation::native::{Client, Error, Target},

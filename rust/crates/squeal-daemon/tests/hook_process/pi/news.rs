@@ -65,7 +65,7 @@ fn held(r: &Value, index: usize, g: &str, answer: Value, accepted: bool) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn linked_writer_block_then_recovery_in_one_batch_entry() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
@@ -182,7 +182,7 @@ fn wake(a: &Value, g: &str, accept: bool) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn idle_cancellation_and_refused_follow_up_leave_the_news_unpaid() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);

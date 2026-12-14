@@ -5,7 +5,7 @@ use squeal_hooks::Event;
 use std::time::{Duration, Instant};
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn quiet_ends_without_paying() {
     regression(true, |pair, pin, failure| {
         let before = enter(pair, pin);
@@ -112,7 +112,7 @@ fn block(reason: &str) -> String {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn stopped_rejects_lost_output_then_pays_once() {
     regression(true, |pair, pin, _| {
         let before = enter(pair, pin);
@@ -162,7 +162,7 @@ fn resolve(pair: &Pair<'_>, agent: &str) -> Pin {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn child_leave_survives_loss_until_policy_block_then_departs() {
     fixture::with_clone(|pair| {
         let (d, main) = register(pair, r#"{"stop":{"blockOnKnownFailures":true},"#);
@@ -341,19 +341,19 @@ suite: 1 test file listed; 0 pending. Scheduled when the agent pauses, and Stop 
     }
 
     #[test]
-    #[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+    #[ignore = "needs both explicit Node pins and Linux subreaper"]
     fn takes_the_handoff() {
         required(Schedule::FastFirst);
     }
 
     #[test]
-    #[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+    #[ignore = "needs both explicit Node pins and Linux subreaper"]
     fn loses_output_not_the_hold() {
         required(Schedule::Disconnect);
     }
 
     #[test]
-    #[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+    #[ignore = "needs both explicit Node pins and Linux subreaper"]
     fn vote_requires_the_original_history() {
         required(Schedule::Reject);
     }

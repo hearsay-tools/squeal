@@ -1,5 +1,5 @@
 //! Double for the trusted private child. Use the actual pair codec, without
-//! requiring a daemon allocator build or a particular installed launcher.
+//! launching a real daemon or requiring an installed launcher.
 use super::*;
 use squeal_daemon::socket::{
     Request,

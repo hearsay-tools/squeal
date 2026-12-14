@@ -59,7 +59,7 @@ This is Stop's last hold this turn: no later Stop in it waits for the suite grou
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn after_result() {
     fixture::with_clone(|pair| {
         let gate = gate::Gate::install(pair, REQUIRED);
@@ -157,19 +157,19 @@ fn owed(pair: &Pair<'_>, pin: &Pin, before: &State) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn required_group() {
     concurrent(Overlap::Accept);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn rejected_group_takes_turn_but_leaves_news() {
     concurrent(Overlap::Reject);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn cancelled_by_prompt() {
     concurrent(Overlap::Prompt);
 }
