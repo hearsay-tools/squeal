@@ -23,6 +23,20 @@ pub struct Discovery {
     pub python: PathBuf,
 }
 
+/// The NotFound payload when no supported environment was discovered.
+#[derive(Debug)]
+pub struct MissingEnvironment {
+    pub command: Option<String>,
+    pub note: String,
+}
+
+impl std::fmt::Display for MissingEnvironment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.note)
+    }
+}
+impl std::error::Error for MissingEnvironment {}
+
 /// No implicit PATH, VIRTUAL_ENV or parent interpreter. uv sync creates .venv.
 pub fn discover(tree: &WorktreeEnv, p: &Project) -> io::Result<Discovery> {
     let cwd = p.directory(tree)?;
@@ -55,18 +69,48 @@ pub fn discover(tree: &WorktreeEnv, p: &Project) -> io::Result<Discovery> {
             return executable(Source::Pdm, path);
         }
     }
-    let hint = install_hint(root, &cwd, &target)?;
-    Err(io::Error::new(
-        io::ErrorKind::NotFound,
-        format!(
-            "pytest project {:?}: no Python environment at {}. {hint}",
-            p.name,
-            target.display()
-        ),
-    ))
+    let pdm = cwd.join("pdm.toml");
+    let missing = if optional(&pdm)?
+        .as_deref()
+        .is_some_and(super::toml::disables_venv)
+    {
+        let location = if cwd == root {
+            "the worktree root".into()
+        } else {
+            relative(root, &cwd)
+        };
+        MissingEnvironment {
+            command: None,
+            note: format!(
+                concat!(
+                    "pytest project {:?}: {} sets `python.use_venv = false`. ",
+                    "Squeal does not support PEP 582 (`__pypackages__`), and no supported Python ",
+                    "environment was found, so Squeal runs none of its tests and inherits none of ",
+                    "their results. Use a project-approved local virtual environment in {}, with ",
+                    "the project's test dependencies installed there. Squeal then uses its normal ",
+                    "environment checks before running tests or inheriting results."
+                ),
+                p.name,
+                relative(root, &pdm),
+                location
+            ),
+        }
+    } else {
+        let command = install_command(root, &cwd, &target)?;
+        MissingEnvironment {
+            note: format!(
+                "pytest project {:?}: no Python environment at {}. Run `{command}` in {}",
+                p.name,
+                target.display(),
+                cwd.display()
+            ),
+            command: Some(command),
+        }
+    };
+    Err(io::Error::new(io::ErrorKind::NotFound, missing))
 }
 
-fn install_hint(root: &Path, cwd: &Path, target: &Path) -> io::Result<String> {
+fn install_command(root: &Path, cwd: &Path, target: &Path) -> io::Result<String> {
     let dirs = || cwd.ancestors().take_while(|d| d.starts_with(root));
     for dir in dirs() {
         for (file, cmd) in [
@@ -75,7 +119,7 @@ fn install_hint(root: &Path, cwd: &Path, target: &Path) -> io::Result<String> {
             ("pdm.lock", "pdm install"),
         ] {
             if dir.join(file).try_exists()? {
-                return Ok(format!("Run `{cmd}` in {}", cwd.display()));
+                return Ok(cmd.into());
             }
         }
     }
@@ -107,7 +151,7 @@ fn install_hint(root: &Path, cwd: &Path, target: &Path) -> io::Result<String> {
             break;
         }
     }
-    Ok(format!("Run `{cmd}` in {}", cwd.display()))
+    Ok(cmd)
 }
 
 pub struct Interpreter {

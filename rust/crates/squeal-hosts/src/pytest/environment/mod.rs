@@ -8,7 +8,7 @@ mod toml;
 use super::{Project, real, resolve, text};
 use crate::identity::NativeIdentity;
 pub use config::{Config, find_config, shell_split};
-pub use discover::{Discovery, Interpreter, Source, discover};
+pub use discover::{Discovery, Interpreter, MissingEnvironment, Source, discover};
 pub use site::{ImportRoots, MappedModule, Plugin};
 use squeal_json::{object, to_string};
 use squeal_keys::{

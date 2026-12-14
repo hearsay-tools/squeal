@@ -3,6 +3,7 @@ mod discovery;
 mod editables;
 mod events;
 mod live;
+mod options;
 mod path_bounds;
 mod provenance;
 mod real;

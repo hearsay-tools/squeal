@@ -167,3 +167,48 @@ fn default_walk_stays_in_project_and_reports_hidden_tests() {
     };
     assert_eq!(list_test_files(&w, &p).unwrap().files, ["test_a.py"]);
 }
+
+#[test]
+fn pdm_only_suppresses_install_for_explicit_local_pep582_without_an_environment() {
+    let (_dir, w) = tree();
+    let p = Project {
+        cwd: "app".into(),
+        ..Project::default()
+    };
+    write(w.root(), "pdm.toml", "python.use_venv = false");
+    let app = w.root().join("app");
+    write(&app, "pdm.lock", "");
+    let missing = || {
+        discover(&w, &p)
+            .unwrap_err()
+            .downcast::<MissingEnvironment>()
+            .unwrap()
+    };
+    for metadata in [
+        "",
+        "python.use_venv = true",
+        "python.use_venv = 'false'",
+        "[tool.pdm.python]\nuse_venv = false",
+        "\"python.use_venv\" = false",
+        "python.use_venv = false\n[broken",
+    ] {
+        write(&app, "pdm.toml", metadata);
+        let state = missing();
+        assert_eq!(state.command.as_deref(), Some("pdm install"));
+        assert!(state.note.contains("pdm install"));
+    }
+    for metadata in [
+        "python.use_venv = false",
+        "[python]\nuse_venv = false # PEP 582",
+        "python = { use_venv = false }",
+    ] {
+        write(&app, "pdm.toml", metadata);
+        let MissingEnvironment { command, note } = missing();
+        assert_eq!(command, None);
+        assert!(!note.contains("pdm install"), "{note}");
+        assert!(note.contains("app/pdm.toml") && note.contains("python.use_venv = false"));
+        assert!(note.contains("PEP 582 (`__pypackages__`)"));
+    }
+    venv(&app);
+    assert_eq!(discover(&w, &p).unwrap().source, Source::Venv);
+}

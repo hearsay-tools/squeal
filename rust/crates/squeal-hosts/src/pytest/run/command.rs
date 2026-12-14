@@ -42,7 +42,13 @@ pub(super) fn options(env: &Environment<'_>, opts: &RunOptions<'_>) -> Result<Ve
         .as_ref()
         .map(|c| c.args("addopts"))
         .unwrap_or_default();
-    let inherited = shell_split(var("PYTEST_ADDOPTS")).unwrap_or_default();
+    // TS inheritedArgs reads the keyed run environment before child overrides.
+    let inherited = env
+        .vars
+        .get(OsStr::new("PYTEST_ADDOPTS"))
+        .and_then(|s| s.to_str())
+        .and_then(shell_split)
+        .unwrap_or_default();
     let mut flags = vec![];
     let mut named = vec![];
     for (tokens, source) in [
