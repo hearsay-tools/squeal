@@ -1,0 +1,204 @@
+//! Docker batches have no interactive protocol stream. Sequence requests in
+//! the image, then decode the host's original frames here, not a JS verdict.
+mod observations;
+use super::*;
+use squeal_wire::{
+    BUNDLE_VERSION, Event, HostStart, HostStarted, LineReader, MARKER, Message,
+    RUNNER_HOST_PROTOCOL, encode_line,
+};
+use std::{
+    io::{Read, Write},
+    os::unix::fs::MetadataExt,
+};
+
+// One outstanding id. Closing stdin early aborts the adapter, so request
+// close only after the last reply. Project data is never executable source.
+const BRIDGE: &str = r#"
+const [cli, kind, file, marker] = process.argv.slice(1);
+const { start, run } = JSON.parse(require('node:fs').readFileSync(file, 'utf8'));
+const child = require('node:child_process').spawn(process.execPath,
+  [cli, 'runner-host', process.cwd(), '--runner', kind], {stdio:['pipe','pipe','inherit']});
+const queue = run ? [['run',run]] : [['testFiles',[]],['environment',[]]];
+let id = 1, method = 'start';
+require('node:readline').createInterface({input:child.stdout}).on('line', line => {
+  const at = line.indexOf(marker);
+  if (at < 0) return;
+  process.stdout.write(line.slice(at) + '\n');
+  const reply = JSON.parse(line.slice(at+marker.length));
+  if (!('id' in reply)) return;
+  if (reply.id !== id || reply.e || method === 'close') return child.stdin.end();
+  if (method === 'testFiles') for (const f of reply.r) queue.push(['closure',[f]]);
+  const [m,a] = queue.shift() ?? ['close',[]];
+  method = m;
+  child.stdin.write(marker + JSON.stringify({id:++id,m,a}) + '\n');
+});
+child.on('close',code => { process.exitCode = code ?? 1; });
+child.stdin.write(start);
+"#;
+
+fn replies(tree: &WorktreeEnv, path: &Path) -> io::Result<(HostStarted, Vec<Value>)> {
+    let mut frames = Vec::new();
+    let mut data = Vec::new();
+    fs::File::open(path)?
+        .take((64 << 20) + 1)
+        .read_to_end(&mut data)?;
+    if data.len() > 64 << 20 {
+        return Err(io::Error::other("container host frame limit exceeded"));
+    }
+    for message in LineReader::default()
+        .push(&data)
+        .map_err(io::Error::other)?
+    {
+        match message {
+            Message::Reply { id, result } if id == frames.len() as i64 + 1 => {
+                frames.push(result.map_err(|e| io::Error::other(e.message.to_string_lossy()))?)
+            }
+            Message::Event(Event::Values(v)) if v.omitted_test_files != 0 => {
+                return Err(io::Error::other("container host omitted files"));
+            }
+            Message::Event(_) => (),
+            _ => return Err(io::Error::other("unexpected container frame")),
+        }
+    }
+    if frames.pop() != Some(Value::Bool(true)) || frames.len() < 2 {
+        return Err(io::Error::other("incomplete container host replies"));
+    }
+    let started = HostStarted::try_from(&frames.remove(0)).map_err(io::Error::other)?;
+    let meta = tree.root().metadata()?;
+    if started.values.omitted_test_files != 0
+        || !started
+            .root_stat
+            .as_ref()
+            .is_some_and(|s| s.dev == meta.dev() as f64 && s.ino == meta.ino() as f64)
+    {
+        return Err(io::Error::other(
+            "container host omitted files or saw a different worktree",
+        ));
+    }
+    Ok((started, frames))
+}
+
+impl Target {
+    fn batch(&self, logs: &Path, job: Option<&Job>, output: &Path) -> io::Result<Batch> {
+        let cache = logs.parent().unwrap().parent().unwrap().join("cache");
+        let handshake = HostStart {
+            protocol: RUNNER_HOST_PROTOCOL,
+            version: BUNDLE_VERSION.into(),
+            runner: self.kind,
+            options: object! {"childEnv"=>object!{},"process"=>object!{
+                "project"=>self.project.clone(),"tempDir"=>text(logs)?,
+                "cacheDir"=>text(&cache)?,"coverage"=>true
+            }},
+            policy: self.policy.clone(),
+        };
+        let start = encode_line(handshake.request(1)).map_err(io::Error::other)?;
+        let run = if let Some(j) = job {
+            let files = j.files.iter().map(TestFileRef::json).collect::<Vec<_>>();
+            squeal_json::array![
+                files,
+                object! {
+                    "runId"=>&j.run_id,"logDir"=>text(logs)?,"timeoutMs"=>j.timeout as i64,
+                    "workers"=>j.workers as i64,"beforeForce"=>false
+                }
+            ]
+        } else {
+            Value::Null
+        };
+        let input = logs.join("request");
+        fs::File::create_new(&input)?
+            .write_all(squeal_json::to_string(&object! {"start"=>start,"run"=>run}).as_bytes())?;
+        let mut batch = Batch::new(
+            "node",
+            output.join("frames"),
+            output.join("stderr"),
+            job.map_or(self.budget, |j| j.timeout),
+        );
+        batch.args = vec![
+            "-e".into(),
+            BRIDGE.into(),
+            text(&self.cli.canonicalize()?)?.into(),
+            self.kind.as_str().into(),
+            text(&input)?.into(),
+            MARKER.into(),
+        ];
+        Ok(batch)
+    }
+    pub(super) fn js_discover(
+        &self,
+        tree: &WorktreeEnv,
+        runner: &mut ContainerRunner<'_>,
+        logs: &Path,
+    ) -> io::Result<(Discovery, Ready)> {
+        let mut ready = runner.preflight("node").map_err(refused)?;
+        let out = RunLogs::create(tree.temp())?;
+        let result = (|| {
+            let batch = self.batch(logs, None, &out.path)?;
+            let report = runner.run_batch(&batch, None).map_err(refused)?;
+            if report.outcome != HostOutcome::Pass {
+                return Err(io::Error::other(format!(
+                    "container discovery: {:?}",
+                    report.failure
+                )));
+            }
+            replies(tree, &report.stdout)
+        })();
+        out.cleanup()?;
+        let (started, frames) = result?;
+        ready.key = ready
+            .key
+            .for_js_host(&started, BUNDLE_VERSION)
+            .map_err(io::Error::other)?;
+        let mut discovery = observations::decode(frames, self.producer(tree, &ready)?, self.kind)?;
+        ready.key.apply(&mut discovery.environment.runner);
+        Ok((discovery, ready))
+    }
+    pub(super) fn js_run(
+        &self,
+        tree: &WorktreeEnv,
+        runner: &mut ContainerRunner<'_>,
+        ready: &Ready,
+        logs: &Path,
+        job: &Job,
+    ) -> io::Result<Value> {
+        let batch = self.batch(logs, Some(job), &job.logs)?;
+        let report = match execute(runner, &batch, job)? {
+            Ok(r) => r,
+            Err(value) => return Ok(value),
+        };
+        if report.outcome != HostOutcome::Pass {
+            return Err(io::Error::other(format!(
+                "container run: {:?}",
+                report.failure
+            )));
+        }
+        let (started, mut frames) = replies(tree, &report.stdout)?;
+        let key = report
+            .key
+            .for_js_host(&started, BUNDLE_VERSION)
+            .map_err(io::Error::other)?;
+        let before = &ready.key.core;
+        if key.core.node_version != before.node_version
+            || key.core.arch != before.arch
+            || key.core.platform != before.platform
+        {
+            return Ok(report::Report::rekey(
+                &job.files,
+                "container JS host changed".into(),
+            ));
+        }
+        if frames.len() != 1
+            || [
+                "remote",
+                "fileRemotes",
+                "executedCore",
+                "fileCores",
+                "remoteRuntimeUnmade",
+            ]
+            .iter()
+            .any(|k| frames[0].get(k).is_some())
+        {
+            return Err(io::Error::other("invalid container run reply"));
+        }
+        Ok(frames.remove(0))
+    }
+}

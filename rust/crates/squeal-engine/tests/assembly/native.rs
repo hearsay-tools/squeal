@@ -3,7 +3,7 @@ use squeal_engine::{assembly::ProcessProject, outcomes::Kind};
 use squeal_keys::digest::sha256_text;
 use std::ffi::OsStr;
 
-fn registration(t: &Scratch) -> Registration {
+pub(super) fn registration(t: &Scratch) -> Registration {
     let mut reg = t.reg();
     let bin = t.0.join("bin");
     fs::create_dir_all(&bin).unwrap();
@@ -28,81 +28,7 @@ fn registration(t: &Scratch) -> Registration {
     reg
 }
 
-fn python(t: &Scratch) {
-    t.write(".gitignore", ".venv/\n__pycache__/\n.pytest_cache/\n");
-    t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_sample.py"]}],"env":{"allowlist":["PATH"]},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
-    t.write(
-        "test_sample.py",
-        "import shutil\ndef test_sample():\n    assert shutil.which('node') is None\n",
-    );
-    let root = t.0.join("repo");
-    assert!(
-        Command::new("python3")
-            .args(["-m", "venv", "--without-pip", ".venv"])
-            .current_dir(&root)
-            .status()
-            .unwrap()
-            .success()
-    );
-    if Command::new("uv")
-        .args([
-            "pip",
-            "install",
-            "--offline",
-            "--no-python-downloads",
-            "--python",
-            ".venv/bin/python",
-            "pytest",
-        ])
-        .current_dir(&root)
-        .output()
-        .is_ok_and(|o| o.status.success())
-    {
-        return;
-    }
-    let install = Command::new("python3").current_dir(&root).args(["-c",r#"
-import pathlib, subprocess, sys
-site = pathlib.Path(subprocess.check_output(['.venv/bin/python','-c',"import sysconfig;print(sysconfig.get_path('purelib'))"], text=True).strip())
-try:
-    import pytest
-except ImportError:
-    (site / 'pytest').mkdir()
-    (site / 'pytest/__init__.py').write_text('def hookimpl(**kw): return lambda f:f\n')
-    sys.exit(42)
-(site / 'pytest').symlink_to(pathlib.Path(pytest.__file__).parent)
-(site / 'system.pth').write_text('\n'.join(p for p in sys.path if p))
-"#]).status().unwrap();
-    if install.code() == Some(42) {
-        // Offline bare Python CI still exercises the actual embedded pytest hooks.
-        t.write("pytest.py",r#"
-__version__="fixture"
-def hookimpl(**kw): return lambda f:f
-if __name__ == '__main__':
-    from types import SimpleNamespace as Record
-    import runpy, sys, squeal_pytest as plugin
-    path=sys.argv[-1]
-    item=Record(nodeid=path+'::test_sample',name='test_sample',path=path)
-    plugin.pytest_collection_finish(Record(items=[item]))
-    protocol=plugin.pytest_runtest_protocol(item,None)
-    next(protocol)
-    try:
-        runpy.run_path(path)['test_sample']()
-        error=None
-    except AssertionError as e:
-        error='E   AssertionError: '+str(e)
-    for phase in ['call','teardown']:
-        bad=phase=='call' and error
-        plugin.pytest_runtest_logreport(Record(nodeid=item.nodeid,when=phase,outcome='failed' if bad else 'passed',duration=.005,location=(path,0,''),longrepr=error if bad else None))
-    next(protocol,None)
-    plugin.pytest_sessionfinish(None,int(bool(error)))
-    sys.exit(int(bool(error)))
-"#);
-    } else {
-        assert!(install.success());
-    }
-}
-
-fn inventory(e: &mut WorktreeEngine, check: impl FnOnce(&squeal_engine::keying::Index)) {
+pub(super) fn inventory(e: &mut WorktreeEngine, check: impl FnOnce(&squeal_engine::keying::Index)) {
     until(|| {
         e.step(0, 1000).unwrap();
         assert!(e.control().problem.is_none(), "{:?}", e.status());
@@ -121,7 +47,7 @@ fn inventory(e: &mut WorktreeEngine, check: impl FnOnce(&squeal_engine::keying::
     e.ack(token).unwrap();
 }
 
-fn cancel(t: &Scratch, e: &mut WorktreeEngine, now: u64) {
+pub(super) fn cancel(t: &Scratch, e: &mut WorktreeEngine, now: u64) {
     until(|| {
         assert!(pump(e, now).is_none());
         assert!(e.control().problem.is_none(), "{:?}", e.status());
@@ -141,10 +67,10 @@ fn pytest_without_node() {
     python(&t);
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
     inventory(&mut e, |index| {
-        assert_eq!(
-            index.projects["py"].environment.descriptor.node_version,
-            "native"
-        )
+        let d = &index.projects["py"].environment.descriptor;
+        assert_eq!(d.node_version, "native");
+        assert_eq!(d.installed_dependencies.len(), 64);
+        assert_eq!(d.installed_dependencies, index.projects["py"].installed);
     });
     let pass = result(&mut e, 0);
     assert_eq!(pass.files[0].decision, Decision::Accepted, "{pass:?}");
@@ -200,7 +126,10 @@ fn process_without_node() {
     e.reconcile();
     let fail = result(&mut e, 1);
     assert_eq!(fail.files[0].transitions[0].kind, Kind::PassToFail);
-    assert!(fail.files[0].states[0].fingerprint.is_some());
+    assert_eq!(
+        fail.files[0].states[0].fingerprint.as_ref().unwrap(),
+        "ProcessError: broken @ ?"
+    );
     t.write("check.sh", "exit 0");
     e.reconcile();
     assert_eq!(
@@ -258,5 +187,67 @@ fn mixed_producers() {
         assert_eq!(r.files[0].states[0].outcome, Outcome::Pass);
     }
     assert!(e.status().files.iter().all(|f| f.current));
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn imported_python_file_is_learned_before_any_pass() {
+    let t = Scratch::new("learn");
+    python(&t);
+    t.write(
+        "test_sample.py",
+        "import helper\ndef test_sample(): assert helper.ok\n",
+    );
+    t.write("helper.py", "ok=True\n");
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    let initial = result(&mut e, 0);
+    assert!(
+        matches!(
+            initial.files[0].decision,
+            Decision::Unstable | Decision::Stale
+        ),
+        "{initial:?}"
+    );
+    assert!(initial.files[0].states.is_empty());
+    let pass = result(&mut e, 0);
+    assert_eq!(pass.files[0].decision, Decision::Accepted, "{pass:?}");
+    assert_ne!(initial.files[0].key, pass.files[0].key);
+    t.write("helper.py", "ok=False\n");
+    e.reconcile();
+    let fail = result(&mut e, 1);
+    assert_eq!(fail.files[0].transitions[0].kind, Kind::PassToFail);
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn changed_ignored_install_withholds_and_rekeys_before_launch() {
+    let t = Scratch::new("venv");
+    python(&t);
+    let mut reg = registration(&t);
+    reg.cli = t.0.join("no-js-bundle");
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    inventory(&mut e, |_| {});
+    let site = Command::new(t.0.join("repo/.venv/bin/python"))
+        .args([
+            "-c",
+            "import sysconfig;print(sysconfig.get_path('purelib'))",
+        ])
+        .output()
+        .unwrap();
+    let site = PathBuf::from(std::str::from_utf8(&site.stdout).unwrap().trim());
+    fs::write(site.join("extra.pth"), "# install changed\n").unwrap();
+    let moved = result(&mut e, 0);
+    assert!(moved.files[0].states.is_empty(), "{moved:?}");
+    assert!(
+        moved
+            .failure
+            .as_ref()
+            .unwrap()
+            .to_string_lossy()
+            .contains("environment changed")
+    );
+    let pass = result(&mut e, 0);
+    assert_ne!(moved.files[0].key, pass.files[0].key);
+    assert_eq!(pass.files[0].decision, Decision::Accepted, "{pass:?}");
     e.shutdown().unwrap();
 }

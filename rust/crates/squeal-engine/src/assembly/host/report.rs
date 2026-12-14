@@ -3,7 +3,7 @@
 use super::*;
 use squeal_hosts::{
     process::command::HostOutcome,
-    pytest::run::{Outcome, RunEnd, RunReport},
+    pytest::run::{FileReport, Outcome, RunEnd, RunReport},
 };
 use squeal_json::JsString;
 
@@ -64,49 +64,69 @@ impl Report {
             }
         };
         self.completed(file, ms);
-        self.results.push(object!{"check"=>object!{"kind"=>"test","project"=>&file.project,"testPath"=>&file.path,"fullName"=>"command"},
-            "outcome"=>outcome,"durationMs"=>ms,"location"=>Value::Null,"errors"=>errors});
+        self.results.push(object! {
+            "check"=>object! {
+                "kind"=>"test","project"=>&file.project,"testPath"=>&file.path,"fullName"=>"command"
+            },
+            "outcome"=>outcome,"durationMs"=>ms,"location"=>Value::Null,"errors"=>errors
+        });
     }
     pub fn rekey(files: &[TestFileRef], reason: String) -> Value {
         let withheld = files.iter().map(TestFileRef::json).collect::<Vec<_>>();
-        object! {"end"=>"completed","durationMs"=>0_i64,"failure"=>reason,"completedFiles"=>squeal_json::array![],"withheld"=>withheld,"fileErrors"=>squeal_json::array![],"results"=>squeal_json::array![]}
+        object! {
+            "end"=>"completed","durationMs"=>0_i64,"failure"=>reason,
+            "completedFiles"=>squeal_json::array![],"withheld"=>withheld,
+            "fileErrors"=>squeal_json::array![],"results"=>squeal_json::array![]
+        }
     }
     pub fn pytest(r: RunReport) -> Self {
         let mut report = Self {
             end: r.end,
-            duration: r.duration_ms as f64,
             failure: r.failure.map(Into::into),
             ..Self::default()
         };
         // An unassigned failure cannot certify even an apparently complete stream.
-        if report.failure.is_some() && !matches!(report.end, RunEnd::TimedOut) {
-            report.end = RunEnd::Crashed;
+        if report.failure.is_some() {
+            if report.end != RunEnd::TimedOut {
+                report.end = RunEnd::Crashed;
+            }
+            report.duration = r.duration_ms as f64;
             return report;
         }
-        let project = r.project;
-        if !r.session.is_empty() {
-            report
-                .environment
-                .push(object! {"project"=>&project,"paths"=>r.session});
+        report.files(&r.project, r.session, r.completed, r.duration_ms as f64);
+        report
+    }
+    pub fn files(
+        &mut self,
+        project: &str,
+        session: Vec<String>,
+        completed: Vec<FileReport>,
+        ms: f64,
+    ) {
+        self.duration = ms;
+        if !session.is_empty() {
+            self.environment
+                .push(object! {"project"=>project,"paths"=>session});
         }
-        for f in r.completed {
-            let file = TestFileRef::new(&project, &f.path);
-            report.completed(&file, f.duration_ms as f64);
+        for f in completed {
+            let file = TestFileRef::new(project, &f.path);
+            self.completed(&file, f.duration_ms as f64);
             if let Some(o) = f.observed {
-                report.observed.push(object!{"testFile"=>file.json(),"paths"=>o.paths,"direct"=>o.direct,"directories"=>Vec::<String>::new(),"written"=>o.written});
+                self.observed.push(object! {
+                    "testFile"=>file.json(),"paths"=>o.paths,"direct"=>o.direct,
+                    "directories"=>Vec::<String>::new(),"written"=>o.written
+                });
             }
             if let Some(e) = f.file_error {
-                report
-                    .errors
+                self.errors
                     .push(object! {"testFile"=>file.json(),"errors"=>e.errors});
             }
             if let Some(reason) = f.skipped {
-                report
-                    .skipped
+                self.skipped
                     .push(object! {"testFile"=>file.json(),"reason"=>reason});
             }
             if f.focused.is_some() {
-                report.focused.push(object! {"testFile"=>file.json()});
+                self.focused.push(object! {"testFile"=>file.json()});
             }
             for result in f.results {
                 let location = result
@@ -117,11 +137,15 @@ impl Report {
                     Outcome::Fail => "fail",
                     Outcome::Skip => "skip",
                 };
-                report.results.push(object!{"check"=>object!{"kind"=>"test","project"=>&project,"testPath"=>&f.path,"fullName"=>result.full_name},
-                    "outcome"=>outcome,"durationMs"=>result.duration_ms,"location"=>location,"errors"=>result.errors});
+                self.results.push(object! {
+                    "check"=>object! {
+                        "kind"=>"test","project"=>project,"testPath"=>&f.path,"fullName"=>result.full_name
+                    },
+                    "outcome"=>outcome,"durationMs"=>result.duration_ms,
+                    "location"=>location,"errors"=>result.errors
+                });
             }
         }
-        report
     }
     pub fn finish(self) -> Value {
         let end = match self.end {
@@ -129,8 +153,12 @@ impl Report {
             RunEnd::TimedOut => "timed-out",
             RunEnd::Crashed => "crashed",
         };
-        object! {"end"=>end,"durationMs"=>self.duration,"failure"=>self.failure,
-        "completedFiles"=>self.completed,"results"=>self.results,"fileErrors"=>self.errors,"fileDurations"=>self.durations,
-        "observed"=>self.observed,"environmentObserved"=>self.environment,"skippedFiles"=>self.skipped,"focused"=>self.focused}
+        object! {
+            "end"=>end,"durationMs"=>self.duration,"failure"=>self.failure,
+            "completedFiles"=>self.completed,"results"=>self.results,
+            "fileErrors"=>self.errors,"fileDurations"=>self.durations,
+            "observed"=>self.observed,"environmentObserved"=>self.environment,
+            "skippedFiles"=>self.skipped,"focused"=>self.focused
+        }
     }
 }

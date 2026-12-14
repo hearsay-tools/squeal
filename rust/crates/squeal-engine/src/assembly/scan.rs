@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 pub(super) struct Scan {
     part: usize,
     call: Call,
+    proof: Option<host::Reply<host::Discovery>>,
     files: VecDeque<TestFileRef>,
     pub parts: HashMap<String, u32>,
     pub environments: Vec<Environment>,
@@ -63,7 +64,9 @@ impl Scan {
         let Host::Js(host) = host else {
             match &mut self.call {
                 Call::Begin => {
-                    let (Host::Pytest(worker) | Host::Process(worker)) = host else {
+                    let (Host::Pytest(worker) | Host::Process(worker) | Host::Container(worker)) =
+                        host
+                    else {
                         unreachable!()
                     };
                     self.call = Call::Native(worker.discover(budget)?);
@@ -172,5 +175,53 @@ impl WorktreeEngine {
     /// only: resets on discard or release, not evidence of a complete inventory.
     pub fn discovered_closures(&self) -> usize {
         self.scan.closures.len()
+    }
+}
+
+impl WorktreeEngine {
+    /// A slow inventory write can outlive a venv, image or consent. Refresh
+    /// just that producer before the final key comparison. Run this ahead of
+    /// the disk fence, so a change during the probe cannot evade that fence.
+    pub(super) fn producer_ready(&mut self) -> io::Result<bool> {
+        let f = self.flight.as_ref().unwrap();
+        if f.bar_all {
+            return Ok(true);
+        }
+        let Some(Host::Pytest(worker) | Host::Container(worker)) = self.hosts.get(f.part) else {
+            return Ok(true);
+        };
+        let Some(proof) = &self.scan.proof else {
+            self.scan.proof = Some(
+                worker
+                    .discover(self.reg.call_timeout)
+                    .map_err(io::Error::other)?,
+            );
+            return Ok(false);
+        };
+        let Some(reply) = proof.try_take() else {
+            return Ok(false);
+        };
+        self.scan.proof = None;
+        let reply = reply.map_err(io::Error::other)?;
+        let project = &reply.environment.runner.project;
+        if self.scan.parts.get(project) != Some(&slot(f.part)?) {
+            return Err(io::Error::other(
+                "producer changed project during completion",
+            ));
+        }
+        // Unlike a local JS session each of these workers owns exactly one project.
+        let index = self
+            .scan
+            .producers
+            .iter()
+            .position(|(name, _)| name == project)
+            .unwrap();
+        self.scan.producers[index].1 = reply.producer;
+        self.scan
+            .closures
+            .retain(|c| &c.test_file.project != project);
+        self.scan.closures.extend(reply.closures);
+        self.scan.environments[index] = reply.environment;
+        Ok(true)
     }
 }

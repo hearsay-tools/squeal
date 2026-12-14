@@ -77,6 +77,7 @@ impl Producer {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Identity {
     local_js: bool,
+    pub(super) native_install: Option<String>,
     version: String,
     platform: String,
     arch: String,
@@ -98,6 +99,7 @@ impl Identity {
         }
         Ok(Self {
             local_js: true,
+            native_install: None,
             version: version.into(),
             platform: platform.into(),
             arch: arch.into(),
@@ -107,6 +109,7 @@ impl Identity {
     pub fn native() -> Self {
         Self {
             local_js: false,
+            native_install: Some("none".into()),
             version: "native".into(),
             platform: if cfg!(target_os = "macos") {
                 "darwin"
@@ -123,6 +126,14 @@ impl Identity {
         }
     }
 
+    /// Capture the admitted Python install, not this root's JS lockfile.
+    pub(crate) fn pytest(hash: &str) -> Self {
+        Self {
+            native_install: Some(hash.into()),
+            ..Self::native()
+        }
+    }
+
     /// Use the inspected machine, or the container key after its exact JS handshake.
     /// A container does not share the worktree's local Node launch.
     pub fn container(version: &str, platform: &str, arch: &str) -> io::Result<Self> {
@@ -134,6 +145,7 @@ impl Identity {
         }
         Ok(Self {
             local_js: false,
+            native_install: (version == "native").then(|| "container".into()),
             version: version.into(),
             platform: platform.into(),
             arch: arch.into(),

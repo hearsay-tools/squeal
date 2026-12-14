@@ -57,15 +57,19 @@ impl WorktreeEngine {
         {
             return Ok(());
         }
-        if [
-            "remote",
-            "fileRemotes",
-            "executedCore",
-            "fileCores",
-            "remoteRuntimeUnmade",
-        ]
-        .iter()
-        .any(|field| v.get(field).is_some())
+        let route = match &f.remote {
+            Some(remote) => v["remote"] == remote.as_str(),
+            None => v.get("remote").is_none(),
+        };
+        if !route
+            || [
+                "fileRemotes",
+                "executedCore",
+                "fileCores",
+                "remoteRuntimeUnmade",
+            ]
+            .iter()
+            .any(|field| v.get(field).is_some())
         {
             return Ok(());
         }

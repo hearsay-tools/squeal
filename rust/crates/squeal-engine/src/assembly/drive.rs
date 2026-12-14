@@ -57,6 +57,10 @@ impl WorktreeEngine {
         event: &mut impl FnMut(Event),
     ) -> io::Result<u64> {
         let now = self.now;
+        // The writer can release a lost run's logs as soon as it acknowledges.
+        if !self.reaped()? {
+            return Ok(now.saturating_add(5));
+        }
         // Loss needs neither a live JS host nor rediscovery. Settle the flight
         // even if the user's next edit prevents recovery indefinitely.
         if self.pending().is_none() && self.flight.as_ref().is_some_and(Flight::without_report) {
@@ -65,9 +69,6 @@ impl WorktreeEngine {
         }
         if now < self.retry_at {
             return Ok(self.retry_at);
-        }
-        if !self.reaped()? {
-            return Ok(now.saturating_add(5));
         }
         let more = self.drain(event)?;
         self.poll_run()?;
@@ -164,7 +165,12 @@ impl WorktreeEngine {
             }
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
-            State::Ready if self.flight.is_some() => self.complete(at)?,
+            State::Ready if self.flight.is_some() => {
+                if !self.producer_ready()? {
+                    return Ok(wake.min(soon));
+                }
+                self.complete(at)?;
+            }
             State::Ready | State::Quiet => {
                 // No existing flight reaches admission. Stamp this turn's launch
                 // even if sending the call failed after registering the run.
@@ -260,17 +266,19 @@ impl WorktreeEngine {
             return Ok(());
         };
         let old = self.inventory.index.as_ref().unwrap();
-        if index.projects.iter().any(|(name, project)| {
-            old.projects.get(name).is_none_or(|p| {
-                p.installed != project.installed || p.environment != project.environment
+        if index.rows().len() != old.rows().len()
+            || index.projects.iter().any(|(name, project)| {
+                old.projects.get(name).is_none_or(|p| {
+                    p.installed != project.installed || p.environment != project.environment
+                })
             })
-        }) || self.inventory.files(&self.ledger).any(|(_, f)| {
-            index
-                .get(&self.ledger, &f)
-                .is_none_or(|k| k.key != self.inventory.key(&self.ledger, &f))
-        }) {
-            self.state = State::Dirty;
-            self.restart = true;
+            || self.inventory.files(&self.ledger).any(|(_, f)| {
+                index
+                    .get(&self.ledger, &f)
+                    .is_none_or(|k| k.key != self.inventory.key(&self.ledger, &f))
+            })
+        {
+            self.invalidate_hosts();
             return Ok(());
         }
         if !self.check_project_nodes() {

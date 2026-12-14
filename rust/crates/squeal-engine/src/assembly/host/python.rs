@@ -13,7 +13,7 @@ pub(super) fn string(v: &Value) -> io::Result<String> {
         .map(str::to_owned)
         .ok_or_else(|| io::Error::other("invalid project string"))
 }
-fn project(v: &Value) -> io::Result<Project> {
+pub(super) fn project(v: &Value) -> io::Result<Project> {
     let list = |key: &str| {
         v[key]
             .as_array()
@@ -91,7 +91,7 @@ fn discover<'a>(
     let files = list_test_files(tree, p)?.files;
     let env = read_environment(tree, p)?;
     let producer = Producer {
-        identity: Identity::native(),
+        identity: Identity::pytest(&env.hash),
         env: activated(tree, p, &env.discovery.env)?,
     };
     let runner = env.runner_environment(vec![]);

@@ -76,6 +76,37 @@ There is no store connection, socket, shared capacity manager or runtime here.
   stepping to its ack before shutdown. Shutdown itself discards uncommitted
   work. Wire owns the direct child, not detached test process groups.
 
+## Native and container hosts (032-279, integration for 032-280)
+
+* `Registration::new` needs an absolute `cli` path. Only JS hosts open it.
+  Supply the worktree's own git executable, HOME, PATH and scratch even
+  when `session_node` is `None`. Resolve a local Node only for local JS.
+  The engine reads `pytest` and the project `container` field directly from
+  settled policy. No synthetic JS host or global environment is needed.
+* `Registration.processes` defaults to empty. Populate it only with trusted
+  `ProcessProject { project, file, argv }` values. One project checks one
+  worktree-relative file with the exact argv, from the root, without adding
+  arguments or an implicit shell. List additional inputs in policy `inputs`.
+  `requires.commands` is prerequisite metadata, never execution permission.
+* A native worker owns its admission snapshot across asynchronous calls.
+  Each run has its own cancellation flag. `step` polls, including while a
+  retired worker closes, and does not start a replacement until it exits.
+  Native host PIDs in details are the owning process, not transient child
+  PIDs. Use `cancel()` and then `shutdown()`, not signals to these IDs.
+* Local pytest uses the admitted venv hash and activated environment. The
+  initial file closure grows via observed imports and session inputs. New
+  reads cannot certify the earlier selection. Unknown or unassigned failure
+  evidence is not a test verdict. Observe `problem` and `last_loss` too.
+* `ContainerRunner` owns live consent, launch and cleanup. All configured
+  targets require Docker on the supplied PATH. Pytest uses Python inside
+  the image, the bundled reporter and private event files. A JS container
+  needs Node inside the image and the checked-in CLI bundle on the host.
+  Its batch sequences the existing runner-host protocol and checks the
+  exact handshake and root stat. Docker success alone proves no results.
+  Re-admit after a slow completion inventory write, then compare fresh keys.
+  A changed image or Python install requires selection under the new key.
+  Explicit shutdown reports cleanup errors. Drop is a fallback.
+
 ## Quiet and owner-loop observations (032-59 for 68)
 
 * Poll `engine.control() -> Control<'_>`, not `status()`. It checks host
@@ -281,8 +312,8 @@ closure reuse. One active tier per registration. No parallel planner lanes,
 shared lookup, persisted waits, normal-priority group special cases, width
 negotiation from Vitest, focused suites, global setup synthesis or delivery.
 Background and promoted placements are distinct. Remote dispatch is refused,
-not provisioned or silently run locally. No native runner, pytest, container or
-lint execution. Vitest and Jest use existing JS host options; supply the Vitest
+not provisioned or silently run locally. Container targets use local capacity,
+not a remote pool. Lint execution remains unsupported. Vitest and Jest use existing JS host options; supply the Vitest
 coverage provider path when needed. The real proof here is node:test, not an
 installed Vitest or Jest fixture. Missing host evidence blocks readiness.
 Config must be a regular file up to 1 MiB if present. Host startup, pin probes,

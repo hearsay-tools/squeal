@@ -1,0 +1,80 @@
+//! Offline pytest fixture shared by native, container and mixed registrations.
+use super::*;
+
+pub(super) fn python(t: &Scratch) {
+    t.write(".gitignore", ".venv/\n__pycache__/\n.pytest_cache/\n");
+    t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_sample.py"]}],"env":{"allowlist":["PATH"]},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    t.write(
+        "test_sample.py",
+        "import shutil\ndef test_sample():\n    assert shutil.which('node') is None\n",
+    );
+    let root = t.0.join("repo");
+    assert!(
+        Command::new("python3")
+            .args(["-m", "venv", "--without-pip", ".venv"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success()
+    );
+    if Command::new("uv")
+        .args([
+            "pip",
+            "install",
+            "--offline",
+            "--no-python-downloads",
+            "--python",
+            ".venv/bin/python",
+            "pytest",
+        ])
+        .current_dir(&root)
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        return;
+    }
+    let install = Command::new("python3").current_dir(&root).args(["-c",r#"
+import pathlib, subprocess, sys
+site = pathlib.Path(subprocess.check_output(['.venv/bin/python','-c',"import sysconfig;print(sysconfig.get_path('purelib'))"], text=True).strip())
+try:
+    import pytest
+except ImportError:
+    (site / 'pytest').mkdir()
+    (site / 'pytest/__init__.py').write_text('__version__="fixture"\ndef hookimpl(**kw): return lambda f:f\n')
+    print(site / 'pytest')
+    sys.exit(42)
+(site / 'pytest').symlink_to(pathlib.Path(pytest.__file__).parent)
+(site / 'system.pth').write_text('\n'.join(p for p in sys.path if p))
+"#]).output().unwrap();
+    if install.status.code() == Some(42) {
+        // Offline bare Python CI still exercises the actual embedded pytest hooks.
+        let package = PathBuf::from(std::str::from_utf8(&install.stdout).unwrap().trim());
+        fs::write(package.join("__main__.py"),r#"
+if __name__ == '__main__':
+    from types import SimpleNamespace as Record
+    import runpy, sys, squeal_pytest as plugin
+    path=sys.argv[-1]
+    item=Record(nodeid=path+'::test_sample',name='test_sample',path=path)
+    plugin.pytest_collection_finish(Record(items=[item]))
+    protocol=plugin.pytest_runtest_protocol(item,None)
+    next(protocol)
+    try:
+        runpy.run_path(path)['test_sample']()
+        error=None
+    except AssertionError as e:
+        error='E   AssertionError: '+str(e)
+    for phase in ['call','teardown']:
+        bad=phase=='call' and error
+        plugin.pytest_runtest_logreport(Record(nodeid=item.nodeid,when=phase,outcome='failed' if bad else 'passed',duration=.005,location=(path,0,''),longrepr=error if bad else None))
+    next(protocol,None)
+    plugin.pytest_sessionfinish(None,int(bool(error)))
+    sys.exit(int(bool(error)))
+"#).unwrap();
+    } else {
+        assert!(
+            install.status.success(),
+            "{}",
+            String::from_utf8_lossy(&install.stderr)
+        );
+    }
+}

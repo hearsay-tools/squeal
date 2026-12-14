@@ -279,5 +279,10 @@ fn separate_tiers_cannot_learn_one_anothers_graphs() {
     e.shutdown().unwrap();
 }
 
+#[path = "assembly/python.rs"]
+mod python;
+use python::python;
+#[path = "assembly/container.rs"]
+mod container;
 #[path = "assembly/native.rs"]
 mod native;

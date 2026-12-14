@@ -37,6 +37,10 @@ impl Inventory {
             entries: BTreeMap::new(),
         };
         for env in &scan.environments {
+            // Native install fingerprints come from their admission, not JS locks.
+            if matches!(env.runner.runner_name.as_str(), "pytest" | "process") {
+                continue;
+            }
             let root = env
                 .root
                 .as_deref()

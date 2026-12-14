@@ -1,5 +1,6 @@
 //! The owner loop only polls. Native workers own their admission snapshots and
 //! all process waits, including retirement before a replacement can start.
+mod container;
 mod events;
 mod python;
 mod report;
@@ -43,13 +44,20 @@ impl ProcessProject {
 pub(super) enum Spec {
     Js(HostRunner, Value),
     Pytest(Value),
+    Container(HostRunner, Value),
     Process(ProcessProject),
 }
 impl Spec {
+    pub fn remote(&self) -> Option<String> {
+        match self {
+            Self::Container(_, v) => Some(format!("container {}", v["container"].as_str()?)),
+            _ => None,
+        }
+    }
     pub fn required_project(&self) -> Option<&str> {
         match self {
             Self::Js(_, v) => v["process"]["project"]["name"].as_str(),
-            Self::Pytest(v) => v["name"].as_str(),
+            Self::Pytest(v) | Self::Container(_, v) => v["name"].as_str(),
             Self::Process(p) => Some(&p.project),
         }
     }
@@ -57,6 +65,7 @@ impl Spec {
 pub(super) enum Host {
     Js(Box<Session>),
     Pytest(Worker),
+    Container(Worker),
     Process(Worker),
 }
 
@@ -93,7 +102,7 @@ impl Discovery {
 }
 
 impl Host {
-    pub fn native(reg: &Registration, spec: Spec, nice: u8) -> io::Result<Self> {
+    pub fn native(reg: &Registration, spec: Spec, policy: &Value, nice: u8) -> io::Result<Self> {
         let e = &reg.env;
         let tree = Arc::new(WorktreeEnv::new(
             e.root().into(),
@@ -104,6 +113,7 @@ impl Host {
             e.vars().clone(),
         )?);
         match spec {
+            Spec::Container(kind, v) => container::start(reg, tree, kind, v, policy.clone(), nice),
             Spec::Pytest(v) => Ok(Self::Pytest(Worker::start(move |rx| {
                 python::serve(&tree, &v, nice, rx)
             })?)),
@@ -116,7 +126,7 @@ impl Host {
     pub fn healthy(&self) -> bool {
         match self {
             Self::Js(h) => h.lost().is_none(),
-            Self::Pytest(w) | Self::Process(w) => !w.finished(),
+            Self::Pytest(w) | Self::Process(w) | Self::Container(w) => !w.finished(),
         }
     }
     pub fn omitted(&self) -> i64 {
@@ -134,7 +144,7 @@ impl Host {
     pub fn close(self, budget: Duration) -> io::Result<()> {
         match self {
             Self::Js(h) => h.close(budget).map_err(io::Error::other),
-            Self::Pytest(w) | Self::Process(w) => w.join(),
+            Self::Pytest(w) | Self::Process(w) | Self::Container(w) => w.join(),
         }
     }
     pub fn run(
@@ -145,7 +155,9 @@ impl Host {
     ) -> Result<Run, ClientError> {
         match self {
             Self::Js(h) => h.run(files, options, budget).map(Run::Js),
-            Self::Pytest(w) | Self::Process(w) => w.run(files, options, budget),
+            Self::Pytest(w) | Self::Process(w) | Self::Container(w) => {
+                w.run(files, options, budget)
+            }
         }
     }
 }

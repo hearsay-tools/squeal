@@ -1,0 +1,195 @@
+//! The reporter writes on the private log mount. A Docker exit alone never
+//! proves a pytest file completed or assigns an error to a particular test.
+use super::*;
+use squeal_hosts::pytest::{
+    Project,
+    run::{Outcome, read_batch},
+};
+use std::{io::Read, time::Instant};
+
+pub(super) fn runtime(dir: &Path) -> io::Result<()> {
+    fs::write(
+        dir.join("squeal_pytest.py"),
+        include_bytes!("../../../../../../../src/runners/pytest/runtime/squeal_pytest.py"),
+    )?;
+    fs::write(
+        dir.join("sitecustomize.py"),
+        include_bytes!("../../../../../../../src/runners/pytest/runtime/sitecustomize.py"),
+    )
+}
+
+pub(super) fn command(tree: &WorktreeEnv, p: &Project) -> io::Result<String> {
+    let Some(python) = &p.python else {
+        return Ok("python".into());
+    };
+    // Absolute commands name a path in the image. Never stat it on the daemon.
+    if Path::new(python).is_absolute() {
+        return Ok(python.clone());
+    }
+    // Resolve parent components without following a venv interpreter symlink.
+    let mut path = p.directory(tree)?;
+    for component in Path::new(python).components() {
+        match component {
+            std::path::Component::ParentDir => {
+                path.pop();
+            }
+            other => path.push(other),
+        }
+    }
+    if !path.starts_with(tree.root()) {
+        return Err(io::Error::other("python outside worktree"));
+    }
+    let path = if path.is_dir() {
+        path.join("bin/python")
+    } else {
+        path
+    };
+    Ok(text(&path)?.into())
+}
+
+// Keep user arguments out of the bootstrap and apply the project overlay only
+// inside the admitted image. Isolate bytecode even across same-second edits.
+const START: &str = r#"
+import json,os,sys
+root=os.getcwd()
+cwd,runtime,logs=sys.argv[1:4]
+with open(logs+'/env') as f: overlay=json.load(f)
+os.chdir(cwd or '.')
+os.environ.update(overlay)
+for k in ('SQUEAL_PYTEST_FILE','SQUEAL_PYTEST_CHECKS'): os.environ.pop(k,None)
+os.environ.update(SQUEAL_PYTEST_ROOT=root,SQUEAL_PYTEST_EVENTS=logs+'/events',
+    PYTHONDONTWRITEBYTECODE="1",PYTHONPYCACHEPREFIX=logs+'/bytecode',PWD=os.getcwd(),
+    PYTHONPATH=os.pathsep.join(filter(None,(os.getenv('PYTHONPATH'),runtime))))
+os.execv(sys.executable,[sys.executable,'-m','pytest','-p','squeal_pytest',
+    '--continue-on-collection-errors',*sys.argv[4:]])
+"#;
+
+pub(super) fn run(
+    tree: &WorktreeEnv,
+    runner: &mut ContainerRunner<'_>,
+    ready: &Ready,
+    dir: &Path,
+    logs: &Path,
+    v: &Value,
+    job: &Job,
+) -> io::Result<Value> {
+    let p = python::project(v)?;
+    let start = Instant::now();
+    let mut batch = Batch::new(
+        command(tree, &p)?,
+        job.logs.join("out"),
+        job.logs.join("err"),
+        job.timeout,
+    );
+    batch.args = vec![
+        "-I".into(),
+        "-S".into(),
+        "-c".into(),
+        START.into(),
+        text(&p.cwd)?.into(),
+        text(&dir.join("pytest"))?.into(),
+        text(logs)?.into(),
+    ];
+    let cwd = p.directory(tree)?;
+    let root = Path::new(&ready.workdir);
+    let config = squeal_hosts::pytest::environment::find_config(tree.root(), &cwd)?;
+    let rootdir = config.as_ref().map_or(cwd.as_path(), |c| c.rootdir());
+    let rootdir = root.join(
+        rootdir
+            .strip_prefix(tree.root())
+            .map_err(io::Error::other)?,
+    );
+    batch.args.push("-c".into());
+    if let Some(config) = config {
+        batch.args.push(text(&config.path)?.into());
+    } else {
+        fs::File::create_new(logs.join("pytest.ini"))?;
+        batch.args.extend([
+            text(&logs.join("pytest.ini"))?.into(),
+            format!("--rootdir={}", rootdir.display()),
+            format!("--confcutdir={}", rootdir.display()),
+        ]);
+    }
+    let token = &squeal_keys::digest::sha256_text(text(tree.root())?)[..8];
+    let slot = format!("{token}_1");
+    let mut overlay = squeal_json::Object::new();
+    for (name, value) in &p.env {
+        overlay.insert(
+            name,
+            value
+                .replace("{slot}", "1")
+                .replace("{slot0}", "0")
+                .replace("{worktreeSlot}", &slot),
+        );
+    }
+    std::io::Write::write_all(
+        &mut fs::File::create_new(logs.join("env"))?,
+        squeal_json::to_string(&overlay.into()).as_bytes(),
+    )?;
+    batch
+        .slots
+        .insert("SQUEAL_WORKTREE_SLOT".into(), slot.clone());
+    if p.tox_parallel_env {
+        batch.slots.insert("TOX_PARALLEL_ENV".into(), slot);
+    }
+    batch.args.extend(p.args);
+    batch.args.extend([
+        format!("--basetemp={}/base", logs.display()),
+        "-o".into(),
+        format!("cache_dir={}/cache", logs.display()),
+    ]);
+    batch.args.extend(["--maxfail=0".into(), "--".into()]);
+    let files = job.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+    batch.args.extend(
+        files
+            .iter()
+            .map(|f| squeal_hosts::pytest::batches::pytest_path(tree.root(), &cwd, f)),
+    );
+    batch.slots.insert("SQUEAL_SLOT".into(), "1".into());
+    let events = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(logs.join("events"))?;
+    let result = match execute(runner, &batch, job)? {
+        Ok(r) => r,
+        Err(value) => return Ok(value),
+    };
+    let mut stream = String::new();
+    events.take((64 << 20) + 1).read_to_string(&mut stream)?;
+    if stream.len() > 64 << 20 {
+        return Err(io::Error::other("container pytest event limit exceeded"));
+    }
+    let parsed = read_batch(
+        root,
+        &rootdir,
+        tree.temp(),
+        &logs.join("base"),
+        &files,
+        &Default::default(),
+        &stream,
+    );
+    let failed = parsed.completed.iter().any(|file| {
+        file.file_error.is_some() || file.results.iter().any(|r| r.outcome == Outcome::Fail)
+    });
+    let code = result.exit.and_then(|e| e.code);
+    if !parsed.session_finished
+        || parsed.unmatched_failure
+        || !parsed.refused.is_empty()
+        || parsed.completed.len() != files.len()
+        || !matches!((code, failed), (Some(0), false) | (Some(1), true))
+    {
+        return Err(io::Error::other(format!(
+            "{}: incomplete or unattributed pytest report (exit {code:?}): {:?}",
+            result.remote, result.failure
+        )));
+    }
+    let mut report = report::Report::default();
+    report.files(
+        &p.name,
+        parsed.session,
+        parsed.completed,
+        start.elapsed().as_secs_f64() * 1000.,
+    );
+    Ok(report.finish())
+}

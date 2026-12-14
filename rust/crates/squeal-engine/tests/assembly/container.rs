@@ -1,0 +1,250 @@
+use super::*;
+use native::{inventory, registration};
+use std::os::unix::fs::PermissionsExt;
+
+// Model the Docker daemon's label listing, mounts and exec. Run the actual
+// payload wrapper and Python behind the supplied node-free Docker PATH.
+const DOCKER: &str = r#"#!/bin/sh
+set -eu
+if command -v node; then exit 90; fi
+cd "$HOME/repo"
+echo "$1" >> "$HOME/calls"
+case $1 in
+version) echo 26;;
+image)
+  image=abc; [ ! -f "$HOME/rebuilt" ] || image=def
+  echo '{"Id":"sha256:'"$image"'","Architecture":"arm64","Os":"linux","Config":{"Env":["PATH=/image/bin"]}}';;
+ps) if [ -f "$HOME/live" ]; then /bin/cat "$HOME/live"; fi;;
+run)
+  for x in "$@"; do case "$x" in
+    --label=org.squeal.worktree=*) wt=${x##*=};;
+    --label=org.squeal.target=*) target=${x##*=};;
+    --label=org.squeal.pid=*) pid=${x##*=};;
+    --label=org.squeal.config=*) stamp=${x##*=};;
+    sha256:*) image=$x;;
+  esac; done
+  printf 'abcd\ttest\trunning\t%s\t%s\t%s\t%s\t%s\n' "$wt" "$target" "$image" "$pid" "$stamp" > "$HOME/live"
+  echo abcd;;
+rm) [ "$4" = abcd ]; /bin/rm -f "$HOME/live";;
+exec)
+  while [ "$1" != abcd ];do shift;done;shift
+  case $1 in
+    stat) /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' .;;
+    sh)
+      if [ "${4##*/}" = exit ]; then
+        echo payload >> "$HOME/calls"
+        if [ -f "$HOME/empty" ];then printf 0 > "$4"; exit 0;fi
+        if [ -f "$HOME/block" ];then : > "$TMPDIR/started"; exec /bin/sleep 60;fi
+        if [ -f "$HOME/js" ];then read -r PATH < "$HOME/js";export PATH;fi
+        shift; exec /bin/sh "$@"
+      fi
+      echo executable;;
+    *) exit 92;;
+  esac;;
+*) exit 95;;
+esac
+"#;
+fn docker(t: &Scratch) -> Registration {
+    let reg = registration(t);
+    let script = t.0.join("bin/docker");
+    fs::write(&script, DOCKER).unwrap();
+    fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
+    reg
+}
+fn allow(t: &Scratch, enabled: bool) {
+    let root = t.0.join("repo");
+    let policy = object! {"allow"=>object!{root.to_str().unwrap()=>object!{"enabled"=>enabled,"targets"=>array!["backend"]}}};
+    fs::write(
+        t.0.join(".config/squeal/containers.json"),
+        squeal_json::to_string(&policy),
+    )
+    .unwrap();
+}
+fn fixture(t: &Scratch) -> Registration {
+    python(t);
+    t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_sample.py"],"python":".venv/bin/python","container":"backend"}],"containers":{"backend":{"image":"demo","keyMode":"image-id"}},"baseline":{"onStart":"lookup-then-run-missing"},"env":{"allowlist":["PATH"]}}"#);
+    docker(t)
+}
+fn refused(e: &mut WorktreeEngine) {
+    until(|| {
+        pump(e, 0);
+        e.control().problem.is_some()
+    });
+    assert!(
+        e.control().problem.unwrap().contains("allow-container"),
+        "{:?}",
+        e.status()
+    );
+    assert!(!e.control().ready);
+}
+#[test]
+fn live_consent_no_node_and_close() {
+    let t = Scratch::new("consent");
+    let reg = fixture(&t);
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    refused(&mut e);
+    assert!(!t.0.join("calls").exists());
+    e.shutdown().unwrap();
+    allow(&t, true);
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    inventory(&mut e, |index| {
+        let d = &index.projects["py"].environment.descriptor;
+        assert_eq!(d.node_version, "native");
+        assert_eq!(d.arch, "arm64");
+        assert_eq!(d.installed_dependencies, "container");
+        assert_eq!(
+            d.env_hash,
+            squeal_keys::digest::sha256_text(r#"[["PATH","/image/bin"]]"#)
+        );
+    });
+    assert!(t.0.join("live").exists());
+    allow(&t, false);
+    refused(&mut e);
+    e.shutdown().unwrap();
+    assert!(!t.0.join("live").exists());
+    assert!(
+        !fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .contains("payload")
+    );
+}
+#[test]
+fn container_rekeys_and_cancels_without_node() {
+    let t = Scratch::new("container");
+    let reg = fixture(&t);
+    allow(&t, true);
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    inventory(&mut e, |_| {});
+    fs::write(t.0.join("rebuilt"), "").unwrap();
+    let stale = result(&mut e, 0);
+    assert_ne!(stale.files[0].decision, Decision::Accepted);
+    assert!(
+        !fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .contains("payload")
+    );
+    let pass = result(&mut e, 0);
+    assert_eq!(pass.files[0].decision, Decision::Accepted, "{pass:?}");
+    assert_ne!(stale.files[0].key, pass.files[0].key);
+    assert_eq!(pass.files[0].states[0].outcome, Outcome::Pass);
+    assert_eq!(pass.files[0].remote.as_deref(), Some("container backend"));
+    t.write(
+        "test_sample.py",
+        "def test_sample():\n    assert False, 'broken'\n",
+    );
+    e.reconcile();
+    let fail = result(&mut e, 1);
+    assert_eq!(fail.files[0].states[0].outcome, Outcome::Fail, "{fail:?}");
+    assert!(fail.files[0].states[0].fingerprint.is_some());
+    fs::write(t.0.join("block"), "").unwrap();
+    t.write("test_sample.py", "def test_sample(): pass\n");
+    e.reconcile();
+    native::cancel(&t, &mut e, 2);
+    assert!(
+        fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .matches("rm\n")
+            .count()
+            >= 2
+    );
+    e.shutdown().unwrap();
+    assert!(!t.0.join("live").exists());
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE inside the fake container only"]
+fn container_node_test_uses_verified_image_host() {
+    let t = Scratch::new("image-node");
+    let reg = docker(&t);
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"],"container":"backend"}],"containers":{"backend":{"image":"demo","keyMode":"image-id"}},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+    allow(&t, true);
+    let js = t.reg();
+    let node = js.env.session_node().unwrap();
+    fs::write(
+        t.0.join("js"),
+        format!("{}\n", node.parent().unwrap().display()),
+    )
+    .unwrap();
+    let version = Command::new(node).arg("-v").output().unwrap();
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    inventory(&mut e, |index| {
+        let d = &index.projects["app"].environment.descriptor;
+        assert_eq!(
+            d.node_version,
+            std::str::from_utf8(&version.stdout).unwrap().trim()
+        );
+    });
+    let pass = result(&mut e, 0);
+    assert_eq!(pass.files[0].decision, Decision::Accepted, "{pass:?}");
+    assert_eq!(pass.files[0].states[0].outcome, Outcome::Pass);
+    assert_eq!(pass.files[0].remote.as_deref(), Some("container backend"));
+    drop(e);
+    assert!(!t.0.join("live").exists());
+}
+
+#[test]
+fn nested_pytest_closes_on_policy_replacement() {
+    let t = Scratch::new("nested");
+    let reg = fixture(&t);
+    allow(&t, true);
+    fs::create_dir(t.0.join("repo/api")).unwrap();
+    t.write(
+        "api/test_nested.py",
+        "import os\ndef test_sample(): assert os.getcwd().endswith('/api')\n",
+    );
+    t.write("squeal.config.json",r#"{"pytest":[{"name":"py","cwd":"api","include":["test_nested.py"],"python":"../.venv/bin/python","container":"backend"}],"containers":{"backend":{"image":"demo","keyMode":"image-id"}},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    let pass = result(&mut e, 0);
+    assert_eq!(pass.files[0].decision, Decision::Accepted, "{pass:?}");
+    assert_eq!(pass.files[0].states[0].outcome, Outcome::Pass);
+    assert!(t.0.join("live").exists());
+    t.write(
+        "squeal.config.json",
+        r#"{"pytest":[{"name":"py","include":["test_sample.py"]}]}"#,
+    );
+    e.reconcile();
+    inventory(&mut e, |_| {});
+    assert!(!t.0.join("live").exists());
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn docker_success_without_report_is_not_a_pass() {
+    let t = Scratch::new("empty");
+    let reg = fixture(&t);
+    allow(&t, true);
+    fs::write(t.0.join("empty"), "").unwrap();
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    inventory(&mut e, |_| {});
+    until(|| {
+        if let Some(batch) = pump(&mut e, 0) {
+            assert_eq!(batch.end, End::Lost);
+            assert!(batch.files[0].states.is_empty());
+            return true;
+        }
+        false
+    });
+    assert!(e.control().problem.unwrap().contains("unattributed"));
+    assert!(!e.status().files[0].current);
+    e.shutdown().unwrap();
+    assert!(!t.0.join("live").exists());
+}
+
+#[test]
+fn rebuild_during_completion_inventory_write_bars_old_pass() {
+    let t = Scratch::new("writer");
+    let reg = fixture(&t);
+    allow(&t, true);
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    inventory(&mut e, |_| {});
+    inventory(&mut e, |_| fs::write(t.0.join("rebuilt"), "").unwrap());
+    let before = result(&mut e, 0);
+    assert_ne!(before.files[0].decision, Decision::Accepted, "{before:?}");
+    assert!(before.files[0].states.is_empty());
+    let after = result(&mut e, 0);
+    assert_ne!(before.files[0].key, after.files[0].key);
+    assert_eq!(after.files[0].decision, Decision::Accepted, "{after:?}");
+    e.shutdown().unwrap();
+    assert!(!t.0.join("live").exists());
+}

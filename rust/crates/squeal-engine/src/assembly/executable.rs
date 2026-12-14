@@ -187,6 +187,9 @@ impl Config {
             .as_array()
             .unwrap()
         {
+            if project.get("container").is_some() {
+                continue;
+            }
             resolve(&self.effective, project, &mut nodes).map_err(|e| {
                 io::Error::other(format!(
                     "cannot verify Node executable of project {:?}: {e}",

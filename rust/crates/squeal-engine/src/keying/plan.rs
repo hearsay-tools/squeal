@@ -142,7 +142,11 @@ impl<'a> Plan<'a> {
                     .map(str::to_owned)
                     .collect();
             }
-            let locks = locks(source.root.as_deref().unwrap_or(""))?;
+            let locks = if producer.identity.native_install.is_some() {
+                vec![]
+            } else {
+                locks(source.root.as_deref().unwrap_or(""))?
+            };
             projects.insert(
                 runner.project.clone(),
                 Project {

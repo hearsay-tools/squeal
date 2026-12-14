@@ -195,12 +195,20 @@ pub(super) fn build(
             files,
             locks,
         } = project_plan;
-        let deps = installed_dependencies(&source, host.root.as_deref().unwrap_or(""))?;
-        let note = deps.note.clone();
-        let patches = deps.patches.clone();
-        let mut keys = deps.dependency_keys(host.packages.as_ref());
+        let (installed, note, patches, mut keys) =
+            if let Some(hash) = &producer.identity.native_install {
+                (hash.clone(), None, "none".into(), None)
+            } else {
+                let deps = installed_dependencies(&source, host.root.as_deref().unwrap_or(""))?;
+                (
+                    deps.fingerprint.clone(),
+                    deps.note.clone(),
+                    deps.patches.clone(),
+                    Some(deps.dependency_keys(host.packages.as_ref())),
+                )
+            };
         let core = producer.identity.core(
-            &keys.environment,
+            keys.as_ref().map_or(&installed, |k| &k.environment),
             producer.variables(&plan.policy.allowlist)?,
         );
         let environment = environment_record(
@@ -235,7 +243,7 @@ pub(super) fn build(
             patch_inodes: BTreeSet::new(),
             patch_unbounded: false,
             environment,
-            installed: keys.installed.clone(),
+            installed,
             note,
             patches,
             imports,
@@ -250,7 +258,10 @@ pub(super) fn build(
             .collect::<io::Result<Vec<_>>>()?;
         for file in files {
             let id = inputs.id(&file.closure.test_file.path)?;
-            let dependencies = keys.of(file.closure.packages.as_ref());
+            let dependencies = keys
+                .as_mut()
+                .map(|k| k.of(file.closure.packages.as_ref()))
+                .unwrap_or_default();
             let entry = inputs.file(&source, file, &project, &shared, dependencies, &mut hashes)?;
             index.add((name.clone(), id), entry)?;
         }

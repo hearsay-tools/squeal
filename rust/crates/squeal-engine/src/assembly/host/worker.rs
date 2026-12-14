@@ -13,6 +13,7 @@ pub(super) enum Request {
 pub(super) struct Job {
     pub files: Vec<TestFileRef>,
     pub logs: PathBuf,
+    pub run_id: String,
     pub timeout: u64,
     pub workers: usize,
     pub cancel: Arc<AtomicBool>,
@@ -97,6 +98,7 @@ impl Worker {
         self.cancel = Arc::default();
         let job = Job {
             files: files.to_vec(),
+            run_id: options["runId"].as_str().unwrap().into(),
             logs: options["logDir"].as_str().unwrap().into(),
             timeout: options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64,
             workers: options["workers"].as_i64().unwrap() as usize,
@@ -137,7 +139,7 @@ impl Drop for Worker {
 impl WorktreeEngine {
     pub(in crate::assembly) fn retire_hosts(&mut self) {
         for host in self.hosts.drain(..) {
-            if let Host::Pytest(mut w) | Host::Process(mut w) = host {
+            if let Host::Pytest(mut w) | Host::Process(mut w) | Host::Container(mut w) = host {
                 w.stop();
                 self.retiring.push(w);
             }

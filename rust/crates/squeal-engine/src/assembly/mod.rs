@@ -278,6 +278,9 @@ impl WorktreeEngine {
         {
             f.stop(&mut self.hosts, false, self.reg.close_timeout)?;
         }
+        for worker in self.retiring {
+            worker.join()?;
+        }
         for host in self.hosts {
             host.close(self.reg.close_timeout)
                 .map_err(io::Error::other)?;

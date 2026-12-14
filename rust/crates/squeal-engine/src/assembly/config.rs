@@ -70,7 +70,8 @@ impl Config {
         ] {
             for project in get(key).as_array().unwrap() {
                 if project.get("container").is_some() {
-                    return Err(io::Error::other("container execution not supported"));
+                    hosts.push(Spec::Container(kind, project.clone()));
+                    continue;
                 }
                 if kind == HostRunner::Pytest {
                     hosts.push(Spec::Pytest(project.clone()));
@@ -128,6 +129,7 @@ impl Config {
             return Host::native(
                 reg,
                 self.hosts[id].clone(),
+                &self.policy,
                 squeal_hosts::process::runner_nice(&self.loaded),
             );
         };

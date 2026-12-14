@@ -30,6 +30,7 @@ pub(super) struct Flight {
     stop_at: Option<u64>,
     timed_out: bool,
     not_started: bool,
+    pub remote: Option<String>,
     pub report: Option<Value>,
     pub learned: Option<Value>,
     pub barred: HashSet<FileId>,
@@ -125,6 +126,7 @@ impl WorktreeEngine {
             return Err(io::Error::other("remote tier requires a remote executor"));
         }
         let index = self.inventory.index.as_ref().unwrap();
+        let remote = self.config.hosts[part].remote();
         let mut files = vec![];
         let mut selected = vec![];
         for &id in &tier.files {
@@ -138,11 +140,13 @@ impl WorktreeEngine {
             {
                 return Err(io::Error::other("stale scheduler selection"));
             }
-            selected.push(
-                index
-                    .selection(&self.ledger, &file)
-                    .ok_or_else(|| io::Error::other("expired selection"))?,
-            );
+            let selection = index
+                .selection(&self.ledger, &file)
+                .ok_or_else(|| io::Error::other("expired selection"))?;
+            selected.push(match &remote {
+                Some(name) => selection.on_remote(name),
+                None => selection,
+            });
             files.push(file);
         }
         // A grant can arrive after selection's last disk observation.
@@ -182,6 +186,7 @@ impl WorktreeEngine {
             stop_at: None,
             timed_out: false,
             not_started: call.is_err(),
+            remote,
             report: None,
             learned: None,
             barred: HashSet::new(),
@@ -236,7 +241,14 @@ impl WorktreeEngine {
                 if f.bar_all || f.barred.contains(&id) {
                     return None;
                 }
-                inv.index.as_ref()?.current(&self.ledger, file)
+                let mut current = inv.index.as_ref()?.current(&self.ledger, file)?;
+                if let Some(name) = self.config.hosts[inv.part(id)].remote() {
+                    current = crate::outcomes::Current::verified_remote(
+                        inv.key(&self.ledger, file),
+                        name,
+                    );
+                }
+                Some(current)
             },
         )?;
         self.submit()
