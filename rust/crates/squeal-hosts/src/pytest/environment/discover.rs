@@ -1,0 +1,153 @@
+use super::super::{batches::relative, runtime::Scratch};
+use super::{Project, optional, resolve};
+use crate::process::{
+    group::{GroupProcessOptions, start_group},
+    pool::{ProcessPoolOptions, run_process_pool},
+};
+use squeal_worktree::WorktreeEnv;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Source {
+    Declared,
+    Venv,
+    Pdm,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub struct Discovery {
+    pub source: Source,
+    pub env: PathBuf,
+    pub python: PathBuf,
+}
+
+/// No implicit PATH, VIRTUAL_ENV or parent interpreter. uv sync creates .venv.
+pub fn discover(tree: &WorktreeEnv, p: &Project) -> io::Result<Discovery> {
+    let cwd = p.directory(tree)?;
+    let root = tree.root();
+    let target = resolve(&cwd, p.python.as_deref().unwrap_or(".venv"));
+    let executable = |source, python: PathBuf| {
+        let env = python
+            .ancestors()
+            .nth(2)
+            .ok_or_else(|| io::Error::other("expected <env>/bin/python"))?
+            .to_owned();
+        Ok(Discovery {
+            source,
+            env,
+            python,
+        })
+    };
+    if p.python.is_some() {
+        if target.is_dir() {
+            return executable(Source::Declared, target.join("bin/python"));
+        }
+        if target.try_exists()? {
+            return executable(Source::Declared, target);
+        }
+    } else if target.join("pyvenv.cfg").try_exists()? {
+        return executable(Source::Venv, target.join("bin/python"));
+    } else if let Some(saved) = optional(&cwd.join(".pdm-python"))? {
+        let path = resolve(root, saved.trim());
+        if Path::new(saved.trim()).is_absolute() && path.starts_with(root) && path.is_file() {
+            return executable(Source::Pdm, path);
+        }
+    }
+    let hint = install_hint(root, &cwd, &target)?;
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        format!(
+            "pytest project {:?}: no Python environment at {}. {hint}",
+            p.name,
+            target.display()
+        ),
+    ))
+}
+
+fn install_hint(root: &Path, cwd: &Path, target: &Path) -> io::Result<String> {
+    let dirs = || cwd.ancestors().take_while(|d| d.starts_with(root));
+    for dir in dirs() {
+        for (file, cmd) in [
+            ("uv.lock", "uv sync"),
+            ("poetry.lock", "poetry install"),
+            ("pdm.lock", "pdm install"),
+        ] {
+            if dir.join(file).try_exists()? {
+                return Ok(format!("Run `{cmd}` in {}", cwd.display()));
+            }
+        }
+    }
+    let target = if target
+        .file_name()
+        .is_some_and(|s| s.as_encoded_bytes().starts_with(b"python"))
+    {
+        target.ancestors().nth(2).unwrap_or(target)
+    } else {
+        target
+    };
+    let venv = relative(cwd, target);
+    let mut cmd = format!("python -m venv {venv}");
+    for dir in dirs() {
+        let mut files = vec![];
+        for entry in fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".txt") && n.contains("requirements"))
+            {
+                files.push(format!("-r {}", relative(cwd, &path)));
+            }
+        }
+        if !files.is_empty() {
+            files.sort();
+            cmd.push_str(&format!(" && {venv}/bin/pip install {}", files.join(" ")));
+            break;
+        }
+    }
+    Ok(format!("Run `{cmd}` in {}", cwd.display()))
+}
+
+pub struct Interpreter {
+    pub real_path: PathBuf,
+    pub version: String,
+    pub implementation: String,
+    pub cache_tag: String,
+}
+
+pub(super) fn query(tree: &WorktreeEnv, python: &Path) -> io::Result<Interpreter> {
+    let scratch = Scratch::new(tree)?;
+    let mut opts =
+        GroupProcessOptions::new(tree, python, scratch.0.join("out"), scratch.0.join("err"));
+    opts.env.clear();
+    opts.args=["-I","-S","-c","import sys,json;print(json.dumps([sys.version,sys.implementation.name,sys.implementation.cache_tag]))"].map(Into::into).into();
+    let result = run_process_pool(
+        &[()],
+        &ProcessPoolOptions {
+            timeout_ms: Some(30_000),
+            ..Default::default()
+        },
+        |_, _| start_group(&opts),
+    );
+    let bad = || io::Error::other(format!("cannot query {}: {result:?}", python.display()));
+    if result.expired
+        || !result
+            .units
+            .first()
+            .is_some_and(|u| u.exit.code == Some(0) && u.exit.error.is_none())
+    {
+        return Err(bad());
+    }
+    let stdout = fs::read_to_string(opts.stdout)?;
+    let value = squeal_json::parse(stdout.trim().lines().next_back().unwrap_or_default())
+        .map_err(|_| bad())?;
+    let part = |i: usize| value[i].as_str().map(str::to_owned).ok_or_else(bad);
+    Ok(Interpreter {
+        real_path: python.canonicalize()?,
+        version: part(0)?,
+        implementation: part(1)?,
+        cache_tag: part(2)?,
+    })
+}

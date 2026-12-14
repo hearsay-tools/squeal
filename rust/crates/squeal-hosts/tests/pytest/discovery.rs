@@ -1,0 +1,143 @@
+use super::{tree, venv, write};
+use squeal_hosts::pytest::{Project, enumerate::list_test_files, environment::*};
+use std::fs;
+
+#[test]
+fn config_precedence_stops_at_root_and_preserves_args() {
+    let (dir, w) = tree();
+    let r = w.root();
+    let cwd = r.join("py");
+    write(dir.path(), "pytest.ini", "[pytest]");
+    write(r, "py/pyproject.toml", "[project]");
+    assert!(find_config(r, &cwd).unwrap().unwrap().fallback);
+    for (name, section) in [
+        ("setup.cfg", "tool:pytest"),
+        ("tox.ini", "pytest"),
+        ("pyproject.toml", "tool.pytest.ini_options"),
+        (".pytest.ini", "pytest"),
+        ("pytest.ini", "pytest"),
+        (".pytest.toml", "pytest"),
+        ("pytest.toml", "pytest"),
+    ] {
+        let values = if name.ends_with("toml") {
+            "addopts = [\n'-k', # ignore\n\"a b\",\n]\npythonpath = 'src lib'"
+        } else {
+            "addopts: -k\n  'a b'\npythonpath=src lib"
+        };
+        write(r, name, &format!("[{section}]\n{values}"));
+        let c = find_config(r, &cwd).unwrap().unwrap();
+        assert_eq!(c.path, r.join(name));
+        assert_eq!(c.args("addopts"), ["-k", "a b"]);
+        assert_eq!(c.args("pythonpath"), ["src", "lib"]);
+    }
+    write(r, "py/.pytest.ini", "");
+    assert_eq!(
+        find_config(r, &cwd).unwrap().unwrap().path,
+        cwd.join(".pytest.ini")
+    );
+}
+
+#[test]
+fn file_discovery_respects_python_patterns_pdm_and_explicit_globs() {
+    let (_dir, w) = tree();
+    let r = w.root();
+    write(
+        r,
+        "py/pytest.ini",
+        "[pytest]\npython_files=case[!0].py\ntestpaths=spec\nnorecursedirs=old*",
+    );
+    for name in [
+        "spec/case1.py",
+        "spec/case0.py",
+        "spec/__pypackages__/case1.py",
+        "spec/older/case1.py",
+        "spec/other.py",
+        "spec/env/pyvenv.cfg",
+        "spec/env/case1.py",
+        "case2.py",
+    ] {
+        write(r, &format!("py/{name}"), "");
+    }
+    std::os::unix::fs::symlink(r, r.join("py/spec/back")).unwrap();
+    let mut p = Project {
+        cwd: "py".into(),
+        ..Project::default()
+    };
+    let found = list_test_files(&w, &p).unwrap();
+    assert_eq!(found.files, ["py/spec/case1.py"]);
+    assert_eq!(found.skipped, ["py/spec/older"]);
+    p.include = vec!["spec/**/other.py".into(), "spec/__pypackages__/*.py".into()];
+    assert_eq!(
+        list_test_files(&w, &p).unwrap().files,
+        ["py/spec/__pypackages__/case1.py", "py/spec/other.py"]
+    );
+}
+
+#[test]
+fn only_explicit_or_local_python_and_portable_environment_keys() {
+    let mut hashes = vec![];
+    for version in ["1", "2"] {
+        let (_dir, w) = tree();
+        let r = w.root();
+        let mut p = Project::default();
+        write(r, "uv.lock", "");
+        assert!(
+            discover(&w, &p)
+                .unwrap_err()
+                .to_string()
+                .contains("uv sync")
+        );
+        venv(r);
+        let site = r.join(".venv/lib/python3.13/site-packages");
+        write(
+            &site,
+            "pytest-9.0.dist-info/entry_points.txt",
+            "[pytest11]\nfoo = test.foo:plugin",
+        );
+        write(&site, "a.pth", &format!("{}\nimport finder\n", r.display()));
+        write(
+            &site,
+            "finder.py",
+            "MAPPING: dict[str, str] = {'x': '/a'}\nF.map_module('y', '/b')",
+        );
+        let url = format!("app-{version}.dist-info/direct_url.json");
+        write(
+            &site,
+            &url,
+            &format!(
+                r#"{{"url":"file://{}","dir_info":{{"editable":true}}}}"#,
+                r.display()
+            ),
+        );
+        let env = read_environment(&w, &p).unwrap();
+        assert_eq!(env.core_environment(vec![]).node_version, "native");
+        assert_eq!(env.runner_environment(vec![]).runner_version, "9.0");
+        assert_eq!(env.plugins[0].module, "test.foo");
+        assert_eq!(env.roots.mapped.len(), 2);
+        assert_eq!(env.roots.pth_paths, [r]);
+        hashes.push(env.hash.clone());
+        write(r, "uv.lock", "changed");
+        write(&site, "__pycache__/x", "");
+        assert!(env.is_current().unwrap());
+        write(&site, "a.pth", "other");
+        assert!(!env.is_current().unwrap());
+        assert_ne!(env.hash, read_environment(&w, &p).unwrap().hash);
+        write(
+            &site,
+            &url,
+            r#"{"url":"file:///outside","dir_info":{"editable":true}}"#,
+        );
+        assert!(read_environment(&w, &p).is_err());
+        p.python = Some("missing".into());
+        assert!(discover(&w, &p).is_err());
+        fs::rename(r.join(".venv"), r.join("env")).unwrap();
+        write(r, ".pdm-python", r.join("env/bin/python").to_str().unwrap());
+        assert_eq!(
+            discover(&w, &Project::default()).unwrap().source,
+            Source::Pdm
+        );
+        p.python = Some("env".into());
+        assert_eq!(discover(&w, &p).unwrap().source, Source::Declared);
+    }
+    assert_eq!(hashes[0], hashes[1]);
+}
