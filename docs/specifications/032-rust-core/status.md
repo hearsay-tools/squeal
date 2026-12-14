@@ -116,6 +116,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-14, [Wave 7 re-review](reviews/wave-7-r2.md): FAIL on those two fixture boundaries only. CI 49180752053, Private 49180752146 and Rust parity 49180752102 passed, including 78 native cases per pairing. Joined 264/265: 62/62 at four threads per pairing, including both dispatch cases. Default and allocator Clippy clean. Updated the native socket tuple table for N1. No wire change.
 - R2-S2, unproven: Fast Admit compares its prior after binding under a separate fail-fast exclusion. Before cutover, align that comparison with first Slow Poll in both orders under unchanged authority. The EnginePreflight barrier in 263 does not cover it. No lost hold observed there. Do not retry a real mutation conflict or dispatch.
 
+- 2026-12-14, `cand/032w7-r3` at `1512ba98f2`: Rust 49184826368 passed ARM. x64 and macOS each hit one more immediate lifetime transition outside 264, in the boundary verdict and Before history fixtures. Repair 2 for the same daemon library fixture mechanism, 032-266. One owner audits all immediate reacquisitions including those hidden by helpers. Use 264’s existing exact-child proof before setup, not per-site lock workarounds. The first repair covered transfer, private pairs and Fast, not the whole library. Keep genuine contention tests, parallel discovery, runtime behavior and CI unchanged.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).

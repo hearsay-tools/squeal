@@ -202,6 +202,7 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-263 Live hook pin admission | review | D event entry and lifecycle exclusion, 49174388493 | Competing preflight and Slow Poll acquire requester once without losing the handoff or retrying real Busy |
 | 032-264 Isolate immediate private handoffs | review | D lib transfer and private pair fixtures, Rust 49180752114 | Prove cause of WouldBlock, preserve all immediate transitions and assertions in parallel Cargo tests |
 | 032-265 Separate fixture preparation from Fast time | review | D private clean history fixture, Rust 49180752114 ARM | Prove ReadTree, original budget after reacquisition and expiry without charging unrelated setup |
+| 032-266 Complete private handoff isolation | planned | D lib test fixtures across service and socket, Rust 49184826368 | All immediate lifetime reacquisitions accounted for, exact nonempty tests and real contention preserved under parallel execution |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 

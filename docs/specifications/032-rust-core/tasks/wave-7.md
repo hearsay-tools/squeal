@@ -3502,3 +3502,24 @@ check the actual runner results. Verify all four exact-head workflows,
 no reduced coverage, public changes or new parity waivers. Report verdict,
 checks, remaining gaps and smallest reproducer for any blocker. No retries,
 pushes or product edits.
+
+## 032-266 Complete private handoff isolation
+
+Use /worker. Repair 2, same D lib fixture mechanism as 264. Rust
+49184826368 on `1512ba98f2`: x64 `tests/service/boundary/history_news.rs:51`
+verdict and macOS `tests/service/before/history.rs:141` Private open hit
+WouldBlock. See 264's controls, `src/test_isolation.rs`. No inference about
+the hosted schedule. One owner: D lib tests only, including path-included
+service and socket fixtures. No production, CI, unrelated target or
+clock changes. Audit **all** remaining immediate lifetime handoffs, including
+hidden calls, across the library: open, close, suspend/verdict, private
+dispatch, scratch initialization, writer/service drops and ServerGuard.
+Distinguish a real holder and an intentional contention test. Apply 264's
+bounded exact-child helper before setup to the affected family, not a
+blanket wrapper. Preserve env, original budgets, child modes, all real
+locks and assertions, ignored status and CI discovery. No retries, sleeps,
+serializing the suite or new isolation implementation. Report scope and
+exceptions before edits. Flag a production gap immediately. Prove a retained
+descriptor at a new cut, compare test list, run targeted affected and
+neighbor filters at four threads and serial, both Node orders, fmt and
+Clippy. Record the coverage rationale in a short test comment. No benchmark.
