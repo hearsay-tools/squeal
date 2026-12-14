@@ -20,7 +20,7 @@ pub(super) fn register(
     let at = now()?;
     let request = FirstRequest {
         key: &ctx.key,
-        harness: step.harness(),
+        harness: step.entry().harness,
         process: step.prepare().process.as_ref(),
         command: &step.prepare().command,
         at,
@@ -32,7 +32,7 @@ pub(super) fn register(
                 .map_err(|_| io::ErrorKind::NotConnected.into())
         })
         .map_err(unavailable)?;
-    let clock = step.clock();
+    let clock = step.entry().clock;
     let head = probe_by(clock, &request, &plan)?
         .map(|by| stop_facts::clean_head(ctx.scratch, ctx.env, by));
     ctx.recheck()?;

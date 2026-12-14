@@ -11,10 +11,7 @@ use drive::{Clock, SlowStep, SlowWait};
 use output::Candidate;
 pub(in crate::service) use output::{Outcome, Output};
 use squeal_hooks::{Event, Reply as Answer};
-use std::{
-    io,
-    ops::ControlFlow::{Break, Continue},
-};
+use std::ops::ControlFlow::{Break, Continue};
 
 pub(in crate::service) enum Progress {
     Slow(Box<SlowWait>),
@@ -274,11 +271,7 @@ impl Service {
                 scratch: &self.scratch,
                 settings,
             };
-            let head = match git.clean_head(by.min(end)) {
-                Ok(head) => head,
-                Err(e) if e.kind() == io::ErrorKind::TimedOut => None,
-                Err(e) => return Err(unavailable(e)),
-            };
+            let head = git.probe_head(by.min(end)).map_err(unavailable)?;
             input = Input::Continue(Box::new(tree.complete(head)?));
         }
     }

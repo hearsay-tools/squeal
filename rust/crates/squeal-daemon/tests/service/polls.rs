@@ -25,14 +25,17 @@ fn poll_preserves_handed_process_clock_and_negative_head_across_rotation() {
     let mut by = None;
     let next = case
         .step(Action::Poll(first.clone()), |ctx, mut step| {
-            assert!(step.handed() && step.prepare() == &*p);
+            assert!(step.entry().handed && step.prepare() == &*p);
             assert_eq!(step.clean_head(), Some(None));
             assert_eq!(
                 step.cache_head(Some("other".into())),
                 Err(Refusal::Conflict)
             );
             assert!(matches!(step.state_mut(), Some(State::Idle(_))));
-            assert_eq!(ctx.deadline, step.clock().by(p.started_ms as u64 + 5000));
+            assert_eq!(
+                ctx.deadline,
+                step.entry().clock.by(p.started_ms as u64 + 5000)
+            );
             by = Some(ctx.deadline);
             // Waiting has no delivery reservation.
             reserve(ctx)?.abandon();
@@ -145,7 +148,7 @@ fn expired_claude_wait_can_touch_but_cannot_claim_a_wake() {
     };
     p.started_ms = hooks::now().unwrap() - 5_001;
     case.step(Action::Prepare(p), |ctx, mut step| {
-        let clock = step.clock();
+        let clock = step.entry().clock;
         let mut idle = stop::IdleWait::new(clock.started(), 5000, Some(0));
         assert_eq!(
             idle.poll(
@@ -182,16 +185,16 @@ fn fast_parks_alongside_slow_record_and_no_request_set_is_truncated() {
     let fast = case
         .step(Action::Prepare(p.clone()), |ctx, mut step| {
             let stop::Entry::Fast(fast) = stop::enter(
-                step.harness(),
+                step.entry().harness,
                 &step.prepare().event,
                 true,
                 0,
-                step.clock().started(),
+                step.entry().clock.started(),
                 1500.,
             ) else {
                 panic!("expected Fast")
             };
-            assert_eq!(ctx.deadline, step.clock().by(fast.deadline()));
+            assert_eq!(ctx.deadline, step.entry().clock.by(fast.deadline()));
             by = Some(ctx.deadline);
             step.cache_head(Some("a".repeat(40)))?;
             step.pending(
@@ -212,8 +215,14 @@ fn fast_parks_alongside_slow_record_and_no_request_set_is_truncated() {
                 tests: &["slow"],
                 ..Default::default()
             };
-            let slow = stop::Slow::begin(step.harness(), step.clock().started(), 0, 1e6, &required)
-                .unwrap();
+            let slow = stop::Slow::begin(
+                step.entry().harness,
+                step.entry().clock.started(),
+                0,
+                1e6,
+                &required,
+            )
+            .unwrap();
             assert_eq!(
                 immediate(ctx, Write::RecordWait, |_| Ok(true))?,
                 Applied::Done
@@ -240,7 +249,7 @@ fn fast_parks_alongside_slow_record_and_no_request_set_is_truncated() {
     })
     .unwrap();
     let oversized = case.step(Action::Poll(s.clone()), |ctx, mut step| {
-        let now = step.clock().now();
+        let now = step.entry().clock.now();
         let Some(State::Slow(slow)) = step.state_mut() else {
             panic!("expected Slow")
         };

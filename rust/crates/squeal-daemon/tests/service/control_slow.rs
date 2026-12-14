@@ -31,8 +31,8 @@ fn park(ctx: &Live<'_>, step: Step<'_>) -> Result<Reply> {
     };
     let turn = ctx.pins.as_ref().unwrap().1.turn();
     let slow = stop::Slow::begin(
-        step.harness(),
-        step.clock().started(),
+        step.entry().harness,
+        step.entry().clock.started(),
         turn,
         12_000.,
         &required,
@@ -122,7 +122,7 @@ fn poll_during_fast_end_rotates_without_projection_then_one_takeover() {
     let mut by = None;
     let parked = pending(case.step(case.hook.action.clone(), |ctx, mut step| {
         step.cache_head(Some("prior".into()))?;
-        let clock = step.clock();
+        let clock = step.entry().clock;
         by = Some(clock.by(clock.started() + 3_600_000));
         park(ctx, step)
     }));

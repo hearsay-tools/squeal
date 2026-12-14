@@ -2,9 +2,7 @@
 //! No launch, continuation, delivery or fallback to another owner here.
 use super::{Call, Result, now, refusal, unavailable};
 use crate::{
-    consumers,
-    context::External,
-    hook_registration, hook_view,
+    consumers, context, hook_registration, hook_view,
     socket::{
         Refusal,
         native::{Operation, Reply},
@@ -14,6 +12,7 @@ use crate::{
 use squeal_hooks::{Action, Event, Harness, Hook, Prepare};
 use squeal_keys::volatile::VtPattern;
 use squeal_store::StoreKind;
+use std::time::Instant;
 
 impl Call<'_> {
     /// `eligible` is the owner's checked launch decision for Preflight only.
@@ -111,30 +110,47 @@ impl Call<'_> {
         })
     }
 
-    // Same policy gate as drive::slow::begin, without a refresh, a handoff
-    // check or a hold-budget check. External reads HEAD directly, not via Git.
-    fn require_wait(&self, harness: Harness, prepare: &Prepare, turn: u64) -> Result<()> {
-        let ext = External::acquire(
+    pub(super) fn slow_external(&self, p: &Prepare, end: Instant) -> Result<context::External> {
+        context::External::acquire(
             self.scratch,
             self.env,
             now()?,
-            prepare.process.as_ref(),
+            p.process.as_ref(),
             self.presence()?,
             VtPattern::Node24_21,
-            self.deadline,
+            end,
         )
-        .map_err(unavailable)?;
+        .map_err(unavailable)
+    }
+
+    pub(super) fn stop_policy(&self, ext: &context::External) -> Result<stop_facts::Policy> {
         let sides = hook_registration::sides(ext.policy())?;
-        let policy =
-            stop_facts::Policy::read(self.env, &ext, &sides).map_err(|_| Refusal::Failed)?;
+        stop_facts::Policy::read(self.env, ext, &sides).map_err(|_| Refusal::Failed)
+    }
+
+    pub(super) fn slow_policy(
+        &self,
+        ext: &context::External,
+        harness: Harness,
+        started: u64,
+        turn: u64,
+    ) -> Result<Option<squeal_hooks::stop::Slow>> {
+        let policy = self.stop_policy(ext)?;
         hook_view::check_policy(self.env.root(), ext.policy()).map_err(unavailable)?;
+        policy
+            .begin_slow(harness, started, turn)
+            .map_err(|_| Refusal::Failed)
+    }
+
+    // Same policy gate as drive::slow::begin, without a refresh, a handoff
+    // check or a hold-budget check. External reads HEAD directly, not via Git.
+    fn require_wait(&self, harness: Harness, prepare: &Prepare, turn: u64) -> Result<()> {
+        let ext = self.slow_external(prepare, self.deadline)?;
         let started = prepare
             .started_ms
             .try_into()
             .map_err(|_| Refusal::Invalid)?;
-        policy
-            .begin_slow(harness, started, turn)
-            .map_err(|_| Refusal::Failed)?
+        self.slow_policy(&ext, harness, started, turn)?
             .ok_or(Refusal::Unavailable)?;
         Ok(())
     }

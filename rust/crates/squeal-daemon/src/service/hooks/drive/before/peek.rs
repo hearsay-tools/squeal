@@ -18,7 +18,7 @@ pub(super) fn edit(
         _ => return Err(Refusal::Unavailable),
     }
     let policy = load_policy(root);
-    let h = step.harness();
+    let h = step.entry().harness;
     let p = step.prepare();
     let plan = before::plan(
         h,
@@ -37,43 +37,29 @@ pub(super) fn edit(
         return resume_turn(ctx, lease, allow);
     }
     // Choose once at admission. A failed live read never falls back to history.
-    let owner = ctx.history.is_none().then(|| bind(ctx)).transpose()?;
+    let owner = ctx
+        .history
+        .is_none()
+        .then(|| ctx.bind_owner(unavailable))
+        .transpose()?;
     let mode = match &owner {
         Some(owner) => hook_read::Mode::Fresh(owner),
         None => hook_read::Mode::History(ctx.env),
     };
-    let (c, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-    let request = hook_read::Request {
-        pin: c,
-        turn: pin.turn(),
-        harness: h,
-        endpoint: owner.is_some(),
-        process: p.process.as_ref(),
-        command: &p.command,
-        at: now()?,
-        end: ctx.deadline,
-    };
+    let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let news = hook_read::News {
         event: context::Event::Peek,
         edited: false,
         at_revision: None,
-        handed: step.handed().then_some(c.generation()),
+        handed: step.entry().handed.then_some(c.generation()),
     };
-    let (delta, guard) = request
-        .observe_with(
-            ctx.scratch,
-            mode,
-            || ctx.presence().map(|p| (p, ())),
-            hook_read::Plan::News(news),
-            |read, ()| {
-                if read.guard.external().policy() != &policy {
-                    return Err(io::Error::other("edit policy changed"));
-                }
-                read.recheck()?;
-                Ok((read.delta.ok_or(io::ErrorKind::InvalidData)?, read.guard))
-            },
-        )
-        .map_err(unavailable)??;
+    let (delta, guard) = ctx.project(h, p, mode, hook_read::Plan::News(news), |read, _| {
+        if read.guard.external().policy() != &policy {
+            return Err(io::Error::other("edit policy changed"));
+        }
+        read.recheck()?;
+        Ok((read.delta.ok_or(io::ErrorKind::InvalidData)?, read.guard))
+    })?;
     if !delta.missing.is_empty() || delta.forget_rest {
         return Err(Refusal::Unavailable);
     }

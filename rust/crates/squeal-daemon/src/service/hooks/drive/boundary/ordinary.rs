@@ -10,7 +10,7 @@ use squeal_hooks::{Lifecycle, Origin};
 
 pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     let p = step.prepare();
-    let harness = step.harness();
+    let harness = step.entry().harness;
     let (event, edited) = match &p.event {
         Event::Prompt { interactive: false } if ctx.pins.is_none() => {
             return plain(ctx, Answer::Silent);
@@ -59,7 +59,7 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         return step.collect(ctx, None);
     };
     let c = c.clone();
-    let handed = step.handed().then(|| c.generation().clone());
+    let handed = step.entry().handed.then(|| c.generation().clone());
     // This is a branch probe, not the view to be offered. Reset must be
     // able to supersede an outstanding report. Recheck debt in its writer.
     let debt = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
@@ -104,7 +104,7 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
         ctx.owner,
         &mut ctx.fence,
         op,
-        step.harness(),
+        step.entry().harness,
         step.prepare().process.as_ref(),
         now()?,
         inputs,
@@ -120,46 +120,33 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
 
 fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool) -> Result<Reply> {
     let lease = reserve(ctx)?;
-    let (c, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
+    let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     // Choose from the admission, never from the outcome of an engine read.
-    let owner = ctx.history.is_none().then(|| owner(ctx)).transpose()?;
+    let owner = ctx
+        .history
+        .is_none()
+        .then(|| ctx.bind_owner(unavailable))
+        .transpose()?;
     let mode = match &owner {
         Some(owner) => hook_read::Mode::Fresh(owner),
         None => hook_read::Mode::History(ctx.env),
-    };
-    let request = hook_read::Request {
-        pin: c,
-        turn: pin.turn(),
-        harness: step.harness(),
-        process: step.prepare().process.as_ref(),
-        command: &step.prepare().command,
-        endpoint: owner.is_some(),
-        at: now()?,
-        end: ctx.deadline,
     };
     let plan = hook_read::Plan::News(hook_read::News {
         event,
         edited,
         at_revision: None,
-        handed: step.handed().then_some(c.generation()),
+        handed: step.entry().handed.then_some(c.generation()),
     });
-    let (delta, guard, started) = request
-        .observe_with(
-            ctx.scratch,
-            mode,
-            || {
-                ctx.presence().map(|p| {
-                    let started = p.started;
-                    (p, started)
-                })
-            },
-            plan,
-            |view, started| {
-                view.recheck()?;
-                Ok((view.delta.expect("news plan"), view.guard, started))
-            },
-        )
-        .map_err(unavailable)??;
+    let (delta, guard, started) = ctx.project(
+        step.entry().harness,
+        step.prepare(),
+        mode,
+        plan,
+        |view, started| {
+            view.recheck()?;
+            Ok((view.delta.expect("news plan"), view.guard, started))
+        },
+    )?;
     // A heartbeat may advance, but the same scanned engine must remain
     // live. Live has no rest marker. Missing sides carry no patch and
     // can only accompany independent spoken news.

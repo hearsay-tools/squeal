@@ -153,7 +153,7 @@ impl Case {
     fn issue(&self) -> WaitId {
         let reply = self
             .step(self.hook.action.clone(), |ctx, mut step| {
-                let clock = step.clock();
+                let clock = step.entry().clock;
                 assert!(clock.now() >= clock.started() + 250);
                 let Event::Wait { timeout_ms } = step.prepare().event else {
                     unreachable!()

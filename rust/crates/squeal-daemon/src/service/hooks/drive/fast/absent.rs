@@ -76,7 +76,7 @@ pub(in crate::service::hooks::drive) fn control(
         waits[index].parked.take().ok_or(Refusal::Conflict)?
     };
     let _checkout = Checkout { table, id };
-    let step = Step::resume_first(ctx, *parked)?;
+    let step = Step::resume(ctx, *parked)?;
     drive_step(
         ctx,
         step,
@@ -98,9 +98,9 @@ pub(super) fn park(
     let next = Wait {
         id: id.clone(),
         key: ctx.key.clone(),
-        harness: step.harness(),
+        harness: step.entry().harness,
         epoch: ctx.engine_fence()?.absence_epoch(),
-        deadline: step.clock().by(state.machine.deadline()),
+        deadline: step.entry().clock.by(state.machine.deadline()),
         parked: Some(Box::new(step.park_first(state))),
     };
     ctx.recheck()?;

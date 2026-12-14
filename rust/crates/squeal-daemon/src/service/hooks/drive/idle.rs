@@ -28,48 +28,6 @@ pub(super) fn run<'a>(ctx: &mut Live<'a>, step: Step<'a>) -> Result<Reply> {
     }
 }
 
-fn observe<T>(
-    ctx: &Live<'_>,
-    prepare: &Prepare,
-    mode: Mode<'_>,
-    plan: Plan<'_>,
-    decide: impl FnOnce(hook_read::Step<'_>) -> io::Result<T>,
-) -> Result<T> {
-    let (consumer, receipt) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-
-    let request = hook_read::Request {
-        pin: consumer,
-        turn: receipt.turn(),
-        harness: receipt.identity().harness,
-        endpoint: ctx.history.is_none(),
-        process: prepare.process.as_ref(),
-        command: &prepare.command,
-        at: now()?,
-        end: ctx.deadline,
-    };
-    let value = request
-        .observe_with(
-            ctx.scratch,
-            mode,
-            || ctx.presence().map(|p| (p, ())),
-            plan,
-            |s, ()| decide(s),
-        )
-        .map_err(unavailable)??;
-    ctx.presence()?;
-    Ok(value)
-}
-
-fn owner<'a>(ctx: &Live<'a>) -> Result<Owner<'a>> {
-    Owner::bind(
-        ctx.scratch,
-        ctx.engine()?,
-        ctx.settings,
-        ctx.engine()?.incarnation(),
-    )
-    .map_err(unavailable)
-}
-
 // A full reconcile can wait for an active JS call to finish. Choose before
 // reading, not as a fallback for a torn or failed fresh attempt.
 fn busy(owner: &Owner<'_>, by: Instant) -> Result<bool> {
@@ -83,7 +41,7 @@ fn busy(owner: &Owner<'_>, by: Instant) -> Result<bool> {
 }
 
 fn end_turn(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
-    let harness = step.harness();
+    let harness = step.entry().harness;
     let reply = Reply::Answer {
         generation: ctx.pins.as_ref().map(|(c, _)| c.generation().clone()),
         report: None,
@@ -104,7 +62,7 @@ fn end_turn(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         &step.prepare().event,
         true,
         pin.turn(),
-        step.clock().started(),
+        step.entry().clock.started(),
         0.,
     ) else {
         return Err(Refusal::Invalid);
@@ -115,18 +73,25 @@ fn end_turn(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     let mode = if ctx.history.is_some() {
         Mode::History(ctx.env)
     } else {
-        live = owner(ctx)?;
+        live = ctx.bind_owner(unavailable)?;
         if busy(&live, ctx.deadline)? {
             Mode::Pending(&live)
         } else {
             Mode::Fresh(&live)
         }
     };
-    let (idle, guard) = observe(ctx, step.prepare(), mode, Plan::Facts, |read| {
-        read.recheck()?;
-        let facts = read.facts.expect("Facts plan");
-        Ok((facts.end_turn(pending_only, None), read.guard))
-    })?;
+    let (idle, guard) = observe(
+        ctx,
+        pin.identity().harness,
+        step.prepare(),
+        mode,
+        Plan::Facts,
+        |read| {
+            read.recheck()?;
+            let facts = read.facts.expect("Facts plan");
+            Ok((facts.end_turn(pending_only, None), read.guard))
+        },
+    )?;
     step.finish(ctx)?;
     let action = Write::End {
         at_revision: idle.revision,
@@ -171,7 +136,11 @@ fn checkout<'a>(ctx: &mut Live<'a>, mut step: Step<'a>, timeout_ms: u32) -> Resu
     }
     let receipt = pin(ctx)?;
     let who = receipt.identity();
-    let machine = IdleWait::new(step.clock().started(), timeout_ms, Some(receipt.turn()));
+    let machine = IdleWait::new(
+        step.entry().clock.started(),
+        timeout_ms,
+        Some(receipt.turn()),
+    );
     let Reply::Pending { wait, .. } = step.pending(ctx, State::Idle(machine), 1)? else {
         return Err(Refusal::Failed);
     };
@@ -207,21 +176,28 @@ struct Observation {
 }
 
 fn probe(ctx: &Live<'_>, step: &Step<'_>, timeout_ms: u32, mode: Mode<'_>) -> Result<Observation> {
-    let clock = step.clock();
+    let clock = step.entry().clock;
     let turn = pin(ctx)?.turn();
     let mut probe = IdleWait::new(clock.started(), timeout_ms, Some(turn));
-    let observed = observe(ctx, step.prepare(), mode, Plan::Facts, |read| {
-        let facts = read.facts.as_ref().expect("Facts plan");
-        let action = poll(&mut probe, clock, facts);
-        if matches!(action, IdleAction::Pending { trim: Some(_), .. }) {
-            read.recheck()?
-        }
-        Ok(Observation {
-            action,
-            prior: read.facts.unwrap().idle,
-            guard: read.guard,
-        })
-    })?;
+    let observed = observe(
+        ctx,
+        pin(ctx)?.identity().harness,
+        step.prepare(),
+        mode,
+        Plan::Facts,
+        |read| {
+            let facts = read.facts.as_ref().expect("Facts plan");
+            let action = poll(&mut probe, clock, facts);
+            if matches!(action, IdleAction::Pending { trim: Some(_), .. }) {
+                read.recheck()?
+            }
+            Ok(Observation {
+                action,
+                prior: read.facts.unwrap().idle,
+                guard: read.guard,
+            })
+        },
+    )?;
     check_read(step, &observed)?;
     Ok(observed)
 }
@@ -247,7 +223,7 @@ fn trim(
 fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply> {
     check_policy(ctx, &step)?;
     let mut step = checkout(ctx, step, timeout_ms)?;
-    let clock = step.clock();
+    let clock = step.entry().clock;
     let turn = pin(ctx)?.turn();
     let by = clock.started() + u64::from(timeout_ms);
     let scope = has_scope(ctx)?;
@@ -255,7 +231,7 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
         return timeout(ctx, step);
     }
     let retry_ms = if scope {
-        let owner = owner(ctx)?;
+        let owner = ctx.bind_owner(unavailable)?;
         // A pending inspection cannot authorize a wake. It can trim when
         // both the pending lanes and the durable inventory still match.
         // A tentative Wake is terminal in H. Poll a disposable probe on
@@ -291,7 +267,7 @@ fn timeout(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     let reply = Reply::Answer {
         generation: Some(pin(ctx)?.identity().action.clone()),
         report: None,
-        answer: if step.harness() == Harness::ClaudeCode {
+        answer: if step.entry().harness == Harness::ClaudeCode {
             Answer::Silent
         } else {
             Answer::Text(None)

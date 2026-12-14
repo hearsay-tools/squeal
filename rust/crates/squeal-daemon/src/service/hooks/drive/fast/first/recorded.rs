@@ -55,11 +55,11 @@ impl FirstTree {
         if inputs(scratch, settings)? != state.inputs {
             return Err(Refusal::Conflict);
         }
-        state.head = Some(match (Git { scratch, settings }).clean_head(by) {
-            Ok(head) => head,
-            Err(e) if e.kind() == io::ErrorKind::TimedOut => None,
-            Err(e) => return Err(unavailable(e)),
-        });
+        state.head = Some(
+            Git { scratch, settings }
+                .probe_head(by)
+                .map_err(unavailable)?,
+        );
         Ok(state)
     }
 }
@@ -142,7 +142,7 @@ impl Live<'_> {
             return Err(Refusal::Conflict);
         }
         let clock = match &resume {
-            None => Step::take(self, hook)?.clock(),
+            None => Step::take(self, hook)?.entry().clock,
             Some(r) => {
                 self.deadline = self.deadline.min(r.deadline);
                 r.clock

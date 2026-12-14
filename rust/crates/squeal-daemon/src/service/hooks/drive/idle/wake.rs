@@ -2,8 +2,8 @@ use super::*;
 
 pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -> Result<Reply> {
     let lease = step.claim(ctx)?;
-    let clock = step.clock();
-    let step_handed = step.handed();
+    let clock = step.entry().clock;
+    let step_handed = step.entry().handed;
     let prepare = step.prepare().clone();
     let Some(State::Idle(machine)) = step.state_mut() else {
         return Err(Refusal::Invalid);
@@ -16,7 +16,7 @@ pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -
     let (outcome, prepared) = read(ctx, &prepare, step_handed, clock, machine, mode)?;
     check_read(&step, &outcome)?;
     match outcome.action {
-        IdleAction::Wake(_) => wake(ctx, lease, step.harness(), prepared),
+        IdleAction::Wake(_) => wake(ctx, lease, step.entry().harness, prepared),
         IdleAction::Pending { wait, .. } => {
             // Wake disappeared under reservation. Recheck trim with pending
             // lanes on the next step, not with the delivery's history view.
@@ -49,20 +49,27 @@ pub(super) fn read(
             None
         },
     };
-    observe(ctx, prepare, mode, Plan::Both(news), |read| {
-        read.recheck()?;
-        let facts = read.facts.expect("Both plan");
-        let delta = read.delta.expect("Both plan");
-        if !delta.missing.is_empty() || delta.forget_rest {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let observation = Observation {
-            action: poll(machine, clock, &facts),
-            prior: facts.idle,
-            guard: read.guard,
-        };
-        Ok((observation, delta.prepared))
-    })
+    observe(
+        ctx,
+        pin(ctx)?.identity().harness,
+        prepare,
+        mode,
+        Plan::Both(news),
+        |read| {
+            read.recheck()?;
+            let facts = read.facts.expect("Both plan");
+            let delta = read.delta.expect("Both plan");
+            if !delta.missing.is_empty() || delta.forget_rest {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            let observation = Observation {
+                action: poll(machine, clock, &facts),
+                prior: facts.idle,
+                guard: read.guard,
+            };
+            Ok((observation, delta.prepared))
+        },
+    )
 }
 
 pub(super) fn wake(

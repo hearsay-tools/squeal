@@ -48,8 +48,8 @@ pub(super) fn begin(
     owner: &Owner<'_>,
     original: Option<TurnStamp>,
 ) -> Result<Option<Slow>> {
-    let clock = step.clock();
-    let harness = step.harness();
+    let clock = step.entry().clock;
+    let harness = step.entry().harness;
     let turn = pin(ctx)?.turn();
     // Only the required policy matters here. Do not wait for an engine refresh
     // (or a result) while fast Stop is waiting for our record.
@@ -61,12 +61,7 @@ pub(super) fn begin(
             ctx.deadline,
         )
         .map_err(unavailable)?;
-    let sides = crate::hook_registration::sides(ext.policy())?;
-    let policy = stop_facts::Policy::read(ctx.env, &ext, &sides).map_err(|_| Refusal::Failed)?;
-    crate::hook_view::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
-    let machine = policy
-        .begin_slow(harness, clock.started(), turn)
-        .map_err(|_| Refusal::Failed)?;
+    let machine = ctx.slow_policy(&ext, harness, clock.started(), turn)?;
     if machine.is_some() {
         // Independent registration evidence, not a result or turn decision.
         // Startup can publish a new inventory while we record this entry.

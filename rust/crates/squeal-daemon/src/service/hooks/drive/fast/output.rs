@@ -10,8 +10,8 @@ impl Driver<'_> {
         report: Option<ReportId>,
     ) -> Result<Reply> {
         let generation = consumer(ctx)?.generation().clone();
-        let answer =
-            stop_text::host_answer(self.step.harness(), speech).map_err(|_| Refusal::TooLarge)?;
+        let answer = stop_text::host_answer(self.step.entry().harness, speech)
+            .map_err(|_| Refusal::TooLarge)?;
         Ok(match self.pi {
             Some(registration) => Reply::PiAnswer {
                 generation,

@@ -11,19 +11,19 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     match &step.prepare().event {
         Event::Ping => plain(
             ctx,
-            if step.harness() == Harness::Pi {
+            if step.entry().harness == Harness::Pi {
                 Answer::Silent
             } else {
                 Answer::Pong
             },
         ),
         Event::Start { .. } | Event::SubagentStart { .. } => {
-            let kept = step.kept();
+            let kept = step.entry().kept;
             step.paired(ctx, kept)
         }
         Event::Register => step.paired(ctx, false),
         Event::Prompt { interactive: true } | Event::PreInvocation { first: true }
-            if step.harness() != Harness::OpenCode && step.prepare().generation.is_some() =>
+            if step.entry().harness != Harness::OpenCode && step.prepare().generation.is_some() =>
         {
             step.paired(ctx, false)
         }
@@ -52,9 +52,9 @@ impl Step<'_> {
                 return Err(Refusal::Conflict);
             };
             let main = ctx.key.identity().agent_id == "main";
-            let text = match header::at_start(self.harness(), source.as_ref(), main, true) {
+            let text = match header::at_start(self.entry().harness, source.as_ref(), main, true) {
                 header::Start::Keep => None,
-                header::Start::Primer => Some(header::primer(self.harness(), &p.command)),
+                header::Start::Primer => Some(header::primer(self.entry().harness, &p.command)),
                 _ => return Err(Refusal::Conflict),
             };
             return plain(ctx, self.answer(text, None));
@@ -63,7 +63,7 @@ impl Step<'_> {
     }
 
     fn collect(&self, ctx: &Live<'_>, prior: Option<Generation>) -> Result<Reply> {
-        if self.handed() {
+        if self.entry().handed {
             return Err(Refusal::Conflict);
         }
         let lease = reserve(ctx)?;
@@ -91,7 +91,11 @@ impl Step<'_> {
         display: &header::Display<'_>,
     ) -> Result<(delivery::Prepared, Option<f64>)> {
         // History is a separate admission, never a fallback for a lost owner.
-        let owner = ctx.history.is_none().then(|| owner(ctx)).transpose()?;
+        let owner = ctx
+            .history
+            .is_none()
+            .then(|| ctx.bind_owner(unavailable))
+            .transpose()?;
         let cut = match &owner {
             Some(owner) => owner.published(ctx.deadline).map_err(unavailable)?,
             None => None,
@@ -101,7 +105,7 @@ impl Step<'_> {
             delivery::Prepared::registration(
                 tx,
                 c,
-                self.harness(),
+                self.entry().harness,
                 display,
                 inputs,
                 delivery::Budget::Shell(self.prepare()),
@@ -154,13 +158,13 @@ impl Step<'_> {
     }
 
     fn needs_policy(&self) -> bool {
-        self.harness() == Harness::OpenCode
+        self.entry().harness == Harness::OpenCode
             && !matches!(self.prepare().event, Event::After { primer: false, .. })
     }
 
     fn answer(&self, text: Option<JsString>, wait: Option<f64>) -> Answer {
-        let primer = || header::primer(self.harness(), &self.prepare().command);
-        match (&self.prepare().event, self.harness()) {
+        let primer = || header::primer(self.entry().harness, &self.prepare().command);
+        match (&self.prepare().event, self.entry().harness) {
             (Event::Run, _) => Answer::Run {
                 primer: Some(primer()),
                 news: text,
@@ -209,14 +213,4 @@ fn wait_ms(policy: &squeal_policy::LoadedPolicy) -> Result<f64> {
         Value::Real(n) => Ok(n),
         _ => Err(Refusal::Failed),
     }
-}
-
-fn owner<'a>(ctx: &Live<'a>) -> Result<hook_view::Owner<'a>> {
-    hook_view::Owner::bind(
-        ctx.scratch,
-        ctx.engine()?,
-        ctx.settings,
-        ctx.engine()?.incarnation(),
-    )
-    .map_err(unavailable)
 }

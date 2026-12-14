@@ -16,7 +16,7 @@ use crate::{
     settlement::Action as Write,
     stop_facts, stop_text,
 };
-use observation::{handoff, mode, observe};
+use observation::{handoff, mode};
 use squeal_hooks::{
     Answer,
     stop::{Slow, SlowAction},
@@ -47,13 +47,7 @@ fn run_with_turn(
         step.finish(ctx)?;
         return Ok(answer(ctx, Answer::Silent));
     }
-    let owner = Owner::bind(
-        ctx.scratch,
-        ctx.engine()?,
-        ctx.settings,
-        ctx.engine()?.incarnation(),
-    )
-    .map_err(unavailable)?;
+    let owner = ctx.bind_owner(unavailable)?;
     let (mut machine, mut accepted) = match step.take_slow()? {
         Some(state) => state,
         None => {
@@ -64,12 +58,12 @@ fn run_with_turn(
             (machine, None)
         }
     };
-    let clock = step.clock();
-    let harness = step.harness();
+    let clock = step.entry().clock;
+    let harness = step.entry().harness;
     let retry = loop {
         let mode = mode(ctx, &owner)?;
         let next = observe(ctx, harness, step.prepare(), mode, Plan::Facts, |s| {
-            history::check_policy(&s, step.policy_digest())?;
+            history::check_policy(&s, step.entry().policy_digest)?;
             decide(
                 s,
                 &mut machine,

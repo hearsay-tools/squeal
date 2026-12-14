@@ -14,7 +14,6 @@ use crate::{
     scratch::Scratch,
     socket::{Refusal, Settings},
 };
-use rustix::fs::{Access, access};
 use squeal_hooks::{Action, Event, Hook};
 use std::{fs::File, io, os::unix::fs::MetadataExt, path::Path, sync::Arc, time::Instant};
 
@@ -194,14 +193,7 @@ pub(crate) fn child(
     end: Instant,
 ) -> Result<Child> {
     let entry = Entry::new(scratch, settings, hook, end)?;
-    if !settings.bundle.is_file()
-        || access(&settings.bundle, Access::READ_OK).is_err()
-        || [&settings.git, &settings.node]
-            .iter()
-            .any(|p| !p.is_file() || access(*p, Access::EXEC_OK).is_err())
-    {
-        return Err(Refusal::Invalid);
-    }
+    settings.validate_tools()?;
     let root = &settings.root;
     let guard = Owner::acquire(scratch, root, end).map_err(|_| Refusal::Unavailable)?;
     let initial = !consumers::has_store(scratch).map_err(unavailable)?;

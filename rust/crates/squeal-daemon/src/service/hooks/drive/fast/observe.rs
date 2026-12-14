@@ -57,7 +57,7 @@ impl<'a> Driver<'a> {
         let req = hook_read::Request {
             pin: &c,
             turn: pin(ctx)?.turn(),
-            harness: self.step.harness(),
+            harness: self.step.entry().harness,
             endpoint: matches!(mode, Mode::Fresh(_) | Mode::Pending(_)),
             process: process.as_ref(),
             command: &command,
@@ -69,31 +69,22 @@ impl<'a> Driver<'a> {
                 event: context::Event::Stop,
                 edited: false,
                 at_revision: None,
-                handed: self.step.handed().then_some(c.generation()),
+                handed: self.step.entry().handed.then_some(c.generation()),
             })
         } else {
             Plan::Facts
         };
         #[cfg(test)]
         let history = self.probe.history;
-        req.observe_with(
-            ctx.scratch,
+        project_with(
+            ctx,
+            req,
             mode,
-            || {
-                let presence = ctx.presence()?;
-                let started = presence.started;
-                #[cfg(test)]
-                let presence = match history {
-                    Some(stopped) => context::Presence::down(squeal_presence::Down {
-                        stopped,
-                        ..Default::default()
-                    }),
-                    None => presence,
-                };
-                Ok::<_, Refusal>((presence, (ctx, started)))
-            },
             plan,
-            |cut, (ctx, started)| {
+            unavailable,
+            #[cfg(test)]
+            history,
+            |cut, ctx, started| {
                 if let Source::Recorded(original) = source
                     && cut.guard.external().policy() != original
                 {
@@ -105,8 +96,7 @@ impl<'a> Driver<'a> {
                 }
                 Ok(self.decide(ctx, lease, cut))
             },
-        )
-        .map_err(unavailable)??
+        )?
     }
 }
 
@@ -119,7 +109,7 @@ pub(super) fn grace(
     state: &mut FastState,
 ) -> Result<Option<stop::Pending>> {
     use squeal_scheduler::Phase;
-    let clock = step.clock();
+    let clock = step.entry().clock;
     let machine = &mut state.machine;
     let original = state.absence.as_ref().ok_or(Refusal::Conflict)?;
     // Don't require an inspection when setup already consumed the grace.

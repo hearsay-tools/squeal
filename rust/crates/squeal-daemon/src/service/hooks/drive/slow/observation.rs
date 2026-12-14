@@ -3,38 +3,6 @@ use crate::writer;
 use squeal_scheduler::Phase;
 use squeal_store::StoreKind;
 
-pub(super) fn observe<T>(
-    ctx: &Live<'_>,
-    harness: Harness,
-    prepare: &Prepare,
-    mode: Mode<'_>,
-    plan: Plan<'_>,
-    read: impl FnOnce(hook_read::Step<'_>) -> io::Result<T>,
-) -> Result<T> {
-    let (consumer, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-    let req = hook_read::Request {
-        pin: consumer,
-        turn: pin.turn(),
-        harness,
-        process: prepare.process.as_ref(),
-        at: now()?,
-        end: ctx.deadline,
-        command: &prepare.command,
-        endpoint: ctx.history.is_none(),
-    };
-    let value = req
-        .observe_with(
-            ctx.scratch,
-            mode,
-            || ctx.presence().map(|p| (p, ())),
-            plan,
-            |s, ()| read(s),
-        )
-        .map_err(unavailable)??;
-    ctx.presence()?;
-    Ok(value)
-}
-
 pub(super) fn handoff(ctx: &Live<'_>) -> Result<Option<HandoffStamp>> {
     let c = &ctx.pins.as_ref().unwrap().0;
     writer::snapshot(ctx.scratch, StoreKind::Main, |tx| c.handoff_stamp(tx)).map_err(unavailable)

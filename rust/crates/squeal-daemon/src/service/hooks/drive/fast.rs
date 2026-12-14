@@ -70,10 +70,7 @@ fn begin(
 }
 
 fn wait_ms(ctx: &Live<'_>, ext: &context::External) -> Result<f64> {
-    let sides = hook_registration::sides(ext.policy())?;
-    Ok(stop_facts::Policy::read(ctx.env, ext, &sides)
-        .map_err(|_| Refusal::Failed)?
-        .wait_ms)
+    Ok(ctx.stop_policy(ext)?.wait_ms)
 }
 
 fn enter(
@@ -84,11 +81,11 @@ fn enter(
     leaving_at: Option<LeaveStamp>,
 ) -> Result<Option<FastState>> {
     match stop::enter(
-        step.harness(),
+        step.entry().harness,
         &step.prepare().event,
         ctx.pins.is_some(),
         turn,
-        step.clock().started(),
+        step.entry().clock.started(),
         wait,
     ) {
         stop::Entry::Skip => Ok(None),
@@ -200,13 +197,7 @@ fn drive_step(
     leave: Option<LeaveStamp>,
     #[cfg(test)] probe: Probe,
 ) -> Result<Reply> {
-    let owner = hook_view::Owner::bind(
-        ctx.scratch,
-        ctx.engine()?,
-        ctx.settings,
-        ctx.engine()?.incarnation(),
-    )
-    .map_err(unavailable)?;
+    let owner = ctx.bind_owner(unavailable)?;
     let generation = ctx.pins.as_ref().map(|(c, _)| c.generation().clone());
     let mut state = match step.take_fast()? {
         Some(state) => state,
@@ -234,7 +225,7 @@ fn drive_step(
         if let Some(wait) = observe::grace(ctx, &owner, &step, &mut state)? {
             return absent::park(ctx, step, state, prior, wait.retry_ms);
         }
-        absent::win(ctx, step.harness(), prior)?;
+        absent::win(ctx, step.entry().harness, prior)?;
         return first::register(ctx, &owner, step, state);
     }
     let mut driver = Driver::new(step, state, pin(ctx)?.turn());
@@ -248,7 +239,7 @@ fn drive_step(
                 return driver.step.pending(ctx, State::Fast(driver.state), retry);
             }
             Next::Tree(by) => {
-                let end = driver.step.clock().by(by).min(ctx.deadline);
+                let end = driver.step.entry().clock.by(by).min(ctx.deadline);
                 driver
                     .step
                     .cache_head(stop_facts::clean_head(ctx.scratch, ctx.env, end))?;

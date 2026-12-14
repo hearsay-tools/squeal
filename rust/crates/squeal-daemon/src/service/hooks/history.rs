@@ -161,23 +161,7 @@ pub(in crate::service) fn validate(settings: &Settings, hook: &Hook) -> Result<K
         return Err(Refusal::Invalid);
     }
     hook.encode()?;
-    settings.check_size().map_err(|_| Refusal::TooLarge)?;
-    if [
-        &settings.root,
-        &settings.home,
-        &settings.bundle,
-        &settings.git,
-        &settings.node,
-    ]
-    .iter()
-    .any(|path| !path.is_absolute())
-        || settings
-            .env
-            .iter()
-            .any(|(k, v)| k.is_empty() || k.to_str().is_none() || v.to_str().is_none())
-    {
-        return Err(Refusal::Invalid);
-    }
+    settings.validate_literals()?;
     Key::new(
         &squeal_store::layout::worktree_id_of_real_path(
             settings.root.to_str().ok_or(Refusal::Invalid)?,

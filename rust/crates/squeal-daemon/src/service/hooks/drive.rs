@@ -1,6 +1,7 @@
 //! One live call. Event adapters may park policy state, never a service lane.
 mod before;
 mod boundary;
+mod clock;
 mod effects;
 pub(in crate::service) mod fast;
 mod idle;
@@ -8,11 +9,14 @@ mod slow;
 mod step;
 
 use super::{Book, Live, Result, now, refusal};
-use crate::{receipts, settlement, socket::Refusal};
+use crate::{hook_read, hook_view, receipts, settlement, socket::Refusal};
+pub(in crate::service) use clock::Clock;
 pub(in crate::service) use effects::*;
 pub(super) use fast::Absent;
 pub(in crate::service) use fast::first::recorded::{FirstResume, FirstStep};
+pub(in crate::service) use slow::history::*;
 use squeal_hooks::{Action, Event, Harness, Hook, Prepare, Reply, stop};
+use std::io;
 use std::time::{Duration, Instant};
 pub(crate) use step::Parked;
 pub(in crate::service) use step::*;
@@ -84,4 +88,143 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
             }
         }
     }
+}
+
+/// Retain the original absence across first Stop grace, never a delivery
+/// plan, engine projection or reservation.
+pub(in crate::service) struct FastState {
+    pub machine: stop::Fast,
+    pub leaving_at: Option<crate::consumers::LeaveStamp>,
+    pub absence: Option<crate::consumers::Absence>,
+}
+
+pub(in crate::service) enum State {
+    Fast(FastState),
+    Slow(stop::Slow),
+    AcceptedSlow(stop::Slow, crate::consumers::HandoffStamp),
+    Idle(stop::IdleWait),
+}
+
+impl State {
+    /// Pair an unfinished policy with the actual stamp from its first
+    /// accepted observation.
+    pub(in crate::service) fn slow(
+        machine: stop::Slow,
+        stamp: Option<crate::consumers::HandoffStamp>,
+    ) -> Result<Self> {
+        if machine.accepted_handoff() != stamp.map(|s| s.at() as u64) {
+            return Err(Refusal::Conflict);
+        }
+        Ok(match stamp {
+            Some(s) => Self::AcceptedSlow(machine, s),
+            None => Self::Slow(machine),
+        })
+    }
+
+    fn kind(&self, event: &Event) -> Result<receipts::WaitKind> {
+        match (event, self) {
+            (
+                Event::Stop { guarded: false, .. } | Event::SubagentStop { .. } | Event::Settle,
+                State::Fast(_),
+            ) => Ok(receipts::WaitKind::Fast),
+            (
+                Event::StopSlow { guarded: false },
+                State::Slow(slow) | State::AcceptedSlow(slow, _),
+            ) => {
+                if !slow.fits(stop::MAX_ASKED_NAMES, stop::MAX_ASKED_BYTES) {
+                    return Err(Refusal::TooLarge);
+                }
+                Ok(receipts::WaitKind::Slow)
+            }
+            (Event::Wait { .. }, State::Idle(_)) => Ok(receipts::WaitKind::Idle),
+            _ => Err(Refusal::Invalid),
+        }
+    }
+}
+
+impl<'a> Live<'a> {
+    fn bind_owner(&self, refuse: fn(io::Error) -> Refusal) -> Result<hook_view::Owner<'a>> {
+        let engine = self.engine()?;
+        hook_view::Owner::bind(self.scratch, engine, self.settings, engine.incarnation())
+            .map_err(refuse)
+    }
+
+    fn project<T>(
+        &self,
+        harness: Harness,
+        prepare: &Prepare,
+        mode: hook_read::Mode<'_>,
+        plan: hook_read::Plan<'_>,
+        decide: impl FnOnce(hook_read::Step<'_>, Option<i64>) -> io::Result<T>,
+    ) -> Result<T> {
+        let (consumer, receipt) = self.pins.as_ref().ok_or(Refusal::Conflict)?;
+        let request = hook_read::Request {
+            pin: consumer,
+            turn: receipt.turn(),
+            harness,
+            process: prepare.process.as_ref(),
+            command: &prepare.command,
+            endpoint: self.history.is_none(),
+            at: now()?,
+            end: self.deadline,
+        };
+        project_with(
+            self,
+            request,
+            mode,
+            plan,
+            crate::service::unavailable,
+            #[cfg(test)]
+            None,
+            |view, _, started| decide(view, started),
+        )
+    }
+}
+
+// Fast needs the mutable call back for settlement, but only after SQL ends.
+// Carry the start stamp sampled after Fresh through that same projection.
+fn project_with<'a, T, C: std::ops::Deref<Target = Live<'a>>>(
+    ctx: C,
+    request: hook_read::Request<'_>,
+    mode: hook_read::Mode<'_>,
+    plan: hook_read::Plan<'_>,
+    refuse: fn(io::Error) -> Refusal,
+    #[cfg(test)] history: Option<bool>,
+    decide: impl FnOnce(hook_read::Step<'_>, C, Option<i64>) -> io::Result<T>,
+) -> Result<T> {
+    let scratch = ctx.scratch;
+    request
+        .observe_with(
+            scratch,
+            mode,
+            || {
+                let presence = ctx.presence()?;
+                let started = presence.started;
+                #[cfg(test)]
+                let presence = match history {
+                    Some(stopped) => crate::context::Presence::down(squeal_presence::Down {
+                        stopped,
+                        ..Default::default()
+                    }),
+                    None => presence,
+                };
+                Ok((presence, (ctx, started)))
+            },
+            plan,
+            |cut, (ctx, started)| decide(cut, ctx, started),
+        )
+        .map_err(refuse)?
+}
+
+fn observe<T>(
+    ctx: &Live<'_>,
+    harness: Harness,
+    prepare: &Prepare,
+    mode: hook_read::Mode<'_>,
+    plan: hook_read::Plan<'_>,
+    read: impl FnOnce(hook_read::Step<'_>) -> io::Result<T>,
+) -> Result<T> {
+    let value = ctx.project(harness, prepare, mode, plan, |s, _| read(s))?;
+    ctx.presence()?;
+    Ok(value)
 }

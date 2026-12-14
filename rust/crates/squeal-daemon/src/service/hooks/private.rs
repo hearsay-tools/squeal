@@ -6,7 +6,6 @@ use crate::{
     receipts::Private,
     waiter_lock,
 };
-use rustix::fs::{Access, access};
 
 impl Private<Continuation> {
     /// Call once on a freshly opened private owner. Supply the trusted literal
@@ -27,16 +26,10 @@ impl Private<Continuation> {
             return Err(Refusal::Conflict);
         }
         let key = history::validate(settings, hook)?;
-        if !matches!(hook.action, Action::Prepare(_) | Action::PrepareKept(_))
-            || !settings.env.contains_key(std::ffi::OsStr::new("PATH"))
-            || !settings.bundle.is_file()
-            || access(&settings.bundle, Access::READ_OK).is_err()
-            || [&settings.git, &settings.node]
-                .iter()
-                .any(|p| !p.is_file() || access(*p, Access::EXEC_OK).is_err())
-        {
+        if !matches!(hook.action, Action::Prepare(_) | Action::PrepareKept(_)) {
             return Err(Refusal::Invalid);
         }
+        settings.validate_runtime()?;
         hook_registration::before_engine(scratch, settings, |env| {
             let presence =
                 hook_presence::History::private(scratch, &settings.root, self.guard(), now()?, end)

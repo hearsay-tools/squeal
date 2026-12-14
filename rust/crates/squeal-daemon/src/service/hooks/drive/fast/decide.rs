@@ -8,7 +8,7 @@ impl Driver<'_> {
         mut cut: hook_read::Step<'_>,
     ) -> Result<Next> {
         let facts = cut.facts.as_mut().ok_or(Refusal::Failed)?;
-        let at = self.step.clock().now();
+        let at = self.step.entry().clock.now();
         let mut held = None;
         if let Some(delta) = cut.delta {
             // Live presence has no resting mark. Never lose that housekeeping
@@ -21,7 +21,7 @@ impl Driver<'_> {
             if prepared.text.is_none() {
                 let mut bundle = prepared.bundle;
                 if prepared.vote {
-                    if !self.step.handed() {
+                    if !self.step.entry().handed {
                         return Err(Refusal::Conflict);
                     }
                     self.debt = Some(
@@ -121,7 +121,7 @@ impl Driver<'_> {
         d: Decision<'_>,
         end: stop::End,
     ) -> Result<Next> {
-        let handoff = end.handoff.then(|| self.step.clock().now());
+        let handoff = end.handoff.then(|| self.step.entry().clock.now());
         let idle = d.facts.end_turn(false, handoff);
         let action = Write::End {
             idle,
@@ -155,7 +155,7 @@ impl Driver<'_> {
                     // and waiting record under the same generation and turn.
                     let holds = d.facts.view(None).holds;
                     let recorded = d.facts.fast.recorded;
-                    let harness = self.step.harness();
+                    let harness = self.step.entry().harness;
                     let c = consumer(ctx)?.clone();
                     immediate(ctx, Write::CountHold { holds }, move |tx| {
                         Ok(c.read(tx, Slot::StopWait)?.waits(harness) == recorded)

@@ -8,7 +8,7 @@ use crate::{
     writer,
 };
 use squeal_json::{array, to_string};
-use squeal_keys::{digest::sha256, volatile::VtPattern};
+use squeal_keys::digest::sha256;
 use squeal_policy::LoadedPolicy;
 use squeal_store::StoreKind;
 
@@ -101,19 +101,6 @@ fn compare(
     Ok(())
 }
 
-fn external(ctx: &Live<'_>, p: &Prepare, end: Instant) -> Result<context::External> {
-    context::External::acquire(
-        ctx.scratch,
-        ctx.env,
-        now()?,
-        p.process.as_ref(),
-        ctx.presence()?,
-        VtPattern::Node24_21,
-        end,
-    )
-    .map_err(unavailable)
-}
-
 impl SlowWait {
     /// Charge the policy machine separately (189). The table owns the literal
     /// settings and Prepare. The only other heap data are the generation and Git.
@@ -168,7 +155,7 @@ impl SlowWait {
         ctx.deadline = ctx.deadline.min(self.seed.deadline);
         let p = prepare_slow(hook)?;
         compare(ctx, hook, &self.stamp, self.accepted)?;
-        if digest(external(ctx, p, ctx.deadline)?.policy()) != self.seed.policy {
+        if digest(ctx.slow_external(p, ctx.deadline)?.policy()) != self.seed.policy {
             return Err(Refusal::Conflict);
         }
         self.seed.machine = self
@@ -185,15 +172,10 @@ impl Live<'_> {
     pub(in crate::service) fn slow_seed(&self, hook: &Hook, clock: Clock) -> Result<SlowSeed> {
         let p = prepare_slow(hook)?;
         let deadline = clock.slow_deadline();
-        let ext = external(self, p, self.deadline.min(deadline))?;
-        let sides = crate::hook_registration::sides(ext.policy())?;
-        let policy =
-            stop_facts::Policy::read(self.env, &ext, &sides).map_err(|_| Refusal::Failed)?;
-        let machine = policy
-            .begin_slow(hook.harness, clock.started(), pin(self)?.turn())
-            .map_err(|_| Refusal::Failed)?
+        let ext = self.slow_external(p, self.deadline.min(deadline))?;
+        let machine = self
+            .slow_policy(&ext, hook.harness, clock.started(), pin(self)?.turn())?
             .ok_or(Refusal::Unavailable)?;
-        crate::hook_view::check_policy(self.env.root(), ext.policy()).map_err(unavailable)?;
         self.recheck()?;
         Ok(SlowSeed {
             clock,
@@ -216,7 +198,14 @@ impl Live<'_> {
         if !win() {
             return Err(Refusal::Conflict);
         }
-        let step = Step::resume_slow(self, hook, state.seed, state.head, state.accepted)?;
+        let seed = state.seed;
+        let slow = State::slow(seed.machine, state.accepted)?;
+        let mut step = Step::resume_unbound(self, hook, seed.clock, seed.deadline)?;
+        step.state = Some(slow);
+        step.bind_policy(seed.policy);
+        if let Some(head) = state.head {
+            step.cache_head(head)?;
+        }
         run(self, step)
     }
 

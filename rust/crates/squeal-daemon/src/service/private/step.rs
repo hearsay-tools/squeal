@@ -1,7 +1,6 @@
 //! One checked entry: return a terminal frame and its optional suspended
 //! vote, or local progress only after draining and closing this owner.
 use super::*;
-use rustix::fs::{Access as Mode, access};
 use std::{ffi::OsStr, path::Path};
 
 pub(crate) struct Packet<'a> {
@@ -34,19 +33,14 @@ impl<'a> Packet<'a> {
         // another child's suspension. with_call checks again under lifetime.
         if hook.session.as_str().is_none()
             || hook.agent.as_str().is_none()
-            || !settings.env.contains_key(OsStr::new("PATH"))
             || settings
                 .env
                 .get(OsStr::new("HOME"))
                 .is_some_and(|p| !Path::new(p).is_absolute())
-            || !settings.bundle.is_file()
-            || access(&settings.bundle, Mode::READ_OK).is_err()
-            || [&settings.git, &settings.node]
-                .iter()
-                .any(|p| !p.is_file() || access(*p, Mode::EXEC_OK).is_err())
         {
             return Err(Refusal::Invalid);
         }
+        settings.validate_runtime()?;
         Ok(Self {
             scratch,
             token,

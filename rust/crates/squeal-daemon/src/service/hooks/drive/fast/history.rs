@@ -51,12 +51,7 @@ impl Progress {
         if self.head.is_some() {
             return Err(Refusal::Conflict);
         }
-        self.head = Some(match git.clean_head(by) {
-            Ok(head) => head,
-            // Never retry a timed-out probe or treat a failed cleanup as dirty.
-            Err(e) if e.kind() == io::ErrorKind::TimedOut => None,
-            Err(e) => return Err(unavailable(e)),
-        });
+        self.head = Some(git.probe_head(by).map_err(unavailable)?);
         Ok(())
     }
 }
@@ -222,7 +217,7 @@ pub(in crate::service) fn run(
             Next::Done(reply) => return Ok(Break(reply)),
             Next::Pending(ms) => break Request::Delay(ms),
             Next::Tree(by) => {
-                break Request::ReadTree(driver.step.clock().by(by).min(ctx.deadline));
+                break Request::ReadTree(driver.step.entry().clock.by(by).min(ctx.deadline));
             }
         }
     };
@@ -230,7 +225,7 @@ pub(in crate::service) fn run(
     Ok(Continue((
         request,
         Progress {
-            clock: driver.step.clock(),
+            clock: driver.step.entry().clock,
             end: ctx.deadline,
             policy: digest(policy),
             state: driver.state,

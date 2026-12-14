@@ -70,11 +70,7 @@ pub(crate) fn wait(
                     scratch,
                     settings: packet.settings,
                 };
-                let head = match git.clean_head(by.min(deadline)) {
-                    Ok(head) => head,
-                    Err(e) if e.kind() == io::ErrorKind::TimedOut => None,
-                    Err(e) => return Err(unavailable(e)),
-                };
+                let head = git.probe_head(by.min(deadline)).map_err(unavailable)?;
                 (probe.complete(head)?, None)
             }
             SlowStep::Done(_) => unreachable!(),

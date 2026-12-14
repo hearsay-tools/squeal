@@ -47,7 +47,7 @@ fn drive_step(
     mut step: Step<'_>,
     #[cfg(test)] reserved: impl FnOnce(Result<()>),
 ) -> Result<Reply> {
-    let h = step.harness();
+    let h = step.entry().harness;
     let allow = answer(ctx, h, None, None);
     if ctx.pins.is_none() {
         step.finish(ctx)?;
@@ -106,16 +106,6 @@ fn resume_turn(ctx: &mut Live<'_>, lease: Lease<'_>, allow: Reply) -> Result<Rep
     }
 }
 
-fn bind<'a>(ctx: &Live<'a>) -> Result<hook_view::Owner<'a>> {
-    hook_view::Owner::bind(
-        ctx.scratch,
-        ctx.engine()?,
-        ctx.settings,
-        ctx.engine()?.incarnation(),
-    )
-    .map_err(unavailable)
-}
-
 fn test_command(
     ctx: &mut Live<'_>,
     step: &Step<'_>,
@@ -130,12 +120,12 @@ fn test_command(
     })
     .map_err(unavailable)?;
     if available && !pending(ctx, source)? {
-        let owner = bind(ctx)?;
+        let owner = ctx.bind_owner(unavailable)?;
         let cut = owner.fresh(ctx.deadline).map_err(unavailable)?;
         let live = ctx.presence()?;
         let request = hook_view::Command {
             session: ctx.env.root(),
-            harness: step.harness(),
+            harness: step.entry().harness,
             event: &step.prepare().event,
         };
         if live.header.is_alive()
@@ -143,7 +133,7 @@ fn test_command(
                 .command(c, now()?, step.prepare().process.as_ref(), live, request)
                 .map_err(unavailable)?
         {
-            let reply = answer(ctx, step.harness(), Some(denial.reason), None);
+            let reply = answer(ctx, step.entry().harness, Some(denial.reason), None);
             checked(&reply)?;
             guard.recheck(&owner).map_err(unavailable)?;
             if !ctx.presence()?.header.is_alive() {
