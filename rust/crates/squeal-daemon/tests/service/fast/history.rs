@@ -74,6 +74,17 @@ fn main(active: bool) -> Hook {
     h.harness = Harness::Codex;
     h
 }
+
+// Registration only needs the identity. Start the event once, after seeding,
+// and keep this exact Prepare through any pause and reentry.
+fn first_entry(mut seed: Hook) -> Hook {
+    let Action::Prepare(p) = &mut seed.action else {
+        unreachable!()
+    };
+    p.started_ms = hooks::now().unwrap();
+    seed
+}
+
 fn registered(h: &Hook) -> Fixture {
     let f = Fixture::new();
     fs::write(
@@ -124,6 +135,7 @@ fn quiet_history_ends_without_ensure() {
     let h = main(true);
     let f = registered(&h);
     let expected = prior(&f, &h);
+    let h = first_entry(h);
     let reply = peer(&f, &h, |ctx| ctx.historical_fast(&h, &expected)).unwrap();
     silent(reply.break_value().unwrap());
     assert!(turn(&f, &h).unwrap().idle.is_some());
@@ -134,6 +146,7 @@ fn ordinary_history_refuses_launch_eligible_without_consuming_the_turn() {
     let h = main(false);
     let f = registered(&h);
     let expected = prior(&f, &h);
+    let h = first_entry(h);
     assert!(matches!(
         peer(&f, &h, |ctx| ctx.historical_fast(&h, &expected)),
         Err(Refusal::Unavailable)
@@ -151,6 +164,7 @@ fn requested_stop_delay_is_effect_free_and_rechecks_the_durable_turn() {
     stopped(&f);
     write(&f, PENDING);
     let stamp = prior(&f, &h);
+    let h = first_entry(h);
     let submitted = f.service.writers[0].stats().submitted;
     let Continue(wait) = peer(&f, &h, |ctx| ctx.historical_fast(&h, &stamp)).unwrap() else {
         panic!("expected delay")
@@ -186,6 +200,7 @@ fn child_mark_is_never_reissued_across_a_delay_and_fork_skips_launch() {
     let f = registered(&child);
     stopped(&f);
     write(&f, PENDING);
+    let child = first_entry(child);
     let Native::Prelude {
         stamp: Some(stamp), ..
     } = peer(&f, &child, |ctx| leave(ctx, &child)).unwrap()
@@ -238,9 +253,7 @@ fn child_mark_is_never_reissued_across_a_delay_and_fork_skips_launch() {
     assert!(turn(&f, &fork).is_none());
 }
 
-#[test]
-fn private_clean_head_after_close_preserves_original_budget_and_handoff() {
-    let h = main(true);
+fn clean_private(h: &Hook) -> (tempfile::TempDir, Scratch, Settings, Key, Prior) {
     let mut f = Fixture::new();
     let root = &f.settings.root;
     fs::write(
@@ -261,21 +274,55 @@ fn private_clean_head_after_close_preserves_original_budget_and_handoff() {
             "policy",
         ],
     );
-    peer(&f, &h, |ctx| in_turn(ctx, &h, || {})).unwrap();
+    peer(&f, h, |ctx| in_turn(ctx, h, || {})).unwrap();
     write(&f, PENDING);
-    let key = key(&f, &h);
-    let stamp = prior(&f, &h);
+    let key = key(&f, h);
+    let stamp = prior(&f, h);
     let scratch = f.service.scratch.clone();
     let settings = f.settings.clone();
-    let _dir = std::mem::replace(&mut f._tmp, tempfile::tempdir().unwrap());
+    let dir = std::mem::replace(&mut f._tmp, tempfile::tempdir().unwrap());
     drop(f);
+    (dir, scratch, settings, key, stamp)
+}
+
+#[test]
+fn expired_private_stop_cannot_probe_or_end_the_turn() {
+    let mut h = main(true);
+    let (_dir, scratch, settings, key, stamp) = clean_private(&h);
+    let mut owner = Private::<hooks::Continuation>::open(&scratch, &settings.root, end()).unwrap();
+    let Action::Prepare(p) = &mut h.action else {
+        unreachable!()
+    };
+    p.started_ms = hooks::now().unwrap() - 2_000;
+    let result = owner.with_call(&settings, &h, None, |ctx| {
+        let result = ctx.historical_fast(&h, &stamp);
+        assert!(ctx.deadline <= Instant::now());
+        result
+    });
+    assert!(matches!(result, Err(Refusal::Unavailable)));
+    owner.close().unwrap();
+    writer::snapshot(&scratch, StoreKind::Main, |tx| {
+        let c = key.resolve(tx)?.unwrap();
+        assert!(Prior::Expected(c.turn_stamp(tx)?.stamp(c.leave_stamp(tx)?)) == stamp);
+        assert!(c.turn(tx)?.idle.is_none());
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn private_clean_head_after_close_preserves_original_budget_and_handoff() {
+    let seed = main(true);
+    let (_dir, scratch, settings, key, stamp) = clean_private(&seed);
     let open = || Private::<hooks::Continuation>::open(&scratch, &settings.root, end()).unwrap();
     let mut owner = open();
+    let h = first_entry(seed);
     let (pause, by) = owner
         .with_call(&settings, &h, None, |ctx| {
             let Continue(pause) = ctx.historical_fast(&h, &stamp)? else {
                 panic!("expected ReadTree")
             };
+            assert!(ctx.deadline <= Instant::now() + Duration::from_secs(2));
             Ok((pause, ctx.deadline))
         })
         .unwrap();
@@ -285,6 +332,7 @@ fn private_clean_head_after_close_preserves_original_budget_and_handoff() {
     let mut owner = open();
     let reply = owner
         .with_call(&settings, &h, None, |ctx| {
+            assert!(ctx.deadline > by);
             let Break(reply) = resume.reenter(ctx, &h)? else {
                 panic!("unexpected second probe")
             };
