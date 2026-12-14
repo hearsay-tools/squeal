@@ -287,6 +287,9 @@ fn clean_private(h: &Hook) -> (tempfile::TempDir, Scratch, Settings, Key, Prior)
 
 #[test]
 fn expired_private_stop_cannot_probe_or_end_the_turn() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let mut h = main(true);
     let (_dir, scratch, settings, key, stamp) = clean_private(&h);
     let mut owner = Private::<hooks::Continuation>::open(&scratch, &settings.root, end()).unwrap();
@@ -312,6 +315,9 @@ fn expired_private_stop_cannot_probe_or_end_the_turn() {
 
 #[test]
 fn private_clean_head_after_close_preserves_original_budget_and_handoff() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let seed = main(true);
     let (_dir, scratch, settings, key, stamp) = clean_private(&seed);
     let open = || Private::<hooks::Continuation>::open(&scratch, &settings.root, end()).unwrap();

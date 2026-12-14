@@ -34,6 +34,9 @@ fn cancel_after_pending_grace_leaves_no_registration() {
 
 #[test]
 fn private_git_releases_lifetime_then_ends_on_the_original_clock_without_debt() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let mut f = Fixture::new();
     fs::write(
         f.settings.root.join("squeal.config.json"),

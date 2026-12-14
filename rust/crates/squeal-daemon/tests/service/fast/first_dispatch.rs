@@ -88,6 +88,9 @@ exec /usr/bin/git "$@"
 
 #[test]
 fn private_git_returns_only_the_committed_opening() {
+    if crate::test_isolation::ran_in_child() {
+        return;
+    }
     let mut f = Fixture::new();
     let dir = gate(&mut f);
     stopped(&f);
