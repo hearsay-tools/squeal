@@ -176,6 +176,8 @@ pub struct FileDetailView<'a> {
     pub runtime: &'a str,
     pub view: Option<&'a str>,
     pub unmade: usize,
+    /// A native closure that could not resolve every dependency, with source lines.
+    pub incomplete: Option<&'a str>,
 }
 
 impl<'a> StatusView<'a> {
@@ -240,6 +242,7 @@ impl<'a> StatusView<'a> {
                 runtime: &key.runtime,
                 view: key.view.as_deref(),
                 unmade: key.unmade.len(),
+                incomplete: e.inventory.incomplete(id),
             }
         })
     }
@@ -252,6 +255,7 @@ impl<'a> StatusView<'a> {
             let known = e.outcomes.known_by_id(name);
             let phase = e.scheduler.state(id).map(|(_, phase)| phase);
             let keyed = control.ready
+                && e.inventory.incomplete(id).is_none()
                 && !control.quiet
                 && e.inventory
                     .index

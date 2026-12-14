@@ -277,10 +277,11 @@ impl WorktreeEngine {
                     p.installed != project.installed || p.environment != project.environment
                 })
             })
-            || self.inventory.files(&self.ledger).any(|(_, f)| {
-                index
-                    .get(&self.ledger, &f)
-                    .is_none_or(|k| k.key != self.inventory.key(&self.ledger, &f))
+            || self.inventory.files(&self.ledger).any(|(id, f)| {
+                self.scan.incomplete.get(&f).map(String::as_str) != self.inventory.incomplete(id)
+                    || index
+                        .get(&self.ledger, &f)
+                        .is_none_or(|k| k.key != self.inventory.key(&self.ledger, &f))
             })
         {
             self.invalidate_hosts();

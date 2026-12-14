@@ -117,6 +117,7 @@ pub(super) fn decode(
     }
     Ok(Discovery {
         admission: None,
+        incomplete: HashMap::new(),
         producer,
         environment,
         closures,

@@ -8,7 +8,7 @@ with open(sys.argv[1], encoding='utf8') as stream:
 root = Path.cwd()
 cwd = root / request['cwd']
 top = root / request['rootdir']
-env = request['env']
+variants = request['variants']
 # --confcutdir bounds conftests, not the package chain. A nested pytest
 # rootdir with __init__.py can put its parent on sys.path.
 locations = {cwd}
@@ -19,6 +19,7 @@ if request['image']:
     image, extra, installed, mapped, env = probe(request['overlay'], request['config'])
     request['paths'].extend(extra)
     plugins.update(installed)
+    variants = [env]
 
 
 def inside(path):
@@ -37,22 +38,23 @@ for parent in top.parents:
         locations.add(parent)
 for entry in request['paths']:
     location(top, entry)
-for entry in env.get('PYTHONPATH', '').split(os.pathsep):
-    location(cwd, entry)
-for entry in env.get('PYTEST_PLUGINS', '').split(','):
-    if entry.strip():
-        plugins.add(entry.strip())
-opts = iter(request['args'] + shlex.split(env.get('PYTEST_ADDOPTS', '')))
-for option in opts:
-    if option.startswith('-p'):
-        name = option[2:] or next(opts)
-        if not name.startswith('no:'):
-            plugins.add(name)
-    if option in ('-o', '--override-ini') or option.startswith(('-o', '--override-ini=')):
-        setting = next(opts) if option in ('-o', '--override-ini') else option.split('=', 1)[1] if option.startswith('--') else option[2:]
-        if setting.startswith('pythonpath='):
-            for entry in shlex.split(setting.split('=', 1)[1]):
-                location(top, entry)
+for env in variants:
+    for entry in env.get('PYTHONPATH', '').split(os.pathsep):
+        location(cwd, entry)
+    for entry in env.get('PYTEST_PLUGINS', '').split(','):
+        if entry.strip():
+            plugins.add(entry.strip())
+    opts = iter(request['args'] + shlex.split(env.get('PYTEST_ADDOPTS', '')))
+    for option in opts:
+        if option.startswith('-p'):
+            name = option[2:] or next(opts)
+            if not name.startswith('no:'):
+                plugins.add(name)
+        if option in ('-o', '--override-ini') or option.startswith(('-o', '--override-ini=')):
+            setting = next(opts) if option in ('-o', '--override-ini') else option.split('=', 1)[1] if option.startswith('--') else option[2:]
+            if setting.startswith('pythonpath='):
+                for entry in shlex.split(setting.split('=', 1)[1]):
+                    location(top, entry)
 
 
 def seeds(file):
@@ -95,7 +97,19 @@ def candidates(name, bases=None):
             yield path / '__init__.py'
 
 
-def imports(path, node):
+def call_import(path, node, issues):
+    fn = getattr(node.func, 'id', getattr(node.func, 'attr', None))
+    if fn in ('__import__', 'import_module'):
+        arg = node.args[0] if node.args else next(
+            (kw.value for kw in node.keywords if kw.arg == 'name'), None)
+        if (isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                and all(part.isidentifier() for part in arg.value.split('.'))):
+            yield from candidates(arg.value)
+        else:
+            issues.add(f'{path.relative_to(root)}:{node.lineno}: dynamic {fn}')
+
+
+def imports(path, node, issues):
     if isinstance(node, ast.Import):
         for alias in node.names:
             yield from candidates(alias.name)
@@ -107,9 +121,7 @@ def imports(path, node):
             if alias.name != '*':
                 yield from candidates((module + '.' if module else '') + alias.name, bases)
     elif isinstance(node, ast.Call):
-        fn = getattr(node.func, 'id', getattr(node.func, 'attr', None))
-        if fn in ('__import__', 'import_module'):
-            yield from candidates(ast.literal_eval(node.args[0]))
+        yield from call_import(path, node, issues)
     elif isinstance(node, (ast.Assign, ast.AnnAssign)):
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         if any(isinstance(t, ast.Name) and t.id == 'pytest_plugins' for t in targets):
@@ -125,29 +137,35 @@ def edges(path):
     try:
         mode = path.stat().st_mode
     except (FileNotFoundError, NotADirectoryError):
-        return []
+        return (), ()
     if not stat.S_ISREG(mode):
         raise ValueError('not regular: ' + str(path))
     tree = ast.parse(path.read_bytes(), str(path))
-    dependencies = set()
+    dependencies, issues = set(), set()
     for node in ast.walk(tree):
-        dependencies.update(imports(path, node))
+        dependencies.update(imports(path, node, issues))
     for parent in path.parents:
         if not inside(parent):
             break
         dependencies.add(parent / '__init__.py')
-    return dependencies
+    return dependencies, issues
 
 
 def closure(todo):
-    visited = set()
+    visited, issues = set(), set()
     while todo:
         path = todo.pop()
         if path not in visited:
             visited.add(path)
-            todo.extend(edges(path))
-    return sorted(str(path.relative_to(root)) for path in visited)
+            dependencies, unresolved = edges(path)
+            todo.extend(dependencies)
+            issues.update(unresolved)
+    return sorted(str(path.relative_to(root)) for path in visited), sorted(issues)
 
 
-print(json.dumps(dict(image=image, files=[closure(paths) for paths in starts],
-                      plugins=closure([p for name in plugins for p in candidates(name)]))))
+shared, issues = closure([p for name in plugins for p in candidates(name)])
+files = []
+for start in starts:
+    paths, own = closure(start)
+    files.append(dict(paths=paths, incomplete=own + issues))
+print(json.dumps(dict(image=image, files=files, plugins=shared)))

@@ -33,6 +33,7 @@ pub(super) fn project(v: &Value) -> io::Result<Project> {
         args: list("args")?,
         include: list("include")?,
         exclude: list("exclude")?,
+        slot_max: v["slots"]["max"].as_i64().map(|n| n as usize),
         tox_parallel_env: v["slots"]["toxParallelEnv"] == Value::Bool(true),
         ..Default::default()
     };
@@ -124,8 +125,8 @@ pub(super) fn serve(
                 let env = selected.as_ref().unwrap();
                 let paths = job.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
                 let mut pool = job.pool();
-                if let Some(max) = v["slots"]["max"].as_i64() {
-                    pool.concurrency = Some(job.workers.min(max as usize));
+                if let Some(max) = p.slot_max {
+                    pool.concurrency = Some(job.workers.min(max));
                 }
                 let options = RunOptions {
                     pool,

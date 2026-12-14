@@ -77,6 +77,7 @@ pub(super) struct Discovery {
     pub admission: Option<Arc<Admission>>,
     pub environment: Environment,
     pub closures: Vec<Closure>,
+    pub incomplete: HashMap<TestFileRef, String>,
 }
 impl Discovery {
     fn new(producer: Producer, runner: RunnerEnvironment, files: Vec<String>) -> Self {
@@ -93,6 +94,7 @@ impl Discovery {
         Self {
             producer,
             admission: None,
+            incomplete: HashMap::new(),
             environment: Environment {
                 runner,
                 root: None,

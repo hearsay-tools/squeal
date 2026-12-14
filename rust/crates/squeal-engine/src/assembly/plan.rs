@@ -18,6 +18,7 @@ struct Entry {
     part: u32,
     path: PathId,
     owner: u32,
+    incomplete: Option<String>,
 }
 impl Inventory {
     pub fn len(&self) -> usize {
@@ -67,6 +68,7 @@ impl Inventory {
                     path: path.slot(),
                 },
                 Entry {
+                    incomplete: scan.incomplete.get(f).cloned(),
                     part: scan.parts[&f.project],
                     path,
                     owner: slot(
@@ -105,6 +107,9 @@ impl Inventory {
             .collect();
         ordered.sort_unstable_by_key(|row| row.0);
         ordered.into_iter()
+    }
+    pub fn incomplete(&self, id: FileId) -> Option<&str> {
+        self.entries[&id].incomplete.as_deref()
     }
     pub fn owner(&self, id: FileId) -> usize {
         self.entries[&id].owner as usize
@@ -261,7 +266,10 @@ impl WorktreeEngine {
                 .is_none_or(|before| before.key != key.key);
             let work = self.work(&next, id, &file);
             let known = self.outcomes.known(&self.ledger, &file);
-            if key.unmade.is_empty() && known.is_some_and(|k| trusted(k, &key.key)) {
+            if next.incomplete(id).is_none()
+                && key.unmade.is_empty()
+                && known.is_some_and(|k| trusted(k, &key.key))
+            {
                 self.scheduler.cached(work);
             } else if moved || self.reschedule.contains(&id) {
                 let edited = key.inputs.iter().any(|p| self.changed.contains(p));

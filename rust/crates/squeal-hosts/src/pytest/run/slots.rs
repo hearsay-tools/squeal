@@ -7,26 +7,29 @@ use std::{
     sync::Mutex,
 };
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct ProjectSlots(pub PathBuf, pub String);
+type Key = (PathBuf, String);
+pub(super) struct ProjectSlots {
+    pub key: Key,
+    pub max: Option<usize>,
+}
 
-static HELD: Mutex<BTreeMap<ProjectSlots, BTreeSet<usize>>> = Mutex::new(BTreeMap::new());
+static HELD: Mutex<BTreeMap<Key, BTreeSet<usize>>> = Mutex::new(BTreeMap::new());
 
 impl ProcessPoolSlots for ProjectSlots {
     fn try_acquire(&self) -> Option<usize> {
         let mut pools = HELD.lock().unwrap();
-        let held = pools.entry(self.clone()).or_default();
-        let slot = (1..).find(|n| !held.contains(n))?;
+        let held = pools.entry(self.key.clone()).or_default();
+        let slot = (1..=self.max.unwrap_or(usize::MAX)).find(|n| !held.contains(n))?;
         held.insert(slot);
         Some(slot)
     }
 
     fn release(&self, slot: usize) {
         let mut pools = HELD.lock().unwrap();
-        let held = pools.get_mut(self).unwrap();
+        let held = pools.get_mut(&self.key).unwrap();
         held.remove(&slot);
         if held.is_empty() {
-            pools.remove(self);
+            pools.remove(&self.key);
         }
     }
 }

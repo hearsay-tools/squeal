@@ -1,11 +1,10 @@
 use super::super::{
+    Slot,
     environment::{Environment, shell_split},
-    real, text,
 };
 use super::{Batch, RunOptions};
 use crate::process::group::GroupProcessOptions;
 use squeal_json::{Object, to_string};
-use squeal_keys::digest::sha256_text;
 use std::{ffi::OsStr, path::Path};
 
 fn refused(token: &str) -> Option<&'static str> {
@@ -146,8 +145,7 @@ impl Command<'_> {
         g.args
             .extend(batch.files.iter().map(|f| std::ffi::OsString::from(&f.arg)));
         g.env.clone_from(&env.vars);
-        let token = &sha256_text(&text(&real(env.tree.root())))[..8];
-        let id = format!("{token}_{slot}");
+        let overlay = Slot::new(env.tree, slot);
         for (key, template) in &p.env {
             if let Some(s) = g.env.get_mut(OsStr::new(key))
                 && let Some(value) = s.to_str()
@@ -158,16 +156,14 @@ impl Command<'_> {
                         if !template.split(':').any(|v| v == entry) {
                             return entry.to_owned();
                         }
-                        entry
-                            .replace("{slot}", &slot.to_string())
-                            .replace("{slot0}", &slot.saturating_sub(1).to_string())
-                            .replace("{worktreeSlot}", &id)
+                        overlay.expand(entry)
                     })
                     .collect::<Vec<_>>()
                     .join(":")
                     .into();
             }
         }
+        let id = overlay.worktree;
         for (k, v) in &self.opts.child_env {
             g.env.insert(k.into(), v.into());
         }

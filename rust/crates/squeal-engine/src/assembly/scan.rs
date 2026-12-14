@@ -18,6 +18,7 @@ pub(super) struct Scan {
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
     pub producers: Vec<(String, Producer)>,
     pub closures: Vec<Closure>,
+    pub incomplete: HashMap<TestFileRef, String>,
 }
 #[derive(Default)]
 enum Call {
@@ -89,6 +90,7 @@ impl Scan {
                     }
                     self.producers.push((name.clone(), reply.producer));
                     self.environments.push(reply.environment);
+                    self.incomplete.extend(reply.incomplete);
                     self.closures.extend(reply.closures);
                     self.part += 1;
                     self.call = Call::Begin;
@@ -230,6 +232,8 @@ impl WorktreeEngine {
         self.scan
             .closures
             .retain(|c| &c.test_file.project != project);
+        self.scan.incomplete.retain(|f, _| &f.project != project);
+        self.scan.incomplete.extend(reply.incomplete);
         self.scan.closures.extend(reply.closures);
         self.scan.environments[index] = reply.environment;
         Ok(true)

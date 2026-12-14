@@ -128,8 +128,8 @@ pub(super) fn run(
             format!("--confcutdir={}", rootdir.display()),
         ]);
     }
-    let slot = graph::slot(tree)?;
-    let overlay = graph::overlay(tree, &p)?;
+    let slot = squeal_hosts::pytest::Slot::new(tree, 1).worktree;
+    let overlay = graph::overlay(tree, &p);
     std::io::Write::write_all(
         &mut fs::File::create_new(logs.join("env"))?,
         squeal_json::to_string(&overlay).as_bytes(),

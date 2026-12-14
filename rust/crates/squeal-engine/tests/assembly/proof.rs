@@ -169,3 +169,100 @@ fn package_basedir_can_be_above_pytest_rootdir() {
     });
     e.shutdown().unwrap();
 }
+
+#[test]
+fn slot_shadow_withdraws_pass_at_second_inventory() {
+    let t = Scratch::new("slot-path");
+    python(&t);
+    t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_sample.py"],"env":{"PYTHONPATH":"src{slot}"},"slots":{"max":1}}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    fs::create_dir(t.0.join("repo/src1")).unwrap();
+    t.write(
+        "test_sample.py",
+        "import colorsys\ndef test_sample(): assert hasattr(colorsys, 'rgb_to_hsv')\n",
+    );
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    let pass = result(&mut e, 0);
+    assert_eq!(pass.files[0].states[0].outcome, Outcome::Pass);
+    t.write("src1/colorsys.py", "# shadow\n");
+    e.reconcile();
+    inventory(&mut e, |_| {});
+    assert!(e.confirm_inputs(1234).unwrap());
+    assert_ne!(pass.files[0].key, e.status().files[0].key);
+    assert!(!e.status().files[0].current);
+    let fail = result(&mut e, 0);
+    assert_eq!(fail.files[0].decision, Decision::Accepted, "{fail:?}");
+    assert!(
+        fail.files[0]
+            .states
+            .iter()
+            .any(|s| s.outcome == Outcome::Fail)
+    );
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn dynamic_import_only_marks_its_own_closure_incomplete() {
+    let t = Scratch::new("dynamic");
+    python(&t);
+    t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_*.py"],"batchSize":1}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    t.write("test_dynamic.py", "import importlib\ndef test_sample():\n    name = 'os'\n    importlib.import_module(name)\n");
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    inventory(&mut e, |_| {});
+    assert_eq!(e.status().files.len(), 2);
+    until(|| {
+        pump(&mut e, 0);
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        e.status()
+            .files
+            .iter()
+            .any(|f| f.file.path == "test_sample.py" && f.current)
+    });
+    let status = e.status();
+    let dynamic = status
+        .files
+        .iter()
+        .find(|f| f.file.path == "test_dynamic.py")
+        .unwrap();
+    assert!(!dynamic.current);
+    for row in e.status_view().file_details() {
+        if row.file.path == "test_dynamic.py" {
+            assert_eq!(
+                row.incomplete,
+                Some("test_dynamic.py:4: dynamic import_module")
+            );
+            assert!(!row.keyed);
+        } else {
+            assert_eq!(row.incomplete, None);
+            assert!(row.keyed && row.file.current);
+        }
+    }
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn graph_includes_later_slot_plugin_and_import_candidates() {
+    let t = Scratch::new("slot-plugins");
+    python(&t);
+    t.write("squeal.config.json", r#"{"pytest":[{"name":"py","include":["test_sample.py"],"env":{"PYTHONPATH":"src{slot}","PYTEST_PLUGINS":"plugin{slot0}"},"slots":{"max":3}}]}"#);
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    until(|| {
+        e.step(0, 1000).unwrap();
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        let Some((token, write)) = e.pending() else {
+            return false;
+        };
+        if matches!(write, Write::Inventory(_)) {
+            let inputs = e.inventory_inputs().unwrap();
+            for path in ["src2/shutil.py", "src3/plugin2.py"] {
+                assert!(
+                    inputs.names.iter().any(|p| p == path.as_bytes()),
+                    "{path}: {inputs:?}"
+                );
+            }
+            return true;
+        }
+        e.ack(token).unwrap();
+        false
+    });
+    e.shutdown().unwrap();
+}

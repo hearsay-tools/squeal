@@ -22,6 +22,7 @@ pub struct Project {
     pub include: Vec<String>,
     pub exclude: Vec<String>,
     pub tox_parallel_env: bool,
+    pub slot_max: Option<usize>,
 }
 
 impl Project {
@@ -59,4 +60,26 @@ fn text(path: &Path) -> String {
 }
 fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_owned())
+}
+
+/// Expand only the execution overlay. Portable environment hashes retain the
+/// project's templates, independent of the slot a batch happens to acquire.
+pub struct Slot {
+    number: usize,
+    pub worktree: String,
+}
+impl Slot {
+    pub fn new(tree: &WorktreeEnv, number: usize) -> Self {
+        let token = &squeal_keys::digest::sha256_text(&text(&real(tree.root())))[..8];
+        Self {
+            number,
+            worktree: format!("{token}_{number}"),
+        }
+    }
+    pub fn expand(&self, value: &str) -> String {
+        value
+            .replace("{slot}", &self.number.to_string())
+            .replace("{slot0}", &self.number.saturating_sub(1).to_string())
+            .replace("{worktreeSlot}", &self.worktree)
+    }
 }

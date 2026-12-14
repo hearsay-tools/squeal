@@ -4,7 +4,7 @@ use super::*;
 use squeal_hosts::{
     process::command::HostOutcome,
     pytest::{
-        Project,
+        Project, Slot,
         enumerate::list_test_files,
         environment::{self, find_config},
     },
@@ -15,12 +15,14 @@ use std::{ffi::OsStr, fs, io::Read};
 pub(super) struct Graph {
     files: Vec<String>,
     paths: Vec<Vec<String>>,
+    incomplete: HashMap<TestFileRef, String>,
     pub plugins: Vec<String>,
     pub image: Value,
 }
 impl Graph {
     pub fn discovery(self, producer: Producer, runner: RunnerEnvironment) -> Discovery {
         let mut d = Discovery::new(producer, runner, self.files);
+        d.incomplete = self.incomplete;
         for (c, paths) in d.closures.iter_mut().zip(self.paths) {
             c.paths = paths;
         }
@@ -69,23 +71,18 @@ pub(super) fn build(
         }
         plugins.extend(env.plugins.iter().map(|plugin| &plugin.module));
     }
-    let mut vars = squeal_json::Object::new();
-    for k in ["PYTHONPATH", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"] {
-        if let Some(v) = tree.vars().get(OsStr::new(k)) {
-            vars.insert(
-                k,
-                v.to_str()
-                    .ok_or_else(|| io::Error::other("non-UTF8 pytest variable"))?,
-            );
-        }
-    }
+    let variants = if local.is_some() {
+        local_variants(tree, p)?
+    } else {
+        vec![]
+    };
     let config_file = config.as_ref().map(|c| relative(&c.path)).transpose()?;
-    let overlay = overlay(tree, p)?;
+    let overlay = overlay(tree, p);
     let request = object! {
         "image" => local.is_none(), "overlay" => overlay, "config" => config_file,
         "files" => &files, "cwd" => relative(&cwd)?, "rootdir" => relative(top)?,
         "args" => argv, "paths" => roots, "mapped" => mapped, "plugins" => plugins,
-        "env" => Value::Object(vars)
+        "variants" => variants
     };
     let input = dir.join("graph.json");
     fs::write(&input, to_string(&request))?;
@@ -120,8 +117,17 @@ pub(super) fn build(
         .filter(|r| r.len() == files.len())
         .ok_or_else(invalid)?;
     let mut groups = Vec::new();
+    let mut incomplete = HashMap::new();
     for (row, file) in rows.iter().zip(&files) {
-        let paths = paths(row)?;
+        let paths = paths(&row["paths"])?;
+        let issues = row["incomplete"].as_array().ok_or_else(invalid)?;
+        if !issues.is_empty() {
+            let reasons = issues
+                .iter()
+                .map(python::string)
+                .collect::<io::Result<Vec<_>>>()?;
+            incomplete.insert(TestFileRef::new(&p.name, file), reasons.join("; "));
+        }
         if !paths.contains(file) {
             return Err(invalid());
         }
@@ -131,6 +137,7 @@ pub(super) fn build(
         files,
         image: reply["image"].clone(),
         paths: groups,
+        incomplete,
         plugins: paths(&reply["plugins"])?,
     })
 }
@@ -165,22 +172,48 @@ pub(super) fn local(
     graph
 }
 
-pub(super) fn slot(tree: &WorktreeEnv) -> io::Result<String> {
-    let token = &squeal_keys::digest::sha256_text(text(tree.root())?)[..8];
-    let slot = format!("{token}_1");
-    Ok(slot)
-}
-pub(super) fn overlay(tree: &WorktreeEnv, p: &Project) -> io::Result<Value> {
-    let slot = slot(tree)?;
+pub(super) fn overlay(tree: &WorktreeEnv, p: &Project) -> Value {
+    let slot = Slot::new(tree, 1);
     let mut overlay = squeal_json::Object::new();
     for (name, value) in &p.env {
-        overlay.insert(
-            name,
-            value
-                .replace("{slot}", "1")
-                .replace("{slot0}", "0")
-                .replace("{worktreeSlot}", &slot),
-        );
+        overlay.insert(name, slot.expand(value));
     }
-    Ok(overlay.into())
+    overlay.into()
+}
+
+// A local batch can take any permit. Refuse an unbounded or excessive graph
+// rather than certifying only its first slot. Container batches use slot 1.
+fn local_variants(tree: &WorktreeEnv, p: &Project) -> io::Result<Vec<Value>> {
+    let keys = ["PYTHONPATH", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"];
+    let first = Slot::new(tree, 1);
+    let templated = keys
+        .iter()
+        .any(|k| p.env.get(*k).is_some_and(|v| first.expand(v) != *v));
+    let count = if templated {
+        p.slot_max
+            .filter(|max| (1..=1024).contains(max))
+            .ok_or_else(|| {
+                io::Error::other("pytest import templates need a bounded slots.max (1..1024)")
+            })?
+    } else {
+        1
+    };
+    let mut variants = Vec::new();
+    for number in 1..=count {
+        let slot = Slot::new(tree, number);
+        let mut vars = squeal_json::Object::new();
+        for k in keys {
+            if let Some(v) = p.env.get(k) {
+                vars.insert(k, slot.expand(v));
+            } else if let Some(v) = tree.vars().get(OsStr::new(k)) {
+                vars.insert(
+                    k,
+                    v.to_str()
+                        .ok_or_else(|| io::Error::other("non-UTF8 pytest variable"))?,
+                );
+            }
+        }
+        variants.push(Value::Object(vars));
+    }
+    Ok(variants)
 }

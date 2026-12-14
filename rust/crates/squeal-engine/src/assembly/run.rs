@@ -238,7 +238,7 @@ impl WorktreeEngine {
             at,
             |file| {
                 let id = inv.id(&self.ledger, file)?;
-                if f.bar_all || f.barred.contains(&id) {
+                if f.bar_all || f.barred.contains(&id) || inv.incomplete(id).is_some() {
                     return None;
                 }
                 let mut current = inv.index.as_ref()?.current(&self.ledger, file)?;
@@ -268,6 +268,7 @@ impl WorktreeEngine {
             .zip(f.tier.files)
             .filter_map(|(file, id)| {
                 let report = match file.decision {
+                    _ if self.inventory.incomplete(id).is_some() => Report::Unknown,
                     Decision::Accepted => Report::Accepted,
                     Decision::Unstable | Decision::Stale => Report::Unstable,
                     Decision::Cancelled | Decision::TimedOut => return None,
