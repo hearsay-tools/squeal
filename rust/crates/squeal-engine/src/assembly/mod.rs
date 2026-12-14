@@ -128,7 +128,6 @@ pub struct WorktreeEngine {
     config: Config,
     hosts: Vec<Host>,
     retiring: Vec<host::Worker>,
-    retired_logs: Vec<logs::RunLogs>,
     probe: Option<host::Probe>,
     withdraw_next: bool,
     project_nodes: Vec<executable::Executable>,
@@ -217,7 +216,6 @@ impl WorktreeEngine {
             config,
             hosts: vec![],
             retiring: vec![],
-            retired_logs: vec![],
             probe: None,
             withdraw_next: false,
             project_nodes: vec![],
@@ -284,16 +282,11 @@ impl WorktreeEngine {
         let budget = self.reg.close_timeout;
         let start = std::time::Instant::now();
         let cancel = self.cancel().and(self.retire_hosts());
-        self.retired_logs.extend(
-            self.flight
-                .filter(|_| self.outcomes.pending().is_none())
-                .map(|f| f.logs),
-        );
-        host::worker::shutdown(
-            self.retiring,
-            self.retired_logs,
-            budget.saturating_sub(start.elapsed()),
-        )?;
+        let logs = self
+            .flight
+            .filter(|_| self.outcomes.pending().is_none())
+            .map(|f| f.logs);
+        host::worker::shutdown(self.retiring, logs, budget.saturating_sub(start.elapsed()))?;
         cancel
     }
 }

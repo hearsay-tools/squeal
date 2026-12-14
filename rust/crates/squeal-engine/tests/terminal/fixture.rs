@@ -21,6 +21,7 @@ test('hold', async () => {
   const name = 'runtime';
   await import('./' + name + '.mjs');
   const p = process.env.TMPDIR;
+  fs.writeFileSync(p + '/graph', process.env.SQUEAL_NODE_TEST_GRAPH);
   fs.writeFileSync(p + '/started', fs.realpathSync(process.execPath));
   for (let i=0; i<1000 && !fs.existsSync(p + '/done'); ++i)
     await new Promise(r => setTimeout(r, 10));

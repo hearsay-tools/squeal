@@ -15,7 +15,7 @@ pub struct PendingRun<'a> {
     pub batch: &'a ResultBatch,
     /// Epoch milliseconds at launch, not the monotonic tier clock or `batch.at`.
     pub started_at: i64,
-    /// Private host scratch, released after acknowledgement and host retirement.
+    /// Run scratch. This path disappears at ack even if its writer is retiring.
     pub log_dir: &'a Path,
 }
 
@@ -161,10 +161,11 @@ impl WorktreeEngine {
             _ => files.len(),
         };
         let workers = i64::try_from(workers).map_err(io::Error::other)?;
-        let logs = logs::RunLogs::create(self.reg.env.temp())?;
+        let logs =
+            logs::RunLogs::dispatch(self.reg.env.temp(), matches!(self.hosts[part], Host::Js(_)))?;
         let options = object! {
             "runId" => run.clone(),
-            "logDir" => text(&logs.path)?,
+            "logDir" => text(logs.writer())?,
             "timeoutMs" => timeout.map_or(Value::Null, |ms| Value::from(ms as i64)),
             "workers" => workers,
             "beforeForce" => true
@@ -256,6 +257,9 @@ impl WorktreeEngine {
         self.submit()
     }
     pub(super) fn accept_results(&mut self) -> io::Result<()> {
+        if let Err(e) = self.reap_finished() {
+            self.last_loss = Some(format!("retirement: {e}"));
+        }
         let f = self.flight.take().unwrap();
         let batch = self.outcomes.pending().unwrap();
         self.inventory.record_selection(&f, batch);
@@ -281,19 +285,9 @@ impl WorktreeEngine {
             });
         self.scheduler.finish(f.tier.id, end, reports);
         self.outcomes.ack(batch.seq)?;
-        // An early loss can be acknowledged before its writer has exited.
-        // Discovery cannot replace that host until retirement is complete.
-        self.retired_logs.push(f.logs);
-        self.release_logs();
-        Ok(())
-    }
-    pub(super) fn release_logs(&mut self) {
-        while self.retiring.is_empty()
-            && let Some(logs) = self.retired_logs.pop()
-        {
-            if let Err(e) = logs.cleanup() {
-                self.last_loss = Some(format!("run log cleanup: {e}"));
-            }
+        if let Err(e) = self.release_logs(f.logs) {
+            self.last_loss = Some(format!("run log cleanup: {e}"));
         }
+        Ok(())
     }
 }

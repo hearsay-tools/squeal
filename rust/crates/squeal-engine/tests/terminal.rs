@@ -167,6 +167,13 @@ fn missing_root_loss_retains_dispatch_facts() {
     let t = Scratch::new();
     let mut e = t.block();
     let logs = t.logs();
+    // A JS child can recursively mkdir the graph/coverage parents on exit.
+    // Its spelling must resolve to these logs but not name the public path.
+    let graph = std::fs::read_to_string(t.0.join("tmp/graph")).unwrap();
+    let writer = Path::new(&graph).parent().unwrap();
+    assert!(writer.canonicalize().unwrap().starts_with(&logs));
+    assert!(!writer.starts_with(&logs));
+    let alias = writer.ancestors().find(|p| p.is_symlink()).unwrap();
     std::fs::rename(t.0.join("repo"), t.0.join("missing")).unwrap();
     t.release();
     until(|| {
@@ -175,7 +182,16 @@ fn missing_root_loss_retains_dispatch_facts() {
         e.control().last_loss.is_some()
     });
     retry_and_ack(&mut e, &logs, End::Lost);
+    // While this handle is retiring, even a late recursive mkdir cannot
+    // resurrect the public name. An already reaped host has no link left.
+    if alias.is_symlink() {
+        assert!(std::fs::create_dir_all(writer.join("cov-0")).is_err());
+        assert!(!logs.exists());
+    }
     e.shutdown().unwrap();
+    assert!(alias.symlink_metadata().is_err());
+    assert!(!logs.exists());
+    assert!(!writer.exists());
 }
 
 #[test]

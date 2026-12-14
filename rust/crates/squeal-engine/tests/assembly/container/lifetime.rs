@@ -268,3 +268,6 @@ fn mounted_install_confirmation() {
 fn mounted_install_quiet_wake() {
     mounted_install(true);
 }
+
+#[path = "retirement.rs"]
+mod retirement;
