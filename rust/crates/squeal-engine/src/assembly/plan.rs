@@ -1,3 +1,4 @@
+mod evidence;
 use super::*;
 use crate::outcomes::Check;
 use squeal_scheduler::{Lane, Origin, Priority, Work};
@@ -19,6 +20,7 @@ struct Entry {
     path: PathId,
     owner: u32,
     incomplete: Option<String>,
+    settled: Option<std::sync::Arc<str>>,
 }
 impl Inventory {
     pub fn len(&self) -> usize {
@@ -62,12 +64,14 @@ impl Inventory {
                 n
             });
             let path = ledger.paths().lookup(f.path.as_bytes()).unwrap();
+            let id = FileId {
+                project,
+                path: path.slot(),
+            };
             next.entries.insert(
-                FileId {
-                    project,
-                    path: path.slot(),
-                },
+                id,
                 Entry {
+                    settled: self.entries.get(&id).and_then(|e| e.settled.clone()),
                     incomplete: scan.incomplete.get(f).cloned(),
                     part: scan.parts[&f.project],
                     path,
@@ -133,13 +137,6 @@ impl Inventory {
     pub fn key<'a>(&'a self, ledger: &Ledger, file: &TestFileRef) -> &'a str {
         &self.index.as_ref().unwrap().get(ledger, file).unwrap().key
     }
-}
-
-pub(super) fn trusted(k: &Known, key: &str) -> bool {
-    !key.is_empty()
-        && k.key.as_deref() == Some(key)
-        && !k.states.is_empty()
-        && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
 }
 
 // Like durationOf in scheduler/files.ts: older file checks held only overhead.
@@ -258,6 +255,8 @@ impl WorktreeEngine {
                 .unwrap()
                 .get(&self.ledger, &file)
                 .unwrap();
+            let changed_selection =
+                self.inventory.selection(&file.project) != next.selection(&file.project);
             let moved = self
                 .inventory
                 .index
@@ -268,10 +267,16 @@ impl WorktreeEngine {
             let known = self.outcomes.known(&self.ledger, &file);
             if next.incomplete(id).is_none()
                 && key.unmade.is_empty()
-                && known.is_some_and(|k| trusted(k, &key.key))
+                && known.is_some_and(|k| next.trusted(id, k, &key.key))
             {
                 self.scheduler.cached(work);
-            } else if moved || self.reschedule.contains(&id) {
+            } else if moved || changed_selection || self.reschedule.contains(&id) {
+                // The scheduler otherwise coalesces a miss at a settled key.
+                if changed_selection
+                    && matches!(self.scheduler.state(id), Some((_, Phase::Settled)))
+                {
+                    self.scheduler.forget(id);
+                }
                 let edited = key.inputs.iter().any(|p| self.changed.contains(p));
                 if baseline && !warm && !edited {
                     continue;

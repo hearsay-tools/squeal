@@ -227,6 +227,14 @@ impl WorktreeEngine {
         let admission = reply
             .admission
             .ok_or_else(|| io::Error::other("missing completion proof"))?;
+        // Rechecking a newer selection must not attest the previous run or
+        // replace the published proof at an otherwise identical key.
+        if admission.local_selection() != self.inventory.selection(project)
+            || admission.local_selection() != f.selection.as_ref()
+        {
+            self.invalidate_hosts();
+            return Ok(false);
+        }
         self.scan.admissions.insert(project.clone(), admission);
         self.scan.producers[index].1 = reply.producer;
         self.scan

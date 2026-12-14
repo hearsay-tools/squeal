@@ -69,7 +69,11 @@ if __name__ == '__main__':
             getattr(loaded, 'broken', lambda: None)()
         if os.path.isfile('conftest.py'):
             runpy.run_path('conftest.py')['broken']()
-        runpy.run_path(path)['test_sample']()
+        sample=runpy.run_path(path)['test_sample']
+        if 'pytestconfig' in sample.__code__.co_varnames:
+            sample(Record(pluginmanager=Record(hasplugin=lambda name: name == 'demo' and bool(plugins))))
+        else:
+            sample()
         error=None
     except AssertionError as e:
         error='E   AssertionError: '+str(e)
@@ -99,4 +103,21 @@ pub(super) fn site(t: &Scratch) -> PathBuf {
         .unwrap();
     assert!(out.status.success());
     PathBuf::from(std::str::from_utf8(&out.stdout).unwrap().trim())
+}
+
+pub(super) const DEMO: &str = "[pytest11]\ndemo = hook_one\n";
+pub(super) const OTHER: &str = "[pytest11]\nother = hook_one\n";
+
+pub(super) fn plugin(t: &Scratch) -> PathBuf {
+    t.write("hook_one.py", "");
+    t.write(
+        "test_sample.py",
+        "def test_sample(pytestconfig): assert pytestconfig.pluginmanager.hasplugin('demo')\n",
+    );
+    let dist = site(t).join("demo-1.dist-info");
+    fs::create_dir(&dist).unwrap();
+    fs::write(dist.join("METADATA"), "Name: demo\nVersion: 1\n").unwrap();
+    let entry = dist.join("entry_points.txt");
+    fs::write(&entry, DEMO).unwrap();
+    entry
 }

@@ -264,7 +264,7 @@ impl<'a> StatusView<'a> {
                     .is_current(&e.ledger, key);
             let current = keyed
                 && phase == Some(Phase::Settled)
-                && known.is_some_and(|k| plan::trusted(k, &key.key));
+                && known.is_some_and(|k| e.inventory.trusted(id, k, &key.key));
             (
                 id,
                 key,

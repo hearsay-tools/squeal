@@ -101,7 +101,7 @@ fn discover<'a>(
         tree: tree.clone(),
         project: p.clone(),
         hash: env.hash.clone(),
-        fingerprint: env.fingerprint.clone(),
+        fingerprint: Arc::from(env.fingerprint.as_str()),
     }));
     *selected = Some(env);
     Ok(discovery)

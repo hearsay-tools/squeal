@@ -109,6 +109,9 @@ fn only_explicit_or_local_python_and_portable_environment_keys() {
                 r.display()
             ),
         );
+        let entry = format!("app-{version}.dist-info/entry_points.txt");
+        let data = format!("# {}/src\n[pytest11]\nfoo = test.foo:plugin", r.display());
+        write(&site, &entry, &data);
         let env = read_environment(&w, &p).unwrap();
         assert_eq!(env.core_environment(vec![]).node_version, "native");
         assert_eq!(env.runner_environment(vec![]).runner_version, "9.0");
@@ -118,6 +121,11 @@ fn only_explicit_or_local_python_and_portable_environment_keys() {
         hashes.push(env.hash.clone());
         write(r, "uv.lock", "changed");
         write(&site, "__pycache__/x", "");
+        assert!(env.is_current().unwrap());
+        write(&site, &entry, &data.replace("foo =", "other ="));
+        assert!(!env.is_current().unwrap());
+        assert_ne!(env.hash, read_environment(&w, &p).unwrap().hash);
+        write(&site, &entry, &data);
         assert!(env.is_current().unwrap());
         write(&site, "a.pth", "other");
         assert!(!env.is_current().unwrap());

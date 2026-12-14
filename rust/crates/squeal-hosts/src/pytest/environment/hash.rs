@@ -79,6 +79,11 @@ pub(super) fn hash(
         .iter()
         .map(|(n, s)| (plain(n), portable(s)))
         .collect::<Vec<_>>();
+    let entry_points = files
+        .entry_points
+        .iter()
+        .map(|(n, s)| (plain(n), portable(&plain(s))))
+        .collect::<Vec<_>>();
     let mut project_env = p.env.iter().collect::<Vec<_>>();
     project_env.sort_by(|a, b| compare_utf16(a.0, b.0));
     let mut allowed = VARIABLES
@@ -95,6 +100,7 @@ pub(super) fn hash(
         entries,
         pth,
         urls,
+        entry_points,
         config.map(|c| text(c.path.strip_prefix(root).unwrap_or(&c.path))),
         config.map(|c| &c.text),
         p.python.as_deref(),

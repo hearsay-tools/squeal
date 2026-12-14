@@ -22,6 +22,7 @@ pub struct PendingRun<'a> {
 pub(super) struct Flight {
     pub started_at: Option<i64>,
     pub tier: Tier,
+    pub selection: Option<std::sync::Arc<str>>,
     pub logs: logs::RunLogs,
     sequence: u64,
     pub(super) part: usize,
@@ -177,6 +178,7 @@ impl WorktreeEngine {
         let call = self.hosts[part].run(&files, options, budget);
         self.flight = Some(Flight {
             tier,
+            selection: self.inventory.selection(&files[0].project).cloned(),
             logs,
             started_at: None,
             sequence: seq,
@@ -256,6 +258,7 @@ impl WorktreeEngine {
     pub(super) fn accept_results(&mut self) -> io::Result<()> {
         let f = self.flight.take().unwrap();
         let batch = self.outcomes.pending().unwrap();
+        self.inventory.record_selection(&f, batch);
         let end = match batch.end {
             End::Completed => Finish::Completed,
             End::TimedOut => Finish::TimedOut,

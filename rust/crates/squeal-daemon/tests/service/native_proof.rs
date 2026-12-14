@@ -101,3 +101,47 @@ exec "${0%/*}/original" "$@"
     assert!(matches!(before(&d, &id, "pth", &g), Answer::Deny(_)));
     d.shutdown();
 }
+
+#[test]
+fn registration_rename_cannot_spend_denial() {
+    denied_only_after_settlement(true);
+}
+
+#[test]
+fn changed_finder_at_same_key_cannot_spend_denial() {
+    denied_only_after_settlement(false);
+}
+
+fn denied_only_after_settlement(rename: bool) {
+    let (_tmp, s) = fixture();
+    fs::write(s.root.join("squeal.config.json"),r#"{"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"testCommand":{"denyWhenCurrent":true}}"#).unwrap();
+    let t = Scratch(s.home.clone());
+    let (entry, original, changed) = if rename {
+        (python::plugin(&t), python::DEMO, python::OTHER)
+    } else {
+        let site = python::site(&t);
+        fs::write(site.join("extra.pth"), "import finder\n").unwrap();
+        fs::write(site.join("finder.py"), "# initial\n").unwrap();
+        t.write(
+            "test_sample.py",
+            "import os\ndef test_sample(): assert not os.getenv('FINDER_CHANGED')\n",
+        );
+        (
+            site.join("finder.py"),
+            "# initial\n",
+            "import os; os.environ['FINDER_CHANGED']='yes'\n",
+        )
+    };
+    let (d, id) = register_native(s);
+    let pass = settled(&d, &id, 0);
+    let g = consumer(&d, "rename");
+    fs::write(&entry, changed).unwrap();
+    assert!(matches!(before(&d, &id, "rename", &g), Answer::Silent));
+    assert_eq!(pass != settled(&d, &id, 1), rename);
+    assert!(matches!(before(&d, &id, "rename", &g), Answer::Deny(_)));
+    let g = consumer(&d, "restore");
+    fs::write(entry, original).unwrap();
+    assert!(matches!(before(&d, &id, "restore", &g), Answer::Silent));
+    assert_eq!(pass, settled(&d, &id, 0));
+    d.shutdown();
+}

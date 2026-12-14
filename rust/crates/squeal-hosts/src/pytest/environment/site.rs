@@ -14,6 +14,7 @@ pub(super) struct Files {
     pub entries: Vec<String>,
     pub pth: Vec<(String, String)>,
     pub urls: Vec<(String, String)>,
+    pub entry_points: Vec<(String, String)>,
     interpreter: Value,
 }
 fn names(dir: &Path) -> io::Result<Vec<String>> {
@@ -77,6 +78,7 @@ impl Files {
         let mut entries = vec![];
         let mut pth = vec![];
         let mut urls = vec![];
+        let mut entry_points = vec![];
         if let Some(site) = &site {
             for name in names(site)? {
                 if name == "__pycache__" {
@@ -88,10 +90,14 @@ impl Files {
                         optional(&site.join(&name))?.unwrap_or_default(),
                     ));
                 }
-                if name.ends_with(".dist-info")
-                    && let Some(data) = optional(&site.join(&name).join("direct_url.json"))?
-                {
-                    urls.push((name.clone(), data));
+                if name.ends_with(".dist-info") {
+                    let dist = site.join(&name);
+                    if let Some(data) = optional(&dist.join("direct_url.json"))? {
+                        urls.push((name.clone(), data));
+                    }
+                    if let Some(data) = optional(&dist.join("entry_points.txt"))? {
+                        entry_points.push((name.clone(), data));
+                    }
                 }
                 entries.push(name);
             }
@@ -117,6 +123,7 @@ impl Files {
             entries,
             pth,
             urls,
+            entry_points,
             interpreter,
         })
     }
@@ -125,11 +132,12 @@ impl Files {
     pub fn selection(&self) -> io::Result<(ImportRoots, Vec<Plugin>, String)> {
         let mut sources = Vec::new();
         let roots = self.roots(&mut sources)?;
-        let plugins = self.plugins(&mut sources)?;
+        let plugins = self.plugins();
         let paths = roots.pth_paths.iter().map(|p| text(p)).collect::<Vec<_>>();
         let fingerprint = sha256_text(&to_string(&object! {
             "pyvenvCfg"=>self.cfg.as_deref(), "interpreter"=>self.interpreter.clone(),
             "site"=>self.site.as_deref().map(text), "siteEntries"=>&self.entries,
+            "entryPoints"=>&self.entry_points,
             "pth"=>&self.pth, "directUrls"=>&self.urls, "paths"=>paths, "sources"=>sources
         }));
         Ok((roots, plugins, fingerprint))
@@ -179,35 +187,29 @@ impl Files {
         }
         Ok(roots)
     }
-    fn plugins(&self, sources: &mut Vec<(String, String)>) -> io::Result<Vec<Plugin>> {
+    fn plugins(&self) -> Vec<Plugin> {
         let mut plugins = vec![];
-        if let Some(site) = &self.site {
-            for dir in self.entries.iter().filter(|n| n.ends_with(".dist-info")) {
-                let Some(data) = optional(&site.join(dir).join("entry_points.txt"))? else {
-                    continue;
-                };
-                sources.push((format!("{dir}/entry_points.txt"), sha256_text(&data)));
-                let mut active = false;
-                for line in data.lines().map(str::trim) {
-                    if line.starts_with('[') {
-                        active = line == "[pytest11]";
-                    } else if active
-                        && !line.starts_with(['#', ';'])
-                        && let Some((name, value)) = line.split_once('=')
-                    {
-                        let module = value.split(':').next().unwrap().trim();
-                        if !module.is_empty() {
-                            plugins.push(Plugin {
-                                distribution: dir.split('-').next().unwrap().into(),
-                                name: name.trim().into(),
-                                module: module.into(),
-                            });
-                        }
+        for (dir, data) in &self.entry_points {
+            let mut active = false;
+            for line in data.lines().map(str::trim) {
+                if line.starts_with('[') {
+                    active = line == "[pytest11]";
+                } else if active
+                    && !line.starts_with(['#', ';'])
+                    && let Some((name, value)) = line.split_once('=')
+                {
+                    let module = value.split(':').next().unwrap().trim();
+                    if !module.is_empty() {
+                        plugins.push(Plugin {
+                            distribution: dir.split('-').next().unwrap().into(),
+                            name: name.trim().into(),
+                            module: module.into(),
+                        });
                     }
                 }
             }
         }
-        Ok(plugins)
+        plugins
     }
 }
 

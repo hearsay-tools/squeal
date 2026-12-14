@@ -15,7 +15,7 @@ pub(in crate::assembly) enum Admission {
         tree: Arc<WorktreeEnv>,
         project: Project,
         hash: String,
-        fingerprint: String,
+        fingerprint: Arc<str>,
     },
     Container(
         Arc<WorktreeEnv>,
@@ -24,6 +24,13 @@ pub(in crate::assembly) enum Admission {
     ),
 }
 impl Admission {
+    pub(in crate::assembly) fn local_selection(&self) -> Option<&Arc<str>> {
+        match self {
+            Self::Python { fingerprint, .. } => Some(fingerprint),
+            Self::Container(..) => None,
+        }
+    }
+
     fn current(&self, stop: &AtomicBool, deadline: Instant) -> io::Result<bool> {
         if stop.load(Ordering::Acquire) || Instant::now() >= deadline {
             return Ok(false);
@@ -36,7 +43,9 @@ impl Admission {
                 fingerprint,
             } => {
                 let env = read_environment_cancellable(tree, project, Some(stop))?;
-                Ok(*fingerprint == env.fingerprint && *hash == env.hash && env.is_current()?)
+                Ok(fingerprint.as_ref() == env.fingerprint
+                    && *hash == env.hash
+                    && env.is_current()?)
             }
             Self::Container(tree, proof, mounted) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
