@@ -2,6 +2,9 @@ use super::*;
 
 #[test]
 fn offline_resume_uses_private_inputs_and_survives_lifetime_change() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let (_tmp, s, settings) = fixture();
     {
         let _guard = ServerGuard::acquire(&s).unwrap();

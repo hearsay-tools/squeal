@@ -127,6 +127,9 @@ fn a_stale_marker_does_not_fence_a_successor_but_a_damaged_current_one_does() {
 
 #[test]
 fn one_seed_and_reply_roll_back_together_but_output_loss_cannot_undo_success() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let (dir, _) = fixture();
     let root = dir.path().canonicalize().unwrap();
     let mut paid = None;

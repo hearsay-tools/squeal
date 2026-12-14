@@ -133,6 +133,9 @@ fn no_git_for_absent_or_until_start_and_no_clear_on_failure_or_timeout() {
 
 #[test]
 fn linked_root_can_clear_while_git_is_out_and_same_ms_replacement_wins() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let f = Fixture::new();
     git(f.env.root(), &["commit", "--allow-empty", "-qm", "first"]);
     let peer = f.env.temp().join("peer");

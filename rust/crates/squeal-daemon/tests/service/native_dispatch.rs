@@ -116,6 +116,9 @@ fn socket_preludes_select_the_current_owner_without_registering_an_engine() {
 
 #[test]
 fn lost_leave_is_not_replayed_or_transferred_to_a_successor() {
+    if crate::isolate_handoff() {
+        return;
+    }
     use std::{
         io::{Read, Write},
         os::unix::net::UnixStream,

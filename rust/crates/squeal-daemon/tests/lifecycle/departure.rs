@@ -41,6 +41,9 @@ fn assert_sides(scratch: &Scratch, pin: &Pin, present: bool) {
 
 #[test]
 fn compact_keeps_child_resume_sweeps_and_offline_end_needs_no_engine() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let (tmp, scratch) = fixture();
     let root = tmp.path().canonicalize().unwrap();
     git(
@@ -238,6 +241,9 @@ fn one_bad_side_does_not_skip_the_other_cleanup_or_hide_the_failure() {
 
 #[test]
 fn offline_cross_harness_end_or_keep_cannot_take_a_child() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let (tmp, scratch) = fixture();
     let root = tmp.path().canonicalize().unwrap();
     let guard = ServerGuard::acquire(&scratch).unwrap();

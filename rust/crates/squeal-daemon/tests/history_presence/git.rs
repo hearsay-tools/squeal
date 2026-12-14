@@ -3,6 +3,9 @@ use squeal_daemon::hook_presence::Git;
 
 #[test]
 fn scoped_git_outside_private_authority_and_legacy_compare_inside_it() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let (_dir, s, root) = fixture();
     git(&root, &["commit", "--allow-empty", "-qm", "first"]);
     let settings = settings(&root);

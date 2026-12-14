@@ -32,6 +32,9 @@ fn prelude(scratch: &Scratch, root: &Path, agent: &str, at: i64) -> Stamp {
 
 #[test]
 fn direct_slow_without_groups_is_silent_and_leaves_wait_evidence_untouched() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let d = Daemon::init(&root);
@@ -89,6 +92,9 @@ fn direct_slow_without_groups_is_silent_and_leaves_wait_evidence_untouched() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn only_the_second_same_ms_leave_can_offer_and_neither_call_remarks() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let peer = std::env::var("SQUEAL_PEER_NODE").unwrap();

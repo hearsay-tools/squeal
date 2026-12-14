@@ -68,6 +68,9 @@ impl Fixture {
 
 #[test]
 fn rowless_legacy_uses_main_writer_and_does_not_clear_a_replacement() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let f = Fixture::new();
     f.legacy(r#"{"at":1,"tree":null}"#);
     assert_eq!(f.cas(), STOP);
@@ -91,6 +94,9 @@ fn rowless_legacy_uses_main_writer_and_does_not_clear_a_replacement() {
 
 #[test]
 fn file_shadows_legacy_until_an_authorized_commit_clears_both() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let f = Fixture::new();
     f.legacy(OLD);
     f.mark(HELD);
@@ -109,6 +115,9 @@ fn file_shadows_legacy_until_an_authorized_commit_clears_both() {
 
 #[test]
 fn heartbeat_must_be_strictly_newer_and_only_fresh_while_registered() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let f = Fixture::new();
     f.write(|tx, root| {
         ledger::register(tx, root, &format!("{root}/.git"), true, 1)?;
@@ -145,6 +154,9 @@ fn heartbeat_must_be_strictly_newer_and_only_fresh_while_registered() {
 
 #[test]
 fn a_foreign_main_writer_cannot_settle_even_an_identical_legacy_row() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let f = Fixture::new();
     let other = Fixture::new();
     f.legacy(OLD);

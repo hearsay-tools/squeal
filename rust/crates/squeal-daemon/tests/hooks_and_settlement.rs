@@ -10,6 +10,8 @@ mod history_presence;
 mod history_wake;
 mod hook_presence;
 mod hook_registration;
+#[path = "common/isolation.rs"]
+mod isolation;
 mod leave_mark;
 mod lifecycle;
 mod receipts;
@@ -26,3 +28,10 @@ mod stop_text;
 mod surfaces;
 mod test_news;
 mod turn_epoch;
+
+// Run before creating the clone so no sibling fork can retain its lock.
+fn isolate_handoff() -> bool {
+    isolation::run_exact(std::time::Duration::from_secs(30), |cmd| {
+        cmd.env("PATH", "/usr/bin:/bin");
+    })
+}

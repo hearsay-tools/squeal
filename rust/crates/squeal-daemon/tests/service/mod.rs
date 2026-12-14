@@ -52,6 +52,9 @@ fn conditional_registration_rejects_delayed_unregistration_inside_one_lifetime()
 
 #[test]
 fn crash_leaves_a_valid_stale_socket_but_not_shutdown_authority() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let d = Daemon::init(&root);

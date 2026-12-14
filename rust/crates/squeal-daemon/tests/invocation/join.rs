@@ -205,6 +205,9 @@ fn codex_suppressed_child_news_votes_only_on_the_marked_engine() {
 
 #[test]
 fn wrong_family_after_poll_or_wrong_paired_generation_never_gets_a_vote() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let mut f = Fixture::new();
     let (out, seen, bytes) = scripted(
         &f,

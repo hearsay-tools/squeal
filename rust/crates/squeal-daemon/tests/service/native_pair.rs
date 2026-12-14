@@ -50,6 +50,9 @@ fn unpaid(scratch: &Scratch, root: &Path, g: &Generation) -> bool {
 
 #[test]
 fn offline_registration_precedes_launch_and_only_the_suspended_pair_can_pay() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let d = Daemon::init(&root);
@@ -100,6 +103,9 @@ fn offline_registration_precedes_launch_and_only_the_suspended_pair_can_pay() {
 
 #[test]
 fn private_stamps_leave_the_stop_mark_to_preflight_alone() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     fs::write(
@@ -200,6 +206,9 @@ fn private_stamps_leave_the_stop_mark_to_preflight_alone() {
 
 #[test]
 fn a_second_prepare_or_foreign_verdict_cannot_pay_the_private_offer() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let d = Daemon::init(&root);

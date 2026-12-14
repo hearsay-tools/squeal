@@ -304,6 +304,9 @@ fn verdict(accepted: bool) -> Reply {
 
 #[test]
 fn only_the_pinned_codex_child_votes_for_suppressed_news_after_poll() {
+    if crate::isolate_handoff() {
+        return;
+    }
     struct Child(Mutex<Vec<Action>>, Reply, Reply);
     impl Handler for Child {
         fn handle(&self, req: Request, _: Instant) -> socket::Reply {

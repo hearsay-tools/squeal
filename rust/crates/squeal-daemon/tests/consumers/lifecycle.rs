@@ -175,6 +175,9 @@ fn stop_wait_and_test_denial_are_conditional_and_compaction_keeps_them() {
 
 #[test]
 fn stopped_owner_can_end_from_the_linked_tree_without_reseeding_or_losing_peer() {
+    if crate::isolate_handoff() {
+        return;
+    }
     use squeal_keys::files::worktree_id;
     let (tmp, scratch, guard) = fixture();
     let root = tmp.path().canonicalize().unwrap();

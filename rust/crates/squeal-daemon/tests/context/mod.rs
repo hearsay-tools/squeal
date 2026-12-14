@@ -76,6 +76,9 @@ fn inputs(scratch: &Scratch, env: &WorktreeEnv, at: i64) -> External {
 }
 #[test]
 fn exact_resume_seed_survives_owner_and_later_revision_without_current_claims() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let (tmp, scratch, guard) = fixture();
     let env = env(tmp.path());
     let root = env.root().to_str().unwrap().to_owned();

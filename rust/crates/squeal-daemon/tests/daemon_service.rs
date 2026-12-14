@@ -15,3 +15,14 @@ mod socket;
 #[cfg(feature = "daemon-allocator")]
 #[path = "common/settings.rs"]
 mod test_settings;
+
+// Shutdown probes also acquire lifetime before a private caller or restart.
+fn isolate_handoff() -> bool {
+    isolation::run_exact(std::time::Duration::from_secs(60), |cmd| {
+        for key in ["PATH", "TMPDIR", "SQUEAL_NODE", "SQUEAL_PEER_NODE"] {
+            if let Some(value) = std::env::var_os(key) {
+                cmd.env(key, value);
+            }
+        }
+    })
+}

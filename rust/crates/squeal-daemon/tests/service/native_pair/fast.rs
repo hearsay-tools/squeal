@@ -102,6 +102,9 @@ fn main_stop(active: bool) -> Hook {
 
 #[test]
 fn launch_eligible_stop_refuses_without_contact_or_end() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let c = Case::new(r#"{"complexity":{"enabled":false}}"#);
     let stamp = c.register("main", Harness::Codex);
     let read = || {
@@ -131,6 +134,9 @@ fn launch_eligible_stop_refuses_without_contact_or_end() {
 
 #[test]
 fn git_yields_lifetime_to_record_wait_and_rejects_replaced_generation_or_turn() {
+    if crate::isolate_handoff() {
+        return;
+    }
     for change in ["generation", "turn", "record", "unrecorded"] {
         let c = Case::new(
             r#"{"complexity":{"enabled":false},"checks":[{"name":"suite","runner":"vitest","at":"stop"}]}"#,

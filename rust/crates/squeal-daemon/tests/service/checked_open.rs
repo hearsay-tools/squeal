@@ -29,6 +29,9 @@ fn attempt(
 
 #[test]
 fn private_absence_survives_preflight_but_not_open_end_or_an_arriving_engine() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let d = Daemon::init(&root);
@@ -114,6 +117,9 @@ fn private_absence_survives_preflight_but_not_open_end_or_an_arriving_engine() {
 
 #[test]
 fn identical_settings_do_not_authorize_another_engine_or_consumer() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let d = Daemon::init(&root);

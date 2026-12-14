@@ -20,6 +20,9 @@ pub(super) fn assert_first_grace(d: &Daemon, root: &Path, first: &Generation) {
 
 #[test]
 fn first_arrival_opens_on_the_selected_peer_but_never_on_a_successor_or_offline() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let scratch = Scratch::initialize(&root).unwrap();
@@ -57,6 +60,9 @@ fn first_arrival_opens_on_the_selected_peer_but_never_on_a_successor_or_offline(
 
 #[test]
 fn until_start_is_seeded_by_both_owners_and_kept_after_the_stop_disappears() {
+    if crate::isolate_handoff() {
+        return;
+    }
     for peer in [false, true] {
         let tmp = repo();
         let root = tmp.path().join("repo").canonicalize().unwrap();

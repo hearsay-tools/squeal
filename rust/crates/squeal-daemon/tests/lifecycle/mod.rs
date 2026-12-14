@@ -49,6 +49,9 @@ fn deadline() -> Instant {
 
 #[test]
 fn zero_byte_init_is_not_a_prior_store() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let (tmp, scratch) = fixture();
     let root = tmp.path().canonicalize().unwrap();
     let result = lifecycle::call(

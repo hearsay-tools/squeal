@@ -23,6 +23,9 @@ fn check(s: &Scratch, settings: &Settings) -> Box<socket::OpenCheck> {
 
 #[test]
 fn offline_open_uses_the_same_root_without_a_transferable_server() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let (tmp, scratch) = fixture();
     let settings = inputs(tmp.path().canonicalize().unwrap());
     init(&scratch, &settings.root);
@@ -50,6 +53,9 @@ fn offline_open_uses_the_same_root_without_a_transferable_server() {
 
 #[test]
 fn invalid_inputs_never_reach_either_owner() {
+    if crate::isolate_handoff() {
+        return;
+    }
     struct Count(AtomicUsize);
     impl Handler for Count {
         fn handle(&self, _: Request, _: Instant) -> socket::Reply {

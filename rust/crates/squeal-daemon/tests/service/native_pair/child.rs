@@ -2,6 +2,9 @@ use super::*;
 
 #[test]
 fn private_fork_departs_without_a_leave_or_a_vote() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let d = Daemon::init(&root);
@@ -54,6 +57,9 @@ fn child(g: Option<Generation>) -> Hook {
 
 #[test]
 fn delayed_active_child_keeps_the_first_leave_until_its_own_positive_vote() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let c = Case::new(
         r#"{"complexity":{"enabled":false},"stop":{"waitMs":250},"lint":{"enabled":true}}"#,
     );

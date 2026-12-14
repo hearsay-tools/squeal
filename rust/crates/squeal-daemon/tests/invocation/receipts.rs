@@ -3,6 +3,9 @@ use std::sync::atomic::Ordering;
 
 #[test]
 fn silence_is_not_a_miss_and_neither_votes() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let fixture = Fixture::new();
     for (reply, expected) in [
         (Reply::Miss, Decision::Miss),
@@ -25,6 +28,9 @@ fn silence_is_not_a_miss_and_neither_votes() {
 
 #[test]
 fn wrong_answer_family_after_poll_and_held_silence_get_no_positive_receipt() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let fixture = Fixture::new();
     for answer in [
         Answer::Deny("not a wake".into()),

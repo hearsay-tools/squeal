@@ -115,6 +115,9 @@ pub(super) fn acquire(scratch: &Scratch) -> ServerGuard {
 
 #[test]
 fn offline_resume_precedes_stalled_ensure_and_only_a_real_owner_can_be_joined() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let (tmp, scratch) = fixture();
     let root = tmp.path().canonicalize().unwrap();
     init(&scratch, &root);
@@ -235,6 +238,9 @@ fn offline_resume_precedes_stalled_ensure_and_only_a_real_owner_can_be_joined() 
 
 #[test]
 fn neither_unsafe_mode_nor_wrong_greeting_authorizes_a_private_writer() {
+    if crate::isolate_handoff() {
+        return;
+    }
     use std::{io::Write, os::unix::net::UnixListener};
     let (tmp, scratch) = fixture();
     let root = tmp.path().canonicalize().unwrap();
