@@ -3,6 +3,7 @@ mod config;
 mod discover;
 mod hash;
 mod site;
+mod stage;
 mod toml;
 use super::{Project, real, resolve, text};
 use crate::identity::NativeIdentity;
@@ -118,7 +119,7 @@ pub fn read_environment<'a>(
             discovery.env.display()
         )));
     }
-    hash::editables(tree.root(), &files)?;
+    let stems = hash::editables(tree.root(), &files)?;
     let interpreter = discover::query(tree, &discovery.python)?;
     let vars = hash::activate(tree.vars().clone(), project, &discovery.env)?;
     let config = find_config(tree.root(), &cwd)?;
@@ -136,10 +137,11 @@ pub fn read_environment<'a>(
         tree.root(),
         project,
         &files,
+        &stems,
         &interpreter,
         config.as_ref(),
         &vars,
-    )?;
+    );
     Ok(Environment {
         bytecode: Default::default(),
         tree,

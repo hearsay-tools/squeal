@@ -57,16 +57,16 @@ pub(super) fn hash(
     root: &Path,
     p: &Project,
     files: &Files,
+    stems: &[(&str, &str)],
     python: &Interpreter,
     config: Option<&Config>,
     vars: &Vars,
-) -> io::Result<String> {
+) -> String {
     let mut roots = vec![text(root), text(&real(root))];
     roots.sort_by_key(|s| std::cmp::Reverse(s.len()));
     roots.dedup();
     let portable = |s: &str| roots.iter().fold(s.to_owned(), |s, r| portable_path(&s, r));
-    let stems = editables(root, files)?;
-    let plain = |s: &str| unversioned(&stems, s);
+    let plain = |s: &str| unversioned(stems, s);
     let mut entries = files.entries.iter().map(|n| plain(n)).collect::<Vec<_>>();
     sort_utf16(&mut entries);
     let pth = files
@@ -102,7 +102,7 @@ pub(super) fn hash(
         project_env,
         allowed
     ];
-    Ok(sha256_text(&to_string(&encoded)))
+    sha256_text(&to_string(&encoded))
 }
 fn portable_path(s: &str, root: &str) -> String {
     let mut out = String::new();
@@ -172,7 +172,15 @@ pub(super) fn editables<'a>(root: &Path, files: &'a Files) -> io::Result<Vec<(&'
         let Some(dir) = url["url"].as_str().and_then(file_url) else {
             continue;
         };
-        if !real(&dir).starts_with(real(root)) {
+        let dir = real(&dir);
+        if !dir.starts_with(real(root)) {
+            // Errors or missing evidence cannot establish the exception. Only
+            // in-tree editables have their versions removed from the key.
+            if let Some(site) = &files.site
+                && super::stage::empty(site, name, &dir).unwrap_or(false)
+            {
+                continue;
+            }
             return Err(io::Error::other(format!(
                 "{name} editable outside worktree: {}. Run uv sync or the project's install.",
                 dir.display()
