@@ -45,6 +45,7 @@ pub struct ImageInfo {
 
 #[derive(Debug, Clone)]
 pub struct Ready {
+    pub key: super::ContainerKey,
     pub id: String,
     pub image: ImageInfo,
     pub workdir: String,
@@ -129,13 +130,20 @@ impl Session<'_, '_> {
         self.probe("version", &["--format={{.Server.Version}}"], &[])?;
         let image = self.inspect(&self.target.image)?;
         let (id, launch_stamp) = self.ensure(&image.id)?;
-        if let Err(mut e) = self.verify(&id, command) {
-            if let Err(cleanup) = self.remove(&id) {
-                e.append_cleanup(cleanup)
+        let key = match self
+            .verify(&id, command)
+            .and_then(|_| self.key(&id, &image))
+        {
+            Ok(key) => key,
+            Err(mut e) => {
+                if let Err(cleanup) = self.remove(&id) {
+                    e.append_cleanup(cleanup)
+                }
+                return Err(e);
             }
-            return Err(e);
-        }
+        };
         Ok(Ready {
+            key,
             id,
             image,
             workdir: self.target.workdir.clone(),

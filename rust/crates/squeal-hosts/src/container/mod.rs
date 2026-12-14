@@ -3,13 +3,15 @@ mod guard;
 pub use guard::{MANAGED_LABEL, guarded};
 mod consent;
 mod docker;
+mod key;
 mod manager;
+pub use key::ContainerKey;
 mod preflight;
 mod runner;
 
 pub use consent::ConsentSettings;
 pub use docker::{DockerCall, DockerCli, RealDocker};
-pub use preflight::{Ready, Refusal, State};
+pub use preflight::{ImageInfo, Ready, Refusal, State};
 pub use runner::{ContainerOptions, ContainerRunner};
 
 use std::{
@@ -20,6 +22,9 @@ use std::{
 
 // A substituted FIFO must not turn a bounded host probe into a blocking read.
 fn read_regular(path: &Path, limit: u64) -> io::Result<String> {
+    read_bytes(path, limit).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+fn read_bytes(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     use rustix::fs::{Mode, OFlags, open};
     let file = File::from(open(
         path,
@@ -32,7 +37,10 @@ fn read_regular(path: &Path, limit: u64) -> io::Result<String> {
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
-        return Err(io::Error::other("output exceeds byte limit"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "output exceeds byte limit",
+        ));
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(bytes)
 }
