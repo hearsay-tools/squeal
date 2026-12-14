@@ -141,7 +141,8 @@ Each wave is briefed when the one before it is reviewed. Rows that change the da
 | 6 | Project daemon per clone: one socket, engines per worktree, one prioritized writer per store with idle `shrink_memory`, jemalloc with background threads and idle purge, detach through `systemd-run --user --scope` with `setsid` fallback | `research/toolchain-and-platform.md` 3, 4 |
 | 7 | Hooks in the binary for Claude Code, Codex and Antigravity; Pi and OpenCode shims on the clone socket | |
 | 8 | pytest and the process and container hosts in Rust | |
-| 9 | `impact`, the import graph (`oxc_parser`, `oxc_resolver`), complexity (tree-sitter), lint | |
+| 9 | `impact`, the import graph (`oxc_parser`, `oxc_resolver`), complexity (tree-sitter), lint, `checks` and `ci` | |
+| 9.5 | Remote execution (`src/core/runner-host/remote/` SSH transport and tunnels, Proxmox/boat.dev/SSH providers, machine leases/claims/pool router, git/tar/blob-cache tree sync, remote install/disk checks/dormant-wake/coverage pull, and `squeal remote` CLI commands) in 3 to 4 small landable slices (amended 2026-12-14, task `152e8132`) | |
 | 10 | Correctness: the kit K1 to K10 and the black-box suites through `SQUEAL_BIN` with no unexpected gap; `bench/` against the tuned TypeScript baseline | |
 | 11 | Shipping: four static targets (`linux-x64` and `linux-arm64` musl, `darwin-arm64`, `darwin-x64` built on arm64) as release assets with a sha256 descriptor inside a version-checked bundle directory; launcher and `install.sh`; the confirmed cutover in `squeal update` | ADR 0006 decision 6 |
 | 12 | Cutover release and dogfooding (`lessons.md`) | |
