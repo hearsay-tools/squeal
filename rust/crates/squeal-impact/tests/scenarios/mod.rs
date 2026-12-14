@@ -1,4 +1,5 @@
 //! Each scenario exercises the public report path against the frozen schema.
+mod review;
 use super::*;
 
 fn list(v: &Value) -> &[Value] {

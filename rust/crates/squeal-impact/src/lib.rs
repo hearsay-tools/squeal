@@ -28,6 +28,9 @@ use std::path::Path;
 /// Returns the v3 report, an unavailable answer (`available: false`), or a usage error.
 pub fn report(cwd: &Path, options: &Options, command: &str) -> Result<Value, String> {
     let outside = || Value::from(open::outside(cwd).to_object());
+    // Resolve only the directory we stand in. Named and cut targets can be absent.
+    let real = cwd.canonicalize().ok();
+    let cwd = real.as_deref().unwrap_or(cwd);
     let Some(root) = layout::find_worktree_root(cwd) else {
         return Ok(outside());
     };
