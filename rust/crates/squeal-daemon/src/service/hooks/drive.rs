@@ -33,8 +33,7 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
             ctx.recheck()?;
             let result = ctx
                 .book
-                .verdict(pin(ctx)?, report, *accepted, now()?, ctx.deadline)
-                .map_err(failure)?;
+                .verdict(pin(ctx)?, report, *accepted, now()?, ctx.deadline)?;
             if let Some(settled) = result {
                 committed(ctx, settled)?;
             }

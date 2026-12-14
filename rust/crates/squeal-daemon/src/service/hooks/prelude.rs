@@ -4,7 +4,7 @@ use super::{Call, Result, now, refusal, unavailable};
 use crate::{
     consumers,
     context::External,
-    hook_registration, hook_view, settlement,
+    hook_registration, hook_view,
     socket::{
         Refusal,
         native::{Operation, Reply},
@@ -103,13 +103,7 @@ impl Call<'_> {
         } else {
             self.book
                 .mark_leaving_stamped(pin, &turn, now()?, self.deadline, check)
-        }
-        .map_err(|error| match error {
-            settlement::Error::Busy => Refusal::Busy,
-            settlement::Error::Stale => Refusal::Conflict,
-            settlement::Error::RolledBack => Refusal::Failed,
-            _ => Refusal::Unavailable,
-        })?;
+        }?;
         self.advance(next)?;
         Ok(Reply::Prelude {
             eligible: false,

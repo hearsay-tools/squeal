@@ -10,14 +10,18 @@ pub(in crate::service) fn checked(reply: &Reply) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn failure(error: Error) -> Refusal {
-    match error {
-        Error::Busy => Refusal::Busy,
-        Error::Stale | Error::Moved => Refusal::Conflict,
-        Error::TooLarge => Refusal::TooLarge,
-        Error::RolledBack => Refusal::Failed,
-        // 103 keeps a lost ticket quarantined until lifecycle revocation and drain.
-        Error::Expired | Error::Closed | Error::Entropy | Error::Ambiguous => Refusal::Unavailable,
+impl From<settlement::Error> for Refusal {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Busy => Refusal::Busy,
+            Error::Stale | Error::Moved => Refusal::Conflict,
+            Error::TooLarge => Refusal::TooLarge,
+            Error::RolledBack => Refusal::Failed,
+            // 103 keeps a lost ticket quarantined until lifecycle revocation and drain.
+            Error::Expired | Error::Closed | Error::Entropy | Error::Ambiguous => {
+                Refusal::Unavailable
+            }
+        }
     }
 }
 
@@ -49,7 +53,7 @@ pub(in crate::service) fn committed(ctx: &mut Live<'_>, result: Settled) -> Resu
         }
     }
     for ack in [result.code, result.lint].into_iter().flatten() {
-        ack.map_err(failure)?;
+        ack?;
     }
     Ok(())
 }
@@ -72,7 +76,7 @@ fn applied(ctx: &mut Live<'_>, outcome: std::result::Result<Pin, Error>) -> Resu
             ctx.recheck()?;
             Ok(Applied::Moved)
         }
-        Err(e) => Err(failure(e)),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -190,8 +194,7 @@ impl<'a> Lease<'a> {
         let lease = self.take(ctx)?;
         let result = self
             .book
-            .silent(lease, bundle, now()?, ctx.deadline, check)
-            .map_err(failure)?;
+            .silent(lease, bundle, now()?, ctx.deadline, check)?;
         committed(ctx, result)?;
         Ok(reply)
     }
@@ -229,7 +232,17 @@ impl<'a> Lease<'a> {
         self.validate(&reply, Some(&self.id))?;
         ctx.recheck()?;
         let lease = self.take(ctx)?;
-        self.book.offer(lease, bundle).map_err(failure)?;
+        self.book.offer(lease, bundle)?;
         Ok(reply)
     }
+}
+
+#[test]
+fn settlement_refusals_preserve_moved_and_too_large() {
+    // Prelude, observation RecordWait and drive effects propagate through `?`.
+    fn propagate(error: Error) -> Result<()> {
+        Err(error)?
+    }
+    assert_eq!(propagate(Error::Moved), Err(Refusal::Conflict));
+    assert_eq!(propagate(Error::TooLarge), Err(Refusal::TooLarge));
 }

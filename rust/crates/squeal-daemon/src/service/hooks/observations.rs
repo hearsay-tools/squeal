@@ -5,7 +5,6 @@ mod output;
 use super::*;
 use crate::{
     service::unbound,
-    settlement,
     socket::native::{Prior, Route as Target, SlowResume, Stamp},
 };
 use drive::{Clock, SlowStep, SlowWait};
@@ -306,12 +305,6 @@ pub(in crate::service) fn record(
             .book
             .record_wait_stamped(pin, &turn, ctx.deadline, move |tx| {
                 Ok(guard.revalidate(tx)? && active())
-            })
-            .map_err(|e| match e {
-                settlement::Error::Busy => Refusal::Busy,
-                settlement::Error::Stale => Refusal::Conflict,
-                settlement::Error::RolledBack => Refusal::Failed,
-                _ => Refusal::Unavailable,
             })?;
         ctx.advance(next)?;
         Ok((seed.recorded(stamp), turn))

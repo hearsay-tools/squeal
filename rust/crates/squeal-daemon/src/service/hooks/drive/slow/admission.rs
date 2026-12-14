@@ -77,10 +77,9 @@ pub(super) fn begin(
             ctx.recheck()?;
             #[cfg(test)]
             probe::effect();
-            let (next, _) = ctx
-                .book
-                .record_wait_stamped(pin(ctx)?, &original, ctx.deadline, |_| Ok(true))
-                .map_err(failure)?;
+            let (next, _) =
+                ctx.book
+                    .record_wait_stamped(pin(ctx)?, &original, ctx.deadline, |_| Ok(true))?;
             ctx.advance(next)?;
         } else {
             let c = ctx.pins.as_ref().unwrap().0.clone();

@@ -7,8 +7,7 @@ pub(super) fn mark(ctx: &mut Live<'_>) -> Result<LeaveStamp> {
     let (c, p) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let (next, stamp) = ctx
         .book
-        .mark_leaving(p, c, now()?, ctx.deadline, |_| Ok(true))
-        .map_err(failure)?;
+        .mark_leaving(p, c, now()?, ctx.deadline, |_| Ok(true))?;
     ctx.advance(next)?;
     Ok(stamp)
 }
