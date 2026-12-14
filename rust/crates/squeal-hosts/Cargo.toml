@@ -1,0 +1,24 @@
+[package]
+name = "squeal-hosts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Signal process groups and set child priority without raw syscalls.
+rustix = { version = "1", features = ["process", "fs"] }
+# Keep JS strings intact through error projection and environment descriptors.
+squeal-json = { path = "../squeal-json" }
+squeal-keys = { path = "../squeal-keys" }
+# Worktree-local process inputs, host policy and runner report types.
+squeal-worktree = { path = "../squeal-worktree" }
+squeal-policy = { path = "../squeal-policy" }
+squeal-wire = { path = "../squeal-wire" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

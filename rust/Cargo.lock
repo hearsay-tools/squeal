@@ -615,6 +615,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "squeal-hosts"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+ "squeal-json",
+ "squeal-keys",
+ "squeal-policy",
+ "squeal-wire",
+ "squeal-worktree",
+ "tempfile",
+]
+
+[[package]]
 name = "squeal-json"
 version = "0.0.0"
 
