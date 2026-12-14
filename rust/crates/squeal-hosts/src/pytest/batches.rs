@@ -6,6 +6,18 @@ use std::path::{Path, PathBuf};
 pub struct BatchFile {
     pub path: String,
     pub arg: String,
+    /// Captured before launch. The test can retarget its own path.
+    pub real: String,
+}
+
+impl BatchFile {
+    pub(super) fn new(root: &Path, cwd: &Path, path: &str) -> Self {
+        Self {
+            path: path.into(),
+            arg: pytest_path(root, cwd, path),
+            real: super::text(&super::real(&root.join(path))),
+        }
+    }
 }
 
 pub(super) fn relative(base: &Path, path: &Path) -> String {
@@ -31,10 +43,7 @@ pub fn split(
     size: usize,
     alone: impl Fn(&str) -> bool,
 ) -> Vec<Vec<BatchFile>> {
-    let files = files.iter().map(|path| BatchFile {
-        path: path.clone(),
-        arg: pytest_path(root, cwd, path),
-    });
+    let files = files.iter().map(|path| BatchFile::new(root, cwd, path));
     split_batches(
         files,
         size,

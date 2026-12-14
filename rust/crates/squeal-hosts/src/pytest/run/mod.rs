@@ -24,7 +24,9 @@ use crate::{
     },
 };
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, HashSet},
+    fs::File,
     io,
     path::{Component, Path, PathBuf},
     time::Instant,
@@ -140,21 +142,53 @@ pub fn run_pytest(
     })
     .collect::<Vec<_>>();
     let keep_going = || scratch.check().is_ok() && opts.pool.should_continue.is_none_or(|f| f());
-    let defaults = slots::ProjectSlots(real(tree.root()), env.project.name.clone());
+    let root = real(tree.root());
+    let rootdir = real(env.config.as_ref().map_or(&env.cwd, |c| c.rootdir()));
+    let defaults = slots::ProjectSlots(root.clone(), env.project.name.clone());
+    // The plugin opens the stream in append mode. Hold its original inode only
+    // while the batch runs and consume it before external exit/cleanup hooks.
+    let streams = RefCell::new(BTreeMap::new());
+    let reports = RefCell::new(BTreeMap::new());
+    let ended = |batch: &Batch, exit: &ProcessExit, signalled| {
+        let stream: io::Result<File> = streams
+            .borrow_mut()
+            .remove(&batch.index)
+            .expect("started batch has a stream");
+        let parsed = stream.and_then(|file| {
+            scratch.check()?;
+            let input = finish::read_stream(file)?;
+            Ok(report::read_files(
+                &root,
+                &rootdir,
+                tree.temp(),
+                &batch.base,
+                &batch.files,
+                &opts.checks,
+                &input,
+            ))
+        });
+        reports.borrow_mut().insert(batch.index, parsed);
+        if let Some(callback) = opts.pool.ended {
+            callback(batch, exit, signalled);
+        }
+    };
     let options = ProcessPoolOptions {
+        ended: Some(&ended),
         slots: Some(opts.pool.slots.unwrap_or(&defaults)),
         should_continue: Some(&keep_going),
         ..opts.pool
     };
     let pool = run_process_pool(&batches, &options, |batch, slot| {
+        streams
+            .borrow_mut()
+            .insert(batch.index, File::create_new(&batch.events));
         start_group(&command.group(batch, slot.expect("pytest pool has slots")))
     });
     if !env.is_current()? {
         return Ok(report.changed());
     }
     scratch.check()?;
-    let root = real(tree.root());
-    let rootdir = real(env.config.as_ref().map_or(&env.cwd, |c| c.rootdir()));
+    let mut reports = reports.into_inner();
     let mut unfinished = vec![];
     for (i, batch) in batches.iter().enumerate() {
         let ids = batch
@@ -166,16 +200,7 @@ pub fn run_pytest(
             unfinished.push(format!("{} (not started)", ids.join(", ")));
             continue;
         };
-        let input = finish::read_log(&batch.events)?;
-        let parsed = read_batch(
-            &root,
-            &rootdir,
-            tree.temp(),
-            &batch.base,
-            &ids,
-            &opts.checks,
-            &input,
-        );
+        let parsed = reports.remove(&i).expect("started batch ended")?;
         let stderr = dir.join(format!("stderr-{i}.log"));
         if let Some(reason) = report.merge(parsed, unit, ids, &stderr, &opts.checks)? {
             unfinished.push(reason);

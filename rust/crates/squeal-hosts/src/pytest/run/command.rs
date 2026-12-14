@@ -194,7 +194,7 @@ impl Command<'_> {
         let mut focus = Object::new();
         for file in &batch.files {
             if let Some(texts) = self.opts.checks.get(&file.path) {
-                focus.insert(text(&real(&env.tree.root().join(&file.path))), texts);
+                focus.insert(file.real.clone(), texts);
             }
         }
         if !focus.is_empty() {

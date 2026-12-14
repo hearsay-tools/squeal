@@ -22,13 +22,17 @@ pub(super) fn read_log(path: &Path) -> io::Result<String> {
         Err(rustix::io::Errno::NOENT) => return Ok(String::new()),
         Err(e) => return Err(io::Error::other(format!("{}: {e}", path.display()))),
     };
-    let mut file = File::from(fd);
+    let file = File::from(fd);
     if !file.metadata()?.is_file() {
         return Err(io::Error::other(format!(
             "not a pytest log: {}",
             path.display()
         )));
     }
+    read_stream(file)
+}
+
+pub(super) fn read_stream(mut file: File) -> io::Result<String> {
     let mut data = vec![];
     file.read_to_end(&mut data)?;
     Ok(String::from_utf8_lossy(&data).into_owned())
@@ -91,9 +95,17 @@ impl RunReport {
                 files.join(", ")
             ));
         }
+        // Exit 1 means tests failed. An apparently complete stream with no
+        // failure evidence (e.g. truncated in place) cannot certify a pass.
+        let lost_failure = exit.code == Some(1)
+            && parsed.completed.len() == files.len()
+            && !parsed.completed.iter().any(|file| {
+                file.file_error.is_some() || file.results.iter().any(|r| r.outcome == Outcome::Fail)
+            });
         // A handler may keep emitting after TERM. Only the default termination
         // preserves proof that the completed items preceded our signal.
-        let trusted = parsed.refused.is_empty()
+        let trusted = !lost_failure
+            && parsed.refused.is_empty()
             && !matches!(exit.code, Some(3 | 4))
             && exit.error.is_none()
             && (!unit.signalled || exit.signal == Some(Signal::TERM.as_raw()));
@@ -124,7 +136,9 @@ impl RunReport {
         if missing.is_empty() {
             return Ok(None);
         }
-        let mut reason = if let Some(e) = &exit.error {
+        let mut reason = if lost_failure {
+            "exit code 1 without a reported failure".to_owned()
+        } else if let Some(e) = &exit.error {
             e.clone()
         } else if let Some(sig) = exit.signal {
             format!("signal {sig}")

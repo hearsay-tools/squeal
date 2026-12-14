@@ -1,5 +1,6 @@
 use super::super::{real, text};
 use super::{
+    BatchFile,
     errors::{error, location},
     observed::{Graph, Observed},
     parse_events,
@@ -129,6 +130,22 @@ pub fn read_batch(
     checks: &BTreeMap<String, Vec<String>>,
     input: &str,
 ) -> BatchReport {
+    let files = files
+        .iter()
+        .map(|f| BatchFile::new(root, rootdir, f))
+        .collect::<Vec<_>>();
+    read_files(root, rootdir, temp, base, &files, checks, input)
+}
+
+pub(super) fn read_files(
+    root: &Path,
+    rootdir: &Path,
+    temp: &Path,
+    base: &Path,
+    files: &[BatchFile],
+    checks: &BTreeMap<String, Vec<String>>,
+    input: &str,
+) -> BatchReport {
     let roots = TempRoots::new(&[text(temp), text(&real(temp)), "/tmp".into()]);
     let context = Context {
         root,
@@ -182,11 +199,12 @@ pub fn read_batch(
             report.address_ids.push(id.clone());
         }
     }
-    let paths = files
-        .iter()
-        .map(|f| text(&real(&root.join(f))))
-        .collect::<Vec<_>>();
-    for (file, path) in files.iter().zip(&paths) {
+    for BatchFile {
+        path: file,
+        real: path,
+        ..
+    } in files
+    {
         let own = items.iter().filter(|i| i["path"] == path.as_str());
         let Some(mut results) = own
             .map(|i| context.join(i, file, phases.get(i["nodeid"].as_js_str()?)?))
@@ -234,8 +252,8 @@ pub fn read_batch(
             file_error: failed.map(|e| context.collection_error(e)),
         });
     }
-    if files.iter().any(|p| !checks.contains_key(p)) {
-        report.session = graph.session(root, &paths);
+    if files.iter().any(|f| !checks.contains_key(&f.path)) {
+        report.session = graph.session(root, files);
     }
     report
 }

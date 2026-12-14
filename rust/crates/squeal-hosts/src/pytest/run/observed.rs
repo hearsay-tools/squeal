@@ -98,11 +98,11 @@ impl<'a> Graph<'a> {
             written,
         }
     }
-    pub fn session(&self, root: &Path, files: &[String]) -> Vec<String> {
+    pub fn session(&self, root: &Path, files: &[super::BatchFile]) -> Vec<String> {
         let implicit = self
             .importers
             .difference(&self.imported)
-            .filter(|&&s| !files.iter().any(|f| f == s));
+            .filter(|&&s| !files.iter().any(|f| f.real == *s));
         let todo = self
             .session
             .iter()

@@ -3,6 +3,7 @@ mod discovery;
 mod events;
 mod live;
 mod path_bounds;
+mod provenance;
 mod real;
 mod slots;
 
