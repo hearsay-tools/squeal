@@ -2,7 +2,7 @@ use super::super::{real, text};
 use super::{
     BatchFile,
     errors::{error, location},
-    events::Failures,
+    events::{Failures, Owners},
     observed::{Graph, Observed},
     parse_events,
 };
@@ -47,7 +47,7 @@ pub struct FileReport {
 #[derive(Debug, Default)]
 pub struct BatchReport {
     pub completed: Vec<FileReport>,
-    /// A failed phase or collector did not reach exactly one reported file.
+    /// Conflicting file identities or a failure without a unique reported owner.
     pub unmatched_failure: bool,
     pub session_finished: bool,
     pub session: Vec<String>,
@@ -160,6 +160,7 @@ pub(super) fn read_files(
     let mut graph = Graph::default();
     let events = parse_events(input).collect::<Vec<_>>();
     let mut phases: BTreeMap<&JsString, Vec<&Value>> = BTreeMap::new();
+    let mut owners = Owners::new(root, rootdir, files);
     let mut failures = Failures::default();
     let mut collects = vec![];
     let mut items = None;
@@ -175,7 +176,9 @@ pub(super) fn read_files(
                     .filter_map(Value::as_str)
                     .map(str::to_owned),
             ),
-            Some("collect") if event["outcome"] == "failed" => failures.collector(event, files),
+            Some("collect") if event["outcome"] == "failed" => {
+                failures.collector(event, &mut owners)
+            }
             Some("collect") => collects.push(event),
             Some("focused") => counts = &event["files"],
             Some("collected") if items.is_none() => items = event["items"].as_array(),
@@ -192,13 +195,14 @@ pub(super) fn read_files(
     }
     report.unmatched_failure = failures.unmatched();
     let Some(items) = items else { return report };
+    let mut assigned = BTreeMap::<_, Vec<_>>::new();
     for item in items {
         let Some(id) = item["nodeid"].as_js_str() else {
             return report;
         };
-        failures.item(id);
-        if item["path"].as_str().is_none() {
-            return report;
+        let reports = phases.get(id).map_or(&[][..], Vec::as_slice);
+        if let Some(path) = failures.item(id, item, reports, &mut owners) {
+            assigned.entry(path).or_default().push((id, item, reports));
         }
         if id
             .to_string_lossy()
@@ -215,15 +219,14 @@ pub(super) fn read_files(
         ..
     } in files
     {
-        if report.unmatched_failure && files.iter().filter(|f| f.real == *path).count() != 1 {
+        if owners.incomplete(path) {
             continue;
         }
-        let own = items.iter().filter(|i| i["path"] == path.as_str());
-        let Some(mut results) = own
-            .map(|i| {
-                let id = i["nodeid"].as_js_str()?;
-                Some((id, context.join(i, file, phases.get(id)?)?))
-            })
+        let Some(mut results) = assigned
+            .remove(path.as_str())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, item, reports)| Some((id, context.join(item, file, reports)?)))
             .collect::<Option<Vec<_>>>()
         else {
             continue;

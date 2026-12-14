@@ -98,7 +98,7 @@ impl RunReport {
         if parsed.unmatched_failure {
             self.failure.get_or_insert_with(|| {
                 format!(
-                    "pytest: failed phase or collection error without a unique reported file in {}",
+                    "pytest: conflicting file identities or an unassigned failure in {}",
                     files.join(", ")
                 )
             });

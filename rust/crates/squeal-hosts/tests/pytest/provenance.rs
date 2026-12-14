@@ -116,6 +116,20 @@ def test_b():
 
 #[test]
 fn another_reported_failure_does_not_cover_a_retargeted_file() {
+    retarget("other.py", "def test_a(): assert False");
+}
+
+#[test]
+fn retargeted_call_does_not_belong_to_another_requested_file() {
+    retarget("test_b.py", "def test_a(): assert False");
+}
+
+#[test]
+fn retargeted_collector_does_not_belong_to_another_requested_file() {
+    retarget("test_b.py", "raise RuntimeError('oops')");
+}
+
+fn retarget(destination: &str, body: &str) {
     let (_dir, w) = tree();
     let root = w.root();
     if !super::real::install(root) {
@@ -126,7 +140,9 @@ fn another_reported_failure_does_not_cover_a_retargeted_file() {
     write(
         root,
         "test_a.py",
-        "import os; os.unlink('test_a.py'); os.symlink('other.py','test_a.py')\ndef test_a(): assert False",
+        &format!(
+            "import os; os.unlink('test_a.py'); os.symlink('{destination}', 'test_a.py')\n{body}"
+        ),
     );
     write(root, "test_b.py", "def test_b(): assert False");
     let p = Project::default();
@@ -137,8 +153,12 @@ fn another_reported_failure_does_not_cover_a_retargeted_file() {
     assert_eq!(run.batches[0].exit.code, Some(1));
     assert!(run.failure.is_some(), "{run:?}");
     assert_eq!(run.completed.len(), 1);
-    assert_eq!(run.completed[0].path, "test_b.py");
-    assert_eq!(run.completed[0].results[0].outcome, Outcome::Fail);
+    let b = &run.completed[0];
+    assert_eq!(b.path, "test_b.py");
+    assert!(b.file_error.is_none());
+    assert_eq!(b.results.len(), 1);
+    assert_eq!(b.results[0].full_name, "test_b");
+    assert_eq!(b.results[0].outcome, Outcome::Fail);
 }
 
 #[test]
@@ -191,4 +211,32 @@ fn ambiguous_failures_cannot_certify_completion() {
             "{report:?}"
         );
     }
+}
+
+#[test]
+fn phase_location_conflicts_are_relative_to_pytest_rootdir() {
+    use squeal_hosts::pytest::run::read_batch;
+    use std::path::Path;
+    let root = Path::new("/repo");
+    let input = r#"{"type":"collected","items":[{"nodeid":"a.py::test_ok","path":"/repo/tests/a.py"},{"nodeid":"b.py::test_a","path":"/repo/tests/b.py"},{"nodeid":"b.py::test_b","path":"/repo/tests/b.py"}]}
+{"type":"phase","nodeid":"a.py::test_ok","when":"call","outcome":"passed"}
+{"type":"phase","nodeid":"a.py::test_ok","when":"teardown","outcome":"passed"}
+{"type":"phase","nodeid":"b.py::test_a","when":"call","outcome":"failed","location":{"path":"./a.py"}}
+{"type":"phase","nodeid":"b.py::test_a","when":"teardown","outcome":"passed"}
+{"type":"phase","nodeid":"b.py::test_b","when":"call","outcome":"passed","location":{"path":"b.py"}}
+{"type":"phase","nodeid":"b.py::test_b","when":"teardown","outcome":"passed"}"#;
+    let report = read_batch(
+        root,
+        &root.join("tests"),
+        root,
+        root,
+        &["tests/a.py".into(), "tests/b.py".into()],
+        &Default::default(),
+        input,
+    );
+    assert!(report.unmatched_failure, "{report:?}");
+    assert_eq!(report.completed.len(), 1);
+    assert_eq!(report.completed[0].path, "tests/b.py");
+    assert_eq!(report.completed[0].results.len(), 1);
+    assert_eq!(report.completed[0].results[0].full_name, "test_b");
 }
