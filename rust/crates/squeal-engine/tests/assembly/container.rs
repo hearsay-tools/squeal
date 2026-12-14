@@ -17,18 +17,27 @@ image)
   extra=''
   if [ "$image" = def ] && [ -f "$HOME/change-env" ];then extra=',"PYTEST_DISABLE_PLUGIN_AUTOLOAD=1"';fi
   echo '{"Id":"sha256:'"$image"'","Architecture":"arm64","Os":"linux","Config":{"Env":["PATH=/image/bin"'"$extra"']}}';;
-ps) if [ -f "$HOME/live" ]; then /bin/cat "$HOME/live"; fi;;
+ps) if [ -f "$HOME/live" ]; then
+  case "$*" in
+    *--filter=name=*) /usr/bin/cut -f1,2 "$HOME/live";;
+    *--filter=id=*) /usr/bin/cut -f1 "$HOME/live";;
+    *) /bin/cat "$HOME/live";;
+  esac
+fi;;
 run)
   for x in "$@"; do case "$x" in
+    --name=*) name=${x##*=};;
     --label=org.squeal.worktree=*) wt=${x##*=};;
     --label=org.squeal.target=*) target=${x##*=};;
     --label=org.squeal.pid=*) pid=${x##*=};;
     --label=org.squeal.config=*) stamp=${x##*=};;
     sha256:*) image=$x;;
   esac; done
-  printf 'abcd\ttest\trunning\t%s\t%s\t%s\t%s\t%s\n' "$wt" "$target" "$image" "$pid" "$stamp" > "$HOME/live"
+  printf 'abcd\t%s\trunning\t%s\t%s\t%s\t%s\t%s\n' "$name" "$wt" "$target" "$image" "$pid" "$stamp" > "$HOME/live"
+  if [ -f "$HOME/delay-run" ]; then echo $$ > "$HOME/entered";exec /bin/sleep 10;fi
   echo abcd;;
-rm) if [ -f "$HOME/delay-rm" ];then /bin/sleep 1;fi; [ "$4" = abcd ]; /bin/rm -f "$HOME/live";;
+rm) if [ -f "$HOME/fail-rm" ];then echo busy >&2;exit 1;fi
+  if [ -f "$HOME/delay-rm" ];then /bin/sleep 1;fi; [ "$4" = abcd ]; /bin/rm -f "$HOME/live";;
 exec)
   while [ "$1" != abcd ];do shift;done;shift
   case $1 in

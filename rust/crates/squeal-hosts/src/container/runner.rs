@@ -53,6 +53,7 @@ pub struct ContainerRunner<'a> {
     pub(super) opts: ContainerOptions,
     pub(super) cli: &'a dyn DockerCli,
     live: Option<(Target, String)>,
+    pending_launch: Option<(Target, String)>,
     retiring: bool,
     // Selection outlives a refused start or a container torn down after a timeout.
     selected: Option<(Target, Ready)>,
@@ -67,6 +68,7 @@ impl<'a> ContainerRunner<'a> {
             opts,
             cli: &RealDocker,
             live: None,
+            pending_launch: None,
             retiring: false,
             selected: None,
             probe_timeout_ms: 15_000,
@@ -130,12 +132,15 @@ impl<'a> ContainerRunner<'a> {
         if self.live.as_ref().is_some_and(|(t, _)| t != &target) {
             self.close()?;
         }
-        let (image, id, launch_stamp) = Session {
+        let mut pending = None;
+        let launched = Session {
             host: self,
             target: &target,
             cancel,
         }
-        .start()?;
+        .start(&mut pending);
+        self.pending_launch = pending.map(|name| (target.clone(), name));
+        let (image, id, launch_stamp) = launched?;
         // Own cleanup even if the mount or key probes fail.
         self.live = Some((target.clone(), id.clone()));
         let session = Session {
@@ -207,15 +212,33 @@ impl<'a> ContainerRunner<'a> {
 
     /// Request explicit shutdown to observe Docker errors; Drop is a bounded fallback.
     pub fn close(&mut self) -> Result<(), Refusal> {
+        self.retiring = true;
+        self.remove_live()?;
+        if let Some((target, name)) = &self.pending_launch {
+            let id = Session {
+                host: self,
+                target,
+                cancel: None,
+            }
+            .find_launch(name)?;
+            // Keep the exact ID even if removal fails and the request's
+            // receiver has gone. Worker shutdown retries and reports it.
+            self.live = id.map(|id| (target.clone(), id));
+            self.pending_launch = None;
+            self.remove_live()?;
+        }
+        self.retiring = false;
+        Ok(())
+    }
+
+    fn remove_live(&mut self) -> Result<(), Refusal> {
         if let Some((target, id)) = &self.live {
-            self.retiring = true;
             Session {
                 host: self,
                 target,
                 cancel: None,
             }
             .remove(id)?;
-            self.retiring = false;
             self.live = None;
         }
         Ok(())

@@ -192,7 +192,7 @@ impl Session<'_, '_> {
         Ok(())
     }
 
-    pub fn remove_launch(&self, name: &str) -> Result<(), Refusal> {
+    pub fn find_launch(&self, name: &str) -> Result<Option<String>, Refusal> {
         self.authorize()?;
         let ids = self.control(
             "ps",
@@ -207,19 +207,10 @@ impl Session<'_, '_> {
             &[],
             None,
         )?;
-        for (id, found) in ids.lines().filter_map(|line| line.split_once('\t')) {
-            if found == name {
-                // The CLI may have been cancelled after Docker created
-                // this launch. Its teardown must survive the stop flag.
-                Session {
-                    host: self.host,
-                    target: self.target,
-                    cancel: None,
-                }
-                .remove(id)?;
-            }
-        }
-        Ok(())
+        Ok(ids.lines().find_map(|line| {
+            let (id, found) = line.split_once('\t')?;
+            (found == name).then(|| id.to_owned())
+        }))
     }
 
     fn check_cancel(&self, cancel: Option<&AtomicBool>) -> Result<(), Refusal> {

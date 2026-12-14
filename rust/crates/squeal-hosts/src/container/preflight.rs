@@ -151,10 +151,13 @@ impl Session<'_, '_> {
         Ok(())
     }
 
-    pub fn start(&self) -> Result<(ImageInfo, String, String), Refusal> {
+    pub fn start(
+        &self,
+        pending: &mut Option<String>,
+    ) -> Result<(ImageInfo, String, String), Refusal> {
         self.probe("version", &["--format={{.Server.Version}}"], &[])?;
         let image = self.inspect(&self.target.image)?;
-        let (id, stamp) = self.ensure(&image.id)?;
+        let (id, stamp) = self.ensure(&image.id, pending)?;
         Ok((image, id, stamp))
     }
 }

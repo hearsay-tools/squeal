@@ -135,7 +135,11 @@ impl Session<'_, '_> {
         )
     }
 
-    pub fn ensure(&self, image: &str) -> Result<(String, String), Refusal> {
+    pub fn ensure(
+        &self,
+        image: &str,
+        pending: &mut Option<String>,
+    ) -> Result<(String, String), Refusal> {
         let o = &self.host.opts;
         let name = format!("{}.{}.{}", o.target, o.runner, o.project);
         let pid = std::process::id().to_string();
@@ -199,11 +203,10 @@ impl Session<'_, '_> {
                 if err.state == State::DockerUnreachable {
                     err.state = State::StartFailed;
                 }
-                // The daemon may already have created it when the CLI timed out.
-                if err.state != State::Unconsented
-                    && let Err(cleanup) = self.remove_launch(&unique)
-                {
-                    err.append_cleanup(cleanup)
+                // The daemon may have created it before the CLI stopped.
+                // Transfer the lookup to the runner's retryable close path.
+                if err.state != State::Unconsented {
+                    *pending = Some(unique);
                 }
                 Err(err)
             }

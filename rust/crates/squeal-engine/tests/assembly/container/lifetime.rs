@@ -140,3 +140,64 @@ fn shutdown_retains_cleanup_past_deadline() {
     assert!(start.elapsed() < Duration::from_millis(300));
     until(|| !t.0.join("live").exists() && fs::read_dir(t.0.join("tmp")).unwrap().next().is_none());
 }
+
+fn cancel_launch(mode: &str) {
+    let t = Scratch::new("cancel-launch");
+    let mut reg = fixture(&t);
+    reg.close_timeout = if mode == "delay-rm" {
+        Duration::from_millis(100)
+    } else {
+        Duration::from_secs(2)
+    };
+    allow(&t, true);
+    fs::write(t.0.join("delay-run"), "").unwrap();
+    fs::write(t.0.join(mode), "").unwrap();
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        t.0.join("entered").exists()
+    });
+    assert!(t.0.join("live").exists());
+    let start = Instant::now();
+    let result = e.shutdown();
+    match mode {
+        "fail-rm" => {
+            let error = result.unwrap_err().to_string();
+            assert!(
+                error.contains("docker rm") && error.contains("busy"),
+                "{error}"
+            );
+            assert!(t.0.join("live").exists());
+        }
+        "delay-rm" => {
+            assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+            assert!(start.elapsed() < Duration::from_millis(500));
+            until(|| {
+                !t.0.join("live").exists()
+                    && fs::read_dir(t.0.join("tmp")).unwrap().next().is_none()
+            });
+        }
+        _ => {
+            result.unwrap();
+            assert!(!t.0.join("live").exists());
+        }
+    }
+    let calls = fs::read_to_string(t.0.join("calls")).unwrap();
+    assert!(
+        calls.starts_with("version\nimage\nps\nrun\nps\nps\nrm\n"),
+        "{calls}"
+    );
+    assert!(!calls.contains("exec"));
+}
+#[test]
+fn cancelled_launch_removed() {
+    cancel_launch("success");
+}
+#[test]
+fn cancelled_launch_reports_failed_removal() {
+    cancel_launch("fail-rm");
+}
+#[test]
+fn cancelled_launch_outlives_shutdown_budget() {
+    cancel_launch("delay-rm");
+}
