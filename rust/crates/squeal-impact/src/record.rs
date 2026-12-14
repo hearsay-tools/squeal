@@ -1,0 +1,81 @@
+//! Version 4 coverage can be a whole deflated record or a manifest of
+//! shared deflate pieces. A missing or mismatched piece is unread evidence.
+use crate::{items, text};
+use rusqlite::OptionalExtension;
+use squeal_json::{Value, object};
+use squeal_store::{Snapshot, decode::inflate_raw};
+use std::collections::HashMap;
+
+pub const VERSION: i64 = 4;
+fn decode(bytes: &[u8]) -> Option<Value> {
+    let json = inflate_raw(bytes).ok()?;
+    squeal_json::parse(&String::from_utf8_lossy(&json)).ok()
+}
+
+#[derive(Default)]
+pub struct Records {
+    parts: HashMap<i64, Option<Value>>,
+    first: HashMap<String, Option<bool>>,
+}
+impl Records {
+    pub fn first_line(&mut self, db: &Snapshot, id: &str, path: &str) -> Option<bool> {
+        if let Some(first) = self.first.get(path) {
+            return *first;
+        }
+        let json=db.connection().query_row("SELECT c.functions FROM files f JOIN counts c USING(blob,language,counter_version) WHERE f.worktree_id=? AND f.path=?",[id,path],|r|r.get::<_,String>(0)).ok()?;
+        let first = squeal_json::parse(&json)
+            .ok()
+            .map(|list| items(&list).iter().any(|f| f["range"]["startLine"] == 1));
+        self.first.insert(path.to_owned(), first);
+        first
+    }
+    pub fn get(&mut self, db: &Snapshot, key: &str) -> rusqlite::Result<Option<Value>> {
+        let bytes = db
+            .connection()
+            .query_row(
+                "SELECT record FROM coverage WHERE result_key=? AND provider_version=?",
+                rusqlite::params![key, VERSION],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
+            .optional()?;
+        let Some(v) = bytes.as_deref().and_then(decode) else {
+            return Ok(None);
+        };
+        if v.get("parts").is_none() {
+            return Ok(Some(v));
+        }
+        Ok(self.assemble(db, &v))
+    }
+    fn assemble(&mut self, db: &Snapshot, v: &Value) -> Option<Value> {
+        let paths = v["unread"].as_array()?;
+        let mut unread = vec![];
+        for p in v["unreadAt"].as_array()? {
+            unread.push(paths.get(p.as_i64()? as usize)?.as_str()?);
+        }
+        let mut sources = vec![];
+        let mut index = 0i64;
+        let mut id = 0i64;
+        for pair in v["parts"].as_array()?.chunks(2) {
+            index = index.checked_add(pair[0].as_i64()?)?;
+            id = id.checked_add(pair.get(1)?.as_i64()?)?;
+            if id <= 0 {
+                return None;
+            }
+            let path = paths.get(index as usize)?.as_str()?;
+            let source = self.parts.entry(id).or_insert_with(|| {
+                let bytes = db
+                    .connection()
+                    .query_row("SELECT part FROM coverage_parts WHERE id=?", [id], |r| {
+                        r.get::<_, Vec<u8>>(0)
+                    })
+                    .ok()?;
+                decode(&bytes)
+            });
+            match source.as_ref() {
+                Some(s) if text(&s["path"]) == path => sources.push(s.clone()),
+                _ => unread.push(path),
+            }
+        }
+        Some(object! {"sources"=>sources,"unread"=>unread})
+    }
+}
