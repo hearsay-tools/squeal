@@ -196,11 +196,10 @@ pub struct FileView<'a> {
     pub phase: Option<Phase>,
 }
 
-/// Additional borrowed facts for a hook. Ownership is unavailable during reload.
-pub struct HookFileView<'a> {
+/// Borrowed scheduling and key details. Ownership is unavailable during reload.
+pub struct FileDetailView<'a> {
     pub file: FileView<'a>,
-    pub owner: Option<&'a str>,
-    pub required: bool,
+    pub owner: Option<&'a squeal_policy::ResolvedGroup>,
     pub tier: Option<squeal_scheduler::Kind>,
     pub keyed: bool,
     pub dependencies: &'a str,
@@ -246,7 +245,10 @@ impl<'a> StatusView<'a> {
             n.checked_add(h.values().omitted_test_files.try_into().ok()?)
         })
     }
-    pub fn hook_files(&self) -> impl Iterator<Item = HookFileView<'a>> {
+    pub fn groups(&self) -> &'a [squeal_policy::ResolvedGroup] {
+        self.engine.config.facts.groups()
+    }
+    pub fn file_details(&self) -> impl Iterator<Item = FileDetailView<'a>> {
         let e = self.engine;
         self.rows().map(move |(id, key, keyed, file)| {
             let group = self
@@ -256,10 +258,9 @@ impl<'a> StatusView<'a> {
             let tier = e
                 .active_tier()
                 .filter(|t| file.phase == Some(Phase::Running(t.id)));
-            HookFileView {
+            FileDetailView {
                 file,
-                owner: group.and_then(|g| g.name.as_str()),
-                required: group.is_some_and(|g| g.stop_requires),
+                owner: group,
                 tier: tier.map(|t| t.kind),
                 keyed,
                 dependencies: &key.dependencies,

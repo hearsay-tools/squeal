@@ -1,6 +1,6 @@
 use super::{Check, Known};
 use crate::registration::projection;
-use squeal_engine::assembly::HookFileView;
+use squeal_engine::assembly::FileDetailView;
 use std::io::{self, ErrorKind::FileTooLarge};
 
 pub(super) struct Budget {
@@ -20,13 +20,13 @@ impl Budget {
         self.bytes = self.bytes.checked_sub(n).ok_or(FileTooLarge)?;
         Ok(())
     }
-    pub(super) fn admit(&mut self, row: &HookFileView<'_>) -> io::Result<()> {
+    pub(super) fn admit(&mut self, row: &FileDetailView<'_>) -> io::Result<()> {
         let f = &row.file;
         for s in [
             f.project,
             f.path,
             f.key,
-            row.owner.unwrap_or_default(),
+            row.owner.and_then(|g| g.name.as_str()).unwrap_or_default(),
             row.dependencies,
             row.runtime,
             row.view.unwrap_or_default(),

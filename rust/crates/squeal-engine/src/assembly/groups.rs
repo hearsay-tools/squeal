@@ -1,9 +1,9 @@
-//! Waiting Stop uses explicit group lanes, never file promotion.
+//! Explicit group requests use group lanes, never file promotion.
 use super::*;
 use squeal_scheduler::Origin;
 
 impl WorktreeEngine {
-    /// Request every keyed miss of each required test group in this inventory.
+    /// Request every keyed miss of each named test group in this inventory.
     /// Return the number of files queued or joined. A rekey can supersede them.
     pub fn request_groups(&mut self, names: &[String]) -> io::Result<usize> {
         if !self.control().ready {
@@ -12,8 +12,7 @@ impl WorktreeEngine {
         let mut wanted: HashSet<_> = names.iter().map(String::as_str).collect();
         let mut owners = HashSet::new();
         for (id, group) in self.config.facts.groups().iter().enumerate() {
-            if group.stop_requires
-                && group.select_kind() != "lint"
+            if group.select_kind() != "lint"
                 && group.name.as_str().is_some_and(|name| wanted.remove(name))
             {
                 owners.insert(id);

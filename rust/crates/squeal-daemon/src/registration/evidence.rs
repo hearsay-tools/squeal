@@ -217,7 +217,7 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
     let fresh = refresh && c.ready && !c.quiet && !refining && omitted == Some(0);
     // No owned strings until the entire selection fits. No diagnostic copies.
     let mut rows = Vec::with_capacity(c.files);
-    for row in view.hook_files() {
+    for row in view.file_details() {
         budget.admit(&row)?;
         rows.push(row);
     }
@@ -235,8 +235,8 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
                 current: fresh && f.current,
                 phase: f.phase,
                 tier: row.tier,
-                owner: row.owner.map(str::to_owned),
-                required: row.required,
+                owner: row.owner.and_then(|g| g.name.as_str()).map(str::to_owned),
+                required: row.owner.is_some_and(|g| g.stop_requires),
                 closure: Closure {
                     dependencies: row.dependencies.into(),
                     runtime: row.runtime.into(),

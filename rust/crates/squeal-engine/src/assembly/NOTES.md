@@ -298,22 +298,23 @@ SQUEAL_NODE="$N22" SQUEAL_PEER_NODE="$N26" ~/.cargo/bin/cargo test --locked -j 2
   -p squeal-engine --test assembly -- --include-ignored --test-threads=2
 ```
 
-## Hook view and scheduling (032-101)
+## File details and scheduling (032-101)
 
 Use D `registration/NOTES.md` for freshness, limits and store comparison.
 `engine.status_view()` samples control once. Check file/host caps before
-`view.hook_files()`. Rows borrow the same currentness calculation as status,
+`view.file_details()`. Rows borrow the same currentness calculation as status,
 plus the verified key flag, closure digests, unmade count and active tier.
 Discovery records a u32 policy owner slot in the inventory. Both the planner
-and hook use it. Ownership is unavailable while not ready, including reload.
+and daemon use it. Ownership is unavailable while not ready, including reload.
 `view.policy()` shares the immutable settled `LoadedPolicy`. `view.omitted()`
 is unknown without a ready live listing. Hosts reporting omissions already
 block publication. `view.withdrawals()` is registration-local, not a revision:
 accepted invalidations (including listing movement, stat and head changes)
 and relevant peer merges can invalidate an older view even after a revert.
 
-`engine.request_groups(&[String])?` validates the complete set of required
-non-lint groups, including default `slow` when required. For each member it
+`engine.request_groups(&[String])?` validates the complete set of named
+non-lint groups. The daemon checks which groups Stop requires against
+`view.groups()` before dispatch. For each member it
 skips unmade or settled work, joins a running tier, and enqueues unseen or
 unknown misses before `Scheduler::request(id, key)`. No file promotion. The
 existing JS group planner uses `Kind::Slow` with explicit requests charged

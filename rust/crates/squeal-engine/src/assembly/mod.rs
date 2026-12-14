@@ -12,7 +12,7 @@ mod scan;
 mod status;
 mod writer;
 pub use run::PendingRun;
-pub use status::{Control, FileStatus, FileView, HookFileView, Status, StatusView};
+pub use status::{Control, FileDetailView, FileStatus, FileView, Status, StatusView};
 
 use crate::{
     keying::{GlobListings, Identity, Index, Keying, Observation},

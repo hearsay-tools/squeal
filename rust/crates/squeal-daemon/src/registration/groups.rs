@@ -82,6 +82,24 @@ impl Groups {
         if Instant::now() >= deadline {
             return Err(io::ErrorKind::TimedOut.into());
         }
+        // Check the actual settled policy at dispatch, even for an unpinned
+        // request. Reject the entire batch before scheduling any file.
+        if !c.ready {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let required: std::collections::HashSet<_> = view
+            .groups()
+            .iter()
+            .filter(|g| g.stop_requires && g.select_kind() != "lint")
+            .filter_map(|g| g.name.as_str())
+            .collect();
+        if self
+            .names
+            .iter()
+            .any(|name| !required.contains(name.as_str()))
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         engine.request_groups(&self.names)
     }
 }
