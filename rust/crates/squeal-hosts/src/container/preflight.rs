@@ -52,6 +52,9 @@ pub struct Ready {
     pub launch_stamp: String,
 }
 
+// Check at preflight and again in the payload shell, where the command may have changed.
+pub(super) const EXECUTABLE: &str = r#"p=$(command -v "$1") && [ -f "$p" ] && [ -x "$p" ]"#;
+
 impl Session<'_, '_> {
     pub fn inspect(&self, image: &str) -> Result<ImageInfo, Refusal> {
         let text = self.probe("image inspect", &["--format={{json .}}"], &["--", image])?;
@@ -120,9 +123,9 @@ impl Session<'_, '_> {
             return Err(self.refusal(State::MountMismatch, note));
         }
         // Never interpolate a command or project path in shell source.
-        let resolve = r#"p=$(command -v "$1") && [ -f "$p" ] && [ -x "$p" ] && echo "$p"; exit 0"#;
+        let resolve = format!(r#"{EXECUTABLE} && echo "$p"; exit 0"#);
         let command = self.translate(command)?;
-        let resolved = self.inside(id, &["sh", "-c", resolve, "squeal", &command])?;
+        let resolved = self.inside(id, &["sh", "-c", &resolve, "squeal", &command])?;
         if command.is_empty() || command.starts_with('-') || resolved.trim().is_empty() {
             return Err(self.refusal(
                 State::CommandMissing,

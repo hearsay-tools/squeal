@@ -211,6 +211,11 @@ fn a_command_that_vanished_after_preflight_does_not_fail_a_test() {
     let error = f.runner().run_batch(&b, None).unwrap_err();
     assert_eq!(error.state, State::CommandMissing);
     assert!(error.note.contains("gone"));
+    // Resolution alone isn't enough: a plain file is not executable.
+    f.write("gone", "exit 0");
+    let error = f.runner().run_batch(&b, None).unwrap_err();
+    assert_eq!(error.state, State::CommandMissing);
+    assert!(error.note.contains("gone"));
 }
 
 #[test]
@@ -232,4 +237,22 @@ fn a_confirmed_payload_failure_can_have_the_same_exit_and_text_as_docker() {
         std::fs::read_dir(f.root().join("cache")).unwrap().count(),
         0
     );
+}
+
+#[test]
+fn payload_can_return_shell_launch_error_codes() {
+    for code in [127, 126] {
+        let f = Fixture::new();
+        f.allow(true);
+        f.write(
+            "payload.sh",
+            &format!("echo 'ran payload' >&2; exit {code}"),
+        );
+        let result = f.runner().run_batch(&batch(&f), None).unwrap();
+        assert_eq!(result.exit.unwrap().code, Some(code));
+        let HostOutcome::Fail(failure) = result.outcome else {
+            panic!("expected a payload failure for exit {code}")
+        };
+        assert_eq!(failure.described.summary, "ran payload");
+    }
 }

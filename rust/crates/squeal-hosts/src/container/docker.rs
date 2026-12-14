@@ -3,7 +3,9 @@
 use super::{
     Batch, ContainerRunner, Refusal, State,
     consent::{Target, admit},
-    guarded, read_regular,
+    guarded,
+    preflight::EXECUTABLE,
+    read_regular,
 };
 use crate::process::{
     command::{CommandReport, GenericProcessHost, HostOutcome, ProcessCommand},
@@ -57,8 +59,16 @@ pub(super) fn nonce() -> String {
 // Docker can return the same code and stderr as the payload. Have the shell
 // already required by preflight record completion on the shared cache mount,
 // never in either payload log. The path is $0; all payload words stay argv.
-const PAYLOAD_WRAPPER: &str =
-    r#"(exec "$@"); code=$?; set -C; printf '%s' "$code" > "$0"; exit "$code""#;
+fn payload_wrapper() -> String {
+    format!(
+        concat!(
+            r#"if ({}); then (exec "$@"); code=$?; record=$code; "#,
+            r#"else printf '%s is not executable inside the container\n' "$1" >&2; "#,
+            r#"code=127; record=missing; fi; set -C; printf '%s' "$record" > "$0"; exit "$code""#,
+        ),
+        EXECUTABLE
+    )
+}
 
 struct Scratch(PathBuf);
 impl Scratch {
@@ -107,7 +117,8 @@ impl Session<'_, '_> {
             .map_err(|e| self.refusal(State::StartFailed, format!("docker exec scratch: {e}")))?;
         let status = scratch.0.join("exit");
         let path = status.to_string_lossy();
-        let mut operands = vec![id, "sh", "-c", PAYLOAD_WRAPPER, &path];
+        let wrapper = payload_wrapper();
+        let mut operands = vec![id, "sh", "-c", &wrapper, &path];
         operands.extend(payload.iter().map(String::as_str));
         let args =
             guarded("exec", options, &operands).map_err(|e| self.refusal(State::StartFailed, e))?;
@@ -135,14 +146,13 @@ impl Session<'_, '_> {
                 format!("docker exec did not confirm the payload exit ({why}): {detail}"),
             )
         };
-        let recorded = read_regular(status, 3).map_err(|e| unconfirmed(&e.to_string()))?;
+        let recorded = read_regular(status, 7).map_err(|e| unconfirmed(&e.to_string()))?;
         let code = report.exit.as_ref().and_then(|exit| exit.code);
+        if recorded == "missing" && code == Some(127) {
+            return Err(self.refusal(State::CommandMissing, format!("docker exec: {detail}")));
+        }
         if !code.is_some_and(|c| recorded == c.to_string()) {
             return Err(unconfirmed("exit status mismatch"));
-        }
-        // The wrapper itself can return these when exec could not start the command.
-        if matches!(code, Some(126 | 127)) {
-            return Err(self.refusal(State::CommandMissing, format!("docker exec: {detail}")));
         }
         Ok(())
     }
