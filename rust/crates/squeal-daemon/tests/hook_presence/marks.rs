@@ -1,8 +1,5 @@
 use super::*;
-use squeal_daemon::{
-    hook_presence::{preflight, tree_print},
-    scratch::Scratch,
-};
+use squeal_daemon::{hook_presence::tree_print, scratch::Scratch};
 use squeal_keys::{
     digest::{sha1_hex, sha256_hex},
     files::worktree_id,

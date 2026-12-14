@@ -61,12 +61,9 @@ here is evidence that tests are current.
   and renewal CAS outside this adapter. Never re-resolve to a successor.
 - For actual missing-main Stop dispatch use [the Fast driver](../service/hooks/drive/fast/NOTES.md)
   and `Owner::first_stop`. It admits the decision before opening commits.
-  The lower-level `at_stop(owner, fence, key, harness, process, at,
-  inputs, deadline)?` returns `Option<(consumers::Opened, context::Registration)>`.
-  None for already registered or child. Use that returned historical header,
-  not a later status read. The writer annotates the restored closure and
-  checks the same 1 MiB bound before commit. No persistent main seed or
-  registration debt. Read the original side lines by the committed pin.
+  Use the original registration from `FirstStop::decide`, not a later status
+  read. The writer annotates the restored closure and checks the same 1 MiB
+  bound before commit. No persistent main seed or registration debt.
   `open(..., Open::AtStop(key), ...)` alone discards the captured header.
 
 ## Limits
@@ -84,4 +81,4 @@ for enabled limits beyond JS safe integers rather than silently change the
 reported threshold or size decision. This is a private input limit, not a
 D15 parity waiver. No schema or wire change. Main and side commits are
 separate. `tests/hook_registration*` exercise real scratch owners and the
-offline socketpair, not live service wiring, a launcher or Wave 9 producers.
+offline handler, not live service wiring, a launcher or Wave 9 producers.

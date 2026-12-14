@@ -17,7 +17,7 @@ use squeal_hooks::{Harness, Hook, Lifecycle, LifecycleReply, Process};
 use squeal_keys::volatile::VtPattern;
 use squeal_policy::{Kind, LoadedPolicy};
 use squeal_worktree::WorktreeEnv;
-use std::{cell::OnceCell, io, path::Path, time::Instant};
+use std::{io, path::Path, time::Instant};
 
 /// Supplied by the owner after validating the selected root and registration.
 /// Neither a greeting nor a registration proves that the engine is current.
@@ -85,7 +85,7 @@ pub(crate) fn request<'a>(
 }
 
 /// For a later eligible repeat pass the exact unpaid pin. For Stop output
-/// use `at_stop`, not a later read. Keep the engine/turn pin through both.
+/// use `Owner::first_stop`, not a later read. Keep the engine/turn pin through both.
 #[allow(clippy::too_many_arguments)] // The trusted inputs and original budget are explicit.
 pub fn open(
     owner: &Owner,
@@ -145,32 +145,6 @@ pub(crate) fn open_guarded(
     }
 }
 
-/// The Stop answer needs the history actually seeded, not a reconstruction
-/// after another registration or edit. There is no durable text debt here.
-#[allow(clippy::too_many_arguments)] // Same inputs as open, except that only a key is eligible.
-pub fn at_stop(
-    owner: &Owner,
-    fence: &mut impl Fence,
-    key: &Key,
-    harness: Harness,
-    process: Option<&Process>,
-    at: i64,
-    inputs: Inputs<'_>,
-    deadline: Instant,
-) -> Result<Option<(Opened, context::Registration)>, Refusal> {
-    let root = inputs.env.root();
-    let seed = Header::acquire(inputs, harness, process, at, deadline, true)?;
-    let policy = sides(seed.external.policy())?;
-    let Some(result) = owner.open(root, Open::AtStop(key), seed, policy, fence, deadline)? else {
-        return Ok(None);
-    };
-    let captured = result
-        .data
-        .and_then(|data| data.stop.into_inner())
-        .ok_or(Refusal::Failed)?;
-    Ok(Some((result.opened, *captured)))
-}
-
 struct Header {
     external: External,
     harness: Harness,
@@ -223,37 +197,23 @@ impl Header {
     }
 }
 
-struct Data {
-    seed: context::Seed,
-    stop: OnceCell<Box<context::Registration>>,
-}
 impl Seed for Header {
-    type Data = Data;
+    type Data = context::Seed;
 
-    fn read(&self, tx: &Transaction<'_>, key: &Key) -> Sql<(Facts, Data)> {
+    fn read(&self, tx: &Transaction<'_>, key: &Key) -> Sql<(Facts, Self::Data)> {
         if let Some(guard) = &self.guard
             && !guard.revalidate(tx)?
         {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        let (facts, seed) = self.external.read(tx, key, self.harness)?;
-        Ok((
-            facts,
-            Data {
-                seed,
-                stop: OnceCell::new(),
-            },
-        ))
+        self.external.read(tx, key, self.harness)
     }
 
-    fn save(&self, tx: &Transaction<'_>, opened: &Opened, data: &Data) -> Sql<()> {
+    fn save(&self, tx: &Transaction<'_>, opened: &Opened, seed: &Self::Data) -> Sql<()> {
         if self.stop {
-            let captured = data.seed.capture_at_stop(tx, opened)?;
-            data.stop
-                .set(Box::new(captured))
-                .map_err(|_| rusqlite::Error::InvalidQuery)
+            seed.capture_at_stop(tx, opened).map(drop)
         } else {
-            data.seed.save(tx, opened)
+            seed.save(tx, opened)
         }
     }
 }

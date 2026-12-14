@@ -2,10 +2,10 @@
 
 ## Before ensure
 
-Call `hook_presence::preflight(&scratch, &env, at, deadline, write)` for the
-retained canonical root. Supply trusted registration inputs (`WorktreeEnv`,
-including private temp outside the repository and an absolute Git), epoch ms
-at entry and the original `Instant` deadline. No lifetime guard, registry,
+Call `Git { scratch, settings }.preflight(at, deadline, write)` for the
+retained canonical root. Supply trusted registration settings including
+an absolute Git and explicit PATH, epoch ms at entry and the original
+`Instant` deadline. No lifetime guard, registry,
 SQL transaction or file lock across Git. Not inside 114 `before_engine`:
 that callback is not for children. No ensure, launch, registration, command
 or engine lookup here. This checks the initialized scratch clone only.

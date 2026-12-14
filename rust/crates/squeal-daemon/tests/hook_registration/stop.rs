@@ -1,5 +1,70 @@
 use super::*;
-use squeal_daemon::hook_registration::at_stop;
+use squeal_daemon::{
+    hook_presence::{Ensure, History},
+    hook_read::{FirstRequest, FirstSeed, FirstStop},
+};
+use squeal_json::JsString;
+
+struct Capture {
+    revision: f64,
+    summary: JsString,
+    changes: Option<Vec<JsString>>,
+}
+
+fn capture(
+    owner: &Owner,
+    scratch: &Scratch,
+    guard: &ServerGuard,
+    env: &WorktreeEnv,
+    key: &Key,
+) -> Result<(consumers::Opened, Capture), Refusal> {
+    let end = end();
+    let original = writer::snapshot(scratch, StoreKind::Main, |tx| key.absence(tx))
+        .unwrap()
+        .ok_or(Refusal::Conflict)?;
+    let history = History::private(scratch, env.root(), guard, 16, end).unwrap();
+    let plan = FirstRequest {
+        key,
+        harness: Harness::ClaudeCode,
+        command: &"sq".into(),
+        process: None,
+        at: 16,
+        end,
+    }
+    .recorded_stop(scratch, env, &history, Ensure::Skipped)
+    .map_err(|_| Refusal::Invalid)?;
+    owner.first_stop(
+        env.root(),
+        key,
+        &original,
+        16,
+        "sq",
+        sides(plan.external().policy())?,
+        &mut Offline,
+        end,
+        |_| {
+            let stop = plan.recheck(16, || unreachable!()).unwrap();
+            Ok((
+                stop,
+                |tx: &Transaction<'_>,
+                 seed: &FirstStop,
+                 opened: &consumers::Opened,
+                 data: &FirstSeed,
+                 _: &lifecycle::Lines| {
+                    seed.decide(tx, opened, data, |decision| {
+                        let registration = decision.registration;
+                        assert_eq!(registration.known.len(), 1);
+                        Ok(Capture {
+                            revision: registration.header.tiers.revision,
+                            summary: registration.known[0].summary.clone(),
+                            changes: registration.known[0].changes.clone(),
+                        })
+                    })
+                },
+            ))
+        },
+    )
+}
 
 fn history(w: &Writers, main: &Key) {
     let wt = main.identity().worktree_id.clone();
@@ -15,7 +80,7 @@ fn history(w: &Writers, main: &Key) {
         )?;
         tx.execute(
             "INSERT INTO known_states(worktree_id,check_id,outcome,validity,summary)
-             VALUES(?,1,'fail','current','first failure')",
+             VALUES(?,1,'fail','stale','first failure')",
             [&wt],
         )?;
         tx.execute(
@@ -31,7 +96,7 @@ fn history(w: &Writers, main: &Key) {
 #[test]
 fn stop_captures_the_restored_closure_before_the_stores_move_without_saving_debt() {
     let (_tmp, s, settings) = fixture();
-    let _guard = ServerGuard::acquire(&s).unwrap();
+    let guard = ServerGuard::acquire(&s).unwrap();
     let w = Writers::open(&s).unwrap();
     let owner = Owner::new(&s, &w, context::forget);
     let root = settings.root.to_str().unwrap().to_string();
@@ -69,21 +134,13 @@ fn stop_captures_the_restored_closure_before_the_stores_move_without_saving_debt
             )?;
             Ok(())
         });
-        let stop = |k: &Key| {
-            at_stop(
-                &owner,
-                &mut Offline,
-                k,
-                Harness::ClaudeCode,
-                None,
-                16,
-                inputs(&s, env),
-                end(),
-            )
-        };
-        assert!(stop(&key(&settings, "child"))?.is_none());
-        let (opened, registration) = stop(&main)?.unwrap();
-        assert!(stop(&main)?.is_none());
+        let stop = |k: &Key| capture(&owner, &s, &guard, env, k);
+        assert!(matches!(
+            stop(&key(&settings, "child")),
+            Err(Refusal::Invalid)
+        ));
+        let (opened, registration) = stop(&main)?;
+        assert!(matches!(stop(&main), Err(Refusal::Conflict)));
         write(&w, StoreKind::Main, |tx| {
             tx.execute("UPDATE test_files SET updated_by='different'", [])?;
             tx.execute("DELETE FROM known_states", [])?;
@@ -107,10 +164,9 @@ fn stop_captures_the_restored_closure_before_the_stores_move_without_saving_debt
             Ok(())
         })
         .unwrap();
-        assert_eq!(registration.header.tiers.revision, 2.0);
-        assert_eq!(registration.known.len(), 1);
-        assert_eq!(registration.known[0].summary, "first failure");
-        let changes = registration.known[0].changes.as_ref().unwrap();
+        assert_eq!(registration.revision, 2.0);
+        assert_eq!(registration.summary, "first failure");
+        let changes = registration.changes.as_ref().unwrap();
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0], "import.ts");
         Ok(())
@@ -122,7 +178,7 @@ fn stop_captures_the_restored_closure_before_the_stores_move_without_saving_debt
 #[test]
 fn oversized_stop_history_rolls_back_the_open() {
     let (_tmp, s, settings) = fixture();
-    let _guard = ServerGuard::acquire(&s).unwrap();
+    let guard = ServerGuard::acquire(&s).unwrap();
     let w = Writers::open(&s).unwrap();
     let owner = Owner::new(&s, &w, context::forget);
     let main = key(&settings, "main");
@@ -131,20 +187,7 @@ fn oversized_stop_history_rolls_back_the_open() {
         tx.execute("UPDATE known_states SET summary=?", ["x".repeat(1 << 20)])?;
         Ok(())
     });
-    let stop = || {
-        before_engine(&s, &settings, |env| {
-            at_stop(
-                &owner,
-                &mut Offline,
-                &main,
-                Harness::ClaudeCode,
-                None,
-                16,
-                inputs(&s, env),
-                end(),
-            )
-        })
-    };
+    let stop = || before_engine(&s, &settings, |env| capture(&owner, &s, &guard, env, &main));
     assert!(matches!(stop(), Err(Refusal::Failed)));
     assert!(
         writer::snapshot(&s, StoreKind::Main, |tx| main.resolve(tx))
@@ -155,6 +198,6 @@ fn oversized_stop_history_rolls_back_the_open() {
         tx.execute("UPDATE known_states SET summary='fits'", [])?;
         Ok(())
     });
-    assert_eq!(stop().unwrap().unwrap().1.known[0].summary, "fits");
+    assert_eq!(stop().unwrap().1.summary, "fits");
     w.close().unwrap();
 }

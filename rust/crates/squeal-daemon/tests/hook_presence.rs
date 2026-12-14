@@ -1,5 +1,11 @@
-use squeal_daemon::hook_presence::{Decision, Ensure};
+use squeal_daemon::{
+    hook_presence::{Decision, Ensure, Git, LegacyChange},
+    scratch::Scratch,
+    socket::Settings,
+};
 use squeal_presence::{DaemonView, Down, MarkedStart, StartMark};
+use squeal_worktree::WorktreeEnv;
+use std::{io, time::Instant};
 
 #[test]
 fn registration_grace_is_not_a_spawn_or_an_edit_warning() {
@@ -103,4 +109,26 @@ fn deliberate_stop_suppresses_death_news_not_an_independently_proven_start() {
     let display = pre.seed(31, running.clone()).unwrap();
     assert_eq!(display.header, DaemonView::Down(running));
     assert_eq!(display.edit_down, None);
+}
+
+fn preflight(
+    scratch: &Scratch,
+    env: &WorktreeEnv,
+    at: i64,
+    deadline: Instant,
+    write: impl FnOnce(LegacyChange) -> io::Result<bool>,
+) -> io::Result<Decision> {
+    let settings = Settings {
+        root: env.root().into(),
+        home: env.home().into(),
+        git: env.git().into(),
+        node: "/absent/node".into(),
+        bundle: "/absent/bundle".into(),
+        env: [("PATH".into(), "/usr/bin".into())].into(),
+    };
+    Git {
+        scratch,
+        settings: &settings,
+    }
+    .preflight(at, deadline, write)
 }

@@ -125,7 +125,14 @@ fn heartbeat_must_be_strictly_newer_and_only_fresh_while_registered() {
     assert_eq!(f.stored().unwrap(), OLD);
     f.legacy(HELD);
     assert_eq!(f.check().unwrap(), UNTIL);
-    f.write(|tx,_| tx.execute("UPDATE worktrees SET daemon_socket='scratch',daemon_heartbeat_interval_ms=5000,daemon_heartbeat_at=90000",[]));
+    let socket = f.scratch.socket().unwrap();
+    f.write(move |tx, _| {
+        tx.execute(
+            "UPDATE worktrees SET daemon_socket=?,daemon_heartbeat_interval_ms=5000,
+         daemon_started_at=1,daemon_version='test',daemon_heartbeat_at=90000",
+            [socket.to_str().unwrap()],
+        )
+    });
     assert_eq!(f.check().unwrap(), Decision::Fresh);
     assert_eq!(
         preflight(&f.scratch, &f.env, 100_001, end(), |_| panic!()).unwrap(),

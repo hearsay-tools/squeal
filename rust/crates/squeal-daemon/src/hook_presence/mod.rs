@@ -105,21 +105,6 @@ impl Reading {
     }
 }
 
-/// Check the retained, canonical root before ensure. Run outside SQL, lifetime
-/// and registry locks. Never use an error as permission to launch or join.
-pub fn preflight(
-    scratch: &Scratch,
-    env: &WorktreeEnv,
-    at: i64,
-    deadline: Instant,
-    write: impl FnOnce(LegacyChange) -> io::Result<bool>,
-) -> io::Result<Decision> {
-    let read = || Reading::read(scratch, env.root(), at, deadline);
-    StopCheck::prepare(scratch, env, at, deadline, read()?)?
-        .apply(false, read, write)
-        .map(|r| r.decision())
-}
-
 /// The comparison spans Git, not the owner's admission. Keep the original file
 /// descriptor, but no flock, temp, SQL transaction or lifetime during Git.
 pub(crate) struct StopCheck<'a> {
@@ -155,13 +140,13 @@ impl Evidence {
 }
 
 impl<'a> StopCheck<'a> {
-    fn prepare(
+    pub(crate) fn validated(
         scratch: &'a Scratch,
         env: &WorktreeEnv,
         at: i64,
         deadline: Instant,
-        prior: Reading,
     ) -> io::Result<Self> {
+        let prior = Reading::validated(scratch, env.root(), at, deadline)?;
         let root = env
             .root()
             .to_str()
@@ -182,40 +167,17 @@ impl<'a> StopCheck<'a> {
         })
     }
 
-    pub(crate) fn validated(
-        scratch: &'a Scratch,
-        env: &WorktreeEnv,
-        at: i64,
-        deadline: Instant,
-    ) -> io::Result<Self> {
-        Self::prepare(
-            scratch,
-            env,
-            at,
-            deadline,
-            Reading::validated(scratch, env.root(), at, deadline)?,
-        )
-    }
-
     pub(crate) fn finish(
         self,
         strict: bool,
         write: impl FnOnce(LegacyChange) -> io::Result<bool>,
     ) -> io::Result<Evidence> {
-        let (scratch, root, at, deadline) =
-            (self.scratch, self.root.clone(), self.at, self.deadline);
-        self.apply(
-            strict,
-            || Reading::validated(scratch, Path::new(&root), at, deadline),
-            write,
-        )
-        .map(Evidence)
+        self.apply(strict, write).map(Evidence)
     }
 
     fn apply(
         self,
         strict: bool,
-        read: impl Fn() -> io::Result<Reading>,
         write: impl FnOnce(LegacyChange) -> io::Result<bool>,
     ) -> io::Result<Reading> {
         let Self {
@@ -226,6 +188,7 @@ impl<'a> StopCheck<'a> {
             prior,
             print,
         } = self;
+        let read = || Reading::validated(scratch, Path::new(&root), at, deadline);
         let id = worktree_id(&root);
         let moved = |latest| {
             if strict {
@@ -261,7 +224,7 @@ impl<'a> StopCheck<'a> {
         if prior.state.digest.is_some() && (prior.file.is_none() || save.is_none()) {
             let changed = write(LegacyChange {
                 db: scratch.database(StoreKind::Main)?,
-                root,
+                root: root.clone(),
                 id: id.clone(),
                 prior: prior.state.clone(),
                 shadow: prior.file.is_some(),
