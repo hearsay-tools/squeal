@@ -279,29 +279,19 @@ impl<'a> History<'a> {
         if Instant::now() >= by {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let mut ticket = main
+        let ticket = main
             .submit(change.job())
             .map_err(|_| io::Error::other("legacy write refused"))?;
-        loop {
-            match ticket.poll() {
-                Some(writer::Completion::Committed(changed)) => {
-                    self.source.check()?;
-                    if Instant::now() >= by {
-                        return Err(io::ErrorKind::TimedOut.into());
-                    }
-                    return Ok(changed);
+        match ticket.wait_until(by) {
+            writer::Completion::Committed(changed) => {
+                self.source.check()?;
+                if Instant::now() >= by {
+                    return Err(io::ErrorKind::TimedOut.into());
                 }
-                Some(
-                    writer::Completion::Ambiguous(e)
-                    | writer::Completion::RolledBack { error: e, .. },
-                ) => return Err(e),
-                None => {
-                    let left = by.saturating_duration_since(Instant::now());
-                    if left.is_zero() {
-                        return Err(io::ErrorKind::TimedOut.into());
-                    }
-                    std::thread::sleep(left.min(Duration::from_millis(1)));
-                }
+                Ok(changed)
+            }
+            writer::Completion::Ambiguous(e) | writer::Completion::RolledBack { error: e, .. } => {
+                Err(e)
             }
         }
     }

@@ -24,15 +24,8 @@ fn fixture() -> (tempfile::TempDir, Scratch) {
     (tmp, Scratch::initialize(&root).unwrap())
 }
 
-fn wait<T>(mut ticket: Ticket<T>) -> Completion<T> {
-    let start = Instant::now();
-    loop {
-        if let Some(result) = ticket.poll() {
-            return result;
-        }
-        assert!(start.elapsed() < Duration::from_secs(5));
-        std::thread::sleep(Duration::from_millis(1));
-    }
+fn wait<T>(ticket: Ticket<T>) -> Completion<T> {
+    ticket.wait_until(Instant::now() + Duration::from_secs(5))
 }
 
 fn count(db: &Connection) -> rusqlite::Result<i64> {

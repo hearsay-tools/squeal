@@ -13,10 +13,7 @@ use crate::{
 };
 use rusqlite::Transaction;
 use squeal_hooks::ReportId;
-use std::{
-    thread,
-    time::{Duration, Instant},
-};
+use std::time::Instant;
 
 /// The authority can retain only a bundle admitted for this consumer.
 pub struct Held(Bundle);
@@ -62,20 +59,11 @@ pub struct Settled {
     pub lint: Option<Result<bool>>,
 }
 
-fn await_result<T>(mut ticket: Ticket<T>, by: Instant) -> Result<T> {
-    loop {
-        match ticket.poll() {
-            Some(Completion::Committed(value)) => return Ok(value),
-            Some(Completion::RolledBack { .. }) => return Err(Error::RolledBack),
-            Some(Completion::Ambiguous(_)) => return Err(Error::Ambiguous),
-            None => {
-                let left = by.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    return Err(Error::Ambiguous);
-                }
-                thread::sleep(left.min(Duration::from_millis(1)));
-            }
-        }
+fn await_result<T>(ticket: Ticket<T>, by: Instant) -> Result<T> {
+    match ticket.wait_until(by) {
+        Completion::Committed(value) => Ok(value),
+        Completion::RolledBack { .. } => Err(Error::RolledBack),
+        Completion::Ambiguous(_) => Err(Error::Ambiguous),
     }
 }
 

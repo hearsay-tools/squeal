@@ -14,9 +14,13 @@ fn stall(writer: &Writer) -> mpsc::Sender<()> {
         gate.recv_timeout(Duration::from_secs(5)).unwrap();
         Ok(())
     });
-    // Dropping a ticket must not cancel an accepted job or bypass a fence.
-    drop(writer.submit(job).unwrap());
+    let ticket = writer.submit(job).unwrap();
     ready.recv_timeout(Duration::from_secs(5)).unwrap();
+    // Timing out drops the ticket, but must not cancel the accepted write.
+    assert!(
+        matches!(ticket.wait_until(Instant::now()), Completion::Ambiguous(e)
+        if e.kind() == std::io::ErrorKind::TimedOut)
+    );
     release
 }
 
@@ -53,7 +57,10 @@ fn priority_only_among_root_heads_fence_cannot_overtake() {
         }
         release.send(()).unwrap();
         committed(fence);
-        assert!(matches!(tickets[1].poll(), Some(Completion::Committed(1))));
+        assert!(matches!(
+            tickets.remove(1).wait_until(Instant::now()),
+            Completion::Committed(1)
+        ));
         committed(tickets.pop().unwrap());
         committed(writer.fence("D").unwrap());
         let keys = snapshot(&scratch, kind, |tx| {

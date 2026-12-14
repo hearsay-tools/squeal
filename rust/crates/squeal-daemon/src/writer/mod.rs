@@ -94,10 +94,25 @@ impl<T> Ticket<T> {
         match self.0.try_recv() {
             Ok(value) => Some(value),
             Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Some(Completion::Ambiguous(io::Error::other("writer reply lost")))
+            Err(mpsc::TryRecvError::Disconnected) => Some(Self::lost()),
+        }
+    }
+
+    /// Consume a queued reply even at the deadline. Timing out does not
+    /// cancel an accepted job or prove a rollback: never replay it.
+    pub fn wait_until(self, deadline: Instant) -> Completion<T> {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match self.0.recv_timeout(left) {
+            Ok(value) => value,
+            Err(mpsc::RecvTimeoutError::Disconnected) => Self::lost(),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                Completion::Ambiguous(io::ErrorKind::TimedOut.into())
             }
         }
+    }
+
+    fn lost() -> Completion<T> {
+        Completion::Ambiguous(io::Error::other("writer reply lost"))
     }
 }
 

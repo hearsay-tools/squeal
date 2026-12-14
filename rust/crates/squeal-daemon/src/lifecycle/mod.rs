@@ -27,8 +27,7 @@ use std::sync::{Condvar, Mutex};
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
-    thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 /// Delete a generation's saved main header in the transaction that removes it.
@@ -181,19 +180,16 @@ impl Owner {
         if self.closed.load(Ordering::Acquire) {
             return Err(Refusal::Unavailable);
         }
-        let mut ticket = writer.submit(job).map_err(|e| match e {
+        let ticket = writer.submit(job).map_err(|e| match e {
             Rejected::Full(_) => Refusal::Busy,
             Rejected::Closed(_) => Refusal::Unavailable,
         })?;
-        loop {
-            match ticket.poll() {
-                Some(Completion::Committed(v)) => return Ok(v),
-                Some(Completion::RolledBack { .. }) => return Err(Refusal::Failed),
-                None if Instant::now() < end => thread::sleep(Duration::from_millis(1)),
-                None | Some(Completion::Ambiguous(_)) => {
-                    self.closed.store(true, Ordering::Release);
-                    return Err(Refusal::Unavailable);
-                }
+        match ticket.wait_until(end) {
+            Completion::Committed(v) => Ok(v),
+            Completion::RolledBack { .. } => Err(Refusal::Failed),
+            Completion::Ambiguous(_) => {
+                self.closed.store(true, Ordering::Release);
+                Err(Refusal::Unavailable)
             }
         }
     }
