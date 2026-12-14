@@ -3,7 +3,7 @@
 //! independent CommonJS scan even when no ESM records can be trusted.
 mod lex;
 
-use super::{ParsedModule, SourceType, SpecifierKind, literal, position, scan_calls};
+use super::{ParsedModule, SourceType, SpecifierKind, literal, position};
 use lex::Token;
 
 pub(super) fn parse(source: &str, name: &str, ty: SourceType) -> ParsedModule {
@@ -12,7 +12,7 @@ pub(super) fn parse(source: &str, name: &str, ty: SourceType) -> ParsedModule {
         Some(at) => Err(at),
         None => imports(&tokens, source, name, ty),
     };
-    let mut result = records.unwrap_or_else(|at| {
+    records.unwrap_or_else(|at| {
         let pos = position(source, at);
         ParsedModule {
             unnamed: true,
@@ -21,14 +21,7 @@ pub(super) fn parse(source: &str, name: &str, ty: SourceType) -> ParsedModule {
             )],
             ..Default::default()
         }
-    });
-    scan_calls(
-        source,
-        name,
-        &mut result,
-        tokens.iter().map(|t| (t.start, t.end())),
-    );
-    result
+    })
 }
 
 fn imports(

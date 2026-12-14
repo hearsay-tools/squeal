@@ -1,8 +1,9 @@
+mod calls;
 mod recover;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Expression, Statement};
-use oxc_parser::{Parser, config::TokensParserConfig};
+use oxc_parser::Parser;
 use oxc_span::SourceType;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,11 +61,15 @@ fn literal(argument: &str, ty: SourceType, mut kind: SpecifierKind) -> Option<Pa
 
 /// Parse a JS/TS module. `name` is its worktree-relative path for diagnostics.
 pub fn parse_module(source: &str, name: &str) -> ParsedModule {
-    let arena = Allocator::default();
+    let mut result = esm(source, name);
+    calls::scan(source, name, &mut result);
+    result
+}
+
+fn esm(source: &str, name: &str) -> ParsedModule {
     let ty = SourceType::from_path(name).unwrap_or_else(|_| SourceType::mjs());
-    let parsed = Parser::new(&arena, source, ty)
-        .with_config(TokensParserConfig)
-        .parse();
+    let arena = Allocator::default();
+    let parsed = Parser::new(&arena, source, ty).parse();
     if parsed.diagnostics.errors().next().is_some() {
         return recover::parse(source, name, ty);
     }
@@ -109,84 +114,7 @@ pub fn parse_module(source: &str, name: &str) -> ParsedModule {
     result
         .specifiers
         .extend(imports.into_iter().map(|(_, s)| s));
-    scan_calls(
-        source,
-        name,
-        &mut result,
-        parsed
-            .tokens
-            .iter()
-            .map(|t| (t.start() as usize, t.end() as usize)),
-    );
     result
-}
-
-/// The literal scan intentionally over-approximates, even in comments.
-/// For uncertainty only consider actual code, including ${expressions}.
-fn scan_calls(
-    source: &str,
-    name: &str,
-    result: &mut ParsedModule,
-    tokens: impl Iterator<Item = (usize, usize)>,
-) {
-    for (at, _) in source.match_indices("require") {
-        if !preceding(source, at).is_some_and(word)
-            && let Some(s) = literal_call(&source[at + 7..])
-        {
-            result.require(s.into());
-        }
-    }
-    for (start, end) in tokens {
-        let rest = source[end..].trim_start();
-        match &source[start..end] {
-            "require" if !matches!(preceding(source, start), Some('.' | '$')) => {
-                if rest.starts_with('(') && literal_call(rest).is_none() {
-                    result.computed("require", source, name, start);
-                } else if let Some(call) = member(rest, "resolve")
-                    && !literal_call(call)
-                        .is_some_and(|s| s.starts_with("./") || s.starts_with("../"))
-                {
-                    result.unnamed = true;
-                }
-            }
-            "getBuiltinModule" if rest.starts_with('(') => match literal_call(rest) {
-                Some(s) => result.require(format!("node:{}", s.strip_prefix("node:").unwrap_or(s))),
-                None => result.unnamed = true,
-            },
-            "createRequire" => result.unnamed = true,
-            "import"
-                if member(rest, "meta")
-                    .and_then(|s| member(s, "resolve"))
-                    .is_some() =>
-            {
-                result.unnamed = true
-            }
-            _ => {}
-        }
-    }
-}
-
-fn word(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
-}
-fn preceding(s: &str, at: usize) -> Option<char> {
-    s[..at].chars().next_back()
-}
-
-fn member<'a>(rest: &'a str, name: &str) -> Option<&'a str> {
-    let tail = rest.strip_prefix('.')?.trim_start().strip_prefix(name)?;
-    (!tail.starts_with(word)).then_some(tail.trim_start())
-}
-
-// Like parse.ts, one nonempty single/double quoted argument, no escapes
-// interpreted, comments or trailing comma.
-fn literal_call(tail: &str) -> Option<&str> {
-    let call = tail.trim_start().strip_prefix('(')?.trim_start();
-    let quote = call.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
-    let arg = &call[1..];
-    let (value, end) = arg.split_at(arg.find(['\'', '"', '\n'])?);
-    (!value.is_empty() && end.starts_with(quote) && end[1..].trim_start().starts_with(')'))
-        .then_some(value)
 }
 
 impl ParsedModule {

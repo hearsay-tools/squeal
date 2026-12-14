@@ -287,3 +287,15 @@ fn recovery_skips_real_regexes_after_statement_blocks() {
         );
     }
 }
+
+#[test]
+fn commonjs_ranges_hide_calls_after_even_an_object_brace() {
+    for call in ["require(expr)", "require.resolve(expr)"] {
+        let src = format!("const a=; const b = {{ if: 1 }} / {call} / 2;");
+        let p = parse_module(&src, "t.ts");
+        assert!(
+            !p.unnamed && p.incomplete.is_empty() && p.specifiers.is_empty(),
+            "{call}: {p:?}"
+        );
+    }
+}

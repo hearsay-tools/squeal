@@ -101,7 +101,7 @@ pub(super) fn scan(source: &str) -> (Vec<Token<'_>>, Option<usize>) {
 }
 
 fn word(c: char) -> bool {
-    super::super::word(c) || c == '$'
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '$')
 }
 
 // A slash can start a statement after a block, but divides after an
