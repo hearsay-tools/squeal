@@ -3,22 +3,12 @@ use super::{Harness, JsString};
 use squeal_json::{Value, parse};
 use squeal_text::js;
 
-/// The fields passed to shared decisions. Antigravity passes only session (and source
-/// at start); Codex SubagentStart passes only session and agent.
+/// Routing identity and the event name used for Claude output and cleanup.
 #[derive(Default)]
 pub struct Input {
     pub session: JsString,
     pub agent: Option<JsString>,
-    pub cwd: Option<JsString>,
     pub event_name: Option<JsString>,
-    pub agent_type: Option<JsString>,
-    pub turn: Option<JsString>,
-    pub tool: Option<JsString>,
-    pub command: Option<JsString>,
-    pub tools: Option<Vec<JsString>>,
-    pub active: Option<bool>,
-    pub source: Option<JsString>,
-    pub transcript: Option<JsString>,
 }
 
 impl Input {
@@ -41,6 +31,9 @@ impl Input {
 
 pub(super) struct Parsed {
     pub input: Input,
+    pub source: Option<JsString>,
+    pub fork: bool,
+    pub edited: bool,
     pub cwd: JsString,
     pub tool: JsString,
     pub command: Option<JsString>,
@@ -63,14 +56,10 @@ pub(super) fn read(h: Harness, stdin: &str) -> Option<Parsed> {
     let session = nonempty(&v["session_id"])?;
     let cwd = nonempty(&v["cwd"])?;
     let agent = nonempty(&v["agent_id"]);
-    let transcript = if codex {
-        // Codex schema field used to exclude unnamed review threads, not a file to read.
-        nonempty(&v[stringify!(transcript_path)])
-    } else {
-        None
-    };
-    if agent.is_none()
-        && let Some(path) = &transcript
+    // Exclude unnamed Codex review threads without reading the file.
+    if codex
+        && agent.is_none()
+        && let Some(path) = nonempty(&v[stringify!(transcript_path)])
     {
         let suffix = js![session, ".jsonl"];
         if !path
@@ -87,42 +76,29 @@ pub(super) fn read(h: Harness, stdin: &str) -> Option<Parsed> {
     } else {
         None
     };
-    let tools = if codex {
-        None
-    } else {
-        v["tool_calls"].as_array().and_then(|calls| {
+    let fork = h == Harness::ClaudeCode && agent.is_some() && v["agent_type"] == "";
+    let edited = h == Harness::ClaudeCode
+        && v["tool_calls"].as_array().is_none_or(|calls| {
+            let read_only = h.traits().read_only_tools;
             calls
                 .iter()
-                .map(|c| c["tool_name"].as_js_str().cloned())
-                .collect()
-        })
-    };
-    let active = v["stop_hook_active"].as_bool();
+                .any(|call| !read_only.iter().any(|name| call["tool_name"] == *name))
+        });
     Some(Parsed {
         input: Input {
             session,
             agent,
-            cwd: Some(cwd.clone()),
             event_name: Some(v["hook_event_name"].as_js_str()?.clone()),
-            agent_type: v["agent_type"].as_js_str().cloned(),
-            turn: if codex {
-                v["turn_id"].as_js_str().cloned()
-            } else {
-                None
-            },
-            tool: tool.clone(),
-            command: command.clone(),
-            tools,
-            active,
-            source: v["source"].as_js_str().cloned(),
-            transcript,
         },
+        source: v["source"].as_js_str().cloned(),
+        fork,
+        edited,
         cwd,
         tool: tool.unwrap_or_default(),
         command,
         tool_cwd: None,
         first: false,
-        active: active == Some(true),
+        active: v["stop_hook_active"].as_bool() == Some(true),
         guarded: false,
     })
 }
@@ -160,6 +136,9 @@ fn antigravity(v: &Value) -> Option<Parsed> {
             session,
             ..Input::default()
         },
+        source: None,
+        fork: false,
+        edited: false,
         cwd,
         tool,
         command,

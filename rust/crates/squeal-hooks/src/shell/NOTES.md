@@ -26,30 +26,19 @@ and service facts are supplied. No I/O, daemon or database here.
    registration before ensure when required, then `call.prepare(generation,
    started_ms, process)` builds the typed `Hook` for the pinned engine route.
    Use `Hook::encode` to validate before send. Never forward the whole `Input`:
-   `event_name` for Claude context, transcript, turn id and batch tool list
-   stay local. Keep server/registration pins through bounded polls, preserve
+   `event_name` stays local. Only the normalized event and explicit facts
+   cross the port. Keep server/registration pins through bounded polls, preserve
    the original deadline, and map a miss to `Err(Fault(...))`, **not**
    `Answer::Silent`. Use only non-secret static error descriptions. The
    returned pair is `(Result<Answer, Fault>, Option<Port::Report>)`.
-4. On the decision side `Call::dispatch(&mut impl Decisions)` maps the
-   normalized `Event` to the shared operations and a shell `Answer`. Supply
-   the same harness, scratch location, display facts and the authenticated
-   session/agent in `Input` (absent agent for main). Start source is in
-   `Event`, not a second wire field. `before_tool` loads policy, recognition
-   sees `Bash` before `open`, then regression precedes current-test denial.
-   Bind these methods to 90's policy and recognition, not extra socket calls.
-   `Consumer` and `Command` are the implementer's types. `Stop` is news,
-   block or silence; `dispatch` applies the harness control, including
-   Codex child suppression. Do not send an already capped/skill-prefixed
-   shell reply. The shell adapter, not the header producer, inserts the
-   retained line. `dispatch` is synchronous; wait progression, admission,
-   service pins and effects remain owner responsibilities.
+4. The owner returns the harness-specific `Answer` for the normalized
+   `Event`. Wait progression, admission, service pins and effects belong
+   there. The shell adapter adds the retained skill line and caps output.
 5. For a held output, `write(Stream, bytes, Some(bound_ms))` returns true
    only on timely callback success (default 2,000 ms). `None` means no
    receipt waits. `verdict(report, accepted)` consumes the exact preparation
-   once. `close` then `sent` release the local context and finish sends;
-   a fault inside `withContext` flushes before close instead. A sent call
-   proves neither durable commit nor display. Never replay a lost mutation.
+   once. A vote proves neither durable commit nor display. Never replay a
+   lost mutation.
    Standalone silent effects settle on the owner: do **not** attach owed news
    to silence. Like TS `writeThenCommit`, an empty output set has no callback
    to wait for. An output failure does not roll back earlier immediate effects.
@@ -62,11 +51,13 @@ and service facts are supplied. No I/O, daemon or database here.
 
 `tests/shell.rs` compares the entire 0.1.811 header and all 114 rows of
 `test/contracts/hooks-shell/cases.jsonl` (23 entries). The injected port
-round trips admitted prepares via the actual codec, then uses production
-`dispatch`. Only the test implements scripted decisions, root and receipt
-tracing. The contract checks ordered arguments, attempted bytes including
-split-pair escapes, exits and receipts, not just parsed output. No D15
-exceptions in these cases. `tests/shell/controls.rs` also exercises multiple
+round trips admitted prepares via the actual codec. The test projects the
+TypeScript decision trace onto normalized events and checks identity, ordered
+root effects, attempted bytes including split-pair escapes, exits and votes.
+D15 (032-269): TypeScript also records its context close and flush callbacks
+in different orders on preparation and write failures. Neither callback had
+an effect in the native driver. Only those two steps are omitted from receipt
+comparisons. `tests/shell/controls.rs` also exercises multiple
 calls, shared common dirs, invalid slot keys, lone surrogates, skill placement,
 JS waiter numbers and the deadline with a virtual clock.
 

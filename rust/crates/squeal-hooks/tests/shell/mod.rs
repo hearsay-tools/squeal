@@ -1,176 +1,157 @@
 use super::*;
-use squeal_hooks::{Action, Answer, Event, Hook, Process};
-use squeal_json::{Object, array};
+use squeal_hooks::{Action, Answer, Hook, Process};
 
-fn field(o: &mut Object, key: &str, value: Option<impl Into<Value>>) {
-    if let Some(value) = value {
-        o.insert(key, value);
-    }
-}
-
-fn input(i: &Input) -> Object {
-    let mut o = Object::new();
-    o.insert("session_id", &i.session);
-    field(&mut o, "cwd", i.cwd.as_ref());
-    field(&mut o, "hook_event_name", i.event_name.as_ref());
-    field(&mut o, "agent_id", i.agent.as_ref());
-    field(&mut o, "agent_type", i.agent_type.as_ref());
-    field(&mut o, "turn_id", i.turn.as_ref());
-    field(&mut o, "tool_name", i.tool.as_ref());
-    field(&mut o, "command", i.command.as_ref());
-    field(&mut o, "tool_names", i.tools.as_ref());
-    field(&mut o, "stop_hook_active", i.active);
-    field(&mut o, "source", i.source.as_ref());
-    // Preserve the Codex schema key in the shell oracle projection.
-    field(&mut o, stringify!(transcript_path), i.transcript.as_ref());
-    o
-}
-
-fn operation(op: &str, c: &Call) -> Object {
-    let mut o = Object::new();
-    o.insert("op", op);
-    o.insert("input", input(c.input));
-    o.insert("root", &c.at.root);
-    o
-}
-
-fn tool(t: Tool) -> Object {
-    let mut o = Object::new();
-    o.insert("toolName", t.name);
-    o.insert("cwd", t.cwd);
-    field(&mut o, "command", t.command);
-    o
-}
-
-impl Fixture {
-    fn answer(&mut self) -> Result<Value, Fault> {
-        if self.held {
-            self.receipt.push("prepare");
+// Project the TS observations onto one normalized event per admitted entry.
+// This is an assertion after run(), never an input to the scripted port.
+fn expected_event(entry: &str, calls: &[Value]) -> Event {
+    let op = &calls[0];
+    let input = &op["input"];
+    let child = input.get("agent_id").is_some();
+    match op["op"].as_str().unwrap() {
+        "startSession" => {
+            let source = input["source"].as_js_str().cloned();
+            if child {
+                Event::SubagentStart { source }
+            } else {
+                Event::Start { source }
+            }
         }
-        let reply = self.reply.take().unwrap();
-        if reply["fault"].as_bool() == Some(true) {
-            Err(Fault("Error: fixture fault"))
-        } else {
-            Ok(reply)
+        "submitPrompt" if entry == "pre-invocation" => Event::PreInvocation {
+            first: op["register"].as_bool().unwrap(),
+        },
+        "submitPrompt" => Event::Prompt {
+            interactive: op["register"].as_bool().unwrap(),
+        },
+        "beforeTool" => Event::Before {
+            tool: op["call"]["toolName"].as_js_str().unwrap().clone(),
+            command: op["call"]["command"].as_js_str().cloned(),
+            cwd: op["call"]["cwd"].as_js_str().unwrap().clone(),
+        },
+        "open" => match (entry, calls[1]["op"].as_str().unwrap()) {
+            ("post-tool-batch", "deliver") => Event::PostToolBatch {
+                edited: calls[1]["edited"].as_bool().unwrap(),
+            },
+            ("post-tool-use", "deliver") => Event::PostToolUse,
+            ("pre-invocation", "deliver") => Event::PreInvocation { first: false },
+            ("interrupt", "endTurn") => Event::Interrupt,
+            ("stop", "endTurn") => Event::Stop {
+                active: false,
+                guarded: true,
+            },
+            other => panic!("unexpected open: {other:?}"),
+        },
+        "stopFork" => Event::SubagentStop {
+            active: input["stop_hook_active"].as_bool().unwrap_or(false),
+            fork: true,
+        },
+        "stopTurn" => {
+            let active = input["stopHookActive"].as_bool().unwrap();
+            if child {
+                Event::SubagentStop {
+                    active,
+                    fork: false,
+                }
+            } else {
+                Event::Stop {
+                    active,
+                    guarded: false,
+                }
+            }
         }
-    }
-    fn text(&mut self) -> Text {
-        match self.answer()? {
-            Value::Null => Ok(None),
-            Value::String(s) => Ok(Some(s)),
-            _ => panic!("expected text"),
-        }
+        "stopSlow" => Event::StopSlow { guarded: false },
+        "waitIdle" => Event::Wait {
+            timeout_ms: op["timeoutMs"].as_i64().unwrap().try_into().unwrap(),
+        },
+        other => panic!("unexpected decision: {other}"),
     }
 }
 
-impl Decisions for Fixture {
-    type Consumer = Value;
-    type Command = Value;
-    fn start_session(&mut self, c: &Call) -> Text {
-        self.calls.push(operation("startSession", c).into());
-        self.text()
-    }
-    fn submit_prompt(&mut self, c: &Call, register: bool) -> Text {
-        let mut op = operation("submitPrompt", c);
-        op.insert("register", register);
-        self.calls.push(op.into());
-        self.text()
-    }
-    fn stop_turn(
-        &mut self,
-        c: &Call,
-        active: bool,
-        quiet: bool,
-        traits: WaitingStop,
-    ) -> Result<Stop, Fault> {
-        let mut i = input(c.input);
-        i.insert("stopHookActive", active);
-        if quiet {
-            i.insert("quiet", true);
+pub(super) fn assert_calls(row: &Value, f: &Fixture) {
+    let name = row["name"].as_str().unwrap();
+    let entry = row["entry"].as_str().unwrap();
+    let calls = row["calls"].as_array().unwrap();
+    let mut trace = Vec::new();
+    let mut events = Vec::new();
+    for (index, call) in calls.iter().enumerate() {
+        let input = &call["input"];
+        let session = input["session_id"].as_js_str();
+        let agent = input["agent_id"].as_js_str();
+        match call["op"].as_str().unwrap() {
+            "locate" | "setRoot" | "forgetRoot" => trace.push(call.clone()),
+            "endSession" => trace.push(object! {
+                "op" => "endSession", "session" => session, "agent" => agent,
+                "roots" => call["roots"].clone(),
+            }),
+            // These are owner-side operations inside one Before, delivery or end-turn.
+            "testCommandOf"
+            | "denyOnRegression"
+            | "denyCurrentTestCommand"
+            | "deliver"
+            | "endTurn" => (),
+            "open" if entry == "pre-tool-use" => (),
+            _ => {
+                events.push(expected_event(entry, &calls[index..]));
+                trace.push(object! {
+                    "op" => "prepare", "session" => session, "agent" => agent,
+                    "root" => call["root"].clone(),
+                });
+            }
         }
-        self.calls.push(object! {"op"=>"stopTurn", "input"=>i, "root"=>&c.at.root, "waitingStop"=>waiting(traits)});
-        let v = self.answer()?;
-        Ok(if v.is_null() {
-            Stop::Silent
-        } else if let Some(t) = v["news"].as_js_str() {
-            Stop::News(t.clone())
-        } else {
-            Stop::Block(v["block"].as_js_str().unwrap().clone())
-        })
     }
-    fn stop_slow(&mut self, c: &Call, traits: WaitingStop) -> Text {
-        let mut op = operation("stopSlow", c);
-        op.insert("waitingStop", waiting(traits));
-        self.calls.push(op.into());
-        self.text()
+    assert_eq!(f.calls, trace, "{name} calls");
+    assert!(f.events == events, "{name} normalized event");
+}
+
+// The oracle scripts shared decisions, not native Answer variants.
+fn answer(event: &Event, harness: Harness, reply: Value) -> Result<Answer, Fault> {
+    use Answer::*;
+    if reply["fault"].as_bool() == Some(true) {
+        return Err(Fault("Error: fixture fault"));
     }
-    fn stop_fork(&mut self, c: &Call) -> Result<(), Fault> {
-        self.calls.push(operation("stopFork", c).into());
-        Ok(())
+    if reply.is_null() {
+        return Ok(Silent);
     }
-    fn wait_idle(&mut self, c: &Call, ms: u32) -> Text {
-        let mut op = operation("waitIdle", c);
-        op.insert("timeoutMs", i64::from(ms));
-        self.calls.push(op.into());
-        self.text()
-    }
-    fn open(&mut self, c: &Call) -> Result<Option<Value>, Fault> {
-        self.calls.push(operation("open", c).into());
-        Ok(Some(
-            object! {"worktreeId"=>squeal_keys::files::worktree_id(&c.at.root), "sessionId"=>&c.input.session, "agentId"=>c.input.agent.clone().unwrap_or_else(|| "main".into())},
-        ))
-    }
-    fn deliver(&mut self, consumer: Value, edited: bool) -> Text {
-        self.calls
-            .push(object! {"op"=>"deliver", "consumer"=>consumer, "edited"=>edited});
-        self.text()
-    }
-    fn end_turn(&mut self, consumer: Value) -> Result<(), Fault> {
-        self.calls
-            .push(object! {"op"=>"endTurn", "consumer"=>consumer});
-        Ok(())
-    }
-    fn before_tool(&mut self, c: &Call, call: Tool) -> Result<(), Fault> {
-        let mut op = operation("beforeTool", c);
-        op.insert("call", tool(call));
-        self.calls.push(op.into());
-        Ok(())
-    }
-    fn test_command_of(&mut self, at: &Location, call: Tool) -> Result<Option<Value>, Fault> {
-        self.calls
-            .push(object! {"op"=>"testCommandOf", "root"=>&at.root, "call"=>tool(call)});
-        Ok(call
-            .command
-            .filter(|s| !s.is_empty())
-            .map(|_| object! {"runner"=>"vitest", "filters"=>array![]}))
-    }
-    fn deny_on_regression(
-        &mut self,
-        consumer: &Value,
-        edit: bool,
-        name: &JsString,
-        command: &JsString,
-    ) -> Text {
-        self.calls.push(object! {"op"=>"denyOnRegression", "consumer"=>consumer.clone(), "call"=>object! {"edit"=>edit, "toolName"=>name, "command"=>command}});
-        if edit { self.text() } else { Ok(None) }
-    }
-    fn now_ms(&self) -> i64 {
-        123
-    }
-    fn deny_current_test_command(&mut self, consumer: Value, command: Value, now: i64) -> Text {
-        self.calls.push(object! {"op"=>"denyCurrentTestCommand", "consumer"=>consumer, "command"=>command, "now"=>now});
-        self.text()
-    }
+    let hold = if harness == Harness::Antigravity {
+        Continue
+    } else {
+        Block
+    };
+    Ok(match event {
+        Event::Stop { .. } | Event::SubagentStop { .. } => {
+            if let Some(news) = reply["news"].as_js_str() {
+                match (harness, event) {
+                    (Harness::ClaudeCode, _) => Context(news.clone()),
+                    (_, Event::SubagentStop { .. }) => Silent,
+                    _ => hold(news.clone()),
+                }
+            } else {
+                hold(reply["block"].as_js_str().unwrap().clone())
+            }
+        }
+        _ => {
+            let Value::String(text) = reply else {
+                panic!("expected text")
+            };
+            match event {
+                Event::Before { .. } => Deny(text),
+                Event::Wait { .. } => Wake(text),
+                Event::StopSlow { .. } => hold(text),
+                _ => Context(text),
+            }
+        }
+    })
 }
 
 impl Port for Fixture {
     type Report = ();
     fn end_session(&mut self, i: &Input, roots: &[Location]) -> Result<(), Fault> {
-        self.calls.push(object! {"op"=>"endSession", "input"=>input(i), "roots"=>roots.iter().map(|r| &r.root).collect::<Vec<_>>()});
+        self.calls.push(object! {
+            "op" => "endSession", "session" => &i.session, "agent" => i.agent.as_ref(),
+            "roots" => roots.iter().map(|r| &r.root).collect::<Vec<_>>(),
+        });
         Ok(())
     }
     fn decide(&mut self, c: &Call) -> (Result<Answer, Fault>, Option<()>) {
-        // Every admitted fixture event must cross the actual hook exchange unchanged.
         let hook = c.prepare(None, 123, Some(Process::Pid(42)));
         let decoded = Hook::decode(&hook.encode().unwrap()).unwrap();
         assert!(decoded == hook);
@@ -182,15 +163,34 @@ impl Port for Fixture {
             decoded.agent,
             c.input.agent.clone().unwrap_or_else(|| "main".into())
         );
-        if let Event::Start { source } | Event::SubagentStart { source } = &p.event {
-            assert_eq!(source, &c.input.source);
+        assert_eq!(&p.command, c.command);
+        assert_eq!(p.skill.as_ref(), c.skill);
+        self.calls.push(object! {
+            "op" => "prepare", "session" => decoded.session, "agent" => c.input.agent.as_ref(),
+            "root" => &c.at.root,
+        });
+        self.events.push(p.event);
+        // Only edits and recognized test commands consult the scripted denial.
+        match c.event {
+            Event::Before { tool, command, .. } => {
+                let traits = c.harness.traits();
+                let edit = traits.edit_tools.iter().any(|name| tool == *name);
+                let test =
+                    tool == traits.shell_tool && command.as_ref().is_some_and(|s| !s.is_empty());
+                if !edit && !test {
+                    return (Ok(Answer::Silent), None);
+                }
+            }
+            Event::Interrupt
+            | Event::Stop { guarded: true, .. }
+            | Event::SubagentStop { fork: true, .. } => return (Ok(Answer::Silent), None),
+            _ => (),
         }
-        let answer = Call {
-            event: &p.event,
-            ..*c
+        if self.held {
+            self.receipt.push("prepare");
         }
-        .dispatch(self);
-        (answer, self.receipt.contains(&"prepare").then_some(()))
+        let answer = answer(c.event, c.harness, self.reply.take().unwrap());
+        (answer, self.held.then_some(()))
     }
     fn elapsed_ms(&self) -> u64 {
         self.elapsed
@@ -227,11 +227,5 @@ impl Port for Fixture {
     fn verdict(&mut self, _: (), accepted: bool) {
         self.receipt
             .push(if accepted { "commit" } else { "abandon" });
-    }
-    fn close(&mut self) {
-        self.receipt.push("close");
-    }
-    fn sent(&mut self) {
-        self.receipt.push("sent");
     }
 }

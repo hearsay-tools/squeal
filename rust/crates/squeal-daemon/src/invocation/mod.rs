@@ -290,6 +290,4 @@ impl Port for Driver<'_> {
         self.outcome.verdict = report.vote(self.entry, accepted);
     }
     // The consuming verdict closes the last retained channel synchronously.
-    fn close(&mut self) {}
-    fn sent(&mut self) {}
 }

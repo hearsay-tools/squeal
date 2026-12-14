@@ -1,4 +1,4 @@
-use super::{Input, JsString};
+use super::{JsString, input::Parsed};
 
 /// Canonical, validated scratch location. A path from stdin alone is never authority.
 #[derive(Clone)]
@@ -16,16 +16,12 @@ pub trait Roots {
     fn forget(&mut self, key: &JsString);
 }
 
-pub(super) fn resolve(
-    roots: &mut impl Roots,
-    input: &Input,
-    cwd: &JsString,
-    start: bool,
-) -> Option<Location> {
+pub(super) fn resolve(roots: &mut impl Roots, parsed: &Parsed, start: bool) -> Option<Location> {
+    let input = &parsed.input;
     if input.agent.is_some() {
         let key = input.root_key();
         if start {
-            if let Some(own) = roots.locate(cwd) {
+            if let Some(own) = roots.locate(&parsed.cwd) {
                 roots.set(&key, &own);
                 return Some(own);
             }
@@ -35,14 +31,14 @@ pub(super) fn resolve(
     }
     let restart = start
         && input.agent.is_none()
-        && input
+        && parsed
             .source
             .as_ref()
             .is_none_or(|s| s == "startup" || s == "resume");
     if !restart && let Some(kept) = roots.get(&input.session) {
         return Some(kept);
     }
-    let located = roots.locate(cwd);
+    let located = roots.locate(&parsed.cwd);
     if let Some(at) = &located {
         roots.set(&input.session, at);
     } else if restart {

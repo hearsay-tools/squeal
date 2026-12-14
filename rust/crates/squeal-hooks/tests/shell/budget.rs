@@ -68,14 +68,11 @@ fn emit(h: Harness, p: &Prepare, entry: &str, result: Result<JsString, RenderErr
     assert_eq!(run(entry, &to_string(&input), &options, &mut f), 0);
     assert!(f.stderr.is_empty());
     if refused {
-        assert_eq!(f.receipt, ["prepare", "abandon", "close", "sent"]);
+        assert_eq!(f.receipt, ["prepare", "abandon"]);
         assert!(f.stdout.is_empty());
         return String::new();
     }
-    assert_eq!(
-        f.receipt,
-        ["prepare", "stdout", "ok", "commit", "close", "sent"]
-    );
+    assert_eq!(f.receipt, ["prepare", "stdout", "ok", "commit"]);
     let out = parse(std::str::from_utf8(&f.stdout).unwrap()).unwrap();
     let text = if h == Antigravity {
         &out["injectSteps"].as_array().unwrap()[0]["systemMessage"]["systemMessage"]

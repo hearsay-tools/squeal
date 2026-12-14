@@ -44,8 +44,6 @@ impl Port for Host {
     fn verdict(&mut self, _: (), _: bool) {
         panic!()
     }
-    fn close(&mut self) {}
-    fn sent(&mut self) {}
 }
 fn host(h: Harness, answer: Answer) -> String {
     let mut host = Host {

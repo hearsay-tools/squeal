@@ -1,4 +1,4 @@
-use super::{Event, Harness, Input, Options, input::Parsed};
+use super::{Event, Harness, Options, input::Parsed};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Entry {
@@ -41,28 +41,24 @@ impl Entry {
     /// Run after root selection. In particular Codex clear is a restart of the
     /// consumer, not a request to relocate the session.
     pub fn normalize(self, h: Harness, p: &mut Parsed, options: &Options) -> Option<Event> {
-        let i = &mut p.input;
-        let child = i.agent.is_some();
-        let fork = h == Harness::ClaudeCode
-            && child
-            && i.agent_type.as_ref().is_some_and(|s| s.is_empty());
+        let child = p.input.agent.is_some();
+        let fork = p.fork;
         if fork && matches!(self, Self::Start | Self::Before | Self::Batch | Self::Slow) {
             return None;
         }
         Some(match self {
             Self::Start | Self::ChildStart => {
-                if self == Self::ChildStart {
-                    *i = Input {
-                        session: i.session.clone(),
-                        agent: Some(i.agent.clone()?),
-                        ..Input::default()
-                    };
+                let source = if self == Self::ChildStart {
+                    p.input.agent.as_ref()?;
+                    p.input.event_name = None;
+                    None
                 } else if h == Harness::Antigravity
-                    || (h == Harness::Codex && i.source.as_ref().is_some_and(|s| s == "clear"))
+                    || (h == Harness::Codex && p.source.as_ref().is_some_and(|s| s == "clear"))
                 {
-                    i.source = Some("startup".into());
-                }
-                let source = i.source.clone();
+                    Some("startup".into())
+                } else {
+                    p.source.take()
+                };
                 if child {
                     Event::SubagentStart { source }
                 } else {
@@ -78,15 +74,7 @@ impl Entry {
                 command: p.command.take(),
                 cwd: p.tool_cwd.take().unwrap_or_else(|| p.cwd.clone()),
             },
-            Self::Batch => {
-                let read_only = h.traits().read_only_tools;
-                let edited = i.tools.as_ref().is_none_or(|names| {
-                    names
-                        .iter()
-                        .any(|name| !read_only.iter().any(|t| name == *t))
-                });
-                Event::PostToolBatch { edited }
-            }
+            Self::Batch => Event::PostToolBatch { edited: p.edited },
             Self::Post => Event::PostToolUse,
             Self::Interrupt => Event::Interrupt,
             Self::ChildStop if !child => return None,

@@ -215,8 +215,6 @@ impl Port for Host<'_> {
         }
         self.voted = true;
     }
-    fn close(&mut self) {}
-    fn sent(&mut self) {}
 }
 
 #[test]

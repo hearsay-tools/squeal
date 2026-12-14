@@ -30,13 +30,10 @@ fn pre_tool_deadline_charges_decision_not_output() {
         assert_eq!(run("pre-tool-use", stdin, &options(Antigravity), &mut f), 0);
         if elapsed < 1500 {
             assert_eq!(f.stdout, br#"{"decision":"deny","reason":"denied"}"#);
-            assert_eq!(
-                f.receipt,
-                ["prepare", "stdout", "ok", "commit", "close", "sent"]
-            );
+            assert_eq!(f.receipt, ["prepare", "stdout", "ok", "commit"]);
         } else {
             assert!(f.stdout.is_empty());
-            assert_eq!(f.receipt, ["prepare", "abandon", "close", "sent"]);
+            assert_eq!(f.receipt, ["prepare", "abandon"]);
         }
     }
 }
@@ -82,10 +79,10 @@ fn child_retains_own_root_until_nonblocking_stop_then_falls_back_to_parent() {
     let roots: Vec<_> = f
         .calls
         .iter()
-        .filter(|v| v["op"] == "stopTurn" || v["op"] == "open")
+        .filter(|v| v["op"] == "prepare")
         .map(|v| v["root"].as_str().unwrap())
         .collect();
-    assert_eq!(roots, ["/other", "/other", "/repo"]);
+    assert_eq!(roots, ["/repo", "/other", "/other", "/other", "/repo"]);
 }
 
 #[test]
@@ -101,7 +98,10 @@ fn waiter_uses_js_number_and_writes_raw_utf8_not_json() {
     );
     assert_eq!(run("waiter", stdin, &options(ClaudeCode), &mut f), 2);
     assert_eq!(f.stderr, "�".as_bytes());
-    assert_eq!(f.calls.last().unwrap()["timeoutMs"], 125_i64);
+    assert!(matches!(
+        f.events.as_slice(),
+        [Event::Wait { timeout_ms: 125 }]
+    ));
 }
 
 #[test]

@@ -1,6 +1,5 @@
 //! Native shell hook adapters (032-86). No global process input, I/O or clock.
 mod budget;
-mod decision;
 mod entry;
 mod input;
 mod output;
@@ -8,7 +7,6 @@ mod roots;
 
 use crate::{Action, Answer, Event, Generation, Harness, Hook, MAX_WAIT_MS, Prepare, Process};
 pub use budget::{registration_budget, registration_with_tail};
-pub use decision::{Decisions, Stop, Text, Tool};
 use entry::Entry;
 pub use input::Input;
 pub use roots::{Location, Roots};
@@ -119,8 +117,6 @@ pub trait Port: Roots {
     /// With a bound, true only on successful stream completion within that bound.
     fn write(&mut self, stream: Stream, bytes: &[u8], bound_ms: Option<u32>) -> bool;
     fn verdict(&mut self, report: Self::Report, accepted: bool);
-    fn close(&mut self);
-    fn sent(&mut self);
 }
 
 /// Dispatch an entry basename, not the event name in stdin. Returns the process exit code.
@@ -140,8 +136,8 @@ pub fn run(name: &str, stdin: &str, options: &Options, port: &mut impl Port) -> 
         .project_dir
         .as_ref()
         .filter(|_| h == Harness::ClaudeCode && entry == Entry::End);
-    let Some(at) = roots::resolve(port, &p.input, &p.cwd, start)
-        .or_else(|| project.and_then(|dir| port.locate(dir)))
+    let Some(at) =
+        roots::resolve(port, &p, start).or_else(|| project.and_then(|dir| port.locate(dir)))
     else {
         return 0;
     };
@@ -186,22 +182,13 @@ pub fn run(name: &str, stdin: &str, options: &Options, port: &mut impl Port) -> 
         && entry == Entry::Before
         && port.elapsed_ms() >= PRE_TOOL_DEADLINE_MS
     {
-        settle(port, report, false, false);
+        settle(port, report, false);
         return 0;
     }
     let output = match output {
         Ok(output) => output,
         Err(fault) => {
-            let in_context = matches!(
-                event,
-                Event::Before { .. }
-                    | Event::PostToolBatch { .. }
-                    | Event::PostToolUse
-                    | Event::PreInvocation { first: false }
-                    | Event::Interrupt
-                    | Event::Stop { guarded: true, .. }
-            );
-            settle(port, report, false, in_context);
+            settle(port, report, false);
             debug(h, name, options, port, fault);
             return 0;
         }
@@ -223,21 +210,13 @@ pub fn run(name: &str, stdin: &str, options: &Options, port: &mut impl Port) -> 
     } else {
         true
     };
-    settle(port, report, success, false);
+    settle(port, report, success);
     exit
 }
 
-fn settle<P: Port>(port: &mut P, report: Option<P::Report>, accepted: bool, context_fault: bool) {
+fn settle<P: Port>(port: &mut P, report: Option<P::Report>, accepted: bool) {
     if let Some(report) = report {
         port.verdict(report, accepted);
-        // withContext flushes a failed preparation before releasing its context.
-        if context_fault {
-            port.sent();
-            port.close();
-        } else {
-            port.close();
-            port.sent();
-        }
     }
 }
 

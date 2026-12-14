@@ -1,4 +1,4 @@
-use squeal_hooks::{Harness, WaitingStop, shell::*};
+use squeal_hooks::{Event, Harness, WaitingStop, shell::*};
 use squeal_json::{JsString, Value, object, parse};
 use std::collections::BTreeMap;
 
@@ -40,6 +40,7 @@ struct Fixture {
     elapsed: u64,
     write: String,
     calls: Vec<Value>,
+    events: Vec<Event>,
     receipt: Vec<&'static str>,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
@@ -113,7 +114,7 @@ fn replay() {
             options.write_ms = 1;
         }
         let exit = run(entry, row["stdin"].as_str().unwrap(), &options, &mut f);
-        assert_eq!(Value::from(f.calls), row["calls"], "{name} calls");
+        injected::assert_calls(&row, &f);
         assert_eq!(
             f.stdout,
             row["stdout"].as_str().unwrap().as_bytes(),
@@ -125,7 +126,15 @@ fn replay() {
             "{name} stderr"
         );
         assert_eq!(row["exit"], i64::from(exit), "{name} exit");
-        assert_eq!(Value::from(f.receipt), row["receipt"], "{name} receipt");
+        // The TS context's close and flush callbacks have no native counterpart.
+        let receipt: Vec<_> = row["receipt"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| step.as_str().unwrap())
+            .filter(|step| !matches!(*step, "close" | "sent"))
+            .collect();
+        assert_eq!(f.receipt, receipt, "{name} receipt");
     }
     assert_eq!(entries.len(), 23);
 }
