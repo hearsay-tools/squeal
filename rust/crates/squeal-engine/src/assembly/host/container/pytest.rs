@@ -54,6 +54,9 @@ import json,os,sys
 root=os.getcwd()
 cwd,runtime,logs=sys.argv[1:4]
 with open(logs+'/env') as f: overlay=json.load(f)
+expected,config=sys.argv[4:6]
+if probe(overlay, config or None)[0][1] != expected:
+    sys.exit(86)
 os.chdir(cwd or '.')
 os.environ.update(overlay)
 for k in ('SQUEAL_PYTEST_FILE','SQUEAL_PYTEST_CHECKS'): os.environ.pop(k,None)
@@ -61,18 +64,19 @@ os.environ.update(SQUEAL_PYTEST_ROOT=root,SQUEAL_PYTEST_EVENTS=logs+'/events',
     PYTHONDONTWRITEBYTECODE="1",PYTHONPYCACHEPREFIX=logs+'/bytecode',PWD=os.getcwd(),
     PYTHONPATH=os.pathsep.join(filter(None,(os.getenv('PYTHONPATH'),runtime))))
 os.execv(sys.executable,[sys.executable,'-m','pytest','-p','squeal_pytest',
-    '--continue-on-collection-errors',*sys.argv[4:]])
+    '--continue-on-collection-errors',*sys.argv[6:]])
 "#;
 
 pub(super) fn run(
     tree: &WorktreeEnv,
     runner: &mut ContainerRunner<'_>,
-    ready: &Ready,
+    selection: &Selection,
     dir: &Path,
     logs: &Path,
     v: &Value,
     job: &Job,
 ) -> io::Result<Value> {
+    let ready = &selection.ready;
     let p = python::project(v)?;
     let start = Instant::now();
     let mut batch = Batch::new(
@@ -85,7 +89,7 @@ pub(super) fn run(
         "-I".into(),
         "-S".into(),
         "-c".into(),
-        START.into(),
+        format!("{}\n{START}", include_str!("probe.py")),
         text(&p.cwd)?.into(),
         text(&dir.join("pytest"))?.into(),
         text(logs)?.into(),
@@ -99,6 +103,20 @@ pub(super) fn run(
             .strip_prefix(tree.root())
             .map_err(io::Error::other)?,
     );
+    batch.args.push(
+        selection
+            .pytest
+            .clone()
+            .ok_or_else(|| io::Error::other("missing selected Python proof"))?,
+    );
+    batch.args.push(
+        config
+            .as_ref()
+            .map(|c| text(c.path.strip_prefix(tree.root()).map_err(io::Error::other)?))
+            .transpose()?
+            .unwrap_or_default()
+            .into(),
+    );
     batch.args.push("-c".into());
     if let Some(config) = config {
         batch.args.push(text(&config.path)?.into());
@@ -110,21 +128,11 @@ pub(super) fn run(
             format!("--confcutdir={}", rootdir.display()),
         ]);
     }
-    let token = &squeal_keys::digest::sha256_text(text(tree.root())?)[..8];
-    let slot = format!("{token}_1");
-    let mut overlay = squeal_json::Object::new();
-    for (name, value) in &p.env {
-        overlay.insert(
-            name,
-            value
-                .replace("{slot}", "1")
-                .replace("{slot0}", "0")
-                .replace("{worktreeSlot}", &slot),
-        );
-    }
+    let slot = graph::slot(tree)?;
+    let overlay = graph::overlay(tree, &p)?;
     std::io::Write::write_all(
         &mut fs::File::create_new(logs.join("env"))?,
-        squeal_json::to_string(&overlay.into()).as_bytes(),
+        squeal_json::to_string(&overlay).as_bytes(),
     )?;
     batch
         .slots
@@ -155,6 +163,12 @@ pub(super) fn run(
         Ok(r) => r,
         Err(value) => return Ok(value),
     };
+    if result.exit.as_ref().and_then(|e| e.code) == Some(86) {
+        return Ok(report::Report::rekey(
+            &job.files,
+            "in-image Python environment changed".into(),
+        ));
+    }
     let mut stream = String::new();
     events.take((64 << 20) + 1).read_to_string(&mut stream)?;
     if stream.len() > 64 << 20 {

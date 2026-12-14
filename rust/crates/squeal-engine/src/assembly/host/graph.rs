@@ -16,6 +16,7 @@ pub(super) struct Graph {
     files: Vec<String>,
     paths: Vec<Vec<String>>,
     pub plugins: Vec<String>,
+    pub image: Value,
 }
 impl Graph {
     pub fn discovery(self, producer: Producer, runner: RunnerEnvironment) -> Discovery {
@@ -78,7 +79,9 @@ pub(super) fn build(
             );
         }
     }
-    let request = object! {"files"=>&files,"cwd"=>relative(&cwd)?,"rootdir"=>relative(top)?,"args"=>argv,"paths"=>roots,"mapped"=>mapped,"plugins"=>plugins,"env"=>Value::Object(vars)};
+    let config_file = config.as_ref().map(|c| relative(&c.path)).transpose()?;
+    let overlay = overlay(tree, p)?;
+    let request = object! {"image"=>local.is_none(),"overlay"=>overlay,"config"=>config_file,"files"=>&files,"cwd"=>relative(&cwd)?,"rootdir"=>relative(top)?,"args"=>argv,"paths"=>roots,"mapped"=>mapped,"plugins"=>plugins,"env"=>Value::Object(vars)};
     let input = dir.join("graph.json");
     fs::write(&input, to_string(&request))?;
     let output = dir.join("graph.out");
@@ -87,7 +90,12 @@ pub(super) fn build(
             "-I".into(),
             "-S".into(),
             "-c".into(),
-            include_str!("graph.py").into(),
+            if local.is_some() {
+                include_str!("graph.py")
+            } else {
+                concat!(include_str!("container/probe.py"), include_str!("graph.py"))
+            }
+            .into(),
             text(&input)?.into(),
         ],
         &output,
@@ -113,6 +121,7 @@ pub(super) fn build(
     }
     Ok(Graph {
         files,
+        image: reply["image"].clone(),
         paths: groups,
         plugins: paths(&reply["plugins"])?,
     })
@@ -146,4 +155,24 @@ pub(super) fn local(
     });
     logs.cleanup()?;
     graph
+}
+
+pub(super) fn slot(tree: &WorktreeEnv) -> io::Result<String> {
+    let token = &squeal_keys::digest::sha256_text(text(tree.root())?)[..8];
+    let slot = format!("{token}_1");
+    Ok(slot)
+}
+pub(super) fn overlay(tree: &WorktreeEnv, p: &Project) -> io::Result<Value> {
+    let slot = slot(tree)?;
+    let mut overlay = squeal_json::Object::new();
+    for (name, value) in &p.env {
+        overlay.insert(
+            name,
+            value
+                .replace("{slot}", "1")
+                .replace("{slot0}", "0")
+                .replace("{worktreeSlot}", &slot),
+        );
+    }
+    Ok(overlay.into())
 }

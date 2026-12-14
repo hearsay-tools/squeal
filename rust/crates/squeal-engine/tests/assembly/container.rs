@@ -13,7 +13,9 @@ case $1 in
 version) if [ -f "$HOME/delay-version" ];then echo $$ > "$HOME/entered";exec /bin/sleep 1;fi;echo 26;;
 image)
   image=abc; [ ! -f "$HOME/rebuilt" ] || image=def
-  echo '{"Id":"sha256:'"$image"'","Architecture":"arm64","Os":"linux","Config":{"Env":["PATH=/image/bin"]}}';;
+  extra=''
+  if [ "$image" = def ] && [ -f "$HOME/change-env" ];then extra=',"PYTEST_DISABLE_PLUGIN_AUTOLOAD=1"';fi
+  echo '{"Id":"sha256:'"$image"'","Architecture":"arm64","Os":"linux","Config":{"Env":["PATH=/image/bin"'"$extra"']}}';;
 ps) if [ -f "$HOME/live" ]; then /bin/cat "$HOME/live"; fi;;
 run)
   for x in "$@"; do case "$x" in
@@ -31,7 +33,9 @@ exec)
   case $1 in
     stat) /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' .;;
     sh)
+      case $3 in *dpkg-query*) echo none;exit 0;; esac
       if [ "${4##*/}" = exit ]; then
+        if [ -f "$HOME/rebuilt" ] && [ -f "$HOME/change-env" ];then export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1;fi
         case ${9-} in *squeal-graph*) shift; exec /bin/sh "$@";; esac
         echo payload >> "$HOME/calls"
         if [ -f "$HOME/empty" ];then printf 0 > "$4"; exit 0;fi
@@ -232,22 +236,56 @@ fn docker_success_without_report_is_not_a_pass() {
     assert!(!t.0.join("live").exists());
 }
 
-#[test]
-fn rebuild_during_completion_inventory_write_bars_old_pass() {
+fn rebuild(strict: bool, change: bool) {
     let t = Scratch::new("writer");
     let reg = fixture(&t);
+    if !strict {
+        t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_sample.py"],"python":".venv/bin/python","container":"backend"}],"containers":{"backend":{"image":"demo"}},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    }
+    if change {
+        fs::write(t.0.join("change-env"), "").unwrap();
+    }
+    t.write(
+        "test_sample.py",
+        "import os\ndef test_sample(): assert not os.getenv('PYTEST_DISABLE_PLUGIN_AUTOLOAD')\n",
+    );
     allow(&t, true);
     let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
     inventory(&mut e, |_| {});
     inventory(&mut e, |_| fs::write(t.0.join("rebuilt"), "").unwrap());
     let before = result(&mut e, 0);
-    assert_ne!(before.files[0].decision, Decision::Accepted, "{before:?}");
-    assert!(before.files[0].states.is_empty());
+    if change || strict {
+        assert_ne!(before.files[0].decision, Decision::Accepted, "{before:?}");
+        assert!(before.files[0].states.is_empty());
+    } else {
+        assert_eq!(before.files[0].decision, Decision::Accepted, "{before:?}");
+    }
+    e.shutdown().unwrap();
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
     let after = result(&mut e, 0);
-    assert_ne!(before.files[0].key, after.files[0].key);
+    assert_eq!(
+        before.files[0].key == after.files[0].key,
+        !strict && !change
+    );
     assert_eq!(after.files[0].decision, Decision::Accepted, "{after:?}");
+    assert_eq!(
+        after.files[0].states[0].outcome,
+        if change { Outcome::Fail } else { Outcome::Pass }
+    );
     e.shutdown().unwrap();
     assert!(!t.0.join("live").exists());
+}
+#[test]
+fn rebuild_strict_image_id() {
+    rebuild(true, true);
+}
+#[test]
+fn rebuild_mandatory_env() {
+    rebuild(false, true);
+}
+#[test]
+fn rebuild_equivalent_content() {
+    rebuild(false, false);
 }
 
 #[path = "container/lifetime.rs"]

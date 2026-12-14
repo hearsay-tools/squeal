@@ -12,6 +12,11 @@ env = request['env']
 locations = {cwd}
 plugins = set(request['plugins'])
 mapped = request['mapped']
+image = None
+if request['image']:
+    image, extra, installed, mapped, env = probe(request['overlay'], request['config'])
+    request['paths'].extend(extra)
+    plugins.update(installed)
 
 
 def inside(path):
@@ -139,5 +144,5 @@ def closure(todo):
     return sorted(str(path.relative_to(root)) for path in visited)
 
 
-print(json.dumps(dict(files=[closure(paths) for paths in starts],
+print(json.dumps(dict(image=image, files=[closure(paths) for paths in starts],
                       plugins=closure([p for name in plugins for p in candidates(name)]))))

@@ -1,5 +1,6 @@
 //! One worker owns one managed container. Only ContainerRunner may invoke
 //! Docker: both preflight and each batch re-read the machine's live consent.
+mod discover;
 mod js;
 mod pytest;
 use super::*;
@@ -11,6 +12,10 @@ use squeal_hosts::{
 use std::{fs, sync::mpsc::Receiver};
 use worker::{Job, Request};
 
+struct Selection {
+    ready: Ready,
+    pytest: Option<String>,
+}
 struct Target {
     project: Value,
     kind: HostRunner,
@@ -141,68 +146,6 @@ impl Target {
         }
         runner.close().map_err(refused)
     }
-    fn discover(
-        &self,
-        tree: &WorktreeEnv,
-        runner: &mut ContainerRunner<'_>,
-        dir: &Path,
-    ) -> io::Result<(Discovery, Ready)> {
-        if self.kind != HostRunner::Pytest {
-            let scratch = RunLogs::create(&dir.join("logs"))?;
-            let result = self.js_discover(tree, runner, &scratch.path);
-            scratch.cleanup()?;
-            return result;
-        }
-        let p = python::project(&self.project)?;
-        let command = pytest::command(tree, &p)?;
-        let ready = runner
-            .preflight_cancellable(&command, Some(&self.stop))
-            .map_err(refused)?;
-        let producer = self.producer(tree, &ready)?;
-        let scratch = RunLogs::create(&dir.join("logs"))?;
-        let graph = graph::build(&producer.env, &p, None, &scratch.path, |args, out, err| {
-            let mut batch = Batch::new(&command, out.into(), err.into(), self.budget);
-            batch.args = args;
-            let report = runner
-                .run_batch(&batch, Some(&self.stop))
-                .map_err(refused)?;
-            if let Some(error) = report.cleanup_error {
-                return Err(refused(error));
-            }
-            if report.outcome != HostOutcome::Pass {
-                return Err(io::Error::other(format!(
-                    "container pytest graph: {:?}",
-                    report.outcome
-                )));
-            }
-            Ok(())
-        });
-        scratch.cleanup()?;
-        let mut graph = graph?;
-        let mut env = RunnerEnvironment {
-            project: p.name.clone(),
-            runner_name: "pytest".into(),
-            runner_version: "container".into(),
-            adapter_version: "4".into(),
-            resolved_config: squeal_json::to_string(&self.project),
-            files: std::mem::take(&mut graph.plugins),
-        };
-        if let Some(config) =
-            squeal_hosts::pytest::environment::find_config(tree.root(), &p.directory(tree)?)?
-        {
-            env.files.push(
-                text(
-                    config
-                        .path
-                        .strip_prefix(tree.root())
-                        .map_err(io::Error::other)?,
-                )?
-                .into(),
-            );
-        }
-        ready.key.apply(&mut env);
-        Ok((graph.discovery(producer, env), ready))
-    }
     fn producer(&self, tree: &WorktreeEnv, ready: &Ready) -> io::Result<Producer> {
         let core = &ready.key.core;
         let mut vars = std::collections::BTreeMap::new();
@@ -245,7 +188,7 @@ impl Target {
         &self,
         tree: &WorktreeEnv,
         runner: &mut ContainerRunner<'_>,
-        ready: &Ready,
+        ready: &Selection,
         dir: &Path,
         job: &Job,
     ) -> io::Result<Value> {
@@ -253,7 +196,7 @@ impl Target {
         let result = if self.kind == HostRunner::Pytest {
             pytest::run(tree, runner, ready, dir, &scratch.path, &self.project, job)
         } else {
-            self.js_run(tree, runner, ready, &scratch.path, job)
+            self.js_run(tree, runner, &ready.ready, &scratch.path, job)
         };
         scratch.cleanup()?;
         result
