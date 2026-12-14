@@ -9,7 +9,7 @@ pub(super) fn parse(text: &str) -> Result<Value, &'static str> {
     }
     let bytes = text.as_bytes();
     if bytes.get(2) == Some(&b':') {
-        time(text).ok_or("invalid time")?;
+        time(text).ok_or("invalid date")?;
     } else if bytes.get(4) == Some(&b'-') && bytes.get(7) == Some(&b'-') {
         date_time(text).ok_or("invalid date")?;
     } else {
@@ -38,40 +38,51 @@ fn number(text: &str) -> Result<(), &'static str> {
     if !value.starts_with(|c: char| c.is_ascii_digit()) {
         return Err("invalid value");
     }
-    let mut mantissa = value;
-    if let Some((base, exp)) = value.split_once(['e', 'E']) {
-        digits(unsigned(exp), 10)?;
-        mantissa = base;
-    }
-    let mut whole = mantissa;
-    if let Some((base, fraction)) = mantissa.split_once('.') {
-        digits(fraction, 10)?;
-        whole = base;
-    }
-    if whole.len() > 1 && whole.starts_with('0') {
+    if value.starts_with('0') && value.len() > 1 && !value[1..].starts_with(['.', 'e', 'E']) {
         return Err("illegal leading zero");
     }
-    if whole == value {
-        integer(whole, 10)
-    } else {
-        digits(whole, 10)
+    if !value.contains(['.', 'e', 'E']) {
+        return integer(value, 10);
     }
+    let mut rest = digits(value, 10)?;
+    if let Some(fraction) = rest.strip_prefix('.') {
+        rest = digits(fraction, 10)?;
+    }
+    if let Some(exponent) = rest.strip_prefix(['e', 'E']) {
+        rest = digits(unsigned(exponent), 10)?;
+    }
+    rest.is_empty().then_some(()).ok_or(INVALID_NUMBER)
 }
 
-fn digits(text: &str, radix: u32) -> Result<(), &'static str> {
-    for group in text.split('_') {
-        if group.is_empty() {
-            return Err("unfinished numeric value");
-        }
-        if !group.chars().all(|c| c.is_digit(radix)) {
+// A separator needs another digit. Distinguish an illegal underscore,
+// an unexpected character (including a decimal point), and end of input.
+fn digits(text: &str, radix: u32) -> Result<&str, &'static str> {
+    let mut needs_digit = true;
+    for (i, c) in text.char_indices() {
+        if c.is_digit(radix) {
+            needs_digit = false;
+        } else if c == '_' {
+            if needs_digit {
+                return Err("illegal underscore");
+            }
+            needs_digit = true;
+        } else if needs_digit {
             return Err(INVALID_NUMBER);
+        } else {
+            return Ok(&text[i..]);
         }
     }
-    Ok(())
+    if needs_digit {
+        Err("unfinished numeric value")
+    } else {
+        Ok("")
+    }
 }
 
 fn integer(text: &str, radix: u32) -> Result<(), &'static str> {
-    digits(text, radix)?;
+    if !digits(text, radix)?.is_empty() {
+        return Err(INVALID_NUMBER);
+    }
     // smol-toml's default Number mode rejects integers beyond MAX_SAFE_INTEGER.
     let mut value = 0u64;
     for digit in text.chars().filter_map(|c| c.to_digit(radix)) {
@@ -93,18 +104,11 @@ fn field(s: &str, width: usize) -> Option<u32> {
 fn date_time(s: &str) -> Option<()> {
     let (date, rest) = s.split_at_checked(10)?;
     let mut fields = date.split('-');
-    let year = field(fields.next()?, 4)?;
+    field(fields.next()?, 4)?;
     let month = field(fields.next()?, 2)?;
     let day = field(fields.next()?, 2)?;
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let last = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        1..=12 => 31,
-        _ => return None,
-    };
-    if !(1..=last).contains(&day) {
+    // smol-toml uses JS Date, which rolls over short months within these bounds.
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
     if rest.is_empty() {
