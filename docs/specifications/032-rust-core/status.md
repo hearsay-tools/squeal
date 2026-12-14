@@ -118,6 +118,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-14, `cand/032w7-r3` at `1512ba98f2`: Rust 49184826368 passed ARM. x64 and macOS each hit one more immediate lifetime transition outside 264, in the boundary verdict and Before history fixtures. Repair 2 for the same daemon library fixture mechanism, 032-266. One owner audits all immediate reacquisitions including those hidden by helpers. Use 264’s existing exact-child proof before setup, not per-site lock workarounds. The first repair covered transfer, private pairs and Fast, not the whole library. Keep genuine contention tests, parallel discovery, runtime behavior and CI unchanged.
 
+- 2026-12-14, [third review](reviews/wave-7-r3.md): FAIL, only R3-B1. CI 49184891853, Private 49184826289 and Rust parity 49184826317 passed. The two dispatch cases and 37 isolated cases passed on all three runners. 266 reproduced both private open and suspended verdict refusal with a sibling paused before exec, not proof of the hosted timing. Isolated 20 more entries across 12 fixture files. Test lists identical (464 total, 125 ignored). The 91 selected cases passed serially and with four threads per Node order. The wrapper overcounted three nested output lines; all 91 unique names matched. Both hosted failure cases also passed together after integration. No runtime, deadline, discovery or workflow change.
+
 ## Open questions
 
 Spec 032 questions 4 and 5 (musl before Wave 11; a SQLite floor for TypeScript).
