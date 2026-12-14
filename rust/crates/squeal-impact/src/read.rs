@@ -38,16 +38,22 @@ fn duration(db: &Snapshot, row: &TestFileKey) -> rusqlite::Result<(Option<f64>, 
         Ok(any.then_some(max.max(tests) / 1000.))
     };
     let current = sum(
-        "SELECT c.kind,r.duration_ms FROM results r JOIN checks c ON c.id=r.check_id WHERE r.key=? ORDER BY c.project,c.test_path,c.kind,c.full_name",
+        "SELECT c.kind,r.duration_ms FROM results r JOIN checks c ON c.id=r.check_id
+         WHERE r.key=? ORDER BY c.project,c.test_path,c.kind,c.full_name",
         params![row.key],
     )?;
     if current.is_some() {
         return Ok((current, true));
     }
-    let newest=sum("SELECT c.kind,r.duration_ms FROM results r JOIN checks c ON c.id=r.check_id
-        WHERE c.project=?1 AND c.test_path=?2 AND r.key=(
-        SELECT r2.key FROM results r2 JOIN checks c2 ON c2.id=r2.check_id WHERE c2.project=?1 AND c2.test_path=?2
-        ORDER BY r2.recorded_at DESC,r2.rowid DESC LIMIT 1) ORDER BY c.kind,c.full_name",params![file.project,file.path])?;
+    let newest = sum(
+        "SELECT c.kind,r.duration_ms FROM results r JOIN checks c ON c.id=r.check_id
+         WHERE c.project=?1 AND c.test_path=?2 AND r.key=(
+             SELECT r2.key FROM results r2 JOIN checks c2 ON c2.id=r2.check_id
+             WHERE c2.project=?1 AND c2.test_path=?2
+             ORDER BY r2.recorded_at DESC,r2.rowid DESC LIMIT 1)
+         ORDER BY c.kind,c.full_name",
+        params![file.project, file.path],
+    )?;
     Ok((newest, false))
 }
 
@@ -89,9 +95,18 @@ fn closure(
     paths: &mut Paths,
 ) -> Result<Option<(Vec<Id>, bool, i64)>, StoreError> {
     let file = &row.test_file;
-    let found=db.connection().query_row("SELECT f.closure_paths, f.updated_at, f.updated_by=?1 OR EXISTS(
-        SELECT 1 FROM test_file_keys k WHERE k.worktree_id=f.updated_by AND k.project=f.project AND k.path=f.path AND k.key=?2)
-        FROM test_files f WHERE f.project=?3 AND f.path=?4",params![id,row.key,file.project,file.path],|r|Ok((r.get::<_,String>(0)?,r.get(1)?,r.get(2)?))).optional().map_err(|e|db.error(e))?;
+    let found = db
+        .connection()
+        .query_row(
+            "SELECT f.closure_paths, f.updated_at, f.updated_by=?1 OR EXISTS(
+             SELECT 1 FROM test_file_keys k WHERE k.worktree_id=f.updated_by
+             AND k.project=f.project AND k.path=f.path AND k.key=?2)
+         FROM test_files f WHERE f.project=?3 AND f.path=?4",
+            params![id, row.key, file.project, file.path],
+            |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| db.error(e))?;
     found
         .map(|(json, at, trusted)| Ok((paths.list(&db.json("closure_paths", &json)?), trusted, at)))
         .transpose()

@@ -1,5 +1,5 @@
-//! Read-only edit impact (spec 015 D11). Load the two snapshots before running
-//! any graph searches, filesystem probes or counterfactual simulations.
+//! Read-only edit impact (spec 015 D11). Load the two snapshots before probing
+//! source files or simulating counterfactual edits.
 mod args;
 mod called;
 mod coverage;
@@ -43,8 +43,9 @@ pub fn report(cwd: &Path, options: &Options, command: &str) -> Result<Value, Str
         let mut named = vec![];
         for path in &options.paths {
             let Some(name) = args::relative(&root, cwd, path) else {
+                let message = format!("\"{path}\" is outside the worktree {}", root.display());
                 return Ok(Err(
-                    object! {"v"=>1,"available"=>false,"message"=>format!("\"{path}\" is outside the worktree {}",root.display())},
+                    object! {"v" => 1, "available" => false, "message" => message},
                 ));
             };
             named.push(name);

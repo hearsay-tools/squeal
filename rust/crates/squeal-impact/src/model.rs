@@ -161,7 +161,14 @@ impl Stale {
         out.insert("oldestAt", *oldest);
         out.insert("newestAt", times.max().copied());
         if !self.coverage.is_empty() {
-            out.insert("coverage",squeal_json::object!{"testFiles"=>self.coverage.len() as i64,"oldestAt"=>self.coverage.iter().min().copied(),"newestAt"=>self.coverage.iter().max().copied()});
+            out.insert(
+                "coverage",
+                squeal_json::object! {
+                    "testFiles" => self.coverage.len() as i64,
+                    "oldestAt" => self.coverage.iter().min().copied(),
+                    "newestAt" => self.coverage.iter().max().copied()
+                },
+            );
         }
         out.into()
     }

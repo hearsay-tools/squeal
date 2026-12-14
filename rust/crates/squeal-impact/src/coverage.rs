@@ -67,7 +67,13 @@ impl Requests {
         if !code.exists() || exact.is_empty() {
             return Ok(requests);
         }
-        let mut stmt=db.connection().prepare("SELECT c.project,c.test_path,r.key FROM checks c JOIN results r ON r.check_id=c.id WHERE c.kind='file'").map_err(|e|db.error(e))?;
+        let mut stmt = db
+            .connection()
+            .prepare(
+                "SELECT c.project,c.test_path,r.key FROM checks c
+             JOIN results r ON r.check_id=c.id WHERE c.kind='file'",
+            )
+            .map_err(|e| db.error(e))?;
         let mut cursor = stmt.query([]).map_err(|e| db.error(e))?;
         while let Some(row) = cursor.next().map_err(|e| db.error(e))? {
             let get = |i: usize| row.get::<_, String>(i).map_err(|e| db.error(e));
@@ -125,7 +131,10 @@ impl Requests {
             return Ok(views);
         }
         let mut winners = vec![None; views.len()];
-        let mut stmt=db.connection().prepare("SELECT result_key,recorded_at FROM coverage WHERE provider_version=? ORDER BY recorded_at DESC,result_key DESC")?;
+        let mut stmt = db.connection().prepare(
+            "SELECT result_key,recorded_at FROM coverage WHERE provider_version=?
+             ORDER BY recorded_at DESC,result_key DESC",
+        )?;
         let mut cursor = stmt.query([VERSION])?;
         while let Some(row) = cursor.next()? {
             let key = row.get::<_, String>(0)?;

@@ -36,9 +36,14 @@ fn coverage_lines(r: &Value, lines: &mut Lines) {
         files(count)
     );
     if r["coverage"] == "off" {
-        lines.push(if count>0{format!("Coverage is off; {older}. Called, loaded only and not loaded come from those records.")}else{
+        let off = if count > 0 {
+            format!(
+                "Coverage is off; {older}. Called, loaded only and not loaded come from those records."
+            )
+        } else {
             "Coverage is off, so called reads unknown: Squeal cannot tell which of these tests call the file; the route mechanisms are a proxy.".into()
-        });
+        };
+        lines.push(off);
         return;
     }
     let missing = items(&r["proposals"])
@@ -101,10 +106,10 @@ pub(super) fn lines(r: &Value, command: &str, day: fn(i64) -> String) -> Lines {
     if !yes(&r["edges"]) {
         lines.push("Import walks are not stored yet, so no import cut applies and setup files are not listed.".into());
     }
-    match n(&suite["withoutClosure"]){
-        0=>{},
-        1=>lines.push("1 test file has no import closure Squeal trusts at its current inputs, so its reach is not counted; its next run stores one.".into()),
-        num=>lines.push(format!("{num} test files have no import closure Squeal trusts at their current inputs, so their reach is not counted; their next runs store them.")),
+    match n(&suite["withoutClosure"]) {
+        0 => {},
+        1 => lines.push("1 test file has no import closure Squeal trusts at its current inputs, so its reach is not counted; its next run stores one.".into()),
+        num => lines.push(format!("{num} test files have no import closure Squeal trusts at their current inputs, so their reach is not counted; their next runs store them.")),
     }
     let gap = n(&r["notRecorded"]);
     if gap > 0 {

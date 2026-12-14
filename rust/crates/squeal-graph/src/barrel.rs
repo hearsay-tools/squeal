@@ -22,12 +22,23 @@ pub fn is_barrel(source: &str, path: &str) -> bool {
     let mut value = false;
     for statement in &parsed.program.body {
         value |= match statement {
-            Statement::ImportDeclaration(import) => import.import_kind.is_value() && import.specifiers.as_ref().is_none_or(|specs| {
-                specs.is_empty() || specs.iter().any(|s| !matches!(s, ImportDeclarationSpecifier::ImportSpecifier(i) if i.import_kind.is_type()))
-            }),
+            Statement::ImportDeclaration(import) => {
+                import.import_kind.is_value()
+                    && import.specifiers.as_ref().is_none_or(|specs| {
+                        specs.is_empty()
+                            || specs.iter().any(|s| match s {
+                                ImportDeclarationSpecifier::ImportSpecifier(i) => {
+                                    i.import_kind.is_value()
+                                }
+                                _ => true,
+                            })
+                    })
+            }
             Statement::ExportAllDeclaration(export) => export.export_kind.is_value(),
             Statement::ExportFromDeclaration(export) => {
-                export.export_kind.is_value() && (export.specifiers.is_empty() || export.specifiers.iter().any(|s| s.export_kind.is_value()))
+                export.export_kind.is_value()
+                    && (export.specifiers.is_empty()
+                        || export.specifiers.iter().any(|s| s.export_kind.is_value()))
             }
             Statement::EmptyStatement(_) | Statement::ExportNamedDeclaration(_) => false,
             _ => return false,

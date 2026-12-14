@@ -144,7 +144,8 @@ impl Environments {
             Some(found) => (found, None),
             None if fallback => {
                 let Some(found) = fetch(
-                    "SELECT environment,imports,recorded_at FROM test_file_imports WHERE project=? AND path=? ORDER BY recorded_at DESC,key DESC LIMIT 1",
+                    "SELECT environment,imports,recorded_at FROM test_file_imports
+                     WHERE project=? AND path=? ORDER BY recorded_at DESC,key DESC LIMIT 1",
                     params![file.project, file.path],
                 )?
                 else {

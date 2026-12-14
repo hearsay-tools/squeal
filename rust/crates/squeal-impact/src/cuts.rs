@@ -92,9 +92,16 @@ impl Simulation {
             .map(|(p, (sum, set))| (p, sum, set.len()))
             .collect();
         files.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| m.paths.cmp(a.0, b.0)));
-        let top=files.into_iter().take(10).map(|(p,sum,n)|object!{"path"=>m.paths.name(p),"savedEditSeconds"=>sum,"testFiles"=>n as i64}).collect::<Vec<_>>();
-        object! {"spec"=>spec.json(),"before"=>totals(self.before),"after"=>totals(self.after),"saved"=>saved,
-        "byCoverage"=>object!{"windowSeconds"=>split(self.coverage[0]),"editMomentSeconds"=>split(self.coverage[1])},"testFiles"=>self.tests,"topFiles"=>top}
+        let top = files.into_iter().take(10).map(|(p, sum, n)| {
+            object! {"path" => m.paths.name(p), "savedEditSeconds" => sum, "testFiles" => n as i64}
+        }).collect::<Vec<_>>();
+        let by_coverage = object! {
+            "windowSeconds" => split(self.coverage[0]), "editMomentSeconds" => split(self.coverage[1])
+        };
+        object! {
+            "spec" => spec.json(), "before" => totals(self.before), "after" => totals(self.after),
+            "saved" => saved, "byCoverage" => by_coverage, "testFiles" => self.tests, "topFiles" => top
+        }
     }
 }
 

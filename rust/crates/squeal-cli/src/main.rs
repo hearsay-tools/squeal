@@ -1,7 +1,7 @@
 //! The `squeal` binary (spec 032 D1). Slice 1 (D10) adds commands: `squeal --version`, pathless
 //! `squeal code [--json] [--changed | --told]` and pathless `squeal status [--full] [--notes]
 //! [--json]` (rows 032-08, 032-22), and `squeal ps --json`, `--repo --json` and `--locks
-//! [--repo] --json` (row 032-23), as TypeScript answers them (`src/cli/main.ts`).
+//! [--repo] --json` (row 032-23). Row 032-283 adds `impact` and its hidden `reach` alias.
 
 mod code;
 mod impact;

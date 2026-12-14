@@ -41,8 +41,12 @@ fn named(m: &Model, w: &Window, opts: &Options, files: &[File], paths: &[String]
                 .then_with(|| m.paths.cmp(a.path, b.path))
         });
         let (page, more) = opts.page(&tests);
-        let shown=page.iter().map(|t|object!{"project"=>&t.project,"path"=>m.paths.name(t.path),"seconds"=>t.duration,
-            "mechanisms"=>mechanisms(t.bits(p)).collect::<Vec<_>>(),"coverage"=>t.state(p).name()}).collect::<Vec<_>>();
+        let shown = page.iter().map(|t| {
+            object! {
+                "project" => &t.project, "path" => m.paths.name(t.path), "seconds" => t.duration,
+                "mechanisms" => mechanisms(t.bits(p)).collect::<Vec<_>>(), "coverage" => t.state(p).name()
+            }
+        }).collect::<Vec<_>>();
         let mut json = f.json.clone();
         json.insert("cuts", rank(m, w, Some(p), &[]));
         json.insert("tests", shown);
@@ -53,9 +57,13 @@ fn named(m: &Model, w: &Window, opts: &Options, files: &[File], paths: &[String]
         if matched.iter().any(|f| under(dir, m.paths.name(f.path))) {
             continue;
         }
-        list.push(object!{"path"=>dir,"testFiles"=>0,"seconds"=>0,"share"=>0,"edits"=>m.paths.lookup(dir).map_or(0,|p|w.count(p)) as i64,
-        "editSeconds"=>0,"editShare"=>0,"mechanisms"=>object!{},"exclusive"=>object!{},"coverage"=>split([0.;6]),
-        "cuts"=>Value::Array(vec![]),"tests"=>Value::Array(vec![]),"moreTests"=>0});
+        let edits = m.paths.lookup(dir).map_or(0, |p| w.count(p));
+        list.push(object! {
+            "path" => dir, "testFiles" => 0, "seconds" => 0, "share" => 0, "edits" => edits as i64,
+            "editSeconds" => 0, "editShare" => 0, "mechanisms" => object! {}, "exclusive" => object! {},
+            "coverage" => split([0.; 6]), "cuts" => Value::Array(vec![]),
+            "tests" => Value::Array(vec![]), "moreTests" => 0
+        });
     }
     list
 }
@@ -106,8 +114,11 @@ fn proposals(m: &Model, history: bool, missing: i64, total: f64, command: &str) 
             ids.into_iter().map(|p| m.paths.name(p)).collect::<Vec<_>>()
         };
         let cost = none.iter().map(|t| t.seconds()).sum();
-        list.push(object!{"kind"=>"records","command"=>format!("{command} run --all --force"),"retry"=>format!("{command} retry"),
-        "testFiles"=>none.len() as i64,"share"=>share(cost,total),"current"=>paths(true),"noResult"=>paths(false)});
+        list.push(object! {
+            "kind" => "records", "command" => format!("{command} run --all --force"),
+            "retry" => format!("{command} retry"), "testFiles" => none.len() as i64,
+            "share" => share(cost, total), "current" => paths(true), "noResult" => paths(false)
+        });
     }
     list
 }
@@ -159,11 +170,23 @@ pub fn build(m: &Model, opts: &Options, paths: &[String], spec: &Spec, command: 
     let mut o = Object::new();
     o.insert("v", 3);
     o.insert("history", history);
-    o.insert("suite",object!{"testFiles"=>suite.len() as i64,"seconds"=>total,"withoutSeconds"=>missing,
-        "withoutClosure"=>suite.iter().filter(|t|t.closure.is_none()).count() as i64,"leftOut"=>(m.tests.len()-suite.len()) as i64});
+    o.insert(
+        "suite",
+        object! {
+            "testFiles" => suite.len() as i64, "seconds" => total, "withoutSeconds" => missing,
+            "withoutClosure" => suite.iter().filter(|t| t.closure.is_none()).count() as i64,
+            "leftOut" => (m.tests.len() - suite.len()) as i64
+        },
+    );
     o.insert("coverageSource", source);
     let times = m.edits.iter().map(|e| e.at);
-    o.insert("window",times.clone().min().map(|from|object!{"from"=>from,"to"=>times.max(),"edits"=>m.edits.len() as i64,"rerunSeconds"=>w.totals[0],"editMomentSeconds"=>w.totals[1]}));
+    let window = times.clone().min().map(|from| {
+        object! {
+            "from" => from, "to" => times.max(), "edits" => m.edits.len() as i64,
+            "rerunSeconds" => w.totals[0], "editMomentSeconds" => w.totals[1]
+        }
+    });
+    o.insert("window", window);
     o.insert("stale", m.stale.json());
     o.insert("coverage", if on { "on" } else { "off" });
     let unmeasured = suite

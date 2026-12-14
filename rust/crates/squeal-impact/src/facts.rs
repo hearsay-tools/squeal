@@ -6,15 +6,26 @@ use squeal_keys::js::compare_utf16;
 use std::collections::{HashMap, HashSet};
 
 pub fn groups(m: &Model, w: &Window) -> Vec<Value> {
-    m.groups.iter().enumerate().map(|(index,(name,at))|{
-        let (mut count,mut seconds,mut cost)=(0,0.,0.);
-        for (i,t) in m.tests.iter().enumerate(){
-            if t.group!=index{continue;}
-            count+=1;seconds+=t.seconds();cost+=t.seconds()*w.tests[i].len() as f64;
-        }
-        object!{"name"=>name,"at"=>at,"inSuite"=>at!="manual","testFiles"=>count,"seconds"=>seconds,
-            "editSeconds"=>cost,"editShare"=>share(cost,w.totals[0])}
-    }).collect()
+    m.groups
+        .iter()
+        .enumerate()
+        .map(|(index, (name, at))| {
+            let (mut count, mut seconds, mut cost) = (0, 0., 0.);
+            for (i, t) in m.tests.iter().enumerate() {
+                if t.group != index {
+                    continue;
+                }
+                count += 1;
+                seconds += t.seconds();
+                cost += t.seconds() * w.tests[i].len() as f64;
+            }
+            object! {
+                "name" => name, "at" => at, "inSuite" => at != "manual",
+                "testFiles" => count, "seconds" => seconds,
+                "editSeconds" => cost, "editShare" => share(cost, w.totals[0])
+            }
+        })
+        .collect()
 }
 
 fn readers(m: &Model, w: &Window) -> HashMap<Id, String> {
@@ -73,9 +84,17 @@ impl<'a> Bucket<'a> {
         if observed {
             self.observers
                 .sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| compare_utf16(a.1, b.1)));
-            let list=self.observers.into_iter().take(10).map(|(mode,group,seconds,tests)|object!{
-                "mode"=>mode,"group"=>group,"testFiles"=>tests.len() as i64,"editSeconds"=>seconds,"editShare"=>share(seconds,window)
-            }).collect::<Vec<_>>();
+            let list = self
+                .observers
+                .into_iter()
+                .take(10)
+                .map(|(mode, group, seconds, tests)| {
+                    object! {
+                        "mode" => mode, "group" => group, "testFiles" => tests.len() as i64,
+                        "editSeconds" => seconds, "editShare" => share(seconds, window)
+                    }
+                })
+                .collect::<Vec<_>>();
             b.insert("observers", list);
         }
         b.into()
@@ -202,8 +221,11 @@ pub fn tests(m: &Model, w: &Window) -> Vec<Value> {
                 .count()
         });
         let uncalled = t.sources.len() - called.unwrap_or_default();
-        let json = object! {"project"=>&t.project,"path"=>m.paths.name(t.path),"seconds"=>t.duration,"sources"=>t.sources.len() as i64,
-        "called"=>called.map(|n|n as i64),"edits"=>edits as i64,"outside"=>t.outside as i64,"coverageFresh"=>t.coverage.fresh};
+        let json = object! {
+            "project" => &t.project, "path" => m.paths.name(t.path), "seconds" => t.duration,
+            "sources" => t.sources.len() as i64, "called" => called.map(|n| n as i64),
+            "edits" => edits as i64, "outside" => t.outside as i64, "coverageFresh" => t.coverage.fresh
+        };
         list.push((
             t.seconds() * edits as f64,
             t.seconds() * uncalled as f64,

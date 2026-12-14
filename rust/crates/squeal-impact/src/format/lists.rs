@@ -39,9 +39,12 @@ fn cut_line(c: &Value, edits: bool) -> String {
 pub(super) fn cuts(r: &Value) -> Lines {
     let total = n(&r["totalCuts"]);
     if total == 0 {
-        return vec![if r["suite"]["testFiles"]==0{"Cuts: none evaluated (no automatic test file in the suite)."}else{
+        let none = if r["suite"]["testFiles"] == 0 {
+            "Cuts: none evaluated (no automatic test file in the suite)."
+        } else {
             "Cuts: none of the evaluated import edge, import node or declared input candidates drops a test file alone."
-        }.into()];
+        };
+        return vec![none.into()];
     }
     let edits = !r["window"].is_null();
     let title = if edits {
