@@ -30,8 +30,7 @@ pub fn clean_head(scratch: &Scratch, env: &WorktreeEnv, deadline: Instant) -> Op
     )?;
     let head = git(scratch, env, end, &["rev-parse", "--verify", "HEAD"], 65)?;
     let oid = head.strip_suffix(b"\n")?;
-    (matches!(oid.len(), 40 | 64) && oid.iter().all(u8::is_ascii_hexdigit))
-        .then(|| String::from_utf8(oid.to_vec()).unwrap())
+    crate::primitives::git_oid(oid).then(|| String::from_utf8(oid.to_vec()).unwrap())
 }
 
 fn git(

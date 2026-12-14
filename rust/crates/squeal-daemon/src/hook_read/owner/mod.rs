@@ -15,7 +15,7 @@ use crate::{
 };
 use rusqlite::{Error, Result, Transaction};
 use squeal_hooks::Process;
-use squeal_policy::{POLICY_FILE, load_policy};
+use squeal_policy::load_bounded_policy;
 use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
 use std::{io, sync::Arc, time::Instant};
@@ -237,13 +237,7 @@ pub(crate) fn check_policy(
 ) -> io::Result<()> {
     // A policy write can precede its watch notification. Keep the same
     // regular file and size requirement as context::External::acquire.
-    match root.join(POLICY_FILE).symlink_metadata() {
-        Ok(m) if m.is_file() && m.len() <= 1 << 20 => (),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-        Err(e) => return Err(e),
-        _ => return Err(io::ErrorKind::InvalidData.into()),
-    }
-    if &load_policy(root) != expected {
+    if &load_bounded_policy(root)? != expected {
         return Err(io::Error::other("policy changed"));
     }
     Ok(())
