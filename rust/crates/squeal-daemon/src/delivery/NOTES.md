@@ -11,12 +11,12 @@ transaction or registry lock over a wait, engine call or side read.
 ## Registration
 
 - After a fresh open and ensure, on the **original** generation, call
-  `delivery::registration(tx, &c, harness, &display)?` in a short Main
+  `Prepared::registration(tx, &c, harness, &display, inputs, budget)?`
+  and revalidate the returned admission in a short Main
   snapshot. This loads 105's retained seed, primer choice and 104's retained
   lines, not current SQL results. A missing record is a miss. A seed is
   historical even if its revision still matches. As in TS `codeAndLintLines`,
-  hide only the two progress forms. The exclusive prefixes of 89's retained
-  forms are `Complexity: counting` and `Lint: linting`. Off, unreadable and
+  hide only lines explicitly marked `in_progress` at capture. Off, unreadable and
   failed lines are not progress. No substitution inside a diagnostic.
 - On a **kept** compact/reload, use `header::at_start(harness, source,
   true, true)`: `Start::Primer` emits `header::primer(harness, display.command)`

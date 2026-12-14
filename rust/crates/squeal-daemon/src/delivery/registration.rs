@@ -62,25 +62,6 @@ fn clear(tx: &Transaction<'_>, pin: &Pin) -> Result<()> {
     lifecycle::forget_lines(tx, pin)
 }
 
-/// Paired prepare, including the new pin following a repeat. Missing debt or
-/// either missing record is a miss, never an empty registration or a newer read.
-pub fn registration(
-    tx: &Transaction<'_>,
-    pin: &Pin,
-    harness: Harness,
-    display: &Display<'_>,
-) -> Result<Prepared> {
-    let owed = context::owed(tx, pin)?.ok_or(Error::QueryReturnedNoRows)?;
-    owed.present(
-        pin,
-        harness,
-        display,
-        &lines(tx, pin, display)?,
-        None,
-        Budget::Shared(header::MESSAGE_CAP),
-    )
-}
-
 // Keep a deterministic room refusal distinct from invalid evidence. Only
 // the opening Main job handles this marker, by rolling back its savepoint.
 fn render_error(error: header::RenderError) -> Error {
@@ -166,12 +147,8 @@ impl context::Registration {
     }
 }
 
-pub(crate) enum Budget<'a> {
+pub enum Budget<'a> {
     Shared(usize),
-    #[cfg_attr(
-        not(feature = "daemon-allocator"),
-        allow(dead_code, reason = "only shell drivers supply a host event")
-    )]
     Shell(&'a squeal_hooks::Prepare),
 }
 
@@ -225,19 +202,17 @@ pub(super) fn suppressed(tx: &Transaction<'_>, pin: &Pin, display: &Display<'_>)
         .map_err(invalid)
 }
 
-#[cfg(feature = "daemon-allocator")]
-pub(crate) struct Admission {
+pub struct Admission {
     turn: crate::consumers::TurnStamp,
     debt: crate::consumers::Patch,
     seed: String,
     sides: lifecycle::Lines,
 }
 
-#[cfg(feature = "daemon-allocator")]
 impl Prepared {
     /// Project inside Cut::project, or with no live inputs on a recorded read.
     /// Shell admission uses the actual event and stored primer, not host defaults.
-    pub(crate) fn registration(
+    pub fn registration(
         tx: &Transaction<'_>,
         pin: &Pin,
         harness: Harness,
@@ -262,9 +237,8 @@ impl Prepared {
     }
 }
 
-#[cfg(feature = "daemon-allocator")]
 impl Admission {
-    pub(crate) fn revalidate(&self, tx: &Transaction<'_>, display: &Display<'_>) -> Result<bool> {
+    pub fn revalidate(&self, tx: &Transaction<'_>, display: &Display<'_>) -> Result<bool> {
         let (pin, slot, before, _) = self.debt.retained();
         if !self.turn.current(tx)?
             || pin.read(tx, slot)?.stored() != before

@@ -147,11 +147,12 @@ fn held_clear_loses_to_same_ms_remark_without_turn_rotation() {
     };
     let before = r.read(|tx| c.turn_stamp(tx));
     mark();
+    let stamp = r.read(|tx| c.leave_stamp(tx)).unwrap();
     let lease = r.book.reserve(&p, end()).unwrap();
     let bundle = r.read(|tx| {
         Bundle::new(&c)
             .heard_at_stop(tx, true)?
-            .clear_at_stop(tx, 3, |_| Ok(true))
+            .clear_marked_at_stop(tx, stamp, |_| Ok(true))
     });
     let report = r.book.offer(lease, bundle).unwrap();
     mark();

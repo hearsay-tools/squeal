@@ -47,17 +47,6 @@ impl Bundle {
         Ok(self)
     }
 
-    /// Compatibility for callers without a prelude stamp. Across ensure or
-    /// any other handoff use clear_marked_at_stop instead.
-    pub fn clear_at_stop(
-        self,
-        tx: &Transaction<'_>,
-        leaving_at: i64,
-        check: impl FnOnce(&Transaction<'_>) -> Result<bool>,
-    ) -> Result<Self> {
-        self.child_at_stop(tx, check, |stamp| stamp.at() == leaving_at, false)
-    }
-
     /// A blocked child stays registered. Only acceptance clears this mark.
     pub fn clear_marked_at_stop(
         self,
@@ -65,7 +54,7 @@ impl Bundle {
         stamp: LeaveStamp,
         check: impl FnOnce(&Transaction<'_>) -> Result<bool>,
     ) -> Result<Self> {
-        self.child_at_stop(tx, check, |prior| prior == stamp, false)
+        self.child_at_stop(tx, check, stamp, false)
     }
 
     /// Guard the prelude mark at acceptance and carry it through Settled for
@@ -76,19 +65,19 @@ impl Bundle {
         stamp: LeaveStamp,
         check: impl FnOnce(&Transaction<'_>) -> Result<bool>,
     ) -> Result<Self> {
-        self.child_at_stop(tx, check, |prior| prior == stamp, true)
+        self.child_at_stop(tx, check, stamp, true)
     }
 
     fn child_at_stop(
         mut self,
         tx: &Transaction<'_>,
         check: impl FnOnce(&Transaction<'_>) -> Result<bool>,
-        matches: impl FnOnce(LeaveStamp) -> bool,
+        stamp: LeaveStamp,
         depart: bool,
     ) -> Result<Self> {
         let (_, leaving) = self.stop_prior(tx, check)?;
-        let stamp = leaving.leave_stamp().ok_or(Error::InvalidQuery)?;
-        if self.consumer.key().identity().agent_id == "main" || !matches(stamp) {
+        if self.consumer.key().identity().agent_id == "main" || leaving.leave_stamp() != Some(stamp)
+        {
             return Err(Error::InvalidQuery);
         }
         if self.turn.is_none() {

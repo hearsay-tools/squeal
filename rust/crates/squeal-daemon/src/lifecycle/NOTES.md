@@ -123,7 +123,7 @@ until owner restart. Accepted writes may finish. No bound on a stalled disk,
 writer shutdown or uncooperative callback. Use the scratch trust assumptions,
 including no concurrent path changes and no unrelated forks holding locks.
 
-`tests/lifecycle*` use real scratch writers, guards, authority, socketpair,
+`tests/lifecycle*` use real scratch writers, guards, authority, direct dispatch,
 clone desk and a stalled `launch::ensure` probe. Synthetic header and desk,
 no actual launch, live validation, JS callbacks or production lock removal.
 7d owns those bindings and process proof. No D15 exception claimed.

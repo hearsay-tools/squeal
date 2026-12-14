@@ -71,7 +71,7 @@ fn oversized_retained_line_cannot_be_charged_as_a_complete_header() {
     );
     let (_, c) = r.start("a", h, "startup");
     r.read(|tx| {
-        assert!(delivery::registration(tx, &c, h, &display()).is_err());
+        assert!(prepare_header(tx, &c, h).is_err());
         assert!(context::owed(tx, &c)?.is_some());
         Ok(())
     });
@@ -121,10 +121,16 @@ fn registration_visibility_uses_the_saved_progress_flag_not_the_wording() {
     let r = Rig::new();
     let h = Harness::ClaudeCode;
     let (p, c) = r.start("a", h, "resume");
-    r.sql(
+    let set = |progress| {
+        r.sql(
         StoreKind::Main,
-        r#"UPDATE meta SET value='[["Complexity: counting finished.",null,false],["Checking files.",null,true]]' WHERE key LIKE 'dev.lifecycle-lines:%'"#,
-    );
+        &format!(r#"UPDATE meta SET value='[["Complexity: counting finished.",null,false],["Checking files.",null,{progress}]]' WHERE key LIKE 'dev.lifecycle-lines:%'"#),
+    )
+    };
+    set(false);
+    let (_, admission) = r.read(|tx| prepare_header(tx, &c, h));
+    set(true);
+    assert!(!r.read(|tx| admission.revalidate(tx, &display())));
     let text = r.header(&p, &c, h, true);
     assert!(text.contains("Complexity: counting finished."), "{text}");
     assert!(!text.contains("Checking files."), "{text}");

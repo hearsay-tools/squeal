@@ -32,7 +32,7 @@ fn registration(primer: bool, failure: bool, pad: usize, expected: Expected) -> 
         })
         .unwrap();
         if expected == Expected::Refused {
-            assert!(delivery::registration(tx, &c, H, &display()).is_err());
+            assert!(prepare_header(tx, &c, H).is_err());
         }
         Ok(text)
     });

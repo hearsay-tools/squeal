@@ -202,7 +202,8 @@ impl Rig {
     }
     fn header(&self, p: &Pin, c: &consumers::Pin, harness: Harness, yes: bool) -> String {
         let lease = self.book.reserve(p, end()).unwrap();
-        let h = self.read(|tx| delivery::registration(tx, c, harness, &display()));
+        let (h, admission) = self.read(|tx| prepare_header(tx, c, harness));
+        assert!(self.read(|tx| admission.revalidate(tx, &display())));
         assert!(h.vote && h.pi == (harness == Harness::Pi).then_some(PiRegistration::Included));
         let id = self.book.offer(lease, h.bundle).unwrap();
         assert_eq!(
@@ -216,6 +217,20 @@ use squeal_keys::volatile::VtPattern;
 use squeal_presence::DaemonView;
 use squeal_text::zone::UTC;
 use squeal_worktree::WorktreeEnv;
+fn prepare_header(
+    tx: &Transaction<'_>,
+    c: &consumers::Pin,
+    harness: Harness,
+) -> Result<(delivery::Prepared, delivery::Admission)> {
+    delivery::Prepared::registration(
+        tx,
+        c,
+        harness,
+        &display(),
+        None,
+        delivery::Budget::Shared(squeal_hooks::header::MESSAGE_CAP),
+    )
+}
 fn display() -> Display<'static> {
     static COMMAND: std::sync::LazyLock<squeal_json::JsString> =
         std::sync::LazyLock::new(|| "my sq".into());

@@ -207,7 +207,6 @@ pub struct Owed {
 }
 impl Registration {
     /// Compare the exact bounded, unpaid record after projecting a header.
-    #[cfg(feature = "daemon-allocator")]
     pub(crate) fn saved_digest(tx: &Transaction<'_>, pin: &Pin) -> Result<String> {
         raw_seed(tx, pin)?
             .as_deref()

@@ -134,7 +134,7 @@ packing reads the registered key maps. No launcher or timing proof here.
   the turn. A stamp is a fixed-size compare condition, not authority.
 - Include `stamp.current(tx, &c)?` in the decision guard in **that same**
   transaction: for immediate clear (`Action::Leaving(None)`), or inside
-  `clear_at_stop(tx, stamp.at(), check)` when attaching a held clear. A
+  `clear_marked_at_stop(tx, stamp, check)` when attaching a held clear. A
   `Slot::Leaving` prior automatically compares both halves at settlement.
   For a nonblocking held departure compare `prior.leave_stamp()` with
   `Some(stamp)` before attaching `prior.guard()` to the bundle. Retain the

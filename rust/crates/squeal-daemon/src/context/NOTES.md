@@ -157,8 +157,8 @@ fails and the owed registration retains its original facts.
 - `None` inputs or a mismatch render the **original** witnessed counts,
   failures and group actions with an explicit recorded scope. A legacy or
   unwitnessed seed keeps the conservative form. Empty unlisted startup
-  without failures or tiers retains its advice and budget. Public
-  `delivery::registration` is recorded-only. First Stop calls
+  without failures or tiers retains its advice and budget. `Prepared::registration`
+  without live inputs is recorded-only. First Stop calls
   `seed.render_first_stop(&display, lines, confirmed, room)` with the
   remaining UTF-16 room. Preflight before committing a debtless registration.
 - `Cut::project` rechecks after rendering. In one final Main snapshot require

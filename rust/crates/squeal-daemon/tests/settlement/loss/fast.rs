@@ -24,7 +24,7 @@ fn fast_block_with_news_nests_count_or_child_clear_under_one_vote() {
                 let bundle = r.read(|tx| news(tx, &c, true));
                 let bundle = r.read(|tx| {
                     if child {
-                        bundle.clear_at_stop(tx, 3, |_| Ok(true))
+                        bundle.clear_marked_at_stop(tx, c.leave_stamp(tx)?.unwrap(), |_| Ok(true))
                     } else {
                         bundle.count_at_stop(tx, 1, |_| Ok(true))
                     }
@@ -65,26 +65,41 @@ fn reject_stale_decisions_and_second_effects_before_offer() {
                 .unwrap()
         };
         apply(Action::Leaving(Some(3)));
+        let stale = r.read(|tx| c.leave_stamp(tx)).unwrap();
+        apply(Action::Leaving(Some(3)));
+        let stamp = r.read(|tx| c.leave_stamp(tx)).unwrap();
         let lease = r.book.reserve(&p, end()).unwrap();
         r.read(|tx| {
             let stop = || news(tx, &c, true);
             assert!(stop()?.count_at_stop(tx, 1, |_| Ok(true)).is_err());
-            assert!(stop()?.clear_at_stop(tx, 4, |_| Ok(true)).is_err());
+            assert!(
+                stop()?
+                    .clear_marked_at_stop(tx, stale, |_| Ok(true))
+                    .is_err()
+            );
             assert!(stop()?.count_at_stop(tx, 0, |_| Ok(false)).is_err());
-            assert!(stop()?.clear_at_stop(tx, 3, |_| Ok(false)).is_err());
+            assert!(
+                stop()?
+                    .clear_marked_at_stop(tx, stamp, |_| Ok(false))
+                    .is_err()
+            );
             assert!(
                 news(tx, &c, false)?
                     .count_at_stop(tx, 0, |_| Ok(true))
                     .is_err()
             );
             let count = stop()?.count_at_stop(tx, 0, |_| Ok(true));
-            let clear = stop()?.clear_at_stop(tx, 3, |_| Ok(true));
+            let clear = stop()?.clear_marked_at_stop(tx, stamp, |_| Ok(true));
             if agent == "main" {
                 assert!(clear.is_err());
                 assert!(count?.count_at_stop(tx, 0, |_| Ok(true)).is_err());
             } else {
                 assert!(count.is_err());
-                assert!(clear?.clear_at_stop(tx, 3, |_| Ok(true)).is_err());
+                assert!(
+                    clear?
+                        .clear_marked_at_stop(tx, stamp, |_| Ok(true))
+                        .is_err()
+                );
             }
             Ok(())
         });
@@ -95,7 +110,7 @@ fn reject_stale_decisions_and_second_effects_before_offer() {
             let nested = if agent == "main" {
                 prepared.count_at_stop(tx, 0, |_| Ok(true))
             } else {
-                prepared.clear_at_stop(tx, 3, |_| Ok(true))
+                prepared.clear_marked_at_stop(tx, stamp, |_| Ok(true))
             };
             assert!(nested.is_err());
             Ok(())
@@ -140,7 +155,7 @@ fn stale_vote_cannot_overwrite_turn_or_mark_or_charge_contact_and_news() {
                 if agent == "main" {
                     bundle.count_at_stop(tx, 0, |_| Ok(true))
                 } else {
-                    bundle.clear_at_stop(tx, 3, |_| Ok(true))
+                    bundle.clear_marked_at_stop(tx, c.leave_stamp(tx)?.unwrap(), |_| Ok(true))
                 }
             });
             let id = r.book.offer(lease, bundle).unwrap();
