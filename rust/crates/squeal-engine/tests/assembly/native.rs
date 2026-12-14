@@ -254,3 +254,18 @@ fn changed_ignored_install_withholds_and_rekeys_before_launch() {
 
 #[path = "proof.rs"]
 mod proof;
+
+#[test]
+fn result_ack_survives_removal_from_the_new_inventory() {
+    let t = Scratch::new("disappeared");
+    python(&t);
+    t.write(
+        "test_sample.py",
+        "import os\ndef test_sample(): os.unlink(__file__)\n",
+    );
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    let report = result(&mut e, 0);
+    assert_ne!(report.files[0].decision, Decision::Accepted);
+    assert!(e.status().files.is_empty());
+    e.shutdown().unwrap();
+}

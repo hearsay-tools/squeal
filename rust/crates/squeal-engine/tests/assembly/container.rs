@@ -70,11 +70,8 @@ fn docker(t: &Scratch) -> Registration {
 fn allow(t: &Scratch, enabled: bool) {
     let root = t.0.join("repo");
     let policy = object! {"allow"=>object!{root.to_str().unwrap()=>object!{"enabled"=>enabled,"targets"=>array!["backend"]}}};
-    fs::write(
-        t.0.join(".config/squeal/containers.json"),
-        squeal_json::to_string(&policy),
-    )
-    .unwrap();
+    let file = t.0.join(".config/squeal/containers.json");
+    fs::write(file, squeal_json::to_string(&policy)).unwrap();
 }
 fn fixture(t: &Scratch) -> Registration {
     python(t);

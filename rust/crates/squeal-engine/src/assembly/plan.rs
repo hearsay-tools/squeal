@@ -109,7 +109,7 @@ impl Inventory {
         ordered.into_iter()
     }
     pub fn incomplete(&self, id: FileId) -> Option<&str> {
-        self.entries[&id].incomplete.as_deref()
+        self.entries.get(&id)?.incomplete.as_deref()
     }
     pub fn owner(&self, id: FileId) -> usize {
         self.entries[&id].owner as usize
