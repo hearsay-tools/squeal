@@ -31,7 +31,13 @@ pub struct Io<'a> {
 
 fn main() -> ExitCode {
     let origin = Instant::now();
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Ok(args) = std::env::args_os()
+        .skip(1)
+        .map(std::ffi::OsString::into_string)
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        return ExitCode::from(unsupported(&mut io::stderr().lock()));
+    };
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
     let mut io = Io {
         stdout: &mut io::stdout().lock(),
@@ -77,14 +83,16 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             status::status(rest, io, origin)
         }
         "ps" => ps::ps(rest, io),
-        _ => {
-            let _ = writeln!(
-                io.stderr,
-                "squeal: this build answers only --version, pathless code and pathless status (spec 032 D10)"
-            );
-            2
-        }
+        _ => unsupported(io.stderr),
     }
+}
+
+fn unsupported(stderr: &mut dyn Write) -> u8 {
+    let _ = writeln!(
+        stderr,
+        "squeal: this build answers only --version, pathless code and pathless status (spec 032 D10)"
+    );
+    2
 }
 
 /// The arguments before `--`.

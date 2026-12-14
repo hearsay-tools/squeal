@@ -1,6 +1,7 @@
 //! Spec 032 D1 and D10: `squeal --version` prints the repository's `package.json` version, the
 //! line `node plugins/claude-code/dist/cli/squeal.mjs --version` prints.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::process::Command;
 
@@ -28,17 +29,36 @@ fn the_binary_prints_the_package_version() {
 }
 
 // Exercise main, not just its argument parser: the scratch hook used to bypass it.
-#[test]
-fn the_binary_rejects_the_development_hook() {
+fn rejected_hook(path: &OsStr) -> Vec<u8> {
     let output = Command::new(env!("CARGO_BIN_EXE_squeal"))
-        .args(["hook", "--scratch", "/missing", "codex", "session-start"])
+        .args(["hook", "--scratch"])
+        .arg(path)
+        .args(["codex", "session-start"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
+    assert!(!output.stderr.is_empty());
+    output.stderr
+}
+
+#[test]
+fn the_binary_rejects_the_development_hook() {
+    let stderr = rejected_hook(OsStr::new("/missing"));
     assert!(
-        String::from_utf8(output.stderr)
+        String::from_utf8(stderr)
             .unwrap()
             .contains("this build answers only")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_scratch_path_gets_the_same_hook_refusal() {
+    use std::os::unix::ffi::OsStrExt;
+
+    assert_eq!(
+        rejected_hook(OsStr::from_bytes(b"/tmp/\xff")),
+        rejected_hook(OsStr::new("/missing"))
     );
 }
