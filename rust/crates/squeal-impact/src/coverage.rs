@@ -5,7 +5,6 @@ use crate::{
     items,
     model::{Id, Model, Paths},
     record::{Records, VERSION},
-    text,
 };
 use squeal_policy::Kind;
 use squeal_store::{Snapshot, StoreError, StoreKind, repos::TestFileKey};
@@ -77,7 +76,7 @@ impl Requests {
         let mut cursor = stmt.query([]).map_err(|e| db.error(e))?;
         while let Some(row) = cursor.next().map_err(|e| db.error(e))? {
             let get = |i: usize| row.get::<_, String>(i).map_err(|e| db.error(e));
-            let Some(p) = m.paths.lookup(&get(1)?) else {
+            let Some(p) = m.paths.lookup(&get(1)?.into()) else {
                 continue;
             };
             let owner = exact.get(&(get(0)?.as_str(), p)).copied();
@@ -176,15 +175,17 @@ fn view(
         .map(|p| (p, State::Unknown))
         .collect();
     for source in items(&record["sources"]) {
-        let path = text(&source["path"]);
+        let Some(path) = source["path"].as_js_str() else {
+            continue;
+        };
         let state = classify(source, || {
             if fresh {
-                records.first_line(db, id, path)
+                records.first_line(db, id, &path.to_string_lossy())
             } else {
                 None
             }
         });
-        let entry = states.entry(paths.id(path)).or_insert(State::Unknown);
+        let entry = states.entry(paths.intern(path)).or_insert(State::Unknown);
         *entry = (*entry).min(state);
     }
     Ok(Some(View {

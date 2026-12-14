@@ -249,3 +249,35 @@ fn ranked_node_reports_facades_with_value_dependencies() {
         );
     }
 }
+
+#[test]
+fn alias_keeps_escaped_closure_name_without_a_code_store() {
+    let dir = seeded("surrogate");
+    let alias = || run(dir.path(), &["reach", "--json"], 0);
+    let absent = alias();
+    let report = squeal_json::parse(&String::from_utf8(absent.stdout).unwrap()).unwrap();
+    assert_eq!(report["absent"], 1);
+    let test = report["testFiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["path"] == "a.ts")
+        .unwrap();
+    assert_eq!(test["sources"], 4);
+    // Node's filesystem probe encodes an unpaired surrogate as U+FFFD, but
+    // the path in the v3 report must retain the original UTF-16 code unit.
+    fs::write(dir.path().join("a�.js"), "").unwrap();
+    let present = alias();
+    assert!(present.stderr.is_empty());
+    assert!(
+        String::from_utf8(present.stdout)
+            .unwrap()
+            .contains(r#""path": "a\ud800.js""#)
+    );
+    let text = run(dir.path(), &["impact", "."], 0);
+    assert!(
+        String::from_utf8(text.stdout)
+            .unwrap()
+            .contains("a�.js: re-runs")
+    );
+}

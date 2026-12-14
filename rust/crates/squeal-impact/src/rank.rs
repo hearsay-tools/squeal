@@ -7,8 +7,7 @@ use crate::{
     share,
     walks::Walk,
 };
-use squeal_json::{Object, Value};
-use squeal_keys::js::compare_utf16;
+use squeal_json::{JsString, Object, Value};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -50,7 +49,7 @@ fn weights(m: &Model, w: &Window) -> Weights {
     weights
 }
 
-type Firing<'a> = (&'a str, f64, Vec<Option<&'a str>>);
+type Firing<'a> = (&'a JsString, f64, Vec<Option<&'a JsString>>);
 fn inputs<'a>(m: &'a Model, w: &Window) -> Vec<Firing<'a>> {
     let mut fired = HashMap::new();
     for rule in &m.rules.list {
@@ -69,15 +68,15 @@ fn inputs<'a>(m: &'a Model, w: &Window) -> Vec<Firing<'a>> {
         if seconds == 0. {
             continue;
         }
-        let (sum, tests) = fired.entry(rule.input.as_str()).or_insert((0., vec![]));
+        let (sum, tests) = fired.entry(&rule.input).or_insert((0., vec![]));
         *sum += seconds;
-        let name = rule.tests.as_deref();
+        let name = rule.tests.as_ref();
         if !tests.contains(&name) {
             tests.push(name);
         }
     }
     let mut list: Vec<_> = fired.into_iter().map(|(k, (s, t))| (k, s, t)).collect();
-    list.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| compare_utf16(a.0, b.0)));
+    list.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
     list
 }
 
@@ -89,9 +88,9 @@ enum Kind {
 }
 struct Candidate<'a> {
     kind: Kind,
-    from: &'a str,
-    to: Option<&'a str>,
-    tests: Vec<Option<&'a str>>,
+    from: &'a JsString,
+    to: Option<&'a JsString>,
+    tests: Vec<Option<&'a JsString>>,
 }
 fn candidates<'a>(m: &'a Model, w: &Window, named: bool) -> Vec<Candidate<'a>> {
     let [e, n, d] = if named { [5, 5, 3] } else { [20, 10, 10] };
@@ -163,7 +162,7 @@ pub fn rank(m: &Model, w: &Window, named: Option<Id>, top: &[Id]) -> Vec<Value> 
         if c.kind == Kind::Input {
             spec.without.push(c.from.into());
         } else {
-            spec.cuts.push((c.from.into(), c.to.map(str::to_string)));
+            spec.cuts.push((c.from.into(), c.to.cloned()));
         }
         let result = simulate(m, w, &spec, false);
         let saved = result.saved();
@@ -199,19 +198,13 @@ pub fn rank(m: &Model, w: &Window, named: Option<Id>, top: &[Id]) -> Vec<Value> 
         obj.insert("savedPerEditSeconds", per);
         obj.insert("testFiles", result.tests);
         obj.insert("byCoverage", split(result.coverage[0]));
-        ranked.push((
-            per,
-            c.kind,
-            c.from,
-            c.to.unwrap_or_default(),
-            Value::from(obj),
-        ));
+        ranked.push((per, c.kind, c.from, c.to, Value::from(obj)));
     }
     ranked.sort_by(|a, b| {
         b.0.total_cmp(&a.0)
             .then(a.1.cmp(&b.1))
-            .then_with(|| compare_utf16(a.2, b.2))
-            .then_with(|| compare_utf16(a.3, b.3))
+            .then_with(|| a.2.cmp(b.2))
+            .then_with(|| a.3.cmp(&b.3))
     });
     if named.is_some() {
         ranked.truncate(3);

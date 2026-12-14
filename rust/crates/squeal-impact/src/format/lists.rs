@@ -12,9 +12,9 @@ fn more(lines: &mut Lines, count: i64, next: i64, named: bool) {
     lines.push(format!("{indent}… and {count} more{what}; --offset {next} lists the next page, or --limit lists more."));
 }
 fn cut_line(c: &Value, edits: bool) -> String {
-    let from = text(&c["from"]);
+    let from = display(&c["from"]);
     let name = match text(&c["kind"]) {
-        "import-edge" => format!("import edge {from} -> {}", text(&c["to"])),
+        "import-edge" => format!("import edge {from} -> {}", display(&c["to"])),
         "import-node" => format!(
             "import node {from}{}",
             if yes(&c["barrel"]) { " (barrel)" } else { "" }
@@ -75,7 +75,7 @@ pub(super) fn cuts(r: &Value) -> Lines {
 }
 
 fn named(f: &Value, offset: i64) -> Lines {
-    let path = text(&f["path"]);
+    let path = display(&f["path"]);
     let count = n(&f["testFiles"]);
     if count == 0 {
         return vec![format!(
@@ -111,7 +111,7 @@ fn named(f: &Value, offset: i64) -> Lines {
     let tests = items(&f["tests"]);
     for t in tests {
         let project = text(&t["project"]);
-        let name = text(&t["path"]);
+        let name = display(&t["path"]);
         let prefix = if project.is_empty() {
             String::new()
         } else {
@@ -196,7 +196,7 @@ pub(super) fn sources(r: &Value) -> Lines {
         lines.push(format!(
             "  {}. {}: {detail}one edit re-runs {reach}",
             offset + i as i64 + 1,
-            text(&f["path"])
+            display(&f["path"])
         ));
         lines.push(format!(
             "     routes: {}; coverage: {}",

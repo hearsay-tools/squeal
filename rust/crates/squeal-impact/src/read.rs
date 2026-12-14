@@ -80,8 +80,8 @@ fn edits(db: &Snapshot, paths: &mut Paths) -> Result<Vec<Edit>, StoreError> {
             at,
             paths: items(&changes)
                 .iter()
-                .filter_map(|c| c["path"].as_str())
-                .map(|p| paths.id(p))
+                .filter_map(|c| c["path"].as_js_str())
+                .map(|p| paths.intern(p))
                 .collect(),
         })
     })

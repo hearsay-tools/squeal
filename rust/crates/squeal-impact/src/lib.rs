@@ -9,6 +9,7 @@ mod facts;
 mod format;
 pub use format::format_report;
 mod model;
+mod paths;
 mod rank;
 mod read;
 mod record;

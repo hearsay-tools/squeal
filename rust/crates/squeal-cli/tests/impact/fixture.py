@@ -61,10 +61,10 @@ db.commit()
 mode = sys.argv[2]
 if mode in ('unfinished-walk', 'truncated-walk', 'unfinished-record'):
     def unfinished(data):
+        if mode == 'truncated-walk':
+            return data[:len(data) // 2]
         stream = zlib.compressobj(wbits=-15)
         text = zlib.decompress(data, -15)
-        if mode == 'truncated-walk':
-            text = text[:-1]
         return stream.compress(text) + stream.flush(zlib.Z_SYNC_FLUSH)
 
     if mode == 'unfinished-record':
@@ -75,3 +75,10 @@ if mode in ('unfinished-walk', 'truncated-walk', 'unfinished-record'):
         db.create_function('unfinished', 1, unfinished)
         db.execute("UPDATE test_file_imports SET imports=unfinished(imports) WHERE path='a.ts'")
         db.commit()
+
+if mode == 'surrogate':
+    paths = ['a.ts', 'a\ud800.js', 'src/x.ts']
+    db.execute("UPDATE test_files SET closure_paths=? WHERE path='a.ts'", (json.dumps(paths),))
+    db.commit()
+    code.close()
+    (store / 'code.sqlite').unlink()

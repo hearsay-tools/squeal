@@ -1,4 +1,4 @@
-use squeal_json::{MAX_SAFE_INTEGER, Value, object};
+use squeal_json::{JsString, MAX_SAFE_INTEGER, Value, object};
 use squeal_keys::js::js_trim;
 use squeal_policy::facts::PolicyFacts;
 use std::path::Path;
@@ -6,10 +6,10 @@ use std::path::Path;
 pub const USAGE: &str = "squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...] [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]";
 const MOMENTS: [&str; 5] = ["edit", "pause", "stop", "commit", "manual"];
 
-#[derive(Default, Clone)]
+#[derive(Default)]
 pub(crate) struct Spec {
-    pub cuts: Vec<(String, Option<String>)>,
-    pub without: Vec<String>,
+    pub cuts: Vec<(JsString, Option<JsString>)>,
+    pub without: Vec<JsString>,
     pub groups: Vec<(String, String)>,
 }
 impl Spec {
@@ -25,7 +25,7 @@ impl Spec {
         let cuts = self
             .cuts
             .iter()
-            .map(|(from, to)| object! {"from"=>from,"to"=>to.as_deref()})
+            .map(|(from, to)| object! {"from"=>from,"to"=>to.as_ref()})
             .collect::<Vec<_>>();
         let groups = self
             .groups
@@ -42,7 +42,9 @@ pub struct Options {
     pub(crate) paths: Vec<String>,
     pub(crate) offset: usize,
     limit: usize,
-    spec: Spec,
+    cuts: Vec<(String, Option<String>)>,
+    without: Vec<JsString>,
+    groups: Vec<(String, String)>,
 }
 impl Options {
     pub fn parse<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<Self, String> {
@@ -51,7 +53,9 @@ impl Options {
         let mut limit = None;
         let mut offset = 0;
         let mut paths = Vec::new();
-        let mut spec = Spec::default();
+        let mut cuts = Vec::new();
+        let mut without = Vec::new();
+        let mut groups = Vec::new();
         while let Some(arg) = args.next() {
             if arg == "--json" {
                 json = true;
@@ -93,9 +97,9 @@ impl Options {
                             "--cut takes <from> or <from>:<to>, both paths, not \"{v}\""
                         ));
                     }
-                    spec.cuts.push((from.to_string(), to.map(str::to_string)));
+                    cuts.push((from.to_string(), to.map(str::to_string)));
                 }
-                "--without-input" => spec.without.push(v.to_string()),
+                "--without-input" => without.push(v.into()),
                 "--group" => {
                     let Some((name, at)) = v
                         .split_once('=')
@@ -106,7 +110,7 @@ impl Options {
                             MOMENTS.join(", ")
                         ));
                     };
-                    spec.groups.push((name.to_string(), at.to_string()));
+                    groups.push((name.to_string(), at.to_string()));
                 }
                 _ => return Err(format!("unknown option \"{arg}\"")),
             }
@@ -116,7 +120,9 @@ impl Options {
             paths,
             offset,
             limit: limit.unwrap_or(if json { usize::MAX } else { 10 }),
-            spec,
+            cuts,
+            without,
+            groups,
         })
     }
     pub(crate) fn resolve(
@@ -125,8 +131,12 @@ impl Options {
         cwd: &Path,
         policy: &PolicyFacts,
     ) -> Result<Spec, String> {
-        let mut spec = self.spec.clone();
-        for (from, to) in &mut spec.cuts {
+        let mut spec = Spec {
+            cuts: vec![],
+            without: self.without.clone(),
+            groups: self.groups.clone(),
+        };
+        for (from, to) in &self.cuts {
             let resolve = |p: &str| {
                 relative(root, cwd, p).ok_or_else(|| {
                     format!(
@@ -145,8 +155,7 @@ impl Options {
                 };
                 return Err(format!("--cut path \"{p}\" names the worktree, not a file"));
             }
-            *from = a;
-            *to = b;
+            spec.cuts.push((a.into(), b.map(JsString::from)));
         }
         for (name, _) in &spec.groups {
             match policy.groups().iter().find(|g| g.name == name.as_str()) {

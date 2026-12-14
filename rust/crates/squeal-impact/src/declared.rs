@@ -8,9 +8,17 @@ use squeal_json::{JsString, Value};
 use squeal_policy::InputMatcher;
 use std::collections::{HashMap, HashSet};
 
+fn matches(matcher: &InputMatcher, path: &JsString) -> bool {
+    matcher.matches_units(&path.units().collect::<Vec<_>>())
+}
+
+fn negative(glob: &JsString) -> bool {
+    glob.units().next() == Some(b'!' as u16)
+}
+
 pub struct Rule {
-    pub input: String,
-    pub tests: Option<String>,
+    pub input: JsString,
+    pub tests: Option<JsString>,
     pub indexes: HashSet<usize>,
     pub paths: Vec<Id>,
 }
@@ -26,34 +34,38 @@ impl Rules {
             Some(map) => map.iter().map(|(key, value)| (Some(key), value)).collect(),
             None => vec![(None, inputs)],
         };
-        let mut matched = HashMap::<&str, HashSet<Id>>::new();
+        let mut matched = HashMap::<&JsString, HashSet<Id>>::new();
         for (tests, globs) in entries {
             let selector = InputMatcher::new(tests).expect("settled test glob");
             let indexes: HashSet<_> = suite
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| tests.is_none() || selector.matches(paths.name(**p)))
+                .filter(|(_, p)| tests.is_none() || matches(&selector, paths.name(**p)))
                 .map(|(i, _)| i)
                 .collect();
-            let globs: Vec<_> = items(globs).iter().filter_map(Value::as_str).collect();
+            let globs: Vec<_> = items(globs).iter().filter_map(Value::as_js_str).collect();
             for &g in &globs {
                 matched.entry(g).or_insert_with(|| {
-                    let pattern = JsString::from(g.strip_prefix('!').unwrap_or(g));
+                    let pattern = if negative(g) {
+                        g.slice(1, g.len_utf16())
+                    } else {
+                        g.clone()
+                    };
                     let matcher = InputMatcher::new([&pattern]).expect("settled input glob");
                     present
                         .iter()
                         .copied()
-                        .filter(|&p| matcher.matches(paths.name(p)))
+                        .filter(|&p| matches(&matcher, paths.name(p)))
                         .collect()
                 });
             }
             for (at, &input) in globs.iter().enumerate() {
-                if input.starts_with('!') {
+                if negative(input) {
                     continue;
                 }
                 let negatives: Vec<_> = globs[at + 1..]
                     .iter()
-                    .filter(|g| g.starts_with('!'))
+                    .filter(|g| negative(g))
                     .map(|g| &matched[g])
                     .collect();
                 let mut kept = vec![];
@@ -66,7 +78,7 @@ impl Rules {
                 }
                 rules.list.push(Rule {
                     input: input.into(),
-                    tests: tests.map(|g| g.to_string_lossy().into_owned()),
+                    tests: tests.cloned(),
                     indexes: indexes.clone(),
                     paths: kept,
                 });
@@ -74,7 +86,7 @@ impl Rules {
         }
         rules
     }
-    pub fn applies(&self, i: usize, p: Id, removed: &[String]) -> bool {
+    pub fn applies(&self, i: usize, p: Id, removed: &[JsString]) -> bool {
         self.by_path.get(&p).into_iter().flatten().any(|&r| {
             let rule = &self.list[r];
             rule.indexes.contains(&i) && !removed.contains(&rule.input)

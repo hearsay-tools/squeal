@@ -1,7 +1,7 @@
 //! Reach, route and group facts. A multi-file edit counts once per test in
 //! the window. A source receives only the cost of its own automatic reach.
 use crate::{called::State, cuts::split, model::*, number, share};
-use squeal_json::{Object, Value, object};
+use squeal_json::{JsString, Object, Value, object};
 use squeal_keys::js::compare_utf16;
 use std::collections::{HashMap, HashSet};
 
@@ -28,7 +28,7 @@ pub fn groups(m: &Model, w: &Window) -> Vec<Value> {
         .collect()
 }
 
-fn readers(m: &Model, w: &Window) -> HashMap<Id, String> {
+fn readers(m: &Model, w: &Window) -> HashMap<Id, JsString> {
     let mut folders = HashMap::<&str, HashSet<Id>>::new();
     for (i, t) in m.tests.iter().enumerate() {
         if !t.automatic() || w.tests[i].is_empty() || t.outside < 10 {
@@ -37,6 +37,8 @@ fn readers(m: &Model, w: &Window) -> HashMap<Id, String> {
         let folder = m
             .paths
             .name(t.path)
+            .as_str()
+            .expect("test paths come from SQLite TEXT")
             .rsplit_once('/')
             .map_or(".", |(dir, _)| dir);
         folders.entry(folder).or_default().insert(t.path);
@@ -47,9 +49,9 @@ fn readers(m: &Model, w: &Window) -> HashMap<Id, String> {
             result.insert(
                 p,
                 if tests.len() > 1 {
-                    format!("{dir}/*")
+                    format!("{dir}/*").into()
                 } else {
-                    m.paths.name(p).into()
+                    m.paths.name(p).clone()
                 },
             );
         }
@@ -61,11 +63,11 @@ fn readers(m: &Model, w: &Window) -> HashMap<Id, String> {
 struct Bucket<'a> {
     all: f64,
     alone: f64,
-    observers: Vec<(&'static str, &'a str, f64, HashSet<usize>)>,
-    index: HashMap<(&'static str, &'a str), usize>,
+    observers: Vec<(&'static str, &'a JsString, f64, HashSet<usize>)>,
+    index: HashMap<(&'static str, &'a JsString), usize>,
 }
 impl<'a> Bucket<'a> {
-    fn observe(&mut self, mode: &'static str, name: &'a str, i: usize, seconds: f64) {
+    fn observe(&mut self, mode: &'static str, name: &'a JsString, i: usize, seconds: f64) {
         let index = *self.index.entry((mode, name)).or_insert_with(|| {
             self.observers.push((mode, name, 0., HashSet::new()));
             self.observers.len() - 1
@@ -83,7 +85,7 @@ impl<'a> Bucket<'a> {
         b.insert("exclusiveEditShare", share(self.alone, window));
         if observed {
             self.observers
-                .sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| compare_utf16(a.1, b.1)));
+                .sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| a.1.cmp(b.1)));
             let list = self
                 .observers
                 .into_iter()

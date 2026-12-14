@@ -1,6 +1,6 @@
 //! Version 4 coverage can be a whole deflated record or a manifest of
 //! shared deflate pieces. A missing or mismatched piece is unread evidence.
-use crate::{items, text};
+use crate::items;
 use miniz_oxide::inflate::decompress_to_vec;
 use rusqlite::OptionalExtension;
 use squeal_json::{Value, object};
@@ -27,7 +27,7 @@ fn part(bytes: &[u8]) -> Option<Value> {
     // Only shared pieces may end on a sync flush rather than a final block.
     let raw = inflate_raw(bytes).ok()?;
     let source = squeal_json::parse(&String::from_utf8_lossy(&raw)).ok()?;
-    source["path"].as_str()?;
+    source["path"].as_js_str()?;
     let path = squeal_json::to_string(&source["path"]);
     (stored == format!(r#"{{"path":{path},"#).as_bytes()).then_some(source)
 }
@@ -82,7 +82,7 @@ impl Records {
         let paths = v["unread"].as_array()?;
         let mut unread = vec![];
         for p in v["unreadAt"].as_array()? {
-            unread.push(paths.get(p.as_i64()? as usize)?.as_str()?);
+            unread.push(paths.get(p.as_i64()? as usize)?.as_js_str()?);
         }
         let mut sources = vec![];
         let mut index = 0i64;
@@ -93,7 +93,7 @@ impl Records {
             if id <= 0 {
                 return None;
             }
-            let path = paths.get(index as usize)?.as_str()?;
+            let path = paths.get(index as usize)?.as_js_str()?;
             let source = self.parts.entry(id).or_insert_with(|| {
                 let bytes = db
                     .connection()
@@ -104,7 +104,7 @@ impl Records {
                 part(&bytes)
             });
             match source.as_ref() {
-                Some(s) if text(&s["path"]) == path => sources.push(s.clone()),
+                Some(s) if s["path"].as_js_str() == Some(path) => sources.push(s.clone()),
                 _ => unread.push(path),
             }
         }

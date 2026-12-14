@@ -6,6 +6,15 @@ use crate::{items, number, share, text};
 use squeal_json::Value;
 
 type Lines = Vec<String>;
+
+// Human output is a UTF-8 stream, unlike D9 JSON which escapes lone surrogates.
+fn display(value: &Value) -> std::borrow::Cow<'_, str> {
+    value
+        .as_js_str()
+        .map(|s| s.to_string_lossy())
+        .unwrap_or_default()
+}
+
 fn n(value: &Value) -> i64 {
     value.as_i64().unwrap_or_default()
 }
@@ -160,7 +169,7 @@ fn buckets(r: &Value) -> Lines {
             lines.push(format!(
                 "    {} {}: {}, {}, {}",
                 text(&o["mode"]),
-                text(&o["group"]),
+                display(&o["group"]),
                 files(n(&o["testFiles"])),
                 secs(number(&o["editSeconds"])),
                 pct(number(&o["editShare"]))
@@ -225,7 +234,7 @@ fn simulation(sim: &Value) -> Lines {
         .map(|f| {
             format!(
                 "{} {} ({})",
-                text(&f["path"]),
+                display(&f["path"]),
                 secs(number(&f["savedEditSeconds"])),
                 files(n(&f["testFiles"]))
             )

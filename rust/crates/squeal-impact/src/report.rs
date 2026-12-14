@@ -9,13 +9,17 @@ use crate::{
     rank::rank,
     share,
 };
-use squeal_json::{Object, Value, object};
+use squeal_json::{JsString, Object, Value, object};
 use squeal_policy::Kind;
 use std::collections::BTreeSet;
 
 fn named(m: &Model, w: &Window, opts: &Options, files: &[File], paths: &[String]) -> Vec<Value> {
-    let under = |dir: &str, p: &str| {
-        dir.is_empty() || p == dir || p.strip_prefix(dir).is_some_and(|s| s.starts_with('/'))
+    let under = |dir: &str, p: &JsString| {
+        if dir.is_empty() || p == dir {
+            return true;
+        }
+        let mut units = p.units();
+        dir.encode_utf16().all(|u| Some(u) == units.next()) && units.next() == Some(b'/' as u16)
     };
     let mut matched: Vec<_> = files
         .iter()
@@ -23,7 +27,7 @@ fn named(m: &Model, w: &Window, opts: &Options, files: &[File], paths: &[String]
             let path = m.paths.name(f.path);
             paths
                 .iter()
-                .any(|dir| dir == path || (under(dir, path) && m.paths.exists(f.path)))
+                .any(|dir| path == dir.as_str() || (under(dir, path) && m.paths.exists(f.path)))
         })
         .collect();
     matched.sort_by(|a, b| m.paths.cmp(a.path, b.path));
@@ -57,7 +61,7 @@ fn named(m: &Model, w: &Window, opts: &Options, files: &[File], paths: &[String]
         if matched.iter().any(|f| under(dir, m.paths.name(f.path))) {
             continue;
         }
-        let edits = m.paths.lookup(dir).map_or(0, |p| w.count(p));
+        let edits = m.paths.lookup(&dir.into()).map_or(0, |p| w.count(p));
         list.push(object! {
             "path" => dir, "testFiles" => 0, "seconds" => 0, "share" => 0, "edits" => edits as i64,
             "editSeconds" => 0, "editShare" => 0, "mechanisms" => object! {}, "exclusive" => object! {},

@@ -76,9 +76,11 @@ fn decode(db: &Snapshot, paths: &mut Paths, bytes: &[u8]) -> Result<Edges, Store
         .as_array()
         .ok_or_else(|| bad("expected walk".into()))?
     {
-        let from = paths.id(row[0]
-            .as_str()
-            .ok_or_else(|| bad("expected importer".into()))?);
+        let from = paths.intern(
+            row[0]
+                .as_js_str()
+                .ok_or_else(|| bad("expected importer".into()))?,
+        );
         let mut targets = paths.list(&row[1]);
         targets.extend(paths.list(&row[2]));
         edges.insert(from, targets);

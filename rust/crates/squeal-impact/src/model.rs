@@ -4,61 +4,11 @@ use crate::{coverage::View, declared::Rules, walks::Graph};
 use squeal_json::{Object, Value};
 use squeal_policy::{Kind, Policy};
 use std::{
-    cell::OnceCell,
     collections::{HashMap, HashSet},
-    path::{Path, PathBuf},
-    rc::Rc,
+    path::Path,
 };
 
-pub type Id = u32;
-#[derive(Default)]
-pub struct Paths {
-    ids: HashMap<Rc<str>, Id>,
-    names: Vec<Rc<str>>,
-    root: PathBuf,
-    present: Vec<OnceCell<bool>>,
-    barrels: Vec<OnceCell<bool>>,
-}
-impl Paths {
-    pub fn id(&mut self, path: &str) -> Id {
-        if let Some(id) = self.ids.get(path) {
-            return *id;
-        }
-        let id = self.names.len() as Id;
-        let name = Rc::from(path);
-        self.ids.insert(Rc::clone(&name), id);
-        self.names.push(name);
-        self.present.push(OnceCell::new());
-        self.barrels.push(OnceCell::new());
-        id
-    }
-    pub fn lookup(&self, path: &str) -> Option<Id> {
-        self.ids.get(path).copied()
-    }
-    pub fn list(&mut self, v: &Value) -> Vec<Id> {
-        crate::items(v)
-            .iter()
-            .filter_map(Value::as_str)
-            .map(|p| self.id(p))
-            .collect()
-    }
-    pub fn name(&self, id: Id) -> &str {
-        &self.names[id as usize]
-    }
-    pub fn cmp(&self, a: Id, b: Id) -> std::cmp::Ordering {
-        squeal_keys::js::compare_utf16(self.name(a), self.name(b))
-    }
-    pub fn exists(&self, id: Id) -> bool {
-        *self.present[id as usize].get_or_init(|| self.root.join(self.name(id)).exists())
-    }
-    pub fn barrel(&self, id: Id) -> bool {
-        *self.barrels[id as usize].get_or_init(|| {
-            let name = self.name(id);
-            std::fs::read_to_string(self.root.join(name))
-                .is_ok_and(|s| squeal_graph::barrel::is_barrel(&s, name))
-        })
-    }
-}
+pub use crate::paths::{Id, Paths};
 
 pub const IMPORT: u8 = 1;
 pub const UNWALKED: u8 = 2;
@@ -196,17 +146,10 @@ impl Model {
             };
             let env = t.graph.iter().flat_map(|g| g.env.ordered.iter());
             for &p in paths.iter().chain(env) {
-                let name = self.paths.name(p);
-                if p == t.path || name.ends_with('/') || t.routes.contains_key(&p) {
+                if p == t.path || t.routes.contains_key(&p) || self.paths.directory(p) {
                     continue;
                 }
-                let module = matches!(
-                    name.rsplit_once('.'),
-                    Some((
-                        _,
-                        "js" | "ts" | "jsx" | "tsx" | "mts" | "cts" | "mjs" | "cjs" | "py"
-                    ))
-                );
+                let module = self.paths.module(p);
                 let bits = t.route(p, module, self.rules.applies(i, p, &[]));
                 if module && bits & !(CHILD | RUNTIME) == 0 {
                     t.outside += 1;
