@@ -16,9 +16,12 @@ pub struct Sides {
     pub lint: bool,
 }
 
+#[derive(PartialEq)]
 pub struct Lines {
     pub code: Option<String>,
     pub lint: Option<String>,
+    pub(crate) code_in_progress: bool,
+    pub(crate) lint_in_progress: bool,
 }
 
 // Only a deterministic rejection from pure answer construction. The Seed
@@ -53,24 +56,30 @@ fn target(pin: &Pin) -> Target {
 }
 
 fn encode(line: RegistrationLine) -> Value {
-    array![line.before, line.after.map_or(Value::Null, Value::from)]
+    array![
+        line.before,
+        line.after.map_or(Value::Null, Value::from),
+        line.in_progress
+    ]
 }
 
-fn render(value: &Value, command: &str) -> Sql<Option<String>> {
+fn render(value: &Value, command: &str) -> Sql<(Option<String>, bool)> {
     if matches!(value, Value::Null) {
-        return Ok(None);
+        return Ok((None, false));
     }
-    let Some([before, after]) = value.as_array().map(Vec::as_slice) else {
+    let Some([before, after, in_progress]) = value.as_array().map(Vec::as_slice) else {
         return Err(Error::InvalidQuery);
     };
     let line = RegistrationLine {
+        in_progress: in_progress.as_bool().ok_or(Error::InvalidQuery)?,
         before: before.as_str().ok_or(Error::InvalidQuery)?.into(),
         after: match after {
             Value::Null => None,
             _ => Some(after.as_str().ok_or(Error::InvalidQuery)?.into()),
         },
     };
-    Ok(Some(line.render(command)))
+    let in_progress = line.in_progress;
+    Ok((Some(line.render(command)), in_progress))
 }
 
 /// Load alongside the original header. A missing row is not a disabled side.
@@ -91,9 +100,13 @@ fn decode(raw: &str, command: &str) -> Sql<Lines> {
     let Some([code, lint]) = value.as_array().map(Vec::as_slice) else {
         return Err(Error::InvalidQuery);
     };
+    let (code, code_in_progress) = render(code, command)?;
+    let (lint, lint_in_progress) = render(lint, command)?;
     Ok(Lines {
-        code: render(code, command)?,
-        lint: render(lint, command)?,
+        code,
+        lint,
+        code_in_progress,
+        lint_in_progress,
     })
 }
 

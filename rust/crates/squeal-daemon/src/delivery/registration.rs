@@ -48,16 +48,13 @@ fn lines(tx: &Transaction<'_>, pin: &Pin, display: &Display<'_>) -> Result<lifec
 }
 
 fn visible(lines: &lifecycle::Lines) -> (Option<J>, Option<J>) {
-    // These are exclusive prefixes of 89's progress-only registration forms.
-    let code = lines
-        .code
-        .as_deref()
-        .filter(|s| !s.starts_with("Complexity: counting"));
-    let lint = lines
-        .lint
-        .as_deref()
-        .filter(|s| !s.starts_with("Lint: linting"));
-    (code.map(J::from), lint.map(J::from))
+    let line = |text: &Option<String>, in_progress: bool| {
+        text.as_deref().filter(|_| !in_progress).map(J::from)
+    };
+    (
+        line(&lines.code, lines.code_in_progress),
+        line(&lines.lint, lines.lint_in_progress),
+    )
 }
 
 fn clear(tx: &Transaction<'_>, pin: &Pin) -> Result<()> {
@@ -333,6 +330,6 @@ impl Admission {
             pin,
             display.command.as_str().ok_or(Error::InvalidQuery)?,
         )?;
-        Ok(sides.code == self.sides.code && sides.lint == self.sides.lint)
+        Ok(sides == self.sides)
     }
 }

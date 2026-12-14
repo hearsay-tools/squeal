@@ -24,13 +24,15 @@ pub use patch::{Patch, Side, cleanup};
 pub(crate) struct RegistrationLine {
     pub before: String,
     pub after: Option<String>,
+    pub in_progress: bool,
 }
 
 impl RegistrationLine {
-    fn plain(before: String) -> Self {
+    fn plain(before: String, in_progress: bool) -> Self {
         Self {
             before,
             after: None,
+            in_progress,
         }
     }
     pub fn render(self, command: &str) -> String {

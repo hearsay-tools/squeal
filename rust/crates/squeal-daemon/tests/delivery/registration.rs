@@ -115,3 +115,18 @@ fn recorded_registration_preserves_the_original_group_action_and_marks() {
     }
     r.writers.close().unwrap();
 }
+
+#[test]
+fn registration_visibility_uses_the_saved_progress_flag_not_the_wording() {
+    let r = Rig::new();
+    let h = Harness::ClaudeCode;
+    let (p, c) = r.start("a", h, "resume");
+    r.sql(
+        StoreKind::Main,
+        r#"UPDATE meta SET value='[["Complexity: counting finished.",null,false],["Checking files.",null,true]]' WHERE key LIKE 'dev.lifecycle-lines:%'"#,
+    );
+    let text = r.header(&p, &c, h, true);
+    assert!(text.contains("Complexity: counting finished."), "{text}");
+    assert!(!text.contains("Checking files."), "{text}");
+    r.writers.close().unwrap();
+}

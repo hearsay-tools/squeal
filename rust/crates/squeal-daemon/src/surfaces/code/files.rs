@@ -53,14 +53,15 @@ impl Data<'_> {
                     policy.threshold
                 ),
                 after: Some(" code lists them.".into()),
+                in_progress: false,
             }
         } else if total == 0 {
-            RegistrationLine::plain("Complexity: counting has not started.".into())
+            RegistrationLine::plain("Complexity: counting has not started.".into(), true)
         } else {
-            RegistrationLine::plain(format!(
-                "Complexity: counting, {done} of {}.",
-                plural(total, "file")
-            ))
+            RegistrationLine::plain(
+                format!("Complexity: counting, {done} of {}.", plural(total, "file")),
+                true,
+            )
         };
         Ok((line, !counted))
     }

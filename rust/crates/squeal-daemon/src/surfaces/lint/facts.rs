@@ -196,11 +196,11 @@ impl Facts {
     }
     pub fn registration(&self) -> RegistrationLine {
         if let Some(s) = &self.off {
-            RegistrationLine::plain(reason("off", s))
+            RegistrationLine::plain(reason("off", s), false)
         } else if let Some(s) = &self.failed {
-            RegistrationLine::plain(reason("unknown", s))
+            RegistrationLine::plain(reason("unknown", s), false)
         } else if let Some(s) = &self.progress {
-            RegistrationLine::plain(s.clone())
+            RegistrationLine::plain(s.clone(), true)
         } else {
             RegistrationLine {
                 before: format!(
@@ -209,6 +209,7 @@ impl Facts {
                     self.stale()
                 ),
                 after: Some(" lint lists them.".into()),
+                in_progress: false,
             }
         }
     }
