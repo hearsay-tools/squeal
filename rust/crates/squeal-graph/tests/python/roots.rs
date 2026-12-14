@@ -1,0 +1,103 @@
+use super::{fixture, write};
+use squeal_graph::python::{Finder, MappedModule, derive_roots};
+
+#[test]
+fn workspace_layouts_match_uv_sync_in_pth_order() {
+    let root = fixture("layouts");
+    let roots = derive_roots(&root);
+    assert_eq!(roots.notes, Vec::<String>::new());
+    assert_eq!(
+        roots.pth_paths,
+        [
+            "vendor/pathed/src",
+            "packages/sfind/lib",
+            "packages/hauto/src",
+            "packages/pdmb/src",
+            "src",
+            "packages/flitm/src",
+            "packages/poet/source",
+            "packages/uvflat"
+        ]
+        .map(|p| root.join(p))
+    );
+    assert_eq!(
+        roots.mapped,
+        [MappedModule {
+            module: "sflat".into(),
+            path: root.join("packages/sflat/sflat"),
+            finder: Finder::Setuptools
+        }]
+    );
+    let root = fixture("small");
+    let roots = derive_roots(&root);
+    assert_eq!(
+        roots.pth_paths,
+        [root.join("packages/other/src"), root.join("src")]
+    );
+    assert!(roots.notes.is_empty() && roots.mapped.is_empty());
+}
+
+#[test]
+fn setup_cfg_find_and_flat_package_mapping() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    write(root, "lib/foo/__init__.py", "");
+    write(
+        root,
+        "setup.cfg",
+        "[metadata]\nname=demo\n[options]\npackages=find:\n[options.packages.find]\nwhere = lib\n",
+    );
+    assert_eq!(derive_roots(root).pth_paths, [root.join("lib")]);
+    write(
+        root,
+        "setup.cfg",
+        "[metadata]\nname=demo\n[options]\npackages=foo\npackage_dir =\n    foo = lib/foo\n",
+    );
+    assert_eq!(derive_roots(root).mapped[0].path, root.join("lib/foo"));
+}
+
+#[test]
+fn multiline_and_inline_tables_and_quoted_source_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    write(
+        root,
+        "pyproject.toml",
+        r#"
+        [project]
+        name = 'main'
+        dependencies = [
+          "pkg-one[optional] >= 1", # comments may contain ]
+          'bad',
+        ]
+        [tool.uv.sources]
+        "pkg.one" = { path = "vendor/pkg", editable = true }
+        bad = { path = "../outside", editable = true }
+    "#,
+    );
+    write(
+        root,
+        "vendor/pkg/pyproject.toml",
+        r#"
+        project.name="pkg-one"
+        build-system.build-backend="hatchling.build"
+        [tool.hatch.build]
+        dev-mode-exact = true
+        packages = ["lib/pkg_one"]
+    "#,
+    );
+    write(root, "vendor/pkg/lib/pkg_one/__init__.py", "");
+    let roots = derive_roots(root);
+    assert_eq!(
+        roots.notes,
+        ["editable path source bad outside the worktree: ../outside"]
+    );
+    assert_eq!(
+        roots.mapped,
+        [MappedModule {
+            module: "pkg_one".into(),
+            path: root.join("vendor/pkg/lib/pkg_one/__init__.py"),
+            finder: Finder::Editables
+        }]
+    );
+}
