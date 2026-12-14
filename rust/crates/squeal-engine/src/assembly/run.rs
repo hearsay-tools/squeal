@@ -15,7 +15,7 @@ pub struct PendingRun<'a> {
     pub batch: &'a ResultBatch,
     /// Epoch milliseconds at launch, not the monotonic tier clock or `batch.at`.
     pub started_at: i64,
-    /// Private host scratch, cleaned up on result acknowledgement.
+    /// Private host scratch, released after acknowledgement and host retirement.
     pub log_dir: &'a Path,
 }
 
@@ -277,10 +277,19 @@ impl WorktreeEngine {
             });
         self.scheduler.finish(f.tier.id, end, reports);
         self.outcomes.ack(batch.seq)?;
-        // Cleanup failure cannot roll back an already committed result.
-        if let Err(e) = f.logs.cleanup() {
-            self.last_loss = Some(format!("run log cleanup: {e}"));
-        }
+        // An early loss can be acknowledged before its writer has exited.
+        // Discovery cannot replace that host until retirement is complete.
+        self.retired_logs.push(f.logs);
+        self.release_logs();
         Ok(())
+    }
+    pub(super) fn release_logs(&mut self) {
+        while self.retiring.is_empty()
+            && let Some(logs) = self.retired_logs.pop()
+        {
+            if let Err(e) = logs.cleanup() {
+                self.last_loss = Some(format!("run log cleanup: {e}"));
+            }
+        }
     }
 }

@@ -59,16 +59,13 @@ impl WorktreeEngine {
         event: &mut impl FnMut(Event),
     ) -> io::Result<u64> {
         let now = self.now;
-        // The writer can release a lost run's logs as soon as it acknowledges.
-        if !self.reaped()? {
-            return Ok(now.saturating_add(5));
-        }
         // Loss needs neither a live JS host nor rediscovery. Settle the flight
         // even if the user's next edit prevents recovery indefinitely.
         if self.pending().is_none() && self.flight.as_ref().is_some_and(Flight::without_report) {
             self.finish(at)?;
             return Ok(now);
         }
+        self.reap_finished()?;
         if now < self.retry_at {
             return Ok(self.retry_at);
         }
@@ -138,6 +135,9 @@ impl WorktreeEngine {
                 self.prepare()?;
             }
             State::Discover => {
+                if !self.retiring.is_empty() {
+                    return Ok(wake.min(soon));
+                }
                 if self.hosts.len() < self.config.hosts.len() {
                     self.hosts
                         .push(self.config.start(&self.reg, self.hosts.len())?);

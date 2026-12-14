@@ -175,11 +175,12 @@ impl WorktreeEngine {
         }
         result
     }
-    pub(in crate::assembly) fn reaped(&mut self) -> io::Result<bool> {
+    pub(in crate::assembly) fn reap_finished(&mut self) -> io::Result<()> {
         while self.retiring.last().is_some_and(Worker::finished) {
             self.retiring.pop().unwrap().join()?;
         }
-        Ok(self.retiring.is_empty())
+        self.release_logs();
+        Ok(())
     }
 }
 
@@ -240,10 +241,10 @@ pub(super) fn process(
 /// close deadline. Container removal deliberately survives cancellation.
 pub(in crate::assembly) fn shutdown(
     workers: Vec<Worker>,
-    logs: Option<logs::RunLogs>,
+    logs: Vec<logs::RunLogs>,
     budget: Duration,
 ) -> io::Result<()> {
-    if workers.is_empty() && logs.is_none() {
+    if workers.is_empty() && logs.is_empty() {
         return Ok(());
     }
     let (tx, rx) = mpsc::channel();
@@ -252,7 +253,7 @@ pub(in crate::assembly) fn shutdown(
         for worker in workers {
             result = result.and(worker.join());
         }
-        if let Some(logs) = logs {
+        for logs in logs {
             result = result.and(logs.cleanup());
         }
         if let Err(mpsc::SendError(Err(error))) = tx.send(result) {
