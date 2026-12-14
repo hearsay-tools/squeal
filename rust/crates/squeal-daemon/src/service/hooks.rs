@@ -64,7 +64,7 @@ pub(super) struct Engine {
     pub handle: Handle,
     started: i64,
     binding: Binding,
-    absent: drive::Absent,
+    absent: super::unbound::Table<Box<drive::Parked>, super::unbound::First>,
 }
 
 /// The session authority is common, but history never has an engine handle.
@@ -102,7 +102,7 @@ impl Engine {
             handle,
             started,
             binding,
-            absent: drive::Absent::default(),
+            absent: Default::default(),
         }
     }
     pub(super) fn stop(&self) {

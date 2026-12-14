@@ -2,7 +2,12 @@
 use super::{Service, temp};
 use crate::socket::{Refusal, Settings};
 use rustix::fs::{Access, access};
-use std::{ffi::OsStr, io, time::Instant};
+use squeal_hooks::{Action, Hook, stop};
+use std::{
+    ffi::OsStr,
+    io,
+    time::{Duration, Instant},
+};
 
 impl Service {
     pub(super) fn validate(&self, s: &Settings) -> Result<(), Refusal> {
@@ -71,5 +76,72 @@ impl crate::hook_presence::Git<'_> {
             Err(e) if e.kind() == io::ErrorKind::TimedOut => Ok(None),
             result => result,
         }
+    }
+}
+
+/// Implement only on trusted, unfinished local state. Count all variable storage
+/// (allocated capacities) besides the machine's asked names, with checked sums.
+/// No receipt, reservation, engine, lease or client-supplied progress.
+pub(super) trait Progress {
+    fn retained(&self) -> Result<Retained<'_>, Refusal>;
+}
+
+pub(super) struct Retained<'a> {
+    pub slow: Option<&'a stop::Slow>,
+    pub other_bytes: usize,
+}
+
+pub(super) struct WaitInputs {
+    settings: Settings,
+    pub original: Hook,
+}
+
+impl WaitInputs {
+    // Bound the retained literal fields together before copying. The native codec
+    // separately bounds escaping, framing and envelope bytes on the actual wire.
+    pub(super) fn new(s: &Settings, hook: &Hook, expiry: Instant) -> Result<Self, Refusal> {
+        if !matches!(hook.action, Action::Prepare(_))
+            || expiry > Instant::now() + Duration::from_secs(3600)
+        {
+            return Err(Refusal::Invalid);
+        }
+        const MAX_INPUT_BYTES: usize = 256 * 1024;
+        s.check_size().map_err(|_| Refusal::TooLarge)?;
+        let payload = hook.encode()?;
+        let paths = [&s.root, &s.home, &s.git, &s.node, &s.bundle];
+        let mut sizes = paths
+            .iter()
+            .map(|p| p.as_os_str().len())
+            .chain(s.env.iter().flat_map(|(k, v)| [k.len(), v.len()]))
+            .chain([squeal_json::to_string(&payload).len()]);
+        sizes
+            .try_fold(MAX_INPUT_BYTES, usize::checked_sub)
+            .ok_or(Refusal::TooLarge)?;
+        Ok(Self {
+            settings: s.clone(),
+            original: hook.clone(),
+        })
+    }
+
+    pub(super) fn matches(&self, settings: &Settings, hook: &Hook) -> bool {
+        self.original.harness == hook.harness
+            && self.original.session == hook.session
+            && self.original.agent == hook.agent
+            && &self.settings == settings
+    }
+}
+
+impl Retained<'_> {
+    pub(super) fn check(self) -> Result<(), Refusal> {
+        let left = stop::MAX_ASKED_BYTES
+            .checked_sub(self.other_bytes)
+            .ok_or(Refusal::TooLarge)?;
+        if self
+            .slow
+            .is_some_and(|slow| !slow.fits(stop::MAX_ASKED_NAMES, left))
+        {
+            return Err(Refusal::TooLarge);
+        }
+        Ok(())
     }
 }

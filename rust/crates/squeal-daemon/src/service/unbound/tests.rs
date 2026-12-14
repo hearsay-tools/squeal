@@ -241,3 +241,29 @@ fn cancellation_can_win_inside_progress_validation() {
     });
     assert!(table.slots.lock().unwrap().is_empty());
 }
+
+#[test]
+fn first_stop_checkout_cannot_repark_over_cancel_or_a_new_epoch() {
+    let table = Table::default();
+    let first = |epoch| First {
+        key: crate::consumers::Key::new("root", "session", "main").unwrap(),
+        harness: Harness::ClaudeCode,
+        epoch,
+    };
+    let park = |epoch| {
+        let slot = table.reserve_first(first(epoch), expiry()).unwrap();
+        let id = slot.next_id().unwrap();
+        slot.publish_first(id.clone(), ()).unwrap();
+        id
+    };
+    let id = park(1);
+    let (old, ()) = table.poll_first(&first(1), &id).unwrap();
+    table.cancel_first(&first(1), &id).unwrap();
+    let next = park(1);
+    let token = old.next_id().unwrap();
+    assert_eq!(old.publish_first(token, ()), Err(Refusal::Conflict));
+    let (old, ()) = table.poll_first(&first(1), &next).unwrap();
+    let final_id = park(2);
+    assert_eq!(old.spend(), Err(Refusal::Conflict));
+    table.cancel_first(&first(2), &final_id).unwrap();
+}

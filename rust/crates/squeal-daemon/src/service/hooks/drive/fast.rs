@@ -1,5 +1,4 @@
 //! Fast Stop and shim settlement. Polls retain policy state, never a lease.
-mod absent;
 mod child;
 mod decide;
 pub(super) mod first;
@@ -7,6 +6,7 @@ pub(in crate::service) mod history;
 mod observe;
 mod output;
 use super::*;
+use crate::service::unbound;
 use crate::{
     consumers::{self, LeaveStamp, Slot},
     context, delivery,
@@ -15,8 +15,7 @@ use crate::{
     settlement::Action as Write,
     stop_facts, stop_text, writer,
 };
-pub(in crate::service::hooks) use absent::Absent;
-pub(super) use absent::control;
+use squeal_hooks::WaitId;
 use squeal_hooks::{Answer, PiRegistration, stop::FastAction};
 use squeal_json::JsString;
 use squeal_store::StoreKind;
@@ -193,7 +192,7 @@ impl<'a> Step<'a> {
 fn drive_step(
     ctx: &mut Live<'_>,
     mut step: Step<'_>,
-    prior: Option<&squeal_hooks::WaitId>,
+    prior: Option<unbound::Checkout<Box<Parked>, unbound::First>>,
     leave: Option<LeaveStamp>,
     #[cfg(test)] probe: Probe,
 ) -> Result<Reply> {
@@ -223,9 +222,26 @@ fn drive_step(
     }
     if ctx.pins.is_none() {
         if let Some(wait) = observe::grace(ctx, &owner, &step, &mut state)? {
-            return absent::park(ctx, step, state, prior, wait.retry_ms);
+            ctx.recheck()?;
+            let slot = match prior {
+                Some(slot) => slot,
+                None => ctx.engine_source()?.absent.reserve_first(
+                    first_key(ctx, step.entry().harness)?,
+                    step.entry().clock.by(state.machine.deadline()),
+                )?,
+            };
+            let id = slot.next_id()?;
+            ctx.recheck()?;
+            slot.publish_first(id.clone(), Box::new(step.park_first(state)))?;
+            return Ok(Reply::Pending {
+                wait: id,
+                retry_ms: wait.retry_ms,
+            });
         }
-        absent::win(ctx, step.entry().harness, prior)?;
+        ctx.recheck()?;
+        if let Some(slot) = prior {
+            slot.spend()?;
+        }
         return first::register(ctx, &owner, step, state);
     }
     let mut driver = Driver::new(step, state, pin(ctx)?.turn());
@@ -249,4 +265,31 @@ fn drive_step(
             Next::Done(reply) => return Ok(reply),
         }
     }
+}
+
+fn first_key(ctx: &Live<'_>, harness: Harness) -> Result<unbound::First> {
+    Ok(unbound::First {
+        key: ctx.key.clone(),
+        harness,
+        epoch: ctx.engine_fence()?.absence_epoch(),
+    })
+}
+
+pub(super) fn control(ctx: &mut Live<'_>, hook: &Hook, id: &WaitId) -> Result<Reply> {
+    let table = &ctx.engine_source()?.absent;
+    let key = first_key(ctx, hook.harness)?;
+    if matches!(hook.action, Action::Cancel(_)) {
+        table.cancel_first(&key, id)?;
+        return Ok(Reply::Cancelled(id.clone()));
+    }
+    let (slot, parked) = table.poll_first(&key, id)?;
+    let step = Step::resume(ctx, *parked)?;
+    drive_step(
+        ctx,
+        step,
+        Some(slot),
+        None,
+        #[cfg(test)]
+        Probe::default(),
+    )
 }

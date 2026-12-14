@@ -12,7 +12,6 @@ use super::{Book, Live, Result, now, refusal};
 use crate::{hook_read, hook_view, receipts, settlement, socket::Refusal};
 pub(in crate::service) use clock::Clock;
 pub(in crate::service) use effects::*;
-pub(super) use fast::Absent;
 pub(in crate::service) use fast::first::recorded::{FirstResume, FirstStep};
 pub(in crate::service) use slow::history::*;
 use squeal_hooks::{Action, Event, Harness, Hook, Prepare, Reply, stop};
