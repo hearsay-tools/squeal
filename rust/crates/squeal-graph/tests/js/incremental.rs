@@ -1,0 +1,162 @@
+use super::*;
+use squeal_graph::js::AffectedPaths;
+
+#[test]
+fn cycles_multiword_reverse_index_and_preload_precedence() {
+    let t = tree(&[
+        ("a.ts", "import './b.ts'"),
+        ("b.ts", "import './a.ts'; import './leaf.ts'"),
+        ("leaf.ts", ""),
+        ("pre.ts", "import './setup.ts'"),
+        ("setup.ts", ""),
+    ]);
+    let names: Vec<_> = (0..135).map(|i| format!("test/{i:03}.ts")).collect();
+    let tests: Vec<_> = names.iter().map(String::as_str).collect();
+    for (i, file) in tests.iter().enumerate() {
+        let source = match i % 3 {
+            0 => "import '../leaf.ts'",
+            1 => "import '../a.ts'",
+            _ => "import '../b.ts'",
+        };
+        write(t.path(), file, source);
+    }
+    let graph = Graph::new(t.path(), ".", &["--import=./pre.ts"], &tests).unwrap();
+    let direct = names.iter().step_by(3).cloned().collect::<Vec<_>>();
+    let transitive = names
+        .iter()
+        .filter(|name| !direct.contains(name))
+        .cloned()
+        .collect();
+    assert_eq!(
+        graph.affected(&["leaf.ts"]),
+        AffectedPaths { direct, transitive }
+    );
+    let all = graph.affected(&["setup.ts", tests[130]]);
+    assert_eq!(all.direct, [tests[130]]);
+    assert_eq!(all.transitive.len(), 134);
+    assert!(!all.transitive.contains(&names[130]));
+    assert_eq!(
+        graph.closure(tests[1]).unwrap().paths,
+        ["a.ts", "b.ts", "leaf.ts", tests[1]]
+    );
+}
+
+#[test]
+fn structural_and_content_edits_match_cold_builds() {
+    let t = tree(&[
+        ("package.json", r#"{"name":"lib","exports":"./one.ts"}"#),
+        ("tsconfig.json", r#"{"extends":"./settings"}"#),
+        (
+            "settings.json",
+            r#"{"compilerOptions":{"paths":{"alias":["./foo"]}}}"#,
+        ),
+        ("test.ts", "import 'alias';import 'lib';import './x.js'"),
+        ("x.ts", "import './old.ts'"),
+        ("old.ts", ""),
+        ("foo.ts", ""),
+        ("one.ts", ""),
+        ("two.ts", ""),
+        ("new.ts", ""),
+    ]);
+    let root = t.path();
+    let open = || Graph::new(root, ".", TSX, &["test.ts"]).unwrap();
+    let mut graph = open();
+    let mut previous = graph.closure("test.ts").unwrap();
+    let mut refresh = |graph: &mut Graph, changes: &[InvalidatedPath]| {
+        graph.invalidate(changes);
+        let current = graph.closure("test.ts").unwrap();
+        assert_ne!(current, previous);
+        let cold = open();
+        assert_eq!(current, cold.closure("test.ts").unwrap());
+        assert_eq!(graph.imports_of("test.ts"), cold.imports_of("test.ts"));
+        previous = current;
+    };
+    fs::remove_file(root.join("x.ts")).unwrap();
+    refresh(&mut graph, &[changed("x.ts", Change::Delete)]);
+    assert_eq!(graph.affected(&["x.ts"]).direct, ["test.ts"]);
+    write(root, "x.ts", "import './old.ts'");
+    refresh(&mut graph, &[changed("x.ts", Change::Add)]);
+    fs::remove_file(root.join("foo.ts")).unwrap();
+    write(root, "foo/index.ts", "");
+    refresh(
+        &mut graph,
+        &[
+            changed("foo.ts", Change::Delete),
+            changed("foo/index.ts", Change::Add),
+        ],
+    );
+    write(
+        root,
+        "package.json",
+        r#"{"name":"lib","exports":"./two.ts"}"#,
+    );
+    refresh(&mut graph, &[changed("package.json", Change::Change)]);
+    assert_eq!(graph.affected(&["two.ts"]).direct, ["test.ts"]);
+    write(
+        root,
+        "settings.json",
+        r#"{"compilerOptions":{"paths":{"alias":["./new.ts"]}}}"#,
+    );
+    refresh(&mut graph, &[changed("settings.json", Change::Change)]);
+    assert_eq!(graph.affected(&["settings.json"]).direct, ["test.ts"]);
+    write(root, "x.ts", "import './one.ts'");
+    refresh(&mut graph, &[changed("x.ts", Change::Change)]);
+    assert!(graph.affected(&["old.ts"]).transitive.is_empty());
+    assert_eq!(graph.affected(&["one.ts"]).transitive, ["test.ts"]);
+    write(
+        root,
+        "tsconfig.json",
+        r#"{"compilerOptions":{"baseUrl":"."}}"#,
+    );
+    write(root, "alias.ts", "");
+    refresh(
+        &mut graph,
+        &[
+            changed("tsconfig.json", Change::Change),
+            changed("alias.ts", Change::Add),
+        ],
+    );
+}
+
+#[test]
+fn cached_parses_survive_nonmatching_add_and_listing_change() {
+    let t = tree(&[
+        ("a.mjs", "import './b.mjs'"),
+        ("b.mjs", "import './old.mjs'"),
+        ("old.mjs", ""),
+        ("new.mjs", ""),
+    ]);
+    let mut graph = Graph::new(t.path(), ".", &[], &["a.mjs"]).unwrap();
+    let before = graph.imports_of("a.mjs");
+    // As in the cost test, structural changes re-resolve from cached parses.
+    // Unannounced bytes distinguish a reparse from a re-resolution.
+    write(t.path(), "b.mjs", "import './new.mjs'");
+    write(t.path(), "other.mjs", "import './b.mjs'");
+    graph.invalidate(&[changed("other.mjs", Change::Add)]);
+    assert_eq!(graph.imports_of("a.mjs"), before);
+    graph.invalidate(&[changed("b.mjs", Change::Change)]);
+    graph.set_test_files(&["other.mjs"]);
+    assert_eq!(
+        graph.closure("other.mjs").unwrap().paths,
+        ["b.mjs", "new.mjs", "other.mjs"]
+    );
+    assert!(graph.imports_of("a.mjs").is_empty());
+    assert_eq!(
+        graph.closure("a.mjs").unwrap_err(),
+        "node-test graph: a.mjs is not a test file of this project"
+    );
+    assert!(graph.packages("a.mjs").is_err());
+    assert_eq!(graph.affected(&["new.mjs"]).transitive, ["other.mjs"]);
+}
+
+#[test]
+fn same_edges_still_update_dynamic_walk_and_diagnostics() {
+    let t = tree(&[("a.js", "import './b.js'"), ("b.js", "")]);
+    let mut graph = Graph::new(t.path(), ".", &[], &["a.js"]).unwrap();
+    assert!(graph.closure("a.js").unwrap().complete);
+    write(t.path(), "a.js", "import('./b.js');require(name)");
+    graph.invalidate(&[changed("a.js", Change::Change)]);
+    assert_eq!(graph.imports_of("a.js")[0].dynamic, ["b.js"]);
+    assert!(!graph.closure("a.js").unwrap().complete);
+    assert_eq!(graph.packages("a.js").unwrap().builtins, ["module"]);
+}

@@ -30,4 +30,14 @@ fn tree(files: &[(&str, &str)]) -> TempDir {
 }
 
 const TSX: &[&str] = &["--import", "tsx"];
+mod incremental;
+mod packages;
 mod preloads;
+mod walk;
+use squeal_graph::js::{Change, InvalidatedPath};
+fn changed(path: &str, kind: Change) -> InvalidatedPath {
+    InvalidatedPath {
+        path: path.into(),
+        kind,
+    }
+}
