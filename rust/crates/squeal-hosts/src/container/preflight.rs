@@ -102,7 +102,7 @@ impl Session<'_, '_> {
         )
     }
 
-    fn verify(&self, id: &str, command: &str) -> Result<(), Refusal> {
+    pub fn verify(&self, id: &str, command: &str) -> Result<(), Refusal> {
         let seen = self.inside(id, &["stat", "-Lc", "%d:%i", "."])?;
         let root = self.host.env.root();
         let own = root
@@ -127,28 +127,10 @@ impl Session<'_, '_> {
         Ok(())
     }
 
-    pub fn start(&self, command: &str) -> Result<Ready, Refusal> {
+    pub fn start(&self) -> Result<(ImageInfo, String, String), Refusal> {
         self.probe("version", &["--format={{.Server.Version}}"], &[])?;
         let image = self.inspect(&self.target.image)?;
-        let (id, launch_stamp) = self.ensure(&image.id)?;
-        let key = match self
-            .verify(&id, command)
-            .and_then(|_| self.key(&id, &image))
-        {
-            Ok(key) => key,
-            Err(mut e) => {
-                if let Err(cleanup) = self.remove(&id) {
-                    e.append_cleanup(cleanup)
-                }
-                return Err(e);
-            }
-        };
-        Ok(Ready {
-            key,
-            id,
-            image,
-            workdir: self.target.workdir.clone(),
-            launch_stamp,
-        })
+        let (id, stamp) = self.ensure(&image.id)?;
+        Ok((image, id, stamp))
     }
 }

@@ -143,7 +143,28 @@ fn cleanup_failure_is_reported_and_close_can_retry() {
     let mut r = f.runner();
     let report = r.run_batch(&b, None).unwrap();
     assert!(report.expired && report.cleanup_error.unwrap().note.contains("busy"));
+    assert!(
+        r.preflight("tool").is_err(),
+        "must not reuse a container whose exec might still be running"
+    );
     std::fs::remove_file(f.root().join("refuse-rm")).unwrap();
     r.close().unwrap();
     assert!(!f.root().join("live").exists());
+}
+
+#[test]
+fn a_refusal_cannot_erase_the_last_selected_environment() {
+    let f = Fixture::new();
+    f.allow(true);
+    let mut r = f.runner();
+    let b = batch(&f);
+    r.preflight("tool").unwrap();
+    f.allow(false);
+    assert_eq!(r.run_batch(&b, None).unwrap_err().state, State::Unconsented);
+    f.policy("demo", "other");
+    f.allow(true);
+    assert_eq!(r.run_batch(&b, None).unwrap_err().state, State::Rekey);
+    assert!(!f.root().join("logs/out").exists());
+    r.preflight("tool").unwrap();
+    assert_eq!(r.run_batch(&b, None).unwrap().outcome, HostOutcome::Pass);
 }

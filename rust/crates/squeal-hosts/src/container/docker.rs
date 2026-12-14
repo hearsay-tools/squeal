@@ -29,7 +29,7 @@ pub struct DockerCall<'a> {
     pub nice: u8,
 }
 
-pub trait DockerCli {
+pub trait DockerCli: Sync {
     fn invoke(&self, call: DockerCall<'_>) -> CommandReport;
 }
 

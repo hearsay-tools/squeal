@@ -23,8 +23,10 @@ pub struct ContainerRunner<'a> {
     pub(super) env: &'a WorktreeEnv,
     pub(super) opts: ContainerOptions,
     pub(super) cli: &'a dyn DockerCli,
-    live: Option<(Target, Ready)>,
-    rekey: bool,
+    live: Option<(Target, String)>,
+    retiring: bool,
+    // Selection outlives a refused start or a container torn down after a timeout.
+    selected: Option<(Target, Ready)>,
     pub probe_timeout_ms: u64,
     pub nice: u8,
 }
@@ -36,7 +38,8 @@ impl<'a> ContainerRunner<'a> {
             opts,
             cli: &RealDocker,
             live: None,
-            rekey: false,
+            retiring: false,
+            selected: None,
             probe_timeout_ms: 15_000,
             nice: 10,
         }
@@ -47,40 +50,64 @@ impl<'a> ContainerRunner<'a> {
     }
 
     pub fn preflight(&mut self, command: &str) -> Result<Ready, Refusal> {
-        let ready = self.prepare(command, None)?;
-        self.rekey = false;
+        let (target, ready) = self.prepare(command, None)?;
+        self.selected = Some((target, ready.clone()));
         Ok(ready)
     }
 
-    fn prepare(&mut self, command: &str, cancel: Option<&AtomicBool>) -> Result<Ready, Refusal> {
-        let target = match admit(self.env, &self.opts) {
-            Ok(t) => t,
-            Err(mut e) => {
-                if let Err(cleanup) = self.close() {
-                    e.append_cleanup(cleanup)
-                }
-                return Err(e);
+    fn prepare(
+        &mut self,
+        command: &str,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<(Target, Ready), Refusal> {
+        if self.retiring {
+            self.close()?;
+        }
+        let result = self.open(command, cancel);
+        if let Err(mut e) = result {
+            if let Err(cleanup) = self.close() {
+                e.append_cleanup(cleanup)
             }
-        };
+            return Err(e);
+        }
+        result
+    }
+
+    fn open(
+        &mut self,
+        command: &str,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<(Target, Ready), Refusal> {
+        let target = admit(self.env, &self.opts)?;
         if self.live.as_ref().is_some_and(|(t, _)| t != &target) {
             self.close()?;
         }
+        let (image, id, launch_stamp) = Session {
+            host: self,
+            target: &target,
+            cancel,
+        }
+        .start()?;
+        // Own cleanup even if the mount or key probes fail.
+        self.live = Some((target.clone(), id.clone()));
         let session = Session {
             host: self,
             target: &target,
             cancel,
         };
-        let ready = match session.start(command) {
-            Ok(r) => r,
-            Err(mut e) => {
-                if let Err(cleanup) = self.close() {
-                    e.append_cleanup(cleanup)
-                }
-                return Err(e);
-            }
-        };
-        self.live = Some((target, ready.clone()));
-        Ok(ready)
+        session.verify(&id, command)?;
+        let key = session.key(&id, &image)?;
+        let workdir = target.workdir.clone();
+        Ok((
+            target,
+            Ready {
+                id,
+                image,
+                key,
+                workdir,
+                launch_stamp,
+            },
+        ))
     }
 
     /// A refusal is not a failed test. On `Rekey`, preflight again and select
@@ -90,18 +117,17 @@ impl<'a> ContainerRunner<'a> {
         batch: &Batch,
         cancel: Option<&AtomicBool>,
     ) -> Result<ContainerReport, Refusal> {
-        let previous = self.live.clone();
-        let ready = self.prepare(&batch.command, cancel)?;
-        let (target, _) = self.live.as_ref().unwrap();
-        if let Some((old, before)) = previous {
-            self.rekey |= old != *target
-                || before.launch_stamp != ready.launch_stamp
-                || before.image.id != ready.image.id
-                || before.key.descriptor != ready.key.descriptor
-                || before.key.core.arch != ready.key.core.arch
-                || before.key.core.platform != ready.key.core.platform;
-        }
-        if self.rekey {
+        let (target, ready) = self.prepare(&batch.command, cancel)?;
+        let (old, before) = self
+            .selected
+            .get_or_insert_with(|| (target.clone(), ready.clone()));
+        if *old != target
+            || before.launch_stamp != ready.launch_stamp
+            || before.image.id != ready.image.id
+            || before.key.descriptor != ready.key.descriptor
+            || before.key.core.arch != ready.key.core.arch
+            || before.key.core.platform != ready.key.core.platform
+        {
             return Err(Refusal::new(
                 State::Rekey,
                 &self.opts.target,
@@ -110,7 +136,7 @@ impl<'a> ContainerRunner<'a> {
         }
         let session = Session {
             host: self,
-            target,
+            target: &target,
             cancel,
         };
         let report = match session.execute(&ready.id, batch) {
@@ -133,13 +159,15 @@ impl<'a> ContainerRunner<'a> {
 
     /// Request explicit shutdown to observe Docker errors; Drop is a bounded fallback.
     pub fn close(&mut self) -> Result<(), Refusal> {
-        if let Some((target, ready)) = &self.live {
+        if let Some((target, id)) = &self.live {
+            self.retiring = true;
             Session {
                 host: self,
                 target,
                 cancel: None,
             }
-            .remove(&ready.id)?;
+            .remove(id)?;
+            self.retiring = false;
             self.live = None;
         }
         Ok(())
