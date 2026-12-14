@@ -195,14 +195,11 @@ engine service binding. Without the flag, the Rust caller still tests rotation.
 
 Only after proven absence, acquire `let mut guard = ServerGuard::acquire(&scratch)?;`
 from `launch`. Busy lifetime, invalid layout or uncertain probe: no takeover.
-Call `socket::lifecycle_once(&scratch, &mut guard, &root, hook, end, handle)`.
-`hook` is an owned `Hook<Lifecycle>` from `squeal_hooks`. `handle` is
-`FnOnce(PathBuf, Hook<Lifecycle>, Instant) -> Result<LifecycleReply, Refusal>`.
-The outer result is `io::Result<Result<LifecycleReply, Refusal>>`.
-The guard pins the scratch lifetime and supplies a private incarnation.
-One scoped Unix socketpair uses the same framed request and reply without
-an advertised endpoint, greeting, Ready state or generic handler. Recheck
-absence and root before the callback. Do not remove stale sockets here.
+`lifecycle::client` calls `socket::local_lifecycle` with the guard and an
+open or lifecycle request. The guard pins the scratch lifetime and supplies
+a private incarnation. Validate request size and shape, recheck absence
+and root before the callback and validate its reply against `Expected`.
+No socketpair, advertised endpoint or greeting. Do not remove stale sockets here.
 
 The callback runs on the caller's thread. It must honor the deadline and
 perform only the lifecycle operation. Check prior store usability before

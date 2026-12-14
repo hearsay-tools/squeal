@@ -30,9 +30,8 @@ root persistence, SQL or endpoint discovery. Requires 032-96's rotating
    `Location`s for this harness. The gate sees original bytes before parsing
    or routing. Keep its explicit installation and cwd inputs separate from
    the mutable roots object. Neither gate nor provider should log inputs.
-2. Implement `invocation::Provider`. By default `connect(&mut self, call: &shell::Call,
-   entry: &Entry, by: Instant) -> Result<Option<Binding>, shell::Fault>` runs
-   once on a routed event. Revalidate `call.at` against the authorized clone.
+2. Implement `invocation::Provider`. `prepare` runs once on a routed event.
+   Revalidate `call.at` against the authorized clone.
    Use `call.event`, `call.harness`, `call.input.session`, agent (absent =
    `main`), `entry.process` and the original clocks. Only the normalized
    request goes over the socket. The provider owns event-specific lifecycle
@@ -42,9 +41,7 @@ root persistence, SQL or endpoint discovery. Requires 032-96's rotating
    prepare. `Ok(None)` means deliberate silence (e.g. ensure only, no prior
    store). Use `Err(Fault("..."))` with fixed, non-secret text on a miss.
    No retries of uncertain mutations. Respect `by` and cancellation throughout.
-3. `Ok(Some(Binding { scratch, owner, registration, generation, kept }))` supplies
-   an owned `Scratch`, ready `socket::Pong`, exact engine registration
-   `String` and `Option<squeal_hooks::Generation>` (None resolves at prepare).
+3. Return the admitted `Prepared` as described below.
    Set `kept` only from `LifecycleReply::Kept(g)` for the paired main
    compact/reload with that exact generation. It is not a delivery vote.
    No client rebind. A new connection for every prepare/poll/cancel/verdict,
@@ -56,20 +53,20 @@ root persistence, SQL or endpoint discovery. Requires 032-96's rotating
    The service must pin the live generation, turn and exact effects to tokens
    and recheck through settlement. An answer is not proof of freshness.
 4. `end_session(&mut self, input: &shell::Input, locations: &[shell::Location],
-   entry: &Entry) -> Result<(), shell::Fault>` is **instead of** prepare or connect.
+   entry: &Entry) -> Result<(), shell::Fault>` is **instead of** prepare.
    End across the ordered distinct clones, under the one entry deadline.
    Lifecycle only, no ensure, launch or engine unregister.
 
 ## Native provider join (032-178)
 
-Override `Provider::prepare(&mut self, request: Admission<'_>) ->
-Result<Option<Prepared>, shell::Fault>` **instead of** `connect`. `call()`
+Implement `Provider::prepare(&mut self, request: Admission<'_>) ->
+Result<Option<Prepared>, shell::Fault>`. `call()`
 supplies the original shell `Call` and retained `at`. `entry()` and `by()`
 supply the original clocks, cancellation and decision bound. `hook()` is the
 validated unpinned Prepare after Before normalization. For each distinct
 prelude use a clone of that hook with the same settings, identity, deadline
 and cancellation. No admission after an uncertain prelude. Do not send a
-separate Prepare, call connect again, or substitute a new client after loss.
+separate Prepare or substitute a new client after loss.
 
 Return `Ok(None)` for explicit silence or, as the **last** provider step:
 

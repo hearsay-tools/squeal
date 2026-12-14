@@ -91,19 +91,6 @@ fn render_error(error: header::RenderError) -> Error {
 }
 
 impl context::Registration {
-    /// Both owed presentation and a debtless first Stop use the original
-    /// visible lines. Only confirmation of this seed can promote its scope.
-    pub(crate) fn render_visible_complete(
-        &self,
-        display: &Display<'_>,
-        sides: &lifecycle::Lines,
-        confirmed: Option<context::Confirmed<'_>>,
-        max: usize,
-    ) -> Result<J> {
-        let (code, lint) = visible(sides);
-        self.render_seed(display, code.as_ref(), lint.as_ref(), confirmed, max, false)
-    }
-
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn render_first_stop(
         &self,
@@ -112,30 +99,19 @@ impl context::Registration {
         confirmed: Option<context::Confirmed<'_>>,
         room: usize,
     ) -> Result<J> {
-        let (code, lint) = visible(sides);
-        self.render_seed(display, code.as_ref(), lint.as_ref(), confirmed, room, true)
-    }
-
-    /// Pure rendering for an original registration. Supply only visible, same-seed lines.
-    pub fn render_recorded_complete(
-        &self,
-        display: &Display<'_>,
-        code: Option<&J>,
-        lint: Option<&J>,
-        max: usize,
-    ) -> Result<J> {
-        self.render_seed(display, code, lint, None, max, false)
+        self.render_seed(display, sides, confirmed, room, true)
     }
 
     fn render_seed(
         &self,
         display: &Display<'_>,
-        code: Option<&J>,
-        lint: Option<&J>,
+        sides: &lifecycle::Lines,
         confirmed: Option<context::Confirmed<'_>>,
         room: usize,
         first_stop: bool,
     ) -> Result<J> {
+        let (code, lint) = visible(sides);
+        let (code, lint) = (code.as_ref(), lint.as_ref());
         // An unlisted startup without results or tiers makes no match claim.
         // Preserve the original startup advice and its exact cap budget.
         let empty = !self.header.listed
@@ -209,10 +185,7 @@ impl context::Owed {
         confirmed: Option<context::Confirmed<'_>>,
         budget: Budget<'_>,
     ) -> Result<Prepared> {
-        let render = |max| {
-            self.seed
-                .render_visible_complete(display, sides, confirmed, max)
-        };
+        let render = |max| self.seed.render_seed(display, sides, confirmed, max, false);
         let text = match budget {
             Budget::Shell(p) => {
                 if &p.command != display.command {
@@ -244,28 +217,6 @@ impl context::Owed {
     }
 }
 
-/// Missing main registered at Stop, from the *original* Open::AtStop seed.
-/// No durable registration debt exists on this path.
-pub fn at_stop(
-    tx: &Transaction<'_>,
-    pin: &Pin,
-    seed: &context::Registration,
-    display: &Display<'_>,
-) -> Result<Option<J>> {
-    if pin.key().identity().agent_id != "main"
-        || pin.read(tx, Slot::RegistrationOwed)?.stored().is_some()
-    {
-        return Err(Error::InvalidQuery);
-    }
-    let (code, lint) = visible(&lines(tx, pin, display)?);
-    if seed.known.is_empty() {
-        return Ok(None);
-    }
-    seed.render_complete(display, code.as_ref(), lint.as_ref(), header::MESSAGE_CAP)
-        .map_err(invalid)
-        .map(Some)
-}
-
 pub(super) fn suppressed(tx: &Transaction<'_>, pin: &Pin, display: &Display<'_>) -> Result<Bundle> {
     let owed = context::owed(tx, pin)?.ok_or(Error::QueryReturnedNoRows)?;
     lines(tx, pin, display)?;
@@ -295,11 +246,7 @@ impl Prepared {
         budget: Budget<'_>,
     ) -> Result<(Self, Admission)> {
         let owed = context::owed(tx, pin)?.ok_or(Error::QueryReturnedNoRows)?;
-        let sides = lifecycle::lines(
-            tx,
-            pin,
-            display.command.as_str().ok_or(Error::InvalidQuery)?,
-        )?;
+        let sides = lines(tx, pin, display)?;
         let confirmed = match inputs {
             Some(i) => owed.seed.confirm(tx, pin, i)?,
             None => None,
@@ -325,11 +272,21 @@ impl Admission {
         {
             return Ok(false);
         }
-        let sides = lifecycle::lines(
-            tx,
-            pin,
-            display.command.as_str().ok_or(Error::InvalidQuery)?,
-        )?;
+        let sides = lines(tx, pin, display)?;
         Ok(sides == self.sides)
     }
+}
+
+#[test]
+fn visibility_depends_on_progress_not_wording() {
+    let lines = lifecycle::Lines {
+        code: Some("Complexity: counting done".into()),
+        lint: Some("Working".into()),
+        code_in_progress: false,
+        lint_in_progress: true,
+    };
+    assert_eq!(
+        visible(&lines),
+        (Some("Complexity: counting done".into()), None)
+    );
 }

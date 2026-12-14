@@ -41,8 +41,8 @@ transaction or registry lock over a wait, engine call or side read.
   registration. A live driver alone does not confirm the seed. Validate
   the recorded view before attempting to pack it: a later observation can
   itself return `Incomplete`, never permission for a preview. Do not infer
-  marks or provenance from clipped text. No primer, debt or vote. The
-  standalone `delivery::at_stop` and owed paths remain strict.
+  marks or provenance from clipped text. No primer, debt or vote. Owed
+  registration remains strict.
 
 ## Delta
 

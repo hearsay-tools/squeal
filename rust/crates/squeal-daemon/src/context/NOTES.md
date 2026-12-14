@@ -158,11 +158,9 @@ fails and the owed registration retains its original facts.
   failures and group actions with an explicit recorded scope. A legacy or
   unwitnessed seed keeps the conservative form. Empty unlisted startup
   without failures or tiers retains its advice and budget. Public
-  `delivery::registration` is recorded-only. The pure first Stop seam is
-  `Registration::render_recorded_complete(&display, code, lint, max)` with
-  visible `Option<&JsString>` lines and the remaining UTF-16 room. It
-  neither opens a store nor validates admission. Fast and `delivery::at_stop`
-  have not switched. Preflight before committing a debtless registration.
+  `delivery::registration` is recorded-only. First Stop calls
+  `seed.render_first_stop(&display, lines, confirmed, room)` with the
+  remaining UTF-16 room. Preflight before committing a debtless registration.
 - `Cut::project` rechecks after rendering. In one final Main snapshot require
   its durable guard and `Admission::revalidate` (turn stamp, debt value,
   bounded seed digest and both retained lines, including hidden progress).

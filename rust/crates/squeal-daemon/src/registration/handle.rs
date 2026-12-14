@@ -1,7 +1,10 @@
+mod observation;
+
 use super::*;
+pub(super) use observation::Counters;
+pub use observation::Observation;
 use projection::Projected;
-use squeal_engine::assembly::{Control, Status};
-use squeal_scheduler::Ask;
+use squeal_engine::assembly::Status;
 use squeal_store::repos::TestFileRef;
 use std::{
     path::Path,
@@ -10,60 +13,6 @@ use std::{
         mpsc::{self, Receiver, SyncSender, TrySendError},
     },
 };
-
-/// Last observed control data. Readiness is not a verdict or a freshness claim.
-#[derive(Clone, Copy, Debug)]
-pub struct Observation {
-    pub at_ms: u64,
-    pub revision: i64,
-    pub ready: bool,
-    pub quiet: bool,
-    pub running: bool,
-    pub executing: bool,
-    pub pending: bool,
-    pub conflict: bool,
-    pub hold_until: Option<u64>,
-    pub files: usize,
-    pub hosts: usize,
-    pub events: u64,
-    pub problem: bool,
-    pub last_loss: bool,
-    pub idle_due: bool,
-    pub unsatisfiable: Option<Ask>,
-    pub notifications: u64,
-    /// Last committed (transition id, revision), under this handle's incarnation only.
-    pub latest: Option<(i64, i64)>,
-}
-#[derive(Default)]
-pub(super) struct Counters {
-    pub unsatisfiable: Option<Ask>,
-    pub notifications: u64,
-    pub latest: Option<(i64, i64)>,
-}
-impl Counters {
-    pub fn observe(&self, c: Control<'_>, at_ms: u64) -> Observation {
-        Observation {
-            at_ms,
-            revision: c.revision,
-            ready: c.ready,
-            quiet: c.quiet,
-            running: c.running,
-            executing: c.executing,
-            pending: c.pending,
-            conflict: c.conflict,
-            hold_until: c.hold_until,
-            files: c.files,
-            hosts: c.hosts,
-            events: c.events,
-            problem: c.problem.is_some(),
-            last_loss: c.last_loss.is_some(),
-            idle_due: c.idle_due,
-            unsatisfiable: self.unsatisfiable,
-            notifications: self.notifications,
-            latest: self.latest,
-        }
-    }
-}
 
 #[derive(Debug)]
 pub struct Snapshot<T = Status> {
