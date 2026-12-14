@@ -4,17 +4,18 @@ use surfaces::{Alongside, Boundary, Code, Lint, Read, Target};
 
 pub(super) fn loaders(
     req: &Request<'_>,
-    fresh: Option<&Fresh<'_>>,
+    fresh: Option<&Evidence>,
+    walks: Option<&[Option<Vec<J>>]>,
 ) -> Result<Option<HashMap<String, usize>>> {
-    let Some(fresh) = fresh.filter(|f| {
-        f.refined && req.sides.code.is_some() && !matches!(req.event, Event::Peek | Event::Idle)
+    let Some((fresh, walks)) = fresh.zip(walks).filter(|(f, _)| {
+        !f.refining && req.sides.code.is_some() && !matches!(req.event, Event::Peek | Event::Idle)
     }) else {
         return Ok(None);
     };
     let mut counts = HashMap::new();
     let mut budget = 8usize << 20;
-    for f in fresh.files {
-        let Some(paths) = f.key.and(f.closure) else {
+    for (file, walk) in fresh.files.iter().zip(walks) {
+        let Some(paths) = file.verified_key().and(walk.as_deref()) else {
             return Ok(None);
         };
         let mut seen = HashSet::new();

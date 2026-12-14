@@ -15,7 +15,7 @@ use squeal_json::JsString;
 use squeal_store::repos::TestFileRef;
 use std::collections::{HashMap, HashSet};
 
-pub use proof::{CheckProof, FileProof, Proof, RunProof};
+use crate::registration::evidence::Evidence;
 
 /// Classification against the recorded inventory only. Never a live validity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +81,7 @@ impl Guard {
 
 /// `None` reads history only. `Some` must be the complete, reconciled,
 /// nonquiet projection for this pin. Discard a failed read, never plan a prefix.
-pub fn read(tx: &Transaction<'_>, pin: &Pin, at: i64, proof: Option<Proof<'_>>) -> Result<Read> {
+pub fn read(tx: &Transaction<'_>, pin: &Pin, at: i64, proof: Option<&Evidence>) -> Result<Read> {
     let mut budget = Budget::default();
     let wt = &pin.key().identity().worktree_id;
     let (prior, mark, revision) = rows::prior(tx, pin, &mut budget)?;

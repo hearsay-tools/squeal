@@ -235,8 +235,8 @@ No new D15 exception or change to D14's replacement-patch limitation.
 
 ### Acquiring during a flight (032-136)
 
-For `hook_read`'s `Mode::Fresh` use `owner.fresh(self.end)?` in place of
-`owner.refresh(self.end)?`. Same `io::Result<Cut<'_>>`, original deadline.
+For `hook_read`'s `Mode::Fresh` use `owner.fresh(self.end)?` with the original
+deadline. Only a live owner can create a `Cut<'_>`.
 Keep Pending on inspection. The owner chooses at dispatch, never from a
 prior inspection. Without a flight it still requests full reconciliation.
 With a flight it uses the 125 confirmation path after the normal step and

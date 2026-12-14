@@ -2,7 +2,7 @@
 //! No launch, continuation, delivery or fallback to another owner here.
 use super::{Call, Result, now, refusal, unavailable};
 use crate::{
-    consumers, context, hook_registration, hook_view,
+    consumers, context, hook_read, hook_registration,
     socket::{
         Refusal,
         native::{Operation, Reply},
@@ -137,7 +137,7 @@ impl Call<'_> {
     ) -> Result<Option<squeal_hooks::stop::Slow>> {
         let policy = self.stop_policy(ext)?;
         let machine = policy.begin_slow(harness, started, turn);
-        hook_view::check_policy(self.env.root(), ext.policy()).map_err(unavailable)?;
+        hook_read::check_policy(self.env.root(), ext.policy()).map_err(unavailable)?;
         machine.map_err(|_| Refusal::Failed)
     }
 

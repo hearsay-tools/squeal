@@ -111,7 +111,7 @@ impl FirstResume {
             .map_err(unavailable)?
             .ok_or(Refusal::Conflict)
         })?;
-        hook_view::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
+        hook_read::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
         ctx.recheck()?;
         Ok(self.machine.grace(self.clock.now(), pending, held))
     }

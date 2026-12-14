@@ -192,7 +192,14 @@ fn paid_edits_warn_each_time_but_read_only_registration_and_recovery_do_not() {
         )
         .unwrap();
         writer::snapshot(&f.scratch, StoreKind::Main, |tx| {
-            let (warning, patch) = ext.warning(tx, &pin, None, None, &"squeal".into(), showing)?;
+            let (warning, patch) = ext.warning(
+                tx,
+                &pin,
+                &ext.status(tx, &pin, None)?,
+                None,
+                &"squeal".into(),
+                showing,
+            )?;
             assert!(patch.is_none());
             Ok(warning.line.map(|line| line.to_string_lossy().into_owned()))
         })

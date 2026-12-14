@@ -1,8 +1,8 @@
 use super::*;
 use crate::{
     context,
+    hook_read::Owner,
     hook_read::{Mode, News, Plan, Request},
-    hook_view::Owner,
 };
 
 // A slow silence is not a transition acknowledgement. Observe and accept the

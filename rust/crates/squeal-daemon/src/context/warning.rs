@@ -1,7 +1,6 @@
 use super::*;
 use crate::{consumers::Change, scratch::Scratch, writer::snapshot};
-use squeal_presence::DaemonView;
-use squeal_text::daemon::Daemon;
+use squeal_text::daemon;
 use std::{io, path::Path, time::Instant};
 
 #[derive(PartialEq)]
@@ -56,24 +55,12 @@ impl External {
         &self,
         tx: &Transaction<'_>,
         pin: &Pin,
-        fresh: Option<&Fresh<'_>>,
-        existing: Option<&Existing>,
+        status: &Status,
+        edit: Option<(&Existing, &[Option<Vec<J>>])>,
         command: &J,
         showing: bool,
     ) -> Result<(header::Warning, Option<Patch>)> {
-        let status = self.status(tx, pin, fresh)?;
-        let unavailable = self
-            .live
-            .edit_down
-            .as_ref()
-            .map(|d| {
-                let json = DaemonView::Down(d.clone()).to_json();
-                match Daemon::decode(&json, "edit").map_err(invalid)? {
-                    Daemon::Down(d) => Ok(d),
-                    _ => Err(Error::InvalidQuery),
-                }
-            })
-            .transpose()?;
+        let unavailable = self.live.edit_down.as_ref().map(down).transpose()?;
         let mut told: Vec<J> = slot(tx, pin, Slot::Uncovered)?
             .as_array()
             .into_iter()
@@ -83,23 +70,23 @@ impl External {
         let prior = told.len();
         let mut paths = &[][..];
         let mut closures = Vec::new();
-        if let (None, Some(f), Some(e)) = (&unavailable, fresh, existing)
+        if let (None, Some((e, paths_by_file))) = (&unavailable, edit)
             && status.header.listed
             && !status.header.pending
-            && f.refined
             && self.live.scanned
         {
-            if &e.pin != pin
+            if paths_by_file.len() != status.keys.len()
+                || &e.pin != pin
                 || e.revision != status.revision
                 || paths::changed(tx, pin)? != e.changed
             {
                 return Err(Error::InvalidQuery);
             }
             paths = &e.paths;
-            for file in f.files {
+            for (file, closure) in status.keys.iter().zip(paths_by_file) {
                 // Every listed file covers itself. A missing key is not a trusted closure.
-                closures.push(file.key.and(file.closure));
-                told.push(J::from(&file.file.path));
+                closures.push(file.key.as_ref().and(closure.as_deref()));
+                told.push(J::from(&file.test_file.path));
             }
         }
         let coverage = header::Coverage {
@@ -130,4 +117,44 @@ impl External {
         };
         Ok((warning, patch))
     }
+}
+
+// The paid edit can observe a different down daemon from the header.
+fn down(d: &squeal_presence::Down) -> Result<daemon::Down> {
+    let mut runs = Vec::new();
+    for r in d.died.iter().flatten() {
+        let test_files = r
+            .test_files
+            .as_array()
+            .ok_or(Error::InvalidQuery)?
+            .iter()
+            .map(|v| squeal_text::views::TestFileRef::decode(v, "edit").map_err(invalid))
+            .collect::<Result<_>>()?;
+        runs.push(daemon::InFlightRun {
+            id: r.id.as_str().into(),
+            revision: r.revision as f64,
+            test_files,
+        });
+    }
+    Ok(daemon::Down {
+        since: d.since.map(|n| n as f64),
+        stopping: d.stopping.as_ref().map(|s| daemon::Stopping {
+            from: s.from.clone(),
+            since: s.since,
+            to: s.to.as_ref().map(|(to, _)| to.clone()),
+            overdue: s.overdue,
+        }),
+        starting_since: d.starting.map(|s| s.since),
+        start_mark: d.starting.map(|s| match s.mark {
+            squeal_presence::StartMark::Start => daemon::StartMark::Start,
+            squeal_presence::StartMark::Spawn => daemon::StartMark::Spawn,
+        }),
+        start_slow: d.start_slow,
+        start_stopped: d.start_stopped,
+        resting: false,
+        stopped: d.stopped,
+        until_start: d.stopped && d.until_start,
+        died: d.died.as_ref().map(|_| daemon::Death { runs }),
+        heartbeat_late: d.heartbeat_late,
+    })
 }

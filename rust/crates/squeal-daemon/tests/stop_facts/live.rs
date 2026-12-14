@@ -1,11 +1,11 @@
 use super::*;
-use daemon::{context, registration::evidence::Evidence};
+use daemon::registration::evidence::Evidence;
 use engine_fixture::{Repo, end, settings, single_slot, wait};
 use squeal_hooks::header::Rest;
 use squeal_presence::DaemonView;
-use squeal_states::model::{CheckId, Kind, Outcome, TestFileRef};
+use squeal_states::model::TestFileRef;
 
-// One real, settled file. Row 111 supplies this pair of proofs to assembly.
+// One real, settled file. Row 111 supplies the shared evidence to assembly.
 fn project<'a>(
     tx: &Transaction<'_>,
     pin: &Pin,
@@ -13,94 +13,9 @@ fn project<'a>(
     policy: &'a Policy,
     e: &Evidence,
 ) -> Result<stop_facts::Facts<'a>> {
-    let (status, tests) = if e.fresh {
-        let f = &e.files[0];
-        assert!(f.keyed && f.current);
-        let run = f.known.as_ref().unwrap();
-        let checks: Vec<_> = run
-            .checks
-            .iter()
-            .map(|r| test_news::CheckProof {
-                check: &r.check,
-                outcome: r.outcome,
-            })
-            .collect();
-        let proof = test_news::Proof {
-            worktree: ext.worktree(),
-            revision: e.revision,
-            growth: e.growth.unwrap(),
-            files: &[test_news::FileProof {
-                project: &f.project,
-                path: &f.path,
-                key: Some(&f.key),
-                current: true,
-                phase: f.phase,
-                known: Some(test_news::RunProof {
-                    producer: &run.run.worktree,
-                    run: &run.run.run_id,
-                    revision: run.run.revision,
-                    key: run.key.as_deref(),
-                    checks: &checks,
-                }),
-            }],
-        };
-        let (file, k) = daemon::results::load(tx, ext.worktree())?.pop().unwrap();
-        let ids: Vec<_> = k
-            .states
-            .iter()
-            .map(|s| {
-                let (kind, full_name) = match &s.check {
-                    squeal_engine::outcomes::Check::Test(n) => {
-                        (Kind::Test, Some(n.as_str().unwrap().to_owned()))
-                    }
-                    _ => (Kind::File, None),
-                };
-                CheckId {
-                    kind,
-                    project: file.project.clone(),
-                    test_path: file.path.clone(),
-                    full_name,
-                }
-            })
-            .collect();
-        let current: Vec<_> = k
-            .states
-            .iter()
-            .zip(&ids)
-            .map(|(s, check)| context::CheckProof {
-                check,
-                outcome: match s.outcome {
-                    squeal_engine::outcomes::Outcome::Fail => Outcome::Fail,
-                    squeal_engine::outcomes::Outcome::Pass => Outcome::Pass,
-                    _ => panic!(),
-                },
-                fingerprint: s.fingerprint.as_ref().and_then(|v| v.as_str()),
-                result_key: &f.key,
-            })
-            .collect();
-        let fresh = context::Fresh {
-            worktree: ext.worktree(),
-            revision: e.revision,
-            refined: true,
-            files: &[context::FileProof {
-                file: &file,
-                key: Some(&f.key),
-                pending: None,
-                current: &current,
-                closure: None,
-                overrunning: false,
-            }],
-        };
-        (
-            ext.status(tx, pin, Some(&fresh))?,
-            test_news::read(tx, pin, 50, Some(proof))?,
-        )
-    } else {
-        (
-            ext.status(tx, pin, None)?,
-            test_news::read(tx, pin, 50, None)?,
-        )
-    };
+    let fresh = e.fresh.then_some(e);
+    let status = ext.status(tx, pin, fresh)?;
+    let tests = test_news::read(tx, pin, 50, fresh)?;
     stop_facts::read(
         tx,
         policy,

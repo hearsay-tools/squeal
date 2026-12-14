@@ -194,8 +194,8 @@ fn identical_idle_after_prompt_or_hold_cannot_validate_an_old_wait_or_vote() {
 #[ignore = "requires paired Node executables"]
 fn completion_between_trim_read_and_write_invalidates_the_guard_and_wakes_next_poll() {
     use crate::{
+        hook_read::Owner,
         hook_read::{Mode, Plan, Request},
-        hook_view::Owner,
     };
     use squeal_hooks::stop::{IdleAction, IdleWait};
     let l = Live::new();

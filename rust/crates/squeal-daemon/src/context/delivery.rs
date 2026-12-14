@@ -24,7 +24,6 @@ pub struct Report<'a> {
     pub files: &'a [repos::TestFileRef],
 }
 pub struct Delivery {
-    pub status: Status,
     pub changes: Changes,
     pub speaks: bool,
     pub contact: bool,
@@ -60,50 +59,18 @@ impl External {
         &self,
         tx: &Transaction<'_>,
         pin: &Pin,
-        fresh: Option<&Fresh<'_>>,
-        display: &Display<'_>,
-        event: Event,
-        report: Report<'_>,
-    ) -> Result<Delivery> {
-        let status = self.status(tx, pin, fresh)?;
-        self.plan(tx, pin, fresh, display, (event, report), (status, None))
-    }
-
-    /// Only after 143 verified every stored match in this Main snapshot. Use
-    /// the dual projection for the original lanes, never a live proof or seed.
-    pub(crate) fn recorded_stop_delivery(
-        &self,
-        tx: &Transaction<'_>,
-        pin: &Pin,
-        display: &Display<'_>,
-        report: Report<'_>,
-    ) -> Result<Delivery> {
-        let since = slot(tx, pin, Slot::Revision)?.as_i64();
-        let mut status = self.project(tx, pin.key(), since, Basis::Registration)?;
-        status
-            .header
-            .with_told_start(&slot(tx, pin, Slot::Liveness)?, self.at);
-        let capture = status.capture.take().ok_or(Error::InvalidQuery)?;
-        let recorded = header::RecordedHeader::decode(&capture.header).map_err(invalid)?;
-        self.plan(
-            tx,
-            pin,
-            None,
-            display,
-            (Event::Stop, report),
-            (status, Some(recorded)),
-        )
-    }
-
-    fn plan(
-        &self,
-        tx: &Transaction<'_>,
-        pin: &Pin,
-        fresh: Option<&Fresh<'_>>,
+        status: &Status,
+        fresh: Option<&Evidence>,
         display: &Display<'_>,
         (event, report): (Event, Report<'_>),
-        (status, recorded): (Status, Option<header::RecordedHeader>),
     ) -> Result<Delivery> {
+        #[cfg(test)]
+        DELIVERY_PROJECTIONS.set(DELIVERY_PROJECTIONS.get() + 1);
+        let recorded = status
+            .capture
+            .as_ref()
+            .map(|capture| header::RecordedHeader::decode(&capture.header).map_err(invalid))
+            .transpose()?;
         let h = &status.header;
         let stop = event == Event::Stop;
         let changes = if event.live() {
@@ -163,7 +130,7 @@ impl External {
             tx,
             pin,
             ext: self,
-            status: &status,
+            status,
             event,
             shown: !stop && !counts && h.listed,
             report: &report,
@@ -214,7 +181,6 @@ impl External {
             silent.append(&mut notes.patches)
         }
         Ok(Delivery {
-            status,
             changes,
             speaks,
             contact: event != Event::Idle,

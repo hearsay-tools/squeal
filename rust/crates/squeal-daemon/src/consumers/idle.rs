@@ -1,6 +1,6 @@
 //! Pre-admission hint only. No owner, heartbeat, or receipt is consulted here.
 use super::TurnStamp;
-use crate::{hook_view, scratch::Scratch, settlement, socket::Refusal, test_news, writer};
+use crate::{hook_read, scratch::Scratch, settlement, socket::Refusal, test_news, writer};
 use rusqlite::{Error, Transaction};
 use squeal_hooks::{
     Action, Event, Harness, Hook,
@@ -107,7 +107,7 @@ impl TurnStamp {
                 &[],
             ),
         };
-        hook_view::check_policy(root, policy).map_err(|_| Refusal::Conflict)?;
+        hook_read::check_policy(root, policy).map_err(|_| Refusal::Conflict)?;
         let now = Instant::now();
         if now >= expires {
             return Err(Refusal::Unavailable);

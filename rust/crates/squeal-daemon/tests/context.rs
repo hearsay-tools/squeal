@@ -268,3 +268,7 @@ mod producer;
 #[path = "results/fixture.rs"]
 #[allow(dead_code)]
 mod results_fixture;
+
+#[path = "delivery/evidence.rs"]
+mod evidence;
+use evidence::snapshot_data;

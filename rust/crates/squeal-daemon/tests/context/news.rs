@@ -3,7 +3,6 @@ use squeal_daemon::writer::snapshot;
 use squeal_hooks::header::{LateKind, Rest};
 use squeal_json::{Value, array, object, to_string};
 use squeal_presence::DaemonView;
-use squeal_states::model::{CheckId, Kind, Outcome, Phase, TestFileRef};
 fn live(s: &Scratch, e: &WorktreeEnv, at: i64) -> External {
     let h = DaemonView::Alive {
         last_heartbeat_at: at,
@@ -108,37 +107,50 @@ fn first_edit_late_and_caught_up_are_held_and_not_repeated() {
             object! {"tierSize"=>1,"widths"=>object!{},"firsts"=>array![object!{"revision"=>1,"delayMs"=>20}]},
         )
     });
-    let file = TestFileRef::new("app", "x");
-    let check = CheckId {
-        kind: Kind::Test,
-        project: "app".into(),
-        test_path: "x".into(),
-        full_name: Some("ok".into()),
-    };
-    let current = [CheckProof {
-        check: &check,
-        outcome: Outcome::Pass,
-        fingerprint: None,
-        result_key: "K",
-    }];
     let read = |at, done: bool, event| {
+        use squeal_daemon::registration::evidence::{File, ResultRow, Run};
+        use squeal_engine::outcomes::{Check, Outcome, Provenance};
+        use squeal_scheduler::Phase;
         let ext = live(&s, &e, at);
-        let files = [FileProof {
-            file: &file,
-            key: Some("K"),
-            pending: (!done).then_some(Phase::Queued),
-            current: if done { &current } else { &[] },
-            closure: None,
-            overrunning: false,
-        }];
-        let fresh = Fresh {
-            worktree: ext.worktree(),
-            revision: 1,
-            refined: true,
-            files: &files,
-        };
+        let known = done.then(|| Run {
+            key: Some("K".into()),
+            run: Provenance {
+                worktree: ext.worktree().into(),
+                run_id: "R".into(),
+                revision: 1,
+                commit: None,
+                dirty: false,
+            },
+            recorded_at: 54,
+            remote: None,
+            checks: vec![ResultRow {
+                check: Check::Test("ok".into()),
+                outcome: Outcome::Pass,
+                fingerprint: None,
+            }],
+        });
+        let fresh = snapshot_data(
+            ext.worktree(),
+            vec![File {
+                project: "app".into(),
+                path: "x".into(),
+                key: "K".into(),
+                keyed: true,
+                current: done,
+                phase: Some(if done { Phase::Settled } else { Phase::Queued }),
+                known,
+                ..Default::default()
+            }],
+        );
         snapshot(&s, StoreKind::Main, |tx| {
-            ext.delivery(tx, &pin, Some(&fresh), &display(), event, Report::default())
+            ext.delivery(
+                tx,
+                &pin,
+                &ext.status(tx, &pin, Some(&fresh))?,
+                Some(&fresh),
+                &display(),
+                (event, Report::default()),
+            )
         })
         .unwrap()
     };
@@ -190,7 +202,14 @@ fn no_groups_acknowledges_commit_silently_without_telling_or_touching_on_idle() 
     let ext = live(&s, &e, 4);
     let read = |event| {
         snapshot(&s, StoreKind::Main, |tx| {
-            ext.delivery(tx, &pin, None, &display(), event, Report::default())
+            ext.delivery(
+                tx,
+                &pin,
+                &ext.status(tx, &pin, None)?,
+                None,
+                &display(),
+                (event, Report::default()),
+            )
         })
         .unwrap()
     };
@@ -223,7 +242,14 @@ fn process_snapshot_is_bound_and_command_hold_needs_tell() {
     let ext = live(&s, &e, 6);
     let read = |event| {
         snapshot(&s, StoreKind::Main, |tx| {
-            ext.delivery(tx, &pin, None, &display(), event, Report::default())
+            ext.delivery(
+                tx,
+                &pin,
+                &ext.status(tx, &pin, None)?,
+                None,
+                &display(),
+                (event, Report::default()),
+            )
         })
         .unwrap()
     };

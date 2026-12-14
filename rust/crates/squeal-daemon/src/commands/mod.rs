@@ -1,7 +1,7 @@
 //! Command recognition and proof of current answers (032-106). See NOTES.md for the two fences.
 mod evidence;
 mod store;
-pub use evidence::{Denial, Proposal, Row, View};
+pub use evidence::{Denial, Proposal};
 pub use store::Guard;
 mod matcher;
 mod source;

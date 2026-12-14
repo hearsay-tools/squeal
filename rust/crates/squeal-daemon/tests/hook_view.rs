@@ -1,4 +1,4 @@
-use squeal_daemon::{self as daemon, hook_view::Owner};
+use squeal_daemon::{self as daemon, hook_read::Owner};
 #[path = "registration/fixture.rs"]
 #[allow(dead_code)]
 mod fixture;
@@ -104,7 +104,7 @@ fn current_failure_is_the_same_run_across_both_proofs_and_loses_the_guard_on_wit
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
     wait(|| h.last().is_ok_and(|o| o.notifications > 0));
     let pin = consumer(&repo);
-    let cut = owner.refresh(end()).unwrap();
+    let cut = owner.fresh(end()).unwrap();
     let stamp = || {
         repo.read(|tx| {
             tx.query_row(
@@ -121,16 +121,22 @@ fn current_failure_is_the_same_run_across_both_proofs_and_loses_the_guard_on_wit
     let (rev, guard) = cut
         .project(&pin, 200, None, live(), |tx, input| {
             assert!(input.read.guard().revalidate(tx)?);
-            let file = &input.fresh.files[0];
-            assert_eq!(file.current.len(), 3);
-            assert!(file.closure.unwrap().contains(&"x.test.mjs".into()));
+            let file = &input.evidence.files[0];
+            let run = file.known.as_ref().unwrap();
+            assert!(file.current);
+            assert_eq!(run.checks.len(), 3);
+            assert!(
+                input.closures[0]
+                    .as_ref()
+                    .unwrap()
+                    .contains(&"x.test.mjs".into())
+            );
             assert_eq!(input.evidence.omitted, Some(0));
             assert_eq!(input.evidence.policy(), &input.external.policy().policy);
-            assert!(file.current.iter().any(|c| c.fingerprint.is_some()));
-            let run = input.tests.files[0].known.as_ref().unwrap();
-            assert_eq!(run.run, format!("{}-1", h.incarnation()));
-            assert_eq!(run.producer, input.external.worktree());
-            assert_eq!(run.key, file.key);
+            assert!(run.checks.iter().any(|c| c.fingerprint.is_some()));
+            assert_eq!(run.run.run_id, format!("{}-1", h.incarnation()));
+            assert_eq!(run.run.worktree, input.external.worktree());
+            assert_eq!(run.key.as_deref(), file.verified_key());
             assert!(
                 run.checks
                     .iter()
@@ -139,7 +145,7 @@ fn current_failure_is_the_same_run_across_both_proofs_and_loses_the_guard_on_wit
             assert_eq!(input.status.known.len(), 1);
             assert_eq!(input.status.header.installed, input.read.installed);
             assert!(input.status.header.listed);
-            daemon::test_news::read(tx, &pin, 200, Some(input.tests))?;
+            daemon::test_news::read(tx, &pin, 200, Some(input.evidence))?;
             Ok(input.status.revision)
         })
         .unwrap();
@@ -188,7 +194,7 @@ fn historical_failure_and_the_told_check_retired_by_a_delisting() {
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
     wait(|| h.last().is_ok_and(|o| o.notifications > 0));
     let roots = news::TempRoots::new(&[owner.environment().temp().to_str().unwrap()]);
-    let cut = owner.refresh(end()).unwrap();
+    let cut = owner.fresh(end()).unwrap();
     let external = owner.external(200, None, live(), end()).unwrap();
     repo.read(|tx| {
         let history = daemon::test_news::read(tx, &pin, 200, None)?;
@@ -218,9 +224,9 @@ fn historical_failure_and_the_told_check_retired_by_a_delisting() {
         None => shown.view.commit(tx, &shown.updates, &[]),
     }));
     std::fs::remove_file(repo.root.join("x.test.mjs")).unwrap();
-    let next = owner.refresh(end()).unwrap();
+    let next = owner.fresh(end()).unwrap();
     next.project(&pin, 201, None, live(), |_, i| {
-        assert!(i.tests.files.is_empty() && i.fresh.files.is_empty());
+        assert!(i.evidence.files.is_empty() && i.closures.is_empty());
         assert!(i.status.known.is_empty());
         let s = i.read.snapshot(&roots);
         assert!(s.states.is_empty());
@@ -244,7 +250,7 @@ fn changed_sql_outcome_cannot_stand_in_for_the_engine_run_at_the_same_key() {
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
     wait(|| h.last().is_ok_and(|o| o.notifications > 0));
     let pin = consumer(&repo);
-    let cut = owner.refresh(end()).unwrap();
+    let cut = owner.fresh(end()).unwrap();
     let (_, guard) = cut.project(&pin, 200, None, live(), |_, _| Ok(())).unwrap();
     assert_eq!(
         write(&repo, |tx, id| {

@@ -9,7 +9,7 @@ mod slow;
 mod step;
 
 use super::{Book, Live, Result, now, refusal};
-use crate::{hook_read, hook_view, receipts, settlement, socket::Refusal};
+use crate::{hook_read, receipts, settlement, socket::Refusal};
 pub(in crate::service) use clock::Clock;
 pub(in crate::service) use effects::*;
 pub(in crate::service) use fast::first::recorded::{FirstResume, FirstStep};
@@ -142,9 +142,9 @@ impl State {
 }
 
 impl<'a> Live<'a> {
-    fn bind_owner(&self, refuse: fn(io::Error) -> Refusal) -> Result<hook_view::Owner<'a>> {
+    fn bind_owner(&self, refuse: fn(io::Error) -> Refusal) -> Result<hook_read::Owner<'a>> {
         let engine = self.engine()?;
-        hook_view::Owner::bind(self.scratch, engine, self.settings, engine.incarnation())
+        hook_read::Owner::bind(self.scratch, engine, self.settings, engine.incarnation())
             .map_err(refuse)
     }
 

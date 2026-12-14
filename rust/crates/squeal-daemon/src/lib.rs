@@ -36,7 +36,6 @@ pub mod surfaces;
 pub mod test_news;
 
 pub mod delivery;
-pub mod hook_view;
 pub mod waiter_lock;
 
 #[cfg(all(test, feature = "daemon-allocator"))]

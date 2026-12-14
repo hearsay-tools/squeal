@@ -204,7 +204,7 @@ fn already_refining_is_not_a_stable_publication() {
     let owner = owner(&repo, &h);
     assert!(matches!(owner.fresh(Instant::now()), Err(e) if e.kind() == ErrorKind::TimedOut));
     std::thread::scope(|scope| {
-        let refresh = scope.spawn(|| owner.refresh(end()).map(drop));
+        let refresh = scope.spawn(|| h.evidence(end()).map(drop));
         wait(|| owner.inspect(end()).unwrap().refining);
         refused(&owner);
         assert!(!refresh.is_finished());

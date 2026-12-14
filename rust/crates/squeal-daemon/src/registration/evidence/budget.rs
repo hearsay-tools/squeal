@@ -70,7 +70,7 @@ impl Budget {
 
 #[test]
 fn checks_and_all_projected_run_fields_share_the_admission_budget() {
-    use super::{Outcome, Provenance, history};
+    use super::{Outcome, Provenance, Run};
     use squeal_engine::outcomes::State;
     use squeal_json::JsString;
     let known = Known {
@@ -100,7 +100,7 @@ fn checks_and_all_projected_run_fields_share_the_admission_budget() {
     };
     budget.history(&known).unwrap();
     assert_eq!(budget.bytes, 0);
-    assert_eq!(history(&known).checks[0].check, known.states[0].check);
+    assert_eq!(Run::from(&known).checks[0].check, known.states[0].check);
     for (bytes, checks) in [(17, 1), (18, 0)] {
         assert_eq!(
             Budget { bytes, checks }.history(&known).unwrap_err().kind(),

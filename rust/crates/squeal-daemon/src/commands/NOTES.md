@@ -17,33 +17,20 @@ caller's. No command, script, Jest configuration or Python interpreter is run.
    `before/NOTES.md` for ordinary calls, edit peeks, spent and absent consumers.
    Missing command evidence never authorizes denial. In particular, keep the
    harness's normal resume/skip behavior on a miss.
-2. Under a bounded reservation get `handle.evidence(deadline)` (101), not
+2. Under a bounded reservation get `owner.fresh(deadline)` (101), not
    `hook_status`. Supply the whole `squeal_text::views::TestFileRef` listing,
    sorted by `(project, path)` as UTF-8 bytes (SQLite TEXT order, not engine
    ids). Call `source.select(&files, omitted, deadline)` **before** the SQL
    snapshot. `selection.indices()` indexes this exact listing. Use the recorded
    `Option<usize>` omission count. Only Vitest requires `Some(0)` and empty
    exclusions. Never infer zero or invent files from command arguments.
-3. Project `commands::View` from that proof, not from disk or a hook packet:
-   canonical `root`, original nonempty `registration` identity, `revision`,
-   `policy: proof.policy()`, `growth: proof.growth`, `omitted`, and `rows` in
-   the same order as `files`. Require positive `fresh` (live nonquiet refresh
-   and peer check), `listed`, `complete` (no truncation, same generation and
-   policy), `refined` and `installed` facts. Do not set missing facts to true.
-   `growth: None` cannot pass. For each `Row` supply `file`, inventory `key`,
-   `phase`, `current`, `run_id` and `checks`. Selected rows require a settled
-   phase, verified key and closure for this runner and agreement with the
-   known key. `current` must include those checks. Use `file.known.run.run_id`
-   and every `file.known.checks` entry, converting `outcomes::Check::{File,Test}`
-   to `squeal_text::check::CheckId` with project and path, and outcomes to
-   H `before::Outcome` without folding unknown or skipped results into passes.
-   Unselected rows still need inventory keys, but can omit run and checks.
-4. `writer::snapshot(&scratch, StoreKind::Main, |tx| selection.prepare(tx,
-   &consumers_pin, &view))` returns a `rusqlite::Result<Option<Proposal>>`.
-   Release the transaction. Recheck the live owner with
-   `handle.recheck(&proof, deadline)` and require the original pins. Call
-   `proposal.confirm(&rechecked_view)` outside locks. This compares the live
-   projection again, rereads recognition facts, revalidates the matcher binary
+3. Inside `cut.command`, `selection.prepare(tx, &consumers_pin, i.evidence,
+   &i.status.header)` borrows the same evidence as status and news. Require
+   a complete, refined, installed listing, the pinned worktree and policy,
+   the same ordered membership and a matching inventory stamp. Every selected
+   file needs a trusted closure, settled phase, verified key and known run.
+4. Release SQL and confirm the live owner and original pins. Outside locks
+   `proposal.confirm(evidence)` rechecks recognition and the matcher binary
    and runs H's full decision with independent checks and states. Only
    `Some(Denial { revision, resume, reason, guard })` can request a spend.
 5. Check reply size with the exact UTF-16 reason before writing. Recheck the

@@ -20,7 +20,7 @@ pub struct FirstRequest<'a> {
 }
 
 enum Source<'a> {
-    Live(&'a Owner<'a>, i64, hook_view::Opening),
+    Live(&'a Owner<'a>, i64, Opening),
     History(&'a Scratch, &'a WorktreeEnv, &'a History<'a>),
 }
 
@@ -142,7 +142,7 @@ impl FirstPlan<'_> {
             }
             Source::History(scratch, env, history) => {
                 scratch.validate_root(env.root())?;
-                hook_view::check_policy(env.root(), self.inputs.external.policy())?;
+                check_policy(env.root(), self.inputs.external.policy())?;
                 history.recheck(now)?;
                 Proof::Recorded(history.main_guard()?)
             }
@@ -159,7 +159,7 @@ impl FirstPlan<'_> {
 }
 
 enum Proof {
-    Fresh(hook_view::Opening),
+    Fresh(Opening),
     Recorded(MainGuard),
 }
 

@@ -24,35 +24,6 @@ pub(super) fn file(check: &CheckId) -> Result<TestFileRef> {
     ))
 }
 
-/// Both readers verify against the same SQL rows. Additionally reject a queued
-/// or historical test witness paired with a current header, or vice versa.
-pub(super) fn paired(proof: Option<&Proof<'_>>, fresh: Option<&Fresh<'_>>) -> Result<()> {
-    let (p, f) = match (proof, fresh) {
-        (None, None) => return Ok(()),
-        (Some(p), Some(f)) if p.files.len() == f.files.len() && p.files.len() <= 2048 => (p, f),
-        _ => return Err(Error::InvalidQuery),
-    };
-    let mut files: HashMap<_, _> = f
-        .files
-        .iter()
-        .map(|v| ((v.file.project.as_str(), v.file.path.as_str()), v))
-        .collect();
-    for t in p.files {
-        let h = files
-            .remove(&(t.project, t.path))
-            .ok_or(Error::InvalidQuery)?;
-        let pending = match t.phase {
-            Some(squeal_scheduler::Phase::Queued) => Some(squeal_states::model::Phase::Queued),
-            Some(squeal_scheduler::Phase::Running(_)) => Some(squeal_states::model::Phase::Running),
-            _ => None,
-        };
-        if t.current == h.current.is_empty() || pending != h.pending || t.key != h.key {
-            return Err(Error::InvalidQuery);
-        }
-    }
-    Ok(())
-}
-
 pub(super) enum Scope {
     All,
     Peek,
@@ -62,7 +33,7 @@ impl Scope {
     pub(super) fn capture(
         tx: &Transaction<'_>,
         req: &Request<'_>,
-        fresh: Option<&Fresh<'_>>,
+        fresh: Option<&Evidence>,
         read: &test_news::Read,
     ) -> Result<Self> {
         let snapshot = read.snapshot(req.roots);
@@ -75,7 +46,14 @@ impl Scope {
                 .iter()
                 .filter(|s| s.validity == Validity::Current)
                 .count();
-            if current != f.files.iter().map(|f| f.current.len()).sum::<usize>() {
+            if current
+                != f.files
+                    .iter()
+                    .filter(|f| f.current)
+                    .filter_map(|f| f.known.as_ref())
+                    .map(|r| r.checks.len())
+                    .sum::<usize>()
+            {
                 return Err(Error::InvalidQuery);
             }
         }
@@ -87,7 +65,12 @@ impl Scope {
                     Some(f) => f
                         .files
                         .iter()
-                        .map(|f| (f.file.id().into(), f.key.map(J::from)))
+                        .map(|f| {
+                            (
+                                squeal_text::js![&f.project, "\0", &f.path],
+                                f.verified_key().map(J::from),
+                            )
+                        })
                         .collect(),
                     None => read
                         .history_keys()

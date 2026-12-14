@@ -1,10 +1,10 @@
 use super::*;
 use context::Event;
 use delivery::{Delta, Request};
-use squeal_daemon::{results, settlement::Action, test_news};
+use squeal_daemon::{results, settlement::Action};
 use squeal_engine::{
     assembly::PendingRun,
-    outcomes::{self, Check, Current, Known, Outcomes, Selection},
+    outcomes::{self, Current, Known, Outcomes, Selection},
     revision::*,
 };
 use squeal_hooks::{
@@ -13,7 +13,6 @@ use squeal_hooks::{
 };
 use squeal_json::{Value, array, object};
 use squeal_keys::files::ObjectFormat;
-use squeal_states::model::{CheckId, Kind, Outcome, Phase};
 use squeal_store::repos::TestFileRef;
 const M: StoreKind = StoreKind::Main;
 const EDIT: &str = r#"INSERT INTO revisions VALUES('@wt',1,10,NULL,0,'watch','[{"path":"x.ts"}]');
@@ -94,83 +93,26 @@ fn read(
     at: i64,
     known: Option<&Known>,
 ) -> std::io::Result<Delta> {
-    let states = known.map_or(&[][..], |k| k.states.as_slice());
-    let checks = states
-        .iter()
-        .map(|s| test_news::CheckProof {
-            check: &s.check,
-            outcome: s.outcome,
-        })
-        .collect::<Vec<_>>();
-    let ids = states
-        .iter()
-        .map(|s| CheckId {
-            kind: if s.check == Check::File {
-                Kind::File
-            } else {
-                Kind::Test
-            },
+    use squeal_daemon::registration::evidence::{File, Run};
+    use squeal_scheduler::Phase;
+    let fresh = snapshot_data(
+        &r.root,
+        vec![File {
             project: "app".into(),
-            test_path: "x".into(),
-            full_name: match &s.check {
-                Check::File => None,
-                Check::Test(name) => Some(name.as_str().unwrap().into()),
-            },
-        })
-        .collect::<Vec<_>>();
-    let current = states
-        .iter()
-        .zip(&ids)
-        .map(|(s, check)| context::CheckProof {
-            check,
-            outcome: match s.outcome {
-                outcomes::Outcome::Pass => Outcome::Pass,
-                outcomes::Outcome::Fail => Outcome::Fail,
-                _ => panic!(),
-            },
-            fingerprint: s.fingerprint.as_ref().map(|v| v.as_str().unwrap()),
-            result_key: "K",
-        })
-        .collect::<Vec<_>>();
-    let file = TestFileRef::new("app", "x");
-    let files = [context::FileProof {
-        file: &file,
-        key: Some("K"),
-        pending: known.is_none().then_some(Phase::Queued),
-        current: &current,
-        closure: Some(&[]),
-        overrunning: false,
-    }];
-    let fresh = context::Fresh {
-        worktree: &r.root,
-        revision: 1,
-        refined: true,
-        files: &files,
-    };
-    let files = [test_news::FileProof {
-        project: "app",
-        path: "x",
-        key: Some("K"),
-        current: known.is_some(),
-        phase: Some(if known.is_some() {
-            squeal_scheduler::Phase::Settled
-        } else {
-            squeal_scheduler::Phase::Queued
-        }),
-        known: known.map(|k| test_news::RunProof {
-            producer: &k.run.worktree,
-            run: &k.run.run_id,
-            revision: k.run.revision,
-            key: k.key.as_deref(),
-            checks: &checks,
-        }),
-    }];
-    let proof = || test_news::Proof {
-        worktree: &r.root,
-        revision: 1,
-        growth: 0,
-        files: &files,
-    };
+            path: "x".into(),
+            key: "K".into(),
+            keyed: true,
+            current: known.is_some(),
+            phase: Some(if known.is_some() {
+                Phase::Settled
+            } else {
+                Phase::Queued
+            }),
+            known: known.map(Run::from),
+            ..Default::default()
+        }],
+    );
+    let walks = [Some(vec![])];
     let external = r.inputs(at, true);
     let req = Request {
         pin: c,
@@ -186,9 +128,9 @@ fn read(
         sides: &sides(),
     };
     let draft = snapshot(&r.scratch, M, |tx| {
-        assert!(delivery::read(tx, &req, &external, None, Some(&fresh), None).is_err());
-        assert!(delivery::read(tx, &req, &external, Some(proof()), None, None).is_err());
-        delivery::read(tx, &req, &external, Some(proof()), Some(&fresh), None)
+        assert!(delivery::read(tx, &req, &external, None, Some(&walks), None).is_err());
+        assert!(delivery::read(tx, &req, &external, Some(&fresh), None, None).is_err());
+        delivery::read(tx, &req, &external, Some(&fresh), Some(&walks), None)
     })?;
     draft.finish(&r.scratch)
 }

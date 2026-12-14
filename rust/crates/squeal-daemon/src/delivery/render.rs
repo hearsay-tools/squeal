@@ -42,7 +42,7 @@ fn label(s: &Status) -> Option<J> {
 
 pub(super) fn delta(
     req: &Request<'_>,
-    d: &Delivery,
+    (s, d): (&Status, &Delivery),
     plan: &news::Plan<'_>,
     code: surfaces::Code,
     lint: surfaces::Lint,
@@ -58,7 +58,6 @@ pub(super) fn delta(
     let stop = req.event == Event::Stop;
     let tests = !plan.entries.is_empty();
     let cmd = req.display.command;
-    let s = &d.status;
     let mut ctx = news::Context::default();
     ctx.side_words.extend(code.title.map(J::from));
     if lint.changes > 0 {

@@ -28,7 +28,7 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   as before and propagate the inner refusal unchanged. Preserve `at`, `end`
   and the post-projection checks. No fallback on a lost pin or unready view.
   `observe` with an explicit value remains for history and fixed fixtures.
-- Use 111 `hook_view::Owner::bind` on the retained handle/settings. Supply
+- Use 111 `hook_read::Owner::bind` on the retained handle/settings. Supply
   the actual worktree `context::Presence`, `endpoint` (request route), epoch
   ms `at` for this observation, not entry time, and the trusted display command
   (never executed). Service owns those facts and rechecks them. No consumer:
@@ -59,7 +59,9 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   with facts. `step.guard.external()` borrows the original 105 acquisition
   including loaded policy. `step.untold` holds the exact ordered check IDs
   selected by `facts.untold_indices()` before the read moves into delivery.
-  `step.status` is the input status, `delta.status` the report projection.
+  Facts borrow the original status before report planning. `step.status` and
+  `delta.status` share the final snapshot. Only the displayed dependency hint
+  is narrowed to planned failures. Neither delivery alternative reopens SQL.
   The driver sets `facts.fast.news` only when it actually admits news.
 - For a registration or fallback outside this callback, build
   `let p = hook_read::Presentation::new(env)?;` **outside SQL**. Use
@@ -74,7 +76,7 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
 
 105's external probes, policy resolution and optional existing-edit probe
 precede the main decision transaction. They can take separate short input
-snapshots. The original `External`, 102 read, status, proofs, adjusted
+snapshots. The original `External`, 102 read, status, evidence, adjusted
 `code_seen_up_to` (including gaps) and draft belong to **one** decision
 snapshot. 110 can project alternative headers there for side-only news.
 No second test acquisition for delivery. After SQL release, 115 probes Stop
@@ -163,7 +165,7 @@ open and rendering. `FirstRequest { key, harness, process, command, at, end }`:
 
    `FirstDecision` provides `facts`, `policy`, `status`, `external`, `display`,
    `registration` and `confirmed`. Receipt enrollment starts at turn zero.
-   Fresh compares the uncommitted generation against the same paired proofs
+   Fresh compares the uncommitted generation against the same evidence
    as `Cut::project`, plus the pre-open closure and ledger mark. **Only**
    `registration.confirm(tx, pin, &input)` inside that projection can give
    `Some(confirmed)`. `None` permits the original recorded wording only

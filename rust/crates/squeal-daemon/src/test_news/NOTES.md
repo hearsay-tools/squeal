@@ -6,18 +6,14 @@ receipt, side-store read or writes here. No consumer means no plan.
 ## Assembly
 
 1. Pin the consumer, turn, server and engine. Outside SQL get 101's complete
-   nonquiet `Handle::evidence(deadline)`. Build `test_news::Proof` with the
-   worktree id, revision, **required** `growth` (extract `Some`, never default)
-   and a slice of `FileProof` for every inventory member. Supply `project`,
-   `path`, the actual live `key` (`None` when unkeyed), `current`, `phase`
-   and `known: Option<RunProof>`. Copy producer worktree, run id and revision
-   from the known run, not the live revision. Pass its optional historical key
-   and all `CheckProof { check: &outcomes::Check, outcome }`, including File.
-   `hook_status` is not that proof. `None` instead of `Some(proof)` is an
-   explicit history-only read, never a fallback for a torn attempt.
+   nonquiet `Evidence` through `owner.fresh(deadline)`. The reader borrows
+   it directly, including the peer growth stamp and all files. Keep the
+   known run's producer, revision and historical key distinct from the
+   current worktree, revision and verified key. `hook_status` is not that
+   proof. `None` is explicit history, never a fallback for a torn attempt.
 2. In the **same short Main transaction** as the other main-store decision
    reads (e.g. `writer::snapshot`), return
-   `test_news::read(tx, &pin, at_ms, Some(proof))?`. It checks the inventory
+   `test_news::read(tx, &pin, at_ms, Some(i.evidence))?`. It checks the inventory
    stamp in that transaction. An error is not an empty set. Do not retry with
    fewer files or keep a partial patch. Release SQL before external work.
 3. Plan exactly once. Use explicit temporary roots, not paths from the client.
@@ -31,7 +27,7 @@ receipt, side-store read or writes here. No consumer means no plan.
    let test_news::Prepared { view, updates, advance, guard } = read.prepare(patch)?;
    ```
 
-4. Recheck engine evidence (`recheck(&before, deadline)`) and outer pins
+4. Recheck engine evidence (`guard.recheck(&owner)`) and outer pins
    after projection. Discard changed attempts. For **immediate** writes only,
    call `guard.revalidate(tx)?` before any change in the writer transaction
    (`read.guard().clone()` if no patch). False or error refuses the write.

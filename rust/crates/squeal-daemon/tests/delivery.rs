@@ -8,3 +8,7 @@ mod news;
 mod registration;
 #[path = "delivery/warnings.rs"]
 mod warnings;
+
+#[path = "delivery/evidence.rs"]
+mod evidence;
+use evidence::snapshot_data;

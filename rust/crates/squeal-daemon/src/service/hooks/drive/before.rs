@@ -1,7 +1,7 @@
 //! Only a current test-command denial spends before output. A regression is held news.
 mod peek;
 use super::*;
-use crate::{commands, consumers::Slot, hook_view, service::unavailable, writer};
+use crate::{commands, consumers::Slot, hook_read, service::unavailable, writer};
 use squeal_hooks::{
     Answer, ReportId,
     before::{Command, Plan},
@@ -123,7 +123,7 @@ fn test_command(
         let owner = ctx.bind_owner(unavailable)?;
         let cut = owner.fresh(ctx.deadline).map_err(unavailable)?;
         let live = ctx.presence()?;
-        let request = hook_view::Command {
+        let request = hook_read::Command {
             session: ctx.env.root(),
             harness: step.entry().harness,
             event: &step.prepare().event,

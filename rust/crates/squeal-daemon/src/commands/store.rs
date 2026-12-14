@@ -1,6 +1,7 @@
 //! Independent D5 evidence in a single caller-owned main transaction. Never read shared
 //! results by key: another worktree may have replaced them since this run.
-use super::{Selection, View};
+use super::Selection;
+use crate::registration::evidence::Evidence;
 use crate::{
     consumers::{Pin, Slot},
     inventory, results,
@@ -70,7 +71,7 @@ impl Guard {
         tx: &Transaction<'_>,
         pin: &Pin,
         selection: &Selection<'_>,
-        view: &View<'_>,
+        view: &Evidence,
     ) -> Result<Option<Self>> {
         let root = &selection.source.facts.root;
         if worktree_id(root) != pin.key().identity().worktree_id {
@@ -88,10 +89,10 @@ impl Guard {
             revision: view.revision,
             growth: view.growth,
             files: view
-                .rows
+                .files
                 .iter()
                 .enumerate()
-                .map(|(i, r)| (file(i), r.key.map(str::to_owned)))
+                .map(|(i, r)| (file(i), r.verified_key().map(str::to_owned)))
                 .collect(),
             selected: selection.selected.iter().map(|&i| file(i)).collect(),
             snapshot: Snapshot::default(),
@@ -101,7 +102,7 @@ impl Guard {
             return Ok(None);
         };
         for (&i, id) in selection.selected.iter().zip(&snapshot.runs) {
-            if view.rows[i].run_id != Some(id) {
+            if view.files[i].known.as_ref().map(|k| &k.run.run_id) != Some(id) {
                 return Ok(None);
             }
         }

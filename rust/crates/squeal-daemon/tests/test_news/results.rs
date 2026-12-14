@@ -10,7 +10,7 @@ use squeal_json::{Value, array, object};
 use squeal_keys::files::ObjectFormat;
 use squeal_scheduler::Phase;
 use squeal_store::repos::TestFileRef;
-use test_news::{CheckProof, FileProof, Prepared, Proof, Read, RunProof};
+use test_news::{Prepared, Read};
 
 fn history(scratch: &Scratch) -> Option<Known> {
     snapshot(scratch, StoreKind::Main, |tx| {
@@ -89,42 +89,25 @@ fn publish(writers: &Writers, scratch: &Scratch, id: &str, failure: Option<&str>
 }
 
 fn live(tx: &Transaction<'_>, c: &Pin, k: &Known) -> Result<Read> {
-    let checks = k
-        .states
-        .iter()
-        .map(|s| CheckProof {
-            check: &s.check,
-            outcome: s.outcome,
-        })
-        .collect::<Vec<_>>();
-    test_news::read(
-        tx,
-        c,
-        30,
-        Some(Proof {
-            growth: 0,
-            worktree: "root",
-            revision: 1,
-            files: &[FileProof {
-                project: "app",
-                path: "x",
-                key: Some("K"),
-                current: k.key.is_some(),
-                phase: Some(if k.key.is_some() {
-                    Phase::Settled
-                } else {
-                    Phase::Unknown
-                }),
-                known: Some(RunProof {
-                    producer: &k.run.worktree,
-                    run: &k.run.run_id,
-                    revision: k.run.revision,
-                    key: k.key.as_deref(),
-                    checks: &checks,
-                }),
-            }],
-        }),
-    )
+    use squeal_daemon::registration::evidence::{File, Run};
+    let e = snapshot_data(
+        "root",
+        vec![File {
+            project: "app".into(),
+            path: "x".into(),
+            key: "K".into(),
+            keyed: true,
+            current: k.key.is_some(),
+            phase: Some(if k.key.is_some() {
+                Phase::Settled
+            } else {
+                Phase::Unknown
+            }),
+            known: Some(Run::from(k)),
+            ..Default::default()
+        }],
+    );
+    test_news::read(tx, c, 30, Some(&e))
 }
 
 fn accept(w: &Writers, held: Prepared) {

@@ -11,7 +11,7 @@ use crate::{
     consumers::{self, LeaveStamp, Slot},
     context, delivery,
     hook_read::{self, Mode, Plan},
-    hook_registration, hook_view,
+    hook_registration,
     settlement::Action as Write,
     stop_facts, stop_text, writer,
 };
@@ -45,7 +45,7 @@ impl Applied {
 fn begin(
     ctx: &mut Live<'_>,
     step: &Step<'_>,
-    owner: &hook_view::Owner<'_>,
+    owner: &hook_read::Owner<'_>,
     leaving_at: Option<LeaveStamp>,
 ) -> Result<Option<FastState>> {
     let event = &step.prepare().event;

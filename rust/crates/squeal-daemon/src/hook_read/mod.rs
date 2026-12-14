@@ -1,6 +1,7 @@
 //! One decision step for a pinned hook driver. No reservation, wait or mutation here.
 mod first;
 mod guard;
+mod owner;
 mod presentation;
 mod project;
 
@@ -8,7 +9,6 @@ use crate::{
     consumers::Pin,
     context::{Event, Existing, External, Presence, Status},
     delivery, hook_registration,
-    hook_view::{self, Owner},
     lifecycle::Sides,
     registration::evidence::Evidence,
     scratch::Scratch,
@@ -17,13 +17,16 @@ use crate::{
 };
 pub use first::{FirstDecision, FirstPlan, FirstRequest, FirstSeed, FirstStop};
 pub use guard::Guard;
+use owner::Opening;
+pub(crate) use owner::check_policy;
+pub use owner::{Command, Cut, Guard as CutGuard, Inputs, Owner};
 pub use presentation::Presentation;
 use squeal_hooks::{Generation, Harness, Process, header::Display, news};
 use squeal_json::JsString;
 use squeal_keys::volatile::VtPattern;
 use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
-use std::{io, time::Instant};
+use std::{io, sync::Arc, time::Instant};
 
 #[derive(Clone, Copy)]
 pub enum Mode<'a> {
@@ -72,7 +75,7 @@ pub struct Step<'a> {
     pub facts: Option<Facts<'a>>,
     pub policy: Option<&'a Policy>,
     pub delta: Option<delivery::Delta>,
-    pub status: Status,
+    pub status: Arc<Status>,
     /// Check identities in Facts::untold_indices order, not plan entry order.
     pub untold: Vec<news::CheckId>,
     pub guard: Guard,
@@ -231,7 +234,7 @@ impl Request<'_> {
                             i.read,
                             i.status,
                             Some(i.evidence),
-                            Some((i.tests, i.fresh)),
+                            Some(i.closures),
                         )
                     },
                 )?;
@@ -262,7 +265,11 @@ impl Request<'_> {
                         return Err(rusqlite::Error::InvalidQuery);
                     }
                     let tests = test_news::read(tx, self.pin, self.at, None)?;
-                    let status = ext.status(tx, self.pin, None)?;
+                    let status = if recorded && p.delivery.is_some() {
+                        ext.recorded_status(tx, self.pin)?
+                    } else {
+                        ext.status(tx, self.pin, None)?
+                    };
                     p.read(tx, &ext, tests, status, pending.as_ref(), None)
                 })?;
                 (main, None, ext)

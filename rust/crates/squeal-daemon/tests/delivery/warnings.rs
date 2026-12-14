@@ -1,7 +1,5 @@
 use super::*;
-use squeal_daemon::test_news;
 use squeal_hooks::news::TempRoots;
-use squeal_store::repos::TestFileRef;
 
 #[test]
 fn a_standalone_uncovered_edit_is_held_with_the_handed_clear_until_accepted() {
@@ -12,29 +10,16 @@ fn a_standalone_uncovered_edit_is_held_with_the_handed_clear_until_accepted() {
     assert!(!text.contains("Complexity: counting") && !text.contains("Lint: linting"));
     r.sql(StoreKind::Main,r#"INSERT INTO revisions VALUES('@wt',1,10,NULL,0,'watch','[{"path":"other.ts"}]'); INSERT INTO test_file_keys VALUES('@wt','app','x','K',1,NULL)"#);
     fs::write(r.env.root().join("other.ts"), "const n = 1").unwrap();
-    let file = TestFileRef::new("app", "x");
-    let files = [context::FileProof {
-        file: &file,
-        key: Some("K"),
-        pending: None,
-        current: &[],
-        closure: Some(&[]),
-        overrunning: false,
-    }];
-    let fresh = context::Fresh {
-        worktree: &r.root,
-        revision: 1,
-        refined: true,
-        files: &files,
-    };
-    let files = [test_news::FileProof {
-        project: "app",
-        path: "x",
-        key: Some("K"),
-        current: false,
-        phase: None,
-        known: None,
-    }];
+    let fresh = snapshot_data(
+        &r.root,
+        vec![squeal_daemon::registration::evidence::File {
+            project: "app".into(),
+            path: "x".into(),
+            key: "K".into(),
+            keyed: true,
+            ..Default::default()
+        }],
+    );
     let prepare = |at, probe: bool| {
         let ext = r.inputs(at, true);
         let paths = probe.then(|| ext.existing(&r.scratch, &c, end()).unwrap());
@@ -51,14 +36,8 @@ fn a_standalone_uncovered_edit_is_held_with_the_handed_clear_until_accepted() {
             roots: &TempRoots::new::<&str>(&[]),
             sides: &sides(),
         };
-        let proof = test_news::Proof {
-            worktree: &r.root,
-            revision: 1,
-            growth: 0,
-            files: &files,
-        };
         snapshot(&r.scratch, StoreKind::Main, |tx| {
-            delivery::read(tx, &req, &ext, Some(proof), Some(&fresh), None)
+            delivery::read(tx, &req, &ext, Some(&fresh), Some(&[Some(vec![])]), None)
         })?
         .finish(&r.scratch)
     };

@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) enum Source<'a> {
-    Live(&'a hook_view::Owner<'a>),
+    Live(&'a hook_read::Owner<'a>),
     Recorded(&'a squeal_policy::LoadedPolicy),
 }
 
@@ -104,7 +104,7 @@ impl<'a> Driver<'a> {
 /// retain this observation for the eventual registered Stop decision.
 pub(super) fn grace(
     ctx: &Live<'_>,
-    owner: &hook_view::Owner<'_>,
+    owner: &hook_read::Owner<'_>,
     step: &Step<'_>,
     state: &mut FastState,
 ) -> Result<Option<stop::Pending>> {
@@ -161,7 +161,7 @@ pub(super) fn grace(
     })
     .map_err(unavailable)?
     .ok_or(Refusal::Conflict)?;
-    hook_view::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
+    hook_read::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
     ctx.recheck()?;
     Ok(machine.grace(
         clock.now(),

@@ -2,7 +2,7 @@
 //! result. Only a later prompt or tool can replace an unpaid registration.
 mod ordinary;
 use super::*;
-use crate::{delivery, hook_read, hook_view, service::unavailable, writer};
+use crate::{delivery, hook_read, service::unavailable, writer};
 use squeal_hooks::{Answer, Generation, PiRegistration, ReportId, header};
 use squeal_json::{JsString, Value};
 use squeal_store::StoreKind;
@@ -101,7 +101,7 @@ impl Step<'_> {
             None => None,
         };
         let process = self.prepare().process.as_ref();
-        let project = |tx: &rusqlite::Transaction<'_>, inputs: Option<&hook_view::Inputs<'_>>| {
+        let project = |tx: &rusqlite::Transaction<'_>, inputs: Option<&hook_read::Inputs<'_>>| {
             delivery::Prepared::registration(
                 tx,
                 c,
@@ -136,7 +136,7 @@ impl Step<'_> {
                     ctx.deadline,
                 )
                 .map_err(unavailable)?;
-                hook_view::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
+                hook_read::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
                 Some(wait_ms(ext.policy())?)
             } else {
                 None

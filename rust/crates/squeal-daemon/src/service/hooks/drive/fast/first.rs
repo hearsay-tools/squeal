@@ -13,7 +13,7 @@ use rusqlite::{Error, Result as Sql, Transaction};
 
 pub(super) fn register(
     ctx: &mut Live<'_>,
-    owner: &hook_view::Owner<'_>,
+    owner: &hook_read::Owner<'_>,
     step: Step<'_>,
     state: FastState,
 ) -> Result<Reply> {

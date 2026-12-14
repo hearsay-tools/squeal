@@ -1,4 +1,4 @@
-use squeal_daemon::{self as daemon, hook_view::Owner};
+use squeal_daemon::{self as daemon, hook_read::Owner};
 #[path = "registration/fixture.rs"]
 #[allow(dead_code)]
 mod fixture;
@@ -99,8 +99,8 @@ fn idle_proof_preserves_publication_and_does_not_run_a_miss() {
     let (_, guard) = cut
         .project(&pin, 200, None, live(&h), |tx, i| {
             assert!(i.read.guard().revalidate(tx)?);
-            assert!(i.fresh.files[0].current.is_empty());
-            assert!(i.fresh.files[0].pending.is_none());
+            assert!(!i.evidence.files[0].current);
+            assert!(i.status.keys[0].pending.is_none());
             Ok(())
         })
         .unwrap();
@@ -129,10 +129,13 @@ fn idle_failure_is_confirmed_but_republication_at_equal_revision_refuses() {
     let (_, guard) = cut
         .project(&pin, 200, None, live(&h), |_, i| {
             assert_eq!(i.status.known.len(), 1);
-            assert!(i.tests.files[0].current);
+            assert!(i.evidence.files[0].current);
             assert!(
-                i.fresh.files[0]
-                    .current
+                i.evidence.files[0]
+                    .known
+                    .as_ref()
+                    .unwrap()
+                    .checks
                     .iter()
                     .any(|c| c.fingerprint.is_some())
             );
@@ -142,7 +145,7 @@ fn idle_failure_is_confirmed_but_republication_at_equal_revision_refuses() {
     guard.recheck(&owner).unwrap();
     assert_eq!(repo.writer.stats().submitted, submitted);
     // The full refresh republishes identical rows with a new ledger nonce.
-    let later = owner.refresh(end()).unwrap();
+    let later = owner.fresh(end()).unwrap();
     assert_eq!(later.evidence().revision, cut.evidence().revision);
     assert_eq!(later.evidence().files, cut.evidence().files);
     assert!(!h.confirm(cut.evidence(), end()).unwrap());
@@ -178,11 +181,11 @@ fn mixed_cut_does_not_wait_for_node_or_confirm_the_running_file() {
     let (_, guard) = cut
         .project(&pin, 200, None, live(&h), |_, i| {
             assert_eq!(i.status.known.len(), 1);
-            assert!(i.tests.files[0].current);
-            assert!(!i.tests.files[1].current);
-            assert!(matches!(i.tests.files[1].phase, Some(Phase::Running(_))));
-            assert!(i.fresh.files[1].current.is_empty());
-            assert!(i.fresh.files[1].pending.is_some());
+            assert!(i.evidence.files[0].current);
+            assert!(!i.evidence.files[1].current);
+            assert!(matches!(i.evidence.files[1].phase, Some(Phase::Running(_))));
+            assert!(!i.evidence.files[1].current);
+            assert!(i.status.keys[1].pending.is_some());
             Ok(())
         })
         .unwrap();
@@ -190,7 +193,7 @@ fn mixed_cut_does_not_wait_for_node_or_confirm_the_running_file() {
     assert_eq!(repo.writer.stats().submitted, submitted);
     assert_eq!(fs::read(h.temp().join("starts")).unwrap(), b"x");
     std::thread::scope(|scope| {
-        let refresh = scope.spawn(|| owner.refresh(end()).map(drop));
+        let refresh = scope.spawn(|| h.evidence(end()).map(drop));
         wait(|| owner.inspect(end()).unwrap().refining);
         assert!(owner.published(budget()).unwrap().is_none());
         assert!(!refresh.is_finished());

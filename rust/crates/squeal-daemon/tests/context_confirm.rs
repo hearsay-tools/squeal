@@ -1,5 +1,5 @@
 //! The live comparison is only meaningful with both proofs from one real Cut.
-use squeal_daemon::{self as daemon, consumers::*, context::*, hook_view::Owner, writer::*};
+use squeal_daemon::{self as daemon, consumers::*, context::*, hook_read::Owner, writer::*};
 use squeal_hooks::{Harness, Origin, header::Rest};
 use squeal_presence::DaemonView;
 use squeal_text::detail::checks::Validity;
@@ -67,7 +67,7 @@ fn compare(change_key: bool) {
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
     wait(|| h.last().is_ok_and(|o| o.notifications > 0));
-    let cut = owner.refresh(end()).unwrap();
+    let cut = owner.fresh(end()).unwrap();
     let ext = owner.external(100, None, live(100), end()).unwrap();
     let pin = write(&repo, move |tx| {
         let key = Key::new(ext.worktree(), "s", "main")?;

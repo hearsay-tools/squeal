@@ -4,8 +4,8 @@ mod wake;
 use super::*;
 use crate::{
     context, delivery,
+    hook_read::Owner,
     hook_read::{self, Mode, News, Plan},
-    hook_view::Owner,
     service::unavailable,
     stop_facts::Facts,
     writer,

@@ -50,7 +50,7 @@ pub(super) struct Read<'a> {
     pub command: &'a J,
 }
 impl Read<'_> {
-    pub fn notes(&self, fresh: Option<&Fresh<'_>>) -> Result<Notes> {
+    pub fn notes(&self, fresh: Option<&Evidence>) -> Result<Notes> {
         let (tx, pin, id, h) = (self.tx, self.pin, &self.ext.id, &self.status.header);
         let rev = self.status.revision;
         let mut notes = Notes::default();
@@ -80,21 +80,26 @@ impl Read<'_> {
         let rekeys = meta(s, "rekeyed.", id)?;
         // Never interpret absent attribution as a completed edit.
         let unread = self.status.raw["daemon"].get("late").is_some();
-        if fresh.refined && rekeys.is_null() && !unread {
+        if !fresh.refining && rekeys.is_null() && !unread {
             return Ok(notes);
         }
-        let files: HashMap<_, _> = fresh.files.iter().map(|f| (f.file.id(), f)).collect();
-        let keys: HashMap<_, _> = self.status.keys.iter().map(|k| (k.id(), k)).collect();
+        let keys: HashMap<_, _> = self
+            .status
+            .keys
+            .iter()
+            .zip(&fresh.files)
+            .map(|(k, f)| (k.id(), (k, f)))
+            .collect();
         let row = repos::worktree(s, id).map_err(store)?;
         let lanes = LaneReads::new(s, id, row.as_ref());
         let mut counted = HashSet::new();
         let mut spans = false;
         let mut unknown = 0;
         let mut due = vec![];
-        if fresh.refined && !rekeys.is_null() {
+        if !fresh.refining && !rekeys.is_null() {
             for (name, entry) in rekeys.as_object().ok_or(Error::InvalidQuery)?.iter() {
                 let Some(name) = name.as_str() else { continue };
-                let Some(k) = keys.get(name).filter(|k| k.key.is_some()) else {
+                let Some(&(k, file)) = keys.get(name).filter(|(k, _)| k.key.is_some()) else {
                     continue;
                 };
                 let Some(last) = entry[1].as_i64().filter(|n| *n >= first) else {
@@ -110,15 +115,14 @@ impl Read<'_> {
                 if open.is_some() && self.held(s, &lanes, k)? {
                     continue;
                 }
-                let file = files[name];
                 let missing = self
                     .status
                     .states
                     .file(name)
                     .is_some_and(|st| st.all.outcome[Outcome::Unknown.index()] > 0);
                 if let Some(from) = open {
-                    due.push((J::from(&file.file.path), from.max(first), file));
-                } else if file.pending.is_some() || (file.current.is_empty() && !missing) {
+                    due.push((J::from(&file.path), from.max(first), &k.test_file));
+                } else if k.pending.is_some() || (!file.current && !missing) {
                     return Err(Error::InvalidQuery);
                 }
                 unknown += usize::from(missing);
@@ -132,13 +136,13 @@ impl Read<'_> {
                 path,
                 from: *from,
                 created_at: created(tx, id, *from)?,
-                timing: timing.bound(tx, file.file)?,
-                overrunning: file.overrunning,
+                timing: timing.bound(tx, file)?,
+                overrunning: false, // No overrun producer in the scratch engine.
             });
         }
         let edits = Edits {
             since,
-            refined: fresh.refined,
+            refined: !fresh.refining,
             files: counted.len(),
             unknown,
             owed: &owed,

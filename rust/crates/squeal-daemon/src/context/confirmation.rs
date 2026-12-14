@@ -1,7 +1,7 @@
 //! Compare an original registration with a live publication. No new read of
 //! the latest states, no scheduling, no transfer of the live header or views.
 use super::*;
-use crate::hook_view::Inputs;
+use crate::hook_read::Inputs;
 use sha2::{Digest, Sha256};
 use squeal_json::{array, to_string};
 use squeal_keys::digest::{hex, sha256, sha256_text};

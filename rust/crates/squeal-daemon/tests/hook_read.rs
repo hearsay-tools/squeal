@@ -1,7 +1,7 @@
 use squeal_daemon::{
     self as daemon,
+    hook_read::Owner,
     hook_read::{Mode, News, Plan, Request},
-    hook_view::Owner,
 };
 #[path = "registration/fixture.rs"]
 #[allow(dead_code)]

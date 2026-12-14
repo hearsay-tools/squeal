@@ -5,7 +5,10 @@ use super::{
     budget::{CHECKS, FILES},
     identity,
 };
-use crate::results;
+use crate::{
+    registration::evidence::{self, Evidence},
+    results,
+};
 use rusqlite::{Error, Result, Transaction};
 use squeal_engine::outcomes::{Check, Known, Outcome};
 use squeal_hooks::news::{self, CheckId, State, Validity};
@@ -13,36 +16,6 @@ use squeal_json::{array, to_string};
 use squeal_scheduler::Phase;
 use squeal_store::repos::TestFileRef;
 use std::collections::{HashMap, HashSet};
-
-pub struct Proof<'a> {
-    pub worktree: &'a str,
-    pub revision: i64,
-    /// From reconciled engine evidence, never a fallback for a missing cursor.
-    pub growth: u64,
-    pub files: &'a [FileProof<'a>],
-}
-
-pub struct FileProof<'a> {
-    pub project: &'a str,
-    pub path: &'a str,
-    pub key: Option<&'a str>,
-    pub current: bool,
-    pub phase: Option<Phase>,
-    pub known: Option<RunProof<'a>>,
-}
-
-pub struct RunProof<'a> {
-    pub producer: &'a str,
-    pub run: &'a str,
-    pub revision: i64,
-    pub key: Option<&'a str>,
-    pub checks: &'a [CheckProof<'a>],
-}
-
-pub struct CheckProof<'a> {
-    pub check: &'a Check,
-    pub outcome: Outcome,
-}
 
 pub(super) fn outcome(o: Outcome) -> news::Outcome {
     match o {
@@ -106,12 +79,13 @@ pub(super) fn verify(
     wt: &str,
     read: &mut Read,
     b: &mut Budget,
-    proof: Option<Proof<'_>>,
+    proof: Option<&Evidence>,
 ) -> Result<()> {
-    if let Some(p) = &proof
-        && (p.worktree != wt
+    if let Some(p) = proof
+        && (!p.fresh
+            || p.worktree != wt
             || p.revision != read.revision
-            || p.growth != crate::inventory::stamp(tx)?)
+            || p.growth != Some(crate::inventory::stamp(tx)?))
     {
         return Err(Error::InvalidQuery);
     }
@@ -202,10 +176,10 @@ pub(super) fn verify(
         if p.files.len() != files.len() {
             return Err(Error::InvalidQuery);
         }
-        for live in p.files {
+        for live in &p.files {
             b.charge(live.project.len().saturating_add(live.path.len()))?;
             let f = files
-                .remove(&TestFileRef::new(live.project, live.path))
+                .remove(&TestFileRef::new(&live.project, &live.path))
                 .ok_or(Error::InvalidQuery)?;
             f.verify(live, &mut read.states, b)?;
         }
@@ -220,8 +194,8 @@ pub(super) fn verify(
 }
 
 impl File {
-    fn verify(&self, live: &FileProof<'_>, states: &mut [State], b: &mut Budget) -> Result<()> {
-        if live.key == Some("") || self.key.as_deref() != live.key {
+    fn verify(&self, live: &evidence::File, states: &mut [State], b: &mut Budget) -> Result<()> {
+        if live.verified_key() == Some("") || self.key.as_deref() != live.verified_key() {
             return Err(Error::InvalidQuery);
         }
         let pending = self.pending || matches!(live.phase, Some(Phase::Queued | Phase::Running(_)));
@@ -241,10 +215,10 @@ impl File {
             return Err(Error::InvalidQuery);
         }
         if let Some(k) = &self.known {
-            if k.run.run_id != run.run
-                || k.run.worktree != run.producer
-                || k.run.revision != run.revision
-                || k.key.as_deref() != run.key
+            if k.run.run_id != run.run.run_id
+                || k.run.worktree != run.run.worktree
+                || k.run.revision != run.run.revision
+                || k.key != run.key
             {
                 return Err(Error::InvalidQuery);
             }
@@ -252,8 +226,8 @@ impl File {
             return Err(Error::InvalidQuery);
         }
         let mut visited = HashSet::new();
-        for check in run.checks {
-            let i = *self.states.get(check.check).ok_or(Error::InvalidQuery)?;
+        for check in &run.checks {
+            let i = *self.states.get(&check.check).ok_or(Error::InvalidQuery)?;
             let s = &mut states[i];
             if !visited.insert(i) || outcome(check.outcome) != s.seen.outcome {
                 return Err(Error::InvalidQuery);
@@ -262,8 +236,8 @@ impl File {
                 s.validity = Validity::Pending;
             }
             if live.current {
-                let key = live.key.ok_or(Error::InvalidQuery)?;
-                if run.key != Some(key)
+                let key = live.verified_key().ok_or(Error::InvalidQuery)?;
+                if run.key.as_deref() != Some(key)
                     || s.validity != Validity::Current
                     || check.outcome == Outcome::Unknown
                 {
@@ -271,7 +245,7 @@ impl File {
                 }
                 b.charge(key.len())?;
                 s.evidence.current_key = Some(key.to_owned());
-                if s.evidence.current_run.as_deref() != Some(run.run) {
+                if s.evidence.current_run.as_deref() != Some(run.run.run_id.as_str()) {
                     s.evidence.current_run = None;
                 }
             }

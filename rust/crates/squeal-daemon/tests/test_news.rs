@@ -246,3 +246,7 @@ fn registration_excludes_parked_edits_and_distinguishes_start_scans() {
     });
     w.close().unwrap();
 }
+
+#[path = "delivery/evidence.rs"]
+mod evidence;
+use evidence::snapshot_data;

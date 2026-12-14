@@ -51,8 +51,10 @@ transaction or registry lock over a wait, engine call or side read.
    seeded `lifecycle::Sides`. For a live edited tool with uncovered notices,
    get `existing = ext.existing(&scratch, &c, deadline)?` first. Use the
    same observation ms `at` as `ext`, not the original hook entry time.
-2. In 111's **one Main snapshot** callback, with its borrowed `proof` and
-   `fresh` from the same complete, nonquiet, peer-checked engine evidence:
+2. In 111's **one Main snapshot** callback, `from_read` takes the already
+   verified `(i.read, i.status)` plus `Some(i.evidence)` and `Some(i.closures)`.
+   Both report alternatives and edit warnings borrow that single status.
+   For a standalone read without a previous projection:
 
    ```rust
    // Construct req outside the callback. It outlives the Draft.
@@ -63,12 +65,12 @@ transaction or registry lock over a wait, engine call or side read.
    // Inside: require c.current(tx)? first. Use 115's adjusted start-scan
    // and gap bound, not a raw registration, no-edit bound or current rev.
    let since = stop_facts::code_seen_up_to(tx, c.key())?;
-   delivery::read(tx, &req, &ext, proof, fresh, since)
+   delivery::read(tx, &req, &ext, evidence, closures, since)
    // After callback and SQL release:
    let delta = draft.finish(&scratch)?;
    ```
 
-   Types: `Option<test_news::Proof>`, `Option<&context::Fresh>`,
+   Types: `Option<&Evidence>`, `Option<&[Option<Vec<JsString>>]>`,
    `Option<squeal_store::repos::Registration>`. `None, None` for the first
    two is an explicit history-only decision, not a retry after a broken read.
    For historical idle selection see [129](HISTORY_WAKE.md).

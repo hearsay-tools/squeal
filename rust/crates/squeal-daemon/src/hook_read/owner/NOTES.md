@@ -8,7 +8,7 @@ registration settings, policy or diagnostics onto the wire.
 
 1. Pin server, engine registration, consumer generation, reservation and turn.
    Retain the **original** handle and literal `socket::Settings`. Drop locks.
-   `let owner = hook_view::Owner::bind(&scratch, &handle, &settings, registration)?;`
+   `let owner = hook_read::Owner::bind(&scratch, &handle, &settings, registration)?;`
    checks that handle's incarnation, liveness, complete settings and scratch
    root. `owner.environment()` uses the engine's actual registration temp,
    Node, git, home and variables. Use that temp for `news::TempRoots`.
@@ -27,7 +27,7 @@ registration settings, policy or diagnostics onto the wire.
    Acquire these at the decision boundary. The service owns their validity.
 4. `let (value, guard) = cut.project(&pin, at, process, live, |tx, i| { ... })?;`
    calls a `rusqlite::Result<T>` callback in a single short main read. Give
-   110 `tx`, `i.external`, `Some(i.tests)` and `Some(i.fresh)` together.
+   110 `tx`, `i.external`, `Some(i.evidence)` and `Some(i.closures)` together.
    `i.read: test_news::Read` and `i.status: context::Status` are already
    verified there. They include history, told retirements, installed lockfile
    evidence and recorded failures. `i.evidence` (also `cut.evidence()`) has
@@ -62,7 +62,7 @@ registration settings, policy or diagnostics onto the wire.
 
 For early routing use `commands::Source::read(owner.environment(), session,
 harness, event)` and `source.plan(...)`. For a test with an available
-consumer, use `cut.command(&pin, at, process, live, hook_view::Command {
+consumer, use `cut.command(&pin, at, process, live, hook_read::Command {
 session, harness, event })?`. `session` is the absolute session cwd, not the
 root inferred from the tool. Selection and matcher run outside SQL. `Some((d,
 guard))` is a candidate only. `commands::Proposal::confirm` follows full
@@ -79,7 +79,7 @@ winner can emit `d.reason`. Never replay an ambiguous write.
   failed post-projection with `durable evidence changed`. The test shows
   `handle.recheck` returns true on unchanged keys but rotates the inventory
   stamp. **Do not** use that second full refresh with a captured SQL guard.
-  Use `handle.evidence(end)` for acquisition, `handle.confirm(&proof, end)`
+  Use `owner.fresh(end)` for acquisition, `handle.confirm(&proof, end)`
   for comparison (both wrapped here). The latter drives a step, forces the
   journal peer check and compares complete evidence, including withdrawals
   and fingerprints. No weaker SQL guard or pending-status shortcut.
@@ -88,7 +88,7 @@ winner can emit `d.reason`. Never replay an ambiguous write.
   watch event arrives. Stable input does not republish the inventory. On
   drift the owner can refuse before journal acknowledgement. Discard and
   reacquire after waits; never cache a cut. This does not close the final
-  disk-to-submit race. See [registration costs and limits](../registration/NOTES.md).
+  disk-to-submit race. See [registration costs and limits](../../registration/NOTES.md).
 - D14 `Node24_21` for 105. Existing engine fingerprints are copied as-is.
   102 checks the exact local result witness, producer, revision, run, checks,
   outcomes and keys. 105 compares current SQL identities and fingerprints.
@@ -97,7 +97,7 @@ winner can emit `d.reason`. Never replay an ambiguous write.
   only for this publisher or a peer with the same non-null key. Unknown is
   `None`. No live overrun producer, so no overrun claim.
 - 101/102/105/106 bounds still apply. In addition, at most 1 MiB repeated
-  check project/path text per adapter, 4 MiB total extra SQL text and 65,536
+  check project/path text per reader, 4 MiB total extra SQL text and 65,536
   closure paths. No truncated proof. Synchronous host I/O is cooperative,
   not interruptible. The focused real-owner tests supply explicit presence;
   no service, socket, host acceptance, full Stop or launcher test here.
@@ -115,11 +115,11 @@ presentation is possible. Lost authority, timeout, excess and other errors
 are **not** absence. Do not retry on a successor or downgrade an error.
 
 On `Some(cut)`, recheck outer pins, take actual presence and compare 163's
-original seed in the same short read as both proofs:
+original seed in the same short read as the live read:
 
 ```rust
 let (matched, guard) = cut.project(pin, at, process, live, |tx, i| {
-    saved.confirm(i.external, tx, pin, i.fresh)
+    saved.confirm(tx, pin, &i)
 })?;
 ```
 

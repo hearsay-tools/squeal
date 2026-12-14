@@ -1,6 +1,5 @@
 //! The only decision projection. All inputs are in memory or from this transaction.
 use super::*;
-use crate::context::Fresh;
 use rusqlite::{Error, Result, Transaction};
 
 pub(super) struct Prepared<'a> {
@@ -14,7 +13,7 @@ pub(super) struct Prepared<'a> {
 pub(super) struct Main<'a> {
     pub policy: Option<&'a Policy>,
     pub facts: Option<Facts<'a>>,
-    pub status: Status,
+    pub status: Arc<Status>,
     pub draft: Option<delivery::Draft<'a>>,
     pub untold: Vec<news::CheckId>,
     pub check: guard::Check,
@@ -72,7 +71,7 @@ impl<'a> Prepared<'a> {
         tests: test_news::Read,
         status: Status,
         engine: Option<&Evidence>,
-        pair: Option<(test_news::Proof<'_>, &Fresh<'_>)>,
+        walks: Option<&[Option<Vec<JsString>>]>,
     ) -> Result<Main<'a>> {
         let req = self.request;
         let facts = self
@@ -112,14 +111,13 @@ impl<'a> Prepared<'a> {
                 guard::Check::News(Box::new(tests.guard().clone()), bound),
             )
         };
-        let draft = self
-            .delivery
-            .map(|d| {
-                let (proof, fresh) = pair.unzip();
-                let recorded = facts.as_ref().and_then(|f| f.recorded.as_ref());
-                delivery::from_read(tx, d, ext, proof, fresh, since, Some((tests, recorded)))
-            })
-            .transpose()?;
+        let (status, draft) = match self.delivery {
+            Some(d) => {
+                let draft = delivery::from_read(tx, d, ext, engine, walks, since, (tests, status))?;
+                (Arc::clone(&draft.status), Some(draft))
+            }
+            None => (Arc::new(status), None),
+        };
         Ok(Main {
             policy: self.policy,
             facts,

@@ -1,5 +1,5 @@
 use super::*;
-use daemon::hook_view::Command;
+use daemon::hook_read::Command;
 use std::fs;
 
 const PASS: &str = "import test from 'node:test';test('works',()=>{});";
@@ -41,7 +41,7 @@ fn denial_requires_install_and_both_guards_at_spend() {
         event: &event,
         harness: Harness::ClaudeCode,
     };
-    let cut = owner.refresh(end()).unwrap();
+    let cut = owner.fresh(end()).unwrap();
     let (_, guard) = cut
         .command(&pin, 200, None, live(), request())
         .unwrap()
@@ -104,10 +104,10 @@ fn peer_growth_blocks_an_already_projected_answer() {
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
     settled(&h);
     let pin = consumer(&repo);
-    let cut = owner.refresh(end()).unwrap();
+    let cut = owner.fresh(end()).unwrap();
     let (_, guard) = cut
         .project(&pin, 200, None, live(), |_, input| {
-            let local = input.fresh.files[0].closure.unwrap();
+            let local = input.closures[0].as_ref().unwrap();
             assert!(local.contains(&"repo.mjs".into()));
             assert!(!local.contains(&"peer.mjs".into()));
             Ok(())
@@ -142,16 +142,16 @@ fn unnumbered_withdrawal_survives_revert_and_invalidates_the_guard() {
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
     settled(&h);
     let pin = consumer(&repo);
-    let cut = owner.refresh(end()).unwrap();
+    let cut = owner.fresh(end()).unwrap();
     let (_, guard) = cut
         .project(&pin, 200, None, live(), |_, i| {
-            assert!(i.tests.files[0].current);
+            assert!(i.evidence.files[0].current);
             Ok(())
         })
         .unwrap();
     let before = cut.evidence();
     fs::write(dir.join("entry"), "new").unwrap();
-    let changed = owner.refresh(end()).unwrap();
+    let changed = owner.fresh(end()).unwrap();
     let after = changed.evidence();
     assert_eq!(before.revision, after.revision);
     assert_ne!(before.files[0].key, after.files[0].key);
@@ -159,7 +159,7 @@ fn unnumbered_withdrawal_survives_revert_and_invalidates_the_guard() {
     assert!(guard.recheck(&owner).is_err());
     assert!(!repo.read(|tx| guard.revalidate(tx)));
     fs::remove_file(dir.join("entry")).unwrap();
-    let reverted = owner.refresh(end()).unwrap();
+    let reverted = owner.fresh(end()).unwrap();
     assert_eq!(before.revision, reverted.evidence().revision);
     assert_eq!(before.files[0].key, reverted.evidence().files[0].key);
     assert!(after.withdrawals < reverted.evidence().withdrawals);
@@ -176,8 +176,8 @@ fn same_ms_consumer_and_restarted_registration_cannot_inherit_a_guard() {
     let s = settings(&repo.root);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    assert!(owner.refresh(std::time::Instant::now()).is_err());
-    let cut = owner.refresh(end()).unwrap();
+    assert!(owner.fresh(std::time::Instant::now()).is_err());
+    let cut = owner.fresh(end()).unwrap();
     let pin = consumer(&repo);
     let (_, guard) = cut.project(&pin, 200, None, live(), |_, _| Ok(())).unwrap();
     let replacement = consumer(&repo);
@@ -203,7 +203,7 @@ fn policy_must_still_match_at_submission() {
     let s = settings(&repo.root);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    let cut = owner.refresh(end()).unwrap();
+    let cut = owner.fresh(end()).unwrap();
     let pin = consumer(&repo);
     let (_, guard) = cut.project(&pin, 200, None, live(), |_, _| Ok(())).unwrap();
     fs::write(
@@ -233,7 +233,7 @@ fn the_original_external_reaches_both_coverage_and_the_immediate_job() {
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
     let deadline = end();
-    let cut = owner.refresh(deadline).unwrap();
+    let cut = owner.fresh(deadline).unwrap();
     let pin = consumer(&repo);
     let (rev, guard, external) = cut
         .project_with_external(
@@ -246,8 +246,8 @@ fn the_original_external_reaches_both_coverage_and_the_immediate_job() {
                 i.external.warning(
                     tx,
                     &pin,
-                    Some(i.fresh),
-                    Some(&existing),
+                    &i.status,
+                    Some((&existing, i.closures)),
                     &"squeal".into(),
                     false,
                 )?;

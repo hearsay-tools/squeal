@@ -9,8 +9,8 @@ use super::*;
 use crate::{
     consumers::{HandoffStamp, TurnStamp},
     context,
+    hook_read::Owner,
     hook_read::{self, Mode, Plan},
-    hook_view::Owner,
     registration::GroupPin,
     service::unavailable,
     settlement::Action as Write,

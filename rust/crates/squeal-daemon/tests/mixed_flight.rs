@@ -1,11 +1,11 @@
-use squeal_daemon::{self as daemon, hook_view::Owner};
+use squeal_daemon::{self as daemon, hook_read::Owner};
 #[path = "registration/fixture.rs"]
 #[allow(dead_code)]
 mod fixture;
 use daemon::{
     consumers::{self, Pin},
     context::Presence,
-    hook_view::Cut,
+    hook_read::Cut,
     stop_facts,
     writer::{Completion, Job, Priority},
 };
@@ -72,7 +72,7 @@ fn live() -> Presence {
     }
 }
 
-fn project(owner: &Owner<'_>, pin: &Pin, cut: &Cut<'_>) -> daemon::hook_view::Guard {
+fn project(owner: &Owner<'_>, pin: &Pin, cut: &Cut<'_>) -> daemon::hook_read::CutGuard {
     let roots = TempRoots::new(&[owner.environment().temp().to_str().unwrap()]);
     let (_, guard, _) = cut
         .project_with_external(
@@ -104,7 +104,7 @@ fn project(owner: &Owner<'_>, pin: &Pin, cut: &Cut<'_>) -> daemon::hook_view::Gu
                 assert!(facts.fresh && facts.fast.current_failure && facts.fast.lane_pending);
                 assert_eq!(facts.required().open_tests, ["suite"]);
                 assert!(facts.pending_before("suite").0);
-                assert!(i.fresh.files[1].current.is_empty());
+                assert!(!i.evidence.files[1].current);
                 assert_eq!(i.status.known.len(), 1);
                 Ok(())
             },

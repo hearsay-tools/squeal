@@ -12,20 +12,7 @@ fn no_partial_or_torn_proofs_even_at_same_revision() {
         let guard = read.guard();
         assert!(guard.revalidate(tx)?);
         assert!(live(tx, &a, &first).is_err());
-        assert!(
-            test_news::read(
-                tx,
-                &a,
-                40,
-                Some(Proof {
-                    growth: 0,
-                    worktree: "root",
-                    revision: 1,
-                    files: &[]
-                })
-            )
-            .is_err()
-        );
+        assert!(test_news::read(tx, &a, 40, Some(&snapshot_data("root", vec![]))).is_err());
         let mut partial = current.clone();
         partial.states.pop();
         assert!(live(tx, &a, &partial).is_err());

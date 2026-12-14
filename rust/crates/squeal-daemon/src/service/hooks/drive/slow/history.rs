@@ -240,7 +240,7 @@ impl Live<'_> {
             }
             #[cfg(test)]
             probe::effect();
-            crate::hook_view::check_policy(self.env.root(), guard.external().policy())
+            crate::hook_read::check_policy(self.env.root(), guard.external().policy())
                 .map_err(unavailable)
         };
         match next {

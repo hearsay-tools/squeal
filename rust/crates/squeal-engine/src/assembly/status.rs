@@ -219,6 +219,9 @@ impl<'a> StatusView<'a> {
     pub fn files(&self) -> impl Iterator<Item = FileView<'a>> {
         self.rows().map(|(_, _, _, file)| file)
     }
+    pub fn worktree(&self) -> &'a str {
+        self.engine.worktree()
+    }
     pub fn incarnation(&self) -> &'a str {
         &self.engine.reg.incarnation
     }

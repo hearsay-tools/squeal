@@ -11,7 +11,7 @@ pub(super) enum Check {
 /// Transfer only to an immediate writer. At a held vote use just the held bundle.
 pub struct Guard {
     external: External,
-    fresh: Option<hook_view::Guard>,
+    fresh: Option<CutGuard>,
     pending: Option<Handle>,
     pin: Pin,
     end: Instant,
@@ -21,7 +21,7 @@ impl Guard {
     pub(super) fn new(
         req: &Request<'_>,
         mode: Mode<'_>,
-        fresh: Option<hook_view::Guard>,
+        fresh: Option<CutGuard>,
         external: External,
         check: Check,
     ) -> Self {
@@ -122,7 +122,7 @@ impl Step<'_> {
                 .ok_or(io::ErrorKind::InvalidData)?
                 .confirm(owner)?,
             Mode::Pending(owner) => {
-                hook_view::check_policy(root, g.external.policy())?;
+                check_policy(root, g.external.policy())?;
                 let before = self.pending.as_ref().ok_or(io::ErrorKind::InvalidData)?;
                 let after = owner.inspect(g.end)?;
                 if after.fresh
@@ -135,9 +135,7 @@ impl Step<'_> {
                     moved = Some(Movement::Inspection);
                 }
             }
-            Mode::History(_) | Mode::RecordedStop(_) => {
-                hook_view::check_policy(root, g.external.policy())?
-            }
+            Mode::History(_) | Mode::RecordedStop(_) => check_policy(root, g.external.policy())?,
         }
         let valid = writer::snapshot(self.scratch, StoreKind::Main, |tx| {
             let valid = g.revalidate(tx)?;

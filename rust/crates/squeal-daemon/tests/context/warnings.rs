@@ -16,7 +16,14 @@ fn edit_warning_needs_existence_and_every_closure_but_down_needs_neither() {
     });
     let down = inputs(&s, &e, 5);
     let (warning, patch) = snapshot(&s, StoreKind::Main, |tx| {
-        down.warning(tx, &pin, None, None, display().command, false)
+        down.warning(
+            tx,
+            &pin,
+            &down.status(tx, &pin, None)?,
+            None,
+            display().command,
+            false,
+        )
     })
     .unwrap();
     assert!(
@@ -35,44 +42,39 @@ fn edit_warning_needs_existence_and_every_closure_but_down_needs_neither() {
     let existing = ext
         .existing(&s, &pin, Instant::now() + Duration::from_secs(3))
         .unwrap();
-    let file = TestFileRef::new("app", "x.ts");
-    let read = |closure, key| {
-        let files = [FileProof {
-            file: &file,
-            key: Some(key),
-            pending: None,
-            current: &[],
-            closure,
-            overrunning: false,
-        }];
-        let fresh = Fresh {
-            worktree: ext.worktree(),
-            revision: 1,
-            refined: true,
-            files: &files,
-        };
+    let read = |closure, key: &str| {
+        let fresh = snapshot_data(
+            ext.worktree(),
+            vec![squeal_daemon::registration::evidence::File {
+                project: "app".into(),
+                path: "x.ts".into(),
+                key: key.into(),
+                keyed: true,
+                ..Default::default()
+            }],
+        );
         snapshot(&s, StoreKind::Main, |tx| {
             ext.warning(
                 tx,
                 &pin,
-                Some(&fresh),
-                Some(&existing),
+                &ext.status(tx, &pin, Some(&fresh))?,
+                Some((&existing, &[closure])),
                 display().command,
                 false,
             )
         })
     };
     assert!(read(None, "K").unwrap().0.line.is_none());
-    assert!(read(Some(&[]), "different").is_err());
-    let (warning, patch) = read(Some(&[]), "K").unwrap();
+    assert!(read(Some(vec![]), "different").is_err());
+    let (warning, patch) = read(Some(vec![]), "K").unwrap();
     assert_eq!(
         warning.append_uncovered,
         vec![squeal_json::JsString::from("other.ts")]
     );
-    assert!(read(Some(&[]), "K").unwrap().0.line.is_some());
+    assert!(read(Some(vec![]), "K").unwrap().0.line.is_some());
     let patch = patch.unwrap();
     assert!(write(&w, move |tx| apply(tx, std::slice::from_ref(&patch))));
-    assert!(read(Some(&[]), "K").unwrap().0.line.is_none());
+    assert!(read(Some(vec![]), "K").unwrap().0.line.is_none());
     w.close().unwrap();
 }
 
@@ -102,16 +104,27 @@ fn a_configured_commit_update_and_merge_start_at_stop_are_held_once() {
     let ext = live(&s, &e, 6);
     let read = || {
         snapshot(&s, StoreKind::Main, |tx| {
-            ext.delivery(tx, &pin, None, &display(), Event::Stop, Report::default())
+            let status = ext.status(tx, &pin, None)?;
+            Ok((
+                ext.delivery(
+                    tx,
+                    &pin,
+                    &status,
+                    None,
+                    &display(),
+                    (Event::Stop, Report::default()),
+                )?,
+                status,
+            ))
         })
         .unwrap()
     };
-    let stop = read();
-    assert!(stop.status.header.group_mark().is_some());
+    let (stop, status) = read();
+    assert!(status.header.group_mark().is_some());
     assert!(stop.speaks && stop.news().commit_changed && stop.silent.is_empty());
     assert_eq!(stop.changes.hold_lines.len(), 1);
-    assert_eq!(stop.status.commit.as_ref().unwrap(), "abcd+");
+    assert_eq!(status.commit.as_ref().unwrap(), "abcd+");
     assert!(write(&w, move |tx| apply(tx, &stop.held)));
-    assert!(!read().speaks);
+    assert!(!read().0.speaks);
     w.close().unwrap();
 }

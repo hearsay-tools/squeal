@@ -68,7 +68,6 @@ impl Driver<'_> {
             }
             facts.fast.news = true;
             held = Some(prepared);
-            cut.status = delta.status;
         }
         let mut view = facts.view(self.step.clean_head().flatten());
         view.turn = self.turn;

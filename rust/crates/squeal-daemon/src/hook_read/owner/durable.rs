@@ -61,7 +61,7 @@ fn scan(
         let row = rows.next()?.ok_or(Error::InvalidQuery)?;
         if row.get_ref(0)?.as_str()? != f.project
             || row.get_ref(1)?.as_str()? != f.path
-            || row.get_ref(2)?.as_str_or_null()? != super::proofs::key(f)
+            || row.get_ref(2)?.as_str_or_null()? != f.verified_key()
             || row.get::<_, i64>(6)? != e.revision
         {
             return Err(Error::InvalidQuery);

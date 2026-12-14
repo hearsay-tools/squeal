@@ -1,98 +1,109 @@
 use super::*;
-use squeal_states::model::{CheckId, Outcome, Phase};
-use std::collections::HashMap;
+use squeal_engine::outcomes::{Check, Outcome};
+use squeal_scheduler::Phase;
+use squeal_states::model::Phase as Pending;
+use std::{cell::Cell, collections::HashMap};
 
-/// Only for 101's complete, nonquiet, peer-checked observation. Recheck after projection.
-pub struct Fresh<'a> {
-    pub worktree: &'a str,
-    pub revision: i64,
-    pub refined: bool,
-    pub files: &'a [FileProof<'a>],
-}
-pub struct FileProof<'a> {
-    pub file: &'a repos::TestFileRef,
-    pub key: Option<&'a str>,
-    pub pending: Option<Phase>,
-    pub current: &'a [CheckProof<'a>],
-    pub closure: Option<&'a [J]>,
-    pub overrunning: bool,
-}
-pub struct CheckProof<'a> {
-    pub check: &'a CheckId,
-    pub outcome: Outcome,
-    pub fingerprint: Option<&'a str>,
-    pub result_key: &'a str,
-}
-impl Fresh<'_> {
-    pub(super) fn check(
-        &self,
-        tx: &Transaction<'_>,
-        id: &str,
-        rev: i64,
-        keys: &mut [KeyRow],
-    ) -> Result<bool> {
-        if self.worktree != id
-            || self.revision != rev
-            || self.files.len() != keys.len()
-            || keys.len() > 2048
+/// Bind every current result to the same SQL snapshot. The inventory and
+/// key query are ordered by project/path; the check comparison borrows TEXT.
+pub(super) fn check(
+    e: &Evidence,
+    tx: &Transaction<'_>,
+    id: &str,
+    rev: i64,
+    keys: &mut [KeyRow],
+) -> Result<bool> {
+    if !e.fresh
+        || e.worktree != id
+        || e.revision != rev
+        || e.files.len() != keys.len()
+        || keys.len() > 2048
+    {
+        return Err(Error::InvalidQuery);
+    }
+    let mut phase_override = false;
+    // Take each match once without copying either engine or SQLite strings.
+    // SQLite lends its keys only until the next row.
+    let mut expected = HashMap::new();
+    let mut left = 1024 * 1024usize;
+    for (f, k) in e.files.iter().zip(keys) {
+        let pending = match f.phase {
+            Some(Phase::Queued) => Some(Pending::Queued),
+            Some(Phase::Running(_)) => Some(Pending::Running),
+            _ => None,
+        };
+        if f.project != k.test_file.project
+            || f.path != k.test_file.path
+            || k.key.as_deref() != f.verified_key()
+            || (k.pending.is_some() && k.pending != pending)
+            || (pending.is_some() && f.current)
         {
             return Err(Error::InvalidQuery);
         }
-        let mut phase_override = false;
-        let mut files: HashMap<_, _> = self.files.iter().map(|f| (f.file, f)).collect();
-        let mut expected = HashMap::new();
-        for k in keys {
-            let f = files.remove(&k.test_file).ok_or(Error::InvalidQuery)?;
-            if k.key.as_deref() != f.key
-                || (k.pending.is_some() && k.pending != f.pending)
-                || (f.pending.is_some() && !f.current.is_empty())
-            {
-                return Err(Error::InvalidQuery);
-            }
-            // A live-only pending phase can be hidden by aggregate counts.
-            phase_override |= k.pending != f.pending;
-            k.pending = f.pending;
-            for c in f.current {
-                if c.check.test_file() != *f.file
-                    || Some(c.result_key) != f.key
-                    || c.outcome == Outcome::Unknown
-                    || expected.insert(c.check, c).is_some()
-                {
-                    return Err(Error::InvalidQuery);
-                }
-            }
+        phase_override |= k.pending != pending;
+        k.pending = pending;
+        if !f.current {
+            continue;
         }
-        let mut q = tx.prepare(
-            "SELECT c.kind,c.project,c.test_path,c.full_name,s.outcome,s.fingerprint
-             FROM known_states s LEFT JOIN checks c ON c.id=s.check_id
-             WHERE s.worktree_id=? AND s.validity='current'",
-        )?;
-        let mut rows = q.query([id])?;
-        while let Some(r) = rows.next()? {
-            let kind =
-                states::model::Kind::of(r.get_ref(0)?.as_str()?).ok_or(Error::InvalidQuery)?;
-            let check = CheckId {
-                kind,
-                project: r.get(1)?,
-                test_path: r.get(2)?,
-                full_name: if kind == states::model::Kind::Test {
-                    Some(r.get(3)?)
-                } else {
-                    None
-                },
-            };
-            let actual = expected.remove(&check).ok_or(Error::InvalidQuery)?;
-            if actual.outcome.as_str() != r.get_ref(4)?.as_str()?
-                || actual.fingerprint != r.get::<_, Option<String>>(5)?.as_deref()
-            {
-                return Err(Error::InvalidQuery);
-            }
-        }
-        if !expected.is_empty() {
+        let known = f.known.as_ref().ok_or(Error::InvalidQuery)?;
+        if !f.keyed || known.key.as_ref() != Some(&f.key) || known.checks.is_empty() {
             return Err(Error::InvalidQuery);
         }
-        Ok(phase_override)
+        for c in &known.checks {
+            left = left
+                .checked_sub(f.project.len() + f.path.len())
+                .ok_or(Error::InvalidQuery)?;
+            let name = match &c.check {
+                Check::File => None,
+                Check::Test(n) => Some(n.as_str().ok_or(Error::InvalidQuery)?),
+            };
+            let outcome = match c.outcome {
+                Outcome::Pass => "pass",
+                Outcome::Fail => "fail",
+                Outcome::Skip => "skip",
+                Outcome::Unknown => return Err(Error::InvalidQuery),
+            };
+            let fingerprint = c
+                .fingerprint
+                .as_ref()
+                .map(|fp| fp.as_str().ok_or(Error::InvalidQuery))
+                .transpose()?;
+            if expected
+                .insert(
+                    (f.project.as_str(), f.path.as_str(), name),
+                    Cell::new(Some((outcome, fingerprint))),
+                )
+                .is_some()
+            {
+                return Err(Error::InvalidQuery);
+            }
+        }
     }
+    let mut q = tx.prepare(
+        "SELECT c.kind,c.project,c.test_path,c.full_name,s.outcome,s.fingerprint
+             FROM known_states s LEFT JOIN checks c ON c.id=s.check_id
+             WHERE s.worktree_id=? AND s.validity='current'",
+    )?;
+    let mut rows = q.query([id])?;
+    #[cfg(test)]
+    super::STATUS_QUERIES.set(super::STATUS_QUERIES.get() + 1);
+    while let Some(r) = rows.next()? {
+        let name = match r.get_ref(0)?.as_str()? {
+            "file" => None,
+            "test" => Some(r.get_ref(3)?.as_str()?),
+            _ => return Err(Error::InvalidQuery),
+        };
+        let key = (r.get_ref(1)?.as_str()?, r.get_ref(2)?.as_str()?, name);
+        if expected.get(&key).and_then(Cell::take)
+            != Some((r.get_ref(4)?.as_str()?, r.get_ref(5)?.as_str_or_null()?))
+        {
+            return Err(Error::InvalidQuery);
+        }
+    }
+    if expected.values().any(|v| v.get().is_some()) {
+        return Err(Error::InvalidQuery);
+    }
+    Ok(phase_override)
 }
 
 pub(super) fn historical(states: &mut WorktreeStates) {

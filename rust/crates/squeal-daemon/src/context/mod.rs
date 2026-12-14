@@ -11,10 +11,10 @@ mod seed;
 mod timing;
 mod warning;
 
+use crate::registration::evidence::Evidence;
 pub use confirmation::Confirmed;
 pub use delivery::{Delivery, Event, Report};
 pub use external::{External, Presence};
-pub use proof::{CheckProof, FileProof, Fresh};
 pub use recorded::Recorded;
 pub use seed::{Owed, Registration, Seed, forget, owed};
 pub use warning::Existing;
@@ -75,7 +75,7 @@ pub struct Status {
 enum Basis<'a> {
     History,
     Registration,
-    Live(&'a Fresh<'a>),
+    Live(&'a Evidence),
 }
 
 impl External {
@@ -92,15 +92,20 @@ impl External {
         &self,
         tx: &Transaction<'_>,
         pin: &Pin,
-        fresh: Option<&Fresh<'_>>,
+        fresh: Option<&Evidence>,
     ) -> Result<Status> {
+        self.pinned(tx, pin, fresh.map_or(Basis::History, Basis::Live))
+    }
+
+    /// Recorded Stop decisions see demoted states. Only the recorded lane
+    /// marks used at delivery need the original, undemoted header.
+    pub(crate) fn recorded_status(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<Status> {
+        self.pinned(tx, pin, Basis::Registration)
+    }
+
+    fn pinned(&self, tx: &Transaction<'_>, pin: &Pin, basis: Basis<'_>) -> Result<Status> {
         let since = slot(tx, pin, Slot::Revision)?.as_i64();
-        let mut status = self.project(
-            tx,
-            pin.key(),
-            since,
-            fresh.map_or(Basis::History, Basis::Live),
-        )?;
+        let mut status = self.project(tx, pin.key(), since, basis)?;
         status
             .header
             .with_told_start(&slot(tx, pin, Slot::Liveness)?, self.at);
@@ -136,7 +141,7 @@ impl External {
             {
                 return Err(Error::InvalidQuery);
             }
-            phase_override = proof.check(tx, id, revision, &mut keys)?;
+            phase_override = proof::check(proof, tx, id, revision, &mut keys)?;
         } else if matches!(basis, Basis::History) {
             proof::historical(&mut states)
         }
@@ -169,7 +174,7 @@ impl External {
         };
         let hold_ids = self.ids(&holds)?;
         let mut extra = squeal_json::Object::new();
-        // Only registration needs the same context on two different headers.
+        // Registration and recorded Stop need context on both headers.
         let fields = if matches!(basis, Basis::Registration) {
             &mut extra
         } else {
@@ -187,9 +192,9 @@ impl External {
             fields.insert("dependenciesInstalled", installed)
         }
         if let Basis::Live(proof) = basis
-            && (h.get("runnerPartPending") == Some(&Value::Bool(true)) || !proof.refined)
+            && (h.get("runnerPartPending") == Some(&Value::Bool(true)) || proof.refining)
         {
-            if proof.refined {
+            if !proof.refining {
                 return Err(Error::InvalidQuery);
             }
             h.json.insert("runnerPartPending", true);
@@ -289,4 +294,10 @@ fn commit_id(s: &Snapshot<'_>, id: &str, line: &Value) -> Result<Option<J>> {
     } else {
         commit.clone()
     }))
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static DELIVERY_PROJECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static STATUS_QUERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

@@ -152,16 +152,19 @@ fn recorded_marks_survive_repeat_payment_and_stop_then_report_real_not_run_once(
             ext.delivery(
                 tx,
                 pin,
+                &ext.status(tx, pin, None)?,
                 None,
                 &Display {
                     zone: &UTC,
                     command: &"sq".into(),
                 },
-                Event::Prompt,
-                Report {
-                    transitions: true,
-                    ..Default::default()
-                },
+                (
+                    Event::Prompt,
+                    Report {
+                        transitions: true,
+                        ..Default::default()
+                    },
+                ),
             )
         };
         let first = tell()?;

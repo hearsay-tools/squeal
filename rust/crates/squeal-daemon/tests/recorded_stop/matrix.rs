@@ -135,7 +135,7 @@ fn mixed_file_holds_only_for_its_matching_failure_and_raw_stopped_excuses_only_o
         assert_eq!(slow(&s), "failure");
         let f = s.facts.unwrap();
         assert_eq!(f.view(None).daemon, stop::Daemon::StoppedByRequest);
-        let Some(Daemon::Down(d)) = s.status.header.daemon else {
+        let Some(Daemon::Down(d)) = &s.status.header.daemon else {
             panic!()
         };
         assert!(!d.stopped && d.starting_since == Some(40.));

@@ -34,7 +34,7 @@ fn unobserved_edit_during_acquisition_is_not_a_proof() {
         fs::remove_file(gate).unwrap();
         assert!(checking.join().unwrap().unwrap().is_none());
     });
-    let after = owner.refresh(end()).unwrap();
+    let after = owner.fresh(end()).unwrap();
     assert_ne!(
         before.evidence().files[0].key,
         after.evidence().files[0].key
@@ -72,7 +72,7 @@ fn ignored_listing_changed_after_projection_refuses_before_return() {
     std::thread::scope(|scope| {
         let checking = scope.spawn(|| {
             cut.project(&pin, 200, None, live(&h), |_, i| {
-                assert!(i.tests.files[0].current);
+                assert!(i.evidence.files[0].current);
                 projected.store(true, std::sync::atomic::Ordering::Release);
                 Ok(())
             })
@@ -88,7 +88,7 @@ fn ignored_listing_changed_after_projection_refuses_before_return() {
             ErrorKind::WouldBlock
         );
     });
-    let after = owner.refresh(end()).unwrap();
+    let after = owner.fresh(end()).unwrap();
     assert_eq!(cut.evidence().revision, after.evidence().revision);
     assert_ne!(cut.evidence().files[0].key, after.evidence().files[0].key);
     h.retire(end()).unwrap();
@@ -126,7 +126,7 @@ fn replacement_peer_growth_during_disk_check_refuses_before_reply() {
     let cut = owner.published(end()).unwrap().unwrap();
     let (_, guard) = cut
         .project(&pin, 200, None, live(&h), |_, i| {
-            assert!(i.tests.files[0].current);
+            assert!(i.evidence.files[0].current);
             Ok(())
         })
         .unwrap();

@@ -247,7 +247,7 @@ fn recorded_reason_and_status_have_separate_bounds_and_do_not_clip_the_fallback(
             assert!(status.ends_with(tail.as_str().unwrap()));
         }
         // A large but valid frame is allowed. A malformed projection is not.
-        s.status.raw = squeal_json::Value::Null;
+        std::sync::Arc::get_mut(&mut s.status).unwrap().raw = squeal_json::Value::Null;
         assert!(stop_text::fast(&report(f, false), f, &s.status, &d, None).is_err());
         assert!(stop_text::slow(&waited(f, 0), f, &s.status, &d, &s.untold).is_err());
     });

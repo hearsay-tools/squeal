@@ -1,21 +1,19 @@
-//! The same paired live projection in a reader snapshot or the opening Main job.
+//! The same live projection in a reader snapshot or the opening Main job.
 use super::*;
 
 pub(super) struct Projection {
     handle: Handle,
     evidence: Arc<Evidence>,
     end: Instant,
-    adapter: proofs::Adapter,
 }
 
 impl Cut<'_> {
-    pub(super) fn projection(&self) -> io::Result<Projection> {
-        Ok(Projection {
+    pub(super) fn projection(&self) -> Projection {
+        Projection {
             handle: self.owner.handle.clone(),
             evidence: self.evidence.clone(),
             end: self.end,
-            adapter: proofs::Adapter::new(self.evidence())?,
-        })
+        }
     }
 }
 
@@ -57,28 +55,24 @@ impl Projection {
             return Err(Error::InvalidQuery);
         }
         let (mark, closures) = durable::load(tx, wt, &self.evidence)?;
-        self.adapter
-            .with(&self.evidence, wt, &closures, |tests, fresh| {
-                let read = test_news::read(tx, pin, at, Some(test_news::Proof { ..tests }))?;
-                let status = external.status(tx, pin, Some(fresh))?;
-                let guard = Guard {
-                    handle: self.handle.clone(),
-                    evidence: self.evidence.clone(),
-                    end: self.end,
-                    worktree: wt.into(),
-                    tests: read.guard().clone(),
-                    mark,
-                };
-                let value = project(Inputs {
-                    evidence: &self.evidence,
-                    external,
-                    tests,
-                    fresh,
-                    read,
-                    status,
-                })?;
-                Ok((value, guard))
-            })
+        let read = test_news::read(tx, pin, at, Some(&self.evidence))?;
+        let status = external.status(tx, pin, Some(&self.evidence))?;
+        let guard = Guard {
+            handle: self.handle.clone(),
+            evidence: self.evidence.clone(),
+            end: self.end,
+            worktree: wt.into(),
+            tests: read.guard().clone(),
+            mark,
+        };
+        let value = project(Inputs {
+            evidence: &self.evidence,
+            external,
+            closures: &closures,
+            read,
+            status,
+        })?;
+        Ok((value, guard))
     }
 }
 
@@ -94,7 +88,7 @@ impl Cut<'_> {
         if external.policy() != self.evidence.loaded() {
             return Err(io::Error::other("policy changed"));
         }
-        let projection = self.projection()?;
+        let projection = self.projection();
         let mark = writer::snapshot(self.owner.scratch, StoreKind::Main, |tx| {
             durable::mark(tx, external.worktree(), &self.evidence)
         })?;

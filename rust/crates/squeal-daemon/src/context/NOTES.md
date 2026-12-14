@@ -191,27 +191,25 @@ keys and on-request files. `None` downgrades current evidence to historical
 stale. Registration separately retains the original projection. No inference
 from elapsed time.
 
-`Some(&Fresh { worktree, revision, refined, files })` requires 101's complete,
-nonquiet, peer-checked observation. Each `FileProof` carries the listed file,
-key, pending phase, current `CheckProof`s (identity, outcome, fingerprint,
-result key), optional trusted closure paths and observed live overrun bit.
-Use `None` for an unknown closure. Resolve path ids at the projection boundary.
+`Some(&Evidence)` requires 101's complete, nonquiet, peer-checked observation.
+The status reader borrows the sorted files and current checks. The edit warning
+uses trusted paths from the same read (`None` for an unknown closure).
 This reader compares the complete key set and SQL current checks, including
 withdrawals and pending conflicts. It does not create the proof. Bind server,
 engine registration and generation through the read, recheck after projection
 and fence the vote even if the numbered revision has not changed.
 
-- `ext.delivery(tx, &pin, fresh, &display, event, report)?`: `Event` is Tool,
+- `ext.delivery(tx, &pin, &status, fresh, &display, (event, report))?`: `Event` is Tool,
   Prompt, Stop, Idle or Peek. `Report { transitions, failed, side, files }`
   describes admitted news, a delivered new failure, admitted side lines and
   the test entries' files. For side admission use the same snapshot. When
-  `d.speaks`, pass `d.status.header.context(&display, d.news(), full,
+  `d.speaks`, pass `status.header.context(&display, d.news(), full,
   &d.changes, headline, d.notice.as_ref())` with `full` at Stop. Honor
   `d.changes.forget_rest` separately. No context-only report when quiet.
 - On **edits only**, for uncovered coverage first call
   `ext.existing(&scratch, &pin, end)?` outside the decision transaction. It
   collects non-start changes outside registration gaps, releases SQL, then
-  checks paths under this root. `ext.warning(tx, &pin, fresh, existing.as_ref(),
+  checks paths under this root. `ext.warning(tx, &pin, &status, existing.as_ref().zip(closures),
   display.command, showing)?` returns `(header::Warning, Option<Patch>)`.
   `showing` means this header is actually shown. Down needs neither proof nor
   path scan. Otherwise require a fresh, complete, refined listing and every

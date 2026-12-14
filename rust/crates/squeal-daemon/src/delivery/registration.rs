@@ -217,7 +217,7 @@ impl Prepared {
         pin: &Pin,
         harness: Harness,
         display: &Display<'_>,
-        inputs: Option<&crate::hook_view::Inputs<'_>>,
+        inputs: Option<&crate::hook_read::Inputs<'_>>,
         budget: Budget<'_>,
     ) -> Result<(Self, Admission)> {
         let owed = context::owed(tx, pin)?.ok_or(Error::QueryReturnedNoRows)?;

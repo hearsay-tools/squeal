@@ -2,7 +2,6 @@
 mod command;
 mod durable;
 mod projection;
-mod proofs;
 pub use command::Command;
 pub(crate) use projection::Opening;
 
@@ -80,8 +79,7 @@ pub struct Cut<'a> {
 pub struct Inputs<'a> {
     pub evidence: &'a Evidence,
     pub external: &'a context::External,
-    pub tests: test_news::Proof<'a>,
-    pub fresh: &'a context::Fresh<'a>,
+    pub closures: &'a [Option<Vec<squeal_json::JsString>>],
     pub read: test_news::Read,
     pub status: context::Status,
 }
@@ -97,7 +95,7 @@ pub struct Guard {
 }
 
 impl Owner<'_> {
-    /// Also available independently for historical reads (both proofs absent).
+    /// Also available independently for historical reads (without engine evidence).
     pub fn external(
         &self,
         at: i64,
@@ -116,13 +114,8 @@ impl Owner<'_> {
         )
     }
 
-    pub fn refresh(&self, end: Instant) -> io::Result<Cut<'_>> {
-        self.scratch.validate_root(self.env.root())?;
-        self.cut(self.handle.evidence(end)?, end)
-    }
-
-    /// Like refresh, but compare the ready publication to disk during a flight
-    /// instead of queuing discovery behind it. Still project and recheck the cut.
+    /// Compare the ready publication to disk during a flight instead of
+    /// queuing discovery behind it. Still project and recheck the cut.
     pub fn fresh(&self, end: Instant) -> io::Result<Cut<'_>> {
         self.scratch.validate_root(self.env.root())?;
         self.cut(self.handle.fresh(end)?, end)
@@ -200,7 +193,7 @@ impl Cut<'_> {
             return Err(io::Error::other("policy or worktree changed"));
         }
         let prepared = before(&external)?;
-        let projection = self.projection()?;
+        let projection = self.projection();
         let (value, guard) = writer::snapshot(self.owner.scratch, StoreKind::Main, |tx| {
             projection.read(tx, pin, at, &external, |inputs| {
                 project(tx, inputs, prepared)

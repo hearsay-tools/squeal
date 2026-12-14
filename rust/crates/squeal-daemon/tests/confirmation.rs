@@ -1,6 +1,6 @@
 use squeal_daemon::{
     self as daemon,
-    hook_view::{Command, Owner},
+    hook_read::{Command, Owner},
 };
 #[path = "registration/fixture.rs"]
 #[allow(dead_code)]
@@ -123,7 +123,7 @@ fn denial(listing: bool) {
         event: &event,
         harness: Harness::ClaudeCode,
     };
-    let cut = owner.refresh(end()).unwrap();
+    let cut = owner.fresh(end()).unwrap();
     let (deny, guard) = cut
         .command(&pin, 200, None, live(), request)
         .unwrap()
@@ -152,7 +152,7 @@ fn denial(listing: bool) {
     assert!(
         error.kind() == std::io::ErrorKind::WouldBlock || error.to_string() == "engine changed"
     );
-    let changed = owner.refresh(end()).unwrap();
+    let changed = owner.fresh(end()).unwrap();
     if listing {
         assert_eq!(changed.evidence().revision, cut.evidence().revision);
     }

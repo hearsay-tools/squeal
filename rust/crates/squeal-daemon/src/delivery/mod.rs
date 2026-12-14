@@ -10,13 +10,14 @@ pub use render::status;
 
 use crate::{
     consumers::{Patch, Pin, Slot},
-    context::{self, Delivery, Event, Existing, External, Fresh, Status},
+    context::{self, Delivery, Event, Existing, External, Status},
     lifecycle,
+    registration::evidence::Evidence,
     scratch::Scratch,
     settlement::{Bundle, Contact, Tests},
     stop_facts::Recorded,
     surfaces::{self, Side},
-    test_news::{self, Proof},
+    test_news,
 };
 use rusqlite::{Error, Result, Transaction};
 use scope::Scope;
@@ -27,7 +28,7 @@ use squeal_hooks::{
 };
 use squeal_json::JsString as J;
 use squeal_store::repos::Registration;
-use std::{collections::HashMap, io};
+use std::{collections::HashMap, io, sync::Arc};
 
 fn invalid<T>(_: T) -> Error {
     Error::InvalidQuery
@@ -59,6 +60,7 @@ pub struct Request<'a> {
 pub struct Draft<'a> {
     request: &'a Request<'a>,
     read: test_news::Read,
+    pub(crate) status: Arc<Status>,
     scope: Scope,
     bundle: Bundle,
     debt: Debt,
@@ -77,36 +79,38 @@ pub struct Delta {
     pub prepared: Prepared,
     /// Revalidate only on immediate writes, never to acknowledge an old display.
     pub guard: test_news::Guard,
-    pub status: Status,
+    pub status: Arc<Status>,
     pub forget_rest: bool,
     /// Cannot infer a clean side, pass, or quiet Stop from an unavailable read.
     pub missing: Vec<(Side, io::Error)>,
 }
 
-/// Borrow both proofs from the same observation and transaction. `since` is
-/// the adjusted codeSeenUpTo bound (including every gap), not the raw anchor.
+/// Standalone read. The driver instead supplies its already verified snapshot.
 pub fn read<'a>(
     tx: &Transaction<'_>,
     req: &'a Request<'a>,
     ext: &External,
-    proof: Option<Proof<'_>>,
-    fresh: Option<&Fresh<'_>>,
+    fresh: Option<&Evidence>,
+    walks: Option<&[Option<Vec<J>>]>,
     since: Option<Registration>,
 ) -> Result<Draft<'a>> {
-    from_read(tx, req, ext, proof, fresh, since, None)
+    let read = test_news::read(tx, req.pin, req.at, fresh)?;
+    let status = ext.status(tx, req.pin, fresh)?;
+    from_read(tx, req, ext, fresh, walks, since, (read, status))
 }
 
-/// The driver already has 102's verified read for this pin, instant, proof and
-/// transaction. Move it into the draft after projecting any Stop facts.
 pub(crate) fn from_read<'a>(
     tx: &Transaction<'_>,
     req: &'a Request<'a>,
     ext: &External,
-    proof: Option<Proof<'_>>,
-    fresh: Option<&Fresh<'_>>,
+    fresh: Option<&Evidence>,
+    walks: Option<&[Option<Vec<J>>]>,
     since: Option<Registration>,
-    paired: Option<(test_news::Read, Option<&Recorded>)>,
+    (read, mut status): (test_news::Read, Status),
 ) -> Result<Draft<'a>> {
+    if walks.map(<[_]>::len) != fresh.map(|f| f.files.len()) {
+        return Err(Error::InvalidQuery);
+    }
     let pin = req.pin;
     if req.edited && req.event != Event::Tool
         || req.at_revision.is_some() && req.event != Event::Stop
@@ -137,14 +141,6 @@ pub(crate) fn from_read<'a>(
             b
         }
     };
-    scope::paired(proof.as_ref(), fresh)?;
-    let (read, recorded) = match paired {
-        Some(pair) => pair,
-        None => (test_news::read(tx, pin, req.at, proof)?, None),
-    };
-    if recorded.is_some() && (fresh.is_some() || req.event != Event::Stop) {
-        return Err(Error::InvalidQuery);
-    }
     let snapshot = read.snapshot(req.roots);
     if req.at_revision.is_some_and(|n| n != snapshot.revision) {
         return Err(Error::InvalidQuery);
@@ -168,19 +164,16 @@ pub(crate) fn from_read<'a>(
             side,
             files: &files,
         };
-        let mut context = match recorded {
-            Some(_) => ext.recorded_stop_delivery(tx, pin, req.display, report)?,
-            None => ext.delivery(tx, pin, fresh, req.display, req.event, report)?,
-        };
-        context.status.header.installed = plan.dependencies_installed(read.installed);
+        let mut context =
+            ext.delivery(tx, pin, &status, fresh, req.display, (req.event, report))?;
         let warning = req
             .edited
             .then(|| {
                 ext.warning(
                     tx,
                     pin,
-                    fresh,
-                    req.existing,
+                    &status,
+                    req.existing.zip(walks),
                     req.display.command,
                     context.speaks,
                 )
@@ -211,7 +204,9 @@ pub(crate) fn from_read<'a>(
         Event::Stop => bundle.heard_at_stop(tx, speaks)?,
         _ => bundle.heard(tx, speaks)?,
     };
+    status.header.installed = plan.dependencies_installed(read.installed);
     Ok(Draft {
+        status: Arc::new(status),
         request: req,
         read,
         scope,
@@ -220,7 +215,7 @@ pub(crate) fn from_read<'a>(
         projection,
         alongside,
         since,
-        loaders: sides::loaders(req, fresh)?,
+        loaders: sides::loaders(req, fresh, walks)?,
         entries,
     })
 }
@@ -264,8 +259,8 @@ impl Draft<'_> {
         // H borrows its ordered entries. Project the same immutable input, not
         // current SQL, to render them together with the admitted side tails.
         let plan = self.scope.plan(&self.read.snapshot(req.roots));
-        let text =
-            render::delta(req, &d, &plan, code, lint, shown, recorded).map_err(io::Error::other)?;
+        let text = render::delta(req, (&self.status, &d), &plan, code, lint, shown, recorded)
+            .map_err(io::Error::other)?;
         if text.is_none() && !missing.is_empty() {
             return Err(io::Error::other("incomplete silent delivery"));
         }
@@ -290,7 +285,7 @@ impl Draft<'_> {
                 pi,
             },
             guard: tests.guard,
-            status: d.status,
+            status: self.status,
             forget_rest: d.changes.forget_rest,
             missing,
         })

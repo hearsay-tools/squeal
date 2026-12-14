@@ -22,6 +22,7 @@ pub struct Evidence {
     ledger: Option<Ledger>,
     /// A stamp covered by the final journal check. Absent for inspection.
     pub growth: Option<u64>,
+    pub worktree: String,
     pub registration: String,
     pub revision: i64,
     pub withdrawals: u64,
@@ -42,6 +43,33 @@ struct Ledger {
 }
 
 impl Evidence {
+    /// Snapshot data without any live owner authority. Only the owner can
+    /// bind a fresh publication to a Cut or confirm its private ledger stamp.
+    pub fn new(
+        worktree: &str,
+        registration: &str,
+        policy: std::sync::Arc<squeal_policy::LoadedPolicy>,
+        revision: i64,
+    ) -> Self {
+        Self {
+            worktree: worktree.into(),
+            registration: registration.into(),
+            policy,
+            revision,
+            ledger: None,
+            growth: None,
+            withdrawals: 0,
+            ready: false,
+            quiet: false,
+            refining: false,
+            fresh: false,
+            omitted: None,
+            hold_until: None,
+            conflict: false,
+            files: vec![],
+        }
+    }
+
     pub(super) fn stamp(
         &mut self,
         tx: &rusqlite::Transaction<'_>,
@@ -96,7 +124,7 @@ impl std::fmt::Debug for Evidence {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct File {
     pub project: String,
     pub path: String,
@@ -112,7 +140,13 @@ pub struct File {
     pub known: Option<Run>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+impl File {
+    pub fn verified_key(&self) -> Option<&str> {
+        self.keyed.then_some(&self.key)
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Closure {
     pub dependencies: String,
     pub runtime: String,
@@ -191,21 +225,23 @@ impl Handle {
     }
 }
 
-fn history(k: &Known) -> Run {
-    Run {
-        key: k.key.clone(),
-        run: k.run.clone(),
-        recorded_at: k.recorded_at,
-        remote: k.remote.clone(),
-        checks: k
-            .states
-            .iter()
-            .map(|s| ResultRow {
-                check: s.check.clone(),
-                outcome: s.outcome,
-                fingerprint: s.fingerprint.clone(),
-            })
-            .collect(),
+impl From<&Known> for Run {
+    fn from(k: &Known) -> Self {
+        Self {
+            key: k.key.clone(),
+            run: k.run.clone(),
+            recorded_at: k.recorded_at,
+            remote: k.remote.clone(),
+            checks: k
+                .states
+                .iter()
+                .map(|s| ResultRow {
+                    check: s.check.clone(),
+                    outcome: s.outcome,
+                    fingerprint: s.fingerprint.clone(),
+                })
+                .collect(),
+        }
     }
 }
 
@@ -243,16 +279,11 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
                     view: row.view.map(str::to_owned),
                     unmade: row.unmade,
                 },
-                known: f.known.map(history),
+                known: f.known.map(Run::from),
             }
         })
         .collect();
     Ok(Evidence {
-        policy: view.policy(),
-        ledger: None,
-        growth: None,
-        registration: view.incarnation().into(),
-        revision: c.revision,
         withdrawals: view.withdrawals(),
         ready: c.ready,
         quiet: c.quiet,
@@ -262,5 +293,11 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
         hold_until: c.hold_until,
         conflict: c.conflict,
         files,
+        ..Evidence::new(
+            view.worktree(),
+            view.incarnation(),
+            view.policy(),
+            c.revision,
+        )
     })
 }

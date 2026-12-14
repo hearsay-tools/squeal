@@ -290,3 +290,6 @@ mod hooks_test;
 
 #[path = "guarded_open.rs"]
 mod guarded_open;
+
+#[path = "../delivery/status.rs"]
+mod status_queries;
