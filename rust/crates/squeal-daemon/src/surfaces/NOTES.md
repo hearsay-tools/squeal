@@ -11,11 +11,11 @@ launcher, transport, wait loop or new schema here.
    `squeal_store::repos::Consumer` and 87's `squeal_hooks::Generation`.
    Use the **new** generation for each replacement, including same-ms.
    A real registration, not compact/reload, seeds each enabled side once:
-   `writers.writer(StoreKind::Lint).submit(seed_lint(target.clone(), at, command.clone()))`
-   and the Code writer with `seed_code(target.clone(), at, complexity,
-   command.clone(), not_measured)`. `Complexity { threshold, max_file_bytes }`
-   uses integers. `not_measured` lists configured non-recording runner display
-   names. Each `Job<String>` returns that side's registration line on commit.
+   use `seed_lint_with(target.clone(), at, encode)` on the Lint writer and
+   `seed_code(target.clone(), at, complexity, not_measured)` on the Code writer.
+   `Complexity { threshold, max_file_bytes }` uses integers. `not_measured`
+   lists configured non-recording runner display names. Store both committed
+   `RegistrationLine`s with explicit progress and the command hole intact.
    These are immediate writes, not held news. Order replacements under the
    same authority as main: seed is an authorized replacement, not a vote.
    Never re-seed on a missed header. Retain the committed lines for header

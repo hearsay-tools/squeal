@@ -128,7 +128,7 @@ impl Rig {
         write(
             &writers,
             StoreKind::Code,
-            surfaces::seed_code(target.clone(), 1, CODE, COMMAND.into(), vec![]),
+            surfaces::seed_code(target.clone(), 1, CODE, vec![]),
         );
         write(
             &writers,

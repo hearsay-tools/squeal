@@ -12,7 +12,6 @@ pub(crate) use stop::Guarded;
 use stop::Seed;
 pub use stop::{StopEvidence, StopSides};
 
-pub(crate) use code::seed_code_with;
 pub use code::{Alongside, Code, Complexity, prepare_code, seed_code};
 pub(crate) use lint::seed_lint_with;
 pub use lint::{Lint, LintCheck, prepare_lint, seed_lint};
@@ -20,8 +19,8 @@ pub use patch::{Patch, Side, cleanup};
 
 /// The display command arrives at prepare, not lifecycle open. Never search
 /// for a placeholder in user text (e.g. a lint failure or runner name).
-#[derive(Clone, PartialEq)]
-pub(crate) struct RegistrationLine {
+#[derive(Clone, Debug, PartialEq)]
+pub struct RegistrationLine {
     pub before: String,
     pub after: Option<String>,
     pub in_progress: bool,

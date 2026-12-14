@@ -17,7 +17,8 @@ fn counted() -> Rig {
     r
 }
 fn seed(r: &Rig) -> String {
-    r.job(C, seed_code(r.me.clone(), 50, POLICY, "sq".into(), vec![]))
+    r.job(C, seed_code(r.me.clone(), 50, POLICY, vec![]))
+        .render("sq")
 }
 fn over(r: &Rig, revision: i64) {
     r.sql(C,format!("UPDATE states SET outcome='fail',value=23,edited_revision={revision},edited_at=100;
@@ -143,7 +144,7 @@ fn exact_shown_failure_does_not_consume_a_later_recovery_or_touch_siblings() {
     seed(&r);
     let mut other = r.me.clone();
     other.consumer.agent_id = "sub".into();
-    r.job(C, seed_code(other.clone(), 50, POLICY, "sq".into(), vec![]));
+    r.job(C, seed_code(other.clone(), 50, POLICY, vec![]));
     over(&r, 2);
     let shown = read(&r);
     let duplicate = read(&r);

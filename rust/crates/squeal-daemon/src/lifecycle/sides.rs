@@ -153,11 +153,11 @@ impl Owner {
     ) -> Result<(), Refusal> {
         let at = pin.registered_at();
         let code = if let Some(complexity) = policy.code {
-            self.submit(
+            encode(self.submit(
                 &self.code,
-                surfaces::seed_code_with(target(pin), at, complexity, policy.not_measured, encode),
+                surfaces::seed_code(target(pin), at, complexity, policy.not_measured),
                 end,
-            )?
+            )?)
         } else {
             if let Some(old) = old {
                 self.clear(Side::Code, old, end)?;

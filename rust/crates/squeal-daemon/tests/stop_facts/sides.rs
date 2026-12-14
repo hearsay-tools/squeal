@@ -48,10 +48,7 @@ fn actual_sides_sixth_failure_waiting_lint_new_crossing_and_recheck() {
  INSERT INTO states VALUES('{id}',1,'complexity','pass',18,20,10,'a',1,NULL,NULL);"#))
         }),
     );
-    commit(
-        &c,
-        surfaces::seed_code(target, 1, code, "sq".into(), vec![]),
-    );
+    commit(&c, surfaces::seed_code(target, 1, code, vec![]));
     let id = ext.worktree().to_owned();
     commit(
         &lint,

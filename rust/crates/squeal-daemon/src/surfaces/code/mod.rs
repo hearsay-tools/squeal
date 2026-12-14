@@ -199,21 +199,8 @@ pub fn seed_code(
     target: Target,
     at: i64,
     policy: Complexity,
-    command: String,
     not_measured: Vec<String>,
-) -> Job<String> {
-    seed_code_with(target, at, policy, not_measured, move |line| {
-        line.render(&command)
-    })
-}
-
-pub(crate) fn seed_code_with<T>(
-    target: Target,
-    at: i64,
-    policy: Complexity,
-    not_measured: Vec<String>,
-    finish: impl Fn(RegistrationLine) -> T + Send + 'static,
-) -> Job<T> {
+) -> Job<RegistrationLine> {
     Job::new(
         target.consumer.worktree_id.clone(),
         Priority::Edit,
@@ -227,7 +214,7 @@ pub(crate) fn seed_code_with<T>(
                 &mut Budget::ordinary(),
             )?;
             seed.apply(db, Side::Code, &target)?;
-            Ok(finish(seed.line))
+            Ok(seed.line)
         },
     )
 }

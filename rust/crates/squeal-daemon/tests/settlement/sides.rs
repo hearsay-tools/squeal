@@ -58,10 +58,7 @@ fn seed(r: &Rig, c: &consumers::Pin) -> Target {
         INSERT INTO states VALUES('{id}',1,'complexity','pass',18,20,10,'a',1,NULL,NULL);"#
         ),
     );
-    r.job(
-        C,
-        seed_code(target.clone(), 50, POLICY, "sq".into(), vec![]),
-    );
+    r.job(C, seed_code(target.clone(), 50, POLICY, vec![]));
     r.job(L, seed_lint(target.clone(), 50, "sq".into()));
     sql(r, C, format!("UPDATE states SET outcome='fail',value=23,edited_revision=2,edited_at=100;
         INSERT INTO transitions VALUES(NULL,'{id}',1,'complexity','pass-to-fail','pass','fail',18,23,20,2,100);"));
