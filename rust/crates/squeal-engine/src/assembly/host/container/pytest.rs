@@ -106,7 +106,8 @@ pub(super) fn run(
     batch.args.push(
         selection
             .pytest
-            .clone()
+            .as_ref()
+            .map(|proof| proof.hash.clone())
             .ok_or_else(|| io::Error::other("missing selected Python proof"))?,
     );
     batch.args.push(

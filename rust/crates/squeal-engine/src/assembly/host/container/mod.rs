@@ -2,9 +2,11 @@
 //! Docker: both preflight and each batch re-read the machine's live consent.
 mod discover;
 mod js;
+mod mounted;
 mod pytest;
 use super::*;
 use logs::RunLogs;
+pub(in crate::assembly) use mounted::Proof;
 use squeal_hosts::{
     container::{Batch, ContainerOptions, ContainerReport, ContainerRunner, Ready, Refusal, State},
     process::command::HostOutcome,
@@ -14,7 +16,7 @@ use worker::{Job, Request};
 
 struct Selection {
     ready: Ready,
-    pytest: Option<String>,
+    pytest: Option<Arc<Proof>>,
 }
 struct Target {
     project: Value,
@@ -127,8 +129,11 @@ impl Target {
                                 let admission = runner.admission().ok_or_else(|| {
                                     io::Error::other("missing container admission")
                                 })?;
-                                discovery.admission =
-                                    Some(Arc::new(Admission::Container(tree.clone(), admission)));
+                                discovery.admission = Some(Arc::new(Admission::Container(
+                                    tree.clone(),
+                                    admission,
+                                    ready.pytest.clone(),
+                                )));
                                 selected = Some(ready);
                                 Ok(discovery)
                             });

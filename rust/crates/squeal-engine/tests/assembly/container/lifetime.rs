@@ -201,3 +201,70 @@ fn cancelled_launch_reports_failed_removal() {
 fn cancelled_launch_outlives_shutdown_budget() {
     cancel_launch("delay-rm");
 }
+
+fn mounted_install(quiet: bool) {
+    let t = Scratch::new("mounted-install");
+    let reg = fixture(&t);
+    allow(&t, true);
+    let path = crate::python::site(&t).join("extra.pth");
+    t.write(
+        "test_sample.py",
+        "import os\ndef test_sample(): assert not os.getenv('PTH_R2')\n",
+    );
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    let pass = result(&mut e, 0);
+    assert_eq!(pass.files[0].states[0].outcome, Outcome::Pass);
+    assert!(e.confirm_inputs(1233).unwrap());
+    let old = e.status_view().withdrawals();
+    let launches = || {
+        fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .lines()
+            .filter(|s| *s == "run")
+            .count()
+    };
+    let count = launches();
+    if quiet {
+        assert!(e.quiet().unwrap());
+    }
+    let change = || fs::write(&path, "import os; os.environ['PTH_R2']='1'\n").unwrap();
+    change();
+    if quiet {
+        until(|| {
+            e.step(30_000, 31_000).unwrap();
+            e.pending().is_some()
+        });
+    } else {
+        assert!(!e.confirm_inputs(1234).unwrap());
+    }
+    assert_eq!(count, launches());
+    assert!(e.pending_pass_changed());
+    assert!(!e.status().files[0].current);
+    let (token, Write::Revision(stage)) = e.pending().unwrap() else {
+        panic!()
+    };
+    assert_eq!(stage.number(), None);
+    fs::remove_file(&path).unwrap();
+    e.ack(token).unwrap();
+    assert!(e.status_view().withdrawals() > old);
+    assert!(!e.status().files[0].current);
+    change();
+    let fail = result(&mut e, 30_000);
+    assert_ne!(fail.files[0].key, pass.files[0].key);
+    assert_eq!(fail.files[0].decision, Decision::Accepted, "{fail:?}");
+    assert!(
+        fail.files[0]
+            .states
+            .iter()
+            .any(|s| s.outcome == Outcome::Fail)
+    );
+    e.shutdown().unwrap();
+}
+#[test]
+fn mounted_install_confirmation() {
+    mounted_install(false);
+}
+#[test]
+fn mounted_install_quiet_wake() {
+    mounted_install(true);
+}

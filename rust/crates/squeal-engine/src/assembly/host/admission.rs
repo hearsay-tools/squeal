@@ -17,7 +17,11 @@ pub(in crate::assembly) enum Admission {
         hash: String,
         fingerprint: String,
     },
-    Container(Arc<WorktreeEnv>, container::Admission),
+    Container(
+        Arc<WorktreeEnv>,
+        container::Admission,
+        Option<Arc<super::container::Proof>>,
+    ),
 }
 impl Admission {
     fn current(&self, stop: &AtomicBool, deadline: Instant) -> io::Result<bool> {
@@ -34,15 +38,18 @@ impl Admission {
                 let env = read_environment_cancellable(tree, project, Some(stop))?;
                 Ok(*fingerprint == env.fingerprint && *hash == env.hash && env.is_current()?)
             }
-            Self::Container(tree, proof) => proof
-                .is_current(
-                    tree,
-                    stop,
-                    deadline
-                        .saturating_duration_since(Instant::now())
-                        .as_millis() as u64,
-                )
-                .map_err(|e| io::Error::other(e.note)),
+            Self::Container(tree, proof, mounted) => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if !proof
+                    .is_current(tree, stop, remaining.as_millis() as u64)
+                    .map_err(|e| io::Error::other(e.note))?
+                {
+                    return Ok(false);
+                }
+                mounted
+                    .as_ref()
+                    .map_or(Ok(true), |p| p.current(tree, stop, deadline))
+            }
         }
     }
 }

@@ -46,17 +46,14 @@ impl Target {
         });
         scratch.cleanup()?;
         let mut graph = graph?;
-        let hash = python::string(&graph.image[1])?;
-        if hash.len() != 64 {
-            return Err(io::Error::other("invalid in-image pytest proof"));
-        }
+        let proof = Arc::new(Proof::parse(&graph.image)?);
         let mut env = RunnerEnvironment {
             project: p.name.clone(),
             runner_name: "pytest".into(),
             runner_version: python::string(&graph.image[0])?,
             adapter_version: "4".into(),
             resolved_config: squeal_json::to_string(
-                &object! {"project"=>self.project.clone(),"hash"=>&hash},
+                &object! {"project"=>self.project.clone(),"hash"=>&proof.hash},
             ),
             files: std::mem::take(&mut graph.plugins),
         };
@@ -78,7 +75,7 @@ impl Target {
             graph.discovery(producer, env),
             Selection {
                 ready,
-                pytest: Some(hash),
+                pytest: Some(proof),
             },
         ))
     }

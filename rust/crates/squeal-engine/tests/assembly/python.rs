@@ -43,7 +43,10 @@ except ImportError:
     (site / 'pytest/__init__.py').write_text('__version__="fixture"\ndef hookimpl(**kw): return lambda f:f\nfixture=hookimpl\n')
     print(site / 'pytest')
     sys.exit(42)
-(site / 'pytest').symlink_to(pathlib.Path(pytest.__file__).parent)
+# The host installation is outside the simulated bind mount. Keep pytest's
+# marker and package inside it, just as an offline install would.
+import shutil
+shutil.copytree(pathlib.Path(pytest.__file__).parent, site / 'pytest', ignore=shutil.ignore_patterns('__pycache__'))
 (site / 'system.pth').write_text('\n'.join(p for p in sys.path if p))
 "#]).output().unwrap();
     if install.status.code() == Some(42) {
@@ -53,6 +56,8 @@ except ImportError:
 if __name__ == '__main__':
     from types import SimpleNamespace as Record
     import runpy, sys, squeal_pytest as plugin
+    import importlib.metadata
+    plugins = [e.load() for e in importlib.metadata.entry_points(group='pytest11', name='demo')]
     path=sys.argv[-1]
     item=Record(nodeid=path+'::test_sample',name='test_sample',path=path)
     plugin.pytest_collection_finish(Record(items=[item]))
@@ -60,9 +65,8 @@ if __name__ == '__main__':
     next(protocol)
     try:
         import os
-        import importlib.metadata
-        for entry in importlib.metadata.entry_points(group='pytest11', name='demo'):
-            getattr(entry.load(), 'broken', lambda: None)()
+        for loaded in plugins:
+            getattr(loaded, 'broken', lambda: None)()
         if os.path.isfile('conftest.py'):
             runpy.run_path('conftest.py')['broken']()
         runpy.run_path(path)['test_sample']()

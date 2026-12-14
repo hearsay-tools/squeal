@@ -277,7 +277,7 @@ fn quiet_rechecks_entry_points_even_when_site_listing_is_unchanged() {
     fs::write(&entry, "[pytest11]\ndemo = hook_one\n").unwrap();
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
     let pass = result(&mut e, 0);
-    assert!(e.quiet().unwrap());
+    assert!(e.quiet().unwrap(), "{pass:?} {:?}", e.status());
     fs::write(entry, "[pytest11]\ndemo = hook_two\n").unwrap();
     let fail = result(&mut e, 30_000);
     assert_ne!(fail.files[0].key, pass.files[0].key);

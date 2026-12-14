@@ -18,10 +18,50 @@ def editable(source, mapped):
             mapped.append([ast.literal_eval(arg) for arg in node.args])
 
 
-def sites(executable, env):
+class Mount:
+    # Record the same bytes and names used by this probe, including absent
+    # candidates. Never ask the daemon to read an image path on the host.
+    def __init__(self):
+        self.root = Path.cwd()
+        self.inputs = []
+
+    def record(self, kind, path, value):
+        if self.root in path.parents:
+            self.inputs.append([kind, str(path.relative_to(self.root)), value])
+
+    def interpreter(self, path):
+        for _ in range(40):
+            if self.root not in path.parents:
+                return
+            if not path.is_symlink():
+                self.read(path)
+                return
+            target = os.readlink(path)
+            self.record('link', path, target)
+            path = Path(os.path.abspath(path.parent / target))
+        raise ValueError('unresolved mounted interpreter')
+
+    def read(self, path):
+        data = path.read_bytes() if path.is_file() else None
+        self.record('file', path, hashlib.sha256(data).hexdigest() if data is not None else None)
+        return data
+
+    def text(self, path):
+        data = self.read(path)
+        return data.decode().replace('\r\n', '\n').replace('\r', '\n') if data is not None else None
+
+    def listing(self, base):
+        names = None
+        if base.is_dir():
+            names = sorted(n for n in os.listdir(base) if n != '__pycache__')
+        self.record('dir', base, names)
+        return names
+
+
+def sites(executable, env, mount):
     prefix = executable.parent.parent
     cfg = prefix / 'pyvenv.cfg'
-    data = cfg.read_text() if cfg.is_file() else ''
+    data = mount.text(cfg) or ''
     system = not data or any(line.replace(' ', '').lower() == 'include-system-site-packages=true'
                              for line in data.splitlines())
     dirs = []
@@ -38,28 +78,28 @@ def sites(executable, env):
     return data, dirs
 
 
-def inputs(base, name, entries, paths, mapped):
+def inputs(base, name, entries, paths, mapped, mount):
     if name.endswith('.pth') and not name.startswith('.'):
-        text = (base / name).read_text()
+        text = mount.text(base / name)
         entries.append([name, text])
         for line in text.splitlines():
             if line.startswith(('import ', 'import\t')):
                 module = line.split()[1].split(';')[0]
                 source = base / (module + '.py')
-                if module.isidentifier() and source.is_file():
-                    code = source.read_text()
+                code = mount.text(source) if module.isidentifier() else None
+                if code is not None:
                     entries.append([module, code])
                     editable(code, mapped)
             elif line and not line.startswith('#'):
                 paths.append(str(base / line.rstrip()))
 
 
-def distribution(base, name, entries, plugins):
+def distribution(base, name, entries, plugins, mount):
     if name.endswith('.dist-info'):
         for file in ('direct_url.json', 'entry_points.txt'):
             path = base / name / file
-            if path.is_file():
-                text = path.read_text()
+            text = mount.text(path)
+            if text is not None:
                 entries.append([name, file, text])
                 if file == 'entry_points.txt':
                     parser = configparser.ConfigParser(interpolation=None, strict=False)
@@ -72,23 +112,25 @@ def probe(overlay, config):
     variables = {**os.environ, **overlay}
     env = {k: variables[k] for k in VARIABLES if k in variables}
     executable = Path(sys.executable)
-    data, dirs = sites(executable, env)
+    mount = Mount()
+    mount.interpreter(executable)
+    data, dirs = sites(executable, env, mount)
     entries, paths, plugins, mapped = [], [], [], []
     version = None
     for directory in dict.fromkeys(dirs):
         base = Path(directory)
-        if not base.is_dir():
+        names = mount.listing(base)
+        if names is None:
             continue
-        names = sorted(n for n in os.listdir(base) if n != '__pycache__')
         entries.append([directory, names])
-        marker = base / 'pytest/__init__.py'
-        if version is None and marker.is_file():
+        marker = mount.read(base / 'pytest/__init__.py')
+        if version is None and marker is not None:
             version = next((n[7:-10] for n in names if n.startswith('pytest-')
                             and n.endswith('.dist-info')), 'unknown')
-            entries.append(hashlib.sha256(marker.read_bytes()).hexdigest())
+            entries.append(hashlib.sha256(marker).hexdigest())
         for name in names:
-            inputs(base, name, entries, paths, mapped)
-            distribution(base, name, entries, plugins)
+            inputs(base, name, entries, paths, mapped, mount)
+            distribution(base, name, entries, plugins, mount)
     if not version:
         raise ValueError('no installed pytest in image')
     evidence = [str(executable.resolve()), sys.version, sys.implementation.name,
@@ -96,4 +138,4 @@ def probe(overlay, config):
                 Path(config).read_text() if config else None]
     portable = json.dumps(evidence, sort_keys=True).replace(os.getcwd() + '/', '<worktree>/')
     digest = hashlib.sha256(portable.encode()).hexdigest()
-    return [version, digest], paths, plugins, mapped, env
+    return [version, digest, mount.inputs], paths, plugins, mapped, env
