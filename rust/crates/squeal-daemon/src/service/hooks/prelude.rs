@@ -136,10 +136,9 @@ impl Call<'_> {
         turn: u64,
     ) -> Result<Option<squeal_hooks::stop::Slow>> {
         let policy = self.stop_policy(ext)?;
+        let machine = policy.begin_slow(harness, started, turn);
         hook_view::check_policy(self.env.root(), ext.policy()).map_err(unavailable)?;
-        policy
-            .begin_slow(harness, started, turn)
-            .map_err(|_| Refusal::Failed)
+        machine.map_err(|_| Refusal::Failed)
     }
 
     // Same policy gate as drive::slow::begin, without a refresh, a handoff
