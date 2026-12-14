@@ -53,3 +53,41 @@ fn inline_ini_options_refuse_before_launch() {
     let env = read_environment(&w, &p).unwrap();
     assert!(env.config.unwrap().args("addopts").is_empty());
 }
+
+#[test]
+fn quoted_multiline_endings_do_not_hide_inline_refusal() {
+    let (_dir, w) = tree();
+    harness(w.root());
+    let p = Project::default();
+    for suffix in super::QUOTED_SUFFIXES {
+        let text = format!("[pytest]\nini_options = {{ addopts = '--lf' }}\n[other]\n{suffix}");
+        write(w.root(), "pytest.toml", &text);
+        let env = read_environment(&w, &p).unwrap();
+        let run = run_pytest(&env, &["test_main.py".into()], &Default::default()).unwrap();
+        assert!(run.batches.is_empty(), "{text}: {run:?}");
+        assert!(run.failure.unwrap().contains("--lf (in addopts)"));
+    }
+}
+
+#[test]
+fn multiline_list_values_keep_content_quotes_but_reject_six_quote_endings() {
+    use squeal_hosts::pytest::environment::find_config;
+    let (_dir, w) = tree();
+    for q in ['\'', '"'] {
+        for extra in 1..=3 {
+            let start = q.to_string().repeat(3);
+            let end = q.to_string().repeat(3 + extra);
+            let text = format!("[pytest]\naddopts = [{start}word{end}]");
+            write(w.root(), "pytest.toml", &text);
+            let config = find_config(w.root(), w.root()).unwrap().unwrap();
+            if extra == 3 {
+                assert!(config.args("addopts").is_empty());
+            } else {
+                assert_eq!(
+                    config.args("addopts"),
+                    [format!("word{}", q.to_string().repeat(extra))]
+                );
+            }
+        }
+    }
+}

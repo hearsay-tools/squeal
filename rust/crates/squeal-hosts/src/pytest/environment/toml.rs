@@ -246,5 +246,15 @@ fn quoted(s: &str) -> Option<(String, &str)> {
             other => out.push(other),
         }
     }
+    if n == 3 {
+        // The last three quotes close the string. Up to two before them are content.
+        let tail = rest.trim_start_matches(q);
+        let content = rest.len() - tail.len() - n;
+        if content > 2 {
+            return None;
+        }
+        out.push_str(&rest[..content]);
+        return Some((out, tail));
+    }
     Some((out, &rest[n..]))
 }

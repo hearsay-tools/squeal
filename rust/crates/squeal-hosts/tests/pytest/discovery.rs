@@ -212,3 +212,19 @@ fn pdm_only_suppresses_install_for_explicit_local_pep582_without_an_environment(
     venv(&app);
     assert_eq!(discover(&w, &p).unwrap().source, Source::Venv);
 }
+
+#[test]
+fn quoted_multiline_endings_do_not_hide_pep582() {
+    let (_dir, w) = tree();
+    write(w.root(), "pdm.lock", "");
+    for suffix in super::QUOTED_SUFFIXES {
+        let metadata = format!("python.use_venv = false\n[other]\n{suffix}");
+        write(w.root(), "pdm.toml", &metadata);
+        let state = discover(&w, &Project::default())
+            .unwrap_err()
+            .downcast::<MissingEnvironment>()
+            .unwrap();
+        assert_eq!(state.command, None, "{metadata}");
+        assert!(state.note.contains("PEP 582"));
+    }
+}
