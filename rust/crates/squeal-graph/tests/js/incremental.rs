@@ -240,6 +240,8 @@ fn slash_after_braces_preserves_paths_reasons_and_reverse_edges() {
     ]);
     let open = || Graph::new(t.path(), ".", TSX, &["t.ts"]).unwrap();
     let mut graph = open();
+    let via_facade = &["facade.js", "package.json", "t.ts", "x.ts"];
+    let direct = &["package.json", "t.ts", "x.ts"];
     let mut edit = |path: &str, source: &str, paths: &[&str], reasons: &[&str]| {
         write(t.path(), path, source);
         graph.invalidate(&[changed(path, Change::Change)]);
@@ -249,13 +251,12 @@ fn slash_after_braces_preserves_paths_reasons_and_reverse_edges() {
             assert_eq!(closure.incomplete, reasons, "{source}");
             assert_eq!(closure.complete, reasons.is_empty());
             let affected = g.affected(&["x.ts"]);
-            assert!(affected.direct.is_empty());
-            let transitive: &[&str] = if paths.contains(&"x.ts") {
-                &["t.ts"]
-            } else {
-                &[]
-            };
-            assert_eq!(affected.transitive, transitive);
+            let hit = paths.contains(&"x.ts").then_some("t.ts");
+            assert_eq!(affected.direct, hit.filter(|_| path == "t.ts").as_slice());
+            assert_eq!(
+                affected.transitive,
+                hit.filter(|_| path == "facade.js").as_slice()
+            );
         }
     };
     for tail in [
@@ -264,23 +265,34 @@ fn slash_after_braces_preserves_paths_reasons_and_reverse_edges() {
         "export const view = <div {...props} />",
         "const a=; if (ok) {} /import(fake)/.test(s);",
     ] {
-        edit(
-            "facade.js",
-            &format!("import \"./x.js\"; {tail}"),
-            &["facade.js", "package.json", "t.ts", "x.ts"],
-            &[],
-        );
+        let src = format!(r#"import "./x.js"; {tail}"#);
+        edit("facade.js", &src, via_facade, &[]);
     }
-    edit(
-        "facade.js",
-        "export const view = <div id={id} />; import(expr); const c = <br />;",
-        &["facade.js", "package.json", "t.ts"],
-        &["import() with a computed specifier at facade.js:1:38"],
-    );
-    edit(
-        "t.ts",
-        "const a=; const b = { if: 1 } / import(expr) / 2;",
-        &["t.ts"],
-        &["import() with a computed specifier at t.ts:1:33"],
-    );
+    for regex in [r#"/["]/"#, "/[}]/", "/import(fake)/"] {
+        let prefix = r#"import "./x.js"; export const view = <div />;"#;
+        let src = format!("{prefix} foo()\n{{}} {regex}.test(s);");
+        edit("facade.js", &src, via_facade, &[]);
+    }
+    let jsx = "export const view = <div id={id} />; import(expr); const c = <br />;";
+    let reason = "import() with a computed specifier at facade.js:1:38";
+    let without_x = &["facade.js", "package.json", "t.ts"];
+    edit("facade.js", jsx, without_x, &[reason]);
+    // A grammar error alone must not remove an existing direct edge.
+    edit("t.ts", "import './x.js';", direct, &[]);
+    edit("t.ts", r#"import "./x.js"; const a="#, direct, &[]);
+    for block in ["foo()\n{}", "interface C {}", "export interface C {}"] {
+        let src = format!(r#"import "./x.js"; const a=; {block} /["]/.test(s);"#);
+        edit("t.ts", &src, direct, &[]);
+    }
+    let object = "const a=; const b = { if: 1 } / import(expr) / 2;";
+    let reason = "import() with a computed specifier at t.ts:1:33";
+    edit("t.ts", object, &["t.ts"], &[reason]);
+    for call in ["require", "require.resolve"] {
+        let src = format!("const a=; const b = {{ if: 1 }} / {call}(expr) / 2;");
+        edit("t.ts", &src, &["t.ts"], &[]);
+    }
+    for expr in super::parse::EXPRESSION_BODIES {
+        let src = format!("const a=; const b = {expr} / import(expr) / 2;");
+        edit("t.ts", &src, &["t.ts"], &[]);
+    }
 }

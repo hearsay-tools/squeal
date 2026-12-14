@@ -1,15 +1,16 @@
-//! Code boundaries for recovery, following code-ranges.ts. Keep strings as
-//! opaque tokens and pair groups so a binding list or template can be skipped
-//! without hiding calls nested inside it. All offsets are UTF-8 boundaries.
+//! ESM recovery only. Record the slash context when opening a group, before
+//! lexing its contents. Keep byte ranges for specifier extraction and convert
+//! positions to UTF-16 only for diagnostics.
+use super::{
+    erased,
+    slash::{self, Open},
+};
 
 pub(super) struct Token<'a> {
     pub text: &'a str,
     pub start: usize,
     pub depth: usize,
     pub close: Option<usize>,
-    // Index of the opening delimiter on a closing token, otherwise this token.
-    group_start: usize,
-    block_end: bool,
 }
 
 impl Token<'_> {
@@ -18,196 +19,149 @@ impl Token<'_> {
     }
 }
 
-pub(super) fn scan(source: &str) -> (Vec<Token<'_>>, Option<usize>) {
+pub(super) fn scan(source: &str) -> Result<Vec<Token<'_>>, usize> {
     let mut tokens: Vec<Token> = Vec::new();
-    let mut stack: Vec<usize> = Vec::new();
-    let mut error = None;
+    let mut stack: Vec<Open> = Vec::new();
+    let mut next_class = false;
+    let mut after_close = false;
     let mut at = 0;
     while at < source.len() {
         let tail = &source[at..];
         let c = tail.chars().next().unwrap();
-        if c.is_whitespace() {
-            at += c.len_utf8();
+        if matches!(c, '\t'..='\r' | ' ') {
+            at += 1;
             continue;
         }
-        if tail.starts_with("//") || (at == 0 && tail.starts_with("#!")) {
-            at += tail.find('\n').unwrap_or(tail.len());
-            continue;
-        }
-        if let Some(comment) = tail.strip_prefix("/*") {
-            at += comment.find("*/").map_or(tail.len(), |i| i + 4);
+        if let Some(size) = comment(tail) {
+            at += size;
             continue;
         }
         let start = at;
         let mut depth = stack.len();
-        let mut group_start = tokens.len();
-        let mut block_end = false;
+        let mut closed = false;
         let template = stack
             .last()
-            .copied()
-            .filter(|&i| tokens[i].text.starts_with('`'));
+            .is_some_and(|open| tokens[open.index].text.starts_with('`'));
         match c {
-            '`' | '}' if c == '`' || template.is_some() => {
-                let (size, substitution) = template_text(tail).unwrap_or_else(|| {
-                    error.get_or_insert(source.len());
-                    (tail.len(), false)
-                });
+            '`' | '}' if c == '`' || template => {
+                let (size, substitution) = template_text(tail).map_err(|offset| start + offset)?;
                 at += size;
                 if c == '`' && substitution {
-                    stack.push(tokens.len());
+                    stack.push(Open::new(source, &tokens, c, false));
                 } else if c == '}' && !substitution {
                     let open = stack.pop().unwrap();
-                    tokens[open].close = Some(tokens.len());
+                    tokens[open.index].close = Some(tokens.len());
                 }
             }
             '(' | '[' | '{' => {
-                stack.push(tokens.len());
+                stack.push(Open::new(source, &tokens, c, next_class));
+                if c == '{' {
+                    next_class = false;
+                }
                 at += 1;
             }
             ')' | ']' | '}' => {
-                if let Some(open) = stack.pop() {
-                    tokens[open].close = Some(tokens.len());
-                    depth -= 1;
-                    group_start = open;
-                    block_end = c == '}' && statement_body(&tokens[..open], source);
-                } else {
-                    error.get_or_insert(at);
-                }
+                let open = stack.pop().ok_or(at)?;
+                tokens[open.index].close = Some(tokens.len());
+                depth -= 1;
+                closed = open.regex_after_close;
                 at += 1;
             }
-            '\'' | '"' | '/' if c != '/' || before_regex(tokens.last()) => {
-                let (size, closed) = quoted(tail, c);
-                at += size;
-                if !closed {
-                    error.get_or_insert(at);
+            '\'' | '"' | '/' if c != '/' || slash::regex(source, &tokens, &stack, after_close) => {
+                at += quoted(tail, c).map_err(|offset| start + offset)?;
+            }
+            '\\' if tail.starts_with("\\u{") => {
+                at += tail.find('}').ok_or(source.len())? + 1;
+            }
+            _ if word(c) => {
+                at += tail.find(|c| !word(c)).unwrap_or(tail.len());
+                if slash::keyword_start(&source[..start]) {
+                    match &source[start..at] {
+                        "class" => next_class |= slash::class_keyword(&tokens, &source[at..]),
+                        "interface" | "type" | "declare" => {
+                            let exported = tokens.last().is_some_and(|t| t.text == "export");
+                            if let Some(end) = erased::declaration(source, start, at, exported)? {
+                                // Opaque TS declarations leave STATEMENT_END as the last token.
+                                tokens.push(Token {
+                                    text: ";",
+                                    start,
+                                    depth,
+                                    close: None,
+                                });
+                                after_close = false;
+                                at = end;
+                                continue;
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
-            _ if word(c) => at += tail.find(|c| !word(c)).unwrap_or(tail.len()),
             _ => at += c.len_utf8(),
         }
+        after_close = closed;
         tokens.push(Token {
             text: &source[start..at],
             start,
             depth,
             close: None,
-            group_start,
-            block_end,
         });
     }
-    if stack.iter().any(|&i| tokens[i].text.starts_with('`')) {
-        error.get_or_insert(0);
+    if stack
+        .iter()
+        .any(|open| tokens[open.index].text.starts_with('`'))
+    {
+        return Err(0);
     }
-    (tokens, error)
+    Ok(tokens)
 }
 
-fn word(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '_' | '$')
+pub(super) fn word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '\\') || !c.is_ascii() && c != '\u{a0}'
 }
 
-// A slash can start a statement after a block, but divides after an
-// expression. Inspect the header *before* the matching `{`, never words
-// inside an object literal or a JSX prop. Comments are already skipped.
-fn statement_body(prefix: &[Token], source: &str) -> bool {
-    let Some(last) = prefix.last() else {
-        return true;
-    };
-    match last.text {
-        ";" | "{" | "do" | "else" | "try" | "catch" | "finally" => return true,
-        "}" => return last.block_end,
-        ")" => match &prefix[..last.group_start] {
-            [.., t] if matches!(t.text, "if" | "while" | "for" | "switch" | "catch" | "with") => {
-                return true;
-            }
-            [.., a, b] if a.text == "for" && b.text == "await" => return true,
-            _ => {}
-        },
-        _ => {}
+pub(super) fn comment(tail: &str) -> Option<usize> {
+    if tail.starts_with("//") {
+        Some(tail.find(['\n', '\r']).unwrap_or(tail.len()))
+    } else {
+        tail.strip_prefix("/*")
+            .map(|body| body.find("*/").map_or(tail.len(), |i| i + 4))
     }
-    declaration_body(prefix, source)
 }
 
-// Jump over parameter lists (including defaults) and class heritage calls.
-// Declaration and expression bodies have the same shape; the introducer's
-// own position decides which it is, including after an inserted semicolon.
-fn declaration_body(mut prefix: &[Token], source: &str) -> bool {
-    while let Some(t) = prefix.last() {
-        prefix = &prefix[..t.group_start];
-        match t.text {
-            "function" | "class" => {
-                let mut start = t.start;
-                if t.text == "function"
-                    && let [rest @ .., modifier] = prefix
-                    && modifier.text == "async"
-                {
-                    start = modifier.start;
-                    prefix = rest;
-                }
-                return prefix.last().is_none_or(|prev| {
-                    matches!(prev.text, ";" | "{" | "}" | "export" | "default")
-                        || (!before_regex(Some(prev))
-                            && source[prev.end()..start].contains(['\n', '\r']))
-                });
-            }
-            "*" | "." | ")" | "]" => {}
-            text if text.starts_with(word) => {}
-            _ => break,
-        }
-    }
-    false
-}
-
-fn before_regex(previous: Option<&Token>) -> bool {
-    previous.is_none_or(|t| {
-        t.block_end
-            || "(,=:[!&|?{;+-*%<>~^".contains(t.text)
-            || matches!(
-                t.text,
-                "return"
-                    | "typeof"
-                    | "instanceof"
-                    | "in"
-                    | "of"
-                    | "new"
-                    | "delete"
-                    | "void"
-                    | "throw"
-                    | "case"
-                    | "do"
-                    | "else"
-                    | "yield"
-                    | "await"
-            )
-    })
-}
-
-fn quoted(tail: &str, quote: char) -> (usize, bool) {
-    let mut chars = tail.char_indices().skip(1);
+pub(super) fn quoted(tail: &str, quote: char) -> Result<usize, usize> {
+    let mut chars = tail.char_indices().skip(1).peekable();
     let mut class = false;
     while let Some((i, c)) = chars.next() {
         match c {
             '\\' => {
-                chars.next();
+                if let (_, '\r') = chars.next().ok_or(tail.len() + 1)?
+                    && quote != '/'
+                {
+                    chars.next_if(|&(_, c)| c == '\n');
+                }
             }
-            '\n' => return (i, false),
+            '\n' | '\r' if !class => return Err(i),
+            '\n' | '\r' => return Err(tail.len() + 1),
             '[' | ']' if quote == '/' => class = c == '[',
-            _ if c == quote && !class => return (i + 1, true),
+            _ if c == quote && !class => return Ok(i + 1),
             _ => {}
         }
     }
-    (tail.len(), false)
+    Err(tail.len() + usize::from(class))
 }
 
-fn template_text(tail: &str) -> Option<(usize, bool)> {
+pub(super) fn template_text(tail: &str) -> Result<(usize, bool), usize> {
     let mut chars = tail.char_indices().skip(1);
     while let Some((i, c)) = chars.next() {
         match c {
             '\\' => {
-                chars.next();
+                chars.next().ok_or(tail.len() + 1)?;
             }
-            '`' => return Some((i + 1, false)),
-            '$' if tail[i + 1..].starts_with('{') => return Some((i + 2, true)),
+            '`' => return Ok((i + 1, false)),
+            '$' if tail[i + 1..].starts_with('{') => return Ok((i + 2, true)),
             _ => {}
         }
     }
-    None
+    Err(tail.len())
 }

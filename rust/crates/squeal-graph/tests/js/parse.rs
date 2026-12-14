@@ -1,4 +1,12 @@
-use squeal_graph::js::{SpecifierKind::*, parse_module};
+use squeal_graph::js::{ParsedModule, SpecifierKind, SpecifierKind::*, parse_module};
+
+fn records(parsed: &ParsedModule) -> Vec<(&str, SpecifierKind)> {
+    parsed
+        .specifiers
+        .iter()
+        .map(|s| (s.specifier.as_str(), s.kind))
+        .collect()
+}
 
 #[test]
 fn values_not_types_and_nested_dynamic_imports() {
@@ -14,11 +22,7 @@ fn values_not_types_and_nested_dynamic_imports() {
     );
     assert_eq!(parsed.incomplete, Vec::<String>::new());
     assert_eq!(
-        parsed
-            .specifiers
-            .iter()
-            .map(|s| (s.specifier.as_str(), s.kind))
-            .collect::<Vec<_>>(),
+        records(&parsed),
         [
             ("value", Import),
             ("barrel", Import),
@@ -49,7 +53,7 @@ const d = 1 / 2; const e = require(name);
             "require() with a computed specifier at m.ts:4:28"
         ]
     );
-    assert_eq!(parsed.specifiers[0].specifier, "conservative");
+    assert_eq!(records(&parsed), [("conservative", Require)]);
     assert!(parsed.unnamed);
 }
 
@@ -72,11 +76,8 @@ fn manual_resolution_is_not_a_module_load() {
     );
     assert!(!p.unnamed);
     assert_eq!(
-        p.specifiers
-            .iter()
-            .map(|s| s.specifier.as_str())
-            .collect::<Vec<_>>(),
-        ["node:fs", "node:module"]
+        records(&p),
+        [("node:fs", Require), ("node:module", Require)]
     );
 }
 
@@ -105,33 +106,25 @@ fn inline_type_records_are_kept_and_jsx_and_division_do_not_hide_values() {
     let parsed = parse_module(source, "test.tsx");
     assert!(parsed.incomplete.is_empty(), "{parsed:?}");
     assert_eq!(
-        parsed
-            .specifiers
-            .iter()
-            .map(|s| s.specifier.as_str())
-            .collect::<Vec<_>>(),
-        ["./inline", "./reexport", "./value", "./sub.js", "./cjs"]
+        records(&parsed),
+        [
+            ("./inline", Import),
+            ("./reexport", Import),
+            ("./value", Import),
+            ("./sub.js", Dynamic),
+            ("./cjs", Require)
+        ]
     );
 }
 
 #[test]
-fn unfinished_initializer_keeps_known_imports_without_a_lexer_error() {
-    use super::*;
-    let t = tree(&[
-        ("package.json", r#"{"type":"module"}"#),
-        ("t.ts", "import './x.js';"),
-        ("x.ts", ""),
-    ]);
-    let open = || Graph::new(t.path(), ".", TSX, &["t.ts"]).unwrap();
-    let mut graph = open();
-    write(t.path(), "t.ts", r#"import "./x.js"; const a="#);
-    graph.invalidate(&[changed("t.ts", Change::Change)]);
-    for graph in [graph, open()] {
-        let closure = graph.closure("t.ts").unwrap();
-        assert_eq!(closure.paths, ["package.json", "t.ts", "x.ts"]);
-        assert!(closure.complete && closure.incomplete.is_empty());
-        assert_eq!(graph.affected(&["x.ts"]).direct, ["t.ts"]);
-    }
+fn a_control_header_starts_a_regex_only_for_the_esm_scanner() {
+    let p = parse_module("const a=; if (ok) /import(fake)|require(x)/;", "t.ts");
+    assert_eq!(
+        p.incomplete,
+        ["require() with a computed specifier at t.ts:1:33"]
+    );
+    assert!(p.specifiers.is_empty() && p.unnamed);
 }
 
 #[test]
@@ -142,10 +135,7 @@ const s="import('no')"; /require(fake)/; import('./d'); require('./r');
 '😀'; import(expr); require(other);"#;
     let p = parse_module(source, "t.ts");
     assert_eq!(
-        p.specifiers
-            .iter()
-            .map(|s| (s.specifier.as_str(), s.kind))
-            .collect::<Vec<_>>(),
+        records(&p),
         [
             ("./x.js", Import),
             ("./bar", Import),
@@ -186,11 +176,7 @@ fn lexer_errors_discard_module_records_but_keep_the_require_scan() {
             ],
             "{tail}"
         );
-        assert_eq!(p.specifiers.len(), 1);
-        assert_eq!(
-            (p.specifiers[0].specifier.as_str(), p.specifiers[0].kind),
-            ("./r", Require)
-        );
+        assert_eq!(records(&p), [("./r", Require)]);
     }
 }
 
@@ -201,13 +187,7 @@ type U=import("./types").U; import(`./lib/${name}.js`);
 const text=`require(fake) ${require(real)} ${import("./real").then(f)}`;
 type V = import("./more"); import(expr).catch(g);"#;
     let p = parse_module(source, "t.ts");
-    assert_eq!(
-        p.specifiers
-            .iter()
-            .map(|s| (s.specifier.as_str(), s.kind))
-            .collect::<Vec<_>>(),
-        [("./lib/*.js", Glob), ("./real", Dynamic)]
-    );
+    assert_eq!(records(&p), [("./lib/*.js", Glob), ("./real", Dynamic)]);
     assert_eq!(
         p.incomplete,
         [
@@ -224,8 +204,7 @@ fn recovery_keeps_imports_before_self_closing_jsx_props() {
         let src = format!(r#"import "./x.js"; export const view = <div {prop} />"#);
         let p = parse_module(&src, "facade.js");
         assert!(p.incomplete.is_empty(), "{p:?}");
-        assert_eq!(p.specifiers.len(), 1);
-        assert_eq!(p.specifiers[0].specifier, "./x.js");
+        assert_eq!(records(&p), [("./x.js", Import)]);
     }
 }
 
@@ -241,26 +220,42 @@ fn recovery_keeps_computed_import_between_jsx_tags() {
     );
 }
 
+pub(super) const EXPRESSION_BODIES: &[&str] = &[
+    "function f() {}",
+    "class C {}",
+    "function() {}",
+    "class {}",
+    "async function* f(a = {}) {}",
+    "class C extends Base {}",
+];
+
 #[test]
-fn recovery_keeps_division_after_expressions() {
-    for expr in [
-        "{ if: 1 }",
-        "function f() {}",
-        "class C {}",
-        "function() {}",
-        "class {}",
-        "async function* f(a = {}) {}",
-        "class C extends Base {}",
-    ] {
+fn recovery_distinguishes_object_division_from_function_and_class_bodies() {
+    // parseModule (es-module-lexer 3.0.3) sees only the object division.
+    let p = parse_module("const a=; const b = { if: 1 } / import(expr) / 2;", "t.ts");
+    assert_eq!(
+        p.incomplete,
+        ["import() with a computed specifier at t.ts:1:33"]
+    );
+    assert!(p.unnamed);
+    for expr in EXPRESSION_BODIES {
         let src = format!("const a=; const b = {expr} / import(expr) / 2;");
         let p = parse_module(&src, "t.ts");
-        let column = src.find("import").unwrap() + 1;
-        assert_eq!(
-            p.incomplete,
-            [format!(
-                "import() with a computed specifier at t.ts:1:{column}"
-            )],
-            "{expr}"
+        assert!(
+            !p.unnamed && p.incomplete.is_empty() && p.specifiers.is_empty(),
+            "{expr}: {p:?}"
+        );
+    }
+}
+
+#[test]
+fn commonjs_ranges_hide_calls_after_even_an_object_brace() {
+    for call in ["require(expr)", "require.resolve(expr)"] {
+        let src = format!("const a=; const b = {{ if: 1 }} / {call} / 2;");
+        let p = parse_module(&src, "t.ts");
+        assert!(
+            !p.unnamed && p.incomplete.is_empty() && p.specifiers.is_empty(),
+            "{call}: {p:?}"
         );
     }
 }
@@ -277,25 +272,22 @@ fn recovery_skips_real_regexes_after_statement_blocks() {
         "export async function* f(a = {}) {}",
         "try {} catch {}",
         "{}",
+        "foo()\n{}",
+        "interface C {}",
+        "export interface C {}",
+        "interface C<T> extends D<{x:T}> { f(p:T):import(\"m\").T; }",
+        "const fn = () => {}",
+        "export default class /* anonymous */ {}",
+        "declare namespace N { type M = import(\"m\").T; }",
+        "foo() /* comment */ {}",
     ] {
         let src = format!("const a=; import(real); {block} /import(fake)|require(fake)/.test(s);");
         let p = parse_module(&src, "t.ts");
+        assert!(p.specifiers.is_empty(), "{block}");
         assert_eq!(
             p.incomplete,
             ["import() with a computed specifier at t.ts:1:11"],
             "{block}"
-        );
-    }
-}
-
-#[test]
-fn commonjs_ranges_hide_calls_after_even_an_object_brace() {
-    for call in ["require(expr)", "require.resolve(expr)"] {
-        let src = format!("const a=; const b = {{ if: 1 }} / {call} / 2;");
-        let p = parse_module(&src, "t.ts");
-        assert!(
-            !p.unnamed && p.incomplete.is_empty() && p.specifiers.is_empty(),
-            "{call}: {p:?}"
         );
     }
 }

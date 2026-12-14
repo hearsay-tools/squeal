@@ -1,17 +1,15 @@
 //! An incomplete statement can make Oxc abandon the entire program. Like
 //! parse.ts, distinguish lexical errors from grammar errors and run the
 //! independent CommonJS scan even when no ESM records can be trusted.
+mod erased;
 mod lex;
+mod slash;
 
 use super::{ParsedModule, SourceType, SpecifierKind, literal, position};
 use lex::Token;
 
 pub(super) fn parse(source: &str, name: &str, ty: SourceType) -> ParsedModule {
-    let (tokens, error) = lex::scan(source);
-    let records = match error {
-        Some(at) => Err(at),
-        None => imports(&tokens, source, name, ty),
-    };
+    let records = lex::scan(source).and_then(|tokens| imports(&tokens, source, name, ty));
     records.unwrap_or_else(|at| {
         let pos = position(source, at);
         ParsedModule {
@@ -38,10 +36,10 @@ fn imports(
         }
         if token.text == "import" && text(i + 1) == "(" {
             let end = tokens[i + 1].close.ok_or(0usize)?;
-            // Mirror the lexer's probablyTypeOnly heuristic. Promise methods
-            // are runtime accesses, unlike `import("pkg").Type`.
-            if (i > 0 && text(i - 1) == "typeof")
-                || (i >= 3 && text(i - 3) == "type" && text(i - 1) == "=")
+            // A following brace makes this a method named `import`. Otherwise
+            // mirror probablyTypeOnly: Promise methods are runtime accesses.
+            if text(end + 1) == "{"
+                || (i > 0 && text(i - 1) == "typeof")
                 || (text(end + 1) == "." && !matches!(text(end + 2), "then" | "catch" | "finally"))
             {
                 continue;
