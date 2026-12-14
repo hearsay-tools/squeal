@@ -83,7 +83,7 @@ fn activated(tree: &WorktreeEnv, p: &Project, venv: &Path) -> io::Result<Arc<Wor
 }
 
 fn discover<'a>(
-    tree: &'a WorktreeEnv,
+    tree: &'a Arc<WorktreeEnv>,
     p: &'a Project,
     stop: &AtomicBool,
     selected: &mut Option<environment::Environment<'a>>,
@@ -95,12 +95,19 @@ fn discover<'a>(
     };
     let mut graph = graph::local(&producer.env, p, &env, stop)?;
     let runner = env.runner_environment(std::mem::take(&mut graph.plugins));
+    let mut discovery = graph.discovery(producer, runner);
+    discovery.admission = Some(Arc::new(Admission::Python {
+        tree: tree.clone(),
+        project: p.clone(),
+        hash: env.hash.clone(),
+        fingerprint: env.fingerprint.clone(),
+    }));
     *selected = Some(env);
-    Ok(graph.discovery(producer, runner))
+    Ok(discovery)
 }
 
 pub(super) fn serve(
-    tree: &WorktreeEnv,
+    tree: &Arc<WorktreeEnv>,
     v: &Value,
     nice: u8,
     rx: Receiver<Request>,

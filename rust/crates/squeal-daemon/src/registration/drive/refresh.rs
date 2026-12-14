@@ -1,0 +1,122 @@
+use super::*;
+impl Driver {
+    // Copy explicit file detail *before* the final forced snapshot, never
+    // between checking the peer stamp and handing back the observation.
+    pub(super) fn finish_refresh(
+        &mut self,
+        j: &mut Journal,
+        pool: &Pool,
+        mail: &Mailbox,
+    ) -> io::Result<bool> {
+        let Some(refresh) = &self.refresh else {
+            return Ok(false);
+        };
+        let call = &refresh.call;
+        if Instant::now() >= call.deadline {
+            j.engine_mut().abandon_confirmation();
+            let _ = call.reply.try_send(Err(io::ErrorKind::TimedOut.into()));
+            self.refresh = None;
+            return Ok(false);
+        }
+        let view = j.engine().status_view();
+        let c = view.control();
+        if let Some(withdrawals) = refresh.flight_withdrawals {
+            if withdrawals != view.withdrawals() || c.problem.is_some() || c.conflict {
+                self.refuse_comparison(j);
+                return Ok(false);
+            }
+            // A terminal report goes through discovery and inventory ack
+            // before result ack. Even a ready inventory here is intermediate.
+            if c.running && !c.executing {
+                return Ok(false);
+            }
+        }
+        if !c.ready || c.quiet {
+            self.refuse_comparison(j);
+            return Ok(false);
+        }
+        let running = c.running;
+        let pin_idle = refresh.flight_withdrawals.is_some()
+            || matches!(call.command, Command::Confirm { pin_idle: true });
+        if refresh.compares() {
+            match j.engine_mut().poll_confirm_inputs(epoch()?, call.deadline) {
+                Ok(None) => return Ok(false),
+                Ok(Some(true)) => (),
+                Ok(Some(false)) => {
+                    self.refuse_comparison(j);
+                    return Ok(true); // drive the exact changed pass through the journal
+                }
+                Err(error) => {
+                    j.engine_mut().reconcile();
+                    let _ = call.reply.try_send(Err(error));
+                    self.refresh = None;
+                    return Ok(true);
+                }
+            }
+        }
+        if let Command::Groups(groups) = &call.command {
+            // The result ack ended this flight. Never treat a joined file as
+            // proof that the other names are settled. Submit the full set once.
+            if j.refresh_shared()? {
+                self.refuse_comparison(j);
+                return Ok(true);
+            }
+            let result = groups.queue(j.engine_mut(), pool, mail, call.deadline);
+            let reply = self.refresh.take().unwrap().call.reply;
+            if result.is_ok() {
+                self.active(j.engine_mut());
+                mail.publish(self.counters.observe(j.engine().control(), pool.now()));
+            }
+            let _ = reply.try_send(result.map(Response::Queued));
+            return Ok(true);
+        }
+        let mut snapshot = self.snapshot(j.engine(), pool, call);
+        if let Response::Evidence(Ok(proof)) = &mut snapshot {
+            // Never stamp *after* refresh_shared: that could certify a peer write
+            // we have not processed. The final forced check covers this sample.
+            let worktree = j.engine().worktree();
+            crate::writer::snapshot(&pool.scratch, squeal_store::StoreKind::Main, |tx| {
+                proof.stamp(tx, worktree, running, pin_idle)
+            })?;
+        }
+        #[cfg(test)]
+        (pool.probe)(faults::Cut::Fresh, j);
+        if j.refresh_shared()? {
+            self.refuse_comparison(j);
+            return Ok(true);
+        }
+        let c = j.engine().control();
+        let ready = match &snapshot {
+            Response::Full(s) => s.observation.ready && s.detail.as_ref().is_none_or(|d| d.ready),
+            // Counts and observation use one status view, including its readiness.
+            Response::Projected(s) => s.observation.ready,
+            Response::Evidence(Ok(s)) => s.fresh,
+            Response::Evidence(Err(_)) => true,
+            Response::Queued(_) => unreachable!("not a refresh"),
+        };
+        if c.ready && !c.quiet && ready {
+            // A caller can read last() as soon as the reply arrives. Publish
+            // the fenced control now; idle may still change it later this turn.
+            mail.publish(self.counters.observe(c, pool.now()));
+            if Instant::now() < call.deadline {
+                let _ = call.reply.try_send(Ok(snapshot));
+                #[cfg(test)]
+                (pool.probe)(faults::Cut::Replied, j);
+            }
+            self.refresh = None;
+        } else {
+            self.refuse_comparison(j);
+        }
+        Ok(false)
+    }
+
+    fn refuse_comparison(&mut self, j: &mut Journal) {
+        if let Some(refresh) = self.refresh.take_if(|r| r.compares()) {
+            j.engine_mut().abandon_confirmation();
+            let _ = refresh
+                .call
+                .reply
+                .try_send(Err(io::ErrorKind::WouldBlock.into()));
+        }
+    }
+}

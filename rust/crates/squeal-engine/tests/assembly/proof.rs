@@ -87,3 +87,51 @@ fn tracks_package_ancestors_and_project_plugin_imports_before_dispatch() {
     });
     e.shutdown().unwrap();
 }
+
+fn install(t: &Scratch) -> PathBuf {
+    let out = Command::new(t.0.join("repo/.venv/bin/python"))
+        .args([
+            "-c",
+            "import sysconfig;print(sysconfig.get_path('purelib'))",
+        ])
+        .output()
+        .unwrap();
+    let path = PathBuf::from(std::str::from_utf8(&out.stdout).unwrap().trim()).join("extra.pth");
+    fs::write(&path, "# install changed\n").unwrap();
+    path
+}
+#[test]
+fn producer_venv_pass_withdrawn_through_revert_and_ack() {
+    let t = Scratch::new("pth");
+    python(&t);
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    result(&mut e, 0);
+    assert!(e.confirm_inputs(1233).unwrap());
+    let old = e.status_view().withdrawals();
+    let path = install(&t);
+    assert!(!e.confirm_inputs(1234).unwrap());
+    assert!(e.pending_pass_changed());
+    assert!(!e.status().files[0].current);
+    fs::remove_file(path).unwrap();
+    let (token, Write::Revision(stage)) = e.pending().unwrap() else {
+        panic!()
+    };
+    assert_eq!(stage.number(), None);
+    e.ack(token).unwrap();
+    assert!(e.status_view().withdrawals() > old);
+    assert!(!e.status().files[0].current);
+    e.shutdown().unwrap();
+}
+#[test]
+fn producer_venv_quiet_wake() {
+    let t = Scratch::new("quiet-pth");
+    python(&t);
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    let pass = result(&mut e, 0);
+    assert!(e.quiet().unwrap());
+    install(&t);
+    let rerun = result(&mut e, 30_000);
+    assert_eq!(rerun.revision, pass.revision);
+    assert_ne!(rerun.files[0].key, pass.files[0].key);
+    e.shutdown().unwrap();
+}

@@ -1,5 +1,6 @@
 //! Drive one worktree on its own loop. No transaction or shared dispatcher here.
 mod config;
+mod confirm;
 mod drive;
 mod executable;
 mod groups;
@@ -127,6 +128,8 @@ pub struct WorktreeEngine {
     config: Config,
     hosts: Vec<Host>,
     retiring: Vec<host::Worker>,
+    probe: Option<host::Probe>,
+    withdraw_next: bool,
     project_nodes: Vec<executable::Executable>,
     watch: Watch,
     deferred: Option<squeal_watch::Batch>,
@@ -213,6 +216,8 @@ impl WorktreeEngine {
             config,
             hosts: vec![],
             retiring: vec![],
+            probe: None,
+            withdraw_next: false,
             project_nodes: vec![],
             watch,
             deferred: None,
@@ -256,6 +261,7 @@ impl WorktreeEngine {
         &self.ledger
     }
     pub fn reconcile(&mut self) {
+        self.stop_probe();
         // A refresh cannot use discovery begun before this request. A pending
         // publication remains fenced by reconciling or its deferred full pass.
         if self.state != State::Publish {

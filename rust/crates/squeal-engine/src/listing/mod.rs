@@ -56,6 +56,9 @@ impl Pass {
 }
 
 impl Listing {
+    pub(crate) fn set_deadline(&mut self, deadline: Option<std::time::Instant>) {
+        self.repo.deadline = deadline;
+    }
     pub(crate) fn root(&self) -> &Path {
         &self.repo.root
     }
@@ -135,8 +138,7 @@ impl Listing {
         now: u64,
         created_at: i64,
     ) -> io::Result<Pass> {
-        let tree = self.repo.tree()?;
-        let status = Status::read(&tree)?;
+        let status = Status::read(&self.repo.tree()?)?;
         let full = self.full
             || hints.reconcile
             || hints.lost.is_some()
@@ -156,7 +158,7 @@ impl Listing {
         };
         let seed =
             ledger.head().is_none() && ledger.number() == 0 && ledger.present().next().is_none();
-        let selection = self.select(ledger, hints, full, &tree.raw_paths()?)?;
+        let selection = self.select(ledger, hints, full, &self.repo.tree()?.raw_paths()?)?;
         let mut rules = self.rules.clone();
         let mut candidates = Vec::new();
         let mut check_ignore = Vec::new();
@@ -207,7 +209,7 @@ impl Listing {
             }
             candidates.push(candidate.ignored(excluded));
         }
-        git::mark_ignored(&tree, ledger, &check_ignore, &mut candidates)?;
+        git::mark_ignored(&self.repo.tree()?, ledger, &check_ignore, &mut candidates)?;
         let spec = self.spec(ledger, &status, &rules)?;
         let batch = Batch {
             trigger,

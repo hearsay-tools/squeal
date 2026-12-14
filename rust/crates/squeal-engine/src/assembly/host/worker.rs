@@ -113,7 +113,7 @@ impl Worker {
             self.cancel.clone(),
         ))
     }
-    fn stop(&mut self) {
+    pub(super) fn stop(&mut self) {
         self.stop.store(true, Ordering::Release);
         self.cancel.store(true, Ordering::Release);
         self.tx.take();
@@ -143,6 +143,7 @@ impl Drop for Worker {
 
 impl WorktreeEngine {
     pub(in crate::assembly) fn retire_hosts(&mut self) -> io::Result<()> {
+        self.stop_probe();
         let mut result = Ok(());
         for host in self.hosts.drain(..) {
             let mut worker = match host {

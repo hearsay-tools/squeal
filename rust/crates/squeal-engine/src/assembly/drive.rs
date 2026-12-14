@@ -99,6 +99,9 @@ impl WorktreeEngine {
             self.finish(at)?;
             return Ok(now);
         }
+        if self.quiet_check_pending()? {
+            return Ok(soon);
+        }
         let batch = self.deferred.take();
         let wake = self.watch.next_wake();
         if let Some(mut batch) = batch {
@@ -286,6 +289,7 @@ impl WorktreeEngine {
         if !self.check_project_nodes() {
             return Ok(());
         }
+        self.inventory.admissions = std::mem::take(&mut self.scan.admissions);
         self.inventory.index = Some(index);
         self.scan = Scan::default();
         self.finish(at)

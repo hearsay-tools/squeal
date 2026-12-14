@@ -12,6 +12,7 @@ echo "$1" >> "$HOME/calls"
 case $1 in
 version) if [ -f "$HOME/delay-version" ];then echo $$ > "$HOME/entered";exec /bin/sleep 1;fi;echo 26;;
 image)
+  if [ -f "$HOME/delay-image" ]; then echo $$ > "$HOME/entered";exec /bin/sleep 1;fi
   image=abc; [ ! -f "$HOME/rebuilt" ] || image=def
   extra=''
   if [ "$image" = def ] && [ -f "$HOME/change-env" ];then extra=',"PYTEST_DISABLE_PLUGIN_AUTOLOAD=1"';fi

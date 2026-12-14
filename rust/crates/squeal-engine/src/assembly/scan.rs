@@ -15,6 +15,7 @@ pub(super) struct Scan {
     files: VecDeque<TestFileRef>,
     pub parts: HashMap<String, u32>,
     pub environments: Vec<Environment>,
+    pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
     pub producers: Vec<(String, Producer)>,
     pub closures: Vec<Closure>,
 }
@@ -80,6 +81,11 @@ impl Scan {
                         return Err(ClientError::Invalid(format!(
                             "wrong or duplicate project {name}"
                         )));
+                    }
+                    if let Some(admission) = reply.admission {
+                        self.admissions.insert(name.clone(), admission);
+                    } else if !matches!(config.hosts[self.part], Spec::Process(_)) {
+                        return Err(ClientError::Invalid("missing producer admission".into()));
                     }
                     self.producers.push((name.clone(), reply.producer));
                     self.environments.push(reply.environment);
@@ -216,6 +222,10 @@ impl WorktreeEngine {
             .iter()
             .position(|(name, _)| name == project)
             .unwrap();
+        let admission = reply
+            .admission
+            .ok_or_else(|| io::Error::other("missing completion proof"))?;
+        self.scan.admissions.insert(project.clone(), admission);
         self.scan.producers[index].1 = reply.producer;
         self.scan
             .closures

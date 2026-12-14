@@ -119,14 +119,32 @@ fn test_command(
             harness: step.entry().harness,
             event: &step.prepare().event,
         };
+        // An out-of-Git producer may have moved after Fresh. Losing that
+        // comparison is a pytest miss, not permission to spend the slot.
+        let miss = |e: &std::io::Error| {
+            e.kind() == std::io::ErrorKind::WouldBlock
+                && source.plan(|p| match p {
+                    Plan::Test { request, .. } => Some(matches!(
+                        request.command(),
+                        squeal_hooks::before::Command::Pytest { .. }
+                    )),
+                    _ => None,
+                }) == Some(true)
+        };
         if live.header.is_alive()
             && let Some((denial, guard)) = cut
                 .command(c, now()?, step.prepare().process.as_ref(), live, request)
+                .or_else(|e| if miss(&e) { Ok(None) } else { Err(e) })
                 .map_err(unavailable)?
         {
             let reply = answer(ctx, step.entry().harness, Some(denial.reason), None);
             checked(&reply)?;
-            guard.recheck(&owner).map_err(unavailable)?;
+            if let Err(e) = guard.recheck(&owner) {
+                if miss(&e) {
+                    return allow_command(ctx, lease, resume, allow);
+                }
+                return Err(unavailable(e));
+            }
             if !ctx.presence()?.header.is_alive() {
                 return Err(Refusal::Unavailable);
             }
@@ -142,6 +160,14 @@ fn test_command(
             };
         }
     }
+    allow_command(ctx, lease, resume, allow)
+}
+fn allow_command(
+    ctx: &mut Live<'_>,
+    lease: Lease<'_>,
+    resume: bool,
+    allow: Reply,
+) -> Result<Reply> {
     if resume {
         resume_turn(ctx, lease, allow)
     } else {

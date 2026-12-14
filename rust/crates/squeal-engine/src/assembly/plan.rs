@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Inventory {
     pub index: Option<Index>,
+    pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
     pub install_roots: Vec<(String, Option<PathId>)>,
     projects: HashMap<String, u32>,
     names: Vec<String>,
@@ -31,6 +32,7 @@ impl Inventory {
     ) -> io::Result<Self> {
         let mut next = Self {
             index: Some(index),
+            admissions: scan.admissions.clone(),
             install_roots: vec![],
             projects: self.projects.clone(),
             names: self.names.clone(),
@@ -38,7 +40,9 @@ impl Inventory {
         };
         for env in &scan.environments {
             // Native install fingerprints come from their admission, not JS locks.
-            if matches!(env.runner.runner_name.as_str(), "pytest" | "process") {
+            if next.admissions.contains_key(&env.runner.project)
+                || env.runner.runner_name == "process"
+            {
                 continue;
             }
             let root = env

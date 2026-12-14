@@ -1,5 +1,7 @@
 //! The owner loop only polls. Native workers own their admission snapshots and
 //! all process waits, including retirement before a replacement can start.
+mod admission;
+pub(super) use admission::{Admission, Probe};
 mod container;
 mod events;
 mod graph;
@@ -72,6 +74,7 @@ pub(super) enum Host {
 
 pub(super) struct Discovery {
     pub producer: Producer,
+    pub admission: Option<Arc<Admission>>,
     pub environment: Environment,
     pub closures: Vec<Closure>,
 }
@@ -89,6 +92,7 @@ impl Discovery {
             .collect();
         Self {
             producer,
+            admission: None,
             environment: Environment {
                 runner,
                 root: None,

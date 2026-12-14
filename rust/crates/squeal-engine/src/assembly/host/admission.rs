@@ -1,0 +1,119 @@
+//! Keep the producer of a published inventory, not the last selection of
+//! a live worker. Quiet has no live workers and must compare the same proof.
+use super::*;
+use squeal_hosts::{
+    container,
+    pytest::{Project, environment::read_environment_cancellable},
+};
+use std::{
+    sync::mpsc::{self, TryRecvError},
+    time::Instant,
+};
+
+pub(in crate::assembly) enum Admission {
+    Python {
+        tree: Arc<WorktreeEnv>,
+        project: Project,
+        hash: String,
+        fingerprint: String,
+    },
+    Container(Arc<WorktreeEnv>, container::Admission),
+}
+impl Admission {
+    fn current(&self, stop: &AtomicBool, deadline: Instant) -> io::Result<bool> {
+        if stop.load(Ordering::Acquire) || Instant::now() >= deadline {
+            return Ok(false);
+        }
+        match self {
+            Self::Python {
+                tree,
+                project,
+                hash,
+                fingerprint,
+            } => {
+                let env = read_environment_cancellable(tree, project, Some(stop))?;
+                Ok(*fingerprint == env.fingerprint && *hash == env.hash && env.is_current()?)
+            }
+            Self::Container(tree, proof) => proof
+                .is_current(
+                    tree,
+                    stop,
+                    deadline
+                        .saturating_duration_since(Instant::now())
+                        .as_millis() as u64,
+                )
+                .map_err(|e| io::Error::other(e.note)),
+        }
+    }
+}
+
+pub(in crate::assembly) struct Probe {
+    worker: Worker,
+    result: mpsc::Receiver<io::Result<bool>>,
+    deadline: Instant,
+    caller: Option<Instant>,
+    token: u64,
+}
+impl WorktreeEngine {
+    pub fn abandon_confirmation(&mut self) {
+        if self.probe.as_ref().is_some_and(|p| p.caller.is_some()) {
+            self.withdraw_producers();
+        }
+    }
+    pub(in crate::assembly) fn stop_probe(&mut self) {
+        if let Some(mut probe) = self.probe.take() {
+            probe.worker.stop();
+            self.retiring.push(probe.worker);
+        }
+    }
+    // A caller polls with its original absolute deadline. A quiet comparison
+    // uses the registration budget. Never reuse an earlier call's reply.
+    pub(in crate::assembly) fn producers_current(
+        &mut self,
+        caller: Option<Instant>,
+    ) -> io::Result<Option<bool>> {
+        if self.inventory.admissions.is_empty() {
+            return Ok(Some(true));
+        }
+        if self
+            .probe
+            .as_ref()
+            .is_some_and(|p| p.caller != caller || p.token != self.token)
+        {
+            self.stop_probe();
+            return Ok(Some(false));
+        }
+        if self.probe.is_none() {
+            let limit = Instant::now() + self.reg.call_timeout;
+            let deadline = caller.map_or(limit, |end| end.min(limit));
+            let saved = self.inventory.admissions.clone();
+            let (tx, result) = mpsc::channel();
+            let worker = Worker::start(move |_, stop| {
+                let current = saved
+                    .values()
+                    .try_fold(true, |ok, proof| Ok(ok && proof.current(&stop, deadline)?));
+                let _ = tx.send(current);
+                Ok(())
+            })?;
+            self.probe = Some(Probe {
+                worker,
+                result,
+                deadline,
+                caller,
+                token: self.token,
+            });
+        }
+        let probe = self.probe.as_ref().unwrap();
+        let current = match probe.result.try_recv() {
+            Err(TryRecvError::Empty) if Instant::now() < probe.deadline => return Ok(None),
+            Ok(Ok(ok)) => ok && Instant::now() < probe.deadline,
+            Ok(Err(e)) => {
+                self.last_loss = Some(format!("producer comparison: {e}"));
+                false
+            }
+            Err(_) => false,
+        };
+        self.stop_probe();
+        Ok(Some(current))
+    }
+}

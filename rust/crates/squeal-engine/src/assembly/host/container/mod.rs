@@ -85,7 +85,7 @@ fn common_dir(tree: &WorktreeEnv, dir: &Path, stop: &AtomicBool) -> io::Result<P
 }
 
 impl Target {
-    fn serve(&self, tree: &WorktreeEnv, dir: &Path, rx: Receiver<Request>) -> io::Result<()> {
+    fn serve(&self, tree: &Arc<WorktreeEnv>, dir: &Path, rx: Receiver<Request>) -> io::Result<()> {
         let target = python::string(&self.project["container"])?;
         let cache = dir.join("cache");
         let log_root = dir.join("logs");
@@ -121,12 +121,17 @@ impl Target {
         for request in rx {
             match request {
                 Request::Discover(tx) => {
-                    let result = self
-                        .discover(tree, &mut runner, dir)
-                        .map(|(discovery, ready)| {
-                            selected = Some(ready);
-                            discovery
-                        });
+                    let result =
+                        self.discover(tree, &mut runner, dir)
+                            .and_then(|(mut discovery, ready)| {
+                                let admission = runner.admission().ok_or_else(|| {
+                                    io::Error::other("missing container admission")
+                                })?;
+                                discovery.admission =
+                                    Some(Arc::new(Admission::Container(tree.clone(), admission)));
+                                selected = Some(ready);
+                                Ok(discovery)
+                            });
                     let _ = tx.send(result);
                 }
                 Request::Run(job, tx) => {

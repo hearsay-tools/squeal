@@ -52,3 +52,76 @@ fn shutdown_stops_discovery() {
             .success()
     );
 }
+
+fn producer_change(revoke: bool, quiet: bool) {
+    let t = Scratch::new("confirm");
+    let reg = fixture(&t);
+    allow(&t, true);
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    let pass = result(&mut e, 0);
+    assert!(e.confirm_inputs(1233).unwrap());
+    if quiet {
+        assert!(e.quiet().unwrap());
+    }
+    if revoke {
+        allow(&t, false);
+    } else {
+        fs::write(t.0.join("rebuilt"), "").unwrap();
+    }
+    if quiet {
+        let next = result(&mut e, 30_000);
+        assert_eq!(next.revision, pass.revision);
+        assert_ne!(next.files[0].key, pass.files[0].key);
+    } else {
+        assert!(!e.confirm_inputs(1234).unwrap());
+        assert!(e.pending_pass_changed());
+        assert!(!e.status().files[0].current);
+        let (token, Write::Revision(stage)) = e.pending().unwrap() else {
+            panic!()
+        };
+        assert_eq!(stage.number(), None);
+        e.ack(token).unwrap();
+        assert!(!e.status().files[0].current);
+    }
+    e.shutdown().unwrap();
+    assert!(!t.0.join("live").exists());
+}
+#[test]
+fn producer_revocation_alone() {
+    producer_change(true, false);
+}
+#[test]
+fn producer_image_changed() {
+    producer_change(false, false);
+}
+#[test]
+fn producer_quiet_image_wake() {
+    producer_change(false, true);
+}
+
+#[test]
+fn producer_comparison_obeys_original_deadline() {
+    let t = Scratch::new("slow-inspect");
+    let reg = fixture(&t);
+    allow(&t, true);
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    result(&mut e, 0);
+    fs::write(t.0.join("delay-image"), "").unwrap();
+    let start = Instant::now();
+    let end = start + Duration::from_millis(100);
+    assert_eq!(e.poll_confirm_inputs(1234, end).unwrap(), None);
+    until(|| t.0.join("entered").exists());
+    until(|| match e.poll_confirm_inputs(1234, end) {
+        Ok(None) => false,
+        Ok(Some(false)) => true,
+        other => panic!("expected refusal, got {other:?}"),
+    });
+    assert!(start.elapsed() < Duration::from_millis(300));
+    assert!(!e.status().files[0].current);
+    until(|| {
+        e.step(0, 1234).unwrap();
+        e.pending_pass_changed()
+    });
+    e.shutdown().unwrap();
+    assert!(!t.0.join("live").exists());
+}

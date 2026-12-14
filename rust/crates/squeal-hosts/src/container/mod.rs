@@ -14,7 +14,7 @@ pub use docker::{DockerCall, DockerCli, RealDocker};
 pub use guard::{MANAGED_LABEL, guarded};
 pub use key::ContainerKey;
 pub use preflight::{ImageInfo, Ready, Refusal, State};
-pub use runner::{ContainerOptions, ContainerRunner};
+pub use runner::{Admission, ContainerOptions, ContainerRunner};
 
 use std::{
     fs::File,

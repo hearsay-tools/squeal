@@ -6,7 +6,7 @@ pub(super) struct PendingPass {
     pass: Pass,
     impact: Option<Impact>,
     lost: bool,
-    force_withdrawal: bool,
+    pub(super) force_withdrawal: bool,
 }
 
 impl PendingPass {
@@ -18,7 +18,7 @@ impl PendingPass {
             || self.lost
     }
 
-    fn withdraws(&self, ledger: &Ledger) -> bool {
+    pub(super) fn withdraws(&self, ledger: &Ledger) -> bool {
         let rev = self.pass.revision();
         self.changed()
             || self.force_withdrawal
@@ -134,31 +134,11 @@ impl WorktreeEngine {
             pass.force_withdrawal = true;
             self.state = State::Dirty;
         }
+        pass.force_withdrawal |= std::mem::take(&mut self.withdraw_next);
         self.pass = Some(pass);
         self.submit()
     }
-    /// Compare a ready publication against disk without rerunning discovery.
-    /// A changed pass belongs to the normal journal, not a second read that
-    /// could miss a revert. On error the caller must not use the old proof.
-    pub fn confirm_inputs(&mut self, at: i64) -> io::Result<bool> {
-        let control = self.control();
-        if !control.ready || control.quiet {
-            return Ok(false);
-        }
-        let mut check = self.full_pass(at)?;
-        if !check.withdraws(&self.ledger) {
-            if !self.environment_moved()? && self.check_project_nodes() {
-                return Ok(self.control().ready);
-            }
-            // Even a change outside git scope must survive a revert before ack.
-            self.invalidate_hosts();
-            check.force_withdrawal = true;
-        }
-        self.pass = Some(check);
-        self.submit()?;
-        Ok(false)
-    }
-    fn full_pass(&mut self, at: i64) -> io::Result<PendingPass> {
+    pub(super) fn full_pass(&mut self, at: i64) -> io::Result<PendingPass> {
         self.observe(
             Batch {
                 paths: vec![],

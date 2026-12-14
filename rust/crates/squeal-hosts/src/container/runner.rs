@@ -8,6 +8,7 @@ use squeal_worktree::WorktreeEnv;
 use std::{path::PathBuf, sync::atomic::AtomicBool};
 
 /// The engine supplies existing absolute mount sources, never inferred from daemon globals.
+#[derive(Clone)]
 pub struct ContainerOptions {
     pub worktree_id: String,
     pub target: String,
@@ -17,6 +18,34 @@ pub struct ContainerOptions {
     pub bundle: PathBuf,
     pub cache: PathBuf,
     pub log_root: PathBuf,
+}
+
+/// An immutable admission, independent of the lifetime of the running
+/// container. Comparing it authorizes inspect only, never creation or exec.
+#[derive(Clone)]
+pub struct Admission {
+    options: ContainerOptions,
+    target: Target,
+    image: String,
+}
+impl Admission {
+    pub fn is_current(
+        &self,
+        tree: &WorktreeEnv,
+        cancel: &AtomicBool,
+        timeout_ms: u64,
+    ) -> Result<bool, Refusal> {
+        let mut host = ContainerRunner::new(tree, self.options.clone());
+        host.probe_timeout_ms = timeout_ms.min(host.probe_timeout_ms);
+        let session = Session {
+            host: &host,
+            target: &self.target,
+            cancel: Some(cancel),
+        };
+        let image = session.inspect(&self.target.image)?;
+        session.authorize()?;
+        Ok(image.id == self.image)
+    }
 }
 
 pub struct ContainerRunner<'a> {
@@ -53,6 +82,14 @@ impl<'a> ContainerRunner<'a> {
         self.live.as_ref().is_some_and(|(_, live)| live == id)
     }
 
+    pub fn admission(&self) -> Option<Admission> {
+        let (target, ready) = self.selected.as_ref()?;
+        Some(Admission {
+            options: self.opts.clone(),
+            target: target.clone(),
+            image: ready.image.id.clone(),
+        })
+    }
     pub fn preflight(&mut self, command: &str) -> Result<Ready, Refusal> {
         self.preflight_cancellable(command, None)
     }

@@ -116,6 +116,7 @@ pub(super) fn decode(
         });
     }
     Ok(Discovery {
+        admission: None,
         producer,
         environment,
         closures,

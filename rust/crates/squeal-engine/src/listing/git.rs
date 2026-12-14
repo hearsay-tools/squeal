@@ -16,6 +16,7 @@ pub(super) struct Repository {
     temp: PathBuf,
     env: Vec<(OsString, OsString)>,
     timeout: Duration,
+    pub deadline: Option<std::time::Instant>,
     pub format: ObjectFormat,
 }
 
@@ -36,6 +37,7 @@ impl Repository {
             temp: env.temp().into(),
             env: vars,
             timeout,
+            deadline: None,
             format,
         })
     }
@@ -48,7 +50,10 @@ impl Repository {
             git: &self.git,
             env: &self.env,
             temp_dir: &self.temp,
-            timeout: self.timeout,
+            timeout: self.deadline.map_or(self.timeout, |d| {
+                self.timeout
+                    .min(d.saturating_duration_since(std::time::Instant::now()))
+            }),
         })
     }
 }
