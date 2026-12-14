@@ -12,6 +12,27 @@ fn decode(bytes: &[u8]) -> Option<Value> {
     squeal_json::parse(&String::from_utf8_lossy(&json)).ok()
 }
 
+// Shared parts start with a non-final stored block. The daemon checks this
+// canonical path prefix before trusting the manifest's reference to a part.
+fn head(bytes: &[u8]) -> Option<&[u8]> {
+    let [0, a, b, c, d, rest @ ..] = bytes else {
+        return None;
+    };
+    let length = u16::from_le_bytes([*a, *b]);
+    if u16::from_le_bytes([*c, *d]) != !length || rest.len() <= length as usize {
+        return None;
+    }
+    Some(&rest[..length as usize])
+}
+
+fn part(bytes: &[u8]) -> Option<Value> {
+    let stored = head(bytes)?;
+    let source = decode(bytes)?;
+    source["path"].as_str()?;
+    let path = squeal_json::to_string(&source["path"]);
+    (stored == format!(r#"{{"path":{path},"#).as_bytes()).then_some(source)
+}
+
 #[derive(Default)]
 pub struct Records {
     parts: HashMap<i64, Option<Value>>,
@@ -22,7 +43,15 @@ impl Records {
         if let Some(first) = self.first.get(path) {
             return *first;
         }
-        let json=db.connection().query_row("SELECT c.functions FROM files f JOIN counts c USING(blob,language,counter_version) WHERE f.worktree_id=? AND f.path=?",[id,path],|r|r.get::<_,String>(0)).ok()?;
+        let json = db
+            .connection()
+            .query_row(
+                "SELECT c.functions FROM files f JOIN counts c USING(blob,language,counter_version)
+             WHERE f.worktree_id=? AND f.path=?",
+                [id, path],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()?;
         let first = squeal_json::parse(&json)
             .ok()
             .map(|list| items(&list).iter().any(|f| f["range"]["startLine"] == 1));
@@ -38,10 +67,11 @@ impl Records {
                 |r| r.get::<_, Vec<u8>>(0),
             )
             .optional()?;
-        let Some(v) = bytes.as_deref().and_then(decode) else {
+        let Some(bytes) = bytes else { return Ok(None) };
+        let Some(v) = decode(&bytes) else {
             return Ok(None);
         };
-        if v.get("parts").is_none() {
+        if head(&bytes) != Some(br#"{"v":1,"sources":[],"parts":"#) {
             return Ok(Some(v));
         }
         Ok(self.assemble(db, &v))
@@ -69,7 +99,7 @@ impl Records {
                         r.get::<_, Vec<u8>>(0)
                     })
                     .ok()?;
-                decode(&bytes)
+                part(&bytes)
             });
             match source.as_ref() {
                 Some(s) if text(&s["path"]) == path => sources.push(s.clone()),

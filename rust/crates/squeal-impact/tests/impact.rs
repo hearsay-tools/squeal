@@ -1,5 +1,10 @@
 // Consolidated `squeal-impact` integration tests (row 032-283).
+mod scenarios;
+use rusqlite::{Connection, params};
 use squeal_graph::barrel::is_barrel;
+use squeal_impact::{Options, report};
+use squeal_json::{Value, object, to_string};
+use std::fs;
 
 #[test]
 fn a_barrel_requires_a_facade_with_a_value_dependency() {
@@ -26,11 +31,6 @@ fn a_barrel_requires_a_facade_with_a_value_dependency() {
     }
     assert!(!is_barrel("export * from './x'", "a.mtsx"));
 }
-
-use rusqlite::{Connection, params};
-use squeal_impact::{Options, report};
-use squeal_json::{Value, object, to_string};
-use std::fs;
 
 struct Repo {
     root: tempfile::TempDir,
@@ -82,9 +82,24 @@ impl Repo {
                 params![self.id, path, path],
             )
             .unwrap();
-        self.db.execute("INSERT INTO checks(kind,project,test_path,full_name,templated,first_seen_at) VALUES ('file','',?,'',0,1)",[path]).unwrap();
-        self.db.execute("INSERT INTO results VALUES (last_insert_rowid(),?,'pass',?,NULL,NULL,NULL,NULL,NULL,?,1,NULL,0,'run',1,1)",params![path,ms,self.id]).unwrap();
-        self.db.execute("INSERT INTO test_files VALUES ('',?,?,1,'static imports plus declared inputs',10,?)",params![path,to_string(&Value::from(paths)),self.id]).unwrap();
+        self.db
+            .execute(
+                "INSERT INTO checks(kind,project,test_path,full_name,templated,first_seen_at)
+             VALUES ('file','',?,'',0,1)",
+                [path],
+            )
+            .unwrap();
+        self.db
+            .execute(
+                "INSERT INTO results VALUES
+             (last_insert_rowid(),?,'pass',?,NULL,NULL,NULL,NULL,NULL,?,1,NULL,0,'run',1,1)",
+                params![path, ms, self.id],
+            )
+            .unwrap();
+        self.db.execute(
+            "INSERT INTO test_files VALUES ('',?,?,1,'static imports plus declared inputs',10,?)",
+            params![path,to_string(&Value::from(paths)),self.id],
+        ).unwrap();
         for p in paths.iter().chain([&path]) {
             fs::write(self.root.path().join(p), "").unwrap();
         }
