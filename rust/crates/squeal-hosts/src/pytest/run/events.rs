@@ -39,54 +39,54 @@ impl<'a> Owners<'a> {
         self.incomplete.contains(path)
     }
 
-    fn owner(&mut self, event: &Value, phases: &[&Value]) -> Option<&'a str> {
-        let path = Path::new(event["path"].as_str()?);
-        let collector = event["type"] == "collect";
+    fn physical(&self, path: &Path, collector: bool) -> Option<&'a str> {
         // Directory collectors are attributable only with a unique descendant.
         let mut candidates = self.files.iter().filter(|file| {
             let real = Path::new(&file.real);
             real == path || (collector && real.starts_with(path))
         });
-        let owner = candidates
-            .next()
-            .map(|f| f.real.as_str())
-            .filter(|_| path.is_absolute() && candidates.next().is_none());
-        let mut valid = true;
-        if let Some(id) = event["nodeid"].as_js_str() {
-            let id = id.to_string_lossy();
-            let file = id.split("::").next()?;
-            let logical = resolve(self.rootdir, file);
-            valid = self.agrees(owner, &logical);
-            if !self.logical.contains_key(&logical) && (collector || id.contains("::")) {
-                let real = owner?;
-                let directory = collector && path != Path::new(real);
-                valid = logical == Path::new(real)
-                    || (directory
-                        && self
-                            .logical
-                            .iter()
-                            .any(|(p, &r)| r == real && p.starts_with(&logical)));
-            }
-        }
-        // An imported test can have a source location outside the batch.
-        for phase in std::iter::once(event).chain(phases.iter().copied()) {
-            if let Some(name) = phase["location"]["path"].as_str() {
-                valid &= self.agrees(owner, &resolve(self.rootdir, name));
-            }
-        }
-        owner.filter(|_| valid)
+        let file = candidates.next()?;
+        candidates.next().is_none().then_some(file.real.as_str())
     }
 
-    fn agrees(&mut self, owner: Option<&str>, logical: &Path) -> bool {
-        if let Some(&other) = self.logical.get(logical)
-            && Some(other) != owner
+    fn owner(&mut self, event: &Value) -> Option<&'a str> {
+        let collector = event["type"] == "collect";
+        let path = event["path"]
+            .as_str()
+            .map(Path::new)
+            .filter(|p| p.is_absolute());
+        let owner = path.and_then(|p| self.physical(p, collector));
+        // A phase location names the definition, not the collecting module.
+        let Some(id) = event["nodeid"].as_js_str() else {
+            return owner;
+        };
+        let id = id.to_string_lossy();
+        let logical = resolve(self.rootdir, id.split("::").next()?);
+        if let Some(expected) = self
+            .logical
+            .get(&logical)
+            .copied()
+            .or_else(|| self.physical(&logical, false))
         {
-            // Even another passing test in A cannot prove A finished. Do not
-            // discard independently attributable tests in the physical target B.
-            self.incomplete.insert(other);
-            return false;
+            if owner != Some(expected) {
+                // Even a missing path invalidates the logical file's other
+                // passes, but not independent items in a retargeted destination.
+                self.incomplete.insert(expected);
+                return None;
+            }
+            return owner;
         }
-        true
+        if !collector && !id.contains("::") {
+            return owner;
+        }
+        let real = owner?;
+        (collector
+            && path? != Path::new(real)
+            && self
+                .logical
+                .iter()
+                .any(|(p, &r)| r == real && p.starts_with(&logical)))
+        .then_some(real)
     }
 }
 
@@ -115,7 +115,7 @@ impl<'a> Failures<'a> {
     }
 
     pub fn collector(&mut self, event: &'a Value, owners: &mut Owners<'a>) {
-        match owners.owner(event, &[]) {
+        match owners.owner(event) {
             Some(path) if self.collectors.insert(path, event).is_none() => {}
             _ => self.ambiguous = true,
         }
@@ -125,13 +125,12 @@ impl<'a> Failures<'a> {
         &mut self,
         id: &JsString,
         item: &Value,
-        phases: &[&Value],
         owners: &mut Owners<'a>,
     ) -> Option<&'a str> {
         if let Some(check) = self.checks.get_mut(id) {
             check.items += 1;
         }
-        let owner = owners.owner(item, phases);
+        let owner = owners.owner(item);
         self.ambiguous |= owner.is_none();
         owner
     }

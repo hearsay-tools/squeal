@@ -214,29 +214,87 @@ fn ambiguous_failures_cannot_certify_completion() {
 }
 
 #[test]
-fn phase_location_conflicts_are_relative_to_pytest_rootdir() {
+fn imported_test_belongs_to_each_collecting_module() {
+    shared_import(false);
+}
+
+#[test]
+fn retarget_preserves_the_importing_modules_failure() {
+    shared_import(true);
+}
+
+fn shared_import(retarget: bool) {
+    let (_dir, w) = tree();
+    let root = w.root();
+    if !super::real::install(root) {
+        eprintln!("skipped: pytest unavailable offline");
+        return;
+    }
+    let prefix = if retarget {
+        "import os; os.unlink('test_a.py'); os.symlink('test_b.py', 'test_a.py')\ndef test_a(): assert False\n"
+    } else {
+        ""
+    };
+    let shared = "def test_shared(request): assert request.module.__name__ == 'test_a'";
+    write(root, "test_a.py", &format!("{prefix}{shared}"));
+    write(
+        root,
+        "test_b.py",
+        "from test_a import test_shared\ndef test_b(): pass",
+    );
+    let p = Project::default();
+    let env = read_environment(&w, &p).unwrap();
+    let files = ["test_a.py".into(), "test_b.py".into()];
+    let run = run_pytest(&env, &files, &Default::default()).unwrap();
+    assert_eq!(run.batches.len(), 1);
+    assert_eq!(run.batches[0].exit.code, Some(1));
+    let b = run.completed.last().unwrap();
+    assert_eq!(b.path, "test_b.py");
+    assert!(b.file_error.is_none());
+    assert_eq!(b.results.len(), 2, "{:?}", b.results);
+    assert_eq!(b.results[0].full_name, "test_shared");
+    assert_eq!(b.results[0].outcome, Outcome::Fail);
+    assert_eq!(b.results[1].full_name, "test_b");
+    assert_eq!(b.results[1].outcome, Outcome::Pass);
+    assert_eq!(run.failure.is_some(), retarget, "{:?}", run.failure);
+    assert_eq!(run.completed.len(), if retarget { 1 } else { 2 });
+    if !retarget {
+        assert_eq!(b.results[0].location.as_ref().unwrap().path, "test_a.py");
+        let a = &run.completed[0];
+        assert_eq!(a.path, "test_a.py");
+        assert!(a.file_error.is_none());
+        assert_eq!(a.results.len(), 1);
+        assert_eq!(a.results[0].full_name, "test_shared");
+        assert_eq!(a.results[0].outcome, Outcome::Pass);
+    }
+}
+
+#[test]
+fn rejected_item_withholds_its_nodeid_owner_relative_to_pytest_rootdir() {
     use squeal_hosts::pytest::run::read_batch;
     use std::path::Path;
     let root = Path::new("/repo");
-    let input = r#"{"type":"collected","items":[{"nodeid":"a.py::test_ok","path":"/repo/tests/a.py"},{"nodeid":"b.py::test_a","path":"/repo/tests/b.py"},{"nodeid":"b.py::test_b","path":"/repo/tests/b.py"}]}
+    for physical in [r#""/repo/tests/b.py""#, "null"] {
+        let input = r#"{"type":"collected","items":[{"nodeid":"a.py::test_ok","path":"/repo/tests/a.py"},{"nodeid":"a.py::test_a","path":PHYSICAL},{"nodeid":"b.py::test_b","path":"/repo/tests/b.py"}]}
 {"type":"phase","nodeid":"a.py::test_ok","when":"call","outcome":"passed"}
 {"type":"phase","nodeid":"a.py::test_ok","when":"teardown","outcome":"passed"}
-{"type":"phase","nodeid":"b.py::test_a","when":"call","outcome":"failed","location":{"path":"./a.py"}}
-{"type":"phase","nodeid":"b.py::test_a","when":"teardown","outcome":"passed"}
-{"type":"phase","nodeid":"b.py::test_b","when":"call","outcome":"passed","location":{"path":"b.py"}}
-{"type":"phase","nodeid":"b.py::test_b","when":"teardown","outcome":"passed"}"#;
-    let report = read_batch(
-        root,
-        &root.join("tests"),
-        root,
-        root,
-        &["tests/a.py".into(), "tests/b.py".into()],
-        &Default::default(),
-        input,
-    );
-    assert!(report.unmatched_failure, "{report:?}");
-    assert_eq!(report.completed.len(), 1);
-    assert_eq!(report.completed[0].path, "tests/b.py");
-    assert_eq!(report.completed[0].results.len(), 1);
-    assert_eq!(report.completed[0].results[0].full_name, "test_b");
+{"type":"phase","nodeid":"a.py::test_a","when":"call","outcome":"failed"}
+{"type":"phase","nodeid":"a.py::test_a","when":"teardown","outcome":"passed"}
+{"type":"phase","nodeid":"b.py::test_b","when":"call","outcome":"passed"}
+{"type":"phase","nodeid":"b.py::test_b","when":"teardown","outcome":"passed"}"#.replace("PHYSICAL", physical);
+        let report = read_batch(
+            root,
+            &root.join("tests"),
+            root,
+            root,
+            &["tests/a.py".into(), "tests/b.py".into()],
+            &Default::default(),
+            &input,
+        );
+        assert!(report.unmatched_failure, "{report:?}");
+        assert_eq!(report.completed.len(), 1);
+        assert_eq!(report.completed[0].path, "tests/b.py");
+        assert_eq!(report.completed[0].results.len(), 1);
+        assert_eq!(report.completed[0].results[0].full_name, "test_b");
+    }
 }

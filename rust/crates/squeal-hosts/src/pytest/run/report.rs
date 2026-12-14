@@ -200,8 +200,8 @@ pub(super) fn read_files(
         let Some(id) = item["nodeid"].as_js_str() else {
             return report;
         };
-        let reports = phases.get(id).map_or(&[][..], Vec::as_slice);
-        if let Some(path) = failures.item(id, item, reports, &mut owners) {
+        if let Some(path) = failures.item(id, item, &mut owners) {
+            let reports = phases.get(id).map_or(&[][..], Vec::as_slice);
             assigned.entry(path).or_default().push((id, item, reports));
         }
         if id
