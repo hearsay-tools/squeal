@@ -122,7 +122,7 @@ server time in transit. No hard realtime bound on filesystem stalls, parsing
 or scheduling. Client rejects late replies. Nonblocking connect/poll use
 `libc` in `sys.rs` because `std` has no Unix connect timeout or poll API.
 
-Check from `rust/`: `~/.cargo/bin/cargo test --locked -j 1 -p squeal-daemon --test socket`.
+Check from `rust/`: `~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --test daemon_service -- socket::`.
 The handlers in these scratch tests exercise transport, not real validation,
 launch, writer or engine teardown. The joined proof belongs to 69 and 70.
 
@@ -186,7 +186,7 @@ A direct handed prepare cannot return Included. Enforce that in the deferred
 handler too. Never renew a pin implicitly. No lifecycle or verdict changes.
 
 `SQUEAL_NODE=/absolute/path/to/node ~/.cargo/bin/cargo test --locked -j 2
--p squeal-daemon --test socket continuation:: -- --include-ignored` from
+-p squeal-daemon --test daemon_service -- socket::continuation:: --include-ignored` from
 `rust/` uses 95's authority, the real socket and client, synthetic answers and
 scratch writers. It checks vote and cancellation, not durable delivery or
 engine service binding. Without the flag, the Rust caller still tests rotation.

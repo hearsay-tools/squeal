@@ -12,10 +12,10 @@ Adapters in `drive/<name>.rs` use `super::*` and
 both child Stop forms, 120 `slow` including guarded StopSlow, 121 `idle`
 including guarded Stop, Interrupt, EndTurn and Wait.
 
-- `step.harness()`, `step.prepare()` (original `&Prepare` including process)
-  and `step.handed()` survive Poll. A missing pin is not authority to park.
+- `step.entry().harness`, `step.prepare()` (original `&Prepare` including process)
+  and `step.entry().handed` survive Poll. A missing pin is not authority to park.
   Use `ctx.adopt` only on your own open. No unpinned grace or second lookup.
-- `let clock = step.clock();` Pass `clock.started()` to H **once** and
+- `let clock = step.entry().clock;` Pass `clock.started()` to H **once** and
   `clock.now()` to each poll. Entry epoch is clamped to the initial trusted
   time. Setup counts. Only monotonic elapsed time advances that timeline.
   `clock.by(by_ms).min(ctx.deadline)` for an external substep, never a new
@@ -64,10 +64,12 @@ including guarded Stop, Interrupt, EndTurn and Wait.
   `lease.offer(ctx, bundle, |report| Reply::...)` for a held answer. Both
   return `Result<Reply>` and validate generation, report and full encoded
   H envelope (1 MiB) before transfer. Drivers still own answer family,
-  evidence, renderer and host caps. Add `bundle.end_child_after_acceptance()`
-  **only** on a departing child's held answer. After a successful positive
-  vote the service advances the real pin before `ctx.end_child()`. Rejection,
-  expiry and a child identity by itself never instruct departure.
+  evidence, renderer and host caps. For a departing child's held
+  answer, use `Decision::depart` in `fast/decide.rs`. It rechecks the guard
+  and calls `bundle.end_marked_child_after_acceptance` with the original
+  leave stamp. On acceptance `committed` in `effects.rs` advances the pin
+  before `ctx.end_marked_child(stamp)`. Rejection, expiry and a child
+  identity by itself never instruct departure.
 - A superseded side CAS is a no-op. A definite side error refuses after
   the main decision; no cross-store or departure atomicity. A lost accepted
   ticket leaves the slot quarantined even if it later commits. Revoke and

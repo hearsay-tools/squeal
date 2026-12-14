@@ -144,7 +144,7 @@ For both Node orders set `SQUEAL_NODE` and `SQUEAL_PEER_NODE` to absolute
 22.19.0 and 26.13.0 paths, then reverse. From `rust/`:
 
 ```sh
-~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator --test service -- --include-ignored --test-threads=1
+~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator --test daemon_service -- service:: --include-ignored --test-threads=1
 ~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator --lib service:: -- --include-ignored --test-threads=1
 ```
 
@@ -219,9 +219,9 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   Owner rechecks the exact generation and predicate. Cleanup removes free
   locks only for explicit ends and expiry, not startup sweeps. Busy or
   changed targets defer to a new scan. Errors count in `cleanupFailures`.
-* `--test service` covers lifecycle dispatch, restart and lost replies on
-  the real socket. `--lib service::` includes the callback probes, stalled
-  tickets, shutdown and quarantine. These do not prove event decisions,
+* `--test daemon_service -- service::` covers lifecycle dispatch, restart
+  and lost replies on the real socket. `--lib service::` includes the callback
+  probes, stalled tickets, shutdown and quarantine. These do not prove event decisions,
   delivery, CLI assembly, performance or parity of unpublished engine facts.
 
 ## Trusted native dispatch (032-197)

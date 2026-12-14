@@ -67,16 +67,17 @@ launcher exits first, its children are reparented by the OS.
 
 ## Evidence and limits
 
-From `rust/`: `~/.cargo/bin/cargo test --locked -j 1 -p squeal-daemon
---features daemon-allocator --test launch`. On Linux with a working user bus,
-append `-- --include-ignored --test-threads=8 --nocapture`. `process::server` and
-`race::client` are child entry fixtures. The live proofs check sessions,
+From `rust/`: `~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon
+--features daemon-allocator --test daemon_service -- launch::`.
+Only on Linux with a working user bus, append `--include-ignored --test-threads=8 --nocapture` to include
+the scope probe. `launch::process::server` and `launch::race::client` are
+child entry fixtures. The live proofs check sessions,
 Linux cgroups and reaping, literal arguments, crash/restart with four clients
 still alive, loss before adoption (isolated Linux subreaper), and a late
 ready server after timeout. No existing service is signalled. The test
 socket is a stand-in, not 65's wire. No local macOS proof. 032-57's shared
 `test/contracts/start-handoff/cases.json` was absent at `09f6ea8657`.
-`tests/launch.rs` covers those interleavings against the probe seam. No
+`tests/launch/mod.rs` covers those interleavings against the probe seam. No
 TypeScript handoff-record dependency. 69 joins the server, 70 exercises the
 integrated binary. Launcher comparisons wait for Wave 10.
 

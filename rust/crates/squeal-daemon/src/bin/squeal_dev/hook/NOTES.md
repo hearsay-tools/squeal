@@ -108,9 +108,10 @@ service/NOTES for pinned shutdown and proof of exit before discarding data.
   output and vote. Grace is at most 10 s from entry, not 10 s of waiting for
   an engine. Keep the original news cutoff, turn and policy across private
   steps. A read-only hint cannot authorize a wake or timeout touch.
-- `--test dev_hook` exercises pipes and scripted peers. `--test hook_process`
-  uses the same Cargo-built `squeal-dev` and disposable stores. Both require
-  `--features daemon-allocator`. Neither exercises an installed launcher.
+- `--test hook_protocol -- dev_hook::` exercises pipes and scripted peers.
+  `--test hook_process` uses the same Cargo-built `squeal-dev` and disposable
+  stores. Both require `--features daemon-allocator`. Neither exercises an
+  installed launcher.
 
 ## Ordering a missing socket (032-246)
 

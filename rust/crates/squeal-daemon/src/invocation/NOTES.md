@@ -139,7 +139,8 @@ Lone surrogates stay unconverted. Both spellings must fit the hook codec.
   Immediate effects can survive. No guarantee that a sent vote committed.
   Process death after output can repeat news, as in TS.
 - From `rust/`: `~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon
-  --test invocation --test native_caller`. Real scratch sockets, inherited
-  pairs and pipes, injected routing, lifecycle and handlers. The dedicated child exercises the two pre-tool
-  interrupts. No proof of launch, actual writer/engine, durable effects,
+  --test daemon_service -- invocation:: native_caller::`. Real scratch sockets,
+  inherited pairs and pipes, injected routing, lifecycle and handlers.
+  The dedicated child exercises the two pre-tool interrupts.
+  No proof of launch, actual writer/engine, durable effects,
   session-root storage, public command or benchmark. Those need assembly.

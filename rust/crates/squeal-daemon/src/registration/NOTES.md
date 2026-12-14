@@ -128,7 +128,7 @@ and 26.13.0, then reversed. The second command includes test-only cuts at
 writer submission, retry and the final freshness check.
 
 ```sh
-~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --test registration -- --include-ignored --test-threads=1
+~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --test store_and_engine -- registration:: --include-ignored --test-threads=1
 ~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --lib registration:: -- --include-ignored --test-threads=1
 ```
 
