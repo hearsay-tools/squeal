@@ -138,6 +138,9 @@ impl Target {
             let report = runner
                 .run_batch(&batch, Some(&self.stop))
                 .map_err(refused)?;
+            if let Some(error) = report.cleanup_error {
+                return Err(refused(error));
+            }
             if report.outcome != HostOutcome::Pass {
                 return Err(io::Error::other(format!(
                     "container discovery: {:?}",

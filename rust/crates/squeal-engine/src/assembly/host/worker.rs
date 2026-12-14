@@ -150,7 +150,18 @@ impl WorktreeEngine {
                 Host::Pytest(w) | Host::Process(w) | Host::Container(w) => w,
                 Host::Js(h) => {
                     let budget = self.reg.close_timeout;
-                    match Worker::start(move |_, _| h.close(budget).map_err(io::Error::other)) {
+                    // drain already reported this loss. The transport is
+                    // terminal: sending Close again only repeats that error
+                    // and schedules a second retry instead of recovery.
+                    let lost = self.problem.is_some() && h.lost().is_some();
+                    match Worker::start(move |_, _| {
+                        if lost {
+                            drop(h);
+                            Ok(())
+                        } else {
+                            h.close(budget).map_err(io::Error::other)
+                        }
+                    }) {
                         Ok(w) => w,
                         Err(e) => {
                             result = Err(e);

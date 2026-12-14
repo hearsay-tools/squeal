@@ -125,3 +125,18 @@ fn producer_comparison_obeys_original_deadline() {
     e.shutdown().unwrap();
     assert!(!t.0.join("live").exists());
 }
+
+#[test]
+fn shutdown_retains_cleanup_past_deadline() {
+    let t = Scratch::new("retiring");
+    let mut e = delayed(&t, "rm");
+    result(&mut e, 0);
+    assert!(e.quiet().unwrap());
+    let start = Instant::now();
+    assert_eq!(
+        e.shutdown().unwrap_err().kind(),
+        std::io::ErrorKind::TimedOut
+    );
+    assert!(start.elapsed() < Duration::from_millis(300));
+    until(|| !t.0.join("live").exists() && fs::read_dir(t.0.join("tmp")).unwrap().next().is_none());
+}

@@ -176,7 +176,7 @@ impl Session<'_, '_> {
             if !self.host.owns(id) {
                 self.authorize()?;
             }
-            self.control(command, options, operands, None)
+            self.control(command, options, operands, self.cancel)
         };
         let opts = [
             "--all",
@@ -209,7 +209,14 @@ impl Session<'_, '_> {
         )?;
         for (id, found) in ids.lines().filter_map(|line| line.split_once('\t')) {
             if found == name {
-                self.remove(id)?;
+                // The CLI may have been cancelled after Docker created
+                // this launch. Its teardown must survive the stop flag.
+                Session {
+                    host: self.host,
+                    target: self.target,
+                    cancel: None,
+                }
+                .remove(id)?;
             }
         }
         Ok(())

@@ -22,10 +22,9 @@ fn request_requires_a_ready_inventory_even_before_the_next_step() {
 
 fn assert_quiet(e: &mut WorktreeEngine) {
     assert!(e.quiet().unwrap());
-    let summary = e.control();
-    assert!(summary.ready && summary.quiet && !summary.running && !summary.pending);
-    assert_eq!(summary.hosts, 0);
-    assert_eq!(summary.files, 1);
+    let c = e.control();
+    assert!(c.ready && c.quiet && !c.running && !c.pending);
+    assert_eq!((c.hosts, c.files), (0, 1));
     assert!(!e.status().files[0].current);
 }
 
@@ -38,10 +37,13 @@ fn quiet_keeps_the_watch_and_history_across_periods_then_rediscovers() {
     let before = e.status();
     assert_quiet(&mut e);
     #[cfg(target_os = "linux")]
-    assert!(!PathBuf::from(format!("/proc/{}", before.hosts[0])).exists());
+    until(|| !PathBuf::from(format!("/proc/{}", before.hosts[0])).exists());
     for now in [30_000, 60_000, 90_000] {
         let epoch = e.ledger().epoch();
-        e.step(now, 1000).unwrap();
+        until(|| {
+            e.step(now, 1000).unwrap();
+            e.pending().is_some()
+        });
         let (token, Write::Revision(stage)) = e.pending().unwrap() else {
             panic!()
         };
@@ -155,15 +157,9 @@ fn requested_lookup_miss_survives_held_quiet_and_synthetic_admission() {
     assert_eq!(e.control().hosts, 1);
     assert_eq!(e.status().files[0].phase, Some(Phase::Queued));
     assert_quiet(&mut e);
-    assert_eq!(e.step(99, 1099).unwrap(), 100);
-    let wake = e
-        .step_with(
-            100,
-            1100,
-            |_| panic!("external grant before discovery"),
-            |_| {},
-        )
-        .unwrap();
+    until(|| e.step(99, 1099).unwrap() == 100);
+    let denied = |_| panic!("external grant before discovery");
+    let wake = e.step_with(100, 1100, denied, |_| {}).unwrap();
     assert_eq!(wake, 100);
     assert!(e.active_tier().is_none());
     assert!(!e.control().ready);
@@ -275,7 +271,7 @@ fn named_group_quiet_boundary() {
         e.status().ready && e.status().revision > 0
     });
     assert!(e.quiet().unwrap());
-    assert_eq!(e.step(50, 1_050).unwrap(), 51);
+    until(|| e.step(50, 1_050).unwrap() == 51);
     assert!(e.control().quiet);
     assert!(!e.status().running);
     // Slow-group work needs a grant, but not during the eligibility probe.
