@@ -1,3 +1,38 @@
 //! Native Rust container runner host (032 Wave 8a, row 032-277).
 mod guard;
 pub use guard::{MANAGED_LABEL, guarded};
+mod consent;
+mod docker;
+mod manager;
+mod preflight;
+mod runner;
+
+pub use consent::ConsentSettings;
+pub use docker::{DockerCall, DockerCli, RealDocker};
+pub use preflight::{Ready, Refusal, State};
+pub use runner::{ContainerOptions, ContainerRunner};
+
+use std::{
+    fs::File,
+    io::{self, Read},
+    path::Path,
+};
+
+// A substituted FIFO must not turn a bounded host probe into a blocking read.
+fn read_regular(path: &Path, limit: u64) -> io::Result<String> {
+    use rustix::fs::{Mode, OFlags, open};
+    let file = File::from(open(
+        path,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?);
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::Error::other("output exceeds byte limit"));
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}

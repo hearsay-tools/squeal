@@ -1,0 +1,83 @@
+use squeal_hosts::container::{ContainerOptions, ContainerRunner};
+use squeal_json::{object, to_string};
+use squeal_worktree::WorktreeEnv;
+use std::{ffi::OsStr, fs, os::unix::fs::PermissionsExt, path::Path};
+
+pub struct Fixture {
+    _dir: tempfile::TempDir,
+    pub env: WorktreeEnv,
+}
+
+impl Fixture {
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for path in [
+            "bin",
+            "cache",
+            "bundle",
+            "logs",
+            "scratch",
+            "user/squeal",
+            "git",
+        ] {
+            fs::create_dir_all(root.join(path)).unwrap();
+        }
+        let env = WorktreeEnv::new(
+            root.clone(),
+            root.join("scratch"),
+            root.clone(),
+            "/usr/bin/git".into(),
+            None,
+            [
+                ("PATH".into(), root.join("bin").into()),
+                ("XDG_CONFIG_HOME".into(), root.join("user").into()),
+                ("PRIVATE".into(), "not-passed".into()),
+            ]
+            .into(),
+        )
+        .unwrap();
+        let docker = root.join("bin/docker");
+        fs::write(&docker, include_str!("docker.sh")).unwrap();
+        fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            std::env::split_paths(&env.vars()[OsStr::new("PATH")])
+                .all(|dir| !dir.join("node").exists())
+        );
+        let f = Self { _dir: dir, env };
+        f.policy("demo", "dev");
+        f
+    }
+    pub fn root(&self) -> &Path {
+        self.env.root()
+    }
+    pub fn write(&self, file: &str, text: &str) {
+        fs::write(self.root().join(file), text).unwrap()
+    }
+    pub fn read(&self, file: &str) -> String {
+        fs::read_to_string(self.root().join(file)).unwrap_or_default()
+    }
+    pub fn policy(&self, image: &str, mode: &str) {
+        self.write("squeal.config.json",&to_string(&object!{"containers"=>object!{"backend"=>object!{
+            "image"=>image, "workdir"=>"/app", "env"=>object!{"MODE"=>mode}, "keyMode"=>"image-id"
+        }}}));
+    }
+    pub fn allow(&self, enabled: bool) {
+        self.write("user/squeal/containers.json",&to_string(&object!{"allow"=>object!{self.root().to_str().unwrap()=>object!{"enabled"=>enabled,"targets"=>"all"}}}));
+    }
+    pub fn runner(&self) -> ContainerRunner<'_> {
+        ContainerRunner::new(
+            &self.env,
+            ContainerOptions {
+                worktree_id: "work1234".into(),
+                target: "backend".into(),
+                runner: "process".into(),
+                project: "unit".into(),
+                common_dir: self.root().join("git"),
+                bundle: self.root().join("bundle"),
+                cache: self.root().join("cache"),
+                log_root: self.root().join("logs"),
+            },
+        )
+    }
+}

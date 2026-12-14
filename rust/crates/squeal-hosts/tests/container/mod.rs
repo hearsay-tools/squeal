@@ -64,3 +64,7 @@ fn only_pinned_unprivileged_bind_runs() {
     }
     assert!(guarded("exec", &[], &["--privileged", "id"]).is_err());
 }
+
+mod consent;
+mod fixture;
+mod lifecycle;

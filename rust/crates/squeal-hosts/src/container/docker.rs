@@ -1,0 +1,198 @@
+//! The only Docker transport. Probe logs live in a private worktree temp directory;
+//! command logs go through the same pinned append handles as ordinary processes.
+use super::{
+    ContainerRunner, Refusal, State,
+    consent::{Target, admit},
+    guarded, read_regular,
+};
+use crate::process::{
+    command::{CommandReport, GenericProcessHost, ProcessCommand},
+    pool::ProcessPoolOptions,
+};
+use squeal_worktree::WorktreeEnv;
+use std::{
+    fs,
+    hash::{BuildHasher, RandomState},
+    io,
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+};
+
+/// Only the consent and guard gates can mint a call.
+#[non_exhaustive]
+pub struct DockerCall<'a> {
+    pub worktree: &'a WorktreeEnv,
+    pub command: ProcessCommand,
+    pub timeout_ms: u64,
+    pub cancel: Option<&'a AtomicBool>,
+    pub nice: u8,
+}
+
+pub trait DockerCli {
+    fn invoke(&self, call: DockerCall<'_>) -> CommandReport;
+}
+
+pub struct RealDocker;
+impl DockerCli for RealDocker {
+    fn invoke(&self, call: DockerCall<'_>) -> CommandReport {
+        let mut host = GenericProcessHost::new(call.worktree);
+        host.nice = call.nice;
+        host.run(
+            &call.command,
+            &ProcessPoolOptions {
+                timeout_ms: Some(call.timeout_ms),
+                cancel: call.cancel,
+                kill_grace_ms: 250,
+                ..Default::default()
+            },
+        )
+    }
+}
+
+pub(super) fn nonce() -> String {
+    format!("{:016x}", RandomState::new().hash_one(std::process::id()))
+}
+
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new(parent: &Path) -> io::Result<Self> {
+        let dir = parent.join(format!("docker-{}", nonce()));
+        fs::DirBuilder::new().mode(0o700).create(&dir)?;
+        Ok(Self(dir))
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        // Best effort only on drop. Never remove the parent worktree temp.
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub(super) struct Session<'a, 'env> {
+    pub host: &'a ContainerRunner<'env>,
+    pub target: &'a Target,
+    pub cancel: Option<&'a AtomicBool>,
+}
+
+impl Session<'_, '_> {
+    pub fn refusal(&self, state: State, message: impl AsRef<str>) -> Refusal {
+        Refusal::new(state, &self.host.opts.target, message)
+    }
+
+    fn authorize(&self) -> Result<(), Refusal> {
+        if admit(self.host.env, &self.host.opts)? != *self.target {
+            return Err(self.refusal(
+                State::Unconsented,
+                "its configuration changed; retry with the current target",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn probe(
+        &self,
+        command: &str,
+        options: &[&str],
+        operands: &[&str],
+    ) -> Result<String, Refusal> {
+        self.authorize()?;
+        self.control(command, options, operands, self.cancel)
+    }
+
+    // Teardown uses the grant that started this container, even on revocation.
+    // Only a label-verified ID, never a name from project config, reaches rm.
+    pub fn remove(&self, id: &str) -> Result<(), Refusal> {
+        let opts = [
+            "--all",
+            "--no-trunc",
+            "--filter=label=org.squeal.managed=true",
+            &format!("--filter=id={id}"),
+            "--format={{.ID}}",
+        ];
+        let ids = self.control("ps", &opts, &[], None)?;
+        if ids.lines().any(|line| line.split('\t').next() == Some(id)) {
+            self.control("rm", &["--force"], &["--", id], None)?;
+        }
+        Ok(())
+    }
+
+    pub fn remove_launch(&self, name: &str) -> Result<(), Refusal> {
+        let ids = self.control(
+            "ps",
+            &[
+                "--all",
+                "--no-trunc",
+                "--filter=label=org.squeal.managed=true",
+                &format!("--filter=label=org.squeal.pid={}", std::process::id()),
+                &format!("--filter=name={name}"),
+                "--format={{.ID}}\t{{.Names}}",
+            ],
+            &[],
+            None,
+        )?;
+        for (id, found) in ids.lines().filter_map(|line| line.split_once('\t')) {
+            if found == name {
+                self.remove(id)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn control(
+        &self,
+        command: &str,
+        options: &[&str],
+        operands: &[&str],
+        cancel: Option<&AtomicBool>,
+    ) -> Result<String, Refusal> {
+        let failure = |reason: &str| {
+            self.refusal(
+                State::DockerUnreachable,
+                format!("Docker did not answer: docker {command} failed: {reason}"),
+            )
+        };
+        let io_error = |e: io::Error| failure(&e.to_string());
+        let args = guarded(command, options, operands).map_err(|e| failure(&e))?;
+        let dir = Scratch::new(self.host.env.temp()).map_err(io_error)?;
+        let cmd = ProcessCommand::new("docker", args, dir.0.join("out"), dir.0.join("err"));
+        let report = self.host.cli.invoke(DockerCall {
+            worktree: self.host.env,
+            command: cmd,
+            timeout_ms: self.host.probe_timeout_ms,
+            cancel,
+            nice: self.host.nice,
+        });
+        if report.cancelled {
+            return Err(self.refusal(State::Cancelled, "command cancelled"));
+        }
+        if report.expired {
+            return Err(failure("timed out"));
+        }
+        let exit = report.exit.ok_or_else(|| failure("not started"))?;
+        if let Some(e) = exit.error {
+            return Err(failure(&e));
+        }
+        const LIMIT: u64 = 16 * 1024 * 1024;
+        if exit.code == Some(0) {
+            return read_regular(&report.stdout, LIMIT).map_err(io_error);
+        }
+        let stderr = read_regular(&report.stderr, LIMIT).map_err(io_error)?;
+        if command == "image inspect" && stderr.to_ascii_lowercase().contains("no such image") {
+            return Err(self.refusal(State::ImageMissing,format!("no local image {}; Squeal never builds or pulls one, so build it and its tests run", operands[1])));
+        }
+        let text = stderr.trim();
+        let tail = text
+            .char_indices()
+            .rev()
+            .nth(499)
+            .map_or(text, |(i, _)| &text[i..]);
+        if tail.is_empty() {
+            return Err(failure(&format!(
+                "exit {:?}, signal {:?}",
+                exit.code, exit.signal
+            )));
+        }
+        Err(failure(tail))
+    }
+}
