@@ -49,6 +49,10 @@ impl<'a> ContainerRunner<'a> {
         self
     }
 
+    pub(super) fn owns(&self, id: &str) -> bool {
+        self.live.as_ref().is_some_and(|(_, live)| live == id)
+    }
+
     pub fn preflight(&mut self, command: &str) -> Result<Ready, Refusal> {
         let (target, ready) = self.prepare(command, None)?;
         self.selected = Some((target, ready.clone()));

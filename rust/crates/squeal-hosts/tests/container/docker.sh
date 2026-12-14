@@ -12,10 +12,16 @@ image)
   printf '%s\n' '{"Id":"sha256:abc","RepoDigests":["repo@sha256:def"],"Config":{"Env":["IMAGE=a"]},"Architecture":"amd64","Os":"linux"}' ;;
 ps)
   case "$*" in
+    *'--filter=id=beef'*)
+      if [ -f stale ]; then echo beef; fi
+      if [ -f revoke-id ]; then /bin/rm user/squeal/containers.json; fi ;;
     *'--filter=id='*) if [ -f live ] && [ ! -f unlabelled ]; then echo abcd; fi ;;
     *'--filter=name='*) if [ -f live ]; then /usr/bin/cut -f1,2 live; fi ;;
     *'--filter=label=com.docker.compose.service='*) echo postgres:16 ;;
-    *) if [ -f live ]; then /bin/cat live; fi ;;
+    *)
+      if [ -f live ]; then /bin/cat live; fi
+      if [ -f stale ]; then /bin/cat stale; fi
+      if [ -f revoke-list ]; then /bin/rm user/squeal/containers.json; fi ;;
   esac ;;
 run)
   for flag in "$@"; do
@@ -30,6 +36,11 @@ run)
   if [ -f failstart ]; then exit 1; fi
   echo abcd ;;
 rm)
+  if [ "$4" = beef ]; then
+    /bin/rm stale
+    if [ -f revoke-rm ]; then /bin/rm user/squeal/containers.json; fi
+    exit 0
+  fi
   [ "$4" = abcd ]
   if [ -f refuse-rm ]; then echo busy >&2; exit 1; fi
   if [ -f active ] && [ -f daemon-child ]; then

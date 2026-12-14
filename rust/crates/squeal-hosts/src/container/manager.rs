@@ -162,6 +162,8 @@ impl Session<'_, '_> {
             }
         }
         if let Some(id) = reused {
+            // Do not take ownership from a listing returned after revocation.
+            self.authorize()?;
             return Ok((id, launch.stamp));
         }
         let prefix: String = wt.chars().take(8).collect();
@@ -198,7 +200,9 @@ impl Session<'_, '_> {
                     err.state = State::StartFailed;
                 }
                 // The daemon may already have created it when the CLI timed out.
-                if let Err(cleanup) = self.remove_launch(&unique) {
+                if err.state != State::Unconsented
+                    && let Err(cleanup) = self.remove_launch(&unique)
+                {
                     err.append_cleanup(cleanup)
                 }
                 Err(err)

@@ -80,7 +80,7 @@ impl Session<'_, '_> {
         Refusal::new(state, &self.host.opts.target, message)
     }
 
-    fn authorize(&self) -> Result<(), Refusal> {
+    pub(super) fn authorize(&self) -> Result<(), Refusal> {
         if admit(self.host.env, &self.host.opts)? != *self.target {
             return Err(self.refusal(
                 State::Unconsented,
@@ -117,9 +117,15 @@ impl Session<'_, '_> {
         self.control(command, options, operands, self.cancel)
     }
 
-    // Teardown uses the grant that started this container, even on revocation.
-    // Only a label-verified ID, never a name from project config, reaches rm.
+    // Only teardown of this runner's recorded ID survives revocation. A stale
+    // listing (even with our PID) needs live consent for each Docker call.
     pub fn remove(&self, id: &str) -> Result<(), Refusal> {
+        let cleanup = |command: &str, options: &[&str], operands: &[&str]| {
+            if !self.host.owns(id) {
+                self.authorize()?;
+            }
+            self.control(command, options, operands, None)
+        };
         let opts = [
             "--all",
             "--no-trunc",
@@ -127,14 +133,15 @@ impl Session<'_, '_> {
             &format!("--filter=id={id}"),
             "--format={{.ID}}",
         ];
-        let ids = self.control("ps", &opts, &[], None)?;
+        let ids = cleanup("ps", &opts, &[])?;
         if ids.lines().any(|line| line.split('\t').next() == Some(id)) {
-            self.control("rm", &["--force"], &["--", id], None)?;
+            cleanup("rm", &["--force"], &["--", id])?;
         }
         Ok(())
     }
 
     pub fn remove_launch(&self, name: &str) -> Result<(), Refusal> {
+        self.authorize()?;
         let ids = self.control(
             "ps",
             &[
