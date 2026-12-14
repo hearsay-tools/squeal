@@ -27,6 +27,8 @@ squeal-zone = { path = "../squeal-zone" }
 # host reads `readCheckouts` takes from `squeal-presence` (`readProcStat`, the PID namespace) and
 # `kill(pid, 0)`, `getuid` and `getpwuid_r` for signal 0, the uid and `os.homedir()` (`libc`,
 # already locked).
+# Row 032-283: `squeal impact` (and hidden deprecated alias `squeal reach`).
+squeal-impact = { path = "../squeal-impact" }
 squeal-ps = { path = "../squeal-ps" }
 squeal-presence = { path = "../squeal-presence" }
 libc = "0.2.191"
