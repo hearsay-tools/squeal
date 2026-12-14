@@ -113,3 +113,126 @@ fn inline_type_records_are_kept_and_jsx_and_division_do_not_hide_values() {
         ["./inline", "./reexport", "./value", "./sub.js", "./cjs"]
     );
 }
+
+#[test]
+fn jsx_in_js_keeps_the_transitive_import() {
+    use super::*;
+    let t = tree(&[
+        ("package.json", r#"{"type":"module"}"#),
+        ("t.ts", "import './facade.js'"),
+        (
+            "facade.js",
+            r#"import "./x.js"; export const view = <div />"#,
+        ),
+        ("x.ts", ""),
+    ]);
+    let graph = Graph::new(t.path(), ".", TSX, &["t.ts"]).unwrap();
+    let closure = graph.closure("t.ts").unwrap();
+    assert_eq!(closure.paths, ["facade.js", "package.json", "t.ts", "x.ts"]);
+    assert!(closure.complete && closure.incomplete.is_empty());
+    assert_eq!(graph.affected(&["x.ts"]).transitive, ["t.ts"]);
+}
+
+#[test]
+fn unfinished_initializer_keeps_known_imports_without_a_lexer_error() {
+    use super::*;
+    let t = tree(&[
+        ("package.json", r#"{"type":"module"}"#),
+        ("t.ts", "import './x.js';"),
+        ("x.ts", ""),
+    ]);
+    let open = || Graph::new(t.path(), ".", TSX, &["t.ts"]).unwrap();
+    let mut graph = open();
+    write(t.path(), "t.ts", r#"import "./x.js"; const a="#);
+    graph.invalidate(&[changed("t.ts", Change::Change)]);
+    for graph in [graph, open()] {
+        let closure = graph.closure("t.ts").unwrap();
+        assert_eq!(closure.paths, ["package.json", "t.ts", "x.ts"]);
+        assert!(closure.complete && closure.incomplete.is_empty());
+        assert_eq!(graph.affected(&["x.ts"]).direct, ["t.ts"]);
+    }
+}
+
+#[test]
+fn syntax_recovery_scans_both_sides_of_an_error_and_only_code_for_computed_calls() {
+    let source = r#"import './x.js'; const a=; export {v} from './bar'; export * from './all';
+// import('fake'); require(fake)
+const s="import('no')"; /require(fake)/; import('./d'); require('./r');
+'😀'; import(expr); require(other);"#;
+    let p = parse_module(source, "t.ts");
+    assert_eq!(
+        p.specifiers
+            .iter()
+            .map(|s| (s.specifier.as_str(), s.kind))
+            .collect::<Vec<_>>(),
+        [
+            ("./x.js", Import),
+            ("./bar", Import),
+            ("./all", Import),
+            ("./d", Dynamic),
+            ("./r", Require),
+        ]
+    );
+    assert!(p.unnamed);
+    assert_eq!(
+        p.incomplete,
+        [
+            "import() with a computed specifier at t.ts:4:7",
+            "require() with a computed specifier at t.ts:4:21",
+        ]
+    );
+}
+
+#[test]
+fn lexer_errors_discard_module_records_but_keep_the_require_scan() {
+    for (tail, position) in [
+        ("import {", "2:25"),
+        ("import {x}", "2:31"),
+        ("import x from", "2:29"),
+        ("import {x} from", "2:32"),
+        ("const a=(", "1:1"),
+        ("const a=\"", "2:26"),
+        ("const a=)", "2:25"),
+    ] {
+        let source = format!("import './x.js'; require('./r');\nrequire(value); {tail}");
+        let p = parse_module(&source, "t.ts");
+        assert!(p.unnamed);
+        assert_eq!(
+            p.incomplete,
+            [
+                format!("t.ts does not parse as a module: Parse error t.ts:{position}"),
+                "require() with a computed specifier at t.ts:2:1".to_owned(),
+            ],
+            "{tail}"
+        );
+        assert_eq!(p.specifiers.len(), 1);
+        assert_eq!(
+            (p.specifiers[0].specifier.as_str(), p.specifiers[0].kind),
+            ("./r", Require)
+        );
+    }
+}
+
+#[test]
+fn recovery_excludes_types_but_walks_template_substitutions() {
+    let source = r#"const a=; import type {T} from "./types"; export type * from "./types";
+type U=import("./types").U; import(`./lib/${name}.js`);
+const text=`require(fake) ${require(real)} ${import("./real").then(f)}`;
+type V = import("./more"); import(expr).catch(g);"#;
+    let p = parse_module(source, "t.ts");
+    assert_eq!(
+        p.specifiers
+            .iter()
+            .map(|s| (s.specifier.as_str(), s.kind))
+            .collect::<Vec<_>>(),
+        [("./lib/*.js", Glob), ("./real", Dynamic)]
+    );
+    assert_eq!(
+        p.incomplete,
+        [
+            "import() with a computed specifier at t.ts:4:28",
+            "require() with a computed specifier at t.ts:3:29"
+        ]
+    );
+    assert!(p.unnamed);
+}

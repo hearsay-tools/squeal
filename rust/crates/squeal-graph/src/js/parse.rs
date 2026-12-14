@@ -1,3 +1,5 @@
+mod recover;
+
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Expression, Statement};
 use oxc_parser::{Parser, config::TokensParserConfig};
@@ -26,19 +28,19 @@ pub struct ParsedModule {
 }
 
 fn position(source: &str, at: usize) -> String {
-    let before = &source[..at];
+    // es-module-lexer can advance over an expected `from` beyond EOF.
+    let before = &source[..at.min(source.len())];
     let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
     let column = before.rsplit('\n').next().unwrap().encode_utf16().count() + 1;
+    let column = column + at.saturating_sub(source.len());
     format!("{line}:{column}")
 }
 
-/// The module record includes import expressions at arbitrary nesting depths,
-/// but not TS import types. Reparse just the argument to get cooked literals
-/// and template segments without keeping an AST in the graph.
-fn dynamic(argument: &str, ty: SourceType) -> Option<ParsedSpecifier> {
+/// Parse just a specifier to get cooked literals and template segments
+/// without keeping an AST in the graph. Recovery uses this for static imports too.
+fn literal(argument: &str, ty: SourceType, mut kind: SpecifierKind) -> Option<ParsedSpecifier> {
     let arena = Allocator::default();
     let expr = Parser::new(&arena, argument, ty).parse_expression().ok()?;
-    let mut kind = SpecifierKind::Dynamic;
     let specifier = match expr {
         Expression::StringLiteral(s) => s.value.display().to_string(),
         Expression::TemplateLiteral(t) => {
@@ -63,15 +65,10 @@ pub fn parse_module(source: &str, name: &str) -> ParsedModule {
     let parsed = Parser::new(&arena, source, ty)
         .with_config(TokensParserConfig)
         .parse();
-    let mut result = ParsedModule::default();
-    if let Some(error) = parsed.diagnostics.errors().next() {
-        let at = error.labels.first().map_or(0, |l| l.offset() as usize);
-        let pos = position(source, at);
-        result.incomplete.push(format!(
-            "{name} does not parse as a module: Parse error {name}:{pos}"
-        ));
-        result.unnamed = true;
+    if parsed.diagnostics.errors().next().is_some() {
+        return recover::parse(source, name, ty);
     }
+    let mut result = ParsedModule::default();
     let mut imports = Vec::new();
     // Only *declaration* typeOnly excludes a record. In particular neither
     // `import { type as Value }` nor `import { type T }` is `import type`.
@@ -98,7 +95,11 @@ pub fn parse_module(source: &str, name: &str) -> ParsedModule {
     }
     for call in &parsed.module_record.dynamic_imports {
         let start = call.span.start;
-        if let Some(spec) = dynamic(call.module_request.source_text(source), ty) {
+        if let Some(spec) = literal(
+            call.module_request.source_text(source),
+            ty,
+            SpecifierKind::Dynamic,
+        ) {
             imports.push((start, spec));
         } else {
             result.computed("import", source, name, start as usize);
@@ -108,9 +109,26 @@ pub fn parse_module(source: &str, name: &str) -> ParsedModule {
     result
         .specifiers
         .extend(imports.into_iter().map(|(_, s)| s));
-    // The literal scan intentionally over-approximates, even in comments.
-    // For uncertainty only consider actual code. Oxc token boundaries skip
-    // strings, comments, regexes and template text but include ${expressions}.
+    scan_calls(
+        source,
+        name,
+        &mut result,
+        parsed
+            .tokens
+            .iter()
+            .map(|t| (t.start() as usize, t.end() as usize)),
+    );
+    result
+}
+
+/// The literal scan intentionally over-approximates, even in comments.
+/// For uncertainty only consider actual code, including ${expressions}.
+fn scan_calls(
+    source: &str,
+    name: &str,
+    result: &mut ParsedModule,
+    tokens: impl Iterator<Item = (usize, usize)>,
+) {
     for (at, _) in source.match_indices("require") {
         if !preceding(source, at).is_some_and(word)
             && let Some(s) = literal_call(&source[at + 7..])
@@ -118,11 +136,9 @@ pub fn parse_module(source: &str, name: &str) -> ParsedModule {
             result.require(s.into());
         }
     }
-    let mut builtins = Vec::new();
-    for token in &parsed.tokens {
-        let start = token.start() as usize;
-        let rest = source[token.end() as usize..].trim_start();
-        match token.span().source_text(source) {
+    for (start, end) in tokens {
+        let rest = source[end..].trim_start();
+        match &source[start..end] {
             "require" if !matches!(preceding(source, start), Some('.' | '$')) => {
                 if rest.starts_with('(') && literal_call(rest).is_none() {
                     result.computed("require", source, name, start);
@@ -134,7 +150,7 @@ pub fn parse_module(source: &str, name: &str) -> ParsedModule {
                 }
             }
             "getBuiltinModule" if rest.starts_with('(') => match literal_call(rest) {
-                Some(s) => builtins.push(format!("node:{}", s.strip_prefix("node:").unwrap_or(s))),
+                Some(s) => result.require(format!("node:{}", s.strip_prefix("node:").unwrap_or(s))),
                 None => result.unnamed = true,
             },
             "createRequire" => result.unnamed = true,
@@ -148,10 +164,6 @@ pub fn parse_module(source: &str, name: &str) -> ParsedModule {
             _ => {}
         }
     }
-    for builtin in builtins {
-        result.require(builtin);
-    }
-    result
 }
 
 fn word(c: char) -> bool {
