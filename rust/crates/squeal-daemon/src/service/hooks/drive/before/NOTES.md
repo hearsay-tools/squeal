@@ -73,11 +73,9 @@ the unnormalized daemon event allows without spending. With that absolute
 root instead, the daemon denies once (`Deny` native, `Reason(Some)` shim),
 then allows twice. Never retarget a linked worktree's generation.
 
-## Wave 8
+## Native pytest (032-280)
 
-106 can recognize pytest, but the Wave 7 engine has no pytest producer.
-Unlike TS, `run` deliberately skips pytest evidence and cannot deny these
-commands. Keep shell resume/skip without starting Node. When native proof
-exists, remove the `Command::Pytest` exclusion and test current denial and
-withdrawal with a real Python result and no JS host. No launcher or timing
-parity claim here.
+Recognized pytest calls use the same test-command reservation, fresh proof
+and guarded spend as JS. An unproved selection allows without spending;
+Pi stays idle on a shell miss. A registered native worktree needs neither
+a session Node nor a JS host for this path. History still cannot deny.

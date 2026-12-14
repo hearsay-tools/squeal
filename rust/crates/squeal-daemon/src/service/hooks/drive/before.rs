@@ -2,10 +2,7 @@
 mod peek;
 use super::*;
 use crate::{commands, consumers::Slot, hook_read, service::unavailable, writer};
-use squeal_hooks::{
-    Answer, ReportId,
-    before::{Command, Plan},
-};
+use squeal_hooks::{Answer, ReportId, before::Plan};
 use squeal_json::JsString;
 use squeal_store::StoreKind;
 use squeal_text::views::TestFileRef;
@@ -74,13 +71,7 @@ fn drive_step(
         && let Some(source) =
             commands::Source::read(ctx.env, ctx.env.root(), h, &step.prepare().event)
         && let Some(resume) = source.plan(|p| match p {
-            // The Wave 7 engine has no native producer. Do not wake a JS
-            // host to try to prove a Python result.
-            Plan::Test { resume, request }
-                if !matches!(request.command(), Command::Pytest { .. }) =>
-            {
-                Some(resume)
-            }
+            Plan::Test { resume, .. } => Some(resume),
             _ => None,
         })
     {

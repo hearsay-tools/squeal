@@ -98,14 +98,14 @@ fn unregistered_command_neither_opens_nor_spends() {
 }
 
 #[test]
-fn pytest_match_needs_no_js_or_engine_refresh() {
+fn unproved_pytest_reserves_the_test_turn_without_spending_or_resuming_pi() {
     let f = Fixture::new();
     let s = &f.service;
     let id = f.register();
     let g = start(s, &f.settings, Pi);
     s.unregister(&f.settings.root, &id, end()).unwrap();
     // Leave this new registration at the initial journal fence. It cannot
-    // acquire evidence. Wave 7 has no native pytest producer yet.
+    // acquire evidence, but must take the same test-command path as JS.
     let config = f.settings.root.join("squeal.config.json");
     fs::write(
         &config,
@@ -114,6 +114,7 @@ fn pytest_match_needs_no_js_or_engine_refresh() {
     let release = f.stall();
     let id = f.register();
     let hook = before(&f.settings, Pi, "bash", Some("pytest test_a.py"));
+    let mut reservation = None;
     let outcome = s.event(&f.settings.root, &id, &hook, end(), |ctx, hook| {
         let Action::Prepare(p) = &hook.action else {
             unreachable!()
@@ -126,10 +127,11 @@ fn pytest_match_needs_no_js_or_engine_refresh() {
             Some(matches!(request.command(), Command::Pytest { .. }))
         });
         assert_eq!(recognized, Some(true));
-        hooks::drive(ctx, hook)
+        hooks::drive::Step::take(ctx, hook)?.before_fixture(ctx, |r| reservation = Some(r))
     });
     fs::write(&config, "{}").unwrap();
     release.send(()).unwrap();
+    assert_eq!(reservation, Some(Ok(())));
     assert_allowed(Reply::decode(&outcome.unwrap()).unwrap(), Pi, &g);
     assert_eq!(state(s, &f.settings), (true, None));
 }
