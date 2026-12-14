@@ -1269,6 +1269,7 @@ dependencies = [
 name = "squeal-impact"
 version = "0.0.0"
 dependencies = [
+ "miniz_oxide",
  "rusqlite",
  "squeal-code",
  "squeal-graph",
