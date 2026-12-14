@@ -62,3 +62,25 @@ fn code_free_build_stage_requires_record_and_rechecks_outside_code() {
     assert!(!env.is_current().unwrap());
     assert!(read_environment(&w, &p).is_err());
 }
+
+#[test]
+fn selection_rechecks_finder_and_pth_target_without_changing_site_listing() {
+    let (_dir, w) = tree();
+    venv(w.root());
+    let site = w.root().join(".venv/lib/python3.13/site-packages");
+    let target = w.root().join("src");
+    write(
+        &site,
+        "demo.pth",
+        &format!("import finder\n{}\n", target.display()),
+    );
+    write(&site, "finder.py", "MAPPING = {'demo': 'one'}");
+    let p = Project::default();
+    let env = read_environment(&w, &p).unwrap();
+    assert!(env.is_current().unwrap());
+    write(&site, "finder.py", "MAPPING = {'demo': 'two'}");
+    assert!(!env.is_current().unwrap());
+    let env = read_environment(&w, &p).unwrap();
+    fs::create_dir(target).unwrap();
+    assert!(!env.is_current().unwrap());
+}

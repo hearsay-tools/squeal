@@ -60,6 +60,9 @@ if __name__ == '__main__':
     next(protocol)
     try:
         import os
+        import importlib.metadata
+        for entry in importlib.metadata.entry_points(group='pytest11', name='demo'):
+            getattr(entry.load(), 'broken', lambda: None)()
         if os.path.isfile('conftest.py'):
             runpy.run_path('conftest.py')['broken']()
         runpy.run_path(path)['test_sample']()
@@ -80,4 +83,16 @@ if __name__ == '__main__':
             String::from_utf8_lossy(&install.stderr)
         );
     }
+}
+
+pub(super) fn site(t: &Scratch) -> PathBuf {
+    let out = Command::new(t.0.join("repo/.venv/bin/python"))
+        .args([
+            "-c",
+            "import sysconfig;print(sysconfig.get_path('purelib'))",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    PathBuf::from(std::str::from_utf8(&out.stdout).unwrap().trim())
 }

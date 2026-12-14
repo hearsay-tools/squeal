@@ -93,7 +93,7 @@ impl Environment<'_> {
             return Ok(false);
         }
         let files = site::Files::read(&self.discovery)?;
-        Ok(files.fingerprint() == self.fingerprint
+        Ok(files.selection()?.2 == self.fingerprint
             && hash::editables(root, &files).is_ok()
             && installed(&files))
     }
@@ -149,6 +149,7 @@ pub fn read_environment_cancellable<'a>(
         config.as_ref(),
         &vars,
     );
+    let (roots, plugins, fingerprint) = files.selection()?;
     Ok(Environment {
         bytecode: Default::default(),
         tree,
@@ -160,8 +161,8 @@ pub fn read_environment_cancellable<'a>(
         config,
         hash,
         version,
-        roots: files.roots()?,
-        plugins: files.plugins()?,
-        fingerprint: files.fingerprint(),
+        roots,
+        plugins,
+        fingerprint,
     })
 }

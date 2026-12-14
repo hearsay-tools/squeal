@@ -33,24 +33,37 @@ fn added_shadow() {
 
 #[test]
 fn ignored_install_change_cannot_spend_denial() {
-    install(false);
+    install(false, false);
 }
 #[test]
 fn install_moves_after_fresh_environment_read() {
-    install(true);
+    install(true, false);
 }
-fn install(late: bool) {
+#[test]
+fn late_entry_point_switch_leaves_denial_unspent() {
+    install(true, true);
+}
+fn install(late: bool, plugin: bool) {
     use std::os::unix::fs::PermissionsExt;
     let (_tmp, s) = fixture();
     fs::write(s.root.join("squeal.config.json"),r#"{"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"testCommand":{"denyWhenCurrent":true}}"#).unwrap();
-    let out = Command::new(s.root.join(".venv/bin/python"))
-        .args([
-            "-c",
-            "import sysconfig;print(sysconfig.get_path('purelib'))",
-        ])
-        .output()
+    let site = python::site(&Scratch(s.home.clone()));
+    let (destination, replacement) = if plugin {
+        let dist = site.join("demo-1.dist-info");
+        fs::create_dir(&dist).unwrap();
+        fs::write(dist.join("METADATA"), "Name: demo\nVersion: 1\n").unwrap();
+        fs::write(s.root.join("hook_one.py"), "").unwrap();
+        fs::write(
+            s.root.join("hook_two.py"),
+            "import pytest\n@pytest.fixture(autouse=True)\ndef broken(): assert False\n",
+        )
         .unwrap();
-    let site = PathBuf::from(std::str::from_utf8(&out.stdout).unwrap().trim());
+        let entry = dist.join("entry_points.txt");
+        fs::write(&entry, "[pytest11]\ndemo = hook_one\n").unwrap();
+        (entry, "[pytest11]\ndemo = hook_two\n")
+    } else {
+        (site.join("extra.pth"), "# install changed\n")
+    };
     // Arm an interpreter shim only after settlement. Its graph invocation
     // follows the venv read used by Fresh, before the final comparison.
     let arm = s.home.join("arm");
@@ -64,7 +77,7 @@ case "$4" in *squeal-graph*)
     if [ -f "$HOME/arm" ]; then
         read -r dest < "$HOME/arm"
         /bin/rm "$HOME/arm"
-        echo '# install changed' > "$dest"
+        /bin/cat "$HOME/replacement" > "$dest"
     fi;;
 esac
 exec "${0%/*}/original" "$@"
@@ -77,13 +90,14 @@ exec "${0%/*}/original" "$@"
     let pass = settled(&d, &id, 0);
     let g = consumer(&d, "pth");
     if late {
-        fs::write(&arm, format!("{}\n", site.join("extra.pth").display())).unwrap();
+        fs::write(arm.with_file_name("replacement"), replacement).unwrap();
+        fs::write(&arm, format!("{}\n", destination.display())).unwrap();
     } else {
-        fs::write(site.join("extra.pth"), "# install changed\n").unwrap();
+        fs::write(&destination, replacement).unwrap();
     }
     assert!(matches!(before(&d, &id, "pth", &g), Answer::Silent));
-    assert!(site.join("extra.pth").exists());
-    assert_ne!(pass, settled(&d, &id, 0));
+    assert_eq!(fs::read_to_string(destination).unwrap(), replacement);
+    assert_ne!(pass, settled(&d, &id, i64::from(plugin)));
     assert!(matches!(before(&d, &id, "pth", &g), Answer::Deny(_)));
     d.shutdown();
 }

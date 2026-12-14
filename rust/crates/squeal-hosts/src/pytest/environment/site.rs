@@ -120,13 +120,22 @@ impl Files {
             interpreter,
         })
     }
-    pub fn fingerprint(&self) -> String {
-        sha256_text(&to_string(
-            &object! {"pyvenvCfg"=>self.cfg.as_deref(),"interpreter"=>self.interpreter.clone(),"siteEntries"=>&self.entries,"pth"=>&self.pth,"directUrls"=>&self.urls},
-        ))
+    // This local comparison proof is not the portable environment hash. Capture
+    // the exact sources used for selection, not a second read after graphing.
+    pub fn selection(&self) -> io::Result<(ImportRoots, Vec<Plugin>, String)> {
+        let mut sources = Vec::new();
+        let roots = self.roots(&mut sources)?;
+        let plugins = self.plugins(&mut sources)?;
+        let paths = roots.pth_paths.iter().map(|p| text(p)).collect::<Vec<_>>();
+        let fingerprint = sha256_text(&to_string(&object! {
+            "pyvenvCfg"=>self.cfg.as_deref(), "interpreter"=>self.interpreter.clone(),
+            "site"=>self.site.as_deref().map(text), "siteEntries"=>&self.entries,
+            "pth"=>&self.pth, "directUrls"=>&self.urls, "paths"=>paths, "sources"=>sources
+        }));
+        Ok((roots, plugins, fingerprint))
     }
 
-    pub fn roots(&self) -> io::Result<ImportRoots> {
+    fn roots(&self, sources: &mut Vec<(String, String)>) -> io::Result<ImportRoots> {
         let cfg = cfg_values(&self.cfg);
         let mut roots = ImportRoots {
             site_packages: self.site.clone(),
@@ -156,6 +165,7 @@ impl Files {
                         if !module.is_empty()
                             && let Some(source) = optional(&site.join(format!("{module}.py")))?
                         {
+                            sources.push((format!("{module}.py"), sha256_text(&source)));
                             finder(&source, &mut roots.mapped);
                         }
                     } else {
@@ -169,13 +179,14 @@ impl Files {
         }
         Ok(roots)
     }
-    pub fn plugins(&self) -> io::Result<Vec<Plugin>> {
+    fn plugins(&self, sources: &mut Vec<(String, String)>) -> io::Result<Vec<Plugin>> {
         let mut plugins = vec![];
         if let Some(site) = &self.site {
             for dir in self.entries.iter().filter(|n| n.ends_with(".dist-info")) {
                 let Some(data) = optional(&site.join(dir).join("entry_points.txt"))? else {
                     continue;
                 };
+                sources.push((format!("{dir}/entry_points.txt"), sha256_text(&data)));
                 let mut active = false;
                 for line in data.lines().map(str::trim) {
                     if line.starts_with('[') {

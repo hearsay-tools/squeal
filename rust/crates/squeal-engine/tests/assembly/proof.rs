@@ -1,4 +1,5 @@
 use super::*;
+use crate::python::site;
 
 fn addition(name: &str, body: &str) {
     let t = Scratch::new("proof");
@@ -93,14 +94,7 @@ fn tracks_package_ancestors_and_project_plugin_imports_before_dispatch() {
 }
 
 fn install(t: &Scratch) -> PathBuf {
-    let out = Command::new(t.0.join("repo/.venv/bin/python"))
-        .args([
-            "-c",
-            "import sysconfig;print(sysconfig.get_path('purelib'))",
-        ])
-        .output()
-        .unwrap();
-    let path = PathBuf::from(std::str::from_utf8(&out.stdout).unwrap().trim()).join("extra.pth");
+    let path = site(t).join("extra.pth");
     fs::write(&path, "# install changed\n").unwrap();
     path
 }
@@ -264,5 +258,34 @@ fn graph_includes_later_slot_plugin_and_import_candidates() {
         e.ack(token).unwrap();
         false
     });
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn quiet_rechecks_entry_points_even_when_site_listing_is_unchanged() {
+    let t = Scratch::new("quiet-plugin");
+    python(&t);
+    t.write("hook_one.py", "");
+    t.write(
+        "hook_two.py",
+        "import pytest\n@pytest.fixture(autouse=True)\ndef broken(): assert False\n",
+    );
+    let dist = site(&t).join("demo-1.dist-info");
+    fs::create_dir(&dist).unwrap();
+    fs::write(dist.join("METADATA"), "Name: demo\nVersion: 1\n").unwrap();
+    let entry = dist.join("entry_points.txt");
+    fs::write(&entry, "[pytest11]\ndemo = hook_one\n").unwrap();
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    let pass = result(&mut e, 0);
+    assert!(e.quiet().unwrap());
+    fs::write(entry, "[pytest11]\ndemo = hook_two\n").unwrap();
+    let fail = result(&mut e, 30_000);
+    assert_ne!(fail.files[0].key, pass.files[0].key);
+    assert!(
+        fail.files[0]
+            .states
+            .iter()
+            .any(|s| s.outcome == Outcome::Fail)
+    );
     e.shutdown().unwrap();
 }
