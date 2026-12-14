@@ -3,13 +3,14 @@ use super::*;
 use squeal_policy::{Kind, LoadedPolicy, facts::PolicyFacts};
 use squeal_scheduler::{Group, Moment, Policy};
 use squeal_wire::{HostRunner, Launch};
+use std::sync::Arc;
 
 pub(super) struct Config {
-    pub loaded: std::sync::Arc<LoadedPolicy>,
+    pub loaded: Arc<LoadedPolicy>,
     pub facts: PolicyFacts,
     pub timeout: Option<u64>,
     pub exits: (f64, f64),
-    pub effective: WorktreeEnv,
+    pub effective: Arc<WorktreeEnv>,
     pub hosts: Vec<(HostRunner, Value)>,
     policy: Value,
 }
@@ -85,9 +86,20 @@ impl Config {
             "coverageChildren"=>get("coverage")["children"].clone(),
             "tierSize"=>get("runner")["tierSize"].clone(),"inputs"=>get("inputs").clone()
         };
-        let node = env
-            .node_launch(&env.pinned_node())?
-            .ok_or_else(|| io::Error::other("no worktree Node executable"))?;
+        let needs_node = hosts.iter().any(|(kind, _)| {
+            matches!(
+                kind,
+                HostRunner::Vitest | HostRunner::NodeTest | HostRunner::Jest
+            )
+        });
+        let (program, vars) = if needs_node {
+            let node = env
+                .node_launch(&env.pinned_node())?
+                .ok_or_else(|| io::Error::other("no worktree Node executable"))?;
+            (Some(node.program), node.env)
+        } else {
+            (None, env.vars().clone())
+        };
         Ok(Self {
             exits: squeal_policy::worktree_exits(p),
             loaded: loaded.into(),
@@ -98,9 +110,10 @@ impl Config {
                 env.temp().into(),
                 env.home().into(),
                 env.git().into(),
-                Some(node.program),
-                node.env,
-            )?,
+                program,
+                vars,
+            )?
+            .into(),
             hosts,
             policy,
         })

@@ -1,5 +1,5 @@
 use super::*;
-use squeal_wire::runner::{Change, Environment};
+use squeal_wire::runner::Change;
 use std::{fs, os::unix::fs::symlink, time::SystemTime};
 
 // Only app reads this install. Neither project explicitly reads the listings.
@@ -7,16 +7,7 @@ fn projects() -> Fixture {
     let mut t = Fixture::new();
     t.write("work/app/bun.lock", "lock");
     t.environments[0].root = Some("work/app".into());
-    let mut runner = t.environments[0].runner.clone();
-    runner.project = "peer".into();
-    t.environments.push(Environment {
-        runner,
-        root: None,
-        observed_loads: false,
-        packages: None,
-        imports: None,
-        roots: None,
-    });
+    t.add_project("peer", "vitest", t.producers[0].1.clone());
     t.add("a", &[]);
     t.add("b", &[]);
     t.closures[1].test_file.project = "peer".into();
@@ -164,4 +155,63 @@ fn patch_aliases_match_both_sides_of_changes_and_touches() {
     fs::remove_file(&peer).unwrap();
     assert_eq!(observe(Some(Change::Delete), true), original);
     assert_eq!(observe(None, false), original);
+}
+
+#[test]
+fn patch_walk_tracks_links_targets_and_membership_but_not_siblings() {
+    let mut t = Fixture::new();
+    t.add("a", &[]);
+    t.write("bun.lock", "lock");
+    let root = t.env.root().to_owned();
+    fs::create_dir_all(root.join("store/empty")).unwrap();
+    fs::create_dir(root.join("patches")).unwrap();
+    symlink("../redirect", root.join("patches/linked")).unwrap();
+    symlink("store/empty/.", root.join("redirect")).unwrap();
+    symlink("../store/file", root.join("patches/file")).unwrap();
+    t.pass();
+    let first = t.index();
+    t.write("store/unrelated", "none");
+    let p = t.stage();
+    assert!(first.impact(&t.ledger, &p).unwrap().affected.is_empty());
+    t.accept(p);
+    for name in ["store/file", "store/empty/nested/member"] {
+        let before = t.index();
+        t.write(name, "patch");
+        let p = t.stage();
+        assert_eq!(before.impact(&t.ledger, &p).unwrap().affected, [file("a")]);
+        t.accept(p);
+        let after = t.index();
+        assert_ne!(t.key(&before, "a"), t.key(&after, "a"));
+    }
+    let before = t.index();
+    fs::remove_file(root.join("redirect")).unwrap();
+    symlink(root.join("store/empty"), root.join("redirect")).unwrap();
+    let p = t.stage();
+    assert_eq!(before.impact(&t.ledger, &p).unwrap().affected, [file("a")]);
+    t.accept(p);
+    let after = t.index();
+    assert_eq!(t.key(&before, "a"), t.key(&after, "a"));
+}
+
+#[test]
+fn new_link_replacing_parent_of_an_empty_patch_target_is_a_barrier() {
+    let mut t = Fixture::new();
+    t.add("a", &[]);
+    t.write("bun.lock", "lock");
+    let root = t.env.root().to_owned();
+    fs::create_dir_all(root.join("store/empty")).unwrap();
+    symlink("store/empty", root.join("patches")).unwrap();
+    t.write("elsewhere/empty/one.patch", "yes");
+    t.pass();
+    let before = t.index();
+    fs::rename(root.join("store"), root.join("parked")).unwrap();
+    symlink("elsewhere", root.join("store")).unwrap();
+    let pass = t.stage();
+    assert_eq!(
+        before.impact(&t.ledger, &pass).unwrap().affected,
+        [file("a")]
+    );
+    t.accept(pass);
+    let after = t.index();
+    assert_ne!(t.key(&before, "a"), t.key(&after, "a"));
 }

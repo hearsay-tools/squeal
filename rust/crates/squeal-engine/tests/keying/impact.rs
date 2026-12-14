@@ -138,7 +138,7 @@ fn runtime_absence_changes_the_key_but_not_its_bytes_and_unmade_cannot_complete(
     assert!(t.refresh().is_err());
 }
 #[test]
-fn variable_presence_config_and_producer_change_keys() {
+fn variable_presence_and_config_change_keys() {
     let mut t = Fixture::new();
     t.add("a", &[]);
     t.pass();
@@ -154,8 +154,6 @@ fn variable_presence_config_and_producer_change_keys() {
     t.environments[0].runner.resolved_config = "{}".into();
     let k = t.index();
     assert_ne!(t.key(&k, "a"), t.key(&j, "a"));
-    t.environments[0].runner.runner_name = "pytest".into();
-    assert!(t.refresh().is_err());
 }
 
 #[test]
@@ -173,132 +171,123 @@ fn a_new_declared_member_already_named_as_absent_still_needs_ack() {
 }
 
 #[test]
-fn a_failed_or_incomplete_observation_retires_selection_but_not_diff_evidence() {
-    let mut t = Fixture::new();
-    t.add("a", &[]);
-    t.pass();
-    let before = t.index();
-    t.environments.clear();
-    assert!(t.refresh().is_err());
-    assert!(before.selection(&t.ledger, &file("a")).is_none());
-    assert!(before.current(&t.ledger, &file("a")).is_none());
-    assert!(before.get(&t.ledger, &file("a")).is_some());
-}
-
-#[cfg(target_os = "linux")] // APFS rejects non-UTF-8 names.
-#[test]
-fn unrepresentable_directory_names_never_become_empty_listings() {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-    let mut t = Fixture::new();
-    t.add("a", &["seen/"]);
-    t.pass();
-    let before = t.index();
-    t.write("seen/ok", "ok");
-    std::fs::write(
-        t.env
-            .root()
-            .join("seen")
-            .join(OsStr::from_bytes(b"bad-\xff")),
-        [],
-    )
-    .unwrap();
-    let pass = t.stage();
-    assert!(before.impact(&t.ledger, &pass).is_err());
-    t.accept(pass);
-    assert!(t.refresh().is_err());
-}
-
-#[test]
-fn a_scope_removal_is_not_physical_absence_of_an_exact_input() {
-    let mut t = Fixture::new();
-    t.add("a", &["src/input"]);
-    t.write("src/input", "source");
-    t.pass();
-    t.index();
-    std::fs::rename(t.env.root().join("src"), t.env.root().join("moved")).unwrap();
-    std::os::unix::fs::symlink("moved", t.env.root().join("src")).unwrap();
-    t.pass();
-    assert_eq!(t.ledger.hash(t.id("src/input")), Content::Absent);
-    assert!(
-        t.refresh().is_err(),
-        "a directory link leaves scope but the input exists"
-    );
-}
-
-#[test]
-fn native_project_keys_are_distinct_from_host_keys_and_reject_a_js_runner() {
-    let mut t = Fixture::new();
-    t.add("a", &[]);
-    t.pass();
-    let js = t.index();
-    t.identity = Identity::native();
-    assert!(t.refresh().is_err());
-    t.environments[0].runner.runner_name = "pytest".into();
-    let native = t.index();
-    assert_ne!(t.key(&native, "a"), t.key(&js, "a"));
-    assert_eq!(
-        native.projects["app"].environment.descriptor.node_version,
-        "native"
-    );
-}
-
-#[test]
-fn patch_walk_tracks_links_targets_and_membership_but_not_siblings() {
-    use std::{fs, os::unix::fs::symlink};
-    let mut t = Fixture::new();
-    t.add("a", &[]);
-    t.write("bun.lock", "lock");
-    let root = t.env.root().to_owned();
-    fs::create_dir_all(root.join("store/empty")).unwrap();
-    fs::create_dir(root.join("patches")).unwrap();
-    symlink("../redirect", root.join("patches/linked")).unwrap();
-    symlink("store/empty/.", root.join("redirect")).unwrap();
-    symlink("../store/file", root.join("patches/file")).unwrap();
-    t.pass();
-    let first = t.index();
-    t.write("store/unrelated", "none");
-    let p = t.stage();
-    assert!(first.impact(&t.ledger, &p).unwrap().affected.is_empty());
-    t.accept(p);
-    for name in ["store/file", "store/empty/nested/member"] {
-        let before = t.index();
-        t.write(name, "patch");
-        let p = t.stage();
-        assert_eq!(before.impact(&t.ledger, &p).unwrap().affected, [file("a")]);
-        t.accept(p);
-        let after = t.index();
-        assert_ne!(t.key(&before, "a"), t.key(&after, "a"));
+fn mixed_projects_keep_verified_js_keys_in_both_orders() {
+    for runner in ["pytest", "process"] {
+        let mut t = Fixture::new();
+        t.policy
+            .insert("env", object! {"allowlist"=>array!["PATH", "NODE_ENV"]});
+        let host = Identity::host(&started()).unwrap();
+        t.producers[0].1 = t.producer(host.clone(), "/js/bin", "test");
+        t.add("a", &[]);
+        t.pass();
+        let js = t.index();
+        // Captured before 032-278, with this verified host and allowlist.
+        assert_eq!(
+            js.projects["app"].environment.hash,
+            "8cc4397783d8ea6c70d27c07479518f3522a8f9756786d21f18a6bd915ea45c2"
+        );
+        t.add_project(
+            "tools",
+            runner,
+            t.producer(Identity::native(), "/tools", "local"),
+        );
+        t.add("b", &[]);
+        t.closures[1].test_file.project = "tools".into();
+        t.pass();
+        let b = t.closures[1].test_file.clone();
+        for (js_slot, native_slot) in [(0, 1), (1, 0)] {
+            let mixed = t.index();
+            assert_eq!(
+                mixed.projects["app"].environment,
+                js.projects["app"].environment
+            );
+            assert_eq!(t.key(&mixed, "a"), t.key(&js, "a"));
+            let native = &mixed.projects["tools"].environment;
+            assert_eq!(native.descriptor.node_version, "native");
+            assert_eq!(
+                native.descriptor.env_hash,
+                squeal_keys::digest::sha256_text(r#"[["NODE_ENV","local"],["PATH","/tools"]]"#)
+            );
+            let key = &mixed.get(&t.ledger, &b).unwrap().key;
+            for (path, mode) in [("/other", "local"), ("/tools", "other")] {
+                t.producers[native_slot].1 = t.producer(Identity::native(), path, mode);
+                let changed = t.index();
+                assert_ne!(key, &changed.get(&t.ledger, &b).unwrap().key);
+                assert_eq!(t.key(&changed, "a"), t.key(&js, "a"));
+            }
+            t.producers[native_slot].1 = t.producer(Identity::native(), "/tools", "local");
+            t.producers[js_slot].1 = t.producer(host.clone(), "/other", "test");
+            let changed = t.index();
+            assert_ne!(t.key(&changed, "a"), t.key(&js, "a"));
+            assert_eq!(key, &changed.get(&t.ledger, &b).unwrap().key);
+            t.producers[js_slot].1 = t.producer(host.clone(), "/js/bin", "test");
+            t.environments.reverse();
+            t.producers.reverse();
+            t.closures.reverse();
+        }
+        // Binding is by project, not by position in the discovery vector.
+        t.producers.reverse();
+        let mixed = t.index();
+        assert_eq!(t.key(&mixed, "a"), t.key(&js, "a"));
     }
-    let before = t.index();
-    fs::remove_file(root.join("redirect")).unwrap();
-    symlink(root.join("store/empty"), root.join("redirect")).unwrap();
-    let p = t.stage();
-    assert_eq!(before.impact(&t.ledger, &p).unwrap().affected, [file("a")]);
-    t.accept(p);
-    let after = t.index();
-    assert_eq!(t.key(&before, "a"), t.key(&after, "a"));
 }
 
 #[test]
-fn new_link_replacing_parent_of_an_empty_patch_target_is_a_barrier() {
-    use std::{fs, os::unix::fs::symlink};
+fn every_environment_requires_exactly_one_matching_producer_before_publication() {
     let mut t = Fixture::new();
     t.add("a", &[]);
-    t.write("bun.lock", "lock");
-    let root = t.env.root().to_owned();
-    fs::create_dir_all(root.join("store/empty")).unwrap();
-    symlink("store/empty", root.join("patches")).unwrap();
-    t.write("elsewhere/empty/one.patch", "yes");
     t.pass();
-    let before = t.index();
-    fs::rename(root.join("store"), root.join("parked")).unwrap();
-    symlink("elsewhere", root.join("store")).unwrap();
-    let pass = t.stage();
+    let prior = t.index();
+    let app = t.producers.pop().unwrap();
+    assert!(t.refresh().is_err());
+    assert!(prior.current(&t.ledger, &file("a")).is_none());
+    t.producers.push(("other".into(), app.1.clone()));
+    assert!(t.refresh().is_err());
+    t.producers.push(app.clone());
+    assert!(t.refresh().is_err());
+    t.producers[0] = app;
+    assert!(t.refresh().is_err());
+    t.producers.pop();
+    t.add_project("tools", "pytest", t.producers[0].1.clone());
+    assert!(t.refresh().is_err()); // Even without any test files.
+    t.producers[1].1 = t.producer(Identity::native(), "/tools", "local");
+    let mixed = t.index();
+    assert!(mixed.projects["app"].environment.descriptor.ci);
+    assert!(!mixed.projects["tools"].environment.descriptor.ci);
+    t.producers[0].1.identity = Identity::native();
+    assert!(t.refresh().is_err());
+}
+
+#[test]
+fn only_local_js_hosts_must_agree_on_the_machine() {
+    let mut t = Fixture::new();
+    t.add_project("other", "jest", t.producers[0].1.clone());
+    t.pass();
+    let mut different = started();
+    different.host.node_version = "v26.1.0".into();
+    t.producers[1].1.identity = Identity::host(&different).unwrap();
+    assert!(t.refresh().is_err());
+    t.producers[1].1.identity = Identity::container("v26.1.0", "linux", "arm64").unwrap();
+    let js = t.index();
     assert_eq!(
-        before.impact(&t.ledger, &pass).unwrap().affected,
-        [file("a")]
+        js.projects["other"].environment.descriptor.node_version,
+        "v26.1.0"
     );
-    t.accept(pass);
-    let after = t.index();
-    assert_ne!(t.key(&before, "a"), t.key(&after, "a"));
+    t.environments[1].runner.runner_name = "process".into();
+    assert!(t.refresh().is_err());
+    t.producers[1].1.identity = Identity::container("native", "linux", "arm64").unwrap();
+    let native = t.index();
+    assert_eq!(
+        native.projects["other"].environment.descriptor.arch,
+        "arm64"
+    );
+    t.environments[1].runner.runner_name = "jest".into();
+    assert!(t.refresh().is_err());
+    for (version, platform, arch) in [
+        ("vbad", "linux", "arm64"),
+        ("native", "", "x64"),
+        ("v26.1.0", "linux", "amd64"),
+    ] {
+        assert!(Identity::container(version, platform, arch).is_err());
+    }
 }

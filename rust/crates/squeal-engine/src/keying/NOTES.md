@@ -10,14 +10,22 @@ lives here. `tests/keying/fixture.rs` is the synchronous driver.
 
 1. Start watch and reconcile as in `listing/NOTES.md`. Read the settled
    `squeal_policy::LoadedPolicy` per worktree. A host failure or a partial
-   discovery is not an empty project. Use a single live identity per observation:
-   `Identity::host(session.started())?` for JS or `Identity::native()` for
-   native pytest/process. Do not combine machines or host identities. Supply
-   **all** listed closures (not just one tier) and their environments. When
-   the host cannot prove discovery complete, withhold keys and surface why.
-2. Call `keying.refresh(&mut ledger, &mut listing, &Observation { env: &env,
-   policy: &loaded.policy, identity: &identity, environments: &environments,
-   closures: &closures, git_timeout })?`. `Ok(None)` means run a full listing
+   discovery is not an empty project. At discovery bind each project name to
+   a `Producer { identity, env }` (032-278). Use `Identity::host(session.started())?`
+   for each local JS host; their machine identities must agree. Native pytest
+   and process hosts use `Identity::native()`. For a container, pass the
+   inspected or JS-handshake-verified machine fields to `Identity::container`.
+   Supply an `Arc<WorktreeEnv>` for that producer's actual effective environment,
+   including its own `PATH`. Keep the registered root. Do not copy the JS
+   launch environment to a native host. Supply **all** listed closures (not
+   just one tier) and their environments. When the host cannot prove discovery
+   complete, withhold keys and surface why.
+2. Call `keying.refresh(&mut ledger, &mut listing, &Observation {
+   policy: &loaded.policy, producers: &producers, environments: &environments,
+   closures: &closures })?`. `producers` is a slice of `(String, Producer)`,
+   exactly one per project, independent of discovery order. Git scope and its
+   timeout belong to `Listing`, not the first producer.
+   `Ok(None)` means run a full listing
    pass, persist it, accept it and repeat. Reexpand recursive reads. Process
    intervening changes even during registration. Re-fetch observations after
    host invalidation. Do not spin without a new ack. Errors retire selection:

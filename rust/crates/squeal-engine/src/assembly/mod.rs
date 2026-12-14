@@ -15,7 +15,7 @@ pub use run::PendingRun;
 pub use status::{Control, FileDetailView, FileStatus, FileView, Status, StatusView};
 
 use crate::{
-    keying::{GlobListings, Identity, Index, Keying, Observation},
+    keying::{GlobListings, Index, Keying, Observation},
     listing::{Listing, Pass},
     outcomes::{Known, Outcome, Outcomes, ResultBatch},
     paths::PathId,

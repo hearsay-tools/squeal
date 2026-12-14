@@ -1,5 +1,6 @@
 //! One outstanding discovery request. No waiting on a call behind a run.
 use super::*;
+use crate::keying::{Identity, Producer};
 use squeal_wire::{
     ClientError,
     runner::{Closure, Environment, InvalidatedPath, Invalidation, Pending},
@@ -13,6 +14,7 @@ pub(super) struct Scan {
     files: VecDeque<TestFileRef>,
     pub parts: HashMap<String, u32>,
     pub environments: Vec<Environment>,
+    pub producers: Vec<(String, Producer)>,
     pub closures: Vec<Closure>,
 }
 #[derive(Default)]
@@ -90,6 +92,10 @@ impl Scan {
                         "missing or inconsistent {kind:?} environment"
                     )));
                 }
+                let producer = Producer {
+                    identity: Identity::host(host.started())?,
+                    env: config.effective.clone(),
+                };
                 for env in envs {
                     if env.runner.runner_version == "unavailable"
                         || self
@@ -102,6 +108,8 @@ impl Scan {
                             env.runner.project
                         )));
                     }
+                    self.producers
+                        .push((env.runner.project.clone(), producer.clone()));
                     self.environments.push(env);
                 }
                 if self

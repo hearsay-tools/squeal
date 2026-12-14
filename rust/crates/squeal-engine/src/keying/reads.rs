@@ -1,7 +1,7 @@
 //! Read the acknowledged ledger and views. Disk reads here are additional
 //! evidence, never a substitute for an unobserved file or directory.
 use super::{
-    FileKey, Imports, Index, Observation, ProjectKey, directory,
+    FileKey, Index, ProjectKey, directory,
     index::ClosurePath,
     invalid,
     plan::{File, Plan, Project},
@@ -14,24 +14,21 @@ use crate::{
 };
 use squeal_keys::{
     check_key::{TestFile, encode_segment, key_from_segments, runtime_identity},
-    digest::sha1_hex,
     environment::{KEY_FORMAT_VERSION, environment_record},
-    files::{GitEntry, ObjectFormat, blob_hash, git_entry_hash},
+    files::{GitEntry, git_entry_hash},
     js::sort_utf16,
     packages::{InstallSource, installed_dependencies},
     walk::{ViewRead, walk_view},
 };
-use squeal_wire::runner::FileImports;
+mod imports;
 use std::{
     collections::{BTreeSet, HashMap},
     io,
-    path::Path,
 };
 
 struct Inputs<'a> {
     ledger: &'a Ledger,
     listing: &'a Listing,
-    root: &'a Path,
 }
 impl Inputs<'_> {
     fn id(&self, p: &str) -> io::Result<PathId> {
@@ -58,7 +55,7 @@ impl Inputs<'_> {
                 .ok_or_else(|| invalid(format!("unknown listing {p}")));
         }
         if p == ".git" {
-            let meta = self.root.join(p).symlink_metadata()?;
+            let meta = self.listing.root().join(p).symlink_metadata()?;
             return Ok(git_entry_hash(Some(if meta.is_dir() {
                 GitEntry::Directory
             } else {
@@ -80,52 +77,6 @@ impl Inputs<'_> {
             Ok(None) => ViewRead::Absent,
             Err(_) => ViewRead::Unknown,
         }
-    }
-    fn verify(&self, source: &DiskInstall, name: &str) -> io::Result<String> {
-        let stale = || invalid(format!("unverified bytes for {name}"));
-        let hash = self.hash(name)?.ok_or_else(stale)?;
-        let bytes = source.read(name)?.ok_or_else(stale)?;
-        let format = if hash.len() == 40 {
-            ObjectFormat::Sha1
-        } else {
-            ObjectFormat::Sha256
-        };
-        if blob_hash(&bytes, format) != hash {
-            return Err(stale());
-        }
-        Ok(sha1_hex(&[&bytes]))
-    }
-    fn imports(
-        &self,
-        source: &DiskInstall,
-        imports: &Option<Vec<FileImports>>,
-        hashes: &mut HashMap<PathId, String>,
-    ) -> io::Result<Option<Vec<Imports>>> {
-        let Some(imports) = imports else {
-            return Ok(None);
-        };
-        let mut verified = vec![];
-        for row in imports {
-            let id = self.id(&row.path)?;
-            if let std::collections::hash_map::Entry::Vacant(slot) = hashes.entry(id) {
-                slot.insert(self.verify(source, &row.path)?);
-            }
-            if hashes[&id] != row.sha1 {
-                return Err(invalid(format!("stale import graph for {}", row.path)));
-            }
-            let ids = |names: &[String]| {
-                names
-                    .iter()
-                    .map(|p| self.id(p))
-                    .collect::<io::Result<Vec<_>>>()
-            };
-            verified.push(Imports {
-                path: id,
-                static_paths: ids(&row.static_paths)?,
-                dynamic: ids(&row.dynamic)?,
-            });
-        }
-        Ok(Some(verified))
     }
     fn file(
         &self,
@@ -214,19 +165,14 @@ impl Inputs<'_> {
 pub(super) fn build(
     ledger: &mut Ledger,
     listing: &Listing,
-    read: &Observation<'_>,
     plan: Plan<'_>,
     live: std::sync::Weak<()>,
 ) -> io::Result<Index> {
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
     let mut checked = BTreeSet::new();
     for (name, project_plan) in plan.projects {
-        let inputs = Inputs {
-            ledger,
-            listing,
-            root: read.env.root(),
-        };
-        let source = DiskInstall::new(inputs.root)?;
+        let inputs = Inputs { ledger, listing };
+        let source = DiskInstall::new(listing.root())?;
         // 52 drops old members at scope boundaries. That is not proof of
         // absence for a path still named by a closure. Check once per id.
         for p in project_plan
@@ -244,6 +190,7 @@ pub(super) fn build(
         }
         let Project {
             source: host,
+            producer,
             runner,
             files,
             locks,
@@ -252,14 +199,15 @@ pub(super) fn build(
         let note = deps.note.clone();
         let patches = deps.patches.clone();
         let mut keys = deps.dependency_keys(host.packages.as_ref());
-        let core = read
-            .identity
-            .core(&keys.environment, plan.policy.env.clone());
+        let core = producer.identity.core(
+            &keys.environment,
+            producer.variables(&plan.policy.allowlist)?,
+        );
         let environment = environment_record(
             &core,
             &runner,
             |p| inputs.hash(p).ok(),
-            plan.policy.ci,
+            producer.ci(),
             KEY_FORMAT_VERSION,
         )
         .map_err(io::Error::other)?;

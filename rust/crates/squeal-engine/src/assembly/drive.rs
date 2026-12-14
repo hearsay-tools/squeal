@@ -205,6 +205,9 @@ impl WorktreeEngine {
         Ok(())
     }
     fn refresh(&mut self) -> io::Result<Option<Index>> {
+        if self.hosts.is_empty() {
+            return Err(io::Error::other("no runner host"));
+        }
         if self
             .hosts
             .iter()
@@ -212,28 +215,11 @@ impl WorktreeEngine {
         {
             return Err(io::Error::other("host omitted test files"));
         }
-        let first = self
-            .hosts
-            .first()
-            .ok_or_else(|| io::Error::other("no JS host"))?
-            .started();
-        let identity = Identity::host(first)?;
-        for host in &self.hosts {
-            let h = &host.started().host;
-            if h.node_version != first.host.node_version
-                || h.arch != first.host.arch
-                || h.platform != first.host.platform
-            {
-                return Err(io::Error::other("inconsistent JS host identity"));
-            }
-        }
         let observation = Observation {
-            env: &self.config.effective,
             policy: &self.config.loaded.policy,
-            identity: &identity,
+            producers: &self.scan.producers,
             environments: &self.scan.environments,
             closures: &self.scan.closures,
-            git_timeout: self.reg.git_timeout,
         };
         self.keying
             .refresh(&mut self.ledger, &mut self.listing, &observation)

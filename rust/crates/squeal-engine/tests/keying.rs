@@ -167,7 +167,7 @@ fn bundled_session_rekeys_after_host_invalidation() {
     };
     let wait = Duration::from_secs(15);
     let mut session = Session::start(launch, HostRunner::NodeTest, options, policy, wait).unwrap();
-    t.identity = Identity::host(session.started()).unwrap();
+    t.producers[0].1.identity = Identity::host(session.started()).unwrap();
     let a = file("a.test.mjs");
     assert_eq!(
         session.test_files(wait).unwrap().wait().unwrap(),

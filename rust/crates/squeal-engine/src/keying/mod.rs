@@ -11,7 +11,7 @@ use crate::{
     paths::PathId,
     revision::{Content, Ledger},
 };
-pub use identity::Identity;
+pub use identity::{Identity, Producer};
 pub use index::{FileKey, Impact, Imports, Index, ProjectKey};
 pub use observed::GlobListings;
 use observed::Observed;
@@ -19,17 +19,15 @@ use plan::Plan;
 use squeal_json::Object;
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::{Closure, Environment};
-use squeal_worktree::WorktreeEnv;
-use std::{collections::BTreeSet, io, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, io, sync::Arc};
 
 /// One complete local observation. No stored or tentative walks.
 pub struct Observation<'a> {
-    pub env: &'a WorktreeEnv,
     pub policy: &'a Object,
-    pub identity: &'a Identity,
+    /// Exactly one binding per discovered project. Order is immaterial.
+    pub producers: &'a [(String, Producer)],
     pub environments: &'a [Environment],
     pub closures: &'a [Closure],
-    pub git_timeout: Duration,
 }
 
 type Directory = Option<PathId>; // None is the worktree root.
@@ -141,6 +139,6 @@ impl Keying {
                 return Err(invalid(format!("no observation of {}", path(ledger, id)?)));
             }
         }
-        reads::build(ledger, listing, read, plan, Arc::downgrade(&self.live)).map(Some)
+        reads::build(ledger, listing, plan, Arc::downgrade(&self.live)).map(Some)
     }
 }

@@ -1,5 +1,5 @@
 //! One attempt's transient paths, never kept in a running selection.
-use super::{Observation, invalid, observed::Observed, path, policy::Policy};
+use super::{Observation, Producer, invalid, observed::Observed, path, policy::Policy};
 use crate::{listing::Listing, paths::validate, revision::Ledger};
 use squeal_keys::{environment::RunnerEnvironment, js::sort_utf16};
 use squeal_wire::runner::{Closure, Environment, FileImports};
@@ -14,6 +14,7 @@ pub(super) struct Plan<'a> {
 }
 pub(super) struct Project<'a> {
     pub source: &'a Environment,
+    pub producer: &'a Producer,
     pub runner: RunnerEnvironment,
     pub locks: Vec<String>,
     pub files: Vec<File<'a>>,
@@ -107,10 +108,15 @@ impl<'a> Plan<'a> {
         read: &Observation<'a>,
         observed: &mut Observed,
     ) -> io::Result<Self> {
-        let policy = Policy::read(read)?;
+        let mut producers = read.bindings(listing.root())?;
+        let policy = Policy::read(read, listing)?;
         let mut projects = BTreeMap::new();
         for source in read.environments {
-            read.identity.check(&source.runner.runner_name)?;
+            let name = source.runner.project.as_str();
+            let producer = producers
+                .remove(name)
+                .ok_or_else(|| invalid(format!("missing or reused producer for {name}")))?;
+            producer.identity.check(&source.runner.runner_name)?;
             intern_targets(ledger, &source.imports)?;
             for name in source.roots.iter().flatten() {
                 ledger.intern(name.as_bytes())?;
@@ -137,20 +143,19 @@ impl<'a> Plan<'a> {
                     .collect();
             }
             let locks = locks(source.root.as_deref().unwrap_or(""))?;
-            if projects
-                .insert(
-                    runner.project.clone(),
-                    Project {
-                        source,
-                        runner,
-                        locks,
-                        files: vec![],
-                    },
-                )
-                .is_some()
-            {
-                return Err(invalid("duplicate environment"));
-            }
+            projects.insert(
+                runner.project.clone(),
+                Project {
+                    source,
+                    producer,
+                    runner,
+                    locks,
+                    files: vec![],
+                },
+            );
+        }
+        if let Some((name, _)) = producers.first_key_value() {
+            return Err(invalid(format!("no environment for producer {name}")));
         }
         let mut expanded = observed.see_globs(ledger, listing, read.closures)?;
         for closure in read.closures {

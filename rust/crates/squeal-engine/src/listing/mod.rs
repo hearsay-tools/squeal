@@ -56,6 +56,15 @@ impl Pass {
 }
 
 impl Listing {
+    pub(crate) fn root(&self) -> &Path {
+        &self.repo.root
+    }
+
+    /// Declared input membership uses the registration, not any runner's PATH.
+    pub(crate) fn raw_paths(&self) -> io::Result<Vec<u8>> {
+        self.repo.tree()?.raw_paths()
+    }
+
     pub(crate) fn format(&self) -> squeal_keys::files::ObjectFormat {
         self.repo.format
     }

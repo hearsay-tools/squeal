@@ -1,6 +1,6 @@
 use super::started;
 use squeal_engine::{
-    keying::{Identity, Index, Keying, Observation},
+    keying::{Identity, Index, Keying, Observation, Producer},
     listing::{Listing, Pass},
     paths::PathId,
     revision::Ledger,
@@ -12,7 +12,9 @@ use squeal_store::repos::TestFileRef;
 use squeal_watch::{Batch, Watch};
 use squeal_wire::runner::{Closure, Environment};
 use squeal_worktree::WorktreeEnv;
-use std::{fs, io, os::unix::fs::DirBuilderExt, path::Path, process::Command, time::Duration};
+use std::{
+    fs, io, os::unix::fs::DirBuilderExt, path::Path, process::Command, sync::Arc, time::Duration,
+};
 
 pub fn file(path: &str) -> TestFileRef {
     TestFileRef::new("app", path)
@@ -20,8 +22,8 @@ pub fn file(path: &str) -> TestFileRef {
 const BUDGET: Duration = Duration::from_secs(5);
 
 pub struct Fixture {
-    pub identity: Identity,
-    pub env: WorktreeEnv,
+    pub producers: Vec<(String, Producer)>,
+    pub env: Arc<WorktreeEnv>,
     pub policy: Object,
     pub ledger: Ledger,
     pub listing: Listing,
@@ -53,20 +55,22 @@ impl Fixture {
                 .unwrap()
                 .success()
         );
-        let env = WorktreeEnv::new(
-            root.clone(),
-            root.clone(),
-            root.clone(),
-            "/usr/bin/git".into(),
-            None,
-            [
-                ("CI".into(), "1".into()),
-                ("NODE_ENV".into(), "test".into()),
-                ("EMPTY".into(), "".into()),
-            ]
-            .into(),
-        )
-        .unwrap();
+        let env = Arc::new(
+            WorktreeEnv::new(
+                root.clone(),
+                root.clone(),
+                root.clone(),
+                "/usr/bin/git".into(),
+                None,
+                [
+                    ("CI".into(), "1".into()),
+                    ("NODE_ENV".into(), "test".into()),
+                    ("EMPTY".into(), "".into()),
+                ]
+                .into(),
+            )
+            .unwrap(),
+        );
         let ledger = Ledger::default();
         let listing = Listing::new(&env, BUDGET).unwrap();
         let watch = Watch::start(&root, listing.watch_spec(&ledger).unwrap(), 0).unwrap();
@@ -87,7 +91,13 @@ impl Fixture {
             roots: None,
         };
         Self {
-            identity: Identity::host(&started()).unwrap(),
+            producers: vec![(
+                "app".into(),
+                Producer {
+                    identity: Identity::host(&started()).unwrap(),
+                    env: env.clone(),
+                },
+            )],
             env,
             policy: LoadedPolicy::defaults().policy,
             ledger,
@@ -97,6 +107,39 @@ impl Fixture {
             environments: vec![project],
             closures: vec![],
         }
+    }
+    pub fn producer(&self, identity: Identity, path: &str, mode: &str) -> Producer {
+        let env = WorktreeEnv::new(
+            self.env.root().into(),
+            self.env.temp().into(),
+            self.env.home().into(),
+            self.env.git().into(),
+            None,
+            [
+                ("PATH".into(), path.into()),
+                ("NODE_ENV".into(), mode.into()),
+            ]
+            .into(),
+        )
+        .unwrap();
+        Producer {
+            identity,
+            env: env.into(),
+        }
+    }
+    pub fn add_project(&mut self, project: &str, runner_name: &str, producer: Producer) {
+        let mut runner = self.environments[0].runner.clone();
+        runner.project = project.into();
+        runner.runner_name = runner_name.into();
+        self.producers.push((project.into(), producer));
+        self.environments.push(Environment {
+            runner,
+            root: None,
+            observed_loads: false,
+            packages: None,
+            imports: None,
+            roots: None,
+        });
     }
     pub fn write(&self, path: &str, bytes: &str) {
         let p = self.env.root().join(path);
@@ -143,12 +186,10 @@ impl Fixture {
             &mut self.ledger,
             &mut self.listing,
             &Observation {
-                env: &self.env,
                 policy: &self.policy,
-                identity: &self.identity,
+                producers: &self.producers,
                 environments: &self.environments,
                 closures: &self.closures,
-                git_timeout: BUDGET,
             },
         )
     }

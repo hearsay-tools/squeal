@@ -1,10 +1,82 @@
+use super::{Observation, invalid};
 use squeal_keys::environment::CoreEnvironment;
 use squeal_wire::{BUNDLE_VERSION, HostStarted, RUNNER_HOST_PROTOCOL};
-use std::io;
+use squeal_worktree::WorktreeEnv;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
+    io,
+    path::Path,
+    sync::Arc,
+};
+
+/// The verified machine and the effective launch environment of one project.
+#[derive(Clone)]
+pub struct Producer {
+    pub identity: Identity,
+    pub env: Arc<WorktreeEnv>,
+}
+
+impl<'a> Observation<'a> {
+    pub(super) fn bindings(&self, root: &Path) -> io::Result<BTreeMap<&'a str, &'a Producer>> {
+        let mut producers = BTreeMap::new();
+        let mut local_js = None;
+        for (project, producer) in self.producers {
+            if producer.env.root() != root {
+                return Err(invalid(format!("foreign producer for {project}")));
+            }
+            if producers.insert(project.as_str(), producer).is_some() {
+                return Err(invalid(format!("duplicate producer for {project}")));
+            }
+            let identity = &producer.identity;
+            if identity.local_js && local_js.replace(identity).is_some_and(|js| js != identity) {
+                return Err(invalid("inconsistent JS host identity"));
+            }
+        }
+        Ok(producers)
+    }
+}
+
+impl Producer {
+    pub(super) fn variables(
+        &self,
+        allowlist: &BTreeSet<&str>,
+    ) -> io::Result<Vec<(String, String)>> {
+        let mut env = vec![];
+        for &name in allowlist {
+            if let Some(value) = self.env.vars().get(OsStr::new(name)) {
+                let value = value
+                    .to_str()
+                    .ok_or_else(|| invalid(format!("non-Unicode value of {name}")))?;
+                env.push((name.into(), value.into()));
+            }
+        }
+        Ok(env)
+    }
+
+    pub(super) fn ci(&self) -> bool {
+        let var = |name: &str| self.env.vars().get(OsStr::new(name));
+        var("CI").is_some_and(|s| !s.is_empty() && s != "false")
+            || [
+                "GITHUB_ACTIONS",
+                "GITLAB_CI",
+                "CIRCLECI",
+                "BUILDKITE",
+                "TF_BUILD",
+                "JENKINS_URL",
+                "TEAMCITY_VERSION",
+                "BITBUCKET_COMMIT",
+                "DRONE_BUILD_EVENT",
+            ]
+            .iter()
+            .any(|n| var(n).is_some_and(|s| !s.is_empty()))
+    }
+}
 
 /// The producer, not the test project's runnerVersion or the daemon's PATH (D14).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Identity {
+    local_js: bool,
     version: String,
     platform: String,
     arch: String,
@@ -21,15 +93,11 @@ impl Identity {
         let version = host.node_version.as_str().ok_or_else(invalid)?;
         let platform = host.platform.as_str().ok_or_else(invalid)?;
         let arch = host.arch.as_str().ok_or_else(invalid)?;
-        if !version
-            .strip_prefix('v')
-            .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit()))
-            || platform.is_empty()
-            || arch.is_empty()
-        {
+        if !node_version(version) || platform.is_empty() || arch.is_empty() {
             return Err(invalid());
         }
         Ok(Self {
+            local_js: true,
             version: version.into(),
             platform: platform.into(),
             arch: arch.into(),
@@ -38,6 +106,7 @@ impl Identity {
 
     pub fn native() -> Self {
         Self {
+            local_js: false,
             version: "native".into(),
             platform: if cfg!(target_os = "macos") {
                 "darwin"
@@ -52,6 +121,23 @@ impl Identity {
             }
             .into(),
         }
+    }
+
+    /// Use the inspected machine, or the container key after its exact JS handshake.
+    /// A container does not share the worktree's local Node launch.
+    pub fn container(version: &str, platform: &str, arch: &str) -> io::Result<Self> {
+        if !matches!(platform, "linux" | "darwin")
+            || !matches!(arch, "x64" | "arm64")
+            || !(version == "native" || node_version(version))
+        {
+            return Err(io::Error::other("invalid container producer identity"));
+        }
+        Ok(Self {
+            local_js: false,
+            version: version.into(),
+            platform: platform.into(),
+            arch: arch.into(),
+        })
     }
 
     pub fn core(&self, installed: &str, env: Vec<(String, String)>) -> CoreEnvironment {
@@ -79,4 +165,10 @@ impl Identity {
         }
         Ok(())
     }
+}
+
+fn node_version(version: &str) -> bool {
+    version
+        .strip_prefix('v')
+        .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit()))
 }
