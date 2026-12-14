@@ -160,3 +160,72 @@ fn same_edges_still_update_dynamic_walk_and_diagnostics() {
     assert!(!graph.closure("a.js").unwrap().complete);
     assert_eq!(graph.packages("a.js").unwrap().builtins, ["module"]);
 }
+
+#[test]
+fn bare_directory_index_is_probed_and_precedes_suffixed_indexes() {
+    let t = tree(&[
+        ("package.json", r#"{"type":"module"}"#),
+        ("t.ts", "import './a'"),
+        ("a/other.ts", ""),
+    ]);
+    let open = || Graph::new(t.path(), ".", TSX, &["t.ts"]).unwrap();
+    let mut graph = open();
+    let check = |graph: &Graph, target: Option<&str>| {
+        let closure = graph.closure("t.ts").unwrap();
+        assert!(closure.complete && closure.incomplete.is_empty());
+        if let Some(path) = target {
+            assert_eq!(closure.paths, [path, "package.json", "t.ts"]);
+        } else {
+            assert_eq!(
+                closure.paths,
+                [
+                    "a.cjs",
+                    "a.cts",
+                    "a.js",
+                    "a.json",
+                    "a.mjs",
+                    "a.mts",
+                    "a.ts",
+                    "a.tsx",
+                    "a/index",
+                    "a/index.cjs",
+                    "a/index.cts",
+                    "a/index.js",
+                    "a/index.json",
+                    "a/index.mjs",
+                    "a/index.mts",
+                    "a/index.ts",
+                    "a/index.tsx",
+                    "a/package.json",
+                    "package.json",
+                    "t.ts",
+                ]
+            );
+        }
+        let affected = graph.affected(&["a/index"]);
+        assert!(affected.transitive.is_empty());
+        if target == Some("a/index.ts") {
+            assert!(affected.direct.is_empty());
+        } else {
+            assert_eq!(affected.direct, ["t.ts"]);
+        }
+    };
+    check(&graph, None);
+    for (path, kind, expected) in [
+        ("a/index", Change::Add, Some("a/index")),
+        ("a/index.ts", Change::Add, Some("a/index")),
+        ("a/index", Change::Delete, Some("a/index.ts")),
+        ("a/index", Change::Add, Some("a/index")),
+        ("a/index.ts", Change::Delete, Some("a/index")),
+        ("a/index", Change::Delete, None),
+    ] {
+        if kind == Change::Delete {
+            fs::remove_file(t.path().join(path)).unwrap();
+        } else {
+            write(t.path(), path, "module.exports=1;");
+        }
+        graph.invalidate(&[changed(path, kind)]);
+        check(&open(), expected);
+        check(&graph, expected);
+    }
+}

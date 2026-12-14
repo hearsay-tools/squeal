@@ -53,6 +53,12 @@ fn options(chain: &LoaderChain, rules: &GraphOptions, require: bool) -> ResolveO
         opts.extensions.clear();
         opts.fully_specified = true;
     }
+    // Oxc tries directory indexes only through the extension list. An
+    // explicit empty extension puts the bare name first for both lookups
+    // (files and indexes), without enabling directory lookup for Node ESM.
+    if !opts.fully_specified && !opts.extensions.iter().any(String::is_empty) {
+        opts.extensions.insert(0, String::new());
+    }
     opts
 }
 
