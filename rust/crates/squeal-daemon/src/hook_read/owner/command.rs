@@ -40,6 +40,11 @@ impl Cut<'_> {
         let Some(selection) = source.select(&listing, e.omitted, self.end) else {
             return Ok(None);
         };
+        // A fresh inventory can already have withdrawn a selected result.
+        // Do not race dispatch to re-confirm a denial we cannot issue.
+        if selection.indices().iter().any(|&i| !e.files[i].current) {
+            return Ok(None);
+        }
         let (candidate, guard) = self.project(pin, at, process, live, |tx, input| {
             if selection
                 .indices()

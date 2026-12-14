@@ -1,0 +1,149 @@
+//! One isolated AST walk per project. Inputs and outputs are worktree-relative
+//! so that a bind mount at a different path cannot change graph membership.
+use super::*;
+use squeal_hosts::{
+    process::command::HostOutcome,
+    pytest::{
+        Project,
+        enumerate::list_test_files,
+        environment::{self, find_config},
+    },
+};
+use squeal_json::{array, parse, to_string};
+use std::{ffi::OsStr, fs, io::Read};
+
+pub(super) struct Graph {
+    files: Vec<String>,
+    paths: Vec<Vec<String>>,
+    pub plugins: Vec<String>,
+}
+impl Graph {
+    pub fn discovery(self, producer: Producer, runner: RunnerEnvironment) -> Discovery {
+        let mut d = Discovery::new(producer, runner, self.files);
+        for (c, paths) in d.closures.iter_mut().zip(self.paths) {
+            c.paths = paths;
+        }
+        d
+    }
+}
+fn paths(value: &Value) -> io::Result<Vec<String>> {
+    value
+        .as_array()
+        .ok_or_else(|| io::Error::other("missing pytest paths"))?
+        .iter()
+        .map(|v| {
+            let p = python::string(v)?;
+            crate::paths::validate(p.as_bytes())?;
+            Ok(p)
+        })
+        .collect()
+}
+
+pub(super) fn build(
+    tree: &WorktreeEnv,
+    p: &Project,
+    local: Option<&environment::Environment<'_>>,
+    dir: &Path,
+    execute: impl FnOnce(Vec<String>, &Path, &Path) -> io::Result<()>,
+) -> io::Result<Graph> {
+    let files = list_test_files(tree, p)?.files;
+    let cwd = p.directory(tree)?;
+    let config = find_config(tree.root(), &cwd)?;
+    let top = config.as_ref().map_or(cwd.as_path(), |c| c.rootdir());
+    let relative = |path: &Path| -> io::Result<String> {
+        Ok(text(path.strip_prefix(tree.root()).map_err(io::Error::other)?)?.into())
+    };
+    let args = |key: &str| config.as_ref().map(|c| c.args(key)).unwrap_or_default();
+    let mut roots = args("pythonpath").to_vec();
+    let mut argv = args("addopts").to_vec();
+    argv.extend(p.args.clone());
+    let mut plugins = vec![];
+    let mut mapped = vec![];
+    if let Some(env) = local {
+        for root in &env.roots.pth_paths {
+            roots.push(text(root)?.into());
+        }
+        for m in &env.roots.mapped {
+            mapped.push(array![&m.module, text(&m.path)?]);
+        }
+        plugins.extend(env.plugins.iter().map(|plugin| &plugin.module));
+    }
+    let mut vars = squeal_json::Object::new();
+    for k in ["PYTHONPATH", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"] {
+        if let Some(v) = tree.vars().get(OsStr::new(k)) {
+            vars.insert(
+                k,
+                v.to_str()
+                    .ok_or_else(|| io::Error::other("non-UTF8 pytest variable"))?,
+            );
+        }
+    }
+    let request = object! {"files"=>&files,"cwd"=>relative(&cwd)?,"rootdir"=>relative(top)?,"args"=>argv,"paths"=>roots,"mapped"=>mapped,"plugins"=>plugins,"env"=>Value::Object(vars)};
+    let input = dir.join("graph.json");
+    fs::write(&input, to_string(&request))?;
+    let output = dir.join("graph.out");
+    execute(
+        vec![
+            "-I".into(),
+            "-S".into(),
+            "-c".into(),
+            include_str!("graph.py").into(),
+            text(&input)?.into(),
+        ],
+        &output,
+        &dir.join("graph.err"),
+    )?;
+    let mut data = String::new();
+    fs::File::open(output)?
+        .take(64 << 20)
+        .read_to_string(&mut data)?;
+    let reply = parse(data.trim()).map_err(io::Error::other)?;
+    let invalid = || io::Error::other("incomplete pytest graph");
+    let rows = reply["files"]
+        .as_array()
+        .filter(|r| r.len() == files.len())
+        .ok_or_else(invalid)?;
+    let mut groups = Vec::new();
+    for (row, file) in rows.iter().zip(&files) {
+        let paths = paths(row)?;
+        if !paths.contains(file) {
+            return Err(invalid());
+        }
+        groups.push(paths);
+    }
+    Ok(Graph {
+        files,
+        paths: groups,
+        plugins: paths(&reply["plugins"])?,
+    })
+}
+
+pub(super) fn local(
+    tree: &WorktreeEnv,
+    p: &Project,
+    env: &environment::Environment<'_>,
+    stop: &AtomicBool,
+) -> io::Result<Graph> {
+    let logs = logs::RunLogs::create(tree.temp())?;
+    let graph = build(tree, p, Some(env), &logs.path, |args, out, err| {
+        let cmd = ProcessCommand::new(&env.discovery.python, args, out, err);
+        let report = GenericProcessHost::new(tree).run(
+            &cmd,
+            &ProcessPoolOptions {
+                cancel: Some(stop),
+                timeout_ms: Some(30000),
+                kill_grace_ms: 50,
+                ..Default::default()
+            },
+        );
+        if report.outcome != HostOutcome::Pass {
+            return Err(io::Error::other(format!(
+                "pytest graph: {:?}",
+                report.outcome
+            )));
+        }
+        Ok(())
+    });
+    logs.cleanup()?;
+    graph
+}

@@ -1,7 +1,6 @@
 use super::*;
 use squeal_hosts::pytest::{
     Project,
-    enumerate::list_test_files,
     environment::{self, read_environment_cancellable},
     run::{RunOptions, run_pytest},
 };
@@ -89,15 +88,15 @@ fn discover<'a>(
     stop: &AtomicBool,
     selected: &mut Option<environment::Environment<'a>>,
 ) -> io::Result<Discovery> {
-    let files = list_test_files(tree, p)?.files;
     let env = read_environment_cancellable(tree, p, Some(stop))?;
     let producer = Producer {
         identity: Identity::pytest(&env.hash),
         env: activated(tree, p, &env.discovery.env)?,
     };
-    let runner = env.runner_environment(vec![]);
+    let mut graph = graph::local(&producer.env, p, &env, stop)?;
+    let runner = env.runner_environment(std::mem::take(&mut graph.plugins));
     *selected = Some(env);
-    Ok(Discovery::new(producer, runner, files))
+    Ok(graph.discovery(producer, runner))
 }
 
 pub(super) fn serve(

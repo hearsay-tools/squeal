@@ -158,14 +158,34 @@ impl Target {
         let ready = runner
             .preflight_cancellable(&command, Some(&self.stop))
             .map_err(refused)?;
-        let files = squeal_hosts::pytest::enumerate::list_test_files(tree, &p)?.files;
+        let producer = self.producer(tree, &ready)?;
+        let scratch = RunLogs::create(&dir.join("logs"))?;
+        let graph = graph::build(&producer.env, &p, None, &scratch.path, |args, out, err| {
+            let mut batch = Batch::new(&command, out.into(), err.into(), self.budget);
+            batch.args = args;
+            let report = runner
+                .run_batch(&batch, Some(&self.stop))
+                .map_err(refused)?;
+            if let Some(error) = report.cleanup_error {
+                return Err(refused(error));
+            }
+            if report.outcome != HostOutcome::Pass {
+                return Err(io::Error::other(format!(
+                    "container pytest graph: {:?}",
+                    report.outcome
+                )));
+            }
+            Ok(())
+        });
+        scratch.cleanup()?;
+        let mut graph = graph?;
         let mut env = RunnerEnvironment {
             project: p.name.clone(),
             runner_name: "pytest".into(),
             runner_version: "container".into(),
             adapter_version: "4".into(),
             resolved_config: squeal_json::to_string(&self.project),
-            files: vec![],
+            files: std::mem::take(&mut graph.plugins),
         };
         if let Some(config) =
             squeal_hosts::pytest::environment::find_config(tree.root(), &p.directory(tree)?)?
@@ -181,8 +201,7 @@ impl Target {
             );
         }
         ready.key.apply(&mut env);
-        let producer = self.producer(tree, &ready)?;
-        Ok((Discovery::new(producer, env, files), ready))
+        Ok((graph.discovery(producer, env), ready))
     }
     fn producer(&self, tree: &WorktreeEnv, ready: &Ready) -> io::Result<Producer> {
         let core = &ready.key.core;

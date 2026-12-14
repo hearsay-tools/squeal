@@ -284,3 +284,6 @@ fn absent_node_is_not_a_fallback_for_bad_session_tools() {
     refused(bad); // Supplied executable still requires a readable JS bundle.
     d.shutdown();
 }
+
+#[path = "native_proof.rs"]
+mod proof;

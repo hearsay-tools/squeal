@@ -40,7 +40,7 @@ try:
     import pytest
 except ImportError:
     (site / 'pytest').mkdir()
-    (site / 'pytest/__init__.py').write_text('__version__="fixture"\ndef hookimpl(**kw): return lambda f:f\n')
+    (site / 'pytest/__init__.py').write_text('__version__="fixture"\ndef hookimpl(**kw): return lambda f:f\nfixture=hookimpl\n')
     print(site / 'pytest')
     sys.exit(42)
 (site / 'pytest').symlink_to(pathlib.Path(pytest.__file__).parent)
@@ -59,6 +59,9 @@ if __name__ == '__main__':
     protocol=plugin.pytest_runtest_protocol(item,None)
     next(protocol)
     try:
+        import os
+        if os.path.isfile('conftest.py'):
+            runpy.run_path('conftest.py')['broken']()
         runpy.run_path(path)['test_sample']()
         error=None
     except AssertionError as e:

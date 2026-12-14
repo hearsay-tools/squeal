@@ -32,6 +32,7 @@ exec)
     stat) /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' .;;
     sh)
       if [ "${4##*/}" = exit ]; then
+        case ${9-} in *squeal-graph*) shift; exec /bin/sh "$@";; esac
         echo payload >> "$HOME/calls"
         if [ -f "$HOME/empty" ];then printf 0 > "$4"; exit 0;fi
         if [ -f "$HOME/block" ];then : > "$TMPDIR/started"; exec /bin/sleep 60;fi

@@ -2,6 +2,7 @@
 //! all process waits, including retirement before a replacement can start.
 mod container;
 mod events;
+mod graph;
 mod python;
 mod report;
 pub(super) mod worker;

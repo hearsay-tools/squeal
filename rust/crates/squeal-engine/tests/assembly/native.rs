@@ -196,7 +196,7 @@ fn imported_python_file_is_learned_before_any_pass() {
     python(&t);
     t.write(
         "test_sample.py",
-        "import helper\ndef test_sample(): assert helper.ok\n",
+        "from importlib import import_module as load\ndef test_sample(): assert load('helper').ok\n",
     );
     t.write("helper.py", "ok=True\n");
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
@@ -251,3 +251,6 @@ fn changed_ignored_install_withholds_and_rekeys_before_launch() {
     assert_eq!(pass.files[0].decision, Decision::Accepted, "{pass:?}");
     e.shutdown().unwrap();
 }
+
+#[path = "proof.rs"]
+mod proof;
