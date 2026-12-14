@@ -206,14 +206,16 @@ fn shared_record_only_credits_parts_with_matching_stored_heads() {
     let r = Repo::new();
     r.test("t", 1000, &["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
     let code = database(r.root.path(), "code.sqlite");
-    let manifest = [
-        block(r#"{"v":1,"sources":[],"parts":"#),
+    let prefix = block(r#"{"v":1,"sources":[],"parts":"#);
+    let tail = prefix.len();
+    let mut manifest = [
+        prefix,
         blob(
             r#"[0,4,1,-1,1,-1,1,-1],"unreadAt":[4],"unread":["a.ts","b.ts","c.ts","d.ts","e.ts"]}"#,
         ),
     ]
     .concat();
-    code.execute("INSERT INTO coverage VALUES ('t',4,?,50)", [manifest])
+    code.execute("INSERT INTO coverage VALUES ('t',4,?,50)", [&manifest])
         .unwrap();
     let head = block(r#"{"path":"a.ts","#);
     let rest = block(r#""lines":"Aw==","functions":[[2,0,2,1,1]]}"#);
@@ -238,6 +240,11 @@ fn shared_record_only_credits_parts_with_matching_stored_heads() {
             "{i}"
         );
     }
+    // Parts are deliberately non-final. The manifest itself must finish.
+    manifest[tail] = 0;
+    code.execute("UPDATE coverage SET record=?", [manifest])
+        .unwrap();
+    assert_eq!(r.read(&[])["coverageSource"], "none");
 }
 
 #[test]

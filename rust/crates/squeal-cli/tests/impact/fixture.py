@@ -56,3 +56,22 @@ for i, paths in enumerate([['src/x.ts'], ['data.json', 'src/x.ts'], ['side.ts']]
     changes = json.dumps([{'path': path, 'oldHash': 'x', 'newHash': 'y'} for path in paths])
     db.execute("INSERT INTO revisions VALUES ('other',?,?,'a',1,'watch',?)", (i, 1793577600000 + i * 86400000, changes))
 db.commit()
+
+# Keep the JSON intact but omit the final deflate block, or stop inside it.
+mode = sys.argv[2]
+if mode in ('unfinished-walk', 'truncated-walk', 'unfinished-record'):
+    def unfinished(data):
+        stream = zlib.compressobj(wbits=-15)
+        text = zlib.decompress(data, -15)
+        if mode == 'truncated-walk':
+            text = text[:-1]
+        return stream.compress(text) + stream.flush(zlib.Z_SYNC_FLUSH)
+
+    if mode == 'unfinished-record':
+        code.create_function('unfinished', 1, unfinished)
+        code.execute("UPDATE coverage SET record=unfinished(record) WHERE result_key='a.ts'")
+        code.commit()
+    else:
+        db.create_function('unfinished', 1, unfinished)
+        db.execute("UPDATE test_file_imports SET imports=unfinished(imports) WHERE path='a.ts'")
+        db.commit()

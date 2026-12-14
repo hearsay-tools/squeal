@@ -1,16 +1,13 @@
 //! Version 4 coverage can be a whole deflated record or a manifest of
 //! shared deflate pieces. A missing or mismatched piece is unread evidence.
 use crate::{items, text};
+use miniz_oxide::inflate::decompress_to_vec;
 use rusqlite::OptionalExtension;
 use squeal_json::{Value, object};
 use squeal_store::{Snapshot, decode::inflate_raw};
 use std::collections::HashMap;
 
 pub const VERSION: i64 = 4;
-fn decode(bytes: &[u8]) -> Option<Value> {
-    let json = inflate_raw(bytes).ok()?;
-    squeal_json::parse(&String::from_utf8_lossy(&json)).ok()
-}
 
 // Shared parts start with a non-final stored block. The daemon checks this
 // canonical path prefix before trusting the manifest's reference to a part.
@@ -27,7 +24,9 @@ fn head(bytes: &[u8]) -> Option<&[u8]> {
 
 fn part(bytes: &[u8]) -> Option<Value> {
     let stored = head(bytes)?;
-    let source = decode(bytes)?;
+    // Only shared pieces may end on a sync flush rather than a final block.
+    let raw = inflate_raw(bytes).ok()?;
+    let source = squeal_json::parse(&String::from_utf8_lossy(&raw)).ok()?;
     source["path"].as_str()?;
     let path = squeal_json::to_string(&source["path"]);
     (stored == format!(r#"{{"path":{path},"#).as_bytes()).then_some(source)
@@ -68,7 +67,10 @@ impl Records {
             )
             .optional()?;
         let Some(bytes) = bytes else { return Ok(None) };
-        let Some(v) = decode(&bytes) else {
+        let Ok(raw) = decompress_to_vec(&bytes) else {
+            return Ok(None);
+        };
+        let Ok(v) = squeal_json::parse(&String::from_utf8_lossy(&raw)) else {
             return Ok(None);
         };
         if head(&bytes) != Some(br#"{"v":1,"sources":[],"parts":"#) {

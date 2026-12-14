@@ -59,6 +59,17 @@ pub fn report(cwd: &Path, options: &Options, command: &str) -> Result<Value, Str
         Ok(Ok((data, named, id)))
     });
     match result {
+        // Node throws an Error for truncated deflate, not the store codec's TypeError.
+        Err(squeal_store::StoreError::Decode { column, reason, .. })
+            if column == "imports" && reason == walks::UNEXPECTED_EOF =>
+        {
+            Ok(open::Unavailable {
+                reason: "store-unreadable",
+                message: format!("status unavailable, store unreadable: Error: {reason}").into(),
+            }
+            .to_object()
+            .into())
+        }
         Err(e) => Ok(open::unavailable_of(&e, &paths).to_object().into()),
         Ok(Err(answer)) => Ok(answer),
         Ok(Ok(((mut data, requests), named, id))) => {

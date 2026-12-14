@@ -190,3 +190,41 @@ fn a_store_without_a_listing_proposes_start_and_creates_nothing() {
     );
     assert!(!dir.path().join(".git/squeal/code.sqlite").exists());
 }
+
+fn index_cut(root: &Path) -> squeal_json::Value {
+    let output = run(root, &["impact", "--json"], 0);
+    let report = squeal_json::parse(&String::from_utf8(output.stdout).unwrap()).unwrap();
+    assert_eq!(report["v"], 3);
+    report["cuts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|cut| cut["kind"] == "import-node" && cut["from"] == "src/index.ts")
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn unfinished_walk_is_unreadable_before_json_parsing() {
+    for mode in ["unfinished-walk", "truncated-walk"] {
+        let dir = seeded(mode);
+        let output = run(dir.path(), &["impact", "--json"], 1);
+        let report = squeal_json::parse(&String::from_utf8(output.stdout).unwrap()).unwrap();
+        assert_eq!(report["reason"], "store-unreadable");
+        assert_eq!(
+            report["message"],
+            "status unavailable, store unreadable: Error: unexpected end of file"
+        );
+    }
+}
+
+#[test]
+fn unfinished_record_cannot_prove_a_call() {
+    let dir = seeded("unfinished-record");
+    let cut = index_cut(dir.path());
+    assert_eq!(
+        cut["byCoverage"]["noRecord"],
+        squeal_json::Value::Real(1.125)
+    );
+    assert_eq!(cut["byCoverage"]["called"], 0);
+}

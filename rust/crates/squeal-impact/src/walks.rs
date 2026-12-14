@@ -1,8 +1,9 @@
 //! Only a walk at the listed key is exact. A fallback keeps its own
 //! environment hash, even if a newer setup was stored for the project.
 use crate::model::{Id, Paths, Stale};
+use miniz_oxide::inflate::{TINFLStatus, decompress_to_vec};
 use rusqlite::{OptionalExtension, params};
-use squeal_store::{Snapshot, StoreError, decode::inflate_raw, repos::TestFileKey};
+use squeal_store::{Snapshot, StoreError, repos::TestFileKey};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     rc::Rc,
@@ -55,13 +56,20 @@ pub struct Graph {
     pub env: Rc<Environment>,
 }
 
+pub const UNEXPECTED_EOF: &str = "unexpected end of file";
+
 fn decode(db: &Snapshot, paths: &mut Paths, bytes: &[u8]) -> Result<Edges, StoreError> {
     let bad = |reason| StoreError::Decode {
         store: db.store().into(),
         column: "imports".into(),
         reason,
     };
-    let raw = inflate_raw(bytes).map_err(bad)?;
+    let raw = decompress_to_vec(bytes).map_err(|error| match error.status {
+        TINFLStatus::FailedCannotMakeProgress | TINFLStatus::NeedsMoreInput => {
+            bad(UNEXPECTED_EOF.into())
+        }
+        status => bad(format!("raw deflate does not inflate: {status:?}")),
+    })?;
     let value = db.json("imports", &String::from_utf8_lossy(&raw))?;
     let mut edges = Edges::new();
     for row in value
