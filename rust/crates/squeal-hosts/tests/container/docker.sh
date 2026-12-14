@@ -29,7 +29,14 @@ run)
   printf 'abcd\t%s\trunning\twork1234\tbackend.process.unit\t%s\t%s\t%s\n' "$name" "$image" "$pid" "$stamp" >live
   if [ -f failstart ]; then exit 1; fi
   echo abcd ;;
-rm) [ "$4" = abcd ]; /bin/rm -f live active ;;
+rm)
+  [ "$4" = abcd ]
+  if [ -f refuse-rm ]; then echo busy >&2; exit 1; fi
+  if [ -f active ] && [ -f daemon-child ]; then
+    read -r child <daemon-child
+    kill -KILL "$child"
+  fi
+  /bin/rm -f live active ;;
 exec)
   [ -f live ]
   while [ "$1" != abcd ]; do shift; done
@@ -44,7 +51,13 @@ exec)
         *absent*) exit 0 ;;
         *) echo /bin/tool ;;
       esac ;;
-    tool) echo "out:$*"; echo diagnostic >&2 ;;
+    tool|/app/bin/tool)
+      echo "out:$*"
+      case ${2:-} in
+        block) echo "$$" >active; exec /bin/sleep 20 ;;
+        fail) printf '\033[31mfailed here\033[0m\nline two\n' >&2; exit 4 ;;
+      esac
+      echo diagnostic >&2 ;;
     *) exit 99 ;;
   esac ;;
 *) exit 95 ;;

@@ -1,16 +1,18 @@
 //! Native Rust container runner host (032 Wave 8a, row 032-277).
-mod guard;
-pub use guard::{MANAGED_LABEL, guarded};
+mod batch;
 mod consent;
 mod docker;
+mod guard;
 mod key;
 mod manager;
-pub use key::ContainerKey;
 mod preflight;
 mod runner;
 
+pub use batch::{Batch, ContainerReport};
 pub use consent::ConsentSettings;
 pub use docker::{DockerCall, DockerCli, RealDocker};
+pub use guard::{MANAGED_LABEL, guarded};
+pub use key::ContainerKey;
 pub use preflight::{ImageInfo, Ready, Refusal, State};
 pub use runner::{ContainerOptions, ContainerRunner};
 

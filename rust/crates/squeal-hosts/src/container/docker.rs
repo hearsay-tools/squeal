@@ -90,6 +90,23 @@ impl Session<'_, '_> {
         Ok(())
     }
 
+    pub fn exec(
+        &self,
+        args: Vec<String>,
+        stdout: &Path,
+        stderr: &Path,
+        timeout_ms: u64,
+    ) -> Result<CommandReport, Refusal> {
+        self.authorize()?;
+        Ok(self.host.cli.invoke(DockerCall {
+            worktree: self.host.env,
+            command: ProcessCommand::new("docker", args, stdout, stderr),
+            timeout_ms,
+            cancel: self.cancel,
+            nice: self.host.nice,
+        }))
+    }
+
     pub fn probe(
         &self,
         command: &str,

@@ -1,0 +1,147 @@
+//! One command with an optional batch of worktree-relative test file arguments.
+use super::{ContainerKey, Refusal, State, docker::Session, guarded, key::SLOTS};
+use crate::process::{
+    command::{CommandReport, HostOutcome},
+    group::ProcessExit,
+};
+use squeal_json::JsString;
+use std::{
+    collections::BTreeMap,
+    path::{Component, Path, PathBuf},
+};
+
+pub struct Batch {
+    pub command: String,
+    pub args: Vec<String>,
+    pub files: Vec<PathBuf>,
+    /// Per-run isolation variables only. Other env comes from the admitted target.
+    pub slots: BTreeMap<String, String>,
+    pub stdout: PathBuf,
+    pub stderr: PathBuf,
+    pub timeout_ms: u64,
+}
+
+impl Batch {
+    pub fn new(
+        command: impl Into<String>,
+        stdout: PathBuf,
+        stderr: PathBuf,
+        timeout_ms: u64,
+    ) -> Self {
+        Self {
+            command: command.into(),
+            args: vec![],
+            files: vec![],
+            slots: BTreeMap::new(),
+            stdout,
+            stderr,
+            timeout_ms,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct ContainerReport {
+    pub key: ContainerKey,
+    pub remote: String,
+    pub failure: Option<JsString>,
+    pub outcome: HostOutcome,
+    pub exit: Option<ProcessExit>,
+    pub expired: bool,
+    pub cancelled: bool,
+    pub stdout: PathBuf,
+    pub stderr: PathBuf,
+    pub cleanup_error: Option<Refusal>,
+}
+
+impl ContainerReport {
+    pub(super) fn from_command(target: &str, key: ContainerKey, report: CommandReport) -> Self {
+        let remote = format!("container {target}");
+        let failure = match &report.outcome {
+            HostOutcome::Pass => None,
+            HostOutcome::Error(e) | HostOutcome::Fail(e) => {
+                let mut summary = e.described.summary.clone();
+                summary.push_str(&format!(" (in {remote})"));
+                Some(summary)
+            }
+        };
+        Self {
+            key,
+            remote,
+            failure,
+            outcome: report.outcome,
+            exit: report.exit,
+            expired: report.expired,
+            cancelled: report.cancelled,
+            stdout: report.stdout,
+            stderr: report.stderr,
+            cleanup_error: None,
+        }
+    }
+}
+
+impl Session<'_, '_> {
+    fn relative<'a>(&self, path: &'a Path) -> Result<&'a str, Refusal> {
+        let rel = path.strip_prefix(self.host.env.root()).unwrap_or(path);
+        rel.to_str()
+            .filter(|s| {
+                !s.is_empty()
+                    && !rel.is_absolute()
+                    && !rel.components().any(|c| c == Component::ParentDir)
+            })
+            .ok_or_else(|| {
+                self.refusal(
+                    State::StartFailed,
+                    format!("expected a worktree file: {}", path.display()),
+                )
+            })
+    }
+
+    pub fn translate(&self, word: &str) -> Result<String, Refusal> {
+        let path = Path::new(word);
+        if !path.starts_with(self.host.env.root()) {
+            return Ok(word.into());
+        }
+        let dir = Path::new(&self.target.workdir);
+        if path == self.host.env.root() {
+            return Ok(self.target.workdir.clone());
+        }
+        Ok(dir
+            .join(self.relative(path)?)
+            .to_string_lossy()
+            .into_owned())
+    }
+
+    pub fn execute(&self, id: &str, batch: &Batch) -> Result<CommandReport, Refusal> {
+        let mut options = vec![
+            "--interactive".to_owned(),
+            format!("--workdir={}", self.target.workdir),
+        ];
+        for (k, v) in &batch.slots {
+            if !SLOTS.contains(&k.as_str()) {
+                return Err(self.refusal(
+                    State::StartFailed,
+                    format!("not a container slot variable: {k}"),
+                ));
+            }
+            options.push(format!("--env={k}={v}"));
+        }
+        let mut words = vec![id.to_owned(), self.translate(&batch.command)?];
+        for arg in &batch.args {
+            words.push(self.translate(arg)?);
+        }
+        for file in &batch.files {
+            let rel = self.relative(file)?;
+            words.push(if rel.starts_with('-') {
+                format!("./{rel}")
+            } else {
+                rel.to_owned()
+            });
+        }
+        let options: Vec<_> = options.iter().map(String::as_str).collect();
+        let operands: Vec<_> = words.iter().map(String::as_str).collect();
+        let args = guarded("exec", &options, &operands)
+            .map_err(|e| self.refusal(State::StartFailed, e))?;
+        self.exec(args, &batch.stdout, &batch.stderr, batch.timeout_ms)
+    }
+}

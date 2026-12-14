@@ -66,6 +66,7 @@ fn only_pinned_unprivileged_bind_runs() {
 }
 
 mod consent;
+mod execution;
 mod fixture;
 mod key;
 mod lifecycle;

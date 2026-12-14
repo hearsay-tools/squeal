@@ -1,0 +1,149 @@
+use super::fixture::Fixture;
+use squeal_hosts::{
+    container::{Batch, State},
+    process::command::HostOutcome,
+};
+use std::{
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant},
+};
+
+fn batch(f: &Fixture) -> Batch {
+    Batch::new(
+        "tool",
+        f.root().join("logs/out"),
+        f.root().join("logs/err"),
+        3000,
+    )
+}
+
+#[test]
+fn paths_env_and_provenance_go_through_the_real_cli() {
+    let f = Fixture::new();
+    f.allow(true);
+    let mut r = f.runner();
+    let mut b = batch(&f);
+    b.command = f.root().join("bin/tool").to_str().unwrap().into();
+    b.args = vec!["-v".into(), "two words".into(), "$(exit 1)".into()];
+    b.files = vec![f.root().join("a b.py"), "tests/c.py".into()];
+    b.slots.insert("SQUEAL_SLOT".into(), "4".into());
+    let result = r.run_batch(&b, None).unwrap();
+    assert_eq!(result.outcome, HostOutcome::Pass);
+    assert_eq!(result.remote, "container backend");
+    assert_eq!(result.key.core.node_version, "native");
+    assert_eq!(
+        f.read("logs/out"),
+        "out:/app/bin/tool -v two words $(exit 1) a b.py tests/c.py\n"
+    );
+    assert_eq!(f.read("logs/err"), "diagnostic\n");
+    let calls = f.read("calls");
+    assert!(calls.contains("--workdir=/app --env=SQUEAL_SLOT=4 abcd /app/bin/tool -v"));
+    assert!(!calls.contains("PRIVATE") && !calls.contains("not-passed"));
+    b.slots.insert("NOT_ALLOWED".into(), "x".into());
+    assert!(r.run_batch(&b, None).is_err());
+    b.slots.clear();
+    b.files = vec!["../outside".into()];
+    assert!(r.run_batch(&b, None).is_err());
+    assert_eq!(f.read("calls").matches("abcd /app/bin/tool -v").count(), 1);
+}
+
+#[test]
+fn nonzero_exit_uses_only_this_runs_stderr_and_keeps_raw_logs() {
+    let f = Fixture::new();
+    f.allow(true);
+    let mut b = batch(&f);
+    b.args.push("fail".into());
+    f.write("logs/err", "old failure\n");
+    let result = f.runner().run_batch(&b, None).unwrap();
+    assert_eq!(result.exit.unwrap().code, Some(4));
+    assert!(
+        f.read("logs/err")
+            .starts_with("old failure\n\x1b[31mfailed here")
+    );
+    let HostOutcome::Fail(failure) = result.outcome else {
+        panic!("expected command failure")
+    };
+    assert_eq!(failure.described.summary, "failed here");
+    assert_eq!(failure.errors[0]["name"], "ProcessError");
+    assert_eq!(
+        result.failure.unwrap().as_str(),
+        Some("failed here (in container backend)")
+    );
+}
+
+#[test]
+fn withdraw_and_rebuild_do_not_run_a_stale_batch() {
+    let f = Fixture::new();
+    f.allow(true);
+    let mut r = f.runner();
+    let b = batch(&f);
+    r.preflight("tool").unwrap();
+    f.write("rebuilt", "");
+    assert_eq!(r.run_batch(&b, None).unwrap_err().state, State::Rekey);
+    f.allow(false);
+    assert_eq!(r.run_batch(&b, None).unwrap_err().state, State::Unconsented);
+    assert!(!f.root().join("logs/out").exists());
+    assert!(!f.root().join("live").exists());
+}
+
+#[test]
+fn timeout_and_cancel_reap_the_cli_and_remove_the_daemon_side_exec() {
+    for cancel in [false, true] {
+        let f = Fixture::new();
+        f.allow(true);
+        let mut r = f.runner();
+        let mut b = batch(&f);
+        b.args.push("block".into());
+        if !cancel {
+            b.timeout_ms = 300;
+        }
+        // Independent of the Docker client's process group. Only the fake daemon's rm can stop it.
+        let mut child = Command::new("/bin/sleep")
+            .env_clear()
+            .arg("10")
+            .spawn()
+            .unwrap();
+        f.write("daemon-child", &format!("{}\n", child.id()));
+        let flag = AtomicBool::new(false);
+        let start = Instant::now();
+        let result = thread::scope(|scope| {
+            if cancel {
+                scope.spawn(|| {
+                    while !f.root().join("active").exists()
+                        && start.elapsed() < Duration::from_secs(3)
+                    {
+                        thread::sleep(Duration::from_millis(5))
+                    }
+                    flag.store(true, Ordering::Release);
+                });
+            }
+            r.run_batch(&b, Some(&flag)).unwrap()
+        });
+        assert_eq!((result.expired, result.cancelled), (!cancel, cancel));
+        assert!(matches!(result.outcome, HostOutcome::Error(_)));
+        assert!(result.cleanup_error.is_none());
+        assert!(result.exit.unwrap().signal.is_some());
+        assert!(!f.root().join("live").exists());
+        assert!(f.read("calls").contains("rm --force -- abcd"));
+        assert!(!child.wait().unwrap().success());
+        assert!(start.elapsed() < Duration::from_secs(6));
+    }
+}
+
+#[test]
+fn cleanup_failure_is_reported_and_close_can_retry() {
+    let f = Fixture::new();
+    f.allow(true);
+    f.write("refuse-rm", "");
+    let mut b = batch(&f);
+    b.args.push("block".into());
+    b.timeout_ms = 300;
+    let mut r = f.runner();
+    let report = r.run_batch(&b, None).unwrap();
+    assert!(report.expired && report.cleanup_error.unwrap().note.contains("busy"));
+    std::fs::remove_file(f.root().join("refuse-rm")).unwrap();
+    r.close().unwrap();
+    assert!(!f.root().join("live").exists());
+}

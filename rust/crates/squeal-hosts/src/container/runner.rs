@@ -1,8 +1,9 @@
 use super::{
-    DockerCli, Ready, RealDocker, Refusal,
+    Batch, ContainerReport, DockerCli, Ready, RealDocker, Refusal, State,
     consent::{Target, admit},
     docker::Session,
 };
+use crate::process::command::HostOutcome;
 use squeal_worktree::WorktreeEnv;
 use std::{path::PathBuf, sync::atomic::AtomicBool};
 
@@ -23,6 +24,7 @@ pub struct ContainerRunner<'a> {
     pub(super) opts: ContainerOptions,
     pub(super) cli: &'a dyn DockerCli,
     live: Option<(Target, Ready)>,
+    rekey: bool,
     pub probe_timeout_ms: u64,
     pub nice: u8,
 }
@@ -34,6 +36,7 @@ impl<'a> ContainerRunner<'a> {
             opts,
             cli: &RealDocker,
             live: None,
+            rekey: false,
             probe_timeout_ms: 15_000,
             nice: 10,
         }
@@ -44,7 +47,9 @@ impl<'a> ContainerRunner<'a> {
     }
 
     pub fn preflight(&mut self, command: &str) -> Result<Ready, Refusal> {
-        self.prepare(command, None)
+        let ready = self.prepare(command, None)?;
+        self.rekey = false;
+        Ok(ready)
     }
 
     fn prepare(&mut self, command: &str, cancel: Option<&AtomicBool>) -> Result<Ready, Refusal> {
@@ -76,6 +81,54 @@ impl<'a> ContainerRunner<'a> {
         };
         self.live = Some((target, ready.clone()));
         Ok(ready)
+    }
+
+    /// A refusal is not a failed test. On `Rekey`, preflight again and select
+    /// under the new key before resubmitting any files.
+    pub fn run_batch(
+        &mut self,
+        batch: &Batch,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<ContainerReport, Refusal> {
+        let previous = self.live.clone();
+        let ready = self.prepare(&batch.command, cancel)?;
+        let (target, _) = self.live.as_ref().unwrap();
+        if let Some((old, before)) = previous {
+            self.rekey |= old != *target
+                || before.launch_stamp != ready.launch_stamp
+                || before.image.id != ready.image.id
+                || before.key.descriptor != ready.key.descriptor
+                || before.key.core.arch != ready.key.core.arch
+                || before.key.core.platform != ready.key.core.platform;
+        }
+        if self.rekey {
+            return Err(Refusal::new(
+                State::Rekey,
+                &self.opts.target,
+                "its environment changed; the files are re-keyed before they run",
+            ));
+        }
+        let session = Session {
+            host: self,
+            target,
+            cancel,
+        };
+        let report = match session.execute(&ready.id, batch) {
+            Ok(report) => report,
+            Err(mut e) => {
+                if let Err(cleanup) = self.close() {
+                    e.append_cleanup(cleanup)
+                }
+                return Err(e);
+            }
+        };
+        let mut result = ContainerReport::from_command(&self.opts.target, ready.key, report);
+        // Killing the local docker client does not signal the daemon's exec.
+        // Tear down the labelled container separately, outside the cancelled pool.
+        if matches!(result.outcome, HostOutcome::Error(_)) {
+            result.cleanup_error = self.close().err();
+        }
+        Ok(result)
     }
 
     /// Request explicit shutdown to observe Docker errors; Drop is a bounded fallback.

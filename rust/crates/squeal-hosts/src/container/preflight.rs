@@ -116,7 +116,8 @@ impl Session<'_, '_> {
         }
         // Never interpolate a command or project path in shell source.
         let resolve = r#"p=$(command -v "$1") && [ -f "$p" ] && [ -x "$p" ] && echo "$p"; exit 0"#;
-        let resolved = self.inside(id, &["sh", "-c", resolve, "squeal", command])?;
+        let command = self.translate(command)?;
+        let resolved = self.inside(id, &["sh", "-c", resolve, "squeal", &command])?;
         if command.is_empty() || command.starts_with('-') || resolved.trim().is_empty() {
             return Err(self.refusal(
                 State::CommandMissing,
