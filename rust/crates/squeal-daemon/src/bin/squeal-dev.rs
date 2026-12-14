@@ -1,5 +1,8 @@
 //! Private Wave 6 driver. See service/NOTES.md. Never reads the ambient
 //! worktree session, never discovers a target owner for a mutation.
+#[path = "squeal_dev/hook/mod.rs"]
+mod hook;
+
 use squeal_daemon::{
     VERSION,
     launch::{self, Launch, Mode},
@@ -22,8 +25,12 @@ use std::{
 squeal_daemon::install_daemon_allocator!();
 
 fn main() -> ExitCode {
+    let origin = Instant::now();
     let mut args = env::args_os().skip(1);
     let op = args.next();
+    if op.as_deref() == Some(std::ffi::OsStr::new("hook")) {
+        return ExitCode::from(hook::run(origin, args).unwrap_or(0));
+    }
     let inherited =
         |run: fn(&[OsString]) -> io::Result<()>| match run(&args.take(5).collect::<Vec<_>>()) {
             Ok(()) => ExitCode::SUCCESS,

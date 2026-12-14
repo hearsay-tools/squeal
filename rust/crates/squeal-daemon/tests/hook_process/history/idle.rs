@@ -135,7 +135,7 @@ fn unchanged(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn peer_rejection_keeps_the_wake() {
     fixture::with_clone(|pair| {
         let (d, pin, before) = pending(pair);
@@ -172,7 +172,7 @@ fn lock(pair: &Pair<'_>, pin: &Pin) -> Lock {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_cutoff_precedes_the_touch_grace() {
     fixture::with_clone(|pair| {
         let (d, pin, before) = pending(pair);
@@ -208,13 +208,13 @@ fn private_cutoff_precedes_the_touch_grace() {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn peer_trim_then_live_timeout() {
     peer_trim(false);
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn changed_peer_policy_refuses_without_a_touch() {
     peer_trim(true);
 }
@@ -287,7 +287,7 @@ fn blocked(pair: &Pair<'_>) -> (std::process::Child, io::PipeReader, usize) {
     reader.read_exact(&mut vec![0; page]).unwrap();
     let left = padding - page;
     fcntl_setfl(&writer, OFlags::empty()).unwrap();
-    let mut cli = Command::new(command::executable("SQUEAL_BIN"))
+    let mut cli = Command::new(command::DEV)
         .current_dir(&pair.roots[0].path)
         .env_clear()
         .env("GIT_NO_REPLACE_OBJECTS", "1")
@@ -357,7 +357,7 @@ fn held_vote(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
 }
 
 #[test]
-#[ignore = "needs matching SQUEAL_BIN, both explicit Node pins and Linux subreaper"]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn private_lock_extends_through_the_vote() {
     fixture::with_clone(|pair| {
         let (d, pin, before) = pending(pair);

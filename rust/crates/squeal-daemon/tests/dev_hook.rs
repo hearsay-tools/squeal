@@ -1,4 +1,6 @@
 //! The private hook is a silent no-op unless explicitly bound to a fixture.
+#![cfg(feature = "daemon-allocator")]
+
 use squeal_daemon::{
     consumers::{Key, Slot},
     launch::ServerGuard,
@@ -28,7 +30,7 @@ fn invalid_entry_is_inert() {
         &["--scratch", "/missing", "claude", "session-start"],
         &["codex", "pre-tool-use"],
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_squeal"))
+        let output = Command::new(env!("CARGO_BIN_EXE_squeal-dev"))
             .arg("hook")
             .args(args)
             .output()
@@ -118,7 +120,7 @@ impl Fixture {
         Writers::open(&self.scratch).unwrap().close().unwrap();
     }
     fn spawn(&self, h: &str, name: &str, payload: Value) -> Child {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_squeal"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_squeal-dev"))
             .env_clear()
             .current_dir("/")
             .args(["hook", "--scratch"])
@@ -189,13 +191,13 @@ fn with(mut value: Value, name: &str, v: impl Into<Value>) -> Value {
     value
 }
 
-#[path = "hook/desk.rs"]
+#[path = "dev_hook/desk.rs"]
 mod desk;
-#[path = "hook/gates.rs"]
+#[path = "dev_hook/gates.rs"]
 mod gates;
-#[path = "hook/lifecycle.rs"]
+#[path = "dev_hook/lifecycle.rs"]
 mod lifecycle;
-#[path = "hook/pair.rs"]
+#[path = "dev_hook/pair.rs"]
 mod pair;
-#[path = "hook/pins.rs"]
+#[path = "dev_hook/pins.rs"]
 mod pins;

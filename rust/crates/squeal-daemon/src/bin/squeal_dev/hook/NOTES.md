@@ -9,10 +9,10 @@ stable private ancestors, local flock, no concurrent layout changes, and
 
 ## Fixture and smoke calls
 
-From `rust/`, build `~/.cargo/bin/cargo build --locked -j 2 -p squeal-cli
---bin squeal` and the matching `squeal-dev` with `daemon-allocator` as in
-service/NOTES. Initialize once per clone (`"$D" init "$C"`). Create a
-separate canonical 0700 sessions directory outside the clone and stores.
+From `rust/`, build `~/.cargo/bin/cargo build --locked -j 2 -p squeal-daemon
+--features daemon-allocator --bin squeal-dev` as in service/NOTES. Set
+`D="$PWD/target/debug/squeal-dev"`. Initialize once per clone (`"$D" init "$C"`).
+Create a separate canonical 0700 sessions directory outside the clone and stores.
 `F` is the canonical absolute path of a regular single-link 0600 file owned
 by the caller. No symlinks. UTF-8 JSON, 128 KiB maximum. Replace **all**
 example values, including the package version, with your fixture's values:
@@ -57,23 +57,22 @@ arguments form a single JSON object with no trailing newline.
 
 ```sh
 export GIT_NO_REPLACE_OBJECTS=1
-S="$PWD/target/debug/squeal"
 printf '%s' \
   '{"session_id":"demo",' \
   '"cwd":"/fixture/main",' \
   '"hook_event_name":"SessionStart",' \
   '"source":"startup"}' |
-  "$S" hook --scratch "$F" codex session-start
+  "$D" hook --scratch "$F" codex session-start
 printf '%s' \
   '{"session_id":"demo",' \
   '"cwd":"/fixture/main",' \
   '"hook_event_name":"UserPromptSubmit"}' |
-  "$S" hook --scratch "$F" codex user-prompt-submit
+  "$D" hook --scratch "$F" codex user-prompt-submit
 printf '%s' \
   '{"session_id":"demo",' \
   '"cwd":"/fixture/main",' \
   '"hook_event_name":"SessionEnd"}' |
-  "$S" hook --scratch "$F" codex session-end
+  "$D" hook --scratch "$F" codex session-end
 ```
 
 Other harnesses: `claude-code` and `antigravity`. Use the corresponding
@@ -85,7 +84,7 @@ service/NOTES for pinned shutdown and proof of exit before discarding data.
 
 ## Binding and remaining proof
 
-- `main` enters `hook::run` before normal CLI locks. The deadline includes
+- `main` enters `hook::run` before JSON command handling. The deadline includes
   setup. `invocation::stdio` arms its watchdog after local fixture and route
   setup. No bound against a stuck filesystem. Host budgets are 2 s, Codex
   end/interrupt 3 s, Antigravity pre-tool 5 s (1,500 ms decision after
@@ -104,16 +103,14 @@ service/NOTES for pinned shutdown and proof of exit before discarding data.
   can read history and perform guarded writes without creating a service.
   Recorded matches are not proof of the current workspace.
 - `provider/slow.rs` captures the main turn before selection. The owner
-  records the wait. The inherited observer can transfer unfinished progress
-  to the first Ready server, never restart the observation. See the daemon's
-  `socket/message/transfer/NOTES.md` for its two-leg window.
+  records the wait. Keep the original deadline across a change of owner.
 - `provider/wait.rs` holds the Claude waiter lock through registration grace,
   output and vote. Grace is at most 10 s from entry, not 10 s of waiting for
   an engine. Keep the original news cutoff, turn and policy across private
   steps. A read-only hint cannot authorize a wake or timeout touch.
-- `--test hook` exercises CLI pipes and scripted peers. The daemon's
-  `--test hook_process` uses matching binaries and disposable stores. These
-  checks do not exercise an installed launcher.
+- `--test dev_hook` exercises pipes and scripted peers. `--test hook_process`
+  uses the same Cargo-built `squeal-dev` and disposable stores. Both require
+  `--features daemon-allocator`. Neither exercises an installed launcher.
 
 ## Ordering a missing socket (032-246)
 

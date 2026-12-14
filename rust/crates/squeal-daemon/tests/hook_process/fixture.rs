@@ -4,7 +4,6 @@ use super::{
     git,
     layout::{home, sentinels, settings},
     producer::{self, Root, Server},
-    run,
 };
 use squeal_daemon::{
     VERSION,
@@ -33,7 +32,6 @@ pub struct Pair<'a> {
     pub roots: [Root; 2],
     pub launcher: Launcher,
     family: Family<'a>,
-    cli: PathBuf,
     settings: [PathBuf; 2],
 }
 
@@ -44,11 +42,6 @@ pub fn with_clone(test: impl FnOnce(&mut Pair<'_>)) {
         .tempdir_in("/tmp")
         .unwrap();
     let base = tmp.path().canonicalize().unwrap();
-    let cli = command::executable("SQUEAL_BIN");
-    assert_eq!(
-        run(Command::new(&cli).current_dir(&base).arg("--version"), ""),
-        (0, format!("{VERSION}\n"))
-    );
     for key in ["SQUEAL_NODE", "SQUEAL_PEER_NODE"] {
         command::executable(key);
     }
@@ -68,7 +61,6 @@ pub fn with_clone(test: impl FnOnce(&mut Pair<'_>)) {
         roots,
         launcher,
         family,
-        cli,
         settings,
     };
     test(&mut pair);
@@ -104,7 +96,7 @@ impl Pair<'_> {
         sink: command::Sink,
     ) -> Call {
         Call::spawn(
-            Command::new(&self.cli)
+            Command::new(DEV)
                 .current_dir(&self.roots[i].path)
                 .args(["hook", "--scratch"])
                 .arg(&self.settings[i])

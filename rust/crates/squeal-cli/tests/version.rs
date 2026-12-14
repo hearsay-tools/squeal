@@ -26,3 +26,19 @@ fn the_binary_prints_the_package_version() {
     );
     assert!(output.stderr.is_empty());
 }
+
+// Exercise main, not just its argument parser: the scratch hook used to bypass it.
+#[test]
+fn the_binary_rejects_the_development_hook() {
+    let output = Command::new(env!("CARGO_BIN_EXE_squeal"))
+        .args(["hook", "--scratch", "/missing", "codex", "session-start"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("this build answers only")
+    );
+}
