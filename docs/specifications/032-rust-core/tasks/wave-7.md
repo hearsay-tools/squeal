@@ -3488,3 +3488,17 @@ and in parallel, both Node orders, fmt and Clippy. No benchmark.
 265 scope clarification after 264's positive inheritance control: also
 use the shared test-only helper at the two immediate Fast Git handoffs
 in `first_recorded.rs` and `first_dispatch.rs` (entry calls only).
+
+## Independent Wave 7 third review
+
+Use /reviewer. Own only `reviews/wave-7-r3.md`. Read the original review
+brief, both prior reports and the re-review inputs above. Compare this
+candidate to `e917a0348c` and its main base. Recheck all blockers, including
+264's real lock handoff assertions and positive nonempty child selection,
+265's Fast clock and expiry control. Check that the isolated test child
+cannot mask failures. Distinguish the eight-thread local `dispatch.rs`
+failures (marked child wait, registered Fast verdict) from hosted failures;
+check the actual runner results. Verify all four exact-head workflows,
+no reduced coverage, public changes or new parity waivers. Report verdict,
+checks, remaining gaps and smallest reproducer for any blocker. No retries,
+pushes or product edits.

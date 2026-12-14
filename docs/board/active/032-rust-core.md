@@ -200,8 +200,8 @@ Waves 0 through 6 are on main. The human commissioned Waves 7 to 9 after the dev
 | 032-261 Isolate post-settlement Slow loss | review | Research, Rust parity 49174388493 | Trace silent required group Stop after Fast handoff, separate the mechanism and demonstrate a focused regression |
 | 032-262 Settle before one group dispatch | review | D registration owner and Slow proof, 49174388493 | Preserve one live request across pending terminal publication with original authority and clock, no lost hold or replay |
 | 032-263 Live hook pin admission | review | D event entry and lifecycle exclusion, 49174388493 | Competing preflight and Slow Poll acquire requester once without losing the handoff or retrying real Busy |
-| 032-264 Isolate immediate private handoffs | running (`019ada27`) | D lib transfer and private pair fixtures, Rust 49180752114 | Prove cause of WouldBlock, preserve all immediate transitions and assertions in parallel Cargo tests |
-| 032-265 Separate fixture preparation from Fast time | running (`5e126dc4`) | D private clean history fixture, Rust 49180752114 ARM | Prove ReadTree, original budget after reacquisition and expiry without charging unrelated setup |
+| 032-264 Isolate immediate private handoffs | review | D lib transfer and private pair fixtures, Rust 49180752114 | Prove cause of WouldBlock, preserve all immediate transitions and assertions in parallel Cargo tests |
+| 032-265 Separate fixture preparation from Fast time | review | D private clean history fixture, Rust 49180752114 ARM | Prove ReadTree, original budget after reacquisition and expiry without charging unrelated setup |
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
