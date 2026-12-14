@@ -10,7 +10,7 @@ if command -v node; then exit 90; fi
 cd "$HOME/repo"
 echo "$1" >> "$HOME/calls"
 case $1 in
-version) echo 26;;
+version) if [ -f "$HOME/delay-version" ];then echo $$ > "$HOME/entered";exec /bin/sleep 1;fi;echo 26;;
 image)
   image=abc; [ ! -f "$HOME/rebuilt" ] || image=def
   echo '{"Id":"sha256:'"$image"'","Architecture":"arm64","Os":"linux","Config":{"Env":["PATH=/image/bin"]}}';;
@@ -25,7 +25,7 @@ run)
   esac; done
   printf 'abcd\ttest\trunning\t%s\t%s\t%s\t%s\t%s\n' "$wt" "$target" "$image" "$pid" "$stamp" > "$HOME/live"
   echo abcd;;
-rm) [ "$4" = abcd ]; /bin/rm -f "$HOME/live";;
+rm) if [ -f "$HOME/delay-rm" ];then /bin/sleep 1;fi; [ "$4" = abcd ]; /bin/rm -f "$HOME/live";;
 exec)
   while [ "$1" != abcd ];do shift;done;shift
   case $1 in
@@ -248,3 +248,6 @@ fn rebuild_during_completion_inventory_write_bars_old_pass() {
     e.shutdown().unwrap();
     assert!(!t.0.join("live").exists());
 }
+
+#[path = "container/lifetime.rs"]
+mod lifetime;

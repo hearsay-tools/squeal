@@ -27,7 +27,9 @@ impl WorktreeEngine {
                 self.loss(message.clone());
                 self.problem = Some(message);
                 self.keying.invalidate();
-                self.retire_hosts();
+                if let Err(e) = self.retire_hosts() {
+                    self.loss(format!("retirement: {e}"));
+                }
                 self.scan = Scan::default();
                 if let Some(f) = &mut self.flight {
                     f.lost();
@@ -205,7 +207,7 @@ impl WorktreeEngine {
             self.invalidate_hosts();
         }
         if self.restart {
-            self.retire_hosts();
+            self.retire_hosts()?;
             self.invalidations.clear();
             self.restart = false;
         }

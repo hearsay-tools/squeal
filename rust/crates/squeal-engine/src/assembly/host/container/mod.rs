@@ -18,6 +18,7 @@ struct Target {
     cli: PathBuf,
     budget: u64,
     nice: u8,
+    stop: Arc<AtomicBool>,
 }
 
 pub(super) fn start(
@@ -28,15 +29,19 @@ pub(super) fn start(
     policy: Value,
     nice: u8,
 ) -> io::Result<Host> {
-    let target = Target {
-        project,
-        kind,
-        policy,
-        cli: reg.cli.clone(),
-        budget: reg.call_timeout.as_millis() as u64,
-        nice,
-    };
-    Ok(Host::Container(Worker::start(move |rx| {
+    let cli = reg.cli.clone();
+    let budget = reg.call_timeout.as_millis() as u64;
+    Ok(Host::Container(Worker::start(move |rx, stop| {
+        let target = Target {
+            project,
+            kind,
+            policy,
+            cli,
+            budget,
+            stop,
+            nice,
+        };
+
         let scratch = RunLogs::create(tree.temp())?;
         let result = target.serve(&tree, &scratch.path, rx);
         result.and(scratch.cleanup())
@@ -48,7 +53,7 @@ fn refused(e: Refusal) -> io::Error {
 
 // A linked worktree's .git file is not the common directory. Ask its git
 // with the registration environment; never search the daemon's cwd or PATH.
-fn common_dir(tree: &WorktreeEnv, dir: &Path) -> io::Result<PathBuf> {
+fn common_dir(tree: &WorktreeEnv, dir: &Path, stop: &AtomicBool) -> io::Result<PathBuf> {
     let cmd = ProcessCommand::new(
         tree.git(),
         ["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -59,6 +64,8 @@ fn common_dir(tree: &WorktreeEnv, dir: &Path) -> io::Result<PathBuf> {
         &cmd,
         &ProcessPoolOptions {
             timeout_ms: Some(5000),
+            cancel: Some(stop),
+            kill_grace_ms: 50,
             ..Default::default()
         },
     );
@@ -97,7 +104,7 @@ impl Target {
             target: target.clone(),
             runner: self.kind.as_str().into(),
             project: python::string(&self.project["name"])?,
-            common_dir: common_dir(tree, dir)?,
+            common_dir: common_dir(tree, dir, &self.stop)?,
             bundle,
             cache,
             log_root,
@@ -148,7 +155,9 @@ impl Target {
         }
         let p = python::project(&self.project)?;
         let command = pytest::command(tree, &p)?;
-        let ready = runner.preflight(&command).map_err(refused)?;
+        let ready = runner
+            .preflight_cancellable(&command, Some(&self.stop))
+            .map_err(refused)?;
         let files = squeal_hosts::pytest::enumerate::list_test_files(tree, &p)?.files;
         let mut env = RunnerEnvironment {
             project: p.name.clone(),

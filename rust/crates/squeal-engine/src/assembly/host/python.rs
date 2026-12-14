@@ -2,7 +2,7 @@ use super::*;
 use squeal_hosts::pytest::{
     Project,
     enumerate::list_test_files,
-    environment::{self, read_environment},
+    environment::{self, read_environment_cancellable},
     run::{RunOptions, run_pytest},
 };
 use std::{ffi::OsStr, sync::mpsc::Receiver};
@@ -86,10 +86,11 @@ fn activated(tree: &WorktreeEnv, p: &Project, venv: &Path) -> io::Result<Arc<Wor
 fn discover<'a>(
     tree: &'a WorktreeEnv,
     p: &'a Project,
+    stop: &AtomicBool,
     selected: &mut Option<environment::Environment<'a>>,
 ) -> io::Result<Discovery> {
     let files = list_test_files(tree, p)?.files;
-    let env = read_environment(tree, p)?;
+    let env = read_environment_cancellable(tree, p, Some(stop))?;
     let producer = Producer {
         identity: Identity::pytest(&env.hash),
         env: activated(tree, p, &env.discovery.env)?,
@@ -104,13 +105,14 @@ pub(super) fn serve(
     v: &Value,
     nice: u8,
     rx: Receiver<Request>,
+    stop: &AtomicBool,
 ) -> io::Result<()> {
     let p = project(v)?;
     let mut selected = None;
     for request in rx {
         match request {
             Request::Discover(tx) => {
-                let _ = tx.send(discover(tree, &p, &mut selected));
+                let _ = tx.send(discover(tree, &p, stop, &mut selected));
             }
             Request::Run(job, tx) => {
                 let env = selected.as_ref().unwrap();

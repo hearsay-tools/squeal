@@ -54,19 +54,23 @@ pub(in crate::assembly) struct Worker {
     tx: Option<Sender<Request>>,
     thread: Option<JoinHandle<io::Result<()>>>,
     cancel: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
 }
 impl Worker {
     pub(super) fn start(
-        serve: impl FnOnce(Receiver<Request>) -> io::Result<()> + Send + 'static,
+        serve: impl FnOnce(Receiver<Request>, Arc<AtomicBool>) -> io::Result<()> + Send + 'static,
     ) -> io::Result<Self> {
         let (tx, rx) = mpsc::channel();
+        let stop = Arc::<AtomicBool>::default();
+        let token = stop.clone();
         let thread = thread::Builder::new()
             .name("native runner".into())
-            .spawn(move || serve(rx))?;
+            .spawn(move || serve(rx, token))?;
         Ok(Self {
             tx: Some(tx),
             thread: Some(thread),
             cancel: Arc::default(),
+            stop,
         })
     }
     fn send<T>(
@@ -110,6 +114,7 @@ impl Worker {
         ))
     }
     fn stop(&mut self) {
+        self.stop.store(true, Ordering::Release);
         self.cancel.store(true, Ordering::Release);
         self.tx.take();
     }
@@ -137,13 +142,26 @@ impl Drop for Worker {
 }
 
 impl WorktreeEngine {
-    pub(in crate::assembly) fn retire_hosts(&mut self) {
+    pub(in crate::assembly) fn retire_hosts(&mut self) -> io::Result<()> {
+        let mut result = Ok(());
         for host in self.hosts.drain(..) {
-            if let Host::Pytest(mut w) | Host::Process(mut w) | Host::Container(mut w) = host {
-                w.stop();
-                self.retiring.push(w);
-            }
+            let mut worker = match host {
+                Host::Pytest(w) | Host::Process(w) | Host::Container(w) => w,
+                Host::Js(h) => {
+                    let budget = self.reg.close_timeout;
+                    match Worker::start(move |_, _| h.close(budget).map_err(io::Error::other)) {
+                        Ok(w) => w,
+                        Err(e) => {
+                            result = Err(e);
+                            continue;
+                        }
+                    }
+                }
+            };
+            worker.stop();
+            self.retiring.push(worker);
         }
+        result
     }
     pub(in crate::assembly) fn reaped(&mut self) -> io::Result<bool> {
         while self.retiring.last().is_some_and(Worker::finished) {
@@ -204,4 +222,31 @@ pub(super) fn process(
         }
     }
     Ok(())
+}
+
+/// The reaper owns all handles and run logs even after the caller's single
+/// close deadline. Container removal deliberately survives cancellation.
+pub(in crate::assembly) fn shutdown(
+    workers: Vec<Worker>,
+    logs: Option<logs::RunLogs>,
+    budget: Duration,
+) -> io::Result<()> {
+    if workers.is_empty() && logs.is_none() {
+        return Ok(());
+    }
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut result = Ok(());
+        for worker in workers {
+            result = result.and(worker.join());
+        }
+        if let Some(logs) = logs {
+            result = result.and(logs.cleanup());
+        }
+        if let Err(mpsc::SendError(Err(error))) = tx.send(result) {
+            eprintln!("late host cleanup failed: {error}");
+        }
+    });
+    rx.recv_timeout(budget)
+        .map_err(|e| io::Error::new(io::ErrorKind::TimedOut, format!("host shutdown: {e}")))?
 }

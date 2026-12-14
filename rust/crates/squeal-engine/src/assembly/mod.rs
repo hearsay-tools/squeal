@@ -273,23 +273,14 @@ impl WorktreeEngine {
     }
     /// Stop with bounded cancel/close. An outstanding writer must be resolved separately.
     pub fn shutdown(mut self) -> io::Result<()> {
-        if let Some(f) = &mut self.flight
-            && f.active()
-        {
-            f.stop(&mut self.hosts, false, self.reg.close_timeout)?;
-        }
-        for worker in self.retiring {
-            worker.join()?;
-        }
-        for host in self.hosts {
-            host.close(self.reg.close_timeout)
-                .map_err(io::Error::other)?;
-        }
-        if self.outcomes.pending().is_none()
-            && let Some(f) = self.flight
-        {
-            f.logs.cleanup()?;
-        }
-        Ok(())
+        let budget = self.reg.close_timeout;
+        let start = std::time::Instant::now();
+        let cancel = self.cancel().and(self.retire_hosts());
+        let logs = self
+            .flight
+            .filter(|_| self.outcomes.pending().is_none())
+            .map(|f| f.logs);
+        host::worker::shutdown(self.retiring, logs, budget.saturating_sub(start.elapsed()))?;
+        cancel
     }
 }

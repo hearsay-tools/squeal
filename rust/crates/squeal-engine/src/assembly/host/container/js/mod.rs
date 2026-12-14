@@ -129,11 +129,15 @@ impl Target {
         runner: &mut ContainerRunner<'_>,
         logs: &Path,
     ) -> io::Result<(Discovery, Ready)> {
-        let mut ready = runner.preflight("node").map_err(refused)?;
+        let mut ready = runner
+            .preflight_cancellable("node", Some(&self.stop))
+            .map_err(refused)?;
         let out = RunLogs::create(tree.temp())?;
         let result = (|| {
             let batch = self.batch(logs, None, &out.path)?;
-            let report = runner.run_batch(&batch, None).map_err(refused)?;
+            let report = runner
+                .run_batch(&batch, Some(&self.stop))
+                .map_err(refused)?;
             if report.outcome != HostOutcome::Pass {
                 return Err(io::Error::other(format!(
                     "container discovery: {:?}",

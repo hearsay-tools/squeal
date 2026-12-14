@@ -4,7 +4,7 @@ mod container;
 mod events;
 mod python;
 mod report;
-mod worker;
+pub(super) mod worker;
 use super::*;
 use crate::keying::{Identity, Producer};
 use squeal_hosts::process::command::{GenericProcessHost, ProcessCommand};
@@ -114,10 +114,10 @@ impl Host {
         )?);
         match spec {
             Spec::Container(kind, v) => container::start(reg, tree, kind, v, policy.clone(), nice),
-            Spec::Pytest(v) => Ok(Self::Pytest(Worker::start(move |rx| {
-                python::serve(&tree, &v, nice, rx)
+            Spec::Pytest(v) => Ok(Self::Pytest(Worker::start(move |rx, stop| {
+                python::serve(&tree, &v, nice, rx, &stop)
             })?)),
-            Spec::Process(p) => Ok(Self::Process(Worker::start(move |rx| {
+            Spec::Process(p) => Ok(Self::Process(Worker::start(move |rx, _| {
                 worker::process(tree, p, nice, rx)
             })?)),
             Spec::Js(..) => unreachable!(),
@@ -139,12 +139,6 @@ impl Host {
         match self {
             Self::Js(h) => h.started().host.pid,
             _ => std::process::id().into(),
-        }
-    }
-    pub fn close(self, budget: Duration) -> io::Result<()> {
-        match self {
-            Self::Js(h) => h.close(budget).map_err(io::Error::other),
-            Self::Pytest(w) | Self::Process(w) | Self::Container(w) => w.join(),
         }
     }
     pub fn run(

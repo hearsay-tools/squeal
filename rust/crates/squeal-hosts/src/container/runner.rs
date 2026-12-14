@@ -54,7 +54,14 @@ impl<'a> ContainerRunner<'a> {
     }
 
     pub fn preflight(&mut self, command: &str) -> Result<Ready, Refusal> {
-        let (target, ready) = self.prepare(command, None)?;
+        self.preflight_cancellable(command, None)
+    }
+    pub fn preflight_cancellable(
+        &mut self,
+        command: &str,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Ready, Refusal> {
+        let (target, ready) = self.prepare(command, cancel)?;
         self.selected = Some((target, ready.clone()));
         Ok(ready)
     }

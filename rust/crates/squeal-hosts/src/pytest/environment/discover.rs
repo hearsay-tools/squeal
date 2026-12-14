@@ -161,7 +161,11 @@ pub struct Interpreter {
     pub cache_tag: String,
 }
 
-pub(super) fn query(tree: &WorktreeEnv, python: &Path) -> io::Result<Interpreter> {
+pub(super) fn query(
+    tree: &WorktreeEnv,
+    python: &Path,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> io::Result<Interpreter> {
     let scratch = Scratch::new(tree)?;
     let mut opts =
         GroupProcessOptions::new(tree, python, scratch.0.join("out"), scratch.0.join("err"));
@@ -175,6 +179,8 @@ pub(super) fn query(tree: &WorktreeEnv, python: &Path) -> io::Result<Interpreter
         &[()],
         &ProcessPoolOptions {
             timeout_ms: Some(30_000),
+            cancel,
+            kill_grace_ms: 50,
             ..Default::default()
         },
         |_, _| start_group(&opts),

@@ -53,13 +53,7 @@ impl WorktreeEngine {
         }
         self.keying.invalidate();
         self.state = State::Quiet;
-        for host in std::mem::take(&mut self.hosts) {
-            if let Err(e) = host.close(self.reg.close_timeout) {
-                self.loss(format!("quiet close: {e}"));
-                self.reconcile();
-                return Err(io::Error::other(e));
-            }
-        }
+        self.retire_hosts()?;
         Ok(true)
     }
 

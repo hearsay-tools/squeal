@@ -124,6 +124,7 @@ impl Session<'_, '_> {
         let args =
             guarded("exec", options, &operands).map_err(|e| self.refusal(State::StartFailed, e))?;
         self.authorize()?;
+        self.check_cancel(self.cancel)?;
         let report = self.host.cli.invoke(DockerCall {
             worktree: self.host.env,
             command: ProcessCommand::new("docker", args, &batch.stdout, &batch.stderr),
@@ -214,6 +215,12 @@ impl Session<'_, '_> {
         Ok(())
     }
 
+    fn check_cancel(&self, cancel: Option<&AtomicBool>) -> Result<(), Refusal> {
+        if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire)) {
+            return Err(self.refusal(State::Cancelled, "command cancelled"));
+        }
+        Ok(())
+    }
     fn control(
         &self,
         command: &str,
@@ -231,6 +238,7 @@ impl Session<'_, '_> {
         let args = guarded(command, options, operands).map_err(|e| failure(&e))?;
         let dir = Scratch::new(self.host.env.temp()).map_err(io_error)?;
         let cmd = ProcessCommand::new("docker", args, dir.0.join("out"), dir.0.join("err"));
+        self.check_cancel(cancel)?;
         let report = self.host.cli.invoke(DockerCall {
             worktree: self.host.env,
             command: cmd,

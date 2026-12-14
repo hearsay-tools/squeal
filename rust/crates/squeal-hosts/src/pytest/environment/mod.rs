@@ -110,6 +110,13 @@ pub fn read_environment<'a>(
     tree: &'a WorktreeEnv,
     project: &'a Project,
 ) -> io::Result<Environment<'a>> {
+    read_environment_cancellable(tree, project, None)
+}
+pub fn read_environment_cancellable<'a>(
+    tree: &'a WorktreeEnv,
+    project: &'a Project,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> io::Result<Environment<'a>> {
     let cwd = project.directory(tree)?;
     let discovery = discover(tree, project)?;
     let files = site::Files::read(&discovery)?;
@@ -120,7 +127,7 @@ pub fn read_environment<'a>(
         )));
     }
     let stems = hash::editables(tree.root(), &files)?;
-    let interpreter = discover::query(tree, &discovery.python)?;
+    let interpreter = discover::query(tree, &discovery.python, cancel)?;
     let vars = hash::activate(tree.vars().clone(), project, &discovery.env)?;
     let config = find_config(tree.root(), &cwd)?;
     let version = files
