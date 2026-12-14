@@ -18,6 +18,10 @@ import os, sys, shutil, subprocess, time, runpy
 from types import SimpleNamespace as Record
 assert shutil.which('node') is None
 assert not os.environ.get('PYTHONHOME')
+from pathlib import Path
+prefix=Path(os.environ['PYTHONPYCACHEPREFIX'])
+assert (prefix/os.environ['VIRTUAL_ENV'].lstrip('/')).is_symlink()
+assert not (prefix/os.environ['SQUEAL_PYTEST_ROOT'].lstrip('/')).is_symlink()
 assert sys.argv[sys.argv.index('-p')+1]=='squeal_pytest'
 import squeal_pytest as plugin
 base = next(s.split('=',1)[1] for s in sys.argv if s.startswith('--basetemp='))
@@ -104,6 +108,9 @@ fn no_node_live_hooks_observation_fail_recovery_and_bounded_argv() {
             assert_eq!(result.failure.as_ref().unwrap().summary, "wrong");
         }
     }
+    // Only the admitted environment's shared bytecode survives a run.
+    assert_eq!(fs::read_dir(w.temp()).unwrap().count(), 1);
+    drop(env);
     assert_eq!(fs::read_dir(w.temp()).unwrap().count(), 0);
 }
 

@@ -2,6 +2,7 @@
 pub mod batches;
 pub mod enumerate;
 pub mod environment;
+pub mod run;
 mod runtime;
 
 use squeal_worktree::WorktreeEnv;
@@ -59,4 +60,3 @@ fn text(path: &Path) -> String {
 fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_owned())
 }
-pub mod run;

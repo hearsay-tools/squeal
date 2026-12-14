@@ -1,6 +1,9 @@
 // Integration tests for `squeal_hosts::pytest` (032-276, 032-28).
 mod discovery;
+mod events;
+mod live;
 mod path_bounds;
+mod real;
 
 use squeal_worktree::WorktreeEnv;
 use std::{fs, path::Path};
@@ -61,6 +64,3 @@ fn venv(root: &Path) {
     fs::create_dir_all(root.join(".venv/bin")).unwrap();
     std::os::unix::fs::symlink(python(), root.join(".venv/bin/python")).unwrap();
 }
-mod events;
-mod live;
-mod real;

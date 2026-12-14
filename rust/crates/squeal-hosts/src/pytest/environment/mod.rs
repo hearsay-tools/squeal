@@ -39,6 +39,7 @@ pub struct Environment<'a> {
     pub(crate) tree: &'a WorktreeEnv,
     pub(crate) project: &'a Project,
     pub(crate) vars: hash::Vars,
+    pub(super) bytecode: std::sync::OnceLock<super::runtime::Scratch>,
     pub cwd: PathBuf,
     pub discovery: Discovery,
     pub interpreter: Interpreter,
@@ -140,6 +141,7 @@ pub fn read_environment<'a>(
         &vars,
     )?;
     Ok(Environment {
+        bytecode: Default::default(),
         tree,
         project,
         vars,

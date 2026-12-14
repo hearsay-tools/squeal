@@ -6,6 +6,7 @@ mod report;
 pub use events::parse_events;
 pub use observed::Observed;
 pub use report::{BatchReport, CheckResult, FileReport, Focused, Outcome, read_batch};
+mod bytecode;
 mod command;
 mod finish;
 use super::{
@@ -117,6 +118,7 @@ pub fn run_pytest(
     let scratch = Scratch::new(tree)?;
     let dir = &scratch.0;
     let runtime = scratch.materialize()?;
+    bytecode::prepare(env, dir)?;
     let command = command::Command {
         env,
         opts,
