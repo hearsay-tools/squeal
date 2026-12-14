@@ -22,6 +22,17 @@ impl NativeIdentity {
         }
     }
 
+    /// For reports that use the wire host shape. The native host is this
+    /// process, not a spawned test command or a verified JS handshake.
+    pub fn in_process_host(self) -> squeal_wire::Host {
+        squeal_wire::Host {
+            pid: i64::from(std::process::id()),
+            node_version: self.node_version.into(),
+            platform: self.platform.into(),
+            arch: self.arch.into(),
+        }
+    }
+
     /// Supply the project's dependency fingerprint and just its allow-listed variables.
     pub fn core_environment(
         self,

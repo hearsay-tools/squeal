@@ -44,7 +44,7 @@ impl GroupProcessOptions {
             env: worktree.vars().clone(),
             stdout: stdout.into(),
             stderr: stderr.into(),
-            nice: 10,
+            nice: super::DEFAULT_NICE,
             idle_io: false,
         }
     }

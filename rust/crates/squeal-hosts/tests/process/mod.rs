@@ -1,3 +1,7 @@
+mod command;
+mod group;
+mod pool;
+
 use squeal_hosts::identity::NativeIdentity;
 use squeal_hosts::process::split::{COMMAND_LINE_PATH_BYTES, command_line_bytes, split_batches};
 use squeal_keys::environment::{KEY_FORMAT_VERSION, RunnerEnvironment, environment_record};
@@ -15,6 +19,11 @@ fn native_identity_enters_the_existing_key_format() {
     )
     .unwrap();
     let d = record.descriptor;
+    let host = id.in_process_host();
+    assert_eq!(host.pid, i64::from(std::process::id()));
+    assert_eq!(host.node_version, "native");
+    assert_eq!(host.platform, d.platform.as_str());
+    assert_eq!(host.arch, d.arch.as_str());
     assert_eq!(d.node_version, "native");
     assert_eq!(
         d.platform,
@@ -53,8 +62,6 @@ fn alone_emits_immediately_without_flushing_the_open_batch_like_split_tier() {
     assert_eq!(split(0), [vec![0], vec![1], vec![2], vec![3], vec![4]]);
 }
 
-mod group;
-
 use squeal_hosts::process::group::GroupProcessOptions;
 use squeal_worktree::WorktreeEnv;
 use std::path::Path;
@@ -81,4 +88,13 @@ fn shell(root: &Path, script: &str) -> GroupProcessOptions {
     options.args = vec!["-c".into(), script.into()];
     options
 }
-mod pool;
+
+#[test]
+fn nice_is_set_per_worktree_from_settled_policy() {
+    use squeal_hosts::process::runner_nice;
+    use squeal_policy::{ConfigFile, LoadedPolicy};
+    let config = squeal_json::parse(r#"{"runner":{"nice":0.0}}"#).unwrap();
+    let explicit = LoadedPolicy::of(&ConfigFile::Object(config.as_object().unwrap().clone()));
+    assert_eq!(runner_nice(&explicit), 0);
+    assert_eq!(runner_nice(&LoadedPolicy::defaults()), 10);
+}
