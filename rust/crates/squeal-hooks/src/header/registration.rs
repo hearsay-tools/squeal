@@ -1,13 +1,14 @@
+mod reasons;
+pub use reasons::{StopNames, full_suite_reason, known_failures_reason};
 mod overflow;
 
 use super::{Display, Failure, Header, J, RenderError, failures};
 use crate::news::{Rendered, assemble};
 use squeal_text::{
-    check::format_check,
     detail::checks::*,
     js,
     js::num,
-    words::{list_paths, plural, shell_word},
+    words::{plural, shell_word},
 };
 
 pub struct Registration<'a> {
@@ -235,81 +236,4 @@ fn prove(h: &Header, fs: &[Failure]) -> Result<(), RenderError> {
         return Err(RenderError::NeedsFreshProof);
     }
     Ok(())
-}
-
-pub fn known_failures_reason(h: &Header, fs: &[Failure]) -> Result<J, RenderError> {
-    prove(h, fs)?;
-    let mut current = vec![];
-    let mut pending = vec![];
-    let mut stale = vec![];
-    for f in fs {
-        let name = format_check(&f.check);
-        if f.validity == Validity::Current {
-            current.push(name);
-            continue;
-        }
-        let earlier = if f.validity == Validity::Pending {
-            &mut pending
-        } else {
-            &mut stale
-        };
-        earlier.push(js![name, " (failed at revision ", num(f.observed_at), ")"]);
-    }
-    let mut text = js![
-        "Squeal policy stop.blockOnKnownFailures is on and ",
-        plural(current.len() as f64, "known failure"),
-        if current.len() == 1 {
-            " exists"
-        } else {
-            " exist"
-        },
-        " at revision ",
-        h.revision(),
-        ": ",
-        list_paths(&current, 10.),
-        "."
-    ];
-    if !pending.is_empty() {
-        let one = pending.len() == 1;
-        text.push_js(&js![
-            " ",
-            plural(pending.len() as f64, "check"),
-            " last failed at an earlier revision and ",
-            if one { "its re-run" } else { "their re-runs" },
-            " at revision ",
-            h.revision(),
-            if one { " is" } else { " are" },
-            " pending: ",
-            list_paths(&pending, 10.),
-            "."
-        ]);
-    }
-    if !stale.is_empty() {
-        text.push_js(&js![
-            " ",
-            plural(stale.len() as f64, "check"),
-            " last failed at an earlier revision and ",
-            if stale.len() == 1 { "has" } else { "have" },
-            " no result for the current files: ",
-            list_paths(&stale, 10.),
-            "."
-        ])
-    }
-    Ok(text)
-}
-
-pub fn full_suite_reason(h: &Header, c: &J) -> J {
-    let before = h.last_suite.map_or_else(
-        || "none completed at any revision".to_owned(),
-        |n| format!("the last one completed at revision {}", num(n)),
-    );
-    js![
-        "Squeal policy stop.requireFullSuite is on and no full-suite checkpoint completed at revision ",
-        h.revision(),
-        "; ",
-        before,
-        ". `",
-        c,
-        " run --all` starts one."
-    ]
 }

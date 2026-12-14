@@ -9,11 +9,11 @@ mod words;
 use crate::{context::Status, delivery, stop_facts::Facts};
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use envelope::host_answer;
-pub use envelope::{admit_fast, admit_first, fast};
+pub use envelope::{admit_first, fast};
 pub use recorded::{recorded_header, recorded_lines};
 use rusqlite::{Error, Result};
 use squeal_hooks::{
-    header::Display,
+    header::{Display, StopNames as Names, full_suite_reason, known_failures_reason},
     news::CheckId,
     stop::{self, Hold, Reason, Report},
 };
@@ -63,27 +63,10 @@ fn policy_lines(report: &Report, f: &Facts, status: &Status, command: &J) -> Res
         let line = match reason {
             Reason::CurrentFailures => match &f.recorded {
                 Some(r) => recorded::known(revision, r)?,
-                None => known(revision, &status.known)?,
+                None => known_failures_reason(&status.header, &status.known)
+                    .map_err(|_| Error::InvalidQuery)?,
             },
-            Reason::FullSuite => {
-                let previous = status.header.last_suite.map_or_else(
-                    || "none completed at any revision".into(),
-                    |r| format!("the last one completed at revision {}", js::num(r)),
-                );
-                js![
-                    "Squeal policy stop.requireFullSuite is on and ",
-                    if f.recorded.is_some() && status.header.awaiting {
-                        format!(
-                            "a full-suite checkpoint cannot count at revision {revision} while awaiting dependency installation"
-                        )
-                    } else {
-                        format!("no full-suite checkpoint completed at revision {revision}")
-                    },
-                    format!("; {previous}. `"),
-                    reason.command(command).ok_or(Error::InvalidQuery)?,
-                    "` starts one."
-                ]
-            }
+            Reason::FullSuite => full_suite_reason(&status.header, command, f.recorded.is_some()),
             Reason::Required(hold) => required::reason(hold, f, status, command, &[])?,
             Reason::Code => evidence(f.sides.code_reason.as_deref())?,
             Reason::Lint => evidence(f.sides.other_reason.as_deref())?,

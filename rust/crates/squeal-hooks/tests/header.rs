@@ -131,7 +131,7 @@ fn summary(row: &Value, d: &Display) -> Value {
         "registration"=>r.render(d,row["max"].as_i64().unwrap() as usize).unwrap(),
         "status"=>r.status(d).unwrap(),
         "reason"=>(!known.is_empty()).then(||known_failures_reason(&h,&known).unwrap()),
-        "suite"=>full_suite_reason(&h,d.command),
+        "suite"=>full_suite_reason(&h,d.command, false),
         "told"=>h.told(true),
         "mark"=>h.registration_mark(Some(&object!{"startingSince"=>7})),
         "slow"=>h.slow_mark(),

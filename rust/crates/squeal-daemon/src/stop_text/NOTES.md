@@ -63,8 +63,7 @@ Pure formatting for 119 (fast) and 120 (waiting). `J` below is
   left after reserving the entire ordered policy or stopped suffix. Call
   `seed.render_first_stop(&display, lines, confirmed, room)`. No primer or
   skill. A policy-only block uses paired status, never a registration.
-* `admit_fast` and `fast_answer` remain strict. `admit_first` uses the same
-  frame, including a zero-room case. Try Full, Compact, then Brief within
+* `admit_first` accepts a zero-room frame. Try Full, Compact, then Brief within
   the budget. Only if none fits, use the same validated seed's TS Preview
   at 10,000, not at `room`. `host_answer(harness, speech)` maps the original
   decision without recapping or accepting malformed paragraph breaks. Claude

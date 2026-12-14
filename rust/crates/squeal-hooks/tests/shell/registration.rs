@@ -146,7 +146,7 @@ fn first_stop_brief_keeps_the_standard_scope_and_exact_shell_words_on_stdout() {
         lint: None,
         ignored_config: &[],
     };
-    let policy = header::full_suite_reason(&h, d.command);
+    let policy = header::full_suite_reason(&h, d.command, false);
     let news = report
         .render_complete(&d, 8000 - policy.len_utf16() - 2)
         .unwrap();

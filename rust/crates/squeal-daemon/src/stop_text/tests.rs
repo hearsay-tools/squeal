@@ -40,15 +40,18 @@ fn failures() -> Vec<Failure> {
 
 #[test]
 fn current_then_pending_then_earlier_with_exact_observations() {
+    let raw = squeal_json::object! {"revision"=>7};
+    let header = |fresh| squeal_hooks::header::Header::decode(&raw, fresh).unwrap();
+    assert!(known_failures_reason(&header(false), &failures()).is_err());
     assert_eq!(
-        known(7, &failures()).unwrap(),
+        known_failures_reason(&header(true), &failures()).unwrap(),
         concat!(
             "Squeal policy stop.blockOnKnownFailures is on and 1 known failure exists at revision 7: [app] a.ts > case 2. ",
             "1 check last failed at an earlier revision and its re-run at revision 7 is pending: [app] a.ts > case 1 (failed at revision 1). ",
             "2 checks last failed at an earlier revision and have no result for the current files: [app] a.ts > case 0 (failed at revision 0), [app] a.ts > case 3 (failed at revision 3)."
         )
     );
-    assert!(known(7, &failures()[..2]).is_err());
+    assert!(known_failures_reason(&header(true), &failures()[..2]).is_err());
 }
 
 #[test]

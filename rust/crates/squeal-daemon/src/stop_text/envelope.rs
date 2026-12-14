@@ -1,7 +1,6 @@
 //! Fast Stop has one body. Reserve its surrounding text before asking a
 //! registration to pack failures. Never repack an already prepared delta.
 use super::*;
-use crate::lifecycle::Lines;
 use squeal_hooks::{Answer, Harness, header::MESSAGE_CAP};
 
 struct Frame {
@@ -77,41 +76,6 @@ fn limit(harness: Harness) -> Option<usize> {
     }
 }
 
-/// First Stop only. Use the original seed's complete render with visible
-/// side lines, no primer. Encode the reply with the real pin before commit.
-/// No news means a policy-only block with this observation's own status.
-pub fn admit_fast(
-    harness: Harness,
-    report: &Report,
-    f: &Facts,
-    status: &Status,
-    display: &Display,
-    render: impl FnOnce(usize) -> Result<J>,
-) -> Result<Answer> {
-    let frame = Frame::new(report, f, status, display)?;
-    let body = if report.news {
-        let room = frame.room(harness);
-        if room == 0 {
-            return Err(Lines::refused_answer());
-        }
-        let body = render(room)?;
-        if body.len_utf16() > room {
-            return Err(Lines::refused_answer());
-        }
-        body
-    } else {
-        let status = recorded::fallback(f, status, display)?;
-        if status.len_utf16() > MESSAGE_CAP {
-            return Err(Error::InvalidQuery);
-        }
-        status
-    };
-    fast_answer(
-        harness,
-        Some((frame.finish(&body)?, !report.reasons.is_empty())),
-    )
-}
-
 /// Debtless first Stop only. Give the same seed the strict budget (possibly
 /// zero) for complete forms, then let its renderer use the TS 10k preview.
 /// The shell caps the final frame once. The caller must still check the wire.
@@ -133,16 +97,6 @@ pub fn admit_first(
         harness,
         Some((frame.finish(&body)?, !report.reasons.is_empty())),
     )
-}
-
-/// Strict admission requires the entire decision to fit the host budget.
-fn fast_answer(harness: Harness, speech: Option<(J, bool)>) -> Result<Answer> {
-    if let Some((text, _)) = &speech
-        && limit(harness).is_some_and(|max| text.len_utf16() > max)
-    {
-        return Err(Lines::refused_answer());
-    }
-    host_answer(harness, speech)
 }
 
 /// Preserve the action on host overflow, not malformed framing. Only the

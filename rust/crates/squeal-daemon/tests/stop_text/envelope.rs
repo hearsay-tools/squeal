@@ -168,15 +168,23 @@ fn full_suite_reserves_the_whole_policy_before_rendering_news() {
                     if n <= limit + 156 {
                         assert_eq!(unguarded.len_utf16(), cap + n - limit);
                     }
-                    let admitted = stop_text::admit_fast(h, &r, f, s, &d, |room| {
+                    let admitted = stop_text::admit_first(h, &r, f, s, &d, |room| {
                         assert_eq!(room, cap - 156);
                         render(room)
                     });
                     if unguarded.len_utf16() > cap {
-                        // Even a renderer that ignores its room cannot spend this view.
-                        assert!(stop_text::admit_fast(h, &r, f, s, &d, |_| Ok(bare)).is_err());
+                        // Preview may exceed the remaining room. Only the shell cuts it.
+                        let preview =
+                            stop_text::admit_first(h, &r, f, s, &d, |_| Ok(bare)).unwrap();
+                        assert!(
+                            preview
+                                == match h {
+                                    Harness::Codex => Answer::Block(unguarded.clone()),
+                                    _ => Answer::Continue(unguarded.clone()),
+                                }
+                        );
                         if h == Harness::Codex && n == limit + 1 {
-                            let clipped = host(h, Answer::Block(unguarded.clone()));
+                            let clipped = host(h, preview);
                             assert!(clipped.contains("cut to fit") && !clipped.contains("sq why"));
                         }
                     }
@@ -229,7 +237,7 @@ fn stopped_notice_uses_the_right_separator_and_only_capped_hosts_reduce_room() {
                 };
                 let body = js!["🌍", "x".repeat(room - 2)];
                 let text = stop_text::fast(&r, f, s, d, Some(&body)).unwrap();
-                let answer = stop_text::admit_fast(h, &r, f, s, d, |given| {
+                let answer = stop_text::admit_first(h, &r, f, s, d, |given| {
                     assert_eq!(given, room);
                     Ok(body.clone())
                 })
@@ -247,7 +255,6 @@ fn stopped_notice_uses_the_right_separator_and_only_capped_hosts_reduce_room() {
                     Antigravity => assert!(first == Answer::Continue(full)),
                     _ => assert_host(h, first, &full, block),
                 }
-                assert!(stop_text::admit_fast(h, &r, f, s, d, |_| Ok(js![body, "!"])).is_err());
             }
         }
     });
@@ -260,25 +267,18 @@ fn policy_only_uses_status_and_never_renders_registration() {
         assert!(r.count_hold);
         let text = stop_text::fast(&r, f, s, d, None).unwrap();
         let h = Harness::Codex;
-        let answer = stop_text::admit_fast(h, &r, f, s, d, |_| panic!()).unwrap();
+        let answer = stop_text::admit_first(h, &r, f, s, d, |_| panic!()).unwrap();
         assert_host(h, answer, &text, true);
         let d = Display {
             command: &"x".repeat(4000).into(),
             zone: &UTC,
         };
-        assert!(stop_text::admit_fast(h, &r, f, s, &d, |_| panic!()).is_err());
-        let shorter = Display {
-            command: &"x".repeat(2000).into(),
-            zone: &UTC,
-        };
-        let status = stop_text::fast(&r, f, s, &shorter, None).unwrap();
+        let status = stop_text::fast(&r, f, s, &d, None).unwrap();
         assert!(status.len_utf16() > 8000);
         assert!(
-            stop_text::admit_first(h, &r, f, s, &shorter, |_| panic!()).unwrap()
-                == Answer::Block(status)
+            stop_text::admit_first(h, &r, f, s, &d, |_| panic!()).unwrap() == Answer::Block(status)
         );
         let r = report(f, true);
-        assert!(stop_text::admit_fast(h, &r, f, s, &d, |_| panic!()).is_err());
         let preview = J::from("b".repeat(10_000));
         let answer = stop_text::admit_first(h, &r, f, s, &d, |room| {
             assert_eq!(room, 0);
@@ -303,7 +303,7 @@ fn news_alone_has_no_primer_and_must_survive_the_shell_even_below_the_cap() {
         r.count_hold = false;
         for (h, room) in [(Harness::Codex, 8000), (Harness::Antigravity, 10000)] {
             let news = js!["SQUEAL · ", J::from_utf16(vec![0xd800]), " 🧪"];
-            let answer = stop_text::admit_fast(h, &r, f, s, d, |given| {
+            let answer = stop_text::admit_first(h, &r, f, s, d, |given| {
                 assert_eq!(given, room);
                 Ok(news.clone())
             })
@@ -315,7 +315,6 @@ fn news_alone_has_no_primer_and_must_survive_the_shell_even_below_the_cap() {
                 js![news, "\n\n"],
                 js!["\n\n", squeal_hooks::header::OPENING],
             ] {
-                assert!(stop_text::admit_fast(h, &r, f, s, d, |_| Ok(body.clone())).is_err());
                 assert!(stop_text::admit_first(h, &r, f, s, d, |_| Ok(body)).is_err());
             }
         }

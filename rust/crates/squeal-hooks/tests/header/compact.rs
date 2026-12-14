@@ -23,7 +23,7 @@ fn first_answer_after_full_suite_policy_and_code() {
         for n in [7328, 7329, 7484, 7538, 7539, 7540] {
             let name = "w".repeat(n - shift);
             let raw = fixture(&name);
-            let policy = full_suite_reason(&Header::decode(&raw, true).unwrap(), d.command);
+            let policy = full_suite_reason(&Header::decode(&raw, true).unwrap(), d.command, false);
             assert_eq!(policy.len_utf16() + 2, 156);
             let h = RecordedHeader::decode(&raw).unwrap();
             let r = RecordedRegistration {
