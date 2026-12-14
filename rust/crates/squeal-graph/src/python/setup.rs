@@ -58,7 +58,7 @@ pub(super) fn supplement(dir: &Path, project: &mut Value) {
         let mut at = &mut *project;
         let mut keys = path.split('.').peekable();
         while let Some(k) = keys.next() {
-            let Value::Table(t) = at else {
+            let (Value::Table(t) | Value::Inline(t)) = at else {
                 return;
             };
             if keys.peek().is_none() {

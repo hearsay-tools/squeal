@@ -82,11 +82,8 @@ fn read(dir: &Path, notes: &mut Vec<String>) -> Option<Value> {
     let mut doc = match fs::read_to_string(&path) {
         Ok(text) => match project::parse(&text) {
             Ok(doc) => doc,
-            Err(line) => {
-                notes.push(format!(
-                    "{} does not parse: invalid TOML at line {line}",
-                    path.display()
-                ));
+            Err(reason) => {
+                notes.push(format!("{} does not parse: {reason}", path.display()));
                 return None;
             }
         },

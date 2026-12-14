@@ -1,11 +1,16 @@
 //! Read the TOML shapes used for editable layouts, preserving quoted key
 //! segments and arrays of tables. Numeric and date metadata are not inputs.
+mod atom;
+mod string;
+
 use std::collections::BTreeMap;
 
 pub(super) type Table = BTreeMap<String, Value>;
 #[derive(Debug)]
 pub(super) enum Value {
     Table(Table),
+    // Read like a table, but later dotted keys cannot extend an inline value.
+    Inline(Table),
     List(Vec<Value>),
     Text(String),
     Bool(bool),
@@ -23,7 +28,7 @@ impl Value {
             .try_fold(self, |at, key| at.table()?.get(key))
     }
     pub fn table(&self) -> Option<&Table> {
-        if let Self::Table(t) = self {
+        if let Self::Table(t) | Self::Inline(t) = self {
             Some(t)
         } else {
             None
@@ -73,20 +78,30 @@ impl Value {
     }
 }
 
-pub(super) fn parse(text: &str) -> Result<Value, usize> {
-    let mut reader = Reader(text);
-    reader
-        .document()
-        .ok_or_else(|| text[..text.len() - reader.0.len()].matches('\n').count() + 1)
+pub(super) fn parse(text: &str) -> Result<Value, String> {
+    let mut reader = Reader {
+        rest: text,
+        reason: None,
+    };
+    reader.document().ok_or_else(|| {
+        if let Some(reason) = reader.reason {
+            return format!("Invalid TOML document: {reason}");
+        }
+        let line = text[..text.len() - reader.rest.len()].matches('\n').count() + 1;
+        format!("invalid TOML at line {line}")
+    })
 }
 
-struct Reader<'a>(&'a str);
+struct Reader<'a> {
+    rest: &'a str,
+    reason: Option<&'static str>,
+}
 impl Reader<'_> {
     fn document(&mut self) -> Option<Value> {
         let mut doc = Value::default();
         let mut table = vec![];
-        self.skip();
-        while !self.0.is_empty() {
+        self.skip()?;
+        while !self.rest.is_empty() {
             if self.take("[") {
                 let array = self.take("[");
                 table = self.key()?;
@@ -108,51 +123,70 @@ impl Reader<'_> {
             } else {
                 self.assignment(&mut doc, &table, 0)?;
             }
-            let (tail, next) = self.0.split_once('\n').unwrap_or((self.0, ""));
-            if !tail.trim().is_empty() && !tail.trim_start().starts_with('#') {
+            self.space();
+            self.comment()?;
+            if !self.rest.is_empty() && !self.newline() {
                 return None;
             }
-            self.0 = next;
-            self.skip();
+            self.skip()?;
         }
         Some(doc)
     }
     fn take(&mut self, prefix: &str) -> bool {
-        if let Some(tail) = self.0.strip_prefix(prefix) {
-            self.0 = tail;
+        if let Some(tail) = self.rest.strip_prefix(prefix) {
+            self.rest = tail;
             true
         } else {
             false
         }
     }
-    fn skip(&mut self) {
-        loop {
-            self.0 = self.0.trim_start();
-            if !self.0.starts_with('#') {
-                return;
+    fn space(&mut self) {
+        self.rest = self.rest.trim_start_matches([' ', '\t']);
+    }
+    fn newline(&mut self) -> bool {
+        self.take("\r\n") || self.take("\n")
+    }
+    fn comment(&mut self) -> Option<()> {
+        if self.take("#") {
+            let end = self.rest.find(['\r', '\n']).unwrap_or(self.rest.len());
+            if self.rest[..end]
+                .bytes()
+                .any(|b| matches!(b, 0..=8 | 10..=31 | 127))
+            {
+                return None;
             }
-            self.0 = self.0.split_once('\n').map_or("", |(_, tail)| tail);
+            self.rest = &self.rest[end..];
+        }
+        Some(())
+    }
+    fn skip(&mut self) -> Option<()> {
+        loop {
+            self.space();
+            self.comment()?;
+            if !self.newline() {
+                return Some(());
+            }
         }
     }
     fn key(&mut self) -> Option<Vec<String>> {
         let mut keys = vec![];
         loop {
-            self.0 = self.0.trim_start_matches([' ', '\t']);
-            if self.0.starts_with(['\'', '"']) {
-                keys.push(self.quoted()?);
+            self.space();
+            if self.rest.starts_with(['\'', '"']) {
+                keys.push(self.quoted(false)?);
             } else {
                 let n = self
-                    .0
+                    .rest
                     .bytes()
                     .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
                     .count();
                 if n == 0 {
                     return None;
                 }
-                keys.push(self.0[..n].into());
-                self.0 = &self.0[n..];
+                keys.push(self.rest[..n].into());
+                self.rest = &self.rest[n..];
             }
-            self.0 = self.0.trim_start_matches([' ', '\t']);
+            self.space();
             if keys.len() > 64 {
                 return None;
             }
@@ -167,7 +201,7 @@ impl Reader<'_> {
         if !self.take("=") || path.len() + depth > 64 {
             return None;
         }
-        self.0 = self.0.trim_start_matches([' ', '\t']);
+        self.space();
         let key = path.pop()?;
         let value = self.value(depth + path.len() + 1)?;
         doc.descend(&path)?
@@ -179,102 +213,46 @@ impl Reader<'_> {
         if depth > 64 {
             return None;
         }
-        if self.0.starts_with(['\'', '"']) {
-            return self.quoted().map(Value::Text);
+        if self.rest.starts_with(['\'', '"']) {
+            return self.quoted(true).map(Value::Text);
         }
         if self.take("{") {
             let mut table = Value::default();
-            self.skip();
+            self.skip()?;
             while !self.take("}") {
                 self.assignment(&mut table, &[], depth + 1)?;
-                self.skip();
-                if !self.take(",") && !self.0.starts_with('}') {
+                self.skip()?;
+                if !self.take(",") && !self.rest.starts_with('}') {
                     return None;
                 }
-                self.skip();
+                self.skip()?;
             }
-            return Some(table);
+            let Value::Table(entries) = table else {
+                return None;
+            };
+            return Some(Value::Inline(entries));
         }
         if self.take("[") {
             let mut items = vec![];
-            self.skip();
+            self.skip()?;
             while !self.take("]") {
                 items.push(self.value(depth + 1)?);
-                self.skip();
-                if !self.take(",") && !self.0.starts_with(']') {
+                self.skip()?;
+                if !self.take(",") && !self.rest.starts_with(']') {
                     return None;
                 }
-                self.skip();
+                self.skip()?;
             }
             return Some(Value::List(items));
         }
-        let (atom, rest) = self.0.split_at(
-            self.0
-                .find([',', ']', '}', '#', '\n'])
-                .unwrap_or(self.0.len()),
+        let (atom, rest) = self.rest.split_at(
+            self.rest
+                .find([',', ']', '}', '#', '\r', '\n'])
+                .unwrap_or(self.rest.len()),
         );
-        self.0 = rest;
-        match atom.trim() {
-            "true" => Some(Value::Bool(true)),
-            "false" => Some(Value::Bool(false)),
-            "nan" | "inf" => Some(Value::Other),
-            s if s.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+')) => {
-                Some(Value::Other)
-            }
-            _ => None,
-        }
-    }
-    fn quoted(&mut self) -> Option<String> {
-        let q = self.0.chars().next()?;
-        let multi = self.0.starts_with("\"\"\"") || self.0.starts_with("'''");
-        let marker = &self.0[..if multi { 3 } else { 1 }];
-        self.take(marker);
-        if multi && !self.take("\r\n") {
-            self.take("\n");
-        }
-        let mut out = String::new();
-        while !self.take(marker) {
-            let c = self.char()?;
-            if !multi && c == '\n' {
-                return None;
-            }
-            if q == '\'' || c != '\\' {
-                out.push(c);
-                continue;
-            }
-            let escape = self.char()?;
-            out.push(match escape {
-                'n' => '\n',
-                'r' => '\r',
-                't' => '\t',
-                'b' => '\x08',
-                'f' => '\x0c',
-                'u' | 'U' => {
-                    let n = if escape == 'u' { 4 } else { 8 };
-                    let code = u32::from_str_radix(self.0.get(..n)?, 16).ok()?;
-                    self.0 = &self.0[n..];
-                    char::from_u32(code)?
-                }
-                '\n' | '\r' | ' ' | '\t' if multi => {
-                    self.0 = self.0.trim_start();
-                    continue;
-                }
-                '\\' | '"' => escape,
-                _ => return None,
-            });
-        }
-        if multi {
-            for _ in 0..2 {
-                if self.0.starts_with(q) {
-                    out.push(self.char()?);
-                }
-            }
-        }
-        Some(out)
-    }
-    fn char(&mut self) -> Option<char> {
-        let c = self.0.chars().next()?;
-        self.0 = &self.0[c.len_utf8()..];
-        Some(c)
+        self.rest = rest;
+        atom::parse(atom.trim_end_matches([' ', '\t']))
+            .inspect_err(|&reason| self.reason = Some(reason))
+            .ok()
     }
 }
