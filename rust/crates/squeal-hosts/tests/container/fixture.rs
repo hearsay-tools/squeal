@@ -55,6 +55,10 @@ impl Fixture {
     pub fn write(&self, file: &str, text: &str) {
         fs::write(self.root().join(file), text).unwrap()
     }
+    pub fn executable(&self, file: &str, body: &str) {
+        self.write(file, body);
+        fs::set_permissions(self.root().join(file), fs::Permissions::from_mode(0o755)).unwrap();
+    }
     pub fn read(&self, file: &str) -> String {
         fs::read_to_string(self.root().join(file)).unwrap_or_default()
     }

@@ -53,20 +53,22 @@ pub struct Ready {
 }
 
 // Check at preflight and again in the payload shell, where the command may have changed.
-// Avoid reading binary executables as text. Minimal images without dd fall
-// back to shell read. Split the shebang only in a subshell with globbing off;
-// CR attached to the interpreter or env argument is literal on Linux.
+// Keep $p and the original argv intact. Relative shebang paths are relative to
+// the container cwd, not PATH. Allow five Linux script hops then a binary;
+// exhausting the bound also rejects cycles. Only env looks up a command by name.
+// Read just the magic bytes of binaries when dd is available. Do not trim CR.
 pub(super) const EXECUTABLE: &str = concat!(
-    r#"p=$(command -v "$1") && [ -f "$p" ] && [ -x "$p" ] && ( "#,
-    r#"magic=$(command -p dd bs=2 count=1 2>/dev/null) || magic=; "#,
+    r#"p=$(command -v "$1") && ( set -f; target=$p; "#,
+    r#"for depth in 0 1 2 3 4 5; do "#,
+    r#"[ -f "$target" ] && [ -x "$target" ] || exit 1; "#,
+    r#"{ magic=$(command -p dd bs=2 count=1 2>/dev/null) || magic=; "#,
     r#"case "$magic" in '#!'|'') ;; *) exit 0 ;; esac; "#,
-    r#"IFS= read -r rest || :; line=$magic$rest; "#,
-    r#"case "$line" in '#!'*) ;; *) exit 0 ;; esac; "#,
-    r#"set -f; set -- ${line#??}; interp=${1-}; "#,
-    r#"[ -f "$interp" ] && [ -x "$interp" ] && "#,
-    r#"if [ "$interp" = /usr/bin/env ]; then "#,
-    r#"case ${2-} in ''|-*|*=*) : ;; *) command -v "$2" >/dev/null ;; esac; "#,
-    r#"fi; ) < "$p""#,
+    r#"IFS= read -r rest || :; } < "$target" || exit 1; "#,
+    r#"line=$magic$rest; case "$line" in '#!'*) ;; *) exit 0 ;; esac; "#,
+    r#"set -- ${line#??}; target=${1-}; "#,
+    r#"if [ "$target" = /usr/bin/env ]; then "#,
+    r#"case ${2-} in ''|-*|*=*) : ;; *) command -v "$2" >/dev/null || exit 1 ;; esac; "#,
+    r#"fi; done; exit 1; )"#,
 );
 
 impl Session<'_, '_> {

@@ -1,6 +1,6 @@
 use super::fixture::Fixture;
 use squeal_hosts::{
-    container::{Batch, State},
+    container::{Batch, ContainerReport, Refusal, State},
     process::command::HostOutcome,
 };
 use std::{
@@ -11,12 +11,8 @@ use std::{
 };
 
 fn batch(f: &Fixture) -> Batch {
-    Batch::new(
-        "tool",
-        f.root().join("logs/out"),
-        f.root().join("logs/err"),
-        3000,
-    )
+    let logs = f.root().join("logs");
+    Batch::new("tool", logs.join("out"), logs.join("err"), 3000)
 }
 
 #[test]
@@ -239,16 +235,22 @@ fn a_confirmed_payload_failure_can_have_the_same_exit_and_text_as_docker() {
     );
 }
 
+fn run_script(f: &Fixture, contents: &str) -> Result<ContainerReport, Refusal> {
+    f.allow(true);
+    f.executable("gone", contents);
+    let mut b = batch(f);
+    b.args.push("vanished".into());
+    f.runner().run_batch(&b, None)
+}
+
 #[test]
 fn payload_can_return_shell_launch_error_codes() {
     for code in [127, 126] {
         let f = Fixture::new();
-        f.allow(true);
-        f.write(
-            "payload.sh",
-            &format!("echo 'ran payload' >&2; exit {code}"),
-        );
-        let result = f.runner().run_batch(&batch(&f), None).unwrap();
+        let script =
+            format!("#!  /bin/sh -e\necho started > marker\necho 'ran payload' >&2; exit {code}");
+        let result = run_script(&f, &script).unwrap();
+        assert_eq!(f.read("marker"), "started\n");
         assert_eq!(result.exit.unwrap().code, Some(code));
         let HostOutcome::Fail(failure) = result.outcome else {
             panic!("expected a payload failure for exit {code}")
@@ -257,25 +259,11 @@ fn payload_can_return_shell_launch_error_codes() {
     }
 }
 
-fn replacement_script(f: &Fixture, contents: &str) -> Batch {
-    use std::os::unix::fs::PermissionsExt;
-    f.allow(true);
-    f.write("gone", contents);
-    let mode = std::fs::Permissions::from_mode(0o755);
-    std::fs::set_permissions(f.root().join("gone"), mode).unwrap();
-    let mut b = batch(f);
-    b.args.push("vanished".into());
-    b
-}
-
-#[test]
-fn an_executable_script_can_itself_exit_127() {
-    let f = Fixture::new();
-    let b = replacement_script(&f, "#!  /bin/sh -e\necho started > marker; exit 127");
-    let result = f.runner().run_batch(&b, None).unwrap();
-    assert_eq!(f.read("marker"), "started\n");
-    assert_eq!(result.exit.unwrap().code, Some(127));
-    assert!(matches!(result.outcome, HostOutcome::Fail(_)));
+fn assert_not_started(f: &Fixture, shebang: &str) {
+    let result = run_script(f, &format!("{shebang}\necho started > marker\nexit 127"));
+    assert!(!f.root().join("marker").exists());
+    let error = result.unwrap_err();
+    assert_eq!(error.state, State::CommandMissing, "{shebang}");
 }
 
 #[test]
@@ -285,14 +273,27 @@ fn a_missing_script_interpreter_is_not_a_payload_exit() {
         "#!  /no-such-interpreter -x\r",
         "#!/usr/bin/env no-such-interpreter",
     ] {
-        let f = Fixture::new();
-        let b = replacement_script(&f, &format!("{shebang}\necho started > marker"));
-        let result = f.runner().run_batch(&b, None);
-        assert!(!f.root().join("marker").exists());
-        assert_eq!(
-            result.unwrap_err().state,
-            State::CommandMissing,
-            "{shebang}"
-        );
+        assert_not_started(&Fixture::new(), shebang);
     }
+}
+
+#[test]
+fn an_unlaunchable_interpreter_chain_is_not_a_payload_exit() {
+    for body in ["#!/no-such-interpreter", "#!./gone", "#!./plain"] {
+        let f = Fixture::new();
+        f.write("plain", "#!/bin/sh");
+        f.executable("interp", body);
+        assert_not_started(&f, "#!./interp");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_valid_nested_interpreter_can_start_the_payload() {
+    let f = Fixture::new();
+    f.executable("interp", "#!/bin/sh\nexec /bin/sh \"$@\"");
+    let result = run_script(&f, "#!./interp\necho started > marker\nexit 127").unwrap();
+    assert_eq!(f.read("marker"), "started\n");
+    assert_eq!(result.exit.unwrap().code, Some(127));
+    assert!(matches!(result.outcome, HostOutcome::Fail(_)));
 }
