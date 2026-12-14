@@ -42,3 +42,10 @@ impl PytestGraphOptions {
         }
     }
 }
+mod closures;
+mod graph;
+mod modules;
+mod paths;
+mod resolver;
+pub use closures::{AffectedPaths, StaticClosure, TestFileClosure};
+pub use graph::{ChangeKind, InvalidatedPath, PytestGraph};
