@@ -20,3 +20,6 @@ mod results;
 mod scratch;
 mod stop_facts;
 mod writer;
+
+#[path = "registration/remote.rs"]
+mod remote;

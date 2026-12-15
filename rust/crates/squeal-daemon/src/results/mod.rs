@@ -1,6 +1,7 @@
 //! Scratch result persistence, 032-64. The caller owns commit and acknowledgement.
 mod history;
 mod inventory;
+mod remote;
 mod write;
 
 pub use history::load;
@@ -28,6 +29,7 @@ pub struct Captured {
     end: End,
     selection: String,
     changes: Vec<Change>,
+    not_run: Option<Value>,
 }
 
 #[derive(Clone, Debug)]
@@ -55,7 +57,9 @@ pub fn capture(engine: &WorktreeEngine) -> io::Result<Captured> {
     if let Some((_, Write::Results(_))) = engine.pending()
         && let Some(run) = engine.pending_run()
     {
-        return run.try_into();
+        let mut captured = Captured::try_from(run)?;
+        captured.not_run = engine.pending_not_run().cloned();
+        return Ok(captured);
     }
     Err(io::Error::other("no pending result run"))
 }
@@ -105,6 +109,7 @@ impl TryFrom<PendingRun<'_>> for Captured {
                 b.files.iter().map(|f| f.file.json()).collect(),
             )),
             changes,
+            not_run: None,
         })
     }
 }
@@ -129,6 +134,7 @@ pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>
     for change in &batch.changes {
         writer.replace(tx, batch, change, &mut notes)?;
     }
+    remote::record(tx, batch)?;
     Ok(notes)
 }
 

@@ -190,3 +190,37 @@ fn requests_refresh_and_idle_are_distinct_per_root() {
 }
 
 mod lifecycle;
+
+#[test]
+fn remote_action_is_pinned_before_and_after_the_call() {
+    use squeal_daemon::socket::{Refusal, Request, call, ping};
+    use squeal_json::object;
+    use std::time::{Duration, Instant};
+    let tmp = repo();
+    let root = tmp.path().join("repo").canonicalize().unwrap();
+    let daemon = Daemon::init(&root);
+    let first = daemon.register(root.to_str().unwrap(), None, false);
+    let id = first["registration"].as_str().unwrap();
+    let end = || Instant::now() + Duration::from_secs(5);
+    let pong = ping(&daemon.scratch, end()).unwrap();
+    let ask = |payload| {
+        call(
+            &daemon.scratch,
+            &pong,
+            &Request::Remote {
+                registration: id.into(),
+                root: root.clone(),
+                payload,
+            },
+            end(),
+        )
+        .unwrap()
+    };
+    let action = object! {"type"=>"remote-sleep"};
+    let started = ask(action.clone()).unwrap();
+    let poll = object! {"type"=>"remote-sleep-status","requestId"=>started["requestId"].clone()};
+    wait(|| ask(poll.clone()).unwrap()["outcome"]["kind"] == "none");
+    daemon.register(root.to_str().unwrap(), Some(id), true);
+    assert_eq!(ask(action), Err(Refusal::Conflict));
+    daemon.shutdown();
+}

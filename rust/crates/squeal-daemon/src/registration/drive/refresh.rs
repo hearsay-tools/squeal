@@ -92,7 +92,7 @@ impl Driver {
             Response::Projected(s) => s.observation.ready,
             Response::Evidence(Ok(s)) => s.fresh,
             Response::Evidence(Err(_)) => true,
-            Response::Queued(_) => unreachable!("not a refresh"),
+            Response::Remote(_) | Response::Queued(_) => unreachable!("not a refresh"),
         };
         if c.ready && !c.quiet && ready {
             // A caller can read last() as soon as the reply arrives. Publish

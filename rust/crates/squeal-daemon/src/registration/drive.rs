@@ -7,6 +7,7 @@ use std::sync::mpsc::RecvTimeoutError;
 
 #[derive(Default)]
 struct Driver {
+    remote: remote::Desk,
     counters: Counters,
     refresh: Option<Refresh>,
     settled: Option<Instant>,
@@ -30,6 +31,7 @@ impl Refresh {
 impl Owner {
     pub(super) fn drive(&self, j: &mut Journal, admission: &mut Admission) -> io::Result<()> {
         let mut driver = Driver::default();
+        driver.remote.exiting = j.engine().remote().cloned();
         let mut delay = Duration::ZERO;
         while !self.mail.stopped() {
             // Exactly one call between steps, including on an immediate wake.
@@ -52,6 +54,7 @@ impl Owner {
             if self.mail.stopped() {
                 break;
             }
+            driver.remote.tick(self, j.engine_mut())?;
             let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
             if self.mail.stopped() {
                 break;
@@ -143,6 +146,10 @@ impl Driver {
             return;
         }
         let result = match &call.command {
+            Command::Remote(payload) => self
+                .remote
+                .dispatch(owner, e, payload)
+                .map(Response::Remote),
             Command::Status | Command::Inspect => Ok(self.snapshot(e, pool, &call)),
             // A published comparison must not acquire readiness by stepping
             // past an intervening withdrawal or pending journal write.

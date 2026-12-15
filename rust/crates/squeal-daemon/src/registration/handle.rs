@@ -28,12 +28,14 @@ pub struct Exit {
 
 pub(super) enum Response {
     Full(Snapshot),
+    Remote(squeal_json::Value),
     Queued(usize),
     Evidence(io::Result<evidence::Evidence>),
     Projected(Projected),
 }
 
 pub(super) enum Command {
+    Remote(squeal_json::Value),
     Status,
     Inspect,
     Groups(groups::Groups),

@@ -81,6 +81,7 @@ const HOOK: u8 = 9;
 const HOOK_LIFECYCLE: u8 = 10;
 const HOOK_OPEN: u8 = 11;
 pub(super) const NATIVE: u8 = 12;
+const REMOTE: u8 = 13;
 
 fn utf8(p: &Path) -> io::Result<&str> {
     p.to_str().filter(|s| s.len() <= 4096).ok_or_else(invalid)
@@ -189,6 +190,11 @@ impl Request {
                 HOOK_LIFECYCLE,
                 array![utf8(root)?, hook.encode().map_err(|_| invalid())?],
             ),
+            Self::Remote {
+                root,
+                registration,
+                payload,
+            } => (REMOTE, array![utf8(root)?, registration, payload.clone()]),
             Self::Stats => (STATS, Value::Null),
             Self::Shutdown => (SHUTDOWN, Value::Null),
         };
@@ -243,6 +249,11 @@ impl Request {
                         promote_ms,
                     }
                 }
+                (REMOTE, [root, reg, payload]) if super::remote::valid(payload) => Self::Remote {
+                    root: path(root)?,
+                    registration: registration(reg)?,
+                    payload: payload.clone(),
+                },
                 (HOOK, [root, reg, payload]) => Self::Hook {
                     root: path(root)?,
                     registration: registration(reg)?,

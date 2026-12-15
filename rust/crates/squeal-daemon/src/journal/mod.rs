@@ -1,6 +1,6 @@
 //! One disposable owner. On error retire, then start with a fresh registration.
 mod batch;
-mod queue;
+pub(crate) mod queue;
 mod shared;
 pub use queue::fence;
 

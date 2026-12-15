@@ -12,12 +12,12 @@ enum State<T> {
     Wait(Ticket<T>),
 }
 
-pub(super) enum Step<T> {
+pub(crate) enum Step<T> {
     Pending(Request<T>),
     Committed(T),
 }
 
-pub(super) struct Request<T> {
+pub(crate) struct Request<T> {
     state: State<T>,
     retries: u8,
     deadline: Instant,

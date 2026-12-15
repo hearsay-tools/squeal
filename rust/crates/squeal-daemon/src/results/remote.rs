@@ -1,0 +1,83 @@
+//! Retry looks up the machine that actually produced each failure, never today's binding.
+use super::*;
+use rusqlite::OptionalExtension;
+use squeal_json::{Object, object, parse};
+
+fn read(tx: &Transaction<'_>, key: &str) -> Result<Option<Value>> {
+    let raw: Option<String> = tx
+        .query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
+        .optional()?;
+    Ok(raw.and_then(|s| parse(&s).ok()))
+}
+fn put(tx: &Transaction<'_>, key: &str, v: Value) -> Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
+        [key, &to_string(&v)],
+    )?;
+    Ok(())
+}
+pub(super) fn record(tx: &Transaction<'_>, b: &Captured) -> Result<()> {
+    let mut files = Object::new();
+    for c in &b.changes {
+        if let Some(machine) = &c.remote
+            && c.states.iter().any(|s| s.outcome == Outcome::Fail)
+        {
+            files.insert(c.file.id(), machine);
+        }
+    }
+    if !files.is_empty() {
+        let key = "failed-run-remotes";
+        let prior = read(tx, key)?.unwrap_or(Value::Null);
+        let mut runs = Object::new();
+        if let Some(o) = prior.as_object() {
+            for (id, values) in o.iter().skip(o.len().saturating_sub(1023)) {
+                if let Some(values) = values.as_object() {
+                    runs.insert(
+                        id,
+                        Value::Object(
+                            values
+                                .iter()
+                                .filter(|(_, v)| v.as_js_str().is_some())
+                                .map(|(k, v)| (k, v.clone()))
+                                .collect(),
+                        ),
+                    );
+                }
+            }
+        }
+        runs.insert(&b.run.run_id, files);
+        put(tx, key, runs.into())?;
+    }
+    let key = "unknown-runs";
+    let mut rows = match read(tx, key)? {
+        Some(Value::Array(rows)) => rows,
+        _ => vec![],
+    };
+    let before = rows.len();
+    let changed = b
+        .changes
+        .iter()
+        .map(|c| &c.file)
+        .collect::<std::collections::HashSet<_>>();
+    rows.retain(|v| {
+        v["worktreeId"] != b.run.worktree.as_str()
+            || TestFileRef::from_json(&v["testFile"]).is_none_or(|f| !changed.contains(&f))
+    });
+    let removed = rows.len() != before;
+    if let Some(reason) = &b.not_run {
+        for c in &b.changes {
+            if let Some(s) = c
+                .states
+                .iter()
+                .find(|s| s.check == Check::File && s.outcome == Outcome::Unknown)
+                && let Some(summary) = &s.summary
+            {
+                rows.push(object!{"worktreeId"=>&b.run.worktree,"testFile"=>c.file.json(),"runId"=>&b.run.run_id,"revision"=>b.revision,"reason"=>summary,"at"=>b.at,"notRun"=>reason.clone()});
+            }
+        }
+    }
+    if removed || rows.len() != before {
+        put(tx, key, Value::Array(rows))?;
+    }
+    Ok(())
+}

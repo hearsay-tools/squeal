@@ -51,6 +51,7 @@ impl Handler for Service {
             Request::Unregister { .. } => Err(Refusal::NotRegistered),
             Request::Stats => Ok(object! {"writer"=>object!{"commits"=>5}}),
             Request::Hook { .. }
+            | Request::Remote { .. }
             | Request::HookLifecycle { .. }
             | Request::HookOpen { .. }
             | Request::Native { .. } => Err(Refusal::Unavailable),

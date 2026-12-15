@@ -5,6 +5,7 @@ mod desk;
 mod message;
 pub mod native;
 mod open;
+pub(crate) mod remote;
 pub use open::OpenCheck;
 mod owner;
 pub mod pair;
@@ -129,6 +130,12 @@ pub enum Request {
         settings: Settings,
         op: native::Operation,
         hook: squeal_hooks::Hook,
+    },
+    /// Pinned clone envelope; the payload and reply carry the TS action.
+    Remote {
+        root: PathBuf,
+        registration: String,
+        payload: Value,
     },
     Stats,
     Shutdown,

@@ -157,6 +157,13 @@ impl Service {
                 end,
             ),
             Request::Native { settings, op, hook } => self.native(&settings, &op, &hook, end),
+            Request::Remote {
+                root,
+                registration,
+                payload,
+            } => self.pinned(&root, &registration, end, |h| {
+                h.remote(payload, end).map_err(unavailable)
+            }),
             Request::Stats => Ok(self.stats()),
             Request::Register { settings, replace } => self.register(settings, replace, end),
             Request::Unregister { root, registration } => {

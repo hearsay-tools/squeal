@@ -4,6 +4,7 @@ pub mod evidence;
 mod groups;
 mod handle;
 pub mod projection;
+mod remote;
 mod temp;
 
 use crate::{
@@ -36,6 +37,7 @@ pub use temp::cleanup_abandoned;
 #[derive(Clone)]
 pub struct Owners(Arc<Pool>);
 struct Pool {
+    prune: remote::Prune,
     scratch: Scratch,
     writer: Writer,
     capacity: Capacity,
@@ -57,6 +59,7 @@ impl Owners {
     ) -> io::Result<Self> {
         temp::validate(&temp_parent)?;
         Ok(Self(Arc::new(Pool {
+            prune: Default::default(),
             scratch,
             writer: main,
             capacity,
@@ -170,6 +173,7 @@ impl Owner {
         };
         let result = catch_unwind(AssertUnwindSafe(|| -> io::Result<bool> {
             let mut j = self.start(settings)?;
+            self.configure(j.engine_mut(), seat.admission.as_ref().unwrap())?;
             let failed = self
                 .drive(&mut j, seat.admission.as_mut().unwrap())
                 .is_err();

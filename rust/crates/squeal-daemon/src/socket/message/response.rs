@@ -86,6 +86,7 @@ impl Renewal {
 // A poll doesn't carry the original event. Its answer family is the adapter's check.
 pub(in crate::socket) enum Expected {
     Service,
+    Remote(Value),
     Native(native::Expected),
     Prepare {
         pin: Option<Generation>,
@@ -104,6 +105,7 @@ pub(in crate::socket) enum Expected {
 impl Expected {
     pub fn for_request(request: &Request) -> Self {
         match request {
+            Request::Remote { payload, .. } => Self::Remote(payload.clone()),
             Request::Native { op, hook, .. } => {
                 Self::Native(native::Expected::new(op, hook, false))
             }
@@ -156,6 +158,7 @@ impl Expected {
     pub fn validate(&self, value: &Value) -> Result<(), Refusal> {
         let valid = match self {
             Self::Service => true,
+            Self::Remote(payload) => crate::socket::remote::matches(payload, value),
             Self::Native(expected) => return expected.decode(value).map(|_| ()),
             Self::Open { .. } | Self::End => match LifecycleReply::decode(value)? {
                 LifecycleReply::Miss => true,
