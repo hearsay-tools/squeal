@@ -17,6 +17,7 @@ macro_rules! names {
     };
 }
 
+pub mod admission;
 pub mod blob_cache;
 pub mod bundle;
 pub mod commands_there;
@@ -33,6 +34,7 @@ pub mod lease_wait;
 pub mod machine_gone;
 pub mod machine_share;
 pub mod package_manager;
+pub mod policy_remote;
 pub mod pool_router;
 pub mod pools;
 pub mod presence;

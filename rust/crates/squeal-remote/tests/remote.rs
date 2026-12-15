@@ -66,3 +66,5 @@ fn assert_git_retry(
     assert_eq!(machine.sync_git(Some(&ssh), None), Some(true));
     assert_eq!(machine.git_current(), Some(true));
 }
+#[path = "remote/lane/mod.rs"]
+mod lane;
