@@ -1,3 +1,5 @@
+mod bootstrap;
+mod git;
 mod machines;
 mod proxy;
 mod tls;
