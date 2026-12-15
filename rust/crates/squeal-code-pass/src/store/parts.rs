@@ -34,7 +34,7 @@ fn manifest(bytes: &[u8]) -> Option<Manifest> {
     }
     let (mut at, mut id) = (0i64, 0i64);
     let mut parts = Vec::new();
-    for pair in pairs.chunks_exact(2) {
+    for pair in pairs.as_chunks::<2>().0 {
         at = at.checked_add(pair[0].as_i64()?)?;
         id = id.checked_add(pair[1].as_i64()?)?;
         if id < 1 {

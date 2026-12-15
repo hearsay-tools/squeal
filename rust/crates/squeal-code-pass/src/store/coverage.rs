@@ -46,7 +46,13 @@ fn bits(text: &str) -> Option<Vec<u8>> {
 }
 impl CoverageSource {
     pub(super) fn json(&self) -> Value {
-        object! {"path"=>&self.path,"blob"=>&self.blob,"lines"=>base64(&self.lines),"covered"=>base64(&self.covered),"functions"=>self.functions.iter().map(|f|f.to_vec()).collect::<Vec<_>>()}
+        object! {
+            "path" => &self.path,
+            "blob" => &self.blob,
+            "lines" => base64(&self.lines),
+            "covered" => base64(&self.covered),
+            "functions" => self.functions.iter().map(|f|f.to_vec()).collect::<Vec<_>>()
+        }
     }
     fn decode(v: &Value) -> Option<Self> {
         let functions = v["functions"]
@@ -96,7 +102,11 @@ pub(super) fn inflate(bytes: &[u8]) -> Option<Value> {
 }
 impl CoverageRecord {
     pub fn encode(&self) -> Vec<u8> {
-        let json = object! {"v"=>1_i64,"sources"=>self.sources.iter().map(CoverageSource::json).collect::<Vec<_>>(),"unread"=>&self.unread};
+        let json = object! {
+            "v" => 1_i64,
+            "sources" => self.sources.iter().map(CoverageSource::json).collect::<Vec<_>>(),
+            "unread" => &self.unread
+        };
         stored(&to_string(&json), true)
     }
     pub fn decode(bytes: &[u8]) -> Option<Self> {

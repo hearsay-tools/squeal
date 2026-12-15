@@ -135,8 +135,15 @@ struct Round<'a> {
 impl Round<'_> {
     fn cursor(&self) -> Value {
         let p = self.policy;
-        object! {"revision"=>self.revision,"threshold"=>p.threshold,"include"=>&p.include,
-        "exclude"=>&p.exclude,"maxFileBytes"=>p.max_file_bytes,"rules"=>2_i64,"counterVersion"=>COUNTER_VERSION}
+        object! {
+            "revision" => self.revision,
+            "threshold" => p.threshold,
+            "include" => &p.include,
+            "exclude" => &p.exclude,
+            "maxFileBytes" => p.max_file_bytes,
+            "rules" => 2_i64,
+            "counterVersion" => COUNTER_VERSION
+        }
     }
 }
 impl Pass {

@@ -74,7 +74,7 @@ fn read_back_with_slice_one() {
         too_big: false,
     };
     db.put_file("w", &file).unwrap();
-    assert_eq!(db.uncounted("w").unwrap(), [file.clone()]);
+    assert_eq!(db.uncounted("w").unwrap(), std::slice::from_ref(&file));
     db.put_count(&count, 10).unwrap();
     assert!(db.uncounted("w").unwrap().is_empty());
     assert_eq!(db.count(&file).unwrap().unwrap(), count);
@@ -114,9 +114,9 @@ fn read_back_with_slice_one() {
     read(&main, StoreKind::Main, |main| {
         read(db.path(), StoreKind::Code, |snap| {
             let reads = CodeReads::new(snap);
-            assert_eq!(reads.files("w")?, [file.clone()]);
-            assert_eq!(reads.states("w")?, [state.clone()]);
-            assert_eq!(reads.views(&consumer)?, [view.clone()]);
+            assert_eq!(reads.files("w")?, std::slice::from_ref(&file));
+            assert_eq!(reads.states("w")?, std::slice::from_ref(&state));
+            assert_eq!(reads.views(&consumer)?, std::slice::from_ref(&view));
             let stored = reads.count(&file)?.unwrap();
             assert_eq!(stored.functions, count.json()["functions"]);
             assert_eq!(stored.errors, count.json()["errors"]);

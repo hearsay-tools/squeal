@@ -42,7 +42,12 @@ pub struct CodeRange {
 }
 impl CodeRange {
     pub fn json(&self) -> Value {
-        object! {"startLine"=>self.start_line,"startColumn"=>self.start_column,"endLine"=>self.end_line,"endColumn"=>self.end_column}
+        object! {
+            "startLine" => self.start_line,
+            "startColumn" => self.start_column,
+            "endLine" => self.end_line,
+            "endColumn" => self.end_column
+        }
     }
 }
 
@@ -57,7 +62,14 @@ pub struct FunctionCount {
 }
 impl FunctionCount {
     pub fn json(&self) -> Value {
-        object! {"qualifiedName"=>&self.qualified_name,"occurrence"=>self.occurrence,"range"=>self.range.json(),"bodyHash"=>&self.body_hash,"complexity"=>self.complexity,"decisions"=>self.decisions.clone()}
+        object! {
+            "qualifiedName" => &self.qualified_name,
+            "occurrence" => self.occurrence,
+            "range" => self.range.json(),
+            "bodyHash" => &self.body_hash,
+            "complexity" => self.complexity,
+            "decisions" => self.decisions.clone()
+        }
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -70,7 +82,13 @@ pub struct FileCount {
 }
 impl FileCount {
     pub fn json(&self) -> Value {
-        object! {"blob"=>&self.blob,"language"=>self.language.as_str(),"counterVersion"=>self.counter_version,"functions"=>self.functions.iter().map(FunctionCount::json).collect::<Vec<_>>(),"errors"=>self.errors.iter().map(CodeRange::json).collect::<Vec<_>>()}
+        object! {
+            "blob" => &self.blob,
+            "language" => self.language.as_str(),
+            "counterVersion" => self.counter_version,
+            "functions" => self.functions.iter().map(FunctionCount::json).collect::<Vec<_>>(),
+            "errors" => self.errors.iter().map(CodeRange::json).collect::<Vec<_>>()
+        }
     }
 }
 

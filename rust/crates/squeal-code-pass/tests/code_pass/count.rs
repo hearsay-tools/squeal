@@ -31,7 +31,7 @@ fn live_counter_oracle() {
         eprintln!("live oracle needs pnpm install");
         return;
     }
-    let mut fixtures=vec![
+    let mut fixtures = vec![
         ("a.ts", "export type * from 'a'; export type * as B from 'b';".to_owned()),
         ("a.tsx", "/*🦀*/ const Café=({x=1})=><p>{x ? x : '🥲'}</p>".into()),
         ("a.js", "const s='a\0b'; const ż = x=>x?.f?.() ?? x;".into()),
@@ -48,15 +48,45 @@ fn live_counter_oracle() {
         ("a.py", "def f():\n try: pass\n except* ValueError: pass\n else: pass\n for x in y: pass\n else: pass\n".into()),
         ("a.py", "def broken(:\n pass\ndef café(): return '🦀'\n".into()),
     ];
+    fixtures.push((
+        "a.ts",
+        r#"interface I { a: import("m🦀").T[]; b?: import("ż").T<U>; c: import("m").T.U["k"] }
+       const after=()=>a ?? 1;"#
+            .into(),
+    ));
+    fixtures.push((
+        "a.ts",
+        "const f=()=>{ let ż = '🌸'; return ż < unique.length +; };".into(),
+    ));
+    fixtures.push((
+        "a.js",
+        "function* f({x=2}) { x ??= 4; do { yield x } while (x--); try {} catch {} }".into(),
+    ));
+    fixtures.push((
+        "a.ts",
+        "/*🦀*/ function f(){ let a='鍋'; return a &&".into(),
+    ));
+    fixtures.push((
+        "a.py",
+        "def f():\r\n if x: return '🚀'\r\n elif y: return 'ż'\r\n".into(),
+    ));
     for word in [
         "unique", "keyof", "infer", "abstract", "never", "unknown", "readonly",
     ] {
+        for suffix in ["", ".b", "[0]", "()", "`x`", " ? 1 : 2"] {
+            fixtures.push((
+                "a.ts",
+                format!("function f(a) {{ return a < {word}{suffix}; }}"),
+            ));
+        }
         fixtures.push((
             "a.ts",
             format!("function f(i){{while(i < {word}[0]) i++; return i < {word}()}}"),
         ));
     }
     for path in [
+        "test/fixtures/pytest/ast_graph.py",
+        "src/core/lint/provider/oxlint/configs.ts",
         "src/core/code/count/parser.ts",
         "src/core/code/count/walk.ts",
         "src/core/code/count/typescript.ts",
@@ -88,4 +118,37 @@ fn live_counter_oracle() {
         assert_eq!(to_string(&result.json()), line, "{path}: {text}");
     }
     eprintln!("{} live countFile comparisons", fixtures.len());
+}
+
+#[test]
+fn tsx_recovery_keeps_original_hash_and_utf16_width() {
+    let source = "export type * from 'a'; export type * as B from 'b';\nconst n='\0'; const f=()=>{ const x:import('ż🦀').T[]=[]; return tag`\\x \\u` || a < unique.length; };";
+    let result = count_file(source, Language::Typescript, None);
+    assert!(result.errors.is_empty());
+    let f = &result.functions[0];
+    assert_eq!(f.body_hash, "93d51746be2f2369");
+    assert_eq!((f.range.start_column, f.range.end_column), (22, 99));
+    assert_eq!(f.complexity, 2);
+    assert!(
+        !count_file(r#"const f=()=>`\x`"#, Language::Javascript, None)
+            .errors
+            .is_empty()
+    );
+}
+
+#[test]
+fn python_capture_assert_lambda_and_raw_nul() {
+    let source = "class Ć:\n def f(self, x=a or b):\n  assert a and b\n  match x:\n   case 1: return '🚀'\n   case y if y: return lambda: a or b\n   case _: pass\n  return [x for x in a if b]\n";
+    let result = count_file(source, Language::Python, None);
+    assert_eq!(result.functions.len(), 1);
+    let f = &result.functions[0];
+    assert_eq!(f.qualified_name, "Ć.f");
+    assert_eq!(f.complexity, 7);
+    assert_eq!(
+        to_string(&f.decisions.clone().into()),
+        r#"{"assert":1,"case":2,"logical":1,"comprehension":2}"#
+    );
+    let bad = count_file("s='a\0b'\ndef x(): pass", Language::Python, None);
+    assert!(bad.functions.is_empty());
+    assert_eq!(bad.errors[0].end_column, 9);
 }

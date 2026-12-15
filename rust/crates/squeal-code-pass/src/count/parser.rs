@@ -26,7 +26,7 @@ pub(super) fn parse(source: &[u16], python: bool) -> Tree {
     }
     let mut input: Vec<_> = source
         .iter()
-        .map(|&u| if u == 0 { 32 } else { u })
+        .map(|&u| if u == 0 { u16::from(b' ') } else { u })
         .collect();
     let mut current = tree(&mut parser, &input);
     // Non-ASCII units never participate in a literal or ASCII character class.
@@ -51,7 +51,7 @@ pub(super) fn parse(source: &[u16], python: bool) -> Tree {
             break;
         }
         for span in spans {
-            input[span.clone()].fill(95);
+            input[span.clone()].fill(u16::from(b'_'));
             ascii[span].fill(b'_');
         }
         current = tree(&mut parser, &input);
@@ -86,7 +86,7 @@ fn rewrite(
     }
     let mut trial = input.to_vec();
     for r in &spans {
-        trial[r.clone()].fill(95);
+        trial[r.clone()].fill(u16::from(b'_'));
     }
     let parsed = tree(parser, &trial);
     let mut all = true;
@@ -94,7 +94,7 @@ fn rewrite(
     for r in spans {
         if keep(parsed.root_node(), r.clone()) {
             any = true;
-            input[r.clone()].fill(95);
+            input[r.clone()].fill(u16::from(b'_'));
             ascii[r].fill(b'_');
         } else {
             all = false;
