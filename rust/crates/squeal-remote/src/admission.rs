@@ -40,8 +40,11 @@ impl MachinePool {
         } else {
             self.background
         };
-        let grant = ceiling.saturating_sub(*used).min(ask.want as usize);
-        if grant == 0 || grant < ask.least as usize {
+        // Cap the minimum by what this tier can ever get, not what is free now.
+        let want = ceiling.min(ask.want as usize);
+        let least = want.min(ask.least as usize);
+        let grant = ceiling.saturating_sub(*used).min(want);
+        if grant == 0 || grant < least {
             return None;
         }
         *used += grant;

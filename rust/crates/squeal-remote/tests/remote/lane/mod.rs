@@ -91,3 +91,37 @@ mod lifecycle;
 mod peer;
 mod real;
 mod reports;
+
+fn wide_minimum(kind: Option<PoolTierKind>) {
+    let pool = MachinePool::new(3, 3);
+    let host = HostAdmission::new(pool.clone(), Duration::from_secs(30));
+    let wide = AdmitAsk {
+        want: 4.,
+        least: 4.,
+        kind,
+        token: None,
+    };
+    assert_eq!(
+        host.admit(&AdmitAsk {
+            want: 1.,
+            least: 1.,
+            ..Default::default()
+        })
+        .grant,
+        1.
+    );
+    let other = host.claim(None).unwrap();
+    assert_eq!(host.admit(&wide).grant, 0.);
+    drop(other);
+    assert_eq!(host.admit(&wide).grant, 3.);
+    assert_eq!(host.claim(None).unwrap().grant(), 3);
+    assert_eq!(pool.used(), 0);
+}
+#[test]
+fn background_minimum_is_capped_at_permanent_width() {
+    wide_minimum(None);
+}
+#[test]
+fn checkpoint_minimum_is_capped_at_permanent_width() {
+    wide_minimum(Some(PoolTierKind::Checkpoint));
+}
