@@ -10,15 +10,9 @@ No active Wave 0 through Wave 9 rows remain; Wave 9.5 (Slices 9.5a through 9.5d)
 
 ### Wave 9.5: Native Rust Remote Execution (D12 roadmap amendment, 2026-12-14)
 
-#### Slice 9.5a: `squeal-remote` foundations — settings, SSH transport & machines registry (`tasks/wave-9.5a.md`)
+Slice 9.5a (`032-291`..`032-293`) landed on `main` at `5802963739` (`reviews/wave-9.5a-r3-addendum.md`, human decisions `askSeq: 1462` and `askSeq: 1789`).
 
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 032-291 Wave 9.5a: `squeal-remote` scaffold, provider contracts, settings, pools config, remote-key, environment, summary, dormant & presence | review (2a58caab31) | `rust/crates/squeal-remote/{Cargo.toml,src/{lib,provider,machine_gone,pools,remote_key,environment,summary,dormant,presence}.rs,src/settings/**,tests/remote.rs,tests/remote/settings.rs}`; `tasks/wave-9.5a.md` | `squeal-remote` compiles with zero new third-party crates, zero `unsafe`, and consolidated `tests/remote.rs` passes settings/pools/policy/remote-key/environment/summary/provider-traits parity |
-| 032-292 Wave 9.5a: SSH transport, ControlMaster multiplexing, detachment, git-version, remote command probes & disk checks | review (a195b719ba) | `rust/crates/squeal-remote/src/{ssh/**,git_version.rs,commands_there.rs,disk_check.rs,disk_recheck.rs}`, `tests/remote/ssh.rs`; `tasks/wave-9.5a.md` | Fake-SSH integration tests pass `ssh-multiplex`, `ssh-detached`, `git-version`, `commands-there`, `disk-check`, `disk-recheck`, and `disk-removal-fence` under normal and symlinked `TMPDIR` |
-| 032-293 Wave 9.5a: Machines registry (`0.1.670`-compatible), exclusive locks, claims, slot & share leases & unused/registry pruning | review (84b27f6072) | `rust/crates/squeal-remote/src/{registry/**,lease/**,prune_unused.rs}`, `tests/remote/registry.rs`; `tasks/wave-9.5a.md` | Scratch-dir tests pass `registry-compat` (`0.1.670`), `machines-lock`, `machines-store`, `machine-record`, `lease`, `lease-late-heartbeat`, `slot-lease`, `prune-claim`, `prune-unused`, and `prune-races` |
-
-#### Slice 9.5b: Tree sync, remote bundle & install, coverage pull, `connect` & `exec-host`
+#### Slice 9.5b: Tree sync, remote bundle & install, coverage pull, `connect` & `exec-host` (`tasks/wave-9.5b.md`)
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
