@@ -190,19 +190,13 @@ pub(crate) fn stream(
         .spawn()
         .map_err(|e| {
             let file = Path::new(cmd.get_program());
-            let detail = squeal_policy::node_error(&e, "spawn", file);
-            io::Error::new(
-                e.kind(),
-                format!(
-                    "spawn {} {} ({e})",
-                    file.display(),
-                    detail
-                        .trim_start_matches("Error: ")
-                        .split(':')
-                        .next()
-                        .unwrap()
-                ),
-            )
+            let code = match e.raw_os_error() {
+                Some(libc::ENOENT) => " ENOENT",
+                Some(libc::EACCES) => " EACCES",
+                Some(libc::ENOEXEC) => " ENOEXEC",
+                _ => "",
+            };
+            io::Error::new(e.kind(), format!("spawn {}{code} ({e})", file.display()))
         })?;
     let mut group = Group(Some(child));
     drop(cmd);

@@ -27,6 +27,7 @@ pub mod environment;
 pub mod git_version;
 pub mod lease;
 pub mod machine_gone;
+pub mod package_manager;
 pub mod pools;
 pub mod presence;
 pub mod provider;
