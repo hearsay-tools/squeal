@@ -70,12 +70,17 @@ impl Lane {
                 }
             }
         }
-        // Cancellation after a remote sibling has finished must not turn a
-        // pending fallback into a refusal or discard the proven coverage.
-        if run.cancelled() {
-            if let Some(part) = &report {
-                self.coverage(&tally.coverage, &not_a_repository(part), run)?;
+        // Even a cancelled tier can return proven completions. Never keep a
+        // false Git failure or its coverage, even if fallback cannot start.
+        let mut again = Vec::new();
+        if let Some(part) = &mut report {
+            again = self.guard(part);
+            self.coverage(&tally.coverage, &again, run)?;
+            if !again.is_empty() {
+                *part = without_files(part, &again);
             }
+        }
+        if run.cancelled() {
             return Ok(report.unwrap_or_else(cancelled));
         }
         let reason = self.refusals(&tally, here, local);
@@ -95,11 +100,6 @@ impl Lane {
                 Some(Error::RemoteRefusal(reason.into())),
             );
         };
-        let mut again = self.guard(&report);
-        self.coverage(&tally.coverage, &again, run)?;
-        if !again.is_empty() {
-            report = without_files(&report, &again)
-        }
         if report.get("startupFailure").is_some() {
             again.extend(tally.refused);
             defer(&mut report, &again);

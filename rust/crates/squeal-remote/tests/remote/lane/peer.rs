@@ -232,3 +232,48 @@ fn repairs_a_config_once_but_refuses_a_rewritten_one() {
     );
     lane.close().unwrap();
 }
+
+#[test]
+fn late_cancellation_strips_git_failure_and_remembers_local_placement() {
+    use squeal_remote::settings::RemoteTier::Background;
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    let mut o = peer(
+        &env,
+        r#"
+ if(m==='run'){
+   const record=require('node:zlib').deflateRawSync(JSON.stringify({v:1,sources:[],unread:[]})).toString('base64');
+   return done({fileErrors:[{testFile:a[0][1],errors:[{message:'fatal: not a git repository'}]}],coverage:a[0].map(testFile=>({testFile,record}))});
+ }
+ "#,
+    );
+    struct NoFallback;
+    impl Permits for NoFallback {
+        fn away(&self) {}
+        fn back(&self, _: &RunRequest) -> Option<usize> {
+            panic!("a cancelled run must not take back local permits");
+        }
+    }
+    let mut run = request(&env, "r");
+    run.permits = Some(Arc::new(NoFallback));
+    let cancel = run.cancel.clone();
+    o.log = Arc::new(move |line| {
+        if line.contains("run proven over") {
+            cancel.store(true, SeqCst)
+        }
+    });
+    let covered = Arc::new(Mutex::new(Vec::new()));
+    let c = covered.clone();
+    o.hooks.coverage = Arc::new(move |_, f, _| c.lock().unwrap().push(f.path.to_string()));
+    let lane = Lane::new(o);
+    let b = object! {"project"=>"unit","path"=>"b"};
+    let out = lane.run(&[file(), b.clone()], &run).unwrap();
+    assert!(run.cancelled());
+    assert_eq!(out["completedFiles"], array![file()], "{out}");
+    assert_eq!(out["fileErrors"], array![]);
+    assert!(out.get("notRun").is_none());
+    assert_eq!(*covered.lock().unwrap(), ["a.test.mjs"]);
+    assert!(lane.runs_remotely(Background, &file()));
+    assert!(!lane.runs_remotely(Background, &b));
+    lane.close().unwrap();
+}
