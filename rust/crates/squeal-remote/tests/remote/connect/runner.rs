@@ -15,15 +15,29 @@ fn real_bundle_on_fake_ssh_runs_in_the_remote_tree_and_invalidates() {
         files,
         array![object! {"project"=>"unit","path"=>"a.test.mjs"}]
     );
+    let refused = host.run(
+        files.clone(),
+        object! {"runId"=>"stale","timeoutMs"=>15000,"expected"=>object!{"a.test.mjs"=>"stale"}},
+        &r.env.temp().join("stale"),
+    ).unwrap().wait().unwrap();
+    assert_eq!(refused["refused"], array!["a.test.mjs"]);
+    assert!(refused.get("results").is_none());
     let run = |id: &str| {
-        host.run(
-            files.clone(),
-            object! {"runId"=>id,"timeoutMs"=>15000},
-            &r.env.temp().join(id),
-        )
-        .unwrap()
-        .wait()
-        .unwrap()
+        let blobs = host.blobs(&["a.test.mjs".into()]).unwrap();
+        let reply = host
+            .run(
+                files.clone(),
+                object! {"runId"=>id,"timeoutMs"=>15000,"expected"=>blobs.clone()},
+                &r.env.temp().join(id),
+            )
+            .unwrap()
+            .wait()
+            .unwrap();
+        assert_eq!(
+            reply["proof"]["a.test.mjs"].as_js_str(),
+            blobs.get("a.test.mjs").unwrap().as_js_str()
+        );
+        reply
     };
     let report = run("one");
     assert_eq!(

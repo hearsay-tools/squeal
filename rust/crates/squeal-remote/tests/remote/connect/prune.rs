@@ -205,7 +205,12 @@ fn abort_reaches_pending_provider_no_next_release_or_forget() {
     u.track("c", true, false, 2.);
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::channel();
+    let (began, wait) = mpsc::channel();
     let signal = stop.clone();
+    let abort = std::thread::spawn(move || {
+        wait.recv_timeout(Duration::from_secs(3)).unwrap();
+        signal.store(true, Ordering::Release);
+    });
     let result = prune_removed_worktrees(
         u.env.clone(),
         PruneOptions {
@@ -214,14 +219,66 @@ fn abort_reaches_pending_provider_no_next_release_or_forget() {
         },
         resolver(move |id, _, s| {
             assert_eq!(id, "a");
-            signal.store(true, Ordering::Release);
-            tx.send(s.unwrap().load(Ordering::Acquire)).unwrap();
-            Ok(())
+            began.send(()).unwrap();
+            let start = std::time::Instant::now();
+            while !s.unwrap().load(Ordering::Acquire) {
+                assert!(start.elapsed() < Duration::from_secs(3));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            tx.send(()).unwrap();
+            Err("release stopped".into())
         }),
         |_, _| panic!(),
     )
     .unwrap();
-    assert!(rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    abort.join().unwrap();
+    rx.recv_timeout(Duration::from_secs(3)).unwrap();
     assert!(result.aborted && result.outcomes.is_empty());
     assert_eq!(u.ids(), ["a", "c"]);
+}
+
+#[test]
+fn expired_slot_reports_first_and_can_abort_before_a_machine_release() {
+    use squeal_remote::{
+        lease::{LeaseClock, Liveness, SlotClaimant},
+        prune_unused::PruneCause,
+    };
+    let u = User::new();
+    u.track("a", true, false, 1.);
+    let path = registry_path(&u.env);
+    let live = |_: &Path| Liveness::Absent;
+    let clock = LeaseClock {
+        now: 100,
+        here: "here",
+        daemon_live: &live,
+    };
+    Registry::new(&path)
+        .claim_slot(
+            SlotClaimant::new("pool", "/repo", "w", u.env.root()),
+            clock,
+            || Some(1),
+        )
+        .unwrap();
+    let flag = Arc::new(AtomicBool::new(false));
+    let result = prune_removed_worktrees(
+        u.env.clone(),
+        PruneOptions {
+            cancelled: Some(flag.clone()),
+            now: Some(1_000_000),
+            daemon_live: Some(&live),
+            ..Default::default()
+        },
+        |_| panic!("neither a slot nor an aborted machine reaches a provider"),
+        |_, outcome| {
+            assert!(matches!(
+                outcome,
+                Outcome::Released(PruneCause::SlotExpired)
+            ));
+            flag.store(true, Ordering::Release);
+        },
+    )
+    .unwrap();
+    assert_eq!((result.gone, result.slots), (1, 1));
+    assert!(result.aborted);
+    assert_eq!(u.ids(), ["a"]);
 }

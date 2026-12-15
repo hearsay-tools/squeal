@@ -193,3 +193,67 @@ fn probe_failure_is_not_a_command_refusal() {
     o.commands = squeal_remote::commands_there::command_needs(&array!["tool"]).unwrap();
     assert!(matches!(start_remote_host(o),Err(Error::Other(s)) if s.contains("offline")));
 }
+
+#[test]
+fn rejects_version_and_protocol_mismatches_before_exposing_identity() {
+    for (from, to) in [(BUNDLE_VERSION, "wrong"), ("protocol:1", "protocol:2")] {
+        let mut r = Rig::new();
+        let o = peer(&mut r, "");
+        let path = r.env.home().join("fake.cjs");
+        fs::write(&path, fs::read_to_string(&path).unwrap().replace(from, to)).unwrap();
+        assert!(
+            matches!(start_remote_host(o),Err(Error::Other(s)) if s.contains("refused Squeal"))
+        );
+    }
+}
+
+#[test]
+fn lockfile_writes_then_installs_before_invalidation_touch_sends_no_write() {
+    let mut r = Rig::new();
+    let o = peer(
+        &mut r,
+        r#"
+        if (m==='write') return reply(null);
+        if (m==='invalidate') return reply({n:a.length});
+        if (m==='testFiles') return reply(require('fs').readFileSync('steps','utf8'));
+    "#,
+    );
+    let path = r.env.home().join("fake.cjs");
+    let source = fs::read_to_string(&path).unwrap().replace(
+        "const reply=",
+        "require('fs').appendFileSync('steps',m+' ');const reply=",
+    );
+    fs::write(path, source).unwrap();
+    let mut host = start_remote_host(o).unwrap();
+    r.write("pnpm-lock.yaml", "changed");
+    host.update_policy(object! {"tierSize"=>2}).unwrap();
+    let touched = host
+        .invalidate(&[object! {"path"=>"pnpm-lock.yaml","kind"=>"touch"}])
+        .unwrap();
+    assert_eq!(touched["n"].as_i64(), Some(1));
+    let changed = host
+        .invalidate(&[object! {"path"=>"pnpm-lock.yaml","kind"=>"change"}])
+        .unwrap();
+    assert_eq!(changed["n"].as_i64(), Some(1));
+    assert_eq!(
+        host.call(Method::TestFiles, vec![]).unwrap().as_str(),
+        Some("tree install start policy invalidate write install invalidate testFiles ")
+    );
+    host.close().unwrap();
+}
+
+#[test]
+fn rejects_source_launch_before_ssh_and_stops_before_tree_on_disk_failure() {
+    let mut r = Rig::new();
+    let mut o = peer(&mut r, "");
+    o.launch.cli = "source.ts".into();
+    assert!(
+        matches!(start_remote_host(o),Err(Error::Other(s)) if s.contains("needs Squeal's bundle"))
+    );
+    let mut o = r.options();
+    o.disk_check = Some(Box::new(|| {
+        Err(Error::RemoteRefusal("disk too slow".into()))
+    }));
+    assert!(matches!(start_remote_host(o),Err(Error::RemoteRefusal(s)) if s=="disk too slow"));
+    assert!(!r.tree().exists());
+}
