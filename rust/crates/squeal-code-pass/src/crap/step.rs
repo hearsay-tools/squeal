@@ -86,14 +86,19 @@ impl<'a> Step<'a> {
     pub fn run(&self, db: &Store) -> Result<StepReport> {
         let w = self.worktree;
         let key = format!("coverage:{w}");
-        let summary = meta(db, &key)?;
+        let mut summary = meta(db, &key)?;
+        if summary["v"] != 1
+            || summary["since"].as_i64().is_none()
+            || summary["files"].as_object().is_none()
+        {
+            summary = Value::Null;
+        }
+        let mut reseed = self.reseed;
+        let files = self.apply_checks(db, &mut summary, &mut reseed)?;
         if !self.crap && !self.uncovered {
-            self.disable_all(db, &summary)?;
             return Ok(StepReport::default());
         }
-        let start = summary["provider"] != COVERAGE_RECORD_VERSION || summary["v"] != 1;
-        let mut reseed = self.reseed;
-        let files = self.included(db, &summary, &mut reseed)?;
+        let start = summary["provider"] != COVERAGE_RECORD_VERSION;
         if (start || reseed) && !self.seed(db, &files, start, !summary.is_null() && start)? {
             return Ok(StepReport {
                 counting: true,

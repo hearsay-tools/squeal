@@ -1,5 +1,7 @@
 use super::*;
 
+mod rollback;
+
 // Snapshot the committed WAL too. The TS and Rust steps each see the same
 // pre-switch store, and the oracle returns raw meta strings, not parsed JSON.
 fn ts_all_off(db: &Store) -> Option<String> {
@@ -23,13 +25,13 @@ fn ts_all_off(db: &Store) -> Option<String> {
     tsx(script, &copy)
 }
 
-fn judged(db: &Store, crap: bool, uncovered: bool) -> Step<'static> {
+fn judged(db: &Store, crap: bool, uncovered: bool, hit: i64) -> Step<'static> {
     let file = count_source(&mut Pass::new("w", ObjectFormat::Sha1), db, "a.ts", TEXT);
     db.put_parts(
         "k",
         4,
         &CoverageRecord {
-            sources: vec![source(&file.blob, 1)],
+            sources: vec![source(&file.blob, hit)],
             unread: vec![],
         },
         1,
@@ -60,7 +62,7 @@ fn all_off_retains_summary_and_notifies_once() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let db = Store::create_scratch(dir.path()).unwrap();
-        let mut step = judged(&db, crap, uncovered);
+        let mut step = judged(&db, crap, uncovered, 1);
         let oracle = ts_all_off(&db);
         let report = step.run(&db).unwrap();
         assert_eq!(
@@ -143,7 +145,7 @@ fn idle_before_first_judgment_creates_no_summary_or_notice() {
 fn all_off_keeps_prior_policy_and_only_unrelated_waiting_paths() {
     let dir = tempfile::tempdir().unwrap();
     let db = Store::create_scratch(dir.path()).unwrap();
-    let step = judged(&db, true, false);
+    let step = judged(&db, true, false, 1);
     db.set_meta(
         "coverage:w",
         Some(concat!(
@@ -167,23 +169,4 @@ fn all_off_keeps_prior_policy_and_only_unrelated_waiting_paths() {
         let notice = db.meta("coverageChange:w").unwrap().unwrap();
         assert_eq!(format!("{summary}\n{notice}\n"), raw);
     }
-}
-
-#[test]
-fn failed_summary_write_rolls_back_the_notice_states_and_evidence() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Store::create_scratch(dir.path()).unwrap();
-    let step = judged(&db, true, true);
-    let prior = db.meta("coverage:w").unwrap();
-    db.connection()
-        .execute_batch(
-            "CREATE TEMP TRIGGER reject_summary BEFORE UPDATE ON meta
-        WHEN NEW.key = 'coverage:w' BEGIN SELECT RAISE(ABORT, 'reject summary'); END;",
-        )
-        .unwrap();
-    assert!(step.run(&db).is_err());
-    assert_eq!(db.meta("coverage:w").unwrap(), prior);
-    assert!(db.meta("coverageChange:w").unwrap().is_none());
-    assert!(db.meta("coverage:w:a.ts").unwrap().is_some());
-    assert_eq!(db.states("w", "a.ts").unwrap().len(), 3);
 }
