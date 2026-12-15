@@ -267,3 +267,36 @@ fn a_promotion_can_overtake_a_deferred_batch_not_fall_through_its_key_barrier() 
     done(&mut s, &later);
     assert_eq!(start(&mut s, 20).files, [work(0).id]);
 }
+
+#[test]
+fn dormant_holds_local_too_and_rebind_refreshes_the_remote_grant() {
+    let mut s = Scheduler::new(Policy::new(2, 20, None));
+    s.enqueue(0, work(1), Origin::Backlog);
+    s.remote_dormant(true);
+    assert_eq!(
+        s.step(1, |_| panic!("local admission while dormant")),
+        Step::Idle(None)
+    );
+    s.refresh_routes(|_| (Placement::Remote(Some(3)), Placement::Local));
+    s.remote_dormant(false);
+    let Step::Start(tier) = s.step(2, |_| panic!("remote took a local permit")) else {
+        panic!()
+    };
+    assert_eq!(tier.allocation, Allocation::Remote(Some(3)));
+}
+
+#[test]
+fn unbound_refusal_distinguishes_an_owed_request() {
+    assert_eq!(
+        RemoteUnbound::new("no pool free", false, true).to_string(),
+        "remote no pool free"
+    );
+    assert_eq!(
+        RemoteUnbound::new("waiting", true, false).to_string(),
+        "remote waiting; nothing runs until a lease is claimed"
+    );
+    assert_eq!(
+        RemoteUnbound::new("waiting", true, true).to_string(),
+        "remote waiting; the request runs once a lease is claimed"
+    );
+}

@@ -6,6 +6,8 @@ mod groups;
 pub use groups::{Group, Moment};
 mod plan;
 mod queue;
+mod remote;
+pub use remote::{RemoteUnbound, heals_on_recovery};
 mod runs;
 pub use runs::{Cancel, End, Report};
 mod width;
@@ -225,6 +227,7 @@ pub struct Scheduler {
     groups: BTreeMap<u32, groups::GroupState>,
     hold: Option<u64>,
     idle: bool,
+    dormant: bool,
     revision_at: Option<u64>,
 }
 
@@ -242,6 +245,7 @@ impl Scheduler {
             groups: BTreeMap::new(),
             hold: None,
             idle: false,
+            dormant: false,
             revision_at: None,
         }
     }

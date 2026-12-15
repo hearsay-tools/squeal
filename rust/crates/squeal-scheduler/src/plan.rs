@@ -135,6 +135,9 @@ impl Scheduler {
         if let Some(cancel) = self.cancellations(now, &mut wake) {
             return cancel;
         }
+        if self.dormant {
+            return Step::Idle(wake.0);
+        }
         if let Some(end) = self.hold {
             wake.at(end);
             return Step::Idle(wake.0);
