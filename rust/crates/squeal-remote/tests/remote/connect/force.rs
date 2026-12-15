@@ -8,6 +8,7 @@ fn forced_waits_for_each_reading_while_other_requests_advance() {
         &mut r,
         r#"
         pending ??= [];
+        if (m==='run' && a[1].beforeForce !== true) throw Error('beforeForce opt-in missing');
         if (m==='run') write({ev:'beforeForce',run:id,env:{pid:id}});
         if (m==='forced') {
             pending.push(a[0]);
@@ -23,8 +24,12 @@ fn forced_waits_for_each_reading_while_other_requests_advance() {
     });
     let host = start_remote_host(o).unwrap();
     let run = || {
-        host.run(array![], object! {"timeoutMs"=>1500}, r.env.temp())
-            .unwrap()
+        host.run(
+            array![],
+            object! {"timeoutMs"=>1500,"beforeForce"=>true},
+            r.env.temp(),
+        )
+        .unwrap()
     };
     let first = run();
     let second = run();
