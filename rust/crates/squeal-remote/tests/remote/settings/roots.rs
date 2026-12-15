@@ -85,3 +85,101 @@ fn exact_url_fallback_selects_the_right_stack_in_either_order() {
         );
     }
 }
+
+#[test]
+fn surrogate_repository_keys_follow_links_like_live_node() {
+    use std::process::Command;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = dir.join("a");
+    let b = dir.join("b");
+    let replacement = a.join("foo�");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    fs::write(dir.join("config"), "[remote]\nurl = fallback\n").unwrap();
+    let key = format!(r#"{}/a/unused/../foo\ud800"#, dir.display());
+    for state in ["missing", "directory", "link"] {
+        if state == "directory" {
+            fs::create_dir(&replacement).unwrap();
+        }
+        if state == "link" {
+            fs::remove_dir(&replacement).unwrap();
+            symlink("../b", &replacement).unwrap();
+        }
+        let root = if state == "link" { &b } else { &replacement };
+        // Ask Node once per filesystem state. JSON carries the exact lone surrogate
+        // across the argv boundary, which would otherwise replace it with U+FFFD.
+        let result = Command::new("node")
+            .args([
+                "-e",
+                r#"
+                const {realpathSync} = require('node:fs');
+                const {resolve} = require('node:path');
+                function normalize(s) {
+                    try { return realpathSync(s); } catch { return resolve(s); }
+                }
+                const key = normalize(JSON.parse(process.argv[1]));
+                const root = normalize(process.argv[2]);
+                process.stdout.write(JSON.stringify({key, root}));
+            "#,
+            ])
+            .arg(format!(r#""{key}""#))
+            .arg(root)
+            .output();
+        if matches!(&result, Err(e) if e.kind()==std::io::ErrorKind::NotFound) {
+            return;
+        }
+        let result = result.unwrap();
+        assert!(result.status.success());
+        let node = squeal_json::parse(std::str::from_utf8(&result.stdout).unwrap()).unwrap();
+        let node_key = node["key"].as_js_str().unwrap();
+        let aliases = node["root"] == node["key"];
+        assert_eq!(aliases, state == "link");
+        assert_eq!(node["root"], normalize(root).as_str());
+        for named in [false, true] {
+            let entry = |key: &str, name: &str| {
+                if named {
+                    format!(r#""{key}":{{"stack":["{name}"]}}"#)
+                } else {
+                    format!(r#""{key}":{{"target":"{name}"}}"#)
+                }
+            };
+            let js = entry(&key, "box");
+            let literal = entry(root.to_str().unwrap(), "other");
+            let url = entry("fallback", "old");
+            for (entries, expected) in [
+                (format!("{js},{url}"), if aliases { "box" } else { "old" }),
+                (format!("{url},{js}"), if aliases { "box" } else { "old" }),
+                (format!("{js},{literal},{url}"), "other"),
+                (
+                    format!("{literal},{js},{url}"),
+                    if aliases { "box" } else { "other" },
+                ),
+            ] {
+                let input = format!(
+                    r#"{{"repositories":{{{entries}}},"pools":{{"box":{{"target":"box"}},"old":{{"target":"old"}},"other":{{"target":"other"}}}}}}"#
+                );
+                let s = parse_settings(&input);
+                assert!(s.problems.is_empty());
+                if named {
+                    assert!(s.stacks.get(node_key).is_some());
+                } else {
+                    assert!(s.repositories.get(node_key).is_some());
+                }
+                let (_, stack) = s.stack_for(root, dir).unwrap();
+                assert_eq!(
+                    stack.pools[0].lane().unwrap().label(),
+                    expected,
+                    "{state}: {entries}"
+                );
+                if !named {
+                    assert_eq!(
+                        s.remote_lane_for(root, dir).unwrap().1.label(),
+                        expected,
+                        "{state}: {entries}"
+                    );
+                }
+            }
+        }
+    }
+}

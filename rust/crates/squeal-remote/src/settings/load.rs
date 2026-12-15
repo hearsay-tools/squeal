@@ -210,35 +210,9 @@ pub fn parse_settings(text: &str) -> RemoteSettings {
     out
 }
 
-/// Node resolves dot segments *before* following links. Keep unmatched paths and
-/// opaque URL keys in JS units: a lone surrogate is not a replacement character.
-fn repository_key(key: &JsString) -> JsString {
-    const SLASH: u16 = b'/' as u16;
-    const DOT: u16 = b'.' as u16;
-    if key.units().next() != Some(SLASH) {
-        return key.clone();
-    }
-    let units: Vec<_> = key.units().collect();
-    let mut parts = Vec::new();
-    for part in units.split(|&u| u == SLASH) {
-        match part {
-            [] | [DOT] => (),
-            [DOT, DOT] => parts.truncate(parts.len().saturating_sub(1)),
-            _ => parts.push(part),
-        }
-    }
-    let mut resolved = vec![SLASH];
-    resolved.extend(parts.join(&SLASH));
-    let path = JsString::from_utf16(resolved);
-    path.as_str()
-        .and_then(|s| fs::canonicalize(s).ok())
-        .map_or(path, |p| p.to_string_lossy().into_owned().into())
-}
-
-/// The caller supplies an absolute repository root.
-pub fn normalize(path: &Path) -> String {
-    repository_key(&path.to_string_lossy().as_ref().into()).to_string()
-}
+mod roots;
+pub use roots::normalize;
+use roots::repository_key;
 
 pub(crate) fn find_entry<T>(
     root: &Path,
