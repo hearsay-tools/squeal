@@ -3,7 +3,7 @@
 pub use crate::lease::Liveness;
 use crate::{
     lease::{KeepCap, LeaseClock, Why, evictions, group_of, held_by, lease_expired},
-    provider::{MachineRecord, MachineStatus},
+    provider::{MachineRecord, MachineStatus, probe_root},
     settings::RemoteSettings,
 };
 use std::collections::HashSet;
@@ -17,13 +17,13 @@ pub enum How {
 pub enum PruneCause {
     WorktreeRemoved,
     Unused {
-        idle_ms: i64,
+        idle_ms: f64,
         how: How,
     },
     Unfinished,
     Evicted {
         why: Why,
-        idle_ms: i64,
+        idle_ms: f64,
         gone: bool,
         cap: KeepCap,
     },
@@ -37,21 +37,22 @@ pub struct UnusedContext<'a> {
 }
 impl UnusedContext<'_> {
     pub(crate) fn in_scope(self, m: &MachineRecord) -> bool {
-        !self.automatic || m.scope.as_deref().is_none_or(|s| s == self.clock.here)
+        !self.automatic || m.scope.as_ref().is_none_or(|s| s == self.clock.here)
     }
     fn own(self, m: &MachineRecord) -> bool {
-        m.scope.as_deref() == Some(self.clock.here) || (self.automatic && m.scope.is_none())
+        m.scope.as_ref().is_some_and(|s| s == self.clock.here)
+            || (self.automatic && m.scope.is_none())
     }
     fn daemon(self, m: &MachineRecord) -> Liveness {
         if self.own(m) {
-            (self.clock.daemon_live)(&m.worktree_root)
+            probe_root(&m.worktree_root, self.clock.daemon_live)
         } else {
             Liveness::Absent
         }
     }
 }
 const UNKNOWN: &str = "its worktree's daemon could not be read";
-pub fn detached_since(m: &MachineRecord) -> i64 {
+pub fn detached_since(m: &MachineRecord) -> f64 {
     m.detached_at.unwrap_or(m.last_used_at)
 }
 /// `Err` is a keep reason to report. `Ok(None)` means no action and no report.
@@ -73,8 +74,8 @@ pub fn unused_cause(
         }
         _ => return Ok(None),
     };
-    let idle_ms = ctx.clock.now.saturating_sub(since);
-    if (idle_ms as f64) < hours * 3_600_000. {
+    let idle_ms = ctx.clock.now as f64 - since;
+    if idle_ms < hours * 3_600_000. {
         return Ok(None);
     }
     match ctx.daemon(m) {
@@ -146,8 +147,8 @@ pub fn shareable_causes(rows: &[MachineRecord], ctx: UnusedContext<'_>) -> Share
     }
     result
 }
-pub fn duration_text(ms: i64) -> String {
-    let minutes = ms.max(0) / 60_000;
+pub fn duration_text(ms: f64) -> String {
+    let minutes = (ms.max(0.) / 60_000.) as i64;
     if minutes < 60 {
         format!("{minutes} min")
     } else {

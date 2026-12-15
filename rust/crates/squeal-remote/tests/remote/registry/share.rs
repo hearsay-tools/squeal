@@ -89,13 +89,18 @@ fn lost_slot_lost_machine_and_a_suspended_share() {
         ShareEvent::Lost("box".into())
     );
     assert!(!slot.carried.load(SeqCst));
-    assert!(!share.holds("box"));
-    assert!(share.claim_removal("box").unwrap().is_none());
+    assert!(!share.holds(&claimed.id));
+    assert!(share.claim_removal(&claimed.id).unwrap().is_none());
     db.change(|rows| rows[0].lease = None).unwrap();
     assert!(share.claim().unwrap().is_some());
-    assert!(share.release("box", Release::Sleeping).unwrap().is_empty());
+    assert!(
+        share
+            .release(&claimed.id, Release::Sleeping)
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
-        share.claim_removal("box").unwrap().unwrap().status,
+        share.claim_removal(&claimed.id).unwrap().unwrap().status,
         MachineStatus::Deleting
     );
 }
@@ -105,17 +110,17 @@ fn acquired_keeps_creation_drops_only_owned_stale_and_retargets() {
     old.lease.as_mut().unwrap().scope = "here".into();
     let mut new = old.clone();
     new.id = "new".into();
-    new.created_at = 10;
+    new.created_at = 10.;
     let mut rows = vec![old.clone()];
     recording_acquired(&mut rows, new.clone(), Some(&old));
     assert_eq!(rows, [new.clone()]);
-    new.created_at = 20;
+    new.created_at = 20.;
     let mut stale = old.clone();
     stale.lease.as_mut().unwrap().scope = "other".into();
     rows.push(stale);
     recording_acquired(&mut rows, new.clone(), Some(&old));
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[1].created_at, 10);
+    assert_eq!(rows[1].created_at, 10.);
     let ssh = SshTarget {
         destination: "changed".into(),
         args: vec!["-v".into()],
@@ -123,7 +128,7 @@ fn acquired_keeps_creation_drops_only_owned_stale_and_retargets() {
     };
     retargeting(&mut rows, MachineKey::of(&new), &ssh);
     assert_eq!(rows[1].destination, "changed");
-    assert_eq!(rows[1].ssh_args, ssh.args);
+    assert_eq!(rows[1].ssh_args, ["-v"]);
     forgetting_machine(&mut rows, MachineKey::of(&old));
     assert_eq!(rows.len(), 1);
 }

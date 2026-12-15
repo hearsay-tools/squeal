@@ -23,7 +23,9 @@ pub fn slots_of<'a>(
 ) -> Vec<&'a MachineRecord> {
     let mut held: Vec<_> = rows
         .iter()
-        .filter(|r| is_slot(r) && r.pool.as_deref() == Some(pool) && !slot_expired(r, clock))
+        .filter(|r| {
+            is_slot(r) && r.pool.as_ref().is_some_and(|p| p == pool) && !slot_expired(r, clock)
+        })
         .collect();
     held.sort_by_key(|r| r.slot_index.unwrap_or_default());
     held
@@ -67,31 +69,31 @@ impl<'a> SlotClaimant<'a> {
             worktree_root,
         }
     }
-    fn record(self, clock: LeaseClock<'_>, index: usize, created_at: i64) -> MachineRecord {
+    fn record(self, clock: LeaseClock<'_>, index: usize, created_at: f64) -> MachineRecord {
         MachineRecord {
             provider: SLOT_PROVIDER.into(),
-            id: slot_id(self.pool, index),
+            id: slot_id(self.pool, index).into(),
             pool: Some(self.pool.into()),
             slot_index: Some(index),
             worktree_id: self.worktree_id.into(),
-            worktree_root: self.worktree_root.into(),
+            worktree_root: self.worktree_root.to_string_lossy().as_ref().into(),
             repository_key: self.repository_key.into(),
             scope: Some(clock.here.into()),
             status: MachineStatus::Awake,
             created_at,
-            last_used_at: clock.now,
+            last_used_at: clock.now as f64,
             detached_at: None,
             lease: Some(
                 clock
                     .owner(self.worktree_id)
                     .lease(self.worktree_root, clock.now),
             ),
-            destination: String::new(),
+            destination: Default::default(),
             ssh_args: vec![],
             places: Default::default(),
             capabilities: STATIC_CAPABILITIES,
             state: None,
-            template: String::new(),
+            template: Default::default(),
             last_worktree_id: self.worktree_id.into(),
             original: Default::default(),
         }
@@ -105,8 +107,9 @@ impl Registry<'_> {
         max_leases: impl FnOnce() -> Option<usize>,
     ) -> io::Result<SlotClaim> {
         self.change(|rows| {
-            let in_pool =
-                |m: &MachineRecord| is_slot(m) && m.pool.as_deref() == Some(claimant.pool);
+            let in_pool = |m: &MachineRecord| {
+                is_slot(m) && m.pool.as_ref().is_some_and(|p| p == claimant.pool)
+            };
             rows.retain(|m| !in_pool(m) || !slot_expired(m, clock));
             let own = rows
                 .iter()
@@ -137,7 +140,7 @@ impl Registry<'_> {
             while taken.contains(&i) {
                 i += 1;
             }
-            let slot = claimant.record(clock, i, clock.now);
+            let slot = claimant.record(clock, i, clock.now as f64);
             rows.push(slot.clone());
             SlotClaim::Held(Box::new(slot))
         })
@@ -146,7 +149,7 @@ impl Registry<'_> {
         self.change(|rows| {
             let mut held = false;
             for m in rows.iter_mut().filter(|m| key.matches(m) && owner.owns(m)) {
-                m.lease.as_mut().expect("owned").lease_seen_at = at;
+                m.lease.as_mut().expect("owned").lease_seen_at = at as f64;
                 held = true;
             }
             held

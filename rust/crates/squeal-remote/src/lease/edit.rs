@@ -28,11 +28,11 @@ impl Registry<'_> {
         self.change(|rows| {
             let mut claimed = pick_for_claim(rows, claimant, clock)?.clone();
             claimed.worktree_id = claimant.worktree_id.into();
-            claimed.worktree_root = claimant.worktree_root.into();
+            claimed.worktree_root = claimant.worktree_root.to_string_lossy().as_ref().into();
             claimed.scope = Some(clock.here.into());
             claimed.last_worktree_id = claimant.worktree_id.into();
             claimed.status = MachineStatus::Awake;
-            claimed.last_used_at = clock.now;
+            claimed.last_used_at = clock.now as f64;
             claimed.lease = Some(claimant.lease(clock));
             for m in rows
                 .iter_mut()
@@ -67,7 +67,7 @@ impl Registry<'_> {
                 } else {
                     continue;
                 }
-                m.lease.as_mut().expect("owned").lease_seen_at = at;
+                m.lease.as_mut().expect("owned").lease_seen_at = at as f64;
             }
             result
         })
@@ -96,7 +96,7 @@ impl Registry<'_> {
                     Release::Detached => MachineStatus::Detached,
                 };
                 m.lease = None;
-                m.detached_at = Some(clock.now);
+                m.detached_at = Some(clock.now as f64);
                 result.released = Some(m.clone());
             }
             let Some(m) = result
@@ -106,7 +106,7 @@ impl Registry<'_> {
             else {
                 return result;
             };
-            if !shareable(&m.provider, m.capabilities) {
+            if !m.shareable() {
                 return result;
             }
             result.evicted = evictions(rows, group_of(m), cap, clock)

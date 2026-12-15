@@ -1,5 +1,5 @@
-use super::{LeaseOwner, MachineKey};
-use crate::provider::{MachineRecord, SshTarget, shareable};
+use super::MachineKey;
+use crate::provider::{MachineRecord, SshTarget};
 
 /// A newly acquired machine replaces a stale claim only while this worktree still owns it.
 pub fn recording_acquired(
@@ -11,21 +11,18 @@ pub fn recording_acquired(
     if let Some(before) = rows.iter().find(|m| key.matches(m)) {
         record.created_at = before.created_at;
     }
-    let shared = shareable(&record.provider, record.capabilities);
+    let shared = record.shareable();
     rows.retain(|m| {
         if m.provider != record.provider {
             return true;
         }
-        let same_tree = !shared
-            && !shareable(&m.provider, m.capabilities)
-            && m.worktree_id == record.worktree_id;
+        let same_tree = !shared && !m.shareable() && m.worktree_id == record.worktree_id;
         let replaced = stale.is_some_and(|s| s.id == m.id)
             && record.lease.as_ref().is_some_and(|l| {
-                LeaseOwner {
-                    worktree_id: &l.worktree_id,
-                    scope: &l.scope,
-                }
-                .owns(m)
+                !l.scope.is_empty()
+                    && m.lease
+                        .as_ref()
+                        .is_some_and(|old| old.worktree_id == l.worktree_id && old.scope == l.scope)
             });
         m.id != record.id && !same_tree && !replaced
     });
@@ -33,8 +30,8 @@ pub fn recording_acquired(
 }
 pub fn retargeting(rows: &mut [MachineRecord], key: MachineKey<'_>, ssh: &SshTarget) {
     for m in rows.iter_mut().filter(|r| key.matches(r)) {
-        m.destination.clone_from(&ssh.destination);
-        m.ssh_args.clone_from(&ssh.args);
+        m.destination = (&ssh.destination).into();
+        m.ssh_args = ssh.args.iter().map(Into::into).collect();
     }
 }
 pub fn same_target(a: &SshTarget, b: &SshTarget) -> bool {

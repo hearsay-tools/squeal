@@ -2,7 +2,7 @@ use super::{Registry, WorktreeKey, forgetting_claim};
 use crate::{
     lease::{held_by, is_slot},
     presence::{WorktreePresence, worktree_presence},
-    provider::{MachineRecord, MachineResult, MachineStatus, shareable},
+    provider::{MachineRecord, MachineResult, MachineStatus, probe_root},
     prune_unused::{PruneCause, UnusedContext, still_unused, used_again},
 };
 use std::io;
@@ -35,7 +35,7 @@ fn recheck(
         }
         PruneCause::Evicted { .. } => Ok(()),
         PruneCause::Unfinished => Err("it was used again"),
-        PruneCause::WorktreeRemoved => match worktree_presence(&now.worktree_root) {
+        PruneCause::WorktreeRemoved => match probe_root(&now.worktree_root, worktree_presence) {
             WorktreePresence::Present => Err("its worktree is there again"),
             WorktreePresence::Unknown => Err(UNCHECKED),
             WorktreePresence::Gone => Ok(()),
@@ -53,7 +53,7 @@ impl Registry<'_> {
         at: i64,
         release_unused: impl FnOnce(&MachineRecord) -> MachineResult<()>,
         log: impl FnOnce(&str),
-    ) -> MachineResult<Option<String>> {
+    ) -> MachineResult<Option<squeal_json::JsString>> {
         let Some(claim) = self
             .claim_for_use(key, at)?
             .filter(|m| m.status == MachineStatus::Deleting)
@@ -78,7 +78,7 @@ impl Registry<'_> {
         if is_slot(read) || cause == PruneCause::SlotExpired {
             return Ok(DeleteClaim::Skip);
         }
-        let shared = shareable(&read.provider, read.capabilities);
+        let shared = read.shareable();
         self.change(|rows| {
             let Some(m) = rows.iter_mut().find(|r| {
                 r.provider == read.provider

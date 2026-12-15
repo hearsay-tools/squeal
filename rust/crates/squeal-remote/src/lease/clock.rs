@@ -1,4 +1,4 @@
-use crate::provider::{MachineLease, MachineRecord};
+use crate::provider::{MachineLease, MachineRecord, probe_root};
 use squeal_presence::{Probes, System, lock_file_for};
 use squeal_store::{
     ReadOptions, StoreKind,
@@ -81,21 +81,21 @@ impl LeaseOwner<'_> {
     pub(super) fn lease(self, root: &Path, at: i64) -> MachineLease {
         MachineLease {
             worktree_id: self.worktree_id.into(),
-            worktree_root: root.into(),
+            worktree_root: root.to_string_lossy().as_ref().into(),
             scope: self.scope.into(),
-            lease_seen_at: at,
+            lease_seen_at: at as f64,
         }
     }
 }
 pub fn lease_expired(lease: &MachineLease, clock: LeaseClock<'_>) -> bool {
     if !lease.scope.is_empty() && lease.scope == clock.here {
-        match (clock.daemon_live)(&lease.worktree_root) {
+        match probe_root(&lease.worktree_root, clock.daemon_live) {
             Liveness::Alive => return false,
             Liveness::Absent => return true,
             Liveness::Unknown => {}
         }
     }
-    clock.now.saturating_sub(lease.lease_seen_at) > LEASE_TTL_MS
+    clock.now as f64 - lease.lease_seen_at > LEASE_TTL_MS as f64
 }
 pub fn held_by<'a>(record: &'a MachineRecord, clock: LeaseClock<'_>) -> Option<&'a MachineLease> {
     record.lease.as_ref().filter(|l| !lease_expired(l, clock))

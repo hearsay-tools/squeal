@@ -112,7 +112,7 @@ fn concurrent_writers_preserve_every_edit() {
         for i in 0..8 {
             s.spawn(move || {
                 let mut r = machine();
-                r.worktree_id = i.to_string();
+                r.worktree_id = i.to_string().into();
                 db.record(r).unwrap();
             });
         }
@@ -148,7 +148,7 @@ fn verified_keys_and_dormant_reader() {
         platform: "linux".into(),
         arch: "x64".into(),
     };
-    record_verified_machine("repo", &pool, &core, 11, |k, v| meta.insert(k, v));
+    record_verified_machine("repo", &pool, &core, 11., |k, v| meta.insert(k, v));
     assert_eq!(
         meta.values().next().unwrap(),
         r#"{"nodeVersion":"v26","platform":"linux","arch":"x64","at":11}"#
@@ -173,6 +173,13 @@ fn verified_keys_and_dormant_reader() {
         };
         assert_eq!(verified_reader(read)("repo", &changed), None);
     }
+    for at in ["10.0", "10.5", "1e1"] {
+        let json = format!(r#"{{"nodeVersion":"v26","platform":"linux","arch":"x64","at":{at}}}"#);
+        assert_eq!(
+            verified_reader(|_| Some(json.clone()))("repo", &pool),
+            Some(core.clone())
+        );
+    }
     for bad in [
         "not JSON",
         "{}",
@@ -196,7 +203,7 @@ fn verified_keys_and_dormant_reader() {
         when_full: WhenFull::Wait,
         list_when_dormant: false,
     };
-    for at in [12, 13] {
+    for at in [12., 13., 13.25] {
         core.arch = format!("arm{at}");
         record_verified_machine("repo", &pool, &core, at, |k, v| meta.insert(k, v));
         let found = verified_machine("other", &stack, |k| meta.get(k).cloned()).unwrap();
@@ -228,8 +235,8 @@ fn malformed_lease_is_not_an_absent_legacy_lease_and_future_data_survives() {
     assert_eq!(read.machines[0].template, "eu/vm");
     assert_eq!(read.machines[2].last_worktree_id, "other");
     let key = WorktreeKey {
-        provider: "ssh",
-        worktree_id: "absent",
+        provider: &"ssh".into(),
+        worktree_id: &"absent".into(),
     };
     assert!(db.claim_for_use(key, 10).unwrap().is_none());
     let text = fs::read_to_string(path).unwrap();

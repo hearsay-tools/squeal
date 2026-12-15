@@ -12,7 +12,7 @@ pub const PROVIDERS: &[ProviderTraits] = &[
         replace_on_slow_disk: false,
         validate: ssh,
         template: |_| String::new(),
-        template_from_state: |_| String::new(),
+        template_from_state: |_| Default::default(),
     },
     ProviderTraits {
         kind: "command",
@@ -22,7 +22,7 @@ pub const PROVIDERS: &[ProviderTraits] = &[
         replace_on_slow_disk: true,
         validate: command,
         template: |c| digest(c.get("acquire").unwrap_or(&Value::Null)),
-        template_from_state: |_| String::new(),
+        template_from_state: |_| Default::default(),
     },
     ProviderTraits {
         kind: "agent37",
@@ -31,7 +31,7 @@ pub const PROVIDERS: &[ProviderTraits] = &[
         on_slow_disk: OnSlowDisk::Refuse,
         replace_on_slow_disk: true,
         validate: agent37::validate,
-        template: agent37::template,
+        template: |c| agent37::template(c).to_string(),
         template_from_state: |v| v.as_object().map(agent37::template).unwrap_or_default(),
     },
     ProviderTraits {
@@ -42,7 +42,7 @@ pub const PROVIDERS: &[ProviderTraits] = &[
         replace_on_slow_disk: false,
         validate: proxmox::validate,
         template: proxmox::template,
-        template_from_state: |_| String::new(),
+        template_from_state: |_| Default::default(),
     },
 ];
 mod agent37;

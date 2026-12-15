@@ -1,16 +1,19 @@
 use super::{allowed, env_name, integer, nonempty, places, proxy, url, user, word};
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 
-pub(super) fn template(c: &Object) -> String {
-    let string = |k| c.get(k).and_then(Value::as_str);
+pub(super) fn template(c: &Object) -> JsString {
+    let string = |k| c.get(k).and_then(Value::as_js_str);
     if let Some(name) = string("template").filter(|v| *v != "agent37-base") {
-        return name.to_owned();
+        return name.clone();
     }
-    format!(
-        "{}/{}",
-        string("region").unwrap_or("eu"),
-        string("type").unwrap_or("vm")
-    )
+    let mut name = string("region").cloned().unwrap_or_else(|| "eu".into());
+    name.push_str("/");
+    if let Some(kind) = string("type") {
+        name.push_js(kind);
+    } else {
+        name.push_str("vm");
+    }
+    name
 }
 
 fn template_name(s: &str) -> bool {

@@ -66,7 +66,7 @@ fn sharing_templates_and_defaults_come_from_the_provider() {
                 c.get("size").and_then(Value::as_str).unwrap_or("s")
             )
         },
-        template_from_state: |v| format!("vx/{}", v["size"].as_str().unwrap()),
+        template_from_state: |v| format!("vx/{}", v["size"].as_str().unwrap()).into(),
     };
     assert!(vendor.shareable(STATIC_CAPABILITIES));
     assert_eq!(
@@ -227,23 +227,26 @@ fn new_record_holds_a_scoped_lease_and_pool_but_is_not_a_slot() {
         slot_index: Some(2),
     };
     let mut r = record_of(&machine, &req, 42, None);
-    assert_eq!(r.pool.as_deref(), Some("cloud"));
+    assert_eq!(r.pool.as_ref().and_then(|s| s.as_str()), Some("cloud"));
     assert_eq!(r.slot_index, None);
-    assert_eq!(r.worktree_root, env.root());
-    assert_eq!(r.scope.as_deref(), Some(machine_scope()));
+    assert_eq!(r.worktree_root, env.root().to_str().unwrap());
+    assert_eq!(
+        r.scope.as_ref().and_then(|s| s.as_str()),
+        Some(machine_scope())
+    );
     assert_eq!(r.status, MachineStatus::Awake);
     assert_eq!(
         (r.created_at, r.last_used_at, r.detached_at),
-        (42, 42, None)
+        (42., 42., None)
     );
     assert_eq!(r.last_worktree_id, "id");
     assert_eq!(
         r.lease,
         Some(MachineLease {
             worktree_id: "id".into(),
-            worktree_root: env.root().into(),
+            worktree_root: env.root().to_str().unwrap().into(),
             scope: machine_scope().into(),
-            lease_seen_at: 42,
+            lease_seen_at: 42.,
         })
     );
     assert_eq!(r.ssh_args, ["-4"]);
@@ -255,7 +258,10 @@ fn new_record_holds_a_scoped_lease_and_pool_but_is_not_a_slot() {
     );
     let s =
         parse_settings(r#"{"pools":{"cloud":{"provider":"agent37"},"other":{"target":"box"}}}"#);
-    assert_eq!(s.machine_lane_of(&r).unwrap().name, r.pool);
+    assert_eq!(
+        s.machine_lane_of(&r).unwrap().name.as_deref(),
+        Some("cloud")
+    );
     for pool in ["other", "missing"] {
         r.pool = Some(pool.into());
         assert_eq!(s.machine_lane_of(&r), None);

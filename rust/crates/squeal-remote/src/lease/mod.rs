@@ -7,17 +7,18 @@ pub mod share;
 pub mod slot;
 use crate::{
     presence::{WorktreePresence, worktree_presence},
-    provider::{MachineLease, MachineRecord, MachineStatus, shareable},
+    provider::{MachineLease, MachineRecord, MachineStatus, probe_root},
 };
 pub use clock::*;
 pub use edit::*;
 pub use slot::*;
-use std::{cmp::Reverse, path::Path};
+use squeal_json::JsString;
+use std::path::Path;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MachineKey<'a> {
-    pub provider: &'a str,
-    pub id: &'a str,
+    pub provider: &'a JsString,
+    pub id: &'a JsString,
 }
 impl<'a> MachineKey<'a> {
     pub fn of(m: &'a MachineRecord) -> Self {
@@ -27,29 +28,27 @@ impl<'a> MachineKey<'a> {
         }
     }
     pub fn matches(self, m: &MachineRecord) -> bool {
-        m.provider == self.provider && m.id == self.id
+        &m.provider == self.provider && &m.id == self.id
     }
 }
 #[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 pub struct MachineGroup<'a> {
-    pub provider: &'a str,
-    pub repository_key: &'a str,
-    pub template: &'a str,
-    pub pool: Option<&'a str>,
+    pub provider: &'a JsString,
+    pub repository_key: &'a JsString,
+    pub template: &'a JsString,
+    pub pool: Option<&'a JsString>,
 }
 pub fn group_of(m: &MachineRecord) -> MachineGroup<'_> {
     MachineGroup {
         provider: &m.provider,
         repository_key: &m.repository_key,
         template: &m.template,
-        pool: m.pool.as_deref(),
+        pool: m.pool.as_ref(),
     }
 }
 impl MachineGroup<'_> {
     fn candidate(self, m: &MachineRecord) -> bool {
-        self == group_of(m)
-            && m.status != MachineStatus::Deleting
-            && shareable(&m.provider, m.capabilities)
+        self == group_of(m) && m.status != MachineStatus::Deleting && m.shareable()
     }
 }
 #[derive(Clone, Copy)]
@@ -66,13 +65,13 @@ impl Claimant<'_> {
     }
 }
 
-pub fn last_active(m: &MachineRecord) -> i64 {
+pub fn last_active(m: &MachineRecord) -> f64 {
     m.detached_at
-        .unwrap_or(0)
+        .unwrap_or(0.)
         .max(m.last_used_at)
-        .max(m.lease.as_ref().map_or(0, |l| l.lease_seen_at))
+        .max(m.lease.as_ref().map_or(0., |l| l.lease_seen_at))
 }
-pub fn unleased_since(m: &MachineRecord) -> i64 {
+pub fn unleased_since(m: &MachineRecord) -> f64 {
     m.detached_at
         .filter(|_| m.lease.is_none())
         .unwrap_or_else(|| last_active(m))
@@ -89,11 +88,10 @@ pub fn pick_for_claim<'a>(
     group.clone().find(|m| owner.owns(m)).or_else(|| {
         group
             .filter(|m| held_by(m, clock).is_none())
-            .min_by_key(|m| {
-                (
-                    m.last_worktree_id != claimant.worktree_id,
-                    Reverse(last_active(m)),
-                )
+            .min_by(|a, b| {
+                (a.last_worktree_id != claimant.worktree_id)
+                    .cmp(&(b.last_worktree_id != claimant.worktree_id))
+                    .then_with(|| last_active(b).total_cmp(&last_active(a)))
             })
     })
 }
@@ -111,7 +109,7 @@ pub enum Why {
 pub struct Eviction<'a> {
     pub record: &'a MachineRecord,
     pub why: Why,
-    pub idle_ms: i64,
+    pub idle_ms: f64,
     pub gone: bool,
 }
 
@@ -127,10 +125,10 @@ pub fn evictions<'a>(
         .iter()
         .filter(|r| group.candidate(r) && held_by(r, clock).is_none())
     {
-        let idle_ms = clock.now.saturating_sub(unleased_since(record)).max(0);
-        let gone = record.scope.as_deref() == Some(clock.here)
-            && worktree_presence(&record.worktree_root) == WorktreePresence::Gone;
-        let by_age = cap.keep_hours > 0. && idle_ms as f64 >= cap.keep_hours * 3_600_000.;
+        let idle_ms = (clock.now as f64 - unleased_since(record)).max(0.);
+        let gone = record.scope.as_ref().is_some_and(|s| s == clock.here)
+            && probe_root(&record.worktree_root, worktree_presence) == WorktreePresence::Gone;
+        let by_age = cap.keep_hours > 0. && idle_ms >= cap.keep_hours * 3_600_000.;
         let why = if by_age { Why::Age } else { Why::Keep };
         let target = if by_age { &mut aged } else { &mut rest };
         target.push(Eviction {
@@ -140,7 +138,11 @@ pub fn evictions<'a>(
             gone,
         });
     }
-    rest.sort_by_key(|e| (!e.gone, unleased_since(e.record)));
+    rest.sort_by(|a, b| {
+        b.gone
+            .cmp(&a.gone)
+            .then_with(|| unleased_since(a.record).total_cmp(&unleased_since(b.record)))
+    });
     rest.truncate(rest.len().saturating_sub(cap.keep));
     aged.extend(rest);
     aged

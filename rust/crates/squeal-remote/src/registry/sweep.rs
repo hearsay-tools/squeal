@@ -3,7 +3,7 @@ use super::{DeleteClaim, Registry, claim::UNCHECKED, claiming, dropping_slots, f
 use crate::{
     lease::{is_slot, slot_expired},
     presence::{WorktreePresence, worktree_presence},
-    provider::{MachineRecord, MachineResult, MachineStatus, ReleaseReason, shareable},
+    provider::{MachineRecord, MachineResult, MachineStatus, ReleaseReason, probe_root},
     prune_unused::{PruneCause, UnusedContext, shareable_causes, unused_cause},
 };
 use std::io;
@@ -50,9 +50,9 @@ fn plan(rows: Vec<MachineRecord>, ctx: UnusedContext<'_>, out: &mut PruneResult)
             out.outcomes.push((m, Outcome::Kept(why)));
             continue;
         }
-        let share = shareable(&m.provider, m.capabilities);
+        let share = m.shareable();
         if !share {
-            match worktree_presence(&m.worktree_root) {
+            match probe_root(&m.worktree_root, worktree_presence) {
                 WorktreePresence::Unknown => {
                     out.outcomes.push((m, Outcome::Kept(UNCHECKED.into())));
                     continue;

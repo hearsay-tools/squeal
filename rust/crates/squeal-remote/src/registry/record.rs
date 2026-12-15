@@ -4,36 +4,25 @@ use crate::provider::{
     MachineCapabilities, MachineLease, MachineRecord, MachineStatus, RemotePlaces, SLOT_PROVIDER,
     template_from_state,
 };
+use crate::settings::number;
 use squeal_json::{Object, Value};
 
 fn lease_of(v: &Value) -> Option<MachineLease> {
     Some(MachineLease {
-        worktree_id: v["worktreeId"].as_str()?.into(),
-        worktree_root: v["worktreeRoot"].as_str()?.into(),
-        scope: v["scope"].as_str()?.into(),
-        lease_seen_at: v["leaseSeenAt"].as_i64()?,
+        worktree_id: v["worktreeId"].as_js_str()?.into(),
+        worktree_root: v["worktreeRoot"].as_js_str()?.into(),
+        scope: v["scope"].as_js_str()?.into(),
+        lease_seen_at: number(&v["leaseSeenAt"])?,
     })
 }
 
 /// Absence, unlike explicit null (or a malformed lease), means a pre-lease daemon.
 pub fn with_defaults(v: &Value) -> Option<MachineRecord> {
-    // A JS-only identifier must not be silently defaulted into some other group or
-    // scope. Keep this v1 row opaque on rewrite rather than treating it as available.
-    let ill_formed = |v: &Value| v.as_js_str().is_some_and(|s| !s.is_well_formed());
-    if ["scope", "pool", "lastWorktreeId", "template"]
-        .iter()
-        .any(|k| ill_formed(&v[*k]))
-        || ["worktreeId", "worktreeRoot", "scope"]
-            .iter()
-            .any(|k| ill_formed(&v["lease"][*k]))
-    {
-        return None;
-    }
-    let provider = v["provider"].as_str()?;
-    let worktree_id = v["worktreeId"].as_str()?;
-    let root = v["worktreeRoot"].as_str()?;
-    let scope = v["scope"].as_str();
-    let last_used_at = v["lastUsedAt"].as_i64()?;
+    let provider = v["provider"].as_js_str()?;
+    let worktree_id = v["worktreeId"].as_js_str()?;
+    let root = v["worktreeRoot"].as_js_str()?;
+    let scope = v["scope"].as_js_str();
+    let last_used_at = number(&v["lastUsedAt"])?;
     let status = MachineStatus::parse(v["status"].as_str()?)?;
     let lease = match v.get("lease") {
         Some(raw) => lease_of(raw),
@@ -43,7 +32,7 @@ pub fn with_defaults(v: &Value) -> Option<MachineRecord> {
             Some(MachineLease {
                 worktree_id: worktree_id.into(),
                 worktree_root: root.into(),
-                scope: scope.unwrap_or_default().into(),
+                scope: scope.cloned().unwrap_or_default(),
                 lease_seen_at: last_used_at,
             })
         }
@@ -55,20 +44,20 @@ pub fn with_defaults(v: &Value) -> Option<MachineRecord> {
     caps.as_object()?;
     Some(MachineRecord {
         provider: provider.into(),
-        id: v["id"].as_str()?.into(),
+        id: v["id"].as_js_str()?.into(),
         worktree_id: worktree_id.into(),
         worktree_root: root.into(),
-        repository_key: v["repositoryKey"].as_str()?.into(),
-        destination: v["destination"].as_str()?.into(),
+        repository_key: v["repositoryKey"].as_js_str()?.into(),
+        destination: v["destination"].as_js_str()?.into(),
         ssh_args: v["sshArgs"]
             .as_array()?
             .iter()
-            .map(|arg| arg.as_str().map(String::from))
+            .map(|arg| arg.as_js_str().cloned())
             .collect::<Option<_>>()?,
         places: RemotePlaces {
-            node: places["node"].as_str().unwrap_or_default().into(),
-            cache: places["cache"].as_str().unwrap_or_default().into(),
-            tree: places["tree"].as_str().map(String::from),
+            node: places["node"].as_js_str().cloned().unwrap_or_default(),
+            cache: places["cache"].as_js_str().cloned().unwrap_or_default(),
+            tree: places["tree"].as_js_str().cloned(),
         },
         capabilities: MachineCapabilities {
             has_git_repository: caps["hasGitRepository"].as_bool().unwrap_or_default(),
@@ -76,18 +65,20 @@ pub fn with_defaults(v: &Value) -> Option<MachineRecord> {
             ephemeral_host_key: caps["ephemeralHostKey"].as_bool().unwrap_or_default(),
         },
         state: v.get("state").cloned(),
-        scope: scope.map(String::from),
+        scope: scope.cloned(),
         status,
-        created_at: v["createdAt"].as_i64()?,
+        created_at: number(&v["createdAt"])?,
         last_used_at,
-        detached_at: v["detachedAt"].as_i64(),
-        template: v["template"]
-            .as_str()
-            .map(String::from)
-            .unwrap_or_else(|| template_from_state(provider, v.get("state"))),
-        last_worktree_id: v["lastWorktreeId"].as_str().unwrap_or(worktree_id).into(),
+        detached_at: number(&v["detachedAt"]),
+        template: v["template"].as_js_str().cloned().unwrap_or_else(|| {
+            template_from_state(provider.as_str().unwrap_or_default(), v.get("state"))
+        }),
+        last_worktree_id: v["lastWorktreeId"]
+            .as_js_str()
+            .unwrap_or(worktree_id)
+            .into(),
         lease,
-        pool: v["pool"].as_str().map(String::from),
+        pool: v["pool"].as_js_str().cloned(),
         slot_index: crate::settings::whole(&v["slotIndex"]),
         original: v.as_object()?.clone(),
     })
@@ -117,10 +108,7 @@ fn lease_json(m: &MachineRecord) -> Value {
     };
     let mut o = nested(&m.original, "lease");
     o.insert("worktreeId", &lease.worktree_id);
-    o.insert(
-        "worktreeRoot",
-        lease.worktree_root.to_string_lossy().as_ref(),
-    );
+    o.insert("worktreeRoot", &lease.worktree_root);
     o.insert("scope", &lease.scope);
     o.insert("leaseSeenAt", lease.lease_seen_at);
     o.into()
@@ -134,12 +122,12 @@ fn connection(m: &MachineRecord, o: &mut Object) {
     for (name, value) in [("node", &m.places.node), ("cache", &m.places.cache)] {
         if m.original.is_empty()
             || !value.is_empty()
-            || places.get(name).is_some_and(|v| v.as_str().is_some())
+            || places.get(name).is_some_and(|v| v.as_js_str().is_some())
         {
             places.insert(name, value);
         }
     }
-    optional(&mut places, "tree", m.places.tree.as_deref());
+    optional(&mut places, "tree", m.places.tree.as_ref());
     for (name, value) in [
         ("hasGitRepository", m.capabilities.has_git_repository),
         ("sleepOnIdle", m.capabilities.sleep_on_idle),
@@ -154,7 +142,7 @@ fn connection(m: &MachineRecord, o: &mut Object) {
     optional(o, "state", m.state.clone());
 }
 fn pool(m: &MachineRecord, o: &mut Object) {
-    optional(o, "pool", m.pool.as_deref());
+    optional(o, "pool", m.pool.as_ref());
     optional(o, "slotIndex", m.slot_index.map(|n| n as i64));
 }
 
@@ -174,12 +162,12 @@ pub fn record_json(m: &MachineRecord) -> Value {
         pool(m, &mut o);
     }
     o.insert("worktreeId", &m.worktree_id);
-    o.insert("worktreeRoot", m.worktree_root.to_string_lossy().as_ref());
+    o.insert("worktreeRoot", &m.worktree_root);
     o.insert("repositoryKey", &m.repository_key);
     if !slot {
         connection(m, &mut o);
     }
-    optional(&mut o, "scope", m.scope.as_deref());
+    optional(&mut o, "scope", m.scope.as_ref());
     o.insert("status", m.status.as_str());
     o.insert("createdAt", m.created_at);
     o.insert("lastUsedAt", m.last_used_at);

@@ -3,7 +3,7 @@ use crate::{
     presence::machine_scope,
     provider::{MachineLease, MachineRecord, MachineStatus},
 };
-use squeal_json::{Value, object, parse, to_string_pretty};
+use squeal_json::{JsString, Value, object, parse, to_string_pretty};
 use std::{
     fs,
     io::{self, Write},
@@ -64,7 +64,10 @@ pub fn read_machines_at(path: &Path) -> Machines {
         }
     };
     let value = parse(&String::from_utf8_lossy(&bytes)).unwrap_or(Value::Null);
-    let Some(rows) = value["machines"].as_array().filter(|_| value["v"] == 1) else {
+    let Some(rows) = value["machines"]
+        .as_array()
+        .filter(|_| crate::settings::number(&value["v"]) == Some(1.))
+    else {
         read.problem = Some("is not a remote machines file".into());
         return read;
     };
@@ -91,10 +94,10 @@ impl Patch {
             return;
         }
         if let Some(at) = self.last_used_at {
-            r.last_used_at = at;
+            r.last_used_at = at as f64;
         }
         if let Some(at) = self.detached_at {
-            r.detached_at = Some(at);
+            r.detached_at = Some(at as f64);
         }
         let Some(status) = self.status else { return };
         r.status = status;
@@ -117,8 +120,8 @@ impl Patch {
 /// A daemon has these two names before it has acquired (or even looked up) a machine.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorktreeKey<'a> {
-    pub provider: &'a str,
-    pub worktree_id: &'a str,
+    pub provider: &'a JsString,
+    pub worktree_id: &'a JsString,
 }
 impl<'a> From<&'a MachineRecord> for WorktreeKey<'a> {
     fn from(m: &'a MachineRecord) -> Self {
@@ -130,7 +133,7 @@ impl<'a> From<&'a MachineRecord> for WorktreeKey<'a> {
 }
 impl WorktreeKey<'_> {
     fn matches(self, m: &MachineRecord) -> bool {
-        self.provider == m.provider && self.worktree_id == m.worktree_id
+        self.provider == &m.provider && self.worktree_id == &m.worktree_id
     }
 }
 

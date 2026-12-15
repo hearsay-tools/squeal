@@ -3,7 +3,7 @@ pub use crate::machine_gone::MachineGone;
 use crate::presence::machine_scope;
 pub use crate::settings::providers::{PROVIDERS, provider_of, valid_target};
 use crate::settings::{LaneStart, OnSlowDisk};
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 use squeal_worktree::WorktreeEnv;
 use std::{
     collections::BTreeMap,
@@ -32,10 +32,10 @@ impl std::fmt::Debug for SshTarget {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RemotePlaces {
-    pub node: String,
-    pub cache: String,
-    pub tree: Option<String>,
+pub struct RemotePlaces<S = String> {
+    pub node: S,
+    pub cache: S,
+    pub tree: Option<S>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,39 +70,52 @@ names!(Sharing {
     WhenSleepsOnIdle => "when-sleeps-on-idle",
 });
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MachineLease {
-    pub worktree_id: String,
-    pub worktree_root: PathBuf,
-    pub scope: String,
-    pub lease_seen_at: i64,
+    pub worktree_id: JsString,
+    pub worktree_root: JsString,
+    pub scope: JsString,
+    pub lease_seen_at: f64,
 }
 
 /// Normalized record. Fill legacy defaults at decode time, before collapsing absent/null lease.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MachineRecord {
-    pub provider: String,
-    pub id: String,
-    pub worktree_id: String,
-    pub worktree_root: PathBuf,
-    pub repository_key: String,
-    pub destination: String,
-    pub ssh_args: Vec<String>,
-    pub places: RemotePlaces,
+    pub provider: JsString,
+    pub id: JsString,
+    pub worktree_id: JsString,
+    pub worktree_root: JsString,
+    pub repository_key: JsString,
+    pub destination: JsString,
+    pub ssh_args: Vec<JsString>,
+    pub places: RemotePlaces<JsString>,
     pub capabilities: MachineCapabilities,
     pub state: Option<Value>,
-    pub scope: Option<String>,
+    pub scope: Option<JsString>,
     pub status: MachineStatus,
-    pub created_at: i64,
-    pub last_used_at: i64,
-    pub detached_at: Option<i64>,
-    pub template: String,
-    pub last_worktree_id: String,
+    pub created_at: f64,
+    pub last_used_at: f64,
+    pub detached_at: Option<f64>,
+    pub template: JsString,
+    pub last_worktree_id: JsString,
     pub lease: Option<MachineLease>,
-    pub pool: Option<String>,
+    pub pool: Option<JsString>,
     pub slot_index: Option<usize>,
     /// Original fields for a lossless registry read-modify-write (including future fields).
     pub original: Object,
+}
+
+/// Only an OS probe encodes the JS path to UTF-8. Never compare the encoded form.
+pub(crate) fn probe_root<T>(root: &JsString, probe: impl FnOnce(&Path) -> T) -> T {
+    probe(Path::new(root.to_string_lossy().as_ref()))
+}
+
+impl MachineRecord {
+    pub fn shareable(&self) -> bool {
+        self.provider
+            .as_str()
+            .is_some_and(|p| shareable(p, self.capabilities))
+    }
 }
 
 pub struct MachineRequest<'a> {
@@ -130,7 +143,7 @@ pub struct ProviderTraits {
     pub replace_on_slow_disk: bool,
     pub validate: fn(&Object) -> Result<(), String>,
     pub template: fn(&Object) -> String,
-    pub template_from_state: fn(&Value) -> String,
+    pub template_from_state: fn(&Value) -> JsString,
 }
 
 impl ProviderTraits {
@@ -153,7 +166,7 @@ pub fn machine_template(provider: &str, config: &Object) -> String {
         .unwrap_or_default()
 }
 
-pub fn template_from_state(provider: &str, state: Option<&Value>) -> String {
+pub fn template_from_state(provider: &str, state: Option<&Value>) -> JsString {
     provider_of(provider)
         .zip(state)
         .map(|(p, state)| (p.template_from_state)(state))
@@ -225,29 +238,33 @@ pub fn record_of(
         provider: machine.provider().into(),
         id: machine.id().into(),
         worktree_id: request.worktree_id.into(),
-        worktree_root: root.into(),
+        worktree_root: root.to_string_lossy().as_ref().into(),
         repository_key: request.repository_key.into(),
-        destination: machine.ssh().destination.clone(),
-        ssh_args: machine.ssh().args.clone(),
-        places: machine.places().clone(),
+        destination: (&machine.ssh().destination).into(),
+        ssh_args: machine.ssh().args.iter().map(Into::into).collect(),
+        places: RemotePlaces {
+            node: (&machine.places().node).into(),
+            cache: (&machine.places().cache).into(),
+            tree: machine.places().tree.as_ref().map(Into::into),
+        },
         capabilities: machine.capabilities(),
         state: state.cloned(),
         scope: Some(scope.into()),
         status: MachineStatus::Awake,
-        created_at: now,
-        last_used_at: now,
+        created_at: now as f64,
+        last_used_at: now as f64,
         detached_at: None,
         template: template
-            .map(str::to_owned)
+            .map(JsString::from)
             .unwrap_or_else(|| template_from_state(machine.provider(), state)),
         last_worktree_id: request.worktree_id.into(),
         lease: Some(MachineLease {
             worktree_id: request.worktree_id.into(),
-            worktree_root: root.into(),
+            worktree_root: root.to_string_lossy().as_ref().into(),
             scope: scope.into(),
-            lease_seen_at: now,
+            lease_seen_at: now as f64,
         }),
-        pool: request.pool.map(str::to_owned),
+        pool: request.pool.map(JsString::from),
         slot_index: None,
         original: Object::new(),
     }

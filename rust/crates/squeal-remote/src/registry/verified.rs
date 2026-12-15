@@ -5,11 +5,11 @@ use crate::{
 };
 use squeal_json::{Object, Value, object, parse, to_string};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VerifiedMachine {
     pub pool: String,
     pub machine: MachineCore,
-    pub at: i64,
+    pub at: f64,
 }
 
 fn sorted(value: &Value) -> Value {
@@ -48,7 +48,7 @@ pub fn record_verified_machine<T>(
     entry: &str,
     pool: &LanePool,
     machine: &MachineCore,
-    at: i64,
+    at: f64,
     set: impl FnOnce(String, String) -> T,
 ) -> T {
     set(
@@ -74,7 +74,7 @@ fn read(
             platform: v["platform"].as_str()?.into(),
             arch: v["arch"].as_str()?.into(),
         },
-        at: v["at"].as_i64()?,
+        at: crate::settings::number(&v["at"])?,
     })
 }
 /// Adapts the shared meta reader to `dormant::VerifiedReader`.

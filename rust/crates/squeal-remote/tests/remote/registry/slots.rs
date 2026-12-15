@@ -43,7 +43,7 @@ fn live_cap_lowest_index_lowered_cap_and_uncapped() {
     };
     assert_eq!(
         (m.slot_index, m.created_at, m.last_used_at),
-        (Some(2), 1, 2)
+        (Some(2), 1., 2.)
     );
     assert!(matches!(claim("x", None, 3), SlotClaim::Uncapped));
     let SlotClaim::Held(m) = claim("z", Some(3), 4) else {
@@ -119,7 +119,7 @@ fn carried_slot_and_machine_renew_independently_release_together() {
         db.read()
             .machines
             .iter()
-            .all(|m| m.lease.as_ref().unwrap().lease_seen_at == 7)
+            .all(|m| m.lease.as_ref().unwrap().lease_seen_at == 7.)
     );
     assert_eq!(
         db.renew_lease(key, owner, 8, Some(SlotKey("gone")))
@@ -155,5 +155,5 @@ fn carried_slot_and_machine_renew_independently_release_together() {
     let rows = db.read().machines;
     assert_eq!(rows.len(), 1);
     assert!(rows[0].lease.is_none());
-    assert_eq!(rows[0].detached_at, Some(11));
+    assert_eq!(rows[0].detached_at, Some(11.));
 }

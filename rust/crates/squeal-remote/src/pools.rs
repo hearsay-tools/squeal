@@ -1,7 +1,7 @@
 //! Pool validation and ordered repository stacks (026 D18, D19 and D25).
 use crate::provider::{MachineRecord, SLOT_PROVIDER};
 use crate::settings::*;
-use squeal_json::{Object, Value};
+use squeal_json::{JsString, Object, Value};
 use squeal_worktree::WorktreeEnv;
 use std::path::Path;
 
@@ -224,16 +224,19 @@ impl RemoteSettings {
         })
     }
     /// A named slot may refer to a local pool. Legacy entries precede migrated stacks.
-    pub fn lane_of_record(
+    pub fn lane_of_record<K: ?Sized>(
         &self,
         pool: Option<&str>,
-        key: &str,
+        key: &K,
         provider: &str,
-    ) -> Option<RemotePool> {
+    ) -> Option<RemotePool>
+    where
+        JsString: PartialEq<K>,
+    {
         if let Some(name) = pool {
             return self
                 .pools
-                .get(name)
+                .get::<str>(name)
                 .filter(|p| provider == SLOT_PROVIDER || p.provider() == provider)
                 .cloned();
         }
@@ -249,11 +252,14 @@ impl RemoteSettings {
     }
     pub fn machine_lane_of(&self, record: &MachineRecord) -> Option<LanePool> {
         match self.lane_of_record(
-            record.pool.as_deref(),
+            match &record.pool {
+                Some(name) => Some(name.as_str()?),
+                None => None,
+            },
             &record.repository_key,
-            &record.provider,
+            record.provider.as_str()?,
         )? {
-            RemotePool::Remote(p) if p.lane.provider == record.provider => Some(*p),
+            RemotePool::Remote(p) if record.provider == p.lane.provider.as_str() => Some(*p),
             _ => None,
         }
     }

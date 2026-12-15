@@ -53,7 +53,7 @@ pub fn claiming(
             m.lease = None;
         }
         if m.scope.is_none() && ids.contains(&(&m.provider, &m.worktree_id, &m.id)) {
-            m.scope = scope.map(String::from);
+            m.scope = scope.map(Into::into);
         }
     }
 }

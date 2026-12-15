@@ -30,7 +30,7 @@ fn settings() -> RemoteSettings {
 fn tracked(root: &Path) -> MachineRecord {
     let mut m = machine();
     m.provider = "ssh".into();
-    m.worktree_root = root.into();
+    m.worktree_root = root.to_str().unwrap().into();
     m.scope = Some("here".into());
     m.lease = None;
     m
@@ -43,7 +43,7 @@ fn idle_limits_scope_and_unreadable_daemons() {
     let now = ctx.clock.now;
     ctx.clock.daemon_live = &|_| panic!("under limit or foreign");
     m.status = Detached;
-    m.detached_at = Some(now - 1000);
+    m.detached_at = Some(now as f64 - 1000.);
     assert_eq!(unused_cause(&m, ctx), Ok(None));
     m.detached_at = None;
     m.scope = None;
@@ -129,7 +129,7 @@ fn claims_exclude_reuse_and_recheck_liveness_scope_timestamps_and_path() {
             |line| assert!(line.contains("acquiring another")),
         )
         .unwrap();
-    assert_eq!(id.as_deref(), Some("box"));
+    assert_eq!(id.as_ref().and_then(|s| s.as_str()), Some("box"));
     assert_eq!(db.read().machines[0].id, "new");
 }
 #[test]
@@ -229,10 +229,13 @@ fn first_prune_edit_fences_late_heartbeats_and_new_owners() {
     let old = db.read().machines;
     let mut rows = old.clone();
     rows[0].lease.as_mut().unwrap().scope = "reclaimed".into();
-    rows[1].lease.as_mut().unwrap().lease_seen_at += 1;
+    rows[1].lease.as_mut().unwrap().lease_seen_at += 0.5;
     claiming(&mut rows, &old, Some("here"), &old);
     assert!(rows[0].lease.is_some());
-    assert_eq!(rows[0].scope.as_deref(), Some("here"));
+    assert_eq!(
+        rows[0].scope.as_ref().and_then(|s| s.as_str()),
+        Some("here")
+    );
     assert!(dropping_slots(&mut rows, &old).is_empty());
     let fresh = rows.clone();
     assert_eq!(dropping_slots(&mut rows, &fresh).len(), 1);

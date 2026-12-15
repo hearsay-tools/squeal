@@ -23,12 +23,8 @@ fn who(id: &str) -> Claimant<'_> {
     }
 }
 fn group_of_static() -> MachineGroup<'static> {
-    MachineGroup {
-        provider: "agent37",
-        repository_key: "repo",
-        template: "eu/vm",
-        pool: None,
-    }
+    static ROW: std::sync::LazyLock<MachineRecord> = std::sync::LazyLock::new(machine);
+    group_of(&ROW)
 }
 const ZERO: KeepCap = KeepCap {
     keep: 0,
@@ -39,17 +35,29 @@ fn affinity_own_lease_newest_and_group_fences() {
     let a = free("a");
     let mut b = free("b");
     b.last_worktree_id = "other".into();
-    b.last_used_at = 10;
+    b.last_used_at = 10.;
     let mut rows = vec![a, b];
     let pick = |rows: &[MachineRecord], id: &str| {
         pick_for_claim(rows, who(id), now(50)).map(|m| m.id.clone())
     };
-    assert_eq!(pick(&rows, "w").as_deref(), Some("a"));
-    assert_eq!(pick(&rows, "x").as_deref(), Some("b"));
+    assert_eq!(
+        pick(&rows, "w").as_ref().and_then(|s| s.as_str()),
+        Some("a")
+    );
+    assert_eq!(
+        pick(&rows, "x").as_ref().and_then(|s| s.as_str()),
+        Some("b")
+    );
     rows[1].lease = Some(who("w").lease(now(1)));
-    assert_eq!(pick(&rows, "w").as_deref(), Some("b"));
+    assert_eq!(
+        pick(&rows, "w").as_ref().and_then(|s| s.as_str()),
+        Some("b")
+    );
     rows[1].lease.as_mut().unwrap().scope = "there".into();
-    assert_eq!(pick(&rows, "w").as_deref(), Some("a"));
+    assert_eq!(
+        pick(&rows, "w").as_ref().and_then(|s| s.as_str()),
+        Some("a")
+    );
     for i in 0..5 {
         let mut r = free("bad");
         match i {
@@ -71,8 +79,8 @@ fn scope_and_ttl_fence_renewal_and_release() {
     let m = db.claim_lease(who("w"), now(1)).unwrap().unwrap();
     let key = MachineKey::of(&m);
     assert_eq!(
-        (m.status, m.last_used_at, m.worktree_root.as_path()),
-        (Awake, 1, Path::new("/w"))
+        (m.status, m.last_used_at, m.worktree_root.as_str()),
+        (Awake, 1., Some("/w"))
     );
     let there = LeaseClock {
         here: "there",
@@ -113,12 +121,12 @@ fn age_then_gone_then_least_recent_and_pool_caps() {
     let d = tempfile::tempdir().unwrap();
     let mut old = free("old");
     old.scope = Some("here".into());
-    old.worktree_root = d.path().into();
-    old.detached_at = Some(500);
+    old.worktree_root = d.path().to_str().unwrap().into();
+    old.detached_at = Some(500.);
     let mut gone = old.clone();
     gone.id = "gone".into();
-    gone.worktree_root = d.path().join("missing");
-    gone.detached_at = Some(900);
+    gone.worktree_root = d.path().join("missing").to_str().unwrap().into();
+    gone.detached_at = Some(900.);
     let mut other = free("other");
     other.pool = Some("other".into());
     let rows = [old, free("aged"), gone, other];
@@ -129,7 +137,7 @@ fn age_then_gone_then_least_recent_and_pool_caps() {
     let out = evictions(&rows, group_of_static(), cap, now(3_600_002));
     assert_eq!(
         out.iter()
-            .map(|e| (&*e.record.id, e.why))
+            .map(|e| (e.record.id.as_str().unwrap(), e.why))
             .collect::<Vec<_>>(),
         [("aged", Why::Age), ("gone", Why::Keep)]
     );
@@ -218,7 +226,7 @@ l=sqlite3.connect(lock);l.execute('begin exclusive');print('!', flush=True);sys.
     assert_eq!(recorded_daemon_liveness(root, 11_000), Liveness::Alive);
     assert_eq!(live(root), Liveness::Unknown);
     let mut lease = who("w").lease(now(1));
-    lease.worktree_root = root.into();
+    lease.worktree_root = root.to_str().unwrap().into();
     let clock = LeaseClock {
         daemon_live: &live,
         ..now(1 + LEASE_TTL_MS)

@@ -6,6 +6,7 @@ use crate::{
     provider::{MachineRecord, MachineStatus},
     registry::Registry,
 };
+use squeal_json::JsString;
 use std::{
     io,
     path::Path,
@@ -31,7 +32,7 @@ pub trait CarriedSlot: Send + Sync {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ShareEvent {
     SlotLost,
-    Lost(String),
+    Lost(JsString),
     Log(String),
 }
 pub struct ShareOptions<'a> {
@@ -47,7 +48,7 @@ pub struct ShareOptions<'a> {
     pub notify: Arc<dyn Fn(ShareEvent) + Send + Sync>,
 }
 struct Hold {
-    id: String,
+    id: JsString,
     seen: Arc<AtomicI64>,
     stopped: Arc<AtomicBool>,
     end: mpsc::Sender<()>,
@@ -64,16 +65,16 @@ impl<'a> ShareLease<'a> {
             hold: None,
         }
     }
-    pub fn held(&self) -> Option<&str> {
+    pub fn held(&self) -> Option<&JsString> {
         self.hold
             .as_ref()
             .filter(|h| !h.stopped.load(Acquire))
-            .map(|h| h.id.as_str())
+            .map(|h| &h.id)
     }
-    pub fn holds(&self, id: &str) -> bool {
+    pub fn holds(&self, id: &JsString) -> bool {
         self.held() == Some(id)
     }
-    pub fn confirmed(&self, id: &str) -> bool {
+    pub fn confirmed(&self, id: &JsString) -> bool {
         self.holds(id)
             && self.hold.as_ref().is_some_and(|h| {
                 let age = (self.options.now)()
@@ -103,10 +104,10 @@ impl<'a> ShareLease<'a> {
         }
         Ok(claimed)
     }
-    pub fn hold(&mut self, id: &str) -> io::Result<()> {
+    pub fn hold(&mut self, id: &JsString) -> io::Result<()> {
         self.start(id, (self.options.now)())
     }
-    fn start(&mut self, id: &str, at: i64) -> io::Result<()> {
+    fn start(&mut self, id: &JsString, at: i64) -> io::Result<()> {
         self.drop_hold();
         let options = &self.options;
         let path = options.registry.path.to_owned();
@@ -195,7 +196,7 @@ impl<'a> ShareLease<'a> {
             slot.carry(false);
         }
     }
-    pub fn claim_removal(&mut self, id: &str) -> io::Result<Option<MachineRecord>> {
+    pub fn claim_removal(&mut self, id: &JsString) -> io::Result<Option<MachineRecord>> {
         self.drop_hold();
         let o = &self.options;
         let owner = LeaseOwner {
@@ -218,7 +219,7 @@ impl<'a> ShareLease<'a> {
             Some(m.clone())
         })
     }
-    pub fn release(&mut self, id: &str, status: Release) -> io::Result<Vec<MachineRecord>> {
+    pub fn release(&mut self, id: &JsString, status: Release) -> io::Result<Vec<MachineRecord>> {
         self.drop_hold();
         let o = &self.options;
         let slot = o.slot.as_ref().and_then(|s| s.held());
