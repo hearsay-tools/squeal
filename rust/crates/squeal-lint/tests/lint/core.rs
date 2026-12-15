@@ -52,7 +52,7 @@ fn exact_first_then_changed_line_pairs_by_occurrence() {
         &[first.clone(), second.clone()],
         std::slice::from_ref(&moved),
     );
-    assert_eq!(delta.removed, [first.clone()]);
+    assert_eq!(delta.removed, std::slice::from_ref(&first));
     assert!(delta.added.is_empty());
     assert_eq!(
         match_findings(
@@ -60,11 +60,11 @@ fn exact_first_then_changed_line_pairs_by_occurrence() {
             std::slice::from_ref(&second)
         )
         .removed,
-        [first.clone()]
+        std::slice::from_ref(&first)
     );
     assert_eq!(
-        match_findings(&[first.clone()], &[second, moved.clone()]).added,
-        [moved.clone()]
+        match_findings(std::slice::from_ref(&first), &[second, moved.clone()]).added,
+        std::slice::from_ref(&moved)
     );
     assert_eq!(
         lint_transition(Some(&[first]), Some(&[moved]), LintCause::Edit),

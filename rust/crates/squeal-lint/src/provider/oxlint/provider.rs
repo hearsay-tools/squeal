@@ -1,0 +1,146 @@
+use super::*;
+
+impl LintProvider for OxlintProvider {
+    fn use_lint_store(&mut self, store: SharedLintStore) {
+        self.cache.store = Some(store);
+    }
+    fn open(&mut self, format: ObjectFormat) -> Result<LintDeclaration, LintOff> {
+        self.format = format;
+        self.off = None;
+        self.failures.clear();
+        Ok(self.load()?.declaration.clone())
+    }
+    fn refresh(&mut self, level: LintRefresh) -> Result<LintSnapshot, LintOff> {
+        if level != LintRefresh::None {
+            self.off = None;
+            self.failures.clear();
+            self.ready = None;
+        }
+        if let Some(off) = &self.off {
+            return Err(off.clone());
+        }
+        let ready = match &self.ready {
+            Some(r) => r.clone(),
+            None => self.load()?,
+        };
+        Ok(LintSnapshot {
+            declaration: ready.declaration.clone(),
+            environment: self.environment.clone(),
+        })
+    }
+    fn inputs(&mut self, paths: &[String]) -> Result<BTreeMap<String, LintFileInputs>, String> {
+        let ready = self.ready().map_err(|e| e.off)?;
+        let mut linted = std::collections::BTreeSet::new();
+        let mut ask = vec![];
+        for p in paths {
+            match self.cache.known(p) {
+                Some(true) => {
+                    linted.insert(p.clone());
+                }
+                Some(false) => {}
+                None if self.cache.warm() && likely(p) && self.options.root.join(p).exists() => {
+                    linted.insert(p.clone());
+                }
+                None => ask.push(p.clone()),
+            }
+        }
+        if !ask.is_empty() {
+            let mut debug = self.debug_files(&ready, &ask).map_err(|e| e.off)?;
+            if matches!(debug, Err((_, true))) {
+                debug = self.debug_files(&ready, &ask).map_err(|e| e.off)?;
+            }
+            linted.extend(debug.map_err(|(reason, _)| reason)?);
+        }
+        let mut folders = Folders::default();
+        Ok(linted
+            .into_iter()
+            .map(|p| {
+                let config = folders.inputs(&self.options.root, &p);
+                (
+                    p,
+                    LintFileInputs {
+                        config,
+                        whole_program: ready.configs.import_plugin,
+                    },
+                )
+            })
+            .collect())
+    }
+    fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff> {
+        let mut ready = self.ready()?;
+        let mut folders = Folders::default();
+        if files.iter().any(|f| {
+            folders
+                .chain(&self.options.root, &f.path)
+                .last()
+                .and_then(|(_, p)| p.as_ref())
+                .is_some_and(|p| !ready.configs.files.contains(p))
+        }) {
+            ready = self.load()?;
+        }
+        if let Some(p) = &ready.configs.above {
+            let results = run::unknowns(
+                files,
+                &format!("a config above the root applies: {p}"),
+                false,
+            );
+            return Ok(self.report(&ready, results, BTreeMap::new()));
+        }
+        if files.is_empty() {
+            return Ok(self.report(&ready, BTreeMap::new(), BTreeMap::new()));
+        }
+        let paths: Vec<_> = files.iter().map(|f| f.path.clone()).collect();
+        let run = self.run(
+            &ready.install,
+            ready.configs.javascript,
+            &["--format", "json", "--threads", "1", "--"],
+            &paths,
+        )?;
+        let mut results = run.results(files);
+        if run.unknown.is_none()
+            && let Some(count) = run
+                .report
+                .as_ref()
+                .and_then(|v| v["number_of_files"].as_i64())
+        {
+            if count == results.len() as i64 {
+                self.cache.remember(&paths, |_| true);
+            } else {
+                match self.debug_files(&ready, &paths)? {
+                    Ok(linted) => {
+                        for (p, result) in &mut results {
+                            if !linted.contains(p) {
+                                *result = LintFileResult::Unknown {
+                                    unknown: "oxlint does not lint it now".into(),
+                                    timed_out: false,
+                                };
+                            }
+                        }
+                    }
+                    Err((reason, timeout)) => results = run::unknowns(files, &reason, timeout),
+                }
+            }
+        }
+        for f in files {
+            let expected = f
+                .blob
+                .clone()
+                .unwrap_or_else(|| blob_hash(f.text.as_bytes(), self.format));
+            if disk(&self.options.root, &f.path, self.format).as_ref() != Some(&expected) {
+                results.insert(
+                    f.path.clone(),
+                    LintFileResult::Unknown {
+                        unknown: "it changed while oxlint ran".into(),
+                        timed_out: false,
+                    },
+                );
+            }
+        }
+        Ok(self.report(&ready, results, run.held))
+    }
+    fn close(&mut self) {
+        self.ready = None;
+        self.cache.store = None;
+        self.environment = Default::default();
+    }
+}

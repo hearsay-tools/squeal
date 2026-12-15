@@ -1,0 +1,191 @@
+//! Cache keys match spec 026 D3. A missing, busy or malformed cache is only a miss.
+use super::*;
+use squeal_json::{Object, array, object, parse, to_string};
+use squeal_keys::js::sorted_unique;
+
+#[derive(Default)]
+pub(super) struct Cache {
+    pub store: Option<SharedLintStore>,
+    entry: Option<Value>,
+    meta: String,
+    known: BTreeMap<String, bool>,
+    order: Vec<String>,
+}
+impl Cache {
+    pub fn hit(
+        &mut self,
+        options: &OxlintOptions,
+        key: &str,
+        format: ObjectFormat,
+    ) -> Option<Value> {
+        self.meta = format!("oxlint.cache:{}", options.root.display());
+        let entry = self.entry.take().or_else(|| {
+            let raw = self
+                .store
+                .as_ref()?
+                .try_lock()
+                .ok()?
+                .meta(&self.meta)
+                .ok()??;
+            parse(&raw).ok()
+        })?;
+        if entry["key"] != key || entry["linted"].as_object().is_none() {
+            return None;
+        }
+        let config = &entry["config"];
+        if !config.is_null() {
+            config["printed"].as_object()?;
+            for row in config["held"].as_array()? {
+                let blob = disk(&options.root, row[0].as_str()?, format)?;
+                if row[1]["unobserved"].as_bool() == Some(true)
+                    || !strings(&row[1]["others"]).any(|b| b == blob)
+                {
+                    return None;
+                }
+            }
+        }
+        Some(entry)
+    }
+    pub fn activate(&mut self, entry: Option<Value>, write: bool) {
+        self.known.clear();
+        self.order.clear();
+        if let Some(obj) = entry.as_ref().and_then(|v| v["linted"].as_object()) {
+            for (p, v) in obj.iter() {
+                if let (Some(p), Some(v)) = (p.as_str(), v.as_bool()) {
+                    self.known.insert(p.into(), v);
+                    self.order.push(p.into());
+                }
+            }
+        }
+        self.entry = entry;
+        if write {
+            self.save();
+        }
+    }
+    fn save(&self) {
+        if let Some(entry) = &self.entry
+            && let Some(store) = &self.store
+            && let Ok(db) = store.try_lock()
+        {
+            // Cache writes are best effort. A busy backing leaves the memory entry valid.
+            let _ = db.set_meta(&self.meta, &to_string(entry));
+        }
+    }
+    pub fn known(&self, path: &str) -> Option<bool> {
+        self.known.get(path).copied()
+    }
+    pub fn warm(&self) -> bool {
+        !self.known.is_empty()
+    }
+    pub fn remember(&mut self, paths: &[String], linted: impl Fn(&str) -> bool) {
+        let Some(entry) = &mut self.entry else { return };
+        let mut changed = false;
+        for p in paths {
+            let answer = linted(p);
+            let prev = self.known.insert(p.clone(), answer);
+            if prev.is_none() {
+                self.order.push(p.clone());
+            }
+            changed |= prev != Some(answer);
+        }
+        if changed {
+            let linted: Object = self
+                .order
+                .iter()
+                .map(|p| (p.as_str(), self.known[p]))
+                .collect();
+            *entry = object! {"key"=>entry["key"].clone(),"config"=>entry["config"].clone(),"linted"=>linted};
+            self.save();
+        }
+    }
+}
+impl OxlintProvider {
+    pub(super) fn configure(
+        &mut self,
+        install: &OxlintInstall,
+        configs: &mut ConfigSet,
+    ) -> Result<BTreeMap<String, LintHeld>, LintOff> {
+        let paths = sorted_unique(
+            configs
+                .files
+                .iter()
+                .chain(&configs.closure)
+                .chain(&configs.above),
+        );
+        let blobs: Vec<_> = paths
+            .into_iter()
+            .map(|p| {
+                let hash = disk(&self.options.root, &p, self.format);
+                (p, hash)
+            })
+            .collect();
+        let key = squeal_keys::digest::sha256_text(&to_string(&array![
+            1_i64,
+            &install.version,
+            install.bin.to_string_lossy().as_ref(),
+            self.format_name(),
+            blobs
+        ]));
+        let hit = self
+            .cache
+            .hit(&self.options, &key, self.format)
+            .filter(|v| v["config"].is_null() != configs.has_root);
+        let mut held = BTreeMap::new();
+        let (entry, write, keep) = if let Some(hit) = hit {
+            for row in hit["config"]["held"].as_array().into_iter().flatten() {
+                if let Some(p) = row[0].as_str() {
+                    held.insert(
+                        p.to_owned(),
+                        LintHeld {
+                            others: strings(&row[1]["others"]).map(str::to_owned).collect(),
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+            (Some(hit), false, true)
+        } else if !configs.has_root {
+            (
+                Some(object! {"key"=>key,"config"=>Value::Null,"linted"=>Object::new()}),
+                true,
+                true,
+            )
+        } else {
+            let run = self.run(install, true, &["--print-config", "--threads", "1"], &[])?;
+            held = run.held;
+            let printed = parse(&run.process.stdout)
+                .ok()
+                .filter(|v| v.as_object().is_some())
+                .map(|v| {
+                    object! {
+                        "typeAware"=>v["options"]["typeAware"].as_bool()==Some(true),
+                        "importPlugin"=>strings(&v["plugins"]).any(|s|s=="import"),
+                        "javascript"=>v["jsPlugins"].as_array().is_some_and(|a|!a.is_empty())
+                    }
+                });
+            let entry=printed.map(|p|{
+                let reads:Vec<_>=held.iter().map(|(path,h)|array![path,object!{"others"=>&h.others}]).collect();
+                object!{"key"=>key,"config"=>object!{"printed"=>p,"held"=>reads},"linted"=>Object::new()}
+            });
+            (entry, true, run.unknown.is_none())
+        };
+        if let Some(entry) = &entry {
+            let p = &entry["config"]["printed"];
+            if p["typeAware"].as_bool() == Some(true) {
+                return Err(LintOff {
+                    off: "oxlint with type-aware rules is not supported yet".into(),
+                });
+            }
+            configs.import_plugin |= p["importPlugin"].as_bool() == Some(true);
+            configs.javascript |= p["javascript"].as_bool() == Some(true);
+        }
+        configs.closure.extend(
+            held.keys()
+                .filter(|p| !configs.files.contains(p) && self.options.root.join(p).exists())
+                .cloned(),
+        );
+        configs.closure = sorted_unique(&configs.closure);
+        self.cache.activate(if keep { entry } else { None }, write);
+        Ok(held)
+    }
+}
