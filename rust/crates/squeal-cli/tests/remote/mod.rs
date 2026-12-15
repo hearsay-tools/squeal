@@ -90,3 +90,4 @@ fn proxy_refusal_with_open_stdin_never_prints_the_response_or_credentials() {
         "{error}"
     );
 }
+mod pools;
