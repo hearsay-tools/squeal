@@ -1,3 +1,13 @@
+#[path = "bundle/cache.rs"]
+mod cache;
+#[path = "bundle/coverage.rs"]
+mod coverage;
+#[path = "bundle/install.rs"]
+mod install;
+#[path = "bundle/pnpm.rs"]
+mod pnpm;
+#[path = "bundle/setup.rs"]
+mod setup;
 #[path = "bundle/transfer.rs"]
 mod transfer;
 #[path = "bundle/wire.rs"]
@@ -5,9 +15,8 @@ mod wire;
 
 use squeal_worktree::WorktreeEnv;
 use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 fn env(root: &Path) -> WorktreeEnv {
@@ -23,21 +32,20 @@ fn env(root: &Path) -> WorktreeEnv {
 }
 fn script(root: &Path, name: &str, body: &str) -> PathBuf {
     let path = root.join(name);
-    let tmp = tempfile::NamedTempFile::new_in(root)
-        .unwrap()
-        .into_temp_path();
-    fs::write(&tmp, format!("#!/bin/sh\nset -e\n{body}\n")).unwrap();
-    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
-    tmp.persist(&path).unwrap();
+    // A concurrent test's fork can inherit our writable descriptor until exec,
+    // causing ETXTBSY. Only a separate, single-threaded writer opens the script.
+    let status = Command::new("/bin/sh")
+        .current_dir(root)
+        .env_clear()
+        .args([
+            "-c",
+            r#"printf '%s' "$1" > "$2" && /bin/chmod 755 "$2""#,
+            "sh",
+        ])
+        .arg(format!("#!/bin/sh\nset -e\n{body}\n"))
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(status.success());
     path
 }
-#[path = "bundle/cache.rs"]
-mod cache;
-#[path = "bundle/coverage.rs"]
-mod coverage;
-#[path = "bundle/install.rs"]
-mod install;
-#[path = "bundle/pnpm.rs"]
-mod pnpm;
-#[path = "bundle/setup.rs"]
-mod setup;
