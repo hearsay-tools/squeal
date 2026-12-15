@@ -45,3 +45,30 @@ pub fn owned_env(env: &WorktreeEnv) -> WorktreeEnv {
     )
     .expect("validated worktree inputs")
 }
+
+pub fn recorded_places(r: &crate::provider::MachineRecord) -> crate::provider::RemotePlaces {
+    crate::provider::RemotePlaces {
+        node: r.places.node.to_string_lossy().into_owned(),
+        cache: r.places.cache.to_string_lossy().into_owned(),
+        tree: r
+            .places
+            .tree
+            .as_ref()
+            .map(|s| s.to_string_lossy().into_owned()),
+    }
+}
+pub fn recorded_target(
+    r: &crate::provider::MachineRecord,
+    env: Option<&WorktreeEnv>,
+) -> crate::provider::SshTarget {
+    crate::provider::SshTarget {
+        destination: r.destination.to_string_lossy().into_owned(),
+        args: r
+            .ssh_args
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect(),
+        env: env.map(|e| e.vars().clone()),
+        ssh: None,
+    }
+}

@@ -1,3 +1,4 @@
+mod machines;
 mod proxy;
 mod tls;
 
@@ -13,6 +14,17 @@ fn env(vars: &[(&str, &str)]) -> WorktreeEnv {
         vars.iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
             .collect(),
+    )
+    .unwrap()
+}
+fn scratch(root: &std::path::Path) -> WorktreeEnv {
+    WorktreeEnv::new(
+        root.into(),
+        root.into(),
+        root.into(),
+        "/usr/bin/git".into(),
+        None,
+        [("PATH".into(), std::env::var_os("PATH").unwrap())].into(),
     )
     .unwrap()
 }
