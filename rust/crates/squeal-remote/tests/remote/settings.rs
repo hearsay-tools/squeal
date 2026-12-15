@@ -286,3 +286,6 @@ fn invalid_entries_each_give_one_problem_without_losing_valid_siblings() {
         assert!(s.problems[0].contains(why), "{:?}", s.problems);
     }
 }
+
+#[path = "settings/roots.rs"]
+mod roots;

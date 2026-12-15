@@ -1,12 +1,13 @@
 use super::*;
 use crate::pools::{RemotePool, RemoteStack, pool_of, stack_of};
+use squeal_json::JsString;
 use squeal_keys::js::{is_js_whitespace, js_trim};
 use squeal_presence::host::{HostEnv, user_config_path};
 use squeal_worktree::WorktreeEnv;
 use std::{
     fs,
     io::{ErrorKind, Read},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 pub const POOLS_FILE: &str = "pools.json";
@@ -16,25 +17,28 @@ pub const BOTH_FILES_PROBLEM: &str =
 
 /// Retain Object.entries order, including after a normalized path overwrites an earlier entry.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Entries<T>(Vec<(String, T)>);
+pub struct Entries<T>(Vec<(JsString, T)>);
 impl<T> Default for Entries<T> {
     fn default() -> Self {
         Self(Vec::new())
     }
 }
 impl<T> Entries<T> {
-    fn insert(&mut self, key: String, value: T) {
+    fn insert(&mut self, key: JsString, value: T) {
         if let Some(pair) = self.0.iter_mut().find(|(k, _)| *k == key) {
             pair.1 = value;
         } else if key != "__proto__" {
             self.0.push((key, value));
         }
     }
-    pub fn get(&self, key: &str) -> Option<&T> {
+    pub fn get<K: ?Sized>(&self, key: &K) -> Option<&T>
+    where
+        JsString: PartialEq<K>,
+    {
         self.iter().find(|(k, _)| *k == key).map(|(_, v)| v)
     }
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &T)> {
-        self.0.iter().map(|(k, v)| (k.as_str(), v))
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&JsString, &T)> {
+        self.0.iter().map(|(k, v)| (k, v))
     }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -168,21 +172,17 @@ pub fn parse_settings(text: &str) -> RemoteSettings {
             continue;
         };
         for (name, v) in entries.iter() {
-            let name = name.to_string_lossy().into_owned();
             let at = format!("\"{key}[{name}]\"");
             let made = if key == "pools" {
-                pool_of(&name, v)
+                let pool_name = name.to_string_lossy();
+                pool_of(&pool_name, v)
                     .map(|(pool, note)| {
                         out.pools.insert(name.clone(), pool);
                         note
                     })
-                    .inspect_err(|_| left_out.push(name.clone()))
+                    .inspect_err(|_| left_out.push(pool_name.into_owned()))
             } else {
-                let root = if Path::new(&name).is_absolute() {
-                    normalize(Path::new(&name))
-                } else {
-                    name
-                };
+                let root = repository_key(name);
                 if let Some(c) = v.as_object().filter(|c| c.get("stack").is_some()) {
                     stacked.insert(root, c);
                     continue;
@@ -210,21 +210,36 @@ pub fn parse_settings(text: &str) -> RemoteSettings {
     out
 }
 
-/// Repository roots are absolute. If realpath fails, resolve dot segments lexically.
-pub fn normalize(path: &Path) -> String {
-    let resolved = fs::canonicalize(path).unwrap_or_else(|_| {
-        let mut p = PathBuf::new();
-        for part in path.components() {
-            match part {
-                Component::ParentDir => {
-                    p.pop();
-                }
-                _ => p.push(part),
+/// Node resolves dot segments *before* following links. Keep unmatched paths and
+/// opaque URL keys in JS units: a lone surrogate is not a replacement character.
+fn repository_key(key: &JsString) -> JsString {
+    const SLASH: u16 = b'/' as u16;
+    const DOT: u16 = b'.' as u16;
+    if key.units().next() != Some(SLASH) {
+        return key.clone();
+    }
+    let units: Vec<_> = key.units().collect();
+    let mut parts = Vec::new();
+    for part in units.split(|&u| u == SLASH) {
+        match part {
+            [] | [DOT] => (),
+            [DOT, DOT] => {
+                parts.pop();
             }
+            _ => parts.push(part),
         }
-        p
-    });
-    resolved.to_string_lossy().into_owned()
+    }
+    let mut resolved = vec![SLASH];
+    resolved.extend(parts.join(&SLASH));
+    let path = JsString::from_utf16(resolved);
+    path.as_str()
+        .and_then(|s| fs::canonicalize(s).ok())
+        .map_or(path, |p| p.to_string_lossy().into_owned().into())
+}
+
+/// The caller supplies an absolute repository root.
+pub fn normalize(path: &Path) -> String {
+    repository_key(&path.to_string_lossy().as_ref().into()).to_string()
 }
 
 pub(crate) fn find_entry<T>(
