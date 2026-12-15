@@ -15,5 +15,11 @@ fn legacy_defaults_are_appended_without_touching_original_fields() {
 fn machine() -> MachineRecord {
     with_defaults(&squeal_json::parse(OLD).unwrap()).unwrap()
 }
+#[path = "registry/compat.rs"]
+mod compat;
+#[path = "registry/leases.rs"]
+mod leases;
+#[path = "registry/slots.rs"]
+mod slots;
 #[path = "registry/store.rs"]
 mod store;
