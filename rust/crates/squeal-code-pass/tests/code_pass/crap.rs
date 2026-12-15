@@ -1,3 +1,4 @@
+mod boundary;
 mod checks;
 
 use squeal_code_pass::{
@@ -29,6 +30,35 @@ fn source(blob: &str, hit: i64) -> CoverageSource {
     }
 }
 const TEXT: &str = "function f(){\n return a || b\n}";
+
+// Spec 032 D14/D15: these are Node 26.13.0's results, including when
+// cargo test runs without Node, or with the Node 22 support floor on PATH.
+#[test]
+fn canonical_crap_scores_are_bit_exact() {
+    assert_eq!(
+        score(36.0, 1.0 / 6.0).to_bits(),
+        786.0000000000001_f64.to_bits()
+    );
+    let cases: [(f64, f64); 8] = [
+        (1.0 / 3.0, 420.0000000000001),
+        (1.0 / 6.0, 786.0000000000001),
+        (1.0 / 7.0, 852.1399416909624),
+        (2.0 / 7.0, 508.3032069970846),
+        (5.0 / 6.0, 42.0),
+        (1.0 / 10.0, 980.7840000000001),
+        (0.94, 36.279936),
+        (0.95, 36.0),
+    ];
+    for (coverage, expected) in cases {
+        assert_eq!(
+            score(36.0, coverage).to_bits(),
+            expected.to_bits(),
+            "coverage {coverage}"
+        );
+    }
+    boundary::compare_node_26(&cases);
+}
+
 #[test]
 fn score_and_ambiguous_spans() {
     assert_eq!(score(8., 0.5), 16.);
