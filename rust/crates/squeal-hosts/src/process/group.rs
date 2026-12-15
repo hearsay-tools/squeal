@@ -163,6 +163,11 @@ pub fn start_group(options: &GroupProcessOptions) -> GroupProcess {
     start_with_logs(options, |_, _| {})
 }
 
+/// Spawn a caller-configured command (such as piped stdio) in its own process group.
+pub fn spawn_stdio(command: &mut Command) -> io::Result<GroupProcess> {
+    GroupProcess::spawn(command.process_group(0), 0)
+}
+
 /// Pin diagnostic readers to the actual append handles before the child starts.
 pub(super) fn start_with_logs(
     options: &GroupProcessOptions,
