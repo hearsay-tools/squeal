@@ -1,5 +1,8 @@
 //! The two-word owner line and `.break` interoperate with older writers. Include a
 //! start tick inside the opaque token so PID reuse doesn't strand a dead writer's lock.
+//! A legacy token or unavailable start time cannot distinguish PID reuse. Never break
+//! such a lock by age. If it persists, stop all writers sharing the registry and verify
+//! the lock is abandoned before removing only the named lock, not the registry.
 use squeal_presence::{Probes, System};
 use std::{
     fs::{self, File, OpenOptions},
@@ -71,26 +74,32 @@ fn publish(path: &Path, owner: &str) -> io::Result<()> {
         result => result,
     }
 }
-fn stale(text: &[u8], old: bool) -> bool {
+enum Owner {
+    Malformed,
+    Gone,
+    Live,
+    Unverifiable(i32),
+}
+fn owner(text: &[u8]) -> Owner {
     let Some((pid, token)) = std::str::from_utf8(text)
         .ok()
         .and_then(|s| s.strip_suffix('\n'))
         .and_then(|s| s.split_once(' '))
     else {
-        return old;
+        return Owner::Malformed;
     };
     if token.is_empty()
         || token.contains(char::is_whitespace)
         || pid.is_empty()
         || !pid.bytes().all(|b| b.is_ascii_digit())
     {
-        return old;
+        return Owner::Malformed;
     }
     let Ok(pid) = pid.parse::<i32>() else {
-        return true;
+        return Owner::Gone;
     };
     if pid == 0 || !System.reaches(pid) {
-        return true;
+        return Owner::Gone;
     }
     // Never evict a confirmed live writer on age alone.
     let Some(start) = token
@@ -98,11 +107,23 @@ fn stale(text: &[u8], old: bool) -> bool {
         .and_then(|s| s.split_once(':'))
         .and_then(|(n, _)| n.parse::<u64>().ok())
     else {
-        return false;
+        return Owner::Unverifiable(pid);
     };
-    System
-        .life(pid as u64)
-        .is_some_and(|p| p.start.is_finite() && p.start as u64 != start)
+    match System.life(pid as u64).filter(|p| p.start.is_finite()) {
+        None => Owner::Unverifiable(pid),
+        Some(p) if p.start as u64 == start => Owner::Live,
+        Some(_) => Owner::Gone,
+    }
+}
+fn timeout(path: &Path) -> io::Error {
+    let detail = match fs::read(path).map(|text| owner(&text)) {
+        Ok(Owner::Unverifiable(pid)) => format!(
+            "ownership unverifiable (PID {pid} has no verified start); stop all writers and confirm abandonment before removing this lock"
+        ),
+        Ok(Owner::Live) => "held by another writer".into(),
+        _ => "lock unavailable".into(),
+    };
+    io::Error::new(ErrorKind::TimedOut, format!("{}: {detail}", path.display()))
 }
 fn old(file: &File) -> io::Result<bool> {
     Ok(file
@@ -122,8 +143,10 @@ fn unchanged(file: &File, path: &Path) -> io::Result<bool> {
 fn takeover(path: &Path) -> io::Result<bool> {
     let file = File::open(path)?;
     let text = fs::read(path)?;
-    if !stale(&text, old(&file)?) {
-        return Ok(false);
+    match owner(&text) {
+        Owner::Gone => (),
+        Owner::Malformed if old(&file)? => (),
+        _ => return Ok(false),
     }
     let breaker = path.with_added_extension("break");
     let _breaker = match create(&breaker) {
@@ -191,10 +214,7 @@ pub fn locked(path: &Path, wait: Duration, cancelled: Option<&AtomicBool>) -> io
             return Ok(guard);
         }
         if start.elapsed() >= wait {
-            return Err(io::Error::new(
-                ErrorKind::TimedOut,
-                format!("{} is held by another writer", path.display()),
-            ));
+            return Err(timeout(path));
         }
         std::thread::sleep(Duration::from_millis(5).min(wait.saturating_sub(start.elapsed())));
     }

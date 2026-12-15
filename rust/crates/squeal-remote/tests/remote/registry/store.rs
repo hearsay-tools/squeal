@@ -263,3 +263,27 @@ fn stale_breaker_and_reused_pid_do_not_strand_registry() {
         assert!(lock::try_lock(&lock).unwrap().is_some());
     }
 }
+
+#[test]
+fn old_legacy_pid_is_not_stolen_and_timeout_explains_recovery() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("v1.lock");
+    let pid = std::process::id();
+    let owner = format!("{pid} old\n");
+    fs::write(&path, &owner).unwrap();
+    fs::File::open(&path)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    assert!(lock::try_lock(&path).unwrap().is_none());
+    let error = lock::locked(&path, Duration::ZERO, None).err().unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    let message = error.to_string();
+    assert!(
+        message.contains("unverifiable")
+            && message.contains(&pid.to_string())
+            && message.contains("stop all writers"),
+        "{message}"
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), owner);
+}
