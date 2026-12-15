@@ -33,13 +33,23 @@ fn assert_pools_help(name: &str) {
         &[name, "--help"][..],
         &[name, "-h"],
         &[name, "list", "--json", "--help"],
+        &[name, "sleep", "--help"],
+        &[name, "sleep", "-h"],
         &[name, "sleep", "-h", "--"],
         &[name, "prune", "--dry-run", "--help"],
         &[name, "bad", "--help"],
     ] {
-        let (out, err) = user.run(args, 0);
-        assert_eq!(out, format!("Usage:\n{entries}"));
-        assert!(err.is_empty(), "{args:?}: {err}");
+        // WorktreeEnv rejects a relative HOME. Help must return before registration.
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_squeal"))
+            .env_clear()
+            .current_dir(&user.home)
+            .env("HOME", "relative")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {output:?}");
+        assert_eq!(output.stdout, format!("Usage:\n{entries}").as_bytes());
+        assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
     }
 }
 
