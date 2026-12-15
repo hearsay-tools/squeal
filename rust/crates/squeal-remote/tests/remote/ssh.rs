@@ -141,3 +141,6 @@ fn places() -> squeal_remote::provider::RemotePlaces {
 
 #[path = "ssh/disk.rs"]
 mod disk;
+
+#[path = "ssh/recheck.rs"]
+mod recheck;
