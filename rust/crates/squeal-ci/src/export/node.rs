@@ -54,7 +54,7 @@ impl Owners {
             .map(String::from)
             .or_else(|| std::env::var("NODE_OPTIONS").ok())
             .unwrap_or_default();
-        let mut flags = flags(raw.split_whitespace().map(String::from).collect());
+        let mut flags = flags(crate::record::tokenize(&raw).unwrap_or_default());
         flags.extend(strings(&entry["argv"]));
         let files = files
             .iter()

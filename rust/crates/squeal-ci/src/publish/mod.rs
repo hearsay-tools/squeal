@@ -55,7 +55,13 @@ fn parse(args: &[String]) -> Result<(&str, usize), String> {
 pub fn run_cli(args: &[String], cwd: &Path) -> (i32, String, String) {
     let (file, keep) = match parse(args) {
         Ok(v) => v,
-        Err(e) => return (2, String::new(), format!("squeal ci publish: {e}\n{PUBLISH_USAGE}")),
+        Err(e) => {
+            return (
+                2,
+                String::new(),
+                format!("squeal ci publish: {e}\n{PUBLISH_USAGE}"),
+            );
+        }
     };
     match publish(cwd, file, keep) {
         Ok(out) => (0, out, String::new()),

@@ -43,6 +43,9 @@ fn fixed_and_dynamic_shards_use_newest_estimates_and_break_load_ties_by_index() 
     let full = r.run(&[]).1;
     assert!(read_manifest(&full.replace("a.test.ts", "..\\\\escape.ts")).is_err());
     assert!(read_manifest(&full.replace("missing-from-export", "future-reason")).is_ok());
+    // JS Number.isSafeInteger accepts integral doubles, never fractions.
+    assert!(read_manifest(&full.replace(r#""index": 1"#, r#""index": 1.0"#)).is_ok());
+    assert!(read_manifest(&full.replace(r#""count": 1"#, r#""count": 1.1"#)).is_err());
     assert!(
         read_manifest("{bad")
             .unwrap_err()

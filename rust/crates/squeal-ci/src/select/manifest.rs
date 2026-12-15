@@ -29,7 +29,9 @@ pub fn read_manifest(text: &str) -> Result<Value, String> {
     }
     let shards = super::items(&plan["shards"]);
     for (i, s) in shards.iter().enumerate() {
-        if s["count"] != shards.len() as i64 || s["index"] != (i + 1) as i64 {
+        if count(&s["count"]) != Some(shards.len() as i64)
+            || count(&s["index"]) != Some((i + 1) as i64)
+        {
             return Err(format!(
                 "the manifest's shards do not read: shard {} of {} names itself {}/{}",
                 i + 1,
@@ -45,14 +47,22 @@ pub fn read_manifest(text: &str) -> Result<Value, String> {
 fn string(v: &Value) -> bool {
     v.as_js_str().is_some()
 }
-fn count(v: &Value) -> bool {
-    v.as_i64().is_some_and(|n| n >= 0)
+fn count(v: &Value) -> Option<i64> {
+    match v {
+        Value::Int(n) if *n >= 0 => Some(*n),
+        Value::Real(n)
+            if (0.0..=squeal_json::MAX_SAFE_INTEGER as f64).contains(n) && n.fract() == 0.0 =>
+        {
+            Some(*n as i64)
+        }
+        _ => None,
+    }
 }
 fn number(v: &Value) -> bool {
     matches!(v, Value::Int(_) | Value::Real(_))
 }
 fn ms(v: &Value) -> bool {
-    count(v) || matches!(v,Value::Real(n) if n.is_finite() && *n>=0.0)
+    count(v).is_some() || matches!(v,Value::Real(n) if n.is_finite() && *n>=0.0)
 }
 fn relative(v: &Value) -> bool {
     v.as_str().is_some_and(|p| {
@@ -84,13 +94,13 @@ fn project(v: &Value) -> bool {
             relative(&f["path"]) && string(&f["reason"]) && ms(&f["estimatedMs"])
         })
         && list(&v["kept"], relative)
-        && count(&v["keptCount"])
-        && count(&v["unknownDurations"])
+        && count(&v["keptCount"]).is_some()
+        && count(&v["unknownDurations"]).is_some()
         && v.get("cwd").is_none_or(string)
 }
 fn shard(v: &Value) -> bool {
-    count(&v["index"])
-        && count(&v["count"])
+    count(&v["index"]).is_some()
+        && count(&v["count"]).is_some()
         && ms(&v["estimatedMs"])
         && list(&v["files"], |f| {
             string(&f["project"]) && relative(&f["path"])
