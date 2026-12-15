@@ -1,1 +1,230 @@
 //! ESLint provider over Node `lint-worker.mjs` bridge (`src/core/lint/provider/`).
+mod protocol;
+mod thread;
+use self::thread::{Failure, Thread};
+use super::*;
+use squeal_json::{Value, object};
+use std::{
+    ffi::OsString,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+/// The meaning of the observations in each key, pinned to protocol.ts.
+pub const PROVIDER_VERSION: i64 = 6;
+
+/// Worktree-specific executable, worker bundle, environment and per-step budgets.
+pub struct EslintOptions {
+    pub root: PathBuf,
+    pub node: PathBuf,
+    pub env: BTreeMap<OsString, OsString>,
+    pub script: PathBuf,
+    pub guard_ms: u64,
+    pub start_ms: u64,
+}
+impl EslintOptions {
+    pub fn new(
+        root: impl Into<PathBuf>,
+        node: impl Into<PathBuf>,
+        env: BTreeMap<OsString, OsString>,
+        script: impl Into<PathBuf>,
+    ) -> Self {
+        Self {
+            root: root.into(),
+            node: node.into(),
+            env,
+            script: script.into(),
+            guard_ms: 5000,
+            start_ms: 60000,
+        }
+    }
+}
+
+/// One serialized worker per root. Only thread failures consume the restart budget.
+pub struct EslintProvider {
+    options: EslintOptions,
+    format: ObjectFormat,
+    thread: Option<Thread>,
+    declaration: Option<LintDeclaration>,
+    env: LintEnvironment,
+    off: Option<String>,
+    failures: Vec<Instant>,
+}
+fn invalid() -> Failure {
+    Failure::Thread("invalid ESLint worker answer".into())
+}
+fn unavailable(e: Failure) -> LintOff {
+    LintOff { off: e.reason() }
+}
+impl EslintProvider {
+    pub fn new(options: EslintOptions) -> Self {
+        Self {
+            options,
+            format: ObjectFormat::Sha1,
+            thread: None,
+            declaration: None,
+            env: Default::default(),
+            off: None,
+            failures: vec![],
+        }
+    }
+    fn failed(&mut self, e: Failure) -> Failure {
+        if matches!(e, Failure::Call(_)) {
+            return e;
+        }
+        self.close();
+        match e {
+            Failure::Off(reason) => self.off = Some(reason),
+            Failure::Thread(ref reason) => {
+                let now = Instant::now();
+                self.failures
+                    .retain(|t| now.duration_since(*t) < Duration::from_secs(600));
+                self.failures.push(now);
+                if self.failures.len() < 3 {
+                    return e;
+                }
+                self.off = Some(format!("the ESLint worker failed 3 times; {reason}"));
+            }
+            _ => return e,
+        }
+        Failure::Off(self.off.clone().unwrap())
+    }
+    fn call(&mut self, msg: Value, load: bool) -> Result<Value, Failure> {
+        let start = self.options.start_ms;
+        let guard = if load { start } else { self.options.guard_ms };
+        self.thread.as_mut().unwrap().call(msg, guard, start)
+    }
+    fn snapshot(&mut self, fresh: bool) -> Result<bool, Failure> {
+        let answer = self.call(object! {"type"=>"refresh","fresh"=>fresh}, true)?;
+        if answer["type"] != "snapshot" {
+            return Err(invalid());
+        }
+        if answer["moved"].as_bool() == Some(true) {
+            return Ok(false);
+        }
+        self.declaration = Some(protocol::declaration(&answer).ok_or_else(invalid)?);
+        protocol::answered(&mut self.env, &answer).ok_or_else(invalid)?;
+        Ok(true)
+    }
+    fn spawn(&mut self) -> Result<bool, Failure> {
+        if !self.options.script.is_file() {
+            return Err(Failure::Off(
+                "the ESLint worker's script is not built".into(),
+            ));
+        }
+        self.env = Default::default();
+        self.thread = Some(
+            Thread::spawn(&self.options, self.format)
+                .map_err(|e| Failure::Thread(format!("the ESLint worker did not start: {e}")))?,
+        );
+        let answer = self.call(object! {"type"=>"open"}, true)?;
+        if answer["type"] != "open" {
+            return Err(invalid());
+        }
+        self.snapshot(false)
+    }
+    /// A new thread has already loaded a fresh instance. Retry crashes, never a hung load.
+    fn start(&mut self, refresh: Option<bool>) -> Result<(), Failure> {
+        loop {
+            if let Some(reason) = &self.off {
+                return Err(Failure::Off(reason.clone()));
+            }
+            let answer = if let Some(thread) = &self.thread {
+                match thread.idle() {
+                    Err(e) => Err(e),
+                    Ok(()) if self.declaration.is_none() => self.snapshot(false),
+                    Ok(()) => match refresh {
+                        Some(fresh) => self.snapshot(fresh),
+                        None => return Ok(()),
+                    },
+                }
+            } else {
+                self.spawn()
+            };
+            match answer {
+                Ok(true) => return Ok(()),
+                Ok(false) => self.close(),
+                Err(e) => match self.failed(e) {
+                    Failure::Thread(_) => continue,
+                    other => return Err(other),
+                },
+            }
+        }
+    }
+    fn ask(&mut self, msg: Value) -> Result<Value, Failure> {
+        self.start(None)?;
+        self.call(msg, false).map_err(|e| self.failed(e))
+    }
+}
+impl LintProvider for EslintProvider {
+    fn open(&mut self, format: ObjectFormat) -> Result<LintDeclaration, LintOff> {
+        self.close();
+        self.format = format;
+        self.off = None;
+        self.failures.clear();
+        self.start(None).map_err(unavailable)?;
+        Ok(self.declaration.clone().unwrap())
+    }
+    fn refresh(&mut self, level: LintRefresh) -> Result<LintSnapshot, LintOff> {
+        if level != LintRefresh::None {
+            self.off = None;
+            self.failures.clear();
+        }
+        if level == LintRefresh::Thread {
+            self.close();
+        }
+        self.start(Some(level == LintRefresh::Instance))
+            .map_err(unavailable)?;
+        Ok(LintSnapshot {
+            declaration: self.declaration.clone().unwrap(),
+            environment: self.env.clone(),
+        })
+    }
+    fn inputs(&mut self, paths: &[String]) -> Result<BTreeMap<String, LintFileInputs>, String> {
+        let mut ask = || self.ask(object! {"type"=>"inputs","paths"=>paths});
+        let answer = match ask() {
+            Err(Failure::Timeout(_)) => ask(),
+            other => other,
+        }
+        .map_err(Failure::reason)?;
+        protocol::inputs(&answer).ok_or_else(|| self.failed(invalid()).reason())
+    }
+    fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff> {
+        let answer = self.ask(
+            object! {"type"=>"lint","files"=>files.iter().map(protocol::file).collect::<Vec<_>>()},
+        );
+        let results = match answer.and_then(|a| {
+            let decoded = protocol::results(&a, files);
+            protocol::answered(&mut self.env, &a)
+                .and(decoded)
+                .ok_or_else(|| self.failed(invalid()))
+        }) {
+            Ok(results) => results,
+            Err(Failure::Off(off)) => return Err(LintOff { off }),
+            Err(e) => {
+                let timed_out = matches!(e, Failure::Timeout(_));
+                let unknown = e.reason();
+                files
+                    .iter()
+                    .map(|f| {
+                        (
+                            f.path.clone(),
+                            LintFileResult::Unknown {
+                                unknown: unknown.clone(),
+                                timed_out,
+                            },
+                        )
+                    })
+                    .collect()
+            }
+        };
+        Ok(LintRunReport {
+            environment: self.env.clone(),
+            results,
+        })
+    }
+    fn close(&mut self) {
+        self.thread = None;
+        self.declaration = None;
+    }
+}
