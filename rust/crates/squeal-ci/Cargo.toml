@@ -1,0 +1,27 @@
+[package]
+name = "squeal-ci"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# RFC 1952 gzip codec for .json.gz results bundles (reuses already-locked miniz_oxide).
+miniz_oxide = "0.8.9"
+# Scratch/test SQLite store access for transfer/rekey tests (zero live user store writes before Wave 12).
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+squeal-exec = { path = "../squeal-exec" }
+squeal-hosts = { path = "../squeal-hosts" }
+squeal-json = { path = "../squeal-json" }
+squeal-keys = { path = "../squeal-keys" }
+squeal-policy = { path = "../squeal-policy" }
+squeal-store = { path = "../squeal-store" }
+squeal-wire = { path = "../squeal-wire" }
+squeal-worktree = { path = "../squeal-worktree" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

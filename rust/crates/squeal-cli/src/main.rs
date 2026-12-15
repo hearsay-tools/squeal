@@ -3,6 +3,8 @@
 //! [--json]` (rows 032-08, 032-22), and `squeal ps --json`, `--repo --json` and `--locks
 //! [--repo] --json` (row 032-23). Row 032-283 adds `impact` and its hidden `reach` alias.
 
+mod checks;
+mod ci;
 mod code;
 mod impact;
 mod ps;
@@ -85,6 +87,8 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         }
         "ps" => ps::ps(rest, io),
         "impact" | "reach" => impact::run(first, rest, io),
+        "checks" => checks::run(rest, io),
+        "ci" => ci::run(rest, io),
         _ => unsupported(io.stderr),
     }
 }
