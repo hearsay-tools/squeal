@@ -14,7 +14,7 @@ use std::{
     env, fs,
     os::unix::process::ExitStatusExt,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, ExitStatus},
     time::Instant,
 };
 pub const DEFAULT_PARTS_DIR: &str = "squeal-parts";
@@ -71,7 +71,7 @@ pub fn run_with_exe(args: &[String], cwd: &Path, exe: &Path) -> (i32, String, St
             Some((started, before))
         }
     };
-    let exit = match signal::run(&mut cmd) {
+    let exit = match run_child(&mut cmd) {
         Ok(s) => s
             .code()
             .unwrap_or_else(|| 128 + s.signal().unwrap_or_default()),
@@ -105,6 +105,14 @@ pub fn run_with_exe(args: &[String], cwd: &Path, exe: &Path) -> (i32, String, St
     }
     (exit, String::new(), err)
 }
+
+fn run_child(cmd: &mut Command) -> std::io::Result<ExitStatus> {
+    let guard = signal::ForwardGuard::reserve()?;
+    let mut child = cmd.spawn()?;
+    guard.publish(child.id());
+    guard.wait(&mut child)
+}
+
 fn finish(
     started: &Started,
     args: &RecordArgs,

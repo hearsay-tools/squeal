@@ -217,3 +217,18 @@ fn record_inherits_stdio_and_reports_spawn_and_signal_status() {
     assert_eq!(out.stdout, b"child\n");
     assert!(out.stderr.starts_with(b"error\n"));
 }
+
+#[test]
+fn record_forwards_during_native_startup() {
+    let tmp = tempdir().unwrap();
+    let out = Command::new("python3")
+        .current_dir(tmp.path())
+        .args([
+            "-c",
+            include_str!("startup.py"),
+            env!("CARGO_BIN_EXE_squeal"),
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
