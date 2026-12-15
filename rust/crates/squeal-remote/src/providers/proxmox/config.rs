@@ -108,7 +108,11 @@ impl ProxmoxSettings {
     pub fn new(c: &Object, env: &WorktreeEnv) -> MachineResult<Self> {
         (provider_of(PROXMOX).unwrap().validate)(c)?;
         let s = |k| string(c, k).map(str::to_owned);
-        let n = |k| c.get(k).and_then(Value::as_i64);
+        let n = |k| {
+            c.get(k)
+                .and_then(crate::settings::whole)
+                .and_then(|n| i64::try_from(n).ok())
+        };
         let guest_type = string(c, "guestType")
             .and_then(GuestType::parse)
             .unwrap_or(GuestType::Qemu);

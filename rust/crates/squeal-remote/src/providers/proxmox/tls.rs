@@ -106,6 +106,9 @@ impl ProxmoxApi {
         }
         Ok(self.trust.get().unwrap())
     }
+    pub(super) fn proxied(&self) -> bool {
+        !matches!(self.proxy(), Ok(None))
+    }
     fn proxy(&self) -> Result<Option<Url>, LocalError> {
         resolve_proxy(&self.host, self.port, &self.settings.proxy, &self.env)
     }
@@ -214,30 +217,4 @@ impl ProxmoxApi {
     ) -> MachineResult<Value> {
         Ok(self.envelope(method, path, form, cancel)?["data"].clone())
     }
-    pub fn next_id(&self, after: Option<i64>, cancel: Option<&AtomicBool>) -> MachineResult<i64> {
-        let get = |form| id_of(&self.call("GET", "/cluster/nextid", form, cancel)?);
-        let lowest = get(Value::Null)?;
-        let Some(after) = after.filter(|n| lowest <= *n) else {
-            return Ok(lowest);
-        };
-        let end = after.checked_add(99).ok_or("invalid VMID")?;
-        for id in after + 1..=end {
-            match get(squeal_json::object! {"vmid"=>id}) {
-                Err(e)
-                    if e.downcast_ref::<ProxmoxError>()
-                        .is_some_and(|e| e.status == 400) =>
-                {
-                    ()
-                }
-                result => return result,
-            }
-        }
-        Err(format!("Proxmox has no free VMID from {} to {end}", after + 1).into())
-    }
-}
-pub(super) fn id_of(v: &Value) -> MachineResult<i64> {
-    v.as_i64()
-        .or_else(|| v.as_str()?.parse().ok())
-        .filter(|n| *n > 0)
-        .ok_or_else(|| "Proxmox answered no VMID".into())
 }

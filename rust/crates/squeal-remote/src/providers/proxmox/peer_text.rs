@@ -44,3 +44,31 @@ impl fmt::Display for ProxmoxError {
         Ok(())
     }
 }
+
+#[derive(Debug)]
+pub struct ProxmoxTaskError {
+    pub upid: String,
+    pub exitstatus: String,
+    pub log_tail: Vec<String>,
+}
+impl Error for ProxmoxTaskError {}
+impl fmt::Display for ProxmoxTaskError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Proxmox task {} failed: {}", self.upid, self.exitstatus)?;
+        for line in &self.log_tail {
+            write!(f, "\n{line}")?;
+        }
+        Ok(())
+    }
+}
+
+pub fn is_retryable_race(e: &(dyn Error + 'static)) -> bool {
+    let words = if let Some(e) = e.downcast_ref::<ProxmoxError>() {
+        classify(&e.reason)
+    } else if let Some(e) = e.downcast_ref::<ProxmoxTaskError>() {
+        classify(&format!("{}\n{}", e.exitstatus, e.log_tail.join("\n")))
+    } else {
+        return false;
+    };
+    !words.is_empty() && words != "not running"
+}

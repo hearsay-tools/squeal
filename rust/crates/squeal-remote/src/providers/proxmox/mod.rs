@@ -7,3 +7,9 @@ pub use peer_text::ProxmoxError;
 pub use tls::ProxmoxApi;
 
 pub const PROXMOX: &str = "proxmox";
+mod task;
+mod timing;
+pub use peer_text::{ProxmoxTaskError, is_retryable_race};
+mod api;
+mod state;
+pub use state::ProxmoxState;
