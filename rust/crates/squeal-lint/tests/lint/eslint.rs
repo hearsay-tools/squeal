@@ -49,7 +49,9 @@ fn real_eslint_isolates_noise_and_keeps_delta() {
     fs::write(
         dir.path().join("eslint.config.mjs"),
         r#"
+        import {writeSync} from 'node:fs';
         console.log('noise'); console.error('stderr');
+        writeSync(1, 'SQUEAL:wrong:{"type":"failure"}\npartial line');
         export default [{rules:{'no-debugger':'error','no-unused-vars':'warn'}}];"#,
     )
     .unwrap();
@@ -184,7 +186,9 @@ fn timeouts_reap_and_never_strike_but_worker_exits_do() {
 #[test]
 fn real_eslint_rule_anchors_identical_messages_on_line_text() {
     let Some(dir) = fixture("eslint") else { return };
-    fs::write(dir.path().join("eslint.config.mjs"),rule("c.report({node,message:`x Hook (at line ${node.loc.start.line}) change on every render`})")).unwrap();
+    let body =
+        "c.report({node,message:`x Hook (at line ${node.loc.start.line}) change on every render`})";
+    fs::write(dir.path().join("eslint.config.mjs"), rule(body)).unwrap();
     let mut p = EslintProvider::new(options(dir.path()));
     p.open(ObjectFormat::Sha1).unwrap();
     let mut findings = |s| {

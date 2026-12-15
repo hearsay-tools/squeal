@@ -12,9 +12,10 @@ use std::{
 
 const BRIDGE: &str = r#"
 import { Worker } from 'node:worker_threads';
+import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 const [, script, root, format, marker] = process.argv;
-const worker = new Worker(script, {workerData: {root, format}, execArgv: [],
+const worker = new Worker(resolve(script), {workerData: {root, format}, execArgv: [],
     stdout: true, stderr: true});
 worker.stdout.resume();
 worker.stderr.resume();

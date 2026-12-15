@@ -61,6 +61,9 @@ pub(super) fn answered(env: &mut LintEnvironment, answer: &Value) -> Option<()> 
     })
 }
 pub(super) fn inputs(answer: &Value) -> Option<BTreeMap<String, LintFileInputs>> {
+    if answer["type"] != "inputs" {
+        return None;
+    }
     answer["inputs"]
         .as_array()?
         .iter()
@@ -96,6 +99,9 @@ pub(super) fn results(
     answer: &Value,
     files: &[LintFile],
 ) -> Option<BTreeMap<String, LintFileResult>> {
+    if answer["type"] != "linted" {
+        return None;
+    }
     let texts: BTreeMap<_, _> = files.iter().map(|f| (f.path.as_str(), &f.text)).collect();
     answer["results"]
         .as_array()?

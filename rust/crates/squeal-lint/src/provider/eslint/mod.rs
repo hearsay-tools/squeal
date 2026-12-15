@@ -68,6 +68,12 @@ impl EslintProvider {
             failures: vec![],
         }
     }
+    fn third_failure(&mut self, now: Instant) -> bool {
+        self.failures
+            .retain(|t| now.duration_since(*t) < Duration::from_secs(600));
+        self.failures.push(now);
+        self.failures.len() >= 3
+    }
     fn failed(&mut self, e: Failure) -> Failure {
         if matches!(e, Failure::Call(_)) {
             return e;
@@ -76,11 +82,7 @@ impl EslintProvider {
         match e {
             Failure::Off(reason) => self.off = Some(reason),
             Failure::Thread(ref reason) => {
-                let now = Instant::now();
-                self.failures
-                    .retain(|t| now.duration_since(*t) < Duration::from_secs(600));
-                self.failures.push(now);
-                if self.failures.len() < 3 {
+                if !self.third_failure(Instant::now()) {
                     return e;
                 }
                 self.off = Some(format!("the ESLint worker failed 3 times; {reason}"));
@@ -99,7 +101,8 @@ impl EslintProvider {
         if answer["type"] != "snapshot" {
             return Err(invalid());
         }
-        if answer["moved"].as_bool() == Some(true) {
+        // Only an existing thread can have kept an old program resolution.
+        if self.declaration.is_some() && answer["moved"].as_bool() == Some(true) {
             return Ok(false);
         }
         self.declaration = Some(protocol::declaration(&answer).ok_or_else(invalid)?);
@@ -226,5 +229,22 @@ impl LintProvider for EslintProvider {
     fn close(&mut self) {
         self.thread = None;
         self.declaration = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failures_drop_out_at_exactly_ten_minutes() {
+        let options = EslintOptions::new(".", "node", BTreeMap::new(), "worker.js");
+        let mut provider = EslintProvider::new(options);
+        let first = Instant::now();
+        let later = first + Duration::from_secs(600);
+        assert!(!provider.third_failure(first));
+        assert!(!provider.third_failure(first + Duration::from_secs(1)));
+        assert!(!provider.third_failure(later));
+        assert!(provider.third_failure(later));
     }
 }
