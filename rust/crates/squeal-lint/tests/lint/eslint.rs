@@ -244,12 +244,13 @@ fn reports(actions: &[&str]) {
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].line_hash, "9193ae73cb3dd283");
         if action == "cut" {
+            assert_eq!(lint_fingerprint(f).as_deref(), Some("e3ae6069a83d39c9"));
             assert_eq!(
                 squeal_json::to_string(&f[0].message.clone().into()),
                 r#""\ud83e""#
             );
         } else {
-            assert!(f[0].message == "a".repeat(2 * 1024 * 1024));
+            assert!(f[0].message == "a".repeat(2 * 1024 * 1024).as_str());
         }
     }
     // Two deliberate worker exits must both fit in the three-strike budget.
@@ -267,4 +268,9 @@ fn real_eslint_concurrent_noise_cannot_split_a_large_reply() {
     for _ in 0..3 {
         reports(&["silent", "noise", "noise", "noise"]);
     }
+}
+
+#[test]
+fn real_eslint_keeps_truncated_utf16() {
+    reports(&["cut"; 3]);
 }

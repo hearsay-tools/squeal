@@ -17,7 +17,7 @@ pub(super) fn check(r: &Row<'_>) -> Result<LintCheckId> {
 impl From<&LintFinding> for Value {
     fn from(f: &LintFinding) -> Self {
         object! {
-            "rule" => f.rule.as_deref(),
+            "rule" => f.rule.as_ref(),
             "message" => &f.message,
             "severity" => f.severity.as_str(),
             "line" => i64::from(f.line),
@@ -31,9 +31,9 @@ impl LintFinding {
         Some(Self {
             rule: match &v["rule"] {
                 Value::Null => None,
-                s => Some(s.as_str()?.to_owned()),
+                s => Some(s.as_js_str()?.clone()),
             },
-            message: v["message"].as_str()?.into(),
+            message: v["message"].as_js_str()?.clone(),
             severity: LintSeverity::parse(v["severity"].as_str()?)?,
             line: v["line"].as_i64()?.try_into().ok()?,
             column: v["column"].as_i64()?.try_into().ok()?,

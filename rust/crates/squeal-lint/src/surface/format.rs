@@ -1,6 +1,6 @@
 //! The exact human wording of `surface/format.ts`.
 use super::*;
-use squeal_json::number;
+use squeal_json::{JsString, number};
 use squeal_keys::js::js_trim;
 use std::fmt::Write;
 
@@ -23,11 +23,15 @@ fn stale(n: usize) -> String {
         format!(", {n} stale")
     }
 }
+// Group by the original UTF-16 label. Two distinct labels may display identically.
+fn message_line(message: &JsString) -> JsString {
+    map_bmp(message, |s| line(s).to_owned())
+}
 fn by_rule(out: &mut String, sign: char, findings: &[LintFinding]) {
-    let mut named: Vec<(&str, usize)> = vec![];
+    let mut named: Vec<(JsString, usize)> = vec![];
     let mut rest = 0;
     for f in findings {
-        let rule = f.rule.as_deref().unwrap_or_else(|| line(&f.message));
+        let rule = f.rule.clone().unwrap_or_else(|| message_line(&f.message));
         if let Some((_, n)) = named.iter_mut().find(|(r, _)| *r == rule) {
             *n += 1;
         } else if named.len() < 3 {
@@ -76,7 +80,7 @@ pub fn lint_entry_line(entry: &LintNewsEntry) -> String {
         && only.rule.is_some()
         && removed.is_empty()
     {
-        write!(out, " ({})", line(&only.message)).unwrap();
+        write!(out, " ({})", line(&only.message.to_string_lossy())).unwrap();
     }
     out
 }

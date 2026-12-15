@@ -88,9 +88,9 @@ pub(super) fn file(f: &LintFile) -> Value {
 fn message(v: &Value) -> Option<EslintMessage> {
     let pos = |name: &str| v[name].as_i64().and_then(|n| n.try_into().ok());
     Some(EslintMessage {
-        rule_id: v["ruleId"].as_str().map(str::to_owned),
+        rule_id: v["ruleId"].as_js_str().cloned(),
         severity: v["severity"].as_i64()?.try_into().ok()?,
-        message: v["message"].as_str()?.into(),
+        message: v["message"].as_js_str()?.clone(),
         line: pos("line"),
         column: pos("column"),
     })

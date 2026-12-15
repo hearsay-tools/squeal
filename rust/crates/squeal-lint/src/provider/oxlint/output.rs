@@ -35,11 +35,14 @@ fn plugin_error(s: &str) -> String {
     )
 }
 fn diagnostic(d: &Value, lines: &[&str]) -> Result<EslintMessage, String> {
-    let Some(message) = d["message"].as_str() else {
+    let Some(message) = d["message"].as_js_str() else {
         return Err("invalid oxlint diagnostic".into());
     };
-    if d.get("code").is_none() && message.starts_with("Error running JS plugin.") {
-        return Err(plugin_error(message));
+    if d.get("code").is_none() {
+        let text = message.to_string_lossy();
+        if text.starts_with("Error running JS plugin.") {
+            return Err(plugin_error(&text));
+        }
     }
     let span = &d["labels"][0]["span"];
     let pos = |key: &str| span[key].as_i64().and_then(|n| u32::try_from(n).ok());
@@ -50,7 +53,7 @@ fn diagnostic(d: &Value, lines: &[&str]) -> Result<EslintMessage, String> {
         .copied()
         .unwrap_or("");
     Ok(EslintMessage {
-        rule_id: d["code"].as_str().map(str::to_owned),
+        rule_id: d["code"].as_js_str().cloned(),
         message: message.into(),
         severity: if d["severity"] == "error" { 2 } else { 1 },
         line,

@@ -1,6 +1,7 @@
 //! Findings, identity and evidence (spec 017 D2). Positions never decide a transition.
-use squeal_keys::text_hash;
+use squeal_json::{JsString, array, to_string};
 pub use squeal_keys::text_hash::line_hash;
+use squeal_keys::{digest::sha1_16, js::sort_utf16, text_hash};
 use std::collections::{HashMap, VecDeque};
 
 mod types;
@@ -9,9 +10,9 @@ pub use types::*;
 /// The fields from ESLint 9 and 10 used to make a finding.
 #[derive(Clone, Debug)]
 pub struct EslintMessage {
-    pub rule_id: Option<String>,
+    pub rule_id: Option<JsString>,
     pub severity: u8,
-    pub message: String,
+    pub message: JsString,
     pub line: Option<u32>,
     pub column: Option<u32>,
 }
@@ -43,20 +44,40 @@ pub fn eslint_findings(messages: &[EslintMessage], text: &str) -> Vec<LintFindin
         .collect()
 }
 
-pub fn finding_message(f: &LintFinding) -> String {
-    text_hash::finding_message(f.rule.as_deref(), &f.message)
-}
-
-/// The keys crate applies `finding_message` itself, exactly once per finding.
-pub fn lint_fingerprint(findings: &[LintFinding]) -> Option<String> {
-    let pairs: Vec<_> = findings
-        .iter()
-        .map(|f| text_hash::Finding {
-            rule: f.rule.as_deref(),
-            message: &f.message,
+/// Apply an ASCII/BMP pattern and replacement without collapsing lone units.
+/// As in squeal-keys' private volatile/units, represent *each* surrogate unit
+/// by a non-BMP scalar. No other unit can produce one, even in a valid pair.
+pub(crate) fn map_bmp(text: &JsString, transform: impl FnOnce(&str) -> String) -> JsString {
+    if let Some(s) = text.as_str() {
+        return transform(s).into();
+    }
+    let encoded: String = text
+        .units()
+        .map(|unit| {
+            let n = u32::from(unit);
+            char::from_u32(n).unwrap_or_else(|| char::from_u32(0x10000 + n).unwrap())
         })
         .collect();
-    text_hash::lint_fingerprint(&pairs)
+    // The low 16 bits recover the original unit or a BMP replacement.
+    JsString::from_utf16(transform(&encoded).chars().map(|c| c as u16).collect())
+}
+
+pub fn finding_message(f: &LintFinding) -> JsString {
+    let rule = f.rule.as_ref().and_then(JsString::as_str);
+    map_bmp(&f.message, |text| text_hash::finding_message(rule, text))
+}
+
+/// JSON.stringify escapes lone units *before* sorting the pairs and hashing UTF-8.
+pub fn lint_fingerprint(findings: &[LintFinding]) -> Option<String> {
+    if findings.is_empty() {
+        return None;
+    }
+    let mut pairs: Vec<_> = findings
+        .iter()
+        .map(|f| to_string(&array![f.rule.as_ref(), finding_message(f)]))
+        .collect();
+    sort_utf16(&mut pairs);
+    Some(sha1_16(&format!("[{}]", pairs.join(","))))
 }
 
 /// Match by position within each anchor, keeping the original order of the leftovers.

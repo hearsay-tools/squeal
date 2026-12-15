@@ -231,7 +231,7 @@ fn above_root_is_unknown_and_nested_configs_are_keyed() {
 fn parses_json_sorts_spans_and_converts_bytes_to_utf16() {
     let report = output::parse_run(
         r#"{"number_of_files":2,"diagnostics":[
-        {"message":"b","filename":"a","code":"x","labels":[{"span":{"line":1,"column":7}}]},
+        {"message":"\ud83e","filename":"a","code":"x\udfff","labels":[{"span":{"line":1,"column":7}}]},
         {"message":"a","filename":"a","severity":"error"},
         {"message":"Error running JS plugin.\nstack\nTypeError: no","filename":"b"},
         {"message":"unused","filename":""}]}"#,
@@ -245,6 +245,9 @@ fn parses_json_sorts_spans_and_converts_bytes_to_utf16() {
         panic!()
     };
     assert_eq!((f[0].column, f[1].column), (0, 4));
+    let json = squeal_json::Value::from(&f[1]);
+    assert_eq!(json["message"], report["diagnostics"][0]["message"]);
+    assert_eq!(json["rule"], report["diagnostics"][0]["code"]);
     assert!(
         matches!(&out["b"],LintFileResult::Unknown{unknown,..} if unknown=="a JS plugin failed: TypeError: no")
     );

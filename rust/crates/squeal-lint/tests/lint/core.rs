@@ -3,7 +3,7 @@ use squeal_lint::core::*;
 fn finding(rule: Option<&str>, message: &str, line: Option<u32>) -> LintFinding {
     eslint_findings(
         &[EslintMessage {
-            rule_id: rule.map(str::to_owned),
+            rule_id: rule.map(Into::into),
             message: message.into(),
             severity: 2,
             line,

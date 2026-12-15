@@ -1,4 +1,6 @@
 //! Domain values shared by providers, the pass, storage and delivery.
+use squeal_json::JsString;
+
 macro_rules! names {
     ($name:ident { $($variant:ident => $text:literal),+ }) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -30,8 +32,8 @@ impl From<JudgedOutcome> for LintOutcome {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LintFinding {
-    pub rule: Option<String>,
-    pub message: String,
+    pub rule: Option<JsString>,
+    pub message: JsString,
     pub severity: LintSeverity,
     pub line: u32,
     pub column: u32,

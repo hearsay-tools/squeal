@@ -3,11 +3,11 @@ use super::*;
 use squeal_exec::{Call, Policy, collect};
 use squeal_json::{Value, array, to_string};
 use std::{ffi::OsStr, path::Path, time::Duration};
-fn oracle(script: &str, input: Value, expected: Value) {
+fn oracle(script: &str, input: Value, expected: Value) -> bool {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     if !root.join("node_modules/tsx").is_dir() {
         eprintln!("requires pnpm install");
-        return;
+        return false;
     }
     let input = to_string(&input);
     let args = [
@@ -31,6 +31,7 @@ fn oracle(script: &str, input: Value, expected: Value) {
         )
     });
     assert_eq!(std::str::from_utf8(stdout).unwrap(), to_string(&expected));
+    true
 }
 #[test]
 fn format_bytes() {
@@ -228,12 +229,15 @@ fn normalized_identity_and_deltas() {
         Some("other"),
         Some("a|b"),
     ] {
-        let msg = |n| LintFinding {
-            rule: rule.map(str::to_owned),
-            message: format!(
+        let msg = |n| {
+            let message = format!(
                 "🐈 Hook (at line {n}) change on every render. Hook (at line 42) change on every render"
-            ),
-            ..entry().change.added.remove(0)
+            );
+            LintFinding {
+                rule: rule.map(Into::into),
+                message: message.into(),
+                ..entry().change.added.remove(0)
+            }
         };
         let before = [msg(42), msg(42), msg(43)];
         let after = [msg(31), msg(41)];
@@ -259,3 +263,5 @@ fn normalized_identity_and_deltas() {
         expected.into(),
     );
 }
+
+mod utf16;
