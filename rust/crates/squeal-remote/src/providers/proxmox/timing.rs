@@ -44,3 +44,52 @@ pub(super) fn bounded<T>(
         result
     })
 }
+
+use super::{PROXMOX, ProxmoxApi, is_retryable_race};
+use crate::providers::bootstrap::{BootstrapAborted, pause};
+use std::io::Read;
+
+pub(super) fn check(cancel: Option<&AtomicBool>) -> MachineResult<()> {
+    if stopped(cancel) {
+        return Err(BootstrapAborted(PROXMOX.into()).into());
+    }
+    Ok(())
+}
+
+pub(super) fn random<const N: usize>() -> MachineResult<[u8; N]> {
+    let mut bytes = [0; N];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+pub(super) fn jitter((min, max): (u64, u64), cancel: Option<&AtomicBool>) -> MachineResult<()> {
+    let range = max.saturating_sub(min).max(1);
+    pause(min + u64::from_ne_bytes(random()?) % range, cancel)
+}
+impl ProxmoxApi {
+    /// A config, resize or power write plus its optional asynchronous task.
+    pub(super) fn retry_task(
+        &self,
+        node: &str,
+        attempts: u32,
+        cancel: Option<&AtomicBool>,
+        mut write: impl FnMut() -> MachineResult<Option<String>>,
+    ) -> MachineResult<()> {
+        let mut attempt = 1;
+        loop {
+            check(cancel)?;
+            let result = write().and_then(|task| match task {
+                Some(id) => self.wait_task(node, &id, cancel),
+                None => Ok(()),
+            });
+            match result {
+                Err(e)
+                    if attempt < attempts && !stopped(cancel) && is_retryable_race(e.as_ref()) =>
+                {
+                    jitter(self.timing.retry_jitter_ms, cancel)?
+                }
+                other => return other,
+            }
+            attempt += 1;
+        }
+    }
+}
