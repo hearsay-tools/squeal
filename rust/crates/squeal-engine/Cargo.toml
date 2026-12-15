@@ -27,6 +27,8 @@ squeal-worktree = { path = "../squeal-worktree" }
 
 # Tier admission, priorities, cancellation and quiet clocks for this registration.
 squeal-scheduler = { path = "../squeal-scheduler" }
+# Remote lanes, pool routing, admission and daemon-lane assembly (Wave 9.5d).
+squeal-remote = { path = "../squeal-remote" }
 
 [lints]
 workspace = true

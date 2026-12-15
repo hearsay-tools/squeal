@@ -36,6 +36,9 @@ squeal-states = { path = "../squeal-states" }
 squeal-text = { path = "../squeal-text" }
 squeal-ps = { path = "../squeal-ps" }
 squeal-presence = { path = "../squeal-presence" }
+# Row 032-303: `squeal pools`/`remote`, `remote-tunnel`, `remote-outage-text`, and `exec-ssh` (no squeal-daemon dep).
+squeal-remote = { path = "../squeal-remote" }
+sha2 = { version = "0.11.3", default-features = false }
 libc = "0.2.191"
 
 [build-dependencies]

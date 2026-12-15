@@ -1360,6 +1360,7 @@ name = "squeal-cli"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "sha2",
  "squeal-ci",
  "squeal-code",
  "squeal-hosts",
@@ -1368,6 +1369,7 @@ dependencies = [
  "squeal-policy",
  "squeal-presence",
  "squeal-ps",
+ "squeal-remote",
  "squeal-states",
  "squeal-status",
  "squeal-store",
@@ -1421,6 +1423,7 @@ dependencies = [
  "squeal-keys",
  "squeal-policy",
  "squeal-presence",
+ "squeal-remote",
  "squeal-scheduler",
  "squeal-states",
  "squeal-store",
@@ -1442,6 +1445,7 @@ dependencies = [
  "squeal-json",
  "squeal-keys",
  "squeal-policy",
+ "squeal-remote",
  "squeal-scheduler",
  "squeal-store",
  "squeal-watch",
