@@ -191,3 +191,52 @@ fn install_during_list_drops_the_lookup() {
     assert!(!h.last().unwrap().ready);
     assert!(!h.retire(end()).unwrap().failed);
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn local_stack_lookup() {
+    stack_lookup(false)
+}
+#[test]
+#[ignore = "requires paired Node executables"]
+fn mixed_stack_lookup() {
+    stack_lookup(true)
+}
+fn stack_lookup(mixed: bool) {
+    use squeal_json::array;
+    for hit in [true, false] {
+        let repo = Repo::live(OK, true);
+        let owners = owners(&repo);
+        if hit {
+            let h = owners.start(settings(&repo.root)).unwrap();
+            wait(|| count(&repo) > 0);
+            assert!(!h.retire(end()).unwrap().failed);
+        }
+        let n = count(&repo);
+        let s = listing(&repo, true, false);
+        let home = s.home.clone();
+        let stack = if mixed {
+            array!["here", "box"]
+        } else {
+            array!["here"]
+        };
+        let config = object! {"pools"=>object!{
+        "here"=>object!{"provider"=>"local","maxLeases"=>1},
+        "box"=>object!{"target"=>"fake","maxLeases"=>1,"runners"=>"all","lanes"=>"all","environmentMode"=>"match-local"}},
+        "repositories"=>object!{repo.root.to_str().unwrap()=>object!{"start"=>"on-demand","whenFull"=>"wait","listWhenDormant"=>true,"stack"=>stack}}};
+        fs::write(
+            home.join(".config/squeal/pools.json"),
+            squeal_json::to_string(&config),
+        )
+        .unwrap();
+        let h = owners.start(s).unwrap();
+        wait(|| home.join("listed").exists());
+        wait(|| h.last().is_ok_and(|o| o.ready) && (hit || count(&repo) > n));
+        let v = h.status(true, end()).unwrap().detail.unwrap();
+        assert!(v.files[0].current, "{v:?}");
+        assert_eq!(v.hosts.is_empty(), hit);
+        assert_eq!(count(&repo), n + i64::from(!hit));
+        assert!(!home.join("entered").exists());
+        assert!(!h.retire(end()).unwrap().failed);
+    }
+}

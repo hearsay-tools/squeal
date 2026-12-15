@@ -10,6 +10,14 @@ fn lane(target: &str, loss: &str) -> Value {
     object! {"target"=>target,"runners"=>"all","planning"=>"remote","whenLost"=>loss,"lanes"=>"all","environmentMode"=>"remote-key","diskCheck"=>object!{"enabled"=>false}}
 }
 fn setup(t: &Scratch, entry: Value, peer: Value) -> WorktreeEngine {
+    with_capacity(t, entry, peer, None)
+}
+fn with_capacity(
+    t: &Scratch,
+    entry: Value,
+    peer: Value,
+    seat: Option<&squeal_scheduler::capacity::Admission>,
+) -> WorktreeEngine {
     let home = &t.0;
     let config = home.join(".config/squeal");
     fs::create_dir_all(&config).unwrap();
@@ -18,6 +26,11 @@ fn setup(t: &Scratch, entry: Value, peer: Value) -> WorktreeEngine {
             unreachable!()
         };
         v.insert("maxLeases", 1);
+        if target != "box"
+            && let Some(tier) = peer.get("tier")
+        {
+            v.insert("lanes", array![tier.clone()]);
+        }
         Value::Object(v)
     };
     let pools = object! {"repositories"=>object!{home.join("repo").to_str().unwrap()=>entry},"pools"=>object!{"a"=>named("down"),"b"=>named("box"),"c"=>named("refused")}};
@@ -40,21 +53,31 @@ esac"#,
     script(
         &probe,
         &format!(
-            r#"if [ "$PWD" = "$HOME/repo" ] && [ "$3" = runner-host ]; then echo "$5" >> "$HOME/local"; fi
+            r#"if [ "$PWD" = "$HOME/repo" ] && [ "$3" = runner-host ]; then
+ echo "$5" >> "$HOME/local"
+ if [ -f "$HOME/block" ]; then echo $$ > "$HOME/pid"; exec /bin/sleep 8; fi
+ if [ -f "$HOME/local-peer" ]; then cd "$HOME" && exec node peer.cjs; fi
+fi
 exec '{}' "$@""#,
             env.session_node().unwrap().display()
         ),
     );
+    let mut vars = env.vars().clone();
+    vars.insert("XDG_RUNTIME_DIR".into(), home.as_os_str().into());
     reg.env = WorktreeEnv::new(
         env.root().into(),
         env.temp().into(),
         env.home().into(),
         env.git().into(),
         Some(probe),
-        env.vars().clone(),
+        vars,
     )
     .unwrap();
     let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    if let Some(seat) = seat {
+        e.remote_capacity(seat.handoff());
+    }
+    let fail_pass = home.join("fail-pass");
     e.configure_remote(|o| {
         o.log = Arc::new(|l| eprintln!("{l}"));
         o.start_host = Arc::new(move |mut opts| {
@@ -64,7 +87,7 @@ exec '{}' "$@""#,
                     "refused".into(),
                 ));
             }
-            if dest == "down" {
+            if dest == "down" || fail_pass.exists() {
                 return Err("offline".into());
             }
             opts.launch.target.ssh = Some(ssh.clone());
@@ -193,6 +216,10 @@ fn vitest_pass(group: &str, lane_id: &str, cancel: bool) {
     } else {
         assert_eq!(b.files[0].remote.as_deref(), Some("box"), "{b:?}");
     }
+    assert_closed(&t, lane_id);
+    e.shutdown().unwrap();
+}
+fn assert_closed(t: &Scratch, lane_id: &str) {
     let calls = fs::read_to_string(t.0.join("calls")).unwrap();
     let mut ids = calls
         .lines()
@@ -206,7 +233,6 @@ fn vitest_pass(group: &str, lane_id: &str, cancel: bool) {
         calls.contains(&format!("{pass} close")) && !calls.contains(&format!("{fast} close")),
         "{calls}"
     );
-    e.shutdown().unwrap();
 }
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
@@ -240,6 +266,17 @@ fn pytest_remote_and_offline_never_start_local_python() {
         if target == "box" {
             let b = result(&mut e, 0);
             assert_eq!(b.files[0].remote.as_deref(), Some("box"), "{b:?}");
+            assert!(e.confirm_inputs(1001).unwrap());
+            assert!(e.quiet().unwrap());
+            e.reconcile();
+            until(|| {
+                assert!(pump(&mut e, 2).is_none());
+                e.control().ready
+            });
+            assert!(e.status().files[0].current);
+            fs::write(t.0.join("py-hash"), "different").unwrap();
+            assert!(!e.confirm_inputs(1003).unwrap());
+            assert!(!e.control().ready);
         } else {
             until(|| {
                 pump(&mut e, 0);
@@ -266,3 +303,8 @@ fn pytest_native_fallback() {
 }
 #[path = "routing/proof.rs"]
 mod proof;
+
+#[path = "routing/abort.rs"]
+mod abort;
+#[path = "routing/passes.rs"]
+mod passes;
