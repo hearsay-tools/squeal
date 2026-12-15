@@ -81,5 +81,6 @@ fn until(f: impl Fn() -> bool) {
 mod exec_exit;
 mod handoff;
 mod prune;
+mod publication;
 mod races;
 mod routing;

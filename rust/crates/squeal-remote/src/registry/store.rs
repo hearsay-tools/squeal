@@ -13,6 +13,7 @@ use std::{
     time::Duration,
 };
 
+const LOCK_WAIT: Duration = Duration::from_millis(lock::LOCK_WAIT_MS);
 pub const MACHINES_FILE: &str = "remote-machines.json";
 pub fn machines_path(xdg_state_home: Option<&Path>, home: &Path) -> PathBuf {
     xdg_state_home
@@ -159,7 +160,7 @@ impl<'a> Registry<'a> {
     /// Run on the caller's worker thread. One lock covers the read, decision and rename;
     /// the decision is returned only after publication. No provider I/O inside an edit.
     pub fn change<T>(self, edit: impl FnOnce(&mut Vec<MachineRecord>) -> T) -> io::Result<T> {
-        self.transaction(false, |rows| (true, edit(rows)))
+        self.transaction(LOCK_WAIT, false, |rows| (true, edit(rows)))
     }
 
     /// A refused ownership edit must leave even the inode alone.
@@ -167,7 +168,15 @@ impl<'a> Registry<'a> {
         self,
         edit: impl FnOnce(&mut Vec<MachineRecord>) -> bool,
     ) -> io::Result<bool> {
-        self.transaction(false, |rows| {
+        self.try_change_within(LOCK_WAIT, edit)
+    }
+
+    pub(crate) fn try_change_within(
+        self,
+        wait: Duration,
+        edit: impl FnOnce(&mut Vec<MachineRecord>) -> bool,
+    ) -> io::Result<bool> {
+        self.transaction(wait, false, |rows| {
             let accepted = edit(rows);
             (accepted, accepted)
         })
@@ -175,6 +184,7 @@ impl<'a> Registry<'a> {
 
     fn transaction<T>(
         self,
+        wait: Duration,
         recover_invalid: bool,
         edit: impl FnOnce(&mut Vec<MachineRecord>) -> (bool, T),
     ) -> io::Result<T> {
@@ -186,11 +196,7 @@ impl<'a> Registry<'a> {
                 .mode(0o700)
                 .create(parent)?;
         }
-        let _lock = lock::locked(
-            &path.with_added_extension("lock"),
-            Duration::from_millis(lock::LOCK_WAIT_MS),
-            self.cancelled,
-        )?;
+        let _lock = lock::locked(&path.with_added_extension("lock"), wait, self.cancelled)?;
         let mut read = read_registry(path)?;
         if !recover_invalid && let Some(problem) = read.problem {
             return Err(io::Error::new(
@@ -216,7 +222,7 @@ impl<'a> Registry<'a> {
     }
     pub fn record(self, record: MachineRecord) -> io::Result<()> {
         // Legacy record can recover a corrupt document, never a failed read.
-        self.transaction(true, |rows| {
+        self.transaction(LOCK_WAIT, true, |rows| {
             rows.retain(|m| !WorktreeKey::from(&record).matches(m));
             rows.push(record);
             (true, ())

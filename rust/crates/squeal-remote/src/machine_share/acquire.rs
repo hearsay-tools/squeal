@@ -4,7 +4,35 @@ use crate::{
     provider::{MachineGone, MachineRequest, ReleaseReason, Sharing, record_of},
     registry::WorktreeKey,
 };
-use owner::close;
+use owner::{PendingFresh, close};
+
+impl PendingFresh {
+    pub(super) fn record(&self, owner: &Owner<'_>, wait: Duration) -> std::io::Result<bool> {
+        let record = record_of(
+            &*self.machine,
+            &owner.request(),
+            (owner.o.now)(),
+            Some(owner.template),
+        );
+        owner.db.try_change_within(wait, |rows| {
+            // A replacement may have a new ID, never an existing shared ID.
+            if rows.iter().any(|m| {
+                MachineKey::of(&record).matches(m) && (record.shareable() || m.shareable())
+            }) {
+                return false;
+            }
+            let stale = self.stale.as_ref().filter(|old| {
+                !rows.iter().any(|m| {
+                    MachineKey::of(old).matches(m)
+                        && m.status == crate::provider::MachineStatus::Deleting
+                })
+            });
+            share::recording_acquired(rows, record, stale);
+            true
+        })
+    }
+}
+
 impl Owner<'_> {
     fn leases(&self) -> bool {
         if let Some(m) = &self.machine {
@@ -103,6 +131,8 @@ impl Owner<'_> {
         if self.ended() {
             return Err(ENDING.into());
         }
+        // Never provision over a previous answer whose cleanup is still owed.
+        self.cleanup_pending()?;
         let leased = self.leases();
         let claimed = self.claim(leased).map_err(provider_error)?;
         if self.ended() {
@@ -117,50 +147,30 @@ impl Owner<'_> {
                 .provider
                 .acquire(&r, &self.o.lane.provider_config)
                 .map_err(provider_error)?;
-            let record = record_of(&*m, &r, (self.o.now)(), Some(self.template));
+            let id = JsString::from(m.id());
+            let shared = self.provider.traits().shareable(m.capabilities());
+            let m = if claimed.as_ref().is_some_and(|r| r.id == id) {
+                let record = record_of(&*m, &r, (self.o.now)(), Some(self.template));
+                self.edit_owned(&id, |rows, _| share::recording_acquired(rows, record, None))?;
+                m
+            } else if leased || shared {
+                self.register_fresh(
+                    PendingFresh {
+                        machine: m,
+                        stale: claimed,
+                    },
+                    &id,
+                    shared,
+                )?
+            } else {
+                let record = record_of(&*m, &r, (self.o.now)(), Some(self.template));
+                self.track(self.db.record(record));
+                m
+            };
             self.target = m.ssh().clone();
             self.machine = Some(m);
             self.incarnation += 1;
             self.disk = DiskRecheck::default();
-            if leased {
-                let shared = record.shareable();
-                let id = record.id.clone();
-                if claimed.as_ref().is_some_and(|r| r.id == id) {
-                    self.edit_owned(&id, |rows, _| share::recording_acquired(rows, record, None))?;
-                } else {
-                    // A replacement may have a new ID, but a provider returning
-                    // an already registered shared ID is not a fresh allocation.
-                    let recorded = self.db.try_change(|rows| {
-                        if rows
-                            .iter()
-                            .any(|m| MachineKey::of(&record).matches(m) && m.shareable())
-                        {
-                            return false;
-                        }
-                        let stale = claimed.as_ref().filter(|old| {
-                            !rows.iter().any(|m| {
-                                MachineKey::of(old).matches(m)
-                                    && m.status == crate::provider::MachineStatus::Deleting
-                            })
-                        });
-                        share::recording_acquired(rows, record, stale);
-                        true
-                    });
-                    if matches!(recorded, Ok(false)) {
-                        self.discard();
-                        return Err(format!("remote machine {id} already registered").into());
-                    }
-                    self.track(recorded.map(|_| ()));
-                    if shared {
-                        self.lease.hold(&id)?
-                    }
-                }
-                if !shared {
-                    self.lease.drop_hold()
-                }
-            } else {
-                self.track(self.db.record(record))
-            }
         } else if !self.awake() {
             self.wake(leased)?
         }
@@ -169,6 +179,41 @@ impl Owner<'_> {
         }
         self.shared.last.store((self.o.now)(), Ordering::Release);
         Ok(self.publish(true).expect("reached machine"))
+    }
+    fn register_fresh(
+        &mut self,
+        fresh: PendingFresh,
+        id: &JsString,
+        shared: bool,
+    ) -> Result<Box<dyn RemoteMachine>> {
+        let wait = Duration::from_millis(crate::registry::lock::LOCK_WAIT_MS);
+        match fresh.record(self, wait) {
+            Ok(true) => {
+                if shared {
+                    if let Err(e) = self.lease.hold(id) {
+                        self.release_fresh(fresh.machine, id);
+                        return Err(
+                            format!("remote machine {id}: heartbeat not started: {e}").into()
+                        );
+                    }
+                } else {
+                    self.lease.drop_hold();
+                }
+                Ok(fresh.machine)
+            }
+            Ok(false) => {
+                self.discard();
+                Err(format!("remote machine {id} already registered").into())
+            }
+            Err(e) => {
+                self.pending = Some(fresh);
+                self.log(format!("remote machines file not written: {e}"));
+                if !self.ended() {
+                    self.cleanup_pending()?;
+                }
+                Err(format!("remote machine {id} not registered: {e}").into())
+            }
+        }
     }
     fn wake(&mut self, leased: bool) -> Result<()> {
         let m = self.machine.as_mut().unwrap();

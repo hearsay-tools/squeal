@@ -1,6 +1,13 @@
 use super::*;
 use crate::{disk_recheck::DiskRecheck, provider::MachineRequest, ssh};
 
+// Only a fresh provider answer can be pending. A machine that lost a
+// confirmed lease must never be registered again as a fresh allocation.
+pub(super) struct PendingFresh {
+    pub machine: Box<dyn RemoteMachine>,
+    pub stale: Option<MachineRecord>,
+}
+
 pub(super) struct Owner<'a> {
     pub o: Arc<ShareOptions>,
     pub shared: Arc<Shared>,
@@ -12,6 +19,7 @@ pub(super) struct Owner<'a> {
     pub live: &'a dyn Fn(&Path) -> Liveness,
     pub template: &'a str,
     pub machine: Option<Box<dyn RemoteMachine>>,
+    pub pending: Option<PendingFresh>,
     pub target: SshTarget,
     pub incarnation: u64,
     pub disk: DiskRecheck,
@@ -78,6 +86,7 @@ pub(super) fn run(
         live: &live,
         template: &template,
         machine: None,
+        pending: None,
         target: SshTarget::default(),
         incarnation: 0,
         disk: DiskRecheck::default(),

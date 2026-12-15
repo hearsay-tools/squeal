@@ -5,6 +5,7 @@ use crate::{
     provider::{MachineStatus, ReleaseReason, record_of},
     registry::{Patch, forgetting_claim},
 };
+use std::time::Instant;
 
 struct Fence<'a, 'b> {
     owner: &'a mut Owner<'b>,
@@ -34,7 +35,46 @@ impl RemovalFence for Fence<'_, '_> {
     }
 }
 impl Owner<'_> {
+    // Retry only the ownership transaction. The original handle stays out of
+    // machine/current, even if a later reach or exit has to finish cleanup.
+    pub(super) fn cleanup_pending(&mut self) -> Result<()> {
+        let Some(pending) = self.pending.take() else {
+            return Ok(());
+        };
+        let id = JsString::from(pending.machine.id());
+        let deadline = Instant::now() + Duration::from_millis(250);
+        loop {
+            let wait = deadline.saturating_duration_since(Instant::now());
+            match pending.record(self, wait) {
+                Ok(true) => break,
+                Ok(false) => {
+                    self.discard();
+                    return Err(format!("remote machine {id} already registered").into());
+                }
+                Err(e) => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        self.pending = Some(pending);
+                        return Err(format!("remote machine {id}: cleanup unresolved: {e}").into());
+                    }
+                    thread::sleep(left.min(Duration::from_millis(25)));
+                }
+            }
+        }
+        self.release_fresh(pending.machine, &id);
+        Ok(())
+    }
+    // The committed lease fences the release. Never run the provider under the lock.
+    pub(super) fn release_fresh(&mut self, mut machine: Box<dyn RemoteMachine>, id: &JsString) {
+        if let Err(e) = machine.release(ReleaseReason::DaemonExit, None) {
+            self.log(format!("remote machine {id} not released: {e}"));
+        }
+        self.detach(id, Release::Detached);
+    }
     pub fn exit(&mut self) {
+        if let Err(e) = self.cleanup_pending() {
+            self.log(e.to_string());
+        }
         self.publish(false);
         let Some(m) = &self.machine else {
             if let Some(id) = self.lease.held().cloned() {
