@@ -130,7 +130,7 @@ impl Owner<'_> {
                 } else {
                     // A replacement may have a new ID, but a provider returning
                     // an already registered shared ID is not a fresh allocation.
-                    let recorded = self.db.change(|rows| {
+                    let recorded = self.db.try_change(|rows| {
                         if rows
                             .iter()
                             .any(|m| MachineKey::of(&record).matches(m) && m.shareable())

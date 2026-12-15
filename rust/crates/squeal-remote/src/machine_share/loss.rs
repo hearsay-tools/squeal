@@ -107,7 +107,7 @@ impl Owner<'_> {
             provider: self.claimant.group.provider,
             id,
         };
-        let result = self.db.change(|rows| {
+        let result = self.db.try_change(|rows| {
             let mut matching = rows.iter_mut().filter(|m| key.matches(m));
             let Some(row) = matching.next() else {
                 return false;

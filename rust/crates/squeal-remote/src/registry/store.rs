@@ -29,18 +29,22 @@ pub struct Machines {
 }
 
 pub fn read_machines_at(path: &Path) -> Machines {
+    read_registry(path).unwrap_or_else(|e| Machines {
+        path: path.into(),
+        problem: Some(format!("could not be read: {e}")),
+        ..Default::default()
+    })
+}
+
+fn read_registry(path: &Path) -> io::Result<Machines> {
     let mut read = Machines {
         path: path.into(),
         ..Default::default()
     };
     let bytes = match fs::read(path) {
         Ok(data) => data,
-        Err(e) => {
-            if e.kind() != io::ErrorKind::NotFound {
-                read.problem = Some(format!("could not be read: {e}"));
-            }
-            return read;
-        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(read),
+        Err(e) => return Err(e),
     };
     let value = parse(&String::from_utf8_lossy(&bytes)).unwrap_or(Value::Null);
     let Some(rows) = value["machines"]
@@ -48,10 +52,10 @@ pub fn read_machines_at(path: &Path) -> Machines {
         .filter(|_| crate::settings::number(&value["v"]) == Some(1.))
     else {
         read.problem = Some("is not a remote machines file".into());
-        return read;
+        return Ok(read);
     };
     read.machines = rows.iter().filter_map(with_defaults).collect();
-    read
+    Ok(read)
 }
 
 #[derive(Default)]
@@ -155,6 +159,25 @@ impl<'a> Registry<'a> {
     /// Run on the caller's worker thread. One lock covers the read, decision and rename;
     /// the decision is returned only after publication. No provider I/O inside an edit.
     pub fn change<T>(self, edit: impl FnOnce(&mut Vec<MachineRecord>) -> T) -> io::Result<T> {
+        self.transaction(false, |rows| (true, edit(rows)))
+    }
+
+    /// A refused ownership edit must leave even the inode alone.
+    pub(crate) fn try_change(
+        self,
+        edit: impl FnOnce(&mut Vec<MachineRecord>) -> bool,
+    ) -> io::Result<bool> {
+        self.transaction(false, |rows| {
+            let accepted = edit(rows);
+            (accepted, accepted)
+        })
+    }
+
+    fn transaction<T>(
+        self,
+        recover_invalid: bool,
+        edit: impl FnOnce(&mut Vec<MachineRecord>) -> (bool, T),
+    ) -> io::Result<T> {
         self.ensure_active()?;
         let path = self.path;
         if let Some(parent) = path.parent() {
@@ -168,9 +191,18 @@ impl<'a> Registry<'a> {
             Duration::from_millis(lock::LOCK_WAIT_MS),
             self.cancelled,
         )?;
-        let mut read = self.read();
+        let mut read = read_registry(path)?;
+        if !recover_invalid && let Some(problem) = read.problem {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{} {problem}", path.display()),
+            ));
+        }
         self.ensure_active()?;
-        let result = edit(&mut read.machines);
+        let (commit, result) = edit(&mut read.machines);
+        if !commit {
+            return Ok(result);
+        }
         let values: Vec<_> = read.machines.iter().map(record_json).collect();
         let text = to_string_pretty(&object! {"v"=>1_i64,"machines"=>values});
         let tmp = path.with_added_extension(format!("{}.tmp", lock::unique()));
@@ -183,9 +215,11 @@ impl<'a> Registry<'a> {
         Ok(result)
     }
     pub fn record(self, record: MachineRecord) -> io::Result<()> {
-        self.change(|rows| {
+        // Legacy record can recover a corrupt document, never a failed read.
+        self.transaction(true, |rows| {
             rows.retain(|m| !WorktreeKey::from(&record).matches(m));
             rows.push(record);
+            (true, ())
         })
     }
     pub fn update<'k>(self, key: impl Into<WorktreeKey<'k>>, patch: Patch) -> io::Result<()> {
