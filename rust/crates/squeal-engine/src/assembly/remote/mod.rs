@@ -250,7 +250,14 @@ impl WorktreeEngine {
             let f = self.inventory.file(&self.ledger, w.id).json();
             let place = |tier| {
                 if h.runner.runs_remotely(tier, &f) {
-                    Placement::Remote(h.runner.remote_grant())
+                    // A fresh pass has no admission yet. The last fast run's
+                    // grant is not a ceiling on this host's slow workers.
+                    let width = if h.pass_owned(tier) {
+                        None
+                    } else {
+                        h.runner.remote_grant()
+                    };
+                    Placement::Remote(width)
                 } else {
                     Placement::Local
                 }

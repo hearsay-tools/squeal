@@ -43,7 +43,13 @@ fn walk(tier: &str) {
                 object! {"stack"=>array![first,"b"],"whenFull"=>"wait","start"=>start},
                 object! {"files"=>array!["a.test.mjs"],"tier"=>tier},
             );
-            e.remote().unwrap().wake();
+            if start == "on-demand" {
+                assert!(e.remote().unwrap().dormant());
+                assert_eq!(slots(&t), 0);
+                e.wake_remote(true).unwrap();
+            } else {
+                e.remote().unwrap().settled();
+            }
             let summary = e.remote().unwrap().summary();
             if first == "a" {
                 assert!(summary.contains("pool b:"), "{summary}");

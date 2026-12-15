@@ -5,7 +5,7 @@ use squeal_remote::{
     connect::{Error, Result},
     daemon_lane::{LaneSpec, Runner},
     lane::{Adapter, Permits, RunRequest},
-    settings::REMOTE_RUNNERS,
+    settings::{REMOTE_RUNNERS, RemoteTier},
 };
 use squeal_wire::{Client, Event, Launch, Method, Notice};
 use std::sync::{Mutex, atomic::AtomicI64, mpsc};
@@ -94,6 +94,12 @@ impl Routed {
             let template = spec.clone();
             let machine = shared.clone();
             spec = spec.vitest(None);
+            // Register once for discovery, first connect and placement, even
+            // when the pool covers only pass tiers. Only run() below opens
+            // an execution instance for one of those tiers.
+            if let Some(tiers) = &mut spec.tiers {
+                tiers.extend([RemoteTier::Group, RemoteTier::Slow]);
+            }
             let pass: Pass = Arc::new(move |id| {
                 machine.wrap(template.clone().vitest(Some((id, local.separate()))))
             });
@@ -156,6 +162,9 @@ impl Routed {
             started: Instant::now(),
             budget,
         })
+    }
+    pub(in crate::assembly) fn pass_owned(&self, tier: RemoteTier) -> bool {
+        self.pass.is_some() && matches!(tier, RemoteTier::Group | RemoteTier::Slow)
     }
     pub(super) fn run(
         &self,
