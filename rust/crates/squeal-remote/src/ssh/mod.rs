@@ -137,3 +137,6 @@ pub(crate) fn quoted_prefix(text: &str, units: usize) -> String {
         text.encode_utf16().take(units).collect(),
     ))
 }
+
+mod look;
+pub use look::{missing_there, ssh_look};

@@ -122,3 +122,19 @@ fn login(body: &str) -> Login {
 
 #[path = "ssh/git.rs"]
 mod git;
+
+#[path = "ssh/commands.rs"]
+mod commands;
+
+fn places() -> squeal_remote::provider::RemotePlaces {
+    let node = std::process::Command::new("node")
+        .args(["-p", "process.execPath"])
+        .output()
+        .unwrap();
+    assert!(node.status.success());
+    squeal_remote::provider::RemotePlaces {
+        node: String::from_utf8(node.stdout).unwrap().trim().into(),
+        cache: ".test remote's cache".into(),
+        tree: None,
+    }
+}
