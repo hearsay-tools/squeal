@@ -167,3 +167,65 @@ fn a_real_host_proves_a_late_declared_file_once_per_run_and_checks_runtime_files
     assert!(lane.report().proven_at.is_some());
     lane.close().unwrap();
 }
+#[test]
+fn ignored_input_runs_here_and_only_the_proven_sibling_carries_remote_provenance() {
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    fs::write(env.root().join(".gitignore"), "private\n").unwrap();
+    fs::write(env.root().join("private"), "secret").unwrap();
+    fs::copy(env.root().join("a.test.mjs"), env.root().join("b.test.mjs")).unwrap();
+    let mut o = lane_options(&env);
+    o.hooks.declared_inputs =
+        Arc::new(|f, _| (f["path"] == "b.test.mjs").then(|| vec!["private".into()]));
+    let lane = Lane::new(o);
+    let b = object! {"project"=>"unit","path"=>"b.test.mjs"};
+    let out = lane
+        .run(&[file(), b.clone()], &request(&env, "split"))
+        .unwrap();
+    assert_eq!(out["completedFiles"], array![file(), b.clone()], "{out}");
+    assert_eq!(
+        out["fileRemotes"],
+        array![object! {"testFile"=>file(),"remote"=>"box"}]
+    );
+    assert_eq!(out["fileCores"].as_array().unwrap().len(), 2);
+    fs::write(
+        env.root().join("squeal.config.json"),
+        r#"{"remote":{"ignoredInputs":"refuse"}}"#,
+    )
+    .unwrap();
+    let out = lane.run(&[b], &request(&env, "refuse")).unwrap();
+    assert_eq!(out["notRun"]["kind"], "remote-refused");
+    assert!(
+        !env.home()
+            .join(slot_tree_dir(".cache", "repo", 0))
+            .join("root/private")
+            .exists()
+    );
+    lane.close().unwrap();
+}
+#[test]
+fn relists_until_first_listing_and_checks_node_pins_again_after_a_proven_run() {
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    let mut o = lane_options(&env);
+    fs::write(env.root().join(".node-version"), &o.machine.node_version).unwrap();
+    o.machine.node_version = "v19.0.0".into();
+    let lane = Lane::new(o);
+    lane.first_connect();
+    let changed = object! {"path"=>"a.test.mjs","kind"=>"change"};
+    assert_eq!(
+        lane.invalidate(std::slice::from_ref(&changed)).unwrap()["relist"],
+        squeal_json::Value::Bool(true)
+    );
+    lane.plan(Method::TestFiles, vec![]).unwrap();
+    assert!(lane.invalidate(&[changed]).unwrap().get("relist").is_none());
+    assert_eq!(
+        lane.run(&[file()], &request(&env, "good")).unwrap()["remote"],
+        "box"
+    );
+    fs::write(env.root().join(".node-version"), "999.0.0\n").unwrap();
+    let out = lane.run(&[file()], &request(&env, "wrong")).unwrap();
+    assert_eq!(out["notRun"]["kind"], "remote-refused", "{out}");
+    assert_eq!(lane.report().state, LaneState::Refused);
+    lane.close().unwrap();
+}

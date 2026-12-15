@@ -118,3 +118,151 @@ fn a_named_pool_dispatches_only_after_binding_and_handles_exec() {
     runner.close().unwrap();
     remote.release().unwrap();
 }
+#[test]
+fn disk_refusal_holds_even_on_reach_now_then_rechecks_and_recovers_once() {
+    use std::sync::atomic::AtomicI64;
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    settings(
+        &env,
+        &BOX.replace(
+            "\"target\"",
+            r#""diskCheck":{"onSlowDisk":"refuse"},"target""#,
+        ),
+        "",
+    );
+    let mut o = daemon(&env);
+    let clock = Arc::new(AtomicI64::new(1_800_000_000_000));
+    let c = clock.clone();
+    o.now = Arc::new(move || c.load(SeqCst));
+    let probes = Arc::new(AtomicUsize::new(0));
+    let n = probes.clone();
+    o.probe = Arc::new(move |_| {
+        let ms = if n.fetch_add(1, SeqCst) == 0 { 25. } else { 1. };
+        Ok(DiskProbe {
+            median_ms: ms,
+            samples_ms: vec![ms],
+        })
+    });
+    let recovered = Arc::new(AtomicUsize::new(0));
+    let r = recovered.clone();
+    o.hooks.recovered = Arc::new(move || {
+        r.fetch_add(1, SeqCst);
+    });
+    let notes = Arc::new(Mutex::new(Vec::new()));
+    let out = notes.clone();
+    o.note = Arc::new(move |text, topic| {
+        out.lock()
+            .unwrap()
+            .push((text.to_owned(), topic.to_owned()))
+    });
+    let remote = create_daemon_remote(o).unwrap().unwrap();
+    let runner = remote.wrap(spec());
+    remote.wake();
+    let run = |id| runner.run(&[file()], &request(&env, id)).unwrap();
+    assert_eq!(run("slow")["notRun"]["kind"], "remote-refused");
+    let next = runner.lane().unwrap().report().next_check_at.unwrap();
+    assert!(remote.summary().contains("disk measured again"));
+    clock.store(next - 1, SeqCst);
+    remote.reach_now();
+    assert_eq!(run("held")["notRun"]["kind"], "remote-refused");
+    assert_eq!(probes.load(SeqCst), 1);
+    clock.store(next, SeqCst);
+    assert_eq!(run("recheck")["remote"], "box");
+    assert_eq!(recovered.load(SeqCst), 1);
+    assert_eq!(probes.load(SeqCst), 2);
+    assert!(
+        notes
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(s, t)| t == REMOTE_DISK_TOPIC && s.contains("within its limit again"))
+    );
+    remote.close_with(|| runner.close()).unwrap();
+    remote.release().unwrap();
+}
+#[test]
+fn exit_during_start_never_opens_the_second_host() {
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    settings(&env, &BOX.replace("on-demand", "eager"), "");
+    let mut o = daemon(&env);
+    let (signal, recv) = std::sync::mpsc::channel();
+    let barrier = Arc::new(std::sync::Barrier::new(2));
+    let wait = barrier.clone();
+    o.start_host = Arc::new(move |opts| {
+        signal.send(opts.launch.runner).unwrap();
+        wait.wait();
+        Err("stopped".into())
+    });
+    let remote = create_daemon_remote(o).unwrap().unwrap();
+    let mut jest = spec();
+    jest.runner = RemoteRunner::Jest;
+    let first = remote.wrap(jest.clone());
+    assert_eq!(
+        recv.recv_timeout(Duration::from_secs(5)).unwrap(),
+        squeal_wire::HostRunner::Jest
+    );
+    let second = remote.wrap(jest);
+    remote.begin_exit();
+    barrier.wait();
+    remote.release().unwrap();
+    assert!(recv.try_recv().is_err());
+    for runner in [first, second] {
+        assert_eq!(
+            runner
+                .plan(Method::TestFiles, vec![])
+                .unwrap_err()
+                .reason
+                .unwrap()["kind"],
+            "lane-closed"
+        )
+    }
+}
+#[test]
+fn remote_key_marks_excluded_tiers_here_and_does_not_open_a_per_pass_lane() {
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    settings(&env, BOX, "");
+    let remote = create_daemon_remote(daemon(&env)).unwrap().unwrap();
+    let mut fast = spec();
+    fast.runner = RemoteRunner::Vitest;
+    for id in ["slow:unit", "group:other", "beside:vitest"] {
+        let r = remote.wrap(fast.clone().vitest(Some((id, Arc::new(Here)))));
+        assert!(r.lane().is_none());
+        let out = r.run(&[file()], &request(&env, id)).unwrap();
+        assert_eq!(out["executedCore"]["arch"], "different");
+        r.close().unwrap()
+    }
+    assert!(remote.dormant());
+    remote.release().unwrap();
+}
+#[test]
+fn policy_forbids_a_legacy_remote_but_allows_the_local_pool() {
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    settings(&env, BOX, "");
+    fs::write(
+        env.root().join("squeal.config.json"),
+        r#"{"remote":{"allowed":false}}"#,
+    )
+    .unwrap();
+    assert!(create_daemon_remote(daemon(&env)).unwrap().is_none());
+    settings(
+        &env,
+        r#"{"stack":["lab","here"],"start":"on-demand"}"#,
+        r#""lab":{"target":"box"},"here":{"provider":"local"}"#,
+    );
+    let remote = create_daemon_remote(daemon(&env)).unwrap().unwrap();
+    remote.wake();
+    assert!(
+        remote.summary().contains("forbidden"),
+        "{}",
+        remote.summary()
+    );
+    assert!(matches!(
+        remote.exec_begin("a").unwrap(),
+        ExecBeginOutcome::Local(_)
+    ));
+    remote.release().unwrap();
+}

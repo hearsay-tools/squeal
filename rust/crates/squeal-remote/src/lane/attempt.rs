@@ -10,7 +10,8 @@ pub(super) struct Tally {
     pub ignored: Vec<Value>,
     pub refused: Vec<Value>,
     pub deferred: Vec<Value>,
-    pub reasons: Vec<String>,
+    pub remote_paths: Vec<JsString>,
+    pub stayed: Vec<JsString>,
     pub ignored_paths: Vec<JsString>,
 }
 impl Lane {
@@ -81,7 +82,11 @@ impl Lane {
             let admit = Arc::new(move |ask: &crate::connect::AdmitAsk| {
                 session.call(|host| host.admit(ask))
             });
-            let Some(grant) = remote_admission(admit, ask, &wait)? else {
+            let granted = remote_admission(admit, ask, &wait).map_err(|e| Error::Lost {
+                reason: e.to_string().into(),
+                timed_out: false,
+            })?;
+            let Some(grant) = granted else {
                 return Ok(None);
             };
             if background || run.permits.is_some() {
@@ -234,19 +239,12 @@ impl Lane {
                 tally.refused.clear();
                 break;
             }
-            if !split.only_there.is_empty() {
-                tally.refused.extend(split.only_there);
-                tally.reasons.push(format!("input {} exists only on the remote, where no sync wrote it, so a resend cannot remove it; declare it in runtimeFiles when it is runtime state, or list its test files in remote.alwaysLocal",shown(&split.remote_paths)))
-            }
+            tally.refused.extend(split.only_there);
+            tally.remote_paths.extend(split.remote_paths);
             tally.ignored.extend(split.ignored);
             tally.ignored_paths.extend(split.local_paths);
-            if !split.stayed.is_empty() {
-                tally.refused.extend(split.stayed);
-                tally.reasons.push(format!(
-                    "its tree stayed different at {}",
-                    shown(&split.persisted)
-                ));
-            }
+            tally.refused.extend(split.stayed);
+            tally.stayed.extend(split.persisted);
             if spent >= 2 {
                 tally.deferred.extend(split.retry);
                 break;
@@ -273,12 +271,21 @@ impl Lane {
             self.target()
         ));
         if first {
-            self.status(&format!(
-                "{} runs of {} go there; proven at {} (blob ids equal before and after)",
-                tiers_text(&self.o.config.lanes),
-                self.o.runner,
-                squeal_zone::iso::iso_string(at as f64).unwrap_or_default()
-            ))
+            let target = self.target();
+            let status = if let Some(machine) = self.report().machine {
+                format!("remote {target} ({machine}); results keyed to remote environment")
+            } else {
+                format!(
+                    "remote {target}: {} runs of {} go there",
+                    tiers_text(&self.o.config.lanes),
+                    self.o.runner
+                )
+            };
+            let stamp = squeal_zone::iso::iso_string(at as f64).unwrap_or_default();
+            (self.o.note)(
+                &format!("{status}; proven at {stamp} (blob ids equal before and after)"),
+                "remote-lane",
+            )
         }
     }
 }

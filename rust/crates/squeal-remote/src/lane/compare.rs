@@ -191,7 +191,9 @@ impl Lane {
             match session.call(|h| h.install()) {
                 Ok(a) if a.ran => {
                     (self.o.log)(&format!(
-                        "installed again with {}",
+                        "remote {}: {}; installed again with {}",
+                        self.target(),
+                        c.reasons.join("; "),
                         a.command.unwrap_or_default()
                     ));
                     c = read()?
@@ -226,6 +228,11 @@ impl Lane {
                 c.reasons.push(format!("config and setup files {} are git-ignored here and never synced to remote; stop ignoring them, or list the test files that need them in remote.alwaysLocal",shown(&ignored)));
                 break;
             }
+            (self.o.log)(&format!(
+                "remote {}: config and setup files differ at {}; sending again",
+                self.target(),
+                shown(&files)
+            ));
             self.resend(&files);
             self.flush(session)?;
             sent.extend(files);

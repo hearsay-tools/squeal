@@ -67,6 +67,7 @@ mod lifecycle;
 mod placement;
 mod planning;
 mod proof;
+mod settle;
 use crate::{
     admission::AdmissionWait,
     blob_cache::{BlobCache, InstalledFingerprintCache},

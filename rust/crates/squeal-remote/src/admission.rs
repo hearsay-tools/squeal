@@ -154,6 +154,7 @@ impl Drop for HostAdmission {
 }
 
 pub type Admit = Arc<dyn Fn(&AdmitAsk) -> Result<AdmitAnswer> + Send + Sync>;
+#[derive(Clone)]
 pub struct AdmissionWait {
     pub cancel: Arc<AtomicBool>,
     pub stop: Arc<AtomicBool>,
@@ -227,21 +228,14 @@ pub fn remote_admission(
         return Ok(None);
     }
     let (tx, rx) = mpsc::sync_channel(0);
-    let cancel = wait.cancel.clone();
-    let stop = wait.stop.clone();
-    let exit = wait.exit.clone();
-    let every = wait.every;
-    let log = wait.log.clone();
-    thread::Builder::new().name("remote-admission".into()).spawn(move||{
- let cancelled=||cancel.load(Acquire)||stop.load(Acquire)||exit.load(Acquire);
- let run=||->Result<Option<Grant>>{
- while !cancelled(){let answer=admit(&ask)?;
- if let Some(failed)=answer.failed{log(&format!("its machine's capacity pool failed ({failed}); the run goes without a grant"));}
- if answer.grant>0.{let grant=Grant{width:answer.grant,release:Some((admit.clone(),AdmitAsk{token:ask.token.clone(),..Default::default()}))};return Ok((!cancelled()).then_some(grant));}
- if let Some(text)=answer.refusal{log(&format!("on its machine, {text}"));}
- let start=Instant::now();while !cancelled() && start.elapsed()<every {thread::sleep(POLL.min(every.saturating_sub(start.elapsed())));}
- }Ok(None)};
- let _=tx.send(run());})?;
+    let signals = wait.clone();
+    thread::Builder::new()
+        .name("remote-admission".into())
+        .spawn(move || {
+            // A late sender owns the grant until the caller accepts it. Losing
+            // the receiver on exit returns that grant to the very same token.
+            let _ = tx.send(ask_until_granted(admit, ask, &signals));
+        })?;
     loop {
         match rx.recv_timeout(POLL) {
             Ok(result) => return result,
@@ -252,4 +246,36 @@ pub fn remote_admission(
             _ => {}
         }
     }
+}
+
+fn ask_until_granted(admit: Admit, ask: AdmitAsk, wait: &AdmissionWait) -> Result<Option<Grant>> {
+    while !wait.cancelled() {
+        let answer = admit(&ask)?;
+        if let Some(failed) = answer.failed {
+            (wait.log)(&format!(
+                "its machine's capacity pool failed ({failed}); the run goes without a grant"
+            ));
+        }
+        if answer.grant > 0. {
+            let grant = Grant {
+                width: answer.grant,
+                release: Some((
+                    admit,
+                    AdmitAsk {
+                        token: ask.token,
+                        ..Default::default()
+                    },
+                )),
+            };
+            return Ok((!wait.cancelled()).then_some(grant));
+        }
+        if let Some(text) = answer.refusal {
+            (wait.log)(&format!("on its machine, {text}"));
+        }
+        let start = Instant::now();
+        while !wait.cancelled() && start.elapsed() < wait.every {
+            thread::sleep(POLL.min(wait.every.saturating_sub(start.elapsed())));
+        }
+    }
+    Ok(None)
 }
