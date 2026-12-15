@@ -68,3 +68,72 @@ pub fn multiplexed(target: &SshTarget, socket: &Path, persist_seconds: f64) -> S
     ]);
     shared
 }
+
+mod process;
+mod run;
+pub use process::SshChild;
+pub(crate) use run::local_probe;
+pub use run::{RunOptions, SshResult, ssh_failure, ssh_run};
+use squeal_worktree::WorktreeEnv;
+use std::{
+    io,
+    process::{Command, Stdio},
+};
+
+fn command(env: &WorktreeEnv, target: &SshTarget) -> io::Result<Command> {
+    if !crate::provider::valid_target(&target.destination) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid ssh destination",
+        ));
+    }
+    let mut cmd = Command::new(target.ssh.as_deref().unwrap_or(Path::new("ssh")));
+    cmd.current_dir(env.root())
+        .env_clear()
+        .envs(target.env.as_ref().unwrap_or_else(|| env.vars()));
+    Ok(cmd)
+}
+
+/// Start a channel with all three streams piped. Dropping the handle shuts it down.
+pub fn spawn_ssh(env: &WorktreeEnv, target: &SshTarget, remote: &str) -> io::Result<SshChild> {
+    SshChild::spawn(
+        command(env, target)?
+            .args(ssh_args(target, remote))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+}
+
+pub const CLOSE_MASTER_MS: u64 = 10_000;
+
+/// Best effort, even when the master disappears between the check and `-O exit`.
+pub fn close_master(env: &WorktreeEnv, target: &SshTarget, socket: &Path, deadline_ms: u64) {
+    if !socket.exists() {
+        return;
+    }
+    let Ok(mut cmd) = command(env, target) else {
+        return;
+    };
+    cmd.args(&target.args).args([
+        "-o",
+        &format!("ControlPath={}", socket.display()),
+        "-O",
+        "exit",
+        &target.destination,
+    ]);
+    if let Ok(mut child) = SshChild::spawn(
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    ) {
+        child.wait_for(std::time::Duration::from_millis(deadline_ms));
+    }
+}
+
+/// JSON.stringify(text.slice(0, units)), including a split surrogate pair.
+pub(crate) fn quoted_prefix(text: &str, units: usize) -> String {
+    squeal_json::quote_js(&squeal_json::JsString::from_utf16(
+        text.encode_utf16().take(units).collect(),
+    ))
+}

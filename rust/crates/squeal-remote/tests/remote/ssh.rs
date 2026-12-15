@@ -59,3 +59,66 @@ fn socket_scopes_machine_and_worktree_and_bounds_bytes() {
     assert!(control_socket(&custom, "machine", root, dir).is_none());
     assert!(control_socket(&target(), "machine", root, &dir.join("é".repeat(45))).is_none());
 }
+
+#[path = "ssh/process.rs"]
+mod process;
+
+use squeal_worktree::WorktreeEnv;
+use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::PathBuf};
+
+// A concurrent fork could inherit another fixture’s writable descriptor until exec.
+static SCRIPTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+struct Login {
+    _scripts: std::sync::MutexGuard<'static, ()>,
+    root: tempfile::TempDir,
+    env: WorktreeEnv,
+    target: SshTarget,
+}
+
+fn executable(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let path = dir.join(name);
+    let mut tmp = tempfile::NamedTempFile::new_in(dir).unwrap();
+    writeln!(tmp, "#!/bin/sh\n{body}").unwrap();
+    tmp.as_file()
+        .set_permissions(fs::Permissions::from_mode(0o755))
+        .unwrap();
+    tmp.as_file().sync_all().unwrap();
+    tmp.into_temp_path().persist(&path).unwrap();
+    path
+}
+
+fn login(body: &str) -> Login {
+    let guard = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path();
+    let ssh = executable(path, "ssh", body);
+    let vars = [
+        (
+            "PATH".into(),
+            std::env::join_paths([path, Path::new("/bin"), Path::new("/usr/bin")]).unwrap(),
+        ),
+        ("LOCAL".into(), "yes".into()),
+    ]
+    .into();
+    let env = WorktreeEnv::new(
+        path.into(),
+        path.into(),
+        path.into(),
+        path.join("git"),
+        None,
+        vars,
+    )
+    .unwrap();
+    Login {
+        _scripts: guard,
+        root,
+        env,
+        target: SshTarget {
+            ssh: Some(ssh),
+            ..target()
+        },
+    }
+}
+
+#[path = "ssh/git.rs"]
+mod git;

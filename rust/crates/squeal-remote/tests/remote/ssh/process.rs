@@ -1,0 +1,151 @@
+use super::*;
+use rustix::process::{Pid, Signal, getpgid, getpgrp, kill_process, test_kill_process};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant},
+};
+
+#[test]
+fn close_only_through_present_socket_with_target_environment() {
+    let mut l = login("echo \"$*|$LOCAL|$REMOTE\" >> calls");
+    l.target.env = Some([("REMOTE".into(), "there".into())].into());
+    let socket = l.root.path().join("socket");
+    let calls = l.root.path().join("calls");
+    close_master(&l.env, &l.target, &socket, 3000);
+    assert!(!calls.exists());
+    fs::write(&socket, "").unwrap();
+    close_master(&l.env, &l.target, &socket, 3000);
+    assert_eq!(
+        fs::read_to_string(calls).unwrap(),
+        format!(
+            "-p 2222 -o ControlPath={} -O exit box||there\n",
+            socket.display()
+        )
+    );
+}
+
+#[test]
+fn duplex_pipes_and_failure_classification() {
+    let mut l = login("echo \"$LOCAL:$6:$7\"; cat; echo note >&2; echo '  last  ' >&2; exit 255");
+    l.target.ssh = None; // Locate the stub through the explicit PATH.
+    let input = vec![b'x'; 200_000];
+    let result = ssh_run(
+        &l.env,
+        &l.target,
+        "echo hi",
+        RunOptions {
+            input: &input,
+            ..RunOptions::new(5000)
+        },
+    );
+    assert_eq!(result.code, Some(255));
+    assert_eq!(
+        result.stdout,
+        format!("yes:box:echo hi\n{}", "x".repeat(input.len()))
+    );
+    assert_eq!(ssh_failure("look", &result), "look:   last");
+    l.target.ssh = Some(l.root.path().join("missing"));
+    let failed = ssh_run(&l.env, &l.target, "true", RunOptions::new(500));
+    assert!(ssh_failure("look", &failed).starts_with("look: could not start ssh:"));
+    assert_eq!(
+        ssh_failure("look", &SshResult::default()),
+        "look: exit code null"
+    );
+}
+
+#[test]
+fn stderr_keeps_last_4000_utf16_units_and_early_stdin_close_is_ok() {
+    let l = login("exec 0<&-; printf '%05000d🙂' 0 >&2");
+    let r = ssh_run(
+        &l.env,
+        &l.target,
+        "true",
+        RunOptions {
+            input: &vec![1; 300_000],
+            ..RunOptions::new(5000)
+        },
+    );
+    assert_eq!(r.code, Some(0));
+    assert_eq!(r.stderr, format!("{}🙂", "0".repeat(3998)));
+}
+
+#[test]
+fn abort_before_or_during_a_command_reaps_the_child() {
+    let l = login("trap '' TERM; echo $$ > pid; exec sleep 30");
+    let cancelled = AtomicBool::new(true);
+    let run = || {
+        ssh_run(
+            &l.env,
+            &l.target,
+            "true",
+            RunOptions {
+                cancelled: Some(&cancelled),
+                ..RunOptions::new(60_000)
+            },
+        )
+    };
+    assert_eq!(run().failure.as_deref(), Some("aborted before it started"));
+    let pid = l.root.path().join("pid");
+    assert!(!pid.exists());
+    cancelled.store(false, Ordering::Release);
+    let started = Instant::now();
+    thread::scope(|s| {
+        s.spawn(|| {
+            while !pid.exists() && started.elapsed() < Duration::from_secs(3) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            cancelled.store(true, Ordering::Release);
+        });
+        let result = run();
+        assert_eq!(result.failure.as_deref(), Some("aborted"));
+        assert_eq!(result.code, None);
+    });
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(test_kill_process(read_pid(&pid)).is_err());
+}
+
+fn read_pid(file: &Path) -> Pid {
+    Pid::from_raw(fs::read_to_string(file).unwrap().trim().parse().unwrap()).unwrap()
+}
+
+struct Holder(Pid);
+impl Drop for Holder {
+    fn drop(&mut self) {
+        let _ = kill_process(self.0, Signal::KILL);
+    }
+}
+
+#[test]
+fn ssh_leads_a_private_group_and_can_leave_its_master() {
+    let l = login("sleep 15 </dev/null >/dev/null 2>&1 & echo $! > holder; read done");
+    let mut child = spawn_ssh(&l.env, &l.target, "true").unwrap();
+    let leader = Pid::from_raw(child.id() as i32).unwrap();
+    assert_eq!(getpgid(Some(leader)).unwrap(), leader);
+    assert_ne!(leader, getpgrp());
+    writeln!(child.stdin.take().unwrap(), "done").unwrap();
+    assert!(
+        child
+            .wait_timeout(Duration::from_secs(3))
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+    let holder = Holder(read_pid(&l.root.path().join("holder")));
+    assert_eq!(getpgid(Some(holder.0)).unwrap(), leader);
+}
+
+#[test]
+fn deadline_does_not_wait_for_or_kill_the_shared_master_holding_output() {
+    let l = login("sleep 15 & echo $! > holder; echo $$ > pid; echo partial; wait");
+    let start = Instant::now();
+    let result = ssh_run(&l.env, &l.target, "true", RunOptions::new(300));
+    assert!(l.root.path().join("holder").exists(), "{result:?}");
+    let holder = Holder(read_pid(&l.root.path().join("holder")));
+    assert!(start.elapsed() < Duration::from_secs(3));
+    assert_eq!(result.code, None);
+    assert_eq!(result.stdout, "partial\n");
+    assert_eq!(result.failure.as_deref(), Some("no answer within 300 ms"));
+    assert!(test_kill_process(read_pid(&l.root.path().join("pid"))).is_err());
+    assert!(test_kill_process(holder.0).is_ok());
+}
