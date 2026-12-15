@@ -1,0 +1,102 @@
+use super::*;
+impl Lane {
+    fn occupied(&self, s: &State) -> Option<String> {
+        let t = self.target();
+        if s.runs > 0 {
+            Some(format!("a run is on remote {t}"))
+        } else if s.plans > 0 {
+            Some(format!("a planning call is on remote {t}"))
+        } else if s.connecting {
+            Some(format!("remote {t} is connecting"))
+        } else if s.sleeping {
+            Some(format!("remote {t} is going to sleep"))
+        } else {
+            None
+        }
+    }
+    pub fn close(&self) -> Result<()> {
+        self.shutdown(true)
+    }
+    pub(crate) fn shutdown(&self, local: bool) -> Result<()> {
+        if self.closed.swap(true, Release) {
+            return Ok(());
+        }
+        let mut s = self.state.lock().unwrap();
+        let host = s.session.take();
+        s.report = LaneReport::new(LaneState::NotConnected);
+        drop(s);
+        let result = host.map_or(Ok(()), |h| h.close());
+        let s = self.state.lock().unwrap();
+        drop(
+            self.changed
+                .wait_while(s, |s| s.connecting || s.runs + s.plans > 0 || s.sleeping)
+                .unwrap(),
+        );
+        if local {
+            self.o.here.close()?;
+        }
+        result
+    }
+}
+impl SharedLane for Lane {
+    fn busy(&self) -> Option<String> {
+        self.occupied(&self.state.lock().unwrap())
+    }
+    fn sleep(&self, next: &mut dyn FnMut() -> Result<Option<String>>) -> Result<Option<String>> {
+        let mut s = self.state.lock().unwrap();
+        if let Some(busy) = self.occupied(&s) {
+            return Ok(Some(busy));
+        }
+        if self.closed.load(Acquire) {
+            drop(s);
+            return next();
+        }
+        s.sleeping = true;
+        s.report = LaneReport::new(LaneState::Asleep);
+        s.failures = 0;
+        s.retry = 0;
+        let host = s.session.take();
+        drop(s);
+        if let Some(h) = host
+            && let Err(e) = h.close()
+        {
+            (self.o.log)(&format!("remote host close: {e}"));
+        }
+        let outcome = next();
+        self.state.lock().unwrap().sleeping = false;
+        self.changed.notify_all();
+        self.status(&format!(
+            "asleep; the next {} run wakes it",
+            tiers_text(&self.o.config.lanes)
+        ));
+        outcome
+    }
+}
+pub(super) struct Activity<'a>(&'a Lane, bool);
+impl Drop for Activity<'_> {
+    fn drop(&mut self) {
+        let mut s = self.0.state.lock().unwrap();
+        if self.1 {
+            s.runs -= 1
+        } else {
+            s.plans -= 1
+        }
+        drop(s);
+        self.0.changed.notify_all();
+        self.0.touch()
+    }
+}
+impl Lane {
+    pub(super) fn begin(&self, run: bool) -> Activity<'_> {
+        let s = self.state.lock().unwrap();
+        let mut s = self.changed.wait_while(s, |s| s.sleeping).unwrap();
+        if run {
+            s.runs += 1
+        } else {
+            s.plans += 1
+        }
+        drop(s);
+        self.touch();
+        Activity(self, run)
+    }
+}

@@ -1,0 +1,279 @@
+use super::*;
+use squeal_zone::iso::iso_string;
+impl Lane {
+    pub fn new(o: LaneOptions) -> Arc<Self> {
+        let state = State {
+            report: LaneReport::new(LaneState::NotConnected),
+            session: None,
+            commands: None,
+            said: None,
+            pending: vec![],
+            failed: vec![],
+            since: (o.now)(),
+            retry: 0,
+            failures: 0,
+            not_run: 0,
+            outage: false,
+            was_ready: false,
+            opened: o.config.planning == Planning::Local,
+            unlisted: false,
+            grant: None,
+            runs: 0,
+            plans: 0,
+            sleeping: false,
+            connecting: false,
+        };
+        let lane = Arc::new(Self {
+            blobs: Mutex::new(BlobCache::new(o.env.root())),
+            installed: Mutex::new(InstalledFingerprintCache::new(o.env.root())),
+            o,
+            state: Mutex::new(state),
+            changed: Condvar::new(),
+            closed: Arc::default(),
+            attempt: AtomicU64::new(0),
+            send: Mutex::new(()),
+        });
+        if lane.o.eager {
+            lane.connect_now()
+        }
+        lane
+    }
+    pub(super) fn target(&self) -> &str {
+        self.o.config.label()
+    }
+    pub(super) fn when_lost(&self) -> WhenLost {
+        let default = self.o.config.when_lost;
+        self.o
+            .slot
+            .as_ref()
+            .map_or(default, |s| s.when_lost(default))
+    }
+    pub(super) fn keyed(&self) -> bool {
+        self.o.config.environment_mode == EnvironmentMode::RemoteKey
+    }
+    pub(super) fn ending(&self) -> bool {
+        self.closed.load(Acquire) || self.o.share.as_ref().is_some_and(|s| s.ending())
+    }
+    pub(super) fn touch(&self) {
+        if let Some(s) = &self.o.share {
+            s.activity()
+        }
+    }
+    pub(super) fn status(&self, text: &str) {
+        (self.o.note)(&format!("remote {}: {text}", self.target()), "remote-lane")
+    }
+    pub fn report(&self) -> LaneReport {
+        self.state.lock().unwrap().report.clone()
+    }
+    pub fn remote_grant(&self) -> Option<usize> {
+        self.state.lock().unwrap().grant
+    }
+    pub fn connect_now(self: &Arc<Self>) {
+        self.start(false, true)
+    }
+    pub fn reach_now(self: &Arc<Self>) {
+        self.start(true, false)
+    }
+    pub fn first_connect(self: &Arc<Self>) -> LaneReport {
+        self.connect_now();
+        self.wait(None);
+        self.report()
+    }
+    fn start(self: &Arc<Self>, force: bool, first: bool) {
+        let mut s = self.state.lock().unwrap();
+        let state = s.report.state;
+        if self.ending()
+            || s.sleeping
+            || s.connecting
+            || s.session.is_some()
+            || (first && state != LaneState::NotConnected)
+            || (force
+                && (!matches!(state, LaneState::Unreachable | LaneState::Refused)
+                    || s.report.next_check_at.is_some()))
+            || (!force && (self.o.now)() < s.retry)
+        {
+            return;
+        }
+        s.report = LaneReport::new(LaneState::Connecting);
+        s.connecting = true;
+        s.pending.clear();
+        drop(s);
+        self.touch();
+        let lane = self.clone();
+        thread::spawn(move || {
+            lane.connect();
+            let mut s = lane.state.lock().unwrap();
+            s.connecting = false;
+            lane.changed.notify_all();
+        });
+    }
+    pub(super) fn wait(&self, run: Option<&RunRequest>) {
+        let mut s = self.state.lock().unwrap();
+        while s.connecting && !self.ending() && !run.is_some_and(RunRequest::cancelled) {
+            s = self
+                .changed
+                .wait_timeout(s, Duration::from_millis(10))
+                .unwrap()
+                .0;
+        }
+    }
+    pub(super) fn ready(
+        self: &Arc<Self>,
+        wait: bool,
+        run: Option<&RunRequest>,
+    ) -> Option<Arc<Session>> {
+        self.start(false, false);
+        if wait {
+            self.wait(run)
+        }
+        if self.ending() || run.is_some_and(RunRequest::cancelled) {
+            return None;
+        }
+        let host = self.state.lock().unwrap().session.clone()?;
+        if let Err(e) = host.call(|_| Ok(())) {
+            self.down(Some(&host), e, None);
+            return None;
+        }
+        Some(host)
+    }
+    fn connect(&self) {
+        let mut host = match (self.o.connect)(&self.closed) {
+            Ok(h) => h,
+            Err(ConnectError::Host(e)) => return self.down(None, e, None),
+            Err(ConnectError::Disk(e)) => {
+                return self.down(
+                    None,
+                    Error::RemoteRefusal(e.text.into()),
+                    Some(e.recheck_at),
+                );
+            }
+        };
+        if self.ending() {
+            let _ = host.close();
+            return;
+        }
+        let node = host.node.clone();
+        self.status(&format!("connected (Node {node}), not yet compared"));
+        let session = Arc::new(Session {
+            commands: Arc::new(std::mem::take(&mut host.commands)),
+            host: Mutex::new(Some(host)),
+            core: Mutex::default(),
+        });
+        let plans = self.o.config.planning == Planning::Remote;
+        let checked = self
+            .flush(&session)
+            .and_then(|_| self.compare(&session))
+            .and_then(|core| {
+                if plans && let Err(e) = session.call(|h| h.call(Method::Affected, vec![array![]]))
+                {
+                    if matches!(e, Error::Lost { .. }) {
+                        return Err(e);
+                    }
+                    (self.o.log)(&format!("its first affected failed: {e}"));
+                }
+                Ok(core)
+            });
+        let core = match checked {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = session.close();
+                return self.down(None, e, None);
+            }
+        };
+        let mut s = self.state.lock().unwrap();
+        if self.ending() {
+            drop(s);
+            let _ = session.close();
+            return;
+        }
+        s.report = LaneReport::new(LaneState::Ready);
+        s.commands = Some(session.commands.clone());
+        s.session = Some(session);
+        s.unlisted = plans;
+        if self.keyed() {
+            s.report.machine = Some(remote_key::machine_text(&core))
+        }
+        let first = !s.was_ready;
+        s.was_ready = true;
+        let outage = std::mem::take(&mut s.outage);
+        drop(s);
+        if self.keyed() {
+            (self.o.verified)(&core);
+            (self.o.note)(
+                &remote_key::remote_key_status_line(self.target(), &core),
+                "remote-lane",
+            );
+        } else {
+            self.status(&format!(
+                "{} runs {}of {} go there (Node {node}; environment equal)",
+                tiers_text(&self.o.config.lanes),
+                if plans { "and planning " } else { "" },
+                self.o.runner
+            ))
+        }
+        self.commands(&RemotePolicy::from(&(self.o.policy)()));
+        if outage || (first && (self.o.hooks.outage_before)()) {
+            (self.o.hooks.recovered)()
+        }
+    }
+    pub(super) fn down(&self, session: Option<&Arc<Session>>, e: Error, recheck: Option<i64>) {
+        let mut s = self.state.lock().unwrap();
+        if self.ending()
+            || session.is_some_and(|h| !s.session.as_ref().is_some_and(|our| Arc::ptr_eq(h, our)))
+        {
+            return;
+        }
+        let old = s.session.take();
+        let now = (self.o.now)();
+        let refused = matches!(e, Error::RemoteRefusal(_));
+        if old.is_some() || s.failures == 0 {
+            s.since = now;
+        }
+        s.report = LaneReport::new(if refused {
+            LaneState::Refused
+        } else {
+            LaneState::Unreachable
+        });
+        s.report.reason = Some(e.to_string());
+        s.report.next_check_at = recheck;
+        s.retry = recheck.unwrap_or_else(|| {
+            let sec = [30, 60, 120, 300, 600][s.failures.min(4)];
+            s.failures += 1;
+            now.saturating_add(sec * 1000)
+        });
+        drop(s);
+        if let Some(h) = old {
+            let _ = h.close();
+        }
+        if !refused
+            && let Some(m) = &self.o.share
+            && let Err(err) = m.lost()
+        {
+            (self.o.log)(&err.to_string());
+        }
+        (self.o.log)(&format!("remote {}: {e}", self.target()));
+        self.tell();
+    }
+    pub(super) fn tell(&self) {
+        let s = self.state.lock().unwrap();
+        let Some(reason) = &s.report.reason else {
+            return;
+        };
+        let target = self.target();
+        let then = if self.when_lost() == WhenLost::Local {
+            "running here".into()
+        } else {
+            format!("{} files not run", s.not_run)
+        };
+        let line = if s.report.state == LaneState::Refused {
+            format!("remote {target} refused: {reason}; {then}")
+        } else {
+            format!(
+                "remote {target} unreachable since {} ({reason}); {then}",
+                iso_string(s.since as f64).unwrap_or_default()
+            )
+        };
+        drop(s);
+        (self.o.note)(&line, "remote-lane")
+    }
+}

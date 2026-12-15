@@ -29,6 +29,7 @@ pub mod dormant;
 pub mod environment;
 pub mod exec_host;
 pub mod git_version;
+pub mod lane;
 pub mod lease;
 pub mod lease_wait;
 pub mod machine_gone;

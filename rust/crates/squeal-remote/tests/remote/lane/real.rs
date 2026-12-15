@@ -1,0 +1,169 @@
+use super::{lifecycle::Here, *};
+use squeal_json::{Value, array, object};
+use squeal_remote::{
+    connect::*, lane::*, provider::*, remote_key::MachineCore, settings::*, summary::LaneState,
+};
+use squeal_wire::{HostRunner, Method};
+use squeal_worktree::WorktreeEnv;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+pub fn cli() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/claude-code/dist/cli/squeal.mjs")
+}
+pub fn options() -> Value {
+    object! {"childEnv"=>object!{},"process"=>object!{"project"=>object!{"name"=>"unit","argv"=>array![],"env"=>object!{},"include"=>array!["*.test.mjs"]},"tempDir"=>"/never/here"}}
+}
+pub fn policy() -> Value {
+    object! {"observe"=>false,"exclude"=>array![],"excludeProjects"=>array![],"coverage"=>false,"coverageChildren"=>false,"tierSize"=>1}
+}
+pub fn machine() -> MachineCore {
+    MachineCore {
+        node_version: String::from_utf8(Command::new("node").arg("-v").output().unwrap().stdout)
+            .unwrap()
+            .trim()
+            .into(),
+        platform: "different".into(),
+        arch: "different".into(),
+    }
+}
+pub fn setup(path: &Path) -> Arc<WorktreeEnv> {
+    let d = path.canonicalize().unwrap();
+    let home = d.join("there");
+    let root = d.join("here");
+    fs::create_dir(&home).unwrap();
+    fs::create_dir(&root).unwrap();
+    crate::script(
+        &d.join("ssh"),
+        "set -e\ncd \"$HOME\"\nfor cmd; do :; done\nexec sh -c \"$cmd\"",
+    );
+    let mut path = d.as_os_str().to_os_string();
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap());
+    let env = Arc::new(
+        WorktreeEnv::new(
+            root,
+            d.clone(),
+            home.clone(),
+            "/usr/bin/git".into(),
+            None,
+            [
+                ("PATH".into(), path),
+                ("HOME".into(), home.into()),
+                ("TMPDIR".into(), d.into()),
+            ]
+            .into(),
+        )
+        .unwrap(),
+    );
+    assert!(
+        env.command(env.git())
+            .unwrap()
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(env.root().join("a.test.mjs"),"import test from 'node:test';import fs from 'node:fs';test('works',()=>fs.writeFileSync('made','ok'));\n").unwrap();
+    env
+}
+pub fn file() -> Value {
+    object! {"project"=>"unit","path"=>"a.test.mjs"}
+}
+pub fn request(env: &WorktreeEnv, id: &str) -> RunRequest {
+    RunRequest::new(
+        object! {"background"=>true,"timeoutMs"=>15000,"runId"=>id},
+        env.temp().join(id),
+    )
+}
+pub fn lane_options(env: &Arc<WorktreeEnv>) -> LaneOptions {
+    let launch = Launch::new(
+        env.clone(),
+        SshTarget {
+            destination: "box".into(),
+            ssh: Some(env.temp().join("ssh")),
+            ..Default::default()
+        },
+        RemotePlaces {
+            node: "node".into(),
+            cache: ".cache".into(),
+            tree: Some(slot_tree_dir(".cache", "repo", 0)),
+        },
+        cli(),
+        HostRunner::NodeTest,
+    );
+    let mut config = lane_of(&object! {"target"=>"box"}).unwrap().0;
+    config.planning = Planning::Remote;
+    config.when_lost = WhenLost::NotRun;
+    config.environment_mode = EnvironmentMode::RemoteKey;
+    LaneOptions::new(
+        env.clone(),
+        config,
+        machine(),
+        Arc::new(Here),
+        Arc::new(move |_| {
+            Ok(start_remote_host(RemoteHostOptions::new(
+                launch.clone(),
+                options(),
+                policy(),
+            ))?)
+        }),
+    )
+}
+#[test]
+fn a_real_host_proves_a_late_declared_file_once_per_run_and_checks_runtime_files() {
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    let mut o = lane_options(&env);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let n = asked.clone();
+    o.hooks.declared_inputs = Arc::new(move |_, id| {
+        n.fetch_add(1, SeqCst);
+        Some(vec![format!("late-{id}").into()])
+    });
+    o.hooks.created_by_run = Arc::new(|_| vec!["made".into(), "missing".into()]);
+    let verified = Arc::new(AtomicUsize::new(0));
+    let v = verified.clone();
+    o.verified = Arc::new(move |_| {
+        v.fetch_add(1, SeqCst);
+    });
+    let lane = Lane::new(o);
+    let report = lane.first_connect();
+    assert_eq!(report.state, LaneState::Ready, "{report:?}");
+    assert_eq!(
+        lane.plan(Method::TestFiles, vec![]).unwrap(),
+        array![file()]
+    );
+    for id in ["run1", "run2"] {
+        let name = format!("late-{id}");
+        fs::write(env.root().join(&name), id).unwrap();
+        let result = lane.run(&[file()], &request(&env, id)).unwrap();
+        assert_eq!(result["remote"], "box", "{result}");
+        assert_eq!(result["completedFiles"], array![file()]);
+        assert_eq!(
+            result["executedCore"]["nodeVersion"].as_str().unwrap(),
+            machine().node_version
+        );
+        assert_eq!(
+            result["remoteRuntimeUnmade"],
+            array![object! {"testFile"=>file(),"paths"=>array!["missing"]}]
+        );
+        assert_eq!(
+            fs::read_to_string(
+                env.home()
+                    .join(slot_tree_dir(".cache", "repo", 0))
+                    .join("root")
+                    .join(name)
+            )
+            .unwrap(),
+            id
+        );
+    }
+    assert_eq!(asked.load(SeqCst), 2);
+    assert_eq!(verified.load(SeqCst), 1);
+    assert!(lane.report().proven_at.is_some());
+    lane.close().unwrap();
+}
