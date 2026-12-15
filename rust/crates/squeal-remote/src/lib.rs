@@ -17,12 +17,20 @@ macro_rules! names {
     };
 }
 
+pub mod commands_there;
+pub mod disk_check;
+pub mod disk_recheck;
 pub mod dormant;
 pub mod environment;
+pub mod git_version;
+pub mod lease;
 pub mod machine_gone;
 pub mod pools;
 pub mod presence;
 pub mod provider;
+pub mod prune_unused;
+pub mod registry;
 pub mod remote_key;
 pub mod settings;
+pub mod ssh;
 pub mod summary;
