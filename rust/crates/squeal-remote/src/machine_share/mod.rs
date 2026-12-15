@@ -171,7 +171,7 @@ impl SharedMachine {
         self.begin_exit();
         let mut worker = self.worker.lock().unwrap();
         if let Some(handle) = worker.take() {
-            let _guard = self.serial();
+            let _guard = self.serial.lock().unwrap();
             let _ = self.send.send(Message::Exit);
             handle
                 .join()
@@ -184,10 +184,7 @@ impl SharedMachine {
         cancel: Option<&AtomicBool>,
         work: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        let _guard = self.serial();
-        if self.ending() {
-            return Err(ENDING.into());
-        }
+        let _guard = self.serial()?;
         if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
             return Err("its lane closed".into());
         }
@@ -235,8 +232,12 @@ impl MachineShare for SharedMachine {
     fn refresh_git(&self) -> Result<()> {
         self.refresh_git_with(None)
     }
-    fn serial(&self) -> MutexGuard<'_, ()> {
-        self.serial.lock().unwrap()
+    fn serial(&self) -> Result<MutexGuard<'_, ()>> {
+        let guard = self.serial.lock().unwrap();
+        if self.ending() {
+            return Err(ENDING.into());
+        }
+        Ok(guard)
     }
     fn exec_busy(&self, token: &JsString) {
         let mut tokens = self.shared.tokens.lock().unwrap();

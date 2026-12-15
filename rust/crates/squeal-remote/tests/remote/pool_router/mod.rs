@@ -78,6 +78,7 @@ fn until(f: impl Fn() -> bool) {
         std::thread::sleep(std::time::Duration::from_millis(3));
     }
 }
+mod exec_exit;
 mod handoff;
 mod prune;
 mod races;

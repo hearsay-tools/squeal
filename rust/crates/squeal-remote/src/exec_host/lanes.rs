@@ -22,7 +22,7 @@ pub struct Reached {
 pub trait MachineShare: Send + Sync {
     fn reach(&self) -> Result<Reached>;
     fn refresh_git(&self) -> Result<()>;
-    fn serial(&self) -> MutexGuard<'_, ()>;
+    fn serial(&self) -> Result<MutexGuard<'_, ()>>;
     fn exec_busy(&self, token: &JsString);
     fn exec_idle(&self, token: &JsString);
     fn exec_tokens(&self) -> Vec<JsString>;
@@ -93,7 +93,7 @@ impl ExecLanes {
             self.share.refresh_git()?;
         }
         let ssh = wire_target(&reached.ssh)?;
-        let _guard = self.share.serial();
+        let _guard = self.share.serial()?;
         // A dropped request may have been queued behind the next owner.
         if !self
             .active

@@ -31,8 +31,8 @@ impl MachineShare for Share {
         *self.refreshed.lock().unwrap() += 1;
         Ok(())
     }
-    fn serial(&self) -> MutexGuard<'_, ()> {
-        self.start.lock().unwrap()
+    fn serial(&self) -> Result<MutexGuard<'_, ()>> {
+        Ok(self.start.lock().unwrap())
     }
     fn exec_busy(&self, token: &JsString) {
         self.busy.lock().unwrap().push(token.clone());
