@@ -19,6 +19,8 @@ fn machine() -> MachineRecord {
 mod compat;
 #[path = "registry/leases.rs"]
 mod leases;
+#[path = "registry/prune.rs"]
+mod prune;
 #[path = "registry/slots.rs"]
 mod slots;
 #[path = "registry/store.rs"]
