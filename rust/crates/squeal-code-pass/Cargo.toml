@@ -1,0 +1,29 @@
+[package]
+name = "squeal-code-pass"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Spec 032 D8 / Wave 9b: exact code.sqlite schema v1 writer on scratch/test stores only.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+# Native tree-sitter runtime (same version as squeal-graph), replacing web-tree-sitter WASM.
+tree-sitter = "0.25.10"
+# Python complexity grammar (same version as squeal-graph).
+tree-sitter-python = "0.25.0"
+# Exact TSX grammar version matching src/core/code/count/README.md (0.23.2, COUNTER_VERSION 6).
+tree-sitter-typescript = "0.23.2"
+squeal-code = { path = "../squeal-code" }
+squeal-exec = { path = "../squeal-exec" }
+squeal-json = { path = "../squeal-json" }
+squeal-keys = { path = "../squeal-keys" }
+squeal-policy = { path = "../squeal-policy" }
+squeal-store = { path = "../squeal-store" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
