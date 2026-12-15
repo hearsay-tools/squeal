@@ -129,17 +129,28 @@ fn retry_a_lost_admission_once_and_prove_against_the_run_selection() {
 }
 #[test]
 fn coverage_from_the_proven_sibling_survives_remote_only_refusal() {
+    remote_only_refusal(false);
+}
+#[test]
+fn unavailable_git_classifier_preserves_proven_sibling_and_refuses_remote_only() {
+    remote_only_refusal(true);
+}
+fn remote_only_refusal(hide_git: bool) {
     let d = tempfile::tempdir().unwrap();
     let env = setup(d.path());
     let mut o = peer(
         &env,
         r#"
  if(m==='run'){
+ if(fs.existsSync('hide-git'))fs.renameSync('../here/.git','../here/hidden');
  const only=a[0][1];const record=require('node:zlib').deflateRawSync(JSON.stringify({v:1,sources:[],unread:[]})).toString('base64');
  return done({proof:{...a[1].expected,generated:'blob'},observed:[{testFile:only,paths:['generated']}],unsynced:['generated'],coverage:a[0].map(testFile=>({testFile,record}))});
  }
  "#,
     );
+    if hide_git {
+        fs::write(env.home().join("hide-git"), "").unwrap();
+    }
     let covered = Arc::new(Mutex::new(Vec::new()));
     let c = covered.clone();
     o.hooks.coverage =

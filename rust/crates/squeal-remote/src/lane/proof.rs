@@ -163,7 +163,12 @@ impl Lane {
                 .filter_map(JsString::as_str)
                 .collect::<Vec<_>>(),
         );
-        let tree = tree_paths_for(&self.o.env, &differ)?;
+        // Classification is advisory: without Git, require a resend for
+        // possible tree inputs. Unsynced remote-only evidence still wins.
+        let tree = tree_paths_for(&self.o.env, &differ).unwrap_or_else(|e| {
+            (self.o.log)(&format!("remote proof: cannot classify tree paths: {e}"));
+            differ.clone()
+        });
         let local = self.blobs(&differ);
         let unsynced = paths(&reply["unsynced"]);
         let mut sync = vec![];
