@@ -145,7 +145,7 @@ impl Desk {
                 Store::new(owner).note(
                     &format!("runner testFiles failed: {text}"),
                     "remote-listing",
-                    revision,
+                    Some(revision),
                     reason,
                 )?;
                 self.listing = Some((revision, text));

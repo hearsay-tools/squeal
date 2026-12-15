@@ -90,7 +90,7 @@ impl Store {
         &self,
         text: &str,
         topic: &str,
-        revision: i64,
+        revision: Option<i64>,
         reason: Option<Value>,
     ) -> io::Result<()> {
         let text = text.to_owned();
@@ -100,15 +100,47 @@ impl Store {
         let key = format!("notes.{}", self.id);
         let mut note = squeal_json::Object::new();
         note.insert("at", epoch()?);
-        note.insert("revision", revision);
+        let id = self.id.clone();
         note.insert("topic", topic);
-        note.insert("text", text);
+        note.insert(
+            "text",
+            squeal_keys::volatile::strip_vt_control(
+                &text.into(),
+                squeal_keys::volatile::VtPattern::Node24_21,
+            ),
+        );
         if let Some(reason) = reason {
             note.insert("notRun", reason);
         }
         self.write(move |tx| {
             let mut rows = list(read(tx, &key)?);
-            rows.push(note.clone().into());
+            let mut note = note.clone();
+            // Asynchronous lane callbacks have no owner borrow. Snapshot the latest
+            // committed revision in the same writer turn as the note.
+            let revision = match revision {
+                Some(n) => n,
+                None => tx.query_row(
+                    "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
+                    [&id],
+                    |r| r.get(0),
+                )?,
+            };
+            note.insert("revision", revision);
+            let note = Value::Object(note);
+            let mut drop = rows
+                .iter()
+                .filter(|v| v["topic"] == note["topic"])
+                .count()
+                .saturating_sub(2);
+            rows.retain(|v| {
+                if drop > 0 && v["topic"] == note["topic"] {
+                    drop -= 1;
+                    false
+                } else {
+                    true
+                }
+            });
+            rows.push(note);
             rows.drain(..rows.len().saturating_sub(20));
             set(tx, &key, &to_string(&Value::Array(rows)))
         })
@@ -128,9 +160,9 @@ impl Store {
             })
             .collect())
     }
-    pub fn attach(&self, o: &mut DaemonOptions, revision: i64, outage: bool) {
+    pub fn attach(&self, o: &mut DaemonOptions, outage: bool) {
         let s = self.clone();
-        o.note = Arc::new(move |text, topic| report(s.note(text, topic, revision, None)));
+        o.note = Arc::new(move |text, topic| report(s.note(text, topic, None, None)));
         let s = self.clone();
         o.last_note = Arc::new(move |topic| s.last(topic));
         let s = self.clone();

@@ -132,6 +132,16 @@ exec sh -c "$cmd"
 fn dormant_listing_wakes_for_code_and_never_owns_the_writer_while_ssh_waits() {
     let repo = Repo::live(BLOCK, true);
     let s = remote_settings(&repo, "remote");
+    let notes = format!("notes.{}", id(&repo));
+    let mut rows = vec![object! {"text"=>"unrelated","topic"=>"other"}];
+    for i in 0..19 {
+        rows.push(object! {"text"=>format!("old {i}"),"topic"=>"remote-lane"});
+    }
+    put(
+        &repo,
+        notes.clone(),
+        squeal_json::to_string(&Value::Array(rows)),
+    );
     let home = s.home.clone();
     let h = owners(&repo).start(s).unwrap();
     let summary = format!("remote-summary:{}", id(&repo));
@@ -149,6 +159,21 @@ fn dormant_listing_wakes_for_code_and_never_owns_the_writer_while_ssh_waits() {
         read(&repo, &format!("notes.{}", id(&repo)))
             .is_some_and(|s| s.contains("runner testFiles failed:") && s.contains("not-planned"))
     });
+    let rows = squeal_json::parse(&read(&repo, &notes).unwrap()).unwrap();
+    let rows = rows.as_array().unwrap();
+    let lane = rows
+        .iter()
+        .filter(|v| v["topic"] == "remote-lane")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lane.last().unwrap()["revision"],
+        h.last().unwrap().revision,
+        "{rows:?}"
+    );
+    assert!(
+        lane.len() <= 3 && rows[0]["text"] == "unrelated",
+        "{rows:?}"
+    );
     assert!(!h.retire(end()).unwrap().failed);
 }
 

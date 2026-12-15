@@ -15,11 +15,10 @@ impl Owner {
     ) -> io::Result<()> {
         let store = Store::new(self);
         let outages = store.outages()?;
-        let revision = e.control().revision;
         let pool = Arc::downgrade(&self.pool);
         e.remote_capacity(seat.handoff());
         e.configure_remote(|o| {
-            store.attach(o, revision, !outages.is_empty());
+            store.attach(o, !outages.is_empty());
             o.daemon_live = Some(Arc::new(move |path| {
                 let Ok(id) = layout::worktree_id_for(path) else {
                     return Liveness::Unknown;
