@@ -1387,6 +1387,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "squeal-remote"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "rustix",
+ "sha2",
+ "squeal-exec",
+ "squeal-hosts",
+ "squeal-json",
+ "squeal-keys",
+ "squeal-policy",
+ "squeal-presence",
+ "squeal-sections",
+ "squeal-store",
+ "squeal-wire",
+ "squeal-worktree",
+ "squeal-zone",
+ "tempfile",
+]
+
+[[package]]
 name = "squeal-scheduler"
 version = "0.0.0"
 dependencies = [

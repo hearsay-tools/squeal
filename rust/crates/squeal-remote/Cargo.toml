@@ -1,0 +1,40 @@
+[package]
+name = "squeal-remote"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Ordered configuration, provider state and key inputs (032 D9).
+squeal-json = { path = "../squeal-json" }
+# Shared key encodings and remote environment hashes.
+squeal-keys = { path = "../squeal-keys" }
+# Project remote policy and config loading.
+squeal-policy = { path = "../squeal-policy" }
+# Explicit worktree process environment.
+squeal-worktree = { path = "../squeal-worktree" }
+
+# Registry paths and existing runner-host types.
+squeal-store = { path = "../squeal-store" }
+squeal-wire = { path = "../squeal-wire" }
+# Bounded SSH process lifecycle and liveness.
+squeal-exec = { path = "../squeal-exec" }
+squeal-presence = { path = "../squeal-presence" }
+squeal-hosts = { path = "../squeal-hosts" }
+# Template and socket digests.
+sha2 = { version = "0.11.3", default-features = false }
+# POSIX filesystem and process operations, platform constants.
+rustix = { version = "1", features = ["fs", "process", "system"] }
+libc = "0.2.191"
+
+# Date.toISOString in recorded summaries.
+squeal-zone = { path = "../squeal-zone" }
+
+[dev-dependencies]
+squeal-sections = { path = "../squeal-sections" }
+tempfile = "3"
+
+[lints]
+workspace = true
