@@ -151,3 +151,48 @@ fn wait_stack_refusal_does_not_spill() {
     e.shutdown().unwrap();
     assert_eq!(slots(&t), 0);
 }
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn vitest_group_owns_a_different_host() {
+    let t = Scratch::new("vitest");
+    t.write("squeal.config.json",r#"{"checks":[{"name":"suite","runner":"vitest","at":"stop"}],"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    let mut e = setup(&t, lane("box", "not-run"), single());
+    e.wake_remote(true).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        e.control().ready
+    });
+    assert_eq!(e.request_groups(&["suite".into()]).unwrap(), 1);
+    let b = result(&mut e, 0);
+    assert_eq!(b.files[0].remote.as_deref(), Some("box"), "{b:?}");
+    let calls = fs::read_to_string(t.0.join("calls")).unwrap();
+    let mut ids = calls
+        .lines()
+        .filter(|l| l.contains("start vitest"))
+        .map(|l| l.split(' ').next().unwrap());
+    let fast = ids.next().unwrap();
+    let pass = ids.next().expect(&calls);
+    assert_ne!(fast, pass);
+    assert!(
+        calls.contains(&format!("{pass} run group:suite:vitest")),
+        "{calls}"
+    );
+    assert!(
+        calls.contains(&format!("{pass} close")) && !calls.contains(&format!("{fast} close")),
+        "{calls}"
+    );
+    e.shutdown().unwrap();
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn jest_remote_needs_no_local_install() {
+    let t = Scratch::new("jest");
+    t.write("squeal.config.json",r#"{"jest":[{"name":"app","config":"jest.config.cjs"}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    let mut e = setup(&t, lane("box", "not-run"), single());
+    e.wake_remote(true).unwrap();
+    let b = result(&mut e, 0);
+    assert_eq!(b.files[0].remote.as_deref(), Some("box"), "{b:?}");
+    assert!(!t.0.join("local").exists());
+    e.shutdown().unwrap();
+}

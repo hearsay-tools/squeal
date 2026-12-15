@@ -11,135 +11,9 @@ use squeal_wire::{Client, Event, Launch, Method, Notice};
 use std::sync::{Mutex, atomic::AtomicI64, mpsc};
 use std::time::Instant;
 
-struct Local {
-    client: Mutex<Option<Client>>,
-    launch: Arc<Launch>,
-    kind: HostRunner,
-    options: Value,
-    policy: Value,
-    machine: squeal_remote::remote_key::MachineCore,
-    pid: Arc<AtomicI64>,
-    call: Duration,
-    close: Duration,
-    events: mpsc::Sender<Event>,
-    omitted: Arc<AtomicI64>,
-}
-fn err(e: ClientError) -> Error {
-    e.to_string().into()
-}
-impl Local {
-    fn open<'a>(&self, state: &'a mut Option<Client>) -> Result<&'a mut Client> {
-        if let Some(client) = state {
-            return Ok(client);
-        }
-        let l = &self.launch;
-        let client = Client::start(
-            Launch {
-                program: l.program.clone(),
-                cwd: l.cwd.clone(),
-                cli: l.cli.clone(),
-                temp: l.temp.clone(),
-                env: l.env.clone(),
-            },
-            self.kind,
-            self.options.clone(),
-            self.policy.clone(),
-            self.call,
-        )
-        .map_err(err)?;
-        let host = &client.started().host;
-        if squeal_remote::remote_key::MachineCore::try_from(host)? != self.machine {
-            return Err("remote registration Node identity changed".into());
-        }
-        self.pid.store(host.pid, Ordering::Release);
-        self.omitted.store(
-            client.started().values.omitted_test_files,
-            Ordering::Release,
-        );
-        Ok(state.insert(client))
-    }
-    fn drain(&self, client: &Client) -> Result<()> {
-        while let Ok(event) = client.events().try_recv() {
-            if let Event::BeforeForce { run, .. } = &event {
-                client.notice(Notice::Forced(*run)).map_err(err)?;
-            }
-            if let Event::Values(v) = &event {
-                self.omitted.store(v.omitted_test_files, Ordering::Release);
-            }
-            let _ = self.events.send(event);
-        }
-        Ok(())
-    }
-}
-impl Adapter for Local {
-    fn call(&self, m: Method, args: Vec<Value>) -> Result<Value> {
-        let mut guard = self.client.lock().unwrap();
-        let c = self.open(&mut guard)?;
-        let answer = c
-            .request(m, args, self.call)
-            .map_err(err)?
-            .wait()
-            .map_err(err)?;
-        self.drain(c)?;
-        if m == Method::Environment {
-            squeal_wire::runner::environments(answer.clone())?;
-        }
-        Ok(answer)
-    }
-    fn run(&self, files: &[Value], run: &RunRequest) -> Result<Value> {
-        let mut guard = self.client.lock().unwrap();
-        let c = self.open(&mut guard)?;
-        std::fs::create_dir_all(&run.logs)?;
-        let budget =
-            Duration::from_millis(run.options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64)
-                + self.close;
-        let call = c
-            .request(Method::Run, vec![files.into(), run.options.clone()], budget)
-            .map_err(err)?;
-        let id = call.id();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(call.wait());
-        });
-        let mut sent = false;
-        loop {
-            self.drain(c)?;
-            if run.cancelled() && !sent {
-                sent = true;
-                c.cancel(id, Cancel::Stop, None, self.close).map_err(err)?;
-            }
-            match rx.recv_timeout(Duration::from_millis(5)) {
-                Ok(reply) => {
-                    self.drain(c)?;
-                    let report = reply.map_err(err)?;
-                    if [
-                        "remote",
-                        "fileRemotes",
-                        "executedCore",
-                        "fileCores",
-                        "remoteRuntimeUnmade",
-                    ]
-                    .iter()
-                    .any(|k| report.get(k).is_some())
-                    {
-                        return Err("unexpected remote provenance from local adapter".into());
-                    }
-                    return Ok(report);
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err("local host disappeared".into());
-                }
-                _ => (),
-            }
-        }
-    }
-    fn close(&self) -> Result<()> {
-        if let Some(c) = self.client.lock().unwrap().take() {
-            c.close(self.close).map_err(err)?;
-        }
-        Ok(())
-    }
-}
+mod local;
+use local::Local;
+
 struct ReturnPermit(squeal_scheduler::capacity::Permit);
 impl Permits for ReturnPermit {
     fn away(&self) {
@@ -158,6 +32,7 @@ impl Permits for ReturnPermit {
     }
 }
 
+type Pass = Arc<dyn Fn(&str) -> Runner + Send + Sync>;
 type Task = Box<dyn FnOnce(&Runner, Arc<AtomicBool>) + Send>;
 pub(in crate::assembly) struct Routed {
     pub runner: Arc<Runner>,
@@ -168,6 +43,7 @@ pub(in crate::assembly) struct Routed {
     pub pid: Arc<AtomicI64>,
     pub events: mpsc::Receiver<Event>,
     pub omitted: Arc<AtomicI64>,
+    pass: Option<Pass>,
     handoff: Option<squeal_scheduler::capacity::Handoff>,
 }
 impl Routed {
@@ -200,11 +76,27 @@ impl Routed {
             .iter()
             .find(|r| r.id() == kind.as_str())
             .unwrap();
-        let mut spec = LaneSpec::new(runner, local, options, Arc::new(move || policy.clone()));
+        let mut spec = LaneSpec::new(
+            runner,
+            local.clone(),
+            options,
+            Arc::new(move || policy.clone()),
+        );
         spec.event = Arc::new(move |event| {
             let _ = send.send(event.clone());
         });
         let shared = remote.handle.as_ref().unwrap();
+        let pass = if kind == HostRunner::Vitest {
+            let template = spec.clone();
+            let machine = shared.clone();
+            spec = spec.vitest(None);
+            let pass: Pass = Arc::new(move |id| {
+                machine.wrap(template.clone().vitest(Some((id, local.separate()))))
+            });
+            Some(pass)
+        } else {
+            None
+        };
         let runner = Arc::new(shared.wrap(spec));
         let (tx, rx) = mpsc::channel::<Task>();
         let lane = runner.clone();
@@ -225,6 +117,7 @@ impl Routed {
             events,
             omitted,
             tx,
+            pass,
             handoff: remote.handoff.clone(),
         })))
     }
@@ -258,8 +151,22 @@ impl Routed {
             run.permits = Some(Arc::new(ReturnPermit(h.flight())));
         }
         let cancel = run.cancel.clone();
+        let pass = self.pass.clone();
         let reply = self.submit(budget, move |r, stop| {
             run.stop = stop;
+            if let (Some(create), Some(id)) = (pass, run.options["lane"].as_str())
+                && ["slow:", "group:", "beside:"]
+                    .iter()
+                    .any(|prefix| id.starts_with(prefix))
+            {
+                let owned = create(id);
+                let answer = owned.run(&files, &run);
+                let close = owned.close();
+                if let Err(e) = close {
+                    eprintln!("closing Vitest {id}: {e}");
+                }
+                return answer.map_err(io::Error::other);
+            }
             r.run(&files, &run).map_err(io::Error::other)
         })?;
         Ok(Run::Native(reply, cancel))

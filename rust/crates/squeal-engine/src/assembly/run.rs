@@ -130,17 +130,17 @@ impl WorktreeEngine {
             o.insert("background", !promoted);
             if tier.kind == Kind::Slow {
                 let group = &self.config.facts.groups()[self.inventory.owner(tier.files[0])];
+                let runner = &self.inventory.index.as_ref().unwrap().projects[&files[0].project]
+                    .environment
+                    .descriptor
+                    .runner_name;
                 o.insert(
                     "lane",
-                    format!(
-                        "{}:{}",
-                        if group.name == "slow" {
-                            "slow"
-                        } else {
-                            "group"
-                        },
-                        group.name
-                    ),
+                    if group.name == "slow" {
+                        format!("slow:{runner}")
+                    } else {
+                        format!("group:{}:{runner}", group.name)
+                    },
                 );
             }
         }
