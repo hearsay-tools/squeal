@@ -46,6 +46,8 @@ pub(in crate::assembly) struct Routed {
     pub events: mpsc::Receiver<Event>,
     pub omitted: Arc<AtomicI64>,
     pub native: Option<Arc<Native>>,
+    inputs: Arc<Mutex<crate::assembly::remote::Inputs>>,
+    env: Arc<WorktreeEnv>,
     pass: Option<Pass>,
     handoff: Option<squeal_scheduler::capacity::Handoff>,
 }
@@ -133,6 +135,8 @@ impl Routed {
             omitted,
             tx,
             pass,
+            inputs: remote.inputs.clone(),
+            env: remote.environment.clone().unwrap(),
             handoff: remote.handoff.clone(),
         })))
     }
@@ -167,9 +171,11 @@ impl Routed {
         }
         let cancel = run.cancel.clone();
         let pass = self.pass.clone();
+        let inputs = self.inputs.clone();
+        let env = self.env.clone();
         let reply = self.submit(budget, move |r, stop| {
             run.stop = stop;
-            if let (Some(create), Some(id)) = (pass, run.options["lane"].as_str())
+            let answer = if let (Some(create), Some(id)) = (pass, run.options["lane"].as_str())
                 && ["slow:", "group:", "beside:"]
                     .iter()
                     .any(|prefix| id.starts_with(prefix))
@@ -180,9 +186,12 @@ impl Routed {
                 if let Err(e) = close {
                     eprintln!("closing Vitest {id}: {e}");
                 }
-                return answer.map_err(io::Error::other);
+                answer
+            } else {
+                r.run(&files, &run)
             }
-            r.run(&files, &run).map_err(io::Error::other)
+            .map_err(io::Error::other)?;
+            crate::assembly::remote::Inputs::filtered(&inputs, &env, answer)
         })?;
         Ok(Run::Native(reply, cancel))
     }

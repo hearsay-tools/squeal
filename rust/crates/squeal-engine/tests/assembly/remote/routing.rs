@@ -240,3 +240,5 @@ fn pytest_native_fallback() {
     assert_eq!(b.files[0].remote, None);
     e.shutdown().unwrap();
 }
+#[path = "routing/proof.rs"]
+mod proof;

@@ -20,6 +20,7 @@ use std::sync::{
 #[derive(Default)]
 pub(super) struct Remote {
     pub handle: Option<Arc<DaemonRemote>>,
+    pub environment: Option<Arc<WorktreeEnv>>,
     pub inputs: Arc<Mutex<Inputs>>,
     pub handoff: Option<Handoff>,
     resume: Arc<AtomicBool>,
@@ -102,7 +103,12 @@ impl WorktreeEngine {
             flag.store(true, Ordering::Release);
             healed()
         });
-        Inputs::attach(&self.remote.inputs, &mut options.hooks);
+        self.remote.environment = Some(self.config.effective.clone());
+        Inputs::attach(
+            &self.remote.inputs,
+            &mut options.hooks,
+            self.config.effective.clone(),
+        );
         self.remote.initial = true;
         let (handle, eager) = create_daemon_remote_deferred(options).map_err(io::Error::other)?;
         self.remote.handle = handle.map(Arc::new);

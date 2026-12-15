@@ -7,12 +7,18 @@ pub(in crate::assembly) struct Inputs {
     run: JsString,
     files: HashMap<TestFileRef, Proof>,
 }
+#[derive(Clone)]
 struct Proof {
+    known: HashSet<JsString>,
+    excluded: HashSet<JsString>,
     declared: Vec<JsString>,
     created: Vec<JsString>,
 }
 impl Inputs {
-    pub(super) fn attach(inputs: &Arc<Mutex<Self>>, hooks: &mut Hooks) {
+    pub(super) fn attach(inputs: &Arc<Mutex<Self>>, hooks: &mut Hooks, env: Arc<WorktreeEnv>) {
+        let current = inputs.clone();
+        hooks.proven_observed =
+            Arc::new(move |o| Self::kept(&current, &env, o).map_err(Into::into));
         let current = inputs.clone();
         hooks.declared_inputs = Arc::new(move |f, id| {
             let current = current.lock().unwrap();
@@ -55,6 +61,8 @@ impl Inputs {
             self.files.insert(
                 f.clone(),
                 Proof {
+                    known: k.inputs.iter().map(resolve).collect::<io::Result<_>>()?,
+                    excluded: k.excluded.iter().map(resolve).collect::<io::Result<_>>()?,
                     declared: k.declared.iter().map(resolve).collect::<io::Result<_>>()?,
                     created: k.created.iter().map(resolve).collect::<io::Result<_>>()?,
                 },
@@ -111,4 +119,89 @@ pub(in crate::assembly) fn provenance(
         );
     }
     Ok(remotes)
+}
+
+impl Inputs {
+    // Lane proof receives just the differences. Apply the same selection to
+    // the whole observation before growth, still on the adapter worker.
+    pub(in crate::assembly) fn filtered(
+        current: &Mutex<Self>,
+        env: &WorktreeEnv,
+        mut report: Value,
+    ) -> io::Result<Value> {
+        if let Some(rows) = report.get("observed").and_then(Value::as_array)
+            && !rows.is_empty()
+        {
+            let mut rows = rows.clone();
+            for row in &mut rows {
+                let paths = Self::kept(current, env, row)?;
+                if let Value::Object(o) = row {
+                    o.insert("paths", paths);
+                }
+            }
+            if let Value::Object(o) = &mut report {
+                o.insert("observed", rows);
+            }
+        }
+        Ok(report)
+    }
+    fn kept(current: &Mutex<Self>, env: &WorktreeEnv, o: &Value) -> io::Result<Vec<JsString>> {
+        let invalid = || io::Error::other("invalid observed inputs");
+        let file = TestFileRef::from_json(&o["testFile"]).ok_or_else(invalid)?;
+        let proof = current
+            .lock()
+            .unwrap()
+            .files
+            .get(&file)
+            .cloned()
+            .ok_or_else(invalid)?;
+        let written = o["written"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect::<HashSet<_>>();
+        let mut paths = Vec::new();
+        let mut fresh = Vec::new();
+        for p in o["paths"].as_array().ok_or_else(invalid)? {
+            let path = p.as_str().ok_or_else(invalid)?;
+            let name = p.as_js_str().unwrap();
+            if proof.excluded.contains(name) {
+                continue;
+            }
+            if !proof.known.contains(name)
+                && path
+                    .match_indices('/')
+                    .any(|(i, _)| i > 0 && written.contains(&path[..i]))
+            {
+                crate::paths::validate(path.as_bytes())?;
+                fresh.push(name.clone());
+            }
+            paths.push(name.clone());
+        }
+        if !fresh.is_empty() {
+            let tracked = squeal_remote::tree::tree_paths_for(env, &fresh)?;
+            let mut input = Vec::new();
+            for p in fresh.iter().filter(|p| !tracked.contains(p)) {
+                input.extend_from_slice(b"./");
+                input.extend_from_slice(p.as_str().unwrap().as_bytes());
+                input.push(0);
+            }
+            let vars = env.vars().clone().into_iter().collect::<Vec<_>>();
+            let raw = squeal_wire::tree::Tree {
+                root: env.root(),
+                temp_dir: env.temp(),
+                git: env.git(),
+                env: &vars,
+                timeout: Duration::from_secs(10),
+            }
+            .raw_ignored(&input)?;
+            let ignored = raw
+                .split(|&b| b == 0)
+                .filter_map(|s| s.strip_prefix(b"./"))
+                .collect::<HashSet<_>>();
+            paths.retain(|p| !ignored.contains(p.as_str().unwrap().as_bytes()));
+        }
+        Ok(paths)
+    }
 }

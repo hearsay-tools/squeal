@@ -57,6 +57,7 @@ pub struct FileKey {
     pub unmade: Vec<PathId>,
     pub(crate) declared: Vec<PathId>,
     pub(crate) created: Vec<PathId>,
+    pub(crate) excluded: Vec<PathId>,
 }
 
 impl FileKey {

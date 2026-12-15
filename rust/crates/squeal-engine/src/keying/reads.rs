@@ -163,6 +163,10 @@ impl Inputs<'_> {
                 .iter()
                 .map(|p| self.id(p))
                 .collect::<io::Result<_>>()?,
+            excluded: paths
+                .iter()
+                .map(|p| self.id(p))
+                .collect::<io::Result<_>>()?,
             created: paths
                 .iter()
                 .filter(|p| file.runtime[*p])
