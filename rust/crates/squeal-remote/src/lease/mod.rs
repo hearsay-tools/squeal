@@ -1,6 +1,9 @@
 //! Shareable machines are keyed by provider and machine id, never by worktree.
+mod acquired;
 mod clock;
 mod edit;
+mod evicted;
+pub mod share;
 pub mod slot;
 use crate::{
     presence::{WorktreePresence, worktree_presence},

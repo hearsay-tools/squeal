@@ -21,6 +21,8 @@ mod compat;
 mod leases;
 #[path = "registry/prune.rs"]
 mod prune;
+#[path = "registry/share.rs"]
+mod share;
 #[path = "registry/slots.rs"]
 mod slots;
 #[path = "registry/store.rs"]
