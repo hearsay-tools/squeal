@@ -123,6 +123,67 @@ fn scratch_round_trip_all_tables_and_read_only_dump() -> Result<()> {
     let dump = read(db.path(), StoreKind::Lint, dump::rows).unwrap();
     assert_eq!(dump.len(), 6);
     let json = r#"[{"rule":null,"message":"🐈\nerr","severity":"error","line":0,"column":0,"lineHash":"da39a3ee5e6b4b0d"}]"#;
+    // Compare each column read by the independent reader, including the SQL
+    // NULLs and the used_at touched by use_result (not exposed by result()).
+    use squeal_json::{Value, array};
+    let fp = v.fingerprint.as_deref();
+    let expected = [
+        ("checks", array![1_i64, "src/a.ts", "oxlint"]),
+        ("meta", array!["lint-x:w", "a"]),
+        (
+            "results",
+            array![1_i64, "k", "fail", json, fp, "1.90", 20_i64, 21_i64],
+        ),
+        (
+            "states",
+            array![
+                "w",
+                1_i64,
+                "pending",
+                "k",
+                "fail",
+                fp,
+                "b",
+                2_i64,
+                1_i64,
+                Value::Null,
+                2_i64
+            ],
+        ),
+        (
+            "transitions",
+            array![
+                1_i64,
+                "w",
+                1_i64,
+                "first-seen-fail",
+                json,
+                "[]",
+                2_i64,
+                20_i64
+            ],
+        ),
+        (
+            "views",
+            array!["w", "s", "a", 1_i64, "fail", fp, "full", 21_i64],
+        ),
+    ];
+    for (line, (table, values)) in dump.iter().zip(expected) {
+        let record = squeal_json::parse(line).unwrap();
+        assert_eq!(record["table"], table);
+        let row = record["row"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(_, v)| {
+                v.get("text")
+                    .or_else(|| v.get("integer"))
+                    .unwrap_or(v)
+                    .clone()
+            })
+            .collect();
+        assert_eq!(Value::Array(row), values, "{table}");
+    }
     for (i, key) in [(2, "findings"), (4, "added")] {
         let row = squeal_json::parse(&dump[i]).unwrap();
         assert_eq!(row["row"][key]["text"], json);

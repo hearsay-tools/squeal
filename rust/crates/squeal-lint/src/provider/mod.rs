@@ -13,6 +13,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+/// Reuse the current snapshot, rebuild the tool instance, or start a fresh host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LintRefresh {
     None,
@@ -36,12 +37,14 @@ pub struct LintDeclaration {
     pub provider_version: i64,
     pub config_files: Vec<String>,
 }
+/// Git blob ids for a single path. An unobserved use matches no blob.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LintHeld {
     pub typescript: Option<String>,
     pub others: Vec<String>,
     pub unobserved: bool,
 }
+/// What the provider has loaded and read, including the program walk and its lookups.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LintEnvironment {
     pub closure: Vec<String>,
@@ -65,7 +68,9 @@ pub struct LintFile {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LintFileInputs {
+    /// Provider-specific per-file configuration, as JSON.
     pub config: String,
+    /// Typed rules or a cross-file plugin require the program segment of the key.
     pub whole_program: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,9 +93,11 @@ pub type SharedLintStore = Arc<Mutex<LintStore>>;
 
 /// Serialized per worktree. `inputs` can fail transiently without switching the provider off.
 pub trait LintProvider {
+    /// Called before open. Never retain a guard across provider work.
     fn use_lint_store(&mut self, _store: SharedLintStore) {}
     fn open(&mut self, format: ObjectFormat) -> Result<LintDeclaration, LintOff>;
     fn refresh(&mut self, level: LintRefresh) -> Result<LintSnapshot, LintOff>;
+    /// An absent path is not linted, distinct from an empty list of findings.
     fn inputs(&mut self, paths: &[String]) -> Result<BTreeMap<String, LintFileInputs>, String>;
     fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff>;
     fn close(&mut self);

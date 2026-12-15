@@ -27,13 +27,22 @@ const TABLES: [(&str, &str); 3] = [
     ("views", "worktree_id,session_id,agent_id,check_id"),
     ("transitions", "worktree_id,check_id,id"),
 ];
-const DEAD_META: &str = "key LIKE 'lint-%:%' AND substr(substr(key,instr(key,':')+1)||':',1,instr(substr(key,instr(key,':')+1)||':',':')-1) NOT IN (SELECT value FROM json_each(?))";
-const DEAD_ROOT: &str = "key LIKE 'oxlint.cache:%' AND substr(key,instr(key,':')+1) NOT IN (SELECT value FROM json_each(?))";
-const DEAD_VIEW: &str = "(worktree_id,session_id,agent_id) NOT IN (SELECT value->>0,value->>1,value->>2 FROM json_each(?))";
-const UNUSED_RESULT: &str = "used_at < ? AND NOT EXISTS(SELECT 1 FROM states s WHERE s.worktree_id IN (SELECT value FROM json_each(?)) AND s.check_id=results.check_id AND s.judged_key=results.key)";
-const UNUSED_CHECK:&str="NOT EXISTS(SELECT 1 FROM states s WHERE s.worktree_id IN (SELECT value FROM json_each(?)) AND s.check_id=checks.id)
-    AND NOT EXISTS(SELECT 1 FROM transitions t WHERE t.worktree_id IN (SELECT value FROM json_each(?)) AND t.check_id=checks.id)
-    AND NOT EXISTS(SELECT 1 FROM views v WHERE v.check_id=checks.id) AND NOT EXISTS(SELECT 1 FROM results r WHERE r.check_id=checks.id)";
+const DEAD_META: &str = "key LIKE 'lint-%:%' AND substr(substr(key,instr(key,':')+1)||':',1,
+    instr(substr(key,instr(key,':')+1)||':',':')-1) NOT IN (SELECT value FROM json_each(?))";
+const DEAD_ROOT: &str = "key LIKE 'oxlint.cache:%' AND substr(key,instr(key,':')+1)
+    NOT IN (SELECT value FROM json_each(?))";
+const DEAD_VIEW: &str = "(worktree_id,session_id,agent_id) NOT IN
+    (SELECT value->>0,value->>1,value->>2 FROM json_each(?))";
+const UNUSED_RESULT: &str = "used_at < ? AND NOT EXISTS(SELECT 1 FROM states s
+    WHERE s.worktree_id IN (SELECT value FROM json_each(?))
+    AND s.check_id=results.check_id AND s.judged_key=results.key)";
+const UNUSED_CHECK: &str = "NOT EXISTS(SELECT 1 FROM states s
+    WHERE s.worktree_id IN (SELECT value FROM json_each(?)) AND s.check_id=checks.id)
+    AND NOT EXISTS(SELECT 1 FROM transitions t
+        WHERE t.worktree_id IN (SELECT value FROM json_each(?)) AND t.check_id=checks.id)
+    AND NOT EXISTS(SELECT 1 FROM views v WHERE v.check_id=checks.id)
+    AND NOT EXISTS(SELECT 1 FROM results r WHERE r.check_id=checks.id)";
+
 fn list<T: Into<Value>>(v: Vec<T>) -> Param {
     to_string(&v.into()).into()
 }

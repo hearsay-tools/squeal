@@ -66,7 +66,13 @@ impl LintStore {
             .collect()
     }
     pub fn latest(&self, worktree: &str) -> Result<Vec<LintTransitionRecord>> {
-        self.db.prepare(&format!("{SELECT} WHERE t.id IN (SELECT max(id) FROM transitions WHERE worktree_id=? GROUP BY check_id) ORDER BY t.id"))?.query_map([worktree],record)?.collect()
+        self.db
+            .prepare(&format!(
+                "{SELECT} WHERE t.id IN (SELECT max(id) FROM transitions
+                 WHERE worktree_id=? GROUP BY check_id) ORDER BY t.id"
+            ))?
+            .query_map([worktree], record)?
+            .collect()
     }
     pub fn last_id(&self, worktree: &str) -> Result<i64> {
         self.db.query_row(

@@ -245,3 +245,32 @@ fn source_never_creates_and_refuses_new_schema() -> rusqlite::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn named_wait_checks_revision_before_reading_bytes_and_never_uses_a_stale_blob()
+-> rusqlite::Result<()> {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = LintStore::open_scratch(tmp.path())?;
+    fail(&db, &state("a.js", LintTool::Eslint))?;
+    keyed(&db)?;
+    let files = ["a.js".to_owned(), "new.js".to_owned()];
+    let behind = named_lint_of(
+        &db,
+        "w",
+        0,
+        4,
+        &files,
+        |_| true,
+        |_| panic!("revision not keyed"),
+    )?
+    .unwrap();
+    assert_eq!(named_lint_waits(Some(&behind)), 4);
+    let changed =
+        named_lint_of(&db, "w", 0, 3, &files, |_| true, |_| Some(b"xyz".to_vec()))?.unwrap();
+    assert_eq!(named_lint_waits(Some(&changed)), 1);
+    assert_eq!(changed["files"][0]["waits"], "keying");
+    db.set_meta("lint-off:w", "missing")?;
+    let closed = named_lint_of(&db, "w", 0, 3, &files, |_| true, |_| panic!("tool off"))?.unwrap();
+    assert_eq!(closed["files"][0]["reason"], "lint is off: missing");
+    Ok(())
+}

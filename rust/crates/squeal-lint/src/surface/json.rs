@@ -137,7 +137,13 @@ impl LintNews {
                 SummaryReason::First => "first",
                 SummaryReason::Config => "config",
             };
-            o.insert("summary",object!{"reason"=>reason,"revision"=>s.revision,"failing"=>s.failing as i64,"stale"=>s.stale as i64});
+            let summary = object! {
+                "reason" => reason,
+                "revision" => s.revision,
+                "failing" => s.failing as i64,
+                "stale" => s.stale as i64
+            };
+            o.insert("summary", summary);
         }
         if let Some(s) = &self.failed {
             o.insert("failed", s);

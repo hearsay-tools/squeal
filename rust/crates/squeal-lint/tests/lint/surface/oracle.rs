@@ -1,28 +1,36 @@
 //! Live Node oracles on a pnpm checkout. The Rust-only CI job has no node_modules.
 use super::*;
+use squeal_exec::{Call, Policy, collect};
 use squeal_json::{Value, array, to_string};
-use std::{path::Path, process::Command};
+use std::{ffi::OsStr, path::Path, time::Duration};
 fn oracle(script: &str, input: Value, expected: Value) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     if !root.join("node_modules/tsx").is_dir() {
         eprintln!("requires pnpm install");
         return;
     }
-    let result = Command::new("node")
-        .current_dir(root)
-        .args(["--import", "tsx", "--input-type=module", "-e", script])
-        .arg(to_string(&input))
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    assert_eq!(
-        String::from_utf8(result.stdout).unwrap(),
-        to_string(&expected)
-    );
+    let input = to_string(&input);
+    let args = [
+        "--import",
+        "tsx",
+        "--input-type=module",
+        "-e",
+        script,
+        &input,
+    ]
+    .map(OsStr::new);
+    let mut call = Call::new("node", &args);
+    call.cwd = Some(&root);
+    let policy = Policy::exec_file(Duration::from_secs(15));
+    let result = collect(&call, &policy).unwrap();
+    let stdout = result.output(policy.node).unwrap_or_else(|| {
+        panic!(
+            "Node oracle failed: {:?}: {}",
+            result.ended,
+            String::from_utf8_lossy(&result.stderr)
+        )
+    });
+    assert_eq!(std::str::from_utf8(stdout).unwrap(), to_string(&expected));
 }
 #[test]
 fn format_bytes() {

@@ -67,7 +67,9 @@ impl LintStore {
         filter: LintStateFilter<'_>,
     ) -> Result<Vec<LintKnownState>> {
         let from = if filter.paths.is_some() {
-            "(SELECT DISTINCT value FROM json_each(?4)) p CROSS JOIN checks c ON c.path=p.value CROSS JOIN states s ON s.worktree_id=?1 AND s.check_id=c.id WHERE true"
+            "(SELECT DISTINCT value FROM json_each(?4)) p
+                CROSS JOIN checks c ON c.path=p.value
+                CROSS JOIN states s ON s.worktree_id=?1 AND s.check_id=c.id WHERE true"
         } else {
             "states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=?1"
         };

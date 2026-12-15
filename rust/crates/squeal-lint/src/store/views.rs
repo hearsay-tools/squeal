@@ -57,9 +57,15 @@ impl LintStore {
         })
     }
     pub fn remove_views(&self, c: &Consumer, checks: &[LintCheckId]) -> Result<()> {
-        self.transaction(||{
-            let mut stmt=self.db.prepare("DELETE FROM views WHERE worktree_id=? AND session_id=? AND agent_id=? AND check_id=?")?;
-            for check in checks {if let Some(id)=self.find_check(check)?{stmt.execute((&c.worktree_id,&c.session_id,&c.agent_id,id))?;}}
+        self.transaction(|| {
+            let mut stmt = self.db.prepare(
+                "DELETE FROM views WHERE worktree_id=? AND session_id=? AND agent_id=? AND check_id=?",
+            )?;
+            for check in checks {
+                if let Some(id) = self.find_check(check)? {
+                    stmt.execute((&c.worktree_id, &c.session_id, &c.agent_id, id))?;
+                }
+            }
             Ok(())
         })
     }

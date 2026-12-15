@@ -14,16 +14,25 @@ fn went_to_fail<'a>(
     let Some(bound) = bound else {
         return Ok(vec![]);
     };
+    if !states
+        .iter()
+        .any(|s| s.outcome == LintOutcome::Fail && !s.stale)
+    {
+        return Ok(vec![]);
+    }
+    // One scan suffices: for every entry into failure after the cut, the latest
+    // transition for that check must also be after the cut.
     let mut into = HashMap::new();
     for row in db.after(id, cut)? {
         let t = row.transition;
         match t.change.kind {
             FirstSeenFail | PassToFail => {
-                into.insert(t.check, t.revision);
+                into.insert(t.check, (t.revision, true));
             }
-            FailChanged => {}
-            Removed | FailToPass => {
-                into.remove(&t.check);
+            kind => {
+                if let Some((_, failing)) = into.get_mut(&t.check) {
+                    *failing = kind == FailChanged;
+                }
             }
         }
     }
@@ -31,8 +40,8 @@ fn went_to_fail<'a>(
         .iter()
         .filter(|s| s.outcome == LintOutcome::Fail && !s.stale)
         .filter_map(|s| {
-            let rev = *into.get(&s.check)?;
-            bound.owns(rev).then_some((s, rev))
+            let &(rev, failing) = into.get(&s.check)?;
+            (failing && bound.owns(rev)).then_some((s, rev))
         })
         .collect())
 }
@@ -230,13 +239,24 @@ pub fn lint_stop(
     if !blocking {
         return Ok(None);
     }
-    db.read(||{
-        let states=db.states(id,Default::default())?;let snap=Snapshot::read(db,id,0)?;
-        let c=counts_of(&states);let mut files=vec![];
-        for (s,revision) in went_to_fail(db,id,&states,snap.keying.transition,bound)? {
-            let mut o=subject(&s.check,false);o.insert("findings",findings_of(db,s)?.map(|f|f.len() as i64));o.insert("revision",revision);files.push(o);
+    db.read(|| {
+        let states = db.states(id, Default::default())?;
+        let snap = Snapshot::read(db, id, 0)?;
+        let c = counts_of(&states);
+        let mut files = vec![];
+        for (s, revision) in went_to_fail(db, id, &states, snap.keying.transition, bound)? {
+            let mut o = subject(&s.check, false);
+            o.insert("findings", findings_of(db, s)?.map(|f| f.len() as i64));
+            o.insert("revision", revision);
+            files.push(o);
         }
-        let not_current=object!{"pending"=>c.pending as i64,"stale"=>c.stale as i64,"unknown"=>c.unknown as i64};
-        Ok(Some(object!{"v"=>1_i64,"files"=>files,"notCurrent"=>not_current}))
+        let not_current = object! {
+            "pending" => c.pending as i64,
+            "stale" => c.stale as i64,
+            "unknown" => c.unknown as i64
+        };
+        Ok(Some(
+            object! {"v" => 1_i64, "files" => files, "notCurrent" => not_current},
+        ))
     })
 }

@@ -16,7 +16,14 @@ pub(super) fn check(r: &Row<'_>) -> Result<LintCheckId> {
 }
 impl From<&LintFinding> for Value {
     fn from(f: &LintFinding) -> Self {
-        object! {"rule"=>f.rule.as_deref(),"message"=>&f.message,"severity"=>f.severity.as_str(),"line"=>i64::from(f.line),"column"=>i64::from(f.column),"lineHash"=>&f.line_hash}
+        object! {
+            "rule" => f.rule.as_deref(),
+            "message" => &f.message,
+            "severity" => f.severity.as_str(),
+            "line" => i64::from(f.line),
+            "column" => i64::from(f.column),
+            "lineHash" => &f.line_hash
+        }
     }
 }
 impl LintFinding {

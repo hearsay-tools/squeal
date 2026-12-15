@@ -56,7 +56,7 @@ fn fresh(
     s: &LintKnownState,
     scope: &Scope,
     rev: i64,
-    bytes: Option<&[u8]>,
+    bytes: &impl Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<Object> {
     let mut o = json::subject(&s.check, true);
     if let Some(reason) = &scope.off {
@@ -72,16 +72,19 @@ fn fresh(
         return Ok(pending(o, &keying(scope, rev), "keying", None));
     }
     if matches!(s.outcome, LintOutcome::Pass | LintOutcome::Fail) {
-        let same = bytes.zip(s.judged.as_ref()).is_some_and(|(b, j)| {
-            blob_hash(
-                b,
-                if j.blob.len() == 64 {
-                    ObjectFormat::Sha256
-                } else {
-                    ObjectFormat::Sha1
-                },
-            ) == j.blob
-        });
+        let same = bytes(&s.check.path)
+            .as_deref()
+            .zip(s.judged.as_ref())
+            .is_some_and(|(b, j)| {
+                blob_hash(
+                    b,
+                    if j.blob.len() == 64 {
+                        ObjectFormat::Sha256
+                    } else {
+                        ObjectFormat::Sha1
+                    },
+                ) == j.blob
+            });
         if !same {
             return Ok(pending(
                 o,
@@ -131,8 +134,7 @@ pub fn named_lint_of(
             if !named(&s.check.path) {
                 continue;
             }
-            let text = bytes(&s.check.path);
-            let row = fresh(db, &s, &scope, revision, text.as_deref())?;
+            let row = fresh(db, &s, &scope, revision, &bytes)?;
             checked.insert(s.check.path.clone());
             rows.push((s.check, Value::from(row)));
         }
@@ -162,9 +164,13 @@ pub fn named_lint_of(
     rows.sort_by(|(a, _), (b, _)| col.compare(&a.path, &b.path).then(a.tool.cmp(&b.tool)));
     let files: Vec<_> = rows.into_iter().map(|(_, v)| v).collect();
     let count = |s: &str| files.iter().filter(|v| v["outcome"] == s).count() as i64;
-    Ok(Some(
-        object! {"done"=>count("pass")+count("fail"),"pending"=>count("pending"),"failing"=>count("fail"),"unknown"=>count("unknown"),"files"=>files},
-    ))
+    Ok(Some(object! {
+        "done" => count("pass") + count("fail"),
+        "pending" => count("pending"),
+        "failing" => count("fail"),
+        "unknown" => count("unknown"),
+        "files" => files
+    }))
 }
 pub fn named_lint_waits(lint: Option<&Value>) -> usize {
     lint.and_then(|v| v["files"].as_array())
