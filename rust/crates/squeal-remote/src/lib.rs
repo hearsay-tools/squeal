@@ -34,3 +34,4 @@ pub mod remote_key;
 pub mod settings;
 pub mod ssh;
 pub mod summary;
+pub mod tree_wire;

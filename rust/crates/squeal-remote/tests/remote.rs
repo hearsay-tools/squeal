@@ -1,3 +1,5 @@
+#[path = "remote/bundle.rs"]
+mod bundle;
 #[path = "remote/registry.rs"]
 mod registry;
 #[path = "remote/settings.rs"]
