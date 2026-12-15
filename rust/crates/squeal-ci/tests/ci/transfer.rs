@@ -1,4 +1,6 @@
 //! D11: proof uses CI's inputs, placement uses the importing worktree's.
+mod parity;
+
 use super::select::kit::{Repo, header};
 use squeal_ci::{
     endpoints::committed_inputs,
@@ -168,7 +170,6 @@ fn adding_git_only_here_uses_the_worktrees_kind_without_changing_proof() {
     );
     assert_eq!(git_entry_hash(&r.root.join("t")), None);
 }
-mod parity;
 
 #[test]
 fn a_dry_run_and_a_wrong_format_never_publish_the_import() {

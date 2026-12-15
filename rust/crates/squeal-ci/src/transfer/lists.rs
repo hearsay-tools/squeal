@@ -64,9 +64,11 @@ pub(super) fn add_missing(
         let project = text(&f["project"]);
         groups.entry(project).or_default().push(f);
         if c["method"] == METHOD {
-            counts.closures+=db.execute("INSERT OR IGNORE INTO test_files
+            counts.closures += db.execute(
+                "INSERT OR IGNORE INTO test_files
                 (project,path,closure_paths,complete,method,updated_at,updated_by) VALUES(?,?,?,?,?,?,?)",
-                params![project,text(&f["path"]),to_string(&c["paths"]),c["complete"].as_bool(),METHOD,o.now,format!("import:{}",o.import_id)])?;
+                params![project,text(&f["path"]),to_string(&c["paths"]),c["complete"].as_bool(),METHOD,o.now,format!("import:{}",o.import_id)],
+            )?;
         }
     }
     for (project, files) in groups {

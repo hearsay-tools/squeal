@@ -7,7 +7,7 @@ use squeal_keys::{
 };
 use std::{cell::OnceCell, path::Path};
 
-pub const GIT_ENTRY: &str = ".git";
+pub use squeal_keys::files::GIT_ENTRY_PATH as GIT_ENTRY;
 type Blobs = HashMap<String, String>;
 
 pub fn git_entry_hash(root: &Path) -> Option<String> {
@@ -200,40 +200,41 @@ pub fn rekey_files(
             .map(|l| text(&l["hash"]));
         envs.insert(text(&e["project"]), (text(&e["hash"]), hash));
     }
+    let mut outcome = |file: &TestFileRef, f: &Value| -> Result<RekeyOutcome> {
+        let Some((env, local)) = envs.get(file.project.as_str()) else {
+            return Ok(RekeyOutcome::refused("unproven"));
+        };
+        if !at.proven(f, env) {
+            return Ok(RekeyOutcome::refused("unproven"));
+        }
+        let Some(hash) = local else {
+            return Ok(RekeyOutcome::refused("environment"));
+        };
+        let observed = shared.observed(db, file)?;
+        let Some(closure) = declared.closure(db, here, file, &observed)? else {
+            return Ok(RekeyOutcome::refused("unlisted"));
+        };
+        let held = closure.iter().collect::<HashSet<_>>();
+        if strings(&f["closure"]["paths"])
+            .iter()
+            .any(|p| !held.contains(p))
+        {
+            return Ok(RekeyOutcome::Refused {
+                refused: "list",
+                list: Some(closure),
+            });
+        }
+        Ok(RekeyOutcome::Rekeyed {
+            key: at.key(f, hash, &closure, at.git.as_deref()),
+            environment: (*hash).into(),
+            closure,
+            observed,
+        })
+    };
     let mut out = HashMap::new();
     for f in files {
         let file = id(f);
-        let result = match envs.get(file.project.as_str()) {
-            None => RekeyOutcome::refused("unproven"),
-            Some((env, _)) if !at.proven(f, env) => RekeyOutcome::refused("unproven"),
-            Some((_, None)) => RekeyOutcome::refused("environment"),
-            Some((_, Some(hash))) => {
-                let observed = shared.observed(db, &file)?;
-                match declared.closure(db, here, &file, &observed)? {
-                    None => RekeyOutcome::refused("unlisted"),
-                    Some(closure) => {
-                        let held = closure.iter().collect::<HashSet<_>>();
-                        if strings(&f["closure"]["paths"])
-                            .iter()
-                            .all(|p| held.contains(p))
-                        {
-                            let key = at.key(f, hash, &closure, at.git.as_deref());
-                            RekeyOutcome::Rekeyed {
-                                key,
-                                environment: (*hash).into(),
-                                closure,
-                                observed,
-                            }
-                        } else {
-                            RekeyOutcome::Refused {
-                                refused: "list",
-                                list: Some(closure),
-                            }
-                        }
-                    }
-                }
-            }
-        };
+        let result = outcome(&file, f)?;
         out.insert(file, result);
     }
     Ok(out)

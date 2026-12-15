@@ -49,8 +49,22 @@ impl<'a> Placement<'a> {
         } else {
             "INSERT OR IGNORE INTO import_files"
         };
-        db.prepare(&format!("{insert}(import_id,project,path,key,environment,closure,observed) VALUES(?,?,?,?,?,?,?)"))?
-            .execute(params![import,file.project,file.path,self.key,self.env,self.closure,self.observed])?;
+        let sql = format!(
+            "{insert}(import_id,project,path,key,environment,closure,observed)
+            VALUES(?,?,?,?,?,?,?)"
+        );
+        db.execute(
+            &sql,
+            params![
+                import,
+                file.project,
+                file.path,
+                self.key,
+                self.env,
+                self.closure,
+                self.observed
+            ],
+        )?;
         Ok(())
     }
 }
@@ -60,23 +74,24 @@ fn identity(
     file: &TestFileRef,
     key: &str,
 ) -> Result<Option<String>> {
-    let mut slot = None;
-    let mut q =
-        db.prepare("SELECT key FROM import_files WHERE import_id=? AND project=? AND path=?")?;
-    for (i, id) in ids.iter().enumerate() {
-        let held: Option<String> = q
-            .query_row([id, &file.project, &file.path], |r| r.get(0))
-            .optional()?;
-        match held {
-            Some(k) if k == key => return Ok(Some(id.clone())),
-            None if slot.is_none() => slot = Some(i),
-            _ => {}
-        }
-        if i == 0 && slot == Some(0) {
-            break;
-        }
-    }
-    let Some(i) = slot else { return Ok(None) };
+    // Prefer a previous placement of this key even when an earlier slot is free.
+    let slot: Option<i64> = db
+        .query_row(
+            "SELECT i.key FROM json_each(?) i LEFT JOIN import_files f
+           ON f.import_id=i.value AND f.project=? AND f.path=?
+         WHERE f.key=? OR f.key IS NULL ORDER BY f.key IS NULL, i.key LIMIT 1",
+            params![
+                to_string(&ids.to_vec().into()),
+                file.project,
+                file.path,
+                key
+            ],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(i) = slot.map(|i| i as usize) else {
+        return Ok(None);
+    };
     if i != 0 {
         db.execute(
             "INSERT OR IGNORE INTO import_identities(id,import_id,slot) VALUES(?,?,?)",

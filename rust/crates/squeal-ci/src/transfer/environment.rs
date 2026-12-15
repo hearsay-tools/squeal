@@ -6,11 +6,13 @@ use squeal_keys::environment::config_field_hash;
 pub(super) fn put(db: &Connection, bundle: &Value, now: i64) -> Result<()> {
     for e in items(&bundle["environments"]) {
         if !e["descriptor"].is_null() {
-            db.execute("INSERT INTO environments(hash,descriptor,recorded_at) VALUES(?,?,?)
+            db.execute(
+                "INSERT INTO environments(hash,descriptor,recorded_at) VALUES(?,?,?)
               ON CONFLICT(hash) DO UPDATE SET descriptor=excluded.descriptor,recorded_at=excluded.recorded_at
               WHERE json_type(environments.descriptor,'$.browser') IS NULL
                 AND json_type(excluded.descriptor,'$.browser') IS NOT NULL",
-                params![text(&e["hash"]),to_string(&e["descriptor"]),now])?;
+                params![text(&e["hash"]),to_string(&e["descriptor"]),now],
+            )?;
         }
     }
     Ok(())

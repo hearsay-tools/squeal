@@ -2,7 +2,6 @@
 //! store used to exercise transfer is a private in-memory SQLite database.
 mod environment;
 mod export;
-pub use export::{ExportedResults, export_results};
 mod keys;
 mod lists;
 mod rows;
@@ -11,6 +10,7 @@ use crate::{
     codec::parse_bundle,
     withheld::{entries, items, number, strings},
 };
+pub use export::{ExportedResults, export_results};
 pub use keys::{GIT_ENTRY, RekeyOutcome, Rekeying, at_keys_ci, git_entry_hash, rekey_files};
 use rusqlite::{Connection, OptionalExtension, params};
 use squeal_json::{Object, Value, object, parse, to_string};
