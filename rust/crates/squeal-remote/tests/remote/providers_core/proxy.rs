@@ -227,3 +227,66 @@ fn config_checks_before_resolution_never_print_credentials() {
         "connection failed"
     );
 }
+
+#[test]
+fn launcher_certificate_overrides_cannot_change_system_roots() {
+    use sha2::{Digest, Sha256};
+    use std::{fs, process::Command};
+    const CHILD: &str = "SQUEAL_TEST_ROOT_SNAPSHOT";
+    if let Some(output) = std::env::var_os(CHILD) {
+        let system = trusted_roots(&env(&[]));
+        #[cfg(target_os = "macos")]
+        assert!(system.len() > webpki_roots::TLS_SERVER_ROOTS.len());
+        let file = std::env::var("SQUEAL_TEST_REGISTERED_CA").unwrap();
+        let registered = trusted_roots(&env(&[("SSL_CERT_FILE", &file)]));
+        assert_eq!(registered.len(), system.len() + 1);
+        assert!(registered.roots.starts_with(&system.roots));
+        let mut keys: Vec<_> = registered
+            .roots
+            .iter()
+            .map(|anchor| Sha256::digest(format!("{anchor:?}")).to_vec())
+            .collect();
+        keys.sort();
+        fs::write(output, Sha256::digest(keys.concat())).unwrap();
+        return;
+    }
+    let scratch = tempfile::tempdir().unwrap();
+    let cert = |name: &str| {
+        let path = scratch.path().join(name);
+        let pair = rcgen::generate_simple_self_signed(vec![name.into()]).unwrap();
+        fs::write(&path, pair.cert.pem()).unwrap();
+        path
+    };
+    let registered = cert("registered.pem");
+    let ambient = cert("ambient.pem");
+    let snapshot = |key: &str, value: &str| {
+        let output = tempfile::NamedTempFile::new_in(scratch.path()).unwrap();
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args([
+            "--exact",
+            "providers_core::proxy::launcher_certificate_overrides_cannot_change_system_roots",
+        ])
+        .env_remove("SSL_CERT_FILE")
+        .env_remove("SSL_CERT_DIR")
+        .env(CHILD, output.path())
+        .env("SQUEAL_TEST_REGISTERED_CA", &registered);
+        if !key.is_empty() {
+            cmd.env(key, value);
+        }
+        let result = cmd.output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let digest = fs::read(output.path()).unwrap();
+        assert_eq!(digest.len(), 32);
+        digest
+    };
+    let baseline = snapshot("", "");
+    for key in ["SSL_CERT_FILE", "SSL_CERT_DIR"] {
+        for value in ["", "/no/such/path"] {
+            assert_eq!(snapshot(key, value), baseline, "{key}={value}");
+        }
+    }
+    assert_eq!(
+        snapshot("SSL_CERT_FILE", ambient.to_str().unwrap()),
+        baseline
+    );
+}

@@ -51,7 +51,7 @@ squeal-zone = { path = "../squeal-zone" }
 
 # Native keychain trust; Linux reads distribution bundles directly.
 [target.'cfg(target_os = "macos")'.dependencies]
-rustls-native-certs = "0.8"
+security-framework = "3.7"
 
 [dev-dependencies]
 rcgen = "0.13"

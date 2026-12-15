@@ -29,11 +29,35 @@ static SYSTEM: LazyLock<RootCertStore> = LazyLock::new(|| {
         }
     }
     #[cfg(target_os = "macos")]
-    if std::env::var_os("SSL_CERT_FILE").is_none() && std::env::var_os("SSL_CERT_DIR").is_none() {
-        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-    }
+    add_keychain(&mut roots);
     roots
 });
+
+#[cfg(target_os = "macos")]
+fn add_keychain(roots: &mut RootCertStore) {
+    use security_framework::trust_settings::{
+        Domain, TrustSettings, TrustSettingsForCertificate::*,
+    };
+    // The first domain with settings wins, including an explicit denial.
+    // An empty settings array denotes a trusted root.
+    let mut seen = std::collections::HashSet::new();
+    for domain in [Domain::User, Domain::Admin, Domain::System] {
+        let settings = TrustSettings::new(domain);
+        let Ok(certs) = settings.iter() else { continue };
+        for cert in certs {
+            let der = cert.to_der();
+            if seen.insert(der.clone())
+                && matches!(
+                    settings.tls_trust_settings_for_certificate(&cert),
+                    Ok(None | Some(TrustRoot | TrustAsRoot))
+                )
+            {
+                roots.add_parsable_certificates([der.into()]);
+            }
+        }
+    }
+}
+
 type Pair = [[u8; 32]; 2];
 static CACHE: Mutex<VecDeque<(Pair, Arc<RootCertStore>)>> = Mutex::new(VecDeque::new());
 /// Trust exactly the bytes hashed here. CA rotations need not change size, inode or mtime.
