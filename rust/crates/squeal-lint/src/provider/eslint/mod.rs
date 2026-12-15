@@ -1,5 +1,6 @@
 //! ESLint provider over Node `lint-worker.mjs` bridge (`src/core/lint/provider/`).
 mod protocol;
+mod socket;
 mod thread;
 use self::thread::{Failure, Thread};
 use super::*;
@@ -116,10 +117,7 @@ impl EslintProvider {
             ));
         }
         self.env = Default::default();
-        self.thread = Some(
-            Thread::spawn(&self.options, self.format)
-                .map_err(|e| Failure::Thread(format!("the ESLint worker did not start: {e}")))?,
-        );
+        self.thread = Some(Thread::spawn(&self.options, self.format)?);
         let answer = self.call(object! {"type"=>"open"}, true)?;
         if answer["type"] != "open" {
             return Err(invalid());

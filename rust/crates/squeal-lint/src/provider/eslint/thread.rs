@@ -3,7 +3,6 @@
 use super::*;
 use squeal_hosts::process::group::{GroupProcess, spawn_stdio};
 use std::{
-    hash::{BuildHasher, RandomState},
     io::{self, BufRead, BufReader, Write},
     process::{Command, Stdio},
     sync::mpsc::{self, Receiver, Sender, TryRecvError},
@@ -14,27 +13,29 @@ const BRIDGE: &str = r#"
 import { Worker } from 'node:worker_threads';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-const [, script, root, format, marker] = process.argv;
+import { createConnection } from 'node:net';
+import { once } from 'node:events';
+const [, script, root, format, path] = process.argv;
+const socket = createConnection(path);
+await once(socket, 'connect');
 const worker = new Worker(resolve(script), {workerData: {root, format}, execArgv: [],
     stdout: true, stderr: true});
 worker.stdout.resume();
 worker.stderr.resume();
-const frame = m => '\n' + marker + JSON.stringify(m) + '\n';
+const frame = m => JSON.stringify(m) + '\n';
 let failed = false;
 function fail(reason) {
     if (failed) return;
     failed = true;
-    process.stdout.write(frame({type:'failure', reason}), () => process.exit(1));
+    socket.write(frame({type:'failure', reason}), () => process.exit(1));
 }
 const threw = e => fail('the ESLint worker threw: ' + String(e?.message ?? e).split('\n')[0].trim());
-worker.on('message', m => process.stdout.write(frame(m)));
+worker.on('message', m => socket.write(frame(m)));
 worker.on('error', threw).on('messageerror', threw);
 worker.on('exit', code => fail('the ESLint worker exited with code ' + code));
-const input = createInterface({input:process.stdin, crlfDelay:Infinity});
+const input = createInterface({input:socket, crlfDelay:Infinity});
 input.on('close', () => process.exit(0));
-input.on('line', line => {
-    if (line.startsWith(marker)) worker.postMessage(JSON.parse(line.slice(marker.length)));
-});
+input.on('line', line => worker.postMessage(JSON.parse(line)));
 "#;
 
 pub(super) enum Failure {
@@ -55,36 +56,46 @@ pub(super) struct Thread {
     _group: GroupProcess,
     send: Sender<String>,
     frames: Receiver<Result<Value, String>>,
-    marker: String,
+    opening: Option<Instant>,
     id: i64,
 }
 fn exited() -> Failure {
     Failure::Thread("the ESLint worker exited without a reply".into())
 }
 impl Thread {
-    pub fn spawn(options: &EslintOptions, format: ObjectFormat) -> io::Result<Self> {
-        let marker = format!("SQUEAL:{:016x}:", RandomState::new().hash_one(()));
-        let (input, mut writer) = io::pipe()?;
-        let (reader, output) = io::pipe()?;
+    pub fn spawn(options: &EslintOptions, format: ObjectFormat) -> Result<Self, Failure> {
+        Self::start(options, format).map_err(|e| {
+            if e.kind() == io::ErrorKind::TimedOut {
+                timeout(options.start_ms, None)
+            } else {
+                Failure::Thread(format!("the ESLint worker did not start: {e}"))
+            }
+        })
+    }
+    fn start(options: &EslintOptions, format: ObjectFormat) -> io::Result<Self> {
+        let since = Instant::now();
         let format = match format {
             ObjectFormat::Sha1 => "sha1",
             ObjectFormat::Sha256 => "sha256",
         };
-        let group = spawn_stdio(
-            Command::new(&options.node)
-                .args(["--input-type=module", "-e", BRIDGE, "--"])
-                .arg(&options.script)
-                .arg(&options.root)
-                .arg(format)
-                .arg(&marker)
-                .env_clear()
-                .envs(&options.env)
-                .env("TSESTREE_SINGLE_RUN", "false")
-                .current_dir(&options.root)
-                .stdin(input)
-                .stdout(output)
-                .stderr(Stdio::null()),
-        )?;
+        let (group, reader) = socket::connect(options, since, |path| {
+            spawn_stdio(
+                Command::new(&options.node)
+                    .args(["--input-type=module", "-e", BRIDGE, "--"])
+                    .arg(&options.script)
+                    .arg(&options.root)
+                    .arg(format)
+                    .arg(path)
+                    .env_clear()
+                    .envs(&options.env)
+                    .env("TSESTREE_SINGLE_RUN", "false")
+                    .current_dir(&options.root)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null()),
+            )
+        })?;
+        let mut writer = reader.try_clone()?;
         let (send, requests) = mpsc::channel::<String>();
         thread::Builder::new().spawn(move || {
             for call in requests {
@@ -94,15 +105,10 @@ impl Thread {
             }
         })?;
         let (tx, frames) = mpsc::channel();
-        let prefix = marker.clone();
         thread::Builder::new().spawn(move || {
-            for line in BufReader::new(reader).split(b'\n') {
-                let Ok(line) = line else { break };
-                let Some(json) = line.strip_prefix(prefix.as_bytes()) else {
-                    continue;
-                };
-                let message =
-                    squeal_json::parse(&String::from_utf8_lossy(json)).map_err(|e| e.to_string());
+            for line in BufReader::new(reader).lines() {
+                let Ok(json) = line else { break };
+                let message = squeal_json::parse(&json).map_err(|e| e.to_string());
                 if tx.send(message).is_err() {
                     break;
                 }
@@ -110,7 +116,7 @@ impl Thread {
         })?;
         Ok(Self {
             _group: group,
-            marker,
+            opening: Some(since),
             send,
             frames,
             id: 0,
@@ -135,10 +141,8 @@ impl Thread {
         };
         obj.insert("id", self.id);
         let json = squeal_json::to_string(&obj.into());
-        let mut since = Instant::now();
-        self.send
-            .send(format!("{}{json}\n", self.marker))
-            .map_err(|_| exited())?;
+        let mut since = self.opening.take().unwrap_or_else(Instant::now);
+        self.send.send(format!("{json}\n")).map_err(|_| exited())?;
         let mut building = None;
         loop {
             let ms = if building.is_some() { start } else { guard };
@@ -148,14 +152,7 @@ impl Thread {
                 // Finished first: let an already delivered answer win over a late guard.
                 Err(_) => self.frames.try_recv().map_err(|err| match err {
                     TryRecvError::Disconnected => exited(),
-                    TryRecvError::Empty => {
-                        let seconds = squeal_json::number(Duration::from_millis(ms).as_secs_f64());
-                        let what = building
-                            .as_ref()
-                            .map(|w| format!(" building {w}"))
-                            .unwrap_or_default();
-                        Failure::Timeout(format!("timed out after {seconds} s{what}"))
-                    }
+                    TryRecvError::Empty => timeout(ms, building.as_deref()),
                 })?,
             };
             let m = checked(frame)?;
@@ -192,4 +189,12 @@ fn checked(frame: Result<Value, String>) -> Result<Value, Failure> {
         ));
     }
     Ok(m)
+}
+
+fn timeout(ms: u64, building: Option<&str>) -> Failure {
+    let seconds = squeal_json::number(Duration::from_millis(ms).as_secs_f64());
+    let what = building
+        .map(|w| format!(" building {w}"))
+        .unwrap_or_default();
+    Failure::Timeout(format!("timed out after {seconds} s{what}"))
 }

@@ -50,7 +50,7 @@ fn real_eslint_isolates_noise_and_keeps_delta() {
         dir.path().join("eslint.config.mjs"),
         r#"
         import {writeSync} from 'node:fs';
-        console.log('noise'); console.error('stderr');
+        console.log('noise'); console.error('stderr'); writeSync(2, 'raw stderr');
         writeSync(1, 'SQUEAL:wrong:{"type":"failure"}\npartial line');
         export default [{rules:{'no-debugger':'error','no-unused-vars':'warn'}}];"#,
     )
@@ -205,43 +205,66 @@ fn real_eslint_rule_anchors_identical_messages_on_line_text() {
     assert_eq!(match_findings(&before, &after).removed, [before[0].clone()]);
 }
 
-#[test]
-fn building_uses_start_budget_and_progress_returns_to_guard() {
+mod lifecycle;
+
+const REPORT: &str = r#"
+import { readFileSync, writeSync } from 'node:fs';
+const rule = { create(ctx) { return { DebuggerStatement(node) {
+  const action = readFileSync('action', 'utf8');
+  if (action === 'exit') process.exit(19);
+  if (action === 'noise') {
+    let n = 0;
+    const id = setInterval(() => {
+      try { writeSync(1, 'hello!\n'); } catch { /* pipe busy */ }
+      if (++n === 50) clearInterval(id);
+    }, 1);
+  }
+  ctx.report({node, message: action === 'cut' ? '🦊'.slice(0, 1) : 'a'.repeat(2 * 1024 * 1024)});
+} }; } };
+export default [{plugins: {local: {rules: {one: rule}}}, rules: {'local/one': 'error'}}];"#;
+
+fn reports(actions: &[&str]) {
     let Some(dir) = fixture("eslint") else { return };
-    let mut opts = options(dir.path());
-    opts.script = dir.path().join("steps.mjs");
-    opts.guard_ms = 200;
-    opts.start_ms = 3000;
-    fs::write(
-        &opts.script,
-        r#"
-import {parentPort as port} from 'node:worker_threads';
-const declaration={tool:'eslint',toolVersion:'10',providerVersion:6,configFiles:[]};
-const env={closure:[],packages:[],program:[],env:{}};
-const delta={held:[],walked:[['a','x']],lookups:[['dir','racy\nf a']]};
-port.on('message', async ({type,id,files})=>{
- const send=m=>port.postMessage({...m,id});
- const done=answer=>send({type:'done',answer});
- if(type==='open')return done({type,declaration});
- if(type==='refresh')return done({type:'snapshot',declaration,env,delta});
- send({type:'building',what:'program'});
- await new Promise(resolve=>setTimeout(resolve,350));
- send({type:'progress'});
- if(files[0].text==='hang')return;
- done({type:'linted',env,delta:{held:[],walked:[['a',null]],lookups:[]},results:[]});
-});"#,
-    )
-    .unwrap();
+    let root = dir.path();
+    fs::write(root.join("eslint.config.mjs"), REPORT).unwrap();
+    let mut opts = options(root);
+    opts.start_ms = 1500;
     let mut p = EslintProvider::new(opts);
     p.open(ObjectFormat::Sha1).unwrap();
-    let r = p.lint(&[file("")]).unwrap();
-    assert!(r.environment.walked.is_empty());
-    assert_eq!(r.environment.lookups["dir"], "racy\nf a");
-    assert_eq!(
-        p.lint(&[file("hang")]).unwrap().results["a.js"],
-        LintFileResult::Unknown {
-            unknown: "timed out after 0.2 s".into(),
-            timed_out: true
+    let input = LintFile {
+        path: "x.js".into(),
+        ..file("debugger;")
+    };
+    for &action in actions {
+        fs::write(root.join("action"), action).unwrap();
+        let r = p.lint(std::slice::from_ref(&input)).unwrap();
+        let LintFileResult::Findings(f) = &r.results["x.js"] else {
+            panic!("{action}: {:?}", r.results);
+        };
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].line_hash, "9193ae73cb3dd283");
+        if action == "cut" {
+            assert_eq!(
+                squeal_json::to_string(&f[0].message.clone().into()),
+                r#""\ud83e""#
+            );
+        } else {
+            assert!(f[0].message == "a".repeat(2 * 1024 * 1024));
         }
-    );
+    }
+    // Two deliberate worker exits must both fit in the three-strike budget.
+    fs::write(root.join("action"), "exit").unwrap();
+    for _ in 0..2 {
+        let r = p.lint(std::slice::from_ref(&input)).unwrap();
+        assert!(
+            matches!(&r.results["x.js"], LintFileResult::Unknown { unknown, timed_out: false } if unknown.contains("exited with code 19"))
+        );
+    }
+}
+
+#[test]
+fn real_eslint_concurrent_noise_cannot_split_a_large_reply() {
+    for _ in 0..3 {
+        reports(&["silent", "noise", "noise", "noise"]);
+    }
 }
