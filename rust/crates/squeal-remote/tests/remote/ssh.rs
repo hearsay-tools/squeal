@@ -12,7 +12,7 @@ mod recheck;
 use squeal_remote::{provider::SshTarget, ssh::*};
 use squeal_worktree::WorktreeEnv;
 use std::path::Path;
-use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{fs, io::Write, path::PathBuf};
 
 fn target() -> SshTarget {
     SshTarget {
@@ -84,13 +84,16 @@ struct Login {
 
 fn executable(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    let mut tmp = tempfile::NamedTempFile::new_in(dir).unwrap();
-    writeln!(tmp, "#!/bin/sh\n{body}").unwrap();
-    tmp.as_file()
-        .set_permissions(fs::Permissions::from_mode(0o755))
+    // Write the script in a child so no concurrent test fork in this process
+    // can inherit a writable descriptor and trigger Linux ETXTBSY on exec.
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "--"])
+        .arg(&path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
         .unwrap();
-    tmp.as_file().sync_all().unwrap();
-    tmp.into_temp_path().persist(&path).unwrap();
+    writeln!(child.stdin.take().unwrap(), "#!/bin/sh\n{body}").unwrap();
+    assert!(child.wait().unwrap().success());
     path
 }
 

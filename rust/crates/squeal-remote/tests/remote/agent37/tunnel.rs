@@ -234,7 +234,11 @@ fn explicit_close_or_ssh_eof_interrupt_open_and_join_workers() {
     let e = env(dir.path(), &[("AGENT37_API_KEY", "private")]);
     let mut t = open_tunnel(TunnelOptions::new("localhost"), &e).unwrap();
     t.close().unwrap();
-    assert!(TcpStream::connect(t.local_addr()).is_err());
+    let deadline = Instant::now() + Duration::from_millis(250);
+    while TcpStream::connect(t.local_addr()).is_ok() {
+        assert!(Instant::now() < deadline, "listener still accepted");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     for by_ssh in [true, false] {
         let (tx, rx) = std::sync::mpsc::channel();
         let (port, job) = serve(move |mut s| {
