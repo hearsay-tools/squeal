@@ -32,6 +32,8 @@ squeal-impact = { path = "../squeal-impact" }
 # Rows 032-288..290: `squeal checks` container consent checks and `squeal ci`.
 squeal-ci = { path = "../squeal-ci" }
 squeal-hosts = { path = "../squeal-hosts" }
+squeal-states = { path = "../squeal-states" }
+squeal-text = { path = "../squeal-text" }
 squeal-ps = { path = "../squeal-ps" }
 squeal-presence = { path = "../squeal-presence" }
 libc = "0.2.191"

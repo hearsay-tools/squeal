@@ -188,6 +188,20 @@ impl ConsentSettings {
         let config = super::read_regular(&common_dir.join("config"), 1 << 20).ok()?;
         remote_urls(&config).find_map(|url| self.allow.get(url))
     }
+
+    fn lookup_allowed(&self, root: &Path, common_dir: &Path, target: &str) -> Option<&Value> {
+        self.lookup(root, common_dir).filter(|entry| {
+            let targets = &entry["targets"];
+            let named = targets
+                .as_array()
+                .is_some_and(|ts| ts.iter().any(|t| t == &target));
+            entry["enabled"] == Value::Bool(true) && (targets == &"all" || named)
+        })
+    }
+
+    pub fn allows(&self, root: &Path, common_dir: &Path, target: &str) -> bool {
+        self.lookup_allowed(root, common_dir, target).is_some()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -204,15 +218,7 @@ pub(super) fn admit(env: &WorktreeEnv, opts: &ContainerOptions) -> Result<Target
     let name = &opts.target;
     let settings = ConsentSettings::load(env);
     let deny = |message: String| Refusal::new(State::Unconsented, name, message);
-    let consent = settings
-        .lookup(env.root(), &opts.common_dir)
-        .filter(|entry| {
-            let targets = &entry["targets"];
-            let named = targets
-                .as_array()
-                .is_some_and(|ts| ts.iter().any(|t| t == &name.as_str()));
-            entry["enabled"] == Value::Bool(true) && (targets == &"all" || named)
-        });
+    let consent = settings.lookup_allowed(env.root(), &opts.common_dir, name);
     let Some(consent) = consent else {
         let mut note = format!(
             "project {} runs in container target {}, which this machine has not allowed: its files stay unknown. \
