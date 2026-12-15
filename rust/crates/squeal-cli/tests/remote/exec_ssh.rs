@@ -156,8 +156,18 @@ fn remote_shell_preserves_argv_path_pid_and_exit_code_and_missing_ssh_is_not_run
             .parse::<u32>()
             .is_ok()
     );
+    let e = run_remote(&c, |_| panic!("no child")).unwrap_err();
+    assert_eq!(e.code, 127);
+    let program = ssh.ssh.as_ref().unwrap();
     assert_eq!(
-        run_remote(&c, |_| panic!("no child")).unwrap_err().code,
-        127
+        e.failed,
+        format!("could not run {program}: spawn {program} ENOENT")
+    );
+    fs::write(program, "not executable").unwrap();
+    let e = run_remote(&c, |_| panic!("no child")).unwrap_err();
+    assert_eq!(e.code, 126);
+    assert_eq!(
+        e.failed,
+        format!("could not run {program}: spawn {program} EACCES")
     );
 }

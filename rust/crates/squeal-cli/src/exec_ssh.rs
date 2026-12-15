@@ -175,24 +175,45 @@ fn forward(program: &str, c: &RemoteCommand<'_>, child: &Child, pending: &mut Ve
     });
 }
 
+// Node's spawn diagnostics name the errno, not the localized strerror.
+fn spawn_failure(program: &str, e: io::Error) -> NotRun {
+    let name = match e.raw_os_error() {
+        Some(libc::ENOENT) => "ENOENT",
+        Some(libc::EACCES) => "EACCES",
+        Some(libc::ENOTDIR) => "ENOTDIR",
+        Some(libc::E2BIG) => "E2BIG",
+        Some(libc::ETXTBSY) => "ETXTBSY",
+        Some(libc::ENOEXEC) => "ENOEXEC",
+        Some(libc::EPERM) => "EPERM",
+        Some(libc::ELOOP) => "ELOOP",
+        Some(libc::ENAMETOOLONG) => "ENAMETOOLONG",
+        _ => {
+            return NotRun {
+                code: 126,
+                failed: format!("could not run {program}: {e}"),
+            };
+        }
+    };
+    NotRun {
+        code: if name == "ENOENT" { 127 } else { 126 },
+        failed: format!("could not run {program}: spawn {program} {name}"),
+    }
+}
+
 /// The hold owner records the child PID in `spawned` before waiting. A
 /// forwarding ssh never replaces the command's status, even on failure.
 pub fn run_remote(c: &RemoteCommand<'_>, spawned: impl FnOnce(&Child)) -> Result<u8, NotRun> {
     let program = c.ssh.ssh.as_deref().unwrap_or("ssh");
     let _owner = OWNER.lock().unwrap_or_else(|e| e.into_inner());
     let failure = |e: io::Error| NotRun {
-        code: if e.kind() == io::ErrorKind::NotFound {
-            127
-        } else {
-            126
-        },
+        code: 126,
         failed: format!("could not run {program}: {e}"),
     };
     let _handlers = Handlers::install().map_err(failure)?;
     let mut child = Command::new(program)
         .args(remote_args(c))
         .spawn()
-        .map_err(failure)?;
+        .map_err(|e| spawn_failure(program, e))?;
     spawned(&child);
     let mut pending = vec![];
     let status = loop {

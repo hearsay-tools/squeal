@@ -103,17 +103,17 @@ pub fn snapshot_outage(
     reasons: &[&Value],
     unlisted: bool,
 ) -> Option<RemoteOutage> {
-    let direct = reasons
+    let selected = reasons
         .iter()
         .copied()
         .chain(snapshot.get("listingFailedNotRun"))
         .find_map(direct);
     let Some(line) = snapshot["remote"].as_str() else {
-        return direct;
+        return selected;
     };
     let current = summary(snapshot)?;
     if !down(current.state) {
-        return direct.filter(|o| !same(&current.remote, &o.remote));
+        return selected.filter(|o| !same(&current.remote, &o.remote));
     }
     let notes = snapshot["daemonNotes"]
         .as_array()
@@ -126,9 +126,9 @@ pub fn snapshot_outage(
                 .as_str()
                 .is_some_and(|s| s.starts_with("runner testFiles failed: "))
         })
-        .filter_map(|n| direct_reason(n))
+        .filter_map(|n| direct(&n["notRun"]))
         .collect();
-    let mut found = if let Some(o) = direct {
+    let mut found = if let Some(o) = selected {
         o
     } else {
         if !unlisted {
@@ -163,9 +163,6 @@ pub fn snapshot_outage(
         }
     }
     Some(found)
-}
-fn direct_reason(note: &Value) -> Option<RemoteOutage> {
-    direct(&note["notRun"])
 }
 
 pub fn file_outage(snapshot: &Value, reason: &Value) -> Option<FileOutage> {

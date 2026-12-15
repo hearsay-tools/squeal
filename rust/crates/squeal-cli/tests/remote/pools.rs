@@ -259,3 +259,32 @@ fn usage_and_corrupt_registry_only_print_to_stderr() {
         assert!(out.is_empty() && err.starts_with("usage: squeal pools"));
     }
 }
+
+#[test]
+fn older_daemon_and_broken_reply_never_trigger_direct_sleep() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::net::UnixListener,
+    };
+    let u = User::new();
+    u.write(vec![row(&u.root, "command", "cmd:x", "cloud", true)]);
+    let id = squeal_store::layout::worktree_id_for(std::path::Path::new(&u.root)).unwrap();
+    let socket = UnixListener::bind(u.home.join(format!("squeal-{id}.sock"))).unwrap();
+    let peer = std::thread::spawn(move || {
+        for reply in [r#"{"ok":false,"error":"unsupported"}"#, "not JSON"] {
+            let (mut stream, _) = socket.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            writeln!(stream, "{reply}").unwrap();
+        }
+    });
+    let args = ["pools", "sleep"];
+    assert!(
+        u.run(&args, 1)
+            .1
+            .contains("(unsupported); run `squeal stop` there first")
+    );
+    assert!(u.run(&args, 1).1.contains("malformed answer"));
+    assert!(!u.home.join("log").exists());
+    peer.join().unwrap();
+}
