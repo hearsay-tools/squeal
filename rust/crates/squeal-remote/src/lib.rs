@@ -40,5 +40,6 @@ pub mod settings;
 pub mod ssh;
 pub mod summary;
 pub mod tar;
+pub mod tree;
 pub mod tree_install;
 pub mod tree_wire;

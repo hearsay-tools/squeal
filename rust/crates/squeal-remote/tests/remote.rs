@@ -6,3 +6,5 @@ mod registry;
 mod settings;
 #[path = "remote/ssh.rs"]
 mod ssh;
+#[path = "remote/tree.rs"]
+mod tree;
