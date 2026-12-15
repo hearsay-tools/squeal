@@ -71,8 +71,9 @@ pub fn ssh_run(
     let child = match spawn_ssh(env, target, remote) {
         Ok(child) => child,
         Err(e) => {
+            let program = super::program(target).display();
             return SshResult {
-                failure: Some(format!("could not start ssh: {e}")),
+                failure: Some(format!("could not start ssh: spawn {program} {e}")),
                 ..Default::default()
             };
         }

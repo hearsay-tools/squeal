@@ -82,6 +82,10 @@ pub fn multiplexed(target: &SshTarget, socket: &Path, persist_seconds: f64) -> S
     shared
 }
 
+fn program(target: &SshTarget) -> &Path {
+    target.ssh.as_deref().unwrap_or(Path::new("ssh"))
+}
+
 fn command(env: &WorktreeEnv, target: &SshTarget) -> io::Result<Command> {
     if !crate::provider::valid_target(&target.destination) {
         return Err(io::Error::new(
@@ -89,7 +93,7 @@ fn command(env: &WorktreeEnv, target: &SshTarget) -> io::Result<Command> {
             "invalid ssh destination",
         ));
     }
-    let mut cmd = Command::new(target.ssh.as_deref().unwrap_or(Path::new("ssh")));
+    let mut cmd = Command::new(program(target));
     cmd.current_dir(env.root())
         .env_clear()
         .envs(target.env.as_ref().unwrap_or_else(|| env.vars()));

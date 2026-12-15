@@ -45,13 +45,33 @@ fn duplex_pipes_and_failure_classification() {
         format!("yes:box:echo hi\n{}", "x".repeat(input.len()))
     );
     assert_eq!(ssh_failure("look", &result), "look:   last");
-    l.target.ssh = Some(l.root.path().join("missing"));
-    let failed = ssh_run(&l.env, &l.target, "true", RunOptions::new(500));
-    assert!(ssh_failure("look", &failed).starts_with("look: could not start ssh:"));
     assert_eq!(
         ssh_failure("look", &SshResult::default()),
         "look: exit code null"
     );
+}
+
+#[test]
+fn spawn_failure_names_the_selected_program_and_os_cause() {
+    let mut l = login("exit 1");
+    let absent = l.root.path().join("absent");
+    l.target.env = Some([("PATH".into(), absent.into())].into());
+    let override_path = l.root.path().join("not-ssh");
+    for (ssh, expected) in [
+        (None, Path::new("ssh")),
+        (Some(override_path.clone()), override_path.as_path()),
+    ] {
+        l.target.ssh = ssh;
+        let failed = ssh_run(&l.env, &l.target, "true", RunOptions::new(500));
+        let cause = std::io::Error::from_raw_os_error(rustix::io::Errno::NOENT.raw_os_error());
+        assert_eq!(
+            ssh_failure("look", &failed),
+            format!(
+                "look: could not start ssh: spawn {} {cause}",
+                expected.display()
+            )
+        );
+    }
 }
 
 #[test]
