@@ -12,10 +12,12 @@ pub fn withheld_of(lines: &[Value]) -> Option<Value> {
         .iter()
         .filter(|l| items(&l["t"]).iter().any(|p| p == &""))
     {
-        causes.push(match line["c"].as_str() {
-            Some(c @ ("foreign" | "unhooked")) => c,
-            _ => "unknown",
-        });
+        causes.push(
+            line["c"]
+                .as_str()
+                .filter(|s| matches!(*s, "foreign" | "unhooked"))
+                .unwrap_or("unknown"),
+        );
         match line["f"].as_str() {
             None | Some("") => unknown = true,
             Some(f) => files.push(f),

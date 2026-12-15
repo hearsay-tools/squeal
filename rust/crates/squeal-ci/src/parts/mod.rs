@@ -119,3 +119,5 @@ pub fn read_parts_in(paths: &[PathBuf]) -> Result<Vec<NamedPart>, String> {
     }
     Ok(parts)
 }
+mod job;
+pub(crate) use job::*;
