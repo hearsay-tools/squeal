@@ -25,6 +25,7 @@ enum Call {
     #[default]
     Begin,
     Native(host::Reply<host::Discovery>),
+    Routed(host::Reply<remote::Discovered>),
     Invalidate(Pending<Invalidation>),
     List(Pending<Vec<TestFileRef>>),
     Environment(Pending<Vec<Environment>>),
@@ -50,6 +51,7 @@ impl Scan {
         hosts: &mut [Host],
         changes: &[InvalidatedPath],
         config: &Config,
+        remote: &remote::Remote,
         budget: Duration,
     ) -> Result<bool, ClientError> {
         let Some(host) = hosts.get_mut(self.part) else {
@@ -62,6 +64,21 @@ impl Scan {
                     None => return Ok(false),
                 }
             };
+        }
+        if let Host::Routed(h) = host {
+            match &self.call {
+                Call::Begin => {
+                    self.call =
+                        Call::Routed(remote::Discovered::submit(h, changes, remote, budget)?)
+                }
+                Call::Routed(reply) => {
+                    take!(reply).accept(self, config, self.part)?;
+                    self.part += 1;
+                    self.call = Call::Begin;
+                }
+                _ => unreachable!(),
+            }
+            return Ok(false);
         }
         let Host::Js(host) = host else {
             match &mut self.call {
@@ -100,7 +117,7 @@ impl Scan {
             return Ok(false);
         };
         self.call = match &mut self.call {
-            Call::Native(_) => unreachable!(),
+            Call::Native(_) | Call::Routed(_) => unreachable!(),
             Call::Begin if !changes.is_empty() => {
                 Call::Invalidate(host.invalidate(changes, budget)?)
             }

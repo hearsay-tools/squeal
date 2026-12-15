@@ -76,6 +76,16 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid git worktree response")
 }
 
+impl super::Listing {
+    pub(crate) fn dirty_matches(&self, code: impl Fn(&[u8]) -> bool) -> io::Result<bool> {
+        let raw = self.repo.tree()?.raw_status()?;
+        Ok(records(&raw)?.any(|entry| match entry {
+            [b'?', b' ', name @ ..] => code(name),
+            [b'1', b' ', ..] => entry.splitn(9, |&b| b == b' ').nth(8).is_some_and(&code),
+            _ => false,
+        }))
+    }
+}
 impl Status {
     pub fn read(tree: &Tree<'_>) -> io::Result<Self> {
         let raw = tree.raw_status()?;

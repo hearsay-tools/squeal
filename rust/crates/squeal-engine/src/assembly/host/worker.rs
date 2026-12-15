@@ -33,9 +33,9 @@ impl Job {
 }
 
 pub(in crate::assembly) struct Reply<T> {
-    rx: Receiver<io::Result<T>>,
-    started: Instant,
-    budget: Duration,
+    pub(super) rx: Receiver<io::Result<T>>,
+    pub(super) started: Instant,
+    pub(super) budget: Duration,
 }
 impl<T> Reply<T> {
     pub fn try_take(&self) -> Option<Result<T, ClientError>> {

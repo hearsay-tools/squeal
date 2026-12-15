@@ -1,0 +1,200 @@
+//! One assembly owns the shared machine. The registration supplies short store callbacks.
+mod discover;
+pub(super) use discover::Discovered;
+mod proof;
+use super::*;
+pub(super) use proof::{Inputs, provenance};
+use squeal_remote::{
+    daemon_lane::{DaemonOptions, DaemonRemote, create_daemon_remote},
+    remote_key::MachineCore,
+    settings::{self, RemoteTier},
+};
+use squeal_scheduler::{RemoteUnbound, capacity::Handoff};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+
+#[derive(Default)]
+pub(super) struct Remote {
+    pub handle: Option<Arc<DaemonRemote>>,
+    pub inputs: Arc<Mutex<Inputs>>,
+    pub handoff: Option<Handoff>,
+    resume: Arc<AtomicBool>,
+    pub retry: HashSet<TestFileRef>,
+    pub owed: Vec<(Vec<TestFileRef>, u64)>,
+    pub listing: Arc<Mutex<Option<(String, Option<Value>)>>>,
+    initial: bool,
+    pub machine: MachineCore,
+}
+
+impl WorktreeEngine {
+    /// Call once after restoring the writer snapshot, before the first step.
+    pub fn configure_remote(
+        &mut self,
+        configure: impl FnOnce(&mut DaemonOptions),
+    ) -> io::Result<()> {
+        let env = self.config.effective.clone();
+        let common = squeal_store::layout::resolve_common_dir(env.root())?
+            .ok_or_else(|| io::Error::other("no git common directory"))?;
+        let settings = settings::load_remote_settings(&env);
+        let mut machine = MachineCore::default();
+        if (!settings.stacks.is_empty() || !settings.repositories.is_empty())
+            && self.config.loaded.policy.get("remote").unwrap()["allowed"] == Value::Bool(true)
+            && let Some(part) = self
+                .config
+                .hosts
+                .iter()
+                .position(|s| matches!(s, Spec::Js(..)))
+        {
+            // D14: do not infer a runtime from PATH or a version pin.
+            let Host::Js(host) = self.config.start(&self.reg, part, None)? else {
+                unreachable!()
+            };
+            machine = MachineCore::try_from(&host.started().host).map_err(io::Error::other)?;
+            host.close(self.reg.close_timeout)
+                .map_err(io::Error::other)?;
+        }
+        self.remote.machine = machine.clone();
+        let mut options = DaemonOptions::new(env, common, machine, Some(self.reg.cli.clone()));
+        options.nice = squeal_hosts::process::runner_nice(&self.config.loaded);
+        configure(&mut options);
+        let bound = options.on_bound.clone();
+        let flag = self.remote.resume.clone();
+        options.on_bound = Arc::new(move || {
+            flag.store(true, Ordering::Release);
+            bound()
+        });
+        let healed = options.hooks.recovered.clone();
+        let flag = self.remote.resume.clone();
+        options.hooks.recovered = Arc::new(move || {
+            flag.store(true, Ordering::Release);
+            healed()
+        });
+        Inputs::attach(&self.remote.inputs, &mut options.hooks);
+        self.remote.initial = true;
+        self.remote.handle = create_daemon_remote(options)
+            .map_err(io::Error::other)?
+            .map(Arc::new);
+        Ok(())
+    }
+    pub fn remote(&self) -> Option<&Arc<DaemonRemote>> {
+        self.remote.handle.as_ref()
+    }
+    pub fn remote_capacity(&mut self, handoff: Handoff) {
+        self.remote.handoff = Some(handoff);
+    }
+    pub fn listing_failure(&self) -> Option<(String, Option<Value>)> {
+        self.remote.listing.lock().unwrap().clone()
+    }
+    pub fn retry_outages(&mut self, files: impl IntoIterator<Item = TestFileRef>) {
+        self.remote.retry.extend(files);
+    }
+    pub fn wake_remote(&self, owed: bool) -> Result<(), RemoteUnbound> {
+        if let Some(remote) = self.remote() {
+            if remote.dormant() {
+                remote.wake();
+            }
+            if let Some(why) = remote.why() {
+                return Err(RemoteUnbound::new(&why, remote.waits_for_lease(), owed));
+            }
+            remote.reach_now();
+        }
+        Ok(())
+    }
+    pub(super) fn remote_gate(&mut self) -> io::Result<bool> {
+        let Some(remote) = self.remote.handle.as_ref() else {
+            return Ok(false);
+        };
+        if remote.dormant() {
+            let initial = std::mem::take(&mut self.remote.initial);
+            let code = |p: &[u8]| {
+                !p.starts_with(b"docs/") && !p.ends_with(b".md") && !p.ends_with(b".txt")
+            };
+            let dirty = if initial {
+                self.ledger.head().is_some_and(|h| h.dirty) && self.listing.dirty_matches(code)?
+            } else {
+                self.changed
+                    .iter()
+                    .any(|&id| self.ledger.paths().resolve(id).is_some_and(code))
+            };
+            self.changed.clear();
+            if dirty {
+                match remote.as_ref() {
+                    DaemonRemote::Stack(r) => r.start_walk(),
+                    DaemonRemote::Legacy(p) => p.wake(),
+                }
+            }
+        }
+        let dormant = remote.dormant();
+        self.scheduler.remote_dormant(dormant);
+        Ok(dormant)
+    }
+    pub(super) fn resume_remote(&mut self) -> io::Result<()> {
+        if !self.remote.resume.load(Ordering::Acquire) && self.remote.owed.is_empty() {
+            return Ok(());
+        }
+        if !self.control().ready || self.flight.is_some() {
+            return Ok(());
+        }
+        if self.remote.resume.swap(false, Ordering::AcqRel) {
+            let retries = std::mem::take(&mut self.remote.retry);
+            for f in retries {
+                if let Some(id) = self.inventory.id(&self.ledger, &f)
+                    && self
+                        .scheduler
+                        .state(id)
+                        .is_none_or(|(_, p)| p == Phase::Unknown)
+                {
+                    self.request(&[f], self.now)?;
+                }
+            }
+        }
+        for (files, until) in std::mem::take(&mut self.remote.owed) {
+            if let Err(e) = self.request(&files, until) {
+                self.last_loss = Some(e.to_string());
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn refresh_routes(&mut self) {
+        if self.remote.handle.is_none() {
+            return;
+        }
+        self.scheduler.refresh_routes(|w| {
+            let Some(Host::Routed(h)) = self.hosts.get(w.part as usize) else {
+                return (Placement::Local, Placement::Local);
+            };
+            let f = self.inventory.file(&self.ledger, w.id).json();
+            let place = |tier| {
+                if h.runner.runs_remotely(tier, &f) {
+                    Placement::Remote(h.runner.remote_grant())
+                } else {
+                    Placement::Local
+                }
+            };
+            (place(RemoteTier::Background), place(RemoteTier::Edit))
+        });
+    }
+}
+pub fn heals(reason: &Value) -> bool {
+    match reason["kind"].as_str() {
+        Some("several") => reason["reasons"]
+            .as_array()
+            .is_some_and(|rs| rs.iter().any(heals)),
+        Some(kind) => squeal_scheduler::heals_on_recovery(kind, reason["state"].as_str()),
+        None => false,
+    }
+}
+impl Remote {
+    pub(super) fn remember(&mut self, report: Option<&Value>, batch: &ResultBatch) {
+        let recover = report.and_then(|r| r.get("notRun")).is_some_and(heals);
+        for file in &batch.files {
+            if recover && file.decision != crate::outcomes::Decision::Accepted {
+                self.retry.insert(file.file.clone());
+            } else {
+                self.retry.remove(&file.file);
+            }
+        }
+    }
+}

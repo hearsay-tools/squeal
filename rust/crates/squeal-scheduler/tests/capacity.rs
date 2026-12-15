@@ -298,3 +298,19 @@ fn narrow_batch_grant_is_not_a_lease_when_the_planner_falls_back() {
         }
     }
 }
+
+#[test]
+fn remote_releases_and_reacquires_a_local_slot_until_terminal_ack() {
+    let capacity =
+        squeal_scheduler::capacity::Capacity::new(1.try_into().unwrap(), 2.try_into().unwrap());
+    let mut admission = capacity.register().unwrap();
+    let handoff = admission.handoff();
+    let permit = handoff.flight();
+    permit.away();
+    assert_eq!(permit.back(3), Some(1));
+    assert_eq!(capacity.usage().local, 1);
+    permit.away();
+    assert_eq!(capacity.usage().local, 0);
+    admission.turn(1).finish(None);
+    assert_eq!(permit.back(3), None, "late fallback after ack");
+}

@@ -150,6 +150,12 @@ impl Outcomes {
         Ok(())
     }
 
+    /// Only after the lane has checked the remote tree, before terminal projection.
+    pub(crate) fn proven_placement(&mut self, seq: u64, machines: &HashMap<TestFileRef, String>) {
+        for selected in &mut self.active.get_mut(&seq).unwrap().files {
+            selected.remote = machines.get(&selected.file).cloned();
+        }
+    }
     /// Consume the one terminal reply. A failed disk read leaves the flight
     /// intact: retry with the same report, or settle it explicitly as lost.
     pub fn finish(

@@ -159,6 +159,16 @@ fn duration(known: &Known) -> Option<u64> {
 impl WorktreeEngine {
     /// Promote a named request, including an unseen baseline miss. No remote fallback.
     pub fn request(&mut self, files: &[TestFileRef], until: u64) -> io::Result<()> {
+        if self.remote().is_some_and(|r| r.dormant()) || !self.remote.owed.is_empty() {
+            let answer = self.wake_remote(true);
+            if answer.is_ok() || self.remote().is_some_and(|r| r.waits_for_lease()) {
+                self.remote.owed.push((files.to_vec(), until));
+            }
+            return answer.map_err(io::Error::other);
+        }
+        if let Some(remote) = self.remote() {
+            remote.reach_now();
+        }
         if !self.control().ready {
             return Err(io::Error::other("not ready to request tests"));
         }

@@ -129,6 +129,12 @@ impl WorktreeEngine {
         if self.held() {
             return Ok(wake);
         }
+        if self.flight.is_none() {
+            if self.state == State::Dirty && self.remote_gate()? {
+                return Ok(wake.min(now.saturating_add(100)));
+            }
+            self.resume_remote()?;
+        }
         match self.state {
             State::Dirty => {
                 self.learn()?;
@@ -139,18 +145,23 @@ impl WorktreeEngine {
                     return Ok(wake.min(soon));
                 }
                 if self.hosts.len() < self.config.hosts.len() {
-                    self.hosts
-                        .push(self.config.start(&self.reg, self.hosts.len())?);
+                    self.hosts.push(self.config.start(
+                        &self.reg,
+                        self.hosts.len(),
+                        Some(&self.remote),
+                    )?);
                 } else if self
                     .scan
                     .poll(
                         &mut self.hosts,
                         &self.invalidations,
                         &self.config,
+                        &self.remote,
                         self.reg.call_timeout,
                     )
                     .map_err(io::Error::other)?
                 {
+                    self.remote.listing.lock().unwrap().take();
                     self.invalidations.clear();
                     self.state = State::Fence;
                 } else {
@@ -193,6 +204,12 @@ impl WorktreeEngine {
         let nodes = next.project_nodes()?;
         let reload = !self.config.same_settings(&next);
         if reload {
+            if next.loaded.policy.get("remote").unwrap()["allowed"] == Value::Bool(false)
+                && let Some(remote) = self.remote.handle.take()
+            {
+                remote.begin_exit();
+                remote.release().map_err(io::Error::other)?;
+            }
             self.reschedule
                 .extend(self.scheduler.queued().map(|w| w.id));
             if let Some(f) = &self.flight {

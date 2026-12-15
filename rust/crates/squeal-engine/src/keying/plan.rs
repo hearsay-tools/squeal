@@ -22,6 +22,7 @@ pub(super) struct Project<'a> {
 pub(super) struct File<'a> {
     pub closure: &'a Closure,
     pub paths: Vec<String>,
+    pub declared: Vec<String>,
     pub runtime: BTreeMap<String, bool>,
 }
 
@@ -229,7 +230,11 @@ impl<'a> Plan<'a> {
                 extra.extend(reads.directories.markers(ledger)?);
             }
             names.extend(extra);
-            names.extend(policy.declared(&file.path).map(str::to_owned));
+            let declared = policy
+                .declared(&file.path)
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            names.extend(declared.iter().cloned());
             let mut paths: Vec<_> = names
                 .into_iter()
                 .filter(|p| {
@@ -241,6 +246,7 @@ impl<'a> Plan<'a> {
             project.files.push(File {
                 closure,
                 paths,
+                declared,
                 runtime,
             });
         }

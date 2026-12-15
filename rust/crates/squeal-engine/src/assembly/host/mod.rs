@@ -7,6 +7,8 @@ mod events;
 mod graph;
 mod python;
 mod report;
+mod routed;
+pub(super) use routed::Routed;
 pub(super) mod worker;
 use super::*;
 use crate::keying::{Identity, Producer};
@@ -67,6 +69,7 @@ impl Spec {
 }
 pub(super) enum Host {
     Js(Box<Session>),
+    Routed(Box<Routed>),
     Pytest(Worker),
     Container(Worker),
     Process(Worker),
@@ -132,18 +135,21 @@ impl Host {
     }
     pub fn healthy(&self) -> bool {
         match self {
+            Self::Routed(h) => !h.worker.finished(),
             Self::Js(h) => h.lost().is_none(),
             Self::Pytest(w) | Self::Process(w) | Self::Container(w) => !w.finished(),
         }
     }
     pub fn omitted(&self) -> i64 {
         match self {
+            Self::Routed(h) => h.omitted.load(Ordering::Acquire),
             Self::Js(h) => h.values().omitted_test_files,
             _ => 0,
         }
     }
     pub fn pid(&self) -> i64 {
         match self {
+            Self::Routed(h) => h.pid,
             Self::Js(h) => h.started().host.pid,
             _ => std::process::id().into(),
         }
@@ -155,6 +161,7 @@ impl Host {
         budget: Duration,
     ) -> Result<Run, ClientError> {
         match self {
+            Self::Routed(h) => h.run(files, options, budget),
             Self::Js(h) => h.run(files, options, budget).map(Run::Js),
             Self::Pytest(w) | Self::Process(w) | Self::Container(w) => {
                 w.run(files, options, budget)

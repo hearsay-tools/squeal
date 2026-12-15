@@ -32,6 +32,8 @@ pub(super) struct Flight {
     timed_out: bool,
     not_started: bool,
     pub remote: Option<String>,
+    pub routed: bool,
+    machines: HashMap<TestFileRef, String>,
     pub report: Option<Value>,
     pub learned: Option<Value>,
     pub barred: HashSet<FileId>,
@@ -122,7 +124,10 @@ impl WorktreeEngine {
         } else {
             self.reg.background
         };
-        if matches!(tier.allocation, Allocation::Remote(_)) || matches!(route, Placement::Remote(_))
+        let routed = matches!(self.hosts[part], Host::Routed(_));
+        if !routed
+            && (matches!(tier.allocation, Allocation::Remote(_))
+                || matches!(route, Placement::Remote(_)))
         {
             return Err(io::Error::other("remote tier requires a remote executor"));
         }
@@ -150,6 +155,13 @@ impl WorktreeEngine {
             });
             files.push(file);
         }
+        if routed {
+            self.remote
+                .inputs
+                .lock()
+                .unwrap()
+                .select(&run, &files, index, &self.ledger)?;
+        }
         // A grant can arrive after selection's last disk observation.
         if !self.check_project_nodes() {
             self.scheduler.finish(tier.id, Finish::NotStarted, []);
@@ -157,19 +169,39 @@ impl WorktreeEngine {
         }
         let timeout = self.config.timeout;
         let workers = match tier.allocation {
-            Allocation::Local(n) => n,
+            Allocation::Local(n) | Allocation::Remote(Some(n)) => n,
             _ => files.len(),
         };
         let workers = i64::try_from(workers).map_err(io::Error::other)?;
-        let logs =
-            logs::RunLogs::dispatch(self.reg.env.temp(), matches!(self.hosts[part], Host::Js(_)))?;
-        let options = object! {
+        let logs = logs::RunLogs::dispatch(
+            self.reg.env.temp(),
+            matches!(self.hosts[part], Host::Js(_) | Host::Routed(_)),
+        )?;
+        let mut options = object! {
             "runId" => run.clone(),
             "logDir" => text(logs.writer())?,
             "timeoutMs" => timeout.map_or(Value::Null, |ms| Value::from(ms as i64)),
             "workers" => workers,
             "beforeForce" => true
         };
+        if routed && let Value::Object(o) = &mut options {
+            o.insert("background", !promoted);
+            if tier.kind == Kind::Slow {
+                let group = &self.config.facts.groups()[self.inventory.owner(tier.files[0])];
+                o.insert(
+                    "lane",
+                    format!(
+                        "{}:{}",
+                        if group.name == "slow" {
+                            "slow"
+                        } else {
+                            "group"
+                        },
+                        group.name
+                    ),
+                );
+            }
+        }
         let budget = Duration::from_millis(timeout.unwrap_or(3_600_000))
             .saturating_add(self.reg.close_timeout);
         if let Err(e) = self.outcomes.start(seq, run, &self.ledger, selected) {
@@ -190,6 +222,8 @@ impl WorktreeEngine {
             timed_out: false,
             not_started: call.is_err(),
             remote,
+            routed,
+            machines: HashMap::new(),
             report: None,
             learned: None,
             barred: HashSet::new(),
@@ -208,7 +242,7 @@ impl WorktreeEngine {
         }
         if let Some(reply) = f.call.as_mut().unwrap().try_take() {
             f.call = None;
-            let report = reply.map_err(|e| {
+            let mut report = reply.map_err(|e| {
                 f.timed_out |= matches!(
                     e,
                     ClientError::Lost {
@@ -218,6 +252,20 @@ impl WorktreeEngine {
                 );
                 io::Error::other(e)
             })?;
+            if f.routed {
+                let files = f
+                    .tier
+                    .files
+                    .iter()
+                    .map(|&id| self.inventory.file(&self.ledger, id))
+                    .collect::<Vec<_>>();
+                f.machines = remote::provenance(
+                    &mut report,
+                    &files,
+                    self.inventory.index.as_ref().unwrap(),
+                )?;
+                self.outcomes.proven_placement(f.sequence, &f.machines);
+            }
             f.report = Some(report);
             self.state = State::Dirty;
             self.watch.request_reconcile();
@@ -244,6 +292,12 @@ impl WorktreeEngine {
                 if f.bar_all || f.barred.contains(&id) || inv.incomplete(id).is_some() {
                     return None;
                 }
+                if let Some(machine) = f.machines.get(file) {
+                    return inv
+                        .index
+                        .as_ref()?
+                        .remote_current(&self.ledger, file, machine);
+                }
                 let mut current = inv.index.as_ref()?.current(&self.ledger, file)?;
                 if let Some(name) = self.config.hosts[inv.part(id)].remote() {
                     current = crate::outcomes::Current::verified_remote(
@@ -263,6 +317,9 @@ impl WorktreeEngine {
         let f = self.flight.take().unwrap();
         let batch = self.outcomes.pending().unwrap();
         self.inventory.record_selection(&f, batch);
+        if f.routed {
+            self.remote.remember(f.report.as_ref(), batch);
+        }
         let end = match batch.end {
             End::Completed => Finish::Completed,
             End::TimedOut => Finish::TimedOut,

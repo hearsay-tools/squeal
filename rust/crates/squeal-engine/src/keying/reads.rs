@@ -158,6 +158,16 @@ impl Inputs<'_> {
             imports,
             view,
             unmade,
+            declared: file
+                .declared
+                .iter()
+                .map(|p| self.id(p))
+                .collect::<io::Result<_>>()?,
+            created: paths
+                .iter()
+                .filter(|p| file.runtime[*p])
+                .map(|p| self.id(p))
+                .collect::<io::Result<_>>()?,
         })
     }
 }

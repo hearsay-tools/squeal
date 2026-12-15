@@ -4,6 +4,17 @@ impl WorktreeEngine {
     /// Return true when the event budget was consumed. Drain before using HostValues.
     pub(in crate::assembly) fn drain(&mut self, sink: &mut impl FnMut(Event)) -> io::Result<bool> {
         for (part, h) in self.hosts.iter_mut().enumerate() {
+            if let Host::Routed(r) = h {
+                for i in 0..64 {
+                    let Ok(ev) = r.events.try_recv() else { break };
+                    self.events = self.events.saturating_add(1);
+                    sink(ev);
+                    if i == 63 {
+                        return Ok(true);
+                    }
+                }
+                continue;
+            }
             let Host::Js(h) = h else { continue };
             for i in 0..64 {
                 let Some(event) = h.try_event() else { break };

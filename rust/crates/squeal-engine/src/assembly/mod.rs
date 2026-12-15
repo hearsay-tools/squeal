@@ -11,7 +11,9 @@ mod learn;
 mod logs;
 mod plan;
 mod quiet;
+mod remote;
 mod run;
+pub use remote::heals;
 mod scan;
 mod status;
 mod writer;
@@ -123,6 +125,7 @@ enum State {
 }
 
 pub struct WorktreeEngine {
+    remote: remote::Remote,
     reg: Registration,
     worktree: String,
     config: Config,
@@ -211,6 +214,7 @@ impl WorktreeEngine {
         let config = Config::read(&reg)?;
         let scheduler = config.scheduler()?;
         Ok(Self {
+            remote: remote::Remote::default(),
             reg,
             worktree,
             config,
@@ -281,12 +285,20 @@ impl WorktreeEngine {
     pub fn shutdown(mut self) -> io::Result<()> {
         let budget = self.reg.close_timeout;
         let start = std::time::Instant::now();
+        if let Some(remote) = self.remote() {
+            remote.begin_exit();
+        }
         let cancel = self.cancel().and(self.retire_hosts());
         let logs = self
             .flight
             .filter(|_| self.outcomes.pending().is_none())
             .map(|f| f.logs);
-        host::worker::shutdown(self.retiring, logs, budget.saturating_sub(start.elapsed()))?;
-        cancel
+        let closed =
+            host::worker::shutdown(self.retiring, logs, budget.saturating_sub(start.elapsed()));
+        let released = self
+            .remote
+            .handle
+            .map_or(Ok(()), |r| r.release().map_err(io::Error::other));
+        cancel.and(closed).and(released)
     }
 }

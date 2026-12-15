@@ -124,7 +124,12 @@ impl Config {
         })
     }
 
-    pub fn start(&self, reg: &Registration, id: usize) -> io::Result<Host> {
+    pub fn start(
+        &self,
+        reg: &Registration,
+        id: usize,
+        remote: Option<&remote::Remote>,
+    ) -> io::Result<Host> {
         let Spec::Js(kind, options) = &self.hosts[id] else {
             return Host::native(
                 reg,
@@ -140,6 +145,16 @@ impl Config {
             env: self.effective.vars().clone(),
             cli: reg.cli.clone(),
         };
+        if let Some(remote) = remote.filter(|r| r.handle.is_some()) {
+            return host::Routed::start(
+                reg,
+                launch,
+                *kind,
+                options.clone(),
+                self.policy.clone(),
+                remote,
+            );
+        }
         Session::start(
             launch,
             *kind,

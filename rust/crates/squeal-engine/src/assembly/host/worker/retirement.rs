@@ -7,6 +7,10 @@ impl WorktreeEngine {
         for (part, host) in self.hosts.drain(..).enumerate() {
             let mut worker = match host {
                 Host::Pytest(w) | Host::Process(w) | Host::Container(w) => w,
+                Host::Routed(h) => {
+                    drop(h.tx);
+                    h.worker
+                }
                 Host::Js(h) => {
                     let budget = self.reg.close_timeout;
                     // drain already reported this loss. The transport is

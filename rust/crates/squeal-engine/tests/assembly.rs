@@ -286,3 +286,5 @@ use python::python;
 mod container;
 #[path = "assembly/native.rs"]
 mod native;
+#[path = "assembly/remote.rs"]
+mod remote;

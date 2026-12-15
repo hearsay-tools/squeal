@@ -61,15 +61,16 @@ impl WorktreeEngine {
             Some(remote) => v["remote"] == remote.as_str(),
             None => v.get("remote").is_none(),
         };
-        if !route
-            || [
-                "fileRemotes",
-                "executedCore",
-                "fileCores",
-                "remoteRuntimeUnmade",
-            ]
-            .iter()
-            .any(|field| v.get(field).is_some())
+        if !f.routed
+            && (!route
+                || [
+                    "fileRemotes",
+                    "executedCore",
+                    "fileCores",
+                    "remoteRuntimeUnmade",
+                ]
+                .iter()
+                .any(|field| v.get(field).is_some()))
         {
             return Ok(());
         }

@@ -65,6 +65,7 @@ impl WorktreeEngine {
         {
             return Step::Idle(Some(at));
         }
+        self.refresh_routes();
         let mut asked = false;
         let step = self.scheduler.step(self.now, |ask| {
             asked = true;

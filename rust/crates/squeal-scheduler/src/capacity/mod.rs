@@ -1,7 +1,9 @@
 //! Clone-local admission for independent single-flight engine loops.
 //! See `NOTES.md` for the step, ack and teardown contract.
 
+mod handoff;
 use super::{Allocation, Ask, Grant, Kind, Tier};
+pub use handoff::{Handoff, Permit};
 use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
@@ -28,6 +30,7 @@ pub struct Usage {
 #[derive(Default)]
 struct State {
     sequence: u64,
+    transfers: BTreeMap<u64, (u64, bool)>,
     slots: BTreeMap<u64, Usage>,
     waiting: VecDeque<Waiter>,
 }
@@ -116,6 +119,7 @@ impl Drop for Admission {
         let mut state = self.pool.state.lock().unwrap();
         state.withdraw(self.owner);
         state.slots.remove(&self.owner);
+        state.transfers.remove(&self.owner);
     }
 }
 
@@ -198,6 +202,15 @@ impl Turn<'_> {
         }
         let Admission { pool, owner } = &*self.admission;
         let mut state = pool.state.lock().unwrap();
+        if active.is_none() {
+            state.transfers.remove(owner);
+        } else if state
+            .transfers
+            .get(owner)
+            .is_some_and(|(_, changed)| *changed)
+        {
+            actual = state.slots[owner];
+        }
         let slot = state.slots.get_mut(owner).unwrap();
         if actual.local > slot.reserved.max(slot.local) {
             drop(state);

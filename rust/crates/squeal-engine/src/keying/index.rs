@@ -55,6 +55,8 @@ pub struct FileKey {
     pub imports: Option<Vec<Imports>>,
     pub view: Option<String>,
     pub unmade: Vec<PathId>,
+    pub(crate) declared: Vec<PathId>,
+    pub(crate) created: Vec<PathId>,
 }
 
 impl FileKey {
@@ -239,6 +241,17 @@ impl Index {
     // Status needs the same proof predicate, but not a copy of the listing evidence.
     pub(crate) fn is_current(&self, ledger: &Ledger, key: &FileKey) -> bool {
         self.live.upgrade().is_some() && ledger.epoch() == self.epoch && key.unmade.is_empty()
+    }
+    pub(crate) fn remote_current(
+        &self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        machine: &str,
+    ) -> Option<Current> {
+        let key = self.get(ledger, file)?;
+        (self.live.upgrade().is_some() && ledger.epoch() == self.epoch).then(|| {
+            Current::verified_remote(&key.key, machine).with_listings(self.epoch, &key.listings)
+        })
     }
     /// Only call on a newly revalidated index with no intervening listing barrier.
     pub fn current(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
