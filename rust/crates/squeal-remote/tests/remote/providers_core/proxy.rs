@@ -1,0 +1,163 @@
+use super::env;
+use squeal_remote::providers::{
+    http::{Request, exchange},
+    proxy::*,
+};
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+use url::Url;
+#[test]
+fn environment_precedence_and_no_proxy() {
+    let e = env(&[
+        ("https_proxy", "a:123"),
+        ("HTTPS_PROXY", "b"),
+        ("no_proxy", "*.lan, .example:123 [::1]:99"),
+        ("NO_PROXY", "*"),
+    ]);
+    assert!(bypasses_proxy("api.LAN", 80, &e));
+    assert!(bypasses_proxy("example", 123, &e));
+    assert!(!bypasses_proxy("example", 124, &e));
+    assert!(bypasses_proxy("::1", 99, &e));
+    assert!(!bypasses_proxy("[::1]", 100, &e));
+    let resolve = |host: &str, c| resolve_proxy(host, 443, &c, &e);
+    assert!(
+        resolve("host.lan", ProxyChoice::Environment)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        proxy_name(&resolve("h", ProxyChoice::Environment).unwrap().unwrap()),
+        "a:123"
+    );
+    assert!(resolve("h", ProxyChoice::Direct).unwrap().is_none());
+    assert!(
+        resolve("host.lan", ProxyChoice::Literal("https://corp".into()))
+            .unwrap()
+            .is_some()
+    );
+    assert!(!clean_proxy_url("https://u:pw@corp"));
+}
+#[test]
+fn proxy_variable_fails_closed() {
+    for value in ["", "ftp://u:pwd@corp", "http://u:pwd@"] {
+        let e = env(&[
+            ("CORP_PROXY", value),
+            ("HTTPS_PROXY", "a"),
+            ("NO_PROXY", "*"),
+        ]);
+        let err = resolve_proxy(
+            "example",
+            443,
+            &ProxyChoice::Variable("CORP_PROXY".into()),
+            &e,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("CORP_PROXY") && !err.contains("pwd"));
+    }
+}
+fn serve(
+    f: impl FnOnce(std::net::TcpStream, String) + Send + 'static,
+) -> (u16, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    (
+        port,
+        thread::spawn(move || {
+            let mut stream = listener.accept().unwrap().0;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut bytes = Vec::new();
+            while !bytes.ends_with(b"\r\n\r\n") {
+                let mut b = [0];
+                stream.read_exact(&mut b).unwrap();
+                bytes.push(b[0]);
+            }
+            f(stream, String::from_utf8(bytes).unwrap())
+        }),
+    )
+}
+fn proxy(port: u16) -> Url {
+    Url::parse(&format!("http://user:p%40ss@127.0.0.1:{port}")).unwrap()
+}
+#[test]
+fn basic_connect_refusal_never_quotes_peer() {
+    let (port, server) = serve(|mut s, msg| {
+        assert!(msg.starts_with("CONNECT [::1]:99 HTTP/1.1"));
+        assert!(msg.contains("Proxy-Authorization: Basic dXNlcjpwQHNz"));
+        s.write_all(b"HTTP/1.1 407 secret\r\nX-Leak: secret\r\n\r\nsecret")
+            .unwrap();
+    });
+    let err = connect_through(
+        &proxy(port),
+        "::1",
+        99,
+        &env(&[]),
+        Duration::from_secs(3),
+        None,
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        safe_reason(&err),
+        format!("proxy 127.0.0.1:{port} refused CONNECT [::1]:99: 407")
+    );
+    server.join().unwrap();
+}
+#[test]
+fn connect_deadline_and_abort_close_socket() {
+    for abort in [false, true] {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let (port, server) = serve(move |mut s, _| {
+            flag.store(abort, Ordering::Release);
+            assert_eq!(s.read(&mut [0]).unwrap(), 0);
+        });
+        let err = connect_through(
+            &proxy(port),
+            "h",
+            443,
+            &env(&[]),
+            Duration::from_millis(if abort { 5000 } else { 250 }),
+            Some(&stop),
+        )
+        .err()
+        .unwrap();
+        assert!(safe_reason(&err).ends_with(if abort {
+            "stopped"
+        } else {
+            "did not answer within 250 ms"
+        }));
+        server.join().unwrap();
+    }
+}
+#[test]
+fn plain_exchange_handles_content_length_and_rejects_oversize_or_bad_framing() {
+    for (header, ok) in [
+        ("Content-Length: 2", true),
+        ("Content-Length: 90000000", false),
+        ("Content-Length: 2\r\nTransfer-Encoding: chunked", false),
+    ] {
+        let (port, server) =
+            serve(move |mut s, _| write!(s, "HTTP/1.1 200 OK\r\n{header}\r\n\r\nok").unwrap());
+        let response = exchange(
+            Request::new("127.0.0.1", port, "GET", "/"),
+            None,
+            None,
+            &env(&[]),
+            Duration::from_secs(2),
+            None,
+        );
+        assert_eq!(response.is_ok(), ok);
+        server.join().unwrap();
+    }
+}

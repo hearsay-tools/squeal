@@ -2,6 +2,8 @@
 mod bundle;
 #[path = "remote/connect.rs"]
 mod connect;
+#[path = "remote/providers_core/mod.rs"]
+mod providers_core;
 #[path = "remote/registry.rs"]
 mod registry;
 #[path = "remote/settings.rs"]

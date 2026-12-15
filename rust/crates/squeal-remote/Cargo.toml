@@ -7,6 +7,20 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Caller-owned, automatically removed bootstrap packs, and the shared SQLite bundle lock.
+tempfile = "3"
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+# Synchronous TLS, supplied PEM bundles and bundled trust anchors.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2"
+webpki-roots = "1"
+# Constant-time certificate digest comparison.
+subtle = "2"
+# CONNECT credentials and URL userinfo.
+base64 = "0.22"
+percent-encoding = "2"
+# HTTP response framing.
+httparse = "1"
 # Pure-Rust WHATWG URL and UTS #46 validation for provider API and proxy URLs.
 url = "2.5"
 # Ordered configuration, provider state and key inputs (032 D9).
@@ -35,10 +49,14 @@ libc = "0.2.191"
 # Date.toISOString in recorded summaries.
 squeal-zone = { path = "../squeal-zone" }
 
+# Native keychain trust; Linux reads distribution bundles directly.
+[target.'cfg(target_os = "macos")'.dependencies]
+rustls-native-certs = "0.8"
+
 [dev-dependencies]
+rcgen = "0.13"
 squeal-hosts = { path = "../squeal-hosts" }
 squeal-sections = { path = "../squeal-sections" }
-tempfile = "3"
 
 [lints]
 workspace = true
