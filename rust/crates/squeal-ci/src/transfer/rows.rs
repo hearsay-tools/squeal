@@ -250,11 +250,12 @@ pub(super) fn add_results(
             let mark = format!("import:{identity}");
             let (project, path, kind) =
                 (text(&r["project"]), text(&r["testPath"]), text(&r["kind"]));
-            let name = if kind == "test" {
-                text(&r["fullName"])
-            } else {
-                ""
-            };
+            // node:sqlite binds JavaScript strings as replacement-encoded UTF-8.
+            let name = r["fullName"]
+                .as_js_str()
+                .filter(|_| kind == "test")
+                .map(|s| s.to_string_lossy())
+                .unwrap_or_default();
             let loc = &r["location"];
             check.execute(params![project, path, kind, name, o.now])?;
             counts.results += insert.execute(params![

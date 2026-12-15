@@ -1,0 +1,232 @@
+//! Feed each stage the same upstream artifact, then repeat with the Rust part.
+use super::*;
+use squeal_ci::{
+    codec::read_bundle,
+    transfer::{ImportOptions, ScratchStore, import_results},
+};
+use squeal_json::{Value, parse, to_string};
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .canonicalize()
+        .unwrap()
+}
+
+fn isolated(name: &str) -> bool {
+    if std::env::var_os("SQUEAL_CI_PARITY_CHILD").is_some() {
+        return true;
+    }
+    let run = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            &format!("ci::record::parity::{name}"),
+            "--nocapture",
+        ])
+        .env("SQUEAL_CI_PARITY_CHILD", "1")
+        .env("CI", "true")
+        .env("SQUEAL_TEST_SETTLED_MS", "-Infinity")
+        .env("SQUEAL_TEST_NOW_MS", "1740000000000")
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(String::from_utf8_lossy(&run.stdout).contains("1 passed"));
+    false
+}
+
+fn checkout(tmp: &Path, vitest: bool) -> (PathBuf, Vec<String>) {
+    let root = tmp.canonicalize().unwrap().join("checkout");
+    fs::create_dir(&root).unwrap();
+    git(&root, &["init", "-q"]);
+    fs::write(
+        root.join("package.json"),
+        r#"{"name":"fixture","type":"module"}"#,
+    )
+    .unwrap();
+    let command = if vitest {
+        let module = repo().join("node_modules/vitest");
+        fs::create_dir(root.join("node_modules")).unwrap();
+        std::os::unix::fs::symlink(&module, root.join("node_modules/vitest")).unwrap();
+        fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        args(&[
+            "node",
+            module.join("vitest.mjs").to_str().unwrap(),
+            "run",
+            "a.test.mjs",
+        ])
+    } else {
+        fs::write(root.join("squeal.config.json"), r#"{"nodeTest":[{"name":"js","include":["**/*.test.mjs"]}],"inputs":["extra/**"],"coverage":{"enabled":false}}"#).unwrap();
+        args(&[
+            "sh",
+            "-c",
+            r#"exec node --test --test-reporter="$SQUEAL_NODE_TEST_REPORTER" --test-reporter-destination=stderr *.test.mjs"#,
+        ])
+    };
+    (root, command)
+}
+
+fn oracle(root: &Path, op: &str, argv: &[String]) -> std::process::Output {
+    let out = Command::new("node")
+        .current_dir(root)
+        .arg("--disable-warning=ExperimentalWarning")
+        .arg(repo().join("plugins/claude-code/dist/cli/squeal.mjs"))
+        .args(["ci", op])
+        .args(argv)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    out
+}
+
+fn record(root: &Path, cmd: &[String]) -> [Value; 2] {
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "fixture"]);
+    let exe = script(
+        root.parent().unwrap(),
+        &format!(
+            "\"{}\" --exact ci::record::endpoint_entry --nocapture --quiet | sed -n '/^{{/p'",
+            std::env::current_exe().unwrap().display()
+        ),
+    );
+    ["../ts", "../rs"].map(|dir| {
+        let mut a = args(&["--shard", "1/1", "--out", dir, "--"]);
+        a.extend_from_slice(cmd);
+        if dir == "../ts" {
+            oracle(root, "record", &a);
+        } else {
+            let (code, _, err) = run_with_exe(&a, root, &exe);
+            assert_eq!(code, 0, "{err}");
+            assert!(err.contains("wrote 1 part"), "{err}");
+        }
+        let mut parts = read_parts_in(&[root.join(dir)]).unwrap();
+        assert_eq!(parts.len(), 1);
+        parts.remove(0).part
+    })
+}
+
+fn exports(root: &Path, dir: &str, count: &str) -> [Value; 2] {
+    let argv = args(&["--parts", dir, "--out", "../results.gz"]);
+    let expected = oracle(root, "export", &argv);
+    assert!(
+        String::from_utf8_lossy(&expected.stdout).starts_with(count),
+        "{expected:?}"
+    );
+    let read = || read_bundle(&fs::read(root.join("../results.gz")).unwrap()).unwrap();
+    let ts = read();
+    fs::remove_file(root.join("../results.gz")).unwrap();
+    let (code, out, err) = export::run_cli(&argv, root);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out.as_bytes(), expected.stdout);
+    assert_eq!(err.as_bytes(), expected.stderr);
+    [ts, read()]
+}
+
+fn names(rows: &Value) -> String {
+    to_string(&Value::Array(
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["fullName"].clone())
+            .collect(),
+    ))
+}
+
+fn stored(bundle: &Value) -> Vec<String> {
+    let store = ScratchStore::new().unwrap();
+    let opts = ImportOptions {
+        import_id: "id",
+        file_hash: "h",
+        now: 10,
+        dry_run: false,
+    };
+    let counts = import_results(&store, bundle, opts, None).unwrap();
+    assert_eq!(counts.results, 4);
+    store
+        .connection()
+        .prepare(SQL)
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+const SQL: &str = "SELECT full_name AS test_name FROM checks JOIN results ON checks.id=results.check_id ORDER BY full_name";
+fn ts_stored(root: &Path, bundle: &Value) -> Value {
+    let tmp = tempfile::tempdir_in(root.parent().unwrap()).unwrap();
+    fs::write(tmp.path().join("bundle.json"), to_string(bundle)).unwrap();
+    let output = Command::new("node")
+        .current_dir(repo())
+        .args([
+            "--import",
+            "tsx",
+            "--input-type=module",
+            "-e",
+            r#"
+import {readFileSync} from 'node:fs';
+import {openStore} from './src/core/store/open.ts';
+import {connectionOf} from './src/core/store/store.ts';
+import {importResults} from './src/core/store/transfer-import.ts';
+const [dir, sql] = process.argv.slice(1);
+const store = openStore(dir);
+try {
+    const bundle = JSON.parse(readFileSync(dir+'/bundle.json','utf8'));
+    importResults(store,bundle,{importId:'id',fileHash:'h',now:10});
+    console.log(JSON.stringify(connectionOf(store).all(sql).map(r=>r.test_name)));
+} finally { store.close(); }
+"#,
+        ])
+        .arg(tmp.path())
+        .arg(SQL)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap()
+}
+
+#[test]
+fn surrogate_identities() {
+    if !repo().join("node_modules/tsx").exists() || !isolated("surrogate_identities") {
+        return;
+    }
+    for runner in ["vitest", "node:test"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, cmd) = checkout(tmp.path(), runner == "vitest");
+        let tests = r#"test('z\ud800',()=>{});test('a\ud801',()=>{});test('normal',()=>{});"#;
+        fs::write(
+            root.join("a.test.mjs"),
+            format!("import {{test}} from '{runner}'; {tests}"),
+        )
+        .unwrap();
+        let [ts, rs] = record(&root, &cmd);
+        let checks = |part: &Value| names(&part["testFiles"][0]["checks"]);
+        assert_eq!(checks(&ts), r#"["z\ud800","a\ud801","normal"]"#);
+        for dir in ["../ts", "../rs"] {
+            let [expected, actual] = exports(&root, dir, "Exported 1 test file, 4 results");
+            let rows = ts_stored(&root, &expected);
+            assert_eq!(
+                rows,
+                squeal_json::array!["", "a\u{fffd}", "normal", "z\u{fffd}"]
+            );
+            assert_eq!(
+                names(&expected["results"]),
+                r#"[null,"a\ud801","normal","z\ud800"]"#
+            );
+            assert_eq!(
+                (
+                    checks(&rs),
+                    names(&actual["results"]),
+                    Value::from(stored(&expected))
+                ),
+                (checks(&ts), names(&expected["results"]), rows.clone()),
+                "{runner} {dir}"
+            );
+            assert_eq!(Value::from(stored(&actual)), rows);
+            assert_eq!(to_string(&actual), to_string(&expected));
+        }
+    }
+}

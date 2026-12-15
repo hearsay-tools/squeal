@@ -128,23 +128,24 @@ fn outcome(state: &Value) -> Option<&'static str> {
 fn file(module: &Value, path: &str, state: &str, named: bool) -> Value {
     let mut failed = named || state == "fail" || number(&module["errors"]).is_some_and(|v| v > 0.);
     let mut seen = HashSet::new();
-    let mut shared = HashSet::new();
+    let mut shared = std::collections::BTreeSet::new();
     let mut used = HashSet::new();
     let mut checks = vec![];
     let mut names = HashMap::new();
     let tests = items(&module["tests"]);
+    let empty = JsString::new();
     for test in tests {
-        let full = text(&test["fullName"]);
+        let full = test["fullName"].as_js_str().unwrap_or(&empty);
         if !seen.insert(full) {
             shared.insert(full);
         }
         names.insert(
-            text(&test["id"]),
+            test["id"].as_js_str(),
             unique(&mut used, full, &test["location"]["line"]),
         );
     }
     for test in tests {
-        let name = &names[text(&test["id"])];
+        let name = &names[&test["id"].as_js_str()];
         let Some(outcome) = outcome(&test["state"]) else {
             continue;
         };
@@ -162,6 +163,12 @@ fn file(module: &Value, path: &str, state: &str, named: bool) -> Value {
     .map(|k| number(&module["diagnostic"][*k]))
     .sum::<Option<f64>>();
     let mut f = object! {"project"=>module["project"].clone(),"path"=>path,"outcome"=>if failed{"fail"}else{state},"durationMs"=>duration,"checks"=>checks};
-    nonempty(&mut f, "sharedNames", sorted_unique(shared));
+    if !shared.is_empty() {
+        set(
+            &mut f,
+            "sharedNames",
+            shared.into_iter().collect::<Vec<_>>(),
+        );
+    }
     f
 }

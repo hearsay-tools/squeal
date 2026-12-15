@@ -4,7 +4,7 @@ use crate::endpoints::here;
 use squeal_keys::{
     check_key::{TestFile, check_key},
     files::ABSENT_LISTING,
-    js::{compare_utf16, sorted_unique},
+    js::sorted_unique,
 };
 use squeal_wire::runner::{Closure, Environment};
 
@@ -170,7 +170,7 @@ fn records(f: &Value, key: &str) -> Vec<Value> {
         object! {"project"=>project,"testPath"=>path,"kind"=>kind,"fullName"=>c["fullName"].clone(),"location"=>loc,"key"=>key,"outcome"=>if kind=="test" && c["outcome"]=="skip"{"skip"}else{"pass"},"durationMs"=>number(&c["durationMs"]).unwrap_or_default()}
     };
     let mut checks = items(&f["checks"]).iter().collect::<Vec<_>>();
-    checks.sort_by(|a, b| compare_utf16(text(&a["fullName"]), text(&b["fullName"])));
+    checks.sort_by_key(|check| check["fullName"].as_js_str());
     std::iter::once(make("file", f))
         .chain(checks.into_iter().map(|c| make("test", c)))
         .collect()

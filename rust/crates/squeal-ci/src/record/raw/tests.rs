@@ -204,3 +204,32 @@ fn unowned_errors_cancel_the_entire_vitest_run_and_redact_coverage_notes() {
         array!["Vitest process 2: could not record (no hook); no part"]
     );
 }
+
+#[test]
+fn nested_duplicate_names_keep_every_code_unit() {
+    let events = parse(
+        r#"[
+      {"type":"test:pass","data":{"name":"x\ud800","nesting":1,"line":7}},
+      {"type":"test:pass","data":{"name":"x\ud800","nesting":1,"line":7}},
+      {"type":"test:pass","data":{"name":"x\ud800","nesting":1,"line":7}},
+      {"type":"test:pass","data":{"name":"suite\udc00","nesting":0,"details":{"type":"suite"}}},
+      {"type":"test:complete","data":{"name":"a.js","nesting":0}}
+    ]"#,
+    )
+    .unwrap();
+    let file = report::file(
+        Path::new("/"),
+        Path::new("/a.js"),
+        "a.js",
+        events.as_array().unwrap(),
+    )
+    .unwrap();
+    let names = items(&file["checks"])
+        .iter()
+        .map(|r| r["fullName"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        to_string(&names.into()),
+        r#"["suite\udc00 > x\ud800","suite\udc00 > x\ud800 (line 7)","suite\udc00 > x\ud800 (line 7, 2)"]"#
+    );
+}

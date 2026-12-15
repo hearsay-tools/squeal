@@ -68,11 +68,19 @@ pub(super) fn file(cwd: &Path, absolute: &Path, path: &str, events: &[Value]) ->
             if chain.len() >= tests.len() {
                 return None;
             }
-            chain.push(text(&tests[p]["data"]["name"]));
+            chain.push(tests[p]["data"]["name"].as_js_str());
             at = parents[p];
         }
-        chain.reverse();
-        let name = unique(&mut used, &chain.join(" > "), &d["line"]);
+        let mut full = JsString::new();
+        for (index, part) in chain.into_iter().rev().enumerate() {
+            if index != 0 {
+                full.push_str(" > ");
+            }
+            if let Some(part) = part {
+                full.push_js(part);
+            }
+        }
+        let name = unique(&mut used, &full, &d["line"]);
         let outcome = if d.get("skip").is_some() || d.get("todo").is_some() {
             "skip"
         } else if e["type"] == "test:pass" || details["error"]["failureType"] == "subtestsFailed" {

@@ -15,7 +15,7 @@ mod vitest;
 use crate::withheld::{items, number};
 pub(super) use flags::own_node_options;
 pub(crate) use flags::tokenize;
-use squeal_json::{Object, Value, array, object, parse, to_string};
+use squeal_json::{JsString, Object, Value, array, object, parse, to_string};
 use squeal_keys::js::{sort_utf16, sorted_unique};
 use squeal_store::layout::normalize;
 use std::{
@@ -134,24 +134,31 @@ fn relative_text(root: &Path, s: &str) -> String {
         .replace(&format!("{root}/"), "")
         .replace(root.as_ref(), ".")
 }
-fn unique(used: &mut HashSet<String>, name: &str, line: &Value) -> String {
-    if used.insert(name.to_owned()) {
-        return name.into();
+fn unique(used: &mut HashSet<JsString>, name: &JsString, line: &Value) -> JsString {
+    if used.insert(name.clone()) {
+        return name.clone();
     }
     let line = if line.is_null() {
         "?".into()
     } else {
         to_string(line)
     };
-    let mut candidate = format!("{name} (line {line})");
-    let mut n = 2;
-    while !used.insert(candidate.clone()) {
-        candidate = format!("{name} (line {line}, {n})");
+    let mut n = 1;
+    loop {
+        let mut candidate = name.clone();
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!(", {n}")
+        };
+        candidate.push_str(&format!(" (line {line}{suffix})"));
+        if used.insert(candidate.clone()) {
+            return candidate;
+        }
         n += 1;
     }
-    candidate
 }
 fn by_ref(a: &Value, b: &Value) -> std::cmp::Ordering {
-    let compare = |field: &str| squeal_keys::js::compare_utf16(text(&a[field]), text(&b[field]));
+    let compare = |field: &str| a[field].as_js_str().cmp(&b[field].as_js_str());
     compare("project").then_with(|| compare("path"))
 }

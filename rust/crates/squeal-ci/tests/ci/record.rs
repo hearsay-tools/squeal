@@ -1,3 +1,4 @@
+mod parity;
 use squeal_ci::{
     endpoints, export,
     parts::read_parts_in,
