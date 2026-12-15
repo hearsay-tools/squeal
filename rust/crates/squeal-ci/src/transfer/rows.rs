@@ -262,7 +262,7 @@ pub(super) fn add_results(
                 key,
                 text(&r["outcome"]),
                 number(&r["durationMs"]),
-                loc["path"].as_str(),
+                loc["path"].as_js_str().map(|s| s.to_string_lossy()),
                 number(&loc["line"]),
                 number(&loc["column"]),
                 mark,

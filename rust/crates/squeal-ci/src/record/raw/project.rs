@@ -44,8 +44,9 @@ pub(super) fn project(
             .filter_map(|k| Some((k.clone(), run["env"][k.as_str()].as_str()?.into())))
             .collect(),
     };
+    let name = project["name"].as_js_str().cloned().unwrap_or_default();
     let runner = RunnerEnvironment {
-        project: text(&project["name"]).into(),
+        project: name.to_string_lossy().into_owned(),
         runner_name: "vitest".into(),
         runner_version: text(&run["vitest"]).into(),
         adapter_version: if observing { "3+observe.7" } else { "3" }.into(),
@@ -55,13 +56,16 @@ pub(super) fn project(
     let record = environment_record(&core, &runner, |_| None, saw_ci(), KEY_FORMAT_VERSION)
         .map_err(|e| e.to_string())?;
     let full = record.descriptor.to_json();
-    let descriptor = full
+    let mut descriptor = full
         .as_object()
         .into_iter()
         .flat_map(Object::iter)
         .filter(|(k, _)| *k != "installedDependencies" && *k != "files")
         .map(|(k, v)| (k, v.clone()))
         .collect::<Object>();
+    // RunnerEnvironment takes UTF-8. Parts keep the original UTF-16 name,
+    // not the hash or project spelling from that intermediate record.
+    descriptor.insert("project", name);
     let update = project["config"]["snapshotOptions"]["updateSnapshot"]
         .as_str()
         .unwrap_or("unknown");

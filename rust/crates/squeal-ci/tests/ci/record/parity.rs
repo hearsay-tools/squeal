@@ -5,7 +5,7 @@ use squeal_ci::{
     transfer::{ImportOptions, ScratchStore, import_results},
 };
 use squeal_json::{Value, parse, to_string};
-
+mod project;
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")

@@ -75,10 +75,18 @@ fn counts(c: ImportCounts) -> Value {
     object! {"results"=>c.results as i64,"alreadyStored"=>c.already_stored as i64,"closures"=>c.closures as i64,
     "observed"=>c.observed as i64,"startup"=>c.startup as i64,"rekeyed"=>c.rekeyed as i64}
 }
-fn fixture(commit: &str, blobs: &HashMap<String, String>, bad: bool) -> Value {
+fn fixture(commit: &str, blobs: &HashMap<String, String>, mode: &str) -> Value {
     let paths = ["data/", "src/a.ts", FILE];
     let exported = key("ci", &paths, blobs, None);
-    let mut b = bundle(commit, &paths, if bad { "other" } else { &exported });
+    let mut b = bundle(
+        commit,
+        &paths,
+        if mode == "unproven" {
+            "other"
+        } else {
+            &exported
+        },
+    );
     let mut f = b["testFiles"][0].clone();
     set(
         &mut f,
@@ -93,11 +101,12 @@ fn fixture(commit: &str, blobs: &HashMap<String, String>, bad: bool) -> Value {
     );
     let mut test = b["results"][0].clone();
     let mut file = test.clone();
-    set(
-        &mut test,
-        "location",
-        object! {"path"=>FILE,"line"=>3,"column"=>9},
-    );
+    let location = if mode == "location" {
+        parse(r#"{"path":"s\ud800","line":1,"column":2}"#).unwrap()
+    } else {
+        object! {"path"=>FILE,"line"=>3,"column"=>9}
+    };
+    set(&mut test, "location", location);
     set(&mut test, "outcome", "skip");
     set(&mut file, "kind", "file");
     set(&mut file, "fullName", Value::Null);
@@ -106,7 +115,23 @@ fn fixture(commit: &str, blobs: &HashMap<String, String>, bad: bool) -> Value {
 }
 
 #[test]
+fn surrogate_location_matches_typescript() {
+    compare(&["location"]);
+}
+
+#[test]
 fn import_rekey_refusals_and_bidirectional_gzip_match_typescript() {
+    compare(&[
+        "ok",
+        "unproven",
+        "commit",
+        "list",
+        "unlisted",
+        "environment",
+    ]);
+}
+
+fn compare(modes: &[&str]) {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .canonicalize()
@@ -126,16 +151,9 @@ fn import_rekey_refusals_and_bidirectional_gzip_match_typescript() {
         .filter(|(p, _)| !p.ends_with('/'))
         .map(|(p, h)| array![p, h])
         .collect::<Vec<_>>();
-    for mode in [
-        "ok",
-        "unproven",
-        "commit",
-        "list",
-        "unlisted",
-        "environment",
-    ] {
+    for &mode in modes {
         let tmp = tempfile::tempdir().unwrap();
-        let b = fixture(&r.base, &blobs, mode == "unproven");
+        let b = fixture(&r.base, &blobs, mode);
         fs::write(tmp.path().join("rust.gz"), gzip(to_string(&b).as_bytes())).unwrap();
         let output = Command::new("node")
             .current_dir(&repo)
@@ -178,13 +196,22 @@ fn import_rekey_refusals_and_bidirectional_gzip_match_typescript() {
         }
         assert_eq!(
             expected["refused"],
-            Value::from((mode != "ok").then_some(mode))
+            Value::from((!matches!(mode, "ok" | "location")).then_some(mode))
         );
         for (i, q) in QUERIES.iter().enumerate() {
             assert_eq!(
                 to_string(&inspect(&s, q)),
                 to_string(&expected["rows"][i]),
                 "{mode} {q}"
+            );
+        }
+        if mode == "location" {
+            assert_eq!(
+                inspect(
+                    &s,
+                    "SELECT location_path FROM results WHERE location_line=1"
+                ),
+                array![array!["s\u{fffd}"]]
             );
         }
         s.connection()
