@@ -104,6 +104,17 @@ impl DaemonOptions {
     }
 }
 pub fn create_daemon_remote(options: DaemonOptions) -> Result<Option<DaemonRemote>> {
+    Ok(create_with_defer(options, false)?.0)
+}
+pub fn create_daemon_remote_deferred(
+    options: DaemonOptions,
+) -> Result<(Option<DaemonRemote>, bool)> {
+    create_with_defer(options, true)
+}
+fn create_with_defer(
+    options: DaemonOptions,
+    defer_start: bool,
+) -> Result<(Option<DaemonRemote>, bool)> {
     let o = Arc::new(options);
     let settings = load_remote_settings(&o.env);
     if let Some(text) = settings.note() {
@@ -116,7 +127,7 @@ pub fn create_daemon_remote(options: DaemonOptions) -> Result<Option<DaemonRemot
             o.say("no remote lane: every run is here", REMOTE_TOPIC)
         }
         o.clear(REMOTE_SUMMARY_TOPIC);
-        return Ok(None);
+        return Ok((None, false));
     };
     let legacy = match stack.pools.as_slice() {
         [RemotePool::Remote(l)] if l.name.is_none() => Some(l.as_ref()),
@@ -137,7 +148,7 @@ pub fn create_daemon_remote(options: DaemonOptions) -> Result<Option<DaemonRemot
             &format!("remote {target} not used: {reason}; every run is here"),
             REMOTE_TOPIC,
         );
-        return Ok(None);
+        return Ok((None, false));
     }
     if allowed == Eligibility::Local && stack.pools.iter().any(|p| !p.is_local()) {
         o.say(
@@ -180,8 +191,9 @@ pub fn create_daemon_remote(options: DaemonOptions) -> Result<Option<DaemonRemot
         };
         o.say(&format!("remote {target}: {status}"), REMOTE_TOPIC);
         pool.summarize();
-        return Ok(Some(DaemonRemote::Legacy(pool)));
+        return Ok((Some(DaemonRemote::Legacy(pool)), false));
     }
+    let eager = stack.start == LaneStart::Eager;
     let mut r = RouterOptions::new(o.env.clone(), &key, stack);
     configure_router(&mut r, o.policy.clone());
     r.room.now = o.now.clone();
@@ -189,12 +201,15 @@ pub fn create_daemon_remote(options: DaemonOptions) -> Result<Option<DaemonRemot
     r.log = o.log.clone();
     r.heartbeat = o.heartbeat;
     r.lease_retry = o.lease_retry;
+    r.defer_start = defer_start;
     r.on_bound = o.on_bound.clone();
     let out = o.clone();
     r.say = Arc::new(move |line, topic| out.say(line, topic));
     r.machine_records(&verified_reader(|k| (o.get_meta)(k)));
-    Ok(Some(DaemonRemote::Stack(create_pool_router(
-        r,
-        move |ctx| Pool::new(o.clone(), key.clone(), ctx.lane.clone(), Some(ctx)),
-    )?)))
+    Ok((
+        Some(DaemonRemote::Stack(create_pool_router(r, move |ctx| {
+            Pool::new(o.clone(), key.clone(), ctx.lane.clone(), Some(ctx))
+        })?)),
+        eager,
+    ))
 }

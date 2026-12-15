@@ -22,7 +22,7 @@ use crate::{
     settings::*,
     summary::*,
 };
-pub use factory::create_daemon_remote;
+pub use factory::{create_daemon_remote, create_daemon_remote_deferred};
 pub use pool::Pool;
 pub use runner::{LaneSpec, Runner};
 use squeal_json::{JsString, Value, array, object};
@@ -121,6 +121,11 @@ impl DaemonRemote {
         match self {
             Self::Legacy(p) => p.dormant(),
             Self::Stack(r) => r.dormant(),
+        }
+    }
+    pub fn start_walk(&self) {
+        if let Self::Stack(r) = self {
+            r.start_walk()
         }
     }
     pub fn wake(&self) {

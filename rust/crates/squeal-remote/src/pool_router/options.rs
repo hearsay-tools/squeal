@@ -17,6 +17,7 @@ pub struct RouterOptions {
     pub on_bound: Arc<dyn Fn() + Send + Sync>,
     pub heartbeat: Duration,
     pub lease_retry: Duration,
+    pub defer_start: bool,
     pub(super) dormant: String,
 }
 impl RouterOptions {
@@ -36,6 +37,7 @@ impl RouterOptions {
             on_bound: Arc::new(|| {}),
             heartbeat: Duration::from_millis(HEARTBEAT_MS as u64),
             lease_retry: Duration::from_millis(LEASE_RETRY_MS),
+            defer_start: false,
             dormant,
         }
     }

@@ -101,7 +101,7 @@ pub fn create_pool_router<R: PoolRemote>(
         (router.core.o.say)(&router.summary(), REMOTE_SUMMARY_TOPIC)
     }
     (router.core.o.say)("", REMOTE_POOL_TOPIC);
-    if eager {
+    if eager && !router.core.o.defer_start {
         router.start_walk()
     }
     Ok(router)
