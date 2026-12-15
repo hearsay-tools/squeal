@@ -19,10 +19,10 @@ impl CommandLook for Look {
             .cloned()
             .collect())
     }
-    fn version_here(&mut self, name: &JsString, arg: &JsString) -> Option<String> {
+    fn version_here(&mut self, name: &JsString, arg: &JsString) -> Option<JsString> {
         (name == "git").then(|| if arg == "-v" { "same" } else { "git 2.51" }.into())
     }
-    fn version(&mut self, name: &JsString, arg: &JsString) -> Result<String, String> {
+    fn version(&mut self, name: &JsString, arg: &JsString) -> Result<JsString, String> {
         self.asked.push(format!("{name} {arg}"));
         Ok(if arg == "-v" { "same" } else { "git 2.43" }.into())
     }
@@ -135,8 +135,8 @@ printf '\n   %s:%s    \r\nnext\n' "${LOCAL:-remote}" "$1" >&2; exit 7"#,
     let req = needs(r#"{"web":[{"command":"tool","version":"v ' $HOME"},"no-such-tool"]}"#);
     let found = commands_there(&req, &mut look).unwrap();
     assert_eq!(found.missing, ["no-such-tool"]);
-    assert_eq!(found.versions[0].here.as_deref(), Some("yes:v ' $HOME"));
-    assert_eq!(found.versions[0].there.as_deref(), Some("remote:v ' $HOME"));
+    assert_eq!(found.versions[0].here, Some("yes:v ' $HOME".into()));
+    assert_eq!(found.versions[0].there, Some("remote:v ' $HOME".into()));
 }
 
 #[test]
@@ -182,7 +182,10 @@ fn lone_surrogate_glob_keeps_global_checks_and_reload_routes() {
     let route = command_route(&required, Some(&connected), "vm");
     assert!(!route.provisional);
     let glob = JsString::from_utf16(vec![0xd800]);
-    assert_eq!(command_route(&required, None, "vm").globs, [glob.clone()]);
+    assert_eq!(
+        command_route(&required, None, "vm").globs,
+        std::slice::from_ref(&glob)
+    );
     assert_eq!(route.globs, [glob]);
     assert_eq!(
         quote_js(&route.text.unwrap()),
@@ -207,4 +210,58 @@ fn policy_names_and_version_arguments_do_not_alias_replacement_characters() {
         JsString::from_utf16(vec![0xdfff])
     );
     assert_eq!(connected.versions[1].version, "�");
+}
+
+#[test]
+fn split_stderr_surrogate_refuses_a_replacement_character_version() {
+    let suffix = "a".repeat(3999);
+    let l = login(&format!(
+        r#"case "$7" in
+        'localstub --version') printf '🙂{suffix}' >&2 ;;
+        *) echo '[]' ;;
+    esac"#
+    ));
+    executable(
+        l.root.path(),
+        "localstub",
+        &format!("printf '\u{fffd}{suffix}'"),
+    );
+    let p = places();
+    let mut look = ssh_look(&l.env, &l.target, &p, 5000);
+    let req = policy_needs(r#"{"*":[{"command":"localstub","version":"--version"}]}"#);
+    let Err(CommandError::Refusal(text)) = commands_there(&req, &mut look) else {
+        panic!("split low surrogate must differ from U+FFFD");
+    };
+    assert_eq!(
+        text,
+        JsString::from(format!(
+            r#"tests need the same version of localstub "\ude42{suffix}" there, "�{suffix}" here"#
+        ))
+    );
+}
+
+#[test]
+fn split_tail_keeps_first_line_units_for_file_version_facts_and_route() {
+    // 4001 units. Trimming before slicing would keep the whole smiley.
+    let tail = format!("🙂v\u{feff}\r\n{}  ", "b".repeat(3993));
+    let l = login(&format!(
+        r#"case "$7" in
+        'tool -v') printf '{tail}' >&2 ;;
+        *) echo '[]' ;;
+    esac"#
+    ));
+    executable(l.root.path(), "tool", "echo v");
+    let p = places();
+    let mut look = ssh_look(&l.env, &l.target, &p, 5000);
+    let req = policy_needs(r#"{"test":[{"command":"tool","version":"-v"}]}"#);
+    let connected = commands_there(&req, &mut look).unwrap();
+    assert_eq!(
+        connected.versions[0].there,
+        Some(JsString::from_utf16(vec![0xde42, b'v' as u16]))
+    );
+    let route = command_route(&req, Some(&connected), "vm");
+    assert_eq!(
+        route.text.unwrap(),
+        r#"vm has tool "\ude42v", this machine "v", for test; these files run here; add it to remote.setup"#
+    );
 }

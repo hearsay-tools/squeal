@@ -1,7 +1,7 @@
 //! A connect records facts by command and argument, never by glob. Route the
 //! current policy against those facts, including after reload (026 D13.2).
 pub use crate::ssh::{missing_there, ssh_look};
-use squeal_json::{JsString, Value, quote};
+use squeal_json::{JsString, Value, quote_js};
 use std::collections::HashSet;
 
 // Template text must keep the original units of policy names and globs.
@@ -84,15 +84,15 @@ impl CommandNeeds {
 pub struct VersionFact {
     pub command: JsString,
     pub version: JsString,
-    pub here: Option<String>,
-    pub there: Option<String>,
+    pub here: Option<JsString>,
+    pub there: Option<JsString>,
 }
 impl VersionFact {
     /// A missing local command compares nothing.
-    pub fn difference(&self) -> Option<(&str, &str)> {
+    pub fn difference(&self) -> Option<(&JsString, &JsString)> {
         self.here
-            .as_deref()
-            .zip(self.there.as_deref())
+            .as_ref()
+            .zip(self.there.as_ref())
             .filter(|(here, there)| here != there)
     }
 }
@@ -114,8 +114,8 @@ impl CommandsThere {
 
 pub trait CommandLook {
     fn missing(&mut self, commands: &[JsString]) -> Result<Vec<JsString>, String>;
-    fn version(&mut self, command: &JsString, version: &JsString) -> Result<String, String>;
-    fn version_here(&mut self, command: &JsString, version: &JsString) -> Option<String>;
+    fn version(&mut self, command: &JsString, version: &JsString) -> Result<JsString, String>;
+    fn version_here(&mut self, command: &JsString, version: &JsString) -> Option<JsString>;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -175,7 +175,7 @@ pub fn commands_there(
         {
             differ.push(js!(
                 &need.command,
-                format!(" {} there, {} here", quote(there), quote(here))
+                format!(" {} there, {} here", quote_js(there), quote_js(here))
             ));
         }
         facts.versions.push(fact);
@@ -251,7 +251,7 @@ pub fn command_route(
                         target,
                         " has ",
                         name,
-                        format!(" {}, this machine {},", quote(there), quote(here)),
+                        format!(" {}, this machine {},", quote_js(there), quote_js(here)),
                         &files
                     ));
                 }

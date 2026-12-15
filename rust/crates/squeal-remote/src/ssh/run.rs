@@ -3,7 +3,8 @@
 use super::{SshChild, process::TICK, spawn_ssh};
 use crate::provider::SshTarget;
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
-use squeal_keys::js::js_trim;
+use squeal_json::JsString;
+use squeal_keys::js::{is_js_whitespace, js_trim};
 use squeal_worktree::WorktreeEnv;
 use std::{
     io::{self, Read, Write},
@@ -36,15 +37,16 @@ impl RunOptions<'_> {
 pub struct SshResult {
     pub code: Option<i32>,
     pub stdout: String,
-    pub stderr: String,
+    pub stderr: JsString,
     pub failure: Option<String>,
 }
 
 pub fn ssh_failure(what: &str, result: &SshResult) -> String {
+    let stderr = result.stderr.to_string_lossy();
     let why = result
         .failure
         .as_deref()
-        .or_else(|| result.stderr.lines().next_back());
+        .or_else(|| stderr.lines().next_back());
     match why {
         Some(text) => format!("{what}: {text}"),
         None => format!(
@@ -103,10 +105,11 @@ fn collect(mut child: SshChild, options: RunOptions<'_>, local: bool) -> SshResu
     let end = pump(&mut child, options, &mut stdout, &mut stderr, local);
     let stderr = String::from_utf8_lossy(&stderr);
     let stderr = if local {
-        stderr.into_owned()
+        JsString::from(js_trim(&stderr))
     } else {
+        // ssh.ts slices before trimming. The first unit may be a lone low surrogate.
         let units: Vec<_> = stderr.encode_utf16().collect();
-        String::from_utf16_lossy(&units[units.len().saturating_sub(KEEP)..])
+        trimmed(&units[units.len().saturating_sub(KEEP)..])
     };
     let (code, failure) = match end {
         Ok(code) => (code, None),
@@ -115,9 +118,18 @@ fn collect(mut child: SshChild, options: RunOptions<'_>, local: bool) -> SshResu
     SshResult {
         code,
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
-        stderr: js_trim(&stderr).into(),
+        stderr,
         failure,
     }
+}
+
+pub(super) fn trimmed(units: &[u16]) -> JsString {
+    let nonspace = |&unit: &u16| !char::from_u32(unit.into()).is_some_and(is_js_whitespace);
+    let Some(start) = units.iter().position(nonspace) else {
+        return JsString::new();
+    };
+    let end = units.iter().rposition(nonspace).unwrap();
+    JsString::from_utf16(units[start..=end].to_vec())
 }
 
 fn nonblocking(pipe: &impl AsFd) -> io::Result<()> {

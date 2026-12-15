@@ -92,13 +92,16 @@ pub fn ssh_look<'a>(
     }
 }
 
-fn first_line(out: &str, err: &str) -> String {
-    out.lines()
-        .chain(err.lines())
-        .map(js_trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or_default()
-        .into()
+fn first_line(out: &str, err: &JsString) -> JsString {
+    if let Some(line) = out.lines().map(js_trim).find(|line| !line.is_empty()) {
+        return line.into();
+    }
+    // collect already trimmed stderr, so it starts at the first nonempty line.
+    let line: Vec<_> = err
+        .units()
+        .take_while(|&unit| unit != u16::from(b'\n'))
+        .collect();
+    super::run::trimmed(&line)
 }
 
 impl CommandLook for Look<'_> {
@@ -111,7 +114,7 @@ impl CommandLook for Look<'_> {
             self.deadline_ms,
         )
     }
-    fn version_here(&mut self, command: &JsString, version: &JsString) -> Option<String> {
+    fn version_here(&mut self, command: &JsString, version: &JsString) -> Option<JsString> {
         let mut cmd = Command::new(command.to_string_lossy().as_ref());
         cmd.arg(version.to_string_lossy().as_ref())
             .current_dir(self.env.root())
@@ -120,7 +123,7 @@ impl CommandLook for Look<'_> {
         let result = local_probe(&mut cmd, false)?;
         Some(first_line(&result.stdout, &result.stderr))
     }
-    fn version(&mut self, command: &JsString, version: &JsString) -> Result<String, String> {
+    fn version(&mut self, command: &JsString, version: &JsString) -> Result<JsString, String> {
         let remote = format!(
             "{} {}",
             shell_quote(&command.to_string_lossy()),

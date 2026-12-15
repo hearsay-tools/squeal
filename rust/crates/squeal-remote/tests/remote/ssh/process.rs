@@ -87,7 +87,7 @@ fn stderr_keeps_last_4000_utf16_units_and_early_stdin_close_is_ok() {
         },
     );
     assert_eq!(r.code, Some(0));
-    assert_eq!(r.stderr, format!("{}🙂", "0".repeat(3998)));
+    assert_eq!(r.stderr, format!("{}🙂", "0".repeat(3998)).as_str());
 }
 
 #[test]
