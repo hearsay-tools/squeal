@@ -47,3 +47,27 @@ fn forced_waits_for_each_reading_while_other_requests_advance() {
     assert_eq!(forced(), array![b, a]);
     host.close().unwrap();
 }
+
+#[test]
+fn a_stop_can_reach_a_run_after_wait_takes_ownership() {
+    let mut r = Rig::new();
+    let o = peer(
+        &mut r,
+        r#"
+ if(m==='run') pending=id;
+ if(m==='cancel') {
+ if(a[0]!==pending || a[1]!=='stop') process.exit(1);
+ reply(null); write({id:pending,r:{end:'stopped'}});
+ }
+ "#,
+    );
+    let host = start_remote_host(o).unwrap();
+    let run = host
+        .run(array![], object! {"timeoutMs"=>1500}, r.env.temp())
+        .unwrap();
+    let id = run.id();
+    let wait = std::thread::spawn(move || run.wait());
+    host.cancel_id(id, Cancel::Stop, None).unwrap();
+    assert_eq!(wait.join().unwrap().unwrap()["end"], "stopped");
+    host.close().unwrap();
+}
