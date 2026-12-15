@@ -20,6 +20,7 @@ macro_rules! names {
 pub mod blob_cache;
 pub mod bundle;
 pub mod commands_there;
+pub mod coverage;
 pub mod disk_check;
 pub mod disk_recheck;
 pub mod dormant;

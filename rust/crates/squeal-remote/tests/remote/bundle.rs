@@ -33,6 +33,8 @@ fn script(root: &Path, name: &str, body: &str) -> PathBuf {
 }
 #[path = "bundle/cache.rs"]
 mod cache;
+#[path = "bundle/coverage.rs"]
+mod coverage;
 #[path = "bundle/install.rs"]
 mod install;
 #[path = "bundle/pnpm.rs"]
