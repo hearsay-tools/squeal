@@ -15,11 +15,11 @@ No active Wave 0 through Wave 9 rows remain; Wave 9.5 (Slices 9.5a through 9.5d)
 - Slice 9.5c (`032-297`..`032-300`) landed on `main` at `127ef8c7e0` (`reviews/wave-9.5c-r3-addendum.md`, human decisions `askSeq: 4427` and `askSeq: 4721`; pure-Rust `rustls` + `ring` + macOS `security-framework 3.7.0`, zero `openssl`/`native-tls`/`aws-lc-rs`; `R3-B1` private-to-shared `command` transition folded into `032-301` below).
 - Open Question #4 settled (2026-12-15, human, task `152e8132`): ship static `musl` Linux binaries (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) in Wave 11, with `JEMALLOC_SYS_WITH_LG_PAGE=16` + `ubuntu-24.04-arm` CI smoke test in Wave 11 and pure-Rust TLS (`rustls`, zero `openssl-sys`/`native-tls`) across Wave 9.5+.
 
-#### Slice 9.5d: Remote lanes, daemon/engine/scheduler/retry/status integration & `squeal-cli` (`remote`, `exec-ssh`) wiring
+#### Slice 9.5d: Remote lanes, daemon/engine/scheduler/retry/status integration & `squeal-cli` (`remote`, `exec-ssh`) wiring (`tasks/wave-9.5d.md`)
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-| 032-301 Wave 9.5d: Remote lanes, admission, planning, proof, compare & `daemon-lane` | planned | `rust/crates/squeal-remote/src/{admission.rs,lane/**,daemon_lane/**}`, `tests/remote/lane.rs` | Parity tests pass `admission*`, `lane*`, `daemon-lane*`, `vitest-lanes`, and `jest-remote` scenarios |
+| 032-301 Wave 9.5d: Remote lanes, admission, planning, proof, compare, `daemon-lane`, `policy-remote` & carried `R3-B1`/`N1` | in progress | `rust/crates/squeal-remote/src/{admission.rs,policy_remote.rs,lane/**,daemon_lane/**,machine_share/acquire.rs}`, `tests/remote/{lane/**,pool_router/publication.rs,connect/force.rs}`; `tasks/wave-9.5d.md` | Parity tests pass `admission*`, `lane*`, `daemon-lane*`, `vitest-lanes`, `jest-remote`, `policy-remote`, carried 9.5c `R3-B1` private-to-shared transition, and 9.5b nit `N1` |
 | 032-302 Wave 9.5d: Engine, daemon, scheduler, retry & status remote integration | planned | `rust/crates/{squeal-engine,squeal-daemon,squeal-scheduler,squeal-status}/src/**` (remote assembly, retry, unbound, remote-status) | Scratch-daemon & scheduler tests pass `test/scheduler/*remote*`, `test/daemon/*remote*`, and `test/status/remote*` parity without holding SQLite tx across remote waits |
 | 032-303 Wave 9.5d: `squeal-cli` `remote` & `exec-ssh` commands (preserving `squeal-cli` independence from `squeal-daemon`) | planned | `rust/crates/squeal-cli/src/{remote/**,exec_ssh.rs,main.rs}`, `rust/crates/squeal-cli/tests/remote/**` | `squeal-cli` depends on `squeal-remote` and NOT `squeal-daemon`; `remote`, `remote-list`, `remote-tunnel`, `remote-outage-text`, and `exec-ssh` pass CLI parity on Node 26 & 22.19 |
 
