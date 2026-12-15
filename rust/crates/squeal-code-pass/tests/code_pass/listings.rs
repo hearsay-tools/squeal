@@ -63,3 +63,88 @@ fn raw_names_match_only_on_byte_boundaries() {
     assert_eq!(names_below(&names, &[bytes].into()), names[..2]);
     assert_eq!(names_below(&names, &[b".".as_slice()].into()), names);
 }
+
+#[test]
+fn a_before_snapshot_uses_only_hashed_files_below_the_asked_listings() {
+    let listings = listings_among(&["lib/", "lib/x", "lib/", "lib/sub/"]);
+    assert_eq!(listings, ["lib/", "lib/sub/"]);
+    let cache = [
+        ("lib/sub/a", Some("hash")),
+        ("lib/sub/a", Some("hash")),
+        ("lib/ignored", Some("hash")),
+        ("lib/gone", None),
+        ("lib/empty", Some("")),
+        ("library/a", Some("hash")),
+    ];
+    assert_eq!(
+        files_below(cache, &["lib/ignored"], &listings),
+        ["lib/sub/a"]
+    );
+    assert_eq!(
+        files_below(cache, &["lib/ignored"], &["./"]),
+        ["lib/sub/a", "library/a"]
+    );
+    assert!(files_below(cache, &[], &[]).is_empty());
+}
+
+#[test]
+fn changed_during_keeps_paths_but_only_net_scratch_moves_in_asked_listings() {
+    let add = |path| FileChange {
+        path,
+        old_hash: None,
+        new_hash: Some("1"),
+    };
+    let remove = |path| FileChange {
+        path,
+        old_hash: Some("1"),
+        new_hash: None,
+    };
+    let edit = |path| FileChange {
+        path,
+        old_hash: Some("1"),
+        new_hash: Some("2"),
+    };
+    let changes = [
+        add("a/.x.swp"),
+        edit("a/.x.swp"),
+        remove("a/.x.swp"),
+        remove("b/4913"),
+        add("b/4913"),
+        edit("c/plain"),
+        add("d/.#lock"),
+        remove("e/.x.swa"),
+        add("other/.x.swo"),
+        add("f/tmp"),
+        remove("f/tmp"),
+    ];
+    let asked = ["a/", "b/", "c/", "d/", "e/"];
+    assert!(changed_during(None, &asked).is_empty());
+    assert_eq!(
+        changed_during(Some(&changes), &asked),
+        [
+            "a/.x.swp",
+            "b/4913",
+            "c/plain",
+            "d/.#lock",
+            "e/.x.swa",
+            "other/.x.swo",
+            "f/tmp",
+            "./",
+            "f/",
+            "d/",
+            "e/",
+        ]
+    );
+    for path in [
+        ".x.swq",
+        ".swp",
+        "..swp",
+        ".#",
+        ".#\n",
+        ".a\rb.swp",
+        "49130",
+        "x.swp",
+    ] {
+        assert_eq!(changed_during(Some(&[add(path)]), &[]), [path, "./"]);
+    }
+}
