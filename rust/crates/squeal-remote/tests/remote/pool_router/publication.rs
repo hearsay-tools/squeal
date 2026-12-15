@@ -181,19 +181,21 @@ fn publication(collision: bool, exiting: bool, failure: Failure) {
 #[test]
 fn a_private_predecessor_becomes_the_only_shared_machine() {
     for id in ["old", "new"] {
-        transition(id, false, false);
-        transition(id, true, false);
+        transition(id, false, None);
+        transition(id, true, None);
     }
 }
 
 #[test]
 fn a_successor_of_the_private_claim_is_not_replaced_or_released() {
     for id in ["old", "new"] {
-        transition(id, true, true);
+        for collision in ["foreign", "deleting", "duplicate", "new-id"] {
+            transition(id, true, Some(collision));
+        }
     }
 }
 
-fn transition(id: &str, fail: bool, takeover: bool) {
+fn transition(id: &str, fail: bool, takeover: Option<&str>) {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let options = || {
@@ -229,9 +231,20 @@ fn transition(id: &str, fail: bool, takeover: bool) {
     flag(d, "gate");
     let reach = thread::spawn(move || (second.reach(), second));
     until(|| calls(d).matches("alloc").count() == 2);
-    if takeover {
+    if let Some(collision) = takeover {
         Registry::new(&path)
-            .change(|rows| rows[0].worktree_id = "b".into())
+            .change(|rows| match collision {
+                "foreign" => rows[0].worktree_id = "b".into(),
+                "deleting" => rows[0].status = MachineStatus::Deleting,
+                "duplicate" => rows.push(rows[0].clone()),
+                "new-id" => {
+                    let mut b = rows[0].clone();
+                    b.id = format!("cmd:{id}").into();
+                    b.worktree_id = "b".into();
+                    rows.push(b)
+                }
+                _ => unreachable!(),
+            })
             .unwrap();
     }
     let before = rows(d);
@@ -243,7 +256,7 @@ fn transition(id: &str, fail: bool, takeover: bool) {
     let (result, second) = reach.join().unwrap();
     assert_eq!(result.is_err(), fail);
     second.release().unwrap();
-    if takeover {
+    if takeover.is_some() {
         assert_eq!(rows(d), before);
         assert_eq!(calls(d), log);
         return;
@@ -259,6 +272,9 @@ fn transition(id: &str, fail: bool, takeover: bool) {
     assert_eq!(calls(d).matches("wake").count(), 1);
     let after = rows(d);
     assert_eq!(after.len(), 1);
+    if id == "old" {
+        assert_eq!(after[0].created_at, before[0].created_at);
+    }
     assert!(after[0].shareable() && after[0].lease.is_none());
     assert_eq!(after[0].status, MachineStatus::Detached);
 }

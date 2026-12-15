@@ -227,7 +227,7 @@ impl CarriedSlot for LeaseSlot {
 
 impl PendingFresh {
     pub(super) fn record(&self, owner: &Owner<'_>, wait: Duration) -> std::io::Result<bool> {
-        let record = crate::provider::record_of(
+        let mut record = crate::provider::record_of(
             &*self.machine,
             &owner.request(),
             (owner.o.now)(),
@@ -253,6 +253,9 @@ impl PendingFresh {
                     || crate::registry::record_json(current) != crate::registry::record_json(old)
                 {
                     return false;
+                }
+                if current.id == record.id {
+                    record.created_at = current.created_at;
                 }
                 rows.remove(index);
             }
