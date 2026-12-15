@@ -22,7 +22,6 @@ squeal-wire = { path = "../squeal-wire" }
 # Bounded SSH process lifecycle and liveness.
 squeal-exec = { path = "../squeal-exec" }
 squeal-presence = { path = "../squeal-presence" }
-squeal-hosts = { path = "../squeal-hosts" }
 # Template and socket digests.
 sha2 = { version = "0.11.3", default-features = false }
 # POSIX filesystem and process operations, platform constants.
@@ -33,6 +32,7 @@ libc = "0.2.191"
 squeal-zone = { path = "../squeal-zone" }
 
 [dev-dependencies]
+squeal-hosts = { path = "../squeal-hosts" }
 squeal-sections = { path = "../squeal-sections" }
 tempfile = "3"
 
