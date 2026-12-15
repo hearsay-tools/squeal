@@ -14,6 +14,7 @@ pub(in crate::assembly) struct Flight {
     pub remote: Option<String>,
     pub routed: bool,
     pub(super) machines: HashMap<TestFileRef, String>,
+    pub others: crate::keying::Others,
     pub report: Option<Value>,
     pub learned: Option<Value>,
     pub barred: HashSet<FileId>,

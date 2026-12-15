@@ -140,6 +140,8 @@ pub struct FileOutcome {
     /// Selected key. Write results under it ONLY for Accepted.
     pub key: String,
     pub decision: Decision,
+    /// A proved result for a different machine. Never publish it as current.
+    pub other: Option<(String, Vec<State>)>,
     pub remote: Option<String>,
     pub states: Vec<State>,
     /// Ordered error JSON and its id. Never retained by Known.
@@ -163,6 +165,7 @@ impl FileOutcome {
             path,
             key: s.key.clone(),
             decision: Decision::Stale,
+            other: None,
             remote: None,
             states: vec![],
             failures: HashMap::new(),

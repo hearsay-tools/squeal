@@ -1,6 +1,7 @@
 //! A per-registration result barrier. One successful write acknowledges one
 //! batch. Never feed unfiltered host results to the scheduler or the store.
 
+mod other;
 mod project;
 mod report;
 mod selection;

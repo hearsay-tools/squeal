@@ -174,6 +174,15 @@ impl<'a> Writer<'a> {
                 .flatten();
             (b.revision, head)
         };
+        // Historical results for the actual machine do not participate in
+        // known-state replacement or transition generation for the selection.
+        if let Some((actual, states)) = &c.other {
+            tx.execute("DELETE FROM results WHERE key=? AND check_id IN (SELECT id FROM checks WHERE project=? AND test_path=? AND kind IN ('test','file'))",params![actual,f.project,f.path])?;
+            for s in states {
+                let id = self.ensure(f, &s.check, b.at)?;
+                self.result(b, c, id, actual, s)?;
+            }
+        }
         let mut ids = HashMap::new();
         for s in &c.states {
             let id = self.ensure(f, &s.check, b.at)?;

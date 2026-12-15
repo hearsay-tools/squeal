@@ -30,6 +30,12 @@ pub struct Observation<'a> {
     pub closures: &'a [Closure],
 }
 
+pub(crate) struct OtherMachine {
+    pub actual: squeal_remote::remote_key::MachineCore,
+    pub key: Option<String>,
+}
+pub(crate) type Others = std::collections::HashMap<TestFileRef, OtherMachine>;
+
 type Directory = Option<PathId>; // None is the worktree root.
 type Id = (String, PathId);
 
@@ -106,6 +112,15 @@ impl Keying {
         listing: &mut Listing,
         read: &Observation<'_>,
     ) -> io::Result<Option<Index>> {
+        self.refresh_for(ledger, listing, read, None)
+    }
+    pub(crate) fn refresh_for(
+        &mut self,
+        ledger: &mut Ledger,
+        listing: &mut Listing,
+        read: &Observation<'_>,
+        others: Option<&mut Others>,
+    ) -> io::Result<Option<Index>> {
         self.invalidate();
         if ledger.head().is_none() || self.waiting == Some(ledger.epoch()) {
             return Ok(None);
@@ -139,6 +154,6 @@ impl Keying {
                 return Err(invalid(format!("no observation of {}", path(ledger, id)?)));
             }
         }
-        reads::build(ledger, listing, plan, Arc::downgrade(&self.live)).map(Some)
+        reads::build(ledger, listing, plan, Arc::downgrade(&self.live), others).map(Some)
     }
 }

@@ -41,7 +41,7 @@ function run(a,reply,log){
         proof[config.read]='remote';unsynced.push(config.read);
       }
     }
-    const record=require('node:zlib').deflateRawSync(JSON.stringify({v:1,sources:[],unread:[]})).toString('base64');
+    const record=require('node:zlib').deflateRawSync(JSON.stringify({v:1,sources:[{path:"repo.mjs",blob:"a",lines:"1",covered:"1",functions:[]}],unread:[]})).toString('base64');
     const coverage=files.map(testFile=>({testFile,record}));
     return reply({end:'completed',durationMs:17,completedFiles:files,fileErrors:[],results,failure:null,proof,observed,unsynced,coverage});
   }

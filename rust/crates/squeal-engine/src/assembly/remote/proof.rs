@@ -79,6 +79,7 @@ pub(in crate::assembly) fn provenance(
     report: &mut Value,
     files: &[TestFileRef],
     index: &Index,
+    others: &mut crate::keying::Others,
 ) -> io::Result<HashMap<TestFileRef, String>> {
     let mut remotes = HashMap::new();
     for file in files {
@@ -88,9 +89,20 @@ pub(in crate::assembly) fn provenance(
                 || core["platform"] != d.platform.as_str()
                 || core["arch"] != d.arch.as_str()
             {
-                return Err(io::Error::other(format!(
-                    "executed machine differs from selection for {file:?}"
-                )));
+                let actual = MachineCore {
+                    node_version: if d.node_version == "native" {
+                        "native"
+                    } else {
+                        core["nodeVersion"].as_str().unwrap_or_default()
+                    }
+                    .into(),
+                    platform: core["platform"].as_str().unwrap_or_default().into(),
+                    arch: core["arch"].as_str().unwrap_or_default().into(),
+                };
+                others.insert(
+                    file.clone(),
+                    crate::keying::OtherMachine { actual, key: None },
+                );
             }
         }
         let name = if let Some(rows) = report.get("fileRemotes") {

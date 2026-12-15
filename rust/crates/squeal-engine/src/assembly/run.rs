@@ -166,6 +166,7 @@ impl WorktreeEngine {
             remote,
             routed,
             machines: HashMap::new(),
+            others: Default::default(),
             report: None,
             learned: None,
             barred: HashSet::new(),
@@ -205,6 +206,7 @@ impl WorktreeEngine {
                     &mut report,
                     &files,
                     self.inventory.index.as_ref().unwrap(),
+                    &mut f.others,
                 )?;
                 self.outcomes.proven_placement(f.sequence, &f.machines);
             }
@@ -250,6 +252,10 @@ impl WorktreeEngine {
                 Some(current)
             },
         )?;
+        if !f.others.is_empty() {
+            self.outcomes
+                .other_machines(&f.others, inv.index.as_ref().unwrap());
+        }
         self.submit()
     }
     pub(super) fn accept_results(&mut self) -> io::Result<()> {

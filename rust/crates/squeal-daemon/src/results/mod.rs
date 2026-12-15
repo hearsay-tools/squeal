@@ -36,6 +36,7 @@ pub struct Captured {
 struct Change {
     file: TestFileRef,
     key: Option<String>,
+    other: Option<(String, Vec<State>)>,
     remote: Option<String>,
     states: Vec<State>,
     failures: HashMap<Check, Failure>,
@@ -88,6 +89,7 @@ impl TryFrom<PendingRun<'_>> for Captured {
             changes.push(Change {
                 file: f.file.clone(),
                 key: accepted.then(|| f.key.clone()),
+                other: f.other.clone(),
                 remote: f.remote.clone(),
                 states: f.states.clone(),
                 failures: f.failures.clone(),

@@ -100,6 +100,14 @@ fn remote_settings(repo: &Repo, planning: &str) -> Settings {
             br##"#!/bin/sh
 set -eu
 : > "$HOME/entered"
+if [ -f "$HOME/peer.cjs" ]; then
+ cd "$HOME"
+ for cmd; do :; done
+ case "$cmd" in
+  *" runner-host "*) exec node peer.cjs;;
+  *) PATH="$PATH:/bin:/usr/bin" exec sh -c "$cmd";;
+ esac
+fi
 i=0
 while [ ! -f "$HOME/release" ] && [ "$i" -lt 200 ]; do /bin/sleep 0.05; i=$((i+1)); done
 if [ ! -f "$HOME/exec" ]; then exit 255; fi
@@ -287,3 +295,5 @@ fn outage_survives_restart_until_a_proven_remote_failure_replaces_it() {
     assert_eq!(read(&repo, "unknown-runs").as_deref(), Some("[]"));
     assert!(!h.retire(end()).unwrap().failed);
 }
+#[path = "remote_results.rs"]
+mod results;
