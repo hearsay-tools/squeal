@@ -1,52 +1,127 @@
 // A deterministic SSH peer for assembly tests. One log per scratch HOME.
-const fs = require('node:fs');
-const marker = '\x01squeal-runner-host ';
-const config = JSON.parse(fs.readFileSync('peer.json'));
-const core = {nodeVersion:process.version,platform:process.platform,arch:process.arch,installedDependencies:'none',env:{},...config.core};
+const fs = require("node:fs");
+const marker = "\x01squeal-runner-host ";
+const config = JSON.parse(fs.readFileSync("peer.json"));
+const core = {
+  nodeVersion: process.version,
+  platform: process.platform,
+  arch: process.arch,
+  installedDependencies: "none",
+  env: {},
+  ...config.core,
+};
 let runner, project, pending;
-require('readline').createInterface({input:process.stdin}).on('line',line=>{
-  const {id,m,a}=JSON.parse(line.slice(marker.length));
-  if(!id)return;
-  const reply=r=>process.stdout.write(marker+JSON.stringify({id,r})+'\n');
-  const log=s=>fs.appendFileSync('calls',`${process.pid} ${s}\n`);
-  if(m==='tree')return reply({missing:[]});
-  if(m==='install')return reply({ran:false,command:null});
-  if(m==='start'){
-    runner=a[0].runner;
-    project=a[0].options.process?.project.name??'';
-    log('start '+runner);
-    return reply({protocol:1,version:a[0].version,host:{pid:process.pid,...core},adapter:{name:runner,adapterVersion:'1',focuses:false,members:[]},values:{omittedTestFiles:0,widths:null}});
-  }
-  if(m==='close'){log('close');return reply(null)}
-  if(m==='admit')return reply({grant:a[0].want});
-  if(m==='coreEnvironment')return reply(core);
-  if(m==='environment')return reply([{project,runnerName:runner,runnerVersion:'1',adapterVersion:'1',resolvedConfig:runner==='pytest'?JSON.stringify({hash:'py-install'}):'{}',files:[]}]);
-  if(m==='blobs')return reply({});
-  if(m==='closure')return reply({testFile:a[0],paths:[a[0].path,...(config.closure??[])]});
-  if(m==='invalidate')return reply({recreatedProjects:[]});
-  if(m==='testFiles')return reply(config.files.map(path=>({project,path})));
-  if(m==='cancel' && pending){
-    log('cancel');reply(true);
-    return pending({end:'completed',durationMs:1,completedFiles:[],fileErrors:[],results:[],failure:null});
-  }
-  if(m==='run')return run(a,reply,log);
-  reply(null);
-});
-function run(a,reply,log){
-    const [files,opts]=a;
-    log('run '+(opts.lane??'fast'));
-    if(config.cancel){pending=r=>reply({...r,proof:opts.expected});return}
-    const results=files.map(({path})=>({check:{kind:'test',project,testPath:path,fullName:'works'},outcome:'pass',durationMs:1,errors:[],location:null}));
-    const proof={...opts.expected};
-    const observed=[], unsynced=[];
-    if(config.read){
-      const testFile=files.find(f=>f.path===config.files.at(-1));
-      if(testFile){
-        observed.push({testFile,paths:[config.read],directories:[],written:config.written});
-        proof[config.read]='remote';unsynced.push(config.read);
-      }
+require("readline")
+  .createInterface({ input: process.stdin })
+  .on("line", (line) => {
+    const { id, m, a } = JSON.parse(line.slice(marker.length));
+    if (!id) return;
+    const reply = (r) => process.stdout.write(marker + JSON.stringify({ id, r }) + "\n");
+    const log = (s) => fs.appendFileSync("calls", `${process.pid} ${s}\n`);
+    if (m === "tree") return reply({ missing: [] });
+    if (m === "install") return reply({ ran: false, command: null });
+    if (m === "start") {
+      runner = a[0].runner;
+      project = a[0].options.process?.project.name ?? "";
+      log("start " + runner);
+      return reply({
+        protocol: 1,
+        version: a[0].version,
+        host: { pid: process.pid, ...core },
+        adapter: { name: runner, adapterVersion: "1", focuses: false, members: [] },
+        values: { omittedTestFiles: 0, widths: null },
+      });
     }
-    const record=require('node:zlib').deflateRawSync(JSON.stringify({v:1,sources:[{path:"repo.mjs",blob:"a",lines:"1",covered:"1",functions:[]}],unread:[]})).toString('base64');
-    const coverage=files.map(testFile=>({testFile,record}));
-    return reply({end:'completed',durationMs:17,completedFiles:files,fileErrors:[],results,failure:null,proof,observed,unsynced,coverage});
+    if (m === "close") {
+      log("close");
+      return reply(null);
+    }
+    if (m === "admit") return reply({ grant: a[0].want });
+    if (m === "coreEnvironment") return reply(core);
+    if (m === "environment")
+      return reply([
+        {
+          project,
+          runnerName: runner,
+          runnerVersion: "1",
+          adapterVersion: "1",
+          resolvedConfig: runner === "pytest" ? JSON.stringify({ hash: pythonHash() }) : "{}",
+          files: [],
+        },
+      ]);
+    if (m === "blobs") return reply({});
+    if (m === "closure")
+      return reply({ testFile: a[0], paths: [a[0].path, ...(config.closure ?? [])] });
+    if (m === "invalidate") return reply({ recreatedProjects: [] });
+    if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
+    if (m === "cancel" && pending) {
+      log("cancel");
+      reply(true);
+      return pending({
+        end: "completed",
+        durationMs: 1,
+        completedFiles: [],
+        fileErrors: [],
+        results: [],
+        failure: null,
+      });
+    }
+    if (m === "run") return run(a, reply, log, id);
+    reply(null);
+  });
+function run(a, reply, log, id) {
+  const [files, opts] = a;
+  log("run " + (opts.lane ?? "fast"));
+  if (config.error)
+    return process.stdout.write(
+      marker + JSON.stringify({ id, e: { message: "forced pass error" } }) + "\n",
+    );
+  if (config.cancel) {
+    pending = (r) => reply({ ...r, proof: opts.expected });
+    return;
   }
+  const results = files.map(({ path }) => ({
+    check: { kind: "test", project, testPath: path, fullName: "works" },
+    outcome: "pass",
+    durationMs: 1,
+    errors: [],
+    location: null,
+  }));
+  const proof = { ...opts.expected };
+  const observed = [],
+    unsynced = [];
+  if (config.read) {
+    const testFile = files.find((f) => f.path === config.files.at(-1));
+    if (testFile) {
+      observed.push({ testFile, paths: [config.read], directories: [], written: config.written });
+      proof[config.read] = "remote";
+      unsynced.push(config.read);
+    }
+  }
+  const record = require("node:zlib")
+    .deflateRawSync(
+      JSON.stringify({
+        v: 1,
+        sources: [{ path: "repo.mjs", blob: "a", lines: "1", covered: "1", functions: [] }],
+        unread: [],
+      }),
+    )
+    .toString("base64");
+  const coverage = files.map((testFile) => ({ testFile, record }));
+  return reply({
+    end: "completed",
+    durationMs: 17,
+    completedFiles: files,
+    fileErrors: [],
+    results,
+    failure: null,
+    proof,
+    observed,
+    unsynced,
+    coverage,
+  });
+}
+
+function pythonHash() {
+  return fs.existsSync("py-hash") ? fs.readFileSync("py-hash", "utf8") : "py-install";
+}
