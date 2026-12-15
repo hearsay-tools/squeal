@@ -139,6 +139,9 @@ impl RemoteMachine for Instance {
     }
     fn release(&mut self, why: ReleaseReason, _: Option<&AtomicBool>) -> MachineResult<()> {
         self.log(why.as_str());
+        if why == ReleaseReason::WorktreeRemoved && self.flag("slow-remove") {
+            until(|| self.flag("resume"))
+        }
         if why == ReleaseReason::WorktreeRemoved && self.flag("fail") {
             return Err("503".into());
         }

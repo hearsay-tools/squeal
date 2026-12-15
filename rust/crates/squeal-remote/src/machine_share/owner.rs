@@ -7,6 +7,9 @@ pub(super) struct Owner<'a> {
     pub provider: &'static dyn RemoteMachineProvider,
     pub db: Registry<'a>,
     pub lease: ShareLease<'a>,
+    pub slot: Option<Arc<LeaseSlot>>,
+    pub claimant: Claimant<'a>,
+    pub live: &'a dyn Fn(&Path) -> Liveness,
     pub template: &'a str,
     pub machine: Option<Box<dyn RemoteMachine>>,
     pub target: SshTarget,
@@ -42,6 +45,12 @@ pub(super) fn run(
             pool: pool.as_ref(),
         },
     };
+    let slot = o.slot.as_ref().map(|inner| {
+        Arc::new(LeaseSlot {
+            inner: inner.clone(),
+            releasing: AtomicBool::new(false),
+        })
+    });
     let lease = ShareLease::new(share::ShareOptions {
         registry: db,
         claimant,
@@ -53,7 +62,7 @@ pub(super) fn run(
         daemon_live: &live,
         heartbeat: o.heartbeat,
         now: o.now.clone(),
-        slot: o.slot.clone(),
+        slot: slot.clone().map(|s| s as Arc<dyn CarriedSlot>),
         notify: Arc::new(move |event| {
             let _ = events.send(Message::Event(event));
         }),
@@ -64,6 +73,9 @@ pub(super) fn run(
         provider,
         db,
         lease,
+        slot,
+        claimant,
+        live: &live,
         template: &template,
         machine: None,
         target: SshTarget::default(),
@@ -177,5 +189,29 @@ fn socket(o: &ShareOptions, target: &SshTarget, id: &str) -> Option<PathBuf> {
 pub(super) fn close(o: &ShareOptions, target: &SshTarget, id: &str) {
     if let Some(socket) = socket(o, target, id) {
         ssh::close_master(&o.env, target, &socket, ssh::CLOSE_MASTER_MS)
+    }
+}
+
+// ShareLease stops its heartbeat before its atomic machine + slot release.
+// Do not hand the slot back to the router's heartbeat in that interval: a
+// renewal seeing the deleted slot would claim it again just before forget().
+pub(super) struct LeaseSlot {
+    inner: Arc<dyn CarriedSlot>,
+    pub releasing: AtomicBool,
+}
+impl CarriedSlot for LeaseSlot {
+    fn held(&self) -> Option<String> {
+        self.inner.held()
+    }
+    fn claim(&self, cancel: Option<&AtomicBool>) -> std::io::Result<bool> {
+        self.inner.claim(cancel)
+    }
+    fn forget(&self) {
+        self.inner.forget()
+    }
+    fn carry(&self, on: bool) {
+        if on || !self.releasing.load(Ordering::Acquire) {
+            self.inner.carry(on)
+        }
     }
 }

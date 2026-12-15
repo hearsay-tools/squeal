@@ -3,9 +3,10 @@
 use super::*;
 
 names!(AsyncMember {
-    Invalidate=>"invalidate",InvalidateIfLive=>"invalidateIfLive",Recheck=>"recheck",
-    Affected=>"affected",Closure=>"closure",Enumerate=>"enumerate",TestFiles=>"testFiles",
-    GlobalSetups=>"globalSetups",Environment=>"environment",Run=>"run",ReleaseLane=>"releaseLane",Close=>"close",
+    Invalidate => "invalidate", InvalidateIfLive => "invalidateIfLive", Recheck => "recheck",
+    Affected => "affected", Closure => "closure", Enumerate => "enumerate", TestFiles => "testFiles",
+    GlobalSetups => "globalSetups", Environment => "environment", Run => "run",
+    ReleaseLane => "releaseLane", Close => "close",
 });
 #[derive(Debug)]
 pub enum Dispatch<T: ?Sized> {

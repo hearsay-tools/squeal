@@ -37,6 +37,10 @@ impl Owner<'_> {
             if self.shared.exit.load(Ordering::Acquire) || !self.lease.holds(&(&id).into()) {
                 return Err("remote machine no longer held".into());
             }
+            self.shared.removing.store(true, Ordering::Release);
+            if let Some(snapshot) = self.shared.current.lock().unwrap().as_mut() {
+                snapshot.awake = false;
+            }
             owner::close(&self.o, &self.target, &id);
             m.release(ReleaseReason::WorktreeRemoved, None)
                 .map_err(|e| e.to_string())
@@ -50,10 +54,17 @@ impl Owner<'_> {
                 remove: &mut remove,
             }),
         );
+        if self.shared.removing.load(Ordering::Acquire) {
+            if matches!(decision, DiskDecision::FreshMachine { .. }) {
+                self.forget(&id);
+            } else if !self.ended() {
+                self.publish(true);
+            }
+            self.shared.removing.store(false, Ordering::Release);
+        }
         let note = match &decision {
             DiskDecision::FreshMachine { text } => {
                 self.log(format!("remote machine {id}: {text}"));
-                self.forget(&id);
                 Some(format!("{text}; acquiring a fresh machine instead"))
             }
             DiskDecision::Refused { refusal, kept } => {

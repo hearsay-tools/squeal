@@ -45,6 +45,20 @@ impl SharedMachine {
         LaneRegistration { _lane: lane }
     }
     pub fn sleep(&self) -> Result<SleepOutcome> {
+        if (self.ending() || self.shared.removing.load(Ordering::Acquire))
+            && let Some(m) = self.current()
+        {
+            let reason = if self.ending() {
+                "the daemon's exit is releasing it"
+            } else {
+                "its slow disk's removal is in flight"
+            };
+            return Ok(SleepOutcome::Busy {
+                provider: m.provider,
+                machine: m.id,
+                reason: reason.into(),
+            });
+        }
         self.call(|o| {
             let Some(m) = &o.machine else {
                 return Ok(SleepOutcome::None(format!(

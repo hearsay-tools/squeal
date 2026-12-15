@@ -68,7 +68,23 @@ impl Owner<'_> {
         {
             return Ok(None);
         }
-        let claim = self.lease.claim()?;
+        // Only a claim is cancellable. The same share must still be able to
+        // detach, evict or claim a failed removal after the exit signal fires.
+        let clock = crate::lease::LeaseClock {
+            now: (o.now)(),
+            here: machine_scope(),
+            daemon_live: self.live,
+        };
+        let claim = self
+            .db
+            .cancellable(&self.shared.exit)
+            .claim_lease(self.claimant, clock)?;
+        if let Some(record) = &claim {
+            self.lease.hold(&record.id)?
+        } else {
+            self.lease.drop_hold()
+        }
+
         if let Some(m) = &self.machine {
             if claim.as_ref().is_some_and(|r| r.id == m.id()) {
                 return Ok(None);
@@ -146,6 +162,7 @@ impl Owner<'_> {
                     self.log(format!(
                         "remote machine {id} is gone ({e}); the next reach acquires another"
                     ));
+                    close(&self.o, &self.target, &id);
                     self.forget(&id);
                 }
                 return Err(provider_error(e));
@@ -175,7 +192,6 @@ impl Owner<'_> {
     }
     pub fn forget(&mut self, id: &str) {
         self.lease.drop_hold();
-        close(&self.o, &self.target, id);
         self.machine = None;
         self.publish(false);
         let key = MachineKey {

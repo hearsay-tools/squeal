@@ -117,7 +117,15 @@ impl Owner<'_> {
         ));
     }
     pub fn detach(&mut self, id: &JsString, reason: Release) {
-        let rows = match self.lease.release(id, reason) {
+        if let Some(slot) = &self.slot {
+            slot.releasing.store(true, Ordering::Release)
+        }
+        let result = self.lease.release(id, reason);
+        if let Some(slot) = &self.slot {
+            slot.releasing.store(false, Ordering::Release);
+            slot.carry(false)
+        }
+        let rows = match result {
             Ok(rows) if rows.is_empty() => return,
             Ok(rows) => rows,
             Err(e) => return self.log(format!("remote machine {id}: lease not released: {e}")),

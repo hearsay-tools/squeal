@@ -20,6 +20,9 @@ impl<R: PoolRemote> Core<R> {
         let (remote, slot) = {
             let mut s = self.state.lock().unwrap();
             s.bound = false;
+            if let Some(bound) = s.remote_bound.take() {
+                bound.store(false, Ordering::Release)
+            }
             s.pool = None;
             (s.remote.take(), s.slot.take())
         };
@@ -265,7 +268,8 @@ impl<R: PoolRemote> Core<R> {
         s.line = line.clone();
         s.entries.clear();
         if let Some(bound) = bound {
-            bound.store(true, Ordering::Release)
+            bound.store(true, Ordering::Release);
+            s.remote_bound = Some(bound);
         }
         let remote = s.remote.clone();
         drop(s);

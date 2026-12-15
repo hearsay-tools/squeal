@@ -206,3 +206,38 @@ fn bound_machine_carries_slot_then_reclaims_only_that_pool_when_full() {
         );
     }
 }
+#[test]
+fn expired_slots_wake_waiters_and_exit_cancels_their_next_look() {
+    use squeal_remote::lease::LEASE_TTL_MS;
+    let dir = tempdir().unwrap();
+    let d = dir.path();
+    let open = |id| {
+        let mut o = stack(d, id, vec![local("here")]);
+        o.room.daemon_live = Some(Arc::new(|_| Liveness::Unknown));
+        o.lease_retry = Duration::from_millis(10);
+        o
+    };
+    let mut owner = open("a");
+    owner.room.now = Arc::new(|| 0);
+    let a = static_router(owner);
+    a.wake();
+    let now = Arc::new(AtomicUsize::new(LEASE_TTL_MS as usize));
+    let clock = now.clone();
+    let mut waiter = open("b");
+    waiter.room.now = Arc::new(move || clock.load(Ordering::Acquire) as i64);
+    let b = static_router(waiter);
+    b.wake();
+    assert!(!b.bound());
+    let mut cancelled = open("c");
+    cancelled.room.now = Arc::new(|| 1);
+    let c = static_router(cancelled);
+    c.wake();
+    assert!(!c.bound());
+    c.release().unwrap();
+    now.fetch_add(1, Ordering::Release);
+    until(|| b.bound());
+    a.release().unwrap();
+    assert_eq!(cloud::rows(d)[0].worktree_id, "b");
+    b.release().unwrap();
+    assert!(cloud::rows(d).is_empty());
+}

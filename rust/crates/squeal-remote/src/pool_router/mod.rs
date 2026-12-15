@@ -38,6 +38,7 @@ use std::{
 struct State<R: PoolRemote> {
     walking: bool,
     bound: bool,
+    remote_bound: Option<Arc<AtomicBool>>,
     waiting: bool,
     pool: Option<String>,
     slot: Option<Arc<RouterSlot>>,
@@ -72,6 +73,7 @@ pub fn create_pool_router<R: PoolRemote>(
     let state = State {
         walking: false,
         bound: false,
+        remote_bound: None,
         waiting: false,
         pool: None,
         slot: None,

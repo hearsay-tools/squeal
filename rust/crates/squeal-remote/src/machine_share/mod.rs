@@ -2,11 +2,10 @@
 //! host traffic: lanes read snapshots and the lease renews independently of a slow wake.
 mod acquire;
 mod disk;
-mod options;
-pub use options::*;
 mod exit;
 mod git;
 mod loss;
+mod options;
 mod owner;
 mod sleep;
 use crate::{
@@ -29,15 +28,7 @@ use crate::{
     settings::RemoteLane,
 };
 pub use git::GitLease;
-pub fn held_slot_index(slot: Option<&dyn CarriedSlot>) -> Option<usize> {
-    let id = slot?.held()?;
-    let (_, index) = id.rsplit_once(":")?;
-    index
-        .bytes()
-        .all(|b| b.is_ascii_digit())
-        .then(|| index.parse().ok())
-        .flatten()
-}
+pub use options::*;
 use owner::Owner;
 pub use sleep::{LaneRegistration, SharedLane, SleepOutcome, exec_busy_text};
 use squeal_json::JsString;
@@ -53,11 +44,22 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+pub fn held_slot_index(slot: Option<&dyn CarriedSlot>) -> Option<usize> {
+    let id = slot?.held()?;
+    let (_, index) = id.rsplit_once(":")?;
+    index
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| index.parse().ok())
+        .flatten()
+}
+
 const ENDING: &str = "the daemon's exit released the remote machine";
 struct Shared {
     current: Mutex<Option<Machine>>,
     last: AtomicI64,
     exit: Arc<AtomicBool>,
+    removing: AtomicBool,
     tokens: Mutex<Vec<JsString>>,
     lanes: Mutex<Vec<Weak<sleep::Joined>>>,
     git: Arc<git::Gate>,
@@ -99,6 +101,7 @@ impl SharedMachine {
             current: Mutex::default(),
             last: AtomicI64::new(now()),
             exit: Arc::default(),
+            removing: AtomicBool::new(false),
             tokens: Mutex::default(),
             lanes: Mutex::default(),
             git: Arc::default(),

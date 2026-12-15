@@ -63,5 +63,7 @@ impl<R: PoolRemote> Core<R> {
             }
         }
         self.unbind();
+        self.state.lock().unwrap().walking = false;
+        self.settled.notify_all();
     }
 }

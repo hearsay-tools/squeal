@@ -206,3 +206,51 @@ fn deleting_is_not_reused_and_a_missing_claim_is_replaced() {
         worker.join().unwrap();
     }
 }
+#[test]
+fn keep_caps_are_per_pool_and_orphans_are_reported_but_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let e = env(d);
+    let path = pools_settings_path(&e);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path,r#"{"pools":{"a":{"provider":"command","providerConfig":{"acquire":["/bin/false"]},"keep":1},"b":{"provider":"command","providerConfig":{"acquire":["/bin/false"]},"keep":1}}}"#).unwrap();
+    let s = cloud::start(cloud::managed(d, "wt"));
+    s.reach().unwrap();
+    s.release().unwrap();
+    let db = registry_path(&e);
+    Registry::new(&db)
+        .change(|rows| {
+            let base = rows.pop().unwrap();
+            for (i, pool) in ["a", "a", "b", "b", "orphan"].iter().enumerate() {
+                let mut m = base.clone();
+                m.pool = Some((*pool).into());
+                m.id = format!("cmd:{i}").into();
+                m.detached_at = Some(i as f64);
+                rows.push(m);
+            }
+        })
+        .unwrap();
+    let result = prune_pools(
+        e,
+        PruneOptions {
+            now: Some(10),
+            ..Default::default()
+        },
+        |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(result.evicted, 2, "{result:?}");
+    assert!(
+        result
+            .outcomes
+            .iter()
+            .any(|(_, o)| matches!(o,Outcome::Kept(s) if s.to_string().contains("orphaned")))
+    );
+    assert_eq!(
+        cloud::rows(d)
+            .iter()
+            .map(|m| m.id.to_string())
+            .collect::<Vec<_>>(),
+        ["cmd:1", "cmd:3", "cmd:4"]
+    );
+}
