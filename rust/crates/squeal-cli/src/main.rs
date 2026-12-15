@@ -8,6 +8,7 @@ mod ci;
 mod code;
 pub mod exec_ssh;
 mod impact;
+pub mod outage_text;
 mod ps;
 mod remote;
 mod status;
