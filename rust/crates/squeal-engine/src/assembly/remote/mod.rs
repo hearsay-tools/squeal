@@ -28,6 +28,7 @@ pub(super) struct Remote {
     pub listing: Arc<Mutex<Option<ListingFailure>>>,
     checked: Option<u64>,
     initial: bool,
+    pub python: bool,
     pub machine: MachineCore,
     pub identity: Option<crate::keying::Identity>,
     pub prepared: HashMap<usize, Host>,
@@ -58,14 +59,23 @@ impl WorktreeEngine {
             .parent()
             .filter(|_| common.ends_with(".git"))
             .unwrap_or(env.root());
-        if settings.stack_for(root, &common).is_some()
+        let stack = settings.stack_for(root, &common);
+        self.remote.python = stack.as_ref().is_some_and(|(_, s)| {
+            s.pools.iter().any(|p| {
+                p.lane()
+                    .is_some_and(|l| l.runners.contains(&settings::RemoteRunner::Pytest))
+            })
+        });
+        if stack.is_some()
             && self.config.loaded.policy.get("remote").unwrap()["allowed"] == Value::Bool(true)
-            && self.config.hosts.iter().any(|s| matches!(s, Spec::Js(..)))
+            && self.config.hosts.iter().any(|s| {
+                matches!(s, Spec::Js(..)) || self.remote.python && matches!(s, Spec::Pytest(_))
+            })
         {
             // Protocol 1 always builds an adapter during start. Use an inert
             // node:test handshake in our private temp directory, never a project.
             let probe=squeal_wire::Client::start(squeal_wire::Launch {
-                program:env.session_node().unwrap().into(),cli:self.reg.cli.clone(),
+                program:env.session_node().or(self.reg.env.session_node()).ok_or_else(||io::Error::other("no registered remote transport Node"))?.into(),cli:self.reg.cli.clone(),
                 env:env.vars().clone(),cwd:env.temp().into(),temp:env.temp().into(),
             },squeal_wire::HostRunner::NodeTest,
                 object!{"childEnv"=>object!{},"process"=>object!{"project"=>object!{"name"=>"identity","include"=>squeal_json::array![],"env"=>object!{},"argv"=>squeal_json::array![]}}},
@@ -98,7 +108,10 @@ impl WorktreeEngine {
         self.remote.handle = handle.map(Arc::new);
         if let Some(handle) = &self.remote.handle {
             for (id, spec) in self.config.hosts.iter().enumerate() {
-                if matches!(spec, Spec::Js(..)) && self.remote.identity.is_some() {
+                if (matches!(spec, Spec::Js(..))
+                    || self.remote.python && matches!(spec, Spec::Pytest(_)))
+                    && self.remote.identity.is_some()
+                {
                     let host = self.config.start(&self.reg, id, Some(&self.remote))?;
                     self.remote.prepared.insert(id, host);
                 }

@@ -76,7 +76,7 @@ pub(in crate::assembly) fn provenance(
     for file in files {
         if let Some(core) = executed_core_of(report, &file.json()) {
             let d = &index.projects[&file.project].environment.descriptor;
-            if core["nodeVersion"] != d.node_version.as_str()
+            if (d.node_version != "native" && core["nodeVersion"] != d.node_version.as_str())
                 || core["platform"] != d.platform.as_str()
                 || core["arch"] != d.arch.as_str()
             {

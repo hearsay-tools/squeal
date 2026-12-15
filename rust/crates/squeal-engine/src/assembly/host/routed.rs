@@ -12,7 +12,9 @@ use std::sync::{Mutex, atomic::AtomicI64, mpsc};
 use std::time::Instant;
 
 mod local;
+mod native;
 use local::Local;
+pub(in crate::assembly) use native::Native;
 
 struct ReturnPermit(squeal_scheduler::capacity::Permit);
 impl Permits for ReturnPermit {
@@ -43,6 +45,7 @@ pub(in crate::assembly) struct Routed {
     pub pid: Arc<AtomicI64>,
     pub events: mpsc::Receiver<Event>,
     pub omitted: Arc<AtomicI64>,
+    pub native: Option<Arc<Native>>,
     pass: Option<Pass>,
     handoff: Option<squeal_scheduler::capacity::Handoff>,
 }
@@ -55,7 +58,6 @@ impl Routed {
         policy: Value,
         remote: &Remote,
     ) -> io::Result<Host> {
-        let identity = remote.identity.clone().unwrap();
         let pid = Arc::new(AtomicI64::new(std::process::id().into()));
         let (send, events) = mpsc::channel();
         let omitted = Arc::<AtomicI64>::default();
@@ -97,7 +99,19 @@ impl Routed {
         } else {
             None
         };
-        let runner = Arc::new(shared.wrap(spec));
+        Self::bind(remote, spec, pass, None, pid, events, omitted)
+    }
+    fn bind(
+        remote: &Remote,
+        spec: LaneSpec,
+        pass: Option<Pass>,
+        native: Option<Arc<Native>>,
+        pid: Arc<AtomicI64>,
+        events: mpsc::Receiver<Event>,
+        omitted: Arc<AtomicI64>,
+    ) -> io::Result<Host> {
+        let identity = remote.identity.clone().unwrap();
+        let runner = Arc::new(remote.handle.as_ref().unwrap().wrap(spec));
         let (tx, rx) = mpsc::channel::<Task>();
         let lane = runner.clone();
         let worker = Worker::start(move |_, stop| {
@@ -112,6 +126,7 @@ impl Routed {
         Ok(Host::Routed(Box::new(Self {
             runner,
             worker,
+            native,
             identity,
             pid,
             events,

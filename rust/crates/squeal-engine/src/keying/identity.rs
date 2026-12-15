@@ -134,6 +134,13 @@ impl Identity {
         }
     }
 
+    pub(crate) fn remote_pytest(hash: &str, platform: &str, arch: &str) -> io::Result<Self> {
+        Ok(Self {
+            native_install: Some(hash.into()),
+            ..Self::container("native", platform, arch)?
+        })
+    }
+
     /// Use the inspected machine, or the container key after its exact JS handshake.
     /// A container does not share the worktree's local Node launch.
     pub fn container(version: &str, platform: &str, arch: &str) -> io::Result<Self> {

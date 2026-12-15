@@ -196,3 +196,47 @@ fn jest_remote_needs_no_local_install() {
     assert!(!t.0.join("local").exists());
     e.shutdown().unwrap();
 }
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn pytest_remote_and_offline_never_start_local_python() {
+    for target in ["box", "down"] {
+        let t = Scratch::new(target);
+        t.write("squeal.config.json",r#"{"pytest":[{"name":"py","python":"./forbidden","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+        t.write("test_sample.py", "def test_case(): assert False\n");
+        script(
+            &t.0.join("repo/forbidden"),
+            ": > \"$HOME/local-python\";exit 1",
+        );
+        let mut e = setup(
+            &t,
+            lane(target, "not-run"),
+            object! {"files"=>array!["test_sample.py"]},
+        );
+        e.wake_remote(true).unwrap();
+        if target == "box" {
+            let b = result(&mut e, 0);
+            assert_eq!(b.files[0].remote.as_deref(), Some("box"), "{b:?}");
+        } else {
+            until(|| {
+                pump(&mut e, 0);
+                e.control().problem.is_some()
+            });
+            assert!(e.listing_failure().is_some(), "{:?}", e.status());
+        }
+        assert!(!t.0.join("local-python").exists());
+        e.shutdown().unwrap();
+    }
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn pytest_native_fallback() {
+    let t = Scratch::new("pyfallback");
+    crate::python::python(&t);
+    t.write("test_sample.py", "def test_sample(): assert True\n");
+    let mut e = setup(&t, lane("down", "local"), single());
+    e.wake_remote(true).unwrap();
+    let b = result(&mut e, 0);
+    assert_eq!(b.files[0].decision, Decision::Accepted, "{b:?}");
+    assert_eq!(b.files[0].remote, None);
+    e.shutdown().unwrap();
+}

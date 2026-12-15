@@ -7,6 +7,7 @@ use squeal_wire::{
 
 pub(in crate::assembly) struct Discovered {
     projects: Vec<(Environment, Identity)>,
+    native: Option<Arc<host::Discovery>>,
     closures: Vec<Closure>,
 }
 impl Discovered {
@@ -21,6 +22,7 @@ impl Discovered {
             .map(InvalidatedPath::json)
             .collect::<Vec<_>>();
         let local = h.identity.clone();
+        let python = h.native.clone();
         let listing = remote.listing.clone();
         h.submit(budget, move |r, stop| {
             if !changes.is_empty() {
@@ -39,11 +41,33 @@ impl Discovered {
                 .plan(Method::Environment, vec![])
                 .map_err(io::Error::other)?;
             let mut projects = vec![];
+            let mut native = None;
             for e in environments
                 .as_array()
                 .ok_or_else(|| io::Error::other("missing environments"))?
             {
-                let producer = if let Some(c) = e.get("core") {
+                let env = runner::environment_entry(e).map_err(io::Error::other)?;
+                let producer = if let Some(py) = &python {
+                    let config = &env.runner.resolved_config;
+                    let value = squeal_json::parse(config).map_err(io::Error::other)?;
+                    let hash = value["hash"]
+                        .as_str()
+                        .filter(|h| !h.is_empty())
+                        .ok_or_else(|| io::Error::other("missing pytest install"))?;
+                    *py.selected.lock().unwrap() = Some(config.clone());
+                    native = py
+                        .snapshot()
+                        .filter(|d| d.environment.runner.resolved_config == *config);
+                    if let Some(c) = e.get("core") {
+                        Identity::remote_pytest(
+                            hash,
+                            c["platform"].as_str().unwrap_or(""),
+                            c["arch"].as_str().unwrap_or(""),
+                        )?
+                    } else {
+                        Identity::pytest(hash)
+                    }
+                } else if let Some(c) = e.get("core") {
                     Identity::container(
                         c["nodeVersion"].as_str().unwrap_or(""),
                         c["platform"].as_str().unwrap_or(""),
@@ -52,10 +76,7 @@ impl Discovered {
                 } else {
                     local.clone()
                 };
-                projects.push((
-                    runner::environment_entry(e).map_err(io::Error::other)?,
-                    producer,
-                ));
+                projects.push((env, producer));
             }
             let mut closures = vec![];
             for f in files {
@@ -67,7 +88,11 @@ impl Discovered {
                     .map_err(io::Error::other)?;
                 closures.push(runner::closure(v, f).map_err(io::Error::other)?);
             }
-            Ok(Self { projects, closures })
+            Ok(Self {
+                projects,
+                closures,
+                native,
+            })
         })
     }
     pub(in crate::assembly) fn accept(
@@ -76,8 +101,10 @@ impl Discovered {
         config: &Config,
         part: usize,
     ) -> Result<(), ClientError> {
-        let Spec::Js(kind, _) = config.hosts[part] else {
-            unreachable!()
+        let kind = match config.hosts[part] {
+            Spec::Js(k, _) => k,
+            Spec::Pytest(_) => squeal_wire::HostRunner::Pytest,
+            _ => unreachable!(),
         };
         let expected = config.hosts[part].required_project();
         let invalid = || ClientError::Invalid("inconsistent routed inventory".into());
@@ -94,11 +121,19 @@ impl Discovered {
             {
                 return Err(invalid());
             }
+            let mut tree = config.effective.clone();
+            if let Some(d) = &self.native {
+                tree = d.producer.env.clone();
+                scan.incomplete.extend(d.incomplete.clone());
+                if let Some(a) = &d.admission {
+                    scan.admissions.insert(name.clone(), a.clone());
+                }
+            }
             scan.producers.push((
                 name.clone(),
                 Producer {
                     identity,
-                    env: config.effective.clone(),
+                    env: tree,
                 },
             ));
             scan.environments.push(env);

@@ -20,12 +20,15 @@ require('readline').createInterface({input:process.stdin}).on('line',line=>{
   if(m==='close'){log('close');return reply(null)}
   if(m==='admit')return reply({grant:a[0].want});
   if(m==='coreEnvironment')return reply(core);
-  if(m==='environment')return reply([{project,runnerName:runner,runnerVersion:'1',adapterVersion:'1',resolvedConfig:'{}',files:[]}]);
+  if(m==='environment')return reply([{project,runnerName:runner,runnerVersion:'1',adapterVersion:'1',resolvedConfig:runner==='pytest'?JSON.stringify({hash:'py-install'}):'{}',files:[]}]);
   if(m==='blobs')return reply({});
   if(m==='closure')return reply({testFile:a[0],paths:[a[0].path,...(config.closure??[])]});
   if(m==='invalidate')return reply({recreatedProjects:[]});
   if(m==='testFiles')return reply(config.files.map(path=>({project,path})));
-  if(m==='run'){
+  if(m==='run')return run(a,reply,log);
+  reply(null);
+});
+function run(a,reply,log){
     const [files,opts]=a;
     log('run '+(opts.lane??'fast'));
     const results=files.map(({path})=>({check:{kind:'test',project,testPath:path,fullName:'works'},outcome:'pass',durationMs:1,errors:[],location:null}));
@@ -42,5 +45,3 @@ require('readline').createInterface({input:process.stdin}).on('line',line=>{
     const coverage=files.map(testFile=>({testFile,record}));
     return reply({end:'completed',durationMs:17,completedFiles:files,fileErrors:[],results,failure:null,proof,observed,unsynced,coverage});
   }
-  reply(null);
-});

@@ -130,6 +130,18 @@ impl Config {
         id: usize,
         remote: Option<&remote::Remote>,
     ) -> io::Result<Host> {
+        if let Spec::Pytest(project) = &self.hosts[id]
+            && let Some(remote) =
+                remote.filter(|r| r.python && r.handle.is_some() && r.identity.is_some())
+        {
+            return host::Routed::python(
+                reg,
+                project.clone(),
+                self.policy.clone(),
+                remote,
+                squeal_hosts::process::runner_nice(&self.loaded),
+            );
+        }
         let Spec::Js(kind, options) = &self.hosts[id] else {
             return Host::native(
                 reg,
