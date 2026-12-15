@@ -26,6 +26,7 @@ pub mod disk_check;
 pub mod disk_recheck;
 pub mod dormant;
 pub mod environment;
+pub mod exec_host;
 pub mod git_version;
 pub mod lease;
 pub mod machine_gone;

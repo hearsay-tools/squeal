@@ -137,5 +137,7 @@ impl Rig {
         fs::write(self.env.root().join(file), body).unwrap();
     }
 }
+#[path = "connect/exec.rs"]
+mod exec;
 #[path = "connect/transport.rs"]
 mod transport;
