@@ -12,16 +12,8 @@ No active Wave 0 through Wave 9 rows remain; Wave 9.5 (Slices 9.5a through 9.5d)
 
 - Slice 9.5a (`032-291`..`032-293`) landed on `main` at `5802963739` (`reviews/wave-9.5a-r3-addendum.md`, human decisions `askSeq: 1462` and `askSeq: 1789`).
 - Slice 9.5b (`032-294`..`032-296`) landed on `main` at `01f7e27a84` (`reviews/wave-9.5b-r2-addendum.md`, human decision `askSeq: 2957`; D14/D15 canonical sorted log traversal; D15 non-UTF-8 `Disk::list` skip; nit `N1` in `tests/remote/connect/force.rs` folded to 9.5d in passing).
+- Slice 9.5c (`032-297`..`032-300`) landed on `main` at `127ef8c7e0` (`reviews/wave-9.5c-r3-addendum.md`, human decisions `askSeq: 4427` and `askSeq: 4721`; pure-Rust `rustls` + `ring` + macOS `security-framework 3.7.0`, zero `openssl`/`native-tls`/`aws-lc-rs`; `R3-B1` private-to-shared `command` transition folded into `032-301` below).
 - Open Question #4 settled (2026-12-15, human, task `152e8132`): ship static `musl` Linux binaries (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) in Wave 11, with `JEMALLOC_SYS_WITH_LG_PAGE=16` + `ubuntu-24.04-arm` CI smoke test in Wave 11 and pure-Rust TLS (`rustls`, zero `openssl-sys`/`native-tls`) across Wave 9.5+.
-
-#### Slice 9.5c: Pure-Rust TLS/HTTP/WS, all providers (`ssh`, `command`, `hook`, `proxy`, `bootstrap`, `proxmox`, `agent37`), `machine-share` & `pool-router` (`tasks/wave-9.5c.md`)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 032-297 Wave 9.5c: Pure-Rust TLS/HTTP/proxy/WS transport, `ssh`/`command`/`hook`/`proxy` providers & shared `bootstrap/*` | review (2188831057) | `rust/crates/squeal-remote/src/providers/{mod,config,hook,proxy,ssh,command,http/**,bootstrap/**}`, `tests/remote/providers_core/**`; `tasks/wave-9.5c.md` | Zero `openssl-sys`/`native-tls`; pure-Rust `rustls` TLS + HTTP CONNECT proxy + `ssh`/`command`/`hook`/`bootstrap` parity tests pass |
-| 032-298 Wave 9.5c: Proxmox remote provider (`providers/proxmox/*`) | review (3897da6d76) | `rust/crates/squeal-remote/src/providers/proxmox/**`, `tests/remote/proxmox/**`; `tasks/wave-9.5c.md` | Mock Proxmox HTTPS + inspecting-proxy tests pass all `proxmox-*.test.ts` scenarios (CA/fingerprint pinning, acquire, ip, disk, machine) |
-| 032-299 Wave 9.5c: Agent37 / boat.dev remote provider (`providers/agent37/*`) | review (184557f8e8) | `rust/crates/squeal-remote/src/providers/agent37/**`, `tests/remote/agent37/**`; `tasks/wave-9.5c.md` | Mock Agent37 API/WebSocket/tunnel/proxy tests pass all `agent37*.test.ts` scenarios |
-| 032-300 Wave 9.5c: Provider registry, `machine-share`, `lease-wait` & `pool-router` | review (7a50b5dd5f) | `rust/crates/squeal-remote/src/{providers/mod.rs,machine_share/**,lease_wait.rs,pool_router/**}`, `tests/remote/pool_router/**`; `tasks/wave-9.5c.md` | Parity tests pass `machine-share*`, `pool-router*`, `slot-tree-pool`, `prune-pools*`, and `exec-router` |
 
 #### Slice 9.5d: Remote lanes, daemon/engine/scheduler/retry/status integration & `squeal-cli` (`remote`, `exec-ssh`) wiring
 
