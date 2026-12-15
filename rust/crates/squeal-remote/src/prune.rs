@@ -1,14 +1,15 @@
 //! Manual and automatic prune (026 D12.5/D15.8/D23). The registry owns ordering,
 //! revalidation, slots and forgetting. Only the claimed machine reaches a provider.
-pub use crate::registry::{Outcome, PruneResult};
+pub use crate::registry::{Outcome, PruneError, PruneResult};
 use crate::{
     lease::{LeaseClock, Liveness, is_slot, recorded_daemon_liveness},
     presence::machine_scope,
-    provider::{MachineRecord, MachineResult, RemoteMachine, RemoteMachineProvider},
+    provider::{MachineRecord, RemoteMachine, RemoteMachineProvider},
     prune_unused::UnusedContext,
     registry::{Registry, machines_path},
     settings::load_remote_settings,
 };
+use squeal_json::JsString;
 use squeal_worktree::WorktreeEnv;
 use std::{
     ffi::OsStr,
@@ -44,25 +45,39 @@ pub fn reattach(
     record: &MachineRecord,
     env: &WorktreeEnv,
     resolve: impl FnOnce(&str) -> Option<Arc<dyn RemoteMachineProvider>>,
-) -> MachineResult<Box<dyn RemoteMachine>> {
+) -> Result<Box<dyn RemoteMachine>, PruneError> {
     let kind = &record.provider;
     let provider = kind
         .as_str()
         .and_then(resolve)
-        .ok_or_else(|| format!("no remote provider \"{kind}\" in this Squeal"))?;
+        .ok_or_else(|| PruneError(named("no remote provider \"", kind, "\" in this Squeal")))?;
     if is_slot(record) {
-        return Err(format!("{} is a lease slot, not a machine", record.id).into());
+        return Err(PruneError(named(
+            "",
+            &record.id,
+            " is a lease slot, not a machine",
+        )));
     }
     let lane = load_remote_settings(env)
         .machine_lane_of(record)
-        .ok_or_else(|| match &record.pool {
-            None => format!(
-                "pools.json names no {kind} lane for {}",
-                record.repository_key
-            ),
-            Some(name) => format!("pools.json names no {kind} pool \"{name}\""),
+        .ok_or_else(|| {
+            PruneError(match &record.pool {
+                None => named(
+                    &format!("pools.json names no {kind} lane for "),
+                    &record.repository_key,
+                    "",
+                ),
+                Some(name) => named(&format!("pools.json names no {kind} pool \""), name, "\""),
+            })
         })?;
     Ok(provider.reattach(record, &lane.lane.provider_config, env))
+}
+
+fn named(prefix: &str, name: &JsString, suffix: &str) -> JsString {
+    let mut message = JsString::from(prefix);
+    message.push_js(name);
+    message.push_str(suffix);
+    message
 }
 
 pub fn prune_removed_worktrees(

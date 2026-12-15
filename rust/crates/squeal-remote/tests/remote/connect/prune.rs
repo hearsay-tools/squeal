@@ -1,3 +1,5 @@
+#[path = "names.rs"]
+mod names;
 use squeal_json::{Object, array, object};
 use squeal_remote::{
     provider::*,

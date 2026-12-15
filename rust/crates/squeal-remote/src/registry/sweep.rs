@@ -6,14 +6,39 @@ use crate::{
     provider::{MachineRecord, MachineResult, MachineStatus, ReleaseReason, probe_root},
     prune_unused::{PruneCause, UnusedContext, shareable_causes, unused_cause},
 };
-use std::{io, sync::mpsc, thread, time::Duration};
+use squeal_json::JsString;
+use std::{fmt, io, sync::mpsc, thread, time::Duration};
+
+/// Preserve registry names through the boxed provider error boundary. Only
+/// display to a text stream replaces unpaired UTF-16 code units.
+#[derive(Debug)]
+pub struct PruneError(pub JsString);
+impl fmt::Display for PruneError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+impl std::error::Error for PruneError {}
+impl PruneError {
+    pub fn starts_with(&self, prefix: &str) -> bool {
+        self.0
+            .units()
+            .take(prefix.encode_utf16().count())
+            .eq(prefix.encode_utf16())
+    }
+}
+impl PartialEq<str> for PruneError {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
 
 #[derive(Debug)]
 pub enum Outcome {
     Released(PruneCause),
     WouldRelease(PruneCause),
-    Kept(String),
-    Failed(PruneCause, String),
+    Kept(JsString),
+    Failed(PruneCause, PruneError),
 }
 #[derive(Default, Debug)]
 pub struct PruneResult {
@@ -52,7 +77,9 @@ fn plan(
         if let Some(name) = &m.pool
             && ctx.settings.machine_lane_of(&m).is_none()
         {
-            let why = format!("orphaned: pools.json has no pool \"{name}\" of its provider");
+            let mut why = JsString::from("orphaned: pools.json has no pool \"");
+            why.push_js(name);
+            why.push_str("\" of its provider");
             note(m, Outcome::Kept(why));
             continue;
         }
@@ -218,12 +245,15 @@ impl Registry<'_> {
                     break;
                 }
                 Err(e) => {
-                    note(m, Outcome::Failed(cause, format!("not claimed: {e}")));
+                    note(
+                        m,
+                        Outcome::Failed(cause, PruneError(format!("not claimed: {e}").into())),
+                    );
                     continue;
                 }
                 Ok(DeleteClaim::Skip) => continue,
                 Ok(DeleteClaim::Kept(why)) => {
-                    note(m, Outcome::Kept(why));
+                    note(m, Outcome::Kept(why.into()));
                     continue;
                 }
                 Ok(DeleteClaim::Claimed(record)) => *record,
@@ -238,10 +268,13 @@ impl Registry<'_> {
                 ReleaseReason::Unused
             };
             let result = release(&claim, reason)
-                .map_err(|e| e.to_string())
+                .map_err(|e| match e.downcast::<PruneError>() {
+                    Ok(reason) => *reason,
+                    Err(other) => PruneError(other.to_string().into()),
+                })
                 .and_then(|_| {
                     self.change(|rows| forgetting_claim(rows, &claim))
-                        .map_err(|e| format!("released, not forgotten: {e}"))
+                        .map_err(|e| PruneError(format!("released, not forgotten: {e}").into()))
                 });
             if self.aborted() {
                 out.aborted = true;
