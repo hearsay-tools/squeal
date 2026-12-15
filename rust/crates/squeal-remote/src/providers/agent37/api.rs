@@ -89,14 +89,19 @@ pub struct Agent37Api {
 }
 impl Agent37Api {
     pub fn new(c: &Object, env: &WorktreeEnv) -> MachineResult<Self> {
-        let base = Url::parse(string(c, "apiBaseUrl").unwrap_or("https://api.agent37.com"))?;
+        let mut base = Url::parse(string(c, "apiBaseUrl").unwrap_or("https://api.agent37.com"))?;
         if !matches!(base.scheme(), "http" | "https")
             || !base.has_host()
             || !base.username().is_empty()
-            || base.password().is_some()
         {
             return Err("invalid Agent37 API base URL".into());
         }
+        // The settings validator, like Node, checks username only. Retain
+        // only the origin and path, never URL userinfo, query or fragment.
+        base.set_password(None)
+            .map_err(|_| "invalid Agent37 API base URL")?;
+        base.set_query(None);
+        base.set_fragment(None);
         Ok(Self {
             base,
             key_env: string(c, "apiKeyEnv").unwrap_or(API_KEY_ENV).into(),

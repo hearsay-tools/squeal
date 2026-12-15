@@ -173,3 +173,27 @@ fn retry_only_try_again_and_discard_peer_text() {
     assert!(!a.remove("abc", None).unwrap());
     assert_eq!(job.join().unwrap().len(), 8);
 }
+#[test]
+fn api_uses_only_origin_and_path_even_for_empty_username_url() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, job) = serve(|mut s| {
+        answer(
+            &mut s,
+            200,
+            r#"{"id":"abc","status":"starting","template":1,"mount_path":null}"#,
+        )
+    });
+    let c = config(&format!(
+        "http://:ignored@127.0.0.1:{port}/root/?ignored#ignored"
+    ));
+    let e = env(dir.path(), &[("AGENT37_API_KEY", "private")]);
+    let found = Agent37Api::new(&c, &e)
+        .unwrap()
+        .inspect("abc", None)
+        .unwrap()
+        .unwrap();
+    assert!(found.template.is_none() && found.mount_path.is_none());
+    let msg = job.join().unwrap();
+    assert!(msg.starts_with("GET /root/v1/instances/abc HTTP/1.1"));
+    assert!(!msg.contains("ignored"));
+}

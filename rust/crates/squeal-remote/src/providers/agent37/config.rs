@@ -47,11 +47,19 @@ impl<'a> Settings<'a> {
         let suffix = URL_SAFE_NO_PAD.encode(random::<6>()?)[..6]
             .to_lowercase()
             .replace(['-', '_'], "0");
+        let resources = object! {
+            "cpu" => n("vcpu", 4.),
+            "memory" => n("memoryGb", 8.),
+            "disk" => n("diskGb", 10.),
+        };
         Ok(object! {
-            "template"=>self.template,"region"=>self.region,"type"=>self.kind,
-            "resources"=>object!{"cpu"=>n("vcpu",4.),"memory"=>n("memoryGb",8.),"disk"=>n("diskGb",10.)},
-            "auto_sleep"=>true,"idle_timeout_seconds"=>n("autoSleepMinutes",10.)*60.,
-            "name"=>format!("squeal-{}-{suffix}",&repository_hash(repo)[..8]),
+            "template" => self.template,
+            "region" => self.region,
+            "type" => self.kind,
+            "resources" => resources,
+            "auto_sleep" => true,
+            "idle_timeout_seconds" => n("autoSleepMinutes", 10.) * 60.,
+            "name" => format!("squeal-{}-{suffix}", &repository_hash(repo)[..8]),
         })
     }
     pub fn target(&self, id: &str, user: &str, env: &WorktreeEnv) -> MachineResult<SshTarget> {
@@ -80,29 +88,33 @@ impl<'a> Settings<'a> {
             .map(|w| crate::ssh::shell_quote(w).replace('%', "%%"))
             .collect::<Vec<_>>()
             .join(" ");
-        let mut args = vec![
-            "-o".into(),
-            format!("ProxyCommand={proxy}"),
-            "-o".into(),
-            "StrictHostKeyChecking=no".into(),
-            "-o".into(),
-            "UserKnownHostsFile=/dev/null".into(),
-            "-o".into(),
-            "LogLevel=ERROR".into(),
-        ];
-        if let Some(key) = string(c, "sshKeyPath") {
-            args.extend([
-                "-i".into(),
-                key.into(),
-                "-o".into(),
-                "IdentitiesOnly=yes".into(),
-            ]);
-        }
+        let mut args = vec!["-o".into(), format!("ProxyCommand={proxy}")];
+        ephemeral_args(&mut args, string(c, "sshKeyPath"));
         Ok(SshTarget {
             destination: format!("{user}@{id}.agent37.app"),
             args,
             env: Some(env.vars().clone()),
             ssh: None,
         })
+    }
+}
+
+/// Both the short-lived loopback listener and the ProxyCommand reach an
+/// ephemeral host. Neither may add the key to the user's known_hosts.
+pub(super) fn ephemeral_args(args: &mut Vec<String>, key: Option<&str>) {
+    for option in [
+        "StrictHostKeyChecking=no",
+        "UserKnownHostsFile=/dev/null",
+        "LogLevel=ERROR",
+    ] {
+        args.extend(["-o".into(), option.into()]);
+    }
+    if let Some(key) = key {
+        args.extend([
+            "-i".into(),
+            key.into(),
+            "-o".into(),
+            "IdentitiesOnly=yes".into(),
+        ]);
     }
 }

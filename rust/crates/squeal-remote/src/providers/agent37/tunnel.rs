@@ -106,24 +106,8 @@ pub fn open_tunnel(options: TunnelOptions, env: &WorktreeEnv) -> MachineResult<A
     let listener = TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;
     let addr = listener.local_addr()?;
-    let mut args = vec![
-        "-p".into(),
-        addr.port().to_string(),
-        "-o".into(),
-        "StrictHostKeyChecking=no".into(),
-        "-o".into(),
-        "UserKnownHostsFile=/dev/null".into(),
-        "-o".into(),
-        "LogLevel=ERROR".into(),
-    ];
-    if let Some(key) = &options.ssh_key_path {
-        args.extend([
-            "-i".into(),
-            key.clone(),
-            "-o".into(),
-            "IdentitiesOnly=yes".into(),
-        ]);
-    }
+    let mut args = vec!["-p".into(), addr.port().to_string()];
+    super::config::ephemeral_args(&mut args, options.ssh_key_path.as_deref());
     let target = SshTarget {
         destination: format!("{}@127.0.0.1", options.ssh_user),
         args,
