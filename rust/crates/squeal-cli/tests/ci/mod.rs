@@ -172,3 +172,48 @@ fn recording_child_answers_over_the_private_pipe() {
     let kind = here(root, ".git", object_format(root).unwrap()).unwrap().0;
     assert_eq!(reply["hashes"], array![kind, squeal_json::Value::Null]);
 }
+
+#[test]
+fn record_forwards_signals() {
+    let tmp = tempdir().unwrap();
+    let out = Command::new("python3")
+        .current_dir(tmp.path())
+        .args([
+            "-c",
+            include_str!("../../../squeal-ci/tests/ci/record/forward.py"),
+            env!("CARGO_BIN_EXE_squeal"),
+            "ci",
+            "record",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn record_inherits_stdio_and_reports_spawn_and_signal_status() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    fs::write(root.join("blocked"), "exit 0").unwrap();
+    compare(root, &["record", "--", "./blocked"], 126);
+    compare(root, &["record", "--", "./missing"], 127);
+    git(root, &["init", "-q"]).unwrap();
+    fs::write(
+        root.join("squeal.config.json"),
+        r#"{"nodeTest":[{"name":"js","include":["*.test.mjs"]}]}"#,
+    )
+    .unwrap();
+    let out = compare(
+        root,
+        &[
+            "record",
+            "--",
+            "sh",
+            "-c",
+            "echo child; echo error >&2; kill -TERM $$",
+        ],
+        143,
+    );
+    assert_eq!(out.stdout, b"child\n");
+    assert!(out.stderr.starts_with(b"error\n"));
+}

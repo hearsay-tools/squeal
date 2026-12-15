@@ -3,6 +3,7 @@ mod args;
 mod end;
 mod raw;
 pub(crate) use raw::tokenize;
+mod signal;
 mod start;
 use crate::{endpoints, parts::*, withheld::*};
 pub use args::{RECORD_USAGE, RecordArgs, manifest_for, parse_record};
@@ -70,7 +71,7 @@ pub fn run_with_exe(args: &[String], cwd: &Path, exe: &Path) -> (i32, String, St
             Some((started, before))
         }
     };
-    let exit = match cmd.status() {
+    let exit = match signal::run(&mut cmd) {
         Ok(s) => s
             .code()
             .unwrap_or_else(|| 128 + s.signal().unwrap_or_default()),
