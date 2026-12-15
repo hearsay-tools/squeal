@@ -12,7 +12,7 @@ pub(super) struct Config {
     pub exits: (f64, f64),
     pub effective: Arc<WorktreeEnv>,
     pub hosts: Vec<Spec>,
-    policy: Value,
+    pub policy: Value,
 }
 
 fn int(value: &Value) -> io::Result<usize> {

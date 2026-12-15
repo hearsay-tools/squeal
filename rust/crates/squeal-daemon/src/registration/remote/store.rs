@@ -224,3 +224,27 @@ fn live_until(e: &Value, now: i64) -> Option<i64> {
     }
     e["until"].as_i64().filter(|&t| t > now)
 }
+impl Store {
+    pub fn walks(&self, files: &[TestFileRef]) -> io::Result<HashMap<TestFileRef, Vec<String>>> {
+        writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
+            let mut known = HashMap::new();
+            let mut stmt =
+                tx.prepare("SELECT closure_paths FROM test_files WHERE project=? AND path=?")?;
+            for f in files {
+                let raw: Option<String> = stmt
+                    .query_row([&f.project, &f.path], |r| r.get(0))
+                    .optional()?;
+                if let Some(Value::Array(paths)) = raw.as_deref().and_then(|s| parse(s).ok())
+                    && let Some(paths) = paths
+                        .iter()
+                        .map(|p| p.as_str().map(str::to_owned))
+                        .collect::<Option<Vec<_>>>()
+                    && paths.contains(&f.path)
+                {
+                    known.insert(f.clone(), paths);
+                }
+            }
+            Ok(known)
+        })
+    }
+}

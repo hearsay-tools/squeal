@@ -33,6 +33,7 @@ fn view(worktree: &str, key: &str, target: &str) -> Inventory {
         imports: walk.bytes.clone(),
     };
     Inventory {
+        tentative: false,
         worktree: worktree.into(),
         revision: 42,
         at: 777,

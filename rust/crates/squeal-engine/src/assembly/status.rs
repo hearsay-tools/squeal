@@ -213,6 +213,9 @@ impl<'a> StatusView<'a> {
     }
     pub fn omitted(&self) -> Option<usize> {
         let e = self.engine;
+        if self.control.ready && e.tentative_inventory() {
+            return e.remote.lookup.omitted;
+        }
         if !self.control.ready || self.control.quiet || e.hosts.len() != e.config.hosts.len() {
             return None;
         }
@@ -258,7 +261,8 @@ impl<'a> StatusView<'a> {
                 && e.inventory.incomplete(id).is_none()
                 && !control.quiet
                 && e.inventory.index.as_ref().unwrap().fresh(&e.ledger)
-                && (key.unmade.is_empty()
+                && (e.tentative_inventory()
+                    || key.unmade.is_empty()
                     || known.is_some_and(|k| {
                         k.remote.is_some() && e.inventory.trusted(id, k, &key.key)
                     }));

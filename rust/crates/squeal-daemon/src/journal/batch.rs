@@ -52,12 +52,14 @@ impl Journal {
                     engine.inventory_inputs()?,
                 )
                 .map_err(io::Error::other)?;
+                let inherited = engine.pending_inherited().clone();
                 let inventory = inventory::Inventory::capture(engine, at)?;
                 let delta = inventory::Delta::capture(engine)?;
                 let applied = self.stamp;
                 Job::new(id.clone(), Priority::Reconcile, move |tx| {
                     let removed = inventory.replace(tx)?;
                     let growth = shared::publish(tx, &id, &delta, Some(applied))?;
+                    results::dormant::adopt(tx, &id, &inherited)?;
                     results::reclassify(tx, &id, &removed)?;
                     Ok(Commit {
                         cursor: Some(ledger::replace_exact(tx, &exact)?),

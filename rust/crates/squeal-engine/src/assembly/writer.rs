@@ -247,7 +247,11 @@ impl WorktreeEngine {
             self.restart = true;
         }
         if changed || self.held() {
-            self.scan = Scan::default();
+            // A published dormant inventory is re-keyed on non-code changes.
+            // The wake gate discards this scan before any real discovery.
+            if !self.tentative_inventory() {
+                self.scan = Scan::default();
+            }
             self.state = State::Dirty;
         } else if self.state == State::Fence {
             self.state = State::Key;

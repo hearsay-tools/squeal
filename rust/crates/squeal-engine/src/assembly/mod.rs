@@ -289,6 +289,7 @@ impl WorktreeEngine {
         if let Some(remote) = self.remote() {
             remote.begin_exit();
         }
+        self.remote.lookup.abort();
         let cancel = self.cancel().and(self.retire_hosts());
         let logs = self
             .flight

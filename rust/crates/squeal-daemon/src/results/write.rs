@@ -5,17 +5,19 @@ use squeal_json::JsString;
 use squeal_keys::failure::SourceLocation;
 use std::borrow::Cow;
 
-fn text(value: &Option<JsString>) -> Option<Cow<'_, str>> {
+pub(super) fn text(value: &Option<JsString>) -> Option<Cow<'_, str>> {
     value.as_ref().map(JsString::to_string_lossy)
 }
-fn location(loc: Option<&SourceLocation>) -> (Option<Cow<'_, str>>, Option<i64>, Option<i64>) {
+pub(super) fn location(
+    loc: Option<&SourceLocation>,
+) -> (Option<Cow<'_, str>>, Option<i64>, Option<i64>) {
     (
         loc.map(|l| l.path.to_string_lossy()),
         loc.map(|l| l.line),
         loc.map(|l| l.column),
     )
 }
-fn outcome(o: Outcome) -> &'static str {
+pub(super) fn outcome(o: Outcome) -> &'static str {
     match o {
         Outcome::Pass => "pass",
         Outcome::Fail => "fail",
@@ -77,7 +79,7 @@ impl<'a> Writer<'a> {
         })
     }
 
-    fn ensure(&mut self, file: &TestFileRef, check: &Check, at: i64) -> Result<i64> {
+    pub(super) fn ensure(&mut self, file: &TestFileRef, check: &Check, at: i64) -> Result<i64> {
         let (kind, name) = match check {
             Check::File => ("file", Cow::Borrowed("")),
             Check::Test(n) => ("test", n.to_string_lossy()),

@@ -130,8 +130,14 @@ impl WorktreeEngine {
             return Ok(wake);
         }
         if self.flight.is_none() {
-            if self.state == State::Dirty && self.remote_gate()? {
+            if (self.state == State::Dirty || self.tentative_inventory()) && self.remote_gate()? {
+                if self.state == State::Dirty {
+                    self.poll_dormant();
+                }
                 return Ok(wake.min(now.saturating_add(100)));
+            }
+            if self.remote.handle.is_some() {
+                self.leave_dormant();
             }
             self.resume_remote()?;
         }

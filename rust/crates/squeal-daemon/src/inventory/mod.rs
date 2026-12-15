@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 /// One retryable full publication. Membership is local, closures and walks are not.
 pub struct Inventory {
+    tentative: bool,
     worktree: String,
     revision: i64,
     at: i64,
@@ -46,7 +47,9 @@ impl Inventory {
     pub fn replace(&self, tx: &Transaction<'_>) -> Result<Vec<TestFileRef>> {
         self.environments(tx)?;
         let removed = self.membership(tx)?;
-        self.closures(tx)?;
+        if !self.tentative {
+            self.closures(tx)?;
+        }
         Ok(removed)
     }
 
@@ -67,6 +70,9 @@ impl Inventory {
                  WHERE hash<>excluded.hash",
                 params![self.worktree, name, p.hash, self.at],
             )?;
+            if self.tentative {
+                continue;
+            }
             tx.execute(
                 "INSERT INTO environment_walks(project,environment,files,roots,imports,recorded_at)
                 VALUES (?,?,?,?,?,?) ON CONFLICT(project,environment) DO NOTHING",

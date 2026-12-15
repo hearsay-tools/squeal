@@ -139,23 +139,7 @@ impl Inventory {
     }
 }
 
-// Like durationOf in scheduler/files.ts: older file checks held only overhead.
-fn duration(known: &Known) -> Option<u64> {
-    let mut file = 0_f64;
-    let mut cases = 0_f64;
-    let mut measured = false;
-    for state in &known.states {
-        if let Some(ms) = state.duration_ms {
-            measured = true;
-            match state.check {
-                Check::File => file = file.max(ms),
-                Check::Test(_) => cases += ms,
-            }
-        }
-    }
-    measured.then(|| file.max(cases).ceil() as u64)
-}
-
+use evidence::duration;
 impl WorktreeEngine {
     /// Promote a named request, including an unseen baseline miss. No remote fallback.
     pub fn request(&mut self, files: &[TestFileRef], until: u64) -> io::Result<()> {
@@ -240,6 +224,9 @@ impl WorktreeEngine {
     }
 
     pub(super) fn publish(&mut self, next: Inventory) -> io::Result<()> {
+        for (f, k) in self.remote.lookup.inherited.drain() {
+            self.outcomes.seed(&self.ledger, &f, k)?;
+        }
         // The first complete inventory is also a replacement for the restart seed.
         for (project, path) in self.seeded.drain(..) {
             let file = TestFileRef::new(
@@ -256,7 +243,8 @@ impl WorktreeEngine {
                 self.outcomes.forget(&self.ledger, &file)?;
             }
         }
-        let baseline = self.inventory.index.is_none();
+        let baseline =
+            self.inventory.index.is_none() || std::mem::take(&mut self.remote.lookup.baseline);
         let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
         for (id, file) in next.files(&self.ledger) {
             let key = next
@@ -276,11 +264,15 @@ impl WorktreeEngine {
             let work = self.work(&next, id, &file);
             let known = self.outcomes.known(&self.ledger, &file);
             if next.incomplete(id).is_none()
-                && (key.unmade.is_empty() || known.is_some_and(|k| k.remote.is_some()))
+                && (self.tentative_inventory()
+                    || key.unmade.is_empty()
+                    || known.is_some_and(|k| k.remote.is_some()))
                 && known.is_some_and(|k| next.trusted(id, k, &key.key))
             {
                 self.scheduler.cached(work);
-            } else if moved || changed_selection || self.reschedule.contains(&id) {
+            } else if !self.tentative_inventory()
+                && (baseline || moved || changed_selection || self.reschedule.contains(&id))
+            {
                 // The scheduler otherwise coalesces a miss at a settled key.
                 if changed_selection
                     && matches!(self.scheduler.state(id), Some((_, Phase::Settled)))

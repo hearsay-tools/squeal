@@ -295,5 +295,7 @@ fn outage_survives_restart_until_a_proven_remote_failure_replaces_it() {
     assert_eq!(read(&repo, "unknown-runs").as_deref(), Some("[]"));
     assert!(!h.retire(end()).unwrap().failed);
 }
+#[path = "remote_dormant.rs"]
+mod dormant;
 #[path = "remote_results.rs"]
 mod results;

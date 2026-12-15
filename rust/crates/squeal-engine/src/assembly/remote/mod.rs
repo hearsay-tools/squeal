@@ -1,6 +1,7 @@
 //! One assembly owns the shared machine. The registration supplies short store callbacks.
 mod coverage;
 mod discover;
+mod dormant;
 pub(super) use discover::Discovered;
 mod proof;
 mod wake;
@@ -22,6 +23,7 @@ use std::sync::{
 pub(super) struct Remote {
     pub handle: Option<Arc<DaemonRemote>>,
     pub environment: Option<Arc<WorktreeEnv>>,
+    pub lookup: dormant::Dormant,
     pub inputs: Arc<Mutex<Inputs>>,
     pub handoff: Option<Handoff>,
     resume: Arc<AtomicBool>,
@@ -36,6 +38,12 @@ pub(super) struct Remote {
     pub prepared: HashMap<usize, Host>,
 }
 
+fn start_background(remote: &DaemonRemote) {
+    match remote {
+        DaemonRemote::Stack(r) => r.start_walk(),
+        DaemonRemote::Legacy(p) => p.wake(),
+    }
+}
 impl Drop for Remote {
     fn drop(&mut self) {
         if let Some(r) = self.handle.take() {
@@ -92,6 +100,9 @@ impl WorktreeEngine {
         let mut options = DaemonOptions::new(env, common, machine, Some(self.reg.cli.clone()));
         options.nice = squeal_hosts::process::runner_nice(&self.config.loaded);
         configure(&mut options);
+        if let Some((key, stack)) = &stack {
+            self.remote.lookup.configure(&options, key, stack);
+        }
         let bound = options.on_bound.clone();
         let flag = self.remote.resume.clone();
         options.on_bound = Arc::new(move || {
@@ -145,6 +156,7 @@ impl WorktreeEngine {
     pub fn wake_remote(&self, owed: bool) -> Result<(), RemoteUnbound> {
         if let Some(remote) = self.remote() {
             if remote.dormant() {
+                self.remote.lookup.abort();
                 remote.wake();
             }
             if let Some(why) = remote.why() {
@@ -165,19 +177,18 @@ impl WorktreeEngine {
                 self.ledger.head().is_some_and(|h| h.dirty)
                     && self.listing.dirty_matches(code).unwrap_or(true)
             } else {
-                self.changed
-                    .iter()
-                    .any(|&id| self.ledger.paths().resolve(id).is_some_and(&code))
+                (self.tentative_inventory() && !self.affected.is_empty())
+                    || self
+                        .changed
+                        .iter()
+                        .any(|&id| self.ledger.paths().resolve(id).is_some_and(&code))
             };
             self.remote.checked = Some(self.ledger.epoch());
             if !dirty {
                 self.changed.clear();
             }
             if dirty {
-                match remote.as_ref() {
-                    DaemonRemote::Stack(r) => r.start_walk(),
-                    DaemonRemote::Legacy(p) => p.wake(),
-                }
+                start_background(remote);
             }
         }
         let dormant = remote.dormant();

@@ -102,7 +102,7 @@ impl<'a> Evidence<'a> {
 
 // Preserve JS code units the frozen UTF-8 TEXT projection cannot represent.
 // Normally each entry is just a check id, in report (not SQL) order.
-fn entry(id: i64, s: &State) -> Value {
+pub(super) fn entry(id: i64, s: &State) -> Value {
     let fields = [
         match &s.check {
             Check::Test(n) => Some(n),
@@ -138,80 +138,49 @@ pub(super) fn save(
         "dirty" => p.dirty, "at" => b.at, "key" => c.key.as_ref(),
         "remote" => c.remote.as_ref(), "order" => order,
     });
+    witness(
+        evidence,
+        tx,
+        &p.worktree,
+        &c.file,
+        &p.run_id,
+        &body,
+        ids.len(),
+    )
+}
+
+pub(super) fn witness(
+    evidence: &mut Evidence<'_>,
+    tx: &Transaction<'_>,
+    wt: &str,
+    file: &TestFileRef,
+    run: &str,
+    body: &str,
+    len: usize,
+) -> Result<()> {
     let mut count = 0;
     let sum = evidence
-        .digest(&p.worktree, &c.file, &p.run_id, &body, |_| {
+        .digest(wt, file, run, body, |_| {
             count += 1;
             Ok(())
         })?
         .ok_or(Error::QueryReturnedNoRows)?;
-    if count != ids.len() {
+    if count != len {
         return Err(Error::InvalidQuery);
     }
     tx.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)")?
-        .execute(params![name(&p.worktree, &c.file), format!("{sum}:{body}")])?;
+        .execute(params![name(wt, file), format!("{sum}:{body}")])?;
     Ok(())
 }
 
-fn decode(r: &Row<'_>) -> Result<State> {
-    let check = match r.get::<_, String>(1)?.as_str() {
-        "test" => Check::Test(r.get::<_, String>(2)?.into()),
-        "file" => Check::File,
-        _ => return Err(Error::InvalidQuery),
-    };
-    let outcome = match r.get::<_, String>(3)?.as_str() {
-        "pass" => Outcome::Pass,
-        "fail" => Outcome::Fail,
-        "skip" => Outcome::Skip,
-        "unknown" => Outcome::Unknown,
-        _ => return Err(Error::InvalidQuery),
-    };
-    let location = match r.get::<_, Option<String>>(5)? {
-        Some(path) => Some(SourceLocation {
-            path: path.into(),
-            line: r.get(6)?,
-            column: r.get(7)?,
-        }),
-        None => None,
-    };
-    let js = |i| r.get::<_, Option<String>>(i).map(|v| v.map(JsString::from));
-    Ok(State {
-        check,
-        outcome,
-        duration_ms: r.get(4)?,
-        location,
-        summary: js(8)?,
-        fingerprint: js(9)?,
-    })
-}
+mod decode;
+use decode::{decode, ordered};
 
-fn ordered(record: &Value, mut rows: HashMap<i64, State>) -> Option<Vec<State>> {
-    let order = record["order"].as_array()?;
-    if order.is_empty() || order.len() != rows.len() {
-        return None;
-    }
-    order
-        .iter()
-        .map(|item| {
-            let mut s = rows.remove(&item.as_i64().or_else(|| item[0].as_i64())?)?;
-            if let Some(n) = item[1].as_js_str() {
-                s.check = Check::Test(n.clone());
-            }
-            if let Some(path) = item[2].as_js_str() {
-                s.location.as_mut()?.path = path.clone();
-            }
-            if let Some(summary) = item[3].as_js_str() {
-                s.summary = Some(summary.clone());
-            }
-            if let Some(fp) = item[4].as_js_str() {
-                s.fingerprint = Some(fp.clone());
-            }
-            Some(s)
-        })
-        .collect()
-}
-
-fn read(evidence: &mut Evidence<'_>, wt: &str, f: &TestFileRef) -> Result<Option<Known>> {
+pub(super) fn read(
+    evidence: &mut Evidence<'_>,
+    wt: &str,
+    f: &TestFileRef,
+) -> Result<Option<Known>> {
     let mut rows = HashMap::new();
     let Some(record) = evidence.verified(wt, f, |r| {
         rows.insert(r.get(0)?, decode(r)?);
@@ -225,7 +194,7 @@ fn read(evidence: &mut Evidence<'_>, wt: &str, f: &TestFileRef) -> Result<Option
     let at = record["at"].as_i64().ok_or(Error::InvalidQuery)?;
     let string = |key: &str| record[key].as_str().map(str::to_owned);
     let run = Provenance {
-        worktree: wt.into(),
+        worktree: string("producer").unwrap_or_else(|| wt.into()),
         run_id: run_id.into(),
         revision,
         commit: string("commit"),

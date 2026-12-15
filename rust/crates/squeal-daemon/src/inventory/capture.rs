@@ -89,7 +89,11 @@ impl Inventory {
             }
             // An unmade createdByRun input can have the same digest as the present file.
             // Keep membership, but never let that digest hit a previous result.
-            let usable = key.unmade.is_empty();
+            let usable = if engine.tentative_inventory() {
+                !engine.unresolved_dormant(&file)
+            } else {
+                key.unmade.is_empty()
+            };
             let walk = match (&key.imports, usable) {
                 (Some(imports), true) => Some(Walk::capture(ledger, imports)?),
                 _ => None,
@@ -105,6 +109,7 @@ impl Inventory {
             );
         }
         Ok(Self {
+            tentative: engine.tentative_inventory(),
             worktree: engine.worktree().into(),
             revision: ledger.number(),
             at,

@@ -1,7 +1,7 @@
 use super::*;
 impl WorktreeEngine {
-    fn refresh(&mut self) -> io::Result<Option<Index>> {
-        if self.hosts.is_empty() {
+    pub(super) fn refresh(&mut self) -> io::Result<Option<Index>> {
+        if self.hosts.is_empty() && !self.tentative_inventory() {
             return Err(io::Error::other("no runner host"));
         }
         if self.hosts.iter().any(|h| h.omitted() != 0) {

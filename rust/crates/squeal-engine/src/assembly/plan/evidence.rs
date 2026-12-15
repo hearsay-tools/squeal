@@ -28,3 +28,20 @@ impl Inventory {
         }
     }
 }
+
+// Like durationOf in scheduler/files.ts: older file checks held only overhead.
+pub(super) fn duration(known: &Known) -> Option<u64> {
+    let mut file = 0_f64;
+    let mut cases = 0_f64;
+    let mut measured = false;
+    for state in &known.states {
+        if let Some(ms) = state.duration_ms {
+            measured = true;
+            match state.check {
+                Check::File => file = file.max(ms),
+                Check::Test(_) => cases += ms,
+            }
+        }
+    }
+    measured.then(|| file.max(cases).ceil() as u64)
+}

@@ -17,6 +17,14 @@ impl Owner {
         let outages = store.outages()?;
         let pool = Arc::downgrade(&self.pool);
         e.remote_capacity(seat.handoff());
+        let saved = store.clone();
+        e.dormant_walks(move |files| saved.walks(files));
+        let scratch = self.pool.scratch.clone();
+        e.dormant_results(move |files| {
+            crate::writer::snapshot(&scratch, squeal_store::StoreKind::Main, |tx| {
+                crate::results::dormant::lookup(tx, files)
+            })
+        });
         e.configure_remote(|o| {
             store.attach(o, !outages.is_empty());
             o.daemon_live = Some(Arc::new(move |path| {

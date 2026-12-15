@@ -1,4 +1,5 @@
 //! Scratch result persistence, 032-64. The caller owns commit and acknowledgement.
+pub(crate) mod dormant;
 mod history;
 mod inventory;
 mod remote;
