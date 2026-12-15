@@ -76,12 +76,15 @@ impl RemoteMachineProvider for Cloud {
                 calls(r.env.root()).matches("acquire").count()
             )
         };
-        let m = Instance::new(r.env, id);
+        let mut m = Instance::new(r.env, id);
         m.log(if r.claimed.is_some() {
             "claimed"
         } else {
             "acquire"
         });
+        if r.claimed.is_some() && m.flag("gate") {
+            m.wake(r.cancelled)?;
+        }
         if m.flag("block") {
             until(|| r.cancelled.unwrap().load(Ordering::Acquire));
             return Err("aborted".into());
@@ -114,6 +117,9 @@ impl RemoteMachine for Instance {
     }
     fn wake(&mut self, _: Option<&AtomicBool>) -> MachineResult<Option<SshTarget>> {
         self.log("wake");
+        if self.flag("gate") {
+            until(|| self.flag("resume"));
+        }
         if self.flag("gone") {
             return Err(Box::new(MachineGone("deleted".into())));
         }

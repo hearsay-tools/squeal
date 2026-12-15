@@ -125,21 +125,44 @@ impl Owner<'_> {
             if leased {
                 let shared = record.shareable();
                 let id = record.id.clone();
-                let stale = claimed.as_ref().filter(|r| r.id != id);
-                self.track(
-                    self.db
-                        .change(|rows| share::recording_acquired(rows, record, stale)),
-                );
-                if shared {
-                    self.lease.hold(&id)?
+                if claimed.as_ref().is_some_and(|r| r.id == id) {
+                    self.edit_owned(&id, |rows, _| share::recording_acquired(rows, record, None))?;
                 } else {
+                    // A replacement may have a new ID, but a provider returning
+                    // an already registered shared ID is not a fresh allocation.
+                    let recorded = self.db.change(|rows| {
+                        if rows
+                            .iter()
+                            .any(|m| MachineKey::of(&record).matches(m) && m.shareable())
+                        {
+                            return false;
+                        }
+                        let stale = claimed.as_ref().filter(|old| {
+                            !rows.iter().any(|m| {
+                                MachineKey::of(old).matches(m)
+                                    && m.status == crate::provider::MachineStatus::Deleting
+                            })
+                        });
+                        share::recording_acquired(rows, record, stale);
+                        true
+                    });
+                    if matches!(recorded, Ok(false)) {
+                        self.discard();
+                        return Err(format!("remote machine {id} already registered").into());
+                    }
+                    self.track(recorded.map(|_| ()));
+                    if shared {
+                        self.lease.hold(&id)?
+                    }
+                }
+                if !shared {
                     self.lease.drop_hold()
                 }
             } else {
                 self.track(self.db.record(record))
             }
         } else if !self.awake() {
-            self.wake()?
+            self.wake(leased)?
         }
         if self.ended() {
             return Err(ENDING.into());
@@ -147,7 +170,7 @@ impl Owner<'_> {
         self.shared.last.store((self.o.now)(), Ordering::Release);
         Ok(self.publish(true).expect("reached machine"))
     }
-    fn wake(&mut self) -> Result<()> {
+    fn wake(&mut self, leased: bool) -> Result<()> {
         let m = self.machine.as_mut().unwrap();
         let id = m.id().to_owned();
         let _writer = if m.git_current().is_some() {
@@ -164,36 +187,51 @@ impl Owner<'_> {
                     ));
                     close(&self.o, &self.target, &id);
                     self.forget(&id);
+                } else if leased {
+                    self.edit_owned(&id.into(), |_, _| {})?;
                 }
                 return Err(provider_error(e));
             }
         };
+        let moved = woke.filter(|ssh| !share::same_target(&self.target, ssh));
+        if leased {
+            self.edit_owned(&(&id).into(), |rows, key| {
+                if let Some(ssh) = &moved {
+                    share::retargeting(rows, key, ssh);
+                }
+            })?;
+        }
         self.incarnation += 1;
         self.disk.wake();
-        if let Some(ssh) = woke
-            && !share::same_target(&self.target, &ssh)
-        {
+        if let Some(ssh) = moved {
             close(&self.o, &self.target, &id);
             self.log(format!(
                 "remote machine {id} woke at {} (was {})",
                 ssh.destination, self.target.destination
             ));
             self.target = ssh;
-            let key = MachineKey {
-                provider: &(&self.o.lane.provider).into(),
-                id: &id.into(),
-            };
-            self.track(
-                self.db
-                    .change(|rows| share::retargeting(rows, key, &self.target)),
-            );
+            if !leased {
+                let key = MachineKey {
+                    provider: &(&self.o.lane.provider).into(),
+                    id: &id.into(),
+                };
+                self.track(
+                    self.db
+                        .change(|rows| share::retargeting(rows, key, &self.target)),
+                );
+            }
         }
         Ok(())
     }
     pub fn forget(&mut self, id: &str) {
-        self.lease.drop_hold();
-        self.machine = None;
-        self.publish(false);
+        if self.leases() {
+            if let Err(e) = self.edit_owned(&id.into(), share::forgetting_machine) {
+                self.log(e.to_string());
+            }
+            self.discard();
+            return;
+        }
+        self.discard();
         let key = MachineKey {
             provider: &(&self.o.lane.provider).into(),
             id: &id.into(),

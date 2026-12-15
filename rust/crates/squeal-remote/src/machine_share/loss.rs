@@ -90,3 +90,48 @@ impl Owner<'_> {
         }
     }
 }
+
+impl Owner<'_> {
+    // Provider I/O can outlive a lease. Neither a local hold nor an unprocessed
+    // heartbeat message proves ownership at publication time.
+    pub(super) fn edit_owned(
+        &mut self,
+        id: &JsString,
+        edit: impl FnOnce(&mut Vec<MachineRecord>, MachineKey<'_>),
+    ) -> Result<()> {
+        let owner = crate::lease::LeaseOwner {
+            worktree_id: self.claimant.worktree_id,
+            scope: machine_scope(),
+        };
+        let key = MachineKey {
+            provider: self.claimant.group.provider,
+            id,
+        };
+        let result = self.db.change(|rows| {
+            let mut matching = rows.iter_mut().filter(|m| key.matches(m));
+            let Some(row) = matching.next() else {
+                return false;
+            };
+            if matching.next().is_some()
+                || row.status == crate::provider::MachineStatus::Deleting
+                || !owner.owns(row)
+            {
+                return false;
+            }
+            row.lease.as_mut().unwrap().lease_seen_at = (self.o.now)() as f64;
+            edit(rows, key);
+            true
+        });
+        if matches!(result, Ok(true)) {
+            return Ok(());
+        }
+        self.discard();
+        result?;
+        Err(format!("remote machine {id}: its lease was lost").into())
+    }
+    pub(super) fn discard(&mut self) {
+        self.lease.drop_hold();
+        self.machine = None;
+        self.publish(false);
+    }
+}

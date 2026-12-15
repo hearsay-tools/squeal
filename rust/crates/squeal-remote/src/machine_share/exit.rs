@@ -49,6 +49,10 @@ impl Owner<'_> {
         }
         let disk = std::mem::take(&mut self.disk);
         let ours = self.lease.holds(&id);
+        if ours && let Err(e) = self.edit_owned(&id, |_, _| {}) {
+            self.log(e.to_string());
+            return;
+        }
         match disk.remove_at_exit(&mut Fence {
             owner: self,
             id: id.clone(),
