@@ -33,3 +33,5 @@ fn script(root: &Path, name: &str, body: &str) -> PathBuf {
 }
 #[path = "bundle/cache.rs"]
 mod cache;
+#[path = "bundle/setup.rs"]
+mod setup;

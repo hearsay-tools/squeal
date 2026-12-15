@@ -33,6 +33,7 @@ pub mod provider;
 pub mod prune_unused;
 pub mod registry;
 pub mod remote_key;
+pub mod remote_setup;
 pub mod settings;
 pub mod ssh;
 pub mod summary;
