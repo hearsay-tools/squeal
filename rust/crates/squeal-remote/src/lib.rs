@@ -23,6 +23,7 @@ pub mod bundle;
 pub mod commands_there;
 pub mod connect;
 pub mod coverage;
+pub mod daemon_lane;
 pub mod disk_check;
 pub mod disk_recheck;
 pub mod dormant;

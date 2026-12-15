@@ -1,0 +1,205 @@
+//! Daemon-facing assembly (021 D19, 026 D19-D29). All callbacks can run on a
+//! lane, pool or machine thread. Store callbacks must open short transactions;
+//! never lend a transaction to the adapter or hold one over a remote call.
+mod factory;
+mod host;
+mod pool;
+mod runner;
+use crate::{
+    connect::{self, Launch, Result},
+    disk_check::{DiskProbe, probe_disk},
+    dormant::{dormant_line, dormant_machine, runners_used},
+    exec_host::{ExecBeginOutcome, ExecEndOutcome, ExecLanes, ExecTree, open_exec_tree},
+    lane::{Adapter, Hooks, Lane, LaneOptions, PlanError, RunRequest, tiers_text},
+    machine_share::{
+        self, Clock, Live, Log, ShareOptions, SharedMachine, SleepOutcome, share_machine,
+    },
+    policy_remote::*,
+    pool_router::*,
+    pools::{LanePool, RemotePool},
+    registry::{record_verified_machine, verified_reader},
+    remote_key::{self, MachineCore},
+    settings::*,
+    summary::*,
+};
+pub use factory::create_daemon_remote;
+pub use pool::Pool;
+pub use runner::{LaneSpec, Runner};
+use squeal_json::{JsString, Value, array, object};
+use squeal_wire::{HostRunner, Method};
+use squeal_worktree::WorktreeEnv;
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, OnceLock, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+pub const REMOTE_TOPIC: &str = "remote-lane";
+pub const REMOTE_SETTINGS_TOPIC: &str = "remote-settings";
+pub const REMOTE_REPOSITORY_TOPIC: &str = "remote-lane:repository";
+pub const REMOTE_COMMANDS_TOPIC: &str = "remote-lane:commands";
+pub const REMOTE_DISK_TOPIC: &str = "remote-lane:disk";
+pub type ReadText = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+pub type Probe = Arc<dyn Fn(&Launch) -> std::result::Result<DiskProbe, String> + Send + Sync>;
+pub type StartHost =
+    Arc<dyn Fn(connect::RemoteHostOptions) -> Result<connect::RemoteHost> + Send + Sync>;
+pub type OpenExec = Arc<dyn Fn(&Launch) -> Result<ExecTree> + Send + Sync>;
+pub struct DaemonOptions {
+    pub env: Arc<WorktreeEnv>,
+    pub common_dir: PathBuf,
+    pub machine: MachineCore,
+    pub cli: Option<PathBuf>,
+    pub policy: PolicyReader,
+    pub note: Say,
+    pub last_note: ReadText,
+    pub get_meta: ReadText,
+    pub set_meta: Arc<dyn Fn(String, String) + Send + Sync>,
+    pub log: Log,
+    pub hooks: Hooks,
+    pub on_bound: Arc<dyn Fn() + Send + Sync>,
+    pub now: Clock,
+    pub daemon_live: Option<Live>,
+    pub heartbeat: Duration,
+    pub lease_retry: Duration,
+    pub deadlines: connect::Deadlines,
+    pub nice: u8,
+    pub probe: Probe,
+    pub start_host: StartHost,
+    pub open_exec: OpenExec,
+}
+impl DaemonOptions {
+    pub fn new(
+        env: Arc<WorktreeEnv>,
+        common_dir: PathBuf,
+        machine: MachineCore,
+        cli: Option<PathBuf>,
+    ) -> Self {
+        let root = env.root().to_owned();
+        Self {
+            env,
+            common_dir,
+            machine,
+            cli,
+            policy: Arc::new(move || load_policy(&root)),
+            note: Arc::new(|_, _| {}),
+            last_note: Arc::new(|_| None),
+            get_meta: Arc::new(|_| None),
+            set_meta: Arc::new(|_, _| {}),
+            log: Arc::new(|_| {}),
+            hooks: Hooks::default(),
+            on_bound: Arc::new(|| {}),
+            now: Arc::new(machine_share::now_ms),
+            daemon_live: None,
+            heartbeat: Duration::from_millis(crate::lease::HEARTBEAT_MS as u64),
+            lease_retry: Duration::from_millis(crate::lease_wait::LEASE_RETRY_MS),
+            deadlines: connect::Deadlines::default(),
+            nice: 10,
+            probe: Arc::new(|l| probe_disk(&l.env, &l.target, &l.places, l.deadlines.ssh_ms)),
+            start_host: Arc::new(connect::start_remote_host),
+            open_exec: Arc::new(open_exec_tree),
+        }
+    }
+    fn say(&self, text: &str, topic: &str) {
+        if (self.last_note)(topic).as_deref() != Some(text) {
+            (self.note)(text, topic)
+        }
+    }
+}
+
+pub enum DaemonRemote {
+    Legacy(Arc<Pool>),
+    Stack(PoolRouter<Pool>),
+}
+impl DaemonRemote {
+    pub fn wrap(&self, spec: LaneSpec) -> Runner {
+        Runner::wrap(self, spec)
+    }
+    pub fn dormant(&self) -> bool {
+        match self {
+            Self::Legacy(p) => p.dormant(),
+            Self::Stack(r) => r.dormant(),
+        }
+    }
+    pub fn wake(&self) {
+        match self {
+            Self::Legacy(p) => p.wake(),
+            Self::Stack(r) => r.wake(),
+        }
+    }
+    pub fn waits_for_lease(&self) -> bool {
+        matches!(self,Self::Stack(r) if r.waits_for_lease())
+    }
+    pub fn settled(&self) {
+        if let Self::Stack(r) = self {
+            r.settled()
+        }
+    }
+    pub fn why(&self) -> Option<String> {
+        match self {
+            Self::Legacy(_) => None,
+            Self::Stack(r) => r.why(),
+        }
+    }
+    pub fn summary(&self) -> String {
+        match self {
+            Self::Legacy(p) => p.summary(),
+            Self::Stack(r) => r.summary(),
+        }
+    }
+    pub fn kept_eager_by(&self) -> Option<RemoteRunner> {
+        match self {
+            Self::Legacy(p) => p.kept_eager_by(),
+            Self::Stack(_) => None,
+        }
+    }
+    pub fn reach_now(&self) {
+        match self {
+            Self::Legacy(p) => p.reach_now(),
+            Self::Stack(r) => r.reach_now(),
+        }
+    }
+    pub fn sleep_remote(&self) -> Result<SleepOutcome> {
+        match self {
+            Self::Legacy(p) => p.share().sleep(),
+            Self::Stack(r) => r.sleep_remote(),
+        }
+    }
+    pub fn begin_exit(&self) {
+        match self {
+            Self::Legacy(p) => p.begin_exit(),
+            Self::Stack(r) => r.begin_exit(),
+        }
+    }
+    pub fn release(&self) -> Result<()> {
+        match self {
+            Self::Legacy(p) => p.release(),
+            Self::Stack(r) => r.release(),
+        }
+    }
+    pub fn exec_begin(&self, token: impl Into<JsString>) -> Result<ExecBeginOutcome> {
+        match self {
+            Self::Legacy(p) => p.execs.begin(token),
+            Self::Stack(r) => r.exec_begin(token),
+        }
+    }
+    pub fn exec_end(&self, token: impl Into<JsString>) -> ExecEndOutcome {
+        match self {
+            Self::Legacy(p) => p.execs.end(token),
+            Self::Stack(r) => r.exec_end(token),
+        }
+    }
+    pub fn exec_reconcile(&self, live: &HashSet<JsString>) {
+        match self {
+            Self::Legacy(p) => p.execs.reconcile(live),
+            Self::Stack(r) => r.exec_reconcile(live),
+        }
+    }
+    /// The release runs even if the runner's close failed.
+    pub fn close_with(&self, close: impl FnOnce() -> Result<()>) -> Result<()> {
+        self.begin_exit();
+        close().and(self.release())
+    }
+}
