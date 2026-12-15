@@ -115,6 +115,9 @@ pub(super) fn read(r: &mut impl BufRead, no_body: bool) -> Result<Response, Loca
         }
         chunks(r, &mut res.body)?;
     } else if let Some(length) = res.header("content-length") {
+        if !length.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(invalid());
+        }
         let n = length.parse().map_err(|_| invalid())?;
         append(r, &mut res.body, n)?;
     } else {

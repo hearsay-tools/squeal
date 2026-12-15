@@ -189,3 +189,34 @@ fn same_size_same_mtime_ca_rotation_replaces_trust() {
         assert_eq!(call(&b, &Trust::System, &vars, false).unwrap(), "");
     }
 }
+#[test]
+fn abort_closes_a_stalled_handshake() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let server = thread::spawn(move || {
+        let mut s = listener.accept().unwrap().0;
+        s.set_read_timeout(Some(WAIT)).unwrap();
+        let mut hello = [0; 1];
+        s.read_exact(&mut hello).unwrap();
+        assert_eq!(hello, [22]);
+        flag.store(true, Ordering::Release);
+        let mut rest = Vec::new();
+        s.read_to_end(&mut rest).unwrap();
+    });
+    let err = http::open_endpoint(
+        "127.0.0.1",
+        port,
+        Some(&Trust::Insecure),
+        None,
+        &env(&[]),
+        WAIT,
+        Some(&stop),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(err.to_string(), format!("127.0.0.1:{port}: stopped"));
+    server.join().unwrap();
+}

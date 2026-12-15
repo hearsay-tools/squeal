@@ -132,3 +132,62 @@ fn hook_failure_timeout_and_abort() {
             .contains("aborted")
     );
 }
+#[test]
+fn failed_wake_is_not_proof_of_removal_and_unusable_reattach_fails_every_call() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = scratch(tmp.path());
+    let r = request(&env);
+    let c = config(
+        r#"{"node":"n","cache":"c","acquire":["/bin/echo","{\"v\":1,\"id\":\"id\",\"destination\":\"box\"}"],"wake":["/bin/sh","-c","echo missing >&2; exit 1"]}"#,
+    );
+    let mut machine = CommandProvider.acquire(&r, &c).unwrap();
+    assert!(machine.places().tree.is_none());
+    let err = machine.wake(None).unwrap_err();
+    assert!(!err.is::<MachineGone>());
+    assert!(err.to_string().ends_with("code 1: missing"));
+    let rec = record_of(&*machine, &r, 1, None);
+    let mut bad = squeal_remote::providers::bootstrap::unusable("kind", &rec, "missing record");
+    assert_eq!(bad.id(), "cmd:id");
+    assert_eq!(bad.ssh().destination, "box");
+    assert!(bad.wake(None).is_err());
+    assert!(bad.sleep().is_err());
+    assert!(bad.release(ReleaseReason::Unused, None).is_err());
+}
+#[test]
+fn hook_json_input_and_bounded_stderr_tail() {
+    use squeal_remote::providers::hook::{HookRun, run_hook};
+    let tmp = tempfile::tempdir().unwrap();
+    let env = scratch(tmp.path());
+    let run = |script: &str| {
+        run_hook(HookRun {
+            name: "test",
+            argv: &["/bin/sh".into(), "-c".into(), script.into()],
+            env: &env,
+            vars: &Default::default(),
+            timeout_ms: 2000,
+            cancelled: None,
+            stdin: br#"{"state":null}"#,
+        })
+    };
+    assert_eq!(run("cat").unwrap(), r#"{"state":null}"#);
+    let error = run("printf 'prefix%04005d' 0 >&2; exit 1").unwrap_err();
+    assert!(!error.contains("prefix"));
+    assert!(error.ends_with(&"0".repeat(4000)));
+}
+#[test]
+fn timed_out_hook_keeps_its_last_diagnostic() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = scratch(tmp.path());
+    let r = request(&env);
+    let c = config(
+        r#"{"node":"n","cache":"c","timeoutMs":300,"acquire":["/bin/sh","-c","echo 'waiting for vm' >&2; exec sleep 15"]}"#,
+    );
+    assert!(
+        CommandProvider
+            .acquire(&r, &c)
+            .err()
+            .unwrap()
+            .to_string()
+            .ends_with("within 300 ms: waiting for vm")
+    );
+}

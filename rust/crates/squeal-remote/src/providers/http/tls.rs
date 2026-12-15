@@ -1,8 +1,3 @@
-// 032 Q4 selects ring explicitly for static musl builds.
-#[allow(deprecated)]
-fn default_provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
-}
 use super::{Stream, TlsStream};
 use crate::providers::proxy::{LocalError, local, roots::add_pem, trusted_roots};
 use rustls::{
@@ -15,6 +10,12 @@ use sha2::{Digest, Sha256};
 use squeal_worktree::WorktreeEnv;
 use std::sync::{Arc, OnceLock};
 use subtle::ConstantTimeEq;
+
+// 032 Q4 selects ring explicitly for static musl builds.
+#[allow(deprecated)]
+fn default_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
 
 #[derive(Clone, Default)]
 pub enum Trust {
@@ -39,7 +40,7 @@ fn fingerprint(bytes: &[u8]) -> String {
 fn parse_pin(s: &str) -> Result<[u8; 32], LocalError> {
     let hex = s.replace(':', "");
     let mut bytes = [0; 32];
-    if hex.len() != 64 || !hex.is_ascii() {
+    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(local("invalid certificate fingerprint"));
     }
     for (i, b) in bytes.iter_mut().enumerate() {

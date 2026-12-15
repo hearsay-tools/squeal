@@ -83,6 +83,19 @@ impl Output {
         self.stderr.trim().lines().next_back().unwrap_or_default()
     }
 }
+fn tail(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let units: Vec<_> = text.encode_utf16().collect();
+    String::from_utf16_lossy(&units[units.len().saturating_sub(4000)..])
+}
+fn interrupted(why: &str, kind: io::ErrorKind, stderr: &[u8]) -> io::Error {
+    let text = tail(stderr);
+    let message = match text.trim().lines().next_back() {
+        Some(line) => format!("{why}: {line}"),
+        None => why.to_owned(),
+    };
+    io::Error::new(kind, message)
+}
 fn pump(
     mut pipes: Pipes,
     mut wait: impl FnMut() -> io::Result<Option<ExitStatus>>,
@@ -100,12 +113,13 @@ fn pump(
     let mut stderr = Vec::new();
     loop {
         if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
-            return Err(io::Error::other("was aborted"));
+            return Err(interrupted("was aborted", io::ErrorKind::Other, &stderr));
         }
         if start.elapsed() >= timeout {
-            return Err(io::Error::new(
+            return Err(interrupted(
+                &format!("did not finish within {ms} ms"),
                 io::ErrorKind::TimedOut,
-                format!("did not finish within {ms} ms"),
+                &stderr,
             ));
         }
         let mut progress = feed(&mut pipes.stdin, &mut input)?;
@@ -121,12 +135,10 @@ fn pump(
             && pipes.stderr.is_none()
             && let Some(status) = wait()?
         {
-            let text = String::from_utf8_lossy(&stderr);
-            let tail: Vec<_> = text.encode_utf16().collect();
             return Ok(Output {
                 status,
                 stdout,
-                stderr: String::from_utf16_lossy(&tail[tail.len().saturating_sub(4000)..]),
+                stderr: tail(&stderr),
             });
         }
         if !progress {

@@ -144,6 +144,7 @@ fn connect_deadline_and_abort_close_socket() {
 fn plain_exchange_handles_content_length_and_rejects_oversize_or_bad_framing() {
     for (header, ok) in [
         ("Content-Length: 2", true),
+        ("Content-Length: +2", false),
         ("Content-Length: 90000000", false),
         ("Content-Length: 2\r\nTransfer-Encoding: chunked", false),
     ] {
@@ -160,4 +161,69 @@ fn plain_exchange_handles_content_length_and_rejects_oversize_or_bad_framing() {
         assert_eq!(response.is_ok(), ok);
         server.join().unwrap();
     }
+}
+
+#[test]
+fn plain_proxy_preserves_first_tunneled_bytes_without_sending_auth() {
+    let (port, server) = serve(|mut s, msg| {
+        assert_eq!(msg, "CONNECT host:443 HTTP/1.1\r\nHost: host:443\r\n\r\n");
+        s.write_all(b"HTTP/1.1 200 OK\r\n\r\nready").unwrap();
+    });
+    let url = Url::parse(&format!("http://127.0.0.1:{port}")).unwrap();
+    let mut s =
+        connect_through(&url, "host", 443, &env(&[]), Duration::from_secs(3), None).unwrap();
+    let mut b = [0; 5];
+    s.read_exact(&mut b).unwrap();
+    assert_eq!(&b, b"ready");
+    server.join().unwrap();
+}
+#[test]
+fn cancel_during_http_body_closes_even_when_peer_stays_open() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let (port, server) = serve(move |mut s, _| {
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nreflected-secret")
+            .unwrap();
+        flag.store(true, Ordering::Release);
+        assert_eq!(s.read(&mut [0]).unwrap(), 0);
+    });
+    let err = exchange(
+        Request::new("127.0.0.1", port, "GET", "/"),
+        None,
+        None,
+        &env(&[]),
+        Duration::from_secs(10),
+        Some(&stop),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(safe_reason(&err), format!("127.0.0.1:{port}: stopped"));
+    server.join().unwrap();
+}
+#[test]
+fn config_checks_before_resolution_never_print_credentials() {
+    let choice = |s| proxy_choice_of(squeal_json::parse(s).unwrap().as_object().unwrap());
+    assert!(matches!(
+        choice(r#"{"proxy":null,"proxyEnv":null}"#),
+        Ok(ProxyChoice::Environment)
+    ));
+    assert!(matches!(
+        choice(r#"{"proxy":false}"#),
+        Ok(ProxyChoice::Direct)
+    ));
+    for input in [
+        r#"{"proxyEnv":"http://secret"}"#,
+        r#"{"proxy":"https://user:secret@host"}"#,
+        r#"{"proxy":false,"proxyEnv":"ENV"}"#,
+    ] {
+        assert!(!choice(input).err().unwrap().to_string().contains("secret"));
+    }
+    let choice = choice(r#"{"proxyEnv":"CORP"}"#).unwrap();
+    let e = env(&[("NO_PROXY", "*"), ("CORP", "https://user:secret@host")]);
+    let p = resolve_proxy("target", 443, &choice, &e).unwrap().unwrap();
+    assert_eq!(proxy_name(&p), "host:443");
+    assert_eq!(
+        safe_reason(&std::io::Error::other("secret")),
+        "connection failed"
+    );
 }

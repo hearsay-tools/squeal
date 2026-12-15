@@ -160,7 +160,12 @@ pub fn resolve_proxy(
             if !valid_name(key) {
                 return Err(local("invalid proxy variable name"));
             }
-            (key.as_str(),env_value(env,key).ok_or_else(||local(format!("proxy: environment variable {key} (named by \"proxyEnv\") is not set; Squeal does not connect directly in its place")))?)
+            let Some(value) = env_value(env, key) else {
+                return Err(local(format!(
+                    "proxy: environment variable {key} (named by \"proxyEnv\") is not set; Squeal does not connect directly in its place"
+                )));
+            };
+            (key.as_str(), value)
         }
         ProxyChoice::Literal(s) => {
             if !clean_proxy_url(s) {

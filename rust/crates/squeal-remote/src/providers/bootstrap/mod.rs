@@ -19,6 +19,7 @@ pub use bundle_cache::{
 };
 pub use git_index::{StagedIndex, staged_index};
 pub use git_keeper::{GitKeeper, GitPlace, git_keeper, git_place};
+pub use git_state::{GitState, git_state_of, local_git_state};
 pub use git_tree::{
     GitTree, SendOptions, Sent, ensure_git_tree, remote_git_state, send_git, send_index,
 };
@@ -28,5 +29,3 @@ pub use ssh_ready::{SshReadyOptions, wait_for_ssh};
 pub use timing::{BOOTSTRAP_DEADLINES, BootstrapDeadlines, pause};
 pub use tools::{MISSING_EXIT, missing_tool};
 pub use unusable::unusable;
-
-pub use git_state::{GitState, git_state_of, local_git_state};
