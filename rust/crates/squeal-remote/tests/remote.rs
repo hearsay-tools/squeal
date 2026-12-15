@@ -4,6 +4,8 @@ mod agent37;
 mod bundle;
 #[path = "remote/connect.rs"]
 mod connect;
+#[path = "remote/pool_router/mod.rs"]
+mod pool_router;
 #[path = "remote/providers_core/mod.rs"]
 mod providers_core;
 #[path = "remote/proxmox/mod.rs"]

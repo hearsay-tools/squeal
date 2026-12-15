@@ -13,3 +13,18 @@ pub mod http;
 pub mod proxmox;
 pub mod proxy;
 pub mod ssh;
+
+use crate::provider::RemoteMachineProvider;
+
+/// Diagnostic order is part of the provider lookup contract (026 D6.3).
+pub const PROVIDER_KINDS: &[&str] = &["ssh", "command", "agent37", "proxmox"];
+
+pub fn provider_of(kind: &str) -> Option<&'static dyn RemoteMachineProvider> {
+    match kind {
+        "ssh" => Some(&ssh::SshProvider),
+        "command" => Some(&command::CommandProvider),
+        "agent37" => Some(&agent37::Agent37Provider),
+        "proxmox" => Some(&proxmox::ProxmoxProvider),
+        _ => None,
+    }
+}
