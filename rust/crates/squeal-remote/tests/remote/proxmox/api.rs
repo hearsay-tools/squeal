@@ -174,3 +174,27 @@ fn stopped_task_with_no_log_budget_marks_truncation() {
             .contains("[task log truncated before end]")
     );
 }
+
+#[test]
+fn empty_configuration_task_is_distinct_from_malformed_envelope() {
+    let p = Mock::new(|r| {
+        if r.contains("/resize ") {
+            Mock::reply("200 OK", "{}")
+        } else {
+            Mock::ok("null")
+        }
+    });
+    let api = ProxmoxApi::new(&p.config(), &p.env()).unwrap();
+    let guest = api.guest(100).unwrap();
+    assert!(api.configure(&guest, None).unwrap().is_none());
+    assert!(
+        api.resize_disk(&guest, "scsi0", "20G")
+            .unwrap_err()
+            .to_string()
+            .contains("answered no task id")
+    );
+    assert!(
+        api.power(&guest, "start", squeal_json::Value::Null)
+            .is_err()
+    );
+}

@@ -116,29 +116,52 @@ impl ProxmoxApi {
         env_value(&self.env, &self.settings.token_secret_env)
     }
     pub(super) fn redact(&self, s: &str) -> String {
-        let mut out = s.to_owned();
-        if let Some(secret) = self.secret() {
-            for token in [
-                secret.to_owned(),
-                encode(secret),
-                squeal_json::quote(secret).trim_matches('"').into(),
-            ] {
-                if !token.is_empty() {
-                    out = out.replace(&token, "[redacted]");
-                }
+        let Some(secret) = self.secret() else {
+            return s.to_owned();
+        };
+        let quoted = squeal_json::quote(secret);
+        let escaped = &quoted[1..quoted.len() - 1];
+        let encoded = encode(secret);
+        let mut out = s.replace(secret, "[redacted]");
+        for variant in [encoded.as_str(), escaped] {
+            if variant != secret {
+                out = out.replace(variant, "[redacted]");
             }
         }
         out
     }
     fn authorization(&self, proxied: bool) -> MachineResult<String> {
-        let id=self.settings.token_id.as_deref().or(proxied.then_some("proxy@pve!placeholder")).ok_or("Proxmox API token: \"tokenId\" is not set; set it, or reach the API through a proxy that adds the token")?;
-        let secret=self.secret().or(proxied.then_some("placeholder")).ok_or_else(||format!("Proxmox API token secret: environment variable \"{}\" is not set; set it, or reach the API through a proxy that supplies it",self.settings.token_secret_env))?;
+        let id = self
+            .settings
+            .token_id
+            .as_deref()
+            .or(proxied.then_some("proxy@pve!placeholder"))
+            .ok_or(concat!(
+                "Proxmox API token: \"tokenId\" is not set; set it, ",
+                "or reach the API through a proxy that adds the token"
+            ))?;
+        let secret = self
+            .secret()
+            .or(proxied.then_some("placeholder"))
+            .ok_or_else(|| {
+                format!(
+                    concat!(
+                        "Proxmox API token secret: environment variable \"{}\" is not set; ",
+                        "set it, or reach the API through a proxy that supplies it"
+                    ),
+                    self.settings.token_secret_env
+                )
+            })?;
         Ok(format!("PVEAPIToken={id}={secret}"))
     }
     fn shown_path(&self, path: &str, proxied: bool) -> String {
-        if proxied && let Some((head, rest)) = path.split_once("/tasks/") {
+        // Match the task route, not a node that happens to be named `tasks`.
+        if proxied
+            && let Some((node, rest)) = path.strip_prefix("/nodes/").and_then(|s| s.split_once('/'))
+            && let Some(rest) = rest.strip_prefix("tasks/")
+        {
             let tail = rest.find('/').map_or("", |n| &rest[n..]);
-            return format!("{head}/tasks/{TASK}{tail}");
+            return format!("/nodes/{node}/tasks/{TASK}{tail}");
         }
         self.redact(path)
     }

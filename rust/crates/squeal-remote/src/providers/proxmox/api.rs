@@ -55,10 +55,13 @@ impl ProxmoxApi {
         let found: Vec<_> = list(&data)
             .filter(|v| v["name"] == name && id_of(&v["template"]).ok() == Some(1))
             .collect();
-        match found.as_slice(){
+        match found.as_slice() {
             [one]=>id_of(&one["vmid"]),
             []=>Err(format!("Proxmox node {node} has no {kind} template named \"{name}\"").into()),
-            _=>Err(format!("Proxmox node {node} has {} {kind} templates named \"{name}\"; name one by its VMID",found.len()).into()),
+            _ => Err(format!(
+                "Proxmox node {node} has {} {kind} templates named \"{name}\"; name one by its VMID",
+                found.len()
+            ).into()),
         }
     }
     pub fn exists_in_pool(
@@ -159,22 +162,21 @@ impl ProxmoxApi {
         }
     }
     // Never abort a write in flight. Its UPID is the handle for cancellation.
-    fn write_task(
+    fn write_task(&self, method: &str, path: &str, form: Value) -> MachineResult<String> {
+        let data = self.call(method, path, form, None)?;
+        task_id(method, path, &data)
+    }
+    fn optional_task(
         &self,
         method: &str,
         path: &str,
         form: Value,
-        nullable: bool,
     ) -> MachineResult<Option<String>> {
-        let data = self.call(method, path, form, None)?;
-        if nullable && data.is_null() {
+        let envelope = self.envelope(method, path, form, None)?;
+        if envelope.as_object().is_none() || envelope.get("data").is_some_and(Value::is_null) {
             return Ok(None);
         }
-        let upid = data
-            .as_str()
-            .filter(|s| s.starts_with("UPID:"))
-            .ok_or_else(|| format!("Proxmox {method} {path} answered no task id"))?;
-        Ok(Some(upid.into()))
+        task_id(method, path, &envelope["data"]).map(Some)
     }
     pub fn clone_guest(
         &self,
@@ -194,8 +196,11 @@ impl ProxmoxApi {
         } else {
             "hostname"
         };
-        let form = object! {"newid"=>vmid,key=>name,"pool"=>&s.pool,"full"=>s.full,"storage"=>s.storage.as_ref(),"description"=>description};
-        Ok(self.write_task("POST", &path, form, false)?.unwrap())
+        let form = object! {
+            "newid" => vmid, key => name, "pool" => &s.pool, "full" => s.full,
+            "storage" => s.storage.as_ref(), "description" => description,
+        };
+        self.write_task("POST", &path, form)
     }
     pub fn configure(
         &self,
@@ -210,8 +215,11 @@ impl ProxmoxApi {
             return Ok(None);
         }
         // The key itself must be URL encoded inside the form value.
-        let form = object! {"cores"=>s.cores,"memory"=>s.memory_mb,"cpu"=>s.cpu.as_ref(),"ciuser"=>&s.ssh_user,"tags"=>"squeal","sshkeys"=>key.map(encode)};
-        self.write_task("POST", &path, form, true)
+        let form = object! {
+            "cores" => s.cores, "memory" => s.memory_mb, "cpu" => s.cpu.as_ref(),
+            "ciuser" => &s.ssh_user, "tags" => "squeal", "sshkeys" => key.map(encode),
+        };
+        self.optional_task("POST", &path, form)
     }
     pub fn resize_disk(
         &self,
@@ -219,20 +227,24 @@ impl ProxmoxApi {
         disk: &str,
         size: &str,
     ) -> MachineResult<Option<String>> {
-        self.write_task(
+        self.optional_task(
             "PUT",
             &format!("{}/resize", state.path()),
             object! {"disk"=>disk,"size"=>size},
-            true,
         )
     }
     pub fn power(&self, state: &ProxmoxState, action: &str, form: Value) -> MachineResult<String> {
         let path = format!("{}/status/{}", state.path(), encode(action));
-        Ok(self.write_task("POST", &path, form, false)?.unwrap())
+        self.write_task("POST", &path, form)
     }
     pub fn destroy(&self, state: &ProxmoxState) -> MachineResult<String> {
-        Ok(self
-            .write_task("DELETE", &state.path(), object! {"purge"=>1}, false)?
-            .unwrap())
+        self.write_task("DELETE", &state.path(), object! {"purge" => 1})
     }
+}
+
+fn task_id(method: &str, path: &str, data: &Value) -> MachineResult<String> {
+    data.as_str()
+        .filter(|s| s.starts_with("UPID:"))
+        .map(str::to_owned)
+        .ok_or_else(|| format!("Proxmox {method} {path} answered no task id").into())
 }

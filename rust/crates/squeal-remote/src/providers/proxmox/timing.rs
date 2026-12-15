@@ -1,3 +1,7 @@
+use super::{PROXMOX, ProxmoxApi, is_retryable_race};
+use crate::providers::bootstrap::{BootstrapAborted, pause};
+use std::io::Read;
+
 use crate::provider::MachineResult;
 use std::{
     sync::{
@@ -44,10 +48,6 @@ pub(super) fn bounded<T>(
         result
     })
 }
-
-use super::{PROXMOX, ProxmoxApi, is_retryable_race};
-use crate::providers::bootstrap::{BootstrapAborted, pause};
-use std::io::Read;
 
 pub(super) fn check(cancel: Option<&AtomicBool>) -> MachineResult<()> {
     if stopped(cancel) {

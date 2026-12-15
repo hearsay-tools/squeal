@@ -106,3 +106,102 @@ fn claimed_guest_never_deleted_when_wake_fails() {
     );
     assert!(writes(&p).is_empty());
 }
+
+#[test]
+fn git_bundle_sent_once_then_reused_and_reattached_on_new_ip() {
+    use squeal_remote::{
+        provider::record_of,
+        providers::{
+            bootstrap::{local_git_state, remote_git_state},
+            hook::{HookRun, run_hook},
+        },
+    };
+    let mut moved = false;
+    let p = Mock::new(move |r| {
+        if r.contains("/status/suspend ") {
+            moved = true;
+        }
+        if moved && r.contains("/current ") {
+            return Mock::ok(r#"{"status":"stopped","lock":"suspended"}"#);
+        }
+        if moved && r.contains("network-get-interfaces") {
+            return Mock::ok(
+                r#"{"result":[{"name":"ens18","ip-addresses":[{"ip-address":"10.0.0.9"}]}]}"#,
+            );
+        }
+        answer(r)
+    });
+    let env = login(&p);
+    let git = |args: &[&str]| {
+        let argv = std::iter::once("/usr/bin/git")
+            .chain(args.iter().copied())
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        run_hook(HookRun {
+            name: "test git",
+            argv: &argv,
+            env: &env,
+            vars: env.vars(),
+            timeout_ms: 5000,
+            cancelled: None,
+            stdin: &[],
+        })
+        .unwrap();
+    };
+    git(&["init", "-q"]);
+    git(&[
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-qm",
+        "first",
+        "--allow-empty",
+    ]);
+    let mut c = p.config();
+    c.insert("bootstrap", "git-bundle");
+    let logs = std::sync::Mutex::new(Vec::new());
+    let log = |line: &str| logs.lock().unwrap().push(line.to_owned());
+    let mut r = request(&env);
+    r.log = &log;
+    let mut first = fast().acquire(&r, &c).unwrap();
+    assert!(first.capabilities().has_git_repository);
+    assert_eq!(first.git_current(), Some(true));
+    let tree = first.places().tree.as_ref().unwrap();
+    assert_eq!(
+        local_git_state(&env, None).unwrap(),
+        remote_git_state(&env, first.ssh(), tree, Default::default(), None).unwrap()
+    );
+    let claim = record_of(&*first, &r, 1, None);
+    first.sleep().unwrap();
+    r.claimed = Some(&claim);
+    let again = fast().acquire(&r, &c).unwrap();
+    assert_eq!(again.ssh().destination, "ubuntu@10.0.0.9");
+    assert_eq!(again.git_current(), Some(true));
+    let logs = logs.lock().unwrap();
+    assert_eq!(
+        logs.iter()
+            .filter(|s| s.contains("git history sent"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        logs.iter()
+            .filter(|s| s.contains("certificate not verified"))
+            .count(),
+        2
+    );
+    assert!(logs.last().unwrap().ends_with("reused (stopped before)"));
+    let mut reattached = fast().reattach(&claim, &c, &env);
+    assert_eq!(reattached.git_current(), Some(false));
+    assert_eq!(
+        reattached.wake(None).unwrap().unwrap().destination,
+        again.ssh().destination
+    );
+    assert_eq!(reattached.git_current(), Some(true));
+    assert_eq!(
+        writes(&p).iter().filter(|r| r.contains("/clone ")).count(),
+        1
+    );
+}

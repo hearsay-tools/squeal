@@ -92,3 +92,48 @@ fn proven_absence_is_gone_on_sleep_and_wake_but_release_only_forgets_keys() {
     assert!(!Path::new(&path).exists());
     assert!(writes(&p).is_empty());
 }
+
+#[test]
+fn stopped_or_paused_sleep_is_idempotent_and_hibernated_purge_stops_first() {
+    for (status, stop) in [
+        (r#"{"status":"stopped"}"#, false),
+        (r#"{"status":"running","qmpstatus":"paused"}"#, true),
+        (r#"{"status":"stopped","lock":"suspended"}"#, true),
+    ] {
+        let p = Mock::new(move |r| {
+            if r.contains("/current ") {
+                Mock::ok(status)
+            } else {
+                answer(r)
+            }
+        });
+        let env = p.env();
+        let mut c = p.config();
+        c.insert("sleep", "pause");
+        let mut m = fast().reattach(&record(&p, &env, "qemu"), &c, &env);
+        m.release(ReleaseReason::DaemonExit, None).unwrap();
+        assert!(writes(&p).is_empty());
+        m.release(ReleaseReason::Unused, None).unwrap();
+        let w = writes(&p);
+        assert_eq!(w[0].contains("/status/stop "), stop);
+        assert!(w.last().unwrap().contains("/100?purge=1 "));
+    }
+}
+
+#[test]
+fn sleep_retries_a_transient_lock() {
+    let mut first = true;
+    let p = Mock::new(move |r| {
+        if r.contains("/suspend ") && std::mem::take(&mut first) {
+            Mock::reply("500 can't lock file", "")
+        } else {
+            answer(r)
+        }
+    });
+    let env = p.env();
+    fast()
+        .reattach(&record(&p, &env, "qemu"), &p.config(), &env)
+        .sleep()
+        .unwrap();
+    assert_eq!(writes(&p).len(), 2);
+}

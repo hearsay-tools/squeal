@@ -37,7 +37,11 @@ impl ProxmoxState {
         })
     }
     pub fn value(&self) -> Value {
-        object! {"node"=>&self.node,"vmid"=>self.vmid,"guestType"=>self.guest_type.as_str(),"pool"=>&self.pool,"knownHostsPath"=>self.known_hosts_path.to_string_lossy().as_ref(),"bootstrap"=>&self.bootstrap}
+        object! {
+            "node" => &self.node, "vmid" => self.vmid, "guestType" => self.guest_type.as_str(),
+            "pool" => &self.pool, "knownHostsPath" => self.known_hosts_path.to_string_lossy().as_ref(),
+            "bootstrap" => &self.bootstrap,
+        }
     }
     pub fn id(&self) -> String {
         format!("{PROXMOX}:{}:{}:{}", self.node, self.guest_type, self.vmid)

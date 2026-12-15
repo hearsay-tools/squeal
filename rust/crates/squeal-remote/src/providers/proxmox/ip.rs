@@ -42,10 +42,7 @@ fn net0(config: &Value) -> (Option<&str>, Option<&str>) {
             && s.split(':')
                 .all(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_hexdigit()))
     });
-    let name = fields
-        .into_iter()
-        .find(|(k, _)| *k == "name")
-        .map(|(_, v)| v);
+    let name = fields.clone().find(|(k, _)| *k == "name").map(|(_, v)| v);
     (mac, name)
 }
 /// An explicit filter selects across interfaces, even in preference to net0.
@@ -131,6 +128,9 @@ impl ProxmoxApi {
             let (mut wait, max) = self.timing.ip_poll_ms;
             loop {
                 check(Some(cut))?;
+                if Instant::now() >= deadline {
+                    return Err("discovery deadline".into());
+                }
                 let result = self.interfaces(state, Some(cut));
                 check(Some(cut))?;
                 if Instant::now() >= deadline {

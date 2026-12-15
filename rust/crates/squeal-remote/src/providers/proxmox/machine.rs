@@ -134,10 +134,10 @@ impl ProxmoxApi {
         g: &ProxmoxState,
         cancel: Option<&AtomicBool>,
     ) -> MachineResult<()> {
-        if self.present(g, cancel)?
-            && let Some(status) = self.inspect_status(g, cancel)?
-        {
-            if status["status"] == "running" || status["lock"] == "suspended" {
+        if self.present(g, cancel)? {
+            if let Some(status) = self.inspect_status(g, cancel)?
+                && (status["status"] == "running" || status["lock"] == "suspended")
+            {
                 self.power_task(g, "stop", Value::Null, cancel, 2)?;
             }
             check(cancel)?;

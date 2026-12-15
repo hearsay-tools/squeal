@@ -109,3 +109,87 @@ fn inspecting_proxy_keeps_only_local_classes_even_in_debug() {
         }
     }
 }
+
+#[test]
+fn proxy_refusal_and_stalled_connect_never_expose_credentials() {
+    use squeal_remote::providers::proxmox::ProxmoxTiming;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        sync::atomic::{AtomicBool, Ordering},
+        time::Duration,
+    };
+    let p = Mock::new(|_| unreachable!());
+    for (status, expected) in [(407, "407"), (0, "did not answer"), (1, "stopped")] {
+        let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://me:password@{}", proxy.local_addr().unwrap());
+        let env = p.vars(&[("HTTPS_PROXY", &url)]);
+        let cancel = AtomicBool::new(false);
+        let api = ProxmoxApi::with_timing(
+            &p.config(),
+            &env,
+            ProxmoxTiming {
+                call_ms: if status == 0 { 250 } else { 3000 },
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        std::thread::scope(|s| {
+            let get = s.spawn(|| api.next_id(None, Some(&cancel)));
+            proxy.set_nonblocking(true).unwrap();
+            let started = std::time::Instant::now();
+            let mut socket = loop {
+                if let Ok((sock, _)) = proxy.accept() {
+                    break sock;
+                }
+                assert!(started.elapsed() < Duration::from_secs(3));
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut bytes = [0; 512];
+            let n = socket.read(&mut bytes).unwrap();
+            assert!(bytes[..n].starts_with(b"CONNECT "));
+            if status == 407 {
+                socket
+                    .write_all(b"HTTP/1.1 407 password\r\n\r\nINJECTED")
+                    .unwrap();
+            }
+            if status == 1 {
+                cancel.store(true, Ordering::Release);
+            }
+            let e = get.join().unwrap().unwrap_err().to_string();
+            assert!(e.contains(expected), "{e}");
+            assert!(!e.contains("password") && !e.contains("INJECTED"));
+        });
+    }
+}
+
+#[test]
+fn proxy_suppresses_task_id_even_when_the_node_is_named_tasks() {
+    let p = Mock::start(true, |_| Mock::reply("403 forbidden", ""));
+    let mut c = p.config();
+    c.insert("proxy", &p.url);
+    c.insert("apiUrl", "https://pve2:8006");
+    let api = ProxmoxApi::new(&c, &p.env()).unwrap();
+    let e = api.wait_task("tasks", "UPID:INJECTED", None).unwrap_err();
+    assert!(e.to_string().contains("/nodes/tasks/tasks/{upid}/status"));
+    assert!(!format!("{e:?}").contains("INJECTED"));
+}
+
+#[test]
+fn inspecting_proxy_agent_not_running_remains_a_wait() {
+    let p = Mock::start(true, |_| {
+        Mock::reply("500 agent is not running INJECTED", "")
+    });
+    let mut c = p.config();
+    c.insert("proxy", &p.url);
+    c.insert("apiUrl", "https://pve2:8006");
+    let api = ProxmoxApi::new(&c, &p.env()).unwrap();
+    assert!(
+        api.interfaces(&api.guest(100).unwrap(), None)
+            .unwrap()
+            .is_none()
+    );
+}
