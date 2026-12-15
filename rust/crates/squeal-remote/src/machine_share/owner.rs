@@ -1,0 +1,181 @@
+use super::*;
+use crate::{disk_recheck::DiskRecheck, provider::MachineRequest, ssh};
+
+pub(super) struct Owner<'a> {
+    pub o: Arc<ShareOptions>,
+    pub shared: Arc<Shared>,
+    pub provider: &'static dyn RemoteMachineProvider,
+    pub db: Registry<'a>,
+    pub lease: ShareLease<'a>,
+    pub template: &'a str,
+    pub machine: Option<Box<dyn RemoteMachine>>,
+    pub target: SshTarget,
+    pub incarnation: u64,
+    pub disk: DiskRecheck,
+    pub budget: ReplacementBudget,
+    pub degraded: bool,
+}
+
+pub(super) fn run(
+    o: Arc<ShareOptions>,
+    provider: &'static dyn RemoteMachineProvider,
+    shared: Arc<Shared>,
+    events: mpsc::Sender<Message>,
+    recv: mpsc::Receiver<Message>,
+) {
+    let path = registry_path(&o.env);
+    let db = Registry::new(&path);
+    let template = (provider.traits().template)(&o.lane.provider_config);
+    let live = |root: &Path| {
+        o.daemon_live
+            .as_ref()
+            .map_or_else(|| recorded_daemon_liveness(root, (o.now)()), |f| f(root))
+    };
+    let pool = o.pool.as_ref().map(JsString::from);
+    let claimant = Claimant {
+        worktree_id: &o.worktree_id,
+        worktree_root: o.env.root(),
+        group: MachineGroup {
+            provider: &o.lane.provider.clone().into(),
+            repository_key: &o.repository_key.clone().into(),
+            template: &template.clone().into(),
+            pool: pool.as_ref(),
+        },
+    };
+    let lease = ShareLease::new(share::ShareOptions {
+        registry: db,
+        claimant,
+        scope: machine_scope(),
+        cap: KeepCap {
+            keep: o.lane.keep,
+            keep_hours: o.lane.keep_hours,
+        },
+        daemon_live: &live,
+        heartbeat: o.heartbeat,
+        now: o.now.clone(),
+        slot: o.slot.clone(),
+        notify: Arc::new(move |event| {
+            let _ = events.send(Message::Event(event));
+        }),
+    });
+    let mut owner = Owner {
+        o: o.clone(),
+        shared,
+        provider,
+        db,
+        lease,
+        template: &template,
+        machine: None,
+        target: SshTarget::default(),
+        incarnation: 0,
+        disk: DiskRecheck::default(),
+        budget: ReplacementBudget::default(),
+        degraded: false,
+    };
+    loop {
+        let msg = match owner.idle_after() {
+            Some(wait) => match recv.recv_timeout(wait) {
+                Ok(msg) => msg,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    owner.idle();
+                    continue;
+                }
+            },
+            None => match recv.recv() {
+                Ok(msg) => msg,
+                Err(_) => break,
+            },
+        };
+        match msg {
+            Message::Run(job) => job(&mut owner),
+            Message::Event(event) => owner.event(event),
+            Message::Exit => break,
+        }
+    }
+    owner.exit();
+}
+
+impl Owner<'_> {
+    pub fn ended(&self) -> bool {
+        self.shared.exit.load(Ordering::Acquire)
+    }
+    pub fn log(&self, s: impl AsRef<str>) {
+        (self.o.log)(s.as_ref())
+    }
+    pub fn track(&self, result: std::io::Result<()>) {
+        if let Err(e) = result {
+            self.log(format!("remote machines file not written: {e}"))
+        }
+    }
+    pub fn request(&self) -> MachineRequest<'_> {
+        let o = &self.o;
+        MachineRequest {
+            repository_key: &o.repository_key,
+            worktree_id: &o.worktree_id,
+            common_dir: &o.common_dir,
+            remote_urls: &o.remote_urls,
+            node_version: &o.node_version,
+            log: &*o.log,
+            env: &o.env,
+            cancelled: Some(&self.shared.exit),
+            claimed: None,
+            pool: o.pool.as_deref(),
+            slot_index: held_slot_index(o.slot.as_deref()),
+        }
+    }
+    pub fn publish(&self, awake: bool) -> Option<Machine> {
+        let view = self.machine.as_ref().map(|m| {
+            let git = m.git_current();
+            let capabilities = m.capabilities();
+            let mut ssh = self.target.clone();
+            if let Some(socket) = socket(&self.o, &ssh, m.id()) {
+                let minutes = self
+                    .o
+                    .lane
+                    .idle_sleep_minutes_of(capabilities.sleep_on_idle);
+                ssh = ssh::multiplexed(
+                    &ssh,
+                    &socket,
+                    if minutes > 0. { minutes * 60. } else { 600. },
+                );
+            }
+            Machine {
+                id: m.id().into(),
+                provider: m.provider().into(),
+                ssh,
+                places: m.places().clone(),
+                capabilities,
+                awake,
+                incarnation: self.incarnation,
+                git_current: capabilities.has_git_repository && git.unwrap_or(true),
+                managed_git: git.is_some(),
+            }
+        });
+        *self.shared.current.lock().unwrap() = view.clone();
+        view
+    }
+    pub fn awake(&self) -> bool {
+        self.shared
+            .current
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|m| m.awake)
+    }
+    pub fn lost(&mut self) {
+        self.publish(false);
+        self.disk.wake();
+        if let Some(m) = &self.machine {
+            close(&self.o, &self.target, m.id());
+        }
+    }
+}
+fn socket(o: &ShareOptions, target: &SshTarget, id: &str) -> Option<PathBuf> {
+    ssh::control_socket(target, id, o.env.root(), o.env.temp())
+}
+pub(super) fn close(o: &ShareOptions, target: &SshTarget, id: &str) {
+    if let Some(socket) = socket(o, target, id) {
+        ssh::close_master(&o.env, target, &socket, ssh::CLOSE_MASTER_MS)
+    }
+}

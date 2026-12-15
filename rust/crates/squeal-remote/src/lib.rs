@@ -30,6 +30,7 @@ pub mod exec_host;
 pub mod git_version;
 pub mod lease;
 pub mod machine_gone;
+pub mod machine_share;
 pub mod package_manager;
 pub mod pools;
 pub mod presence;
