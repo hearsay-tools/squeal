@@ -1,6 +1,5 @@
 mod retirement;
 use super::*;
-pub(in crate::assembly) use retirement::shutdown;
 use std::{
     sync::mpsc::{self, Receiver, Sender, TryRecvError},
     thread::{self, JoinHandle},

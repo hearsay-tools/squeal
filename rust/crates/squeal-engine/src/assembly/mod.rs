@@ -282,29 +282,4 @@ impl WorktreeEngine {
             .and_then(|h| h.unmerged.as_ref())
             .is_some_and(Vec::is_empty)
     }
-    /// Stop with bounded cancel/close. An outstanding writer must be resolved separately.
-    pub fn shutdown(mut self) -> io::Result<()> {
-        let budget = self.reg.close_timeout;
-        let start = std::time::Instant::now();
-        self.remote.lookup.abort();
-        if let Some(remote) = self.remote() {
-            remote.begin_exit();
-        }
-        let cancel = self.cancel().and(self.retire_hosts());
-        let logs = self
-            .flight
-            .filter(|_| self.outcomes.pending().is_none())
-            .map(|f| f.logs);
-        let closed =
-            host::worker::shutdown(self.retiring, logs, budget.saturating_sub(start.elapsed()));
-        self.remote
-            .lookup
-            .drain(budget.saturating_sub(start.elapsed()));
-        let released = self
-            .remote
-            .handle
-            .take()
-            .map_or(Ok(()), |r| r.release().map_err(io::Error::other));
-        cancel.and(closed).and(released)
-    }
 }

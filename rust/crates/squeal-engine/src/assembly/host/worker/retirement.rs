@@ -73,11 +73,35 @@ impl WorktreeEngine {
         owner.logs = Some(logs);
         result
     }
+    /// Stop with bounded cancel/close. An outstanding writer must be resolved separately.
+    pub fn shutdown(mut self) -> io::Result<()> {
+        let budget = self.reg.close_timeout;
+        let start = std::time::Instant::now();
+        self.remote.lookup.abort();
+        if let Some(remote) = self.remote() {
+            remote.begin_exit();
+        }
+        let cancel = self.cancel().and(self.retire_hosts());
+        let logs = self
+            .flight
+            .filter(|_| self.outcomes.pending().is_none())
+            .map(|f| f.logs);
+        let closed = drain_workers(self.retiring, logs, budget.saturating_sub(start.elapsed()));
+        self.remote
+            .lookup
+            .drain(budget.saturating_sub(start.elapsed()));
+        let released = self
+            .remote
+            .handle
+            .take()
+            .map_or(Ok(()), |r| r.release().map_err(io::Error::other));
+        cancel.and(closed).and(released)
+    }
 }
 
 /// The reaper owns all handles and run logs even after the caller's single
 /// close deadline. Container removal deliberately survives cancellation.
-pub(in crate::assembly) fn shutdown(
+fn drain_workers(
     workers: Vec<Worker>,
     logs: Option<logs::RunLogs>,
     budget: Duration,
