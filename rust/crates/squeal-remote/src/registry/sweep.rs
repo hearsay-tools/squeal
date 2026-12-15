@@ -27,12 +27,18 @@ pub struct PruneResult {
 }
 #[derive(Default)]
 struct Plan {
+    gone: usize,
+    evicted: usize,
     claim: Vec<MachineRecord>,
     slots: Vec<MachineRecord>,
     expired: Vec<MachineRecord>,
     targets: Vec<(MachineRecord, PruneCause)>,
 }
-fn plan(rows: Vec<MachineRecord>, ctx: UnusedContext<'_>, out: &mut PruneResult) -> Plan {
+fn plan(
+    rows: Vec<MachineRecord>,
+    ctx: UnusedContext<'_>,
+    note: &mut impl FnMut(MachineRecord, Outcome),
+) -> Plan {
     let mut plan = Plan::default();
     let mut shared = vec![];
     let mut unused = vec![];
@@ -47,14 +53,14 @@ fn plan(rows: Vec<MachineRecord>, ctx: UnusedContext<'_>, out: &mut PruneResult)
             && ctx.settings.machine_lane_of(&m).is_none()
         {
             let why = format!("orphaned: pools.json has no pool \"{name}\" of its provider");
-            out.outcomes.push((m, Outcome::Kept(why)));
+            note(m, Outcome::Kept(why));
             continue;
         }
         let share = m.shareable();
         if !share {
             match probe_root(&m.worktree_root, worktree_presence) {
                 WorktreePresence::Unknown => {
-                    out.outcomes.push((m, Outcome::Kept(UNCHECKED.into())));
+                    note(m, Outcome::Kept(UNCHECKED.into()));
                     continue;
                 }
                 WorktreePresence::Gone => {
@@ -74,16 +80,14 @@ fn plan(rows: Vec<MachineRecord>, ctx: UnusedContext<'_>, out: &mut PruneResult)
         } else {
             match unused_cause(&m, ctx) {
                 Ok(Some(cause)) => unused.push((m, cause)),
-                Err(why) => out.outcomes.push((m, Outcome::Kept(why.into()))),
+                Err(why) => note(m, Outcome::Kept(why.into())),
                 Ok(None) => {}
             }
         }
     }
     let causes = shareable_causes(&shared, ctx);
-    out.gone = plan.targets.len();
-    out.evicted = causes.evicted.len();
-    out.unused = unused.len() + out.evicted;
-    out.slots = plan.slots.len();
+    plan.gone = plan.targets.len();
+    plan.evicted = causes.evicted.len();
     plan.targets.extend(unused);
     plan.targets.extend(causes.evicted);
     plan.expired = causes.expired;
@@ -141,6 +145,17 @@ impl Registry<'_> {
         dry_run: bool,
         callback: impl FnMut(&MachineRecord, ReleaseReason) -> MachineResult<()> + Send + 'static,
     ) -> io::Result<PruneResult> {
+        self.prune_reporting(ctx, dry_run, callback, |_, _| {})
+    }
+
+    /// Report in decision order, outside registry locks, before the next claim.
+    pub fn prune_reporting(
+        self,
+        ctx: UnusedContext<'_>,
+        dry_run: bool,
+        callback: impl FnMut(&MachineRecord, ReleaseReason) -> MachineResult<()> + Send + 'static,
+        mut report: impl FnMut(&MachineRecord, &Outcome),
+    ) -> io::Result<PruneResult> {
         let read = self.read();
         let mut out = PruneResult {
             problem: read.problem,
@@ -149,13 +164,19 @@ impl Registry<'_> {
         if out.problem.is_some() {
             return Ok(out);
         }
-        let plan = plan(read.machines, ctx, &mut out);
+        let mut note = |row: MachineRecord, outcome: Outcome| {
+            report(&row, &outcome);
+            out.outcomes.push((row, outcome));
+        };
+        let plan = plan(read.machines, ctx, &mut note);
+        out.gone = plan.gone;
+        out.evicted = plan.evicted;
+        out.unused = plan.targets.len() - plan.gone;
+        out.slots = plan.slots.len();
         if dry_run {
-            out.outcomes.extend(
-                plan.slots
-                    .into_iter()
-                    .map(|m| (m, Outcome::WouldRelease(PruneCause::SlotExpired))),
-            );
+            for m in plan.slots {
+                note(m, Outcome::WouldRelease(PruneCause::SlotExpired));
+            }
         } else if !plan.slots.is_empty() || !plan.claim.is_empty() || !plan.expired.is_empty() {
             let changed = self.change(|rows| {
                 let removed = dropping_slots(rows, &plan.slots);
@@ -168,11 +189,11 @@ impl Registry<'_> {
                 removed
             });
             match changed {
-                Ok(removed) => out.outcomes.extend(
-                    removed
-                        .into_iter()
-                        .map(|m| (m, Outcome::Released(PruneCause::SlotExpired))),
-                ),
+                Ok(removed) => {
+                    for m in removed {
+                        note(m, Outcome::Released(PruneCause::SlotExpired));
+                    }
+                }
                 Err(_) if self.aborted() => {
                     out.aborted = true;
                     return Ok(out);
@@ -188,7 +209,7 @@ impl Registry<'_> {
                 break;
             }
             if dry_run {
-                out.outcomes.push((m, Outcome::WouldRelease(cause)));
+                note(m, Outcome::WouldRelease(cause));
                 continue;
             }
             let claim = match self.claim_for_delete(&m, cause, ctx) {
@@ -197,13 +218,12 @@ impl Registry<'_> {
                     break;
                 }
                 Err(e) => {
-                    out.outcomes
-                        .push((m, Outcome::Failed(cause, format!("not claimed: {e}"))));
+                    note(m, Outcome::Failed(cause, format!("not claimed: {e}")));
                     continue;
                 }
                 Ok(DeleteClaim::Skip) => continue,
                 Ok(DeleteClaim::Kept(why)) => {
-                    out.outcomes.push((m, Outcome::Kept(why)));
+                    note(m, Outcome::Kept(why));
                     continue;
                 }
                 Ok(DeleteClaim::Claimed(record)) => *record,
@@ -231,7 +251,7 @@ impl Registry<'_> {
                 Ok(()) => Outcome::Released(cause),
                 Err(e) => Outcome::Failed(cause, e),
             };
-            out.outcomes.push((claim, outcome));
+            note(claim, outcome);
         }
         Ok(out)
     }
