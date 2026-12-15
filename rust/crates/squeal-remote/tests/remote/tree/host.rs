@@ -211,3 +211,40 @@ fn run_logs_keep_live_hosts_and_tail_bytes() {
     assert!(second.exists());
     assert!(d.path().join(live).exists());
 }
+
+// Spec 032 D14/D15, Wave 9.5b B5: sorted siblings (Node 26) are canonical
+// even on Node 22, whose recursive readdir visited b before a in the probe.
+const EVENTS_A: &str = "node-test/a/events-0.ndjson";
+const EVENTS_B: &str = "node-test/b/events-0.ndjson";
+
+#[test]
+fn run_logs_below_cap_return_both_projects_in_sorted_order() {
+    let d = tempdir().unwrap();
+    let mut h = host(&d.path().join("root"));
+    let dir = h.run_dir(&"small".into()).unwrap();
+    put(&dir, EVENTS_B, "b");
+    put(&dir, EVENTS_A, "a");
+    let logs = h.logs(&dir).unwrap();
+    assert_eq!(logs.len(), 2);
+    assert_eq!(logs[0].name, EVENTS_A);
+    assert_eq!(logs[0].data, "YQ==");
+    assert_eq!(logs[1].name, EVENTS_B);
+    assert_eq!(logs[1].data, "Yg==");
+}
+
+#[test]
+fn run_logs_above_cap_spend_the_budget_on_the_first_sorted_project() {
+    let d = tempdir().unwrap();
+    let mut h = host(&d.path().join("root"));
+    let dir = h.run_dir(&"large".into()).unwrap();
+    assert_eq!(LOG_BYTES, 2 * 1024 * 1024);
+    put(&dir, EVENTS_B, &"b".repeat(LOG_BYTES));
+    put(&dir, EVENTS_A, &"a".repeat(LOG_BYTES));
+    let logs = h.logs(&dir).unwrap();
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0].name, EVENTS_A);
+    assert_eq!(
+        logs[0].data,
+        squeal_keys::digest::base64(&vec![b'a'; LOG_BYTES]).as_str()
+    );
+}
