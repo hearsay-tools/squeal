@@ -1,0 +1,245 @@
+//! D7 step 4. Feed changed program texts first, then edits, backlog, and stale files.
+use super::*;
+use crate::surface::LintWaitCause;
+const PART_FILES: usize = 16;
+#[derive(Default)]
+struct Part {
+    hits: Vec<(Id, LintResult)>,
+    misses: Vec<Id>,
+    call: Vec<LintFile>,
+}
+impl Round<'_> {
+    fn queue(&self) -> [Vec<Id>; 3] {
+        let mut queues: [Vec<Id>; 3] = Default::default();
+        for (&id, s) in &self.states {
+            if self.held.contains(&id) {
+                continue;
+            }
+            let index = if s.outcome == LintOutcome::Pending {
+                usize::from(self.records.quiet.contains(&id) && !self.records.edited.contains(&id))
+            } else if s.stale && self.records.whole.contains(&id) {
+                2
+            } else {
+                continue;
+            };
+            queues[index].push(id);
+        }
+        for q in &mut queues {
+            q.sort_by(|&a, &b| {
+                self.first
+                    .contains(&b)
+                    .cmp(&self.first.contains(&a))
+                    .then_with(|| compare_utf16(self.paths.name(a), self.paths.name(b)))
+            });
+        }
+        queues
+    }
+    pub fn parts(&mut self, p: &mut dyn LintProvider, keys: &mut Keys) -> Result<bool> {
+        self.records.quiet.retain(|id| {
+            self.states
+                .get(id)
+                .is_some_and(|s| matches!(s.outcome, LintOutcome::Pending | LintOutcome::Unknown))
+        });
+        let mut queue = self.queue();
+        let mut grew = false;
+        loop {
+            let next = queue.iter().position(|q| !q.is_empty());
+            let mut part = self.paths.sorted(&self.session.feed);
+            if next.is_none() && (part.is_empty() || self.holds().is_some()) {
+                break;
+            }
+            let kind = if part.is_empty() { next.unwrap() } else { 0 };
+            if kind == 2 && self.source.idle_in > 0 {
+                self.wake(self.source.idle_in);
+                break;
+            }
+            if kind != 0 && !self.granted()? {
+                self.wake(2000);
+                break;
+            }
+            let judged = part.len() <= PART_FILES;
+            part.extend(
+                queue[kind]
+                    .iter()
+                    .take(PART_FILES)
+                    .filter(|id| !self.session.feed.contains(id)),
+            );
+            part.truncate(PART_FILES);
+            let mut retry = Set::new();
+            if let Err(why) = keys.inputs(self, p, &part) {
+                self.unknown_part(&part, why)?;
+            } else {
+                keys.key(self, &part);
+                let files = self.files(&part, keys)?;
+                let mut results = Default::default();
+                let mut observed = held::Observed::default();
+                if !files.call.is_empty() {
+                    let report = match p.lint(&files.call) {
+                        Ok(report) => report,
+                        Err(e) => {
+                            self.turn_off(p, e.off)?;
+                            break;
+                        }
+                    };
+                    results = report.results;
+                    observed = self.observe(keys, report.environment, &files.misses);
+                    grew = observed.closure || observed.program;
+                    if !observed.spoiled.is_empty() {
+                        self.wake(1000);
+                    }
+                }
+                retry = self.commit_part(keys, files, observed, results, judged)?;
+            }
+            if grew {
+                break;
+            }
+            if !judged {
+                queue = self.queue();
+                continue;
+            }
+            for q in &mut queue {
+                q.retain(|id| !part.contains(id) || retry.contains(id));
+            }
+        }
+        self.records.write_paths(
+            &*lock(self.store)?,
+            self.paths,
+            "quiet",
+            &self.records.quiet,
+        )?;
+        Ok(grew)
+    }
+    fn files(&mut self, ids: &[Id], keys: &Keys) -> Result<Part> {
+        let mut part = Part::default();
+        for &id in ids {
+            let feed = self.session.feed.remove(&id);
+            let path = self.paths.name(id);
+            let Some(blob) = self.blob(path) else {
+                continue;
+            };
+            let Ok(bytes) = fs::read(self.o.root.join(path)) else {
+                continue;
+            };
+            if blob_hash(&bytes, self.o.format) != blob {
+                continue;
+            }
+            let mut call = feed;
+            if let Some(key) = keys.keys.get(&id)
+                && !self.held.contains(&id)
+                && self.states.get(&id).is_some_and(moment::waits)
+            {
+                let hit = lock(self.store)?.result(&self.check(id), key)?;
+                if let Some(hit) = hit {
+                    part.hits.push((id, hit));
+                } else {
+                    part.misses.push(id);
+                    call = true;
+                }
+            }
+            if call {
+                part.call.push(LintFile {
+                    path: path.into(),
+                    text: String::from_utf8_lossy(&bytes).into_owned(),
+                    blob: Some(blob.into()),
+                });
+            }
+        }
+        Ok(part)
+    }
+    fn commit_part(
+        &mut self,
+        keys: &Keys,
+        part: Part,
+        observed: held::Observed,
+        mut results: std::collections::BTreeMap<String, LintFileResult>,
+        judged: bool,
+    ) -> Result<Set> {
+        let moved = |id| observed.closure || observed.program && keys.whole(id);
+        let db = lock(self.store)?;
+        db.transaction(|| {
+            let mut retry = Set::new();
+            let mut writes = vec![];
+            for (id, r) in part.hits {
+                if !moved(id) {
+                    self.hit(&db, id, &r, PassMode::Edit)?;
+                    writes.push(self.states[&id].clone());
+                }
+            }
+            for id in part.misses {
+                if !judged || moved(id) || observed.spoiled.contains(&id) {
+                    continue;
+                }
+                let answer = if let Some(reason) = observed.unknown.get(&id) {
+                    LintFileResult::Unknown {
+                        unknown: reason.clone(),
+                        timed_out: false,
+                    }
+                } else {
+                    results
+                        .remove(self.paths.name(id))
+                        .unwrap_or_else(|| LintFileResult::Unknown {
+                            unknown: "the provider gave no result".into(),
+                            timed_out: false,
+                        })
+                };
+                match answer {
+                    LintFileResult::Unknown { unknown, timed_out } => {
+                        let key = &keys.keys[&id];
+                        if timed_out && self.records.timeouts.get(&id) != Some(key) {
+                            self.records.timeouts.insert(id, key.clone());
+                            retry.insert(id);
+                            continue;
+                        }
+                        self.records.timeouts.remove(&id);
+                        self.states.insert(id, self.moved(id, Some(unknown)));
+                    }
+                    LintFileResult::Findings(f) => {
+                        let result = self.result_of(id, keys, f);
+                        self.judge(&db, id, Some(&result), PassMode::Edit)?;
+                        db.put_result(&result, self.source.now)?;
+                    }
+                }
+                writes.push(self.states[&id].clone());
+                self.report.linted += 1;
+            }
+            db.upsert_states(&writes)?;
+            self.records.write_timeouts(&db, self.paths)?;
+            Ok(retry)
+        })
+    }
+    fn unknown_part(&mut self, part: &[Id], why: String) -> Result<()> {
+        let mut states = vec![];
+        for &id in part {
+            self.session.feed.remove(&id);
+            if self.states.get(&id).is_some_and(moment::waits) && !self.held.contains(&id) {
+                let state = self.moved(id, Some(why.clone()));
+                self.states.insert(id, state.clone());
+                states.push(state);
+            }
+        }
+        lock(self.store)?.upsert_states(&states)
+    }
+    fn granted(&self) -> Result<bool> {
+        let key = self.records.key("cpu-wait");
+        let db = lock(self.store)?;
+        let Some(gate) = &self.source.refused else {
+            db.delete_meta(&key)?;
+            return Ok(true);
+        };
+        let cause = match gate.cause {
+            LintWaitCause::Share => "share",
+            LintWaitCause::Queue => "queue",
+            LintWaitCause::Ceiling => "ceiling",
+        };
+        let prev = records::json(&db, &key)?;
+        let now = self.source.now;
+        let age = prev["at"].as_i64().map(|t| now.saturating_sub(t));
+        let live = age.is_some_and(|a| (0..=30000).contains(&a));
+        if live && prev["cause"] == cause && age.unwrap() < 10000 {
+            return Ok(false);
+        }
+        let since = prev["since"].as_i64().filter(|_| live).unwrap_or(now);
+        db.set_meta(&key,&to_string(&object!{"since"=>since,"at"=>now,"busy"=>gate.busy,"limit"=>gate.limit,"cause"=>cause}))?;
+        Ok(false)
+    }
+}

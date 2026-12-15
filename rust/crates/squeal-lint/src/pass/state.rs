@@ -1,0 +1,84 @@
+//! Compare a program lookup with the worker's stat, or its observed bytes for a racy stat.
+use super::*;
+use squeal_json::number;
+use squeal_keys::js::{sort_utf16, stat_ms};
+use std::os::unix::fs::MetadataExt;
+fn path_state(path: &Path) -> String {
+    let Ok(s) = fs::metadata(path) else {
+        return "missing".into();
+    };
+    format!(
+        "{}:{}:{}:{}",
+        number(stat_ms(s.mtime(), s.mtime_nsec())),
+        number(stat_ms(s.ctime(), s.ctime_nsec())),
+        number(s.size() as f64),
+        number(s.ino() as f64)
+    )
+}
+fn entries(dir: &Path) -> Option<String> {
+    let mut list = vec![];
+    for e in fs::read_dir(dir).ok()? {
+        let e = e.ok()?;
+        let name = e.file_name().to_string_lossy().into_owned();
+        let t = e.file_type().ok()?;
+        list.push(if t.is_symlink() {
+            format!(
+                "l {name} {}",
+                fs::read_link(e.path()).unwrap_or_default().display()
+            )
+        } else if t.is_dir() {
+            format!("d {name}")
+        } else {
+            format!("f {name}")
+        });
+    }
+    sort_utf16(&mut list);
+    Some(list.join("\n"))
+}
+pub(super) fn lookup_moved(path: &Path, record: &str, format: ObjectFormat) -> bool {
+    let Some((state, read)) = record.split_once('\n') else {
+        return true;
+    };
+    let now = path_state(path);
+    if now == state {
+        return false;
+    }
+    if now == "missing" || state == "missing" || read.is_empty() {
+        return true;
+    }
+    if let Some(expected) = read.strip_prefix('#') {
+        return !fs::read(path).is_ok_and(|b| blob_hash(&b, format) == expected);
+    }
+    entries(path).as_deref() != Some(read)
+}
+pub(super) fn config(tool: LintTool, path: &str) -> bool {
+    if tool == LintTool::Oxlint {
+        return oxlint::is_oxlint_config_input(path);
+    }
+    matches!(
+        path.rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .strip_prefix("eslint.config."),
+        Some("js" | "cjs" | "mjs" | "ts" | "cts" | "mts")
+    )
+}
+pub(super) fn install(path: &str) -> bool {
+    [
+        "pnpm-lock.yaml",
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "yarn.lock",
+        "bun.lock",
+        "bun.lockb",
+        "node_modules/.package-lock.json",
+        "node_modules/.yarn-state.yml",
+        ".pnp.cjs",
+        ".pnp.js",
+        "node_modules/.yarn-integrity",
+        "node_modules/.pnpm/lock.yaml",
+        ".rush/temp/shrinkwrap-deps.json",
+    ]
+    .iter()
+    .any(|name| Path::new(path).ends_with(name))
+}

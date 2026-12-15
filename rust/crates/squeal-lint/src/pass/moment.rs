@@ -1,0 +1,192 @@
+//! 019 D5: releases name a blob. Only a commit makes a quiet release news.
+use super::*;
+use records::{json, keying, write_map};
+
+fn map(db: &LintStore, key: &str) -> Result<Object> {
+    Ok(json(db, key)?.as_object().cloned().unwrap_or_default())
+}
+/// A request releases waiting paths, but does not make a first keying loud.
+pub fn release_request(db: &LintStore, scope: &str, paths: &[(String, String)]) -> Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    db.transaction(|| {
+        let key = format!("lint-release:{scope}");
+        let mut released = map(db, &key)?;
+        for (p, b) in paths {
+            released.insert(p, b);
+        }
+        write_map(db, &key, released)
+    })
+}
+/// A commit records provenance as well, even for an already cached result.
+pub fn release(db: &LintStore, scope: &str, paths: &[(String, String)]) -> Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    db.transaction(|| {
+        release_request(db, scope, paths)?;
+        let key = format!("lint-committed:{scope}");
+        let mut committed = map(db, &key)?;
+        for (p, b) in paths {
+            committed.insert(p, (b, 0_i64));
+        }
+        write_map(db, &key, committed)
+    })
+}
+pub(super) fn waits(s: &LintKnownState) -> bool {
+    s.outcome == LintOutcome::Pending || s.stale
+}
+fn told(history: Vec<LintTransition>) -> Option<Vec<LintFinding>> {
+    if history.is_empty() {
+        return None;
+    }
+    let mut list: Vec<LintFinding> = vec![];
+    for t in history {
+        for gone in t.change.removed {
+            if let Some(at) = list
+                .iter()
+                .position(|f| f.rule == gone.rule && finding_message(f) == finding_message(&gone))
+            {
+                list.remove(at);
+            }
+        }
+        list.extend(t.change.added);
+    }
+    Some(list)
+}
+impl Round<'_> {
+    pub fn holds(&self) -> Option<&LintGroup> {
+        self.policy
+            .group_of(self.o.tool)
+            .filter(|g| g.at != LintMoment::Edit)
+    }
+    pub fn moment(&mut self) -> Result<()> {
+        let group = self.holds();
+        let at = group.map(|g| g.at);
+        let held = group.map(|g| to_string(&object! {"group"=>&g.name,"at"=>g.at.as_str()}));
+        let db = lock(self.store)?;
+        let pause = matches!(at, Some(LintMoment::Pause | LintMoment::Stop));
+        db.transaction(|| {
+            records::reason(&db, &self.records.key("held"), held.as_deref())?;
+            if at != Some(LintMoment::Commit) {
+                db.delete_meta(&self.records.key("committed"))?;
+            }
+            if at.is_none() {
+                return Ok(());
+            }
+            let key = self.records.key("release");
+            let mut releases = map(&db, &key)?;
+            let waiting: Set = self
+                .states
+                .iter()
+                .filter(|(_, s)| waits(s))
+                .map(|(&id, _)| id)
+                .collect();
+            if pause && self.source.pause_in <= 0 {
+                let mut ids: Vec<_> = waiting.iter().copied().collect();
+                ids.sort_by_key(|&id| self.paths.name(id));
+                for id in ids {
+                    if let Some(&b) = self.listed.get(&id) {
+                        releases.insert(self.paths.name(id), b);
+                    }
+                }
+            }
+            let mut live: Object = releases
+                .iter()
+                .filter_map(|(p, b)| {
+                    let name = p.as_str()?;
+                    let id = self.paths.ids.get(name)?;
+                    (waiting.contains(id) && self.listed.get(id).copied() == b.as_str())
+                        .then_some((name, b.as_str()?))
+                })
+                .collect();
+            if at == Some(LintMoment::Commit) {
+                self.committed_news(&db, &mut live)?;
+            }
+            self.held = waiting
+                .into_iter()
+                .filter(|&id| live.get(self.paths.name(id)).is_none())
+                .collect();
+            write_map(&db, &key, live)
+        })?;
+        drop(db);
+        if pause && !self.held.is_empty() && self.source.pause_in > 0 {
+            self.wake(self.source.pause_in);
+        }
+        Ok(())
+    }
+    fn committed_news(&mut self, db: &LintStore, live: &mut Object) -> Result<()> {
+        let key = self.records.key("committed");
+        let committed = map(db, &key)?;
+        if committed.is_empty() {
+            return Ok(());
+        }
+        let (seq, cut) = keying(db, &self.o.worktree_id)?;
+        let visible: HashSet<_> = db
+            .latest(&self.o.worktree_id)?
+            .into_iter()
+            .filter(|r| r.id > cut)
+            .map(|r| r.transition.check)
+            .collect();
+        let mut next = Object::new();
+        for (p, value) in committed.iter() {
+            let Some(name) = p.as_str() else { continue };
+            let Some(&id) = self.paths.ids.get(name) else {
+                continue;
+            };
+            let Some(s) = self.states.get(&id) else {
+                continue;
+            };
+            let (blob, last) = match (value.as_str(), value[0].as_str(), value[1].as_i64()) {
+                (Some(blob), _, _) => (blob, 0),
+                (_, Some(blob), Some(last)) => (blob, last),
+                _ => continue,
+            };
+            if self.listed.get(&id).copied() != Some(blob) {
+                continue;
+            }
+            let seen = visible.contains(&s.check);
+            if waits(s) {
+                self.records.quiet.remove(&id);
+                live.insert(name, blob);
+                next.insert(name, (blob, 0_i64));
+                if seen
+                    || s.judged
+                        .as_ref()
+                        .is_none_or(|j| j.outcome != JudgedOutcome::Fail)
+                {
+                    continue;
+                }
+            } else if s.outcome == LintOutcome::Unknown || last == seq {
+                next.insert(name, (blob, last));
+                continue;
+            } else {
+                next.insert(name, (blob, seq));
+            }
+            let Some(j) = &s.judged else { continue };
+            let Some(findings) = crate::surface::findings_of(db, s)? else {
+                continue;
+            };
+            let before = if seen || findings.is_empty() {
+                told(db.history(&s.worktree_id, &s.check)?)
+            } else {
+                None
+            };
+            if let Some(change) =
+                lint_transition(before.as_deref(), Some(&findings), LintCause::Edit)
+            {
+                db.append(&[LintTransition {
+                    worktree_id: s.worktree_id.clone(),
+                    check: s.check.clone(),
+                    change,
+                    revision: j.revision,
+                    at: self.source.now,
+                }])?;
+            }
+        }
+        self.records
+            .write_paths(db, self.paths, "quiet", &self.records.quiet)?;
+        write_map(db, &key, next)
+    }
+}
