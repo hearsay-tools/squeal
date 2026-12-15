@@ -2,6 +2,16 @@ use super::*;
 use squeal_json::{array, to_string};
 use squeal_store::StoreKind;
 
+const LOCAL: &str = if cfg!(target_os = "macos") {
+    "darwin"
+} else {
+    "linux"
+};
+const PEER: &str = if cfg!(target_os = "macos") {
+    "linux"
+} else {
+    "darwin"
+};
 fn fixture(loss: &str, always: bool, coverage: &str) -> (Repo, Settings) {
     let repo = Repo::live("import test from 'node:test';test('works',()=>{})", true);
     let s = remote_settings(&repo, "remote");
@@ -31,7 +41,7 @@ fn fixture(loss: &str, always: bool, coverage: &str) -> (Repo, Settings) {
     .unwrap();
     write(
         "peer.json",
-        object! {"files"=>array!["x.test.mjs","y.test.mjs"],"core"=>object!{"platform"=>"darwin"},"read"=>"bad"},
+        object! {"files"=>array!["x.test.mjs","y.test.mjs"],"core"=>object!{"platform"=>PEER},"read"=>"bad"},
     );
     (repo, s)
 }
@@ -58,7 +68,8 @@ fn exercise(always: bool, loss: &str, coverage: &str) {
         assert_eq!(keys.len(), 2, "{keys:?}");
         assert_ne!(keys[1].1, keys[1].2);
         assert!(
-            rows[1].3.contains("ran on linux/") && rows[1].3.contains("darwin/"),
+            rows[1].3.contains(&format!("ran on {LOCAL}/"))
+                && rows[1].3.contains(&format!("{PEER}/")),
             "{rows:?}"
         );
         if !always {
@@ -70,13 +81,29 @@ fn exercise(always: bool, loss: &str, coverage: &str) {
     assert!(!h.retire(end()).unwrap().failed);
     assert_eq!(capacity.usage().local, 0);
     let code = squeal_daemon::writer::snapshot(&repo.scratch, StoreKind::Code, |tx| {
-        tx.prepare("SELECT result_key FROM coverage WHERE provider_version=4 AND length(record)>30 AND EXISTS (SELECT 1 FROM coverage_parts WHERE length(part)>0)")?
-            .query_map([], |r| r.get::<_, String>(0))?
+        tx.prepare("SELECT result_key,record FROM coverage WHERE provider_version=4")?
+            .query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()
     })
     .unwrap();
     if coverage == "remote" {
-        assert_eq!(code, vec![keys[0].1.clone()]);
+        assert_eq!(code.len(), 1);
+        assert_eq!(code[0].0, keys[0].1);
+        let manifest = miniz_oxide::inflate::decompress_to_vec(&code[0].1).unwrap();
+        let record = squeal_json::parse(std::str::from_utf8(&manifest).unwrap()).unwrap();
+        assert_eq!(record["unread"][0], "repo.mjs");
+        let part = record["parts"][1].as_i64().unwrap();
+        let n: i64 = squeal_daemon::writer::snapshot(&repo.scratch, StoreKind::Code, |tx| {
+            tx.query_row(
+                "SELECT length(part) FROM coverage_parts WHERE id=?",
+                [part],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+        assert!(n > 0);
     } else {
         assert!(code.is_empty());
     }
