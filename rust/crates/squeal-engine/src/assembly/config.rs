@@ -145,7 +145,9 @@ impl Config {
             env: self.effective.vars().clone(),
             cli: reg.cli.clone(),
         };
-        if let Some(remote) = remote.filter(|r| r.handle.is_some()) {
+        if let Some(remote) =
+            remote.filter(|r| r.handle.is_some() && !r.machine.node_version.is_empty())
+        {
             return host::Routed::start(
                 reg,
                 launch,

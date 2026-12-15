@@ -62,6 +62,7 @@ pub(super) struct Desk {
     next_check: Option<Instant>,
     reconcile: Option<thread::JoinHandle<()>>,
     listing: Option<(i64, String)>,
+    draining: Vec<std::sync::mpsc::Sender<()>>,
 }
 impl Desk {
     pub fn dispatch(
@@ -94,8 +95,15 @@ impl Desk {
             self.actions.remove(i);
         }
         let store = Store::new(owner);
+        let mut drain = None;
         if name == "exec-begin" {
             self.refresh(owner, e, &store)?;
+            if e.control().hold_until.is_some() && e.control().executing {
+                e.cancel()?;
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.draining.push(tx);
+                drain = Some(rx);
+            }
         }
         let allowed = e
             .status_view()
@@ -106,9 +114,12 @@ impl Desk {
         let remote = e.remote().cloned();
         let id = crate::primitives::random_hex()?;
         let p = payload.clone();
-        let job = thread::Builder::new()
-            .name(name.into())
-            .spawn(move || run(&store, remote.as_deref(), allowed, &p))?;
+        let job = thread::Builder::new().name(name.into()).spawn(move || {
+            if let Some(rx) = drain {
+                rx.recv().map_err(|_| "registration stopped".to_owned())?;
+            }
+            run(&store, remote.as_deref(), allowed, &p)
+        })?;
         let a = Action {
             name: name.into(),
             id,
@@ -120,6 +131,11 @@ impl Desk {
         Ok(reply)
     }
     pub fn tick(&mut self, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<()> {
+        if !self.draining.is_empty() && !e.control().executing {
+            for tx in self.draining.drain(..) {
+                let _ = tx.send(());
+            }
+        }
         if self.next_check.is_some_and(|t| t <= Instant::now()) {
             self.refresh(owner, e, &Store::new(owner))?;
         }
@@ -170,6 +186,7 @@ impl Desk {
 }
 impl Drop for Desk {
     fn drop(&mut self) {
+        self.draining.clear();
         if let Some(remote) = &self.exiting {
             remote.begin_exit();
         }

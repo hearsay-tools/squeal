@@ -52,7 +52,11 @@ impl WorktreeEngine {
             .ok_or_else(|| io::Error::other("no git common directory"))?;
         let settings = settings::load_remote_settings(&env);
         let mut machine = MachineCore::default();
-        if (!settings.stacks.is_empty() || !settings.repositories.is_empty())
+        let root = common
+            .parent()
+            .filter(|_| common.ends_with(".git"))
+            .unwrap_or(env.root());
+        if settings.stack_for(root, &common).is_some()
             && self.config.loaded.policy.get("remote").unwrap()["allowed"] == Value::Bool(true)
             && let Some(part) = self
                 .config

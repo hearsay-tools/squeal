@@ -128,7 +128,7 @@ pub(super) fn allocate(
         return batch(files, ask, policy.tier_size, half, grant);
     }
     let budget = half.min(120_000.0);
-    if matches!(kind, Kind::Backlog | Kind::Turn | Kind::Slow)
+    if matches!(kind, Kind::Backlog | Kind::Turn)
         && let Placement::Remote(remote) = first.placement
         && files.iter().all(|e| e.work.placement == first.placement)
     {

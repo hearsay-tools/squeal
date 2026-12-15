@@ -198,7 +198,20 @@ impl Scheduler {
             queue.truncate(limit);
             let least = group.policy.workers_per_file;
             let want = queue.len().saturating_mul(least);
-            let allocation = if explicit {
+            let allocation = if let Placement::Remote(width) = queue[0].work.placement
+                && queue
+                    .iter()
+                    .all(|e| e.work.placement == Placement::Remote(width))
+            {
+                if let Some(workers) = width {
+                    if workers < least {
+                        wake.at(now.saturating_add(RECHECK));
+                        continue;
+                    }
+                    queue.truncate(workers / least);
+                }
+                Allocation::Remote(width)
+            } else if explicit {
                 Allocation::Unleased
             } else {
                 let ask = Ask {

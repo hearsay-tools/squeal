@@ -66,8 +66,17 @@ impl Prune {
                     daemon_live: Some(&|_| Liveness::Unknown),
                     ..Default::default()
                 };
-                if let Err(e) = prune_pools(env, opts, |_, _| {}) {
-                    eprintln!("remote prune: {e}")
+                match prune_pools(env, opts, |_, outcome| {
+                    if let squeal_remote::prune::Outcome::Failed(_, why) = outcome {
+                        eprintln!("remote prune: {why:?}");
+                    }
+                }) {
+                    Err(e) => eprintln!("remote prune: {e}"),
+                    Ok(result) => {
+                        if let Some(problem) = result.problem {
+                            eprintln!("remote prune skipped: {problem}");
+                        }
+                    }
                 }
             }) {
             Ok(j) => *job = Some(j),

@@ -216,3 +216,17 @@ fn a_refused_post_batch_turn_only_asks_once_per_lane() {
     );
     assert_eq!(asks, 1);
 }
+
+#[test]
+fn a_remote_group_is_sized_by_its_live_grant_without_a_local_offer() {
+    let mut s = scheduler(Moment::Edit { quiet_ms: 0 });
+    for i in 0..3 {
+        s.enqueue(0, slow(i), Origin::Edit);
+    }
+    s.refresh_routes(|_| (Placement::Remote(Some(1)), Placement::Local));
+    let Step::Start(t) = s.step(1, |_| panic!("no local permit")) else {
+        panic!("remote group stalled")
+    };
+    assert_eq!(t.allocation, Allocation::Remote(Some(1)));
+    assert_eq!(t.files.len(), 1);
+}

@@ -182,3 +182,83 @@ fn exec_begin_marks_the_held_command_and_end_sweeps_the_fake_tree() {
     assert_eq!(settle("exec-end")["kind"], "swept");
     assert!(!h.retire(end()).unwrap().failed);
 }
+
+#[test]
+fn startup_prune_uses_the_registered_xdg_roots_and_never_gates_readiness() {
+    let repo = Repo::new();
+    let mut s = settings(&repo.root);
+    let home = s.home.clone();
+    let config = home.join("config");
+    let state = home.join("state");
+    s.env
+        .insert("XDG_CONFIG_HOME".into(), config.clone().into());
+    s.env.insert("XDG_STATE_HOME".into(), state.clone().into());
+    for dir in [&config, &state, &home.join(".local/state")] {
+        fs::create_dir_all(dir.join("squeal")).unwrap();
+    }
+    let marker = home.join("pruning");
+    let release = squeal_json::array![
+        "/bin/sh",
+        "-c",
+        r#"echo "$SQUEAL_RELEASE_REASON" > "$HOME/pruning"; i=0; while [ ! -f "$HOME/go" ] && [ "$i" -lt 200 ]; do /bin/sleep 0.05; i=$((i+1)); done"#
+    ];
+    let lane = object! {"provider"=>"command","providerConfig"=>object!{"acquire"=>squeal_json::array!["unused"],"release"=>release}};
+    fs::write(
+        config.join("squeal/pools.json"),
+        squeal_json::to_string(&object! {"repositories"=>object!{"/elsewhere"=>lane}}),
+    )
+    .unwrap();
+    let record = object! {"provider"=>"command","id"=>"cmd:gone","worktreeId"=>"gone","worktreeRoot"=>home.join("removed").to_str().unwrap(),"repositoryKey"=>"/elsewhere","destination"=>"fake","sshArgs"=>squeal_json::array![],"places"=>object!{"node"=>"node","cache"=>"c"},"capabilities"=>object!{"hasGitRepository"=>false,"sleepOnIdle"=>false,"ephemeralHostKey"=>false},"status"=>"detached","createdAt"=>1,"lastUsedAt"=>2};
+    let data = squeal_json::to_string(&object! {"v"=>1,"machines"=>squeal_json::array![record]});
+    let registry = state.join("squeal/remote-machines.json");
+    let sentinel = home.join(".local/state/squeal/remote-machines.json");
+    for path in [&registry, &sentinel] {
+        fs::write(path, &data).unwrap();
+    }
+    let h = owners(&repo).start(s).unwrap();
+    wait(|| {
+        assert!(!h.finished());
+        marker.exists() && h.last().is_ok()
+    });
+    assert!(fs::read_to_string(&registry).unwrap().contains("cmd:gone"));
+    fs::write(home.join("go"), "").unwrap();
+    wait(|| !fs::read_to_string(&registry).unwrap().contains("cmd:gone"));
+    assert_eq!(fs::read_to_string(sentinel).unwrap(), data);
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn outage_survives_restart_until_a_proven_remote_failure_replaces_it() {
+    let repo = Repo::live(
+        "import test from 'node:test';test('red',()=>{throw new Error('red')})",
+        true,
+    );
+    let s = remote_settings(&repo, "local");
+    let owners = owners(&repo);
+    fs::write(s.home.join("release"), "").unwrap();
+    let h = owners.start(s.clone()).unwrap();
+    wait(|| h.last().is_ok());
+    let files = vec![squeal_store::repos::TestFileRef::new("app", "x.test.mjs")];
+    h.request(files.clone(), 5000, end()).unwrap();
+    wait(|| read(&repo, "unknown-runs").is_some());
+    let unknown = squeal_json::parse(&read(&repo, "unknown-runs").unwrap()).unwrap();
+    assert_eq!(
+        unknown[0]["notRun"]["kind"], "remote-unreachable",
+        "{unknown}"
+    );
+    assert_eq!(unknown[0]["testFile"], files[0].json());
+    assert!(!h.retire(end()).unwrap().failed);
+    fs::write(s.home.join("exec"), "").unwrap();
+    let h = owners.start(s).unwrap();
+    wait(|| h.last().is_ok());
+    h.request(files.clone(), 5000, end()).unwrap();
+    wait(|| read(&repo, "failed-run-remotes").is_some());
+    let failures = squeal_json::parse(&read(&repo, "failed-run-remotes").unwrap()).unwrap();
+    assert_eq!(
+        failures.as_object().unwrap().iter().next().unwrap().1[files[0].id().as_str()],
+        "fake"
+    );
+    assert_eq!(read(&repo, "unknown-runs").as_deref(), Some("[]"));
+    assert!(!h.retire(end()).unwrap().failed);
+}
