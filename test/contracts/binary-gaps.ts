@@ -56,29 +56,6 @@ export const BINARY_GAPS: BinaryGaps = {
     ...textForms("code-store-older", "032 D8 (until cutover, wave 12)"),
     ...textForms("lint-store-older", "032 D8 (until cutover, wave 12)"),
     ...COMMAND_PATH_GAPS,
-    // Rows 018-108, 018-109 and 018-110 for spec 032 D13: `ci` answers in TypeScript only.
-    "cli/ci-export-withheld-shard": {
-      spec: "ci commands not in Rust yet (spec 032 rust-parity row)",
-      fails: ["exit code", "stdout"],
-    },
-    "cli/ci-export-withheld-all": {
-      spec: "ci commands not in Rust yet (spec 032 rust-parity row)",
-      fails: ["exit code", "stdout"],
-    },
-    // Row 005-164 for spec 032 D13: `checks` answers in TypeScript only until row 032-56.
-    "cli/checks-rejected-only": {
-      spec: "checks not in Rust yet (row 032-56)",
-      fails: ["exit code", "stdout"],
-    },
-    "cli/checks-rejected-mixed": {
-      spec: "checks not in Rust yet (row 032-56)",
-      fails: ["exit code", "stdout"],
-    },
-    // Row 005-174 for spec 032 D13: the Jest hint, ported with `checks` by row 032-256.
-    "cli/checks-rejected-jest": {
-      spec: "checks not in Rust yet (rows 032-56, 032-256)",
-      fails: ["exit code", "stdout"],
-    },
   },
   // The reference: the bundle meets every contract it is built from, but names its own path.
   typescript: { ...COMMAND_PATH_GAPS },
