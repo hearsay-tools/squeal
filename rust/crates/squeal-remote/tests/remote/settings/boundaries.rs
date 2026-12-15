@@ -20,6 +20,33 @@ fn string_literal(source: &str) -> Option<(&str, &str)> {
     Some((&text[..end], &text[end + 1..]))
 }
 
+// Only direct children of the group name providers, not aliases or nested imports.
+fn imports(rest: &str, kind: &str) -> bool {
+    let named = |s: &str| s.split([' ', ':', ',', '}']).next() == Some(kind);
+    let Some(group) = rest.strip_prefix('{') else {
+        return named(rest);
+    };
+    let mut depth = 1;
+    let mut start = 0;
+    for (i, c) in group.char_indices() {
+        match c {
+            '{' => depth += 1,
+            ',' | '}' if depth == 1 => {
+                if named(&group[start..i]) {
+                    return true;
+                }
+                if c == '}' {
+                    break;
+                }
+                start = i + 1;
+            }
+            '}' => depth -= 1,
+            _ => (),
+        }
+    }
+    false
+}
+
 fn violations(path: &Path, mut source: &str) -> Vec<String> {
     let folder = path
         .strip_prefix("settings/providers")
@@ -83,15 +110,9 @@ fn violations(path: &Path, mut source: &str) -> Vec<String> {
                 continue;
             }
             let through = |base: &str| {
-                statement.split_once(base).is_some_and(|(_, rest)| {
-                    let names = rest
-                        .strip_prefix('{')
-                        .and_then(|s| s.split_once('}'))
-                        .map_or(rest, |(s, _)| s);
-                    names
-                        .split(',')
-                        .any(|s| s.split([' ', ':']).next() == Some(kind))
-                })
+                statement
+                    .match_indices(base)
+                    .any(|(i, _)| imports(&statement[i + base.len()..], kind))
             };
             if through("providers::") || (owner.is_some() && through("super::")) {
                 out.push(format!("{} imports {kind}", path.display()));
@@ -171,9 +192,45 @@ fn aliases_do_not_hide_provider_imports() {
     let source = "use super::proxmox as other;
         use crate::settings::providers::{proxmox as p, provider_of};
         use super :: proxmox_extra as proxmox;
-        use super::{provider_of as proxmox, config};";
+        use super::{provider_of as proxmox, config};
+        use super::{url::{secure, proxmox}, config};";
     assert_eq!(
         violations(Path::new("settings/providers/agent37.rs"), source),
         ["settings/providers/agent37.rs imports proxmox"; 2]
+    );
+}
+
+#[test]
+fn a_nested_group_does_not_hide_the_next_provider() {
+    mod providers {
+        mod url {
+            pub fn secure() {}
+            pub fn proxy() {}
+        }
+        mod proxmox {
+            pub fn example() {}
+        }
+        pub mod agent37 {
+            macro_rules! fixture {
+                ($import:item) => {
+                    $import
+                    pub const SOURCE: &str = stringify!($import);
+                };
+            }
+            fixture! { use super::{url::{secure, proxy}, proxmox as p}; }
+            pub fn example() {
+                secure();
+                proxy();
+                p::example();
+            }
+        }
+    }
+    providers::agent37::example();
+    assert_eq!(
+        violations(
+            Path::new("settings/providers/agent37.rs"),
+            providers::agent37::SOURCE
+        ),
+        ["settings/providers/agent37.rs imports proxmox"]
     );
 }
