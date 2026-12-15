@@ -230,6 +230,16 @@ impl Outcomes {
                         reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
                     };
                     out.compare(previous, reply.failure.as_ref(), &self.roots);
+                    if reply.outage && out.decision == Decision::Unknown && out.states.is_empty() {
+                        out.states.push(State {
+                            check: Check::File,
+                            outcome: Outcome::Unknown,
+                            duration_ms: None,
+                            location: None,
+                            summary: reply.failure.clone(),
+                            fingerprint: None,
+                        });
+                    }
                 }
             }
             files.push(out);

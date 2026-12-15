@@ -298,6 +298,7 @@ impl WorktreeEngine {
         let released = self
             .remote
             .handle
+            .take()
             .map_or(Ok(()), |r| r.release().map_err(io::Error::other));
         cancel.and(closed).and(released)
     }

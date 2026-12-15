@@ -2,6 +2,8 @@
 mod discover;
 pub(super) use discover::Discovered;
 mod proof;
+mod wake;
+type ListingFailure = (String, Option<Value>);
 use super::*;
 pub(super) use proof::{Inputs, provenance};
 use squeal_remote::{
@@ -23,11 +25,22 @@ pub(super) struct Remote {
     resume: Arc<AtomicBool>,
     pub retry: HashSet<TestFileRef>,
     pub owed: Vec<(Vec<TestFileRef>, u64)>,
-    pub listing: Arc<Mutex<Option<(String, Option<Value>)>>>,
+    pub listing: Arc<Mutex<Option<ListingFailure>>>,
+    checked: Option<u64>,
     initial: bool,
     pub machine: MachineCore,
 }
 
+impl Drop for Remote {
+    fn drop(&mut self) {
+        if let Some(r) = self.handle.take() {
+            r.begin_exit();
+            if let Err(e) = r.release() {
+                eprintln!("remote release: {e}")
+            }
+        }
+    }
+}
 impl WorktreeEngine {
     /// Call once after restoring the writer snapshot, before the first step.
     pub fn configure_remote(
@@ -106,19 +119,21 @@ impl WorktreeEngine {
         let Some(remote) = self.remote.handle.as_ref() else {
             return Ok(false);
         };
-        if remote.dormant() {
+        if remote.dormant() && self.remote.checked != Some(self.ledger.epoch()) {
             let initial = std::mem::take(&mut self.remote.initial);
-            let code = |p: &[u8]| {
-                !p.starts_with(b"docs/") && !p.ends_with(b".md") && !p.ends_with(b".txt")
-            };
+            let code = wake::relevant(&self.config);
             let dirty = if initial {
-                self.ledger.head().is_some_and(|h| h.dirty) && self.listing.dirty_matches(code)?
+                self.ledger.head().is_some_and(|h| h.dirty)
+                    && self.listing.dirty_matches(code).unwrap_or(true)
             } else {
                 self.changed
                     .iter()
-                    .any(|&id| self.ledger.paths().resolve(id).is_some_and(code))
+                    .any(|&id| self.ledger.paths().resolve(id).is_some_and(&code))
             };
-            self.changed.clear();
+            self.remote.checked = Some(self.ledger.epoch());
+            if !dirty {
+                self.changed.clear();
+            }
             if dirty {
                 match remote.as_ref() {
                     DaemonRemote::Stack(r) => r.start_walk(),
@@ -173,7 +188,15 @@ impl WorktreeEngine {
                     Placement::Local
                 }
             };
-            (place(RemoteTier::Background), place(RemoteTier::Edit))
+            let group = &self.config.facts.groups()[self.inventory.owner(w.id)];
+            let tier = if w.group.is_none() {
+                RemoteTier::Background
+            } else if group.name == "slow" {
+                RemoteTier::Slow
+            } else {
+                RemoteTier::Group
+            };
+            (place(tier), place(RemoteTier::Edit))
         });
     }
 }

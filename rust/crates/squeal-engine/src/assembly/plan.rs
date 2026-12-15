@@ -276,7 +276,7 @@ impl WorktreeEngine {
             let work = self.work(&next, id, &file);
             let known = self.outcomes.known(&self.ledger, &file);
             if next.incomplete(id).is_none()
-                && key.unmade.is_empty()
+                && (key.unmade.is_empty() || known.is_some_and(|k| k.remote.is_some()))
                 && known.is_some_and(|k| next.trusted(id, k, &key.key))
             {
                 self.scheduler.cached(work);

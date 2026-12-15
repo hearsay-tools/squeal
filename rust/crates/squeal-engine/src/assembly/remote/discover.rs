@@ -24,8 +24,11 @@ impl Discovered {
         let listing = remote.listing.clone();
         h.submit(budget, move |r, stop| {
             if !changes.is_empty() {
-                runner::invalidation(r.invalidate(&changes).map_err(io::Error::other)?)
-                    .map_err(io::Error::other)?;
+                runner::invalidation(r.invalidate(&changes).map_err(|e| {
+                    *listing.lock().unwrap() = Some((e.to_string(), e.reason.clone()));
+                    io::Error::other(e)
+                })?)
+                .map_err(io::Error::other)?;
             }
             let list = r.plan(Method::TestFiles, vec![]).map_err(|e| {
                 *listing.lock().unwrap() = Some((e.to_string(), e.reason.clone()));

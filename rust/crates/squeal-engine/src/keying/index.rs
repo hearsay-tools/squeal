@@ -240,7 +240,10 @@ impl Index {
     }
     // Status needs the same proof predicate, but not a copy of the listing evidence.
     pub(crate) fn is_current(&self, ledger: &Ledger, key: &FileKey) -> bool {
-        self.live.upgrade().is_some() && ledger.epoch() == self.epoch && key.unmade.is_empty()
+        self.fresh(ledger) && key.unmade.is_empty()
+    }
+    pub(crate) fn fresh(&self, ledger: &Ledger) -> bool {
+        self.live.upgrade().is_some() && ledger.epoch() == self.epoch
     }
     pub(crate) fn remote_current(
         &self,

@@ -19,75 +19,8 @@ pub struct PendingRun<'a> {
     pub log_dir: &'a Path,
 }
 
-pub(super) struct Flight {
-    pub started_at: Option<i64>,
-    pub tier: Tier,
-    pub selection: Option<std::sync::Arc<str>>,
-    pub logs: logs::RunLogs,
-    sequence: u64,
-    pub(super) part: usize,
-    pub(super) call: Option<Run>,
-    cancel: Option<Pending<bool>>,
-    stop_at: Option<u64>,
-    timed_out: bool,
-    not_started: bool,
-    pub remote: Option<String>,
-    pub routed: bool,
-    machines: HashMap<TestFileRef, String>,
-    pub report: Option<Value>,
-    pub learned: Option<Value>,
-    pub barred: HashSet<FileId>,
-    pub bar_all: bool,
-}
-impl Flight {
-    pub fn active(&self) -> bool {
-        self.call.is_some()
-    }
-    pub fn stop(&mut self, hosts: &mut [Host], timeout: bool, budget: Duration) -> io::Result<()> {
-        let Some(call) = &self.call else {
-            return Ok(());
-        };
-        if self.stop_at.is_none() {
-            self.timed_out = timeout;
-            self.cancel = call.stop(&mut hosts[self.part], budget)?;
-        }
-        Ok(())
-    }
-    pub fn cancel(
-        &mut self,
-        hosts: &mut [Host],
-        now: u64,
-        budget: Duration,
-        timeout: bool,
-    ) -> io::Result<()> {
-        self.stop(hosts, timeout, budget)?;
-        self.stop_at
-            .get_or_insert(now.saturating_add(budget.as_millis() as u64));
-        Ok(())
-    }
-    pub fn lost(&mut self) {
-        self.bar_all = true;
-        self.call = None;
-        self.cancel = None;
-        self.report = None;
-    }
-    pub fn without_report(&self) -> bool {
-        !self.active() && self.report.is_none()
-    }
-    fn completion(&self) -> Completion<'_> {
-        if self.not_started {
-            Completion::NotStarted
-        } else if self.timed_out {
-            Completion::TimedOut(self.report.as_ref())
-        } else {
-            match self.report.as_ref() {
-                None => Completion::Lost,
-                Some(report) if self.stop_at.is_some() => Completion::Cancelled(Some(report)),
-                Some(report) => Completion::Report(report),
-            }
-        }
-    }
-}
+mod flight;
+pub(super) use flight::Flight;
 impl WorktreeEngine {
     /// Available exactly during `Write::Results`. Copy with that token outside
     /// the transaction. Retry unchanged on rollback. Commit before exact ack.
@@ -101,6 +34,15 @@ impl WorktreeEngine {
         })
     }
 
+    /// The reason belongs to the pending run, not to the subsequent discovery.
+    pub fn pending_not_run(&self) -> Option<&Value> {
+        self.outcomes.pending()?;
+        let f = self.flight.as_ref()?;
+        if !f.routed {
+            return None;
+        }
+        f.report.as_ref()?.get("notRun")
+    }
     pub fn cancel(&mut self) -> io::Result<()> {
         if let Some(f) = &mut self.flight
             && f.active()

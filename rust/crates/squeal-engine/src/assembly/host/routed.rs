@@ -125,12 +125,13 @@ impl Permits for ReturnPermit {
 type Task = Box<dyn FnOnce(&Runner, Arc<AtomicBool>) + Send>;
 pub(in crate::assembly) struct Routed {
     pub runner: Arc<Runner>,
+    // Close the channel before Worker::drop joins, including on an unwind.
+    pub(super) tx: mpsc::Sender<Task>,
     pub worker: Worker,
     pub identity: Identity,
     pub pid: i64,
     pub events: mpsc::Receiver<Event>,
     pub omitted: Arc<AtomicI64>,
-    pub(super) tx: mpsc::Sender<Task>,
     handoff: Option<squeal_scheduler::capacity::Handoff>,
 }
 impl Routed {

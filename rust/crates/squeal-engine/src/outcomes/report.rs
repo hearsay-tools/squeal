@@ -5,6 +5,7 @@ use squeal_json::JsString;
 
 pub(super) struct Report<'a> {
     pub end: End,
+    pub outage: bool,
     epoch: u64,
     pub failure: Option<JsString>,
     files: HashMap<TestFileRef, Evidence<'a>>,
@@ -51,6 +52,7 @@ impl<'a> Report<'a> {
         };
         let mut reply = Self {
             end,
+            outage: false,
             epoch: flight.epoch,
             failure: None,
             files: HashMap::new(),
@@ -80,7 +82,10 @@ impl<'a> Report<'a> {
         if !matches!(v.get("failure")?, Value::Null | Value::String(_)) {
             return None;
         }
-        if v.get("notRun").is_some() || v.get("startupFailure").is_some() {
+        // A split may still certify the files completed here. Only the missing
+        // side is an outage. Do not lose that distinction to a crashed end.
+        self.outage = v.get("notRun").is_some_and(crate::assembly::heals);
+        if !self.outage && (v.get("notRun").is_some() || v.get("startupFailure").is_some()) {
             self.end = End::NotStarted;
             return Some(());
         }
@@ -197,6 +202,9 @@ impl<'a> Report<'a> {
             return Decision::Unstable;
         }
         let Some(row) = row.filter(|r| r.completed) else {
+            if self.outage {
+                return Decision::Unknown;
+            }
             return match self.end {
                 End::NotStarted => Decision::NotStarted,
                 End::Lost => Decision::Lost,

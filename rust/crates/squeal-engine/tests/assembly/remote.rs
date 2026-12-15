@@ -5,9 +5,18 @@ use std::sync::Arc;
 #[ignore = "requires SQUEAL_NODE"]
 fn routed_local_plan_falls_back_without_accepting_false_remote_provenance() {
     let t = Scratch::new("routed");
+    let mut e = offline(&t, "local");
+    assert!(e.remote().unwrap().dormant());
+    e.wake_remote(true).unwrap();
+    let report = result(&mut e, 0);
+    assert_eq!(report.files[0].decision, Decision::Accepted);
+    assert_eq!(report.files[0].remote, None);
+    e.shutdown().unwrap();
+}
+fn offline(t: &Scratch, when_lost: &str) -> WorktreeEngine {
     fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
     let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
-        "target"=>"fake", "runners"=>array!["node-test"], "lanes"=>"all", "start"=>"on-demand", "planning"=>"local", "whenLost"=>"local", "diskCheck"=>object!{"enabled"=>false}
+        "target"=>"fake", "runners"=>array!["node-test"], "lanes"=>"all", "start"=>"on-demand", "planning"=>"local", "whenLost"=>when_lost, "diskCheck"=>object!{"enabled"=>false}
     }}};
     fs::write(
         t.0.join(".config/squeal/pools.json"),
@@ -20,10 +29,78 @@ fn routed_local_plan_falls_back_without_accepting_false_remote_provenance() {
         o.log = Arc::new(|s| eprintln!("{s}"));
     })
     .unwrap();
-    assert!(e.remote().unwrap().dormant());
-    e.wake_remote(true).unwrap();
-    let report = result(&mut e, 0);
-    assert_eq!(report.files[0].decision, Decision::Accepted);
-    assert_eq!(report.files[0].remote, None);
+    e
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn unreachable_without_fallback_is_an_unknown_even_for_a_first_run() {
+    let t = Scratch::new("unreachable");
+    let mut e = offline(&t, "not-run");
+    let b = result(&mut e, 0);
+    assert_eq!(b.files[0].decision, Decision::Unknown, "{b:?}");
+    assert_eq!(b.files[0].states[0].outcome, Outcome::Unknown);
+    assert!(!e.status().files[0].current);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn routed_remote_planning_runs_the_bundle_in_an_isolated_tree() {
+    use std::{io::Write, process::Stdio};
+    let t = Scratch::new("there");
+    t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"inputs":["data.txt"],"runtimeFiles":[{"project":"app","tests":["a.test.mjs"],"paths":["made"],"createdByRun":true}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+    t.write("data.txt", "ok");
+    t.write("a.test.mjs", "import test from 'node:test';import fs from 'node:fs';test('works',()=>fs.writeFileSync('made',fs.readFileSync('data.txt')));");
+    let ssh = t.0.join("ssh");
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "script"])
+        .arg(&ssh)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            br##"#!/bin/sh
+set -eu
+PATH="$PATH:/usr/bin:/bin"
+HOME="${0%/*}/there"
+export HOME
+mkdir -p "$HOME"
+cd "$HOME"
+for cmd; do :; done
+exec sh -c "$cmd"
+"##,
+        )
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
+    let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
+        "target"=>"fake", "runners"=>array!["node-test"], "lanes"=>"all", "start"=>"on-demand", "planning"=>"remote", "whenLost"=>"not-run", "diskCheck"=>object!{"enabled"=>false}
+    }}};
+    fs::write(
+        t.0.join(".config/squeal/pools.json"),
+        squeal_json::to_string(&settings),
+    )
+    .unwrap();
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    e.configure_remote(|o| {
+        o.start_host = Arc::new(move |mut opts| {
+            opts.launch.target.ssh = Some(ssh.clone());
+            opts.launch.places.node = "node".into();
+            squeal_remote::connect::start_remote_host(opts)
+        });
+        o.log = Arc::new(|s| eprintln!("{s}"));
+    })
+    .unwrap();
+    let b = result(&mut e, 0);
+    assert_eq!(b.files[0].decision, Decision::Accepted, "{b:?}");
+    assert_eq!(b.files[0].remote.as_deref(), Some("fake"));
+    assert!(e.status().files[0].current);
+    assert!(!t.0.join("repo/made").exists());
+    assert_eq!(b.files[0].states[0].outcome, Outcome::Pass);
     e.shutdown().unwrap();
 }

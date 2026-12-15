@@ -6,6 +6,7 @@ impl WorktreeEngine {
     /// Request every keyed miss of each named test group in this inventory.
     /// Return the number of files queued or joined. A rekey can supersede them.
     pub fn request_groups(&mut self, names: &[String]) -> io::Result<usize> {
+        self.wake_remote(false).map_err(io::Error::other)?;
         if !self.control().ready {
             return Err(io::ErrorKind::WouldBlock.into());
         }
@@ -26,7 +27,7 @@ impl WorktreeEngine {
         let inventory = &self.inventory;
         for (id, _, key) in inventory.rows() {
             if !owners.contains(&inventory.owner(id))
-                || !key.unmade.is_empty()
+                || (!key.unmade.is_empty() && self.remote().is_none())
                 || key.key.is_empty()
             {
                 continue;
