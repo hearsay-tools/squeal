@@ -88,7 +88,7 @@ fn publication_is_invalidated_before_sweeping_and_retried_on_crash() {
     assert!(!holds(&r, &b.hold));
     assert!(!mark_dirty(&r, &a.hold).unwrap());
     assert_eq!(
-        sweep_dirty(&r, &b.hold, || (HashSet::new(), ()), |_| panic!()).unwrap(),
+        sweep_dirty(&r, &b.hold, || (HashSet::new(), ()), |_, _| panic!()).unwrap(),
         None
     );
     for raw in ["not-json", "{}", "null"] {
@@ -142,7 +142,7 @@ fn dirty_persists_until_settlement_under_lock() {
                 locked();
                 (HashSet::new(), ())
             },
-            |_| {
+            |_, _| {
                 locked();
                 Err(io::Error::other("crash"))
             }

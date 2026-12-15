@@ -129,7 +129,7 @@ pub fn sweep_dirty<T>(
     root: &Path,
     hold: &TreeHold,
     snapshot: impl FnOnce() -> (HashSet<JsString>, T),
-    settle: impl FnOnce(T) -> io::Result<()>,
+    settle: impl FnOnce(T, &HashSet<JsString>) -> io::Result<()>,
 ) -> io::Result<Option<usize>> {
     let state = state(root)?;
     let _guard = locked(&state.join("owner.lock"))?;
@@ -138,7 +138,7 @@ pub fn sweep_dirty<T>(
     }
     let (names, shared) = snapshot();
     let deleted = sweep::leftovers(root, &names, false)?;
-    settle(shared)?;
+    settle(shared, &names)?;
     finish(&state.join("owner.json"), hold)?;
     Ok(Some(deleted))
 }

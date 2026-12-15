@@ -1,6 +1,15 @@
 use super::*;
 
 #[test]
+fn literal_pathspecs_are_bounded_by_count_and_encoded_bytes() {
+    let mut names: Vec<JsString> = (0..100).map(|i| format!("a{i}").into()).collect();
+    assert_eq!(tree_pathspecs(&names).unwrap()[0], ":(literal)a0");
+    names.push("b".into());
+    assert!(tree_pathspecs(&names).is_none());
+    assert!(tree_pathspecs(&["日".repeat(5500).into()]).is_none());
+}
+
+#[test]
 fn exact_limits_and_unsafe_names() {
     let mut at: Vec<JsString> = (0..64)
         .map(|i| format!("{}{:05}", "ż".repeat(120), i).into())
@@ -159,4 +168,71 @@ fn only_requested_verified_blobs_and_successful_writes_count() {
     });
     assert_eq!(called, names(&["a", "b"]));
     assert_eq!(done.into_iter().collect::<Vec<_>>(), names(&["a"]));
+}
+
+#[test]
+fn split_batch_across_pipe_buffers_ignores_missing_and_wrong_bytes() {
+    let d = tempdir().unwrap();
+    let e = env(&d.path().join("root"));
+    let r = e.root();
+    let content = "x\0\n".repeat(50000);
+    put(r, "a", &content);
+    put(r, "b", "two");
+    commit(&e);
+    let a = file("a", &content).0;
+    let b = file("b", "two").0;
+    let mut entries = vec![a.clone(), b.clone()];
+    for i in 0..2000 {
+        entries.push(file("missing", &i.to_string()).0)
+    }
+    let done = git::materialize_from_git(&e, &entries, |_, _| Ok::<_, ()>(()));
+    assert_eq!(done.len(), 2);
+    git(
+        &e,
+        &[
+            "replace",
+            a.blob.as_str().unwrap(),
+            b.blob.as_str().unwrap(),
+        ],
+    );
+    let done = git::materialize_from_git(&e, &[a, b], |_, _| Ok::<_, ()>(()));
+    assert_eq!(done.len(), 1);
+    assert!(done.contains(&"b".into()));
+}
+
+#[test]
+fn writes_keep_utf16_order_empty_files_links_and_removals() {
+    let d = tempdir().unwrap();
+    let r = d.path();
+    let text = "line\n".repeat(2000);
+    put(r, "字", &text);
+    put(r, "🔥", "");
+    symlink("字", r.join("\u{e000}")).unwrap();
+    let asked = names(&["\u{e000}", "🔥", "字", "字", "gone", "../invalid"]);
+    let writes = writes_for(r, &asked, &asked, WRITE_BYTES);
+    assert_eq!(writes.len(), 1);
+    let w = &writes[0];
+    assert_eq!(w.removed, names(&["gone"]));
+    assert!(w.gzip.len_utf16() < text.len() / 10);
+    let read = unpack_files(w).unwrap();
+    assert_eq!(
+        read.iter()
+            .map(|(f, _)| f.entry.path.clone())
+            .collect::<Vec<_>>(),
+        names(&["字", "🔥", "\u{e000}"])
+    );
+    assert_eq!(read[0].1, text.as_bytes());
+    assert_eq!(read[1].1, b"");
+    assert_eq!(read[2].1, "字".as_bytes());
+    assert_eq!(read[2].0.entry.mode, TreeMode::Link);
+    let lone = JsString::from_utf16(vec![0xd800]);
+    let query = vec![lone.clone(), "�".into()];
+    assert_eq!(tree_members(&query, "�\0".as_bytes()), names(&["�"]));
+    assert_eq!(
+        writes_for(r, std::slice::from_ref(&lone), &[], WRITE_BYTES),
+        [TreeWrite {
+            removed: vec![lone],
+            ..Default::default()
+        }]
+    );
 }

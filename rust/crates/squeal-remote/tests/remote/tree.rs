@@ -1,14 +1,21 @@
+#[path = "tree/host.rs"]
+mod host_tests;
+#[path = "tree/install.rs"]
+mod install;
+#[path = "tree/lifecycle.rs"]
+mod lifecycle;
+#[path = "tree/ownership.rs"]
+mod ownership;
+#[path = "tree/sync.rs"]
+mod sync;
+
+use host::{HostError, TreeHost};
 use squeal_json::JsString;
 use squeal_remote::tree::*;
-
-#[test]
-fn literal_pathspecs_are_bounded_by_count_and_encoded_bytes() {
-    let mut names: Vec<JsString> = (0..100).map(|i| format!("a{i}").into()).collect();
-    assert_eq!(tree_pathspecs(&names).unwrap()[0], ":(literal)a0");
-    names.push("b".into());
-    assert!(tree_pathspecs(&names).is_none());
-    assert!(tree_pathspecs(&["日".repeat(5500).into()]).is_none());
-}
+use squeal_remote::{
+    package_manager::ManagerTools,
+    tree_wire::{TreeWrite, pack_files},
+};
 
 use squeal_remote::tree_wire::{TreeEntry, TreeMode, tree_blob, unpack_files};
 use squeal_worktree::WorktreeEnv;
@@ -86,13 +93,49 @@ fn file(path: &str, bytes: &str) -> (TreeEntry, Vec<u8>) {
     )
 }
 
-#[path = "tree/ownership.rs"]
-mod ownership;
-#[path = "tree/sync.rs"]
-mod sync;
 fn claimant(id: &str) -> owner::TreeOwner {
     owner::TreeOwner {
         worktree_id: id.into(),
         sole: false,
     }
+}
+fn host(root: &Path) -> TreeHost {
+    TreeHost::new(env(root)).unwrap()
+}
+fn attach(h: &mut TreeHost, id: &str, files: &[(&str, &str)]) -> Vec<JsString> {
+    let mut files: Vec<_> = files.iter().map(|(p, b)| file(p, b)).collect();
+    let entries: Vec<_> = files.iter().map(|(f, _)| f.clone()).collect();
+    let missing = h.tree(&entries, Some(&claimant(id))).unwrap().missing;
+    files.retain(|(f, _)| missing.contains(&f.path));
+    if !files.is_empty() {
+        h.write(&pack_files(&files)).unwrap()
+    }
+    missing
+}
+fn tools(root: &Path) -> ManagerTools {
+    let dir = root.parent().unwrap().join("bin");
+    ManagerTools {
+        node_dir: dir.join("node"),
+        npm: dir.join("npm"),
+        first: vec![],
+    }
+}
+
+fn script(path: &Path, body: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    // Avoid ETXTBSY if another test forks while the script is open for writing.
+    assert!(
+        std::process::Command::new("/bin/sh")
+            .env_clear()
+            .args([
+                "-c",
+                r#"printf '%s' "$1" > "$2" && /bin/chmod 755 "$2""#,
+                "sh"
+            ])
+            .arg(format!("#!/bin/sh\nset -e\n{body}\n"))
+            .arg(path)
+            .status()
+            .unwrap()
+            .success()
+    );
 }

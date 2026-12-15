@@ -1,14 +1,18 @@
 //! Worktree manifests, incremental sync and the remote tree host.
 pub mod git;
+pub mod host;
+mod install;
 pub mod lock;
 pub mod owner;
 mod process;
+mod record;
+mod runs;
 mod sweep;
 use crate::{
     blob_cache::RACY_WINDOW_MS,
     tree_wire::{TreeEntry, TreeMode, TreeWrite, inside_root, pack_files, tree_blob},
 };
-pub use git::{tree_paths, tree_paths_for, tree_pathspecs};
+pub use git::{tree_members, tree_paths, tree_paths_for, tree_pathspecs};
 use squeal_json::JsString;
 use squeal_keys::js::stat_ms;
 use squeal_worktree::WorktreeEnv;
@@ -142,6 +146,8 @@ pub fn writes_for(
         }
     };
     for path in paths.iter().collect::<BTreeSet<_>>() {
+        // Only the syntax check needs UTF-8. Preserve the original UTF-16
+        // even for a removal that cannot represent a local filename.
         if !inside_root(path.to_string_lossy().as_bytes()) {
             continue;
         }

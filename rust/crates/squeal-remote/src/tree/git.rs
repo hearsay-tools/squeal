@@ -64,15 +64,21 @@ pub fn tree_paths_for(env: &WorktreeEnv, paths: &[JsString]) -> io::Result<Vec<J
         return Ok(vec![]);
     }
     let bytes = listed(env, specs.as_deref())?;
-    let mut names: HashSet<_> = nul(&bytes).collect();
-    Ok(paths
+    Ok(tree_members(paths, &bytes))
+}
+
+/// Match exact bytes from a NUL-delimited listing. Invalid UTF-16 queries
+/// cannot name files; invalid UTF-8 output cannot name other files.
+pub fn tree_members(paths: &[JsString], listing: &[u8]) -> Vec<JsString> {
+    let mut names: HashSet<_> = nul(listing).collect();
+    paths
         .iter()
         .filter(|p| {
             p.as_str()
                 .is_some_and(|p| inside_root(p) && names.remove(p.as_bytes()))
         })
         .cloned()
-        .collect())
+        .collect()
 }
 
 pub(super) struct Candidate {
