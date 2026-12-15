@@ -2,10 +2,10 @@
 //! spawn a local runner and starts before tree preparation, so share its
 //! protocol codecs, not its process ownership or start sequence.
 use super::pump::pump;
-use super::{Deadlines, Error, EventHook, Result};
+use super::{Deadlines, Error, EventHook, Logger, Result};
 use crate::ssh::SshChild;
 use squeal_json::{JsString, Value};
-use squeal_wire::{Event, HostValues, Message, Method, Notice, encode_line};
+use squeal_wire::{Event, HostRunner, HostValues, Message, Method, Notice, encode_line};
 use std::{
     sync::{
         Arc, Mutex, OnceLock,
@@ -26,7 +26,7 @@ pub(super) struct Pending {
     pub idle: bool,
 }
 impl Pending {
-    pub(super) fn expiry(&self, deadlines: Deadlines) -> Option<Error> {
+    pub(super) fn expiry(&self, deadlines: Deadlines, runner: &str) -> Option<Error> {
         let (ms, what) = if self.method == Method::Run
             && self.last_alive.elapsed() >= Duration::from_millis(deadlines.alive_ms)
         {
@@ -40,7 +40,7 @@ impl Pending {
         };
         Some(Error::Lost {
             reason: format!(
-                "the runner host did not answer {}{what} within {ms} ms; Squeal stopped it",
+                "the {runner} runner host did not answer {}{what} within {ms} ms; Squeal stopped it",
                 self.method.as_str()
             )
             .into(),
@@ -53,8 +53,9 @@ pub(super) struct Outgoing {
     pub line: String,
     pub pending: Option<(i64, Pending)>,
 }
-#[derive(Default)]
 pub(super) struct State {
+    pub runner: HostRunner,
+    on_loss: Mutex<Option<Logger>>,
     pub lost: OnceLock<Error>,
     pub values: Mutex<Option<HostValues>>,
 }
@@ -83,7 +84,7 @@ impl Call {
             {
                 Ok(result) => return result,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    self.state.lost.get_or_init(|| Error::Lost {
+                    self.state.lose(Error::Lost {
                         reason: format!("no reply for #{}", self.id).into(),
                         timed_out: true,
                     });
@@ -98,6 +99,32 @@ impl Call {
     }
 }
 impl State {
+    // Start can be acknowledged in the last frame before exit. Whichever
+    // happens second (verified start or loss) takes the one notification.
+    pub(super) fn started(&self, log: Logger) {
+        let mut callback = self.on_loss.lock().unwrap();
+        if let Some(error) = self.lost.get() {
+            drop(callback);
+            Self::notify(log, error);
+        } else {
+            *callback = Some(log);
+        }
+    }
+    pub(super) fn lose(&self, error: Error) {
+        let mut callback = self.on_loss.lock().unwrap();
+        let first = self.lost.get_or_init(|| error);
+        if let Some(log) = callback.take() {
+            drop(callback);
+            Self::notify(log, first);
+        }
+    }
+    fn notify(log: Logger, error: &Error) {
+        if let Error::Lost { reason, .. } = error {
+            let mut note = reason.clone();
+            note.push_str("; a new one starts at the next call");
+            log(&note);
+        }
+    }
     fn error(&self) -> Error {
         self.lost
             .get()
@@ -111,10 +138,20 @@ impl State {
     }
 }
 impl Channel {
-    pub(super) fn open(child: SshChild, deadlines: Deadlines, hook: EventHook) -> Result<Self> {
+    pub(super) fn open(
+        child: SshChild,
+        deadlines: Deadlines,
+        runner: HostRunner,
+        hook: EventHook,
+    ) -> Result<Self> {
         let (send, recv) = mpsc::channel();
         let (end, done) = mpsc::channel();
-        let state = Arc::new(State::default());
+        let state = Arc::new(State {
+            runner,
+            on_loss: Mutex::default(),
+            lost: OnceLock::new(),
+            values: Mutex::default(),
+        });
         let shared = state.clone();
         thread::Builder::new()
             .name("remote-host".into())
@@ -166,10 +203,15 @@ impl Channel {
             last_progress: started,
             idle,
         };
-        self.send(Outgoing {
+        match self.send(Outgoing {
             line,
             pending: Some((id, pending)),
-        })?;
+        }) {
+            // Losing the channel drops the pending sender, just like loss
+            // mid-run. Run::wait converts either disconnect to a report.
+            Err(Error::Lost { .. }) if method == Method::Run => (),
+            result => result?,
+        }
         Ok(Call {
             id,
             reply,
@@ -184,10 +226,11 @@ impl Channel {
         self.request(method, args, self.deadlines.call_ms)
     }
     pub(crate) fn close(self) -> Result<()> {
+        self.state.on_loss.lock().unwrap().take();
         let ms = self.deadlines.close_ms;
         let answer = self.request(Method::Close, vec![], ms);
         if self.done.recv_timeout(Duration::from_millis(ms)).is_err() {
-            self.state.lost.get_or_init(|| Error::Lost {
+            self.state.lose(Error::Lost {
                 reason: JsString::from("runner host did not exit after close"),
                 timed_out: true,
             });
@@ -198,6 +241,7 @@ impl Channel {
 }
 impl Drop for Channel {
     fn drop(&mut self) {
+        self.state.on_loss.lock().unwrap().take();
         self.state
             .lost
             .get_or_init(|| Error::lost("runner host stopped"));

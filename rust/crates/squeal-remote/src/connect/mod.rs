@@ -2,6 +2,7 @@
 //! channel shares bundle and tree preparation but never starts an adapter.
 mod adapter;
 pub(crate) mod channel;
+mod exit;
 mod paths;
 mod pump;
 mod session;
@@ -177,6 +178,7 @@ impl Launch {
         Channel::open(
             spawn_ssh(&self.env, &self.target, &cmd)?,
             self.deadlines,
+            self.runner,
             hook,
         )
     }

@@ -133,6 +133,13 @@ fn heartbeats_do_not_renew_idle_progress_or_total_deadlines() {
             .wait()
             .unwrap();
         assert_eq!(report["end"], Value::from("timed-out"));
+        let next = h
+            .run(array![], object! {"timeoutMs"=>180}, r.env.temp())
+            .unwrap()
+            .wait()
+            .unwrap();
+        assert_eq!(next["end"], report["end"]);
+        assert_eq!(next["failure"], report["failure"]);
         assert!(matches!(
             h.lost(),
             Some(Error::Lost {
@@ -257,3 +264,6 @@ fn rejects_source_launch_before_ssh_and_stops_before_tree_on_disk_failure() {
     assert!(matches!(start_remote_host(o),Err(Error::RemoteRefusal(s)) if s=="disk too slow"));
     assert!(!r.tree().exists());
 }
+
+#[path = "loss.rs"]
+mod loss;

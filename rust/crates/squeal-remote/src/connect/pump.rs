@@ -1,6 +1,7 @@
 use super::{
     Deadlines, Error, EventHook, Result,
     channel::{Outgoing, Pending, State},
+    exit::Exit,
 };
 use crate::ssh::SshChild;
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
@@ -22,7 +23,7 @@ struct Pump {
     input: Vec<u8>,
     written: usize,
     output: Vec<u8>,
-    tail: Vec<u8>,
+    exit: Exit,
     closing: bool,
 }
 
@@ -41,24 +42,16 @@ pub(super) fn pump(
         input: vec![],
         written: 0,
         output: vec![],
-        tail: vec![],
+        exit: Exit::default(),
         closing: false,
     };
     let result = pump.drive(&mut child, &recv);
     if let Err(e) = result {
         let error = match e {
             Error::Lost { .. } => e,
-            _ => {
-                let diag = String::from_utf8_lossy(&pump.tail);
-                let tail = diag.trim();
-                Error::lost(if tail.is_empty() {
-                    e.to_string()
-                } else {
-                    format!("{e}: {tail}")
-                })
-            }
+            _ => pump.exit.with_tail(e.to_string()),
         };
-        pump.state.lost.get_or_init(|| error);
+        pump.state.lose(error);
     }
     // Drop all pending senders *after* publishing the cause of the loss.
     drop(pump);
@@ -92,7 +85,7 @@ impl Pump {
             if self.state.lost.get().is_some() {
                 return Ok(());
             }
-            if self.closing {
+            if self.closing || self.exit.draining() {
                 child.stdin.take();
             } else {
                 match recv.try_recv() {
@@ -110,56 +103,58 @@ impl Pump {
                     Err(mpsc::TryRecvError::Empty) => (),
                 }
             }
-            if let Some(error) = self.pending.values().find_map(|p| p.expiry(self.deadlines)) {
+            let runner = self.state.runner.as_str();
+            if !self.exit.draining()
+                && let Some(error) = self
+                    .pending
+                    .values()
+                    .find_map(|p| p.expiry(self.deadlines, runner))
+            {
                 return Err(error);
             }
-            let err = attempt(stderr.read(&mut buf))?.unwrap_or_default();
-            self.tail.extend_from_slice(&buf[..err]);
-            self.tail.drain(..self.tail.len().saturating_sub(16384));
-            let mut progress = err > 0;
-            if !self.closing
+            let err = attempt(stderr.read(&mut buf))?;
+            self.exit.append(&buf[..err.unwrap_or_default()]);
+            let mut progress = err.is_some_and(|n| n > 0);
+            if let Some(stdin) = &mut child.stdin
                 && !self.input.is_empty()
-                && let Some(n) = attempt(
-                    child
-                        .stdin
-                        .as_mut()
-                        .unwrap()
-                        .write(&self.input[self.written..]),
-                )?
             {
-                if n == 0 {
-                    return Err("runner host closed its input".into());
+                match attempt(stdin.write(&self.input[self.written..])) {
+                    Ok(Some(0)) => self.exit.begin(),
+                    Err(e) if e.kind() == io::ErrorKind::BrokenPipe => self.exit.begin(),
+                    Err(e) => return Err(e.into()),
+                    Ok(Some(n)) => {
+                        self.written += n;
+                        if self.written == self.input.len() {
+                            self.input.clear();
+                            self.written = 0;
+                        }
+                        progress = true;
+                    }
+                    Ok(None) => (),
                 }
-                self.written += n;
-                if self.written == self.input.len() {
-                    self.input.clear();
-                    self.written = 0;
+            }
+            let out = attempt(stdout.read(&mut buf))?;
+            if let Some(n) = out
+                && n > 0
+            {
+                for part in buf[..n].split_inclusive(|&b| b == b'\n') {
+                    self.output.extend_from_slice(part);
+                    if part.ends_with(b"\n") {
+                        for message in decode(&self.output)? {
+                            self.receive(message)?;
+                        }
+                        self.output.clear();
+                    }
                 }
                 progress = true;
             }
-            match attempt(stdout.read(&mut buf))? {
-                Some(0) if !self.closing => return Err("runner host closed stdout".into()),
-                Some(n) if n > 0 => {
-                    for part in buf[..n].split_inclusive(|&b| b == b'\n') {
-                        self.output.extend_from_slice(part);
-                        if part.ends_with(b"\n") {
-                            for message in decode(&self.output)? {
-                                self.receive(message)?;
-                            }
-                            self.output.clear();
-                        }
-                    }
-                    progress = true;
+            let status = child.try_wait()?;
+            if self.closing {
+                if status.is_some() {
+                    return Ok(());
                 }
-                _ => {
-                    if let Some(status) = child.try_wait()? {
-                        return if self.closing {
-                            Ok(())
-                        } else {
-                            Err(format!("runner host exited ({status})").into())
-                        };
-                    }
-                }
+            } else if self.exit.finished(status, out == Some(0), err == Some(0)) {
+                return Err(self.exit.reason(runner));
             }
             if !progress {
                 thread::sleep(Duration::from_millis(
@@ -182,7 +177,7 @@ impl Pump {
                     && e.ends
                 {
                     let lost = Error::lost(e.message.clone());
-                    self.state.lost.get_or_init(|| lost.clone());
+                    self.state.lose(lost.clone());
                     return Err(lost);
                 }
                 self.closing |= call.method == Method::Close;

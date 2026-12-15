@@ -93,6 +93,7 @@ pub fn start_remote_host(options: RemoteHostOptions) -> Result<RemoteHost> {
             return Err(e);
         }
     };
+    channel.state.started(launch.log.clone());
     Ok(RemoteHost {
         node,
         git_version: ensured.check.git,
