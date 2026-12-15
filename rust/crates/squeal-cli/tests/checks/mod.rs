@@ -2,6 +2,7 @@
 //! installed. Rust-only CI also exercises the binary and the focused assertions.
 use std::{fs, path::Path, process::Command};
 use tempfile::{TempDir, tempdir};
+mod store;
 
 fn repo() -> TempDir {
     let dir = tempdir().unwrap();
@@ -10,6 +11,16 @@ fn repo() -> TempDir {
 }
 
 fn compare(dir: &TempDir, config: Option<&str>, args: &[&str], code: i32) -> String {
+    compare_with(dir, config, args, code, &[])
+}
+
+fn compare_with(
+    dir: &TempDir,
+    config: Option<&str>,
+    args: &[&str],
+    code: i32,
+    env: &[(&str, &str)],
+) -> String {
     let root = dir.path().canonicalize().unwrap();
     if let Some(text) = config {
         fs::write(root.join("squeal.config.json"), text).unwrap();
@@ -22,6 +33,7 @@ fn compare(dir: &TempDir, config: Option<&str>, args: &[&str], code: i32) -> Str
         cmd.env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
             .env("XDG_CONFIG_HOME", root.join("xdg"))
+            .envs(env.iter().copied())
             .current_dir(&root)
             .arg("checks")
             .args(args)
@@ -201,4 +213,17 @@ fn lint_installation_is_a_manifest_probe() {
             assert!(text.contains("eslint and oxlint"));
         }
     }
+}
+
+#[test]
+fn harness_command_and_detected_vitest() {
+    let dir = repo();
+    fs::write(dir.path().join("vitest.config.ts"), "not loaded").unwrap();
+    let config = r#"{"pytest":[{"name":"py","include":["*.py"]}],"vitest":{"exclude":["test/e2e/**"]},"coverage":{"enabled":false}}"#;
+    let env = [
+        ("CODEX_SESSION_ID", "test"),
+        ("PLUGIN_ROOT", "/tmp/a plugin"),
+    ];
+    let out = compare_with(&dir, Some(config), &[], 0, &env);
+    assert!(out.contains("a plugin/dist/cli/squeal.mjs") && out.contains("test/e2e/**"));
 }

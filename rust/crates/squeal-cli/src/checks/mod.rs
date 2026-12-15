@@ -1,11 +1,15 @@
 //! `squeal checks` (`src/cli/checks*.ts`, rows 032-288, 032-56, 032-256).
 mod config;
+mod containers;
 mod lint;
+mod store;
 
 use crate::Io;
 use squeal_json::Value;
-use squeal_policy::{Kind, ResolvedGroup, SLOW_GROUP, facts::PolicyFacts, load_policy};
-use squeal_store::layout::find_worktree_root;
+use squeal_policy::{
+    Kind, ResolvedGroup, SLOW_GROUP, TESTS_GROUP, facts::PolicyFacts, load_policy,
+};
+use squeal_store::layout::{find_worktree_root, resolve_common_dir};
 
 pub(crate) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     if let Some(arg) = args.first() {
@@ -30,9 +34,64 @@ pub(crate) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     let mut blocks = vec![config::intro(&loaded, view.checks(), &command)];
     let typed = loaded.typed();
     let policy = Value::Object(loaded.policy);
+    let common = resolve_common_dir(&root).ok().flatten();
+    let store = common
+        .as_deref()
+        .and_then(|dir| store::read(&root, dir, &view));
+    let containers = containers::Containers::read(
+        &root,
+        common.as_deref().unwrap_or(&root),
+        io,
+        &policy,
+        &view,
+        store.as_ref(),
+    );
     let lint = lint::Lint::read(&root, &policy);
-    let marks = slow_marks(&policy);
-    for group in view.groups() {
+    blocks.extend(group_blocks(
+        &policy,
+        &view,
+        store.as_ref(),
+        &containers,
+        &lint,
+        &command,
+    ));
+    blocks.extend(lint.implicit(&command));
+    blocks.extend(containers.line(&command));
+    if !typed.coverage.enabled || !typed.complexity.enabled {
+        let off = if !typed.coverage.enabled {
+            "coverage"
+        } else {
+            "complexity"
+        };
+        blocks.push(format!("Quality gate (`{command} code --base <ref>`): {off} is off ({off}.enabled in squeal.config.json), so the gate reads no stored results and runs every test file it selects on the machine it is started on."));
+    }
+    blocks.push(not_covered(&policy, &view));
+    let _ = writeln!(io.stdout, "{}", blocks.join("\n\n"));
+    0
+}
+
+fn group_blocks(
+    policy: &Value,
+    view: &PolicyFacts,
+    store: Option<&store::StoreView>,
+    containers: &containers::Containers,
+    lint: &lint::Lint<'_>,
+    command: &str,
+) -> Vec<String> {
+    let mut blocks = Vec::new();
+    let marks = slow_marks(policy);
+    for (index, group) in view.groups().iter().enumerate() {
+        let counts = store
+            .filter(|_| group.select_kind() != "lint")
+            .map(|s| &s.counts[index]);
+        let unlisted = &containers.unlisted[index];
+        if group.name == TESTS_GROUP
+            && view.checks()
+            && unlisted.is_empty()
+            && counts.is_some_and(|c| c.files == 0)
+        {
+            continue;
+        }
         if group.name == SLOW_GROUP && marks.is_empty() {
             continue;
         }
@@ -46,21 +105,24 @@ pub(crate) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             lines.push(format!("  Description: {description}"));
         }
         lines.push(format!("  Selects: {selects}"));
-        lines.extend(schedule(group, &command, off));
+        if let Some(count) = counts {
+            let excluding = if unlisted.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " (excluding unlisted container projects: {})",
+                    unlisted.join(", ")
+                )
+            };
+            lines.push(format!("  Test files now: {}{excluding}", count.files));
+        }
+        lines.extend(schedule(group, command, off));
+        if let Some(count) = counts.filter(|c| c.files > 0) {
+            lines.push(last_result(count, store.and_then(|s| s.revision)));
+        }
         blocks.push(lines.join("\n"));
     }
-    blocks.extend(lint.implicit(&command));
-    if !typed.coverage.enabled || !typed.complexity.enabled {
-        let off = if !typed.coverage.enabled {
-            "coverage"
-        } else {
-            "complexity"
-        };
-        blocks.push(format!("Quality gate (`{command} code --base <ref>`): {off} is off ({off}.enabled in squeal.config.json), so the gate reads no stored results and runs every test file it selects on the machine it is started on."));
-    }
-    blocks.push(not_covered(&policy, &view));
-    let _ = writeln!(io.stdout, "{}", blocks.join("\n\n"));
-    0
+    blocks
 }
 
 fn list(value: &Value) -> &[Value] {
@@ -111,7 +173,7 @@ fn selection(group: &ResolvedGroup, entry: &Value, marks: &str) -> String {
     let kind = [Kind::NodeTest, Kind::Pytest, Kind::Vitest]
         .into_iter()
         .find(|k| entry["runner"] == k.key())
-        .unwrap();
+        .expect("settled test group has a supported runner");
     let mut text = format!("{} test files", kind.name());
     if let Some(project) = entry["project"].as_js_str() {
         text.push_str(&format!(" of project \"{project}\""));
@@ -180,4 +242,22 @@ fn not_covered(policy: &Value, view: &PolicyFacts) -> String {
     format!(
         "Squeal does not cover typecheck, build{excluded} or any other test suite: run those yourself."
     )
+}
+
+fn last_result(count: &store::Counts, revision: Option<i64>) -> String {
+    let at = revision
+        .map(|n| format!(" at revision {n}"))
+        .unwrap_or_default();
+    let mut parts = vec![];
+    if count.pass != 0 {
+        parts.push(format!("{} pass", count.pass));
+    }
+    if count.fail != 0 {
+        let verb = if count.fail == 1 { "fails" } else { "fail" };
+        parts.push(format!("{} {verb}", count.fail));
+    }
+    if count.not_current != 0 {
+        parts.push(format!("{} not current", count.not_current));
+    }
+    format!("  Last result{at}: {}", parts.join(", "))
 }
