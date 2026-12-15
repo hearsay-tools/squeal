@@ -66,4 +66,17 @@ fn config(url: &str) -> Object {
     c
 }
 mod api;
+mod git;
+mod node;
 mod tunnel;
+fn fake_ssh(root: &Path) {
+    fs::create_dir(root.join("instance")).unwrap();
+    executable(
+        &root.join("ssh"),
+        r#"echo call >> "$HOME/ssh.log"
+[ ! -f "$HOME/offline" ] || exit 255
+while [ $# -gt 0 ]; do case "$1" in -T) shift ;; -o|-i) shift 2 ;; *) break ;; esac; done
+cd "$HOME/instance"
+HOME="$HOME/instance" exec sh -c "$2""#,
+    );
+}

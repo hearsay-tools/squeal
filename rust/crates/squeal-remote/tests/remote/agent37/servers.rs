@@ -12,7 +12,7 @@ pub fn serve<T: Send + 'static>(
     let port = listener.local_addr().unwrap().port();
     (port, thread::spawn(move || f(accept(&listener))))
 }
-fn accept(listener: &TcpListener) -> TcpStream {
+pub fn accept(listener: &TcpListener) -> TcpStream {
     listener.set_nonblocking(true).unwrap();
     let start = Instant::now();
     let limit = Duration::from_secs(10);

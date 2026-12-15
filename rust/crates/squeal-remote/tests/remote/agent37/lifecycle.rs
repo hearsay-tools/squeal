@@ -130,3 +130,95 @@ fn no_create_before_exit_and_no_abandoned_instance_on_bootstrap_failure() {
     assert!(Agent37Provider.acquire(&r, &c).is_err());
     assert!(calls.join().unwrap()[1].starts_with("DELETE /prefix/v1/instances/vm1 "));
 }
+#[test]
+fn create_in_flight_survives_exit_to_obtain_the_id_for_delete() {
+    use super::servers::{accept, answer};
+    use std::{net::TcpListener, sync::atomic::Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let e = env(dir.path(), &[("AGENT37_API_KEY", "private")]);
+    let stop = AtomicBool::new(false);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let c = config(&format!("http://{}", listener.local_addr().unwrap()));
+    let mut r = request(&e);
+    r.cancelled = Some(&stop);
+    let logs = std::sync::Mutex::new(Vec::new());
+    let log = |line: &str| logs.lock().unwrap().push(line.to_owned());
+    r.log = &log;
+    std::thread::scope(|scope| {
+        let server = scope.spawn(|| {
+            let mut socket = accept(&listener);
+            let mut byte = [0];
+            assert_eq!(socket.peek(&mut byte).unwrap(), 1);
+            stop.store(true, Ordering::Release);
+            assert!(answer(&mut socket, 201, UP).starts_with("POST /v1/instances "));
+            assert!(
+                answer(&mut accept(&listener), 204, "").starts_with("DELETE /v1/instances/vm1 ")
+            );
+        });
+        let error = Agent37Provider.acquire(&r, &c).err().unwrap();
+        assert!(error.is::<squeal_remote::providers::bootstrap::BootstrapAborted>());
+        server.join().unwrap();
+    });
+    assert_eq!(
+        logs.into_inner().unwrap(),
+        ["Agent37 instance vm1 created after the daemon's exit began; deleted"]
+    );
+}
+#[test]
+fn abort_after_creation_deletes_fresh_but_not_claimed_disk() {
+    use std::sync::atomic::Ordering;
+    let dir = tempfile::tempdir().unwrap();
+    let e = env(dir.path(), &[("AGENT37_API_KEY", "private")]);
+    executable(&dir.path().join("ssh"), "echo remote-node");
+    let (url, job) = api(vec![(201, UP), (200, ""), (201, UP), (200, UP)]);
+    let c = config(&url);
+    let stop = AtomicBool::new(false);
+    let mut r = request(&e);
+    r.cancelled = Some(&stop);
+    let abort = |_: &str| stop.store(true, Ordering::Release);
+    r.log = &abort;
+    assert!(Agent37Provider.acquire(&r, &c).is_err());
+    stop.store(false, Ordering::Release);
+    let first = Agent37Provider.acquire(&request(&e), &c).unwrap();
+    let record = record_of(&*first, &r, 1, None);
+    r.claimed = Some(&record);
+    assert!(Agent37Provider.acquire(&r, &c).is_err());
+    let calls = job.join().unwrap();
+    assert!(calls[1].starts_with("DELETE "));
+    assert!(calls[3].starts_with("GET "));
+}
+#[test]
+fn legacy_claim_login_explicit_override_and_replacement_after_loss() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = env(dir.path(), &[("AGENT37_API_KEY", "private")]);
+    executable(&dir.path().join("ssh"), "echo remote-node");
+    let old = r#"{"id":"vm1","status":"running"}"#;
+    let (url, job) = api(vec![
+        (201, old),
+        (200, old),
+        (200, UP),
+        (404, ""),
+        (201, r#"{"id":"new","status":"running"}"#),
+    ]);
+    let mut c = config(&url);
+    c.insert("proxy", false);
+    let mut r = request(&e);
+    let first = Agent37Provider.acquire(&r, &c).unwrap();
+    let mut record = record_of(&*first, &r, 1, None);
+    record.state = Some(
+        squeal_json::object! {"instanceId"=>"vm1","region"=>"eu","type"=>"vm","bootstrap"=>"tree-sync"},
+    );
+    r.claimed = Some(&record);
+    let kept = Agent37Provider.acquire(&r, &c).unwrap();
+    assert_eq!(kept.state(), first.state());
+    assert_eq!(kept.ssh().destination, "node@vm1.agent37.app");
+    assert!(kept.ssh().args[1].ends_with(" --no-proxy"));
+    let mut changed = c.clone();
+    changed.insert("sshUser", "ubuntu");
+    let m = Agent37Provider.acquire(&r, &changed).unwrap();
+    assert_eq!(m.ssh().destination, "ubuntu@vm1.agent37.app");
+    c.insert("template", "agent37-ubuntu@2");
+    let fresh = Agent37Provider.acquire(&r, &c).unwrap();
+    assert_eq!(fresh.ssh().destination, "root@new.agent37.app");
+    assert!(job.join().unwrap()[4].starts_with("POST /prefix/v1/instances "));
+}
