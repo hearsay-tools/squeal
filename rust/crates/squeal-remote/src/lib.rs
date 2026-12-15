@@ -33,6 +33,7 @@ pub mod package_manager;
 pub mod pools;
 pub mod presence;
 pub mod provider;
+pub mod prune;
 pub mod prune_unused;
 pub mod registry;
 pub mod remote_key;

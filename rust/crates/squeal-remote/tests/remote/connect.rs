@@ -9,3 +9,5 @@ fn slots_are_not_sole_trees() {
     assert!(is_slot_tree(&slot));
     assert!(!is_slot_tree(&format!("{slot}/root")));
 }
+#[path = "connect/prune.rs"]
+mod prune;
