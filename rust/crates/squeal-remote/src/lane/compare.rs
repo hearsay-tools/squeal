@@ -66,6 +66,11 @@ struct Compared {
     files: Vec<JsString>,
     core: HostCore,
 }
+pub(super) struct Snapshot {
+    pub machine: MachineCore,
+    pub core: Value,
+    pub label: String,
+}
 impl Lane {
     pub(super) fn blobs(&self, paths: &[JsString]) -> Object {
         let now = (self.o.now)() as f64;
@@ -174,7 +179,7 @@ impl Lane {
             core,
         })
     }
-    pub(super) fn compare(&self, session: &Session) -> Result<MachineCore> {
+    pub(super) fn compare(&self, session: &Session) -> Result<Snapshot> {
         let read = || {
             session.call(|h| self.compared(h)).map_err(|e| match e {
                 Error::Lost { .. } => e,
@@ -252,11 +257,21 @@ impl Lane {
         }
         let mut core = c.core.json();
         set(&mut core, "squealVersion", &self.o.version);
-        *session.core.lock().unwrap() = Some(core);
-        Ok(MachineCore {
-            node_version: string_ref(&c.core.node_version)?.into(),
-            platform: string_ref(&c.core.platform)?.into(),
-            arch: string_ref(&c.core.arch)?.into(),
+        *session.core.lock().unwrap() = Some(core.clone());
+        let label = self
+            .o
+            .share
+            .as_ref()
+            .and_then(|s| s.current())
+            .map_or_else(|| self.target().to_owned(), |m| m.id);
+        Ok(Snapshot {
+            core,
+            label,
+            machine: MachineCore {
+                node_version: string_ref(&c.core.node_version)?.into(),
+                platform: string_ref(&c.core.platform)?.into(),
+                arch: string_ref(&c.core.arch)?.into(),
+            },
         })
     }
 }

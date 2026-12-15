@@ -174,7 +174,7 @@ impl Lane {
                 Ok(core)
             });
         let core = match checked {
-            Ok(c) => c,
+            Ok(c) => c.machine,
             Err(e) => {
                 let _ = session.close();
                 return self.down(None, e, None);

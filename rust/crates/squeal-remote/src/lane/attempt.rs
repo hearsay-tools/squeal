@@ -120,7 +120,7 @@ impl Lane {
     }
     fn part(
         &self,
-        h: &Session,
+        snapshot: &compare::Snapshot,
         files: &[Value],
         need: &[Vec<JsString>],
         reply: &Value,
@@ -138,13 +138,7 @@ impl Lane {
                 "unsynced",
             ],
         );
-        let label = self
-            .o
-            .share
-            .as_ref()
-            .and_then(|s| s.current())
-            .map(|m| m.id);
-        raw.insert("remote", label.as_deref().unwrap_or(self.target()));
+        raw.insert("remote", &snapshot.label);
         let runtime = proof::runtime(reply, files, need);
         if !runtime.is_empty() {
             raw.insert("remoteRuntimeUnmade", runtime)
@@ -155,10 +149,8 @@ impl Lane {
             .cloned()
             .collect::<Vec<_>>();
         let mut report = without_files(&raw.into(), &gone);
-        if self.keyed()
-            && let Some(core) = h.core.lock().unwrap().as_ref()
-        {
-            report = remote_key::tag_report_core(&report, core)
+        if self.keyed() {
+            report = remote_key::tag_report_core(&report, &snapshot.core)
         }
         tally.parts.push(report);
         for r in list(&reply["coverage"]) {
@@ -183,7 +175,9 @@ impl Lane {
         let mut resent = vec![];
         while !files.is_empty() {
             self.flush(h)?;
-            self.compare(h)?;
+            // A sibling may compare again before this reply arrives. Tag the
+            // result with the exact identity used by this attempt.
+            let snapshot = self.compare(h)?;
             let need = files
                 .iter()
                 .map(|f| (self.o.hooks.created_by_run)(f))
@@ -199,7 +193,7 @@ impl Lane {
             let ran = reply.get("refused").is_none();
             let split = self.split(&files, &inputs, &reply, &sent, &resent)?;
             if ran && !split.proven.is_empty() {
-                self.part(h, &files, &need, &reply, &split.proven, &mut tally);
+                self.part(&snapshot, &files, &need, &reply, &split.proven, &mut tally);
             }
             let failed = tally
                 .parts
