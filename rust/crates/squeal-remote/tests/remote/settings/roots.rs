@@ -60,3 +60,28 @@ fn lone_surrogate_does_not_match_replacement_in_paths_or_git_urls() {
         fs::remove_file(tmp.path().join("config")).unwrap();
     }
 }
+
+#[test]
+fn exact_url_fallback_selects_the_right_stack_in_either_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(
+        tmp.path().join("config"),
+        "[remote]\nurl = unknown\nurl = url:�",
+    )
+    .unwrap();
+    let replacement = r#""url:�":{"stack":["here"]}"#;
+    let surrogate = r#""url:\ud800":{"stack":["there"]}"#;
+    for (a, b) in [(replacement, surrogate), (surrogate, replacement)] {
+        let s = parse_settings(&format!(
+            r#"{{"repositories":{{{a},{b}}},"pools":{{"here":{{"provider":"local"}},"there":{{"target":"box"}}}}}}"#
+        ));
+        let (key, stack) = s.stack_for(tmp.path(), tmp.path()).unwrap();
+        assert_eq!(key, "url:�");
+        assert!(stack.pools[0].is_local());
+        let raw = squeal_json::parse(r#""url:\ud800""#).unwrap();
+        assert_eq!(
+            s.stacks.get(raw.as_js_str().unwrap()).unwrap().pools[0].name(),
+            Some("there")
+        );
+    }
+}

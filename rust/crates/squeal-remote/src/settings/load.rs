@@ -223,9 +223,7 @@ fn repository_key(key: &JsString) -> JsString {
     for part in units.split(|&u| u == SLASH) {
         match part {
             [] | [DOT] => (),
-            [DOT, DOT] => {
-                parts.pop();
-            }
+            [DOT, DOT] => parts.truncate(parts.len().saturating_sub(1)),
             _ => parts.push(part),
         }
     }
