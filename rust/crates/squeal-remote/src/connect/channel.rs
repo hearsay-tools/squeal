@@ -1,0 +1,209 @@
+//! One bounded, duplex pump per SSH channel. The local wire client can only
+//! spawn a local runner and starts before tree preparation, so share its
+//! protocol codecs, not its process ownership or start sequence.
+use super::pump::pump;
+use super::{Deadlines, Error, EventHook, Result};
+use crate::ssh::SshChild;
+use squeal_json::{JsString, Value};
+use squeal_wire::{Event, HostValues, Message, Method, Notice, encode_line};
+use std::{
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicI64, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+pub(super) struct Pending {
+    pub method: Method,
+    pub answer: mpsc::Sender<Result<Value>>,
+    pub started: Instant,
+    pub bound: Duration,
+    pub last_alive: Instant,
+    pub last_progress: Instant,
+    pub idle: bool,
+}
+impl Pending {
+    pub(super) fn expiry(&self, deadlines: Deadlines) -> Option<Error> {
+        let (ms, what) = if self.method == Method::Run
+            && self.last_alive.elapsed() >= Duration::from_millis(deadlines.alive_ms)
+        {
+            (deadlines.alive_ms as u128, ", nor tell it is alive,")
+        } else if self.idle && self.last_progress.elapsed() >= self.bound {
+            (self.bound.as_millis(), ", nor end a file of it,")
+        } else if !self.idle && self.started.elapsed() >= self.bound {
+            (self.bound.as_millis(), "")
+        } else {
+            return None;
+        };
+        Some(Error::Lost {
+            reason: format!(
+                "the runner host did not answer {}{what} within {ms} ms; Squeal stopped it",
+                self.method.as_str()
+            )
+            .into(),
+            timed_out: true,
+        })
+    }
+}
+
+pub(super) struct Outgoing {
+    pub line: String,
+    pub pending: Option<(i64, Pending)>,
+}
+#[derive(Default)]
+pub(super) struct State {
+    pub lost: OnceLock<Error>,
+    pub values: Mutex<Option<HostValues>>,
+}
+
+pub(crate) struct Channel {
+    next: AtomicI64,
+    send: Option<mpsc::Sender<Outgoing>>,
+    done: mpsc::Receiver<()>,
+    pub(super) state: Arc<State>,
+    pub(super) deadlines: Deadlines,
+}
+pub(super) struct Call {
+    pub id: i64,
+    reply: mpsc::Receiver<Result<Value>>,
+    state: Arc<State>,
+    bound: Option<Duration>,
+}
+impl Call {
+    pub(super) fn wait(self) -> Result<Value> {
+        // The pump owns renewable deadlines. Keep a last bound on fixed
+        // calls (including close), even during a very large frame decode.
+        if let Some(bound) = self.bound {
+            match self
+                .reply
+                .recv_timeout(bound.saturating_add(Duration::from_millis(100)))
+            {
+                Ok(result) => return result,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    self.state.lost.get_or_init(|| Error::Lost {
+                        reason: format!("no reply for #{}", self.id).into(),
+                        timed_out: true,
+                    });
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => (),
+            }
+            return Err(self.state.error());
+        }
+        self.reply
+            .recv()
+            .unwrap_or_else(|_| Err(self.state.error()))
+    }
+}
+impl State {
+    fn error(&self) -> Error {
+        self.lost
+            .get()
+            .cloned()
+            .unwrap_or_else(|| Error::lost("runner host stopped"))
+    }
+    pub(super) fn event(&self, event: &Event) {
+        if let Event::Values(v) = event {
+            *self.values.lock().unwrap() = Some(v.clone())
+        }
+    }
+}
+impl Channel {
+    pub(super) fn open(child: SshChild, deadlines: Deadlines, hook: EventHook) -> Result<Self> {
+        let (send, recv) = mpsc::channel();
+        let (end, done) = mpsc::channel();
+        let state = Arc::new(State::default());
+        let shared = state.clone();
+        thread::Builder::new()
+            .name("remote-host".into())
+            .spawn(move || {
+                pump(child, recv, shared, deadlines, hook);
+                let _ = end.send(());
+            })?;
+        Ok(Self {
+            next: AtomicI64::new(1),
+            send: Some(send),
+            done,
+            state,
+            deadlines,
+        })
+    }
+    fn send(&self, item: Outgoing) -> Result<()> {
+        if let Some(e) = self.state.lost.get() {
+            return Err(e.clone());
+        }
+        self.send
+            .as_ref()
+            .unwrap()
+            .send(item)
+            .map_err(|_| self.state.error())
+    }
+    pub(super) fn notice(&self, n: Notice) -> Result<()> {
+        self.send(Outgoing {
+            line: encode_line(Message::Notice(n))?,
+            pending: None,
+        })
+    }
+    pub(super) fn submit(
+        &self,
+        method: Method,
+        args: Vec<Value>,
+        ms: u64,
+        idle: bool,
+    ) -> Result<Call> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let line = encode_line(Message::Request { id, method, args })?;
+        let (answer, reply) = mpsc::channel();
+        let started = Instant::now();
+        let pending = Pending {
+            method,
+            answer,
+            started,
+            bound: Duration::from_millis(ms),
+            last_alive: started,
+            last_progress: started,
+            idle,
+        };
+        self.send(Outgoing {
+            line,
+            pending: Some((id, pending)),
+        })?;
+        Ok(Call {
+            id,
+            reply,
+            state: self.state.clone(),
+            bound: (method != Method::Run).then(|| Duration::from_millis(ms)),
+        })
+    }
+    pub(super) fn request(&self, method: Method, args: Vec<Value>, ms: u64) -> Result<Value> {
+        self.submit(method, args, ms, false)?.wait()
+    }
+    pub(crate) fn call(&self, method: Method, args: Vec<Value>) -> Result<Value> {
+        self.request(method, args, self.deadlines.call_ms)
+    }
+    pub(crate) fn close(self) -> Result<()> {
+        let ms = self.deadlines.close_ms;
+        let answer = self.request(Method::Close, vec![], ms);
+        if self.done.recv_timeout(Duration::from_millis(ms)).is_err() {
+            self.state.lost.get_or_init(|| Error::Lost {
+                reason: JsString::from("runner host did not exit after close"),
+                timed_out: true,
+            });
+            return Err(self.state.error());
+        }
+        answer.map(|_| ())
+    }
+}
+impl Drop for Channel {
+    fn drop(&mut self) {
+        self.state
+            .lost
+            .get_or_init(|| Error::lost("runner host stopped"));
+        self.send.take();
+        // SshChild's own escalation is bounded to 300 ms. Never wait for
+        // inherited pipes (or for the lifetime of a shared master).
+        let _ = self.done.recv_timeout(Duration::from_millis(400));
+    }
+}
