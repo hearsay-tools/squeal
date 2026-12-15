@@ -7,7 +7,7 @@ type ListingFailure = (String, Option<Value>);
 use super::*;
 pub(super) use proof::{Inputs, provenance};
 use squeal_remote::{
-    daemon_lane::{DaemonOptions, DaemonRemote, create_daemon_remote},
+    daemon_lane::{DaemonOptions, DaemonRemote, create_daemon_remote_deferred},
     remote_key::MachineCore,
     settings::{self, RemoteTier},
 };
@@ -29,6 +29,8 @@ pub(super) struct Remote {
     checked: Option<u64>,
     initial: bool,
     pub machine: MachineCore,
+    pub identity: Option<crate::keying::Identity>,
+    pub prepared: HashMap<usize, Host>,
 }
 
 impl Drop for Remote {
@@ -58,18 +60,20 @@ impl WorktreeEngine {
             .unwrap_or(env.root());
         if settings.stack_for(root, &common).is_some()
             && self.config.loaded.policy.get("remote").unwrap()["allowed"] == Value::Bool(true)
-            && let Some(part) = self
-                .config
-                .hosts
-                .iter()
-                .position(|s| matches!(s, Spec::Js(..)))
+            && self.config.hosts.iter().any(|s| matches!(s, Spec::Js(..)))
         {
-            // D14: do not infer a runtime from PATH or a version pin.
-            let Host::Js(host) = self.config.start(&self.reg, part, None)? else {
-                unreachable!()
-            };
-            machine = MachineCore::try_from(&host.started().host).map_err(io::Error::other)?;
-            host.close(self.reg.close_timeout)
+            // Protocol 1 always builds an adapter during start. Use an inert
+            // node:test handshake in our private temp directory, never a project.
+            let probe=squeal_wire::Client::start(squeal_wire::Launch {
+                program:env.session_node().unwrap().into(),cli:self.reg.cli.clone(),
+                env:env.vars().clone(),cwd:env.temp().into(),temp:env.temp().into(),
+            },squeal_wire::HostRunner::NodeTest,
+                object!{"childEnv"=>object!{},"process"=>object!{"project"=>object!{"name"=>"identity","include"=>squeal_json::array![],"env"=>object!{},"argv"=>squeal_json::array![]}}},
+                object!{},self.reg.call_timeout).map_err(io::Error::other)?;
+            machine = MachineCore::try_from(&probe.started().host).map_err(io::Error::other)?;
+            self.remote.identity = Some(crate::keying::Identity::host(probe.started())?);
+            probe
+                .close(self.reg.close_timeout)
                 .map_err(io::Error::other)?;
         }
         self.remote.machine = machine.clone();
@@ -90,9 +94,19 @@ impl WorktreeEngine {
         });
         Inputs::attach(&self.remote.inputs, &mut options.hooks);
         self.remote.initial = true;
-        self.remote.handle = create_daemon_remote(options)
-            .map_err(io::Error::other)?
-            .map(Arc::new);
+        let (handle, eager) = create_daemon_remote_deferred(options).map_err(io::Error::other)?;
+        self.remote.handle = handle.map(Arc::new);
+        if let Some(handle) = &self.remote.handle {
+            for (id, spec) in self.config.hosts.iter().enumerate() {
+                if matches!(spec, Spec::Js(..)) && self.remote.identity.is_some() {
+                    let host = self.config.start(&self.reg, id, Some(&self.remote))?;
+                    self.remote.prepared.insert(id, host);
+                }
+            }
+            if eager {
+                handle.start_walk();
+            }
+        }
         Ok(())
     }
     pub fn remote(&self) -> Option<&Arc<DaemonRemote>> {

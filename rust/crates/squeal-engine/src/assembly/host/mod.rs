@@ -149,7 +149,7 @@ impl Host {
     }
     pub fn pid(&self) -> i64 {
         match self {
-            Self::Routed(h) => h.pid,
+            Self::Routed(h) => h.pid.load(Ordering::Acquire),
             Self::Js(h) => h.started().host.pid,
             _ => std::process::id().into(),
         }

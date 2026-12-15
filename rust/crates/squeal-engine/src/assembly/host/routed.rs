@@ -13,6 +13,12 @@ use std::time::Instant;
 
 struct Local {
     client: Mutex<Option<Client>>,
+    launch: Arc<Launch>,
+    kind: HostRunner,
+    options: Value,
+    policy: Value,
+    machine: squeal_remote::remote_key::MachineCore,
+    pid: Arc<AtomicI64>,
     call: Duration,
     close: Duration,
     events: mpsc::Sender<Event>,
@@ -22,6 +28,36 @@ fn err(e: ClientError) -> Error {
     e.to_string().into()
 }
 impl Local {
+    fn open<'a>(&self, state: &'a mut Option<Client>) -> Result<&'a mut Client> {
+        if let Some(client) = state {
+            return Ok(client);
+        }
+        let l = &self.launch;
+        let client = Client::start(
+            Launch {
+                program: l.program.clone(),
+                cwd: l.cwd.clone(),
+                cli: l.cli.clone(),
+                temp: l.temp.clone(),
+                env: l.env.clone(),
+            },
+            self.kind,
+            self.options.clone(),
+            self.policy.clone(),
+            self.call,
+        )
+        .map_err(err)?;
+        let host = &client.started().host;
+        if squeal_remote::remote_key::MachineCore::try_from(host)? != self.machine {
+            return Err("remote registration Node identity changed".into());
+        }
+        self.pid.store(host.pid, Ordering::Release);
+        self.omitted.store(
+            client.started().values.omitted_test_files,
+            Ordering::Release,
+        );
+        Ok(state.insert(client))
+    }
     fn drain(&self, client: &Client) -> Result<()> {
         while let Ok(event) = client.events().try_recv() {
             if let Event::BeforeForce { run, .. } = &event {
@@ -38,7 +74,7 @@ impl Local {
 impl Adapter for Local {
     fn call(&self, m: Method, args: Vec<Value>) -> Result<Value> {
         let mut guard = self.client.lock().unwrap();
-        let c = guard.as_mut().ok_or("local adapter closed")?;
+        let c = self.open(&mut guard)?;
         let answer = c
             .request(m, args, self.call)
             .map_err(err)?
@@ -52,7 +88,7 @@ impl Adapter for Local {
     }
     fn run(&self, files: &[Value], run: &RunRequest) -> Result<Value> {
         let mut guard = self.client.lock().unwrap();
-        let c = guard.as_mut().ok_or("local adapter closed")?;
+        let c = self.open(&mut guard)?;
         std::fs::create_dir_all(&run.logs)?;
         let budget =
             Duration::from_millis(run.options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64)
@@ -129,7 +165,7 @@ pub(in crate::assembly) struct Routed {
     pub(super) tx: mpsc::Sender<Task>,
     pub worker: Worker,
     pub identity: Identity,
-    pub pid: i64,
+    pub pid: Arc<AtomicI64>,
     pub events: mpsc::Receiver<Event>,
     pub omitted: Arc<AtomicI64>,
     handoff: Option<squeal_scheduler::capacity::Handoff>,
@@ -143,28 +179,18 @@ impl Routed {
         policy: Value,
         remote: &Remote,
     ) -> io::Result<Host> {
-        let client = Client::start(
-            launch,
-            kind,
-            options.clone(),
-            policy.clone(),
-            reg.call_timeout,
-        )
-        .map_err(io::Error::other)?;
-        let identity = Identity::host(client.started())?;
-        let host = &client.started().host;
-        if squeal_remote::remote_key::MachineCore::try_from(host).map_err(io::Error::other)?
-            != remote.machine
-        {
-            return Err(io::Error::other(
-                "remote registration Node identity changed",
-            ));
-        }
-        let pid = host.pid;
+        let identity = remote.identity.clone().unwrap();
+        let pid = Arc::new(AtomicI64::new(std::process::id().into()));
         let (send, events) = mpsc::channel();
-        let omitted = Arc::new(AtomicI64::new(client.started().values.omitted_test_files));
+        let omitted = Arc::<AtomicI64>::default();
         let local = Arc::new(Local {
-            client: Mutex::new(Some(client)),
+            client: Mutex::default(),
+            launch: Arc::new(launch),
+            kind,
+            options: options.clone(),
+            policy: policy.clone(),
+            machine: remote.machine.clone(),
+            pid: pid.clone(),
             call: reg.call_timeout,
             close: reg.close_timeout,
             events: send.clone(),

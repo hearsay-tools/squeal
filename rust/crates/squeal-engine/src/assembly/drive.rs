@@ -145,11 +145,12 @@ impl WorktreeEngine {
                     return Ok(wake.min(soon));
                 }
                 if self.hosts.len() < self.config.hosts.len() {
-                    self.hosts.push(self.config.start(
-                        &self.reg,
-                        self.hosts.len(),
-                        Some(&self.remote),
-                    )?);
+                    let part = self.hosts.len();
+                    let host = match self.remote.prepared.remove(&part) {
+                        Some(host) => host,
+                        None => self.config.start(&self.reg, part, Some(&self.remote))?,
+                    };
+                    self.hosts.push(host);
                 } else if self
                     .scan
                     .poll(
@@ -204,6 +205,7 @@ impl WorktreeEngine {
         let nodes = next.project_nodes()?;
         let reload = !self.config.same_settings(&next);
         if reload {
+            self.remote.prepared.clear();
             if next.loaded.policy.get("remote").unwrap()["allowed"] == Value::Bool(false)
                 && let Some(remote) = self.remote.handle.take()
             {

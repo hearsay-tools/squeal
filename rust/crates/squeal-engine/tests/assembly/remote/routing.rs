@@ -1,0 +1,153 @@
+use super::*;
+use squeal_json::{Value, to_string};
+use std::os::unix::fs::PermissionsExt;
+
+fn script(path: &std::path::Path, body: &str) {
+    fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+fn lane(target: &str, loss: &str) -> Value {
+    object! {"target"=>target,"runners"=>"all","planning"=>"remote","whenLost"=>loss,"lanes"=>"all","environmentMode"=>"remote-key","diskCheck"=>object!{"enabled"=>false}}
+}
+fn setup(t: &Scratch, entry: Value, peer: Value) -> WorktreeEngine {
+    let home = &t.0;
+    let config = home.join(".config/squeal");
+    fs::create_dir_all(&config).unwrap();
+    let named = |target| {
+        let Value::Object(mut v) = lane(target, "not-run") else {
+            unreachable!()
+        };
+        v.insert("maxLeases", 1);
+        Value::Object(v)
+    };
+    let pools = object! {"repositories"=>object!{home.join("repo").to_str().unwrap()=>entry},"pools"=>object!{"a"=>named("down"),"b"=>named("box"),"c"=>named("refused")}};
+    fs::write(config.join("pools.json"), to_string(&pools)).unwrap();
+    fs::write(home.join("peer.cjs"), include_str!("peer.cjs")).unwrap();
+    fs::write(home.join("peer.json"), to_string(&peer)).unwrap();
+    let ssh = home.join("ssh");
+    script(
+        &ssh,
+        r#"cd "$HOME" || exit 1
+for cmd; do :; done
+case "$cmd" in
+ *' runner-host '*) exec node peer.cjs;;
+ *) PATH="$PATH:/bin:/usr/bin" exec sh -c "$cmd";;
+esac"#,
+    );
+    let mut reg = t.reg();
+    let probe = home.join("probe");
+    let env = &reg.env;
+    script(
+        &probe,
+        &format!(
+            r#"if [ "$PWD" = "$HOME/repo" ] && [ "$3" = runner-host ]; then echo "$5" >> "$HOME/local"; fi
+exec '{}' "$@""#,
+            env.session_node().unwrap().display()
+        ),
+    );
+    reg.env = WorktreeEnv::new(
+        env.root().into(),
+        env.temp().into(),
+        env.home().into(),
+        env.git().into(),
+        Some(probe),
+        env.vars().clone(),
+    )
+    .unwrap();
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    e.configure_remote(|o| {
+        o.log = Arc::new(|l| eprintln!("{l}"));
+        o.start_host = Arc::new(move |mut opts| {
+            let dest = &opts.launch.target.destination;
+            if dest == "refused" {
+                return Err(squeal_remote::connect::Error::RemoteRefusal(
+                    "refused".into(),
+                ));
+            }
+            if dest == "down" {
+                return Err("offline".into());
+            }
+            opts.launch.target.ssh = Some(ssh.clone());
+            squeal_remote::connect::start_remote_host(opts)
+        });
+    })
+    .unwrap();
+    e
+}
+fn single() -> Value {
+    object! {"files"=>array!["a.test.mjs"]}
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn wait_stack_probes_before_binding() {
+    for start in ["on-demand", "eager"] {
+        let t = Scratch::new(start);
+        let mut e = setup(
+            &t,
+            object! {"stack"=>array!["a","b"],"whenFull"=>"wait","start"=>start},
+            single(),
+        );
+        let r = e.remote().unwrap();
+        r.wake();
+        assert!(r.summary().contains("pool b:"), "{}", r.summary());
+        assert_eq!(result(&mut e, 0).files[0].remote.as_deref(), Some("box"));
+        assert_eq!(slots(&t), 1);
+        e.shutdown().unwrap();
+        assert_eq!(slots(&t), 0);
+    }
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn lazy_local_opens_only_for_fallback() {
+    for target in ["box", "down"] {
+        let t = Scratch::new(target);
+        let Value::Object(mut entry) =
+            lane(target, if target == "down" { "local" } else { "not-run" })
+        else {
+            unreachable!()
+        };
+        entry.insert("start", "on-demand");
+        entry.insert("listWhenDormant", false);
+        let mut e = setup(&t, entry.into(), single());
+        assert!(e.remote().unwrap().dormant());
+        assert!(!t.0.join("local").exists());
+        e.wake_remote(true).unwrap();
+        let b = result(&mut e, 0);
+        assert_eq!(b.files[0].decision, Decision::Accepted, "{b:?}");
+        let starts = fs::read_to_string(t.0.join("local")).unwrap_or_default();
+        assert_eq!(starts.lines().count(), usize::from(target == "down"));
+        e.shutdown().unwrap();
+    }
+}
+
+fn slots(t: &Scratch) -> usize {
+    let machines = squeal_remote::registry::read_machines_at(&squeal_remote::prune::registry_path(
+        &t.reg().env,
+    ));
+    assert!(machines.problem.is_none());
+    machines
+        .machines
+        .iter()
+        .filter(|m| squeal_remote::lease::slot::is_slot(m))
+        .count()
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn wait_stack_refusal_does_not_spill() {
+    let t = Scratch::new("refusal");
+    let e = setup(
+        &t,
+        object! {"stack"=>array!["c","b"],"whenFull"=>"wait","start"=>"on-demand"},
+        single(),
+    );
+    let r = e.remote().unwrap();
+    r.wake();
+    assert!(
+        r.summary().contains("pool c:") && r.summary().contains("refused"),
+        "{}",
+        r.summary()
+    );
+    assert!(!t.0.join("calls").exists());
+    e.shutdown().unwrap();
+    assert_eq!(slots(&t), 0);
+}

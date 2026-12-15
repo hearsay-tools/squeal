@@ -104,3 +104,5 @@ exec sh -c "$cmd"
     assert_eq!(b.files[0].states[0].outcome, Outcome::Pass);
     e.shutdown().unwrap();
 }
+#[path = "remote/routing.rs"]
+mod routing;
