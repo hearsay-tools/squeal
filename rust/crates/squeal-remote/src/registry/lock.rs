@@ -31,8 +31,9 @@ pub(super) fn create(path: &Path) -> io::Result<File> {
 pub(super) struct Temporary(pub PathBuf);
 impl Drop for Temporary {
     fn drop(&mut self) {
+        // Best effort after failure or rename.
         let _ = fs::remove_file(&self.0);
-    } // best effort after failure or rename
+    }
 }
 
 pub struct Guard {
@@ -53,10 +54,11 @@ fn publish(path: &Path, owner: &str) -> io::Result<()> {
     f.write_all(owner.as_bytes())?;
     match fs::hard_link(&tmp.0, path) {
         Err(e)
-            if matches!(
-                e.raw_os_error(),
-                Some(libc::EPERM | libc::EOPNOTSUPP | libc::ENOSYS)
-            ) =>
+            if e.raw_os_error() == Some(libc::ENOTSUP)
+                || matches!(
+                    e.raw_os_error(),
+                    Some(libc::EPERM | libc::EOPNOTSUPP | libc::ENOSYS)
+                ) =>
         {
             // No hard links: an empty file must count as busy until stale.
             let mut f = create(path)?;

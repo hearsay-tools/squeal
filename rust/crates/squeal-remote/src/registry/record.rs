@@ -17,6 +17,18 @@ fn lease_of(v: &Value) -> Option<MachineLease> {
 
 /// Absence, unlike explicit null (or a malformed lease), means a pre-lease daemon.
 pub fn with_defaults(v: &Value) -> Option<MachineRecord> {
+    // A JS-only identifier must not be silently defaulted into some other group or
+    // scope. Keep this v1 row opaque on rewrite rather than treating it as available.
+    let ill_formed = |v: &Value| v.as_js_str().is_some_and(|s| !s.is_well_formed());
+    if ["scope", "pool", "lastWorktreeId", "template"]
+        .iter()
+        .any(|k| ill_formed(&v[*k]))
+        || ["worktreeId", "worktreeRoot", "scope"]
+            .iter()
+            .any(|k| ill_formed(&v["lease"][*k]))
+    {
+        return None;
+    }
     let provider = v["provider"].as_str()?;
     let worktree_id = v["worktreeId"].as_str()?;
     let root = v["worktreeRoot"].as_str()?;

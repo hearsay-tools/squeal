@@ -39,7 +39,7 @@ pub struct ShareOptions<'a> {
     pub claimant: Claimant<'a>,
     pub scope: &'a str,
     pub cap: KeepCap,
-    pub daemon_live: &'a dyn Fn(&Path) -> Liveness,
+    pub daemon_live: &'a (dyn Fn(&Path) -> Liveness + Sync),
     pub heartbeat: Duration,
     pub now: Arc<dyn Fn() -> i64 + Send + Sync>,
     pub slot: Option<Arc<dyn CarriedSlot>>,

@@ -113,13 +113,30 @@ impl Patch {
         }
     }
 }
-fn same(a: &MachineRecord, b: &MachineRecord) -> bool {
-    a.provider == b.provider && a.worktree_id == b.worktree_id
+
+/// A daemon has these two names before it has acquired (or even looked up) a machine.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorktreeKey<'a> {
+    pub provider: &'a str,
+    pub worktree_id: &'a str,
+}
+impl<'a> From<&'a MachineRecord> for WorktreeKey<'a> {
+    fn from(m: &'a MachineRecord) -> Self {
+        Self {
+            provider: &m.provider,
+            worktree_id: &m.worktree_id,
+        }
+    }
+}
+impl WorktreeKey<'_> {
+    fn matches(self, m: &MachineRecord) -> bool {
+        self.provider == m.provider && self.worktree_id == m.worktree_id
+    }
 }
 
 pub fn forgetting_claim(rows: &mut Vec<MachineRecord>, claim: &MachineRecord) {
     rows.retain(|m| {
-        !same(m, claim)
+        !WorktreeKey::from(claim).matches(m)
             || m.id != claim.id
             || m.scope != claim.scope
             || m.status != MachineStatus::Deleting
@@ -147,6 +164,15 @@ impl<'a> Registry<'a> {
     pub fn aborted(self) -> bool {
         self.cancelled.is_some_and(|s| s.load(Ordering::Acquire))
     }
+    fn ensure_active(self) -> io::Result<()> {
+        if self.aborted() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "registry edit aborted",
+            ));
+        }
+        Ok(())
+    }
     pub fn read(self) -> Machines {
         read_machines_at(self.path)
     }
@@ -154,6 +180,7 @@ impl<'a> Registry<'a> {
     /// Run on the caller's worker thread. One lock covers the read, decision and rename;
     /// the decision is returned only after publication. No provider I/O inside an edit.
     pub fn change<T>(self, edit: impl FnOnce(&mut Vec<MachineRecord>) -> T) -> io::Result<T> {
+        self.ensure_active()?;
         let path = self.path;
         if let Some(parent) = path.parent() {
             fs::DirBuilder::new()
@@ -167,12 +194,7 @@ impl<'a> Registry<'a> {
             self.cancelled,
         )?;
         let mut read = self.read();
-        if self.aborted() {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "registry edit aborted",
-            ));
-        }
+        self.ensure_active()?;
         let result = edit(&mut read.machines);
         let mut values: Vec<_> = read.machines.iter().map(record_json).collect();
         for (i, v) in read.opaque {
@@ -184,18 +206,20 @@ impl<'a> Registry<'a> {
         let tmp = lock::Temporary(tmp);
         writeln!(f, "{text}")?;
         drop(f);
+        self.ensure_active()?;
         fs::rename(&tmp.0, path)?;
         Ok(result)
     }
     pub fn record(self, record: MachineRecord) -> io::Result<()> {
         self.change(|rows| {
-            rows.retain(|m| !same(m, &record));
+            rows.retain(|m| !WorktreeKey::from(&record).matches(m));
             rows.push(record);
         })
     }
-    pub fn update(self, key: &MachineRecord, patch: Patch) -> io::Result<()> {
+    pub fn update<'k>(self, key: impl Into<WorktreeKey<'k>>, patch: Patch) -> io::Result<()> {
+        let key = key.into();
         self.change(|rows| {
-            for m in rows.iter_mut().filter(|m| same(m, key)) {
+            for m in rows.iter_mut().filter(|m| key.matches(m)) {
                 patch.apply(m);
             }
         })
@@ -208,13 +232,18 @@ impl<'a> Registry<'a> {
     ) -> io::Result<()> {
         self.change(|rows| {
             rows.retain(|m| {
-                !same(m, key)
+                !WorktreeKey::from(key).matches(m)
                     || only_id.is_some_and(|id| m.id != id)
                     || (match_scope && m.scope != key.scope)
             })
         })
     }
-    pub fn claim_for_use(self, key: &MachineRecord, at: i64) -> io::Result<Option<MachineRecord>> {
+    pub fn claim_for_use<'k>(
+        self,
+        key: impl Into<WorktreeKey<'k>>,
+        at: i64,
+    ) -> io::Result<Option<MachineRecord>> {
+        let key = key.into();
         let patch = Patch {
             status: Some(MachineStatus::Awake),
             last_used_at: Some(at),
@@ -222,7 +251,7 @@ impl<'a> Registry<'a> {
         };
         self.change(|rows| {
             let mut found = None;
-            for m in rows.iter_mut().filter(|m| same(m, key)) {
+            for m in rows.iter_mut().filter(|m| key.matches(m)) {
                 patch.apply(m);
                 found = Some(m.clone());
             }

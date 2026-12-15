@@ -1,4 +1,4 @@
-use super::{Registry, forgetting_claim};
+use super::{Registry, WorktreeKey, forgetting_claim};
 use crate::{
     lease::{held_by, is_slot},
     presence::{WorktreePresence, worktree_presence},
@@ -47,9 +47,9 @@ fn recheck(
 impl Registry<'_> {
     /// A daemon that meets a prune's claim never reuses it. Run the provider outside the
     /// registry lock; an error or cancellation leaves that exact claim for a later prune.
-    pub fn claim_before_use(
+    pub fn claim_before_use<'k>(
         self,
-        key: &MachineRecord,
+        key: impl Into<WorktreeKey<'k>>,
         at: i64,
         release_unused: impl FnOnce(&MachineRecord) -> MachineResult<()>,
         log: impl FnOnce(&str),

@@ -118,11 +118,12 @@ impl Registry<'_> {
                 return SlotClaim::Uncapped;
             };
             if let Some(i) = own {
-                let slot = claimant.record(
+                let mut slot = claimant.record(
                     clock,
                     rows[i].slot_index.unwrap_or_default(),
                     rows[i].created_at,
                 );
+                slot.original = std::mem::take(&mut rows[i].original);
                 rows[i] = slot.clone();
                 return SlotClaim::Held(Box::new(slot));
             }

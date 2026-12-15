@@ -29,7 +29,12 @@ fn sorted(value: &Value) -> Value {
 }
 pub fn machine_record_meta_key(entry: &str, pool: &LanePool) -> String {
     let lane = &pool.lane;
-    let settings = object! {"provider"=>&lane.provider,"target"=>lane.target.as_deref(),"node"=>&lane.node,"providerConfig"=>lane.provider_config.clone()};
+    let settings = object! {
+        "provider" => &lane.provider,
+        "target" => lane.target.as_deref(),
+        "node" => &lane.node,
+        "providerConfig" => lane.provider_config.clone(),
+    };
     let hash = squeal_keys::digest::sha256_text(&to_string(&sorted(&settings)));
     format!(
         "remote-machine:{}:{}",
@@ -48,9 +53,12 @@ pub fn record_verified_machine<T>(
 ) -> T {
     set(
         machine_record_meta_key(entry, pool),
-        to_string(
-            &object! {"nodeVersion"=>&machine.node_version,"platform"=>&machine.platform,"arch"=>&machine.arch,"at"=>at},
-        ),
+        to_string(&object! {
+            "nodeVersion" => &machine.node_version,
+            "platform" => &machine.platform,
+            "arch" => &machine.arch,
+            "at" => at,
+        }),
     )
 }
 fn read(

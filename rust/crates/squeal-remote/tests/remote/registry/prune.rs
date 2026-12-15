@@ -266,11 +266,13 @@ fn cancellation_while_locked_and_replaced_path_do_not_call_provider() {
     });
     drop(lock);
     fs::create_dir(&root).unwrap();
-    assert!(
-        matches!(db.claim_for_delete(&a,PruneCause::WorktreeRemoved,ctx).unwrap(),DeleteClaim::Kept(why) if why=="its worktree is there again")
-    );
+    assert!(matches!(
+        db.claim_for_delete(&a, PruneCause::WorktreeRemoved, ctx).unwrap(),
+        DeleteClaim::Kept(why) if why == "its worktree is there again"
+    ));
     db.change(|rows| rows[0].id = "different".into()).unwrap();
-    assert!(
-        matches!(db.claim_for_delete(&a,PruneCause::WorktreeRemoved,ctx).unwrap(),DeleteClaim::Kept(why) if why=="replaced by machine different")
-    );
+    assert!(matches!(
+        db.claim_for_delete(&a, PruneCause::WorktreeRemoved, ctx).unwrap(),
+        DeleteClaim::Kept(why) if why == "replaced by machine different"
+    ));
 }

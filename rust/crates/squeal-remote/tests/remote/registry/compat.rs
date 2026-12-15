@@ -26,6 +26,24 @@ fn frozen_reader_keeps_pooled_records_slots_and_unknown_providers() {
         .unwrap();
     }
     let before = fs::read(&path).unwrap();
+    let raw = squeal_json::parse(std::str::from_utf8(&before).unwrap()).unwrap();
+    let rows = raw["machines"].as_array().unwrap();
+    assert_eq!(raw["v"], 1);
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[2]["id"], "slot:lan:0");
+    assert_eq!(rows[3]["pool"], "cloud");
+    assert_eq!(rows[3]["slotIndex"], 0);
+    assert_eq!(rows[3]["lease"]["leaseSeenAt"], 10);
+    // Rust-only CI doesn't install Node. When available use Node's native TS loader
+    // against the actual frozen source (no pnpm install or tsx dependency).
+    let typescript = Command::new("node")
+        .args(["-p", "!!process.features.typescript"])
+        .output();
+    match typescript {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Ok(result) if result.status.success() && result.stdout == b"false\n" => return,
+        _ => {}
+    }
     let result = Command::new("node")
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."))
         .args([

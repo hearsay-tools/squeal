@@ -206,3 +206,53 @@ fn verified_keys_and_dormant_reader() {
         );
     }
 }
+
+#[test]
+fn malformed_lease_is_not_an_absent_legacy_lease_and_future_data_survives() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("v1");
+    let db = Registry::new(&path);
+    let row = |fields: &str| format!("{},{}{}", OLD.trim_end_matches('}'), fields, "}");
+    let malformed = row(r#""lease":{"scope":7},"template":42,"lastWorktreeId":false"#);
+    let future = row(r#""status":"future","future":["\udfff",2e-6]"#);
+    let detached = OLD.replace("sleeping", "detached");
+    let explicit = row(r#""lease":null,"lastWorktreeId":"other","template":"pin""#);
+    fs::write(
+        &path,
+        format!(r#"{{"v":1,"machines":[null,{{}},{malformed},{future},{detached},{explicit}]}}"#),
+    )
+    .unwrap();
+    let read = db.read();
+    assert_eq!(read.machines.len(), 3);
+    assert!(read.machines.iter().all(|m| m.lease.is_none()));
+    assert_eq!(read.machines[0].template, "eu/vm");
+    assert_eq!(read.machines[2].last_worktree_id, "other");
+    let key = WorktreeKey {
+        provider: "ssh",
+        worktree_id: "absent",
+    };
+    assert!(db.claim_for_use(key, 10).unwrap().is_none());
+    let text = fs::read_to_string(path).unwrap();
+    assert!(text.contains("\\udfff") && text.contains("0.000002"));
+}
+
+#[test]
+fn stale_breaker_and_reused_pid_do_not_strand_registry() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("registry");
+    let lock = path.with_added_extension("lock");
+    let breaker = lock.with_added_extension("break");
+    fs::write(&breaker, "").unwrap();
+    fs::File::open(&breaker)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(120))
+        .unwrap();
+    fs::write(&lock, "999999999 dead\n").unwrap();
+    Registry::new(&path).record(machine()).unwrap();
+    assert!(!breaker.exists());
+    #[cfg(target_os = "linux")]
+    {
+        fs::write(&lock, format!("{} rs:0:reused\n", std::process::id())).unwrap();
+        assert!(lock::try_lock(&lock).unwrap().is_some());
+    }
+}
