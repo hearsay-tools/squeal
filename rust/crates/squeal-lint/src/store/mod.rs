@@ -25,15 +25,25 @@ pub struct LintStore {
 impl LintStore {
     /// `dir` must be a dedicated scratch directory, not a git common directory.
     pub fn open_scratch(dir: &Path) -> Result<Self> {
-        let path = dir.join("lint.sqlite");
-        let db = Connection::open(&path)?;
-        db.busy_timeout(Duration::from_secs(1))?;
+        Self::open_with(dir, true, Duration::from_secs(1))
+    }
+    pub(crate) fn open_with(dir: &Path, create: bool, timeout: Duration) -> Result<Self> {
+        use rusqlite::OpenFlags;
+        // Resolve a symlinked TMPDIR (/var on macOS), never the database leaf.
+        let parent = dir
+            .canonicalize()
+            .map_err(|_| Error::InvalidPath(dir.to_owned()))?;
+        let path = parent.join("lint.sqlite");
+        let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
+        if create {
+            flags |= OpenFlags::SQLITE_OPEN_CREATE;
+        }
+        let db = Connection::open_with_flags(&path, flags)?;
+        db.busy_timeout(timeout)?;
         let version = || -> Result<i64> {
             let v = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
             if v > LINT_SCHEMA_VERSION {
-                return Err(Error::InvalidParameterName(format!(
-                    "lint.sqlite user_version {v} exceeds {LINT_SCHEMA_VERSION}"
-                )));
+                return Err(Error::IntegralValueOutOfRange(0, v));
             }
             Ok(v)
         };
@@ -48,7 +58,7 @@ impl LintStore {
                 Err(e) if e.sqlite_error_code() != Some(rusqlite::ErrorCode::DatabaseBusy) => {
                     return Err(e);
                 }
-                result if start.elapsed() >= Duration::from_secs(1) => {
+                result if start.elapsed() >= timeout => {
                     return Err(result.err().unwrap_or(Error::ExecuteReturnedResults));
                 }
                 _ => std::thread::sleep(Duration::from_millis(5)),
@@ -58,13 +68,13 @@ impl LintStore {
             "PRAGMA synchronous=NORMAL; PRAGMA journal_size_limit=67108864;
             PRAGMA cache_size=-2048; PRAGMA cache_spill=OFF; PRAGMA temp_store=MEMORY;",
         )?;
-        if migrate || !has_views_index(&db)? {
+        if migrate || create && !has_views_index(&db)? {
             let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate)?;
             if version()? == 0 {
                 tx.execute_batch(include_str!("v1.sql"))?;
                 tx.pragma_update(None, "user_version", LINT_SCHEMA_VERSION)?;
             }
-            if !has_views_index(&db)? {
+            if create && !has_views_index(&db)? {
                 tx.execute_batch("CREATE INDEX views_by_check ON views (check_id)")?;
             }
             tx.commit()?;

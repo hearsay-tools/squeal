@@ -199,3 +199,16 @@ fn prune_rechecks_under_lock_and_continues_after_retained_keys() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn symlinked_parent_allowed_but_database_leaf_is_not_followed() -> Result<()> {
+    let tmp = tempfile::tempdir().unwrap();
+    let alias = tmp.path().join("alias");
+    let real = tmp.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    let db = LintStore::open_scratch(&alias)?;
+    std::os::unix::fs::symlink(db.path(), tmp.path().join("lint.sqlite")).unwrap();
+    assert!(LintStore::open_scratch(tmp.path()).is_err());
+    Ok(())
+}
