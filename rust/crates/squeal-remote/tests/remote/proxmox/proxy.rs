@@ -145,6 +145,8 @@ fn proxy_refusal_and_stalled_connect_never_expose_credentials() {
                 assert!(started.elapsed() < Duration::from_secs(3));
                 std::thread::sleep(Duration::from_millis(1));
             };
+            // BSD inherits O_NONBLOCK from the listener. Wait for CONNECT.
+            socket.set_nonblocking(false).unwrap();
             socket
                 .set_read_timeout(Some(Duration::from_secs(2)))
                 .unwrap();
