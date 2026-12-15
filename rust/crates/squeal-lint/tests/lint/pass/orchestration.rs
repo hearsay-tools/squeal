@@ -256,7 +256,11 @@ fn commit_release_is_news_but_request_and_pause_are_quiet() {
         match moment {
             LintMoment::Commit => release(&f.db.lock().unwrap(), "w", &f.rev.files).unwrap(),
             LintMoment::Manual => {
-                release_request(&f.db.lock().unwrap(), "w", &f.rev.files).unwrap()
+                let db = f.db.lock().unwrap();
+                let request =
+                    |only| release_lint_group(&db, &lint, "w", "review", &f.rev, only).unwrap();
+                assert_eq!(request(Some(&[])), 0);
+                assert_eq!(request(None), 1);
             }
             _ => {
                 assert_eq!(r.wake_at, Some(1200));

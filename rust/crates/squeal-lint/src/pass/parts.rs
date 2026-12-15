@@ -34,7 +34,12 @@ impl Round<'_> {
         }
         queues
     }
-    pub fn parts(&mut self, p: &mut dyn LintProvider, keys: &mut Keys) -> Result<bool> {
+    pub fn parts(
+        &mut self,
+        p: &mut dyn LintProvider,
+        keys: &mut Keys,
+        interrupted: &mut dyn FnMut() -> bool,
+    ) -> Result<bool> {
         self.records.quiet.retain(|id| {
             self.states
                 .get(id)
@@ -90,7 +95,8 @@ impl Round<'_> {
                 }
                 retry = self.commit_part(keys, files, observed, results, judged)?;
             }
-            if grew {
+            self.report.interrupted = interrupted();
+            if grew || self.report.interrupted {
                 break;
             }
             if !judged {
@@ -239,7 +245,11 @@ impl Round<'_> {
             return Ok(false);
         }
         let since = prev["since"].as_i64().filter(|_| live).unwrap_or(now);
-        db.set_meta(&key,&to_string(&object!{"since"=>since,"at"=>now,"busy"=>gate.busy,"limit"=>gate.limit,"cause"=>cause}))?;
+        let wait = object! {
+            "since" => since, "at" => now, "busy" => gate.busy,
+            "limit" => gate.limit, "cause" => cause,
+        };
+        db.set_meta(&key, &to_string(&wait))?;
         Ok(false)
     }
 }

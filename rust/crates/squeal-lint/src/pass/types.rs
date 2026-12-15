@@ -139,6 +139,8 @@ pub struct LintPassReport {
     pub stale: usize,
     pub transitions: usize,
     pub grew: bool,
+    /// A nudge arrived between parts. Run again with a fresh listing.
+    pub interrupted: bool,
     pub wake_at: Option<i64>,
     pub off: Option<String>,
     pub failed: Option<String>,

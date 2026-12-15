@@ -12,17 +12,19 @@ import {lintKey,environmentOf,programSegment} from './src/core/lint/pass/keys.ts
 import {lintStorePath} from './src/core/lint/store/open.ts';
 import {DEFAULT_POLICY} from './src/core/types/policy.ts';
 import {blobHash} from './src/core/hash/blob.ts';
-import {writeFileSync,readFileSync} from 'node:fs';
+import {writeFileSync,readFileSync,unlinkSync} from 'node:fs';
 import {resolve} from 'node:path';
-const {root,commonDir,config,texts}=JSON.parse(process.argv[1]);
+const {root,commonDir,config,texts,revised}=JSON.parse(process.argv[1]);
 const script=resolve('plugins/claude-code/dist/cli/lint-worker.mjs');
 const nodeMajor=Number(process.versions.node.split('.')[0]);
 const provider=()=>eslintProvider({root,script});
 const lint={...DEFAULT_POLICY.lint,enabled:true,include:['a.js']};
 let revision=0;
 const file=path=>({path,hash:blobHash(readFileSync(resolve(root,path)),'sha1')});
-const files=()=>['a.js','eslint.config.mjs'].map(file);
-const source={latestRevision:()=>revision,changedPaths:()=>['a.js'],file:p=>files().find(f=>f.path===p)??null,files,ignored:()=>[]};
+let listed=['a.js','eslint.config.mjs'];
+let changed=['a.js'];
+const files=()=>listed.map(file);
+const source={latestRevision:()=>revision,changedPaths:()=>changed,file:p=>files().find(f=>f.path===p)??null,files,ignored:()=>[]};
 const pass=createLintPass({root,commonDir,worktreeId:'w',format:'sha1',provider,source,
     policy:()=>({...DEFAULT_POLICY,lint}),installed:async()=> 'install',now:()=>revision*1000,
     log:console.error,onError:e=>{throw e}});
@@ -31,16 +33,28 @@ for (const text of texts) {
   writeFileSync(resolve(root,'a.js'),text);revision++;
   pass.nudge();await pass.idle();
 }
-await pass.close();
 const p=provider(); await p.open('sha1');
 const snapshot=await p.refresh('none');
 const inputs=(await p.inputs(['a.js'])).get('a.js');
 await p.close();
 const basis={snapshot,nodeMajor,installed:'install'};
 const blob=path=>source.file(path)?.hash??null;
-const segment=programSegment({listing:files(),program:['../🐈.ts','node_modules/pkg/index.js','🦀.js','\uE000.js'],extensions:new Set(),installed:'install',outside:()=>null});
+const segment=programSegment({listing:files(),
+    program:['../🐈.ts','node_modules/pkg/index.js','🦀.js','\uE000.js'],
+    extensions:new Set(),installed:'install',outside:()=>null});
 const key=lintKey('a.js',{...inputs,wholeProgram:true},basis,blob,segment);
-process.stdout.write(JSON.stringify({nodeMajor,segment,key,environment:environmentOf(basis,lint,blob),db:lintStorePath(commonDir)}));
+const environment=environmentOf(basis,lint,blob);
+unlinkSync(resolve(root,'a.js'));
+listed=['eslint.config.mjs']; revision++;
+pass.nudge(); await pass.idle();
+writeFileSync(resolve(root,'a.js'),'debugger;');
+writeFileSync(resolve(root,'eslint.config.mjs'),revised);
+listed=['a.js','eslint.config.mjs']; changed=listed; revision++;
+pass.nudge(); await pass.idle();
+await pass.close();
+writeFileSync(resolve(root,'eslint.config.mjs'),config);
+writeFileSync(resolve(root,'a.js'),texts.at(-1));
+process.stdout.write(JSON.stringify({nodeMajor,segment,key,environment,db:lintStorePath(commonDir)}));
 "#;
 #[test]
 fn live_keys_and_every_store_row() {
@@ -55,9 +69,14 @@ fn live_keys_and_every_store_row() {
         "1;",
         "debugger; // 🔥",
     ];
-    let input = to_string(
-        &object! {"root"=>root.to_str().unwrap(),"commonDir"=>ts.path().to_str().unwrap(),"config"=>CONFIG,"texts"=>texts.as_slice()},
-    );
+    let revised = "export default [{rules:{'no-debugger':'warn'}}];";
+    let input = to_string(&object! {
+        "root" => root.to_str().unwrap(),
+        "commonDir" => ts.path().to_str().unwrap(),
+        "config" => CONFIG,
+        "revised" => revised,
+        "texts" => texts.as_slice(),
+    });
     let args = [
         "--import",
         "tsx",
@@ -130,8 +149,19 @@ fn live_keys_and_every_store_row() {
         pass.run(&revision(root, i as i64 + 1, &paths, "a.js"), &policy())
             .unwrap();
     }
+    fs::remove_file(root.join("a.js")).unwrap();
+    pass.run(&revision(root, 6, &paths[1..], "a.js"), &policy())
+        .unwrap();
+    fs::write(root.join("a.js"), "debugger;").unwrap();
+    fs::write(root.join(paths[1]), revised).unwrap();
+    let mut latest = revision(root, 7, &paths, paths[1]);
+    latest.changes.push((7, "a.js".into()));
+    let report = pass.run(&latest, &policy()).unwrap();
+    assert_eq!(report.mode, PassMode::Config);
+    assert_eq!(report.transitions, 0);
     pass.close();
-    let rows = dump(shared.lock().unwrap().path());
+    let path = shared.lock().unwrap().path().to_owned();
+    let rows = dump(&path);
     let ts_rows = dump(Path::new(expected["db"].as_str().unwrap()));
     assert!(rows.iter().any(|s| s.contains("fail-changed")));
     assert_eq!(rows.len(), ts_rows.len());

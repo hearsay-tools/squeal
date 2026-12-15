@@ -34,6 +34,47 @@ pub fn release(db: &LintStore, scope: &str, paths: &[(String, String)]) -> Resul
         write_map(db, &key, committed)
     })
 }
+/// Release waiting checks selected by a group request, optionally limited to a
+/// base diff. Use only the captured listing: no blob callback runs under SQL.
+pub fn release_lint_group(
+    db: &LintStore,
+    policy: &LintPolicy,
+    worktree: &str,
+    group: &str,
+    source: &LintRevision,
+    paths: Option<&[String]>,
+) -> Result<usize> {
+    if !policy.enabled {
+        return Ok(0);
+    }
+    let listing: HashMap<_, _> = source.files.iter().map(|(p, b)| (p, b)).collect();
+    db.transaction(|| {
+        let mut count = 0;
+        for tool in policy.group_tools(group) {
+            let states = db.states(
+                worktree,
+                LintStateFilter {
+                    paths,
+                    tool: Some(tool),
+                    outcome: None,
+                },
+            )?;
+            let held = policy
+                .group_of(tool)
+                .is_some_and(|g| g.at != LintMoment::Edit);
+            let mut released = vec![];
+            for s in states.into_iter().filter(waits) {
+                count += 1;
+                if held && let Some(&blob) = listing.get(&s.check.path) {
+                    released.push((s.check.path, blob.clone()));
+                }
+            }
+            release_request(db, &lint_scope(worktree, tool), &released)?;
+        }
+        Ok(count)
+    })
+}
+
 pub(super) fn waits(s: &LintKnownState) -> bool {
     s.outcome == LintOutcome::Pending || s.stale
 }

@@ -156,10 +156,10 @@ fn real_oxlint_uses_shared_cache_and_retires_only_its_tool() {
         assert_eq!(states[0].check.tool, LintTool::Oxlint);
         db.path().to_owned()
     };
-    let dump = dump(&path);
-    assert!(dump.iter().any(|s| s.contains("no-debugger")));
+    let rows = dump(&path);
+    assert!(rows.iter().any(|s| s.contains("no-debugger")));
     pass.run(&rev, &LintPolicy::default()).unwrap();
-    assert_eq!(super::pass::dump(&path), dump);
+    assert_eq!(dump(&path), rows);
     let mut lint = policy();
     lint.tools = vec![LintTool::Eslint];
     pass.run(&rev, &lint).unwrap();
@@ -184,3 +184,98 @@ fn dump(path: &Path) -> Vec<String> {
 }
 mod oracle;
 mod orchestration;
+
+#[test]
+fn unloadable_config_marks_prior_unknown_without_advancing_the_cursor() {
+    let Some(dir) = fixture("eslint") else { return };
+    let root = dir.path();
+    let scratch = tempfile::tempdir().unwrap();
+    let shared = store(scratch.path());
+    let mut pass = LintPass::new(
+        LintPassOptions::new(root, "w", LintTool::Eslint, ObjectFormat::Sha1, 26),
+        shared.clone(),
+        EslintProvider::new(options(root)),
+    );
+    let config = "eslint.config.mjs";
+    let paths = &[config, "a.js"];
+    fs::write(root.join("a.js"), "debugger;").unwrap();
+    fs::write(root.join(config), CONFIG).unwrap();
+    let mut run = |n| {
+        pass.run(&revision(root, n, paths, config), &policy())
+            .unwrap()
+    };
+    assert_eq!(run(1).linted, 1);
+    let meta = |name| shared.lock().unwrap().meta(name).unwrap();
+    let before = meta("lint-cursor:w");
+    fs::write(root.join(config), "throw new Error('bad config');").unwrap();
+    let broken = run(2);
+    assert!(broken.off.is_none());
+    assert!(broken.failed.as_ref().unwrap().contains("does not load"));
+    assert_eq!(meta("lint-failed:w"), broken.failed);
+    assert_eq!(meta("lint-cursor:w"), before);
+    let state = || {
+        shared
+            .lock()
+            .unwrap()
+            .states("w", Default::default())
+            .unwrap()
+            .remove(0)
+    };
+    assert_eq!(state().outcome, LintOutcome::Unknown);
+    assert_eq!(state().judged.unwrap().outcome, JudgedOutcome::Fail);
+    fs::write(root.join(config), CONFIG).unwrap();
+    let recovered = run(3);
+    assert_eq!(recovered.hits, 1);
+    assert_eq!(state().outcome, LintOutcome::Fail);
+    assert_eq!(meta("lint-failed:w"), None);
+    assert_eq!(meta("lint-failures:w").as_deref(), Some("1"));
+    assert_eq!(shared.lock().unwrap().last_id("w").unwrap(), 0);
+}
+
+#[test]
+fn a_nudge_between_parts_leaves_backlog_for_the_next_revision() {
+    let Some(dir) = fixture("eslint") else { return };
+    let root = dir.path();
+    let scratch = tempfile::tempdir().unwrap();
+    let shared = store(scratch.path());
+    let mut pass = LintPass::new(
+        LintPassOptions::new(root, "w", LintTool::Eslint, ObjectFormat::Sha1, 26),
+        shared.clone(),
+        EslintProvider::new(options(root)),
+    );
+    let lint = LintPolicy {
+        include: vec!["*.js".into()],
+        ..policy()
+    };
+    fs::write(root.join("eslint.config.mjs"), CONFIG).unwrap();
+    let paths = (0..17).map(|i| format!("{i}.js")).collect::<Vec<_>>();
+    for path in &paths {
+        fs::write(root.join(path), "1;").unwrap();
+    }
+    let names = paths.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut rev = revision(root, 1, &names, "9.js");
+    rev.refused = Some(LintGate {
+        busy: Some(19.),
+        limit: 18.,
+        cause: LintWaitCause::Ceiling,
+    });
+    let waiting = pass.run(&rev, &lint).unwrap();
+    assert_eq!(waiting.wake_at, Some(3000));
+    assert_eq!(waiting.linted, 0);
+    rev.refused = None;
+    let report = pass
+        .run_until(&rev, &lint, || {
+            let db = shared.try_lock().unwrap();
+            assert!(db.connection().is_autocommit());
+            assert!(db.meta("lint-cpu-wait:w").unwrap().is_none());
+            true
+        })
+        .unwrap();
+    assert!(report.interrupted);
+    assert_eq!(report.linted, 16);
+    fs::write(root.join("0.js"), "debugger;").unwrap();
+    let next = revision(root, 2, &names, "0.js");
+    let report = pass.run(&next, &lint).unwrap();
+    assert_eq!(report.linted, 2);
+    assert_eq!(report.transitions, 1);
+}

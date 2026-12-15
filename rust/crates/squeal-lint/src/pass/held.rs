@@ -47,12 +47,12 @@ impl Round<'_> {
     }
     pub fn read_unlisted(&mut self, p: &str) {
         let id = self.paths.intern(p);
-        if !self.listed.contains_key(&id)
-            && !under_modules(p)
-            && !self.outside.contains_key(&id)
-            && let Ok(b) = fs::read(self.o.root.join(p))
-        {
-            self.outside.insert(id, blob_hash(&b, self.o.format));
+        if !self.listed.contains_key(&id) && !under_modules(p) {
+            self.outside.entry(id).or_insert_with(|| {
+                fs::read(self.o.root.join(p))
+                    .ok()
+                    .map(|b| blob_hash(&b, self.o.format))
+            });
         }
     }
     pub fn look(&mut self, s: &LintSnapshot) -> Seen {
@@ -79,10 +79,10 @@ impl Round<'_> {
         let mut seen = Seen::default();
         for (p, h) in &env.held {
             let id = self.paths.ids[p.as_str()];
-            let blob = self.blob(p);
-            if under_modules(p) || h.unobserved || held_at(h, blob) || self.settled(id, blob) {
+            if under_modules(p) || h.unobserved || held_at(h, self.blob(p)) || self.settled(id) {
                 continue;
             }
+            let blob = self.blob(p);
             let ts = h.typescript.as_deref().is_some_and(|b| Some(b) != blob);
             if blob.is_none() {
                 seen.renew.insert(id);
@@ -98,7 +98,7 @@ impl Round<'_> {
         }
         for (p, b) in &env.walked {
             let id = self.paths.ids[p.as_str()];
-            if !under_modules(p) && self.blob(p) != Some(b) && !self.settled(id, self.blob(p)) {
+            if !under_modules(p) && self.blob(p) != Some(b) && !self.settled(id) {
                 seen.walked.insert(id);
             }
         }
@@ -108,23 +108,28 @@ impl Round<'_> {
             .any(|(p, r)| state::lookup_moved(&self.o.root.join(p), r, self.o.format));
         seen
     }
-    fn settled(&self, id: Id, blob: Option<&str>) -> bool {
-        self.session
-            .settled
-            .get(&id)
-            .is_some_and(|b| b.as_deref() == blob)
+    fn settled(&mut self, id: Id) -> bool {
+        let Some(known) = self.session.settled.get(&id) else {
+            return false;
+        };
+        if known.as_deref() == self.blob(self.paths.name(id)) {
+            return true;
+        }
+        self.session.settled.remove(&id);
+        false
     }
     pub fn observe(&mut self, keys: &Keys, env: LintEnvironment, misses: &[Id]) -> Observed {
         let mut s = self.session.snapshot.take().unwrap();
-        s.environment = env;
+        let previous = std::mem::replace(&mut s.environment, env);
         self.extend(&mut s);
         let env = &s.environment;
         let before: HashSet<_> = keys.basis.closure.iter().collect();
         let after: HashSet<_> = env.closure.iter().collect();
-        if !before.is_subset(&after) {
+        let previous: HashSet<_> = previous.closure.iter().collect();
+        if !previous.is_subset(&after) {
             self.session.read_by_lint.clear();
         }
-        for p in after.difference(&before) {
+        for p in after.difference(&previous) {
             self.session.read_by_lint.insert(self.paths.intern(p));
         }
         let mut out = Observed {
@@ -143,14 +148,14 @@ impl Round<'_> {
             }
             let closure = before.contains(p) || keys.basis.config_files.contains(p);
             let segment = keys.holds(self, p);
+            let stuck = h.others.iter().any(|b| Some(b.as_str()) != blob);
             let why = if h.unobserved {
                 Some(format!("ESLint read {p} in a way the worker cannot hash"))
-            } else if self.settled(id, blob) {
+            } else if self.settled(id) {
                 Some(format!("ESLint reads {p} at other bytes than its blob"))
             } else {
                 None
             };
-            let stuck = h.others.iter().any(|b| Some(b.as_str()) != blob);
             for &m in misses {
                 if !closure && m != id && !(segment && keys.whole(m)) {
                     continue;

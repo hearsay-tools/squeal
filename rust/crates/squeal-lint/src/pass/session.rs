@@ -53,7 +53,7 @@ impl Round<'_> {
         if let Some((rev, why)) = &self.session.hung
             && !self.may_turn_on(*rev)
         {
-            self.report.failed = Some(why.clone());
+            self.load_timeout(why.clone())?;
             return Ok(false);
         }
         if self.session.hung.take().is_some() {
@@ -219,6 +219,7 @@ impl Round<'_> {
         self.session.last_moving = moving;
     }
     fn load_timeout(&mut self, why: String) -> Result<()> {
+        self.read_states(true)?;
         let hung = self.session.timeouts >= 2;
         if hung {
             self.session.hung = Some((self.source.revision, why.clone()));

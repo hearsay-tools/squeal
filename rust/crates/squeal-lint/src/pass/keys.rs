@@ -78,10 +78,10 @@ impl Keys {
     }
     pub fn ensure_segment(&mut self, r: &Round) {
         if self.segment.is_empty() {
-            let s = r.session.snapshot.as_ref().unwrap();
+            let program: Vec<_> = self.program.iter().map(|&id| r.paths.name(id)).collect();
             self.segment = lint::program_segment(
                 &r.source.files,
-                &s.environment.program,
+                &program,
                 &r.records.extensions,
                 &self.basis.installed,
                 |p| r.blob(p).map(str::to_owned),

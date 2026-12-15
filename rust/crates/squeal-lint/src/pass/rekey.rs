@@ -32,8 +32,49 @@ impl Round<'_> {
         }
         None
     }
+    /// On an edit, skip settled checks outside the changed, quiet and program sets.
+    /// A hold can also need a settled check's commit provenance.
+    pub fn read_states(&mut self, all: bool) -> Result<()> {
+        let db = lock(self.store)?;
+        let states = db.read(|| {
+            let list = |paths, outcome| {
+                db.states(
+                    &self.o.worktree_id,
+                    LintStateFilter {
+                        tool: Some(self.o.tool),
+                        paths,
+                        outcome,
+                    },
+                )
+            };
+            if all {
+                return list(None, None);
+            }
+            let mut rows = list(None, Some(LintOutcome::Pending))?;
+            let paths: Vec<_> = self
+                .changed
+                .iter()
+                .chain(&self.records.quiet)
+                .chain(&self.records.whole)
+                .map(|&id| self.paths.name(id).to_owned())
+                .collect();
+            if !paths.is_empty() {
+                rows.extend(list(Some(&paths), None)?);
+            }
+            Ok(rows)
+        })?;
+        self.states = states
+            .into_iter()
+            .map(|s| (self.paths.intern(&s.check.path), s))
+            .collect();
+        Ok(())
+    }
     pub fn rekey(&mut self, p: &mut dyn LintProvider, keys: &mut Keys) -> Result<()> {
-        let Some(mode) = self.mode(keys) else {
+        let mode = self.mode(keys);
+        self.read_states(
+            matches!(mode, Some(PassMode::Config | PassMode::First)) || self.holds().is_some(),
+        )?;
+        let Some(mode) = mode else {
             return Ok(());
         };
         let edit = mode == PassMode::Edit;
@@ -135,6 +176,15 @@ impl Round<'_> {
         if !self.report.grew {
             self.report.mode = mode;
         }
+        self.commit_keys(keys, mode, candidates, others)
+    }
+    fn commit_keys(
+        &mut self,
+        keys: &Keys,
+        mode: PassMode,
+        candidates: Vec<Id>,
+        others: Vec<Id>,
+    ) -> Result<()> {
         let db = lock(self.store)?;
         db.transaction(|| {
             let mut writes = vec![];
@@ -149,7 +199,7 @@ impl Round<'_> {
                     self.hit(&db, id, &result, mode)?;
                 } else {
                     self.states.insert(id, self.moved(id, None));
-                    if !edit {
+                    if mode != PassMode::Edit {
                         self.records.quiet.insert(id);
                     }
                     if self.records.timeouts.get(&id) != Some(key) {

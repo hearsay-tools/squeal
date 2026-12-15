@@ -228,9 +228,18 @@ impl Round<'_> {
             } else {
                 "config"
             };
-            db.set_meta(&format!("lint-keying:{id}"),&to_string(&object!{"seq"=>seq,"mode"=>mode,"revision"=>rev,"at"=>self.source.now,"transition"=>db.last_id(id)?}))?;
+            let keying = object! {
+                "seq" => seq, "mode" => mode, "revision" => rev,
+                "at" => self.source.now, "transition" => db.last_id(id)?,
+            };
+            db.set_meta(&format!("lint-keying:{id}"), &to_string(&keying))?;
         }
-        db.set_meta(&r.key("program"),&to_string(&object!{"segment"=>&r.segment,"files"=>names(self.paths,&r.whole),"extensions"=>&r.extensions}))?;
+        let program = object! {
+            "segment" => &r.segment,
+            "files" => names(self.paths, &r.whole),
+            "extensions" => &r.extensions,
+        };
+        db.set_meta(&r.key("program"), &to_string(&program))?;
         r.write_paths(db, self.paths, "quiet", &r.quiet)?;
         r.write_paths(db, self.paths, "edited", &r.edited)?;
         r.write_timeouts(db, self.paths)?;

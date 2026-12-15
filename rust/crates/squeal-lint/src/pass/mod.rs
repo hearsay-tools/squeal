@@ -12,7 +12,7 @@ mod state;
 mod types;
 
 pub use keys::{environment_of, key_basis};
-pub use moment::{release, release_request};
+pub use moment::{release, release_lint_group, release_request};
 pub use records::lint_scope;
 pub use types::*;
 
@@ -104,13 +104,28 @@ impl<P: LintProvider> LintPass<P> {
     }
     /// Drain immediate rekeys; external waits and another revision belong to the caller.
     pub fn run(&mut self, source: &LintRevision, policy: &LintPolicy) -> Result<LintPassReport> {
-        let result = self.run_inner(source, policy);
+        self.run_until(source, policy, || false)
+    }
+    /// As `run`, but yield after a part if another revision or shutdown is due.
+    /// The caller can coalesce nudges, then supply the latest snapshot on the next run.
+    pub fn run_until(
+        &mut self,
+        source: &LintRevision,
+        policy: &LintPolicy,
+        mut interrupted: impl FnMut() -> bool,
+    ) -> Result<LintPassReport> {
+        let result = self.run_inner(source, policy, &mut interrupted);
         if result.is_err() {
             self.close();
         }
         result
     }
-    fn run_inner(&mut self, source: &LintRevision, policy: &LintPolicy) -> Result<LintPassReport> {
+    fn run_inner(
+        &mut self,
+        source: &LintRevision,
+        policy: &LintPolicy,
+        interrupted: &mut dyn FnMut() -> bool,
+    ) -> Result<LintPassReport> {
         let mut report = LintPassReport {
             revision: source.revision,
             ..Default::default()
@@ -142,15 +157,15 @@ impl<P: LintProvider> LintPass<P> {
             let mut keys = Keys::new(&round);
             round.rekey(&mut self.provider, &mut keys)?;
             round.moment()?;
-            let grew = round.parts(&mut self.provider, &mut keys)?;
-            if !grew {
+            let grew = round.parts(&mut self.provider, &mut keys, interrupted)?;
+            round.report.grew |= grew;
+            if !grew || round.report.interrupted {
                 return Ok(round.report);
             }
             report = round.report;
-            report.grew = true;
             // Avoid spinning forever on a provider alternating incompatible snapshots.
             if !growth.insert((keys.environment, keys.segment)) {
-                report.wake_at = Some(source.now + 1000);
+                report.wake_at = Some(source.now.saturating_add(1000));
                 return Ok(report);
             }
             round = Round::new(
@@ -174,7 +189,7 @@ struct Round<'a> {
     session: &'a mut Session,
     records: Records,
     listed: HashMap<Id, &'a str>,
-    outside: HashMap<Id, String>,
+    outside: HashMap<Id, Option<String>>,
     changed: Set,
     first: Set,
     held: Set,
@@ -195,25 +210,10 @@ impl<'a> Round<'a> {
             .iter()
             .map(|(p, b)| (paths.intern(p), b.as_str()))
             .collect();
-        let (records, states) = {
+        let records = {
             let db = lock(store)?;
-            db.read(|| {
-                Ok((
-                    Records::read(&db, o, paths)?,
-                    db.states(
-                        &o.worktree_id,
-                        LintStateFilter {
-                            tool: Some(o.tool),
-                            ..Default::default()
-                        },
-                    )?,
-                ))
-            })?
+            db.read(|| Records::read(&db, o, paths))?
         };
-        let states = states
-            .into_iter()
-            .map(|s| (paths.intern(&s.check.path), s))
-            .collect();
         let since = records.cursor.as_ref().map_or(source.revision, |c| c.0);
         let changed = source.after(since).map(|p| paths.intern(p)).collect();
         Ok(Self {
@@ -225,7 +225,7 @@ impl<'a> Round<'a> {
             session,
             records,
             listed,
-            states,
+            states: HashMap::new(),
             changed,
             first: Set::new(),
             outside: HashMap::new(),
@@ -238,7 +238,7 @@ impl<'a> Round<'a> {
         self.listed
             .get(id)
             .copied()
-            .or_else(|| self.outside.get(id).map(String::as_str))
+            .or_else(|| self.outside.get(id)?.as_deref())
     }
     fn wake(&mut self, ms: i64) {
         let at = self.source.now.saturating_add(ms);
