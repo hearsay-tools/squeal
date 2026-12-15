@@ -3,6 +3,7 @@ use crate::{
     commands_there::CommandLook,
     provider::{RemotePlaces, SshTarget},
 };
+use squeal_json::JsString;
 use squeal_keys::js::js_trim;
 use squeal_worktree::WorktreeEnv;
 use std::process::Command;
@@ -18,22 +19,32 @@ pub fn missing_there(
     env: &WorktreeEnv,
     target: &SshTarget,
     places: &RemotePlaces,
-    commands: &[String],
+    commands: &[JsString],
     deadline_ms: u64,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<JsString>, String> {
     if commands.is_empty() {
         return Ok(vec![]);
     }
     let command = [places.node.as_str(), "-e", MISSING_SCRIPT]
         .into_iter()
-        .chain(commands.iter().map(String::as_str))
         .map(shell_quote)
+        // Encode only at the argv boundary, as Node does. Match the reply against
+        // the original JS strings, not the possibly lossy argv spelling.
+        .chain(
+            commands
+                .iter()
+                .map(|name| shell_quote(&name.to_string_lossy())),
+        )
         .collect::<Vec<_>>()
         .join(" ");
     let looked = ssh_run(env, target, &command, RunOptions::new(deadline_ms));
     let what = format!(
         "could not look for {} on {}",
-        commands.join(", "),
+        commands
+            .iter()
+            .map(JsString::to_string_lossy)
+            .collect::<Vec<_>>()
+            .join(", "),
         target.destination
     );
     if looked.code != Some(0) {
@@ -47,8 +58,8 @@ pub fn missing_there(
             items
                 .iter()
                 .map(|v| {
-                    let name = v.as_str()?;
-                    commands.iter().find(|c| c.as_str() == name).cloned()
+                    let name = v.as_js_str()?;
+                    commands.contains(name).then(|| name.clone())
                 })
                 .collect()
         });
@@ -91,7 +102,7 @@ fn first_line(out: &str, err: &str) -> String {
 }
 
 impl CommandLook for Look<'_> {
-    fn missing(&mut self, commands: &[String]) -> Result<Vec<String>, String> {
+    fn missing(&mut self, commands: &[JsString]) -> Result<Vec<JsString>, String> {
         missing_there(
             self.env,
             self.target,
@@ -100,17 +111,21 @@ impl CommandLook for Look<'_> {
             self.deadline_ms,
         )
     }
-    fn version_here(&mut self, command: &str, version: &str) -> Option<String> {
-        let mut cmd = Command::new(command);
-        cmd.arg(version)
+    fn version_here(&mut self, command: &JsString, version: &JsString) -> Option<String> {
+        let mut cmd = Command::new(command.to_string_lossy().as_ref());
+        cmd.arg(version.to_string_lossy().as_ref())
             .current_dir(self.env.root())
             .env_clear()
             .envs(self.env.vars());
         let result = local_probe(&mut cmd, false)?;
         Some(first_line(&result.stdout, &result.stderr))
     }
-    fn version(&mut self, command: &str, version: &str) -> Result<String, String> {
-        let remote = format!("{} {}", shell_quote(command), shell_quote(version));
+    fn version(&mut self, command: &JsString, version: &JsString) -> Result<String, String> {
+        let remote = format!(
+            "{} {}",
+            shell_quote(&command.to_string_lossy()),
+            shell_quote(&version.to_string_lossy())
+        );
         let ran = ssh_run(
             self.env,
             self.target,

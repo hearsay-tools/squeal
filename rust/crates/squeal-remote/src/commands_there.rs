@@ -1,18 +1,34 @@
 //! A connect records facts by command and argument, never by glob. Route the
 //! current policy against those facts, including after reload (026 D13.2).
 pub use crate::ssh::{missing_there, ssh_look};
-use squeal_json::{Value, quote};
+use squeal_json::{JsString, Value, quote};
 use std::collections::HashSet;
+
+// Template text must keep the original units of policy names and globs.
+macro_rules! js {
+    ($($part:expr),+ $(,)?) => { join(&[$(JsString::from($part)),+], "") };
+}
+
+fn join(parts: &[JsString], separator: &str) -> JsString {
+    let mut units = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        if i != 0 {
+            units.extend(separator.encode_utf16());
+        }
+        units.extend(part.units());
+    }
+    JsString::from_utf16(units)
+}
 
 #[derive(Debug, Clone)]
 pub struct CommandNeed {
-    pub command: String,
-    pub version: Option<String>,
+    pub command: JsString,
+    pub version: Option<JsString>,
 }
 #[derive(Default, Debug)]
 pub struct CommandNeeds {
     pub all: Vec<CommandNeed>,
-    pub files: Vec<(String, Vec<CommandNeed>)>,
+    pub files: Vec<(JsString, Vec<CommandNeed>)>,
 }
 
 /// Normalize the *validated* `requires.commands` leaf from squeal-policy.
@@ -22,9 +38,9 @@ pub fn command_needs(value: &Value) -> Option<CommandNeeds> {
             .as_array()?
             .iter()
             .map(|entry| {
-                let command = entry.as_str().or_else(|| entry["command"].as_str())?;
+                let command = entry.as_js_str().or_else(|| entry["command"].as_js_str())?;
                 let version = match entry.get("version") {
-                    Some(v) => Some(v.as_str()?.into()),
+                    Some(v) => Some(v.as_js_str()?.into()),
                     None => None,
                 };
                 Some(CommandNeed {
@@ -40,7 +56,7 @@ pub fn command_needs(value: &Value) -> Option<CommandNeeds> {
             if glob == "*" {
                 needs.all = list(entries)?;
             } else {
-                needs.files.push((glob.as_str()?.into(), list(entries)?));
+                needs.files.push((glob.clone(), list(entries)?));
             }
         }
     } else {
@@ -55,7 +71,7 @@ impl CommandNeeds {
             .iter()
             .chain(self.files.iter().flat_map(|(_, needs)| needs))
     }
-    pub fn names(&self) -> Vec<String> {
+    pub fn names(&self) -> Vec<JsString> {
         let mut seen = HashSet::new();
         self.entries()
             .filter(|n| seen.insert(&n.command))
@@ -66,8 +82,8 @@ impl CommandNeeds {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct VersionFact {
-    pub command: String,
-    pub version: String,
+    pub command: JsString,
+    pub version: JsString,
     pub here: Option<String>,
     pub there: Option<String>,
 }
@@ -83,8 +99,8 @@ impl VersionFact {
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct CommandsThere {
-    pub checked: Vec<String>,
-    pub missing: Vec<String>,
+    pub checked: Vec<JsString>,
+    pub missing: Vec<JsString>,
     pub versions: Vec<VersionFact>,
 }
 impl CommandsThere {
@@ -97,14 +113,14 @@ impl CommandsThere {
 }
 
 pub trait CommandLook {
-    fn missing(&mut self, commands: &[String]) -> Result<Vec<String>, String>;
-    fn version(&mut self, command: &str, version: &str) -> Result<String, String>;
-    fn version_here(&mut self, command: &str, version: &str) -> Option<String>;
+    fn missing(&mut self, commands: &[JsString]) -> Result<Vec<JsString>, String>;
+    fn version(&mut self, command: &JsString, version: &JsString) -> Result<String, String>;
+    fn version_here(&mut self, command: &JsString, version: &JsString) -> Option<String>;
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CommandError {
-    Refusal(String),
+    Refusal(JsString),
     Probe(String),
 }
 
@@ -124,9 +140,10 @@ pub fn commands_there(
         }
     }
     if !all_missing.is_empty() {
-        return Err(CommandError::Refusal(format!(
-            "tests need {}; not found on PATH there",
-            all_missing.join(", ")
+        return Err(CommandError::Refusal(js!(
+            "tests need ",
+            join(&all_missing, ", "),
+            "; not found on PATH there"
         )));
     }
     let mut facts = CommandsThere {
@@ -156,19 +173,17 @@ pub fn commands_there(
         if i < needs.all.len()
             && let Some((here, there)) = fact.difference()
         {
-            differ.push(format!(
-                "{} {} there, {} here",
-                need.command,
-                quote(there),
-                quote(here)
+            differ.push(js!(
+                &need.command,
+                format!(" {} there, {} here", quote(there), quote(here))
             ));
         }
         facts.versions.push(fact);
     }
     if !differ.is_empty() {
-        return Err(CommandError::Refusal(format!(
-            "tests need the same version of {}",
-            differ.join("; ")
+        return Err(CommandError::Refusal(js!(
+            "tests need the same version of ",
+            join(&differ, "; ")
         )));
     }
     Ok(facts)
@@ -176,12 +191,12 @@ pub fn commands_there(
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct CommandRoute {
-    pub globs: Vec<String>,
-    pub text: Option<String>,
+    pub globs: Vec<JsString>,
+    pub text: Option<JsString>,
     pub provisional: bool,
 }
 
-fn unique(names: &mut Vec<String>, name: String) {
+fn unique(names: &mut Vec<JsString>, name: JsString) {
     if !names.contains(&name) {
         names.push(name);
     }
@@ -203,13 +218,14 @@ pub fn command_route(
     let mut lacking = Vec::new();
     let mut unchecked = Vec::new();
     let mut fixes = HashSet::new();
-    let groups = std::iter::once(("**", &required.all))
-        .chain(required.files.iter().map(|(g, n)| (g.as_str(), n)));
+    let every = JsString::from("**");
+    let groups =
+        std::iter::once((&every, &required.all)).chain(required.files.iter().map(|(g, n)| (g, n)));
     for (glob, needs) in groups {
         let files = if glob == "**" {
-            "every test file"
+            JsString::from(" for every test file")
         } else {
-            glob
+            js!(" for ", glob)
         };
         let mut missing = Vec::new();
         let mut unmeasured = Vec::new();
@@ -224,17 +240,19 @@ pub fn command_route(
                 fixes.insert(name);
             } else if let Some(arg) = &need.version {
                 let Some(fact) = facts.version_fact(need) else {
-                    unique(&mut unmeasured, format!("{name} {arg}"));
+                    unique(&mut unmeasured, js!(name, " ", arg));
                     continue;
                 };
                 if let Some((here, there)) = fact.difference()
                     && seen.insert(name)
                 {
                     fixes.insert(name);
-                    differing.push(format!(
-                        "{target} has {name} {}, this machine {}, for {files}",
-                        quote(there),
-                        quote(here)
+                    differing.push(js!(
+                        target,
+                        " has ",
+                        name,
+                        format!(" {}, this machine {},", quote(there), quote(here)),
+                        &files
                     ));
                 }
             }
@@ -244,33 +262,35 @@ pub fn command_route(
         }
         globs.push(glob.to_owned());
         if !missing.is_empty() {
-            lacking.push(format!("{target} lacks {} for {files}", missing.join(", ")));
+            lacking.push(js!(target, " lacks ", join(&missing, ", "), &files));
         }
         lacking.extend(differing);
         if !unmeasured.is_empty() {
-            unchecked.push(format!(
-                "{} not yet looked for on {target} for {files}",
-                unmeasured.join(", ")
+            unchecked.push(js!(
+                join(&unmeasured, ", "),
+                " not yet looked for on ",
+                target,
+                &files
             ));
         }
     }
     let mut parts = vec![];
     if !lacking.is_empty() {
         let it = if fixes.len() == 1 { "it" } else { "them" };
-        parts.push(format!(
-            "{}; these files run here; add {it} to remote.setup",
-            lacking.join("; ")
+        parts.push(js!(
+            join(&lacking, "; "),
+            format!("; these files run here; add {it} to remote.setup")
         ));
     }
     if !unchecked.is_empty() {
-        parts.push(format!(
-            "{}; these files run here until it connects again",
-            unchecked.join("; ")
+        parts.push(js!(
+            join(&unchecked, "; "),
+            "; these files run here until it connects again"
         ));
     }
     CommandRoute {
         globs,
-        text: (!parts.is_empty()).then(|| parts.join("; ")),
+        text: (!parts.is_empty()).then(|| join(&parts, "; ")),
         provisional: !unchecked.is_empty(),
     }
 }

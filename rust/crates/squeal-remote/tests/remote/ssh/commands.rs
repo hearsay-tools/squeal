@@ -1,4 +1,5 @@
 use super::*;
+use squeal_json::{JsString, quote_js};
 use squeal_remote::commands_there::*;
 
 fn needs(s: &str) -> CommandNeeds {
@@ -10,18 +11,18 @@ struct Look {
     asked: Vec<String>,
 }
 impl CommandLook for Look {
-    fn missing(&mut self, commands: &[String]) -> Result<Vec<String>, String> {
+    fn missing(&mut self, commands: &[JsString]) -> Result<Vec<JsString>, String> {
         assert!(!commands.is_empty());
         Ok(commands
             .iter()
-            .filter(|s| !matches!(s.as_str(), "git" | "no-local"))
+            .filter(|s| !matches!(s.as_str(), Some("git" | "no-local")))
             .cloned()
             .collect())
     }
-    fn version_here(&mut self, name: &str, arg: &str) -> Option<String> {
+    fn version_here(&mut self, name: &JsString, arg: &JsString) -> Option<String> {
         (name == "git").then(|| if arg == "-v" { "same" } else { "git 2.51" }.into())
     }
-    fn version(&mut self, name: &str, arg: &str) -> Result<String, String> {
+    fn version(&mut self, name: &JsString, arg: &JsString) -> Result<String, String> {
         self.asked.push(format!("{name} {arg}"));
         Ok(if arg == "-v" { "same" } else { "git 2.43" }.into())
     }
@@ -149,7 +150,61 @@ fn transport_and_malformed_results_are_not_refusals() {
     );
     executable(l.root.path(), "ssh", "echo disconnected >&2; exit 255");
     assert_eq!(
-        look.version("tool", "--version").unwrap_err(),
+        look.version(&"tool".into(), &"--version".into())
+            .unwrap_err(),
         "could not run tool --version on box: disconnected"
     );
+}
+
+fn policy_needs(commands: &str) -> CommandNeeds {
+    use squeal_policy::{ConfigFile, LoadedPolicy};
+    let input = format!(r#"{{"requires":{{"commands":{commands}}}}}"#);
+    let value = squeal_json::parse(&input).unwrap();
+    let policy = LoadedPolicy::of(&ConfigFile::Object(value.as_object().unwrap().clone()));
+    assert!(policy.problems.is_empty(), "{:?}", policy.problems);
+    command_needs(&policy.policy.get("requires").unwrap()["commands"]).unwrap()
+}
+
+#[test]
+fn lone_surrogate_glob_keeps_global_checks_and_reload_routes() {
+    let l = login("echo '[\"git\"]'");
+    let p = places();
+    let mut look = ssh_look(&l.env, &l.target, &p, 5000);
+    let required = policy_needs(r#"{"*":["git"],"\ud800":["node"]}"#);
+    assert_eq!(required.names(), ["git", "node"]);
+    assert_eq!(
+        commands_there(&required, &mut look),
+        Err(CommandError::Refusal(
+            "tests need git; not found on PATH there".into()
+        ))
+    );
+    let connected = facts(&policy_needs(r#"{"old":["node"],"*":["git"]}"#));
+    let route = command_route(&required, Some(&connected), "vm");
+    assert!(!route.provisional);
+    let glob = JsString::from_utf16(vec![0xd800]);
+    assert_eq!(command_route(&required, None, "vm").globs, [glob.clone()]);
+    assert_eq!(route.globs, [glob]);
+    assert_eq!(
+        quote_js(&route.text.unwrap()),
+        r#""vm lacks node for \ud800; these files run here; add it to remote.setup""#
+    );
+}
+
+#[test]
+fn policy_names_and_version_arguments_do_not_alias_replacement_characters() {
+    let required = policy_needs(
+        r#"{"test":["\ud800","�",{"command":"git","version":"\udfff"},{"command":"git","version":"�"}]}"#,
+    );
+    let connected = facts(&required);
+    assert_eq!(connected.checked.len(), 3);
+    assert_eq!(
+        connected.missing,
+        [JsString::from_utf16(vec![0xd800]), "�".into()]
+    );
+    assert_eq!(connected.versions.len(), 2);
+    assert_eq!(
+        connected.versions[0].version,
+        JsString::from_utf16(vec![0xdfff])
+    );
+    assert_eq!(connected.versions[1].version, "�");
 }
