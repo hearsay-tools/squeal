@@ -1,1 +1,236 @@
-// Populated by row 032-284.
+use squeal_code_pass::{
+    count::{Language, count_file},
+    crap::*,
+    pass::{Pass, Policy, Read, Source},
+    store::*,
+};
+use squeal_keys::files::ObjectFormat;
+
+fn source(blob: &str, hit: i64) -> CoverageSource {
+    CoverageSource {
+        path: "a.ts".into(),
+        blob: blob.into(),
+        lines: vec![7],
+        covered: vec![if hit == 1 { 7 } else { 0 }],
+        functions: vec![[1, 0, 3, 0, hit]],
+    }
+}
+const TEXT: &str = "function f(){\n return a || b\n}";
+#[test]
+fn score_and_ambiguous_spans() {
+    assert_eq!(score(8., 0.5), 16.);
+    assert_eq!(score(8., 0.95), 8.);
+    assert_eq!(score(8., -2.), 72.);
+    let f = count_file(TEXT, Language::Typescript, None);
+    let mut s = source(&f.blob, 1);
+    s.functions.push([1, 0, 3, 0, 0]);
+    let j = join_coverage(&f.functions, &[&s], false);
+    assert_eq!((j[0].ran, j[0].covered), (None, 0));
+    let good = source(&f.blob, 1);
+    let j = join_coverage(&f.functions, &[&s, &good], false);
+    assert_eq!(j[0].run_by, [1]);
+    assert_eq!(j[0].coverage, 1.);
+}
+#[test]
+fn coverage_step_tracks_crossings_gaps_and_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::create_scratch(dir.path()).unwrap();
+    let mut p = Pass::new("w", ObjectFormat::Sha1);
+    let file = Source::bytes(TEXT.as_bytes(), ObjectFormat::Sha1);
+    p.update("a.ts", Some(file.clone()), 1);
+    p.run(&db, &Policy::default(), 1, 1, |_| {
+        Read::Bytes(TEXT.as_bytes().into())
+    })
+    .unwrap();
+    let id = db.states("w", "a.ts").unwrap()[0].check.clone();
+    let mut step = Step::new("w", 1, 1, 3.);
+    step.loaders
+        .insert("a.ts", vec![Loader::ready("test.ts", "k")]);
+    let put = |hit| {
+        db.put_parts(
+            "k",
+            4,
+            &CoverageRecord {
+                sources: vec![source(&file.blob, hit)],
+                unread: vec![],
+            },
+            1,
+        )
+        .unwrap()
+    };
+    put(1);
+    assert_eq!(step.run(&db).unwrap().transitions, 0);
+    put(0);
+    step.revision = 2;
+    assert_eq!(step.run(&db).unwrap().transitions, 2);
+    assert_eq!(db.states("w", "a.ts").unwrap()[1].value, Some(6.));
+    assert_eq!(step.run(&db).unwrap().judged, 0);
+    db.put_coverage(
+        "k",
+        4,
+        &CoverageRecord {
+            sources: vec![source("wrong", 1)],
+            unread: vec![],
+        }
+        .encode(),
+        4,
+    )
+    .unwrap();
+    assert_eq!(step.run(&db).unwrap().transitions, 0);
+    assert_eq!(db.states("w", "a.ts").unwrap()[1].outcome, Outcome::Fail);
+    put(1);
+    step.revision = 3;
+    assert_eq!(step.run(&db).unwrap().transitions, 2);
+    put(0);
+    step.revision = 4;
+    assert_eq!(step.run(&db).unwrap().transitions, 2);
+    p.update("a.ts", None, 5);
+    p.run(&db, &Policy::default(), 5, 10, |_| panic!()).unwrap();
+    let history = db.history("w", &id).unwrap();
+    assert_eq!(history.len(), 8);
+    assert_eq!(history[6].kind, "removed");
+    assert_eq!(history[7].measure, Measure::Uncovered);
+}
+
+#[test]
+fn typescript_reads_our_manifest_and_we_join_its_compressed_parts() {
+    use squeal_exec::{Call, Policy as ExecPolicy, output_text};
+    use squeal_json::{Value, object, parse, to_string};
+    use std::{ffi::OsStr, path::Path, time::Duration};
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    if !repo.join("node_modules/tsx").exists() {
+        eprintln!("live coverage oracle needs pnpm install");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::create_scratch(dir.path()).unwrap();
+    db.put_parts(
+        "rust",
+        4,
+        &CoverageRecord {
+            sources: vec![source("🦀", 1)],
+            unread: vec!["ż.ts".into()],
+        },
+        7,
+    )
+    .unwrap();
+    let script = r#"
+        import { DatabaseSync } from 'node:sqlite';
+        import { Connection } from './src/core/store/connection.ts';
+        import { createCoverageRepo } from './src/core/code/store/coverage.ts';
+        import { shareRecord } from './src/core/code/coverage/parts.ts';
+        import { decodeRecord } from './src/core/code/coverage/record.ts';
+        import { countFile } from './src/core/code/count/index.ts';
+        import { joinCoverage } from './src/core/code/crap/join.ts';
+        import { SOURCE, TESTED } from './test/code/crap/fixture.ts';
+        const conn = new Connection(new DatabaseSync(process.argv[1]));
+        const coverage = createCoverageRepo(conn);
+        const read = decodeRecord(coverage.get({resultKey:'rust',providerVersion:4}));
+        if(read.sources[0].blob !== '🦀' || read.unread[0] !== 'ż.ts') throw Error('bad record');
+        const sources = [TESTED, {...TESTED,functions:[],covered:''},
+            {...TESTED,path:'long',functions:Array(300).fill([1,0,1,1,1])}];
+        const record = {v:1,sources,unread:[]};
+        await coverage.putParts({resultKey:'js',providerVersion:4},shareRecord(record,4),9);
+        conn.close();
+        const {functions}=await countFile(SOURCE,'typescript');
+        const cases = [[TESTED], [sources[1]], sources.slice(0,2), []];
+        console.log(JSON.stringify({SOURCE, joins:cases.flatMap(s=>[false,true].map(b=>joinCoverage(functions,s,b)))}));
+    "#;
+    let args = [
+        OsStr::new("--import"),
+        OsStr::new("tsx"),
+        OsStr::new("--input-type=module"),
+        OsStr::new("-e"),
+        OsStr::new(script),
+        db.path().as_os_str(),
+    ];
+    let mut call = Call::new("node", &args);
+    call.cwd = Some(&repo);
+    let stdout = output_text(&call, &ExecPolicy::exec_file(Duration::from_secs(15))).unwrap();
+    let oracle = parse(&stdout).unwrap();
+    let record = CoverageRecord::decode(&db.coverage("js", 4).unwrap().unwrap()).unwrap();
+    assert_eq!(record.sources[2].functions.len(), 300);
+    let count = count_file(
+        oracle["SOURCE"].as_str().unwrap(),
+        Language::Typescript,
+        None,
+    );
+    let mut joins = Vec::new();
+    for sources in [
+        &record.sources[0..1],
+        &record.sources[1..2],
+        &record.sources[..2],
+        &[],
+    ] {
+        for bound in [false, true] {
+            let joined =
+                join_coverage(&count.functions, &sources.iter().collect::<Vec<_>>(), bound);
+            joins.push(joined.iter().map(|j|object!{
+                "lines"=>j.lines,"covered"=>j.covered,"ran"=>j.ran,
+                "runBy"=>j.run_by.iter().map(|&i|i as i64).collect::<Vec<_>>(),"coverage"=>j.coverage
+            }).collect::<Vec<_>>());
+        }
+    }
+    assert_eq!(to_string(&Value::from(joins)), to_string(&oracle["joins"]));
+    eprintln!(
+        "8 live joinCoverage comparisons on {} functions",
+        count.functions.len()
+    );
+}
+
+#[test]
+fn early_evidence_only_judges_failures_once_and_never_fails_from_a_subset() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::create_scratch(dir.path()).unwrap();
+    let mut p = Pass::new("w", ObjectFormat::Sha1);
+    let file = Source::bytes(TEXT.as_bytes(), ObjectFormat::Sha1);
+    p.update("a.ts", Some(file.clone()), 1);
+    p.run(&db, &Policy::default(), 1, 1, |_| {
+        Read::Bytes(TEXT.as_bytes().into())
+    })
+    .unwrap();
+    let mut step = Step::new("w", 1, 1, 3.);
+    let save = |hit| {
+        db.put_parts(
+            "a",
+            4,
+            &CoverageRecord {
+                sources: vec![source(&file.blob, hit)],
+                unread: vec![],
+            },
+            1,
+        )
+        .unwrap()
+    };
+    let a = Loader::ready("test.ts", "a");
+    let b = Loader::ready("slow.ts", "b");
+    let summary = || db.meta("coverage:w").unwrap().unwrap();
+    save(0);
+    step.loaders.insert("a.ts", vec![a, b]);
+    assert_eq!(step.run(&db).unwrap().judged, 0);
+    assert!(!summary().contains("\"early\""));
+    step.loaders.insert("a.ts", vec![a]);
+    assert_eq!(step.run(&db).unwrap().transitions, 0);
+    assert_eq!(db.states("w", "a.ts").unwrap()[1].outcome, Outcome::Fail);
+    step.revision = 2;
+    step.loaders.insert("a.ts", vec![a, b]);
+    assert_eq!(step.run(&db).unwrap().judged, 1);
+    assert!(summary().contains("\"early\""));
+    assert_eq!(step.run(&db).unwrap().judged, 0);
+    step.threshold = 7.;
+    assert_eq!(step.run(&db).unwrap().transitions, 0);
+    assert_eq!(db.states("w", "a.ts").unwrap()[1].outcome, Outcome::Fail);
+    save(1);
+    step.revision = 3;
+    assert_eq!(step.run(&db).unwrap().transitions, 2);
+    assert!(summary().contains("\"pending\""));
+    step.loaders.clear();
+    assert_eq!(step.run(&db).unwrap().transitions, 0);
+    assert!(summary().contains("no-loader"));
+    assert!(
+        db.states("w", "a.ts").unwrap()[1..]
+            .iter()
+            .all(|s| s.outcome == Outcome::Unknown)
+    );
+    assert!(db.meta("coverage:w:a.ts").unwrap().is_none());
+}
