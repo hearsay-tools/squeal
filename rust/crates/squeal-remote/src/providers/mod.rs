@@ -16,15 +16,29 @@ pub mod ssh;
 
 use crate::provider::RemoteMachineProvider;
 
+use std::sync::{Arc, OnceLock};
+
+// Both the borrowed lifecycle lookup and prune's owned resolver use one registry.
+fn built_ins() -> &'static [Arc<dyn RemoteMachineProvider>] {
+    static PROVIDERS: OnceLock<[Arc<dyn RemoteMachineProvider>; 4]> = OnceLock::new();
+    PROVIDERS.get_or_init(|| {
+        [
+            Arc::new(ssh::SshProvider),
+            Arc::new(command::CommandProvider),
+            Arc::new(agent37::Agent37Provider),
+            Arc::new(proxmox::ProxmoxProvider),
+        ]
+    })
+}
 /// Diagnostic order is part of the provider lookup contract (026 D6.3).
 pub const PROVIDER_KINDS: &[&str] = &["ssh", "command", "agent37", "proxmox"];
 
+fn find(kind: &str) -> Option<&'static Arc<dyn RemoteMachineProvider>> {
+    built_ins().iter().find(|p| p.traits().kind == kind)
+}
 pub fn provider_of(kind: &str) -> Option<&'static dyn RemoteMachineProvider> {
-    match kind {
-        "ssh" => Some(&ssh::SshProvider),
-        "command" => Some(&command::CommandProvider),
-        "agent37" => Some(&agent37::Agent37Provider),
-        "proxmox" => Some(&proxmox::ProxmoxProvider),
-        _ => None,
-    }
+    find(kind).map(Arc::as_ref)
+}
+pub fn provider_arc(kind: &str) -> Option<Arc<dyn RemoteMachineProvider>> {
+    find(kind).cloned()
 }
