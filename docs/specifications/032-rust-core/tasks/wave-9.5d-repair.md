@@ -1,0 +1,52 @@
+# Wave 9.5d R1 Repair Brief (`032-301`..`032-303`)
+
+**Review findings:** `docs/specifications/032-rust-core/reviews/wave-9.5d.md` (`bcdf32ccf1`, FAIL on candidate `9761086f8ef41a5bc1aa2e8ce488a9081e2d399d`).
+**Carried fixes verified closed:** `9.5c R3-B1` and `9.5b N1` passed independent review. Do not regress them.
+**All 16 findings (B1–B16) are real, proven behavioral blockers** plus 1 real macOS CI test-fixture race (`proxmox/proxy.rs`).
+
+## Disjoint Repair Workers
+
+### Worker A — `squeal-cli` (Row `032-303`, already dispatched as `f02a49fe`)
+- **Ownership:** `rust/crates/squeal-cli/src/**`, `rust/crates/squeal-cli/tests/**` ONLY.
+- **Scope:**
+  - **B16:** Handle `-h` and `--help` before parsing, deprecation, and environment lookup, up to `--`, for `pools`, `remote` (using `pools` help, zero stderr), `pools sleep --help` (`reference/commands.json:698-701`), and `remote-tunnel --help`. Add binary parity cases from `src/cli/main.ts:530,553-559` and `test/cli/remote.test.ts:635-644,702-709`.
+
+### Worker B — `squeal-remote` (Row `032-301` + macOS `proxmox/proxy.rs` race)
+- **Ownership:** `rust/crates/squeal-remote/src/**`, `rust/crates/squeal-remote/tests/**` ONLY.
+- **Hard constraints:**
+  - Keep ALL existing public APIs consumed by `squeal-engine`, `squeal-daemon`, and `squeal-cli` source-compatible (additive-only if any helper is added).
+  - Do NOT edit `Cargo.toml`, `Cargo.lock`, other crates, `src/`, `plugins/`, or `docs/`.
+  - Preserve Spec 029 D1 boundary suite (`boundaries.rs`), pure-Rust TLS (`zero openssl/native-tls/aws-lc-rs/tokio/reqwest/hyper`), consolidated `tests/remote.rs`, files <= ~300 lines, and `deny(unsafe_code)`.
+- **Scope (red-first regression tests for every item):**
+  1. **B1 (`lane/lifecycle.rs`, `lane/sleep.rs`, `lane/mod.rs`, `lane/submit.rs`):** Give shutdown an independent cancellation handle as soon as the host exists, without making it ready. Abort any outstanding call (including `coreEnvironment` comparison and withheld `admit`), reap once, and drain the connect without holding the session mutex across blocking calls. Port `test/runner-host/remote/lane-close.test.ts:107-113` and repeat with a withheld admission.
+  2. **B2 (`lane/sleep.rs`, `lane/planning.rs`, `lane/compare.rs`, `lane/placement.rs`):** Retain the verified remote `core` while asleep (so `Method::Environment` under `remote-key` still carries the verified remote `core`), clear it on loss, and replace it on verified reconnect. Wait for an in-flight sleep only on a waiting reach, interruptibly for a run — never block non-waiting runs (`whenLost: local`, no `awaitConnect`) or cancellation/tier checks. Regress both cases plus cancellation during sleep against `src/core/runner-host/remote/lane.ts:714-733,1656-1658` and `lane-sleep.test.ts:54-64`.
+  3. **B3 (`lane/proof.rs`, `lane/placement.rs`):** On `tree_paths_for` Git classification failure only (e.g. `.git` temporarily unavailable), use the conservative in-tree fallback from `lane.ts:1164-1174` instead of aborting the whole tier. Do not waive proof: proven sibling A survives (with coverage retained) while unverified sibling B remains refused.
+  4. **B4 (`admission.rs`):** Normalize `least` in `MachinePool` / `HostAdmission` to `min(want, pool.permanent_max)` (not currently free width), matching `src/core/capacity/pool.ts:337-339` and `test/runner-host/remote/admission.test.ts:507-528`. Cover background and checkpoint requests with one permit held and after its release.
+  5. **B5 (`lane/settle.rs`, `lane/attempt.rs`):** Guard and strip `fatal: not a git repository` files BEFORE returning on late cancellation. Remember them for local placement, start no fallback on cancellation, and keep unaffected completions (`src/core/scheduler/placement/placement.ts:90-99,127-133`, `lane.ts:949-957,1003-1004`, 021 D19.2).
+  6. **macOS CI race (`tests/remote/proxmox/proxy.rs:139-152`):** Call `socket.set_nonblocking(false).unwrap();` right after `accept()` on the nonblocking proxy listener (macOS/BSD inherits `O_NONBLOCK` from the listening socket, causing `WouldBlock` errno 35 on `socket.read` before the client's `CONNECT` arrives).
+
+### Worker C — `squeal-engine`, `squeal-daemon` & `squeal-scheduler` (Row `032-302`)
+- **Ownership:** `rust/crates/squeal-engine/{src,tests}/**`, `rust/crates/squeal-daemon/{src,tests}/**`, `rust/crates/squeal-scheduler/{src,tests}/**` ONLY.
+- **Hard constraints:**
+  - Do NOT edit `rust/crates/squeal-remote/**`, `rust/crates/squeal-cli/**`, `Cargo.toml`, `Cargo.lock`, `src/`, `plugins/`, or `docs/`.
+  - Never hold a SQLite transaction across SSH, HTTP, runner, or external waits.
+  - Preserve consolidated test binaries, files <= ~300 lines, and `deny(unsafe_code)` (minimal function-level `#[allow(unsafe_code)]` libc wrappers only if needed for `squeal-dev` `remote-tunnel` nonblocking stdio matching `squeal-cli/src/remote/tunnel.rs`, restoring original flags on Drop).
+  - Run new probes through real engine assembly and scratch-store readback, not only injected lane hooks.
+- **Scope (red-first regression tests for every item):**
+  1. **B6 (`squeal-engine/src/assembly/remote/proof.rs`, `assembly/run.rs`, `assembly/drive.rs`):** Handle actual vs selected core per file under `remote-key` (`026 D8.5/D10`, `src/core/scheduler/record-tier.ts:213-257`). Store only at the actual key when available, leave the requested mismatched key unknown with the reason, accept the matching sibling, and keep rejecting fabricated local tags. Test a mixed `fileCores` report (and an `alwaysLocal` file) through scratch persistence + capacity handoff.
+  2. **B7 (`squeal-engine/src/assembly/remote/proof.rs`):** Install selection-scoped `hooks.proven_observed` matching `src/core/scheduler/proven-observed.ts:30-49`. Retain known observations, closure, and config proof; exclude only fresh ignored scratch below a written directory and effective runtime exclusions. Test positive and negative cases (including ignored `shots/image.png` under `written: ["shots"]`) under both loss policies.
+  3. **B8 (`squeal-engine/src/assembly/remote/proof.rs`, `squeal-daemon/src/registration/remote/store.rs`):** Wire `hooks.coverage` to persist mapped coverage records into `code.sqlite` with the run, file, and actual key (never holding a SQLite transaction across host waits, 026 D9.2). Test real scratch `code.sqlite` readback for a proven sibling, none for a refused file, and none when coverage is off.
+  4. **B9 (`squeal-engine/src/assembly/config.rs`, `assembly/remote/mod.rs`, `assembly/remote/discover.rs`, `assembly/host/routed.rs`):** Route eligible non-container `pytest` planning and execution through the shared remote lane with a lazy native fallback, preserving D14 native identity (`reference/pools.json:38-39`, 026 D8.2). Add remote success and offline `whenLost: "not-run"` tests that assert no local pytest process runs.
+  5. **B10 (`squeal-engine/src/assembly/drive.rs`, `assembly/remote/mod.rs`, `squeal-daemon/src/registration/remote/`):** Implement 026 D27/D28 dormant lookup (`listWhenDormant: true`) via a dedicated local environment/list-only call outside the owner turn (60 s permit wait, 10 s combined start/calls, 2 s close). Fence application by revision, install, and wake; use the verified machine for `remote-key`; never run from unverified walks. Test stored hit, `lookup-then-run-missing` miss wake, disabled (`listWhenDormant: false`), and wake-during-list.
+  6. **B11 (`squeal-engine/src/assembly/remote/mod.rs`, `assembly/drive.rs`):** Register a lazy first runner before the pool walk (including eager startup and `whenFull: "wait"`), so `Pool::first_connect` actually probes SSH before binding a pool/stack. Regress offline first pool -> healthy second pool failover, slot cleanup, refusal without spill, and keep exec-only reach distinct (026 D20.3-4).
+  7. **B12 (`squeal-engine/src/assembly/remote/mod.rs`, `assembly/host/routed.rs`):** Defer local runner adapter startup until actual local work (`026 D8.3/D14.3`). Obtain required D14 identity via a verified exact-version host handshake without opening the project runner (never infer from `PATH`). Count actual local project runner starts: 0 for disabled dormant listing, 0 for healthy remote planning (`not-run`), and 1 only on first real local fallback.
+  8. **B13 (`squeal-daemon/src/registration/remote/startup.rs`, `remote/store.rs`):** Capture the current revision snapshot when recording each remote note (not the stale startup revision, `src/core/daemon/daemon.ts:1613-1627`), and apply `src/core/notes.ts:27-65` shared note semantics (strip VT controls, retain at most 3 per topic before the 20-row global cap, leaving summary and pool meta rows separate). Test a post-edit note and repeated same-topic replacement alongside an unrelated warning.
+  9. **B14 (`squeal-daemon/src/bin/squeal-dev.rs`, `squeal-daemon/src/bin/squeal_dev/tunnel.rs`):** Share the hidden `remote-tunnel` entry in `squeal-dev` (matching `squeal-cli/src/remote/tunnel.rs`, dispatched right beside `hook` and `socket::pair::ENTRY`, stdout purely binary stream, diagnostics strictly on stderr, exit 0/2/255, preserving D2 and Spec 029 D1 vendor boundaries). Exercise the Agent37 `ProxyCommand` generated from the `squeal-dev` daemon process against a local mock TLS/WS server, asserting a clean binary stream.
+  10. **B15 (`squeal-engine/src/assembly/host/routed.rs`, `assembly/run.rs`):** Wrap the Vitest fast adapter with `LaneSpec::vitest(None)` and create a pass-owned runner via `LaneSpec::vitest(Some((lane_id, here)))` for each slow, group, or beside pass on the same machine (`026 D8.1`, `test/runner-host/remote/vitest-lanes.test.ts:21-28`). Close the pass-owned runner on completion, cancellation, or error without closing the fast adapter. Assert distinct host IDs and pass-owned closes through engine dispatch.
+
+## Verification Gates (Each Worker)
+- `~/.cargo/bin/cargo fmt --check`
+- `~/.cargo/bin/cargo clippy --locked -j 2` on owned crates (`--all-targets -- -D warnings`, plus `--features daemon-allocator` for `squeal-daemon`)
+- 4-cell Linux matrix (Node 26.13.0 and 22.19.0 × real and symlinked `TMPDIR`) on owned test targets (`--include-ignored --test-threads=1` for remote engine/daemon tests; `SQUEAL_BIN` CLI parity for `squeal-cli`)
+- `squeal status --wait 60000 <changed-paths>` (report actual outcome honestly)
+- `git diff --check`, clean `git status`, zero edits outside owned paths
