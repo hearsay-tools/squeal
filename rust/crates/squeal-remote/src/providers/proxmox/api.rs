@@ -16,7 +16,7 @@ impl ProxmoxApi {
                     if e.downcast_ref::<ProxmoxError>()
                         .is_some_and(|e| e.status == 400) =>
                 {
-                    ()
+                    continue;
                 }
                 result => return result,
             }
@@ -56,8 +56,8 @@ impl ProxmoxApi {
             .filter(|v| v["name"] == name && id_of(&v["template"]).ok() == Some(1))
             .collect();
         match found.as_slice() {
-            [one]=>id_of(&one["vmid"]),
-            []=>Err(format!("Proxmox node {node} has no {kind} template named \"{name}\"").into()),
+            [one] => id_of(&one["vmid"]),
+            [] => Err(format!("Proxmox node {node} has no {kind} template named \"{name}\"").into()),
             _ => Err(format!(
                 "Proxmox node {node} has {} {kind} templates named \"{name}\"; name one by its VMID",
                 found.len()

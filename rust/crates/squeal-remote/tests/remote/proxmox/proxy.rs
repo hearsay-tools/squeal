@@ -193,3 +193,20 @@ fn inspecting_proxy_agent_not_running_remains_a_wait() {
             .is_none()
     );
 }
+
+#[test]
+fn inspecting_proxy_ca_name_failure_withholds_certificate_and_sends_no_token() {
+    let p = Mock::start(true, |_| Mock::ok("100"));
+    let mut c = p.config();
+    c.insert("apiUrl", "https://different-name:8006");
+    c.insert("proxy", &p.url);
+    c.insert("tls", object! {"caFile"=>"~/ca.pem"});
+    let get = |c: &_| ProxmoxApi::new(c, &p.env()).unwrap().next_id(None, None);
+    let e = get(&c).unwrap_err();
+    assert!(e.to_string().contains("ALTNAME"));
+    assert!(!format!("{e}{e:?}").contains("pve2"));
+    c.insert("tls", object! {"caFile"=>"~/ca.pem","serverName"=>"pve2"});
+    assert_eq!(get(&c).unwrap(), 100);
+    assert_eq!(p.connects.lock().unwrap().len(), 2);
+    assert_eq!(p.received().len(), 1);
+}

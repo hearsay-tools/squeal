@@ -104,3 +104,28 @@ fn fast_failure_on_cancel_and_auth_refusal() {
     );
     assert_eq!(p.received().len(), 1);
 }
+
+#[test]
+fn discovery_timeout_names_the_guest_and_unsatisfied_filter() {
+    let p = Mock::new(|_| Mock::ok(r#"[{"name":"eth0","inet":"10.2.0.1/24"}]"#));
+    let mut c = p.config();
+    c.insert("guestType", "lxc");
+    c.insert("ipFilter", "10.1.0.0/16");
+    let api = ProxmoxApi::with_timing(
+        &c,
+        &p.env(),
+        ProxmoxTiming {
+            lxc_ip_ms: 200,
+            ip_poll_ms: (5, 50),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let state = api.guest(100).unwrap();
+    let e = api
+        .discover_ip(&state, Some(&Value::Null), None)
+        .unwrap_err();
+    assert!(e.to_string().contains(
+        "lxc 100 on pve2 reported no IPv4 address inside ipFilter 10.1.0.0/16 within 200 ms"
+    ));
+}

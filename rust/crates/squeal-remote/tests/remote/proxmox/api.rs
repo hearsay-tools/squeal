@@ -198,3 +198,44 @@ fn empty_configuration_task_is_distinct_from_malformed_envelope() {
             .is_err()
     );
 }
+
+#[test]
+fn a_short_final_log_slice_does_not_inherit_stale_retry_classes() {
+    let p = Mock::new(|r| {
+        if r.contains("/status ") {
+            Mock::ok(r#"{"status":"stopped","exitstatus":"failed"}"#)
+        } else if r.contains("start=0&") {
+            Mock::reply("200 OK", r#"{"data":[{"t":"is locked"}],"total":800}"#)
+        } else {
+            assert!(r.contains("start=780&"));
+            Mock::ok(r#"[{"t":"permission denied"}]"#)
+        }
+    });
+    let api = ProxmoxApi::new(&p.config(), &p.env()).unwrap();
+    let e = api.wait_task("pve2", "UPID:t", None).unwrap_err();
+    assert!(!is_retryable_race(e.as_ref()));
+    assert_eq!(
+        e.downcast_ref::<ProxmoxTaskError>().unwrap().log_tail,
+        ["permission denied"]
+    );
+}
+
+#[test]
+fn template_name_must_identify_exactly_one_template() {
+    let p = Mock::new(|_| {
+        Mock::ok(
+            r#"[{"template":1,"name":"tpl","vmid":900},{"template":1,"name":"tpl","vmid":901}]"#,
+        )
+    });
+    for (name, reason) in [("tpl", "2 qemu templates"), ("other", "no qemu template")] {
+        let mut c = p.config();
+        c.insert("template", name);
+        let api = ProxmoxApi::new(&c, &p.env()).unwrap();
+        assert!(
+            api.resolve_template(None)
+                .unwrap_err()
+                .to_string()
+                .contains(reason)
+        );
+    }
+}

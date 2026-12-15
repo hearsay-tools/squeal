@@ -129,14 +129,19 @@ impl ProxmoxApi {
                     })
                     .collect();
                 let count = lines.len();
-                if jumped && count == 0 {
-                    tail.push(UNAVAILABLE.into());
+                if jumped {
+                    // A jump is not contiguous. Only the final slice can
+                    // classify the failure, even when it is short.
+                    if count == 0 {
+                        tail.push(UNAVAILABLE.into());
+                    } else {
+                        tail = lines;
+                    }
+                    trim(&mut tail);
+                    return Ok(());
                 }
                 tail.extend(lines);
                 trim(&mut tail);
-                if jumped {
-                    return Ok(());
-                }
                 if start == 0
                     && let Some(total) = page["total"].as_i64().filter(|n| *n >= 0)
                 {
