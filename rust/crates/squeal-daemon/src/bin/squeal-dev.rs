@@ -2,6 +2,8 @@
 //! worktree session, never discovers a target owner for a mutation.
 #[path = "squeal_dev/hook/mod.rs"]
 mod hook;
+#[path = "squeal_dev/tunnel.rs"]
+mod tunnel;
 
 use squeal_daemon::{
     VERSION,
@@ -30,6 +32,12 @@ fn main() -> ExitCode {
     let op = args.next();
     if op.as_deref() == Some(std::ffi::OsStr::new("hook")) {
         return ExitCode::from(hook::run(origin, args).unwrap_or(0));
+    }
+    if op.as_deref().and_then(|op| op.to_str()) == Some("remote-tunnel") {
+        let args = args
+            .map(OsString::into_string)
+            .collect::<Result<Vec<_>, _>>();
+        return ExitCode::from(tunnel::run(&args.unwrap_or_default()));
     }
     let inherited =
         |run: fn(&[OsString]) -> io::Result<()>| match run(&args.take(5).collect::<Vec<_>>()) {
