@@ -231,7 +231,7 @@ fn stack_lookup(mixed: bool) {
         .unwrap();
         let h = owners.start(s).unwrap();
         wait(|| home.join("listed").exists());
-        wait(|| h.last().is_ok_and(|o| o.ready) && (hit || count(&repo) > n));
+        wait(|| h.last().is_ok_and(|o| o.ready && !o.running) && (hit || count(&repo) > n));
         let v = h.status(true, end()).unwrap().detail.unwrap();
         assert!(v.files[0].current, "{v:?}");
         assert_eq!(v.hosts.is_empty(), hit);

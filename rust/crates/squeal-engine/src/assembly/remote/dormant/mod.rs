@@ -72,7 +72,7 @@ impl Dormant {
         self.enabled = self.machine.is_some()
             || stack.pools.iter().all(|p| {
                 p.lane()
-                    .is_some_and(|l| l.environment_mode == EnvironmentMode::MatchLocal)
+                    .is_none_or(|l| l.environment_mode == EnvironmentMode::MatchLocal)
             });
     }
 }
