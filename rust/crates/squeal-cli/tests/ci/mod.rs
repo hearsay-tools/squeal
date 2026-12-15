@@ -158,3 +158,17 @@ for(const c of CI_CASES){
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn recording_child_answers_over_the_private_pipe() {
+    use squeal_ci::endpoints::{hash_in_child, here, object_format};
+    use squeal_json::{array, object};
+    let d = tempdir().unwrap();
+    let root = d.path();
+    git(root, &["init", "-q"]).unwrap();
+    let request = object! {"paths"=>array![".git","absent"]};
+    let exe = Path::new(env!("CARGO_BIN_EXE_squeal"));
+    let reply = hash_in_child(exe, root, &request, None).unwrap();
+    let kind = here(root, ".git", object_format(root).unwrap()).unwrap().0;
+    assert_eq!(reply["hashes"], array![kind, squeal_json::Value::Null]);
+}
