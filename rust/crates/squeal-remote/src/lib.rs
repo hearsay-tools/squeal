@@ -17,6 +17,7 @@ macro_rules! names {
     };
 }
 
+pub mod blob_cache;
 pub mod bundle;
 pub mod commands_there;
 pub mod disk_check;
@@ -36,4 +37,5 @@ pub mod settings;
 pub mod ssh;
 pub mod summary;
 pub mod tar;
+pub mod tree_install;
 pub mod tree_wire;

@@ -31,3 +31,5 @@ fn script(root: &Path, name: &str, body: &str) -> PathBuf {
     tmp.persist(&path).unwrap();
     path
 }
+#[path = "bundle/cache.rs"]
+mod cache;
