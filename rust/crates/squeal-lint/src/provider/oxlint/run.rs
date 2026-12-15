@@ -9,6 +9,8 @@ pub(super) struct Run {
     pub process: Process,
     pub report: Option<Value>,
     pub held: BTreeMap<String, LintHeld>,
+    /// JS Map iteration order, used by persisted config reads and the first unknown.
+    pub held_order: Vec<String>,
     pub unknown: Option<String>,
 }
 impl Run {
@@ -58,7 +60,11 @@ fn relative(root: &Path, path: &Path) -> String {
     }
     path.display().to_string()
 }
-fn held_of(root: &Path, package: &Path, observed: &Value) -> BTreeMap<String, LintHeld> {
+fn held_of(
+    root: &Path,
+    package: &Path,
+    observed: &Value,
+) -> (BTreeMap<String, LintHeld>, Vec<String>) {
     let real = root.canonicalize().unwrap_or_else(|_| root.into());
     let rel = |path: &str| {
         let p = Path::new(path);
@@ -72,9 +78,13 @@ fn held_of(root: &Path, package: &Path, observed: &Value) -> BTreeMap<String, Li
             .filter(|s| !s.is_empty() && !s.split('/').any(|part| part == "node_modules"))
     };
     let mut held = BTreeMap::new();
+    let mut order = Vec::new();
     for row in observed["reads"].as_array().into_iter().flatten() {
         if let Some(path) = row[0].as_str().and_then(rel) {
             let others = squeal_keys::js::sorted_unique(strings(&row[1]));
+            if !held.contains_key(&path) {
+                order.push(path.clone());
+            }
             held.insert(
                 path,
                 LintHeld {
@@ -85,9 +95,12 @@ fn held_of(root: &Path, package: &Path, observed: &Value) -> BTreeMap<String, Li
         }
     }
     for path in strings(&observed["unobserved"]).filter_map(rel) {
+        if !held.contains_key(&path) {
+            order.push(path.clone());
+        }
         held.entry(path).or_default().unobserved = true;
     }
-    held
+    (held, order)
 }
 fn failure(p: &Process, observe: bool, report: Option<&Value>) -> Option<String> {
     if let Some(text) = &p.failure {
@@ -131,7 +144,7 @@ impl OxlintProvider {
                 ..Default::default()
             });
         let report = output::parse_run(&process.stdout).ok();
-        let held = process
+        let (held, held_order) = process
             .observed
             .as_ref()
             .map(|o| held_of(&self.options.root, &install.package_dir, o))
@@ -147,7 +160,7 @@ impl OxlintProvider {
             if let Some(started) = o["started"].as_str() {
                 return Some(format!("oxlint's JavaScript side started {started}"));
             }
-            held.iter().find(|(_, h)| h.unobserved).map(|(p, _)| {
+            held_order.iter().find(|p| held[*p].unobserved).map(|p| {
                 format!("oxlint's JavaScript side read {p} in a way Squeal does not observe")
             })
         });
@@ -155,6 +168,7 @@ impl OxlintProvider {
             process,
             report,
             held,
+            held_order,
             unknown,
         })
     }

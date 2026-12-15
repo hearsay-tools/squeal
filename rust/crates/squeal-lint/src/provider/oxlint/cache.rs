@@ -163,9 +163,14 @@ impl OxlintProvider {
                         "javascript"=>v["jsPlugins"].as_array().is_some_and(|a|!a.is_empty())
                     }
                 });
-            let entry=printed.map(|p|{
-                let reads:Vec<_>=held.iter().map(|(path,h)|array![path,object!{"others"=>&h.others}]).collect();
-                object!{"key"=>key,"config"=>object!{"printed"=>p,"held"=>reads},"linted"=>Object::new()}
+            let entry = printed.map(|printed| {
+                let reads: Vec<_> = run
+                    .held_order
+                    .iter()
+                    .map(|path| array![path, object! {"others" => &held[path].others}])
+                    .collect();
+                let config = object! {"printed" => printed, "held" => reads};
+                object! {"key" => key, "config" => config, "linted" => Object::new()}
             });
             (entry, true, run.unknown.is_none())
         };

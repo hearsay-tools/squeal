@@ -49,7 +49,8 @@ impl LintProvider for OxlintProvider {
             if matches!(debug, Err((_, true))) {
                 debug = self.debug_files(&ready, &ask).map_err(|e| e.off)?;
             }
-            linted.extend(debug.map_err(|(reason, _)| reason)?);
+            let listed = debug.map_err(|(reason, _)| reason)?;
+            linted.extend(ask.into_iter().filter(|p| listed.contains(p)));
         }
         let mut folders = Folders::default();
         Ok(linted

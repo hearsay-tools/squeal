@@ -60,6 +60,19 @@ impl OxlintOptions {
             nice: 0,
             idle_io: false,
         };
+        // A hook may be running inside a different checkout (fs/git.ts).
+        if command == Path::new("git") {
+            for key in [
+                "GIT_DIR",
+                "GIT_WORK_TREE",
+                "GIT_INDEX_FILE",
+                "GIT_COMMON_DIR",
+                "GIT_OBJECT_DIRECTORY",
+            ] {
+                options.env.remove(OsStr::new(key));
+            }
+            options.env.insert("GIT_OPTIONAL_LOCKS".into(), "0".into());
+        }
         if let Some((package, format)) = observe {
             let module = dir.join("preload.mjs");
             fs::write(&module, preload())?;

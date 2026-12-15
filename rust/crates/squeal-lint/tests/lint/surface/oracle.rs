@@ -209,3 +209,45 @@ fn live_reports_and_delivery_on_rust_written_store() -> rusqlite::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn normalized_identity_and_deltas() {
+    let mut values = vec![];
+    let mut expected = vec![];
+    for rule in [
+        None,
+        Some("react-hooks/exhaustive-deps"),
+        Some("other"),
+        Some("a|b"),
+    ] {
+        let msg = |n| LintFinding {
+            rule: rule.map(str::to_owned),
+            message: format!(
+                "🐈 Hook (at line {n}) change on every render. Hook (at line 42) change on every render"
+            ),
+            ..entry().change.added.remove(0)
+        };
+        let before = [msg(42), msg(42), msg(43)];
+        let after = [msg(31), msg(41)];
+        let json = |fs: &[LintFinding]| fs.iter().map(Value::from).collect::<Vec<_>>();
+        let delta = match_findings(&before, &after);
+        values.push(array![json(&before), json(&after)]);
+        expected.push(array![
+            lint_fingerprint(&before),
+            lint_fingerprint(&after),
+            json(&delta.added),
+            json(&delta.removed)
+        ]);
+    }
+    oracle(
+        r#"
+        import {lintFingerprint} from './src/core/lint/fingerprint.ts';
+        import {matchFindings} from './src/core/lint/transition.ts';
+        process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(([a,b])=>{
+            const {added,removed}=matchFindings(a,b);return [lintFingerprint(a),lintFingerprint(b),added,removed];
+        })));
+    "#,
+        values.into(),
+        expected.into(),
+    );
+}

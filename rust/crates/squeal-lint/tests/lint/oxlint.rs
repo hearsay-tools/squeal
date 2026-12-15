@@ -253,3 +253,28 @@ fn parses_json_sorts_spans_and_converts_bytes_to_utf16() {
         "error."
     );
 }
+
+mod oracle;
+
+#[test]
+fn inventory_ignores_hook_repo_variables_and_debug_answers_only_for_named_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut opts = mock(root, "echo a.ts; echo other.js");
+    assert!(
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success()
+    );
+    opts.env.insert("GIT_DIR".into(), "nonexistent.git".into());
+    fs::create_dir(root.join("ignored")).unwrap();
+    fs::write(root.join(".gitignore"), "ignored/\n").unwrap();
+    fs::write(root.join("ignored/.oxlintrc.json"), "{}").unwrap();
+    let mut ox = OxlintProvider::new(opts);
+    assert!(ox.open(ObjectFormat::Sha1).unwrap().config_files.is_empty());
+    let inputs = ox.inputs(&["a.ts".into()]).unwrap();
+    assert_eq!(inputs.into_keys().collect::<Vec<_>>(), ["a.ts"]);
+}
