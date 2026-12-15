@@ -51,15 +51,24 @@ fn proof_process() {
     }
 }
 
-fn refused(root: &Path, flags: &str, count: usize) -> String {
-    let args = format!("--against HEAD~ --head HEAD {flags} --json --exit-code --github-output");
+fn compare(root: &Path, flags: &str, proven: bool, count: usize) -> String {
+    let base = git(root, &["rev-parse", "HEAD~"]).unwrap();
+    let matched = if proven { &base } else { "" };
+    for name in ["actual", "expected"] {
+        fs::write(root.join("..").join(name), "").unwrap();
+    }
+    let args = format!("--against {base} --head HEAD {flags} --json --exit-code --github-output");
     let expected = oracle(root)
         .env("GITHUB_OUTPUT", "../expected")
         .arg("proof")
         .args(args.split_whitespace())
         .output()
         .unwrap();
-    assert_eq!(expected.status.code(), Some(1), "{expected:?}");
+    assert_eq!(
+        expected.status.code(),
+        Some(i32::from(!proven)),
+        "{expected:?}"
+    );
     let actual = Command::new(std::env::current_exe().unwrap())
         .current_dir(root)
         .args(["--exact", "ci::proof::evidence::proof_process"])
@@ -70,7 +79,7 @@ fn refused(root: &Path, flags: &str, count: usize) -> String {
     let out = fs::read_to_string(root.join("../stdout")).unwrap();
     assert_eq!(out, String::from_utf8(expected.stdout).unwrap());
     assert_eq!(fs::read(root.join("../stderr")).unwrap(), expected.stderr);
-    assert_eq!(actual.status.code(), Some(1));
+    assert_eq!(actual.status.code(), Some(i32::from(!proven)));
     let github = fs::read_to_string(root.join("../actual")).unwrap();
     assert_eq!(
         github,
@@ -78,30 +87,48 @@ fn refused(root: &Path, flags: &str, count: usize) -> String {
     );
     assert_eq!(
         github,
-        format!("proven=false\nmatched_commit=\ndiff_count={count}\n")
+        format!("proven={proven}\nmatched_commit={matched}\ndiff_count={count}\n")
     );
     assert_eq!(
         squeal_json::parse(&out).unwrap()["proven"].as_bool(),
-        Some(false)
+        Some(proven)
     );
     out
 }
 
+fn config_proof(base: &[u8], head: &[u8], proven: bool, count: usize) -> String {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("checkout");
+    fs::create_dir(&root).unwrap();
+    git(&root, &["init", "-q"]).unwrap();
+    for (config, x) in [(base, "before"), (head, "after")] {
+        fs::write(root.join("squeal.config.json"), config).unwrap();
+        fs::write(root.join("x"), x).unwrap();
+        save(&root);
+    }
+    compare(&root, "--ignore **", proven, count)
+}
+
 #[test]
 fn committed_config_keeps_non_json_whitespace() {
-    for invalid in ["{}\u{a0}", "\u{85}{}"] {
-        for (base, head) in [(invalid, invalid), (invalid, "{}"), ("{}", invalid)] {
-            let tmp = tempfile::tempdir().unwrap();
-            let root = tmp.path().join("checkout");
-            fs::create_dir(&root).unwrap();
-            git(&root, &["init", "-q"]).unwrap();
-            let config = root.join("squeal.config.json");
-            fs::write(&config, base).unwrap();
-            save(&root);
-            fs::write(&config, head).unwrap();
-            fs::write(root.join("x"), "x").unwrap();
-            save(&root);
-            assert!(refused(&root, "--ignore **", 0).contains("not valid JSON"));
+    for invalid in [
+        "{}\u{a0}".as_bytes(),
+        "\u{85}{}".as_bytes(),
+        "\u{feff}{}".as_bytes(),
+        b"{}\xff",
+    ] {
+        for (base, head) in [(invalid, invalid), (invalid, b"{}"), (b"{}", invalid)] {
+            assert!(config_proof(base, head, false, 0).contains("not valid JSON"));
+        }
+    }
+}
+
+#[test]
+fn committed_config_replaces_invalid_utf8_in_strings() {
+    for config in [b"{\"label\":\"\xff\"}".as_slice(), b"\t {}\r\n"] {
+        config_proof(config, config, true, 0);
+        for (base, head) in [(config, b"{}".as_slice()), (b"{}", config)] {
+            assert!(config_proof(base, head, false, 1).contains("squeal.config.json"));
         }
     }
 }
@@ -173,6 +200,28 @@ fs.writeFileSync('../two.gz', two);"#,
         fs::write(root.join(name), "after").unwrap();
     }
     save(&root);
-    let out = refused(&root, "--export ../two.gz", 1);
+    let one = fs::read(root.join("../out.gz")).unwrap();
+    let two = fs::read(root.join("../two.gz")).unwrap();
+    let padded = [&two[..], &[0, 0]].concat();
+    for input in [&two, &padded, &[&one[..], &[0, 0]].concat()] {
+        fs::write(root.join("../in.gz"), input).unwrap();
+        let out = compare(&root, "--export ../in.gz", false, 1);
+        assert!(out.contains("inputs+export") && out.contains("data.txt"));
+    }
+    let truncated = &two[..two.len() - 1];
+    assert_eq!(truncated.last(), Some(&0));
+    for input in [truncated, &[&two[..], b"junk"].concat()] {
+        fs::write(root.join("../in.gz"), input).unwrap();
+        let out = compare(&root, "--export ../in.gz", true, 0);
+        assert!(out.contains("inputs-only") && out.contains("not a gzipped JSON file"));
+    }
+
+    // An export ref carries the same wire format but uses git cat-file.
+    let head = git(&root, &["rev-parse", "HEAD"]).unwrap();
+    fs::write(root.join("squeal-results.json.gz"), padded).unwrap();
+    save(&root);
+    git(&root, &["branch", "evidence"]).unwrap();
+    git(&root, &["checkout", "-q", &head]).unwrap();
+    let out = compare(&root, "--export evidence", false, 1);
     assert!(out.contains("inputs+export") && out.contains("data.txt"));
 }

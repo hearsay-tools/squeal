@@ -1,5 +1,6 @@
 //! RFC 1952 gzip encode/decode over `miniz_oxide` for `.json.gz` bundles.
 mod bundle;
+pub(crate) use bundle::read_proof_bundle;
 pub use bundle::{parse_bundle, read_bundle};
 use miniz_oxide::{
     deflate::compress_to_vec,
@@ -65,7 +66,11 @@ fn header(data: &[u8]) -> Option<usize> {
 
 /// Each member has its own deflate history and trailer. No padding or other
 /// trailing bytes are allowed after the last complete member.
-pub fn gunzip(mut bytes: &[u8]) -> Result<Vec<u8>, String> {
+pub fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    decode_members(bytes, false)
+}
+
+fn decode_members(mut bytes: &[u8], allow_zero_padding: bool) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut state = Box::<DecompressorOxide>::default();
     loop {
@@ -81,7 +86,8 @@ pub fn gunzip(mut bytes: &[u8]) -> Result<Vec<u8>, String> {
         if crc32(member).to_le_bytes() != tail[..4] {
             return Err("invalid gzip CRC32".into());
         }
-        if next.is_empty() {
+        // Node accepts padding after a member. Never trim before checking ISIZE.
+        if next.is_empty() || (allow_zero_padding && next.iter().all(|&b| b == 0)) {
             return Ok(out);
         }
         bytes = next;

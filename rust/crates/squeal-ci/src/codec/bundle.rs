@@ -1,7 +1,15 @@
 use squeal_json::{Value, parse};
 
 pub fn read_bundle(bytes: &[u8]) -> Result<Value, String> {
-    let data = super::gunzip(bytes).map_err(|_| "not a gzipped JSON file")?;
+    decoded_bundle(super::gunzip(bytes))
+}
+
+pub(crate) fn read_proof_bundle(bytes: &[u8]) -> Result<Value, String> {
+    decoded_bundle(super::decode_members(bytes, true))
+}
+
+fn decoded_bundle(data: Result<Vec<u8>, String>) -> Result<Value, String> {
+    let data = data.map_err(|_| "not a gzipped JSON file")?;
     let value = parse(&String::from_utf8_lossy(&data)).map_err(|_| "not a gzipped JSON file")?;
     parse_bundle(value)
 }

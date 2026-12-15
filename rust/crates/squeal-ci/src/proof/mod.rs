@@ -2,7 +2,7 @@
 mod guard;
 mod report;
 use crate::{
-    codec::read_bundle,
+    codec::read_proof_bundle,
     git_names::{byte_names, decoded_name, git, git_bytes},
     withheld::strings,
 };
@@ -94,7 +94,7 @@ fn from_ref(root: &Path, spec: &str) -> Result<Value, String> {
     let file = "squeal-results.json.gz";
     let bytes = git_bytes(root, &["cat-file", "blob", &format!("{spec}:{file}")])
         .map_err(|_| format!("{spec} holds no {file}"))?;
-    let b = read_bundle(&bytes).map_err(|e| format!("{spec}: {e}"))?;
+    let b = read_proof_bundle(&bytes).map_err(|e| format!("{spec}: {e}"))?;
     let name = spec.rsplit('/').next().unwrap_or_default();
     if matches!(name.len(), 40 | 64)
         && name.bytes().all(|b| b.is_ascii_hexdigit())
@@ -112,7 +112,7 @@ fn load(root: &Path, cwd: &Path, s: &str) -> Result<Value, String> {
     let p = cwd.join(s);
     if p.is_file() {
         let bytes = fs::read(p).map_err(|e| format!("cannot read {s}: {e}"))?;
-        read_bundle(&bytes).map_err(|e| format!("{s}: {e}"))
+        read_proof_bundle(&bytes).map_err(|e| format!("{s}: {e}"))
     } else if commit(root, s).is_none() {
         Err(format!("{s} is neither a file nor a ref here"))
     } else {
