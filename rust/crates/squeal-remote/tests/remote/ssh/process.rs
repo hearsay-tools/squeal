@@ -149,3 +149,36 @@ fn deadline_does_not_wait_for_or_kill_the_shared_master_holding_output() {
     assert!(test_kill_process(read_pid(&l.root.path().join("pid"))).is_err());
     assert!(test_kill_process(holder.0).is_ok());
 }
+
+#[test]
+fn closing_a_stuck_master_is_bounded_and_reaps_the_exit_client() {
+    let l = login("trap '' TERM; echo $$ > pid; exec sleep 15");
+    let socket = l.root.path().join("socket");
+    fs::write(&socket, "").unwrap();
+    let start = Instant::now();
+    close_master(&l.env, &l.target, &socket, 300);
+    assert!(start.elapsed() < Duration::from_secs(3));
+    assert!(test_kill_process(read_pid(&l.root.path().join("pid"))).is_err());
+}
+
+#[test]
+fn override_supplies_the_search_path_and_replaces_the_worktree_environment() {
+    let mut l = login("exit 1");
+    let dir = l.root.path().join("remote");
+    fs::create_dir(&dir).unwrap();
+    executable(&dir, "ssh", "printf '%s' \"$LOCAL:$REMOTE\"");
+    l.target.ssh = None;
+    l.target.env = Some(
+        [
+            ("PATH".into(), dir.into()),
+            ("REMOTE".into(), "there".into()),
+        ]
+        .into(),
+    );
+    let result = ssh_run(&l.env, &l.target, "true", RunOptions::new(3000));
+    assert_eq!(result.stdout, ":there");
+    l.target.destination = "-invalid".into();
+    let failed = ssh_run(&l.env, &l.target, "true", RunOptions::new(3000));
+    assert_eq!(failed.code, None);
+    assert!(failed.failure.unwrap().contains("invalid ssh destination"));
+}

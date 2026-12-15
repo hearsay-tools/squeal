@@ -1,4 +1,17 @@
 //! One connection per awake machine (026 D8.1), through the user's ssh only.
+mod look;
+pub use look::{missing_there, ssh_look};
+mod process;
+mod run;
+pub use process::SshChild;
+pub(crate) use run::local_probe;
+pub use run::{RunOptions, SshResult, ssh_failure, ssh_run};
+use squeal_worktree::WorktreeEnv;
+use std::{
+    io,
+    process::{Command, Stdio},
+};
+
 use crate::provider::SshTarget;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -69,17 +82,6 @@ pub fn multiplexed(target: &SshTarget, socket: &Path, persist_seconds: f64) -> S
     shared
 }
 
-mod process;
-mod run;
-pub use process::SshChild;
-pub(crate) use run::local_probe;
-pub use run::{RunOptions, SshResult, ssh_failure, ssh_run};
-use squeal_worktree::WorktreeEnv;
-use std::{
-    io,
-    process::{Command, Stdio},
-};
-
 fn command(env: &WorktreeEnv, target: &SshTarget) -> io::Result<Command> {
     if !crate::provider::valid_target(&target.destination) {
         return Err(io::Error::new(
@@ -137,6 +139,3 @@ pub(crate) fn quoted_prefix(text: &str, units: usize) -> String {
         text.encode_utf16().take(units).collect(),
     ))
 }
-
-mod look;
-pub use look::{missing_there, ssh_look};

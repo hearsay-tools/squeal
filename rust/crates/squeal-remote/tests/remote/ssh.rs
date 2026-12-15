@@ -1,5 +1,18 @@
+#[path = "ssh/commands.rs"]
+mod commands;
+#[path = "ssh/disk.rs"]
+mod disk;
+#[path = "ssh/git.rs"]
+mod git;
+#[path = "ssh/process.rs"]
+mod process;
+#[path = "ssh/recheck.rs"]
+mod recheck;
+
 use squeal_remote::{provider::SshTarget, ssh::*};
+use squeal_worktree::WorktreeEnv;
 use std::path::Path;
+use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::PathBuf};
 
 fn target() -> SshTarget {
     SshTarget {
@@ -60,12 +73,6 @@ fn socket_scopes_machine_and_worktree_and_bounds_bytes() {
     assert!(control_socket(&target(), "machine", root, &dir.join("é".repeat(45))).is_none());
 }
 
-#[path = "ssh/process.rs"]
-mod process;
-
-use squeal_worktree::WorktreeEnv;
-use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::PathBuf};
-
 // A concurrent fork could inherit another fixture’s writable descriptor until exec.
 static SCRIPTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 struct Login {
@@ -120,12 +127,6 @@ fn login(body: &str) -> Login {
     }
 }
 
-#[path = "ssh/git.rs"]
-mod git;
-
-#[path = "ssh/commands.rs"]
-mod commands;
-
 fn places() -> squeal_remote::provider::RemotePlaces {
     let node = std::process::Command::new("node")
         .args(["-p", "process.execPath"])
@@ -139,8 +140,18 @@ fn places() -> squeal_remote::provider::RemotePlaces {
     }
 }
 
-#[path = "ssh/disk.rs"]
-mod disk;
-
-#[path = "ssh/recheck.rs"]
-mod recheck;
+#[test]
+fn long_temp_alias_shortens_to_the_same_directory_and_leaves_listener_room() {
+    use std::os::unix::{fs::symlink, net::UnixListener};
+    let short = tempfile::tempdir_in("/tmp").unwrap();
+    let long = short.path().join("alias".repeat(20));
+    symlink(short.path(), &long).unwrap();
+    let root = Path::new("/repo");
+    let socket = control_socket(&target(), "m", root, &long).unwrap();
+    assert_eq!(
+        socket.parent().unwrap(),
+        short.path().canonicalize().unwrap()
+    );
+    let _listener = UnixListener::bind(format!("{}.0123456789abcdef", socket.display())).unwrap();
+    assert!(control_socket(&target(), "m", root, Path::new("relative")).is_none());
+}

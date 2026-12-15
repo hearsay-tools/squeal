@@ -79,5 +79,10 @@ pub fn git_version_refusal(remote: RemoteGit<'_>, local: Option<&str>) -> Option
             quoted_prefix(text, 80)
         ));
     };
-    ((x,y)<(a,b)).then(||format!("git {x}.{y}.{z} on the remote is older than {here} here; upgrade Git on the remote or disable the remote lane"))
+    ((x, y) < (a, b)).then(|| {
+        format!(
+            "git {x}.{y}.{z} on the remote is older than {here} here; \
+             upgrade Git on the remote or disable the remote lane"
+        )
+    })
 }

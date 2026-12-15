@@ -86,6 +86,8 @@ pub struct Replacement<'a> {
 #[derive(Debug, PartialEq)]
 pub enum DiskDecision {
     Cached,
+    /// A reconnect before the next measurement: refuse without another log or note.
+    Held(DiskRefusal),
     /// A warning or an unmeasured disk does not refuse a connect. Keep the
     /// observation so the caller can log it or clear a previous warning.
     Proceed(DiskVerdict),
@@ -120,10 +122,7 @@ impl DiskRecheck {
         match &self.verdict {
             Some(Ok(())) => return DiskDecision::Cached,
             Some(Err(refusal)) if now() < refusal.recheck_at => {
-                return DiskDecision::Refused {
-                    refusal: refusal.clone(),
-                    kept: None,
-                };
+                return DiskDecision::Held(refusal.clone());
             }
             _ => {}
         }

@@ -7,7 +7,7 @@ use squeal_remote::{
 const MINUTE: i64 = 60_000;
 
 fn held(decision: DiskDecision) -> DiskRefusal {
-    let DiskDecision::Refused { refusal, .. } = decision else {
+    let (DiskDecision::Refused { refusal, .. } | DiskDecision::Held(refusal)) = decision else {
         panic!("{decision:?}")
     };
     refusal
@@ -29,8 +29,8 @@ fn hold_from_measurement_until_due_then_accept_recovery_for_the_incarnation() {
     let refusal = held(first);
     assert_eq!(refusal.recheck_at, 123 + DISK_RECHECK_MS);
     assert_eq!(
-        held(state.check(CHECK, || 123 + DISK_RECHECK_MS - 1, || panic!(), None)),
-        refusal
+        state.check(CHECK, || 123 + DISK_RECHECK_MS - 1, || panic!(), None),
+        DiskDecision::Held(refusal.clone())
     );
     let next = held(state.check(CHECK, || refusal.recheck_at, || Ok(disk(24.)), None));
     assert_eq!(next.recheck_at, 123 + 2 * DISK_RECHECK_MS);
