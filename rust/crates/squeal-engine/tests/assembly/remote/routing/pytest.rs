@@ -20,6 +20,7 @@ fn pytest_remote_and_offline_never_start_local_python() {
         if target == "box" {
             let b = result(&mut e, 0);
             assert_eq!(b.files[0].remote.as_deref(), Some("box"), "{b:?}");
+            assert_eq!(b.files[0].states[0].outcome, Outcome::Pass);
             assert!(e.confirm_inputs(1001).unwrap());
             assert!(e.quiet().unwrap());
             let previous = e.ledger().epoch();
@@ -41,9 +42,11 @@ fn pytest_remote_and_offline_never_start_local_python() {
             fs::write(t.0.join("py-hash"), "different").unwrap();
             assert!(!e.confirm_inputs(31_002).unwrap());
             assert!(!e.control().ready);
+            assert!(!e.status().files[0].current);
             assert!(e.pending_pass_changed());
             let next = result(&mut e, 30_002);
             assert_ne!(b.files[0].key, next.files[0].key);
+            assert_eq!(next.files[0].states[0].outcome, Outcome::Fail);
             assert!(e.quiet().unwrap());
             fs::write(t.0.join("py-hash"), "changed-in-quiet").unwrap();
             let after = result(&mut e, 60_002);
@@ -70,5 +73,6 @@ fn pytest_native_fallback() {
     let b = result(&mut e, 0);
     assert_eq!(b.files[0].decision, Decision::Accepted, "{b:?}");
     assert_eq!(b.files[0].remote, None);
+    assert!(e.confirm_inputs(1001).unwrap());
     e.shutdown().unwrap();
 }

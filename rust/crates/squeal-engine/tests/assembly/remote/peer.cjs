@@ -10,7 +10,7 @@ const core = {
   env: {},
   ...config.core,
 };
-let runner, project, pending;
+let runner, project, pending, installedDependencies;
 require("node:readline")
   .createInterface({ input: process.stdin })
   .on("line", (line) => {
@@ -23,6 +23,7 @@ require("node:readline")
     if (m === "start") {
       runner = a[0].runner;
       project = a[0].options.process?.project.name ?? "";
+      installedDependencies = pythonHash();
       log(`start ${runner}`);
       return reply({
         protocol: 1,
@@ -38,17 +39,7 @@ require("node:readline")
     }
     if (m === "admit") return reply({ grant: a[0].want });
     if (m === "coreEnvironment") return reply(core);
-    if (m === "environment")
-      return reply([
-        {
-          project,
-          runnerName: runner,
-          runnerVersion: "1",
-          adapterVersion: "1",
-          resolvedConfig: runner === "pytest" ? JSON.stringify({ hash: pythonHash() }) : "{}",
-          files: [],
-        },
-      ]);
+    if (m === "environment" || m === "recheck") return environment(m, reply);
     if (m === "blobs") return reply({});
     if (m === "closure")
       return reply({ testFile: a[0], paths: [a[0].path, ...(config.closure ?? [])] });
@@ -82,7 +73,7 @@ function run(a, reply, log, id) {
   }
   const results = files.map(({ path }) => ({
     check: { kind: "test", project, testPath: path, fullName: "works" },
-    outcome: "pass",
+    outcome: runner === "pytest" && installedDependencies === "different" ? "fail" : "pass",
     durationMs: 1,
     errors: [],
     location: null,
@@ -120,6 +111,27 @@ function run(a, reply, log, id) {
     unsynced,
     coverage,
   });
+}
+
+function environment(m, reply) {
+  // Like the pytest adapter, environment reports the last settled install.
+  if (m === "recheck") {
+    const next = pythonHash();
+    const changed = next !== installedDependencies;
+    installedDependencies = next;
+    return reply({ recreatedProjects: changed ? [project] : [] });
+  }
+
+  return reply([
+    {
+      project,
+      runnerName: runner,
+      runnerVersion: "1",
+      adapterVersion: "1",
+      resolvedConfig: runner === "pytest" ? JSON.stringify({ hash: installedDependencies }) : "{}",
+      files: [],
+    },
+  ]);
 }
 
 function pythonHash() {

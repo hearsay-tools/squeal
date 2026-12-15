@@ -47,11 +47,24 @@ fn unreachable_without_fallback_is_an_unknown_even_for_a_first_run() {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn routed_remote_planning_runs_the_bundle_in_an_isolated_tree() {
-    use std::{io::Write, process::Stdio};
     let t = Scratch::new("there");
     t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"inputs":["data.txt"],"runtimeFiles":[{"project":"app","tests":["a.test.mjs"],"paths":["made"],"createdByRun":true}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
     t.write("data.txt", "ok");
     t.write("a.test.mjs", "import test from 'node:test';import fs from 'node:fs';test('works',()=>fs.writeFileSync('made',fs.readFileSync('data.txt')));");
+    let mut e = loopback(&t, "node-test");
+    let b = result(&mut e, 0);
+    assert_eq!(b.files[0].decision, Decision::Accepted, "{b:?}");
+    assert_eq!(b.files[0].remote.as_deref(), Some("fake"));
+    assert!(e.status().files[0].current);
+    assert!(!t.0.join("repo/made").exists());
+    assert_eq!(b.files[0].states[0].outcome, Outcome::Pass);
+    e.shutdown().unwrap();
+}
+#[path = "remote/routing.rs"]
+mod routing;
+
+fn loopback(t: &Scratch, runner: &str) -> WorktreeEngine {
+    use std::{io::Write, process::Stdio};
     let ssh = t.0.join("ssh");
     let mut child = Command::new("/bin/sh")
         .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "script"])
@@ -79,7 +92,7 @@ exec sh -c "$cmd"
     assert!(child.wait().unwrap().success());
     fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
     let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
-        "target"=>"fake", "runners"=>array!["node-test"], "lanes"=>"all", "start"=>"on-demand", "planning"=>"remote", "whenLost"=>"not-run", "diskCheck"=>object!{"enabled"=>false}
+        "target"=>"fake", "runners"=>array![runner], "lanes"=>"all", "start"=>"on-demand", "planning"=>"remote", "environmentMode"=>"remote-key", "whenLost"=>"not-run", "diskCheck"=>object!{"enabled"=>false}
     }}};
     fs::write(
         t.0.join(".config/squeal/pools.json"),
@@ -96,13 +109,44 @@ exec sh -c "$cmd"
         o.log = Arc::new(|s| eprintln!("{s}"));
     })
     .unwrap();
-    let b = result(&mut e, 0);
-    assert_eq!(b.files[0].decision, Decision::Accepted, "{b:?}");
-    assert_eq!(b.files[0].remote.as_deref(), Some("fake"));
-    assert!(e.status().files[0].current);
-    assert!(!t.0.join("repo/made").exists());
-    assert_eq!(b.files[0].states[0].outcome, Outcome::Pass);
+    e
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn live_pytest_peer_withdraws_before_quiet_when_only_its_install_changes() {
+    let peer = Scratch::new("venv");
+    crate::python::python(&peer);
+    let site = crate::python::site(&peer);
+    let install = |version: &str| {
+        let dist = site.join(format!("demo-{version}.dist-info"));
+        fs::create_dir(&dist).unwrap();
+        fs::write(
+            dist.join("METADATA"),
+            format!("Name: demo\nVersion: {version}\n"),
+        )
+        .unwrap();
+        dist
+    };
+    let original = install("1");
+    let t = Scratch::new("live");
+    let python = peer.0.join("repo/.venv/bin/python");
+    let config = object! {"pytest"=>array![object!{"name"=>"py","python"=>python.to_str().unwrap(),"include"=>array!["test_sample.py"]}],"baseline"=>object!{"onStart"=>"lookup-then-run-missing"}};
+    t.write("squeal.config.json", &squeal_json::to_string(&config));
+    t.write("test_sample.py", "from importlib.metadata import version\ndef test_sample(): assert version('demo') == '1'\n");
+    let mut e = loopback(&t, "pytest");
+    let before = result(&mut e, 0);
+    assert_eq!(before.files[0].remote.as_deref(), Some("fake"));
+    assert_eq!(before.files[0].states[0].outcome, Outcome::Pass);
+    assert!(e.confirm_inputs(1001).unwrap());
+    fs::remove_dir_all(original).unwrap();
+    install("2");
+    assert!(!e.confirm_inputs(1002).unwrap());
+    assert!(!e.status().files[0].current);
+    assert!(!e.control().ready);
+    let after = result(&mut e, 30_000);
+    assert_ne!(before.files[0].key, after.files[0].key);
+    assert_eq!(after.files[0].remote.as_deref(), Some("fake"));
+    assert_eq!(after.files[0].states[0].outcome, Outcome::Fail);
     e.shutdown().unwrap();
 }
-#[path = "remote/routing.rs"]
-mod routing;
