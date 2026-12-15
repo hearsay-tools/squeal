@@ -3,7 +3,7 @@
 mod answer;
 use super::{
     config::{argument_list, env_value, owned_env, recorded_places, recorded_target, string},
-    hook::{HookRun, run_hook},
+    hook::{HookRun, run_hook_in},
 };
 use crate::{connect::repository_tree_dir, provider::*};
 pub use answer::{Acquired, parse_acquired};
@@ -64,15 +64,27 @@ impl Context {
         if let Some(reason) = reason {
             vars.insert("SQUEAL_RELEASE_REASON".into(), reason.as_str().into());
         }
-        Ok(run_hook(HookRun {
-            name,
-            argv: &argv,
-            env: &self.env,
-            vars: &vars,
-            timeout_ms,
-            cancelled,
-            stdin: &[],
-        })?)
+        // Choose before spawning. A failed hook may already have released the machine.
+        let root = self.env.root();
+        let cwd = if reason.is_some()
+            && (!root.is_dir() || rustix::fs::access(root, rustix::fs::Access::EXEC_OK).is_err())
+        {
+            self.env.temp()
+        } else {
+            root
+        };
+        Ok(run_hook_in(
+            HookRun {
+                name,
+                argv: &argv,
+                env: &self.env,
+                vars: &vars,
+                timeout_ms,
+                cancelled,
+                stdin: &[],
+            },
+            cwd,
+        )?)
     }
     fn machine(mut self, a: Acquired) -> Machine {
         let cache = a

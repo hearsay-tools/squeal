@@ -14,16 +14,21 @@ pub struct HookRun<'a> {
     pub stdin: &'a [u8],
 }
 pub fn run_hook(run: HookRun<'_>) -> Result<String, String> {
+    let root = run.env.root();
+    run_hook_in(run, root)
+}
+pub(super) fn run_hook_in(run: HookRun<'_>, cwd: &std::path::Path) -> Result<String, String> {
     let Some((program, args)) = run.argv.split_first() else {
         return Err(format!("the {} hook needs a program", run.name));
     };
     let what = format!("the {} hook ({program})", run.name);
     let mut cmd = Command::new(program);
-    cmd.current_dir(run.env.root())
+    cmd.current_dir(cwd)
         .args(args)
         .env_clear()
         .envs(run.env.vars())
-        .envs(run.vars);
+        .envs(run.vars)
+        .env("PWD", cwd);
     let out = process::run(
         &mut cmd,
         run.stdin,

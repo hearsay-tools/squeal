@@ -65,6 +65,7 @@ fn a_static_share_records_once_and_detaches_at_exit() {
     );
 }
 mod cloud;
+mod command_exit;
 mod lifecycle;
 
 fn until(f: impl Fn() -> bool) {
