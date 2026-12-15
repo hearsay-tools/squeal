@@ -10,7 +10,6 @@ publish.workspace = true
 # Spec 032 D8 / Wave 9b: exact lint.sqlite schema v1 writer on scratch/test stores only.
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 squeal-code = { path = "../squeal-code" }
-squeal-exec = { path = "../squeal-exec" }
 squeal-hosts = { path = "../squeal-hosts" }
 squeal-json = { path = "../squeal-json" }
 squeal-keys = { path = "../squeal-keys" }
@@ -18,6 +17,7 @@ squeal-policy = { path = "../squeal-policy" }
 squeal-store = { path = "../squeal-store" }
 
 [dev-dependencies]
+squeal-exec = { path = "../squeal-exec" }
 tempfile = "3"
 
 [lints]
