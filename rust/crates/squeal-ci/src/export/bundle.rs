@@ -19,7 +19,13 @@ fn unsafe_file(f: &Value, results: &[Value]) -> bool {
             .any(|r| absolute(text(&r["location"]["path"])))
 }
 impl Job<'_> {
-    pub(super) fn carry(&mut self, a: &ExportArgs, cwd: &Path, plan: &Value) -> Vec<String> {
+    pub(super) fn carry(
+        &mut self,
+        tree: &select::CarryTree,
+        a: &ExportArgs,
+        cwd: &Path,
+        plan: &Value,
+    ) -> Vec<String> {
         let mut lines = vec![];
         if a.carry.is_empty() {
             return lines;
@@ -34,7 +40,7 @@ impl Job<'_> {
         let (mut changed, mut environment) = (0, 0);
         let mut discovery = None;
         for spec in &a.carry {
-            let (b, verified) = match select::carry_candidates(self.root, cwd, spec) {
+            let (b, verified) = match tree.candidates(self.root, cwd, spec) {
                 Ok(v) => v,
                 Err(e) => {
                     lines.push(format!("--carry {spec}: {e}; carried nothing from it"));

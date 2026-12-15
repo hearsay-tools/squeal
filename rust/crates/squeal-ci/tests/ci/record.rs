@@ -227,5 +227,71 @@ fn record_to_export() {
                 "{field}"
             );
         }
+
+        if !vitest {
+            let (code, _, why) = squeal_ci::select::run_cli(
+                &args(&[
+                    "--export",
+                    "../out.gz",
+                    "--runner",
+                    "node-test",
+                    "--out",
+                    "../plan.json",
+                ]),
+                &root,
+            );
+            assert_eq!(code, 0, "{why}");
+            let (code, out, err) = export::run_cli(
+                &args(&[
+                    "--select",
+                    "../plan.json",
+                    "--carry",
+                    "../out.gz",
+                    "--out",
+                    "../carried.gz",
+                ]),
+                &root,
+            );
+            assert_eq!(code, 0, "{why} {err}");
+            assert!(out.starts_with("Exported 1 test file, 2 results"), "{err}");
+            let carried =
+                squeal_ci::codec::read_bundle(&fs::read(cwd.join("carried.gz")).unwrap()).unwrap();
+            assert_eq!(carried["header"]["carry"].as_bool(), Some(true));
+            assert_eq!(carried["testFiles"], bundle["testFiles"]);
+        }
     }
+}
+
+#[test]
+fn a_failed_hash_child_is_not_retried_for_end_reads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    git(root, &["init", "-q"]);
+    fs::write(
+        root.join("squeal.config.json"),
+        r#"{"nodeTest":[{"name":"node","include":["*.test.mjs"]}]}"#,
+    )
+    .unwrap();
+    let exe = script(
+        root,
+        r#"
+        read -r work
+        echo called >> calls
+        echo '{"error":"could not read input"}'
+        sleep 30
+    "#,
+    );
+    let command = args(&[
+        "--",
+        "node",
+        "-e",
+        "require('node:fs').readFileSync('squeal.config.json'); process.exitCode = 23",
+    ]);
+    let (code, _, err) = run_with_exe(&command, root, &exe);
+    assert_eq!(code, 23, "{err}");
+    assert_eq!(
+        fs::read_to_string(root.join("calls")).unwrap(),
+        "called\n",
+        "{err}"
+    );
 }

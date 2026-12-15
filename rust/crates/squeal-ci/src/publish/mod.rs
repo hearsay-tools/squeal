@@ -63,6 +63,8 @@ pub fn run_cli(args: &[String], cwd: &Path) -> (i32, String, String) {
             );
         }
     };
+    let cwd = crate::parts::physical_cwd(cwd);
+    let cwd = cwd.as_path();
     match publish(cwd, file, keep) {
         Ok(out) => (0, out, String::new()),
         Err(why) => (

@@ -29,9 +29,12 @@ fn gzip_node_round_trip_and_strict_framing() {
     }
 }
 use squeal_ci::{endpoints::hash_in_child, git_names::*, withheld::*};
-use squeal_json::{Object, Value, object, parse, to_string};
+#[cfg(target_os = "linux")]
+use squeal_json::Object;
+use squeal_json::{Value, object, parse, to_string};
 use std::{fs, path::Path};
 use tempfile::tempdir;
+#[cfg(target_os = "linux")]
 fn list(v: &Value) -> Vec<String> {
     v.as_array()
         .unwrap()
@@ -139,10 +142,21 @@ fn all_ci_vectors() {
             }
             "end-child-start" => {
                 seen[3] += 1;
-                let exe = root.join(i["relaunch"].as_str().unwrap());
-                let error =
-                    hash_in_child(&exe, root, &object! {"commit"=>Value::Null}, None).unwrap_err();
-                object! {"stdout"=>format!("{}\n",to_string(&Value::from(vec![error]))),"status"=>0i64,"stderr"=>""}
+                let run = Command::new(std::env::current_exe().unwrap())
+                    .current_dir(root)
+                    .args([
+                        "--exact",
+                        "ci::contracts::child_start_probe",
+                        "--quiet",
+                        "--nocapture",
+                    ])
+                    .env("SQUEAL_TEST_BAD_RELAUNCH", i["relaunch"].as_str().unwrap())
+                    .output()
+                    .unwrap();
+                // Strip libtest's own banner, not the probe's output or errors.
+                let stdout = String::from_utf8(run.stdout).unwrap();
+                let (_, result) = stdout.split_once("running 1 test\n").unwrap();
+                object! {"stdout"=>result,"status"=>i64::from(run.status.code().unwrap()),"stderr"=>String::from_utf8(run.stderr).unwrap()}
             }
             other => panic!("unknown vector {other}"),
         };
@@ -190,4 +204,22 @@ fn part_formats_and_invalid_endpoints() {
             .unwrap_err()
             .ends_with("a bad stable")
     );
+}
+
+#[test]
+fn child_start_probe() {
+    let Some(name) = std::env::var_os("SQUEAL_TEST_BAD_RELAUNCH") else {
+        return;
+    };
+    let root = std::env::current_dir().unwrap();
+    let error = hash_in_child(
+        &root.join(name),
+        &root,
+        &object! {"commit"=>Value::Null},
+        None,
+    )
+    .unwrap_err();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    println!("{}", to_string(&Value::from(vec![error])));
+    std::process::exit(0);
 }

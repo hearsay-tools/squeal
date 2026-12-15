@@ -2,10 +2,13 @@
 mod args;
 mod bundle;
 mod check;
+mod container;
 mod host;
 mod install;
 mod key;
 mod node;
+mod observed;
+mod patterns;
 use crate::{codec, parts::*, select, withheld::*};
 pub use args::{ExportArgs, parse_export};
 pub use check::parts_refusal;
@@ -49,6 +52,7 @@ struct Job<'a> {
     head: Value,
     tree: HashMap<String, String>,
     owners: node::Owners,
+    format: squeal_keys::files::ObjectFormat,
 }
 impl Job<'_> {
     fn count(&mut self, k: &'static str) {
@@ -87,6 +91,7 @@ impl Job<'_> {
             }
             if let Some(g) = globs.first()
                 && globs.iter().all(|v| v == g)
+                && !strings(g).iter().any(|s| patterns::rooted(s))
             {
                 self.out.discovery = Some(object! {"vitest"=>(*g).clone()});
             }
@@ -95,7 +100,7 @@ impl Job<'_> {
             let entries = self.policy["nodeTest"].clone();
             for e in items(&entries)
                 .iter()
-                .filter(|e| e.get("prepare").is_none() && e.get("container").is_none())
+                .filter(|e| e.get("prepare").is_none())
             {
                 self.list_node(&temp.0, e)?;
             }
@@ -142,13 +147,19 @@ fn export(
     err: &mut String,
     code: &mut i32,
 ) -> Result<String, String> {
+    let cwd = crate::parts::physical_cwd(cwd);
+    let cwd = cwd.as_path();
     let root = find_worktree_root(cwd)
         .ok_or_else(|| format!("{} is not inside a git worktree", cwd.display()))?;
     let plan = if let Some(spec) = &a.select {
         let path = normalize(&cwd.join(spec));
         let file = path.display();
-        let s =
-            fs::read_to_string(&path).map_err(|e| format!("cannot read --select {file}: {e}"))?;
+        let s = fs::read_to_string(&path).map_err(|e| {
+            format!(
+                "cannot read --select {file}: {}",
+                squeal_policy::node_error(&e, "open", &path)
+            )
+        })?;
         select::read_manifest(&s).map_err(|e| format!("--select {file}: {e}"))?
     } else {
         Value::Null
@@ -227,14 +238,24 @@ fn export(
         startup: vec![],
         out: Output::default(),
         owners: Default::default(),
+        format: crate::endpoints::object_format(&root)?,
     };
     if !parts.is_empty() {
         job.open(&plan)?;
     }
-    let lines = job.carry(&a, cwd, &plan);
+    let snapshot = (carrying || a.with_input_hashes)
+        .then(|| select::CarryTree::head(&root, job.head.as_str()))
+        .transpose()
+        .map_err(|why| format!("cannot read HEAD's tree: {why}"))?;
+    let lines = snapshot
+        .as_ref()
+        .map(|tree| job.carry(tree, &a, cwd, &plan))
+        .unwrap_or_default();
     let mut bundle = job.bundle_of(h);
-    if !a.carry.is_empty() || a.with_input_hashes {
-        let state = select::carry_state(&root, &bundle)
+    patterns::check(&bundle)?;
+    if let Some(tree) = snapshot.filter(|_| !a.carry.is_empty() || a.with_input_hashes) {
+        let state = tree
+            .state(&bundle)
             .map_err(|e| format!("cannot record carryState: {e}"))?;
         if let Value::Object(ref mut o) = bundle {
             o.insert("carryState", state);

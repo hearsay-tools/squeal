@@ -2,7 +2,7 @@
 //! and decoded exports. Never inspect a live store or enumerate the checkout.
 mod args;
 mod carry;
-pub(crate) use carry::{carry_candidates, carry_state};
+pub(crate) use carry::CarryTree;
 mod compare;
 mod config;
 mod format;
@@ -120,6 +120,8 @@ pub fn run_cli(args: &[String], cwd: &Path) -> (i32, String, String) {
         Ok(a) => a,
         Err(e) => return usage(err, &e),
     };
+    let cwd = crate::parts::physical_cwd(cwd);
+    let cwd = cwd.as_path();
     let plan = if let Some(root) = find_worktree_root(cwd) {
         let input = git::read(&root, cwd, &args, &mut err);
         plan::make(input, &args, cwd, &mut err)

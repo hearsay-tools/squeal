@@ -23,7 +23,7 @@ pub(super) struct Owners {
 }
 pub(super) struct Owned {
     pub startup: Vec<String>,
-    pub patterns: Value,
+    pub patterns: Option<Value>,
     pub work: Vec<(usize, Value)>,
 }
 fn flags(args: Vec<String>) -> Vec<String> {
@@ -277,26 +277,9 @@ impl Job<'_> {
             work.clear();
             startup.clear();
         }
-        let mut patterns = Object::new();
-        if let Some(cwd) = env.root.as_ref().filter(|s| !s.is_empty()) {
-            patterns.insert("cwd", cwd);
-        }
-        patterns.insert("include", entry["include"].clone());
-        let mut exclude = strings(&entry["exclude"]);
-        exclude.extend(
-            [
-                "**/node_modules",
-                "**/node_modules/**",
-                "**/.git",
-                "**/.git/**",
-            ]
-            .map(String::from),
-        );
-        patterns.insert("exclude", exclude);
-        patterns.insert("dot", true);
         Ok(Owned {
             startup: sorted_unique(startup),
-            patterns: patterns.into(),
+            patterns: patterns::node(env.root.as_deref(), entry),
             work,
         })
     }

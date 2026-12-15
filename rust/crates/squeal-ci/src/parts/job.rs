@@ -22,13 +22,21 @@ pub(crate) fn wall() -> i64 {
         .as_millis() as i64
 }
 pub(crate) fn dist() -> PathBuf {
-    env::var_os("SQUEAL_CI_DIST")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/claude-code/dist")
-        })
-        .canonicalize()
-        .unwrap_or_default()
+    if let Some(dir) = env::var_os("SQUEAL_CI_DIST") {
+        let dir = PathBuf::from(dir);
+        return dir.canonicalize().unwrap_or(dir);
+    }
+    if let Ok(exe) = env::current_exe() {
+        for base in exe.ancestors().skip(1).take(3) {
+            for path in [base.to_owned(), base.join("dist")] {
+                if path.join("cli/squeal.mjs").is_file() {
+                    return path;
+                }
+            }
+        }
+    }
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/claude-code/dist");
+    checkout.canonicalize().unwrap_or(checkout)
 }
 pub(crate) struct Temp(pub PathBuf);
 impl Temp {
@@ -86,6 +94,12 @@ pub(crate) fn header(root: &Path, dirty: bool, now: i64) -> Result<Object, Strin
     h.insert("source", source);
     Ok(h)
 }
+// Number.toFixed: an exact half step rounds up rather than to even.
+fn fixed(x: f64, digits: usize) -> String {
+    let half = (x * 2f64.powi(digits as i32)).fract() == 0.5;
+    let value = if half { x.next_up() } else { x };
+    format!("{value:.digits$}")
+}
 pub(crate) fn cost_text<'a>(parts: impl Iterator<Item = &'a Value>) -> Option<String> {
     let mut commands = std::collections::BTreeMap::new();
     let mut without = 0;
@@ -110,7 +124,7 @@ pub(crate) fn cost_text<'a>(parts: impl Iterator<Item = &'a Value>) -> Option<St
     let sum = |k: &str| commands.values().filter_map(|c| number(&c[k])).sum::<f64>();
     let hooks = sum("hooksMs");
     let threads = sum("threads") as i64;
-    let sec = |ms: f64| format!("{:.*} s", if ms < 10000. { 2 } else { 1 }, ms / 1000.);
+    let sec = |ms: f64| format!("{} s", fixed(ms / 1000., if ms < 10000. { 2 } else { 1 }));
     let who = if threads == 1 {
         "1 process or thread".into()
     } else {
@@ -123,8 +137,8 @@ pub(crate) fn cost_text<'a>(parts: impl Iterator<Item = &'a Value>) -> Option<St
     };
     let share = if test > 0. {
         format!(
-            "{:.1}% of the test time ({})",
-            100. * hooks / test,
+            "{}% of the test time ({})",
+            fixed(100. * hooks / test, 1),
             sec(test)
         )
     } else {

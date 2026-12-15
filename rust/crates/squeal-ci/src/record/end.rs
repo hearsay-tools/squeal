@@ -29,6 +29,15 @@ pub(super) struct StartedAt {
     pub before: Result<Value, String>,
     pub elapsed: Duration,
 }
+// An unavailable commit allows a separate end read. A failed or timed-out
+// child does not: any further checkout read may hang too (018 D20.2).
+fn hashing_failure(why: String) -> String {
+    if why.starts_with("hashing the checkout ") {
+        why
+    } else {
+        format!("hashing the checkout failed ({why})")
+    }
+}
 impl StartedAt {
     pub fn before(root: &Path, exe: &Path) -> Self {
         let t = Instant::now();
@@ -61,12 +70,19 @@ impl StartedAt {
                 (after, Some((stable, unstable, elapsed)), None)
             }
             Err(why) => {
-                let reads = if signed.is_empty() || why.contains("passed its limit") {
+                let unavailable = why.starts_with("HEAD moved during the command (")
+                    || why.starts_with("the checkout has no commit,");
+                let why = if unavailable {
+                    why
+                } else {
+                    hashing_failure(why)
+                };
+                let reads = if signed.is_empty() || !unavailable {
                     Value::Null
                 } else {
                     endpoints::hash_in_child(exe, root, &object! {"reads"=>signed}, None)
                         .unwrap_or_else(|e| {
-                            say(err, &format!("no end reads: {e}"));
+                            say(err, &format!("no end reads: {}", hashing_failure(e)));
                             Value::Null
                         })
                 };

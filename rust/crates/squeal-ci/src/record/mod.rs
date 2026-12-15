@@ -29,6 +29,8 @@ pub fn run_cli(args: &[String], cwd: &Path) -> (i32, String, String) {
     run_with_exe(args, cwd, &env::current_exe().unwrap_or_default())
 }
 pub fn run_with_exe(args: &[String], cwd: &Path, exe: &Path) -> (i32, String, String) {
+    let cwd = crate::parts::physical_cwd(cwd);
+    let cwd = cwd.as_path();
     let input = parse_record(args).and_then(|a| manifest_for(&a, cwd).map(|(p, w)| (a, p, w)));
     let (args, plan, warning) = match input {
         Ok(v) => v,

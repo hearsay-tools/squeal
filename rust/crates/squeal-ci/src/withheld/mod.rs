@@ -23,7 +23,13 @@ pub fn withheld_of(lines: &[Value]) -> Option<Value> {
             Some(f) => files.push(f),
         }
     }
-    (!causes.is_empty()).then(||object!{"causes"=>sorted_unique(causes),"files"=>sorted_unique(files),"unknownFile"=>unknown})
+    (!causes.is_empty()).then(|| {
+        object! {
+            "causes" => sorted_unique(causes),
+            "files" => sorted_unique(files),
+            "unknownFile" => unknown,
+        }
+    })
 }
 pub fn shown_name(name: &str) -> String {
     let control = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
@@ -104,7 +110,10 @@ fn files(n: i64) -> String {
     format!("{n} test file{}", if n == 1 { "" } else { "s" })
 }
 pub fn withheld_lines(left: &[Value]) -> Vec<String> {
-    let mut out:Vec<_>=left.iter().take(3).map(|file|format!("left out {}: its recorded command started a process its recording could not follow",name_of(file))).collect();
+    let mut out: Vec<_> = left.iter().take(3).map(|file| {
+        let name = name_of(file);
+        format!("left out {name}: its recorded command started a process its recording could not follow")
+    }).collect();
     if left.len() > 3 {
         out.push(format!(
             "left out {} more for the same reason",
@@ -117,7 +126,25 @@ fn count(c: &Value, k: &str) -> i64 {
     c[k].as_i64().unwrap_or_default()
 }
 fn left_out(c: &Value) -> String {
-    [("failed","that failed in a shard"),("unkeyed","this checkout could not key"),("uncertified","whose inputs here are not what their shard read"),("withheld","whose recorded command started a process its recording could not follow (see ci record's log for details)"),("ambiguous","with two checks of one name"),("inspector","that loaded node:inspector beside a coverage provider"),("unwatched","whose node:inspector use could not be watched (as in a vmThreads pool)"),("absolute",if count(c,"absolute")==1{"that holds an absolute path"}else{"that hold an absolute path"}),("nodeTestLeftOut","of node:test that no nodeTest entry here takes as its own run")].into_iter().filter_map(|(k,why)|{let n=count(c,k);(n>0).then(||format!("{} {why}",files(n)))}).collect::<Vec<_>>().join(", ")
+    let absolute = if count(c, "absolute") == 1 {
+        "that holds an absolute path"
+    } else {
+        "that hold an absolute path"
+    };
+    [
+        ("failed", "that failed in a shard"),
+        ("unkeyed", "this checkout could not key"),
+        ("uncertified", "whose inputs here are not what their shard read"),
+        ("withheld", "whose recorded command started a process its recording could not follow (see ci record's log for details)"),
+        ("ambiguous", "with two checks of one name"),
+        ("inspector", "that loaded node:inspector beside a coverage provider"),
+        ("unwatched", "whose node:inspector use could not be watched (as in a vmThreads pool)"),
+        ("absolute", absolute),
+        ("nodeTestLeftOut", "of node:test that no nodeTest entry here takes as its own run"),
+    ].into_iter().filter_map(|(k, why)| {
+        let n = count(c, k);
+        (n > 0).then(|| format!("{} {why}", files(n)))
+    }).collect::<Vec<_>>().join(", ")
 }
 pub fn counts_text(c: &Value, file: &str) -> String {
     let n = count(c, "results");

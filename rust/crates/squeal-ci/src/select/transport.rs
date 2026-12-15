@@ -11,7 +11,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-const REMOVE: &[&str] = &[
+pub(crate) const REMOVE: &[&str] = &[
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",

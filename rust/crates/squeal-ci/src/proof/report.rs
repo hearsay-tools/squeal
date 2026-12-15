@@ -39,7 +39,19 @@ impl Report {
             self.warnings.push("no export for the compared commit: the guard covers declared inputs only; re-include with ! in ci.proof.ignore any path tests read outside inputs".into());
         }
         let diff = c.map(|c| c.remaining.as_slice()).unwrap_or_default();
-        object! {"format"=>"squeal-ci-proof/1","proven"=>proven,"head"=>self.head,"matchedCommit"=>c.filter(|_|proven).map(|c|&c.commit),"comparedCommit"=>c.map(|c|&c.commit),"guardCoverage"=>coverage,"ignoredChangedPaths"=>c.map(|c|c.ignored.as_slice()).unwrap_or_default(),"treeDiffPaths"=>&diff[..diff.len().min(100)],"diffCount"=>diff.len() as i64,"candidates"=>self.candidates,"warnings"=>self.warnings}
+        object! {
+            "format" => "squeal-ci-proof/1",
+            "proven" => proven,
+            "head" => self.head,
+            "matchedCommit" => c.filter(|_| proven).map(|c| &c.commit),
+            "comparedCommit" => c.map(|c| &c.commit),
+            "guardCoverage" => coverage,
+            "ignoredChangedPaths" => c.map(|c| c.ignored.as_slice()).unwrap_or_default(),
+            "treeDiffPaths" => &diff[..diff.len().min(100)],
+            "diffCount" => diff.len() as i64,
+            "candidates" => self.candidates,
+            "warnings" => self.warnings,
+        }
     }
 }
 pub(super) fn text(r: &Value) -> String {

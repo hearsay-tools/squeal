@@ -42,6 +42,10 @@ pub fn git_bytes(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let argv: Vec<_> = args.iter().map(OsStr::new).collect();
     let mut call = Call::new("git", &argv);
     call.cwd = Some(root);
+    call.env = squeal_exec::Env::Inherit {
+        set: &[("GIT_OPTIONAL_LOCKS", "0")],
+        remove: crate::select::transport::REMOVE,
+    };
     let result = collect(
         &call,
         &Policy {

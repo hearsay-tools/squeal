@@ -47,9 +47,11 @@ pub(super) fn start(cwd: &Path, args: &RecordArgs, plan: &Value) -> Result<Start
         .ok()
         .and_then(|s| raw::own_node_options(&s));
     let own = inherited.as_deref().unwrap_or("").trim();
-    let require = own
-        .split_whitespace()
-        .any(|s| matches!(s.split('=').next(), Some("-r" | "--require")));
+    let require = tokenize(own).is_none_or(|tokens| {
+        tokens
+            .iter()
+            .any(|s| matches!(s.split('=').next(), Some("-r" | "--require")))
+    });
     let mut settings = Object::new();
     let mut vars = BTreeMap::<String, String>::new();
     let mut hooks = vec![];

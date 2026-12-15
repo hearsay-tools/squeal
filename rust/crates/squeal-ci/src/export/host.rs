@@ -1,5 +1,5 @@
 use super::*;
-use crate::endpoints::{here, object_format};
+use crate::endpoints::here;
 use squeal_keys::{
     environment::{CoreEnvironment, KEY_FORMAT_VERSION, environment_record},
     packages::installed_dependencies,
@@ -34,7 +34,17 @@ fn start(
         temp: temp.to_owned(),
         env: env::vars_os().collect(),
     };
-    let p = object! {"observe"=>policy["observe"]["runtimeInputs"].clone(),"exclude"=>policy["vitest"]["exclude"].clone(),"excludeProjects"=>policy["vitest"]["excludeProjects"].clone(),"coverage"=>policy["coverage"]["enabled"].as_bool()==Some(true)&&policy["complexity"]["enabled"].as_bool()==Some(true),"coverageChildren"=>policy["coverage"]["children"].clone(),"tierSize"=>policy["runner"]["tierSize"].clone(),"inputs"=>policy["inputs"].clone()};
+    let coverage = policy["coverage"]["enabled"].as_bool() == Some(true)
+        && policy["complexity"]["enabled"].as_bool() == Some(true);
+    let p = object! {
+        "observe" => policy["observe"]["runtimeInputs"].clone(),
+        "exclude" => policy["vitest"]["exclude"].clone(),
+        "excludeProjects" => policy["vitest"]["excludeProjects"].clone(),
+        "coverage" => coverage,
+        "coverageChildren" => policy["coverage"]["children"].clone(),
+        "tierSize" => policy["runner"]["tierSize"].clone(),
+        "inputs" => policy["inputs"].clone(),
+    };
     let (kind, options) = if let Some(entry) = entry {
         (
             HostRunner::NodeTest,
@@ -74,7 +84,7 @@ impl Job<'_> {
         entry: Option<&Value>,
     ) -> Result<(), String> {
         let name = env.runner.project.clone();
-        let format = object_format(self.root)?;
+        let format = self.format;
         let identity = &host.started().host;
         let config = squeal_json::parse(&env.runner.resolved_config).unwrap_or(Value::Null);
         let listed: HashSet<_> = files
@@ -92,7 +102,7 @@ impl Job<'_> {
                 self.startup
                     .push(object! {"project"=>&name,"paths"=>owned.startup});
             }
-            patterns = Some(owned.patterns);
+            patterns = owned.patterns;
             work = owned.work;
         } else {
             for (i, n) in self.parts.iter().enumerate().filter(|(_, n)| !is_node(n)) {
@@ -102,7 +112,7 @@ impl Job<'_> {
                 {
                     runs.push((&n.file, r));
                     if let Some(t) = r.get("testPatterns") {
-                        patterns = Some(t.clone());
+                        patterns::record(&mut patterns, t);
                     }
                 }
                 for f in items(&n.part["testFiles"])
@@ -128,6 +138,15 @@ impl Job<'_> {
             installed_dependencies: dependencies.environment.clone(),
             env: variables,
         };
+        if let Some(name) = entry.and_then(|e| e["container"].as_str())
+            && let Some(target) = self.policy["containers"].get(name)
+        {
+            squeal_hosts::container::ContainerKey {
+                descriptor: container::descriptor(self.root, target)?,
+                core: core.clone(),
+            }
+            .apply(&mut env.runner);
+        }
         let record = environment_record(
             &core,
             &env.runner,

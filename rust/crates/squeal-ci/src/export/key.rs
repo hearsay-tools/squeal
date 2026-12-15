@@ -1,14 +1,11 @@
+use super::observed::{declared, grow};
 use super::*;
-use crate::{
-    endpoints::{here, object_format},
-    git_names::*,
-};
+use crate::endpoints::here;
 use squeal_keys::{
     check_key::{TestFile, check_key},
     files::ABSENT_LISTING,
     js::{compare_utf16, sorted_unique},
 };
-use squeal_policy::InputMatcher;
 use squeal_wire::runner::{Closure, Environment};
 
 fn untouched(p: &Value, path: &str) -> bool {
@@ -49,96 +46,6 @@ fn certify(
         .get(path)
         .map_or(Some(committed.as_str()), Value::as_str)?;
     (expected != ABSENT_LISTING && hash == Some(expected)).then_some(true)
-}
-fn declared(root: &Path, inputs: &Value, path: &str) -> Result<Vec<String>, String> {
-    let mut rules = vec![];
-    if let Some(o) = inputs.as_object() {
-        for (k, v) in o.iter() {
-            if InputMatcher::new([k])
-                .map_err(|e| e.to_string())?
-                .matches(path)
-            {
-                rules.push(v);
-            }
-        }
-    } else if !items(inputs).is_empty() {
-        rules.push(inputs);
-    }
-    if rules.is_empty() {
-        return Ok(vec![]);
-    }
-    let matchers = rules
-        .iter()
-        .map(|v| InputMatcher::new(items(v).iter().filter_map(Value::as_js_str)))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    let raw = git_bytes(
-        root,
-        &[
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "-z",
-        ],
-    )?;
-    Ok(byte_names(&raw)
-        .into_iter()
-        .filter_map(text_name)
-        .filter(|p| matchers.iter().any(|m| m.matches(p)))
-        .map(String::from)
-        .collect())
-}
-fn grow(
-    root: &Path,
-    f: &Value,
-    env: &Environment,
-    paths: &mut Vec<String>,
-) -> Result<Value, String> {
-    let reads = &f["observed"];
-    let mut add = strings(&reads["paths"]);
-    add.extend(
-        tracked_rewrites(root, &[strings(&reads["rewritten"])])?
-            .into_iter()
-            .flatten(),
-    );
-    for dir in strings(&reads["directories"]) {
-        add.push(if dir.is_empty() {
-            "./".into()
-        } else {
-            format!("{dir}/")
-        });
-    }
-    let recursive = strings(&reads["recursive"]);
-    let below = listings_below_here(root, &recursive)?;
-    for d in recursive {
-        add.extend(below(&d));
-    }
-    let loaded = strings(&f["loaded"])
-        .into_iter()
-        .filter(|s| !env.runner.files.contains(s))
-        .collect::<Vec<_>>();
-    add.extend(loaded.iter().cloned());
-    let fresh = sorted_unique(
-        add.into_iter()
-            .filter(|s| !paths.contains(s) && !s.contains("node_modules/")),
-    );
-    paths.extend(fresh.iter().cloned());
-    let mut observed = Object::new();
-    if !fresh.is_empty() {
-        observed.insert("observed", fresh);
-    }
-    for (field, name) in [("direct", "observedDirect"), ("modules", "observedModules")] {
-        let mut list = strings(&reads[field]);
-        if field == "modules" {
-            list.extend(loaded.iter().cloned());
-        }
-        let held = sorted_unique(list.into_iter().filter(|s| paths.contains(s)));
-        if !held.is_empty() {
-            observed.insert(name, held);
-        }
-    }
-    Ok(observed.into())
 }
 impl Job<'_> {
     pub(super) fn provider(&self, i: usize) -> bool {
@@ -200,7 +107,7 @@ impl Job<'_> {
             return Ok(());
         }
         let part = &self.parts[i].part;
-        let format = object_format(self.root)?;
+        let format = self.format;
         let mut hashes = HashMap::new();
         let mut bad = vec![];
         let mut ends = false;
@@ -260,7 +167,7 @@ fn records(f: &Value, key: &str) -> Vec<Value> {
         } else {
             object! {"path"=>path,"line"=>l["line"].clone(),"column"=>l["column"].clone()}
         };
-        object! {"project"=>project,"testPath"=>path,"kind"=>kind,"fullName"=>c["fullName"].clone(),"location"=>loc,"key"=>key,"outcome"=>if c["outcome"]=="skip"{"skip"}else{"pass"},"durationMs"=>number(&c["durationMs"]).unwrap_or_default()}
+        object! {"project"=>project,"testPath"=>path,"kind"=>kind,"fullName"=>c["fullName"].clone(),"location"=>loc,"key"=>key,"outcome"=>if kind=="test" && c["outcome"]=="skip"{"skip"}else{"pass"},"durationMs"=>number(&c["durationMs"]).unwrap_or_default()}
     };
     let mut checks = items(&f["checks"]).iter().collect::<Vec<_>>();
     checks.sort_by(|a, b| compare_utf16(text(&a["fullName"]), text(&b["fullName"])));

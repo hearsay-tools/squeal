@@ -73,3 +73,19 @@ console.log(JSON.stringify({cwd,status,stdout,stderr,bundle,now:c.nowMs,argv:c.a
         assert_eq!(to_string(&row["bundle"]), to_string(&bundle.into()));
     }
 }
+
+#[test]
+fn no_part_carry_still_requires_a_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    squeal_ci::git_names::git(root, &["init", "-q"]).unwrap();
+    fs::write(root.join("plan"), r#"{"format":"squeal-select/1","to":{"commit":null},"exports":[],"full":false,"reasons":[],"projects":[],"shards":[]}"#).unwrap();
+    let argv = ["--carry=earlier.gz", "--select=plan"].map(str::to_owned);
+    let (code, out, err) = run_cli(&argv, root);
+    assert_eq!(code, 1);
+    assert!(out.is_empty());
+    assert_eq!(
+        err,
+        "squeal ci export: cannot read HEAD's tree: HEAD names no commit; wrote nothing\n"
+    );
+}

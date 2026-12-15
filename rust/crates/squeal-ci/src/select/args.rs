@@ -144,5 +144,7 @@ pub(super) fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 fn positive(s: &str) -> Option<usize> {
-    s.parse().ok().filter(|&n| n > 0 && digits(s))
+    s.parse()
+        .ok()
+        .filter(|&n| (1..=1_000_000).contains(&n) && digits(s))
 }

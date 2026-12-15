@@ -13,6 +13,11 @@ pub struct NamedPart {
     pub part: Value,
 }
 
+// Match process.cwd() even when an embedder supplies a symlinked TMPDIR.
+pub(crate) fn physical_cwd(cwd: &Path) -> PathBuf {
+    cwd.canonicalize().unwrap_or_else(|_| cwd.to_owned())
+}
+
 pub fn uuid() -> std::io::Result<String> {
     let mut b = [0u8; 16];
     fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
@@ -78,9 +83,18 @@ fn validate(p: &Value) -> Result<(), String> {
     Ok(())
 }
 pub fn read_part(path: &Path) -> Result<Value, String> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| format!("{}: not a JSON file ({e})", path.display()))?;
-    let part = parse(&text).map_err(|e| format!("{}: not a JSON file ({e})", path.display()))?;
+    let text = fs::read_to_string(path).map_err(|e| {
+        format!(
+            "{}: not a JSON file ({})",
+            path.display(),
+            squeal_policy::node_error(&e, "open", path)
+        )
+    })?;
+    let part = parse(&text).map_err(|e| {
+        let reason = squeal_policy::json_parse_error(&text.encode_utf16().collect::<Vec<_>>())
+            .map_or_else(|| e.to_string(), |s| s.to_string());
+        format!("{}: not a JSON file ({reason})", path.display())
+    })?;
     validate(&part).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(part)
 }
@@ -88,11 +102,26 @@ pub fn read_parts_in(paths: &[PathBuf]) -> Result<Vec<NamedPart>, String> {
     let mut parts = vec![];
     for path in paths {
         let mut files = vec![];
-        if path.is_file() {
+        let error = |e: std::io::Error| {
+            let why = squeal_policy::node_error(&e, "stat", path);
+            format!(
+                "cannot read {} ({})",
+                path.display(),
+                why.split(':').next().unwrap_or(&why)
+            )
+        };
+        let kind = fs::metadata(path).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                format!("no directory {}", path.display())
+            } else {
+                error(e)
+            }
+        })?;
+        if kind.is_file() {
             files.push(path.clone());
-        } else if path.is_dir() {
+        } else if kind.is_dir() {
             let mut names = vec![];
-            let error = |e| format!("cannot read {} ({e})", path.display());
+
             for f in fs::read_dir(path).map_err(error)? {
                 let name = f.map_err(error)?.file_name().to_string_lossy().into_owned();
                 if name.starts_with(PART_PREFIX) && name.ends_with(".json") {
