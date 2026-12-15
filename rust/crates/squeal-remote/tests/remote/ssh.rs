@@ -138,3 +138,6 @@ fn places() -> squeal_remote::provider::RemotePlaces {
         tree: None,
     }
 }
+
+#[path = "ssh/disk.rs"]
+mod disk;
