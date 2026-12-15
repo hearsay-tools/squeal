@@ -186,7 +186,16 @@ impl Routed {
                 if let Err(e) = close {
                     eprintln!("closing Vitest {id}: {e}");
                 }
-                answer
+                // This worker belongs to the fast adapter. A failed, already
+                // closed pass is a terminal result, not a loss of that adapter.
+                match answer {
+                    Ok(report) => Ok(report),
+                    Err(e) => Ok(object! {
+                        "end"=>"crashed", "durationMs"=>0, "failure"=>format!("Vitest {id}: {e}"),
+                        "completedFiles"=>squeal_json::array![], "results"=>squeal_json::array![],
+                        "fileErrors"=>squeal_json::array![],
+                    }),
+                }
             } else {
                 r.run(&files, &run)
             }

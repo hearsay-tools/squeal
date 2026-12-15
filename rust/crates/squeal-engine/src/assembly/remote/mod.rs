@@ -84,12 +84,29 @@ impl WorktreeEngine {
         {
             // Protocol 1 always builds an adapter during start. Use an inert
             // node:test handshake in our private temp directory, never a project.
-            let probe=squeal_wire::Client::start(squeal_wire::Launch {
-                program:env.session_node().or(self.reg.env.session_node()).ok_or_else(||io::Error::other("no registered remote transport Node"))?.into(),cli:self.reg.cli.clone(),
-                env:env.vars().clone(),cwd:env.temp().into(),temp:env.temp().into(),
-            },squeal_wire::HostRunner::NodeTest,
-                object!{"childEnv"=>object!{},"process"=>object!{"project"=>object!{"name"=>"identity","include"=>squeal_json::array![],"env"=>object!{},"argv"=>squeal_json::array![]}}},
-                object!{},self.reg.call_timeout).map_err(io::Error::other)?;
+            let project = object! {
+                "name"=>"identity", "include"=>squeal_json::array![],
+                "env"=>object!{}, "argv"=>squeal_json::array![],
+            };
+            let launch = squeal_wire::Launch {
+                program: env
+                    .session_node()
+                    .or(self.reg.env.session_node())
+                    .ok_or_else(|| io::Error::other("no registered remote transport Node"))?
+                    .into(),
+                cli: self.reg.cli.clone(),
+                env: env.vars().clone(),
+                cwd: env.temp().into(),
+                temp: env.temp().into(),
+            };
+            let probe = squeal_wire::Client::start(
+                launch,
+                squeal_wire::HostRunner::NodeTest,
+                object! {"childEnv"=>object!{},"process"=>object!{"project"=>project}},
+                object! {},
+                self.reg.call_timeout,
+            )
+            .map_err(io::Error::other)?;
             machine = MachineCore::try_from(&probe.started().host).map_err(io::Error::other)?;
             self.remote.identity = Some(crate::keying::Identity::host(probe.started())?);
             probe

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const marker = '\x01squeal-runner-host ';
 const config = JSON.parse(fs.readFileSync('peer.json'));
 const core = {nodeVersion:process.version,platform:process.platform,arch:process.arch,installedDependencies:'none',env:{},...config.core};
-let runner, project;
+let runner, project, pending;
 require('readline').createInterface({input:process.stdin}).on('line',line=>{
   const {id,m,a}=JSON.parse(line.slice(marker.length));
   if(!id)return;
@@ -25,12 +25,17 @@ require('readline').createInterface({input:process.stdin}).on('line',line=>{
   if(m==='closure')return reply({testFile:a[0],paths:[a[0].path,...(config.closure??[])]});
   if(m==='invalidate')return reply({recreatedProjects:[]});
   if(m==='testFiles')return reply(config.files.map(path=>({project,path})));
+  if(m==='cancel' && pending){
+    log('cancel');reply(true);
+    return pending({end:'completed',durationMs:1,completedFiles:[],fileErrors:[],results:[],failure:null});
+  }
   if(m==='run')return run(a,reply,log);
   reply(null);
 });
 function run(a,reply,log){
     const [files,opts]=a;
     log('run '+(opts.lane??'fast'));
+    if(config.cancel){pending=r=>reply({...r,proof:opts.expected});return}
     const results=files.map(({path})=>({check:{kind:'test',project,testPath:path,fullName:'works'},outcome:'pass',durationMs:1,errors:[],location:null}));
     const proof={...opts.expected};
     const observed=[], unsynced=[];

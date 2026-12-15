@@ -154,18 +154,45 @@ fn wait_stack_refusal_does_not_spill() {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn vitest_group_owns_a_different_host() {
+    vitest_pass("suite", "group:suite:vitest", false)
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn vitest_slow_pass_closes_even_on_cancel() {
+    vitest_pass("slow", "slow:vitest", true)
+}
+fn vitest_pass(group: &str, lane_id: &str, cancel: bool) {
     let t = Scratch::new("vitest");
-    t.write("squeal.config.json",r#"{"checks":[{"name":"suite","runner":"vitest","at":"stop"}],"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
-    let mut e = setup(&t, lane("box", "not-run"), single());
+    if group == "slow" {
+        t.write("squeal.config.json",r#"{"slow":{"include":["**/a.test.mjs"]},"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    } else {
+        t.write("squeal.config.json",r#"{"checks":[{"name":"suite","runner":"vitest","at":"stop"}],"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    }
+    let mut e = setup(
+        &t,
+        lane("box", "not-run"),
+        object! {"files"=>array!["a.test.mjs"],"cancel"=>cancel},
+    );
     e.wake_remote(true).unwrap();
     until(|| {
         pump(&mut e, 0);
         assert!(e.control().problem.is_none(), "{:?}", e.status());
         e.control().ready
     });
-    assert_eq!(e.request_groups(&["suite".into()]).unwrap(), 1);
+    assert_eq!(e.request_groups(&[group.into()]).unwrap(), 1);
+    if cancel {
+        until(|| {
+            pump(&mut e, 0);
+            fs::read_to_string(t.0.join("calls")).is_ok_and(|s| s.contains(" run "))
+        });
+        e.cancel().unwrap();
+    }
     let b = result(&mut e, 0);
-    assert_eq!(b.files[0].remote.as_deref(), Some("box"), "{b:?}");
+    if cancel {
+        assert_eq!(b.end, End::Cancelled, "{b:?}");
+    } else {
+        assert_eq!(b.files[0].remote.as_deref(), Some("box"), "{b:?}");
+    }
     let calls = fs::read_to_string(t.0.join("calls")).unwrap();
     let mut ids = calls
         .lines()
@@ -174,10 +201,7 @@ fn vitest_group_owns_a_different_host() {
     let fast = ids.next().unwrap();
     let pass = ids.next().expect(&calls);
     assert_ne!(fast, pass);
-    assert!(
-        calls.contains(&format!("{pass} run group:suite:vitest")),
-        "{calls}"
-    );
+    assert!(calls.contains(&format!("{pass} run {lane_id}")), "{calls}");
     assert!(
         calls.contains(&format!("{pass} close")) && !calls.contains(&format!("{fast} close")),
         "{calls}"
