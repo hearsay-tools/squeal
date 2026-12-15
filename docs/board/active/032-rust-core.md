@@ -6,7 +6,42 @@ The coordinator keeps this file (`docs/board.md`, Layout); workers do not edit i
 
 Spec folder `specifications/032-rust-core/` (stage: approved 2026-12-11; ADR `decisions/0006-rust-core-rewrite.md`). Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`. Waves 0 through 7, Wave 7q (Slices 7q-a `6bc604c9dc`, 7q-b `dd3e5622da`), Wave 8 (8a `2929ac3b65`, 8b `fc680ea63a`), Wave 9a (import graphs and `squeal impact` `ba2b358e8d`), Wave 9b (native `tree-sitter` complexity, bounded keeper listings `032-27`, and `lint` `351cb4eacd`), and Wave 9c (`squeal checks` `032-56`/`032-256`, `squeal-ci` `032-24..26`, folded `018-75`, and removal of all 5 Wave 9 `KNOWN` gaps `a985551d8a`) landed on `main` (coordinator `d21c1c3e`). Option A complete (2026-12-15): stopped cleanly after Wave 9 landed on `main`. Human roadmap amendment (2026-12-14, task `152e8132`): Wave 9.5 (native Rust remote execution) added to D12 after Wave 9 and before the Wave 10 kit/bench gate. Waves 9.5 through 12 are the roadmap of spec D12; their rows are written when the next coordinator starts. `rust-parity` rows (spec D3, D13) go under their own heading below as TypeScript fixes arrive.
 
-No active Wave 0 through Wave 9 rows remain; Wave 9.5 and Waves 10 through 12 await the next coordinator dispatch after human review.
+No active Wave 0 through Wave 9 rows remain; Wave 9.5 (Slices 9.5a through 9.5d) is active below; Waves 10 through 12 await the final release coordinator after human review.
+
+### Wave 9.5: Native Rust Remote Execution (D12 roadmap amendment, 2026-12-14)
+
+#### Slice 9.5a: `squeal-remote` foundations — settings, SSH transport & machines registry (`tasks/wave-9.5a.md`)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 032-291 Wave 9.5a: `squeal-remote` scaffold, provider contracts, settings, pools config, remote-key, environment, summary, dormant & presence | running | `rust/crates/squeal-remote/{Cargo.toml,src/{lib,provider,machine_gone,pools,remote_key,environment,summary,dormant,presence}.rs,src/settings/**,tests/remote.rs,tests/remote/settings.rs}`; `tasks/wave-9.5a.md` | `squeal-remote` compiles with zero new third-party crates, zero `unsafe`, and consolidated `tests/remote.rs` passes settings/pools/policy/remote-key/environment/summary/provider-traits parity |
+| 032-292 Wave 9.5a: SSH transport, ControlMaster multiplexing, detachment, git-version, remote command probes & disk checks | planned | `rust/crates/squeal-remote/src/{ssh/**,git_version.rs,commands_there.rs,disk_check.rs,disk_recheck.rs}`, `tests/remote/ssh.rs`; `tasks/wave-9.5a.md` | Fake-SSH integration tests pass `ssh-multiplex`, `ssh-detached`, `git-version`, `commands-there`, `disk-check`, `disk-recheck`, and `disk-removal-fence` under normal and symlinked `TMPDIR` |
+| 032-293 Wave 9.5a: Machines registry (`0.1.670`-compatible), exclusive locks, claims, slot & share leases & unused/registry pruning | planned | `rust/crates/squeal-remote/src/{registry/**,lease/**,prune_unused.rs}`, `tests/remote/registry.rs`; `tasks/wave-9.5a.md` | Scratch-dir tests pass `registry-compat` (`0.1.670`), `machines-lock`, `machines-store`, `machine-record`, `lease`, `lease-late-heartbeat`, `slot-lease`, `prune-claim`, `prune-unused`, and `prune-races` |
+
+#### Slice 9.5b: Tree sync, remote bundle & install, coverage pull, `connect` & `exec-host`
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 032-294 Wave 9.5b: Tar framing, blob-cache, bundle transfer, package-manager, remote-setup & tree-install | planned | `rust/crates/squeal-remote/src/{tar.rs,blob_cache.rs,bundle.rs,package_manager.rs,remote_setup.rs,tree_install.rs}`, `tests/remote/bundle.rs` | Parity tests pass `tar`, `blob-cache`, `bundle`, `package-manager`, `remote-setup`, and `tree-install` scenarios |
+| 032-295 Wave 9.5b: Tree sync, git diffing, raw-byte paths, tree-lock, tree-owner, tree-wire & tree-host | planned | `rust/crates/squeal-remote/src/tree/**`, `tests/remote/tree.rs` | Parity tests pass `tree`, `tree-git`, `tree-dirty`, `tree-byte-names`, `stale-untracked-copy`, `declared-selection`, `tree-owner`, `tree-host*` scenarios with bounded git/tar stdin |
+| 032-296 Wave 9.5b: Remote host connection (`connect`), coverage pull, remote `exec-host` & full `prune` | planned | `rust/crates/squeal-remote/src/{connect/**,coverage.rs,exec_host.rs,prune.rs}`, `tests/remote/connect.rs` | Fake-SSH + real Node 26/22.19 tests pass `connect*`, `remote-coverage`, `exec-lane`, `prune`, `prune-abort`, and `prune-keep` |
+
+#### Slice 9.5c: Pure-Rust TLS/HTTP/WS, all providers (`ssh`, `command`, `hook`, `proxy`, `bootstrap`, `proxmox`, `agent37`), `machine-share` & `pool-router`
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 032-297 Wave 9.5c: Pure-Rust TLS/HTTP/proxy/WS transport, `ssh`/`command`/`hook`/`proxy` providers & shared `bootstrap/*` | planned | `rust/crates/squeal-remote/src/providers/{tls.rs,proxy.rs,ssh.rs,command.rs,hook.rs,bootstrap/**}`, `tests/remote/providers_core.rs` | Zero `openssl-sys`/`native-tls`; pure-Rust `rustls` TLS + HTTP CONNECT proxy + `ssh`/`command`/`hook`/`bootstrap` parity tests pass |
+| 032-298 Wave 9.5c: Proxmox remote provider (`providers/proxmox/*`) | planned | `rust/crates/squeal-remote/src/providers/proxmox/**`, `tests/remote/proxmox.rs` | Mock Proxmox HTTPS + inspecting-proxy tests pass all `proxmox-*.test.ts` scenarios (CA/fingerprint pinning, acquire, ip, disk, machine) |
+| 032-299 Wave 9.5c: Agent37 / boat.dev remote provider (`providers/agent37/*`) | planned | `rust/crates/squeal-remote/src/providers/agent37/**`, `tests/remote/agent37.rs` | Mock Agent37 API/WebSocket/tunnel/proxy tests pass all `agent37*.test.ts` scenarios |
+| 032-300 Wave 9.5c: Provider registry, `machine-share`, `lease-wait` & `pool-router` | planned | `rust/crates/squeal-remote/src/{providers/mod.rs,machine_share/**,lease_wait.rs,pool_router/**}`, `tests/remote/pool_router.rs` | Parity tests pass `machine-share*`, `pool-router*`, `slot-tree-pool`, `prune-pools*`, and `exec-router` |
+
+#### Slice 9.5d: Remote lanes, daemon/engine/scheduler/retry/status integration & `squeal-cli` (`remote`, `exec-ssh`) wiring
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 032-301 Wave 9.5d: Remote lanes, admission, planning, proof, compare & `daemon-lane` | planned | `rust/crates/squeal-remote/src/{admission.rs,lane/**,daemon_lane/**}`, `tests/remote/lane.rs` | Parity tests pass `admission*`, `lane*`, `daemon-lane*`, `vitest-lanes`, and `jest-remote` scenarios |
+| 032-302 Wave 9.5d: Engine, daemon, scheduler, retry & status remote integration | planned | `rust/crates/{squeal-engine,squeal-daemon,squeal-scheduler,squeal-status}/src/**` (remote assembly, retry, unbound, remote-status) | Scratch-daemon & scheduler tests pass `test/scheduler/*remote*`, `test/daemon/*remote*`, and `test/status/remote*` parity without holding SQLite tx across remote waits |
+| 032-303 Wave 9.5d: `squeal-cli` `remote` & `exec-ssh` commands (preserving `squeal-cli` independence from `squeal-daemon`) | planned | `rust/crates/squeal-cli/src/{remote/**,exec_ssh.rs,main.rs}`, `rust/crates/squeal-cli/tests/remote/**` | `squeal-cli` depends on `squeal-remote` and NOT `squeal-daemon`; `remote`, `remote-list`, `remote-tunnel`, `remote-outage-text`, and `exec-ssh` pass CLI parity on Node 26 & 22.19 |
 
 ### Carried after Wave 7 (coordinator `4987e069`)
 
