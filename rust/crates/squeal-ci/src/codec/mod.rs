@@ -63,37 +63,57 @@ fn header(data: &[u8]) -> Option<usize> {
     Some(i)
 }
 
-/// One RFC 1952 member. Check the deflate end position too: a valid checksum
-/// on an earlier stream must not authenticate trailing bytes.
-pub fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let start = header(bytes).ok_or("invalid gzip header")?;
-    let (body, tail) = bytes.split_at(bytes.len() - 8);
-    let mut stream = body.get(start..).ok_or("truncated gzip")?;
-    let size = u32::from_le_bytes(tail[4..].try_into().unwrap()) as usize;
+/// Each member has its own deflate history and trailer. No padding or other
+/// trailing bytes are allowed after the last complete member.
+pub fn gunzip(mut bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
     let mut state = Box::<DecompressorOxide>::default();
-    let mut out = vec![0; (size + 1).min(65536)];
+    loop {
+        let start = header(bytes).ok_or("invalid gzip header")?;
+        let stream = bytes.get(start..).ok_or("truncated gzip header")?;
+        let base = out.len();
+        let rest = inflate_member(&mut state, stream, &mut out)?;
+        let (tail, next) = rest.split_at_checked(8).ok_or("truncated gzip trailer")?;
+        let member = &out[base..];
+        if (member.len() as u32).to_le_bytes() != tail[4..] {
+            return Err("invalid gzip size".into());
+        }
+        if crc32(member).to_le_bytes() != tail[..4] {
+            return Err("invalid gzip CRC32".into());
+        }
+        if next.is_empty() {
+            return Ok(out);
+        }
+        bytes = next;
+        state.init();
+    }
+}
+
+fn inflate_member<'a>(
+    state: &mut DecompressorOxide,
+    mut stream: &'a [u8],
+    out: &mut Vec<u8>,
+) -> Result<&'a [u8], String> {
+    let base = out.len();
     let mut pos = 0;
     loop {
+        out.resize(base + pos + 32 * 1024, 0);
         let (status, used, written) = decompress(
-            &mut state,
+            state,
             stream,
-            &mut out,
+            &mut out[base..],
             pos,
             TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
         );
         stream = &stream[used..];
         pos += written;
         match status {
-            TINFLStatus::Done if stream.is_empty() && pos == size => break,
-            TINFLStatus::HasMoreOutput if pos <= size => {
-                out.resize((out.len() * 2).min(size + 1), 0)
+            TINFLStatus::Done => {
+                out.truncate(base + pos);
+                return Ok(stream);
             }
-            _ => return Err("invalid gzip stream or size".into()),
+            TINFLStatus::HasMoreOutput if written > 0 => (),
+            _ => return Err("invalid gzip stream".into()),
         }
     }
-    out.truncate(pos);
-    if crc32(&out).to_le_bytes() != tail[..4] {
-        return Err("invalid gzip CRC32".into());
-    }
-    Ok(out)
 }

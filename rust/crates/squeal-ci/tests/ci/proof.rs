@@ -78,3 +78,5 @@ fn guarded_tree_and_closest_candidate() {
     assert!(out.contains("  held\nno-such-commit: unavailable, not a commit here\n"));
     assert_eq!(run("--ignore a").0, 2);
 }
+
+mod evidence;

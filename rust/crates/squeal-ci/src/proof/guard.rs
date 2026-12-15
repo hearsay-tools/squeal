@@ -1,5 +1,5 @@
 use crate::{
-    git_names::git,
+    git_names::{git, git_bytes},
     withheld::{entries, items},
 };
 use squeal_json::{JsString, Value, parse};
@@ -32,8 +32,9 @@ pub(super) fn config(root: &Path, sha: &str, warnings: &mut Vec<String>) -> Resu
     if git(root, &["ls-tree", "-z", "--name-only", sha, "--", CONFIG])?.is_empty() {
         return Ok(c);
     }
-    let s = git(root, &["cat-file", "blob", &format!("{sha}:{CONFIG}")])?;
-    let v = parse(&s).map_err(|e| {
+    let blob = git_bytes(root, &["cat-file", "blob", &format!("{sha}:{CONFIG}")])?;
+    let s = std::str::from_utf8(&blob).map_err(|_| format!("{CONFIG} is not valid UTF-8"))?;
+    let v = parse(s).map_err(|e| {
         let why = squeal_policy::json_parse_error(&s.encode_utf16().collect::<Vec<_>>())
             .map_or_else(|| e.to_string(), |s| s.to_string());
         format!("{CONFIG} is not valid JSON ({why})")

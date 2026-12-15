@@ -28,6 +28,29 @@ fn gzip_node_round_trip_and_strict_framing() {
         assert!(gunzip(&encoded).is_err());
     }
 }
+#[test]
+fn concatenated_node_members_require_individual_trailers_and_exact_eof() {
+    let doc = br#"{"testFiles":["test.js"]}"#;
+    let gzip = |s: &[u8]| node_zlib("gzipSync", s);
+    let first = gzip(&doc[..5]);
+    let second = gzip(&doc[5..]);
+    let mut two = [first.clone(), second].concat();
+    assert_eq!(gunzip(&two).unwrap(), doc);
+    let three = [first.clone(), gzip(&doc[5..15]), gzip(&doc[15..])].concat();
+    assert_eq!(gunzip(&three).unwrap(), doc);
+    for len in first.len() + 1..two.len() {
+        assert!(gunzip(&two[..len]).is_err());
+    }
+    for offset in [first.len(), two.len() - 8, two.len() - 4] {
+        two[offset] ^= 1;
+        assert!(gunzip(&two).is_err());
+        two[offset] ^= 1;
+    }
+    two.push(0);
+    assert!(gunzip(&two).is_err());
+    assert!(gunzip(&[]).is_err());
+}
+
 use squeal_ci::{endpoints::hash_in_child, git_names::*, withheld::*};
 #[cfg(target_os = "linux")]
 use squeal_json::Object;
