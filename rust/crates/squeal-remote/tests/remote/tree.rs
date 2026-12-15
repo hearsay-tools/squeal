@@ -86,5 +86,13 @@ fn file(path: &str, bytes: &str) -> (TreeEntry, Vec<u8>) {
     )
 }
 
+#[path = "tree/ownership.rs"]
+mod ownership;
 #[path = "tree/sync.rs"]
 mod sync;
+fn claimant(id: &str) -> owner::TreeOwner {
+    owner::TreeOwner {
+        worktree_id: id.into(),
+        sole: false,
+    }
+}

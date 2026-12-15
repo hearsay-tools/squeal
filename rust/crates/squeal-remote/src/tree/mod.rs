@@ -1,6 +1,9 @@
 //! Worktree manifests, incremental sync and the remote tree host.
 pub mod git;
+pub mod lock;
+pub mod owner;
 mod process;
+mod sweep;
 use crate::{
     blob_cache::RACY_WINDOW_MS,
     tree_wire::{TreeEntry, TreeMode, TreeWrite, inside_root, pack_files, tree_blob},
