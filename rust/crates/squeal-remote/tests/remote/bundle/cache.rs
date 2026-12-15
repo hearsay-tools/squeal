@@ -1,7 +1,9 @@
 use squeal_remote::{blob_cache::*, tree_wire::tree_blob};
+#[cfg(target_os = "linux")]
+use std::os::unix::ffi::OsStrExt;
 use std::{
     fs,
-    os::unix::{ffi::OsStrExt, fs::symlink},
+    os::unix::fs::symlink,
     path::Path,
     time::{Duration, SystemTime},
 };
@@ -11,12 +13,29 @@ fn put(root: &Path, name: &str, bytes: &str) {
     fs::create_dir_all(p.parent().unwrap()).unwrap();
     fs::write(p, bytes).unwrap();
 }
+
+#[cfg(target_os = "linux")]
 #[test]
-fn raw_paths_racy_edits_retarget_and_evict() {
+fn blob_cache_distinguishes_raw_names_from_replacement_characters() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     let raw = b"a\xff";
-    let file = root.join(std::ffi::OsStr::from_bytes(raw));
+    fs::write(root.join(std::ffi::OsStr::from_bytes(raw)), "one").unwrap();
+    put(root, "a\u{fffd}", "two");
+    let mut cache = BlobCache::new(root);
+    assert_eq!(cache.blob_at(raw, 4e12), Some(tree_blob(b"one")));
+    assert_eq!(
+        cache.blob_at("a\u{fffd}".as_bytes(), 4e12),
+        Some(tree_blob(b"two"))
+    );
+}
+
+#[test]
+fn racy_edits_retarget_and_evict() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let raw = b"a";
+    let file = root.join("a");
     fs::write(&file, "one").unwrap();
     let same_time = SystemTime::now();
     fs::File::open(&file)
