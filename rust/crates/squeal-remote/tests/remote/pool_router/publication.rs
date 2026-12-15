@@ -10,7 +10,7 @@ use std::{
 fn command(d: &Path, id: &str) -> ShareOptions {
     let mut o = managed(d, id);
     let root = d.join(id);
-    fs::create_dir(&root).unwrap();
+    fs::create_dir_all(&root).unwrap();
     o.env = Arc::new(
         WorktreeEnv::new(
             root,
@@ -176,4 +176,89 @@ fn publication(collision: bool, exiting: bool, failure: Failure) {
         );
         assert_eq!(calls(d), "a:allocated\n");
     }
+}
+
+#[test]
+fn a_private_predecessor_becomes_the_only_shared_machine() {
+    for id in ["old", "new"] {
+        transition(id, false, false);
+        transition(id, true, false);
+    }
+}
+
+#[test]
+fn a_successor_of_the_private_claim_is_not_replaced_or_released() {
+    for id in ["old", "new"] {
+        transition(id, true, true);
+    }
+}
+
+fn transition(id: &str, fail: bool, takeover: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let options = || {
+        let mut o = command(d, "a");
+        o.lane.provider_config.insert("acquire", squeal_json::array!["/bin/sh", "-c", "echo alloc >> \"$HOME/calls\"; while test -f \"$HOME/gate\"; do sleep 0.01; done; cat \"$HOME/answer\""]);
+        o.lane.provider_config.insert(
+            "wake",
+            squeal_json::array!["/bin/sh", "-c", "echo wake >> \"$HOME/calls\""],
+        );
+        o
+    };
+    let answer = |id: &str, shared: bool| {
+        fs::write(
+            d.join("answer"),
+            format!(r#"{{"v":1,"id":"{id}","destination":"box","sleepOnIdle":{shared}}}"#),
+        )
+        .unwrap();
+    };
+    answer("old", false);
+    let first = share_machine(options()).unwrap();
+    assert_eq!(first.reach().unwrap().machine_id, "cmd:old");
+    first.release().unwrap();
+    answer(id, true);
+    let path = registry_path(&env(d));
+    let parent = path.parent().unwrap().to_owned();
+    let mut o = options();
+    o.log = Arc::new(move |line| {
+        if line.contains("remote machines file not written") {
+            restore(&parent);
+        }
+    });
+    let second = share_machine(o).unwrap();
+    flag(d, "gate");
+    let reach = thread::spawn(move || (second.reach(), second));
+    until(|| calls(d).matches("alloc").count() == 2);
+    if takeover {
+        Registry::new(&path)
+            .change(|rows| rows[0].worktree_id = "b".into())
+            .unwrap();
+    }
+    let before = rows(d);
+    let log = calls(d);
+    if fail {
+        deny_writes(path.parent().unwrap());
+    }
+    fs::remove_file(d.join("gate")).unwrap();
+    let (result, second) = reach.join().unwrap();
+    assert_eq!(result.is_err(), fail);
+    second.release().unwrap();
+    if takeover {
+        assert_eq!(rows(d), before);
+        assert_eq!(calls(d), log);
+        return;
+    }
+    answer("unexpected", true);
+    let third = share_machine(options()).unwrap();
+    assert_eq!(
+        third.reach().unwrap().machine_id,
+        format!("cmd:{id}").as_str()
+    );
+    third.release().unwrap();
+    assert_eq!(calls(d).matches("alloc").count(), 2);
+    assert_eq!(calls(d).matches("wake").count(), 1);
+    let after = rows(d);
+    assert_eq!(after.len(), 1);
+    assert!(after[0].shareable() && after[0].lease.is_none());
+    assert_eq!(after[0].status, MachineStatus::Detached);
 }

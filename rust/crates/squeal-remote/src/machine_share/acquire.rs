@@ -6,33 +6,6 @@ use crate::{
 };
 use owner::{PendingFresh, close};
 
-impl PendingFresh {
-    pub(super) fn record(&self, owner: &Owner<'_>, wait: Duration) -> std::io::Result<bool> {
-        let record = record_of(
-            &*self.machine,
-            &owner.request(),
-            (owner.o.now)(),
-            Some(owner.template),
-        );
-        owner.db.try_change_within(wait, |rows| {
-            // A replacement may have a new ID, never an existing shared ID.
-            if rows.iter().any(|m| {
-                MachineKey::of(&record).matches(m) && (record.shareable() || m.shareable())
-            }) {
-                return false;
-            }
-            let stale = self.stale.as_ref().filter(|old| {
-                !rows.iter().any(|m| {
-                    MachineKey::of(old).matches(m)
-                        && m.status == crate::provider::MachineStatus::Deleting
-                })
-            });
-            share::recording_acquired(rows, record, stale);
-            true
-        })
-    }
-}
-
 impl Owner<'_> {
     fn leases(&self) -> bool {
         if let Some(m) = &self.machine {
@@ -57,21 +30,25 @@ impl Owner<'_> {
                     provider: &(&o.lane.provider).into(),
                     worktree_id: &(&o.worktree_id).into(),
                 };
-                let gone = self.db.cancellable(&self.shared.exit).claim_before_use(
-                    key,
-                    (o.now)(),
-                    |r| {
-                        self.provider
-                            .reattach(r, &o.lane.provider_config, &o.env)
-                            .release(ReleaseReason::Unused, signal)
-                    },
-                    &*o.log,
-                )?;
-                if self
-                    .machine
-                    .as_ref()
-                    .is_some_and(|m| gone.as_ref().is_some_and(|id| id == m.id()))
-                {
+                let db = self.db.cancellable(&self.shared.exit);
+                let Some(row) = db.claim_for_use(key, (o.now)())? else {
+                    return Ok(None);
+                };
+                if row.shareable() {
+                    return Err("private machine replaced by a shared machine".into());
+                }
+                if row.status != crate::provider::MachineStatus::Deleting {
+                    return Ok(Some(row));
+                }
+                self.provider
+                    .reattach(&row, &o.lane.provider_config, &o.env)
+                    .release(ReleaseReason::Unused, signal)?;
+                db.change(|rows| crate::registry::forgetting_claim(rows, &row))?;
+                self.log(format!(
+                    "remote machine {} was being deleted; released it, acquiring another",
+                    row.id
+                ));
+                if self.machine.as_ref().is_some_and(|m| row.id == m.id()) {
                     self.machine = None;
                     self.publish(false);
                 }
@@ -134,13 +111,15 @@ impl Owner<'_> {
         // Never provision over a previous answer whose cleanup is still owed.
         self.cleanup_pending()?;
         let leased = self.leases();
-        let claimed = self.claim(leased).map_err(provider_error)?;
+        let predecessor = self.claim(leased).map_err(provider_error)?;
+        // Only a shared lease is a request to wake instead of provisioning.
+        let claimed = predecessor.as_ref().filter(|_| leased);
         if self.ended() {
             return Err(ENDING.into());
         }
         if self.machine.is_none() {
             let r = MachineRequest {
-                claimed: claimed.as_ref(),
+                claimed,
                 ..self.request()
             };
             let m = self
@@ -149,7 +128,7 @@ impl Owner<'_> {
                 .map_err(provider_error)?;
             let id = JsString::from(m.id());
             let shared = self.provider.traits().shareable(m.capabilities());
-            let m = if claimed.as_ref().is_some_and(|r| r.id == id) {
+            let m = if claimed.is_some_and(|r| r.id == id) {
                 let record = record_of(&*m, &r, (self.o.now)(), Some(self.template));
                 self.edit_owned(&id, |rows, _| share::recording_acquired(rows, record, None))?;
                 m
@@ -157,7 +136,7 @@ impl Owner<'_> {
                 self.register_fresh(
                     PendingFresh {
                         machine: m,
-                        stale: claimed,
+                        stale: predecessor,
                     },
                     &id,
                     shared,

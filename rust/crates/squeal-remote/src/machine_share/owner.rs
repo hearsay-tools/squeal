@@ -224,3 +224,56 @@ impl CarriedSlot for LeaseSlot {
         }
     }
 }
+
+impl PendingFresh {
+    pub(super) fn record(&self, owner: &Owner<'_>, wait: Duration) -> std::io::Result<bool> {
+        let record = crate::provider::record_of(
+            &*self.machine,
+            &owner.request(),
+            (owner.o.now)(),
+            Some(owner.template),
+        );
+        owner.db.try_change_within(wait, |rows| {
+            // A private claim is not a shared lease. Compare the entire persisted
+            // claim (including its lease stamp) again on every publication attempt.
+            if let Some(old) = self.stale.as_ref().filter(|m| !m.shareable()) {
+                let mut candidates = rows.iter().enumerate().filter(|(_, m)| {
+                    MachineKey::of(old).matches(m)
+                        || (m.provider == record.provider
+                            && m.worktree_id == record.worktree_id
+                            && !m.shareable())
+                });
+                let Some((index, current)) = candidates.next() else {
+                    return false;
+                };
+                if candidates.next().is_some()
+                    || current.worktree_id != record.worktree_id
+                    || current.worktree_root != record.worktree_root
+                    || current.status != crate::provider::MachineStatus::Awake
+                    || crate::registry::record_json(current) != crate::registry::record_json(old)
+                {
+                    return false;
+                }
+                rows.remove(index);
+            }
+            // A replacement may have a new ID, never an existing shared ID.
+            if rows.iter().any(|m| {
+                MachineKey::of(&record).matches(m) && (record.shareable() || m.shareable())
+            }) {
+                return false;
+            }
+            let stale = self
+                .stale
+                .as_ref()
+                .filter(|old| old.shareable())
+                .filter(|old| {
+                    !rows.iter().any(|m| {
+                        MachineKey::of(old).matches(m)
+                            && m.status == crate::provider::MachineStatus::Deleting
+                    })
+                });
+            share::recording_acquired(rows, record, stale);
+            true
+        })
+    }
+}
