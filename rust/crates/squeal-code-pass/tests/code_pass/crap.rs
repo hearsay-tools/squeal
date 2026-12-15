@@ -1,3 +1,5 @@
+mod checks;
+
 use squeal_code_pass::{
     count::{Language, count_file},
     crap::*,
@@ -5,6 +7,17 @@ use squeal_code_pass::{
     store::*,
 };
 use squeal_keys::files::ObjectFormat;
+use std::path::Path;
+
+fn count_source(p: &mut Pass, db: &Store, path: &str, text: &str) -> Source {
+    let file = Source::bytes(text.as_bytes(), ObjectFormat::Sha1);
+    p.update(path, Some(file.clone()), 1);
+    p.run(db, &Policy::default(), 1, 1, |_| {
+        Read::Bytes(text.as_bytes().into())
+    })
+    .unwrap();
+    file
+}
 
 fn source(blob: &str, hit: i64) -> CoverageSource {
     CoverageSource {
@@ -36,12 +49,7 @@ fn coverage_step_tracks_crossings_gaps_and_removed() {
     let dir = tempfile::tempdir().unwrap();
     let db = Store::create_scratch(dir.path()).unwrap();
     let mut p = Pass::new("w", ObjectFormat::Sha1);
-    let file = Source::bytes(TEXT.as_bytes(), ObjectFormat::Sha1);
-    p.update("a.ts", Some(file.clone()), 1);
-    p.run(&db, &Policy::default(), 1, 1, |_| {
-        Read::Bytes(TEXT.as_bytes().into())
-    })
-    .unwrap();
+    let file = count_source(&mut p, &db, "a.ts", TEXT);
     let id = db.states("w", "a.ts").unwrap()[0].check.clone();
     let mut step = Step::new("w", 1, 1, 3.);
     step.loaders
@@ -92,16 +100,31 @@ fn coverage_step_tracks_crossings_gaps_and_removed() {
     assert_eq!(history[7].measure, Measure::Uncovered);
 }
 
-#[test]
-fn typescript_reads_our_manifest_and_we_join_its_compressed_parts() {
+fn tsx(script: &str, path: &Path) -> Option<String> {
     use squeal_exec::{Call, Policy as ExecPolicy, output_text};
-    use squeal_json::{Value, object, parse, to_string};
-    use std::{ffi::OsStr, path::Path, time::Duration};
+    use std::{ffi::OsStr, time::Duration};
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     if !repo.join("node_modules/tsx").exists() {
         eprintln!("live coverage oracle needs pnpm install");
-        return;
+        return None;
     }
+    let args = [
+        OsStr::new("--import"),
+        OsStr::new("tsx"),
+        OsStr::new("--input-type=module"),
+        OsStr::new("-e"),
+        OsStr::new(script),
+        path.as_os_str(),
+    ];
+    let mut call = Call::new("node", &args);
+    call.cwd = Some(&repo);
+    let stdout = output_text(&call, &ExecPolicy::exec_file(Duration::from_secs(15))).unwrap();
+    Some(stdout)
+}
+
+#[test]
+fn typescript_reads_our_manifest_and_we_join_its_compressed_parts() {
+    use squeal_json::{Value, object, parse, to_string};
     let dir = tempfile::tempdir().unwrap();
     let db = Store::create_scratch(dir.path()).unwrap();
     db.put_parts(
@@ -136,17 +159,9 @@ fn typescript_reads_our_manifest_and_we_join_its_compressed_parts() {
         const cases = [[TESTED], [sources[1]], sources.slice(0,2), []];
         console.log(JSON.stringify({SOURCE, joins:cases.flatMap(s=>[false,true].map(b=>joinCoverage(functions,s,b)))}));
     "#;
-    let args = [
-        OsStr::new("--import"),
-        OsStr::new("tsx"),
-        OsStr::new("--input-type=module"),
-        OsStr::new("-e"),
-        OsStr::new(script),
-        db.path().as_os_str(),
-    ];
-    let mut call = Call::new("node", &args);
-    call.cwd = Some(&repo);
-    let stdout = output_text(&call, &ExecPolicy::exec_file(Duration::from_secs(15))).unwrap();
+    let Some(stdout) = tsx(script, db.path()) else {
+        return;
+    };
     let oracle = parse(&stdout).unwrap();
     let record = CoverageRecord::decode(&db.coverage("js", 4).unwrap().unwrap()).unwrap();
     assert_eq!(record.sources[2].functions.len(), 300);
@@ -182,13 +197,7 @@ fn typescript_reads_our_manifest_and_we_join_its_compressed_parts() {
 fn early_evidence_only_judges_failures_once_and_never_fails_from_a_subset() {
     let dir = tempfile::tempdir().unwrap();
     let db = Store::create_scratch(dir.path()).unwrap();
-    let mut p = Pass::new("w", ObjectFormat::Sha1);
-    let file = Source::bytes(TEXT.as_bytes(), ObjectFormat::Sha1);
-    p.update("a.ts", Some(file.clone()), 1);
-    p.run(&db, &Policy::default(), 1, 1, |_| {
-        Read::Bytes(TEXT.as_bytes().into())
-    })
-    .unwrap();
+    let file = count_source(&mut Pass::new("w", ObjectFormat::Sha1), &db, "a.ts", TEXT);
     let mut step = Step::new("w", 1, 1, 3.);
     let save = |hit| {
         db.put_parts(

@@ -88,7 +88,7 @@ impl<'a> Step<'a> {
         let key = format!("coverage:{w}");
         let summary = meta(db, &key)?;
         if !self.crap && !self.uncovered {
-            self.clear(db, &summary)?;
+            self.disable_all(db, &summary)?;
             return Ok(StepReport::default());
         }
         let start = summary["provider"] != COVERAGE_RECORD_VERSION || summary["v"] != 1;
