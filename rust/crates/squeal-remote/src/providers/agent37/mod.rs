@@ -243,3 +243,6 @@ fn bootstrap(r: &MachineRequest<'_>, s: &Settings<'_>, state: &State) -> Machine
         git,
     })
 }
+mod tunnel;
+pub mod websocket;
+pub use tunnel::{Agent37Tunnel, TUNNEL_FAILED, TunnelOptions, open_tunnel, run_tunnel};
