@@ -1,5 +1,5 @@
 use super::{
-    Deadlines, Error, EventHook, Result,
+    BeforeForceHook, Deadlines, Error, EventHook, Result,
     channel::{Outgoing, Pending, State},
     exit::Exit,
 };
@@ -15,7 +15,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) struct Force {
+    pub hook: BeforeForceHook,
+    pub send: mpsc::Sender<Outgoing>,
+}
+
 struct Pump {
+    force: Force,
     state: Arc<State>,
     deadlines: Deadlines,
     hook: EventHook,
@@ -33,8 +39,10 @@ pub(super) fn pump(
     state: Arc<State>,
     deadlines: Deadlines,
     hook: EventHook,
+    force: Force,
 ) {
     let mut pump = Pump {
+        force,
         state,
         deadlines,
         hook,
@@ -196,9 +204,18 @@ impl Pump {
                 }
                 self.state.event(&event);
                 (self.hook)(&event);
-                if let Event::BeforeForce { run, .. } = event {
-                    self.input
-                        .extend(encode_line(Message::Notice(Notice::Forced(run)))?.as_bytes());
+                if let Event::BeforeForce { run, env } = event {
+                    let line = encode_line(Message::Notice(Notice::Forced(run)))?;
+                    let send = self.force.send.clone();
+                    let done = Box::new(move || {
+                        // A reading may outlive this host. Never forward a
+                        // late completion to its replacement.
+                        let _ = send.send(Outgoing {
+                            line,
+                            pending: None,
+                        });
+                    });
+                    (self.force.hook)(run, &env, done);
                 }
             }
             _ => return Err("unexpected runner host request".into()),

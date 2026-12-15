@@ -102,9 +102,12 @@ impl Default for Deadlines {
         }
     }
 }
-/// Runs on the I/O thread; enqueue work without blocking. BeforeForce is
-/// acknowledged after the callback returns.
+/// Observes events on the I/O thread. For asynchronous beforeForce work,
+/// use `Launch::before_force` instead of scheduling it from this observer.
 pub type EventHook = Arc<dyn Fn(&Event) + Send + Sync>;
+/// Enqueue the reading without blocking the I/O thread. Invoke `done` once
+/// the reading finishes (even on failure). It acknowledges only this run.
+pub type BeforeForceHook = Arc<dyn Fn(i64, &Value, Box<dyn FnOnce() + Send>) + Send + Sync>;
 pub type Logger = Arc<dyn Fn(&JsString) + Send + Sync>;
 #[derive(Clone)]
 pub struct Launch {
@@ -117,6 +120,7 @@ pub struct Launch {
     pub deadlines: Deadlines,
     pub setup: Option<String>,
     pub log: Logger,
+    pub before_force: BeforeForceHook,
 }
 impl Launch {
     pub fn new(
@@ -136,6 +140,7 @@ impl Launch {
             deadlines: Deadlines::default(),
             setup: None,
             log: Arc::new(|_| {}),
+            before_force: Arc::new(|_, _, done| done()),
         }
     }
     pub(crate) fn tree(&self) -> String {
@@ -175,12 +180,7 @@ impl Launch {
             self.runner,
             self.nice,
         );
-        Channel::open(
-            spawn_ssh(&self.env, &self.target, &cmd)?,
-            self.deadlines,
-            self.runner,
-            hook,
-        )
+        Channel::open(spawn_ssh(&self.env, &self.target, &cmd)?, self, hook)
     }
     fn look(&self, commands: &CommandNeeds) -> Result<CommandsThere> {
         let mut look = ssh_look(&self.env, &self.target, &self.places, self.deadlines.ssh_ms);

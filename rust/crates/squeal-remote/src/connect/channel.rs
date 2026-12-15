@@ -1,8 +1,8 @@
 //! One bounded, duplex pump per SSH channel. The local wire client can only
 //! spawn a local runner and starts before tree preparation, so share its
 //! protocol codecs, not its process ownership or start sequence.
-use super::pump::pump;
-use super::{Deadlines, Error, EventHook, Logger, Result};
+use super::pump::{Force, pump};
+use super::{Deadlines, Error, EventHook, Launch, Logger, Result};
 use crate::ssh::SshChild;
 use squeal_json::{JsString, Value};
 use squeal_wire::{Event, HostRunner, HostValues, Message, Method, Notice, encode_line};
@@ -138,16 +138,16 @@ impl State {
     }
 }
 impl Channel {
-    pub(super) fn open(
-        child: SshChild,
-        deadlines: Deadlines,
-        runner: HostRunner,
-        hook: EventHook,
-    ) -> Result<Self> {
+    pub(super) fn open(child: SshChild, launch: &Launch, hook: EventHook) -> Result<Self> {
         let (send, recv) = mpsc::channel();
+        let deadlines = launch.deadlines;
+        let force = Force {
+            hook: launch.before_force.clone(),
+            send: send.clone(),
+        };
         let (end, done) = mpsc::channel();
         let state = Arc::new(State {
-            runner,
+            runner: launch.runner,
             on_loss: Mutex::default(),
             lost: OnceLock::new(),
             values: Mutex::default(),
@@ -156,7 +156,7 @@ impl Channel {
         thread::Builder::new()
             .name("remote-host".into())
             .spawn(move || {
-                pump(child, recv, shared, deadlines, hook);
+                pump(child, recv, shared, deadlines, hook, force);
                 let _ = end.send(());
             })?;
         Ok(Self {

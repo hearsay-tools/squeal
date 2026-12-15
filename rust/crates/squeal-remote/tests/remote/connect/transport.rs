@@ -265,5 +265,7 @@ fn rejects_source_launch_before_ssh_and_stops_before_tree_on_disk_failure() {
     assert!(!r.tree().exists());
 }
 
+#[path = "force.rs"]
+mod force;
 #[path = "loss.rs"]
 mod loss;
