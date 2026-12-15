@@ -1,5 +1,9 @@
 //! The subset of URL fields the provider validators inspect. No DNS or networking.
 use std::net::Ipv6Addr;
+mod context;
+mod domain;
+mod forbidden;
+mod mapped;
 
 struct Http<'a> {
     https: bool,
@@ -67,19 +71,19 @@ fn valid_host(name: &str) -> bool {
             decoded.push(b);
         }
     }
-    let Ok(s) = std::str::from_utf8(&decoded) else {
+    let Some(s) = std::str::from_utf8(&decoded).ok().and_then(domain::domain) else {
         return false;
     };
-    if s.is_empty()
-        || s.chars()
-            .any(|c| c.is_control() || " #%/:<>?@[\\]^|".contains(c) || c.is_whitespace())
-    {
-        return false;
-    }
     // URL parses a host ending in a number as IPv4, including short forms.
-    let parts: Vec<_> = s.strip_suffix('.').unwrap_or(s).split('.').collect();
+    let parts: Vec<_> = s.strip_suffix('.').unwrap_or(&s).split('.').collect();
     let last = parts.last().copied().unwrap_or_default();
-    if last.is_empty() || (!last.bytes().all(|b| b.is_ascii_digit()) && ipv4_part(last).is_none()) {
+    // The syntax test precedes conversion. Even a hex integer too large for u64
+    // forces the whole domain through IPv4 validation, where overflow is an error.
+    let numeric = !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit())
+        || last
+            .strip_prefix("0x")
+            .is_some_and(|digits| digits.bytes().all(|b| b.is_ascii_hexdigit()));
+    if !numeric {
         return true;
     }
     parts.len() <= 4
@@ -98,8 +102,7 @@ fn ipv4_part(s: &str) -> Option<u64> {
     if s.is_empty() {
         return None;
     }
-    let (digits, radix) = if let Some(part) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X"))
-    {
+    let (digits, radix) = if let Some(part) = s.strip_prefix("0x") {
         (part, 16)
     } else if let Some(part) = s.strip_prefix('0') {
         (part, 8)

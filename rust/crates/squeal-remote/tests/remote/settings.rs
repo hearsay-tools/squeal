@@ -289,3 +289,5 @@ fn invalid_entries_each_give_one_problem_without_losing_valid_siblings() {
 
 #[path = "settings/roots.rs"]
 mod roots;
+#[path = "settings/urls.rs"]
+mod urls;
