@@ -191,7 +191,8 @@ const fs = require('node:fs'), z = require('node:zlib');
 const b = z.gunzipSync(fs.readFileSync('../out.gz'));
 const two = Buffer.concat([z.gzipSync(b.subarray(0, 50)), z.gzipSync(b.subarray(50))]);
 require('node:assert/strict').deepEqual(z.gunzipSync(two), b);
-fs.writeFileSync('../two.gz', two);"#,
+fs.writeFileSync('../two.gz', two);
+fs.writeFileSync('../terminated.gz', Buffer.concat([two, Buffer.of(0), z.gzipSync(Buffer.alloc(0))]));"#,
         ])
         .status()
         .unwrap();
@@ -202,26 +203,51 @@ fs.writeFileSync('../two.gz', two);"#,
     save(&root);
     let one = fs::read(root.join("../out.gz")).unwrap();
     let two = fs::read(root.join("../two.gz")).unwrap();
-    let padded = [&two[..], &[0, 0]].concat();
-    for input in [&two, &padded, &[&one[..], &[0, 0]].concat()] {
-        fs::write(root.join("../in.gz"), input).unwrap();
-        let out = compare(&root, "--export ../in.gz", false, 1);
-        assert!(out.contains("inputs+export") && out.contains("data.txt"));
-    }
     let truncated = &two[..two.len() - 1];
     assert_eq!(truncated.last(), Some(&0));
-    for input in [truncated, &[&two[..], b"junk"].concat()] {
+    for input in [
+        truncated,
+        &[&two[..], &[1]].concat(),
+        &[&two[..], &[1, 0]].concat(),
+        &[&two[..], b"junk"].concat(),
+        &[&two[..], &[0x1f]].concat(),
+        &[&two[..], &[0x1f, 0]].concat(),
+        &[&two[..], &[0x1f, 0x8b]].concat(),
+    ] {
         fs::write(root.join("../in.gz"), input).unwrap();
         let out = compare(&root, "--export ../in.gz", true, 0);
         assert!(out.contains("inputs-only") && out.contains("not a gzipped JSON file"));
     }
 
-    // An export ref carries the same wire format but uses git cat-file.
+    for input in [&two, &[&one[..], &[0, 0]].concat()] {
+        fs::write(root.join("../in.gz"), input).unwrap();
+        assert_protected(&root, "--export ../in.gz");
+    }
     let head = git(&root, &["rev-parse", "HEAD"]).unwrap();
-    fs::write(root.join("squeal-results.json.gz"), padded).unwrap();
-    save(&root);
-    git(&root, &["branch", "evidence"]).unwrap();
-    git(&root, &["checkout", "-q", &head]).unwrap();
-    let out = compare(&root, "--export evidence", false, 1);
-    assert!(out.contains("inputs+export") && out.contains("data.txt"));
+    let base = git(&root, &["rev-parse", "HEAD~"]).unwrap();
+    let auto = format!("refs/squeal/{base}");
+    for input in [
+        [&two[..], &[0, 0]].concat(),
+        fs::read(root.join("../terminated.gz")).unwrap(),
+        [&two[..], &[0, 1]].concat(),
+    ] {
+        fs::write(root.join("../in.gz"), &input).unwrap();
+        assert_protected(&root, "--export ../in.gz");
+
+        // Both explicit and automatic export refs read the bundle via git cat-file.
+        fs::write(root.join("squeal-results.json.gz"), input).unwrap();
+        save(&root);
+        git(&root, &["branch", "-f", "evidence"]).unwrap();
+        git(&root, &["checkout", "-q", &head]).unwrap();
+        assert_protected(&root, "--export evidence");
+        git(&root, &["update-ref", &auto, "evidence"]).unwrap();
+        assert_protected(&root, "");
+        git(&root, &["update-ref", "-d", &auto]).unwrap();
+    }
+}
+
+fn assert_protected(root: &Path, flags: &str) {
+    let report = squeal_json::parse(&compare(root, flags, false, 1)).unwrap();
+    assert_eq!(report["guardCoverage"], "inputs+export");
+    assert_eq!(report["treeDiffPaths"][0], "data.txt");
 }

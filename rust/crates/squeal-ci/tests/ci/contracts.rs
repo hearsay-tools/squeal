@@ -1,4 +1,4 @@
-use squeal_ci::codec::{gunzip, gzip};
+use squeal_ci::codec::{gunzip, gzip, read_bundle};
 use std::{
     io::Write,
     process::{Command, Stdio},
@@ -30,7 +30,12 @@ fn gzip_node_round_trip_and_strict_framing() {
 }
 #[test]
 fn concatenated_node_members_require_individual_trailers_and_exact_eof() {
-    let doc = br#"{"testFiles":["test.js"]}"#;
+    let doc = br#"{
+        "format":"squeal-results/1",
+        "header":{"squealVersion":"1","keyFormat":21,"commit":null,"dirty":false,
+                  "createdAt":0,"source":{"kind":"local"}},
+        "environments":[],"testFiles":[],"observedStartup":[],"results":[]
+    }"#;
     let gzip = |s: &[u8]| node_zlib("gzipSync", s);
     let first = gzip(&doc[..5]);
     let second = gzip(&doc[5..]);
@@ -46,8 +51,18 @@ fn concatenated_node_members_require_individual_trailers_and_exact_eof() {
         assert!(gunzip(&two).is_err());
         two[offset] ^= 1;
     }
-    two.push(0);
-    assert!(gunzip(&two).is_err());
+    read_bundle(&two).unwrap();
+    for tail in [
+        &[0][..],
+        &[0, 0],
+        &[0, 1],
+        &[&[0][..], &gzip(b"")].concat(),
+        b"junk",
+    ] {
+        let input = [&two[..], tail].concat();
+        assert!(gunzip(&input).is_err(), "tail {tail:?}");
+        assert!(read_bundle(&input).is_err(), "tail {tail:?}");
+    }
     assert!(gunzip(&[]).is_err());
 }
 
