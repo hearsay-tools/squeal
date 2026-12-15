@@ -31,10 +31,14 @@ fn violations(path: &Path, mut source: &str) -> Vec<String> {
     let owner = folder.and_then(|p| Path::new(p.iter().next()?).file_stem()?.to_str());
     let mut code = String::new();
     let mut out = vec![];
+    let mut separated = false;
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
     while !source.is_empty() {
         if source.starts_with("//") {
+            separated = true;
             source = source.split_once('\n').map_or("", |(_, rest)| rest);
         } else if source.starts_with("/*") {
+            separated = true;
             source = source.split_once("*/").unwrap().1;
         } else if source.starts_with("'\"'") {
             source = &source[3..];
@@ -55,7 +59,13 @@ fn violations(path: &Path, mut source: &str) -> Vec<String> {
             source = rest;
         } else {
             let c = source.chars().next().unwrap();
-            if !c.is_whitespace() {
+            if c.is_whitespace() {
+                separated = true;
+            } else {
+                if separated && ident(c) && code.ends_with(ident) {
+                    code.push(' ');
+                }
+                separated = false;
                 code.push(c);
             }
             source = &source[c.len_utf8()..];
@@ -80,7 +90,7 @@ fn violations(path: &Path, mut source: &str) -> Vec<String> {
                         .map_or(rest, |(s, _)| s);
                     names
                         .split(',')
-                        .any(|s| s == kind || s.starts_with(&format!("{kind}::")))
+                        .any(|s| s.split([' ', ':']).next() == Some(kind))
                 })
             };
             if through("providers::") || (owner.is_some() && through("super::")) {
@@ -153,5 +163,17 @@ fn rules_detect_bad_imports_and_vendor_strings_but_not_comments_or_shared_code()
             "providers/agent37/mod.rs imports proxmox",
             "providers/agent37/mod.rs imports ssh"
         ]
+    );
+}
+
+#[test]
+fn aliases_do_not_hide_provider_imports() {
+    let source = "use super::proxmox as other;
+        use crate::settings::providers::{proxmox as p, provider_of};
+        use super :: proxmox_extra as proxmox;
+        use super::{provider_of as proxmox, config};";
+    assert_eq!(
+        violations(Path::new("settings/providers/agent37.rs"), source),
+        ["settings/providers/agent37.rs imports proxmox"; 2]
     );
 }
