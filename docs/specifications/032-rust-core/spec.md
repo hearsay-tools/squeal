@@ -178,7 +178,7 @@ Outside those contracts, Rust need not copy an incidental TypeScript quirk or th
 1. Settled 2026-12-12 (the human): D14. Preserve JS keys, re-key native pytest and process checks once.
 2. Settled 2026-12-11 (the human): Slice 1 is D10; `ps --json` in Wave 3; `impact` in Wave 9.
 3. Settled 2026-12-11 (the human): the freeze is contract-gated as D3 says.
-4. **Linux binaries static on musl** (owner: human, before Wave 11). Recommendation: musl, so one binary runs on every distribution and in Alpine; glibc built here needs 2.34 or later, which excludes RHEL 8, Debian 11 and Amazon Linux 2.
+4. Settled 2026-12-15 (the human, task `152e8132`): ship static `musl` Linux binaries (`x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`) in Wave 11, with two explicit Wave 11 guards: (1) set `JEMALLOC_SYS_WITH_LG_PAGE=16` for `aarch64-unknown-linux-musl` and run a real binary smoke test on `ubuntu-24.04-arm` in CI; (2) keep pure-Rust TLS (`rustls`, zero `openssl-sys`/`native-tls`) across Wave 9.5+.
 5. **SQLite floor for TypeScript** (owner: human, any time). Node 22.19 ships SQLite 3.50.4, inside the WAL-reset bug range fixed in 3.51.3. Rust bundles a fixed SQLite. Raising the TypeScript floor is outside this spec; a Triage row if wanted.
 
 ## References

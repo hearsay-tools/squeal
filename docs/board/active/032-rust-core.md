@@ -10,15 +10,9 @@ No active Wave 0 through Wave 9 rows remain; Wave 9.5 (Slices 9.5a through 9.5d)
 
 ### Wave 9.5: Native Rust Remote Execution (D12 roadmap amendment, 2026-12-14)
 
-Slice 9.5a (`032-291`..`032-293`) landed on `main` at `5802963739` (`reviews/wave-9.5a-r3-addendum.md`, human decisions `askSeq: 1462` and `askSeq: 1789`).
-
-#### Slice 9.5b: Tree sync, remote bundle & install, coverage pull, `connect` & `exec-host` (`tasks/wave-9.5b.md`)
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 032-294 Wave 9.5b: Tar framing, blob-cache, bundle transfer, package-manager, remote-setup & tree-install | review (76494213ec) | `rust/crates/squeal-remote/src/{tree_wire.rs,tar.rs,blob_cache.rs,bundle.rs,package_manager.rs,remote_setup.rs,tree_install.rs,coverage.rs}`, `tests/remote/bundle.rs`; `tasks/wave-9.5b.md` | Parity tests pass `tar`, `blob-cache`, `bundle`, `package-manager`, `remote-setup`, `tree-install`, and `remote-coverage` scenarios |
-| 032-295 Wave 9.5b: Tree sync, git diffing, raw-byte paths, tree-lock, tree-owner, tree-wire & tree-host | review (29e0cc80c3) | `rust/crates/squeal-remote/src/tree/**`, `tests/remote/tree.rs`; `tasks/wave-9.5b.md` | Parity tests pass `tree`, `tree-git`, `tree-dirty`, `tree-byte-names`, `stale-untracked-copy`, `declared-selection`, `tree-owner`, `tree-host*` scenarios with bounded git/tar stdin |
-| 032-296 Wave 9.5b: Remote host connection (`connect`), coverage pull, remote `exec-host` & full `prune` | review (db574833e9) | `rust/crates/squeal-remote/src/{connect/**,exec_host.rs,prune.rs}`, `tests/remote/connect.rs`; `tasks/wave-9.5b.md` | Fake-SSH + real Node 26/22.19 tests pass `connect*`, `exec-lane`, `prune`, `prune-abort`, and `prune-keep` |
+- Slice 9.5a (`032-291`..`032-293`) landed on `main` at `5802963739` (`reviews/wave-9.5a-r3-addendum.md`, human decisions `askSeq: 1462` and `askSeq: 1789`).
+- Slice 9.5b (`032-294`..`032-296`) landed on `main` at `01f7e27a84` (`reviews/wave-9.5b-r2-addendum.md`, human decision `askSeq: 2957`; D14/D15 canonical sorted log traversal; D15 non-UTF-8 `Disk::list` skip; nit `N1` in `tests/remote/connect/force.rs` folded to 9.5d in passing).
+- Open Question #4 settled (2026-12-15, human, task `152e8132`): ship static `musl` Linux binaries (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) in Wave 11, with `JEMALLOC_SYS_WITH_LG_PAGE=16` + `ubuntu-24.04-arm` CI smoke test in Wave 11 and pure-Rust TLS (`rustls`, zero `openssl-sys`/`native-tls`) across Wave 9.5+.
 
 #### Slice 9.5c: Pure-Rust TLS/HTTP/WS, all providers (`ssh`, `command`, `hook`, `proxy`, `bootstrap`, `proxmox`, `agent37`), `machine-share` & `pool-router`
 
