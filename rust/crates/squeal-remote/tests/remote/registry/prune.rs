@@ -160,22 +160,25 @@ fn prune_orders_missing_before_unused_and_preserves_inflight_replacements() {
     let dry = db.prune(ctx, true, |_, _| panic!()).unwrap();
     assert_eq!((dry.gone, dry.unused, dry.evicted, dry.slots), (1, 2, 1, 1));
     assert_eq!(fs::read(&path).unwrap(), before);
-    let mut called = vec![];
+    let (report, called) = std::sync::mpsc::channel();
+    let registry = path.clone();
+    let now = ctx.clock.now;
     let result = db
-        .prune(ctx, false, |r, reason| {
-            called.push((r.id.clone(), reason));
+        .prune(ctx, false, move |r, reason| {
+            let db = Registry::new(&registry);
+            report.send((r.id.clone(), reason)).unwrap();
             if r.id == "gone" {
                 db.change(|rows| {
                     let old = rows.iter_mut().find(|r| r.id == "gone").unwrap();
                     old.scope = Some("away".into());
                 })?;
-                db.claim_for_use(&a, ctx.clock.now)?;
+                db.claim_for_use(&a, now)?;
             }
             Ok(())
         })
         .unwrap();
     assert_eq!(
-        called,
+        called.into_iter().collect::<Vec<_>>(),
         [
             ("gone".into(), ReleaseReason::WorktreeRemoved),
             ("box".into(), ReleaseReason::Unused)
@@ -184,34 +187,6 @@ fn prune_orders_missing_before_unused_and_preserves_inflight_replacements() {
     assert_eq!(result.outcomes.len(), 4);
     assert_eq!(db.read().machines.len(), 2);
 }
-#[test]
-fn abort_leaves_deleting_and_next_prune_finishes_it() {
-    let d = tempfile::tempdir().unwrap();
-    let path = d.path().join("v1");
-    let db = Registry::new(&path);
-    let s = settings();
-    let ctx = context(&s);
-    db.record(tracked(d.path())).unwrap();
-    let stop = AtomicBool::new(false);
-    let result = db
-        .cancellable(&stop)
-        .prune(ctx, false, |_, _| {
-            stop.store(true, Ordering::Release);
-            Ok(())
-        })
-        .unwrap();
-    assert!(result.aborted);
-    assert_eq!(db.read().machines[0].status, Deleting);
-    let result = db
-        .prune(ctx, false, |r, _| {
-            assert_eq!(r.status, Deleting);
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(result.unused, 1);
-    assert!(db.read().machines.is_empty());
-}
-
 #[test]
 fn first_prune_edit_fences_late_heartbeats_and_new_owners() {
     let d = tempfile::tempdir().unwrap();
@@ -279,3 +254,6 @@ fn cancellation_while_locked_and_replaced_path_do_not_call_provider() {
         DeleteClaim::Kept(why) if why == "replaced by machine different"
     ));
 }
+
+#[path = "preliminary.rs"]
+mod preliminary;

@@ -52,7 +52,13 @@ impl Drop for Guard {
 }
 fn publish(path: &Path, owner: &str) -> io::Result<()> {
     let tmp = path.with_added_extension(unique());
-    let mut f = create(&tmp)?;
+    let mut f = create(&tmp).map_err(|e| {
+        if e.raw_os_error() != Some(libc::EACCES) {
+            return e;
+        }
+        let message = squeal_policy::node_error(&e, "open", &tmp);
+        io::Error::new(e.kind(), message.trim_start_matches("Error: ").to_owned())
+    })?;
     let tmp = Temporary(tmp);
     f.write_all(owner.as_bytes())?;
     match fs::hard_link(&tmp.0, path) {

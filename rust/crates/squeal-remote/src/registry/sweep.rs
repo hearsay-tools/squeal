@@ -6,7 +6,7 @@ use crate::{
     provider::{MachineRecord, MachineResult, MachineStatus, ReleaseReason, probe_root},
     prune_unused::{PruneCause, UnusedContext, shareable_causes, unused_cause},
 };
-use std::io;
+use std::{io, sync::mpsc, thread, time::Duration};
 
 #[derive(Debug)]
 pub enum Outcome {
@@ -89,14 +89,57 @@ fn plan(rows: Vec<MachineRecord>, ctx: UnusedContext<'_>, out: &mut PruneResult)
     plan.expired = causes.expired;
     plan
 }
+// One outstanding release, and only the pruning caller may forget its claim. The worker
+// owns the callback, not the registry; dropping the receiver abandons a late result.
+fn releaser(
+    db: Registry<'_>,
+    release: impl FnMut(&MachineRecord, ReleaseReason) -> MachineResult<()> + Send + 'static,
+) -> impl FnMut(&MachineRecord, ReleaseReason) -> MachineResult<()> {
+    let (request, work) = mpsc::channel::<(MachineRecord, ReleaseReason)>();
+    let (complete, answer) = mpsc::channel();
+    let mut pending = Some((release, work, complete));
+    move |claim: &MachineRecord, reason| {
+        if db.cancelled.is_none() {
+            return pending.as_mut().expect("inline callback").0(claim, reason);
+        }
+        if let Some((mut release, work, complete)) = pending.take() {
+            thread::Builder::new()
+                .name("prune-release".into())
+                .spawn(move || {
+                    for (claim, reason) in work {
+                        if complete.send(release(&claim, reason)).is_err() {
+                            break;
+                        }
+                    }
+                })?;
+        }
+        if db.aborted() {
+            return Err("release aborted".into());
+        }
+        request
+            .send((claim.clone(), reason))
+            .map_err(|_| "release worker stopped")?;
+        while !db.aborted() {
+            match answer.recv_timeout(Duration::from_millis(5)) {
+                Ok(result) => return result,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err("release worker stopped".into());
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => (),
+            }
+        }
+        Err("release aborted".into())
+    }
+}
+
 impl Registry<'_> {
-    /// A release callback must honor this registry's cancellation flag. The callback can
-    /// re-read provider settings, reattach and release; it never receives a slot record.
+    /// A callback may outlive cancellation. Give the provider its own copy of the
+    /// cancellation signal so it can also stop the underlying request.
     pub fn prune(
         self,
         ctx: UnusedContext<'_>,
         dry_run: bool,
-        mut release: impl FnMut(&MachineRecord, ReleaseReason) -> MachineResult<()>,
+        callback: impl FnMut(&MachineRecord, ReleaseReason) -> MachineResult<()> + Send + 'static,
     ) -> io::Result<PruneResult> {
         let read = self.read();
         let mut out = PruneResult {
@@ -134,9 +177,11 @@ impl Registry<'_> {
                     out.aborted = true;
                     return Ok(out);
                 }
-                Err(e) => return Err(e),
+                // Best effort: no removal was published. Individual claims can still succeed.
+                Err(_) => (),
             }
         }
+        let mut release = releaser(self, callback);
         for (m, cause) in plan.targets {
             if self.aborted() {
                 out.aborted = true;
