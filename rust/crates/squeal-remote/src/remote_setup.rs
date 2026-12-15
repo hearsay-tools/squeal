@@ -23,11 +23,32 @@ pub const SETUP_MARK: &str = "last-success";
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub struct SetupAnswer {
     pub ran: bool,
-    pub sha256: Option<String>,
-    pub failed: Option<String>,
+    pub sha256: Option<JsString>,
+    pub failed: Option<JsString>,
     pub output: JsString,
 }
 impl SetupAnswer {
+    pub fn from_json(v: &Value) -> Result<Self, String> {
+        let field = |key: &str| {
+            v[key]
+                .as_js_str()
+                .cloned()
+                .ok_or_else(|| format!("runner host: expected setup {key}"))
+        };
+        Ok(Self {
+            ran: v["ran"]
+                .as_bool()
+                .ok_or("runner host: expected setup ran")?,
+            sha256: if v["sha256"].is_null() {
+                None
+            } else {
+                Some(field("sha256")?)
+            },
+            failed: v.get("failed").map(|_| field("failed")).transpose()?,
+            output: field("output")?,
+        })
+    }
+
     pub fn json(&self) -> Value {
         let mut o = Object::new();
         o.insert("ran", self.ran);
@@ -64,7 +85,7 @@ pub fn run_setup<G>(
         return Ok(answer);
     };
     let digest = sha256_hex(&[&bytes]);
-    answer.sha256 = Some(digest.clone());
+    answer.sha256 = Some((&digest).into());
     fs::create_dir_all(p.marks)?;
     let mark = p.marks.join(SETUP_MARK);
     let _guard = acquire(&mark.with_added_extension("lock"))?;
@@ -86,9 +107,9 @@ pub fn run_setup<G>(
     ) {
         Ok((out, failed)) => {
             answer.output = out;
-            answer.failed = failed;
+            answer.failed = failed.map(JsString::from);
         }
-        Err(e) => answer.failed = Some(format!("could not start: {e}")),
+        Err(e) => answer.failed = Some(format!("could not start: {e}").into()),
     }
     if answer.failed.is_none() {
         let part = mark.with_added_extension(format!("{}.part", std::process::id()));
@@ -123,10 +144,13 @@ pub fn last_lines(output: &JsString, count: usize) -> JsString {
     JsString::from_utf16(lines[start..].join(&[32, 124, 32][..]))
 }
 pub fn setup_refusal(path: &str, destination: &str, answer: &SetupAnswer) -> JsString {
-    let mut s = JsString::from(format!(
-        "remote.setup {path} failed on {destination} ({})",
-        answer.failed.as_deref().unwrap_or("undefined")
-    ));
+    let mut s = JsString::from(format!("remote.setup {path} failed on {destination} ("));
+    if let Some(why) = &answer.failed {
+        s.push_js(why)
+    } else {
+        s.push_str("undefined")
+    }
+    s.push_str(")");
     let end = last_lines(&answer.output, 5);
     if !end.is_empty() {
         s.push_str(": ");
@@ -236,10 +260,7 @@ pub(crate) fn stream(
                 if matches!(
                     e.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                ) =>
-            {
-                ()
-            }
+                ) => {}
             Err(e) => return Err(e),
         }
         thread::sleep(Duration::from_millis(5));

@@ -76,7 +76,7 @@ fn setup_refusals_tail_and_aborted_or_overdue_groups() {
     assert_eq!(go("../out").failed.unwrap(), "a path that leaves the tree");
     assert_eq!(go("missing").failed.unwrap(), "no such file in the tree");
     fs::write(r.join("plain"), "echo hi").unwrap();
-    let failure = go("plain").failed.unwrap();
+    let failure = go("plain").failed.unwrap().to_string();
     assert!(failure.contains("plain") && failure.contains("EACCES"));
     script(r, "end", "kill -TERM $$");
     assert_eq!(go("end").failed.unwrap(), "signal SIGTERM");
