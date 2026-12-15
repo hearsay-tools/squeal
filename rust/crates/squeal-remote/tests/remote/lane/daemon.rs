@@ -266,3 +266,33 @@ fn policy_forbids_a_legacy_remote_but_allows_the_local_pool() {
     ));
     remote.release().unwrap();
 }
+#[test]
+fn a_sleeping_command_machine_reopens_the_host_before_the_next_run() {
+    use squeal_remote::machine_share::SleepOutcome;
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    let command = r#""provider":"command","providerConfig":{
+ "acquire":["/bin/sh","-c","echo allocated >> \"$HOME/calls\"; echo '{\"v\":1,\"id\":\"one\",\"destination\":\"box\",\"sleepOnIdle\":true}'"],
+ "sleep":["/bin/sh","-c","echo sleep >> \"$HOME/calls\""],
+ "wake":["/bin/sh","-c","echo wake >> \"$HOME/calls\""],
+ "release":["/bin/sh","-c","echo release >> \"$HOME/calls\""]}"#;
+    settings(&env, &BOX.replace(r#""target":"box""#, command), "");
+    let remote = create_daemon_remote(daemon(&env)).unwrap().unwrap();
+    let r = remote.wrap(spec());
+    remote.wake();
+    let run = |id| {
+        let report = r.run(&[file()], &request(&env, id)).unwrap();
+        assert_eq!(report["remote"], "cmd:one", "{report}")
+    };
+    run("one");
+    assert!(matches!(
+        remote.sleep_remote().unwrap(),
+        SleepOutcome::Slept { .. }
+    ));
+    assert!(remote.summary().contains("sleeping"));
+    run("two");
+    remote.close_with(|| r.close()).unwrap();
+    let calls = fs::read_to_string(env.home().join("calls")).unwrap();
+    assert_eq!(calls.matches("allocated").count(), 1);
+    assert_eq!(calls.matches("wake").count(), 1);
+}

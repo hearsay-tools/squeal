@@ -6,7 +6,7 @@ use squeal_remote::{connect::*, lane::*, provider::*, summary::LaneState};
 use squeal_wire::{HostRunner, Method};
 use squeal_worktree::WorktreeEnv;
 use std::{fs, sync::Mutex};
-fn peer(env: &Arc<WorktreeEnv>, body: &str) -> LaneOptions {
+pub(super) fn peer(env: &Arc<WorktreeEnv>, body: &str) -> LaneOptions {
     let source = r#"
 const marker='\x01squeal-runner-host ';
 const emit=v=>process.stdout.write(marker+JSON.stringify(v)+'\n');
@@ -61,6 +61,7 @@ esac"#,
         HostRunner::Vitest,
     );
     l.deadlines.call_ms = 3000;
+    l.deadlines.run_margin_ms = 50;
     l.deadlines.start_ms = 3000;
     l.deadlines.close_ms = 500;
     o.connect = Arc::new(move |_| {
@@ -218,63 +219,5 @@ fn repairs_a_config_once_but_refuses_a_rewritten_one() {
             .count(),
         2
     );
-    lane.close().unwrap();
-}
-#[test]
-fn concurrent_runs_keep_their_own_compared_core_and_admission() {
-    let d = tempfile::tempdir().unwrap();
-    let env = setup(d.path());
-    let lane = Lane::new(peer(
-        &env,
-        r#"
- if(m==='coreEnvironment')return reply({...core,arch:`machine-${++n}`});
- if(m==='run'){
-   if(a[1].runId==='first') {global.first=()=>done(); fs.writeFileSync('running','');return}
-   done();global.first();return;
- }
- "#,
-    ));
-    let first = lane.clone();
-    let req = request(&env, "first");
-    let handle = std::thread::spawn(move || first.run(&[file()], &req).unwrap());
-    let until = std::time::Instant::now() + Duration::from_secs(8);
-    while !env.home().join("running").exists() {
-        assert!(std::time::Instant::now() < until);
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let second = lane.run(&[file()], &request(&env, "second")).unwrap();
-    let first = handle.join().unwrap();
-    lane.close().unwrap();
-    assert_eq!(first["executedCore"]["arch"], "machine-2");
-    assert_eq!(second["executedCore"]["arch"], "machine-3");
-}
-#[test]
-fn stop_while_taking_back_permits_keeps_the_proven_sibling_without_a_refusal() {
-    struct Stops;
-    impl Permits for Stops {
-        fn away(&self) {}
-        fn back(&self, r: &RunRequest) -> Option<usize> {
-            r.stop.store(true, SeqCst);
-            Some(1)
-        }
-    }
-    let d = tempfile::tempdir().unwrap();
-    let env = setup(d.path());
-    fs::write(env.root().join(".gitignore"), "private\n").unwrap();
-    fs::write(env.root().join("private"), "local").unwrap();
-    let lane = Lane::new(peer(
-        &env,
-        r#"
- if(m==='run')return done({proof:{...a[1].expected,private:null},observed:[{testFile:a[0][1],paths:['private']}]});
- "#,
-    ));
-    let mut r = request(&env, "r");
-    r.permits = Some(Arc::new(Stops));
-    let out = lane
-        .run(&[file(), object! {"project"=>"unit","path"=>"other"}], &r)
-        .unwrap();
-    assert_eq!(out["completedFiles"], array![file()]);
-    assert!(out.get("notRun").is_none());
-    assert!(r.cancelled());
     lane.close().unwrap();
 }

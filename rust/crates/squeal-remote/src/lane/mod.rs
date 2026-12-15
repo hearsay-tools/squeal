@@ -1,6 +1,16 @@
 //! 021 D11-D19 and 026 D8. A runner lane is a live adapter, not a snapshot
 //! of its first host. Reports and calls retain ordered protocol-1 JSON.
+mod attempt;
+mod compare;
+mod lifecycle;
+mod outcome;
+mod placement;
+mod planning;
+mod proof;
 mod reports;
+mod settle;
+mod sleep;
+mod submit;
 use crate::settings::RemoteTier;
 pub use reports::*;
 use squeal_json::{JsString, Object, Value, array, object};
@@ -61,13 +71,6 @@ pub fn tiers_text(tiers: &[RemoteTier]) -> String {
         ),
     }
 }
-mod attempt;
-mod compare;
-mod lifecycle;
-mod placement;
-mod planning;
-mod proof;
-mod settle;
 use crate::{
     admission::AdmissionWait,
     blob_cache::{BlobCache, InstalledFingerprintCache},
@@ -287,7 +290,6 @@ pub struct Lane {
     installed: Mutex<InstalledFingerprintCache>,
     send: Mutex<()>,
 }
-mod sleep;
 fn shown(paths: &[JsString]) -> String {
     paths
         .iter()
@@ -296,4 +298,3 @@ fn shown(paths: &[JsString]) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
-mod outcome;

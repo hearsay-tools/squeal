@@ -1,5 +1,7 @@
+use super::outcome::*;
 use super::*;
 use crate::commands_there::CommandRoute;
+use attempt::AttemptOutcome;
 
 use squeal_policy::InputMatcher;
 
@@ -139,8 +141,16 @@ impl Lane {
                 .inputs(&h, files, &declared)
                 .and_then(|inputs| self.attempts(&h, files, run, inputs));
             match result {
-                Ok(Some(tally)) => return self.settle(tally, run),
-                Ok(None) => return Ok(cancelled()),
+                Ok(AttemptOutcome::Finished(tally)) => return self.settle(tally, run),
+                Ok(AttemptOutcome::Cancelled) => return Ok(cancelled()),
+                Ok(AttemptOutcome::Timeout(e, duration)) => {
+                    self.down(Some(&h), e.clone(), None);
+                    let mut out = self.instead(files, run, Some(e))?;
+                    if out["notRun"]["kind"] == "remote-lost" {
+                        set(&mut out, "durationMs", duration);
+                    }
+                    return Ok(out);
+                }
                 Err(e @ Error::RemoteRefusal(_)) => {
                     self.down(Some(&h), e.clone(), None);
                     return self.instead(files, run, Some(e));
@@ -171,4 +181,3 @@ impl Lane {
         unreachable!()
     }
 }
-use super::outcome::*;
