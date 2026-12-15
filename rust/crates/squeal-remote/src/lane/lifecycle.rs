@@ -22,6 +22,7 @@ impl Lane {
             runs: 0,
             plans: 0,
             sleeping: false,
+            sleeping_core: None,
             connecting: false,
         };
         let lane = Arc::new(Self {
@@ -77,7 +78,7 @@ impl Lane {
     }
     pub fn first_connect(self: &Arc<Self>) -> LaneReport {
         self.connect_now();
-        self.wait(None);
+        self.wait_while(None, |s| s.connecting);
         self.report()
     }
     fn start(self: &Arc<Self>, force: bool, first: bool) {
@@ -109,9 +110,9 @@ impl Lane {
             lane.changed.notify_all();
         });
     }
-    pub(super) fn wait(&self, run: Option<&RunRequest>) {
+    pub(super) fn wait_while(&self, run: Option<&RunRequest>, pending: impl Fn(&State) -> bool) {
         let mut s = self.state.lock().unwrap();
-        while s.connecting && !self.ending() && !run.is_some_and(RunRequest::cancelled) {
+        while pending(&s) && !self.ending() && !run.is_some_and(RunRequest::cancelled) {
             s = self
                 .changed
                 .wait_timeout(s, Duration::from_millis(10))
@@ -124,9 +125,15 @@ impl Lane {
         wait: bool,
         run: Option<&RunRequest>,
     ) -> Option<Arc<Session>> {
+        if wait {
+            self.wait_while(run, |s| s.sleeping);
+        }
+        if run.is_some_and(RunRequest::cancelled) {
+            return None;
+        }
         self.start(false, false);
         if wait {
-            self.wait(run)
+            self.wait_while(run, |s| s.connecting);
         }
         if self.ending() || run.is_some_and(RunRequest::cancelled) {
             return None;
@@ -197,6 +204,7 @@ impl Lane {
         s.report = LaneReport::new(LaneState::Ready);
         s.commands = Some(session.commands.clone());
         s.session = s.comparing.take();
+        s.sleeping_core = None;
         s.unlisted = plans;
         if self.keyed() {
             s.report.machine = Some(remote_key::machine_text(&core))
@@ -232,6 +240,7 @@ impl Lane {
             return;
         }
         let old = s.session.take();
+        s.sleeping_core = None;
         let now = (self.o.now)();
         let refused = matches!(e, Error::RemoteRefusal(_));
         if old.is_some() || s.failures == 0 {

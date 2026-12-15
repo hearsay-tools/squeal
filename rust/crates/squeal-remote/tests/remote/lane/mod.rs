@@ -91,6 +91,7 @@ mod lifecycle;
 mod peer;
 mod real;
 mod reports;
+mod sleep;
 
 fn wide_minimum(kind: Option<PoolTierKind>) {
     let pool = MachinePool::new(3, 3);

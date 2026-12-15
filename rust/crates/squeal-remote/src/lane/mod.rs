@@ -275,6 +275,7 @@ struct State {
     runs: usize,
     plans: usize,
     sleeping: bool,
+    sleeping_core: Option<Value>,
     connecting: bool,
 }
 pub struct Lane {

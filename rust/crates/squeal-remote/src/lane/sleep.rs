@@ -56,6 +56,10 @@ impl SharedLane for Lane {
         s.failures = 0;
         s.retry = 0;
         let host = s.session.take();
+        // Local planning still keys against the last verified machine while asleep.
+        if let Some(h) = &host {
+            s.sleeping_core = h.core.lock().unwrap().take();
+        }
         drop(s);
         if let Some(h) = host
             && let Err(e) = h.close()
@@ -88,8 +92,7 @@ impl Drop for Activity<'_> {
 }
 impl Lane {
     pub(super) fn begin(&self, run: bool) -> Activity<'_> {
-        let s = self.state.lock().unwrap();
-        let mut s = self.changed.wait_while(s, |s| s.sleeping).unwrap();
+        let mut s = self.state.lock().unwrap();
         if run {
             s.runs += 1
         } else {

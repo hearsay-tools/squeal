@@ -220,19 +220,23 @@ impl Lane {
                 return Err(self.not_planned());
             }
         } else if self.keyed() && method == Method::Environment {
-            self.wait(None)
+            self.wait_while(None, |s| s.connecting)
         }
         if self.ending() {
             return Err(self.not_planned());
         }
         self.state.lock().unwrap().opened = true;
         let v = self.o.local.call(method, args)?;
-        let h = self.state.lock().unwrap().session.clone();
-        Ok(if let Some(h) = h {
-            self.attach(method, v, &h)
-        } else {
-            v
-        })
+        if self.keyed() && method == Method::Environment {
+            let s = self.state.lock().unwrap();
+            if let Some(h) = &s.session {
+                return Ok(self.attach(method, v, h));
+            }
+            if let Some(core) = &s.sleeping_core {
+                return Ok(remote_key::attach_remote_core(list(&v), Some(core)).into());
+            }
+        }
+        Ok(v)
     }
     fn attach(&self, m: Method, v: Value, host: &Session) -> Value {
         if self.keyed() && m == Method::Environment {

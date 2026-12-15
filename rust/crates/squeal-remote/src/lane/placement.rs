@@ -93,7 +93,10 @@ impl Lane {
         if files.is_empty() || !self.o.config.lanes.contains(&remote_tier_of(&run.options)) {
             return self.local(files, run, "");
         }
+        // The machine owner can itself be inside the sleep callback. Only
+        // ready() may wait for sleep, after routing and cancellation checks.
         if let Some(share) = &self.o.share
+            && !self.state.lock().unwrap().sleeping
             && let Err(e) = share.refresh_git_with(Some(self.closed.clone()))
         {
             (self.o.log)(&format!("its Git state not refreshed: {e}"))
