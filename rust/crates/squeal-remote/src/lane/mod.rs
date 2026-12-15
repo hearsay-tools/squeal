@@ -237,30 +237,27 @@ impl LaneOptions {
     }
 }
 struct Session {
-    host: Mutex<Option<RemoteHost>>,
+    host: RemoteHost,
+    closed: std::sync::OnceLock<Result<()>>,
     commands: Arc<CommandsThere>,
     core: Mutex<Option<Value>>,
 }
 impl Session {
-    fn call<T>(&self, f: impl FnOnce(&mut RemoteHost) -> Result<T>) -> Result<T> {
-        let mut guard = self.host.lock().unwrap();
-        let host = guard.as_mut().ok_or_else(|| Error::Lost {
-            reason: "the host ended".into(),
-            timed_out: false,
-        })?;
-        let result = f(host);
-        match host.lost() {
+    fn call<T>(&self, f: impl FnOnce(&RemoteHost) -> Result<T>) -> Result<T> {
+        let result = f(&self.host);
+        match self.host.lost() {
             Some(e) => Err(e.clone()),
             None => result,
         }
     }
+    // Shutdown shares the duplex channel, not a lock held by a pending RPC.
     fn close(&self) -> Result<()> {
-        let host = self.host.lock().unwrap().take();
-        host.map_or(Ok(()), RemoteHost::close)
+        self.closed.get_or_init(|| self.host.shutdown()).clone()
     }
 }
 struct State {
     report: LaneReport,
+    comparing: Option<Arc<Session>>,
     session: Option<Arc<Session>>,
     commands: Option<Arc<CommandsThere>>,
     said: Option<JsString>,

@@ -17,7 +17,7 @@ pub struct RemoteHost {
     pub(super) launch: Launch,
     pub(super) coverage: Coverage,
     pub(super) format: Option<ObjectFormat>,
-    pub(super) policy: Value,
+    pub(super) policy: std::sync::Mutex<Value>,
 }
 
 pub fn start_remote_host(options: RemoteHostOptions) -> Result<RemoteHost> {
@@ -103,7 +103,7 @@ pub fn start_remote_host(options: RemoteHostOptions) -> Result<RemoteHost> {
         launch,
         coverage,
         format: coverage_format.filter(|_| mapped),
-        policy,
+        policy: policy.into(),
     })
 }
 
@@ -236,6 +236,9 @@ impl RemoteHost {
         self.channel.core(allowlist)
     }
     pub fn close(self) -> Result<()> {
+        self.shutdown()
+    }
+    pub(crate) fn shutdown(&self) -> Result<()> {
         self.channel.close()
     }
 }

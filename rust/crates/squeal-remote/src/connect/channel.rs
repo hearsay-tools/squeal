@@ -63,7 +63,7 @@ pub(super) struct State {
 pub(crate) struct Channel {
     next: AtomicI64,
     send: Option<mpsc::Sender<Outgoing>>,
-    done: mpsc::Receiver<()>,
+    done: Mutex<mpsc::Receiver<()>>,
     pub(super) state: Arc<State>,
     pub(super) deadlines: Deadlines,
 }
@@ -162,7 +162,7 @@ impl Channel {
         Ok(Self {
             next: AtomicI64::new(1),
             send: Some(send),
-            done,
+            done: Mutex::new(done),
             state,
             deadlines,
         })
@@ -225,17 +225,26 @@ impl Channel {
     pub(crate) fn call(&self, method: Method, args: Vec<Value>) -> Result<Value> {
         self.request(method, args, self.deadlines.call_ms)
     }
-    pub(crate) fn close(self) -> Result<()> {
+    pub(crate) fn close(&self) -> Result<()> {
         self.state.on_loss.lock().unwrap().take();
         let ms = self.deadlines.close_ms;
         let answer = self.request(Method::Close, vec![], ms);
-        if self.done.recv_timeout(Duration::from_millis(ms)).is_err() {
+        if self
+            .done
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_millis(ms))
+            .is_err()
+        {
             self.state.lose(Error::Lost {
                 reason: JsString::from("runner host did not exit after close"),
                 timed_out: true,
             });
             return Err(self.state.error());
         }
+        self.state
+            .lost
+            .get_or_init(|| Error::lost("runner host stopped"));
         answer.map(|_| ())
     }
 }
@@ -248,6 +257,10 @@ impl Drop for Channel {
         self.send.take();
         // SshChild's own escalation is bounded to 300 ms. Never wait for
         // inherited pipes (or for the lifetime of a shared master).
-        let _ = self.done.recv_timeout(Duration::from_millis(400));
+        let _ = self
+            .done
+            .get_mut()
+            .unwrap()
+            .recv_timeout(Duration::from_millis(400));
     }
 }

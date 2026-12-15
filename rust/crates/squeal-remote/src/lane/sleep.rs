@@ -22,7 +22,7 @@ impl Lane {
             return Ok(());
         }
         let mut s = self.state.lock().unwrap();
-        let host = s.session.take();
+        let host = s.session.take().or_else(|| s.comparing.take());
         s.report = LaneReport::new(LaneState::NotConnected);
         drop(s);
         let result = host.map_or(Ok(()), |h| h.close());

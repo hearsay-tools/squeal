@@ -84,3 +84,47 @@ fn a_timed_out_host_preserves_duration_and_does_not_reconnect() {
     assert_ne!(out["durationMs"], Value::from(0));
     lane.close().unwrap();
 }
+
+fn close_during(method: &str) {
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    let lane = Lane::new(peer(
+        &env,
+        &format!("if(m==='{method}'){{fs.writeFileSync('blocked','');return}}"),
+    ));
+    let req = request(&env, "blocked");
+    std::thread::scope(|s| {
+        let running = (method == "admit").then(|| s.spawn(|| lane.run(&[file()], &req)));
+        let until = std::time::Instant::now() + Duration::from_secs(8);
+        while !env.home().join("blocked").exists() {
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if running.is_none() {
+            assert_eq!(
+                lane.report().state,
+                squeal_remote::summary::LaneState::Connecting
+            );
+        }
+        let start = std::time::Instant::now();
+        let result = lane.close();
+        let elapsed = start.elapsed();
+        assert!(elapsed < Duration::from_secs(2), "{method}: {elapsed:?}");
+        result.unwrap();
+        if let Some(run) = running {
+            assert_eq!(run.join().unwrap().unwrap()["notRun"]["kind"], "cancelled");
+        }
+    });
+    lane.close().unwrap();
+    assert_eq!(fs::read_to_string(env.home().join("closed")).unwrap(), "x");
+}
+
+#[test]
+fn close_interrupts_unpublished_comparison() {
+    close_during("coreEnvironment");
+}
+
+#[test]
+fn close_interrupts_admission() {
+    close_during("admit");
+}

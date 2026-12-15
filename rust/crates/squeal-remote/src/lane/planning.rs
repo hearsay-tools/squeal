@@ -90,7 +90,7 @@ impl Lane {
         let queued = std::mem::take(&mut self.state.lock().unwrap().pending);
         let answer = host.call(|h| {
             if let Some(read) = &self.o.host_policy {
-                h.update_policy(read())?
+                h.publish_policy(read())?
             }
             if queued.is_empty() {
                 Ok(nothing())

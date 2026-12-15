@@ -111,10 +111,14 @@ impl RemoteHost {
     }
     /// A caller publishes a changed policy before submitting the next call.
     pub fn update_policy(&mut self, policy: Value) -> Result<()> {
+        self.publish_policy(policy)
+    }
+    pub(crate) fn publish_policy(&self, policy: Value) -> Result<()> {
         let policy = remote_policy(policy, self.coverage)?;
-        if policy != self.policy {
+        let mut current = self.policy.lock().unwrap();
+        if policy != *current {
             self.channel.notice(Notice::Policy(policy.clone()))?;
-            self.policy = policy;
+            *current = policy;
         }
         Ok(())
     }

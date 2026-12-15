@@ -4,6 +4,7 @@ impl Lane {
     pub fn new(o: LaneOptions) -> Arc<Self> {
         let state = State {
             report: LaneReport::new(LaneState::NotConnected),
+            comparing: None,
             session: None,
             commands: None,
             said: None,
@@ -103,6 +104,7 @@ impl Lane {
         thread::spawn(move || {
             lane.connect();
             let mut s = lane.state.lock().unwrap();
+            s.comparing = None;
             s.connecting = false;
             lane.changed.notify_all();
         });
@@ -148,17 +150,23 @@ impl Lane {
                 );
             }
         };
-        if self.ending() {
-            let _ = host.close();
-            return;
-        }
         let node = host.node.clone();
-        self.status(&format!("connected (Node {node}), not yet compared"));
         let session = Arc::new(Session {
             commands: Arc::new(std::mem::take(&mut host.commands)),
-            host: Mutex::new(Some(host)),
+            host,
+            closed: Default::default(),
             core: Mutex::default(),
         });
+        let mut s = self.state.lock().unwrap();
+        if self.ending() {
+            drop(s);
+            let _ = session.close();
+            return;
+        }
+        // Expose the comparing host to shutdown only, never to planning or runs.
+        s.comparing = Some(session.clone());
+        drop(s);
+        self.status(&format!("connected (Node {node}), not yet compared"));
         let plans = self.o.config.planning == Planning::Remote;
         let checked = self
             .flush(&session)
@@ -188,7 +196,7 @@ impl Lane {
         }
         s.report = LaneReport::new(LaneState::Ready);
         s.commands = Some(session.commands.clone());
-        s.session = Some(session);
+        s.session = s.comparing.take();
         s.unlisted = plans;
         if self.keyed() {
             s.report.machine = Some(remote_key::machine_text(&core))

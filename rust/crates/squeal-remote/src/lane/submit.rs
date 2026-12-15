@@ -1,5 +1,4 @@
-//! Split submission from waiting so neither cancellation nor a concurrent
-//! run waits for the entire tier behind the session lock.
+//! Wait separately so a run can send cancellation while its reply is pending.
 use super::*;
 use crate::admission::{ask_for, remote_admission};
 use squeal_wire::Cancel;
