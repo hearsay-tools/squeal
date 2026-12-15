@@ -5,7 +5,7 @@ use super::{RACY_WINDOW_MS, Stat, now, read_regular};
 use crate::tree_install::LOCKFILES;
 use squeal_keys::packages::{EntryKind, InstallSource, installed_dependencies};
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -56,27 +56,27 @@ impl InstalledFingerprintCache {
         self.fingerprint_at(now())
     }
     pub fn fingerprint_at(&mut self, at: f64) -> io::Result<String> {
-        let disk = Disk::new(&self.root, at)?;
+        let mut disk = Disk::new(&self.root, at)?;
         if let Some((fp, probes)) = &self.cached
-            && disk.valid(probes)
+            && disk.valid(probes)?
         {
             return Ok(fp.clone());
         }
         self.clear();
-        let installed = installed_dependencies(&disk, "")?;
-        if installed.note.is_none() && disk.cacheable.get() {
+        let fingerprint = disk.fingerprint()?;
+        if disk.cacheable.get() {
             let probes = disk.probes.take();
-            if disk.valid(&probes) {
-                self.cached = Some((installed.fingerprint.clone(), probes));
+            if disk.valid(&probes)? {
+                self.cached = Some((fingerprint.clone(), probes));
             }
         }
-        Ok(installed.fingerprint)
+        Ok(fingerprint)
     }
 }
 pub fn installed_fingerprint(root: &Path) -> io::Result<String> {
-    let disk = Disk::new(root, now())?;
+    let mut disk = Disk::new(root, now())?;
     disk.cacheable.set(false);
-    Ok(installed_dependencies(&disk, "")?.fingerprint)
+    disk.fingerprint()
 }
 
 #[derive(PartialEq)]
@@ -90,6 +90,7 @@ struct Disk {
     at: f64,
     cacheable: Cell<bool>,
     probes: RefCell<Vec<Probe>>,
+    failure: OnceCell<io::Error>,
 }
 fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     match result {
@@ -111,17 +112,38 @@ impl Disk {
             at,
             cacheable: Cell::new(true),
             probes: RefCell::default(),
+            failure: OnceCell::new(),
         })
     }
-    fn valid(&self, probes: &[Probe]) -> bool {
-        probes.iter().all(|probe| {
+    // The compatibility readers can turn failed listings into empty ones or
+    // unreadable manifests into nulls. Never publish a key from such a read.
+    fn fingerprint(&mut self) -> io::Result<String> {
+        let result = installed_dependencies(self, "").map(|installed| {
+            if installed.note.is_some() {
+                self.cacheable.set(false);
+            }
+            installed.fingerprint
+        });
+        self.failure.take().map_or(result, Err)
+    }
+    fn checked<T>(&self, path: &str, result: io::Result<T>) -> io::Result<T> {
+        result.inspect_err(|e| {
+            self.failure
+                .get_or_init(|| io::Error::new(e.kind(), format!("install {path}: {e}")));
+        })
+    }
+    fn valid(&self, probes: &[Probe]) -> io::Result<bool> {
+        for probe in probes {
             let matches = match probe {
-                Probe::Stat(path, expected) => self.stat(path).is_ok_and(|s| &s == expected),
-                Probe::List(path, expected) => self.list(path).is_ok_and(|s| &s == expected),
+                Probe::Stat(path, expected) => &self.stat(path)? == expected,
+                Probe::List(path, expected) => &self.list(path)? == expected,
                 Probe::StableAt(earliest) => self.at >= *earliest,
             };
-            matches && self.cacheable.get()
-        })
+            if !matches || !self.cacheable.get() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     fn remember(&self, probe: Probe) {
         if self.cacheable.get() {
@@ -155,15 +177,26 @@ impl Disk {
             .map(|m| m.as_ref().map(Stat::from))
     }
     fn observe(&self, path: &str) -> io::Result<Option<Stat>> {
-        let stat = self.stat(path).inspect_err(|_| self.cacheable.set(false))?;
+        let stat = self.checked(path, self.stat(path))?;
         self.remember(Probe::Stat(path.into(), stat.clone()));
         Ok(stat)
     }
     fn list(&self, path: &str) -> io::Result<Vec<(String, EntryKind)>> {
+        // Optional package roots need not be directories. Once opened, even
+        // a missing entry is a failed observation, not an absent directory.
+        let dir = self.resolve(path, true).and_then(fs::read_dir);
+        let Some(entries) = self.checked(path, optional(dir))? else {
+            return Err(io::ErrorKind::NotFound.into());
+        };
         let mut names = vec![];
-        for entry in fs::read_dir(self.resolve(path, true)?)? {
-            let entry = entry?;
-            let kind = entry.file_type()?;
+        for entry in entries {
+            let entry = self.checked(path, entry)?;
+            // InstallSource addresses UTF-8 paths. Lossy conversion would
+            // open a different sibling if a literal U+FFFD name exists.
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let kind = self.checked(path, entry.file_type())?;
             let kind = if kind.is_file() {
                 EntryKind::File
             } else if kind.is_dir() {
@@ -173,18 +206,12 @@ impl Disk {
             } else {
                 EntryKind::Other
             };
-            let name = entry
-                .file_name()
-                .into_string()
-                .map_err(|_| io::Error::other(format!("non-UTF-8 entry in {path}")))?;
             names.push((name, kind));
         }
         names.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(names)
     }
-}
-impl InstallSource for Disk {
-    fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
+    fn read_file(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
         let Some(stat) = self.observe(path)? else {
             return Ok(None);
         };
@@ -195,15 +222,18 @@ impl InstallSource for Disk {
         if !fs::metadata(&at)?.is_file() {
             return Ok(None);
         }
-        read_regular(&at)
-            .inspect_err(|_| self.cacheable.set(false))
-            .map(Some)
+        read_regular(&at).map(Some)
+    }
+}
+impl InstallSource for Disk {
+    fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
+        self.checked(path, self.read_file(path))
     }
     fn entries(&self, path: &str) -> io::Result<Vec<(String, EntryKind)>> {
         if self.observe(path)?.is_none() {
             return Err(io::ErrorKind::NotFound.into());
         }
-        let list = self.list(path).inspect_err(|_| self.cacheable.set(false))?;
+        let list = self.list(path)?;
         self.remember(Probe::List(path.into(), list.clone()));
         Ok(list)
     }
