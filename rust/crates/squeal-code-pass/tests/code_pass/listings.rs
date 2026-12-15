@@ -148,3 +148,5 @@ fn changed_during_keeps_paths_but_only_net_scratch_moves_in_asked_listings() {
         assert_eq!(changed_during(Some(&[add(path)]), &[]), [path, "./"]);
     }
 }
+
+mod git;

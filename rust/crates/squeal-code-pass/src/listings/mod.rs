@@ -1,5 +1,10 @@
 //! Bounded `listing-pathspecs` keeper checks (`src/core/run-evidence/listings.ts`, row 032-27).
 
+mod git;
+mod links;
+mod moves;
+pub use links::linked_files;
+pub use moves::listing_moves;
 mod names;
 pub use names::*;
 
