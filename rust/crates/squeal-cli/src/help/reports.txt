@@ -1,0 +1,170 @@
+squeal: continuous validation for coding agents. Push transitions, pull state.
+
+Usage:
+  squeal status [--full] [--notes] [--json]
+                                Current validation state of this worktree: its verdict,
+                                known failures and outstanding work, each with what
+                                advances it; --full adds the worktree, daemon,
+                                inheritance, each file without a result and the notes;
+                                --notes is --full with every note in full
+  squeal status <path>... [--check <text>]... [--full] [--json]
+                                The verdict of the test files the paths select (a test
+                                file; a folder: the listed test files under it; or a
+                                file in test files' closures) now, if the
+                                daemon stores its pass over your edits within 750 ms:
+                                exit 0, 1 on known failures, 3 without one; a path
+                                that selects nothing is named beside it, exit 3 unless
+                                a selected file fails; --full prints this worktree's
+                                status first; --json: the files and their verdicts in
+                                selection.testFiles, and selection.complete false while
+                                the list may still grow (the text says "at least");
+                                every field, result, reason and exit code: "Status
+                                JSON" in the squeal skill's references/commands.md;
+                                --check shows the focused outcome of the named test
+                                files' checks whose name holds the text, and asks for
+                                nothing
+  squeal status --wait <ms> [--full] [--json]
+                                Wait up to <ms> until nothing is pending at the current
+                                revision or a check changed, then print status (--full:
+                                in full) and last the line saying why it returned
+  squeal status --wait <ms> <path>... [--check <text>]... [--full] [--json]
+                                Wait up to <ms> for the test files the paths select,
+                                then give their verdict as status <path>... does,
+                                --json in selection.testFiles too; --check runs first,
+                                alone, the checks of each test file named by its own
+                                path whose name holds the text, and returns with their
+                                outcome, not the file's verdict: exit 1 when one
+                                failed, else 3 (--json: selection.focused)
+  squeal status --at <commit> [<path>...] [--run [--all-missing]] [--wait [<ms>]] [--full] [--json]
+                                Each test file's stored result at the commit's key
+                                (keyed in a temporary checkout there; nothing runs)
+                                beside its state in the working tree: one call is
+                                the whole comparison: pass, fail, no result, absent
+                                or not determined, with where the result came from;
+                                a source path selects the test files whose closure
+                                holds it, as status <path> does; lists the files that
+                                changed, the unknown ones by group (--full: each),
+                                then counts; exit 0 when every file is known on both
+                                sides, 3 when one is not or still runs, 2 on a usage
+                                or setup error.
+                                --run fills both sides: it queues the files with no
+                                result that the diff <commit>..HEAD selects
+                                (--all-missing: every one) in the commit's own
+                                daemon (a worktree at the commit, shared by every
+                                call; daemon.maxCommitDaemons of them at once), and
+                                the selected files with no result in the working
+                                tree in this worktree's daemon, started if none
+                                runs; the named files first. It waits up to --wait
+                                <ms> (100000 by default; a bare --wait waits until
+                                done), then reports; what still runs goes on in the
+                                daemons, and the last line names the call that waits
+                                for it. --wait without --run joins what is queued
+                                and starts nothing. A large selection tells its
+                                estimate first; a failed setup says so; without
+                                --run, the report ends with the --run command for
+                                files with no result at the commit. A clean tree at
+                                HEAD exits 2 and names HEAD~1, with or without
+                                --run: there is nothing to compare
+  squeal proof <test file>... --base <commit> [--case source|test|dependency]
+               [--env NAME=[value]]... [--without <path>]... [--home-keep <path>]...
+               [--repeat <n>] [--with <path>]... [--source <path>]...
+               [--red-error <text>]... [--timeout <seconds>] [--json]
+                                A red proof per named test file over committed HEAD:
+                                red is the test at HEAD over the code at --base
+                                (source) or the test at --base over the code at HEAD
+                                (test, dependency), green is HEAD; each side is read
+                                from the store first and runs in a temporary checkout
+                                only without a result. --env sets (NAME=value) or
+                                unsets (NAME=) a variable and --without hides a path
+                                in the repository or under HOME, on both sides; a
+                                path under HOME gives the run its own HOME, empty but
+                                for the files and folders --home-keep copies in (no
+                                links). A side under a condition always runs and is
+                                never stored; dependency needs one. --repeat runs red
+                                up to n times (to its first failure) and green n times
+                                (1 to 100). A named test unchanged since --base runs
+                                nothing until every other file changed since --base
+                                is named: --with copies it from the test version as
+                                test code, with no verdict of its own; --source takes
+                                it from each side's code version as product code.
+                                Red counts on an assertion, or
+                                labelled on an error the test body threw; engine
+                                errors (TypeError, ReferenceError, SyntaxError) and
+                                import, setup, hook or timeout failures are red for
+                                another reason; --red-error accepts a failure whose
+                                message holds the text. Verdicts: proven, not red,
+                                red for another reason, not green, not comparable,
+                                with the red side's failure text; exit 0 all proven,
+                                1 not red or not green, 3 unknown, 2 on a usage error
+  squeal why <check> [--include-logs] [--json]
+                                History and provenance of one check, and the run log
+                                holding its console output; --include-logs also prints
+                                that log's lines from the check's test file
+  squeal failures [<test file or directory>...] [--check <text>]... [--error <text>]...
+                  [--per-check] [--limit <n>|all] [--all-worktrees] [--since <duration>]
+                  [--json]
+                                Stored failing results of this worktree, or every
+                                worktree's, newest first: check, worktree, revision,
+                                commit, time, duration, fingerprint; paths select
+                                the checks of those test files or below those
+                                directories, --check those whose name holds the
+                                text, --error the failures whose error holds it;
+                                --per-check lists each check once, at its newest
+                                failure; --limit lists more than 20, all lists
+                                every one; --since 2h lists only the last two hours
+  squeal code [<path>...] [--changed | --told] [--json]
+                                With complexity.enabled: every function over the
+                                complexity threshold, newest first, with its location,
+                                complexity, decision points by kind and the revision it
+                                went over; paths list every function in those files or
+                                directories; --changed keeps those whose state changed
+                                since this session registered, --told those over that
+                                this session was told about and the files it changed
+                                that are not judged; files not counted follow, with why
+  squeal code --base <ref> [<path>...] [--test <file>...] [--group <name>...]
+              [--narrow] [--timeout <seconds>] [--parts <dir|file>...]
+              [--exceptions <file>] [--rerun-stored-failures] [--json]
+                                Runs tests, with no daemon, for up to --timeout
+                                seconds (default 600) in all: judges every JS/TS
+                                function changed since git merge-base <ref> HEAD, test
+                                callbacks included, against the CC and CRAP limits in
+                                squeal.config.json at that commit; the test files that
+                                load a changed file, the changed test files and the
+                                --test files run with coverage, except a file whose
+                                results and coverage for these bytes are in the parts
+                                squeal ci record wrote to a --parts <dir>, or in the
+                                repository's stores, both only read; of the first two,
+                                only the files of a check group in scope run: every
+                                test group not at manual, or gate.groups, at that
+                                commit, and each --group <name>; paths keep the
+                                functions in those files or directories. Prints the
+                                verdict and each function not pass with its gap or
+                                measure; --exceptions <file>: a
+                                squeal-code-exceptions/1 file of verified entries; a
+                                violation an entry covers reads accepted and does not
+                                block; --json: the squeal-code-gate/1 report; exit 0
+                                pass, 1 violations, 3 incomplete, 2 on a usage or
+                                setup error
+  squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...]
+                [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]
+                                What edits re-run, from the stores, with no daemon
+                                and no test run: every route of each (file, test
+                                file) pair kept, the window's re-run seconds by
+                                test group and by route, the exact cuts that would
+                                save most (import edges, import nodes, declared
+                                inputs), the files by the seconds the window's edits
+                                re-ran, each with its coverage split; paths give
+                                those files in full with their test files and cuts;
+                                --cut, --without-input and --group simulate those
+                                changes together; --limit lists more than 10 per
+                                part; --offset skips that many entries (default 0);
+                                a test file with no closure, walk or coverage record
+                                at its current inputs reads its newest stored one,
+                                named as stale; without history it proposes squeal
+                                warmup; /squeal:optimize audits the code behind it
+  squeal lint [<path>...] [--changed] [--json]
+                                With lint.enabled: every file with ESLint findings,
+                                newest first, each finding with its line, severity,
+                                rule and message; paths show those files' findings,
+                                or why they have none; --changed lists the files
+                                whose lint state changed since this session registered

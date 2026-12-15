@@ -1,0 +1,195 @@
+  squeal init                   Set up this repository: squeal.config.json and the
+                                plugin entries in .claude/settings.json
+  squeal init --harness codex [--print-launcher-config | --trust [--yes]]
+                                Write squeal.config.json and print the Codex plugin
+                                install and trust steps; or print the hooks and their
+                                trust as thread/start config for a launcher; --trust
+                                then shows the hooks Codex has not trusted and, on
+                                your yes (--yes: without asking), has Codex trust them
+  squeal init --harness antigravity
+                                Write squeal.config.json and print the Antigravity
+                                plugin install command; writes nothing under ~/.gemini
+  squeal init [--block <file|none>] [--gate <id>=<reword|keep>]...
+              [--slow <glob>]... [--input <test glob>=<input glob|none>]...
+                                Set the harness up, then apply these setup choices
+  squeal setup --plan [--json]  What setting this repository up would change: harnesses,
+                                runners, instruction files and their Squeal block, gate
+                                lines, slow groups and their inputs, the warm-up's size
+  squeal setup --check [--json] The plan; exit 1 when anything in it is outdated
+  squeal setup [--yes] [<choice flags>]
+                                Ask one question per open choice of the plan (--yes:
+                                take the defaults), apply them, warm up, show the diff
+  squeal warmup                 Start the daemon and run every test file without a
+                                current result; exit 0, 1 on known failures, 3 without
+                                a verdict; suggestions it finds, applied by squeal setup
+  squeal start [root]           Start this worktree's daemon if none runs, end every
+                                hold command of it but a running remote squeal exec,
+                                print status
+  squeal run --all [--force] [--wait]
+                                Request a full-suite checkpoint from the daemon; both
+                                lanes, fast files first
+  squeal run --fast [--force] [--wait]
+                                A checkpoint of the fast lane only, which is not a
+                                full-suite checkpoint
+  squeal run --slow [--wait <ms>]
+                                Run the slow lane once no fast work is pending; with
+                                --wait, wait up to <ms> in all: for the daemon to take
+                                the request, then as status --wait does; exit 3 when
+                                they end with the request or a slow file pending.
+                                --fast --slow is --all
+  squeal checks                 The checks this repository defines in squeal.config.json
+                                and the default ones: for each, its description, what it
+                                selects, when it runs, the command that runs it now and
+                                its last result; needs no daemon
+  squeal run <group> [--wait [<ms>]]
+                                Run one group of checks in squeal.config.json now,
+                                whatever its moment; with --wait, wait for its
+                                results: exit 0 all current and passing, 1 with a
+                                known failure, 3 without a verdict
+  squeal run <group> <path>... [--wait [<ms>]]
+                                Run now only the group's test files the paths
+                                select, whatever its moment: a test file selects
+                                itself; another path its namesakes or, with none,
+                                its direct importers, then the runner.tierSize
+                                shortest of its other direct importers; with
+                                --wait, wait for those files only, exit codes as
+                                above; a lint group takes no paths
+  squeal run <group> --base <ref> [--wait [<ms>]] [--json]
+                                Narrow pre-PR run for paths changed since git
+                                merge-base <ref> HEAD plus working-tree edits;
+                                reports selected verdicts and omitted files
+  squeal retry <test file>... [--reason load|environment]
+                                Re-run each file's failure once, caused outside the
+                                code: load waits until the one-minute load average is
+                                below the CPU count, environment is queued at once; the
+                                run waits its turn, which status names; once per file,
+                                inputs and session; the FAIL stays counted until a
+                                retry passes. A file with no result at its inputs
+                                (stale, never run, timed out) is queued once at once,
+                                any reason or none
+  squeal retry --cancel <test file>...
+                                Withdraw a pending retry
+  squeal export [--out <file>]  Write this worktree's passing results at its current
+                                inputs to one gzipped file (default
+                                squeal-results-<commit8>.json.gz), with what another
+                                store needs to compute the same inputs; a test file with
+                                a failure there is left out; needs no daemon
+  squeal import <file> [--dry-run]
+                                Add an export's results to this repository's store; a
+                                result counts only where this worktree's inputs equal
+                                the export's; prints the results added and each
+                                difference of the export's environment from this
+                                worktree's; --dry-run writes nothing
+  squeal ci record [--out <dir>] -- <command> [args...]
+                                In CI: run the project's Vitest or node:test command
+                                unchanged and exit with its code; also write one part
+                                per Vitest process and per node --test process into
+                                --out (default squeal-parts/): each test file's
+                                outcome, checks, duration and observed reads or loads,
+                                and each project's environment; other runners only run.
+                                node:test (a nodeTest entry in squeal.config.json):
+                                add Squeal's reporter to the node --test command:
+                                --test-reporter="$SQUEAL_NODE_TEST_REPORTER"
+                                --test-reporter-destination=stderr. It prints nothing;
+                                a node --test process without it records no file. A
+                                run with --test-isolation=none, --test-name-pattern,
+                                --test-skip-pattern, --test-only or --watch records no
+                                file either. Run it on the developers' Node.
+                                Vitest:
+                                The part holds each test file's coverage record. With
+                                no coverage of the run's own, it adds Squeal's coverage
+                                provider to the run (not when Node lacks
+                                process.getBuiltinModule). With the run's own V8
+                                coverage (coverage.enabled, --coverage) on Vitest 4.1
+                                or 5.0, it adds none and reads that provider's data:
+                                the project's report and thresholds stay its own. With
+                                Istanbul, a custom provider, browser mode or another
+                                Vitest version, it records no coverage. The part names
+                                which applied. No record for a file run with a test
+                                name filter, with isolate: false, with child-process
+                                coverage or beside node:inspector. The exit code stays
+                                the command's.
+                                Requires that no other program changes the tests' input
+                                files while the command runs. Squeal sees the reads and
+                                writes of the command's Node processes, and hashes the
+                                checkout before and after the command: an input that no
+                                Node process read, listed or wrote is exported when both
+                                hashes equal its content in the export's checkout. So a
+                                change another program makes, and restores before the
+                                command ends, can be exported at content the test did
+                                not see. Recording does not change what the command's
+                                Node processes see: each one sees the NODE_OPTIONS and
+                                the environment its starter gave it, without Squeal's
+                                hooks or variables. A program outside Node, such as a
+                                shell, still sees Squeal's hooks in NODE_OPTIONS, as
+                                under the local daemon. A file a process holds open is
+                                never opened again to hash it: the test files that read
+                                it are left out of the export
+  squeal ci export --parts <dir|file>... [--out <file>]
+                                In CI, after the shards: write the parts as one export
+                                (default squeal-results-<commit8>.json.gz), keyed as a
+                                daemon in this checkout of their commit keys
+  squeal ci publish <export> [--keep <n>]
+                                In CI, in the export job: push the export as
+                                <shared.ref>/<commit> (default refs/squeal) to origin
+                                and delete refs beyond the newest n main commits
+                                (default 100)
+  squeal ci proof [--head <commit>] --against <commit>... [--ignore <glob>...]
+                  [--no-config-ignore] [--export <file|ref>...] [--json]
+                  [--github-output] [--exit-code]
+                                In CI: whether --head (default HEAD) has the tree of the
+                                first --against commit that passed the full suite, apart
+                                from paths ci.proof.ignore and --ignore leave out; never
+                                squeal.config.json, a path inputs declare or one an
+                                export's tests read. Exit 0 either way, 1 with
+                                --exit-code when not proven, 2 on a usage error
+  squeal ci select [--base <ref>] [--to <commit>] [--export <file|ref>]...
+                   [--runner <name>] [--project <name>]... [--target-node <ver>]
+                   [--target-platform <os>] [--target-arch <arch>]
+                   [--match-runner-env] [--format json|list|args] [-z]
+                   [--relative-to-cwd] [--out <file>] [--shards <n> |
+                   --target-seconds <s> [--max-shards <n>]] [--shard <i>/<n>]
+                   [--github-output]
+                                In CI, before the test shards: which test files --to
+                                (default HEAD) must run per project, from the export of
+                                the nearest main commit (shared.ref) or --export, with
+                                git alone. Plans duration-balanced shards for one
+                                runner. Whatever it cannot prove unchanged runs; a
+                                full plan names its reason. Exit 0 on any plan, 2 on
+                                a usage error
+  squeal ps [--repo] [--full] [--json] [--locks]
+                                Every Squeal daemon of this user on this host, with its
+                                test processes, their CPU and memory over 2 s, the host's
+                                totals, and what should not be up, each with the command
+                                that would end it; --repo: this repository only; --full
+                                adds each test's child processes; exit 0, 1 with a flag,
+                                3 on a platform other than Linux and macOS. --locks
+                                (Linux): who holds or waits for each store's write lock
+  squeal stop [--until-start] [root]
+                                Stop this worktree's daemon; a hook starts one at the
+                                next edit. --until-start: no edit or Git operation
+                                starts one until squeal start
+  squeal stop --at <commit>     Stop the commit daemon at that commit and remove its
+                                worktree; plain stop never stops commit daemons
+  squeal hold [--max <duration>] -- <command> [args...]
+                                Run the command with this worktree's validation on hold:
+                                the daemon cancels the runs it can, starts none, and
+                                records and queues each edit; the queued work runs when
+                                the command exits, after --max (default 3h), or when
+                                start ends the hold; exits with the command's code.
+                                It always runs here, after 1 permit of the host pool
+                                (capacity.hostSlots; waits at most 120s, then exits 125)
+  squeal exec [--max <duration>] -- <command> [args...]
+                                Run your command as it is and store nothing (squeal run
+                                validates and stores results): with validation on hold,
+                                where pools.json places this worktree. A remote pool:
+                                over ssh in the synced remote tree, its Node and package
+                                manager first on PATH, no local permit; git-ignored
+                                files (dist/, .env) are not synced there. No remote
+                                pool, or remote.allowed: false: here, as squeal hold.
+                                The daemon places it; with none answering, whenLost
+                                "local" runs it here, "not-run" exits 125 (squeal hold
+                                runs it here). A static ssh host shared by worktrees
+                                is not isolated: their remote tiers run on. One remote
+                                exec runs at a time per tree. Exits with the command's
+                                code, 125 when it did not start

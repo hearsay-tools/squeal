@@ -1,0 +1,12 @@
+  squeal pools list [--json]    The pools of pools.json with their leases, and the
+                                remote machines the remote lanes acquired: id,
+                                provider, status, worktree (and whether it still
+                                exists), last use
+  squeal pools sleep [<worktree>]
+                                Ask the provider to sleep this worktree's remote machine
+                                now; a running daemon's lane wakes it at its next
+                                remote run
+  squeal pools prune [--dry-run]
+                                Release every tracked remote machine whose worktree is
+                                gone, so a cloud machine stops costing; --dry-run only
+                                lists them

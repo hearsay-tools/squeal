@@ -1,3 +1,4 @@
+mod help;
 use squeal_json::{Value, object, parse, to_string};
 use std::{fs, path::PathBuf, process::Command};
 

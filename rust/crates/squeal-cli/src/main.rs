@@ -21,6 +21,14 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 /// The repository's `package.json` version, read by `build.rs`.
 const VERSION: &str = env!("SQUEAL_VERSION");
 
+// The pools entries are shared with command help, not a second usage summary.
+const HELP: &str = concat!(
+    include_str!("help/reports.txt"),
+    include_str!("help/commands.txt"),
+    include_str!("help/pools.txt"),
+    include_str!("help/runtime.txt"),
+);
+
 /// What a command reads and writes beside its arguments (`CliIo`).
 pub struct Io<'a> {
     pub stdout: &'a mut dyn Write,
@@ -72,18 +80,30 @@ fn clock(env: &dyn Fn(&str) -> Option<String>) -> f64 {
 fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     let (first, rest) = match args.split_first() {
         Some((first, rest)) => (first.as_str(), rest),
-        None => ("", args),
+        None => ("--help", args),
     };
+    let help = own_args(rest).iter().any(|a| a == "--help" || a == "-h");
     match first {
+        "--help" | "-h" | "help" => {
+            let _ = write!(io.stdout, "{HELP}");
+            0
+        }
+        // Help precedes alias deprecation and parsing. The hidden tunnel has no entry.
+        "pools" | "remote" | "remote-tunnel" if help => {
+            let entries = if first == "remote-tunnel" {
+                "\n"
+            } else {
+                include_str!("help/pools.txt")
+            };
+            let _ = write!(io.stdout, "Usage:\n{entries}");
+            0
+        }
         "--version" | "-v" => {
             // A closed stdout (`squeal --version | true`) is not a failure of the command.
             let _ = writeln!(io.stdout, "{VERSION}");
             0
         }
-        // `--help` anywhere before `--` is the command's help in TypeScript; not in this build.
-        "code" if !own_args(rest).iter().any(|a| a == "--help" || a == "-h") => {
-            code::code(rest, io)
-        }
+        "code" if !help => code::code(rest, io),
         "status" => {
             let origin = io.origin;
             status::status(rest, io, origin)
@@ -145,7 +165,7 @@ mod tests {
 
     #[test]
     fn refuses_what_it_does_not_answer_yet() {
-        let refused: [&[&str]; 4] = [&[], &["hook"], &["--help"], &["code", "--help"]];
+        let refused: [&[&str]; 2] = [&["hook"], &["code", "--help"]];
         for args in refused {
             let (code, out, err) = call(args);
             assert_eq!((code, out.as_str()), (2, ""), "{args:?}");
