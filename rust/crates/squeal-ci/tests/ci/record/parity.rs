@@ -216,17 +216,85 @@ fn surrogate_identities() {
                 names(&expected["results"]),
                 r#"[null,"a\ud801","normal","z\ud800"]"#
             );
-            assert_eq!(
-                (
-                    checks(&rs),
-                    names(&actual["results"]),
-                    Value::from(stored(&expected))
-                ),
-                (checks(&ts), names(&expected["results"]), rows.clone()),
-                "{runner} {dir}"
-            );
+            assert_eq!(checks(&rs), checks(&ts), "{runner}");
+            assert_eq!(names(&actual["results"]), names(&expected["results"]));
+            assert_eq!(Value::from(stored(&expected)), rows);
             assert_eq!(Value::from(stored(&actual)), rows);
             assert_eq!(to_string(&actual), to_string(&expected));
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn raw_paths_keep_endpoints() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    if !isolated("raw_paths_keep_endpoints") {
+        return;
+    }
+    for literal in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, cmd) = checkout(tmp.path(), false);
+        fs::write(root.join(OsStr::from_bytes(b"raw-\xff")), "raw").unwrap();
+        if literal {
+            fs::write(root.join("raw-\u{fffd}"), "literal").unwrap();
+        }
+        fs::create_dir(root.join("extra")).unwrap();
+        fs::write(root.join("extra/x"), "x").unwrap();
+        for name in ["a.test.mjs", "b.test.mjs"] {
+            fs::write(
+                root.join(name),
+                "import test from 'node:test'; test('green',()=>{}); test.skip('skip',()=>{});",
+            )
+            .unwrap();
+        }
+        let [ts, rs] = record(&root, &cmd);
+        for dir in ["../ts", "../rs"] {
+            let [expected, actual] = exports(&root, dir, "Exported 2 test files, 6 results");
+            assert_eq!(to_string(&actual), to_string(&expected));
+        }
+        for field in ["stable", "unstable", "touched", "evidence"] {
+            assert!(ts.get(field).is_some());
+            assert_eq!(rs[field], ts[field], "{field}");
+        }
+        let blobs = endpoints::committed_inputs(&root, "HEAD").unwrap();
+        assert_eq!(
+            blobs.get("raw-\u{fffd}").cloned(),
+            literal.then(
+                || squeal_ci::git_names::git(&root, &["rev-parse", "HEAD:raw-\u{fffd}"]).unwrap()
+            )
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn raw_children_count_in_their_own_directory_only() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, _) = checkout(tmp.path(), false);
+    for (dir, file) in [
+        (b"raw-\xff".as_slice(), "unrelated"),
+        ("raw-\u{fffd}".as_bytes(), "literal"),
+    ] {
+        let parent = root.join(OsStr::from_bytes(dir));
+        fs::create_dir(&parent).unwrap();
+        fs::write(parent.join(file), "x").unwrap();
+    }
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-qm", "fixture"]);
+    let blobs = endpoints::committed_inputs(&root, "HEAD").unwrap();
+    assert_eq!(
+        blobs["raw-\u{fffd}/"],
+        squeal_keys::files::names_hash(&["literal"])
+    );
+    assert_eq!(
+        blobs["./"],
+        squeal_keys::files::names_hash(&[
+            "package.json",
+            "squeal.config.json",
+            "raw-\u{fffd}",
+            "raw-\u{fffd}"
+        ])
+    );
 }

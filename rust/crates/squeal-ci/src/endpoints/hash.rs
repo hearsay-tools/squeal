@@ -1,5 +1,5 @@
 use crate::{
-    git_names::{byte_names, git, git_bytes, text_name},
+    git_names::{byte_names, decoded_name, git, git_bytes, text_name},
     withheld::strings,
 };
 use squeal_json::{Value, number, object};
@@ -16,42 +16,77 @@ use std::{
 };
 
 pub fn committed_inputs(root: &Path, commit: &str) -> Result<HashMap<String, String>, String> {
+    tree_inputs(root, commit, View::Lookup)
+}
+
+// A lookup must never certify a literal U+FFFD using an unrelated raw path.
+// The part protocol, on the other hand, reports the decoded paths Node probes
+// (including a stable null for a raw name absent under its decoded spelling).
+#[derive(Clone, Copy)]
+enum View {
+    Lookup,
+    Recording,
+}
+impl View {
+    fn path(self, bytes: &[u8]) -> Option<String> {
+        match self {
+            Self::Lookup => text_name(bytes).map(str::to_owned),
+            Self::Recording => Some(decoded_name(bytes)),
+        }
+    }
+}
+
+fn tree_inputs(root: &Path, commit: &str, view: View) -> Result<HashMap<String, String>, String> {
     let out = git_bytes(root, &["ls-tree", "-r", "-z", "--full-tree", commit])?;
     let mut blobs = HashMap::new();
-    let mut names = HashMap::<String, HashSet<String>>::new();
+    let mut names = HashMap::<String, HashSet<&[u8]>>::new();
     for entry in byte_names(&out) {
-        let Some((meta, path)) = text_name(entry).and_then(|s| s.split_once('\t')) else {
-            return Err("a commit path is not UTF-8".into());
-        };
+        let tab = entry
+            .iter()
+            .position(|&b| b == b'\t')
+            .ok_or("invalid git tree entry")?;
+        let meta = text_name(&entry[..tab]).ok_or("invalid git tree metadata")?;
+        let path = &entry[tab + 1..];
         let mut fields = meta.split(' ').skip(1);
-        if fields.next() == Some("blob") {
-            blobs.insert(
-                path.to_owned(),
-                fields.next().ok_or("missing git blob")?.to_owned(),
-            );
+        if fields.next() == Some("blob")
+            && let Some(key) = view.path(path)
+        {
+            blobs.insert(key, fields.next().ok_or("missing git blob")?.to_owned());
         }
+        // Even a non-UTF-8 leaf contributes to its parent listing. Only decode
+        // the immediate child name for the JS names hash, not the lookup key.
         let mut child = path;
         loop {
-            let (dir, name) = child.rsplit_once('/').unwrap_or(("", child));
-            if !names
-                .entry(dir.to_owned())
-                .or_default()
-                .insert(name.to_owned())
-                || dir.is_empty()
+            let (dir, name) = child
+                .iter()
+                .rposition(|&b| b == b'/')
+                .map_or((b"".as_slice(), child), |i| (&child[..i], &child[i + 1..]));
+            if let Some(key) = view.path(dir)
+                && !names.entry(key).or_default().insert(name)
             {
+                break;
+            }
+            if dir.is_empty() {
                 break;
             }
             child = dir;
         }
     }
     for (dir, set) in names {
+        let mut children = set.into_iter().map(decoded_name).collect::<Vec<_>>();
+        // Node constructs its endpoint listing from a Set of decoded names.
+        // For byte-exact lookups retain both entries, as readdir does.
+        if matches!(view, View::Recording) && children.iter().any(|s| s.contains('\u{fffd}')) {
+            children.sort_unstable();
+            children.dedup();
+        }
         blobs.insert(
             if dir.is_empty() {
                 "./".into()
             } else {
                 format!("{dir}/")
             },
-            names_hash(&set.into_iter().collect::<Vec<_>>()),
+            names_hash(&children),
         );
     }
     Ok(blobs)
@@ -167,7 +202,7 @@ pub(super) fn hash_end(
         if expected.is_null() {
             commit =
                 head.ok_or("the checkout has no commit, so no input is certified by its hashes")?;
-            let tree = committed_inputs(root, &commit)?;
+            let tree = tree_inputs(root, &commit, View::Recording)?;
             paths = sorted_unique(tree.keys());
             committed = Some(paths.iter().map(|p| tree[p].clone()).collect::<Vec<_>>());
         } else {
