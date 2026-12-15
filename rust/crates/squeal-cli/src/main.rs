@@ -6,6 +6,7 @@
 mod checks;
 mod ci;
 mod code;
+pub mod exec_ssh;
 mod impact;
 mod ps;
 mod remote;
