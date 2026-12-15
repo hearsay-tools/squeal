@@ -14,7 +14,7 @@ use std::time::Instant;
 mod local;
 mod native;
 use local::Local;
-pub(in crate::assembly) use native::Native;
+pub(in crate::assembly) use native::{Native, PeerInstall};
 
 struct ReturnPermit(squeal_scheduler::capacity::Permit);
 impl Permits for ReturnPermit {

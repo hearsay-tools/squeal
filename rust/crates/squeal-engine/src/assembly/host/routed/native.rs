@@ -1,11 +1,14 @@
 //! Translate the lane's local calls to the existing native worker. Discovery
 //! and execution share its verified Python install; transport Node is not it.
 use super::*;
-use squeal_remote::settings::RemoteRunner;
+use squeal_remote::{daemon_lane::DaemonRemote, settings::RemoteRunner};
+use std::sync::Weak;
 
 pub(in crate::assembly) struct Native {
     worker: Mutex<Worker>,
     current: Mutex<Option<Arc<Discovery>>>,
+    planned: Mutex<Option<Arc<Discovery>>>,
+    probe: LaneSpec,
     pub(in crate::assembly) selected: Mutex<Option<String>>,
     timeout: Duration,
 }
@@ -21,19 +24,24 @@ impl Routed {
         else {
             unreachable!()
         };
-        let native = Arc::new(Native {
-            worker: Mutex::new(worker),
-            current: Mutex::default(),
-            selected: Mutex::default(),
-            timeout: reg.call_timeout,
-        });
         let options = object! {"childEnv"=>object!{},"process"=>object!{"project"=>project,"tempDir"=>text(reg.env.temp())?}};
         let mut spec = LaneSpec::new(
             RemoteRunner::Pytest,
-            native.clone(),
+            Arc::new(PeerOnly),
             options,
             Arc::new(move || policy.clone()),
         );
+        let mut probe = spec.clone();
+        probe.per_pass = true;
+        let native = Arc::new(Native {
+            worker: Mutex::new(worker),
+            current: Mutex::default(),
+            planned: Mutex::default(),
+            probe,
+            selected: Mutex::default(),
+            timeout: reg.call_timeout,
+        });
+        spec.local = native.clone();
         let (send, events) = mpsc::channel();
         spec.event = Arc::new(move |event| {
             let _ = send.send(event.clone());
@@ -50,8 +58,31 @@ impl Routed {
     }
 }
 impl Native {
-    pub(in crate::assembly) fn snapshot(&self) -> Option<Arc<Discovery>> {
-        self.current.lock().unwrap().clone()
+    // Only the adapter answering this environment call proves local origin.
+    // An older fallback can have the same resolved config as today's peer.
+    pub(in crate::assembly) fn environments(
+        &self,
+        runner: &Runner,
+    ) -> io::Result<(Value, Option<Arc<Discovery>>)> {
+        self.planned.lock().unwrap().take();
+        let reply = runner
+            .plan(Method::Environment, vec![])
+            .map_err(io::Error::other)?;
+        Ok((reply, self.planned.lock().unwrap().take()))
+    }
+    pub(in crate::assembly) fn peer_install(
+        self: &Arc<Self>,
+        runner: Weak<Runner>,
+        machine: Weak<DaemonRemote>,
+        expected: Value,
+    ) -> Arc<Admission> {
+        Arc::new(Admission::PeerPython(Box::new(PeerInstall {
+            native: Arc::downgrade(self),
+            runner,
+            machine,
+            expected,
+            probe: self.probe.clone(),
+        })))
     }
     fn discover(&self, refresh: bool) -> Result<Arc<Discovery>> {
         let mut current = self.current.lock().unwrap();
@@ -80,6 +111,9 @@ impl Adapter for Native {
             return Ok(object! {"recreatedProjects"=>squeal_json::array![]});
         }
         let d = self.discover(m == Method::TestFiles)?;
+        if m == Method::Environment {
+            *self.planned.lock().unwrap() = Some(d.clone());
+        }
         let r = &d.environment.runner;
         Ok(match m {
             Method::TestFiles => {
@@ -130,5 +164,65 @@ impl Adapter for Native {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+}
+
+// Quiet retires the planning host. A short-lived comparison must neither
+// retain its native worker nor substitute the worktree Python installation.
+struct PeerOnly;
+impl Adapter for PeerOnly {
+    fn call(&self, _: Method, _: Vec<Value>) -> Result<Value> {
+        Err("cannot verify the peer install here".into())
+    }
+    fn run(&self, _: &[Value], _: &RunRequest) -> Result<Value> {
+        Err("install probe cannot run tests".into())
+    }
+}
+
+pub(in crate::assembly) struct PeerInstall {
+    native: Weak<Native>,
+    runner: Weak<Runner>,
+    machine: Weak<DaemonRemote>,
+    probe: LaneSpec,
+    expected: Value,
+}
+impl PeerInstall {
+    pub(in crate::assembly) fn current(&self, quiet: bool) -> io::Result<bool> {
+        let reply = if quiet {
+            let Some(machine) = self.machine.upgrade() else {
+                return Ok(false);
+            };
+            let probe = machine.wrap(self.probe.clone());
+            let reply = probe
+                .plan(Method::Environment, vec![])
+                .map_err(io::Error::other);
+            probe.close().map_err(io::Error::other)?;
+            reply?
+        } else {
+            let (Some(live), Some(native)) = (self.runner.upgrade(), self.native.upgrade()) else {
+                return Ok(false);
+            };
+            let (observed, local) = native.environments(&live)?;
+            if local.is_some() {
+                return Ok(false);
+            }
+            observed
+        };
+        let Some([observed]) = reply.as_array().map(Vec::as_slice) else {
+            return Ok(false);
+        };
+        // The transport's Node version is not a native producer input (D14).
+        Ok([
+            "project",
+            "runnerName",
+            "runnerVersion",
+            "adapterVersion",
+            "resolvedConfig",
+        ]
+        .iter()
+        .all(|&key| observed[key] == self.expected[key])
+            && ["platform", "arch"]
+                .iter()
+                .all(|&key| observed["core"][key] == self.expected["core"][key]))
     }
 }

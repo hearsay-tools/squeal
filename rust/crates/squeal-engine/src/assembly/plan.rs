@@ -42,10 +42,9 @@ impl Inventory {
             entries: BTreeMap::new(),
         };
         for env in &scan.environments {
-            // Native install fingerprints come from their admission, not JS locks.
-            if next.admissions.contains_key(&env.runner.project)
-                || env.runner.runner_name == "process"
-            {
+            // A native peer uses its own install, even without local admission.
+            let part = scan.parts[&env.runner.project] as usize;
+            if !matches!(config.hosts[part], Spec::Js(..)) {
                 continue;
             }
             let root = env

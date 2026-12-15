@@ -8,6 +8,7 @@ use squeal_wire::{
 pub(in crate::assembly) struct Discovered {
     projects: Vec<(Environment, Identity)>,
     native: Option<Arc<host::Discovery>>,
+    peer: Option<Arc<host::Admission>>,
     closures: Vec<Closure>,
 }
 impl Discovered {
@@ -23,6 +24,8 @@ impl Discovered {
             .collect::<Vec<_>>();
         let local = h.identity.clone();
         let python = h.native.clone();
+        let live = Arc::downgrade(&h.runner);
+        let machine = Arc::downgrade(remote.handle.as_ref().unwrap());
         let listing = remote.listing.clone();
         h.submit(budget, move |r, stop| {
             if !changes.is_empty() {
@@ -37,11 +40,16 @@ impl Discovered {
                 io::Error::other(e)
             })?;
             let files = runner::files(&list).map_err(io::Error::other)?;
-            let environments = r
-                .plan(Method::Environment, vec![])
-                .map_err(io::Error::other)?;
+            let (environments, native) = match &python {
+                Some(py) => py.environments(r)?,
+                None => (
+                    r.plan(Method::Environment, vec![])
+                        .map_err(io::Error::other)?,
+                    None,
+                ),
+            };
             let mut projects = vec![];
-            let mut native = None;
+            let mut peer = None;
             for e in environments
                 .as_array()
                 .ok_or_else(|| io::Error::other("missing environments"))?
@@ -55,9 +63,9 @@ impl Discovered {
                         .filter(|h| !h.is_empty())
                         .ok_or_else(|| io::Error::other("missing pytest install"))?;
                     *py.selected.lock().unwrap() = Some(config.clone());
-                    native = py
-                        .snapshot()
-                        .filter(|d| d.environment.runner.resolved_config == *config);
+                    if native.is_none() {
+                        peer = Some(py.peer_install(live.clone(), machine.clone(), e.clone()));
+                    }
                     if let Some(c) = e.get("core") {
                         Identity::remote_pytest(
                             hash,
@@ -92,6 +100,7 @@ impl Discovered {
                 projects,
                 closures,
                 native,
+                peer,
             })
         })
     }
@@ -128,6 +137,8 @@ impl Discovered {
                 if let Some(a) = &d.admission {
                     scan.admissions.insert(name.clone(), a.clone());
                 }
+            } else if let Some(proof) = &self.peer {
+                scan.admissions.insert(name.clone(), proof.clone());
             }
             scan.producers.push((
                 name.clone(),

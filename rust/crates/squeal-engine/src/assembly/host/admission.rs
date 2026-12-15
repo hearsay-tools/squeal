@@ -17,6 +17,7 @@ pub(in crate::assembly) enum Admission {
         hash: String,
         fingerprint: Arc<str>,
     },
+    PeerPython(Box<super::routed::PeerInstall>),
     Container(
         Arc<WorktreeEnv>,
         container::Admission,
@@ -27,11 +28,11 @@ impl Admission {
     pub(in crate::assembly) fn local_selection(&self) -> Option<&Arc<str>> {
         match self {
             Self::Python { fingerprint, .. } => Some(fingerprint),
-            Self::Container(..) => None,
+            Self::Container(..) | Self::PeerPython(_) => None,
         }
     }
 
-    fn current(&self, stop: &AtomicBool, deadline: Instant) -> io::Result<bool> {
+    fn current(&self, stop: &AtomicBool, deadline: Instant, quiet: bool) -> io::Result<bool> {
         if stop.load(Ordering::Acquire) || Instant::now() >= deadline {
             return Ok(false);
         }
@@ -47,6 +48,7 @@ impl Admission {
                     && *hash == env.hash
                     && env.is_current()?)
             }
+            Self::PeerPython(proof) => proof.current(quiet),
             Self::Container(tree, proof, mounted) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if !proof
@@ -103,11 +105,12 @@ impl WorktreeEngine {
             let limit = Instant::now() + self.reg.call_timeout;
             let deadline = caller.map_or(limit, |end| end.min(limit));
             let saved = self.inventory.admissions.clone();
+            let quiet = self.state == State::Quiet;
             let (tx, result) = mpsc::channel();
             let worker = Worker::start(move |_, stop| {
-                let current = saved
-                    .values()
-                    .try_fold(true, |ok, proof| Ok(ok && proof.current(&stop, deadline)?));
+                let current = saved.values().try_fold(true, |ok, proof| {
+                    Ok(ok && proof.current(&stop, deadline, quiet)?)
+                });
                 let _ = tx.send(current);
                 Ok(())
             })?;
