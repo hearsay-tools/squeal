@@ -58,6 +58,22 @@ impl Dormant {
             t.thread().unpark();
         }
     }
+    // Only exit waits. During ordinary operation the owner just signals the
+    // listing, which retains its child and permit through cleanup.
+    pub(in crate::assembly) fn drain(&mut self, budget: Duration) {
+        let Some(t) = self.thread.take() else { return };
+        let start = std::time::Instant::now();
+        while !t.is_finished() {
+            if start.elapsed() >= budget.min(Duration::from_secs(2)) {
+                eprintln!("dormant listing: shutdown deadline");
+                return;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        if t.join().is_err() {
+            eprintln!("dormant listing panicked");
+        }
+    }
     pub(super) fn configure(
         &mut self,
         options: &DaemonOptions,

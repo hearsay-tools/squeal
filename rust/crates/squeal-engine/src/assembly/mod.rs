@@ -286,10 +286,10 @@ impl WorktreeEngine {
     pub fn shutdown(mut self) -> io::Result<()> {
         let budget = self.reg.close_timeout;
         let start = std::time::Instant::now();
+        self.remote.lookup.abort();
         if let Some(remote) = self.remote() {
             remote.begin_exit();
         }
-        self.remote.lookup.abort();
         let cancel = self.cancel().and(self.retire_hosts());
         let logs = self
             .flight
@@ -297,6 +297,9 @@ impl WorktreeEngine {
             .map(|f| f.logs);
         let closed =
             host::worker::shutdown(self.retiring, logs, budget.saturating_sub(start.elapsed()));
+        self.remote
+            .lookup
+            .drain(budget.saturating_sub(start.elapsed()));
         let released = self
             .remote
             .handle

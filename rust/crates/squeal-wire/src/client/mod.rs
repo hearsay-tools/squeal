@@ -11,7 +11,11 @@ mod unix;
 
 use std::io;
 use std::process::Command;
-use std::sync::{Arc, OnceLock, mpsc};
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
 use std::time::{Duration, Instant};
 
 use channel::Channel;
@@ -147,14 +151,48 @@ impl Client {
         policy: Value,
         timeout: Duration,
     ) -> Result<Self, ClientError> {
-        let handshake = HostStart {
+        Self::connect(
+            launch.command(runner)?,
+            Self::handshake(runner, options, policy),
+            timeout,
+        )
+    }
+
+    /// Cancellation drops the same channel that owns the handshake. Shutdown
+    /// wakes the pump even when the child has never read its first request.
+    pub fn start_interruptible(
+        launch: Launch,
+        runner: HostRunner,
+        options: Value,
+        policy: Value,
+        timeout: Duration,
+        stop: &AtomicBool,
+    ) -> Result<Self, ClientError> {
+        let handshake = Self::handshake(runner, options, policy);
+        Self::open(launch.command(runner)?, handshake, timeout, |call| {
+            loop {
+                if stop.load(Ordering::Acquire) {
+                    return Err(ClientError::Closed);
+                }
+                if let Some(reply) = call.try_take() {
+                    return reply;
+                }
+                if Instant::now() >= call.deadline() {
+                    return Err(call.timeout());
+                }
+                std::thread::park_timeout(Duration::from_millis(5));
+            }
+        })
+    }
+
+    fn handshake(runner: HostRunner, options: Value, policy: Value) -> HostStart {
+        HostStart {
             protocol: RUNNER_HOST_PROTOCOL,
             version: BUNDLE_VERSION.into(),
             runner,
             options,
             policy,
-        };
-        Self::connect(launch.command(runner)?, handshake, timeout)
+        }
     }
 
     fn connect(
@@ -162,8 +200,17 @@ impl Client {
         handshake: HostStart,
         timeout: Duration,
     ) -> Result<Self, ClientError> {
+        Self::open(command, handshake, timeout, Call::wait)
+    }
+
+    fn open(
+        command: Command,
+        handshake: HostStart,
+        timeout: Duration,
+        wait: impl FnOnce(Call) -> Reply,
+    ) -> Result<Self, ClientError> {
         let (mut channel, events) = Channel::open(command)?;
-        let value = channel.submit(handshake.request(1), timeout)?.wait()?;
+        let value = wait(channel.submit(handshake.request(1), timeout)?)?;
         let started = HostStarted::try_from(&value)?;
         if started.protocol != RUNNER_HOST_PROTOCOL || started.version != BUNDLE_VERSION {
             return Err(ClientError::Invalid(format!(

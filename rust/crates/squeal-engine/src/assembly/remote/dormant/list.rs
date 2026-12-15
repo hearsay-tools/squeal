@@ -95,7 +95,7 @@ impl Job {
                     continue;
                 }
                 hosts.push(
-                    Session::start(
+                    squeal_wire::Client::start_interruptible(
                         Launch {
                             program: env.session_node().unwrap().into(),
                             cli: self.cli.clone(),
@@ -107,7 +107,9 @@ impl Job {
                         options.clone(),
                         self.policy.clone(),
                         left(end, &self.stop)?,
+                        &self.stop,
                     )
+                    .map(Session::from)
                     .map_err(io::Error::other)?,
                 );
                 let host = hosts.last_mut().unwrap();
@@ -163,18 +165,7 @@ impl Job {
             }
             Ok(omitted)
         })();
-        let close = Instant::now() + Duration::from_secs(2);
-        let mut closed = Ok(());
-        for host in hosts {
-            if self.stop.load(Ordering::Acquire) || Instant::now() >= close {
-                drop(host);
-                continue;
-            }
-            // The wire client can spend its timeout twice (reply, then exit).
-            if let Err(e) = host.close(close.saturating_duration_since(Instant::now()) / 2) {
-                closed = Err(io::Error::other(e));
-            }
-        }
+        let closed = close_hosts(hosts, self.stop.clone());
         drop(permit_file);
         let omitted = answer?;
         closed?;
@@ -206,4 +197,28 @@ impl Job {
             install: before,
         })
     }
+}
+
+// A wire close can spend its timeout twice, plus the pump drain. Keep the
+// permit on this thread, never on a reaper that can outlive the close budget.
+fn close_hosts(hosts: Vec<Session>, stop: Arc<AtomicBool>) -> io::Result<()> {
+    if hosts.is_empty() {
+        return Ok(());
+    }
+    let end = Instant::now() + Duration::from_secs(2);
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let mut closed = Ok(());
+        for host in hosts {
+            if !stop.load(Ordering::Acquire) && Instant::now() < end {
+                closed = closed.and(
+                    host.close(end.saturating_duration_since(Instant::now()) / 2)
+                        .map_err(io::Error::other),
+                );
+            }
+        }
+        let _ = tx.send(closed);
+    });
+    rx.recv_timeout(end.saturating_duration_since(Instant::now()))
+        .map_err(io::Error::other)?
 }
