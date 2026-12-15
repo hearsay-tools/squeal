@@ -40,8 +40,7 @@ impl GitKeeper {
     pub fn current(&self) -> bool {
         self.found.is_some() && self.here == self.found
     }
-    /// A mutable receiver serializes updates. The caller supplies its logger
-    /// on the stack; borrowed MachineRequest callbacks cannot outlive acquire.
+    /// A mutable receiver serializes updates.
     pub fn sync(
         &mut self,
         ssh: Option<&SshTarget>,

@@ -219,7 +219,7 @@ fn new_record_holds_a_scoped_lease_and_pool_but_is_not_a_slot() {
         common_dir: tmp.path(),
         remote_urls: &[],
         node_version: "v22.19.0",
-        log: &|_| {},
+        log: std::sync::Arc::new(|_| {}),
         env: &env,
         cancelled: None,
         claimed: None,

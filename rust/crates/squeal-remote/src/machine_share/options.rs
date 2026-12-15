@@ -1,7 +1,7 @@
 use super::*;
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 pub type Live = Arc<dyn Fn(&Path) -> Liveness + Send + Sync>;
-pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
+pub use crate::provider::MachineLog as Log;
 pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)

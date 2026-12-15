@@ -9,7 +9,7 @@ use squeal_remote::{
     registry::with_defaults,
 };
 use squeal_worktree::WorktreeEnv;
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::fs;
 
 pub fn fast() -> impl RemoteMachineProvider {
     ProxmoxProvider::with_timing(ProxmoxTiming {
@@ -68,15 +68,14 @@ pub fn login(p: &Mock) -> WorktreeEnv {
     let root = p.dir.path();
     fs::create_dir(root.join("remote")).unwrap();
     let script = |name: &str, text: &str| {
-        let file = root.join(name);
-        fs::write(&file, format!("#!/bin/sh\n{text}\n")).unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::script(&root.join(name), text);
     };
     script("node", "echo v99.1.2");
     script(
         "ssh",
         r#"printf '%s\n' "$@" >> "$HOME/args"
 for cmd do :; done
+if [ -f "$HOME/offline" ] && [ "$cmd" != true ]; then exit 255; fi
 cd "$HOME/remote" || exit 1
 HOME=$PWD exec /bin/sh -c "$cmd""#,
     );
@@ -94,7 +93,7 @@ pub fn request(env: &WorktreeEnv) -> MachineRequest<'_> {
         common_dir: env.root(),
         remote_urls: &[],
         node_version: "v99.1.2",
-        log: &|_| {},
+        log: std::sync::Arc::new(|_| {}),
         env,
         cancelled: None,
         claimed: None,

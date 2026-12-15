@@ -54,10 +54,14 @@ fn attached_rechecks_index_refs_and_tags_without_writing_working_files() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let e = repo(root);
-    let (url, job) = api(vec![(201, UP), (200, UP)]);
+    let (url, job) = api(vec![(201, UP), (200, UP), (200, UP)]);
     let mut c = config(&url);
     c.insert("bootstrap", "git-bundle");
-    let r = request(&e);
+    let logs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = logs.clone();
+    let log = move |line: &str| sink.lock().unwrap().push(line.to_owned());
+    let mut r = request(&e);
+    r.log = std::sync::Arc::new(log);
     let mut m = Agent37Provider.acquire(&r, &c).unwrap();
     let ssh = m.ssh().clone();
     assert_eq!(ssh.destination, "node@git1.agent37.app");
@@ -91,11 +95,7 @@ fn attached_rechecks_index_refs_and_tags_without_writing_working_files() {
         Some(false)
     );
     assert_eq!(calls(), before);
-    fs::write(root.join("offline"), "").unwrap();
-    assert_eq!(m.sync_git(Some(&ssh), None), Some(false));
-    assert_eq!(m.git_current(), Some(false));
-    fs::remove_file(root.join("offline")).unwrap();
-    assert_eq!(m.sync_git(Some(&ssh), None), Some(true));
+    crate::assert_git_retry(&mut *m, root, &logs);
     let same = || {
         assert_eq!(
             local_git_state(&e, None).unwrap(),

@@ -141,9 +141,10 @@ fn create_in_flight_survives_exit_to_obtain_the_id_for_delete() {
     let c = config(&format!("http://{}", listener.local_addr().unwrap()));
     let mut r = request(&e);
     r.cancelled = Some(&stop);
-    let logs = std::sync::Mutex::new(Vec::new());
-    let log = |line: &str| logs.lock().unwrap().push(line.to_owned());
-    r.log = &log;
+    let logs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = logs.clone();
+    let log = move |line: &str| sink.lock().unwrap().push(line.to_owned());
+    r.log = std::sync::Arc::new(log);
     std::thread::scope(|scope| {
         let server = scope.spawn(|| {
             let mut socket = accept(&listener);
@@ -160,7 +161,7 @@ fn create_in_flight_survives_exit_to_obtain_the_id_for_delete() {
         server.join().unwrap();
     });
     assert_eq!(
-        logs.into_inner().unwrap(),
+        *logs.lock().unwrap(),
         ["Agent37 instance vm1 created after the daemon's exit began; deleted"]
     );
 }
@@ -172,11 +173,11 @@ fn abort_after_creation_deletes_fresh_but_not_claimed_disk() {
     executable(&dir.path().join("ssh"), "echo remote-node");
     let (url, job) = api(vec![(201, UP), (200, ""), (201, UP), (200, UP)]);
     let c = config(&url);
-    let stop = AtomicBool::new(false);
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
     let mut r = request(&e);
     r.cancelled = Some(&stop);
-    let abort = |_: &str| stop.store(true, Ordering::Release);
-    r.log = &abort;
+    let abort = stop.clone();
+    r.log = std::sync::Arc::new(move |_| abort.store(true, Ordering::Release));
     assert!(Agent37Provider.acquire(&r, &c).is_err());
     stop.store(false, Ordering::Release);
     let first = Agent37Provider.acquire(&request(&e), &c).unwrap();

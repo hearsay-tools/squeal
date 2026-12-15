@@ -18,7 +18,7 @@ fn request(env: &WorktreeEnv) -> MachineRequest<'_> {
         common_dir: env.root(),
         remote_urls: &[],
         node_version: "v26.13.0",
-        log: &|_| {},
+        log: std::sync::Arc::new(|_| {}),
         claimed: None,
         pool: None,
         slot_index: None,

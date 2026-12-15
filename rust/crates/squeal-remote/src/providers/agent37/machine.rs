@@ -102,6 +102,7 @@ pub(super) struct Parts {
     pub target: SshTarget,
     pub places: RemotePlaces,
     pub git: Option<GitKeeper>,
+    pub log: crate::provider::MachineLog,
 }
 struct Machine {
     api: Agent37Api,
@@ -140,14 +141,14 @@ impl RemoteMachine for Machine {
         self.parts
             .git
             .as_mut()
-            .map(|g| g.sync(ssh, cancel, &|_| {}))
+            .map(|g| g.sync(ssh, cancel, &*self.parts.log))
     }
     fn wake(&mut self, cancel: Option<&AtomicBool>) -> MachineResult<Option<SshTarget>> {
         let id = &self.instance;
         let found = self.api.inspect(id, cancel)?.ok_or_else(|| gone(id))?;
         until_running(&self.api, id, found, cancel)?;
         if let Some(g) = &mut self.parts.git {
-            g.sync(Some(&self.parts.target), cancel, &|_| {});
+            g.sync(Some(&self.parts.target), cancel, &*self.parts.log);
         }
         Ok(None)
     }

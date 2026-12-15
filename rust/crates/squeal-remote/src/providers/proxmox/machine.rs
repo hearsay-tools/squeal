@@ -19,6 +19,7 @@ pub(super) struct Login {
     pub target: SshTarget,
     pub places: RemotePlaces,
     pub git: Option<GitKeeper>,
+    pub log: crate::provider::MachineLog,
 }
 struct Machine {
     api: ProxmoxApi,
@@ -67,6 +68,7 @@ pub(super) fn reattach(
         places,
         target: recorded_target(r, Some(env)),
         git,
+        log: std::sync::Arc::new(|_| {}),
     };
     Ok(login.machine(api, guest))
 }
@@ -177,7 +179,7 @@ impl RemoteMachine for Machine {
         self.login
             .git
             .as_mut()
-            .map(|g| g.sync(ssh, cancel, &|_| {}))
+            .map(|g| g.sync(ssh, cancel, &*self.login.log))
     }
     fn wake(&mut self, cancel: Option<&AtomicBool>) -> MachineResult<Option<SshTarget>> {
         let (_, cfg) = self.api.wake_guest(&self.guest, cancel)?;

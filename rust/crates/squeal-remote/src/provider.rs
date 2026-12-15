@@ -141,13 +141,16 @@ impl MachineRecord {
     }
 }
 
+/// Acquired machines retain this for later Git refresh diagnostics.
+pub type MachineLog = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
+
 pub struct MachineRequest<'a> {
     pub repository_key: &'a str,
     pub worktree_id: &'a str,
     pub common_dir: &'a Path,
     pub remote_urls: &'a [String],
     pub node_version: &'a str,
-    pub log: &'a (dyn Fn(&str) + Sync),
+    pub log: MachineLog,
     /// Also supplies the worktree root.
     pub env: &'a WorktreeEnv,
     pub cancelled: Option<&'a AtomicBool>,

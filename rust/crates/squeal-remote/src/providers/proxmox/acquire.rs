@@ -150,6 +150,7 @@ impl ProxmoxApi {
         };
         check(r.cancelled)?;
         Ok(Login {
+            log: r.log.clone(),
             target,
             places,
             git,

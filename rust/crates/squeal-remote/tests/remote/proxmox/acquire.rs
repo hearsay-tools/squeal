@@ -161,10 +161,11 @@ fn git_bundle_sent_once_then_reused_and_reattached_on_new_ip() {
     ]);
     let mut c = p.config();
     c.insert("bootstrap", "git-bundle");
-    let logs = std::sync::Mutex::new(Vec::new());
-    let log = |line: &str| logs.lock().unwrap().push(line.to_owned());
+    let logs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = logs.clone();
+    let log = move |line: &str| sink.lock().unwrap().push(line.to_owned());
     let mut r = request(&env);
-    r.log = &log;
+    r.log = std::sync::Arc::new(log);
     let mut first = fast().acquire(&r, &c).unwrap();
     assert!(first.capabilities().has_git_repository);
     assert_eq!(first.git_current(), Some(true));
@@ -173,6 +174,17 @@ fn git_bundle_sent_once_then_reused_and_reattached_on_new_ip() {
         local_git_state(&env, None).unwrap(),
         remote_git_state(&env, first.ssh(), tree, Default::default(), None).unwrap()
     );
+    git(&[
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-qm",
+        "second",
+        "--allow-empty",
+    ]);
+    crate::assert_git_retry(&mut *first, env.root(), &logs);
     let claim = record_of(&*first, &r, 1, None);
     first.sleep().unwrap();
     r.claimed = Some(&claim);

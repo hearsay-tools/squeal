@@ -112,6 +112,7 @@ impl RemoteMachineProvider for Agent37Provider {
         state.machine(
             api,
             Parts {
+                log: std::sync::Arc::new(|_| {}),
                 target: recorded_target(record, Some(env)),
                 places,
                 git,
@@ -238,6 +239,7 @@ fn bootstrap(r: &MachineRequest<'_>, s: &Settings<'_>, state: &State) -> Machine
         None
     };
     Ok(Parts {
+        log: r.log.clone(),
         target,
         places,
         git,

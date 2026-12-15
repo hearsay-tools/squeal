@@ -16,10 +16,9 @@ mod servers;
 use squeal_json::{Object, parse};
 use squeal_remote::provider::MachineRequest;
 use squeal_worktree::WorktreeEnv;
-use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+use std::{fs, path::Path};
 fn executable(file: &Path, body: &str) {
-    fs::write(file, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
-    fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+    crate::script(file, &format!("set -eu\n{body}"));
 }
 fn env(root: &Path, vars: &[(&str, &str)]) -> WorktreeEnv {
     let path = format!("{}:/usr/bin:/bin", root.display());
@@ -48,7 +47,7 @@ fn request(env: &WorktreeEnv) -> MachineRequest<'_> {
         common_dir: env.root(),
         remote_urls: &[],
         node_version: "v99.1.2",
-        log: &|_| {},
+        log: std::sync::Arc::new(|_| {}),
         env,
         cancelled: None,
         claimed: None,

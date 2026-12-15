@@ -128,7 +128,7 @@ impl Owner<'_> {
             common_dir: &o.common_dir,
             remote_urls: &o.remote_urls,
             node_version: &o.node_version,
-            log: &*o.log,
+            log: o.log.clone(),
             env: &o.env,
             cancelled: Some(&self.shared.exit),
             claimed: None,
