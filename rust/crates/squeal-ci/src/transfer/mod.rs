@@ -1,6 +1,8 @@
 //! Spec 018 D2, D3 and D11. No path-based writer before cutover: even the
 //! store used to exercise transfer is a private in-memory SQLite database.
 mod environment;
+mod export;
+pub use export::{ExportedResults, export_results};
 mod keys;
 mod lists;
 mod rows;

@@ -168,3 +168,103 @@ fn adding_git_only_here_uses_the_worktrees_kind_without_changing_proof() {
     );
     assert_eq!(git_entry_hash(&r.root.join("t")), None);
 }
+mod parity;
+
+#[test]
+fn a_dry_run_and_a_wrong_format_never_publish_the_import() {
+    use super::select::kit::set;
+    let mut b = bundle("c", &[FILE], "exported");
+    let s = store();
+    let dry = ImportOptions {
+        dry_run: true,
+        ..options()
+    };
+    let checked = import_results(&s, &b, dry, None).unwrap();
+    assert_eq!(held(&s, "exported"), 0);
+    let mut h = b["header"].clone();
+    set(&mut h, "keyFormat", 20);
+    set(&mut b, "header", h);
+    let err = import_results(&s, &b, options(), None).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "the export's key format is 20; this Squeal's is 21"
+    );
+    assert_eq!(held(&s, "exported"), 0);
+    assert_eq!(
+        checked,
+        import_results(&s, &bundle("c", &[FILE], "exported"), options(), None).unwrap()
+    );
+    assert_eq!(
+        (checked.results, checked.closures, checked.rekeyed),
+        (1, 1, 0)
+    );
+}
+
+#[test]
+fn distinct_local_lists_keep_the_first_placement_and_stop_at_eight_identities() {
+    use squeal_store::repos::TestFileRef;
+    let r = Repo::new(&[(FILE, "test")]);
+    let mut blobs = committed_inputs(&r.root, &r.base).unwrap();
+    let b = bundle(&r.base, &[FILE], &key("ci", &[FILE], &blobs, None));
+    let s = store();
+    for i in 0..9 {
+        let extra = format!("x{i}");
+        blobs.insert(extra.clone(), "a".repeat(40));
+        let mut here = Rekeying::new("w", &r.root, Some(&blobs));
+        let lists = HashMap::from([(TestFileRef::new("unit", FILE), vec![extra])]);
+        here.closures = Some(&lists);
+        let counts = import_results(&s, &b, options(), Some(&here)).unwrap();
+        assert_eq!(
+            (counts.results, counts.rekeyed),
+            if i < 8 { (1, 1) } else { (0, 0) }
+        );
+    }
+    let db = s.connection();
+    let first: String = db
+        .query_row(
+            "SELECT key FROM import_files WHERE import_id='imp'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(first, key("here", &[FILE, "x0"], &blobs, None));
+    assert_eq!(held(&s, &first), 1);
+    let why: String = db
+        .query_row("SELECT refused FROM import_rekeys", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(why, "list");
+}
+
+#[test]
+fn exports_omit_unavailable_failed_and_absolute_files_and_refuse_absolute_startup() {
+    use squeal_ci::transfer::export_results;
+    let s = store();
+    let b = bundle("c", &[FILE], "k");
+    import_results(&s, &b, options(), None).unwrap();
+    let db = s.connection();
+    db.execute_batch(
+        "INSERT INTO test_file_keys VALUES
+        ('w','unit','pending','p',1,'running'),('w','unit','missing','m',1,NULL),
+        ('w','unit','t/a.test.ts','k',1,NULL);
+        UPDATE results SET outcome='fail';",
+    )
+    .unwrap();
+    let export = || export_results(&s, "w", &b["header"]);
+    assert_eq!(
+        export().unwrap().counts,
+        object! {"keyed"=>2,"testFiles"=>0,"results"=>0,"noKey"=>1,"noResult"=>1,"failed"=>1,"absolute"=>0}
+    );
+    db.execute_batch("UPDATE results SET outcome='pass',location_path='C:/private',location_line=1,location_column=1;").unwrap();
+    let omitted = export().unwrap();
+    assert_eq!(omitted.absolute[0]["path"], "C:/private");
+    assert_eq!(omitted.bundle["results"], array![]);
+    db.execute_batch(
+        r#"UPDATE results SET location_path='relative';
+        INSERT INTO meta VALUES('observedStartup.unit','["/absolute"]');"#,
+    )
+    .unwrap();
+    assert_eq!(
+        export().err().unwrap().to_string(),
+        "squeal export: refuses to write an absolute path: /absolute"
+    );
+}
