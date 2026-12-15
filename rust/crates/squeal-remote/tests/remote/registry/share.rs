@@ -169,3 +169,83 @@ fn failed_and_timed_out_evictions_keep_claims() {
     db.release_evicted(&rows, |_, _| Ok(()), |s| log.push(s.to_string()));
     assert!(db.read().machines.is_empty());
 }
+
+#[test]
+fn a_blocked_eviction_queue_stops_dispatching_at_the_shared_deadline() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("v1");
+    let db = Registry::new(&path);
+    let rows: Vec<_> = (0..64)
+        .map(|id| {
+            let mut r = machine();
+            r.status = MachineStatus::Deleting;
+            r.id = id.to_string().into();
+            r
+        })
+        .collect();
+    db.change(|all| all.extend(rows.clone())).unwrap();
+    let (sent, started) = mpsc::channel();
+    let open = Arc::new(AtomicBool::new(false));
+    let gate = open.clone();
+    let mut messages = vec![];
+    release_evicted_at_exit(
+        &path,
+        &rows,
+        Duration::from_millis(100),
+        move |r, _| {
+            sent.send(r.id.clone()).unwrap();
+            while !gate.load(SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(())
+        },
+        |m| messages.push(m.to_string()),
+    );
+    open.store(true, SeqCst);
+    let count = started.into_iter().count();
+    assert!((1..=4).contains(&count), "{count} provider calls");
+    assert_eq!(messages.len(), rows.len());
+    assert!(messages.iter().all(|m| m.contains("left deleting")));
+    release_evicted_at_exit(
+        &path,
+        &rows,
+        Duration::ZERO,
+        |_, _| panic!("deadline already elapsed"),
+        |_| {},
+    );
+    assert_eq!(db.read().machines.len(), rows.len());
+}
+
+#[test]
+fn exit_workers_continue_after_failures_and_forget_only_successes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("v1");
+    let db = Registry::new(&path);
+    let rows: Vec<_> = (0..12)
+        .map(|id| {
+            let mut r = machine();
+            r.status = MachineStatus::Deleting;
+            r.id = id.to_string().into();
+            r
+        })
+        .collect();
+    db.change(|all| all.extend(rows.clone())).unwrap();
+    let mut messages = vec![];
+    release_evicted_at_exit(
+        &path,
+        &rows,
+        Duration::from_secs(5),
+        |r, _| {
+            if r.id == "2" {
+                Err("unavailable".into())
+            } else {
+                Ok(())
+            }
+        },
+        |m| messages.push(m.to_string()),
+    );
+    assert_eq!(messages.len(), rows.len());
+    let remaining = db.read().machines;
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, "2");
+}
