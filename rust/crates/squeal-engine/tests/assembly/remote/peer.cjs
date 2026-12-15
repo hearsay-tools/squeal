@@ -11,19 +11,19 @@ const core = {
   ...config.core,
 };
 let runner, project, pending;
-require("readline")
+require("node:readline")
   .createInterface({ input: process.stdin })
   .on("line", (line) => {
     const { id, m, a } = JSON.parse(line.slice(marker.length));
     if (!id) return;
-    const reply = (r) => process.stdout.write(marker + JSON.stringify({ id, r }) + "\n");
+    const reply = (r) => process.stdout.write(`${marker}${JSON.stringify({ id, r })}\n`);
     const log = (s) => fs.appendFileSync("calls", `${process.pid} ${s}\n`);
     if (m === "tree") return reply({ missing: [] });
     if (m === "install") return reply({ ran: false, command: null });
     if (m === "start") {
       runner = a[0].runner;
       project = a[0].options.process?.project.name ?? "";
-      log("start " + runner);
+      log(`start ${runner}`);
       return reply({
         protocol: 1,
         version: a[0].version,
@@ -71,10 +71,10 @@ require("readline")
   });
 function run(a, reply, log, id) {
   const [files, opts] = a;
-  log("run " + (opts.lane ?? "fast"));
+  log(`run ${opts.lane ?? "fast"}`);
   if (config.error)
     return process.stdout.write(
-      marker + JSON.stringify({ id, e: { message: "forced pass error" } }) + "\n",
+      `${marker}${JSON.stringify({ id, e: { message: "forced pass error" } })}\n`,
     );
   if (config.cancel) {
     pending = (r) => reply({ ...r, proof: opts.expected });
