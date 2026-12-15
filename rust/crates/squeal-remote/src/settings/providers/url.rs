@@ -93,6 +93,7 @@ fn valid_host(name: &str) -> bool {
             })
         })
 }
+
 fn ipv4_part(s: &str) -> Option<u64> {
     if s.is_empty() {
         return None;
@@ -100,8 +101,8 @@ fn ipv4_part(s: &str) -> Option<u64> {
     let (digits, radix) = if let Some(part) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X"))
     {
         (part, 16)
-    } else if s.starts_with('0') {
-        (&s[1..], 8)
+    } else if let Some(part) = s.strip_prefix('0') {
+        (part, 8)
     } else {
         (s, 10)
     };
@@ -113,17 +114,21 @@ fn ipv4_part(s: &str) -> Option<u64> {
         u64::from_str_radix(digits, radix).ok()
     }
 }
+
 impl Http<'_> {
     fn clean(&self) -> bool {
         !self.password && matches!(self.suffix, "" | "?" | "#" | "?#")
     }
 }
+
 pub(super) fn api_base(s: &str) -> bool {
     parse(s).is_some()
 }
+
 pub(super) fn secure(s: &str) -> bool {
     parse(s).is_some_and(|u| u.https && u.clean())
 }
+
 pub(super) fn proxy(s: &str) -> bool {
     parse(s).is_some_and(|u| {
         if !u.clean() {

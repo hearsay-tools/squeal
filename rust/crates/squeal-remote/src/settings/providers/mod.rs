@@ -52,24 +52,30 @@ mod url;
 pub fn provider_of(kind: &str) -> Option<&'static ProviderTraits> {
     PROVIDERS.iter().find(|p| p.kind == kind)
 }
+
 fn digest(value: &Value) -> String {
-    squeal_keys::environment::config_field_hash(value)
+    squeal_keys::digest::sha256_text(&squeal_json::to_string(value))
 }
+
 fn plain(s: &str) -> bool {
     !s.chars().any(char::is_control)
 }
+
 fn nonempty(s: &str) -> bool {
     !s.is_empty() && plain(s)
 }
+
 pub fn valid_target(s: &str) -> bool {
     nonempty(s) && !s.starts_with('-') && !s.contains(is_js_whitespace)
 }
+
 fn args(v: &Value, required: bool) -> bool {
     v.as_array().is_some_and(|a| {
         (!required || a.first().is_some_and(|v| v != &""))
             && a.iter().all(|v| v.as_str().is_some_and(plain))
     })
 }
+
 fn places(c: &Object, optional: bool) -> Result<(), String> {
     for key in ["node", "cache"] {
         if !(optional && c.get(key).is_none())
@@ -80,6 +86,7 @@ fn places(c: &Object, optional: bool) -> Result<(), String> {
     }
     Ok(())
 }
+
 fn ssh(c: &Object) -> Result<(), String> {
     super::known(c, &["target", "args", "node", "cache"])?;
     if !c
@@ -96,6 +103,7 @@ fn ssh(c: &Object) -> Result<(), String> {
     }
     places(c, false)
 }
+
 fn command(c: &Object) -> Result<(), String> {
     super::known(
         c,
@@ -126,23 +134,28 @@ fn command(c: &Object) -> Result<(), String> {
     }
     places(c, false)
 }
+
 fn word(s: &str) -> bool {
     !s.is_empty()
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
 }
+
 fn user(s: &str) -> bool {
     word(s) && s.len() <= 64 && (s.starts_with('_') || s.as_bytes()[0].is_ascii_alphabetic())
 }
+
 fn env_name(s: &str) -> bool {
     s.as_bytes()
         .first()
         .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
+
 fn given<'a>(c: &'a Object, key: &str) -> Option<&'a Value> {
     c.get(key).filter(|v| !v.is_null())
 }
+
 fn allowed(v: Option<&Value>, key: &str, choices: &[&str]) -> Result<(), String> {
     if v.is_some_and(|v| !v.as_str().is_some_and(|s| choices.contains(&s))) {
         return Err(format!(
@@ -152,6 +165,7 @@ fn allowed(v: Option<&Value>, key: &str, choices: &[&str]) -> Result<(), String>
     }
     Ok(())
 }
+
 fn integer(v: Option<&Value>, key: &str, min: usize) -> Result<(), String> {
     if v.is_some_and(|v| super::whole(v).is_none_or(|n| n < min)) {
         return Err(if min == 1 {
@@ -162,6 +176,7 @@ fn integer(v: Option<&Value>, key: &str, min: usize) -> Result<(), String> {
     }
     Ok(())
 }
+
 fn proxy(c: &Object) -> Result<(), String> {
     let proxy = given(c, "proxy");
     let env = given(c, "proxyEnv");

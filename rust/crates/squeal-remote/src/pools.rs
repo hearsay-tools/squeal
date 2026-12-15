@@ -15,6 +15,7 @@ pub struct LanePool {
     pub lane: RemoteLane,
     pub defaults_environment_mode: bool,
 }
+
 impl LanePool {
     pub fn legacy(lane: &RemoteLane) -> Self {
         Self {
@@ -25,6 +26,7 @@ impl LanePool {
         }
     }
 }
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum RemotePool {
     Local {
@@ -33,6 +35,7 @@ pub enum RemotePool {
     },
     Remote(Box<LanePool>),
 }
+
 impl RemotePool {
     pub fn is_local(&self) -> bool {
         matches!(self, Self::Local { .. })
@@ -59,6 +62,7 @@ impl RemotePool {
         }
     }
 }
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct RemoteStack {
     pub pools: Vec<RemotePool>,
@@ -66,6 +70,15 @@ pub struct RemoteStack {
     pub when_full: WhenFull,
     pub list_when_dormant: bool,
 }
+
+pub fn pool_names(pools: &[RemotePool]) -> String {
+    pools
+        .iter()
+        .map(|p| p.name().unwrap_or_else(|| p.provider()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub fn valid_name(name: &str) -> bool {
     name.as_bytes()
         .first()
@@ -74,6 +87,7 @@ pub fn valid_name(name: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
+
 pub(crate) fn pool_of(
     name: &str,
     value: &Value,
@@ -244,6 +258,7 @@ impl RemoteSettings {
         }
     }
 }
+
 /// A live pool without a cap overrides a previously loaded cap; a missing pool does not.
 pub fn max_leases_of(env: &WorktreeEnv, pool: &str, loaded: Option<usize>) -> Option<usize> {
     load_remote_settings(env)

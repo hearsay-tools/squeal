@@ -17,8 +17,12 @@ macro_rules! names {
     };
 }
 
+pub mod dormant;
+pub mod environment;
 pub mod machine_gone;
 pub mod pools;
 pub mod presence;
 pub mod provider;
+pub mod remote_key;
 pub mod settings;
+pub mod summary;

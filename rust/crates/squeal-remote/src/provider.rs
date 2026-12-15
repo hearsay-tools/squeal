@@ -52,9 +52,23 @@ pub const STATIC_CAPABILITIES: MachineCapabilities = MachineCapabilities {
 };
 pub const SLOT_PROVIDER: &str = "slot";
 
-names!(ReleaseReason { Idle => "idle", DaemonExit => "daemon-exit", WorktreeRemoved => "worktree-removed", Unused => "unused" });
-names!(MachineStatus { Awake => "awake", Sleeping => "sleeping", Detached => "detached", Deleting => "deleting" });
-names!(Sharing { Always => "always", Never => "never", WhenSleepsOnIdle => "when-sleeps-on-idle" });
+names!(ReleaseReason {
+    Idle => "idle",
+    DaemonExit => "daemon-exit",
+    WorktreeRemoved => "worktree-removed",
+    Unused => "unused",
+});
+names!(MachineStatus {
+    Awake => "awake",
+    Sleeping => "sleeping",
+    Detached => "detached",
+    Deleting => "deleting",
+});
+names!(Sharing {
+    Always => "always",
+    Never => "never",
+    WhenSleepsOnIdle => "when-sleeps-on-idle",
+});
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MachineLease {
@@ -118,6 +132,7 @@ pub struct ProviderTraits {
     pub template: fn(&Object) -> String,
     pub template_from_state: fn(&Value) -> String,
 }
+
 impl ProviderTraits {
     pub fn shareable(&self, caps: MachineCapabilities) -> bool {
         match self.sharing {
@@ -131,11 +146,13 @@ impl ProviderTraits {
 pub fn shareable(provider: &str, capabilities: MachineCapabilities) -> bool {
     provider_of(provider).is_some_and(|p| p.shareable(capabilities))
 }
+
 pub fn machine_template(provider: &str, config: &Object) -> String {
     provider_of(provider)
         .map(|p| (p.template)(config))
         .unwrap_or_default()
 }
+
 pub fn template_from_state(provider: &str, state: Option<&Value>) -> String {
     provider_of(provider)
         .zip(state)

@@ -46,6 +46,7 @@ impl<T> std::ops::Index<&str> for Entries<T> {
         self.get(key).expect("missing settings entry")
     }
 }
+
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct RemoteSettings {
     pub path: PathBuf,
@@ -54,6 +55,7 @@ pub struct RemoteSettings {
     pub stacks: Entries<RemoteStack>,
     pub problems: Vec<String>,
 }
+
 impl RemoteSettings {
     pub fn note(&self) -> Option<String> {
         (!self.problems.is_empty()).then(|| {
@@ -68,6 +70,7 @@ impl RemoteSettings {
         find_entry(root, common_dir, |key| self.repositories.get(key))
     }
 }
+
 pub fn pools_settings_path(env: &WorktreeEnv) -> PathBuf {
     let host = HostEnv::from_env(
         &|k| {
@@ -83,12 +86,14 @@ pub use pools_settings_path as remote_settings_path;
 pub fn legacy_remote_settings_path(env: &WorktreeEnv) -> PathBuf {
     pools_settings_path(env).with_file_name(REMOTE_FILE)
 }
+
 fn missing(e: &std::io::Error) -> bool {
     matches!(
         e.kind(),
         ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::IsADirectory
     )
 }
+
 fn present(p: &Path) -> bool {
     !fs::symlink_metadata(p).is_err_and(|e| missing(&e))
 }
@@ -221,6 +226,7 @@ pub fn normalize(path: &Path) -> String {
     });
     resolved.to_string_lossy().into_owned()
 }
+
 pub(crate) fn find_entry<T>(
     root: &Path,
     common_dir: &Path,
@@ -234,6 +240,7 @@ pub(crate) fn find_entry<T>(
         .into_iter()
         .find_map(|url| find(&url).map(|v| (url, v)))
 }
+
 fn section(line: &str) -> Option<&str> {
     let inner = line.strip_prefix('[')?.trim_start_matches(is_js_whitespace);
     let at = inner.find(|c| matches!(c, ']' | '"') || is_js_whitespace(c))?;
@@ -248,6 +255,7 @@ fn section(line: &str) -> Option<&str> {
     };
     (at > 0 && after.starts_with(']')).then_some(&inner[..at])
 }
+
 pub fn remote_urls(common_dir: &Path) -> Vec<String> {
     let Ok(bytes) = fs::read(common_dir.join("config")) else {
         return vec![];

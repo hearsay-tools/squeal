@@ -1,6 +1,11 @@
-use super::*;
+use super::{
+    allowed, digest, env_name, given, integer, nonempty, places, proxy, url, user, valid_target,
+    word,
+};
 use crate::pools::valid_name;
 use squeal_json::object;
+use squeal_json::{Object, Value};
+use squeal_keys::js::is_js_whitespace;
 
 pub(super) fn template(c: &Object) -> String {
     let get = |k| given(c, k).cloned().unwrap_or(Value::Null);
@@ -16,6 +21,7 @@ pub(super) fn template(c: &Object) -> String {
         "bootstrap" => text("bootstrap").unwrap_or("git-bundle")
     })
 }
+
 fn token(s: &str) -> bool {
     let Some((id, name)) = s.split_once('!') else {
         return false;
@@ -24,6 +30,7 @@ fn token(s: &str) -> bool {
         && word(name)
         && name.as_bytes()[0].is_ascii_alphabetic()
 }
+
 fn cidr(s: &str) -> bool {
     let Some((ip, length)) = s.split_once('/') else {
         return false;
@@ -35,13 +42,16 @@ fn cidr(s: &str) -> bool {
     };
     fits(length, 2, 32) && ip.split('.').count() == 4 && ip.split('.').all(|s| fits(s, 3, 255))
 }
+
 fn fingerprint(s: &str) -> bool {
     let hex = |s: &str| s.bytes().all(|b| b.is_ascii_hexdigit());
     (s.len() == 64 && hex(s)) || (s.len() == 95 && s.split(':').all(|p| p.len() == 2 && hex(p)))
 }
+
 fn host(s: &str) -> bool {
     valid_name(s) && !s.contains('_') && s.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
 }
+
 fn tls(v: &Value) -> Result<(), String> {
     let forms = r#""tls" must be one of { "caFile", "serverName"? }, { "fingerprint" } or { "insecure": true }"#;
     let t = v.as_object().ok_or(forms)?;

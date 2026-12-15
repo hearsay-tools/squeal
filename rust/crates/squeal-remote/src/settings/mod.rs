@@ -30,6 +30,7 @@ pub struct DiskCheck {
     pub max_write_ms: f64,
     pub on_slow_disk: OnSlowDisk,
 }
+
 impl ProviderTraits {
     pub fn disk_check_defaults(&self) -> DiskCheck {
         DiskCheck {
@@ -61,6 +62,7 @@ pub struct RemoteLane {
     pub node: String,
     pub cache: String,
 }
+
 impl RemoteLane {
     pub fn idle_sleep_minutes_of(&self, sleep_on_idle: bool) -> f64 {
         self.idle_sleep_minutes
@@ -83,17 +85,20 @@ pub(crate) fn number(v: &Value) -> Option<f64> {
         _ => None,
     }
 }
+
 pub(crate) fn whole(v: &Value) -> Option<usize> {
     number(v)
         .filter(|n| n.fract() == 0. && *n >= 0.)
         .map(|n| n as usize)
 }
+
 pub(crate) fn other(c: &Object, keys: &[&str]) -> Option<String> {
     c.iter()
         .map(|(k, _)| k)
         .find(|k| !k.as_str().is_some_and(|s| keys.contains(&s)))
         .map(|k| k.to_string_lossy().into_owned())
 }
+
 fn known(c: &Object, keys: &[&str]) -> Result<(), String> {
     if let Some(k) = other(c, keys) {
         Err(format!("has unknown key \"{k}\""))

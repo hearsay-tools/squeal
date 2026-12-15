@@ -1,4 +1,5 @@
-use super::*;
+use super::{allowed, env_name, integer, nonempty, places, proxy, url, user, word};
+use squeal_json::{Object, Value};
 
 pub(super) fn template(c: &Object) -> String {
     let string = |k| c.get(k).and_then(Value::as_str);
@@ -11,12 +12,14 @@ pub(super) fn template(c: &Object) -> String {
         string("type").unwrap_or("vm")
     )
 }
+
 fn template_name(s: &str) -> bool {
     let (name, tag) = s.split_once('@').map_or((s, None), |(n, t)| (n, Some(t)));
     crate::pools::valid_name(name)
         && name.len() <= 128
         && tag.is_none_or(|t| word(t) && t.len() <= 64)
 }
+
 fn tunnel(s: &str) -> bool {
     s.contains("{id}")
         && s.bytes()

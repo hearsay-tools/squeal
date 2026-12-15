@@ -32,6 +32,7 @@ pub fn disk_check_defaults(provider: &str) -> DiskCheck {
             on_slow_disk: OnSlowDisk::Warn,
         })
 }
+
 fn disk_check(c: &Object, p: &ProviderTraits) -> Result<DiskCheck, String> {
     let mut check = p.disk_check_defaults();
     let Some(value) = c.get("diskCheck") else {
@@ -58,6 +59,7 @@ fn disk_check(c: &Object, p: &ProviderTraits) -> Result<DiskCheck, String> {
     }
     Ok(check)
 }
+
 fn machine(c: &Object) -> Result<(&'static ProviderTraits, Object), String> {
     let kind = c
         .get("provider")
@@ -104,6 +106,7 @@ fn machine(c: &Object) -> Result<(&'static ProviderTraits, Object), String> {
     (p.validate)(&config)?;
     Ok((p, config))
 }
+
 fn set<T: Copy>(
     value: Option<&Value>,
     key: &str,
@@ -135,6 +138,7 @@ fn set<T: Copy>(
             )
         })
 }
+
 pub(crate) fn start(c: &Object) -> Result<Option<LaneStart>, String> {
     c.get("start")
         .map(|v| {
@@ -144,11 +148,13 @@ pub(crate) fn start(c: &Object) -> Result<Option<LaneStart>, String> {
         })
         .transpose()
 }
+
 pub(crate) fn listing(c: &Object) -> Result<bool, String> {
     c.get("listWhenDormant")
         .map_or(Some(true), Value::as_bool)
         .ok_or_else(|| "\"listWhenDormant\" must be true or false".into())
 }
+
 fn duration(c: &Object, key: &str, suffix: &str) -> Result<Option<f64>, String> {
     c.get(key)
         .map(|v| {
@@ -158,12 +164,14 @@ fn duration(c: &Object, key: &str, suffix: &str) -> Result<Option<f64>, String> 
         })
         .transpose()
 }
+
 pub fn lane_of(value: &Value) -> Result<(RemoteLane, Option<&'static str>), String> {
     let c = value
         .as_object()
         .ok_or_else(|| format!("must be an object, got {}", squeal_json::to_string(value)))?;
     parse_lane(c, false)
 }
+
 pub(crate) fn parse_lane(
     c: &Object,
     pool: bool,
