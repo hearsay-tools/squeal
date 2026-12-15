@@ -153,6 +153,20 @@ pub(crate) fn run(
     cancel: Option<&AtomicBool>,
     limit: usize,
 ) -> io::Result<Output> {
+    run_with(cmd, input, ms, cancel, limit, AfterSpawn::Cancellable)
+}
+pub(crate) enum AfterSpawn {
+    Cancellable,
+    DrainAnswer,
+}
+pub(crate) fn run_with(
+    cmd: &mut Command,
+    input: &[u8],
+    ms: u64,
+    cancel: Option<&AtomicBool>,
+    limit: usize,
+    after: AfterSpawn,
+) -> io::Result<Output> {
     if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
         return Err(io::Error::other("was aborted"));
     }
@@ -174,7 +188,10 @@ pub(crate) fn run(
         || group.0.as_mut().unwrap().try_wait(),
         input,
         ms,
-        cancel,
+        match after {
+            AfterSpawn::Cancellable => cancel,
+            AfterSpawn::DrainAnswer => None,
+        },
         limit,
     )?;
     group.0.take();

@@ -3,7 +3,7 @@
 mod answer;
 use super::{
     config::{argument_list, env_value, owned_env, recorded_places, recorded_target, string},
-    hook::{HookRun, run_hook_in},
+    hook::{HookRun, process::AfterSpawn, run_hook_in},
 };
 use crate::{connect::repository_tree_dir, provider::*};
 pub use answer::{Acquired, parse_acquired};
@@ -84,6 +84,13 @@ impl Context {
                 stdin: &[],
             },
             cwd,
+            // Provisioning may already have allocated a machine. Exit needs
+            // its ID to record and release it, still within the hook deadline.
+            if name == "acquire" {
+                AfterSpawn::DrainAnswer
+            } else {
+                AfterSpawn::Cancellable
+            },
         )?)
     }
     fn machine(mut self, a: Acquired) -> Machine {

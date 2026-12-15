@@ -121,6 +121,7 @@ fn hook_failure_timeout_and_abort() {
             .to_string()
             .contains("within 200 ms")
     );
+    let c = config(r#"{"node":"n","cache":"c","acquire":["/bin/sh","-c","touch spawned"]}"#);
     let cancel = AtomicBool::new(true);
     r.cancelled = Some(&cancel);
     assert!(
@@ -131,6 +132,7 @@ fn hook_failure_timeout_and_abort() {
             .to_string()
             .contains("aborted")
     );
+    assert!(!tmp.path().join("spawned").exists());
 }
 #[test]
 fn failed_wake_is_not_proof_of_removal_and_unusable_reattach_fails_every_call() {
