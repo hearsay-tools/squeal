@@ -118,9 +118,12 @@ impl<T> Ticket<T> {
 
 /// Cloneable submission handle. Only `Writers` owns shutdown.
 #[derive(Clone)]
-pub struct Writer(Arc<Queue>);
+pub struct Writer(Arc<Queue>, Option<std::sync::Weak<Queue>>);
 
 impl Writer {
+    pub(crate) fn code(&self) -> Option<Self> {
+        Some(Self(self.1.as_ref()?.upgrade()?, None))
+    }
     pub fn submit<T: Send + 'static>(&self, job: Job<T>) -> Result<Ticket<T>, Rejected<Job<T>>> {
         self.0.enqueue(job, |job| {
             let (send, receive) = mpsc::sync_channel(1);
@@ -178,7 +181,7 @@ impl Writers {
             let db = store
                 .writer(true)
                 .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", kind.file_name())))?;
-            let writer = Writer(Arc::default());
+            let writer = Writer(Arc::default(), None);
             let queue = writer.0.clone();
             let thread = thread::Builder::new()
                 .name(format!("writer-{}", kind.file_name()))
@@ -194,6 +197,12 @@ impl Writers {
                 writer,
                 thread,
             });
+        }
+        let code = Arc::downgrade(&owners.writer(StoreKind::Code).0);
+        for owner in &mut owners.0 {
+            if owner.kind == StoreKind::Main {
+                owner.writer.1 = Some(code.clone());
+            }
         }
         Ok(owners)
     }

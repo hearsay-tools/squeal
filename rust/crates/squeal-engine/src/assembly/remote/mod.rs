@@ -1,4 +1,5 @@
 //! One assembly owns the shared machine. The registration supplies short store callbacks.
+mod coverage;
 mod discover;
 pub(super) use discover::Discovered;
 mod proof;
@@ -109,6 +110,7 @@ impl WorktreeEngine {
             &mut options.hooks,
             self.config.effective.clone(),
         );
+        self.remote.stage_coverage(&mut options);
         self.remote.initial = true;
         let (handle, eager) = create_daemon_remote_deferred(options).map_err(io::Error::other)?;
         self.remote.handle = handle.map(Arc::new);

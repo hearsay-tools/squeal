@@ -1,0 +1,84 @@
+//! Main results have committed. Write the optional sidecar through this
+//! clone's code writer, without replaying the main job or blocking the owner.
+use super::*;
+use rusqlite::params;
+use squeal_remote::coverage::{COVERAGE_RECORD_VERSION, SharedRecord};
+
+pub(super) struct Saving {
+    pub token: u64,
+    pub writer: Writer,
+    pub request: Request<()>,
+    pub commit: batch::Commit,
+}
+impl Journal {
+    pub(super) fn coverage_job(&self) -> Option<Job<()>> {
+        let run = self.engine.pending_run()?;
+        let records = self.engine.pending_coverage();
+        if records.is_empty() {
+            return None;
+        }
+        let at = run.batch.at;
+        Some(Job::new(
+            self.engine.worktree().to_owned(),
+            Priority::Ledger,
+            move |tx| {
+                for (key, record) in &records {
+                    let manifest = manifest(record, |hash, part| {
+                        tx.query_row("INSERT INTO coverage_parts(hash,part,used_at) VALUES(?,?,?) ON CONFLICT(hash) DO UPDATE SET used_at=max(used_at,excluded.used_at) RETURNING id",params![hash,part,at],|r|r.get(0))
+                    })?;
+                    tx.execute("INSERT INTO coverage(result_key,provider_version,record,recorded_at) VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET record=excluded.record, recorded_at=max(excluded.recorded_at, recorded_at+1)",params![key,COVERAGE_RECORD_VERSION,manifest,at])?;
+                }
+                Ok(())
+            },
+        ))
+    }
+    pub(super) fn save_coverage(&mut self, saving: Saving) -> io::Result<Progress> {
+        match saving.request.poll(&saving.writer) {
+            Ok(Step::Pending(request)) => {
+                self.code = Some(Saving { request, ..saving });
+                return Ok(Progress::Pending);
+            }
+            Ok(Step::Committed(())) => (),
+            Err(e) => eprintln!("coverage for {}: {e}", self.engine.worktree()),
+        }
+        self.committed(saving.token, saving.commit)
+    }
+}
+// 015 D4. Byte-aligned nonterminal DEFLATE blocks compose with the
+// precompressed terminal tail. The first block is the manifest marker.
+fn stored(out: &mut Vec<u8>, bytes: &[u8]) {
+    for chunk in bytes.chunks(u16::MAX as usize) {
+        let len = chunk.len() as u16;
+        out.push(0);
+        out.extend(len.to_le_bytes());
+        out.extend((!len).to_le_bytes());
+        out.extend(chunk);
+    }
+}
+fn manifest(
+    record: &SharedRecord,
+    mut put: impl FnMut(&str, &[u8]) -> rusqlite::Result<i64>,
+) -> rusqlite::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    stored(&mut bytes, br#"{"v":1,"sources":[],"parts":"#);
+    let mut pairs = Vec::new();
+    let (mut at, mut id) = (0, 0);
+    for part in &record.parts {
+        let next = put(&part.hash, &part.bytes)?;
+        pairs.extend([part.at as i64 - at, next - id]);
+        at = part.at as i64;
+        id = next;
+    }
+    let array = |values: Vec<i64>| squeal_json::to_string(&squeal_json::Value::from(values));
+    stored(
+        &mut bytes,
+        format!(
+            "{},\"unreadAt\":{},",
+            array(pairs),
+            array(record.unread.iter().map(|n| *n as i64).collect())
+        )
+        .as_bytes(),
+    );
+    bytes.extend(&record.tail);
+    Ok(bytes)
+}

@@ -1,5 +1,6 @@
 //! One disposable owner. On error retire, then start with a fresh registration.
 mod batch;
+mod coverage;
 pub(crate) mod queue;
 mod shared;
 pub use queue::fence;
@@ -31,6 +32,7 @@ pub struct Journal {
     stamp: u64,
     checked: Option<u64>,
     pending: Option<Pending>,
+    code: Option<coverage::Saving>,
     failed: bool,
 }
 
@@ -89,6 +91,7 @@ impl Journal {
             stamp,
             checked: None,
             pending: None,
+            code: None,
             failed: false,
         };
         journal.sync_shared()?;
@@ -114,6 +117,9 @@ impl Journal {
     }
 
     fn advance(&mut self, at: i64) -> io::Result<Progress> {
+        if let Some(saving) = self.code.take() {
+            return self.save_coverage(saving);
+        }
         let pending = match (self.pending.take(), self.engine.pending()) {
             (None, None) => return Ok(Progress::Idle),
             (None, Some((token, write))) => self.capture(token, write, at)?,
@@ -132,7 +138,20 @@ impl Journal {
             }
             Step::Committed(commit) => commit,
         };
-        self.engine.ack(pending.token)?;
+        if let Some(job) = self.coverage_job()
+            && let Some(writer) = self.writer.code()
+        {
+            return self.save_coverage(coverage::Saving {
+                token: pending.token,
+                writer,
+                request: Request::new(job),
+                commit,
+            });
+        }
+        self.committed(pending.token, commit)
+    }
+    fn committed(&mut self, token: u64, commit: batch::Commit) -> io::Result<Progress> {
+        self.engine.ack(token)?;
         if let Some(cursor) = commit.cursor {
             self.cursor = cursor;
         }

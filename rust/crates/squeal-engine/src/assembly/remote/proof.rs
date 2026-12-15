@@ -4,11 +4,12 @@ use squeal_remote::{lane::Hooks, remote_key::executed_core_of};
 
 #[derive(Default)]
 pub(in crate::assembly) struct Inputs {
-    run: JsString,
-    files: HashMap<TestFileRef, Proof>,
+    pub(super) run: JsString,
+    pub(super) coverage: HashMap<TestFileRef, Arc<squeal_remote::coverage::SharedRecord>>,
+    pub(super) files: HashMap<TestFileRef, Proof>,
 }
 #[derive(Clone)]
-struct Proof {
+pub(super) struct Proof {
     known: HashSet<JsString>,
     excluded: HashSet<JsString>,
     declared: Vec<JsString>,
@@ -56,6 +57,7 @@ impl Inputs {
         };
         self.run = run.into();
         self.files.clear();
+        self.coverage.clear();
         for f in files {
             let k = index.get(ledger, f).unwrap();
             self.files.insert(

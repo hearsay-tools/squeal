@@ -70,7 +70,7 @@ fn exercise(always: bool, loss: &str, coverage: &str) {
     assert!(!h.retire(end()).unwrap().failed);
     assert_eq!(capacity.usage().local, 0);
     let code = squeal_daemon::writer::snapshot(&repo.scratch, StoreKind::Code, |tx| {
-        tx.prepare("SELECT result_key FROM coverage WHERE provider_version=4")?
+        tx.prepare("SELECT result_key FROM coverage WHERE provider_version=4 AND length(record)>30 AND EXISTS (SELECT 1 FROM coverage_parts WHERE length(part)>0)")?
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()
     })
@@ -90,4 +90,10 @@ fn mixed_file_cores() {
 #[ignore = "requires paired Node executables"]
 fn always_local() {
     exercise(true, "local", "off")
+}
+#[test]
+#[ignore = "requires paired Node executables"]
+fn proven_coverage() {
+    exercise(false, "not-run", "remote");
+    exercise(false, "not-run", "off")
 }
