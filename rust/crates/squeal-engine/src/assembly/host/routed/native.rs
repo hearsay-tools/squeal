@@ -71,13 +71,12 @@ impl Native {
         Ok((reply, self.planned.lock().unwrap().take()))
     }
     pub(in crate::assembly) fn peer_install(
-        self: &Arc<Self>,
+        &self,
         runner: Weak<Runner>,
         machine: Weak<DaemonRemote>,
         expected: Value,
     ) -> Arc<Admission> {
         Arc::new(Admission::PeerPython(Box::new(PeerInstall {
-            native: Arc::downgrade(self),
             runner,
             machine,
             expected,
@@ -180,7 +179,6 @@ impl Adapter for PeerOnly {
 }
 
 pub(in crate::assembly) struct PeerInstall {
-    native: Weak<Native>,
     runner: Weak<Runner>,
     machine: Weak<DaemonRemote>,
     probe: LaneSpec,
@@ -199,11 +197,19 @@ impl PeerInstall {
             probe.close().map_err(io::Error::other)?;
             reply?
         } else {
-            let (Some(live), Some(native)) = (self.runner.upgrade(), self.native.upgrade()) else {
+            let Some(live) = self.runner.upgrade() else {
                 return Ok(false);
             };
-            let (observed, local) = native.environments(&live)?;
-            if local.is_some() {
+            let Some(lane) = live.lane() else {
+                return Ok(false);
+            };
+            let Some(observed) = lane.recheck_environment().map_err(io::Error::other)? else {
+                return Ok(false);
+            };
+            if !live
+                .lane()
+                .is_some_and(|current| Arc::ptr_eq(&current, &lane))
+            {
                 return Ok(false);
             }
             observed

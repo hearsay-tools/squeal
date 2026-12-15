@@ -186,6 +186,48 @@ impl Lane {
             reason: Some(reason),
         }
     }
+    /// Confirm the live inventory only. Ordinary planning can reconnect or
+    /// substitute a local adapter, neither of which proves this selection.
+    pub fn recheck_environment(&self) -> Result<Option<Value>> {
+        let _activity = self.begin(false);
+        let session = {
+            let state = self.state.lock().unwrap();
+            if self.ending() || self.o.config.planning != Planning::Remote || state.unlisted {
+                return Ok(None);
+            }
+            state.session.clone()
+        };
+        let Some(session) = session else {
+            return Ok(None);
+        };
+        let unchanged = |reply| {
+            squeal_wire::runner::invalidation(reply)
+                .is_ok_and(|v| v.recreated_projects.is_empty() && v.relist != Some(true))
+        };
+        let result = session.call(|host| {
+            if !unchanged(self.flush(&session)?) || !unchanged(host.call(Method::Recheck, vec![])?)
+            {
+                return Ok(None);
+            }
+            host.call(Method::Environment, vec![]).map(Some)
+        });
+        if let Err(e @ Error::Lost { .. }) = &result {
+            self.down(Some(&session), e.clone(), None);
+        }
+        let Some(value) = result? else {
+            return Ok(None);
+        };
+        let state = self.state.lock().unwrap();
+        if self.ending()
+            || !state
+                .session
+                .as_ref()
+                .is_some_and(|s| Arc::ptr_eq(s, &session))
+        {
+            return Ok(None);
+        }
+        Ok(Some(self.attach(Method::Environment, value, &session)))
+    }
     pub fn plan(
         self: &Arc<Self>,
         method: Method,

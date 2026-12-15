@@ -136,6 +136,7 @@ fn live_pytest_peer_withdraws_before_quiet_when_only_its_install_changes() {
     t.write("test_sample.py", "from importlib.metadata import version\ndef test_sample(): assert version('demo') == '1'\n");
     let mut e = loopback(&t, "pytest");
     let before = result(&mut e, 0);
+    assert_eq!(before.files[0].decision, Decision::Accepted);
     assert_eq!(before.files[0].remote.as_deref(), Some("fake"));
     assert_eq!(before.files[0].states[0].outcome, Outcome::Pass);
     assert!(e.confirm_inputs(1001).unwrap());
@@ -146,6 +147,7 @@ fn live_pytest_peer_withdraws_before_quiet_when_only_its_install_changes() {
     assert!(!e.control().ready);
     let after = result(&mut e, 30_000);
     assert_ne!(before.files[0].key, after.files[0].key);
+    assert_eq!(after.files[0].decision, Decision::Accepted);
     assert_eq!(after.files[0].remote.as_deref(), Some("fake"));
     assert_eq!(after.files[0].states[0].outcome, Outcome::Fail);
     e.shutdown().unwrap();

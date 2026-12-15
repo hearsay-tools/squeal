@@ -85,3 +85,43 @@ fn a_lost_connect_backs_off_until_an_explicit_reach_and_closes_planning() {
         "lane-closed"
     );
 }
+
+#[test]
+fn recheck_proves_only_a_listed_live_peer_and_never_uses_local_fallback() {
+    let d = tempfile::tempdir().unwrap();
+    let env = super::real::setup(d.path());
+    let mut opts = super::peer::peer(
+        &env,
+        r#"
+ if(m==='recheck'){
+   n++;
+   if(n===2)return reply({recreatedProjects:['unit']});
+   if(n===3)return reply({recreatedProjects:[],relist:true});
+   if(n===4)return reply({});
+   return reply({recreatedProjects:[]});
+ }
+ if(m==='environment'&&n===1)return reply([{project:'unit'}]);
+ if(m==='environment'&&n===5)process.exit(255);
+ "#,
+    );
+    opts.config.when_lost = WhenLost::Local;
+    let lane = Lane::new(opts);
+    assert_eq!(lane.first_connect().state, LaneState::Ready);
+    assert!(lane.recheck_environment().unwrap().is_none());
+    lane.plan(Method::TestFiles, vec![]).unwrap();
+    let proof = lane.recheck_environment().unwrap().unwrap();
+    let entry = &proof.as_array().unwrap()[0];
+    assert_eq!(entry["project"], "unit");
+    assert_eq!(entry["core"]["arch"], "arm64");
+    for _ in 0..3 {
+        assert!(lane.recheck_environment().unwrap().is_none());
+    }
+    assert!(matches!(
+        lane.recheck_environment(),
+        Err(Error::Lost { .. })
+    ));
+    assert_eq!(lane.report().state, LaneState::Unreachable);
+    assert!(lane.recheck_environment().unwrap().is_none());
+    assert_eq!(lane.plan(Method::Environment, vec![]).unwrap(), array![]);
+    lane.close().unwrap();
+}

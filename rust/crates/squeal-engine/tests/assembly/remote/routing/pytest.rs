@@ -74,5 +74,10 @@ fn pytest_native_fallback() {
     assert_eq!(b.files[0].decision, Decision::Accepted, "{b:?}");
     assert_eq!(b.files[0].remote, None);
     assert!(e.confirm_inputs(1001).unwrap());
+    let dist = crate::python::site(&t).join("demo-1.dist-info");
+    fs::create_dir(&dist).unwrap();
+    fs::write(dist.join("METADATA"), "Name: demo\nVersion: 1\n").unwrap();
+    assert!(!e.confirm_inputs(1002).unwrap());
+    assert!(!e.status().files[0].current);
     e.shutdown().unwrap();
 }
