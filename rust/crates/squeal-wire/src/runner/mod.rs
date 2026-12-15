@@ -4,7 +4,10 @@ mod observations;
 mod pending;
 mod run;
 
-pub use observations::{Affected, Closure, Environment, FileImports, Invalidation, ModuleGlobs};
+pub use observations::{
+    Affected, Closure, Environment, FileImports, Invalidation, ModuleGlobs, affected, closure,
+    environment_entry, environments, files, invalidation,
+};
 pub use pending::Pending;
 
 use crate::{
@@ -201,7 +204,7 @@ pub struct InvalidatedPath {
 }
 
 impl InvalidatedPath {
-    fn json(&self) -> Value {
+    pub fn json(&self) -> Value {
         let kind = match self.kind {
             Change::Add => "add",
             Change::Change => "change",

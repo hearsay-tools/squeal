@@ -122,37 +122,41 @@ fn globs(v: &Value) -> Result<Vec<ModuleGlobs>, WireError> {
     })
 }
 
-pub(super) fn environments(v: Value) -> Result<Vec<Environment>, WireError> {
+pub fn environment_entry(item: &Value) -> Result<Environment, WireError> {
+    Ok(Environment {
+        runner: RunnerEnvironment {
+            project: string(&item["project"], "environment.project")?,
+            runner_name: string(&item["runnerName"], "runnerName")?,
+            runner_version: string(&item["runnerVersion"], "runnerVersion")?,
+            adapter_version: string(&item["adapterVersion"], "adapterVersion")?,
+            resolved_config: string(&item["resolvedConfig"], "resolvedConfig")?,
+            files: strings(&item["files"], "environment.files")?,
+        },
+        root: item
+            .get("root")
+            .map(|r| string(r, "environment.root"))
+            .transpose()?,
+        observed_loads: flag(item, "observedLoads")?,
+        roots: item
+            .get("roots")
+            .map(|r| strings(r, "environment.roots"))
+            .transpose()?,
+        packages: packages(item)?,
+        imports: item.get("imports").map(imports).transpose()?,
+    })
+}
+
+pub fn environments(v: Value) -> Result<Vec<Environment>, WireError> {
     list(&v, "environment", |item| {
         // A remote-key override needs a different core. Never treat it as local.
         if item.get("core").is_some() {
             return Err(Invalid("core override on local host"));
         }
-        Ok(Environment {
-            runner: RunnerEnvironment {
-                project: string(&item["project"], "environment.project")?,
-                runner_name: string(&item["runnerName"], "runnerName")?,
-                runner_version: string(&item["runnerVersion"], "runnerVersion")?,
-                adapter_version: string(&item["adapterVersion"], "adapterVersion")?,
-                resolved_config: string(&item["resolvedConfig"], "resolvedConfig")?,
-                files: strings(&item["files"], "environment.files")?,
-            },
-            root: item
-                .get("root")
-                .map(|r| string(r, "environment.root"))
-                .transpose()?,
-            observed_loads: flag(item, "observedLoads")?,
-            roots: item
-                .get("roots")
-                .map(|r| strings(r, "environment.roots"))
-                .transpose()?,
-            packages: packages(item)?,
-            imports: item.get("imports").map(imports).transpose()?,
-        })
+        environment_entry(item)
     })
 }
 
-pub(super) fn closure(v: Value, requested: TestFileRef) -> Result<Closure, WireError> {
+pub fn closure(v: Value, requested: TestFileRef) -> Result<Closure, WireError> {
     if TestFileRef::from_json(&v["testFile"]).as_ref() != Some(&requested) {
         return Err(Invalid("closure.testFile"));
     }
@@ -165,20 +169,20 @@ pub(super) fn closure(v: Value, requested: TestFileRef) -> Result<Closure, WireE
     })
 }
 
-pub(super) fn files(v: &Value) -> Result<Vec<TestFileRef>, WireError> {
+pub fn files(v: &Value) -> Result<Vec<TestFileRef>, WireError> {
     list(v, "test files", |file| {
         TestFileRef::from_json(file).ok_or(Invalid("test file"))
     })
 }
 
-pub(super) fn affected(v: Value) -> Result<Affected, WireError> {
+pub fn affected(v: Value) -> Result<Affected, WireError> {
     Ok(Affected {
         direct: files(&v["direct"])?,
         transitive: files(&v["transitive"])?,
     })
 }
 
-pub(super) fn invalidation(v: Value) -> Result<Invalidation, WireError> {
+pub fn invalidation(v: Value) -> Result<Invalidation, WireError> {
     Ok(Invalidation {
         recreated_projects: strings(&v["recreatedProjects"], "recreatedProjects")?,
         relist: v
