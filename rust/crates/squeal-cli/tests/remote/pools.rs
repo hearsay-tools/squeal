@@ -63,7 +63,7 @@ fn row(root: &str, provider: &str, id: &str, pool: &str, held: bool) -> Value {
     let lease = held.then(
         || object!("worktreeId"=>id,"worktreeRoot"=>root,"scope"=>"other","leaseSeenAt"=>7188000),
     );
-    object!("provider"=>provider,"id"=>id,"worktreeId"=>id,"worktreeRoot"=>root,"repositoryKey"=>"/repo",
+    object!("scope"=>squeal_remote::presence::machine_scope(),"provider"=>provider,"id"=>id,"worktreeId"=>id,"worktreeRoot"=>root,"repositoryKey"=>"/repo",
     "pool"=>pool,"slotIndex"=>0,"template"=>"vm","destination"=>"host","sshArgs"=>Vec::<Value>::new(),"places"=>object!(),
     "capabilities"=>object!("sleepOnIdle"=>provider=="command"),"status"=>if held {"awake"}else{"detached"},
     "createdAt"=>0,"lastUsedAt"=>3600000,"lease"=>lease)
@@ -108,4 +108,154 @@ fn pools_split_slots_machines_and_orphans_and_count_only_private_removals() {
         object!("provider"=>"command","maxLeases"=>Value::Null,"leased"=>1,"keep"=>1,"kept"=>1,"orphaned"=>false)
     );
     assert_eq!(json, user.run(&["pools", "list", "--json"], 0).0);
+}
+
+#[test]
+fn no_daemon_sleeps_the_longest_match_but_not_its_slot_or_static_host() {
+    let u = User::new();
+    u.write(vec![
+        row(
+            &u.home.display().to_string(),
+            "command",
+            "cmd:parent",
+            "cloud",
+            true,
+        ),
+        row(&u.root, "slot", "slot:local:0", "local", true),
+        row(&u.root, "command", "cmd:x", "cloud", true),
+        row(&u.root, "ssh", "static", "gone", true),
+    ]);
+    assert_eq!(
+        u.run(&["pools", "sleep"], 0).0,
+        "cmd:x: asked to sleep\nstatic: always on; nothing to sleep\n"
+    );
+    assert_eq!(fs::read_to_string(u.home.join("log")).unwrap(), "sleep:x\n");
+    let rows = parse(&fs::read_to_string(u.registry()).unwrap()).unwrap();
+    assert_eq!(rows["machines"][2]["status"], "sleeping");
+    assert_eq!(rows["machines"][3]["status"], "awake");
+}
+
+#[test]
+fn daemon_owns_sleep_until_settled_and_only_none_falls_back() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::net::UnixListener,
+    };
+    let u = User::new();
+    u.write(vec![row(&u.root, "command", "cmd:x", "cloud", true)]);
+    let id = squeal_store::layout::worktree_id_for(std::path::Path::new(&u.root)).unwrap();
+    let socket = UnixListener::bind(u.home.join(format!("squeal-{id}.sock"))).unwrap();
+    let peer = std::thread::spawn(move || {
+        for kind in ["busy", "slept", "none"] {
+            for settled in [false, true] {
+                let (mut stream, _) = socket.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let request = if settled {
+                    object!("type"=>"remote-sleep-status","requestId"=>"s1")
+                } else {
+                    object!("type"=>"remote-sleep")
+                };
+                assert_eq!(parse(&line).unwrap(), request);
+                let reply = object!("ok"=>true,"type"=>"remote-sleep","requestId"=>"s1","settled"=>settled,"outcome"=>settled.then(||object!("kind"=>kind,"provider"=>"command","reason"=>"run in progress")));
+                writeln!(stream, "{}", to_string(&reply)).unwrap();
+            }
+        }
+    });
+    let args = ["pools", "sleep", &u.root];
+    assert_eq!(u.run(&args, 1).1, "cmd:x: not slept: run in progress\n");
+    assert_eq!(u.run(&args, 0).0, "cmd:x: asked to sleep\n");
+    assert!(!u.home.join("log").exists());
+    assert_eq!(u.run(&args, 0).0, "cmd:x: asked to sleep\n");
+    assert_eq!(fs::read_to_string(u.home.join("log")).unwrap(), "sleep:x\n");
+    peer.join().unwrap();
+}
+
+#[test]
+fn prune_reports_dry_run_and_releases_only_excess_kept_machines() {
+    let u = User::new();
+    let gone = format!("{}/gone", u.home.display());
+    u.write(vec![
+        row(&gone, "command", "cmd:first", "cloud", false),
+        row(&u.root, "command", "cmd:other", "cloud", false),
+        row(&gone, "slot", "slot:local:0", "local", false),
+        row(&gone, "ssh", "old", "gone", false),
+    ]);
+    let dry = u.run(&["pools", "prune", "--dry-run"], 0).0;
+    assert!(
+        dry.contains("would release cmd:first (command) of removed worktree")
+            && dry.contains("over keep 1")
+            && dry.contains("would remove lease slot 0 of pool local")
+            && dry.contains("kept old (ssh)"),
+        "{dry}"
+    );
+    assert!(!u.home.join("log").exists());
+    let live = u.run(&["pools", "prune"], 0).0;
+    assert_eq!(
+        live,
+        dry.replace("would release", "released")
+            .replace("would remove", "removed")
+    );
+    assert_eq!(
+        fs::read_to_string(u.home.join("log"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    let rows = parse(&fs::read_to_string(u.registry()).unwrap()).unwrap();
+    assert_eq!(rows["machines"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn prune_distinguishes_removed_and_unused_and_keeps_failed_releases() {
+    let u = User::new();
+    let gone = format!("{}/gone", u.home.display());
+    let private = |root: &str, id: &str| {
+        let Value::Object(mut v) = row(root, "command", id, "cloud", false) else {
+            unreachable!()
+        };
+        v.insert("capabilities", object!("sleepOnIdle"=>false));
+        v.insert("lastUsedAt", 0);
+        Value::Object(v)
+    };
+    u.write(vec![
+        private(&gone, "cmd:gone"),
+        private(&u.root, "cmd:unused"),
+    ]);
+    let dry = u.run(&["pools", "prune", "--dry-run"], 0).0;
+    assert!(
+        dry.contains("cmd:gone (command) of removed worktree")
+            && dry.contains("no daemon for 2 h 0 min"),
+        "{dry}"
+    );
+    let config = u.home.join("squeal/pools.json");
+    fs::write(
+        &config,
+        fs::read_to_string(&config)
+            .unwrap()
+            .replace("echo release:", "exit 1; echo release:"),
+    )
+    .unwrap();
+    let (out, err) = u.run(&["pools", "prune"], 1);
+    assert!(out.is_empty());
+    assert_eq!(
+        err.matches("not released, still tracked").count(),
+        2,
+        "{err}"
+    );
+    let rows = parse(&fs::read_to_string(u.registry()).unwrap()).unwrap();
+    assert_eq!(rows["machines"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn usage_and_corrupt_registry_only_print_to_stderr() {
+    let u = User::new();
+    fs::write(u.registry(), "broken").unwrap();
+    for sub in ["list", "sleep", "prune"] {
+        let (out, err) = u.run(&["pools", sub], 1);
+        assert!(out.is_empty() && err.ends_with("is not a remote machines file\n"));
+        let (out, err) = u.run(&["pools", sub, "--bad"], 2);
+        assert!(out.is_empty() && err.starts_with("usage: squeal pools"));
+    }
 }
