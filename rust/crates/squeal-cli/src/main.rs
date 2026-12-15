@@ -8,6 +8,7 @@ mod ci;
 mod code;
 mod impact;
 mod ps;
+mod remote;
 mod status;
 
 use std::io::{self, Write};
@@ -89,6 +90,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "impact" | "reach" => impact::run(first, rest, io),
         "checks" => checks::run(rest, io),
         "ci" => ci::run(rest, io),
+        "remote-tunnel" => remote::tunnel::run(rest, io),
         _ => unsupported(io.stderr),
     }
 }
