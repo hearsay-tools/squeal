@@ -10,8 +10,8 @@ use std::{collections::HashSet, io, path::Path};
 pub fn is_slot(m: &MachineRecord) -> bool {
     m.provider == SLOT_PROVIDER
 }
-pub fn slot_id(pool: &str, index: usize) -> String {
-    format!("{SLOT_PROVIDER}:{pool}:{index}")
+pub fn slot_id(pool: &str, index: f64) -> String {
+    format!("{SLOT_PROVIDER}:{pool}:{}", squeal_json::number(index))
 }
 pub fn slot_expired(m: &MachineRecord, clock: LeaseClock<'_>) -> bool {
     held_by(m, clock).is_none()
@@ -27,7 +27,11 @@ pub fn slots_of<'a>(
             is_slot(r) && r.pool.as_ref().is_some_and(|p| p == pool) && !slot_expired(r, clock)
         })
         .collect();
-    held.sort_by_key(|r| r.slot_index.unwrap_or_default());
+    held.sort_by(|a, b| {
+        a.slot_index
+            .unwrap_or_default()
+            .total_cmp(&b.slot_index.unwrap_or_default())
+    });
     held
 }
 #[derive(Clone, Copy, Debug)]
@@ -69,7 +73,7 @@ impl<'a> SlotClaimant<'a> {
             worktree_root,
         }
     }
-    fn record(self, clock: LeaseClock<'_>, index: usize, created_at: f64) -> MachineRecord {
+    fn record(self, clock: LeaseClock<'_>, index: f64, created_at: f64) -> MachineRecord {
         MachineRecord {
             provider: SLOT_PROVIDER.into(),
             id: slot_id(self.pool, index).into(),
@@ -135,12 +139,18 @@ impl Registry<'_> {
             if leased >= max_leases {
                 return SlotClaim::Full { leased, max_leases };
             }
-            let taken: HashSet<_> = held.filter_map(|m| m.slot_index).collect();
-            let mut i = 0;
+            // With `leased` occupants, the first free index is at most `leased`.
+            // Never narrow the registry's JS numbers outside this search range.
+            let taken: HashSet<_> = held
+                .filter_map(|m| m.slot_index)
+                .filter(|n| n.fract() == 0. && (0.0..=leased as f64).contains(n))
+                .map(|n| n as usize)
+                .collect();
+            let mut i = 0usize;
             while taken.contains(&i) {
                 i += 1;
             }
-            let slot = claimant.record(clock, i, clock.now as f64);
+            let slot = claimant.record(clock, i as f64, clock.now as f64);
             rows.push(slot.clone());
             SlotClaim::Held(Box::new(slot))
         })

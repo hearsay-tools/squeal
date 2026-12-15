@@ -72,7 +72,7 @@ fn frozen_reader_keeps_pooled_records_slots_and_unknown_providers() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert_eq!(before, fs::read(&path).unwrap());
-    assert_eq!(db.read().machines[3].slot_index, Some(0));
+    assert_eq!(db.read().machines[3].slot_index, Some(0.));
 }
 
 #[test]

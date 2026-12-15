@@ -28,7 +28,7 @@ fn live_cap_lowest_index_lowered_cap_and_uncapped() {
         let SlotClaim::Held(m) = claim(id, Some(3), 1) else {
             panic!()
         };
-        assert_eq!(m.slot_index, Some(i));
+        assert_eq!(m.slot_index, Some(i as f64));
         assert!(is_slot(&m));
     }
     assert!(matches!(
@@ -43,7 +43,7 @@ fn live_cap_lowest_index_lowered_cap_and_uncapped() {
     };
     assert_eq!(
         (m.slot_index, m.created_at, m.last_used_at),
-        (Some(2), 1., 2.)
+        (Some(2.), 1., 2.)
     );
     assert!(matches!(claim("x", None, 3), SlotClaim::Uncapped));
     let SlotClaim::Held(m) = claim("z", Some(3), 4) else {
@@ -56,7 +56,7 @@ fn live_cap_lowest_index_lowered_cap_and_uncapped() {
             .iter()
             .map(|m| m.slot_index.unwrap())
             .collect::<Vec<_>>(),
-        [0, 1, 2]
+        [0., 1., 2.]
     );
     assert!(
         slots_of(
@@ -156,4 +156,109 @@ fn carried_slot_and_machine_renew_independently_release_together() {
     assert_eq!(rows.len(), 1);
     assert!(rows[0].lease.is_none());
     assert_eq!(rows[0].detached_at, Some(11.));
+}
+
+#[test]
+fn every_v1_occupant_counts_toward_the_cap_and_reserves_its_index() {
+    for (field, value) in [
+        ("status", r#""future""#),
+        ("status", r#""\ud800""#),
+        ("sshArgs", "[1]"),
+        ("sshArgs", r#"[null,true,{"key":"\udfff"},[1]]"#),
+    ] {
+        check_occupant(field, value);
+    }
+}
+
+#[test]
+fn large_slot_index_survives_locked_rewrites() {
+    check_occupant("slotIndex", "1e20");
+}
+
+fn check_occupant(field: &str, value: &str) {
+    use squeal_json::{parse, to_string_pretty};
+    use std::fs;
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("v1");
+    let db = Registry::new(&file);
+    let claim = |id, cap| {
+        db.claim_slot(
+            SlotClaimant::new("p", "repo", id, tmp.path()),
+            LeaseClock {
+                daemon_live: &|_| Liveness::Alive,
+                ..clock(if id == "A" { 10 } else { 11 })
+            },
+            || Some(cap),
+        )
+        .unwrap()
+    };
+    assert!(matches!(claim("A", 1), SlotClaim::Held(_)));
+    let read = || fs::read_to_string(&file).unwrap();
+    let seed = parse(&read()).unwrap();
+    let mut occupant = seed["machines"].as_array().unwrap()[0]
+        .as_object()
+        .unwrap()
+        .clone();
+    occupant.insert(field, parse(value).unwrap());
+    let large = field == "slotIndex";
+    if large {
+        occupant.insert("id", "slot:p:100000000000000000000");
+    }
+    let expected = squeal_json::object! {"v"=>1_i64,"machines"=>vec![occupant.clone()]};
+    let bytes = format!("{}\n", to_string_pretty(&expected));
+    fs::write(&file, &bytes).unwrap();
+    db.change(|_| ()).unwrap();
+    assert_eq!(read(), bytes);
+    let assert_rows = |count| {
+        let rows = db.read().machines;
+        assert_eq!(rows.len(), count, "{field}: {value}");
+        assert_eq!(slots_of(&rows, "p", clock(11)).len(), count);
+        assert_eq!(rows[0].slot_index, Some(if large { 1e20 } else { 0. }));
+        if field == "status" {
+            assert_eq!(
+                rows[0].status.to_js(),
+                *occupant.get(field).unwrap().as_js_str().unwrap()
+            );
+        } else if field == "sshArgs" {
+            assert_eq!(
+                &rows[0].ssh_args,
+                occupant.get(field).unwrap().as_array().unwrap()
+            );
+        }
+        assert_eq!(
+            to_string_pretty(&record_json(&rows[0])),
+            to_string_pretty(&squeal_json::Value::from(occupant.clone()))
+        );
+        let raw = parse(&read()).unwrap();
+        let machines = raw["machines"].as_array().unwrap();
+        assert_eq!(machines.len(), count);
+        for (m, raw) in rows.iter().zip(machines) {
+            assert_eq!(to_string_pretty(&record_json(m)), to_string_pretty(raw));
+        }
+    };
+    assert!(
+        matches!(
+            claim("B", 1),
+            SlotClaim::Full {
+                leased: 1,
+                max_leases: 1
+            }
+        ),
+        "{field}: {value}"
+    );
+    assert_rows(1);
+    assert_eq!(read(), bytes);
+    let SlotClaim::Held(b) = claim("B", 2) else {
+        panic!()
+    };
+    assert_eq!(b.id, if large { "slot:p:0" } else { "slot:p:1" });
+    assert_rows(2);
+    assert_eq!(db.read().machines[1].id, b.id);
+    if large {
+        let SlotClaim::Held(a) = claim("A", 2) else {
+            panic!()
+        };
+        assert_eq!(a.id, "slot:p:100000000000000000000");
+        assert_rows(2);
+    }
 }

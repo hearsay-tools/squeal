@@ -23,7 +23,7 @@ pub fn with_defaults(v: &Value) -> Option<MachineRecord> {
     let root = v["worktreeRoot"].as_js_str()?;
     let scope = v["scope"].as_js_str();
     let last_used_at = number(&v["lastUsedAt"])?;
-    let status = MachineStatus::parse(v["status"].as_str()?)?;
+    let status = MachineStatus::from_js(v["status"].as_js_str()?);
     let lease = match v.get("lease") {
         Some(raw) => lease_of(raw),
         None if provider != SLOT_PROVIDER
@@ -49,11 +49,7 @@ pub fn with_defaults(v: &Value) -> Option<MachineRecord> {
         worktree_root: root.into(),
         repository_key: v["repositoryKey"].as_js_str()?.into(),
         destination: v["destination"].as_js_str()?.into(),
-        ssh_args: v["sshArgs"]
-            .as_array()?
-            .iter()
-            .map(|arg| arg.as_js_str().cloned())
-            .collect::<Option<_>>()?,
+        ssh_args: v["sshArgs"].as_array()?.to_vec(),
         places: RemotePlaces {
             node: places["node"].as_js_str().cloned().unwrap_or_default(),
             cache: places["cache"].as_js_str().cloned().unwrap_or_default(),
@@ -79,7 +75,7 @@ pub fn with_defaults(v: &Value) -> Option<MachineRecord> {
             .into(),
         lease,
         pool: v["pool"].as_js_str().cloned(),
-        slot_index: crate::settings::whole(&v["slotIndex"]),
+        slot_index: number(&v["slotIndex"]),
         original: v.as_object()?.clone(),
     })
 }
@@ -143,7 +139,7 @@ fn connection(m: &MachineRecord, o: &mut Object) {
 }
 fn pool(m: &MachineRecord, o: &mut Object) {
     optional(o, "pool", m.pool.as_ref());
-    optional(o, "slotIndex", m.slot_index.map(|n| n as i64));
+    optional(o, "slotIndex", m.slot_index);
 }
 
 /// New machines follow recordOf's field order, new slots slotRecord's. Read records
@@ -168,7 +164,7 @@ pub fn record_json(m: &MachineRecord) -> Value {
         connection(m, &mut o);
     }
     optional(&mut o, "scope", m.scope.as_ref());
-    o.insert("status", m.status.as_str());
+    o.insert("status", m.status.to_js());
     o.insert("createdAt", m.created_at);
     o.insert("lastUsedAt", m.last_used_at);
     if slot {

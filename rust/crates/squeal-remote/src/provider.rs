@@ -58,12 +58,35 @@ names!(ReleaseReason {
     WorktreeRemoved => "worktree-removed",
     Unused => "unused",
 });
-names!(MachineStatus {
-    Awake => "awake",
-    Sleeping => "sleeping",
-    Detached => "detached",
-    Deleting => "deleting",
-});
+/// v1 requires a string, not membership in the writer's known states.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MachineStatus {
+    Awake,
+    Sleeping,
+    Detached,
+    Deleting,
+    Other(JsString),
+}
+impl MachineStatus {
+    pub fn from_js(value: &JsString) -> Self {
+        match value.as_str() {
+            Some("awake") => Self::Awake,
+            Some("sleeping") => Self::Sleeping,
+            Some("detached") => Self::Detached,
+            Some("deleting") => Self::Deleting,
+            _ => Self::Other(value.clone()),
+        }
+    }
+    pub fn to_js(&self) -> JsString {
+        match self {
+            Self::Awake => "awake".into(),
+            Self::Sleeping => "sleeping".into(),
+            Self::Detached => "detached".into(),
+            Self::Deleting => "deleting".into(),
+            Self::Other(s) => s.clone(),
+        }
+    }
+}
 names!(Sharing {
     Always => "always",
     Never => "never",
@@ -87,7 +110,7 @@ pub struct MachineRecord {
     pub worktree_root: JsString,
     pub repository_key: JsString,
     pub destination: JsString,
-    pub ssh_args: Vec<JsString>,
+    pub ssh_args: Vec<Value>,
     pub places: RemotePlaces<JsString>,
     pub capabilities: MachineCapabilities,
     pub state: Option<Value>,
@@ -100,7 +123,7 @@ pub struct MachineRecord {
     pub last_worktree_id: JsString,
     pub lease: Option<MachineLease>,
     pub pool: Option<JsString>,
-    pub slot_index: Option<usize>,
+    pub slot_index: Option<f64>,
     /// Original fields for a lossless registry read-modify-write (including future fields).
     pub original: Object,
 }

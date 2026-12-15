@@ -79,8 +79,8 @@ fn scope_and_ttl_fence_renewal_and_release() {
     let m = db.claim_lease(who("w"), now(1)).unwrap().unwrap();
     let key = MachineKey::of(&m);
     assert_eq!(
-        (m.status, m.last_used_at, m.worktree_root.as_str()),
-        (Awake, 1., Some("/w"))
+        (&m.status, m.last_used_at, m.worktree_root.as_str()),
+        (&Awake, 1., Some("/w"))
     );
     let there = LeaseClock {
         here: "there",

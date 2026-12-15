@@ -230,10 +230,11 @@ fn malformed_lease_is_not_an_absent_legacy_lease_and_future_data_survives() {
     )
     .unwrap();
     let read = db.read();
-    assert_eq!(read.machines.len(), 3);
+    assert_eq!(read.machines.len(), 4);
     assert!(read.machines.iter().all(|m| m.lease.is_none()));
     assert_eq!(read.machines[0].template, "eu/vm");
-    assert_eq!(read.machines[2].last_worktree_id, "other");
+    assert_eq!(read.machines[1].status, Other("future".into()));
+    assert_eq!(read.machines[3].last_worktree_id, "other");
     let key = WorktreeKey {
         provider: &"ssh".into(),
         worktree_id: &"absent".into(),

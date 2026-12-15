@@ -26,27 +26,6 @@ pub struct Machines {
     pub path: PathBuf,
     pub machines: Vec<MachineRecord>,
     pub problem: Option<String>,
-    // Do not assign new semantics to future statuses or discard a v1 record we can't type.
-    opaque: Vec<(usize, Value)>,
-}
-fn v1(v: &Value) -> bool {
-    [
-        "provider",
-        "id",
-        "worktreeId",
-        "worktreeRoot",
-        "repositoryKey",
-        "destination",
-        "status",
-    ]
-    .iter()
-    .all(|k| v[*k].as_js_str().is_some())
-        && v["sshArgs"].as_array().is_some()
-        && v["places"].as_object().is_some()
-        && v["capabilities"].as_object().is_some()
-        && ["createdAt", "lastUsedAt"]
-            .iter()
-            .all(|k| crate::settings::number(&v[*k]).is_some())
 }
 
 pub fn read_machines_at(path: &Path) -> Machines {
@@ -71,14 +50,7 @@ pub fn read_machines_at(path: &Path) -> Machines {
         read.problem = Some("is not a remote machines file".into());
         return read;
     };
-    for v in rows {
-        if let Some(record) = with_defaults(v) {
-            read.machines.push(record);
-        } else if v1(v) {
-            read.opaque
-                .push((read.machines.len() + read.opaque.len(), v.clone()));
-        }
-    }
+    read.machines = rows.iter().filter_map(with_defaults).collect();
     read
 }
 
@@ -99,8 +71,8 @@ impl Patch {
         if let Some(at) = self.detached_at {
             r.detached_at = Some(at as f64);
         }
-        let Some(status) = self.status else { return };
-        r.status = status;
+        let Some(status) = &self.status else { return };
+        r.status.clone_from(status);
         match status {
             MachineStatus::Detached => r.lease = None,
             MachineStatus::Awake => {
@@ -199,10 +171,7 @@ impl<'a> Registry<'a> {
         let mut read = self.read();
         self.ensure_active()?;
         let result = edit(&mut read.machines);
-        let mut values: Vec<_> = read.machines.iter().map(record_json).collect();
-        for (i, v) in read.opaque {
-            values.insert(i.min(values.len()), v);
-        }
+        let values: Vec<_> = read.machines.iter().map(record_json).collect();
         let text = to_string_pretty(&object! {"v"=>1_i64,"machines"=>values});
         let tmp = path.with_added_extension(format!("{}.tmp", lock::unique()));
         let mut f = lock::create(&tmp)?;
