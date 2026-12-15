@@ -1,1 +1,74 @@
-//! `code.sqlite` schema v1 store (`src/core/code/store/`).
+//! Scratch-only v1 code store. No discovery, migration or writes to existing files.
+mod coverage;
+mod parts;
+mod prune;
+pub use coverage::{COVERAGE_RECORD_VERSION, CoverageRecord, CoverageSource};
+pub use prune::{Prune, Removed};
+mod counts;
+mod history;
+mod states;
+pub use history::Transition;
+use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
+pub use squeal_code::store::{CodeCheck, CodeFile, CodeState, Measure, Outcome, Told, ViewEntry};
+use std::path::{Path, PathBuf};
+
+pub struct Store {
+    db: Connection,
+    path: PathBuf,
+}
+impl Store {
+    /// Reserve a fresh file in the caller's scratch directory. In particular a
+    /// symlink or an existing database is rejected before SQLite sees the path.
+    pub fn create_scratch(directory: &Path) -> Result<Self, Box<dyn std::error::Error>> {
+        let path = directory.canonicalize()?.join("code.sqlite");
+        std::fs::File::create_new(&path)?;
+        let mut db = Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        db.execute_batch(
+            "PRAGMA busy_timeout=1000; PRAGMA auto_vacuum=INCREMENTAL;
+          PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA journal_size_limit=67108864;
+          PRAGMA cache_size=-16384; PRAGMA temp_store=MEMORY;",
+        )?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch(include_str!("schema.sql"))?;
+        tx.commit()?;
+        Ok(Self { db, path })
+    }
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    pub fn connection(&self) -> &Connection {
+        &self.db
+    }
+    /// Only internal, synchronous database work may enter a writer transaction.
+    pub(crate) fn write<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        let tx = rusqlite::Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        let result = f()?;
+        tx.commit()?;
+        Ok(result)
+    }
+    pub fn meta(&self, key: &str) -> Result<Option<String>> {
+        self.db
+            .query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
+            .optional()
+    }
+    pub fn set_meta(&self, key: &str, value: Option<&str>) -> Result<()> {
+        if let Some(value) = value {
+            let sql = "INSERT INTO meta(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET
+            value=excluded.value";
+            self.db.execute(sql, params![key, value])?;
+        } else {
+            self.db.execute("DELETE FROM meta WHERE key=?", [key])?;
+        }
+        Ok(())
+    }
+    pub fn set_while_present(&self, key: &str, value: &str, present: &str) -> Result<()> {
+        let sql =
+            "INSERT INTO meta(key, value) SELECT ?,? WHERE EXISTS(SELECT 1 FROM meta WHERE key=?)
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value";
+        self.db.execute(sql, [key, value, present])?;
+        Ok(())
+    }
+}

@@ -1,0 +1,166 @@
+//! Source-sharing manifests. The stored prefix and delta pairs are part of the v1 contract.
+use super::{
+    Store,
+    coverage::{CoverageRecord, inflate, stored},
+};
+use rusqlite::{Connection, OptionalExtension, Result, params};
+use squeal_json::{Value, quote, to_string};
+use squeal_keys::{digest::sha256_hex, js::sorted_unique};
+use std::collections::HashMap;
+
+pub(super) const REFRESH: i64 = 3_600_000;
+const HEAD: &str = r#"{"v":1,"sources":[],"parts":"#;
+pub(super) fn is_manifest(bytes: &[u8]) -> bool {
+    bytes.starts_with(&stored(HEAD, false))
+}
+
+fn prefix(path: &str) -> String {
+    format!("{{\"path\":{},", quote(path))
+}
+struct Manifest {
+    parts: Vec<(String, i64)>,
+    unread: Vec<String>,
+}
+fn manifest(bytes: &[u8]) -> Option<Manifest> {
+    let v = inflate(bytes)?;
+    let paths = v["unread"]
+        .as_array()?
+        .iter()
+        .map(Value::as_str)
+        .collect::<Option<Vec<_>>>()?;
+    let pairs = v["parts"].as_array()?;
+    if !pairs.len().is_multiple_of(2) {
+        return None;
+    }
+    let (mut at, mut id) = (0i64, 0i64);
+    let mut parts = Vec::new();
+    for pair in pairs.chunks_exact(2) {
+        at = at.checked_add(pair[0].as_i64()?)?;
+        id = id.checked_add(pair[1].as_i64()?)?;
+        if id < 1 {
+            return None;
+        }
+        parts.push((paths.get(at as usize)?.to_string(), id));
+    }
+    let unread = v["unreadAt"]
+        .as_array()?
+        .iter()
+        .map(|i| Some(paths.get(i.as_i64()? as usize)?.to_string()))
+        .collect::<Option<_>>()?;
+    Some(Manifest { parts, unread })
+}
+pub(super) fn ids(bytes: &[u8]) -> Vec<i64> {
+    if !is_manifest(bytes) {
+        return Vec::new();
+    }
+    manifest(bytes)
+        .map(|m| m.parts.into_iter().map(|(_, id)| id).collect())
+        .unwrap_or_default()
+}
+pub(super) fn assemble(db: &Connection, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
+    let Some(Manifest { parts, mut unread }) = manifest(bytes) else {
+        return Ok(None);
+    };
+    let mut query = db.prepare("SELECT part FROM coverage_parts WHERE id=?")?;
+    let mut out = stored(r#"{"v":1,"sources":["#, false);
+    let mut comma = false;
+    for (path, id) in parts {
+        let part: Option<Vec<u8>> = query.query_row([id], |r| r.get(0)).optional()?;
+        let head = stored(&prefix(&path), false);
+        if let Some(b) = part
+            && b.len() > head.len()
+            && b.starts_with(&head)
+        {
+            if comma {
+                out.extend(stored(",", false));
+            }
+            comma = true;
+            out.extend(b);
+        } else {
+            unread.push(path);
+        }
+    }
+    let left = to_string(&Value::from(sorted_unique(unread)));
+    out.extend(stored(&format!("],\"unread\":{left}}}"), true));
+    Ok(Some(out))
+}
+impl Store {
+    /// Reuse identical source JSON across result keys, retaining source order and
+    /// advancing the record timestamp even when the caller's clock went backwards.
+    pub fn put_parts(
+        &self,
+        key: &str,
+        version: i64,
+        record: &CoverageRecord,
+        at: i64,
+    ) -> Result<()> {
+        let paths = sorted_unique(
+            record
+                .sources
+                .iter()
+                .map(|s| s.path.clone())
+                .chain(record.unread.iter().cloned()),
+        );
+        let index: HashMap<_, _> = paths
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p, i as i64))
+            .collect();
+        let mut unread: Vec<_> = record.unread.iter().map(|p| index[p]).collect();
+        unread.sort_unstable();
+        unread.dedup();
+        let parts: Vec<_> = record
+            .sources
+            .iter()
+            .map(|s| {
+                let text = to_string(&s.json());
+                let hash = sha256_hex(&[format!("{version}\n").as_bytes(), text.as_bytes()]);
+                let head = prefix(&s.path);
+                let mut bytes = stored(&head, false);
+                bytes.extend(stored(&text[head.len()..], false));
+                (index[&s.path], hash, bytes)
+            })
+            .collect();
+        self.write(|| {
+            let time = self.stored_at(key, version)?.map_or(at, |n| at.max(n + 1));
+            let mut last = (0, 0);
+            let mut pairs = Vec::new();
+            for (position, hash, bytes) in &parts {
+                let known: Option<(i64, i64)> = self
+                    .db
+                    .query_row(
+                        "SELECT id,used_at FROM coverage_parts WHERE hash=?",
+                        [hash],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                let id = if let Some((id, used)) = known {
+                    if used < time - REFRESH {
+                        self.db.execute(
+                            "UPDATE coverage_parts SET used_at=? WHERE id=?",
+                            [time, id],
+                        )?;
+                    }
+                    id
+                } else {
+                    self.db.execute(
+                        "INSERT INTO coverage_parts(hash,part,used_at) VALUES (?,?,?)",
+                        params![hash, bytes, time],
+                    )?;
+                    self.db.last_insert_rowid()
+                };
+                pairs.extend([position - last.0, id - last.1]);
+                last = (*position, id);
+            }
+            let mut bytes = stored(HEAD, false);
+            let tail = format!(
+                "{},\"unreadAt\":{},\"unread\":{}}}",
+                to_string(&pairs.into()),
+                to_string(&unread.into()),
+                to_string(&Value::from(&paths))
+            );
+            bytes.extend(stored(&tail, true));
+            self.put_coverage(key, version, &bytes, time)
+        })
+    }
+}

@@ -1,0 +1,154 @@
+//! Check identities, state and last body edit. Upserts deliberately preserve edit markers.
+use super::{CodeCheck, CodeState, Measure, Outcome, Store};
+use rusqlite::{Error, OptionalExtension, Result, Row, params};
+
+pub(super) fn measure(text: String) -> Result<Measure> {
+    [Measure::Complexity, Measure::Crap, Measure::Uncovered]
+        .into_iter()
+        .find(|m| m.as_str() == text)
+        .ok_or(Error::InvalidParameterName(text))
+}
+pub(super) fn outcome(text: String) -> Result<Outcome> {
+    [
+        Outcome::Pass,
+        Outcome::Fail,
+        Outcome::Unknown,
+        Outcome::Pending,
+    ]
+    .into_iter()
+    .find(|o| o.as_str() == text)
+    .ok_or(Error::InvalidParameterName(text))
+}
+pub(super) fn check(r: &Row) -> Result<CodeCheck> {
+    Ok(CodeCheck {
+        path: r.get("path")?,
+        qualified_name: r.get("qualified_name")?,
+        occurrence: r.get("occurrence")?,
+    })
+}
+fn state(r: &Row) -> Result<CodeState> {
+    Ok(CodeState {
+        check: check(r)?,
+        measure: measure(r.get("measure")?)?,
+        outcome: outcome(r.get("outcome")?)?,
+        value: r.get("value")?,
+        threshold: r.get("threshold")?,
+        counted_at: r.get("counted_at")?,
+        blob: r.get("blob")?,
+        changed_at: r.get("changed_at")?,
+    })
+}
+
+impl Store {
+    pub fn check_id(&self, c: &CodeCheck) -> Result<Option<i64>> {
+        self.db
+            .prepare("SELECT id FROM checks WHERE path=? AND qualified_name=? AND occurrence=?")?
+            .query_row(params![c.path, c.qualified_name, c.occurrence], |r| {
+                r.get(0)
+            })
+            .optional()
+    }
+    pub(super) fn ensure(&self, c: &CodeCheck) -> Result<i64> {
+        let sql =
+            "INSERT INTO checks(path, qualified_name, occurrence) VALUES (?,?,?) ON CONFLICT DO
+            NOTHING";
+        self.db
+            .prepare(sql)?
+            .execute(params![c.path, c.qualified_name, c.occurrence])?;
+        self.check_id(c)?.ok_or(Error::QueryReturnedNoRows)
+    }
+    pub fn states(&self, w: &str, path: &str) -> Result<Vec<CodeState>> {
+        let sql =
+            "SELECT s.*, c.path, c.qualified_name, c.occurrence FROM checks c CROSS JOIN states s
+            ON c.id=s.check_id WHERE c.path=? AND s.worktree_id=? ORDER BY c.qualified_name,
+            c.occurrence, s.measure";
+        self.db.prepare(sql)?.query_map([path, w], state)?.collect()
+    }
+    pub fn put_state(&self, w: &str, s: &CodeState) -> Result<()> {
+        let sql = "INSERT INTO states(worktree_id, check_id, measure, outcome, value, threshold,
+            counted_at, blob, changed_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(worktree_id,
+            check_id, measure) DO UPDATE SET outcome=excluded.outcome, value=excluded.value,
+            threshold=excluded.threshold, counted_at=excluded.counted_at, blob=excluded.blob,
+            changed_at=excluded.changed_at";
+        self.db.prepare(sql)?.execute(params![
+            w,
+            self.ensure(&s.check)?,
+            s.measure.as_str(),
+            s.outcome.as_str(),
+            s.value,
+            s.threshold,
+            s.counted_at,
+            s.blob,
+            s.changed_at
+        ])?;
+        Ok(())
+    }
+    pub fn edit(&self, w: &str, c: &CodeCheck, m: Measure) -> Result<Option<(i64, i64)>> {
+        let sql =
+            "SELECT edited_revision, edited_at FROM states WHERE worktree_id=? AND check_id=? AND
+            measure=? AND edited_at IS NOT NULL";
+        self.db
+            .prepare(sql)?
+            .query_row(params![w, self.check_id(c)?, m.as_str()], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()
+    }
+    pub fn mark_edit(&self, w: &str, c: &CodeCheck, m: Measure, rev: i64, at: i64) -> Result<()> {
+        let sql =
+            "UPDATE states SET edited_revision=?, edited_at=? WHERE worktree_id=? AND check_id=?
+            AND measure=?";
+        self.db
+            .prepare(sql)?
+            .execute(params![rev, at, w, self.check_id(c)?, m.as_str()])?;
+        Ok(())
+    }
+    pub fn remove_states(&self, w: &str, c: &CodeCheck) -> Result<()> {
+        self.db
+            .prepare("DELETE FROM states WHERE worktree_id=? AND check_id=?")?
+            .execute(params![w, self.check_id(c)?])?;
+        Ok(())
+    }
+    pub fn remove_measure(&self, w: &str, m: Measure, path: Option<&str>) -> Result<()> {
+        let sql =
+            "DELETE FROM states WHERE worktree_id=? AND measure=? AND (?3 IS NULL OR check_id IN
+            (SELECT id FROM checks WHERE path=?3))";
+        self.db.execute(sql, params![w, m.as_str(), path])?;
+        Ok(())
+    }
+    pub(crate) fn move_check(&self, w: &str, from: &CodeCheck, to: &CodeCheck) -> Result<()> {
+        let Some(old) = self.check_id(from)? else {
+            return Ok(());
+        };
+        let new = self.ensure(to)?;
+        for table in ["states", "views"] {
+            self.db.execute(
+                &format!(
+                    "UPDATE OR REPLACE {table} SET check_id=? WHERE worktree_id=? AND check_id=?"
+                ),
+                params![new, w, old],
+            )?;
+        }
+        self.db.execute(
+            "DELETE FROM transitions WHERE worktree_id=? AND check_id=?",
+            params![w, new],
+        )?;
+        self.db.execute(
+            "UPDATE transitions SET check_id=? WHERE worktree_id=? AND check_id=?",
+            params![new, w, old],
+        )?;
+        Ok(())
+    }
+    pub(crate) fn adopt_states(&self, w: &str, staged: &str) -> Result<usize> {
+        let sql = "INSERT INTO states(worktree_id, check_id, measure, outcome, value, threshold,
+            counted_at, blob, changed_at, edited_revision, edited_at)             SELECT ?,
+            check_id, measure, outcome, value, threshold, counted_at, blob, changed_at,
+            edited_revision, edited_at FROM states WHERE worktree_id=? AND measure='complexity'
+            ON CONFLICT(worktree_id, check_id, measure) DO UPDATE SET outcome=excluded.outcome,
+            value=excluded.value, threshold=excluded.threshold, counted_at=excluded.counted_at,
+            blob=excluded.blob, changed_at=excluded.changed_at,
+            edited_revision=coalesce(excluded.edited_revision, states.edited_revision),
+            edited_at=coalesce(excluded.edited_at, states.edited_at)";
+        self.db.execute(sql, [w, staged])
+    }
+}
