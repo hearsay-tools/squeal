@@ -1010,6 +1010,7 @@ function pairedValues(cell, rows) {
   return {
     ...hookValues(rows),
     ...commandValues(cell.phases, by),
+    "cold.analysisSettle ms": cell.phases.analysisSettleMs,
     ...verdictValues(by),
     ...noticeValues(rows, cell.files),
   };

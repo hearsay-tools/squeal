@@ -110,6 +110,8 @@ function fixture(dir: string, backend: string) {
     phases: {
       startMain: ok,
       runAll: ok,
+      analysisSettleMs: 1,
+      baselineSettledMs: 6,
       impact: ok,
       plainVitest: ok,
       storeQuiet: { settled: true },

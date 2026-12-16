@@ -67,6 +67,15 @@ it("dispatches the private wait and encodes only the explicit registration envir
     server: "s",
     registration: "r",
   };
+  expect(bridge.statusCommand(o, "/b", [])).toEqual([
+    "/dev-bin",
+    "bench-status",
+    "/a",
+    "s",
+    "/b",
+    "r",
+    "--fresh",
+  ]);
   expect(bridge.statusCommand(o, "/b", ["--wait", "50", "src/x", "--json"])).toEqual([
     "/dev-bin",
     "bench-status",

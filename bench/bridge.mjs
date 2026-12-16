@@ -73,6 +73,7 @@ export function statusCommand(o, root, args) {
     root,
     o.registration,
     ...(args.includes("--json") ? ["--json"] : []),
+    ...(args.includes("--wait") ? [] : ["--fresh"]),
     ...flags,
   ];
 }
@@ -84,7 +85,7 @@ export function driver(o, anchor, env, invoke = timed) {
   const version = JSON.parse(readFileSync(join(o.plugin, "package.json"))).version;
   const ts = (root, args) =>
     invoke(join(o.plugin, "bin/squeal"), args, { cwd: root, env, timeoutMs: 720000 });
-  async function call(op, args = [], input) {
+  async function request(op, args, input) {
     const r = await invoke(dev, [op, anchor, ...args], {
       env,
       cwd: anchor,
@@ -92,7 +93,10 @@ export function driver(o, anchor, env, invoke = timed) {
       timeoutMs: 720000,
     });
     if (r.code !== 0) throw Error(`${op} exit ${r.code}: ${r.stdout} ${r.stderr}`);
-    return JSON.parse(r.stdout);
+    return r;
+  }
+  async function call(op, args = [], input) {
+    return JSON.parse((await request(op, args, input)).stdout);
   }
   function session(root) {
     return rust ? { ...o, anchor, server, registration: regs.get(root) } : o;
@@ -135,15 +139,14 @@ export function driver(o, anchor, env, invoke = timed) {
     },
     async full() {
       if (!rust) return ts(anchor, ["run", "--all", "--wait", "600000"]);
-      const start = performance.now();
-      const result = await call("bench-run", [
+      const { ms, stdout } = await request("bench-run", [
         server,
         anchor,
         regs.get(anchor),
         "--all",
         "--wait",
-        "--settle-analysis",
       ]);
+      const result = JSON.parse(stdout);
       if (
         !result.ok ||
         result.total !== Number(o.files) ||
@@ -153,7 +156,7 @@ export function driver(o, anchor, env, invoke = timed) {
         result.timedOut !== false
       )
         throw Error(JSON.stringify(result));
-      return { code: 0, ms: performance.now() - start, result };
+      return { code: 0, ms, result };
     },
     async status(root) {
       const [cmd, ...args] = statusCommand(session(root), root, ["--json"]);

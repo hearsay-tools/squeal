@@ -60,8 +60,8 @@ it("pins the private incarnation and drives the real contract without a public C
       process.execPath,
       join(plugin, "dist/cli/squeal.mjs"),
     ],
-    [...prefix, "bench-run", root, "server", root, "reg", "--all", "--wait", "--settle-analysis"],
-    [...prefix, "bench-status", root, "server", root, "reg", "--json"],
+    [...prefix, "bench-run", root, "server", root, "reg", "--all", "--wait"],
+    [...prefix, "bench-status", root, "server", root, "reg", "--json", "--fresh"],
     [...prefix, "stats", root, "server"],
     [...prefix, "unregister", root, "server", root, "reg"],
     [...prefix, "shutdown", root, "server"],
@@ -72,3 +72,64 @@ it("refuses a mismatched daemon before issuing any registration", async () => {
   await expect(bridge.start(root, () => {})).rejects.toThrow(/handshake/);
   expect(calls.map((c) => c[1])).toEqual(["init", "ensure", "ping"]);
 });
+
+const { checkpoint } = await import("../../bench/paired-start.mjs" as string);
+it.each(["ts", "rust"])(
+  "times %s tests separately but still waits for coverage",
+  async (backend) => {
+    let now = 0;
+    const calls: string[][] = [];
+    const bridge = driver({ ...o, backend }, root, env, async (_cmd: string, args: string[]) => {
+      calls.push(args);
+      if (args.includes("--all")) {
+        now += 20;
+        return {
+          code: 0,
+          ms: 20,
+          stdout: JSON.stringify({
+            ok: true,
+            total: 500,
+            passed: 500,
+            failed: 0,
+            unknown: 0,
+            timedOut: false,
+          }),
+        };
+      }
+      const status = {
+        revision: 0,
+        daemon: { state: "alive" },
+        testFilesListed: true,
+        testFileCounts: { current: 500 },
+        counts: { pending: 0 },
+        code: {
+          files: 501,
+          pending: 0,
+          unknown: 0,
+          coverage: { waitingForRuns: 0, waitingForRecords: now < 1000 ? 5 : 0 },
+        },
+        lint: { files: 501, pending: 0, unknown: 0, stale: 0, failing: 0 },
+      };
+      return { code: 0, stdout: JSON.stringify(status) };
+    });
+    const cell = {
+      files: 500,
+      profile: "oxlint",
+      phases: {},
+      startup: [{ spawn: 0, publication: [0, 1], firstResult: [1, 2] }],
+    };
+    const ctx = { cell, roots: [root], bridge, now: () => now };
+    await checkpoint(ctx, async (ms: number) => {
+      now += ms;
+    });
+    expect(calls[0]?.slice(backend === "ts" ? 0 : 5)).toEqual(
+      backend === "ts" ? ["run", "--all", "--wait", "600000"] : ["--all", "--wait"],
+    );
+    expect(calls).toHaveLength(3);
+    expect(cell.phases).toMatchObject({
+      runAll: { code: 0, ms: 20 },
+      analysisSettleMs: 1000,
+      baselineSettledMs: 1020,
+    });
+  },
+);

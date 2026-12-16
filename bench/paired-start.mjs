@@ -57,7 +57,7 @@ function lintReady(l, cell) {
     l.stale === 0
   );
 }
-async function settle(ctx, i) {
+async function settle(ctx, i, wait = sleep) {
   const { cell, roots, bridge, now } = ctx;
   const start = cell.startup[i];
   const deadline = now() + 300000;
@@ -73,12 +73,12 @@ async function settle(ctx, i) {
     };
     if (code === 0 && settled(status, cell)) {
       start.settled = now();
-      observe(ctx);
+      if (!start.publication || !start.firstResult) observe(ctx);
       if (!start.publication || !start.firstResult)
         throw Error(`missing inventory/result: ${cell.pollError}`);
       return status.revision;
     }
-    await sleep(1000);
+    await wait(1000);
   } while (now() < deadline);
   throw Error(`baseline timeout wt${i}: ${JSON.stringify(start.status)}`);
 }
@@ -108,15 +108,25 @@ async function startRoot(ctx, i) {
   if (result.code !== 0) throw Error(`start wt${i}: ${JSON.stringify(result)}`);
   return result;
 }
+// Both runAll timers stop at the test verdict. Coverage can land later.
+export async function checkpoint(ctx, wait) {
+  const { cell, bridge, now } = ctx;
+  const { phases } = cell;
+  phases.runAll = await bridge.full();
+  if (phases.runAll.code !== 0) throw Error(JSON.stringify(phases.runAll));
+  const begin = now();
+  await settle(ctx, 0, wait);
+  const main = cell.startup[0];
+  phases.analysisSettleMs = main.settled - begin;
+  phases.baselineSettledMs = main.settled - main.spawn;
+}
 export async function startup(ctx) {
   const { cell, bridge, roots, meter } = ctx;
   cell.startup = [];
   const poll = setInterval(() => observe(ctx), 200);
   try {
     cell.phases.startMain = await startRoot(ctx, 0);
-    cell.phases.runAll = await bridge.full();
-    if (cell.phases.runAll.code !== 0) throw Error(JSON.stringify(cell.phases.runAll));
-    await settle(ctx, 0);
+    await checkpoint(ctx);
     await quiet(ctx);
     cell.phases.startOthers = [];
     for (let i = 1; i < roots.length; i++) cell.phases.startOthers.push(await startRoot(ctx, i));

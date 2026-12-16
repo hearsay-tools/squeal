@@ -17,6 +17,13 @@ function phases(c, plan) {
     plan.exit !== 0
   )
     throw Error("wrong backend, shape or exit");
+  if (
+    !Number.isFinite(p.analysisSettleMs) ||
+    p.analysisSettleMs < 0 ||
+    p.baselineSettledMs !== c.startup[0].settled - c.startup[0].spawn ||
+    !Number.isFinite(p.runAll?.ms)
+  )
+    throw Error("missing checkpoint or settlement timing");
   successful(c, plan, p);
 }
 function successful(c, plan, p) {
