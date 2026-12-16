@@ -168,9 +168,12 @@ impl Adapter for Native {
             if let Some(report) = evidence.poll()? {
                 return Ok(report.clone());
             }
-            if !forwarded && run.cancelled() {
+            let requested = run.cancelled();
+            if !forwarded && (requested || run.stopping()) {
                 cancel.store(true, Ordering::Release);
-                evidence.record_delivery(true);
+                if requested {
+                    evidence.record_delivery(true);
+                }
                 forwarded = true;
             }
             drop(evidence);

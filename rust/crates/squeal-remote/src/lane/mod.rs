@@ -123,6 +123,8 @@ pub struct RunRequest {
     pub logs: PathBuf,
     pub cancel: Arc<AtomicBool>,
     pub stop: Arc<AtomicBool>,
+    /// Worker lifetime, not a cancellation request for this dispatch.
+    pub shutdown: Arc<AtomicBool>,
     pub permits: Option<Arc<dyn Permits>>,
     /// Per-dispatch cancellation receipts, independent of the run report.
     pub delivered: Option<Arc<dyn Fn(bool) + Send + Sync>>,
@@ -134,12 +136,19 @@ impl RunRequest {
             logs,
             cancel: Arc::default(),
             stop: Arc::default(),
+            shutdown: Arc::default(),
             permits: None,
             delivered: None,
         }
     }
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Acquire) || self.stop.load(Acquire)
+    }
+    pub fn stopping(&self) -> bool {
+        self.shutdown.load(Acquire)
+    }
+    fn interrupted(&self) -> bool {
+        self.cancelled() || self.stopping()
     }
     fn record_delivered(&self, delivered: bool) {
         if let Some(record) = &self.delivered {

@@ -51,6 +51,17 @@ impl RemoteHost {
     }
     /// Cancel on this session while another thread owns `Run::wait`.
     pub fn cancel_id(&self, id: i64, which: Cancel, reason: Option<JsString>) -> Result<bool> {
+        cancel_reply(id, self.submit_cancel(id, which, reason)?)
+    }
+    /// A signal-only adapter must receive its cut before we wait for Stop.
+    pub fn cancel_stop_id(&self, id: i64) -> Result<bool> {
+        let stop = self.submit_cancel(id, Cancel::Stop, None)?;
+        let signal = self.submit_cancel(id, Cancel::Signal, Some("stop".into()))?;
+        let stop_found = cancel_reply(id, stop)?;
+        let signal_found = cancel_reply(id, signal)?;
+        Ok(stop_found && signal_found)
+    }
+    fn submit_cancel(&self, id: i64, which: Cancel, reason: Option<JsString>) -> Result<Call> {
         let mode = match which {
             Cancel::Signal => "signal",
             Cancel::Stop => "stop",
@@ -58,10 +69,13 @@ impl RemoteHost {
         let mut args = vec![id.into(), mode.into()];
         args.extend(reason.map(Value::String));
         self.channel
-            .request(Method::Cancel, args, self.launch.deadlines.cancel_ms)?
-            .as_bool()
-            .ok_or_else(|| format!("expected boolean cancel reply for run {id}").into())
+            .submit(Method::Cancel, args, self.launch.deadlines.cancel_ms, false)
     }
+}
+fn cancel_reply(id: i64, call: Call) -> Result<bool> {
+    call.wait()?
+        .as_bool()
+        .ok_or_else(|| format!("expected boolean cancel reply for run {id}").into())
 }
 impl Run {
     pub fn id(&self) -> i64 {

@@ -23,7 +23,7 @@ impl Permits for ReturnPermit {
     }
     fn back(&self, run: &RunRequest) -> Option<usize> {
         let want = run.options["workers"].as_i64()? as usize;
-        while !run.cancelled() {
+        while !run.cancelled() && !run.stopping() {
             let n = self.0.back(want)?;
             if n > 0 {
                 return Some(n);
@@ -196,12 +196,12 @@ impl Routed {
         if let Some(h) = &self.handoff {
             run.permits = Some(Arc::new(ReturnPermit(h.flight())));
         }
-        let cancel = run.cancel.clone();
+        let cancel = run.stop.clone();
         let pass = self.pass.clone();
         let inputs = self.inputs.clone();
         let env = self.env.clone();
         let reply = self.submit(budget, move |r, stop| {
-            run.stop = stop;
+            run.shutdown = stop;
             let answer = if let (Some(create), Some(id)) = (pass, run.options["lane"].as_str())
                 && ["slow:", "group:", "beside:"]
                     .iter()
@@ -217,7 +217,13 @@ impl Routed {
                 match answer {
                     Ok(report) => Ok(report),
                     // A synthetic crash must not displace a completed leg.
-                    Err(e) if run.cancelled() || evidence.lock().unwrap().has_legs() => Err(e),
+                    Err(e)
+                        if run.cancelled()
+                            || run.stopping()
+                            || evidence.lock().unwrap().has_legs() =>
+                    {
+                        Err(e)
+                    }
                     Err(e) => Ok(object! {
                         "end"=>"crashed", "durationMs"=>0, "failure"=>format!("Vitest {id}: {e}"),
                         "completedFiles"=>squeal_json::array![], "results"=>squeal_json::array![],

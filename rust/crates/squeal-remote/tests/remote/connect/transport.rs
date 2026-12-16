@@ -63,6 +63,35 @@ fn cancel_requires_a_boolean_receipt() {
 }
 
 #[test]
+fn stop_submits_both_controllers_before_waiting_and_checks_both_replies() {
+    let mut r = Rig::new();
+    let mut o = peer(
+        &mut r,
+        r#"
+    if (m !== 'cancel') process.exit(1);
+    const [run, mode, reason] = a;
+    if (mode === 'stop' && a.length === 2) {
+      pending = {run, reply}; // No receipt until signal arrives.
+      return;
+    }
+    if (mode !== 'signal' || a.length !== 3 || reason !== 'stop' || run !== pending.run) process.exit(1);
+    const [stop, signal] = [[true,true],[false,true],[true,false],[false,null],[null,true]][run-1];
+    reply(signal);
+    pending.reply(stop);
+    pending = undefined;
+    "#,
+    );
+    o.launch.deadlines.cancel_ms = 1000;
+    let h = start_remote_host(o).unwrap();
+    assert!(h.cancel_stop_id(1).unwrap());
+    assert!(!h.cancel_stop_id(2).unwrap());
+    assert!(!h.cancel_stop_id(3).unwrap());
+    assert!(matches!(h.cancel_stop_id(4), Err(Error::Other(_))));
+    assert!(matches!(h.cancel_stop_id(5), Err(Error::Other(_))));
+    h.close().unwrap();
+}
+
+#[test]
 fn lossless_events_admission_cancel_and_logs() {
     let mut r = Rig::new();
     let mut o = peer(

@@ -77,3 +77,48 @@ pub(crate) fn cut(t: &Scratch, mut e: WorktreeEngine, split: bool, receipt: Opti
     assert!(e.status().files.iter().all(|f| f.current));
     e.shutdown().unwrap();
 }
+
+pub(crate) fn held_node_test(t: &Scratch, mut e: WorktreeEngine) {
+    e.enable_kit();
+    let origin = Instant::now();
+    until(|| {
+        let early = pump(&mut e, origin.elapsed().as_millis() as u64);
+        assert!(early.is_none(), "{early:?}");
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        t.0.join("seen").exists()
+    });
+    let cut = Instant::now();
+    assert!(e.cancel_with(CancelCause::Stop).unwrap());
+    let run = terminal::finish(&mut e, origin, cut);
+    let batch = &run.committed;
+    assert_eq!(
+        batch.end,
+        End::Cancelled,
+        "{batch:?}, delivered={:?}, done={}",
+        run.delivered,
+        t.0.join("done").exists()
+    );
+    assert!(!t.0.join("done").exists());
+    assert_eq!(run.delivered, Some(CancelCause::Stop));
+    assert_eq!(run.end(), Some("completed"));
+    assert_eq!(batch.files[0].decision, Decision::Cancelled);
+    assert!(!run.file(&batch.files[0].file).unwrap().completed);
+    assert!(!e.status().files[0].current);
+
+    t.write(
+        "a.test.mjs",
+        "import test from 'node:test'; test('works', () => {});",
+    );
+    e.reconcile();
+    let batch = next(&mut e, origin);
+    let recovered = e.take_kit_run().unwrap();
+    assert_eq!(recovered.delivered, None);
+    assert_eq!(batch.end, End::Completed);
+    let file = &batch.files[0];
+    assert_eq!(file.remote.as_deref(), Some("fake"));
+    assert_eq!(file.decision, Decision::Accepted, "{batch:?}");
+    assert_eq!(file.states[0].outcome, Outcome::Pass);
+    assert!(recovered.file(&file.file).unwrap().completed);
+    assert!(e.status().files[0].current);
+    e.shutdown().unwrap();
+}

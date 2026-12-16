@@ -56,7 +56,7 @@ impl Lane {
         let local = self.when_lost() == WhenLost::Local;
         let count = tally.ignored.len();
         let mut here = 0;
-        if count > 0 && !run.cancelled() {
+        if count > 0 && !run.interrupted() && !self.ending() {
             if RemotePolicy::from(&(self.o.policy)()).refuse_ignored {
                 tally.refused.append(&mut tally.ignored);
             } else {
@@ -80,7 +80,7 @@ impl Lane {
                 *part = without_files(part, &again);
             }
         }
-        if run.cancelled() {
+        if run.interrupted() || self.ending() {
             return Ok(report.unwrap_or_else(cancelled));
         }
         let reason = self.refusals(&tally, here, local);
@@ -91,7 +91,7 @@ impl Lane {
             set(r, "withheld", withheld)
         }
         let Some(mut report) = report else {
-            if run.cancelled() {
+            if run.interrupted() || self.ending() {
                 return Ok(cancelled());
             }
             return self.instead(

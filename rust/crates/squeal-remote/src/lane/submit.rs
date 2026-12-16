@@ -15,7 +15,8 @@ impl Lane {
         thread::spawn(move || {
             let _ = tx.send(job.wait());
         });
-        let mut sent = [false; 2];
+        let mut signalled = false;
+        let mut stopped = false;
         loop {
             match rx.recv_timeout(Duration::from_millis(10)) {
                 Ok(result) => return result,
@@ -24,15 +25,20 @@ impl Lane {
                 }
                 _ => {}
             }
-            for (i, (flag, which)) in [(&run.cancel, Cancel::Signal), (&run.stop, Cancel::Stop)]
-                .into_iter()
-                .enumerate()
-            {
-                if !sent[i] && (flag.load(Acquire) || (i == 1 && self.ending())) {
-                    sent[i] = true;
-                    let delivered = host.call(|h| h.cancel_id(id, which, None))?;
+            if stopped {
+                continue;
+            }
+            let requested = run.stop.load(Acquire);
+            if requested || run.stopping() || self.ending() {
+                let delivered = host.call(|h| h.cancel_stop_id(id))?;
+                // Cleanup is not evidence that a per-run Stop was delivered.
+                if requested {
                     run.record_delivered(delivered);
                 }
+                stopped = true;
+            } else if !signalled && run.cancel.load(Acquire) {
+                host.call(|h| h.cancel_id(id, Cancel::Signal, None))?;
+                signalled = true;
             }
         }
     }
@@ -48,6 +54,7 @@ impl Lane {
         let wait = AdmissionWait {
             cancel: run.cancel.clone(),
             stop: run.stop.clone(),
+            shutdown: run.shutdown.clone(),
             exit: self
                 .o
                 .share
@@ -84,7 +91,7 @@ impl Lane {
                 self.state.lock().unwrap().grant = Some(grant.width as usize)
             }
             let _git = self.o.share.as_ref().map(|m| m.git_lease());
-            if run.abort_before_launch() || self.ending() {
+            if self.abort_launch(run) {
                 return Ok(None);
             }
             let expected = self.blobs(inputs);

@@ -55,8 +55,11 @@ impl Lane {
                 .1
                 .is_empty()
     }
+    pub(super) fn abort_launch(&self, run: &RunRequest) -> bool {
+        run.stopping() || self.ending() || run.abort_before_launch()
+    }
     pub(super) fn local(&self, files: &[Value], run: &RunRequest, dir: &str) -> Result<Value> {
-        if run.abort_before_launch() || self.ending() {
+        if self.abort_launch(run) {
             return Ok(cancelled());
         }
         let mut request = run.clone();
@@ -75,7 +78,7 @@ impl Lane {
                 request.logs.to_str().ok_or("invalid log directory")?,
             );
         }
-        if run.abort_before_launch() || self.ending() {
+        if self.abort_launch(run) {
             return Ok(cancelled());
         }
         self.state.lock().unwrap().opened = true;
@@ -88,7 +91,7 @@ impl Lane {
     }
     pub fn run(self: &Arc<Self>, files: &[Value], run: &RunRequest) -> Result<Value> {
         let _activity = self.begin(true);
-        if run.abort_before_launch() || self.ending() {
+        if self.abort_launch(run) {
             return Ok(cancelled());
         }
         if files.is_empty() || !self.o.config.lanes.contains(&remote_tier_of(&run.options)) {
@@ -118,7 +121,7 @@ impl Lane {
             return self.remote(&there, run, wait);
         }
         let mut own = self.local(&here, run, "repository")?;
-        if run.abort_before_launch() {
+        if self.abort_launch(run) {
             return Ok(own);
         }
         if own.get("startupFailure").is_some() {
@@ -133,7 +136,7 @@ impl Lane {
     }
     fn remote(self: &Arc<Self>, files: &[Value], run: &RunRequest, wait: bool) -> Result<Value> {
         let Some(mut h) = self.ready(wait, Some(run)) else {
-            if run.abort_before_launch() {
+            if self.abort_launch(run) {
                 return Ok(cancelled());
             }
             return self.instead(files, run, None);
@@ -167,7 +170,7 @@ impl Lane {
                     if turn == 0
                         && !timed_out
                         && self.when_lost() == WhenLost::NotRun
-                        && !run.cancelled()
+                        && !run.interrupted()
                         && !self.ending()
                     {
                         (self.o.log)(&format!(

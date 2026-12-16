@@ -161,6 +161,7 @@ pub type Admit = Arc<dyn Fn(&AdmitAsk) -> Result<AdmitAnswer> + Send + Sync>;
 pub struct AdmissionWait {
     pub cancel: Arc<AtomicBool>,
     pub stop: Arc<AtomicBool>,
+    pub shutdown: Arc<AtomicBool>,
     pub exit: Arc<AtomicBool>,
     pub every: Duration,
     pub log: crate::machine_share::Log,
@@ -170,6 +171,7 @@ impl Default for AdmissionWait {
         Self {
             cancel: Arc::default(),
             stop: Arc::default(),
+            shutdown: Arc::default(),
             exit: Arc::default(),
             every: Duration::from_millis(ADMIT_EVERY_MS),
             log: Arc::new(|_| {}),
@@ -177,8 +179,11 @@ impl Default for AdmissionWait {
     }
 }
 impl AdmissionWait {
+    fn exiting(&self) -> bool {
+        self.shutdown.load(Acquire) || self.exit.load(Acquire)
+    }
     pub fn cancelled(&self) -> bool {
-        self.cancel.load(Acquire) || self.stop.load(Acquire) || self.exit.load(Acquire)
+        self.cancel.load(Acquire) || self.stop.load(Acquire) || self.exiting()
     }
 }
 pub fn ask_for<T>(
@@ -245,7 +250,7 @@ pub fn remote_admission(
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 return Err("admission worker stopped".into());
             }
-            _ if wait.exit.load(Acquire) => return Ok(None),
+            _ if wait.exiting() => return Ok(None),
             _ => {}
         }
     }

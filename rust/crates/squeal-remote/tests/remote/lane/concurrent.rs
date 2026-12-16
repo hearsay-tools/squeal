@@ -19,11 +19,7 @@ fn concurrent_runs_keep_their_own_compared_core_and_admission() {
     let first = lane.clone();
     let req = request(&env, "first");
     let handle = std::thread::spawn(move || first.run(&[file()], &req).unwrap());
-    let until = std::time::Instant::now() + Duration::from_secs(8);
-    while !env.home().join("running").exists() {
-        assert!(std::time::Instant::now() < until);
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_for_run(env.home());
     let second = lane.run(&[file()], &request(&env, "second")).unwrap();
     let first = handle.join().unwrap();
     lane.close().unwrap();
@@ -127,4 +123,57 @@ fn close_interrupts_unpublished_comparison() {
 #[test]
 fn close_interrupts_admission() {
     close_during("admit");
+}
+
+fn wait_for_run(home: &std::path::Path) {
+    let until = std::time::Instant::now() + Duration::from_secs(8);
+    while !home.join("running").exists() {
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn signal_and_worker_shutdown_are_not_stop_receipts() {
+    for shutdown in [false, true] {
+        let d = tempfile::tempdir().unwrap();
+        let env = setup(d.path());
+        let lane = Lane::new(peer(
+            &env,
+            r#"
+ if (m === 'run') {
+   global.held = {id, done};
+   fs.writeFileSync('running', '');
+   return;
+ }
+ if (m === 'cancel' && a[0] === global.held.id) {
+   fs.appendFileSync('controllers', JSON.stringify(a.slice(1)) + '\n');
+   reply(true);
+   if (a[1] === 'signal') global.held.done({completedFiles: []});
+   return;
+ }
+ "#,
+        ));
+        let mut req = request(&env, "held");
+        req.delivered = Some(Arc::new(|_| panic!("no per-run Stop was requested")));
+        std::thread::scope(|s| {
+            let running = s.spawn(|| lane.run(&[file()], &req));
+            wait_for_run(env.home());
+            if shutdown {
+                req.shutdown.store(true, SeqCst);
+                assert!(!req.cancelled());
+            } else {
+                req.cancel.store(true, SeqCst);
+            }
+            let report = running.join().unwrap().unwrap();
+            assert_eq!(report["completedFiles"], array![]);
+        });
+        lane.close().unwrap();
+        let controllers = fs::read_to_string(env.home().join("controllers")).unwrap();
+        if shutdown {
+            assert_eq!(controllers, "[\"stop\"]\n[\"signal\",\"stop\"]\n");
+        } else {
+            assert_eq!(controllers, "[\"signal\"]\n");
+        }
+    }
 }

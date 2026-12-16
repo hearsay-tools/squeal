@@ -294,3 +294,34 @@ fn remote_cut(split: bool, receipt: Option<bool>) {
     e.wake_remote(true).unwrap();
     crate::cancel::routed::cut(&t, e, split, receipt);
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn node_test_stop_before_completion() {
+    held_node_test(700);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn node_test_stop_before_grace_expires() {
+    held_node_test(3500);
+}
+
+fn held_node_test(ms: u64) {
+    let t = Scratch::new("held");
+    t.write(
+        "a.test.mjs",
+        &format!(
+            r#"import test from 'node:test';
+import {{writeFileSync}} from 'node:fs';
+test('holds', async () => {{
+    writeFileSync({}, '');
+    await new Promise(resolve => setTimeout(resolve, {ms}));
+    writeFileSync({}, '');
+}});"#,
+            Value::from(t.0.join("seen").to_str().unwrap()),
+            Value::from(t.0.join("done").to_str().unwrap()),
+        ),
+    );
+    crate::cancel::routed::held_node_test(&t, loopback(&t, "node-test"));
+}

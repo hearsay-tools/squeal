@@ -170,6 +170,7 @@ impl Local {
         let mut report = None;
         let mut delivery: Option<CancelDelivery> = None;
         let mut deadline = None;
+        let mut credit_stop = false;
 
         loop {
             if let Some(reply) = self.evidence.lock().unwrap().poll()? {
@@ -179,7 +180,10 @@ impl Local {
             if let Some(answer) = delivery.as_mut().and_then(CancelDelivery::try_take) {
                 let mut evidence = self.evidence.lock().unwrap();
                 evidence.check_active()?;
-                evidence.record_delivery(answer.map_err(err)?);
+                let delivered = answer.map_err(err)?;
+                if credit_stop {
+                    evidence.record_delivery(delivered);
+                }
                 delivery = None;
             }
             if delivery.is_none()
@@ -187,7 +191,9 @@ impl Local {
             {
                 return Ok(report);
             }
-            if run.cancelled() && deadline.is_none() {
+            let requested = run.cancelled();
+            if deadline.is_none() && (requested || run.stopping()) {
+                credit_stop = requested;
                 deadline = Some(Instant::now() + self.close);
                 delivery = Some(
                     c.cancel_with(id, CancelCause::Stop, self.close)

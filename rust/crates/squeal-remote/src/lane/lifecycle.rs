@@ -112,7 +112,7 @@ impl Lane {
     }
     pub(super) fn wait_while(&self, run: Option<&RunRequest>, pending: impl Fn(&State) -> bool) {
         let mut s = self.state.lock().unwrap();
-        while pending(&s) && !self.ending() && !run.is_some_and(RunRequest::cancelled) {
+        while pending(&s) && !self.ending() && !run.is_some_and(RunRequest::interrupted) {
             s = self
                 .changed
                 .wait_timeout(s, Duration::from_millis(10))
@@ -128,14 +128,14 @@ impl Lane {
         if wait {
             self.wait_while(run, |s| s.sleeping);
         }
-        if run.is_some_and(RunRequest::cancelled) {
+        if run.is_some_and(RunRequest::interrupted) {
             return None;
         }
         self.start(false, false);
         if wait {
             self.wait_while(run, |s| s.connecting);
         }
-        if self.ending() || run.is_some_and(RunRequest::cancelled) {
+        if self.ending() || run.is_some_and(RunRequest::interrupted) {
             return None;
         }
         let host = self.state.lock().unwrap().session.clone()?;

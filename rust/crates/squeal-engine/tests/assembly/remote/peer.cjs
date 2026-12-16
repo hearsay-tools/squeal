@@ -45,7 +45,7 @@ require("node:readline")
       return reply({ testFile: a[0], paths: [a[0].path, ...(config.closure ?? [])] });
     if (m === "invalidate") return reply({ recreatedProjects: [] });
     if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
-    if (m === "cancel") return cancel(reply, log);
+    if (m === "cancel") return cancel(a, reply, log);
     if (m === "run") return run(a, reply, log, id);
     reply(null);
   });
@@ -54,11 +54,17 @@ function admit(ask, reply, log) {
   log("waiting");
   return reply({ grant: 0 });
 }
-function cancel(reply, log) {
-  if (!pending) return reply(false);
+function cancel(args, reply, log) {
+  if (!pending || args[0] !== pending.id) return reply(false);
+  if (!pending.stopped && args.length === 2 && args[1] === "stop") {
+    pending.stopped = true;
+    return reply(config.delivered ?? true);
+  }
+  if (!pending.stopped || args.length !== 3 || args[1] !== "signal" || args[2] !== "stop")
+    throw new Error(`unexpected cancel: ${JSON.stringify(args)}`);
   log("cancel");
   reply(config.delivered ?? true);
-  const finish = pending;
+  const { finish } = pending;
   pending = undefined;
   return finish({
     end: "completed",
@@ -79,7 +85,7 @@ function run(a, reply, log, id) {
   if (config.cancel && opts.admitted && !fs.existsSync("cancelled")) {
     fs.writeFileSync("cancelled", "");
     log("held");
-    pending = (r) => reply({ ...r, proof: opts.expected });
+    pending = { id, stopped: false, finish: (r) => reply({ ...r, proof: opts.expected }) };
     return;
   }
   const results = files.map(({ path }) => ({

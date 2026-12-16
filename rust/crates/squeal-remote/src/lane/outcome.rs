@@ -64,7 +64,7 @@ impl Lane {
         run: &RunRequest,
         error: Option<Error>,
     ) -> Result<Value> {
-        if run.cancelled() || self.ending() {
+        if run.interrupted() || self.ending() {
             return Ok(cancelled());
         }
         let full = if error.is_none() {
