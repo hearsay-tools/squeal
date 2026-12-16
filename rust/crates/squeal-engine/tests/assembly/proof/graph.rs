@@ -66,3 +66,55 @@ fn graph_includes_later_slot_plugin_and_import_candidates() {
     });
     e.shutdown().unwrap();
 }
+
+#[test]
+fn syntax_error_only_marks_readers_and_keeps_sibling_edges() {
+    let t = Scratch::new("syntax");
+    python(&t);
+    t.write(
+        "squeal.config.json",
+        r#"{"pytest":[{"name":"py","include":["test_*.py"]}]}"#,
+    );
+    t.write("test_loads.py", "import other, leaf\n");
+    t.write("leaf.py", "# broken\nvalue = (\n");
+    t.write("other.py", "import nested\n");
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    let paths = inventory_paths(&mut e, "test_loads.py");
+    for input in ["leaf.py", "other.py", "nested.py"] {
+        assert!(paths.iter().any(|p| p == input), "{paths:?}");
+    }
+    assert_eq!(e.status().files.len(), 2);
+    for row in e.status_view().file_details() {
+        if row.file.path == "test_loads.py" {
+            assert_eq!(row.incomplete, Some("leaf.py:2: does not parse"));
+            assert!(!row.keyed);
+        } else {
+            assert_eq!(row.incomplete, None);
+            assert!(row.keyed);
+        }
+    }
+    e.shutdown().unwrap();
+}
+
+fn inventory_paths(e: &mut WorktreeEngine, path: &str) -> Vec<String> {
+    let mut paths = vec![];
+    until(|| {
+        e.step(0, 1000).unwrap();
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        let Some((token, write)) = e.pending() else {
+            return false;
+        };
+        let inventory = matches!(write, Write::Inventory(_));
+        if let Write::Inventory(index) = write {
+            let file = e.inventory_files().find(|f| f.path == path).unwrap();
+            paths = index
+                .get(e.ledger(), &file)
+                .unwrap()
+                .closure_paths(e.ledger())
+                .unwrap();
+        }
+        e.ack(token).unwrap();
+        inventory
+    });
+    paths
+}

@@ -140,10 +140,16 @@ def edges(path):
         return (), ()
     if not stat.S_ISREG(mode):
         raise ValueError('not regular: ' + str(path))
-    tree = ast.parse(path.read_bytes(), str(path))
     dependencies, issues = set(), set()
-    for node in ast.walk(tree):
-        dependencies.update(imports(path, node, issues))
+    try:
+        tree = ast.parse(path.read_bytes(), str(path))
+    except SyntaxError as error:
+        # Keep the broken file and its package chain. Pytest owns the
+        # collection error; only closures reaching this file are incomplete.
+        issues.add(f'{path.relative_to(root)}:{error.lineno or 1}: does not parse')
+    else:
+        for node in ast.walk(tree):
+            dependencies.update(imports(path, node, issues))
     for parent in path.parents:
         if not inside(parent):
             break
