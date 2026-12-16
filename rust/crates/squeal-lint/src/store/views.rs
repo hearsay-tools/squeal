@@ -13,7 +13,7 @@ impl Consumer {
         [&self.worktree_id, &self.session_id, &self.agent_id]
     }
 }
-impl LintStore {
+impl<C: super::LintConnection> LintStore<C> {
     pub fn views(&self, c: &Consumer) -> Result<Vec<LintViewEntry>> {
         self.db
             .prepare(

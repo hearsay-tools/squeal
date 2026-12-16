@@ -273,3 +273,5 @@ fn symlinked_parent_allowed_but_database_leaf_is_not_followed() -> Result<()> {
     assert!(LintStore::open_scratch(tmp.path()).is_err());
     Ok(())
 }
+
+mod borrowed;

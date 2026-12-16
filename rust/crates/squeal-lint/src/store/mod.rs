@@ -1,4 +1,4 @@
-//! One connection to an explicitly supplied scratch directory. No git discovery or live-store path.
+//! Scratch SQL shared by a standalone owner and the daemon's borrowed transactions.
 mod codec;
 mod prune;
 mod results;
@@ -17,7 +17,36 @@ pub use transitions::*;
 pub use views::*;
 
 pub const LINT_SCHEMA_VERSION: i64 = 1;
-pub struct LintStore {
+pub struct LintStore<C = ScratchConnection> {
+    db: C,
+}
+
+/// The caller controls commit and rollback. Propagate errors to the transaction
+/// owner: a failed operation may already have executed some of its statements.
+pub type LintTx<'a> = LintStore<&'a Connection>;
+
+impl<'a> LintTx<'a> {
+    pub fn new(tx: &'a Transaction<'_>) -> Self {
+        Self { db: tx }
+    }
+}
+
+pub trait LintConnection: std::ops::Deref<Target = Connection> {
+    const BORROWED: bool;
+}
+impl LintConnection for &Connection {
+    const BORROWED: bool = true;
+}
+impl LintConnection for ScratchConnection {
+    const BORROWED: bool = false;
+}
+impl std::ops::Deref for ScratchConnection {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.db
+    }
+}
+pub struct ScratchConnection {
     db: Connection,
     path: PathBuf,
 }
@@ -79,18 +108,24 @@ impl LintStore {
             }
             tx.commit()?;
         }
-        Ok(Self { db, path })
+        Ok(Self {
+            db: ScratchConnection { db, path },
+        })
     }
     pub fn path(&self) -> &Path {
-        &self.path
+        &self.db.path
     }
     pub fn connection(&self) -> &Connection {
         &self.db
     }
+}
 
+impl<C: LintConnection> LintStore<C> {
     /// Local database work only. Never wait for git or a provider inside a transaction.
     pub fn transaction<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
-        if self.db.is_autocommit() {
+        if C::BORROWED {
+            work()
+        } else if self.db.is_autocommit() {
             let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
             let value = work()?;
             tx.commit()?;
@@ -105,7 +140,7 @@ impl LintStore {
         }
     }
     pub fn read<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
-        if !self.db.is_autocommit() {
+        if C::BORROWED || !self.db.is_autocommit() {
             return work();
         }
         let tx = self.db.unchecked_transaction()?;

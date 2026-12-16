@@ -28,7 +28,7 @@ fn record(r: &Row<'_>) -> Result<LintTransitionRecord> {
         transition: transition(r)?,
     })
 }
-impl LintStore {
+impl<C: super::LintConnection> LintStore<C> {
     pub fn append(&self, items: &[LintTransition]) -> Result<()> {
         self.transaction(|| {
             let mut stmt = self.db.prepare(

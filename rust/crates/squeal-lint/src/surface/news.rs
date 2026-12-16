@@ -52,7 +52,7 @@ fn rank(kind: LintChangeKind) -> u8 {
 }
 
 pub(super) fn plan(
-    db: &LintStore,
+    db: &LintStore<impl LintConnection>,
     c: &Consumer,
     snap: &Snapshot,
     mark: &LintToldMark,

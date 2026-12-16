@@ -36,7 +36,11 @@ fn seed(states: &[LintKnownState], at: i64) -> Vec<LintViewEntry> {
         })
         .collect()
 }
-pub fn register_lint(db: &LintStore, c: &Consumer, at: i64) -> Result<LintRegistration> {
+pub fn register_lint(
+    db: &LintStore<impl LintConnection>,
+    c: &Consumer,
+    at: i64,
+) -> Result<LintRegistration> {
     db.transaction(|| {
         let id = &c.worktree_id;
         let states = db.states(id, Default::default())?;
@@ -61,7 +65,7 @@ pub fn register_lint(db: &LintStore, c: &Consumer, at: i64) -> Result<LintRegist
     })
 }
 pub fn read_lint_news(
-    db: &LintStore,
+    db: &LintStore<impl LintConnection>,
     c: &Consumer,
     at: i64,
     bound: Option<&CodeBound>,
@@ -70,7 +74,7 @@ pub fn read_lint_news(
     db.read(|| step(db, c, at, bound, boundary))
 }
 fn step(
-    db: &LintStore,
+    db: &LintStore<impl LintConnection>,
     c: &Consumer,
     at: i64,
     bound: Option<&CodeBound>,
@@ -168,7 +172,11 @@ fn step(
     })
 }
 /// A delayed ack must not overwrite a newer told mark.
-pub fn acknowledge_lint(db: &LintStore, c: &Consumer, ack: &LintAck) -> Result<bool> {
+pub fn acknowledge_lint(
+    db: &LintStore<impl LintConnection>,
+    c: &Consumer,
+    ack: &LintAck,
+) -> Result<bool> {
     db.transaction(|| {
         if read_told(db, c)? != ack.prior {
             return Ok(false);
@@ -183,7 +191,7 @@ pub fn acknowledge_lint(db: &LintStore, c: &Consumer, ack: &LintAck) -> Result<b
     })
 }
 pub fn tell_lint(
-    db: &LintStore,
+    db: &LintStore<impl LintConnection>,
     c: &Consumer,
     at: i64,
     bound: Option<&CodeBound>,
@@ -200,7 +208,7 @@ pub fn tell_lint(
         Ok(read.news)
     })
 }
-pub fn drop_lint(db: &LintStore, gone: &[Consumer]) -> Result<()> {
+pub fn drop_lint(db: &LintStore<impl LintConnection>, gone: &[Consumer]) -> Result<()> {
     db.transaction(|| {
         for c in gone {
             db.clear_views(c)?;

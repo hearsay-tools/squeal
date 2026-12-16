@@ -52,7 +52,7 @@ fn waiting(o: Object, s: &LintKnownState, scope: &Scope) -> Object {
     pending(o, &reason, "backlog", scope.cpu)
 }
 fn fresh(
-    db: &LintStore,
+    db: &LintStore<impl LintConnection>,
     s: &LintKnownState,
     scope: &Scope,
     rev: i64,
@@ -112,8 +112,9 @@ fn fresh(
     Ok(o)
 }
 /// `files` are the named files on disk, including those for which no check exists yet.
+/// Inside a borrowed transaction both callbacks must use preloaded data, never filesystem I/O.
 pub fn named_lint_of(
-    db: &LintStore,
+    db: &LintStore<impl LintConnection>,
     id: &str,
     now: i64,
     revision: i64,

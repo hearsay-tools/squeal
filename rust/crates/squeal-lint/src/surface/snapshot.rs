@@ -32,7 +32,10 @@ pub fn counts_of(states: &[LintKnownState]) -> LintCounts {
         .sort_by(|(a, n), (b, m)| m.cmp(n).then_with(|| col.compare(a, b)));
     c
 }
-pub fn findings_of(db: &LintStore, s: &LintKnownState) -> Result<Option<Vec<LintFinding>>> {
+pub fn findings_of(
+    db: &LintStore<impl LintConnection>,
+    s: &LintKnownState,
+) -> Result<Option<Vec<LintFinding>>> {
     if let Some(j) = &s.judged
         && j.outcome == JudgedOutcome::Fail
     {
@@ -67,7 +70,7 @@ fn cpu(v: &Value, now: i64) -> Option<LintCpuWait> {
         cause,
     })
 }
-fn json(db: &LintStore, key: &str) -> Result<Value> {
+fn json(db: &LintStore<impl LintConnection>, key: &str) -> Result<Value> {
     Ok(db
         .meta(key)?
         .and_then(|s| parse(&s).ok())
@@ -110,7 +113,12 @@ impl Scope {
             .is_none()
             .then_some((group, at))
     }
-    fn read(db: &LintStore, id: &str, tool: LintTool, now: i64) -> Result<Self> {
+    fn read(
+        db: &LintStore<impl LintConnection>,
+        id: &str,
+        tool: LintTool,
+        now: i64,
+    ) -> Result<Self> {
         let scope = if tool == LintTool::Eslint {
             id.into()
         } else {
@@ -166,7 +174,7 @@ pub(super) struct Snapshot {
     pub offs: i64,
 }
 impl Snapshot {
-    pub fn read(db: &LintStore, id: &str, now: i64) -> Result<Self> {
+    pub fn read(db: &LintStore<impl LintConnection>, id: &str, now: i64) -> Result<Self> {
         let tools = [
             Scope::read(db, id, LintTool::Eslint, now)?,
             Scope::read(db, id, LintTool::Oxlint, now)?,

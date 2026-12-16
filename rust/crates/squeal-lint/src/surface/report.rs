@@ -4,7 +4,7 @@ use json::{findings, scope, subject, version};
 use snapshot::Snapshot;
 
 fn went_to_fail<'a>(
-    db: &LintStore,
+    db: &LintStore<impl LintConnection>,
     id: &str,
     states: &'a [LintKnownState],
     cut: i64,
@@ -55,7 +55,7 @@ fn holds(asked: &str, path: &str) -> bool {
         || path.strip_prefix(dir).is_some_and(|s| s.starts_with('/'))
 }
 pub fn lint_status(
-    db: &LintStore,
+    db: &LintStore<impl LintConnection>,
     id: &str,
     now: i64,
     since: Option<(Since, &CodeBound)>,
@@ -70,7 +70,7 @@ pub fn lint_status(
         Ok(status)
     })
 }
-fn detail(db: &LintStore, s: &LintKnownState) -> Result<Value> {
+fn detail(db: &LintStore<impl LintConnection>, s: &LintKnownState) -> Result<Value> {
     let mut o = subject(&s.check, false);
     let j = s.judged.as_ref();
     o.insert("outcome", s.outcome.as_str());
@@ -113,7 +113,12 @@ fn shown<'a>(
     }
     (shown, empty)
 }
-pub fn lint_details(db: &LintStore, id: &str, now: i64, paths: Option<&[String]>) -> Result<Value> {
+pub fn lint_details(
+    db: &LintStore<impl LintConnection>,
+    id: &str,
+    now: i64,
+    paths: Option<&[String]>,
+) -> Result<Value> {
     db.read(|| {
         let states = db.states(id, Default::default())?;
         let snap = Snapshot::read(db, id, now)?;
@@ -164,7 +169,11 @@ pub fn lint_details(db: &LintStore, id: &str, now: i64, paths: Option<&[String]>
         Ok(o.into())
     })
 }
-fn changed_entry(db: &LintStore, t: &LintTransition, s: Option<&LintKnownState>) -> Result<Object> {
+fn changed_entry(
+    db: &LintStore<impl LintConnection>,
+    t: &LintTransition,
+    s: Option<&LintKnownState>,
+) -> Result<Object> {
     let mut o = subject(&t.check, false);
     let j = s.and_then(|s| s.judged.as_ref());
     o.insert("kind", t.change.kind.as_str());
@@ -186,7 +195,7 @@ fn changed_entry(db: &LintStore, t: &LintTransition, s: Option<&LintKnownState>)
     Ok(o)
 }
 pub fn lint_changed(
-    db: &LintStore,
+    db: &LintStore<impl LintConnection>,
     id: &str,
     since: Option<(Since, &CodeBound)>,
     paths: Option<&[String]>,
@@ -231,7 +240,7 @@ pub fn lint_changed(
     })
 }
 pub fn lint_stop(
-    db: &LintStore,
+    db: &LintStore<impl LintConnection>,
     id: &str,
     blocking: bool,
     bound: Option<&CodeBound>,

@@ -9,7 +9,7 @@ pub struct LintStateFilter<'a> {
     pub tool: Option<LintTool>,
 }
 
-impl LintStore {
+impl<C: super::LintConnection> LintStore<C> {
     pub fn result(&self, id: &LintCheckId, key: &str) -> Result<Option<LintResult>> {
         self.db
             .prepare(

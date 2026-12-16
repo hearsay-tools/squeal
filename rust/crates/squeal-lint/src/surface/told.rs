@@ -25,7 +25,10 @@ pub fn lint_check_of(name: &str) -> Option<LintCheckId> {
 pub fn told_key(c: &Consumer) -> String {
     format!("lint-told:{}", c.keys().join(":"))
 }
-pub fn read_told(db: &LintStore, c: &Consumer) -> Result<Option<LintToldMark>> {
+pub fn read_told(
+    db: &LintStore<impl LintConnection>,
+    c: &Consumer,
+) -> Result<Option<LintToldMark>> {
     let Some(raw) = db.meta(&told_key(c))? else {
         return Ok(None);
     };
@@ -52,7 +55,11 @@ pub fn read_told(db: &LintStore, c: &Consumer) -> Result<Option<LintToldMark>> {
     };
     Ok(decode())
 }
-pub fn write_told(db: &LintStore, c: &Consumer, m: &LintToldMark) -> Result<()> {
+pub fn write_told(
+    db: &LintStore<impl LintConnection>,
+    c: &Consumer,
+    m: &LintToldMark,
+) -> Result<()> {
     let deferred: Vec<_> = m
         .deferred
         .iter()
@@ -64,7 +71,7 @@ pub fn write_told(db: &LintStore, c: &Consumer, m: &LintToldMark) -> Result<()> 
     let mark = object! {"transition"=>m.transition,"keying"=>m.keying,"deferred"=>deferred,"failures"=>m.failures,"offs"=>m.offs};
     db.set_meta(&told_key(c), &to_string(&mark))
 }
-pub fn forget_told(db: &LintStore, c: &Consumer) -> Result<()> {
+pub fn forget_told(db: &LintStore<impl LintConnection>, c: &Consumer) -> Result<()> {
     db.delete_meta(&told_key(c))
 }
 pub fn from_id(m: &LintToldMark) -> i64 {
