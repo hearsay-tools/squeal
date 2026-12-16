@@ -53,10 +53,10 @@ fn before(p: &Pass, r: &Round, entries: &[Entry]) -> Result<Before> {
             old.quiet.insert(e.id);
         }
         let mut blobs = HashSet::new();
-        for state in r.db.states(&p.w, path)? {
+        for state in r.db.states(path) {
             if state.measure != Measure::Complexity {
                 if state.outcome == Outcome::Fail && !e.quiet {
-                    old.coverage.push(state);
+                    old.coverage.push(state.clone());
                 }
                 continue;
             }
@@ -65,22 +65,14 @@ fn before(p: &Pass, r: &Round, entries: &[Entry]) -> Result<Before> {
                 && blobs.insert(state.blob.clone())
                 && let Some(language) = super::Language::of(path)
             {
-                let file = super::CodeFile {
-                    path: path.into(),
-                    blob: state.blob.clone(),
-                    language: language.as_str().into(),
-                    counter_version: super::COUNTER_VERSION,
-                    size: 0,
-                    revision: 0,
-                    too_big: false,
-                };
-                if let Some(count) = r.db.count(&file)? {
+                if let Some(row) = r.db.count(&state.blob, language) {
+                    let count = row.decode()?;
                     for f in count.functions {
                         old.bodies.insert(check(path, &f), f.body_hash);
                     }
                 }
             }
-            old.states.insert(state.check.clone(), state);
+            old.states.insert(state.check.clone(), state.clone());
         }
     }
     Ok(old)

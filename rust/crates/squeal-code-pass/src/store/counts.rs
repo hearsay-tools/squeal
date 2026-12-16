@@ -33,9 +33,8 @@ fn function(f: &Value) -> Option<FunctionCount> {
         decisions: f["decisions"].as_object()?.clone(),
     })
 }
-fn decoded<T>(r: &Row, key: &str, decode: fn(&Value) -> Option<T>) -> Result<Vec<T>> {
-    let text: String = r.get(key)?;
-    parse(&text)
+fn decoded<T>(text: &str, key: &str, decode: fn(&Value) -> Option<T>) -> Result<Vec<T>> {
+    parse(text)
         .ok()
         .and_then(|v| v.as_array()?.iter().map(decode).collect())
         .ok_or_else(|| {
@@ -46,43 +45,82 @@ fn decoded<T>(r: &Row, key: &str, decode: fn(&Value) -> Option<T>) -> Result<Vec
             )
         })
 }
-impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
-    pub fn count(&self, file: &CodeFile) -> Result<Option<FileCount>> {
-        let language = match file.language.as_str() {
+/// Keep the v6 JSON opaque during both read and write transactions.
+pub(crate) struct CountRow {
+    blob: String,
+    language: String,
+    version: i64,
+    functions: String,
+    errors: String,
+}
+impl CountRow {
+    pub fn encode(count: &FileCount) -> Self {
+        let json = count.json();
+        Self {
+            blob: count.blob.clone(),
+            language: count.language.as_str().into(),
+            version: count.counter_version,
+            functions: to_string(&json["functions"]),
+            errors: to_string(&json["errors"]),
+        }
+    }
+    pub fn decode(&self) -> Result<FileCount> {
+        let language = match self.language.as_str() {
             "typescript" => Language::Typescript,
             "javascript" => Language::Javascript,
             "python" => Language::Python,
-            _ => return Err(Error::InvalidParameterName(file.language.clone())),
+            _ => return Err(Error::InvalidParameterName(self.language.clone())),
         };
-        let sql = "SELECT functions, errors FROM counts WHERE blob=? AND language=? AND
-            counter_version=?";
-        self.db
-            .prepare(sql)?
-            .query_row(
-                params![file.blob, file.language, file.counter_version],
-                |r| {
-                    Ok(FileCount {
-                        blob: file.blob.clone(),
-                        language,
-                        counter_version: file.counter_version,
-                        functions: decoded(r, "functions", function)?,
-                        errors: decoded(r, "errors", range)?,
-                    })
-                },
-            )
-            .optional()
+        Ok(FileCount {
+            blob: self.blob.clone(),
+            language,
+            counter_version: self.version,
+            functions: decoded(&self.functions, "functions", function)?,
+            errors: decoded(&self.errors, "errors", range)?,
+        })
+    }
+}
+impl Store {
+    pub fn count(&self, file: &CodeFile) -> Result<Option<FileCount>> {
+        self.count_row(&file.blob, &file.language, file.counter_version)?
+            .map(|row| row.decode())
+            .transpose()
     }
     pub fn put_count(&self, count: &FileCount, at: i64) -> Result<()> {
-        let json = count.json();
+        self.insert_count(&CountRow::encode(count), at)
+    }
+}
+impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
+    pub(crate) fn count_row(
+        &self,
+        blob: &str,
+        language: &str,
+        version: i64,
+    ) -> Result<Option<CountRow>> {
+        let sql = "SELECT functions, errors FROM counts WHERE blob=? AND language=? AND counter_version=?";
+        self.db
+            .prepare(sql)?
+            .query_row(params![blob, language, version], |r| {
+                Ok(CountRow {
+                    blob: blob.into(),
+                    language: language.into(),
+                    version,
+                    functions: r.get(0)?,
+                    errors: r.get(1)?,
+                })
+            })
+            .optional()
+    }
+    pub(crate) fn insert_count(&self, count: &CountRow, at: i64) -> Result<()> {
         let sql =
             "INSERT INTO counts(blob, language, counter_version, functions, errors, counted_at)
             VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING";
         self.db.prepare(sql)?.execute(params![
             count.blob,
-            count.language.as_str(),
-            count.counter_version,
-            to_string(&json["functions"]),
-            to_string(&json["errors"]),
+            count.language,
+            count.version,
+            count.functions,
+            count.errors,
             at
         ])?;
         Ok(())

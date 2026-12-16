@@ -200,3 +200,75 @@ fn parse_error_is_not_a_recovery_or_a_counter_failure() {
         }
     }
 }
+
+#[test]
+fn borrowed_pass_replays_staged_edits_head_removals_and_retries() {
+    use rusqlite::{Connection, OpenFlags};
+    use std::sync::Arc;
+    let dirs = [(); 2].map(|_| tempfile::tempdir().unwrap());
+    let [db, expected] = dirs
+        .each_ref()
+        .map(|d| Store::create_scratch(d.path()).unwrap());
+    let mut reader =
+        Connection::open_with_flags(db.path(), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let [mut p, mut other] = [(); 2].map(|_| Pass::new("w", ObjectFormat::Sha1));
+    let policy = policy();
+    let first = "const f=()=>0";
+    let second = "const f=()=>a||b";
+    for (rev, at, text) in [
+        (1, 1, first),
+        (2, 2, second),
+        (3, 3, ""),
+        (4, 4, "bad"),
+        (4, 5004, "const f=()=>a&&b"),
+    ] {
+        for pass in [&mut p, &mut other] {
+            pass.part_files = 1;
+            if rev <= 2 {
+                change(pass, "a.ts", text, rev);
+                change(pass, "b.ts", text, rev);
+                if rev == 2 {
+                    pass.committed("a.ts");
+                }
+            } else if rev == 3 {
+                pass.update("a.ts", None, rev);
+                let mut ignored = Source::bytes(second.as_bytes(), ObjectFormat::Sha1);
+                ignored.ignored = true;
+                pass.update("b.ts", Some(ignored), rev);
+            } else if at == 4 {
+                change(pass, "retry.ts", "const f=()=>a&&b", rev);
+            }
+        }
+        let read = || {
+            if text == "bad" {
+                Read::Failed("broken".into())
+            } else {
+                Read::Bytes(text.as_bytes().into())
+            }
+        };
+        let want = other
+            .run(&expected, &policy, rev, at, |_| read())
+            .unwrap()
+            .unwrap();
+        let tx = reader.transaction().unwrap();
+        let cursor = p.read(&tx).unwrap();
+        tx.commit().unwrap();
+        let plan = p.plan(cursor, &policy, rev, at).unwrap();
+        let tx = reader.transaction().unwrap();
+        let inputs = plan.read(&tx).unwrap();
+        tx.commit().unwrap();
+        let batch = Arc::new(
+            inputs
+                .compute(|_| {
+                    assert!(reader.is_autocommit() && db.connection().is_autocommit());
+                    read()
+                })
+                .unwrap()
+                .unwrap(),
+        );
+        assert_eq!(batch.report(), &want);
+        let job = batch.clone();
+        super::store::replay(&db, &expected, move |tx| job.apply(tx));
+        p.ack(&batch);
+    }
+}

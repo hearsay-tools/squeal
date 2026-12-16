@@ -1,14 +1,13 @@
 //! Cursor, retry budget and edit provenance use the existing code-store meta keys.
-use super::{Entry, Id, Pass, Round, Store};
-use rusqlite::Result;
+use super::{Cursor, Entry, Id, Language, Pass, Round};
+use crate::store::Metadata;
 use squeal_json::{Object, Value, object, parse, to_string};
 use std::collections::BTreeMap;
 
-pub(super) fn get(db: &Store, key: &str, w: &str) -> Result<Value> {
-    Ok(db
-        .meta(&format!("{key}:{w}"))?
-        .and_then(|s| parse(&s).ok())
-        .unwrap_or(Value::Null))
+pub(super) fn decode(text: &Option<String>) -> Value {
+    text.as_deref()
+        .and_then(|s| parse(s).ok())
+        .unwrap_or(Value::Null)
 }
 pub(super) fn mode(old: &Value, new: &Value, on: bool) -> &'static str {
     if on
@@ -64,30 +63,28 @@ pub(super) struct Meta {
     big: Marks,
     pulled: Marks,
 }
-fn marks(p: &mut Pass, r: &Round, name: &str) -> Result<Marks> {
-    Ok(get(r.db, name, &p.w)?
+fn marks(p: &mut Pass, raw: &Option<String>) -> Marks {
+    decode(raw)
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|pair| Some((p.paths.intern(pair[0].as_str()?), pair[1].as_i64()?)))
-        .collect())
+        .collect()
 }
-fn save(p: &Pass, r: &Round, name: &str, marks: &Marks) -> Result<()> {
+fn save(p: &Pass, writes: &mut Metadata, name: &str, marks: &Marks) {
     let pairs = marks
         .iter()
         .map(|(&id, &rev)| (p.paths.get(id), rev))
         .collect::<Vec<_>>();
-    r.db.set_meta(
-        &format!("{name}:{}", p.w),
-        (!pairs.is_empty())
-            .then(|| to_string(&pairs.into()))
-            .as_deref(),
+    writes.set(
+        format!("{name}:{}", p.w),
+        (!pairs.is_empty()).then(|| to_string(&pairs.into())),
     )
 }
 impl Meta {
-    pub fn read(p: &mut Pass, r: &Round) -> Result<Self> {
+    pub fn read(p: &mut Pass, r: &Round, cursor: Cursor) -> Self {
         let mut failed = BTreeMap::new();
-        if let Some(all) = get(r.db, "uncountable", &p.w)?.as_object() {
+        if let Some(all) = decode(&cursor.failed).as_object() {
             for (key, f) in all.iter() {
                 let (Some(path), Some(blob)) = (key.as_str(), f["blob"].as_str()) else {
                     continue;
@@ -114,38 +111,39 @@ impl Meta {
                 );
             }
         }
-        Ok(Self {
+        Self {
             failed,
             big: if r.mode == "first" {
                 Marks::new()
             } else {
-                marks(p, r, "tooBigEdits")?
+                marks(p, &cursor.big)
             },
             pulled: if r.mode == "edit" {
-                marks(p, r, "pulled")?
+                marks(p, &cursor.pulled)
             } else {
                 Marks::new()
             },
-        })
+        }
     }
     pub fn next_retry(&self) -> Option<i64> {
         self.failed.values().filter_map(|f| f.retry).min()
     }
-    pub fn due(&self, p: &Pass, r: &Round) -> Result<Vec<Id>> {
-        let mut due = Vec::new();
-        for (&id, f) in &self.failed {
-            let ready = match f.retry {
-                Some(at) => at <= r.at,
-                None => match r.db.file(&p.w, p.paths.get(id))? {
-                    Some(file) if file.blob == f.blob => r.db.count(&file)?.is_some(),
-                    _ => false,
-                },
-            };
-            if ready {
-                due.push(id);
-            }
-        }
-        Ok(due)
+    pub fn candidates(&self, at: i64) -> impl Iterator<Item = Id> {
+        self.failed
+            .iter()
+            .filter_map(move |(&id, f)| f.retry.is_none_or(|t| t <= at).then_some(id))
+    }
+    pub fn due(&self, p: &Pass, r: &Round) -> Vec<Id> {
+        self.candidates(r.at)
+            .filter(|&id| {
+                let f = &self.failed[&id];
+                let path = p.paths.get(id);
+                f.retry.is_some()
+                    || (r.db.files.get(path).is_some_and(|file| file.blob == f.blob)
+                        && Language::of(path)
+                            .is_some_and(|lang| r.db.count(&f.blob, lang).is_some()))
+            })
+            .collect()
     }
     pub fn may_count(&self, id: Id, blob: &str, at: i64) -> bool {
         self.failed
@@ -189,20 +187,7 @@ impl Meta {
             },
         );
     }
-    pub fn save_failures(&self, p: &Pass, r: &Round) -> Result<()> {
-        let failures: Object = self
-            .failed
-            .iter()
-            .map(|(&id, f)| (p.paths.get(id), f.json()))
-            .collect();
-        r.db.set_meta(
-            &format!("uncountable:{}", p.w),
-            (!failures.is_empty())
-                .then(|| to_string(&failures.into()))
-                .as_deref(),
-        )
-    }
-    pub fn big_files(&mut self, p: &Pass, r: &Round, entries: &[Entry], since: i64) -> Result<()> {
+    pub fn big_files(&mut self, p: &Pass, r: &Round, entries: &[Entry], since: i64) {
         for e in entries {
             if let Some(f) = &e.file
                 && f.too_big
@@ -210,9 +195,7 @@ impl Meta {
                 if r.mode != "first"
                     && let Some(&rev) = p.changed.get(&e.id)
                     && rev > since
-                    && r.db
-                        .file(&p.w, &f.path)?
-                        .is_none_or(|old| old.blob != f.blob)
+                    && r.db.files.get(&f.path).is_none_or(|old| old.blob != f.blob)
                 {
                     self.big.insert(e.id, rev);
                 }
@@ -220,7 +203,6 @@ impl Meta {
                 self.big.remove(&e.id);
             }
         }
-        save(p, r, "tooBigEdits", &self.big)
     }
     pub fn judged(&mut self, p: &Pass, r: &Round, e: &mut Entry) {
         if let Some(f) = self.failed.remove(&e.id) {
@@ -233,27 +215,30 @@ impl Meta {
             self.pulled.remove(&e.id);
         }
     }
-    pub fn finish(&self, p: &Pass, r: &Round, counted: usize) -> Result<()> {
+    pub fn finish(&self, p: &Pass, r: &Round, counted: usize) -> (Metadata, Option<String>) {
+        let mut writes = Metadata::default();
         let w = &p.w;
-        let db = r.db;
-        self.save_failures(p, r)?;
-        save(p, r, "pulled", &self.pulled)?;
-        db.set_meta(&format!("pass:{w}"), Some(&to_string(&r.cursor())))?;
+        let failures: Object = self
+            .failed
+            .iter()
+            .map(|(&id, f)| (p.paths.get(id), f.json()))
+            .collect();
+        writes.set(
+            format!("uncountable:{w}"),
+            (!failures.is_empty()).then(|| to_string(&failures.into())),
+        );
+        save(p, &mut writes, "tooBigEdits", &self.big);
+        save(p, &mut writes, "pulled", &self.pulled);
+        writes.set(format!("pass:{w}"), Some(to_string(&r.cursor())));
         if r.mode != "edit" {
             let record = to_string(
                 &object! {"revision"=>r.revision,"at"=>r.at,"reason"=>r.mode,"threshold"=>r.policy.threshold},
             );
-            let key = format!("recount:{w}");
-            let awaited = format!("awaited:{w}");
             if r.mode == "first" && counted == 0 && !p.switched_on {
-                db.set_while_present(&key, &record, &awaited)?;
-            } else {
-                db.set_meta(&key, Some(&record))?;
+                return (writes, Some(record));
             }
-            if r.mode == "first" {
-                db.set_meta(&awaited, None)?;
-            }
+            writes.set(format!("recount:{w}"), Some(record));
         }
-        Ok(())
+        (writes, None)
     }
 }

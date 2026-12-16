@@ -4,18 +4,18 @@ mod blobs;
 mod judge;
 pub use judge::overlaps;
 mod meta;
+mod snapshot;
 mod stage;
 use crate::{
     count::{COUNTER_VERSION, FileCount, Language},
     store::{CodeCheck, CodeFile, Store},
 };
 use rusqlite::{Error, Result};
+pub use snapshot::{Cursor, Plan, Snapshot};
 use squeal_json::{JsString, Value, object};
-use squeal_keys::{
-    files::{ObjectFormat, blob_hash},
-    js::compare_utf16,
-};
+use squeal_keys::files::{ObjectFormat, blob_hash};
 use squeal_policy::InputMatcher;
+pub use stage::Batch;
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -69,7 +69,7 @@ pub enum Read {
     Moved,
     Failed(String),
 }
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Report {
     pub revision: i64,
     pub mode: &'static str,
@@ -126,7 +126,7 @@ struct Entry {
     skipped: bool,
 }
 struct Round<'a> {
-    db: &'a Store,
+    db: snapshot::Rows,
     policy: &'a Policy,
     revision: i64,
     at: i64,
@@ -184,83 +184,30 @@ impl Pass {
         at: i64,
         read: impl FnMut(&str) -> Read,
     ) -> Result<Option<Report>> {
-        let mut round = Round {
-            db,
-            policy,
-            revision,
-            at,
-            mode: "edit",
-        };
-        let previous = meta::get(db, "pass", &self.w)?;
-        round.mode = meta::mode(&previous, &round.cursor(), self.switched_on);
-        let since = previous["revision"].as_i64().unwrap_or(-1);
-        let mut meta = meta::Meta::read(self, &round)?;
-        let due = meta.due(self, &round)?;
-        if round.mode == "edit" && since == revision && self.retry.is_empty() && due.is_empty() {
+        let cursor = db.snapshot(|tx| self.read(tx))?;
+        let plan = self.plan(cursor, policy, revision, at)?;
+        let inputs = db.snapshot(|tx| plan.read(tx))?;
+        let Some(batch) = inputs.compute(read)? else {
             return Ok(None);
-        }
-        let mut entries = self.plan(&round, since, due)?;
-        db.write(|_| {
-            meta.big_files(self, &round, &entries, since)?;
-            for entry in &entries {
-                if let Some(file) = &entry.file {
-                    db.put_file(&self.w, file)?;
-                } else {
-                    db.remove_file(&self.w, self.paths.get(entry.id))?;
-                }
-            }
-            Ok(())
-        })?;
-        let mut retry = HashSet::new();
-        let counted =
-            blobs::count_missing(self, &round, &mut entries, &mut meta, &mut retry, read)?;
-        let files = entries.len();
-        entries.retain(|e| !e.skipped);
-        for e in &mut entries {
-            meta.judged(self, &round, e);
-        }
-        let judged = judge::judge(self, &round, &entries)?;
-        stage::commit(self, &round, &judged, files, counted, &meta)?;
-        self.retry = retry;
+        };
+        batch.commit(db)?;
+        self.ack(&batch);
+        Ok(Some(batch.report))
+    }
+    /// Call once, in order, only after the writer confirms publication. Keep
+    /// updates that arrived while this job was in flight.
+    pub fn ack(&mut self, batch: &Batch) {
+        self.retry.clone_from(&batch.retry);
         self.started = true;
         self.switched_on = false;
-        self.changed.clear();
-        self.committed.clear();
-        Ok(Some(Report {
-            revision,
-            mode: round.mode,
-            files,
-            counted,
-            transitions: judged.transitions.len() - judged.coverage_removals,
-            moves: judged.moves,
-            removed: judged.removed,
-            edited: judged.edited,
-            retry_at: meta.next_retry(),
-        }))
+        self.changed.retain(|_, rev| *rev > batch.report.revision);
+        self.committed.retain(|id| self.changed.contains_key(id));
     }
-    fn plan(&mut self, r: &Round, since: i64, due: Vec<Id>) -> Result<Vec<Entry>> {
+    fn entries(&self, r: &Round, ids: &HashSet<Id>) -> Result<Vec<Entry>> {
         let include = matcher(&r.policy.include)?;
         let exclude = matcher(&r.policy.exclude)?;
-        let ids: HashSet<Id> = if r.mode == "edit" {
-            self.changed
-                .iter()
-                .filter_map(|(&k, &rev)| (rev > since).then_some(k))
-                .chain(self.retry.iter().copied())
-                .chain(due)
-                .collect()
-        } else {
-            self.sources
-                .keys()
-                .copied()
-                .chain(
-                    r.db.files(&self.w)?
-                        .iter()
-                        .map(|f| self.paths.intern(&f.path)),
-                )
-                .collect()
-        };
         let mut entries = Vec::new();
-        for id in ids {
+        for &id in ids {
             let path = self.paths.get(id);
             let file = self
                 .sources
@@ -281,9 +228,6 @@ impl Pass {
                     counter_version: COUNTER_VERSION,
                     revision: r.revision,
                 });
-            if file.is_none() && r.db.file(&self.w, path)?.is_none() {
-                continue;
-            }
             entries.push(Entry {
                 id,
                 file,
@@ -293,7 +237,6 @@ impl Pass {
                 skipped: false,
             });
         }
-        entries.sort_by(|a, b| compare_utf16(self.paths.get(a.id), self.paths.get(b.id)));
         Ok(entries)
     }
 }

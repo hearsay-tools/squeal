@@ -2,6 +2,7 @@
 //! statement or a transaction while obtaining bytes or invoking tree-sitter.
 use super::{Entry, Id, Pass, Read, Round, meta::Meta};
 use crate::count::{Language, count_file};
+use crate::store::CountRow;
 use rusqlite::Result;
 use squeal_keys::files::blob_hash;
 use std::{
@@ -34,69 +35,59 @@ pub(super) fn count_missing(
     meta: &mut Meta,
     retry: &mut HashSet<Id>,
     mut read: impl FnMut(&str) -> Read,
-) -> Result<usize> {
-    let mut counted = 0;
-    for batch in groups(entries).chunks(200) {
-        let mut fresh = Vec::new();
-        for group in batch {
-            let file = entries[group[0]].file.as_ref().unwrap();
-            let blob = &file.blob;
-            let count = if let Some(c) = r.db.count(file)? {
-                Arc::new(c)
+) -> Result<Vec<CountRow>> {
+    let mut fresh = Vec::new();
+    for group in groups(entries) {
+        let file = entries[group[0]].file.as_ref().unwrap();
+        let blob = &file.blob;
+        let lang = Language::of(&file.path).unwrap();
+        let count = if let Some(c) = r.db.count(blob, lang) {
+            Arc::new(c.decode()?)
+        } else {
+            let due: Vec<_> = group
+                .iter()
+                .map(|&i| entries[i].id)
+                .filter(|&id| meta.may_count(id, blob, r.at))
+                .collect();
+            let result = if due.is_empty() {
+                None
             } else {
-                let due: Vec<_> = group
-                    .iter()
-                    .map(|&i| entries[i].id)
-                    .filter(|&id| meta.may_count(id, blob, r.at))
-                    .collect();
-                let result = if due.is_empty() {
-                    None
-                } else {
-                    Some(read(&file.path))
-                };
-                match result {
-                    Some(Read::Bytes(bytes)) if blob_hash(&bytes, p.format) == *blob => {
-                        let text = String::from_utf8_lossy(&bytes);
-                        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-                        let lang = Language::of(&file.path).unwrap();
-                        let c = Arc::new(count_file(text, lang, Some(blob)));
-                        fresh.push(c.clone());
-                        c
-                    }
-                    Some(Read::Link) => {
-                        for &i in group {
-                            entries[i].file = None;
-                        }
-                        continue;
-                    }
-                    other => {
-                        match other {
-                            Some(Read::Failed(error)) => {
-                                for id in due {
-                                    meta.fail(p, r, id, blob, &error);
-                                }
-                            }
-                            Some(_) => retry.extend(group.iter().map(|&i| entries[i].id)),
-                            None => (),
-                        }
-                        for &i in group {
-                            entries[i].skipped = true;
-                        }
-                        continue;
-                    }
-                }
+                Some(read(&file.path))
             };
-            for &i in group {
-                entries[i].count = Some(count.clone());
+            match result {
+                Some(Read::Bytes(bytes)) if blob_hash(&bytes, p.format) == *blob => {
+                    let text = String::from_utf8_lossy(&bytes);
+                    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+                    let c = Arc::new(count_file(text, lang, Some(blob)));
+                    fresh.push(CountRow::encode(&c));
+                    c
+                }
+                Some(Read::Link) => {
+                    for &i in &group {
+                        entries[i].file = None;
+                    }
+                    continue;
+                }
+                other => {
+                    match other {
+                        Some(Read::Failed(error)) => {
+                            for id in due {
+                                meta.fail(p, r, id, blob, &error);
+                            }
+                        }
+                        Some(_) => retry.extend(group.iter().map(|&i| entries[i].id)),
+                        None => (),
+                    }
+                    for &i in &group {
+                        entries[i].skipped = true;
+                    }
+                    continue;
+                }
             }
+        };
+        for &i in &group {
+            entries[i].count = Some(count.clone());
         }
-        r.db.write(|_| {
-            for c in &fresh {
-                r.db.put_count(c, r.at)?;
-            }
-            meta.save_failures(p, r)
-        })?;
-        counted += fresh.len();
     }
-    Ok(counted)
+    Ok(fresh)
 }

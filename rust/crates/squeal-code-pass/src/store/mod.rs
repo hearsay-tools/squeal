@@ -6,6 +6,7 @@ pub use coverage::{COVERAGE_RECORD_VERSION, CoverageRecord, CoverageSource};
 pub use parts::CoverageParts;
 pub use prune::{Prune, Removed};
 mod counts;
+pub(crate) use counts::CountRow;
 mod history;
 mod states;
 pub use history::Transition;
@@ -105,6 +106,22 @@ impl<C: Deref<Target = Connection>> Store<C> {
             "INSERT INTO meta(key, value) SELECT ?,? WHERE EXISTS(SELECT 1 FROM meta WHERE key=?)
             ON CONFLICT(key) DO UPDATE SET value=excluded.value";
         self.db.execute(sql, [key, value, present])?;
+        Ok(())
+    }
+}
+
+/// Pre-encoded metadata, including explicit deletions. Order matters when a
+/// policy switch and the following judgment both change a summary.
+#[derive(Default)]
+pub(crate) struct Metadata(Vec<(String, Option<String>)>);
+impl Metadata {
+    pub fn set(&mut self, key: String, value: Option<String>) {
+        self.0.push((key, value));
+    }
+    pub fn apply(&self, db: &StoreTx) -> Result<()> {
+        for (key, value) in &self.0 {
+            db.set_meta(key, value.as_deref())?;
+        }
         Ok(())
     }
 }
