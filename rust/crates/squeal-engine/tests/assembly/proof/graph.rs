@@ -1,5 +1,5 @@
 use super::*;
-use crate::python::inventory_paths;
+use crate::python_kit::inventory_paths;
 use squeal_engine::assembly::kit::{Change, Distance};
 
 #[test]
@@ -226,12 +226,12 @@ fn dynamic(source: &str) {
             .any(|p| p == "hidden.py")
     );
     assert_incomplete(&e, &reason);
-    let observed = python::learned(&mut e);
+    let observed = python_kit::learned(&mut e);
     assert_incomplete(&e, &reason);
-    python::assert_raw(&mut e, source, "pass");
+    python_kit::assert_raw(&mut e, source, "pass");
     let key = e.status().files[0].key.clone();
     e.shutdown().unwrap();
-    let mut e = python::restart(&t, observed);
+    let mut e = python_kit::restart(&t, observed);
     let walk = inventory_paths(&mut e, "test_sample.py");
     let paths = if source == "setup_hook.py" {
         walk.project
@@ -250,7 +250,7 @@ fn dynamic(source: &str) {
     assert_ne!(batch.files[0].key, key);
     assert_eq!(batch.files[0].decision, Decision::Stale);
     assert_incomplete(&e, &reason);
-    python::assert_raw(&mut e, source, "fail");
+    python_kit::assert_raw(&mut e, source, "fail");
     e.shutdown().unwrap();
 }
 
@@ -271,7 +271,7 @@ def test_sample():
             .iter()
             .any(|p| p == "dep.py")
     );
-    let observed = python::learned(&mut e);
+    let observed = python_kit::learned(&mut e);
     let run = e.take_kit_run().unwrap();
     assert_eq!(run.learned.as_ref(), Some(&observed));
     let file = &run.committed.files[0].file;
@@ -280,7 +280,7 @@ def test_sample():
     assert_pass(&mut e);
     let key = e.status().files[0].key.clone();
     e.shutdown().unwrap();
-    let mut e = python::restart(&t, observed);
+    let mut e = python_kit::restart(&t, observed);
     assert!(
         inventory_paths(&mut e, "test_sample.py")
             .file

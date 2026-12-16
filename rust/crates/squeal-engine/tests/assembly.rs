@@ -283,6 +283,8 @@ fn separate_tiers_cannot_learn_one_anothers_graphs() {
 
 #[path = "assembly/python.rs"]
 mod python;
+#[path = "assembly/python_kit.rs"]
+mod python_kit;
 use python::python;
 #[path = "assembly/container.rs"]
 mod container;
