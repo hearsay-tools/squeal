@@ -12,6 +12,27 @@ pub(super) fn recorded(revision: i64) -> String {
     )
 }
 
+// Read the producing run, never the load of this test process at rendering.
+pub(super) fn recorded_here(pair: &Pair<'_>, revision: i64) -> String {
+    let key = pair.key(0, "session", "main");
+    let load: f64 = writer::snapshot(pair.scratch, StoreKind::Main, |tx| {
+        tx.query_row(
+            "SELECT j.value FROM meta m, json_each(m.value) j JOIN results r ON r.run_id=j.key
+             WHERE m.key='failed-run-loads' AND r.worktree_id=? AND r.revision=? AND r.outcome='fail'",
+            (&key.identity().worktree_id, revision), |r| r.get(0))
+    }).unwrap();
+    assert!(load.is_finite() && load >= 0.);
+    let busy = if load >= 1. {
+        "; if the changed files are not the cause, `squeal retry x.test.mjs --reason load` runs it once more when the one-minute load average is below the CPU count"
+    } else {
+        ""
+    };
+    format!(
+        "No pass at these inputs is on record before this failure: look first at the changed files it reads; recorded just now in this worktree at revision {revision}, load {} per CPU when it ran; no retry asked at these inputs{busy}",
+        squeal_text::js::to_fixed(load, 2)
+    )
+}
+
 // TS shared/stop.ts::newsText returns the registration, not a delta. Neither
 // proof of the original run nor the stop mark confirms today's workspace.
 fn header(sides: &str, location: &str, origin: &str) -> String {
@@ -72,6 +93,12 @@ fn evidence(pair: &Pair<'_>, owner: usize) -> Known {
             Ok::<_, rusqlite::Error>(known)
         };
         let a = witness(0)?;
+        let loaded: i64 = tx.query_row(
+            "SELECT count(*) FROM meta m, json_each(m.value) j WHERE m.key='failed-run-loads'",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(loaded, (owner + 1) as i64, "no loads for initial passes");
         let replacement = (owner == 1).then(|| witness(1)).transpose()?;
         let current = replacement.as_ref().unwrap_or(&a);
         assert_eq!(a.key, current.key);
@@ -146,6 +173,7 @@ fn linked_replacement() {
         pair.shutdown(d);
         pair.roots[0].edit("good", "unobserved");
         let original = evidence(pair, 0);
+        let origin = recorded_here(pair, 1);
         let before = first_stop(pair, "before");
 
         // Unlike 248's passing peer, this peer must write the same key.
@@ -190,11 +218,7 @@ fn linked_replacement() {
         assert_eq!(after, header("", "helper.mjs:1:40", UNKNOWN));
         assert_eq!(
             before,
-            header(
-                "",
-                "helper.mjs:1:40, called from x.test.mjs:28:10",
-                &recorded(1)
-            )
+            header("", "helper.mjs:1:40, called from x.test.mjs:28:10", &origin)
         );
     });
 }
