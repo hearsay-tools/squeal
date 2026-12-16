@@ -150,4 +150,21 @@ Board rows: `032-304`, `032-305`, `032-306`, `032-307`, `032-308`, `032-309`.
   - Existing non-ignored `store_and_engine` tests (`cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator --test store_and_engine`), `cargo fmt --check`, and `cargo clippy --locked -j 2 -p squeal-daemon --features daemon-allocator --all-targets -- -D warnings` all pass cleanly.
   - Files stay <= ~300 lines (split cleanly into `tests/kit/*.rs` submodules), `unsafe_code = "deny"`, zero live user store writes.
 
+## R1 Repair (`reviews/wave-10a.md` FAIL on `cfa3951282`, 2 parallel Codex `gpt-6.3-astra` `high` workers)
+
+Mechanism counts: B1 cancellation terminal-evidence preservation (repair #1 of 1 mechanism); B2 runner-kit import isolation (repair #1 of 1 mechanism); N1 EOF blank line trimmed here.
+
+### Repair B1 (`032-305`): Preserve transmitted terminal report across racing cancel timeout / host loss
+- **Role:** Use `/worker`. Shape: repair.
+- **Read:** `docs/specifications/032-rust-core/reviews/wave-10a.md` (B1), `rust/crates/squeal-engine/src/assembly/{run/flight.rs,run.rs,drive.rs,host/events.rs,host/routed/local.rs}`, `rust/crates/squeal-wire/src/client/tests/session.rs:240-290`, `rust/crates/squeal-engine/tests/assembly/cancel.rs`.
+- **Owned files:** `rust/crates/squeal-engine/src/assembly/{run/flight.rs,run.rs,drive.rs,host/routed/local.rs}` and `rust/crates/squeal-engine/tests/assembly/cancel.rs`. Zero new top-level `tests/*.rs` binaries, zero wire format changes.
+- **Fix:** Collect and retain any already-transmitted terminal `RunReport` independently of cancellation receipts, including on the host-loss path before host retirement (`drive.rs` / `flight.rs`), and fix the analogous receipt-first loop in `host/routed/local.rs:103-118`. Preserve raw evidence through ack, keep loss and stale-publication fences intact, never certify interruption without verified delivery, and bound the wait.
+- **Done when:** Engine-boundary tests in `tests/assembly/cancel.rs` reproduce and pass: (1) stalled-host post-write terminal failure frame + racing `cancel_with(Stop)` preserves the terminal report rather than losing it (`End::Lost, raw=None`); (2) timely delivery; (3) negative receipt; (4) missing receipt with crash report; (5) genuine host loss without a report; (6) routed `local.rs` receipt-timeout / terminal preservation. `cargo fmt --check`, `cargo clippy --locked -j 2 -p squeal-engine --all-targets -- -D warnings`, non-ignored `assembly` tests, and ignored `cancel::` + `kit::` tests pass on both Node 26.13.0 and Node 22.19.0.
+
+### Repair B2 (`032-304`): Remove `plan.ts` import from `test/kit/node-test.test.ts` and add kit isolation guard
+- **Role:** Use `/worker`. Shape: repair.
+- **Read:** `docs/specifications/032-rust-core/reviews/wave-10a.md` (B2), `test/kit/node-test.test.ts`, `test/kit/plan.test.ts`, `test/kit/driver.test.ts`, `test/kit/plan.ts`.
+- **Owned files:** `test/kit/node-test.test.ts`, `test/kit/plan.test.ts`, `test/kit/driver.test.ts` ONLY.
+- **Fix:** Move the preload and slow export assertions from `test/kit/node-test.test.ts` into `test/kit/plan.test.ts` (preserving every assertion), remove the `./plan.js` import from `test/kit/node-test.test.ts`, and add a test-side boundary guard in `test/kit/driver.test.ts` asserting no runner-specific kit file (`vitest.test.ts`, `node-test.test.ts`, `jest.test.ts`, `pytest.test.ts`) imports `plan.ts` (or another runner's pack).
+- **Done when:** `pnpm run lint`, `pnpm run typecheck`, `pnpm exec vitest run test/kit/driver.test.ts test/kit/plan.test.ts test/runners/boundaries.test.ts` pass on both Node 26.13.0 and Node 22.19.0, AND `squeal impact src/runners/{pytest,jest,vitest}/adapter.ts --json` omits `test/kit/node-test.test.ts` while `squeal impact src/runners/node-test/adapter.ts --json` (or `squeal status`) still selects `test/kit/node-test.test.ts`.
 
