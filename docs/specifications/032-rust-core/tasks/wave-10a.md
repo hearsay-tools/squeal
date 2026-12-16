@@ -167,3 +167,21 @@ Mechanism counts: B1 cancellation terminal-evidence preservation (repair #1 of 1
 - **Owned files:** `test/kit/node-test.test.ts`, `test/kit/plan.test.ts`, `test/kit/driver.test.ts` ONLY.
 - **Fix:** Move the preload and slow export assertions from `test/kit/node-test.test.ts` into `test/kit/plan.test.ts` (preserving every assertion), remove the `./plan.js` import from `test/kit/node-test.test.ts`, and add a test-side boundary guard in `test/kit/driver.test.ts` asserting no runner-specific kit file (`vitest.test.ts`, `node-test.test.ts`, `jest.test.ts`, `pytest.test.ts`) imports `plan.ts` (or another runner's pack).
 - **Done when:** `pnpm run lint`, `pnpm run typecheck`, `pnpm exec vitest run test/kit/driver.test.ts test/kit/plan.test.ts test/runners/boundaries.test.ts` pass on both Node 26.13.0 and Node 22.19.0, AND `squeal impact src/runners/{pytest,jest,vitest}/adapter.ts --json` omits `test/kit/node-test.test.ts` while `squeal impact src/runners/node-test/adapter.ts --json` (or `squeal status`) still selects `test/kit/node-test.test.ts`.
+
+## R2 Repair (`reviews/wave-10a-r2.md` FAIL on `dfda004c74`, human authorized `askSeq: 1672`, 1 Codex `gpt-6.3-astra` `high` worker)
+
+Mechanism count: B1 routed local terminal-evidence capture (repair #2 of 1 mechanism, single-owner rule: `Local::wait` unconditionally stores the received terminal report into the run-scoped `LocalRun` slot regardless of `run.cancelled()`, and normal handoff clears it).
+
+### Repair R2-B1 (`032-305`): Unconditional routed local terminal capture through pass `owned.close()` and late Stop
+- **Role:** Use `/worker`. Shape: repair.
+- **Read:** `docs/specifications/032-rust-core/reviews/wave-10a-r2.md` (B1), `rust/crates/squeal-engine/src/assembly/host/routed.rs`, `rust/crates/squeal-engine/src/assembly/host/routed/local.rs`, `rust/crates/squeal-engine/src/assembly/run/flight.rs`, `rust/crates/squeal-engine/tests/assembly/cancel/terminal.rs`.
+- **Owned files:**
+  - `rust/crates/squeal-engine/src/assembly/host/routed/local.rs`
+  - `rust/crates/squeal-engine/src/assembly/host/routed.rs`
+  - `rust/crates/squeal-engine/src/assembly/run/flight.rs` (only if needed to clear the fallback on normal handoff)
+  - `rust/crates/squeal-engine/tests/assembly/cancel/terminal.rs` (or a submodule under `tests/assembly/cancel/` to keep files <= ~300 lines; ZERO new top-level `tests/*.rs` binaries)
+- **Fix:** In `Local::wait`, record the received terminal report into the run-scoped `LocalRun` fallback slot **unconditionally** (independent of `run.cancelled()`), so it survives across `owned.close()` and filtering if Stop arrives late during Vitest teardown. Clear the fallback on normal handoff too so nothing leaks across dispatches. Do not extend cancellation grace, infer delivery from the worker flag, or publish a lost report.
+- **Done when:**
+  - Add the exact real Vitest `globalSetup` async teardown reproduction from `reviews/wave-10a-r2.md` (`group:suite:vitest`, `remote.alwaysLocal: ["**/a.test.mjs"]`, failing `a.test.mjs`, `globalSetup` teardown sleeping 3.5 s, Stop at marker +25 ms while teardown runs) into `tests/assembly/cancel/`: assert exact raw failure preserved through `pending_kit_report()` (including across rejected ack) and `take_kit_run()` after exact ack, `End::Lost` / `Decision::Stale`, `delivered == None`, and no current result.
+  - Keep all existing R1 direct + routed receipt-first regression tests green.
+  - Verify on BOTH Node 26.13.0 and Node 22.19.0: `cargo fmt --check`, `cargo clippy --locked -j 2 -p squeal-engine --all-targets -- -D warnings`, non-ignored `assembly` tests, and ignored `cancel::` + `kit::` tests (`--test-threads=2`).
