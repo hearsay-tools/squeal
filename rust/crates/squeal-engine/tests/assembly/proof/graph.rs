@@ -1,4 +1,6 @@
 use super::*;
+use crate::python::inventory_paths;
+use squeal_hosts::pytest::run::Outcome as Raw;
 
 #[test]
 fn dynamic_import_only_marks_its_own_closure_incomplete() {
@@ -79,7 +81,7 @@ fn syntax_error_only_marks_readers_and_keeps_sibling_edges() {
     t.write("leaf.py", "# broken\nvalue = (\n");
     t.write("other.py", "import nested\n");
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
-    let paths = inventory_paths(&mut e, "test_loads.py");
+    let paths = inventory_paths(&mut e, "test_loads.py").file;
     for input in ["leaf.py", "other.py", "nested.py"] {
         assert!(paths.iter().any(|p| p == input), "{paths:?}");
     }
@@ -96,25 +98,199 @@ fn syntax_error_only_marks_readers_and_keeps_sibling_edges() {
     e.shutdown().unwrap();
 }
 
-fn inventory_paths(e: &mut WorktreeEngine, path: &str) -> Vec<String> {
-    let mut paths = vec![];
-    until(|| {
-        e.step(0, 1000).unwrap();
-        assert!(e.control().problem.is_none(), "{:?}", e.status());
-        let Some((token, write)) = e.pending() else {
-            return false;
-        };
-        let inventory = matches!(write, Write::Inventory(_));
-        if let Write::Inventory(index) = write {
-            let file = e.inventory_files().find(|f| f.path == path).unwrap();
-            paths = index
-                .get(e.ledger(), &file)
-                .unwrap()
-                .closure_paths(e.ledger())
-                .unwrap();
-        }
-        e.ack(token).unwrap();
-        inventory
-    });
-    paths
+fn assert_incomplete(e: &WorktreeEngine, reason: &str) {
+    let view = e.status_view();
+    let row = view.file_details().next().unwrap();
+    assert_eq!(row.incomplete, Some(reason));
+    assert!(!row.keyed && !row.file.current);
+}
+
+fn assert_pass(e: &mut WorktreeEngine) {
+    let batch = result(e, 0);
+    assert_eq!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
+    assert_eq!(batch.files[0].states[0].outcome, Outcome::Pass);
+    let view = e.status_view();
+    let row = view.file_details().next().unwrap();
+    assert_eq!(row.incomplete, None);
+    assert!(row.keyed && row.file.current);
+}
+
+#[test]
+fn k3_syntax_break_runs_and_recovers() {
+    let t = Scratch::new("k3");
+    python(&t);
+    t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_loads.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    t.write(
+        "test_loads.py",
+        "from leaf import value\ndef test_loads(): assert value == 1\n",
+    );
+    t.write("leaf.py", "value = 1\n");
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    assert_pass(&mut e);
+    t.write("leaf.py", "value = (\n");
+    e.reconcile();
+    assert!(
+        inventory_paths(&mut e, "test_loads.py")
+            .file
+            .iter()
+            .any(|p| p == "leaf.py")
+    );
+    assert_incomplete(&e, "leaf.py:1: does not parse");
+    let broken = result(&mut e, 0);
+    assert_eq!(broken.end, End::Completed, "{broken:?}");
+    assert_eq!(broken.files[0].decision, Decision::Stale);
+    assert!(broken.files[0].states.is_empty());
+    assert_incomplete(&e, "leaf.py:1: does not parse");
+    let file = python::raw(&t, "test_loads.py", &[]);
+    assert!(file.results.is_empty());
+    let error = file.file_error.unwrap();
+    let stack = error.errors[0]["stack"].as_str().unwrap();
+    assert!(
+        stack.contains("SyntaxError") && stack.contains("leaf.py"),
+        "{stack}"
+    );
+    t.write("leaf.py", "value = 1  # repaired\n");
+    e.reconcile();
+    assert_pass(&mut e);
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn k9_missing_candidate_recovers_on_creation() {
+    use squeal_engine::outcomes::Check;
+    let t = Scratch::new("k9");
+    python(&t);
+    t.write(
+        "test_sample.py",
+        "import later\ndef test_sample(): assert later.value == 1\n",
+    );
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    assert!(
+        inventory_paths(&mut e, "test_sample.py")
+            .file
+            .iter()
+            .any(|p| p == "later.py")
+    );
+    let missing = result(&mut e, 0);
+    assert_eq!(missing.files[0].decision, Decision::Accepted, "{missing:?}");
+    assert_eq!(missing.files[0].states[0].check, Check::File);
+    assert_eq!(missing.files[0].states[0].outcome, Outcome::Fail);
+    t.write("later.py", "value = 1\n");
+    e.reconcile();
+    assert_pass(&mut e);
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn k4_and_k10_dynamic_import_survives_restart_without_certifying_the_graph() {
+    dynamic("test_sample.py");
+}
+
+#[test]
+fn k5_dynamic_import_in_plugin_and_conftest() {
+    dynamic("setup_hook.py");
+    dynamic("conftest.py");
+}
+
+fn dynamic(source: &str) {
+    let t = Scratch::new("computed");
+    python(&t);
+    t.write("hidden.py", "value = 1\n");
+    let args: &[&str] = if source == "setup_hook.py" {
+        &["-p", "setup_hook"]
+    } else {
+        &[]
+    };
+    if source == "test_sample.py" {
+        t.write(source, "import importlib\ndef test_sample():\n    name = 'hidden'\n    assert importlib.import_module(name).value == 1\n");
+    } else {
+        let project =
+            object! {"name"=>"py", "include"=>array!["test_sample.py"], "args"=>args.to_vec()};
+        let config = object! {"pytest"=>array![project], "baseline"=>object!{"onStart"=>"lookup-then-run-missing"}};
+        t.write("squeal.config.json", &squeal_json::to_string(&config));
+        t.write(source, "import builtins\nimport importlib\nname = 'hidden'\nbuiltins.answer = importlib.import_module(name).value\n");
+        t.write("test_sample.py", "def test_sample(): assert answer == 1\n");
+    }
+    let reason = format!("{source}:4: dynamic import_module");
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    let walk = inventory_paths(&mut e, "test_sample.py");
+    assert!(
+        !walk
+            .file
+            .iter()
+            .chain(&walk.project)
+            .any(|p| p == "hidden.py")
+    );
+    assert_incomplete(&e, &reason);
+    let observed = python::learned(&mut e);
+    assert_incomplete(&e, &reason);
+    python::assert_raw(&t, args, Raw::Pass);
+    let key = e.status().files[0].key.clone();
+    e.shutdown().unwrap();
+    let mut e = python::restart(&t, observed);
+    let walk = inventory_paths(&mut e, "test_sample.py");
+    let paths = if source == "setup_hook.py" {
+        walk.project
+    } else {
+        walk.file
+    };
+    assert!(
+        paths.iter().any(|p| p == "hidden.py"),
+        "{source}: {paths:?}"
+    );
+    assert_incomplete(&e, &reason);
+    assert_eq!(key, e.status().files[0].key);
+    t.write("hidden.py", "value = 2\n");
+    e.reconcile();
+    let batch = result(&mut e, 0);
+    assert_ne!(batch.files[0].key, key);
+    assert_eq!(batch.files[0].decision, Decision::Stale);
+    assert_incomplete(&e, &reason);
+    python::assert_raw(&t, args, Raw::Fail);
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn k10_child_import_is_direct_and_rekeys_after_restart() {
+    let t = Scratch::new("child");
+    python(&t);
+    t.write("dep.py", "value = 1\n");
+    t.write("test_sample.py", r#"import subprocess, sys
+def test_sample():
+    assert subprocess.check_output([sys.executable, '-c', 'import dep;print(dep.value)']).strip() == b'1'
+"#);
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    assert!(
+        !inventory_paths(&mut e, "test_sample.py")
+            .file
+            .iter()
+            .any(|p| p == "dep.py")
+    );
+    let observed = python::learned(&mut e);
+    let row = &observed["observed"].as_array().unwrap()[0];
+    assert_eq!(row["testFile"]["path"], "test_sample.py");
+    assert!(
+        row["direct"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| *p == "dep.py")
+    );
+    assert_pass(&mut e);
+    let key = e.status().files[0].key.clone();
+    e.shutdown().unwrap();
+    let mut e = python::restart(&t, observed);
+    assert!(
+        inventory_paths(&mut e, "test_sample.py")
+            .file
+            .iter()
+            .any(|p| p == "dep.py")
+    );
+    assert_eq!(key, e.status().files[0].key);
+    t.write("dep.py", "value = 2\n");
+    e.reconcile();
+    let failed = result(&mut e, 0);
+    assert_ne!(failed.files[0].key, key);
+    assert_eq!(failed.files[0].states[0].outcome, Outcome::Fail);
+    e.shutdown().unwrap();
 }

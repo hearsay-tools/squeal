@@ -56,20 +56,40 @@ shutil.copytree(pathlib.Path(pytest.__file__).parent, site / 'pytest', ignore=sh
 if __name__ == '__main__':
     from types import SimpleNamespace as Record
     import runpy, sys, squeal_pytest as plugin
-    import importlib.metadata
+    import importlib.metadata, os, pytest, traceback
     plugins = [e.load() for e in importlib.metadata.entry_points(group='pytest11', name='demo')]
     path=sys.argv[-1]
-    item=Record(nodeid=path+'::test_sample',name='test_sample',path=path)
+    opts = iter(sys.argv[1:])
+    for flag in opts:
+        if flag == '-p':
+            name = next(opts)
+            if name != 'squeal_pytest':
+                importlib.import_module(name)
+    conftest = importlib.import_module('conftest') if os.path.isfile('conftest.py') else None
+    pytest.File = Record
+    collect = plugin.pytest_make_collect_report(Record(path=path))
+    next(collect)
+    try:
+        tests = runpy.run_path(path)
+        report = Record(nodeid=path, outcome='passed')
+    except (SyntaxError, ImportError):
+        report = Record(nodeid=path, outcome='failed', longrepr=traceback.format_exc())
+    try:
+        collect.send(report)
+    except StopIteration:
+        pass
+    if report.outcome == 'failed':
+        plugin.pytest_collection_finish(Record(items=[]))
+        plugin.pytest_sessionfinish(None, 1)
+        sys.exit(1)
+    sample = next(f for name, f in tests.items() if name.startswith('test_') and callable(f))
+    item=Record(nodeid=path+'::'+sample.__name__,name=sample.__name__,path=path)
     plugin.pytest_collection_finish(Record(items=[item]))
     protocol=plugin.pytest_runtest_protocol(item,None)
     next(protocol)
     try:
-        import os
-        for loaded in plugins:
+        for loaded in [*plugins, conftest]:
             getattr(loaded, 'broken', lambda: None)()
-        if os.path.isfile('conftest.py'):
-            runpy.run_path('conftest.py')['broken']()
-        sample=runpy.run_path(path)['test_sample']
         if 'pytestconfig' in sample.__code__.co_varnames:
             sample(Record(pluginmanager=Record(hasplugin=lambda name: name == 'demo' and bool(plugins))))
         else:
@@ -120,4 +140,100 @@ pub(super) fn plugin(t: &Scratch) -> PathBuf {
     let entry = dist.join("entry_points.txt");
     fs::write(&entry, DEMO).unwrap();
     entry
+}
+
+// Read native evidence separately: an incomplete graph deliberately leaves no
+// publishable check states in the engine's ResultBatch.
+pub(super) fn raw(t: &Scratch, path: &str, args: &[&str]) -> squeal_hosts::pytest::run::FileReport {
+    use squeal_hosts::pytest::{
+        Project,
+        environment::read_environment,
+        run::{RunEnd, run_pytest},
+    };
+    let reg = native::registration(t);
+    let project = Project {
+        name: "py".into(),
+        args: args.iter().map(|s| (*s).into()).collect(),
+        ..Default::default()
+    };
+    let env = read_environment(&reg.env, &project).unwrap();
+    let mut report = run_pytest(&env, &[path.into()], &Default::default()).unwrap();
+    assert_eq!(report.end, RunEnd::Completed, "{report:?}");
+    assert!(report.failure.is_none() && !report.moved, "{report:?}");
+    assert_eq!(report.completed.len(), 1, "{report:?}");
+    let file = report.completed.pop().unwrap();
+    assert_eq!(file.path, path);
+    file
+}
+
+pub(super) fn learned(e: &mut WorktreeEngine) -> squeal_json::Value {
+    let mut observation = None;
+    until(|| {
+        e.step(0, 1000).unwrap();
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        let Some((id, write)) = e.pending() else {
+            return false;
+        };
+        if let Write::Results(batch) = write {
+            assert_eq!(batch.end, End::Completed, "{batch:?}");
+            assert!(
+                matches!(
+                    batch.files[0].decision,
+                    Decision::Unstable | Decision::Stale
+                ),
+                "{batch:?}"
+            );
+            assert!(batch.files[0].states.is_empty());
+            observation = Some(e.learned().unwrap().clone());
+        }
+        e.ack(id).unwrap();
+        observation.is_some()
+    });
+    observation.unwrap()
+}
+
+pub(super) fn assert_raw(t: &Scratch, args: &[&str], expected: squeal_hosts::pytest::run::Outcome) {
+    let file = raw(t, "test_sample.py", args);
+    assert!(file.file_error.is_none(), "{file:?}");
+    assert_eq!(file.results.len(), 1, "{file:?}");
+    assert_eq!(file.results[0].full_name, "test_sample");
+    assert_eq!(file.results[0].outcome, expected, "{file:?}");
+}
+
+#[derive(Default)]
+pub(super) struct Walk {
+    pub file: Vec<String>,
+    pub project: Vec<String>,
+}
+
+pub(super) fn inventory_paths(e: &mut WorktreeEngine, path: &str) -> Walk {
+    let mut paths = Walk::default();
+    until(|| {
+        e.step(0, 1000).unwrap();
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        let Some((token, write)) = e.pending() else {
+            return false;
+        };
+        let inventory = matches!(write, Write::Inventory(_));
+        if let Write::Inventory(index) = write {
+            let file = e.inventory_files().find(|f| f.path == path).unwrap();
+            paths.project = index.projects["py"].walk_files(e.ledger()).unwrap();
+            paths.file = index
+                .get(e.ledger(), &file)
+                .unwrap()
+                .closure_paths(e.ledger())
+                .unwrap();
+        }
+        e.ack(token).unwrap();
+        inventory
+    });
+    paths
+}
+
+pub(super) fn restart(t: &Scratch, observed: squeal_json::Value) -> WorktreeEngine {
+    let seed = Seed {
+        observed: Some(observed),
+        ..Seed::default()
+    };
+    WorktreeEngine::start(native::registration(t), seed, 0).unwrap()
 }
