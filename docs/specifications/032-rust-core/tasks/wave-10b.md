@@ -138,3 +138,39 @@ Global guardrails for EVERY worker in Wave 10b:
 - **Done when:**
   - `cargo fmt --check`, `cargo clippy --locked -j 2 -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings`.
   - Targeted tests pass on BOTH Node 26.13.0 and 22.19.0: `squeal-scheduler`, `squeal-engine --lib`, `--test assembly`, and ignored `remote::routing::`, `cancel::`, `groups::`, `kit::`.
+
+## R1 Repair (`reviews/wave-10b.md` FAIL on `1c4c923db0`: 2 disjoint parallel Codex `gpt-6.3-astra` `high` workers)
+
+### Repair B1 (`032-310`) + S1 (`032-313`): Scoped idle news hint across launch contention and `envelope.rs` fixture readiness
+- **Role:** Use `/worker`. Shape: repair.
+- **Read:** `docs/specifications/032-rust-core/reviews/wave-10b.md` (B1 and S1), `rust/crates/squeal-daemon/src/bin/squeal_dev/hook/provider/wait.rs`, `rust/crates/squeal-daemon/src/consumers/idle.rs`, `rust/crates/squeal-daemon/src/service/hooks/drive/idle/history.rs`, `rust/crates/squeal-daemon/tests/hook_process/history/idle.rs`, `rust/crates/squeal-daemon/tests/service/fast/envelope.rs`.
+- **Owned files ONLY:**
+  - `rust/crates/squeal-daemon/src/bin/squeal_dev/hook/provider/wait.rs`
+  - `rust/crates/squeal-daemon/tests/hook_process/history/idle.rs`
+  - `rust/crates/squeal-daemon/tests/service/fast/envelope.rs`
+- **Fix:**
+  1. **B1 (`032-310`):** In `wait.rs`, replace `needs_producer`'s "any file is current/missing/rekeyed" check with a read-only scoped news hint reusing `squeal_daemon::consumers::idle::scoped` planning inputs, distinguishing an eligible wake (admit promptly even if another saved sibling is still running, so an early failure is never hidden behind a long runner!) from a history-only trim (do NOT surrender another still-matching unresolved saved key merely because a quiet/passing sibling settled or moved!). Preserve the original deadline, turn, policy, cancellation, Ready identity checks, one `Stats`, and one `Admit`.
+  2. Add the two-file regression in `tests/hook_process/history/idle.rs` (`tierSize: 1`, gated passing `a.test.mjs` beside failing `x.test.mjs` at saved key `K`, crossing the real inotify-held peer launch) proving BOTH completion orders (quiet sibling finishes before launch while failing sibling finishes after launch -> original waiter wakes with exit 2 & expected stderr; early failing sibling wakes promptly while quiet sibling stays held) plus broken stderr leaving `unchanged`.
+  3. **S1 (`032-313`):** Stabilize `tests/service/fast/envelope.rs::combined` (both width 8000 and 210_000) so `y.test.mjs` does not race watcher readiness before `h.request(...)` (create `y.test.mjs` before registration or synchronize with a fresh inventory and bound retry ONLY on the definitive pre-mutation `"not ready to request tests"` error, never replaying Groups or a lost reply), keeping all vote and writer assertions intact.
+- **Done when:**
+  - `cargo fmt --check`, `cargo clippy --locked -j 2 -p squeal-daemon --features daemon-allocator --all-targets -- -D warnings`.
+  - Both Node orders (`26.13.0`/`22.19.0` and `22.19.0`/`26.13.0`): `--bin squeal-dev`, `--test hook_protocol`, `--lib -- --ignored fast::live::envelope:: --test-threads=1`, and `--test hook_process -- --ignored history::idle:: --test-threads=1`.
+
+### Repair B2 (`032-314`): Worktree-wide `cancel()` / `exec-begin` hold drains EVERY live flight
+- **Role:** Use `/worker`. Shape: repair.
+- **Read:** `docs/specifications/032-rust-core/reviews/wave-10b.md` (B2), `rust/crates/squeal-engine/src/assembly/run/flight.rs`, `rust/crates/squeal-engine/src/assembly/drive.rs`, `rust/crates/squeal-engine/tests/assembly/groups.rs`, `rust/crates/squeal-daemon/src/registration/remote/mod.rs`, `rust/crates/squeal-daemon/tests/registration/remote.rs`.
+- **Owned files ONLY:**
+  - `rust/crates/squeal-engine/src/assembly/run/flight.rs`
+  - `rust/crates/squeal-engine/src/assembly/drive.rs` (only if needed)
+  - `rust/crates/squeal-engine/tests/assembly/groups.rs`
+  - `rust/crates/squeal-daemon/src/registration/remote/mod.rs`
+  - `rust/crates/squeal-daemon/tests/registration/remote.rs`
+- **Fix:**
+  1. Keep `cancel_with(cause)` and `cancel_tier(id, cause)` targeted for independent per-flight cancellation.
+  2. Make `WorktreeEngine::cancel()` (used by `registration/remote/mod.rs:102` for `exec-begin` hold drain) submit `CancelCause::Stop` to **EVERY live flight** before waiting, submitting Stop to the second flight even if the first submission returns an error OR if the foreground edit flight is already terminal awaiting ack. Preserve independent receipts, both protocol 1 Stop controllers, the 2-second default grace, capture-before-close, loss fencing, and exact-ack publication on each flight.
+  3. Add BOTH:
+     - Engine regression in `tests/assembly/groups.rs` keeping both Vitest gates shut, calling `e.hold_until(Some(100_000)); e.cancel().unwrap();`, and proving BOTH flights receive Stop and terminate with `Cancelled`/`Some(Stop)` without releasing either gate (plus variant where foreground edit is already awaiting ack while slow batch is still held).
+     - Daemon `exec-begin` hold regression in `squeal-daemon/tests/registration/remote.rs` proving an actual `exec-begin` hold with both concurrent passes gated cancels BOTH and drains `!executing` cleanly without manually releasing either test.
+- **Done when:**
+  - `cargo fmt --check`, `cargo clippy --locked -j 2 -p squeal-engine -p squeal-daemon --features squeal-daemon/daemon-allocator --all-targets -- -D warnings`.
+  - Both Node 26.13.0 and 22.19.0: `squeal-engine --lib`, `--test assembly`, ignored `groups::`, `cancel::`, `remote::routing::`, `kit::`, and `squeal-daemon --features daemon-allocator --test daemon_service -- --ignored registration::remote:: --test-threads=1` (or matching filter for `tests/registration/remote.rs`).
