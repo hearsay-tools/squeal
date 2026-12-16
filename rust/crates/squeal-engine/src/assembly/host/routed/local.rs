@@ -1,5 +1,58 @@
 use super::*;
+
+// The engine's grace can expire before the worker gets its next turn.
+// Share only the non-blocking run receiver, never the client lock, so the
+// owner can drain it before retirement. No wire annotations.
+#[derive(Default)]
+pub(super) enum LocalRun {
+    #[default]
+    Idle,
+    Pending(Pending<Value>),
+    Received(Value),
+    Returned {
+        delivered: bool,
+        // On cancellation only, bridge the gap while the lane filters or
+        // merges the reply and closes any pass-owned adapter.
+        evidence: Option<Value>,
+    },
+}
+impl LocalRun {
+    fn poll(&mut self) -> Result<()> {
+        if matches!(self, Self::Idle) {
+            return Err("local run retired".into());
+        }
+        if let Self::Pending(call) = self
+            && let Some(reply) = call.try_take()
+        {
+            *self = Self::Received(reply.map_err(err)?);
+        }
+        Ok(())
+    }
+    pub(super) fn retire(&mut self) -> Option<Value> {
+        match std::mem::take(self) {
+            Self::Pending(mut call) => call.try_take()?.ok(),
+            Self::Received(report) => Some(report),
+            Self::Returned { evidence, .. } => evidence,
+            _ => None,
+        }
+    }
+    pub(super) fn delivered(&mut self) -> Option<bool> {
+        match self {
+            Self::Idle => None,
+            Self::Returned {
+                delivered,
+                evidence,
+            } => {
+                evidence.take();
+                Some(*delivered)
+            }
+            _ => Some(false),
+        }
+    }
+}
+
 pub(super) struct Local {
+    pub(super) terminal: Arc<Mutex<LocalRun>>,
     pub(super) client: Mutex<Option<Client>>,
     pub(super) launch: Arc<Launch>,
     pub(super) kind: HostRunner,
@@ -18,6 +71,7 @@ fn err(e: ClientError) -> Error {
 impl Local {
     pub(super) fn separate(&self) -> Arc<Self> {
         Arc::new(Self {
+            terminal: self.terminal.clone(),
             client: Mutex::default(),
             launch: self.launch.clone(),
             kind: self.kind,
@@ -61,6 +115,42 @@ impl Local {
         );
         Ok(state.insert(client))
     }
+    fn wait(&self, c: &mut Client, call: Pending<Value>, run: &RunRequest) -> Result<Value> {
+        let id = call.id();
+        *self.terminal.lock().unwrap() = LocalRun::Pending(call);
+        let mut delivery: Option<CancelDelivery> = None;
+        let mut deadline = None;
+        let mut delivered = false;
+        loop {
+            self.terminal.lock().unwrap().poll()?;
+            self.drain(c)?;
+            if let Some(answer) = delivery.as_mut().and_then(CancelDelivery::try_take) {
+                delivered = answer.map_err(err)?;
+                delivery = None;
+            }
+            if delivery.is_none() {
+                let mut terminal = self.terminal.lock().unwrap();
+                if let LocalRun::Received(report) = &mut *terminal {
+                    let report = std::mem::replace(report, Value::Null);
+                    *terminal = LocalRun::Returned {
+                        delivered,
+                        evidence: run.cancelled().then(|| report.clone()),
+                    };
+                    return Ok(report);
+                }
+            }
+            if run.cancelled() && deadline.is_none() {
+                deadline = Some(Instant::now() + self.close);
+                delivery = Some(
+                    c.cancel_with(id, CancelCause::Stop, self.close)
+                        .map_err(err)?,
+                );
+            } else if deadline.is_some_and(|end| Instant::now() >= end) {
+                return Err("local run did not stop within cancellation grace".into());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
     fn drain(&self, client: &Client) -> Result<()> {
         while let Ok(event) = client.events().try_recv() {
             if let Event::BeforeForce { run, .. } = &event {
@@ -96,51 +186,13 @@ impl Adapter for Local {
         let budget =
             Duration::from_millis(run.options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64)
                 + self.close;
-        let mut call = c
+        let call = c
             .run_pending(files.into(), run.options.clone(), budget)
             .map_err(err)?;
-        let mut delivery: Option<CancelDelivery> = None;
-        let mut deadline = None;
-        let mut delivered = false;
-        let report = loop {
-            self.drain(c)?;
-            if let Some(answer) = delivery.as_mut().and_then(CancelDelivery::try_take) {
-                // A late stop may miss an already settled call. Drain its
-                // report either way; a failed delivery is a transport error.
-                delivered = answer.map_err(err)?;
-                delivery = None;
-            }
-            let expired = deadline.is_some_and(|end| Instant::now() >= end);
-            if (delivery.is_none() || expired)
-                && let Some(reply) = call.try_take()
-            {
-                self.drain(c)?;
-                break reply.map_err(err)?;
-            }
-            if run.cancelled() && deadline.is_none() {
-                deadline = Some(Instant::now() + self.close);
-                delivery = Some(
-                    c.cancel_with(call.id(), CancelCause::Stop, self.close)
-                        .map_err(err)?,
-                );
-            } else if expired {
-                // Do not leave a worker waiting for the original run timeout.
-                guard.take();
-                return Err("local run did not stop within cancellation grace".into());
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        };
-        // The route exposes only a stop flag to the flight. Never let a
-        // missing receipt turn an incomplete local run into a confirmed cut.
-        if deadline.is_some()
-            && !delivered
-            && report["end"] == "completed"
-            && report["completedFiles"]
-                .as_array()
-                .is_some_and(|done| done.len() < files.len())
-        {
-            return Err("unconfirmed local cancellation".into());
-        }
+        let report = self.wait(c, call, run).inspect_err(|_| {
+            // Do not wait on close for a retired or failed transport.
+            guard.take();
+        })?;
         if [
             "remote",
             "fileRemotes",

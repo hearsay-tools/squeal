@@ -13,7 +13,7 @@ use std::time::Instant;
 
 mod local;
 mod native;
-use local::Local;
+use local::{Local, LocalRun};
 pub(in crate::assembly) use native::{Native, PeerInstall};
 
 struct ReturnPermit(squeal_scheduler::capacity::Permit);
@@ -46,6 +46,7 @@ pub(in crate::assembly) struct Routed {
     pub events: mpsc::Receiver<Event>,
     pub omitted: Arc<AtomicI64>,
     pub native: Option<Arc<Native>>,
+    local: Option<Arc<Mutex<LocalRun>>>,
     inputs: Arc<Mutex<crate::assembly::remote::Inputs>>,
     env: Arc<WorktreeEnv>,
     pass: Option<Pass>,
@@ -63,7 +64,9 @@ impl Routed {
         let pid = Arc::new(AtomicI64::new(std::process::id().into()));
         let (send, events) = mpsc::channel();
         let omitted = Arc::<AtomicI64>::default();
+        let terminal = Arc::default();
         let local = Arc::new(Local {
+            terminal: Arc::clone(&terminal),
             client: Mutex::default(),
             launch: Arc::new(launch),
             kind,
@@ -107,7 +110,11 @@ impl Routed {
         } else {
             None
         };
-        Self::bind(remote, spec, pass, None, pid, events, omitted)
+        let mut host = Self::bind(remote, spec, pass, None, pid, events, omitted)?;
+        if let Host::Routed(r) = &mut host {
+            r.local = Some(terminal);
+        }
+        Ok(host)
     }
     fn bind(
         remote: &Remote,
@@ -135,6 +142,7 @@ impl Routed {
             runner,
             worker,
             native,
+            local: None,
             identity,
             pid,
             events,
@@ -166,12 +174,22 @@ impl Routed {
     pub(in crate::assembly) fn pass_owned(&self, tier: RemoteTier) -> bool {
         self.pass.is_some() && matches!(tier, RemoteTier::Group | RemoteTier::Slow)
     }
+    pub(in crate::assembly) fn lost_local_report(&self) -> Option<Value> {
+        self.local.as_ref()?.lock().unwrap().retire()
+    }
+    pub(in crate::assembly) fn local_delivery(&self) -> Option<bool> {
+        self.local.as_ref()?.lock().unwrap().delivered()
+    }
     pub(super) fn run(
         &self,
         files: &[TestFileRef],
         options: Value,
         budget: Duration,
     ) -> std::result::Result<Run, ClientError> {
+        // One dispatch at a time, including separate Vitest pass adapters.
+        if let Some(local) = &self.local {
+            *local.lock().unwrap() = LocalRun::Idle;
+        }
         let files = files.iter().map(TestFileRef::json).collect::<Vec<_>>();
         let logs = PathBuf::from(options["logDir"].as_str().unwrap());
         let mut run = RunRequest::new(options, logs);
@@ -199,6 +217,9 @@ impl Routed {
                 // closed pass is a terminal result, not a loss of that adapter.
                 match answer {
                     Ok(report) => Ok(report),
+                    // On cancellation the local terminal slot, not a synthetic
+                    // pass crash, owns the evidence for the loss path.
+                    Err(e) if run.cancelled() => Err(e),
                     Err(e) => Ok(object! {
                         "end"=>"crashed", "durationMs"=>0, "failure"=>format!("Vitest {id}: {e}"),
                         "completedFiles"=>squeal_json::array![], "results"=>squeal_json::array![],

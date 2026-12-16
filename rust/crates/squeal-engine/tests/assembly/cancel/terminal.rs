@@ -2,9 +2,11 @@
 //! incomplete-file case is `super::node_test_stop` (also exercised by Vitest).
 use super::*;
 use squeal_engine::assembly::kit::KitRun;
+use std::sync::Arc;
 
-// Forward the actual completed failure before stalling. Crash and loss
-// instead hold the frame until the first Stop reply, then suppress receipts.
+// Forward the actual completed failure before stalling. For a routed run the
+// worker polls independently, so withhold the frame until the first cancel
+// reply proves the worker sent Stop. Stall there unless testing a negative ack.
 const WRAPPER: &str = r#"
 import {writeFileSync} from 'node:fs';
 const write = process.stdout.write.bind(process.stdout);
@@ -15,7 +17,7 @@ process.stdout.write = (chunk, ...rest) => {
     if (!line.startsWith(prefix)) return write(chunk, ...rest);
     const frame = JSON.parse(line.slice(prefix.length));
     if (frame.r?.completedFiles) {
-        if (mode === 'crash' || mode === 'lost') {
+        if (mode.startsWith('routed') || mode === 'crash' || mode === 'lost') {
             pending = frame;
             mark('ready', 'held');
             return true;
@@ -31,6 +33,10 @@ process.stdout.write = (chunk, ...rest) => {
             completedFiles:[], results:[], fileErrors:[]};
         write(prefix + JSON.stringify(pending) + '\n');
         mark('sent', JSON.stringify(pending.r));
+        if (mode === 'routed-negative') {
+            pending = undefined;
+            return write(chunk, ...rest);
+        }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3500);
         return true;
     }
@@ -50,7 +56,19 @@ fn start(t: &Scratch, mode: &str) -> WorktreeEngine {
         format!("const bundle={bundle}, prefix={prefix}, mode='{mode}';\n{WRAPPER}"),
     )
     .unwrap();
+    if mode.starts_with("routed") {
+        fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
+        let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
+            "target"=>"fake", "runners"=>array!["node-test"], "lanes"=>"all", "start"=>"on-demand", "planning"=>"local", "whenLost"=>"local", "diskCheck"=>object!{"enabled"=>false}
+        }}};
+        fs::write(t.0.join(".config/squeal/pools.json"), settings.to_string()).unwrap();
+    }
     let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    if mode.starts_with("routed") {
+        e.configure_remote(|o| o.start_host = Arc::new(|_| Err("offline".into())))
+            .unwrap();
+        e.wake_remote(true).unwrap();
+    }
     e.enable_kit();
     e
 }
@@ -70,8 +88,8 @@ fn race(mode: &str) -> KitRun {
     std::thread::sleep(Duration::from_millis(25));
     let cut = Instant::now();
     assert!(e.cancel_with(CancelCause::Stop).unwrap());
-    if mode == "crash" {
-        // Force drain() to see the transport loss before the first poll_run().
+    if matches!(mode, "crash" | "routed-wire") {
+        // Let the wire timeout win before the first owner poll.
         until(|| t.0.join("sent").exists());
         std::thread::sleep(Duration::from_millis(2200));
     }
@@ -96,7 +114,7 @@ fn race(mode: &str) -> KitRun {
     let run = e.take_kit_run().unwrap();
     assert_eq!(run.raw, before);
     if mode != "lost" {
-        let file = if mode == "crash" {
+        let file = if mode.starts_with("routed") || mode == "crash" {
             t.0.join("sent")
         } else {
             marker
@@ -105,7 +123,7 @@ fn race(mode: &str) -> KitRun {
         assert_eq!(run.raw.as_ref(), Some(&sent), "{:?}", e.status());
     }
     assert_eq!(run.delivered, None);
-    if mode == "negative" {
+    if mode.ends_with("negative") {
         assert!(e.control().last_loss.is_none());
         assert_eq!(run.committed.end, End::Completed);
         assert_eq!(run.committed.files[0].decision, Decision::Accepted);
@@ -160,4 +178,22 @@ fn loss_without_report() {
     let run = race("lost");
     assert!(run.raw.is_none());
     assert_eq!(run.committed.end, End::Lost);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn routed_failure_before_missing_receipt() {
+    whole_failure("routed");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn routed_wire_loss_before_owner_poll() {
+    whole_failure("routed-wire");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn routed_stop_flag_is_not_a_positive_receipt() {
+    whole_failure("routed-negative");
 }

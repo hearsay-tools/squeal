@@ -28,7 +28,7 @@ impl WorktreeEngine {
                 self.problem = Some(message);
                 self.keying.invalidate();
                 if let Some(f) = &mut self.flight {
-                    f.lost();
+                    f.lost(&self.hosts);
                 }
                 if let Err(e) = self.retire_hosts() {
                     self.loss(format!("retirement: {e}"));

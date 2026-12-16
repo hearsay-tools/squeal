@@ -174,7 +174,7 @@ impl WorktreeEngine {
         let Some(f) = self.flight.as_mut().filter(|f| f.active()) else {
             return Ok(());
         };
-        if f.poll(self.now)? {
+        if f.poll(self.now, &self.hosts)? {
             if f.routed {
                 let files = f
                     .tier

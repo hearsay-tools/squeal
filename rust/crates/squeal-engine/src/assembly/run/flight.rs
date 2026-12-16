@@ -101,7 +101,7 @@ impl Flight {
 
     /// Terminal evidence and cancellation receipts have independent lifetimes.
     /// Drain the run first even on an overdue wake or a failed receipt.
-    pub(super) fn poll(&mut self, now: u64) -> io::Result<bool> {
+    pub(super) fn poll(&mut self, now: u64, hosts: &[Host]) -> io::Result<bool> {
         if let Some(reply) = self.call.as_mut().and_then(Run::try_take) {
             self.call = None;
             self.report = Some(reply.map_err(|e| {
@@ -120,6 +120,14 @@ impl Flight {
                 cut.delivered = answer.map_err(io::Error::other)?;
                 cut.delivery = None;
             }
+            // A routed stop flag only reaches the worker. A local JS adapter
+            // on that route still needs both wire receipts.
+            if self.report.is_some()
+                && let Host::Routed(r) = &hosts[self.part]
+                && let Some(delivered) = r.local_delivery()
+            {
+                cut.delivered = delivered;
+            }
             if now >= cut.deadline && (self.call.is_some() || cut.delivery.is_some()) {
                 return Err(io::Error::other(
                     "run or receipt exceeded cancellation grace",
@@ -128,11 +136,16 @@ impl Flight {
         }
         Ok(!self.active())
     }
-    pub fn lost(&mut self) {
+    pub fn lost(&mut self, hosts: &[Host]) {
         // drain() can observe transport loss before poll() gets a turn. A
         // queued reply still belongs to this run, but cannot lift the fence.
         if let Some(Ok(report)) = self.call.as_mut().and_then(Run::try_take) {
             self.report = Some(report);
+        }
+        if self.report.is_none()
+            && let Some(Host::Routed(r)) = hosts.get(self.part)
+        {
+            self.report = r.lost_local_report();
         }
         self.bar_all = true;
         self.call = None;
