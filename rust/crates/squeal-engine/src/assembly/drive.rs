@@ -27,13 +27,13 @@ impl WorktreeEngine {
                 self.loss(message.clone());
                 self.problem = Some(message);
                 self.keying.invalidate();
+                if let Some(f) = &mut self.flight {
+                    f.lost();
+                }
                 if let Err(e) = self.retire_hosts() {
                     self.loss(format!("retirement: {e}"));
                 }
                 self.scan = Scan::default();
-                if let Some(f) = &mut self.flight {
-                    f.lost();
-                }
                 self.state = State::Dirty;
                 self.watch.request_reconcile();
                 self.retry_at = now.saturating_add(1000);
@@ -61,7 +61,12 @@ impl WorktreeEngine {
         let now = self.now;
         // Loss needs neither a live JS host nor rediscovery. Settle the flight
         // even if the user's next edit prevents recovery indefinitely.
-        if self.pending().is_none() && self.flight.as_ref().is_some_and(Flight::without_report) {
+        if self.pending().is_none()
+            && self
+                .flight
+                .as_ref()
+                .is_some_and(Flight::lost_or_not_started)
+        {
             self.finish(at)?;
             return Ok(now);
         }

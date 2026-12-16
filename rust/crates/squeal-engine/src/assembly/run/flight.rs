@@ -15,6 +15,7 @@ pub(in crate::assembly) struct Flight {
     pub(super) machines: HashMap<TestFileRef, String>,
     pub others: crate::keying::Others,
     pub report: Option<Value>,
+    pub(super) lost: bool,
     pub learned: Option<Value>,
     pub barred: HashSet<FileId>,
     pub bar_all: bool,
@@ -61,7 +62,7 @@ impl Flight {
             .map(|cut| cut.cause)
     }
     pub fn active(&self) -> bool {
-        self.call.is_some()
+        self.call.is_some() || self.cut.as_ref().is_some_and(|c| c.delivery.is_some())
     }
     fn request(
         &mut self,
@@ -98,25 +99,12 @@ impl Flight {
         Ok(())
     }
 
-    /// Acks and terminal frames may arrive in either order. The run call
-    /// holds its reply until both acks are drained. Always poll before using
-    /// the grace deadline, including after a delayed owner-loop wake.
-    pub(super) fn poll(&mut self, now: u64) -> io::Result<Option<Value>> {
-        if let Some(cut) = &mut self.cut
-            && let Some(delivery) = &mut cut.delivery
-        {
-            if let Some(answer) = delivery.try_take() {
-                cut.delivered = answer.map_err(io::Error::other)?;
-                cut.delivery = None;
-            } else if now < cut.deadline {
-                return Ok(None);
-            }
-            // Even when a receipt is missing at the bound, take an already
-            // queued terminal reply. It cannot certify a cut (delivered=false).
-        }
+    /// Terminal evidence and cancellation receipts have independent lifetimes.
+    /// Drain the run first even on an overdue wake or a failed receipt.
+    pub(super) fn poll(&mut self, now: u64) -> io::Result<bool> {
         if let Some(reply) = self.call.as_mut().and_then(Run::try_take) {
             self.call = None;
-            return reply.map(Some).map_err(|e| {
+            self.report = Some(reply.map_err(|e| {
                 self.timed_out |= matches!(
                     e,
                     ClientError::Lost {
@@ -125,31 +113,46 @@ impl Flight {
                     }
                 );
                 io::Error::other(e)
-            });
+            })?);
         }
-        if self.cut.as_ref().is_some_and(|cut| now >= cut.deadline) {
-            return Err(io::Error::other(
-                "run did not stop within cancellation grace",
-            ));
+        if let Some(cut) = &mut self.cut {
+            if let Some(answer) = cut.delivery.as_mut().and_then(CancelDelivery::try_take) {
+                cut.delivered = answer.map_err(io::Error::other)?;
+                cut.delivery = None;
+            }
+            if now >= cut.deadline && (self.call.is_some() || cut.delivery.is_some()) {
+                return Err(io::Error::other(
+                    "run or receipt exceeded cancellation grace",
+                ));
+            }
         }
-        Ok(None)
+        Ok(!self.active())
     }
     pub fn lost(&mut self) {
+        // drain() can observe transport loss before poll() gets a turn. A
+        // queued reply still belongs to this run, but cannot lift the fence.
+        if let Some(Ok(report)) = self.call.as_mut().and_then(Run::try_take) {
+            self.report = Some(report);
+        }
         self.bar_all = true;
         self.call = None;
         self.cut = None;
-        self.report = None;
+        self.lost = true;
     }
-    pub fn without_report(&self) -> bool {
-        !self.active() && self.report.is_none()
+    pub fn lost_or_not_started(&self) -> bool {
+        self.lost || self.not_started
+    }
+    /// Retain the raw reply through ack, not as publication or planning input.
+    pub(super) fn valid_report(&self) -> Option<&Value> {
+        self.report.as_ref().filter(|_| !self.lost)
     }
     pub(super) fn completion(&self) -> Completion<'_> {
         if self.not_started {
             Completion::NotStarted
         } else if self.timed_out {
-            Completion::TimedOut(self.report.as_ref())
+            Completion::TimedOut(self.valid_report())
         } else {
-            match self.report.as_ref() {
+            match self.valid_report() {
                 None => Completion::Lost,
                 Some(report)
                     if self

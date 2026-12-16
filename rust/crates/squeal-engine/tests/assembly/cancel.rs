@@ -291,3 +291,6 @@ def test_holds():
         "def test_cut(): pass\n",
     );
 }
+
+#[path = "cancel/terminal.rs"]
+mod terminal;

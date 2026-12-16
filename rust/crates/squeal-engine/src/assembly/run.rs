@@ -41,7 +41,7 @@ impl WorktreeEngine {
         if !f.routed {
             return None;
         }
-        f.report.as_ref()?.get("notRun")
+        f.valid_report()?.get("notRun")
     }
     pub(super) fn launch(&mut self, tier: Tier) -> io::Result<()> {
         // Policy reload replaces the planner. Its local ids can repeat, outcome ids cannot.
@@ -162,6 +162,7 @@ impl WorktreeEngine {
             machines: HashMap::new(),
             others: Default::default(),
             report: None,
+            lost: false,
             learned: None,
             barred: HashSet::new(),
             bar_all: false,
@@ -173,7 +174,7 @@ impl WorktreeEngine {
         let Some(f) = self.flight.as_mut().filter(|f| f.active()) else {
             return Ok(());
         };
-        if let Some(mut report) = f.poll(self.now)? {
+        if f.poll(self.now)? {
             if f.routed {
                 let files = f
                     .tier
@@ -182,14 +183,13 @@ impl WorktreeEngine {
                     .map(|&id| self.inventory.file(&self.ledger, id))
                     .collect::<Vec<_>>();
                 f.machines = remote::provenance(
-                    &mut report,
+                    f.report.as_mut().unwrap(),
                     &files,
                     self.inventory.index.as_ref().unwrap(),
                     &mut f.others,
                 )?;
                 self.outcomes.proven_placement(f.sequence, &f.machines);
             }
-            f.report = Some(report);
             self.state = State::Dirty;
             self.watch.request_reconcile();
         } else if f.tier.deadline.is_some_and(|d| d <= self.now) {
@@ -241,7 +241,7 @@ impl WorktreeEngine {
         let batch = self.outcomes.pending().unwrap();
         self.inventory.record_selection(&f, batch);
         if f.routed {
-            self.remote.remember(f.report.as_ref(), batch);
+            self.remote.remember(f.valid_report(), batch);
         }
         if let Some(kit) = &mut self.kit {
             kit.run = Some(kit::KitRun {
