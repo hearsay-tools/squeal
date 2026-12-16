@@ -1,8 +1,10 @@
 //! Clone-local admission for independent engine loops.
 //! See `NOTES.md` for the step, ack and teardown contract.
 
+mod analysis;
 mod handoff;
 use super::{Allocation, Ask, Grant, Kind, Tier};
+pub use analysis::AnalysisPermit;
 pub use handoff::{Handoff, Permit};
 use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroUsize;
@@ -29,6 +31,7 @@ pub struct Usage {
 
 #[derive(Default)]
 struct State {
+    analysis: Usage,
     sequence: u64,
     transfers: BTreeMap<u64, (u64, bool)>,
     slots: BTreeMap<u64, Usage>,
@@ -44,7 +47,7 @@ struct Waiter {
 
 impl State {
     fn usage(&self) -> Usage {
-        let mut total = Usage::default();
+        let mut total = self.analysis;
         for slot in self.slots.values() {
             total.local += slot.local;
             total.reserved += slot.reserved;
@@ -54,6 +57,11 @@ impl State {
             total.unleased = total.unleased.saturating_add(*width);
         }
         total
+    }
+
+    fn free(&self, limit: usize) -> usize {
+        let used = self.usage();
+        (limit - used.local - used.reserved).saturating_sub(used.unleased)
     }
 
     fn withdraw(&mut self, owner: u64) {
@@ -176,9 +184,7 @@ impl Turn<'_> {
         let urgent = matches!(ask.kind, Kind::Edit | Kind::Batch);
         let mut available = slot.reserved;
         if available < ask.want && state.first(*owner, urgent, self.now) {
-            let used = state.usage();
-            let free = (pool.limit - used.local - used.reserved).saturating_sub(used.unleased);
-            available += free;
+            available += state.free(pool.limit);
         }
         if available < ask.least {
             self.denied = true;

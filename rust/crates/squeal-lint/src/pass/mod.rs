@@ -149,19 +149,36 @@ impl<P: LintProvider> LintPass<P> {
         &mut self,
         source: &LintRevision,
         policy: &LintPolicy,
-        mut interrupted: impl FnMut() -> bool,
+        interrupted: impl FnMut() -> bool,
     ) -> Result<LintPassReport> {
-        let result = self.run_inner(source, policy, &mut interrupted);
+        self.run_admitted(source, policy, interrupted, |part| {
+            match (part, source.refused) {
+                (LintPart::Backlog, Some(gate)) => Err(gate),
+                _ => Ok(()),
+            }
+        })
+    }
+    /// Like `run_until`, with live admission instead of the snapshot's fixed
+    /// refusal. The guard returned by `admit` lives through one part's commit.
+    pub fn run_admitted<G>(
+        &mut self,
+        source: &LintRevision,
+        policy: &LintPolicy,
+        mut interrupted: impl FnMut() -> bool,
+        mut admit: impl FnMut(LintPart) -> std::result::Result<G, LintGate>,
+    ) -> Result<LintPassReport> {
+        let result = self.run_inner(source, policy, &mut interrupted, &mut admit);
         if result.is_err() {
             self.close();
         }
         result
     }
-    fn run_inner(
+    fn run_inner<G>(
         &mut self,
         source: &LintRevision,
         policy: &LintPolicy,
         interrupted: &mut dyn FnMut() -> bool,
+        admit: &mut dyn FnMut(LintPart) -> std::result::Result<G, LintGate>,
     ) -> Result<LintPassReport> {
         let mut report = LintPassReport {
             revision: source.revision,
@@ -194,7 +211,7 @@ impl<P: LintProvider> LintPass<P> {
             let mut keys = Keys::new(&round);
             round.rekey(&mut self.provider, &mut keys)?;
             round.moment()?;
-            let grew = round.parts(&mut self.provider, &mut keys, interrupted)?;
+            let grew = round.parts(&mut self.provider, &mut keys, interrupted, admit)?;
             round.report.grew |= grew;
             if !grew || round.report.interrupted {
                 return Ok(round.report);

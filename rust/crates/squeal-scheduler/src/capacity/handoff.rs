@@ -58,9 +58,7 @@ impl Permit {
             next.unleased = before.unleased;
             want.min(before.unleased)
         } else {
-            let used = state.usage();
-            next.local =
-                want.min((pool.limit - used.local - used.reserved).saturating_sub(used.unleased));
+            next.local = want.min(state.free(pool.limit));
             next.local
         };
         state.slots.insert(*owner, next);

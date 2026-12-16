@@ -34,11 +34,12 @@ impl Round<'_> {
         }
         queues
     }
-    pub fn parts(
+    pub fn parts<G>(
         &mut self,
         p: &mut dyn LintProvider,
         keys: &mut Keys,
         interrupted: &mut dyn FnMut() -> bool,
+        admit: &mut dyn FnMut(LintPart) -> std::result::Result<G, LintGate>,
     ) -> Result<bool> {
         self.records.quiet.retain(|id| {
             self.states
@@ -58,9 +59,21 @@ impl Round<'_> {
                 self.wake(self.source.idle_in);
                 break;
             }
-            if kind != 0 && !self.granted()? {
-                self.wake(2000);
-                break;
+            let class = if kind == 0 {
+                LintPart::Edit
+            } else {
+                LintPart::Backlog
+            };
+            let permit = match admit(class) {
+                Ok(permit) => permit,
+                Err(gate) => {
+                    self.cpu_wait(Some(gate))?;
+                    self.wake(2000);
+                    break;
+                }
+            };
+            if class == LintPart::Backlog {
+                self.cpu_wait(None)?;
             }
             let judged = part.len() <= PART_FILES;
             part.extend(
@@ -95,6 +108,7 @@ impl Round<'_> {
                 }
                 retry = self.commit_part(keys, files, observed, results, judged)?;
             }
+            drop(permit);
             self.report.interrupted = interrupted();
             if grew || self.report.interrupted {
                 break;
@@ -233,13 +247,12 @@ impl Round<'_> {
         batch.states(states);
         self.store.commit(batch)
     }
-    fn granted(&self) -> Result<bool> {
+    fn cpu_wait(&self, gate: Option<LintGate>) -> Result<()> {
         let key = self.records.key("cpu-wait");
         let mut batch = LintBatch::default();
-        let Some(gate) = &self.source.refused else {
+        let Some(gate) = gate else {
             batch.delete(&key);
-            self.store.commit(batch)?;
-            return Ok(true);
+            return self.store.commit(batch);
         };
         let cause = match gate.cause {
             LintWaitCause::Share => "share",
@@ -251,7 +264,7 @@ impl Round<'_> {
         let age = prev["at"].as_i64().map(|t| now.saturating_sub(t));
         let live = age.is_some_and(|a| (0..=30000).contains(&a));
         if live && prev["cause"] == cause && age.unwrap() < 10000 {
-            return Ok(false);
+            return Ok(());
         }
         let since = prev["since"].as_i64().filter(|_| live).unwrap_or(now);
         let wait = object! {
@@ -259,7 +272,6 @@ impl Round<'_> {
             "limit" => gate.limit, "cause" => cause,
         };
         batch.set(&key, to_string(&wait));
-        self.store.commit(batch)?;
-        Ok(false)
+        self.store.commit(batch)
     }
 }

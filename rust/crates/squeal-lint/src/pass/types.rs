@@ -53,7 +53,14 @@ impl LintRevision {
             .map(|(_, p)| p.as_str())
     }
 }
-#[derive(Debug)]
+/// Edits include the program feed. Idle re-lints use backlog admission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LintPart {
+    Edit,
+    Backlog,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct LintGate {
     pub busy: Option<f64>,
     pub limit: f64,

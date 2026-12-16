@@ -43,6 +43,8 @@ impl Lane {
         let db = Backend {
             kind,
             scratch: owner.pool.scratch.clone(),
+            capacity: owner.pool.capacity.clone(),
+            origin: owner.pool.origin,
             id: owner.id.clone(),
             writer,
             shared: shared.clone(),
@@ -102,6 +104,8 @@ impl Drop for Lane {
 pub(super) struct Backend {
     pub kind: StoreKind,
     pub scratch: Scratch,
+    pub capacity: squeal_scheduler::capacity::Capacity,
+    pub origin: std::time::Instant,
     pub id: String,
     writer: Writer,
     shared: Arc<Shared>,

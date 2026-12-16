@@ -59,7 +59,7 @@ export default [{plugins:{probe:{rules:{gate}}},rules:{'no-debugger':'error','pr
     let new = root.join("new.js");
     fs::write(&old, "export default 0;").unwrap();
     fs::write(&new, "export default 1;").unwrap();
-    let (pool, _) = single_slot(&repo);
+    let (pool, capacity) = single_slot(&repo);
     let h = pool.start(settings(root)).unwrap();
     h.refresh(false, end()).unwrap();
     let settled = |rev| {
@@ -72,6 +72,7 @@ export default [{plugins:{probe:{rules:{gate}}},rules:{'no-debugger':'error','pr
     settled(0);
     fs::write(&old, "debugger;").unwrap();
     wait(|| root.with_file_name("started").exists());
+    assert_eq!(capacity.usage().unleased, 1);
     // While the first result is still computing, change a different file, then
     // supersede the blocked violation. Neither edit may have to wait for lint.
     fs::write(&new, "debugger; // current").unwrap();
@@ -80,6 +81,7 @@ export default [{plugins:{probe:{rules:{gate}}},rules:{'no-debugger':'error','pr
     assert_eq!(h.refresh(false, end()).unwrap().observation.revision, 3);
     fs::write(root.with_file_name("release"), "").unwrap();
     settled(3);
+    assert_eq!(capacity.usage(), Default::default());
     let paths = writer::snapshot(&repo.scratch, StoreKind::Lint, |tx| {
         tx.prepare("SELECT path FROM transitions t JOIN checks c ON t.check_id=c.id")?
             .query_map([], |r| r.get::<_, String>(0))?
@@ -151,4 +153,47 @@ fn linked_source_is_unknown_without_reading_target_then_recovers() {
         !result.pending && result.unknown == 0 && result.fail == 1
     });
     assert!(!h.retire(end()).unwrap().failed);
+}
+
+#[test]
+#[ignore = "requires paired Node executables and pnpm install"]
+fn linked_first_lint_waits_for_the_shared_slot_then_retries() {
+    let repo = Repo::live(BLOCK, true);
+    let peer = repo.linked();
+    configure(&peer, "edit", "subject.js");
+    fs::write(peer.join("subject.js"), "debugger;").unwrap();
+    let (pool, capacity) = single_slot(&repo);
+    let a = pool.start(settings(&repo.root)).unwrap();
+    wait(|| a.temp().join("starts").exists() && capacity.usage().local == 1);
+    let b = pool.start(settings(&peer)).unwrap();
+    b.refresh(false, end()).unwrap();
+    wait(|| b.last().unwrap().analysis[1].revision == Some(0));
+    let result = b.last().unwrap().analysis[1];
+    assert!(
+        result.pending && !result.problem && result.wake_at.is_some(),
+        "{result:?}"
+    );
+    assert_eq!(result.fail, 0);
+    let waits = || {
+        writer::snapshot(&repo.scratch, StoreKind::Lint, |tx| {
+            tx.query_row(
+                "SELECT count(*) FROM meta WHERE key LIKE 'lint-cpu-wait:%'
+                 AND json_extract(value,'$.cause')='queue' AND json_extract(value,'$.limit')=1",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+        })
+        .unwrap()
+    };
+    assert_eq!(waits(), 1);
+    assert_eq!(capacity.usage().local, 1);
+    fs::write(a.temp().join("go"), "").unwrap();
+    wait(|| {
+        let result = b.last().unwrap().analysis[1];
+        result.revision == Some(0) && !result.pending && result.fail == 1
+    });
+    assert_eq!(waits(), 0);
+    assert_eq!(capacity.usage(), Default::default());
+    assert!(!a.retire(end()).unwrap().failed);
+    assert!(!b.retire(end()).unwrap().failed);
 }

@@ -10,6 +10,7 @@ use squeal_lint::{
     pass::*,
     provider::{eslint::*, oxlint::*},
     store::{LintBackend, LintBatch, LintQuery},
+    surface::LintWaitCause,
 };
 use std::{io::Read, process::Stdio, time::Instant};
 
@@ -203,6 +204,17 @@ impl Consumer for Lint {
             idle_in,
             refused: None,
         };
+        let admit = |part| match part {
+            LintPart::Edit => Ok(db.capacity.running_edit()),
+            LintPart::Backlog => db
+                .capacity
+                .try_backlog(db.origin.elapsed().as_millis() as u64)
+                .map_err(|limit| LintGate {
+                    limit: limit as f64,
+                    busy: None,
+                    cause: LintWaitCause::Queue,
+                }),
+        };
         let mut status = Progress::default();
         for tool in [LintTool::Oxlint, LintTool::Eslint] {
             if db.stale() {
@@ -222,8 +234,16 @@ impl Consumer for Lint {
                 }
             }
             let report = match tool {
-                LintTool::Oxlint => providers.oxlint.run_until(&source, &policy, || db.stale()),
-                LintTool::Eslint => providers.eslint.run_until(&source, &policy, || db.stale()),
+                LintTool::Oxlint => {
+                    providers
+                        .oxlint
+                        .run_admitted(&source, &policy, || db.stale(), admit)
+                }
+                LintTool::Eslint => {
+                    providers
+                        .eslint
+                        .run_admitted(&source, &policy, || db.stale(), admit)
+                }
             }
             .map_err(io::Error::other)?;
             if report.failed.is_some() || report.off.is_some() {
