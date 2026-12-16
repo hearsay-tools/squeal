@@ -177,8 +177,8 @@ impl Routed {
     pub(in crate::assembly) fn lost_local_report(&self) -> Option<Value> {
         self.local.as_ref()?.lock().unwrap().retire()
     }
-    pub(in crate::assembly) fn local_delivery(&self) -> Option<bool> {
-        self.local.as_ref()?.lock().unwrap().delivered()
+    pub(in crate::assembly) fn local_handoff(&self) -> Option<bool> {
+        self.local.as_ref()?.lock().unwrap().handoff()
     }
     pub(super) fn run(
         &self,

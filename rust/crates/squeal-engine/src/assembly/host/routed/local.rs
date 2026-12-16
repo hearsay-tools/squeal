@@ -11,9 +11,9 @@ pub(super) enum LocalRun {
     Received(Value),
     Returned {
         delivered: bool,
-        // On cancellation only, bridge the gap while the lane filters or
-        // merges the reply and closes any pass-owned adapter.
-        evidence: Option<Value>,
+        // Stop may still arrive while the lane closes a pass adapter or
+        // filters the answer. Keep the raw reply until the owner's handoff.
+        evidence: Value,
     },
 }
 impl LocalRun {
@@ -32,20 +32,14 @@ impl LocalRun {
         match std::mem::take(self) {
             Self::Pending(mut call) => call.try_take()?.ok(),
             Self::Received(report) => Some(report),
-            Self::Returned { evidence, .. } => evidence,
+            Self::Returned { evidence, .. } => Some(evidence),
             _ => None,
         }
     }
-    pub(super) fn delivered(&mut self) -> Option<bool> {
-        match self {
+    pub(super) fn handoff(&mut self) -> Option<bool> {
+        match std::mem::take(self) {
             Self::Idle => None,
-            Self::Returned {
-                delivered,
-                evidence,
-            } => {
-                evidence.take();
-                Some(*delivered)
-            }
+            Self::Returned { delivered, .. } => Some(delivered),
             _ => Some(false),
         }
     }
@@ -134,7 +128,7 @@ impl Local {
                     let report = std::mem::replace(report, Value::Null);
                     *terminal = LocalRun::Returned {
                         delivered,
-                        evidence: run.cancelled().then(|| report.clone()),
+                        evidence: report.clone(),
                     };
                     return Ok(report);
                 }
@@ -212,5 +206,21 @@ impl Adapter for Local {
             c.close(self.close).map_err(err)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normal_handoff_releases_the_local_fallback() {
+        let mut terminal = LocalRun::Returned {
+            delivered: false,
+            evidence: object! {"end"=>"completed"},
+        };
+        assert_eq!(terminal.handoff(), Some(false));
+        assert!(matches!(terminal, LocalRun::Idle));
+        assert!(terminal.retire().is_none());
     }
 }

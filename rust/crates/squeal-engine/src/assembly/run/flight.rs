@@ -114,19 +114,19 @@ impl Flight {
                 );
                 io::Error::other(e)
             })?);
+            if let Host::Routed(r) = &hosts[self.part] {
+                // Release the raw fallback even without a cut. A routed stop
+                // flag alone does not prove delivery to the local JS adapter.
+                let delivery = r.local_handoff();
+                if let (Some(cut), Some(delivered)) = (&mut self.cut, delivery) {
+                    cut.delivered = delivered;
+                }
+            }
         }
         if let Some(cut) = &mut self.cut {
             if let Some(answer) = cut.delivery.as_mut().and_then(CancelDelivery::try_take) {
                 cut.delivered = answer.map_err(io::Error::other)?;
                 cut.delivery = None;
-            }
-            // A routed stop flag only reaches the worker. A local JS adapter
-            // on that route still needs both wire receipts.
-            if self.report.is_some()
-                && let Host::Routed(r) = &hosts[self.part]
-                && let Some(delivered) = r.local_delivery()
-            {
-                cut.delivered = delivered;
             }
             if now >= cut.deadline && (self.call.is_some() || cut.delivery.is_some()) {
                 return Err(io::Error::other(
@@ -142,10 +142,10 @@ impl Flight {
         if let Some(Ok(report)) = self.call.as_mut().and_then(Run::try_take) {
             self.report = Some(report);
         }
-        if self.report.is_none()
-            && let Some(Host::Routed(r)) = hosts.get(self.part)
+        if let Some(Host::Routed(r)) = hosts.get(self.part)
+            && let Some(report) = r.lost_local_report()
         {
-            self.report = r.lost_local_report();
+            self.report.get_or_insert(report);
         }
         self.bar_all = true;
         self.call = None;
