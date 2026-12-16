@@ -265,3 +265,51 @@ Human instruction (`askSeq: 1998`): "Make sure the class defect is addressed so 
     - `cargo test --locked -j 2 -p squeal-engine --test assembly -- --ignored --test-threads=2 cancel::`
     - `cargo test --locked -j 2 -p squeal-engine --test assembly -- --ignored --test-threads=2 kit::`
     - `cargo test --locked -j 2 -p squeal-engine --test assembly -- --ignored --test-threads=2 remote::routing::` (the FULL parent `remote::routing::` filter!)
+
+## R5 Single-Owner Remote Stop Repair (`reviews/wave-10a-r5.md` FAIL on `f6bfc90a2b`, human authorized `askSeq: 3102`, 1 Codex `gpt-6.3-astra` `high` worker)
+
+### R5-B1 (`032-305`): Separate per-run `Stop` from worker `shutdown` and submit both protocol 1 Stop controllers on remote peers
+- **Role:** Use `/worker`. Shape: repair.
+- **Read:** `docs/specifications/032-rust-core/reviews/wave-10a-r5.md`, `rust/crates/squeal-wire/src/runner/run.rs`, `rust/crates/squeal-remote/src/connect/run.rs`, `rust/crates/squeal-remote/src/connect/channel.rs`, `rust/crates/squeal-remote/src/lane/mod.rs`, `rust/crates/squeal-remote/src/lane/submit.rs`, `rust/crates/squeal-remote/src/lane/placement.rs`, `rust/crates/squeal-remote/src/lane/outcome.rs`, `rust/crates/squeal-remote/src/lane/settle.rs`, `rust/crates/squeal-remote/src/admission.rs`, `rust/crates/squeal-engine/src/assembly/host/routed.rs`, `rust/crates/squeal-engine/src/assembly/host/routed/local.rs`, `rust/crates/squeal-engine/src/assembly/host/routed/native.rs`, `rust/crates/squeal-engine/tests/assembly/remote/peer.cjs`, `rust/crates/squeal-engine/tests/assembly/remote/routing.rs`, `rust/crates/squeal-engine/tests/assembly/cancel/routed.rs`.
+- **Owned files:**
+  - `rust/crates/squeal-remote/src/connect/run.rs`
+  - `rust/crates/squeal-remote/src/lane/mod.rs`
+  - `rust/crates/squeal-remote/src/lane/submit.rs`
+  - `rust/crates/squeal-remote/src/lane/placement.rs`
+  - `rust/crates/squeal-remote/src/lane/outcome.rs`
+  - `rust/crates/squeal-remote/src/lane/settle.rs`
+  - `rust/crates/squeal-remote/src/admission.rs` (only if `AdmissionWait` needs `shutdown` in `exit`)
+  - `rust/crates/squeal-remote/tests/remote/connect/transport.rs`
+  - `rust/crates/squeal-remote/tests/remote/lane/concurrent.rs` (only if existing fake peer needs to answer both stop + signal frames)
+  - `rust/crates/squeal-engine/src/assembly/host/routed.rs`
+  - `rust/crates/squeal-engine/src/assembly/host/routed/local.rs`
+  - `rust/crates/squeal-engine/src/assembly/host/routed/native.rs`
+  - `rust/crates/squeal-engine/tests/assembly/remote/peer.cjs`
+  - `rust/crates/squeal-engine/tests/assembly/remote/routing.rs`
+  - `rust/crates/squeal-engine/tests/assembly/cancel/**` (ZERO new top-level `tests/*.rs` binaries)
+- **Single-owner design (matching `squeal-wire/src/runner/run.rs` exactly):**
+  1. **Separate per-run `Stop` from worker `shutdown` on `RunRequest` (`lane/mod.rs`, `routed.rs`):**
+     - Add `pub shutdown: Arc<AtomicBool>` to `RunRequest` (default `Arc::default()`), plus helper `stopping(&self) -> bool` (`self.shutdown.load(Acquire)`).
+     - In `routed.rs`: give `Flight` `run.stop.clone()` (NOT `run.cancel.clone()`!) for `Run::Native(reply, cancel)`, and wire `self.submit`'s worker-shutdown `stop` flag to `run.shutdown = stop;`.
+     - Ensure `placement.rs`, `submit.rs`, `outcome.rs`, `settle.rs`, and `admission.rs` still stop promptly on `run.stopping()` (just like `self.ending()`), while `run.cancelled()` and `run.abort_before_launch()` check ONLY per-run cancellation (`run.cancel` / `run.stop`) so worker shutdown NEVER credits a per-run Stop delivery.
+     - Check `routed/local.rs` and `routed/native.rs`: both check `run.cancelled()` (which is true for `run.stop`), and should also bail/cancel on `run.stopping()` during worker shutdown without crediting a per-run Stop delivery!
+  2. **Submit BOTH protocol 1 controllers up front for per-run `Stop` (`connect/run.rs`, `lane/submit.rs`):**
+     - Add `RemoteHost::cancel_stop_id(&self, id: i64) -> Result<bool>` (matching `squeal-wire/src/runner/run.rs:45-67`): submit BOTH `Method::Cancel` with `[id, "stop"]` AND `Method::Cancel` with `[id, "signal", "stop"]` up front via `self.channel.submit` (so waiting on stop first can NEVER strand a signal-only adapter), then decode both strict booleans and return `Ok(stop_found && signal_found)`.
+     - In `Lane::wait_run` (`lane/submit.rs:27-36`):
+       - When `run.stop.load(Acquire)` fires (per-run Stop), call `host.call(|h| h.cancel_stop_id(id))?` and pass that exact boolean (`stop_found && signal_found`) to `run.record_delivered(delivered)`. (Never credit a standalone `"signal"` without `"stop"` to `Stop`!)
+       - When `run.cancel.load(Acquire)` fires without `run.stop` (standalone signal), send `Cancel::Signal` only (and do NOT credit it as a Stop receipt if `Stop` was requested; or only record for the requested cut).
+       - When `run.stopping() || self.ending()` fires (worker shutdown, NOT per-run Stop), send cleanup cancellation (`cancel_stop_id` or `Cancel::Stop`) without crediting `run.record_delivered`.
+     - Keep `DispatchEvidence` monotone accumulator, separate terminal capture, existing cancellation grace, and loss fence intact.
+  3. **Strict fixture + real loopback proof:**
+     - Make `tests/assembly/remote/peer.cjs` validate the run id, controller (`"stop"` vs `"signal"`), and reason (`"stop"` on signal when stopping) rather than ignoring arguments.
+     - Add the real loopback held `node:test` test (actual 0.1.812 bundle, `loopback(&t, "node-test")`, both 700 ms and 3500 ms holds, `cancel_with(CancelCause::Stop)` after marker) asserting `End::Cancelled`, `Decision::Cancelled`, `delivered == Some(CancelCause::Stop)`, `done` marker absent at ack, raw preserved through ack, and clean recovery on the next run!
+     - Keep `remote::routing::vitest_slow_pass_closes_even_on_cancel` (including distinct PID & close checks), routed native pytest, negative/positive remote-only & split cases, and R1/R2/R3 tests green.
+- **Done when:**
+  - Verify on BOTH Node 26.13.0 and Node 22.19.0 (`~/.cargo/bin/cargo`, `-j 2`):
+    - `cargo fmt --check`
+    - `cargo clippy --locked -j 2 -p squeal-remote -p squeal-engine --all-targets -- -D warnings`
+    - `cargo test --locked -j 2 -p squeal-remote --lib` and `--test remote`
+    - `cargo test --locked -j 2 -p squeal-engine --lib` and `--test assembly`
+    - `cargo test --locked -j 2 -p squeal-engine --test assembly -- --ignored --test-threads=2 cancel::`
+    - `cargo test --locked -j 2 -p squeal-engine --test assembly -- --ignored --test-threads=2 kit::`
+    - `cargo test --locked -j 2 -p squeal-engine --test assembly -- --ignored --test-threads=2 remote::routing::` (FULL parent filter!)
