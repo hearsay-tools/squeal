@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { snapshot } from "./evidence.mjs";
 import { sleep } from "./lib.mjs";
+import { checkHosts } from "./paired-start.mjs";
 import { summarizeMemory } from "./processes.mjs";
 
 function launch(ctx, root, w) {
@@ -31,13 +32,14 @@ function launch(ctx, root, w) {
   const stopped = Promise.race([new Promise((resolve) => child.once("message", resolve)), done]);
   return { child, done, stopped, file };
 }
-export function checkSession(rows, steps) {
+export function checkSession(rows, steps, cell) {
   const edits = rows.filter((r) => r.kind === "step");
   const hooks = rows.filter((r) => r.kind === "hook");
   const errors = [];
   if (edits.length !== steps || edits.at(-1)?.type !== "broad" || rows.at(-1)?.kind !== "end")
     errors.push("incomplete session");
   checkHooks(hooks, edits, errors);
+  checkPush(rows, errors);
   let revision = -1;
   for (const [i, s] of edits.entries()) {
     const expected = stepType(i, steps);
@@ -48,10 +50,22 @@ export function checkSession(rows, steps) {
     }
     if ((s.type === "break" || s.type === "fix") && (!s.pushOk || !Number.isFinite(s.pushMs)))
       errors.push(`missed ${s.type} ${i}`);
-    if (!currentEdit(s, revision)) errors.push(`wrong or late ${s.type} ${i}`);
+    if (!currentEdit(s, revision, cell)) errors.push(`wrong or late ${s.type} ${i}`);
     revision = s.revision;
   }
   return errors;
+}
+function checkPush(rows, errors) {
+  let post = [];
+  for (const row of rows) {
+    if (row.kind === "hook" && row.hook === "post-tool-batch" && row.delivered) post.push(row.text);
+    if (row.kind !== "step") continue;
+    if (row.type === "break" && !post.some((t) => /(^|\n)FAIL\s|PASS -> FAIL/.test(t)))
+      errors.push(`missing failure delivery ${row.step}`);
+    if (row.type === "fix" && !post.some((t) => /FAIL -> PASS|recovered/.test(t)))
+      errors.push(`missing recovery delivery ${row.step}`);
+    post = [];
+  }
 }
 function checkHooks(hooks, edits, errors) {
   if (!hooks.some((h) => h.hook === "session-start" && h.text?.includes("SQUEAL")))
@@ -74,27 +88,36 @@ function stepType(i, steps) {
   if (i === steps - 1) return "broad";
   return i % 5 === 1 ? "status" : "benign";
 }
-function currentEdit(s, revision) {
-  const fail = s.type === "break";
+function selected(s, cell) {
   const tests = s.selection?.testFiles ?? s.selection?.tests;
+  if (!Array.isArray(tests) || !tests.length || s.selection.complete === false) return false;
+  if (cell && s.type === "broad" && tests.length !== cell.files) return false;
+  if (cell?.profile === "oxlint") {
+    const lint = s.selection.lint?.files ?? s.selection.lint;
+    if (!Array.isArray(lint) || !lint.length || lint.some((l) => l.outcome && l.outcome !== "pass"))
+      return false;
+  }
+  return tests.every((t) => !["pending", "unknown", "stale", "unseen-edit"].includes(t.state));
+}
+function currentEdit(s, revision, cell) {
+  const fail = s.type === "break";
   return (
-    !s.denied &&
+    // A PreToolUse interrupt can deliver the rest of the preceding break.
+    (!s.denied || s.type === "fix") &&
     s.hash &&
     s.code === (fail ? 1 : 0) &&
     s.outcome === "settled" &&
     s.result === (fail ? "fail" : "pass") &&
     Number.isSafeInteger(s.revision) &&
     s.revision > revision &&
-    s.selection?.complete !== false &&
-    Array.isArray(tests) &&
-    tests.length > 0 &&
-    tests.every((t) => !t.state || t.state === "current")
+    selected(s, cell)
   );
 }
 async function boundary(ctx, seconds, at, offset) {
   const { cell, meter, dir, bridge, now } = ctx;
   meter.sample();
   const stats = await bridge.stats();
+  if (stats) checkHosts(meter, stats);
   const live = meter.alive();
   if (!cell.owners.every((o) => live.includes(o))) throw Error("lost daemon during idle");
   const window = meter.samples.slice(offset);
@@ -148,7 +171,7 @@ export async function sessions(ctx) {
       .map((l) => JSON.parse(l)),
   );
   cell.errors.push(
-    ...rows.flatMap((r, i) => checkSession(r, Number(o.steps)).map((e) => `wt${i}: ${e}`)),
+    ...rows.flatMap((r, i) => checkSession(r, Number(o.steps), cell).map((e) => `wt${i}: ${e}`)),
   );
   if (cell.phases.sessions.some((s) => s.code !== 0)) cell.errors.push("session exit");
   const edits = rows.map((rs) => rs.filter((r) => r.kind === "step" && r.type !== "status"));

@@ -12,6 +12,7 @@ const good = {
   counts: 501,
   complexity: 501,
   crap: 501,
+  uncovered: 501,
   manifests: 500,
   parts: 501,
   lint: 501,

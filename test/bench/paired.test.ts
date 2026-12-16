@@ -1,8 +1,6 @@
-import { join } from "node:path";
 import { expect, it } from "vitest";
 
-const load = (file: string) => import(join(import.meta.dirname, "../../bench", `${file}.mjs`));
-const run = await load("run-all");
+const run = await import("../../bench/run-all.mjs" as string);
 it("alternates each pair by cell and repetition and rejects TS-only cells", () => {
   const plugins = [
     { backend: "ts", label: "ts-a" },
@@ -16,7 +14,7 @@ it("alternates each pair by cell and repetition and rejects TS-only cells", () =
   for (const name of ["store-7g", "age-store", "ff", "ff-ci", "churn"])
     expect(() => run.schedule([{ name }], plugins, 1)).toThrow(/unsupported.*Rust/i);
 });
-const proc = await load("processes");
+const proc = await import("../../bench/processes.mjs" as string);
 it("attributes exact argv, pins identity, and never reports a missing PSS as zero", () => {
   const scope = {
     roots: ["/a b"],
@@ -60,7 +58,7 @@ it("counts each descendant once, omits unrelated processes and reports gaps", ()
     gaps: 1,
   });
 });
-const bridge = await load("bridge");
+const bridge = await import("../../bench/bridge.mjs" as string);
 it("dispatches the private wait and encodes only the explicit registration environment", () => {
   const o = {
     backend: "rust",
@@ -108,7 +106,7 @@ it("accepts a plain Rust cell and keeps hook and registration settings identical
   );
 });
 it("requires a current named selection and an actual transition push", async () => {
-  const { checkSession } = await load("paired-sessions");
+  const { checkSession } = await import("../../bench/paired-sessions.mjs" as string);
   const rows = [
     {
       kind: "step",
@@ -124,4 +122,26 @@ it("requires a current named selection and an actual transition push", async () 
   const errors = checkSession(rows, 24);
   expect(errors).toContain("missed break 0");
   expect(errors).toContain("wrong or late break 0");
+});
+it("counts reaped CPU only once while retaining detached owner CPU", () => {
+  const cpu = proc.cloneClock();
+  const owner = { pid: 1, ppid: 0, type: "daemon", startTicks: 1, ownCpuS: 1, childCpuS: 0 };
+  const child = { ...owner, pid: 2, ppid: 1, type: "child", ownCpuS: 2 };
+  const store = { ...owner, pid: 3, type: "store", ownCpuS: 4 };
+  expect(cpu([owner, child, store])).toBe(7);
+  expect(cpu([{ ...owner, childCpuS: 2 }])).toBe(7);
+  expect(cpu([{ ...owner, ownCpuS: 2, childCpuS: 2 }])).toBe(8);
+});
+it("separates Oxlint templates, preserves dependency pins and forecasts both long idles", async () => {
+  const { pairBudget } = await import("../../bench/build-pair.mjs" as string);
+  const { dependencies, BENCH_DEPS } = await import("../../bench/lib.mjs" as string);
+  const shape = { files: 500, profile: "oxlint" };
+  expect(run.templateKey(shape)).not.toBe(run.templateKey({ ...shape, profile: "default" }));
+  expect(dependencies()).toEqual(BENCH_DEPS);
+  expect(dependencies("oxlint")).toEqual({ ...BENCH_DEPS, oxlint: "1.90.0" });
+  expect(() => dependencies("bad")).toThrow();
+  expect(pairBudget({ ...shape, postStop: true }) - pairBudget(shape)).toBeGreaterThanOrEqual(
+    2 * 420000,
+  );
+  expect(pairBudget(shape, 3800000)).toBeGreaterThan(3800000);
 });

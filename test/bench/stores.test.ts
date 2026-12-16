@@ -1,0 +1,90 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { deflateRawSync } from "node:zlib";
+import { expect, it } from "vitest";
+
+const { evidence, checkEvidence, visibility, blob, idOf } = await import(
+  "../../bench/evidence.mjs" as string
+);
+const schema = readFileSync(
+  join(import.meta.dirname, "../contracts/store/schema.sql"),
+  "utf8",
+).split(/^-- database: .*$/m);
+const test = "test/m0.test.ts";
+function fixture(dir: string, root: string, wt: string) {
+  const dbs = ["store", "code", "lint"].map((name, i) => {
+    const db = new DatabaseSync(join(dir, `${name}.sqlite`));
+    db.exec(schema[i + 1] ?? "");
+    return db;
+  });
+  const [main, code, lint] = dbs;
+  if (!main || !code || !lint) throw Error("missing schema");
+  main
+    .prepare("insert into worktrees(id,root,common_dir,is_main,registered_at) values(?,?,?,1,0)")
+    .run(wt, root, dir);
+  main.exec(`insert into test_file_keys values('${wt}','app','${test}','k',0,null);
+    insert into runs values('r','${wt}',0,'[]',null,'log',1,2,'done');`);
+  for (const [i, kind] of ["file", "test"].entries())
+    main.exec(`
+    insert into checks(id,kind,project,test_path,full_name,templated,first_seen_at) values(${i},'${kind}','app','${test}','case',0,1);
+    insert into known_states(worktree_id, check_id, outcome, validity, observed_at,origin_kind) values('${wt}',${i},'pass','current',0,'own');
+    insert into results(check_id,key,outcome,duration_ms,worktree_id,revision,dirty,run_id,recorded_at,last_used_at) values(${i},'k','pass',2,'${wt}',0,0,'r',2,2);
+  `);
+  const paths = ["src/core.ts", "src/m0.ts", test];
+  for (const [i, path] of paths.entries()) {
+    const content = Buffer.from(path);
+    writeFileSync(join(root, path), content);
+    const b = blob(content);
+    code.exec(`insert into files values('${wt}','${path}','${b}','typescript',6,10,0,0);
+      insert into counts values('${b}','typescript',6,'[{"qualifiedName":"f","occurrence":0}]','[]',1);
+      insert into checks values(${i},'${path}','f',0);`);
+    for (const measure of ["complexity", "crap", "uncovered"])
+      code.exec(
+        `insert into states values('${wt}',${i},'${measure}','pass',1,1,1,'${b}',1,null,null)`,
+      );
+    const source = JSON.stringify({ path, blob: b, lines: "AA==", covered: "AA==", functions: [] });
+    code
+      .prepare("insert into coverage_parts values(?,?,?,1)")
+      .run(
+        i + 1,
+        createHash("sha256").update(`4\n${source}`).digest("hex"),
+        deflateRawSync(source),
+      );
+    if (path !== test)
+      lint.exec(`insert into checks values(${i},'${path}','oxlint');
+      insert into states values('${wt}',${i},'pass','k','pass',null,'${b}',0,0,null,1);
+      insert into results values(${i},'k','pass','[]',null,'1.90.0',1,1)`);
+  }
+  code
+    .prepare("insert into coverage values('k',4,?,1)")
+    .run(
+      deflateRawSync(
+        JSON.stringify({ v: 1, unread: paths, unreadAt: [], parts: [0, 1, 1, 1, 1, 1] }),
+      ),
+    );
+  return { main, code, lint };
+}
+it("checks real D5 tables including test-file coverage parts, changed bytes and stale state", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bench-db-"));
+  const root = join(dir, "root");
+  for (const d of ["src", "test"]) mkdirSync(join(root, d), { recursive: true });
+  const { main, code, lint } = fixture(dir, root, idOf(root));
+  const cell = { files: 1, cases: 1, backend: "ts", clone: idOf(dir), profile: "oxlint" };
+  const check = () => checkEvidence(evidence(dir, root, cell, 0), cell);
+  try {
+    expect(visibility(dir, [root])).toMatchObject([{ inventory: 1, current: 1 }]);
+    expect(check()).toEqual([]);
+    lint.exec("update states set stale=1");
+    expect(check().join()).toContain("lint");
+    code.exec("delete from coverage_parts where id=2");
+    expect(check).toThrow(/missing coverage part/);
+    main.exec("update known_states set validity='stale'");
+    expect(check).toThrow(/stale/);
+  } finally {
+    for (const db of [main, code, lint]) db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

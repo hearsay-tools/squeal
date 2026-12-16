@@ -7,23 +7,39 @@ import { sessions } from "./paired-sessions.mjs";
 import { startup, verified } from "./paired-start.mjs";
 import { endStores, monitor, summarizeMemory } from "./processes.mjs";
 
+function checkWriters(cell) {
+  if (cell.shutdown?.unregistered.some((r) => r.failed || r.cleanupFailed))
+    cell.errors.push("registration cleanup failure");
+  for (const name of ["main", "code", "lint"]) {
+    const w = cell.shutdown?.writers?.[name];
+    if (
+      w?.failures !== 0 ||
+      w.ambiguous !== 0 ||
+      w.maintenanceErrors !== 0 ||
+      ![
+        "committedChanges",
+        "busyAttempts",
+        "busyUs",
+        "waitUs",
+        "maxHoldUs",
+        "holdsOver250ms",
+        "checkpointBusy",
+      ].every((k) => Number.isFinite(w[k]))
+    )
+      cell.errors.push(`${name} writer failure or incomplete telemetry`);
+  }
+}
 async function close(ctx) {
   const { bridge, roots, cell, meter, scope, dir, o } = ctx;
   cell.shutdown = await bridge.stop(roots);
   if (o.backend === "rust") {
-    for (const name of ["main", "code", "lint"]) {
-      const w = cell.shutdown?.writers?.[name];
-      if (
-        w?.failures !== 0 ||
-        w.ambiguous !== 0 ||
-        w.maintenanceErrors !== 0 ||
-        !Number.isFinite(w.committedChanges) ||
-        !Number.isFinite(w.holdsOver250ms)
-      )
-        cell.errors.push(`${name} writer failure or incomplete telemetry`);
-    }
+    checkWriters(cell);
   } else {
     if (cell.shutdown.some((r) => r.code !== 0)) cell.errors.push("stop failure");
+    // A daemon may still be flushing its final relay after stop returned.
+    for (let i = 0; i < 200 && meter.alive().some((p) => p.type === "daemon"); i++)
+      await sleep(100);
+    if (meter.alive().some((p) => p.type === "daemon")) throw Error("daemon did not exit");
     endStores(scope);
   }
   for (let i = 0; i < 200; i++) {
@@ -68,6 +84,7 @@ async function impact(ctx) {
   const result = await timedPeak(cmd, ["impact", "--json"], { env, cwd: roots[0] });
   const { stdout, ...timing } = result;
   writeFileSync(join(o.out, "impact.json"), stdout);
+  cell.phases.impact = { ...timing, command: "impact" };
   const report = JSON.parse(stdout);
   if (
     result.code !== 0 ||
@@ -79,7 +96,7 @@ async function impact(ctx) {
     report.coverageSource !== "current"
   )
     throw Error("impact unavailable, stale or incomplete");
-  cell.phases.impact = { ...timing, command: "impact", files: report.suite.testFiles };
+  cell.phases.impact.files = report.suite.testFiles;
 }
 async function measure(ctx) {
   const { o, roots, env, cell, meter } = ctx;
@@ -118,7 +135,15 @@ async function measure(ctx) {
       }
       await sleep(2000);
     }
-    cell.peak = summarizeMemory(meter.samples, roots.length, true);
+    const scored = meter.samples.filter(
+      (s) => !cell.preflight || s.at < cell.preflight.begin || s.at > cell.preflight.end,
+    );
+    cell.peak = summarizeMemory(scored, roots.length, true);
+    cell.foregroundPeak = summarizeMemory(
+      scored.map((s) => ({ clone: s.byRole.foreground })),
+      1,
+      true,
+    );
   } catch (e) {
     cell.errors.push(e.stack);
   } finally {

@@ -141,7 +141,33 @@ export function summarizeMemory(samples, roots, peak = false) {
   }
   return summary;
 }
+// Group live children under the same owner across reparenting. A waited
+// child's CPU moves to its parent, so retain maxima only at the tree root.
+// A detached store which never had a sampled parent keeps its own clock.
+export function cloneClock() {
+  const tree = new Map(),
+    peak = new Map();
+  return (rows) => {
+    const byPid = new Map(rows.map((p) => [p.pid, p])),
+      totals = new Map();
+    function owner(p) {
+      const id = identity(p);
+      if (!tree.has(id)) {
+        const parent = byPid.get(p.ppid);
+        tree.set(id, parent && parent.startTicks <= p.startTicks ? owner(parent) : id);
+      }
+      return tree.get(id);
+    }
+    for (const p of rows) {
+      const key = owner(p);
+      totals.set(key, (totals.get(key) ?? 0) + p.ownCpuS + p.childCpuS);
+    }
+    for (const [key, value] of totals) peak.set(key, Math.max(peak.get(key) ?? 0, value));
+    return [...peak.values()].reduce((a, b) => a + b, 0);
+  };
+}
 export function monitor(scope, now) {
+  const clock = cloneClock();
   const lifetime = new Map(),
     pins = new Map(),
     samples = [];
@@ -174,9 +200,7 @@ export function monitor(scope, now) {
     for (const id of last) if (!ids.has(id)) lifetime.get(id).exit = at;
     last = ids;
     const clone = rows.filter((p) => p.type !== "foreground");
-    // Reaped CPU moves to the parent; count it there, never also add dead child totals.
-    const observed = clone.reduce((a, p) => a + p.ownCpuS + p.childCpuS, 0);
-    cpu = Math.max(cpu, observed);
+    cpu = clock(clone);
     const byRole = Object.fromEntries(
       ["daemon", "child", "store", "foreground"].map((type) => [
         type,
@@ -185,6 +209,7 @@ export function monitor(scope, now) {
     );
     const tick = {
       at,
+      spanMs: now() - at,
       clone: total(clone),
       byRole,
       cpu,

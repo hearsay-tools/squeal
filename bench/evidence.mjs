@@ -78,6 +78,7 @@ export function checkEvidence(e, cell, warm = false) {
     counts: sources,
     complexity: functions,
     crap: functions,
+    uncovered: functions,
     manifests: n,
     statusRevision: e.revision,
   };
@@ -99,7 +100,7 @@ export function evidence(dir, root, cell, statusRevision) {
       blob(readFileSync(join(root, "src", name))),
     ]),
   );
-  const code = read(dir, "code", (db) => codeProof(db, wt, sources, tests.keys));
+  const code = read(dir, "code", (db) => codeProof(db, wt, sources, tests.keys, root));
   const lint =
     cell.profile === "oxlint"
       ? read(dir, "lint", (db) => lintProof(db, wt, sources, tests.revision))
@@ -132,6 +133,8 @@ function testProof(db, wt, root, cell) {
  JOIN runs u ON u.id=r.run_id AND u.worktree_id=r.worktree_id AND u.revision=r.revision
  WHERE k.worktree_id=? AND c.kind IN ('file','test') AND s.validity='current'
  AND r.outcome='pass' AND s.outcome=r.outcome AND u.ended_at IS NOT NULL
+ AND s.observed_at=r.revision AND ((s.origin_kind='own' AND r.worktree_id=k.worktree_id AND r.revision=k.revision)
+ OR (s.origin_kind='inherited' AND s.origin_worktree=r.worktree_id AND r.worktree_id<>k.worktree_id))
  GROUP BY k.path,k.project ORDER BY k.path`)
     .all(wt);
   const files = db.prepare("SELECT count(*) n FROM test_file_keys WHERE worktree_id=?").get(wt).n;
@@ -208,30 +211,40 @@ function verifyWitnesses(db, wt, rows) {
       throw Error(`invalid witness ${name}`);
   }
 }
-function codeProof(db, wt, sources, keys) {
+function codeProof(db, wt, sources, keys, root) {
   const files = db
     .prepare(`SELECT path,blob,functions,errors FROM files JOIN counts USING(blob,language,counter_version)
  WHERE worktree_id=? AND too_big=0 AND path LIKE 'src/%'`)
     .all(wt);
-  const counts = files.filter(
-    (f) =>
-      sources.get(f.path) === f.blob &&
-      JSON.parse(f.functions).length &&
-      JSON.parse(f.errors).length === 0,
-  ).length;
+  const expected = new Set();
+  const identity = (path, name, occurrence) => JSON.stringify([path, name, occurrence]);
+  for (const f of files) {
+    const functions = JSON.parse(f.functions);
+    if (sources.get(f.path) !== f.blob || !functions.length || JSON.parse(f.errors).length)
+      throw Error(`stale count ${f.path}`);
+    for (const fn of functions) expected.add(identity(f.path, fn.qualifiedName, fn.occurrence));
+  }
   const valid = db
-    .prepare(`SELECT c.path,s.blob,s.measure,s.outcome FROM states s JOIN checks c ON c.id=s.check_id
+    .prepare(`SELECT c.path,c.qualified_name,c.occurrence,s.blob,s.measure,s.outcome FROM states s JOIN checks c ON c.id=s.check_id
  WHERE worktree_id=? AND c.path LIKE 'src/%'`)
     .all(wt)
-    .filter((s) => sources.get(s.path) === s.blob && s.outcome === "pass");
+    .filter(
+      (s) =>
+        sources.get(s.path) === s.blob &&
+        s.outcome === "pass" &&
+        expected.has(identity(s.path, s.qualified_name, s.occurrence)),
+    );
   return {
-    counts,
+    counts: files.length,
     complexity: valid.filter((s) => s.measure === "complexity").length,
     crap: valid.filter((s) => s.measure === "crap").length,
-    ...coverage(db, keys, sources),
+    uncovered: valid.filter((s) => s.measure === "uncovered").length,
+    ...coverage(db, keys, sources, root),
   };
 }
-function coverage(db, keys, sources) {
+function coverage(db, keys, sources, root) {
+  const blobs = new Map(sources);
+  for (const [path] of keys) blobs.set(path, blob(readFileSync(join(root, path))));
   const manifest = db.prepare(
     "SELECT record FROM coverage WHERE provider_version=4 AND result_key=?",
   );
@@ -253,10 +266,14 @@ function coverage(db, keys, sources) {
       id += m.parts[i + 1];
       if (!cached.has(id)) cached.set(id, decodePart(part.get(id), id));
       const source = cached.get(id);
-      if (source.path !== m.unread[at] || sources.get(source.path) !== source.blob)
+      if (
+        source.path !== m.unread[at] ||
+        !blobs.has(source.path) ||
+        blobs.get(source.path) !== source.blob
+      )
         throw Error(`stale coverage ${source.path}`);
       paths.add(source.path);
-      covered.add(source.path);
+      if (sources.has(source.path)) covered.add(source.path);
       parts++;
     }
     if (
@@ -284,6 +301,10 @@ export function lintRows(db, wt) {
 }
 function lintProof(db, wt, sources, revision) {
   return lintRows(db, wt).filter(
-    (r) => r.outcome === "pass" && r.revision <= revision && sources.get(r.path) === r.blob,
+    (r) =>
+      r.outcome === "pass" &&
+      Number.isSafeInteger(r.revision) &&
+      r.revision <= revision &&
+      sources.get(r.path) === r.blob,
   ).length;
 }

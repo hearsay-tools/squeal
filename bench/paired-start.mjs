@@ -22,6 +22,18 @@ function observe({ cell, dir, roots, now }) {
     cell.pollError = String(error);
   }
 }
+function counted(code) {
+  const c = code?.coverage;
+  return (
+    code?.files &&
+    code.pending === 0 &&
+    code.unknown === 0 &&
+    !code.uncountable &&
+    c?.waitingForRuns === 0 &&
+    c.waitingForRecords === 0 &&
+    !c.waitingForImports?.files
+  );
+}
 function settled(s, cell) {
   const f = s.testFileCounts;
   if (
@@ -33,7 +45,7 @@ function settled(s, cell) {
     f.unknown
   )
     return false;
-  if (!s.code?.files || s.code.pending !== 0 || s.counts?.pending !== 0) return false;
+  if (!counted(s.code) || s.counts?.pending !== 0) return false;
   return cell.profile !== "oxlint" || lintReady(s.lint, cell);
 }
 function lintReady(l, cell) {
@@ -56,6 +68,7 @@ async function settle(ctx, i) {
       revision: status.revision,
       files: status.testFileCounts,
       codeFiles: status.code?.files,
+      coverage: status.code?.coverage,
       lint: status.lint,
     };
     if (code === 0 && settled(status, cell)) {
@@ -121,6 +134,7 @@ export async function startup(ctx) {
     )
       throw Error("daemon identity mismatch");
     cell.owners = owners;
+    if (cell.joinStats) checkHosts(meter, cell.joinStats);
     cell.baseline = verified(ctx, revisions, true);
     for (const peer of cell.baseline.slice(1)) {
       if (peer.keysHash !== cell.baseline[0].keysHash) throw Error("peer key mismatch");
@@ -139,7 +153,20 @@ export async function startup(ctx) {
   }
   cell.phases.storeQuiet = await quiet(ctx);
 }
-async function preflight({ roots, dir, bridge, now }) {
+// Do not take a PID from stats on faith. It must also appear as a descendant
+// of this clone. Record an exited transient as a gap, never reassign its PID.
+export function checkHosts(meter, stats) {
+  for (const entry of stats.roots) {
+    entry.sampledHosts = entry.hostPids.map((pid) => {
+      const p = meter.alive().find((p) => p.pid === pid);
+      if (!p) return { pid, startTicks: null };
+      if (p.type !== "child") throw Error(`host PID not owned: ${pid}`);
+      return { pid, startTicks: p.startTicks };
+    });
+  }
+}
+async function preflight({ roots, dir, bridge, now, cell }) {
+  const begin = now();
   const root = roots[0],
     file = "src/m24.ts",
     path = join(root, file),
@@ -165,8 +192,8 @@ async function preflight({ roots, dir, bridge, now }) {
   const deadline = now() + 60000;
   while (now() < deadline) {
     const { status } = await bridge.status(root);
-    if (status.testFileCounts?.pending === 0 && status.code?.pending === 0) break;
+    if (settled(status, cell)) break;
     await sleep(500);
   }
-  return { failure, recovery };
+  return { begin, end: now(), failure, recovery };
 }

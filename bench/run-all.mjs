@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { cpus, freemem, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -161,7 +161,9 @@ function log(m) {
   console.log(`[${new Date().toISOString()}] ${m}`);
 }
 function save(out, meta) {
-  writeFileSync(join(out, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`);
+  const file = join(out, "meta.json");
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(meta, null, 2)}\n`);
+  renameSync(`${file}.tmp`, file);
 }
 function options(args) {
   const rust = args.indexOf("--rust");

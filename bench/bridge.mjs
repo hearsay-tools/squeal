@@ -1,6 +1,7 @@
 // The only mapping between the private Wave 10 driver and benchmark operations.
 import { mkdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
+import { idOf } from "./evidence.mjs";
 import { assertSupported, dependencies, squealCommand, timed } from "./lib.mjs";
 import { procStat } from "./processes.mjs";
 export const backendOptions = {
@@ -75,16 +76,16 @@ export function statusCommand(o, root, args) {
     ...flags,
   ];
 }
-export function driver(o, anchor, env) {
+export function driver(o, anchor, env, invoke = timed) {
   const rust = o.backend === "rust";
   const dev = o["squeal-dev"];
   const regs = new Map();
   let server;
   const version = JSON.parse(readFileSync(join(o.plugin, "package.json"))).version;
   const ts = (root, args) =>
-    timed(join(o.plugin, "bin/squeal"), args, { cwd: root, env, timeoutMs: 720000 });
+    invoke(join(o.plugin, "bin/squeal"), args, { cwd: root, env, timeoutMs: 720000 });
   async function call(op, args = [], input) {
-    const r = await timed(dev, [op, anchor, ...args], {
+    const r = await invoke(dev, [op, anchor, ...args], {
       env,
       cwd: anchor,
       input,
@@ -104,12 +105,14 @@ export function driver(o, anchor, env) {
         return r;
       }
       const start = performance.now();
+      let launch;
       if (root === anchor) {
         const { clone } = await call("init");
-        ({ server } = await call("ensure"));
+        launch = await call("ensure");
+        server = launch.server;
         const p = await call("ping");
         if (
-          !clone ||
+          clone !== idOf(join(anchor, ".git")) ||
           !server ||
           p.clone !== clone ||
           p.server !== server ||
@@ -117,6 +120,7 @@ export function driver(o, anchor, env) {
           p.version !== version
         )
           throw Error(`daemon handshake mismatch ${JSON.stringify(p)}`);
+        ready();
       }
       const s = settings(anchor, root, o.plugin, env);
       const reg = await call(
@@ -126,8 +130,8 @@ export function driver(o, anchor, env) {
       );
       if (!reg.registration) throw Error("missing registration");
       regs.set(root, reg.registration);
-      ready();
-      return { code: 0, ms: performance.now() - start, ...reg };
+      if (root !== anchor) ready();
+      return { code: 0, ms: performance.now() - start, launch, ...reg };
     },
     async full() {
       if (!rust) return ts(anchor, ["run", "--all", "--wait", "600000"]);
@@ -142,7 +146,8 @@ export function driver(o, anchor, env) {
       ]);
       if (
         !result.ok ||
-        result.passed !== Number(o.files) ||
+        result.total !== Number(o.files) ||
+        result.passed !== result.total ||
         result.failed !== 0 ||
         result.unknown !== 0 ||
         result.timedOut !== false
@@ -152,7 +157,7 @@ export function driver(o, anchor, env) {
     },
     async status(root) {
       const [cmd, ...args] = statusCommand(session(root), root, ["--json"]);
-      const r = await timed(cmd, args, { cwd: root, env, timeoutMs: 60000 });
+      const r = await invoke(cmd, args, { cwd: root, env, timeoutMs: 60000 });
       return { code: r.code, status: JSON.parse(r.stdout) };
     },
     sessionArgs(root) {
@@ -191,14 +196,16 @@ export function driver(o, anchor, env) {
     async stop(roots) {
       if (!rust) return Promise.all(roots.map((root) => ts(root, ["stop"])));
       if (!server) return null;
+      const unregistered = [];
       try {
-        for (const [root, id] of regs) await call("unregister", [server, root, id]);
+        for (const [root, id] of regs)
+          unregistered.push(await call("unregister", [server, root, id]));
       } finally {
         const result = await call("shutdown", [server]);
         this.final = result;
       }
       if (!this.final.drained) throw Error("undrained writers");
-      return this.final;
+      return { ...this.final, unregistered };
     },
   };
 }

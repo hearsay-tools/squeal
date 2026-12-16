@@ -385,7 +385,10 @@ for (const [index, kind] of plan.entries()) {
     brokenModule = module;
   }
   if (kind === "fix") broken.delete(module);
-  versions.set(module, Number(o.seed) * 100000 + index + 1);
+  versions.set(
+    module,
+    o.backend ? Number(o.seed) * 100000 + index + 1 : (versions.get(module) ?? 0) + 1,
+  );
   const { editedAt, post, denied, hash } = await edit(path, (abs) =>
     writeFileSync(abs, moduleSource(module)),
   );

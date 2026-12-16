@@ -14,13 +14,24 @@ bench/boat-run.sh --ref squeal--v0.1.572 --ref origin/main --cells ref --repeat 
 
 `boat-run.sh` creates a boat.dev sandbox and pushes `plugins/claude-code` (the committed plugin bundle, which is what users install) and `bench/` to it. It runs `run-all.mjs` there and copies the results to `bench/results/<date>-<version>-<type>-<cpu>/`. The sandbox is created with `--no-env`, so it holds none of the account's secrets. It is deleted at the end unless `--keep` is given.
 
-On another Linux machine (Node ≥ 22.19, pnpm, git, sqlite3):
+Run only on boat.dev through `boat-run.sh`, not on a shared host or the lab VM.
+
+## Private Rust comparison (squeal-pair/1)
 
 ```sh
-node bench/run-all.mjs --plugin "$PWD/plugins/claude-code" --out /tmp/sq-bench
+bench/boat-run.sh --ref ace84ed8f3 --rust . --profile oxlint --cells ref,wt-3,wt-6 --steps 24 --repeat 3
+bench/boat-run.sh --ref ace84ed8f3 --rust . --profile oxlint --cells size-l --steps 24 --repeat 3
 ```
 
-Do not run it on a shared development host. Each cell starts real daemons, and the load cells keep every vCPU busy on purpose.
+`--rust [ref]` pairs one committed TS plugin with a committed Rust tree. In this mode `.` means HEAD on both sides. The sandbox builds locked release `squeal-dev` with the daemon allocator and the separate `squeal` CLI. `meta.json` identifies both SHAs, artifacts, installed dependencies, toolchains and calibration. The versions must agree. Rust uses the private scratch driver, not a shipping launcher. Only the offline impact measurement uses the Rust CLI. `--ref` runs without these options keep the original scorecard and cell set.
+
+`--profile default` uses the ordinary project. `--profile oxlint` adds Oxlint 1.90.0 over `src/**` without turning off complexity or coverage. An unscored `debugger;` edit and restoration must produce a real lint failure and recovery before the first session. Profiled cells use fresh copies at one canonical path and private homes. They exclude aged stores, churn and fast-forwards. The pair order reverses with each cell and repetition. Before each pair the driver budgets both legs, including long idle, using the slower of its estimate and observed pair times. A failed or time-limited run returns nonzero and keeps partial evidence. `--attach <id>` retrieves a detached run, including its `PARTIAL` marker and `run.log` on failure.
+
+`cell.json` records monotonic startup times in ms. Publication and first matching result are observation intervals from 200 ms store polls, not claimed commit instants. The comparison uses the upper bounds measured from each spawn and the slowest warm join. Peer keys must all come from the cold owner with no local executions. Oxlint preflight follows that proof. `samples.json` records sampled PID lifetimes and simultaneous clone PSS and RSS in bytes, excluding foreground calls. Peaks are sampled lower bounds. A missing rollup makes that observation unknown. Averages use known samples and record gaps. A process entirely between 100 ms ticks can be missed. Per-root memory divides the simultaneous total by the number of worktrees.
+
+`wt-3` automatically keeps the session processes alive for 420 s after the last Stop. `--post-stop-idle` requests this for other profiled cells. The +120 and +420 s records include the boundary sample, preceding interval averages, observed children, passive writer counters and database, WAL and row counts. No refresh runs in those intervals. After shutdown the harness checks consistency and integrity on private closed-store copies, then times `impact --json` there, excluding copying. No `reach` fallback.
+
+Compare only complete, correct pairs with matching edits, keys and work. The table uses the existing limits where a common measure exists, not a pooled legacy score. TS store execution time and Rust busy retries are different diagnostics. `scores.json` keeps missing samples null and late observations as `late`. The raw session JSONL, snapshots, shutdown counters, impact report and errors remain evidence even when a score is withheld.
 
 ## Subsets first
 

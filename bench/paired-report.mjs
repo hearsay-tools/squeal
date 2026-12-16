@@ -12,6 +12,7 @@ function phases(c, plan) {
     c.format !== "squeal-pair/1" ||
     c.backend !== plan.backend ||
     c.worktrees !== plan.worktrees ||
+    c.startup?.length !== plan.worktrees ||
     c.files !== plan.files ||
     plan.exit !== 0
   )
@@ -59,10 +60,21 @@ function proofStores(c) {
     if (!c.integrity?.[name]?.ok) throw Error(`${name} integrity`);
   }
   for (let i = 0; i < c.worktrees; i++) {
+    if (
+      !c.baseline[i].keysHash ||
+      !c.final[i].keysHash ||
+      c.baseline[i].keysHash === c.final[i].keysHash
+    )
+      throw Error(`wt${i}: no rekey on broad edit`);
     const errors = [...checkEvidence(c.baseline[i], c, i > 0), ...checkEvidence(c.final[i], c)];
     if (errors.length) throw Error(`wt${i}: ${errors.join(", ")}`);
   }
   if (c.backend === "rust" && !c.shutdown.drained) throw Error("writer drain");
+  if (
+    c.backend === "ts" &&
+    (c.shutdown.length !== c.worktrees || c.shutdown.some((r) => r.code !== 0))
+  )
+    throw Error("stop failure");
 }
 function memory(values, key, m) {
   for (const field of ["rss", "pss", "rssPerRoot", "pssPerRoot"])
@@ -83,10 +95,15 @@ function metrics(c, rows, standard) {
   }
   memory(v, "peak", c.peak);
   memory(v, "idle", c.idle);
+  if (c.foregroundPeak) memory(v, "foreground peak", c.foregroundPeak);
   for (const b of c.postStop) {
     const label = `Stop +${b.seconds}s`;
     memory(v, label, b.memory);
     v[`${label}.observed children`] = b.children;
+    if (b.atBoundary) {
+      v[`${label}.boundary PSS MiB`] = b.atBoundary.pss / 2 ** 20;
+      v[`${label}.boundary RSS MiB`] = b.atBoundary.rss / 2 ** 20;
+    }
     for (const name of stores) {
       const db = b.db[name];
       v[`${label}.${name} bytes`] = db.bytes;
@@ -104,6 +121,7 @@ function metrics(c, rows, standard) {
   );
   v["clone.idle CPU %"] = c.idle.cpuPct;
   v["clone.session CPU s"] = c.sessionCpuS;
+  v["clone.session CPU s/root"] = c.sessionCpuS / c.worktrees;
   v["res.cpuPerEdit"] = c.sessionCpuS / c.phases.edits;
   v["cmd.impact.s"] = c.phases.impact.ms / 1000;
   v["res.impact.rss"] = c.phases.impact.peakRssBytes
@@ -112,6 +130,14 @@ function metrics(c, rows, standard) {
   v["store.longWrites"] = c.logs
     ? c.logs.store.longWrites
     : Object.values(c.shutdown.writers).reduce((n, w) => n + w.holdsOver250ms, 0);
+  v["store.longWrite.maxMs"] = c.logs
+    ? Math.max(0, ...(c.logs.store.longWriteHoldsMs ?? []))
+    : Math.max(
+        0,
+        ...Object.values(c.shutdown.writers).map((w) =>
+          w.maxHoldUs > 250000 ? w.maxHoldUs / 1000 : 0,
+        ),
+      );
   return v;
 }
 function diagnostic(c) {
@@ -125,6 +151,7 @@ function diagnostic(c) {
   const writers = c.shutdown.writers;
   const sum = (k) => Object.values(writers).reduce((n, w) => n + w[k], 0);
   return {
+    windows: writerWindows(c),
     sqliteBusyUs: sum("busyUs"),
     busyAttempts: sum("busyAttempts"),
     checkpointBusy: sum("checkpointBusy"),
@@ -132,6 +159,33 @@ function diagnostic(c) {
     waitUs: sum("waitUs"),
     maxHoldUs: Math.max(...Object.values(writers).map((w) => w.maxHoldUs)),
   };
+}
+function writerWindows(c) {
+  let previous = c.before?.writers;
+  if (!previous) return null;
+  const windows = {};
+  for (const [label, writers] of [
+    ...c.postStop.map((b) => [`stop+${b.seconds}`, b.stats.writers]),
+    ["drain", c.shutdown.writers],
+  ]) {
+    windows[label] = {};
+    for (const name of ["main", "code", "lint"]) {
+      const counters = [
+        "commits",
+        "committedChanges",
+        "busyAttempts",
+        "busyUs",
+        "waitUs",
+        "checkpointBusy",
+        "holdsOver250ms",
+      ];
+      windows[label][name] = Object.fromEntries(
+        counters.map((k) => [k, writers[name][k] - previous[name][k]]),
+      );
+    }
+    previous = writers;
+  }
+  return windows;
 }
 function leg(dir, meta, plan, standard, errors) {
   const path = join(dir, "cells", plan.name);
@@ -143,7 +197,7 @@ function leg(dir, meta, plan, standard, errors) {
       .trim()
       .split("\n")
       .map((l) => ({ ...JSON.parse(l), wt: i }));
-    errors.push(...checkSession(session, meta.steps));
+    errors.push(...checkSession(session, meta.steps, c));
     rows.push(...session);
   }
   phases(c, plan);
@@ -172,6 +226,7 @@ function matchPairs(meta, legs, errors) {
     if (meta.plugins.length === 1 && pair.length === 1 && a.backend === "ts") continue;
     if (
       pair.length !== 2 ||
+      pair.some((c) => errors[c.name].length) ||
       a.plugin === b.plugin ||
       (meta.plugins.some((p) => p.backend === "rust") && a.backend === b.backend) ||
       !legs[a.name] ||
@@ -200,7 +255,8 @@ export function pairedReport(dir, meta, standard, grade) {
     }
   }
   matchPairs(meta, legs, gateFails);
-  const failed = Object.values(gateFails).some((e) => e.length) || !!meta.partial;
+  const failed =
+    !meta.cells.length || Object.values(gateFails).some((e) => e.length) || !!meta.partial;
   const lines = [
     "# Squeal paired benchmark (squeal-pair/1)",
     "",

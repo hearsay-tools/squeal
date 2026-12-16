@@ -3,6 +3,7 @@
 # copies the results back to bench/results/<date>-<version>-<cpu>/.
 #
 # Usage: bench/boat-run.sh [--ref <git ref>]... [--type default] [--cpu "<model>"] [--cells ref,wt-3] [--steps 24] [--repeat N] [--keep]
+#        bench/boat-run.sh --ref <ts-ref> --rust [<rust-ref>] [--profile default|oxlint] [--post-stop-idle]
 #        bench/boat-run.sh --attach <sandbox id>
 #
 # --ref: test the plugin as committed at that ref (for example squeal--v0.1.572);
@@ -77,13 +78,15 @@ retry() {
 [ ${#REFS[@]} -gt 0 ] || REFS=(.)
 PLUGINS=()
 for ref in "${REFS[@]}"; do
-  if [ "$ref" = . ]; then
+  if [[ $ref == . && -z $RUST ]]; then
     PLUGINS+=(plugins/claude-code)
   else
+    if [[ $ref == . ]]; then ref=HEAD; fi
     # Outside any git checkout: `boat push` skips files git ignores, and this task's temp folder is ignored.
     dir=$(mktemp -d /tmp/squeal-bench-plugin.XXXXXX)/claude-code
     mkdir -p "$dir"
-    git archive "$(git rev-parse --verify --end-of-options "$ref^{commit}")" plugins/claude-code | tar x -C "$dir" --strip-components=2
+    TS_SHA=$(git rev-parse --verify --end-of-options "$ref^{commit}")
+    git archive "$TS_SHA" plugins/claude-code | tar x -C "$dir" --strip-components=2
     PLUGINS+=("$dir")
   fi
 done
@@ -122,8 +125,6 @@ if [[ -n $RUST ]]; then
   mkdir "$HARNESS"
   cp bench/*.mjs bench/*.sh "$HARNESS/"
   RUST_SHA=$(bash bench/archive-rust.sh "$RUST" "$HARNESS/source.tar.gz")
-  ts=${REFS[0]}; if [[ $ts == . ]]; then ts=HEAD; git diff --quiet HEAD -- plugins/claude-code || { echo 'paired TS plugin must be clean' >&2; exit 2; }; fi
-  TS_SHA=$(git rev-parse --verify --end-of-options "$ts^{commit}")
   DIGEST=$(sha256sum "$HARNESS/source.tar.gz" | cut -d' ' -f1)
 fi
 for try in $(seq "$TRIES"); do
