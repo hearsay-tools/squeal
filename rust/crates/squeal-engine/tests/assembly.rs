@@ -161,12 +161,21 @@ fn rejects_unsupported_execution_and_waits_for_exact_revision_ack() {
     assert_eq!(e.ledger().epoch(), 1);
     e.shutdown().unwrap();
     t.write("squeal.config.json", r#"{"lint":{"enabled":true}}"#);
+    WorktreeEngine::start(t.reg(), Seed::default(), 0)
+        .unwrap()
+        .shutdown()
+        .unwrap();
+    t.write(
+        "squeal.config.json",
+        r#"{"lint":{"enabled":true},"checks":[{"name":"style","lint":true,"at":"unsupported"}]}"#,
+    );
+    let error = WorktreeEngine::start(t.reg(), Seed::default(), 0)
+        .err()
+        .unwrap()
+        .to_string();
     assert!(
-        WorktreeEngine::start(t.reg(), Seed::default(), 0)
-            .err()
-            .unwrap()
-            .to_string()
-            .contains("lint")
+        error.contains(".at") && error.contains("unsupported"),
+        "{error}"
     );
 }
 
