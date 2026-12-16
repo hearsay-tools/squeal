@@ -9,7 +9,13 @@ use consumers::{Change, Slot};
 use squeal_hooks::ReportId;
 
 fn mixed(r: &Rig) {
-    r.sql(Code, r#"INSERT INTO meta VALUES('recount:@wt','{"threshold":22,"revision":1,"at":7,"reason":"threshold"}')"#);
+    // recorded() retires the owner, but its first recount may already have
+    // seeded the consumer. The synthetic threshold change must be newer.
+    r.sql(
+        Code,
+        r#"INSERT INTO meta VALUES('recount:@wt','{"threshold":22,"revision":1,"at":7,"reason":"threshold"}')
+           ON CONFLICT(key) DO UPDATE SET value=json_set(excluded.value,'$.at',json_extract(meta.value,'$.at')+1)"#,
+    );
     r.sql(
         Lint,
         "INSERT INTO meta VALUES('lint-failed:@wt','config failed 💡'),('lint-failures:@wt','1')",
