@@ -217,7 +217,7 @@ impl First {
         let reply = Reply::Answer {
             generation: Some(pin.generation().clone()),
             report: None,
-            answer,
+            answer: squeal_hooks::shell::stop_for_wire(self.harness, d.display.command, answer),
         };
         checked(&reply).map_err(|e| match e {
             Refusal::TooLarge => Lines::refused_answer(),

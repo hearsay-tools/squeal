@@ -52,21 +52,34 @@ fn registered_policy_overflow_spends_once_before_output() {
         }
     ));
 
-    // An encoded reply that cannot cross the wire still refuses before count.
-    let huge = Case::new(
-        Harness::Codex,
-        &REQUIRED.replace("suite", &"w".repeat(155_000)),
-        RED,
-    );
+    // The full policy exceeds the envelope. Codex still receives its bounded decision.
+    let policy = REQUIRED.replace("suite", &"w".repeat(155_000));
+    let huge = Case::new(Harness::Codex, &policy, RED);
     huge.open("main");
-    assert_eq!(huge.refused(delayed(true)), Refusal::TooLarge);
-    assert_eq!(huge.turn("main").unwrap().0.holds, 0);
+    let (text, id) = block(huge.request(delayed(false)));
+    assert!(id.is_none());
+    assert_eq!(text.encode_utf16().count(), 8000);
+    assert!(text.ends_with("\nSQUEAL · cut to fit a Codex hook; `sq status` has the rest."));
+    assert_eq!(huge.turn("main").unwrap().0.holds, 1);
+    let claude = Case::new(Harness::ClaudeCode, &policy, RED);
+    claude.open("main");
+    assert_eq!(claude.refused(delayed(false)), Refusal::TooLarge);
+    assert_eq!(claude.turn("main").unwrap().0.holds, 0);
 }
 
 #[test]
 #[ignore = "requires paired Node executables"]
 fn combined_overflow_and_lost_vote_leave_both_news_and_count_owed() {
-    let c = registered();
+    combined(8000);
+    combined(210_000);
+}
+
+fn combined(width: usize) {
+    let c = Case::new(
+        Harness::Codex,
+        &REQUIRED.replace("suite", &"w".repeat(width)),
+        RED,
+    );
     // Request just x. The still-open y holds while x supplies untold news.
     fs::write(c.f.settings.root.join("y.test.mjs"), "").unwrap();
     let h = c.handle();
@@ -95,12 +108,17 @@ fn combined_overflow_and_lost_vote_leave_both_news_and_count_owed() {
     };
     let offer = |hook, command: &str, accepted| {
         let (text, id) = block(c.request(hook));
-        assert!(text.contains("y.test.mjs"));
-        let (delta, status) = body(&text).split_once("\nKnown failures:").unwrap();
-        assert_eq!(delta.encode_utf16().count(), 10_000);
-        assert!(delta.starts_with("SQUEAL · 1 check changed (1 test) at revision "));
-        assert!(delta.contains(&format!("...\n\nFull output: {command} why ")));
-        assert!(status.starts_with(" 1 (") && status.contains("red"));
+        if width == 210_000 {
+            assert_eq!(text.encode_utf16().count(), 8000);
+            assert_eq!(text.matches("cut to fit").count(), 1);
+        } else {
+            assert!(text.contains("y.test.mjs"));
+            let (delta, status) = body(&text).split_once("\nKnown failures:").unwrap();
+            assert_eq!(delta.encode_utf16().count(), 10_000);
+            assert!(delta.starts_with("SQUEAL · 1 check changed (1 test) at revision "));
+            assert!(delta.contains(&format!("...\n\nFull output: {command} why ")));
+            assert!(status.starts_with(" 1 (") && status.contains("red"));
+        }
         assert_eq!(paid(), 0);
         assert_eq!(c.turn("main").unwrap().0.holds, 0);
         c.vote("main", id.unwrap(), accepted);
@@ -108,7 +126,9 @@ fn combined_overflow_and_lost_vote_leave_both_news_and_count_owed() {
         assert_eq!(c.turn("main").unwrap().0.holds, i64::from(accepted));
         text
     };
-    offer(long(false, 8001), &"x".repeat(8001), false);
+    if width == 8000 {
+        offer(long(false, 8001), &"x".repeat(8001), false);
+    }
     let rejected = offer(delayed(false), "sq", false);
     let accepted = offer(delayed(false), "sq", true);
     assert!(rejected == accepted);
@@ -200,7 +220,8 @@ fn open_group(n: usize, at: &str) -> Case {
 fn first_combined_wire_overflow_preserves_main_and_side_priors() {
     // Five copies in the reason and last-hold advice plus two long commands
     // and the preview exceed 1 MiB. The same seed fits with a short command.
-    let c = open_group(205_000, "stop");
+    let mut c = open_group(205_000, "stop");
+    c.who = Harness::ClaudeCode;
     let before = priors(&c);
     let failures = c.f.service.writers[0].stats().failures;
     let sides = || [1, 2].map(|i| c.f.service.writers[i].stats().submitted);
@@ -212,6 +233,19 @@ fn first_combined_wire_overflow_preserves_main_and_side_priors() {
     let (text, id) = block(c.request(delayed(false)));
     assert!(id.is_none() && text.len() > 1_035_000 && text.contains("last hold"));
     assert!(text.contains("...\n\nFull output: sq why"));
+    assert_eq!(c.turn("main").unwrap().0.holds, 1);
+    let (paid, known) = fingerprints(&c);
+    assert_eq!(paid, known);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn first_over_wire_policy_pays_the_complete_registration_before_output() {
+    let c = open_group(210_000, "stop");
+    let (text, id) = block(c.request(delayed(false)));
+    assert!(id.is_none());
+    assert_eq!(text.encode_utf16().count(), 8000);
+    assert_eq!(text.matches("cut to fit").count(), 1);
     assert_eq!(c.turn("main").unwrap().0.holds, 1);
     let (paid, known) = fingerprints(&c);
     assert_eq!(paid, known);

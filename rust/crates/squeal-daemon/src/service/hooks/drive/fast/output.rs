@@ -12,6 +12,11 @@ impl Driver<'_> {
         let generation = consumer(ctx)?.generation().clone();
         let answer = stop_text::host_answer(self.step.entry().harness, speech)
             .map_err(|_| Refusal::TooLarge)?;
+        let answer = squeal_hooks::shell::stop_for_wire(
+            self.step.entry().harness,
+            &self.step.prepare().command,
+            answer,
+        );
         Ok(match self.pi {
             Some(registration) => Reply::PiAnswer {
                 generation,

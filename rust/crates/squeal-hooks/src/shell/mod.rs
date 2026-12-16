@@ -9,6 +9,7 @@ use crate::{Action, Answer, Event, Generation, Harness, Hook, MAX_WAIT_MS, Prepa
 pub use budget::{registration_budget, registration_with_tail};
 use entry::Entry;
 pub use input::Input;
+pub use output::stop_for_wire;
 pub use roots::{Location, Roots};
 use squeal_json::JsString;
 use squeal_keys::js_number::string_to_number;

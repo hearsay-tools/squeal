@@ -96,9 +96,19 @@ fn event(pair: &Pair<'_>, h: Harness, session: &str) -> Value {
 
 #[track_caller]
 fn stop(pair: &Pair<'_>, h: Harness, session: &str, reason: &str, policy: bool) {
-    let out = pair
-        .native(0, h, "stop", event(pair, h, session), Capture)
-        .finish();
+    stop_input(pair, h, session, event(pair, h, session), reason, policy);
+}
+
+#[track_caller]
+fn stop_input(
+    pair: &Pair<'_>,
+    h: Harness,
+    session: &str,
+    input: Value,
+    reason: &str,
+    policy: bool,
+) {
+    let out = pair.native(0, h, "stop", input, Capture).finish();
     assert_eq!((out.code, out.err), (0, String::new()));
     let expected = if reason.is_empty() {
         String::new()
@@ -265,25 +275,25 @@ Recorded tiers: “current” means matched recorded inputs. Revisions show when
 const WAIT: &str = ", and Stop waits up to 2 min for them";
 
 // 245: the same 7906 w's, whether there was a delta or only a policy decision.
-fn block(h: Harness, rev: i64, body: &str) -> String {
+fn block(h: Harness, rev: i64, body: &str, width: usize) -> String {
     if h == Codex {
         return format!("Squeal policy checks puts the {}{X_CUT}", "w".repeat(7906));
     }
-    let g = "w".repeat(8000);
+    let g = "w".repeat(width);
     format!("Squeal policy checks puts the {g} group at stop and 1 {g} test file is not current at revision {rev}: y.test.mjs. `squeal run {g} --wait` runs them and waits for their results.
 This is Stop's last hold this turn: no later Stop in it waits for the {g} group, and `squeal run {g} --wait` runs it and waits for its results.\n\n{body}")
 }
 
-fn policy(h: Harness) -> String {
+fn policy(h: Harness, width: usize) -> String {
     if h == Antigravity {
         return String::new(); // Its waiting entry owns the hold.
     }
-    let g = "w".repeat(8000);
+    let g = "w".repeat(width);
     let status = format!("SQUEAL · status at revision 1
 Revision 1 (changed helper.mjs).
 Known failures: 0; {COUNTS}
 {g}: 1 test file; 1 not run at revision 1. Squeal has not queued them{WAIT}; `squeal run {g} --wait 60000` runs it now and waits for its result.");
-    block(h, 1, &status)
+    block(h, 1, &status, width)
 }
 
 fn delta(h: Harness, required: bool, rev: i64) -> String {
@@ -310,7 +320,7 @@ fn delta(h: Harness, required: bool, rev: i64) -> String {
         head + if h == Codex { X_CUT } else { A_CUT }
     };
     if required && rev == 2 && h != Antigravity {
-        block(h, rev, &body)
+        block(h, rev, &body, 8000)
     } else {
         body
     }
@@ -361,7 +371,13 @@ fn registered_delta_needs_a_vote_but_policy_alone_spends_before_output() {
             result(pair, &d, 1, 0);
             if let Some((only, c)) = policy_only {
                 for (h, p) in only {
-                    stop(pair, h, &p.key().identity().session_id, &policy(h), true);
+                    stop(
+                        pair,
+                        h,
+                        &p.key().identity().session_id,
+                        &policy(h, 8000),
+                        true,
+                    );
                     let idle = h == Antigravity;
                     assert_eq!(state(pair, &p, Outcome::Pass, i64::from(!idle), idle), None);
                 }
@@ -436,4 +452,69 @@ fn stopped_status_keeps_stale_attribution_before_the_cut() {
             mark.close().unwrap();
         });
     });
+}
+
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn active_and_inactive_required_policy_crosses_display_and_wire_limits() {
+    for width in [155000, 8001, 9551, 10001] {
+        fixture::with_clone(|pair| {
+            let d = setup(pair, "stop", width);
+            passes(pair, &d);
+            let listeners = HOSTS.map(|h| {
+                (
+                    h,
+                    [false, true]
+                        .map(|active| register(pair, h, &format!("{}-{active}", h.name()))),
+                )
+            });
+            let lost = register(pair, Codex, "lost");
+            let combined = register(pair, Codex, "combined");
+            pair.roots[0].edit("good", "first edit");
+            result(pair, &d, 1, 0);
+            for (h, pins) in listeners {
+                for (active, c) in [false, true].into_iter().zip(pins) {
+                    let session = &c.key().identity().session_id;
+                    let Value::Object(mut input) = event(pair, h, session) else {
+                        unreachable!()
+                    };
+                    input.insert(
+                        if h == Antigravity {
+                            "continuationActive"
+                        } else {
+                            "stop_hook_active"
+                        },
+                        active,
+                    );
+                    let refused = h == ClaudeCode && width == 155000;
+                    let expected = if refused {
+                        String::new()
+                    } else {
+                        policy(h, width)
+                    };
+                    stop_input(pair, h, session, input.into(), &expected, true);
+                    let hold = i64::from(!expected.is_empty());
+                    assert_eq!(
+                        state(
+                            pair,
+                            &c,
+                            Outcome::Pass,
+                            hold,
+                            h == Antigravity || (h == Codex && active)
+                        ),
+                        None
+                    );
+                    stop(pair, h, session, "", false);
+                    assert_eq!(state(pair, &c, Outcome::Pass, hold, !refused), None);
+                }
+            }
+            lost_live(pair, 0, Codex, "stop", event(pair, Codex, "lost"));
+            assert_eq!(state(pair, &lost, Outcome::Pass, 1, false), None);
+            stop(pair, Codex, "lost", "", false);
+            pair.roots[0].edit("broken", "failure");
+            result(pair, &d, 2, 1);
+            accept(pair, Codex, &combined, 1, &policy(Codex, width));
+            pair.shutdown(d);
+        });
+    }
 }

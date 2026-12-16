@@ -1,5 +1,5 @@
 //! 032-250: the 10k preview bounds news, not the recorded lines appended to it.
-//! Codex cuts the assembled decision once, after the wire, before the vote.
+//! Codex cuts the assembled decision once, before the vote.
 use super::*;
 use squeal_daemon::stop_text;
 use squeal_engine::outcomes::Outcome;
@@ -58,8 +58,21 @@ fn check_view(r: &Rig, c: &consumers::Pin, outcome: Outcome) {
 #[test]
 fn recorded_tail_survives_the_preview_limit_and_only_the_host_cuts_the_block() {
     let news_units = NEWS.encode_utf16().count();
-    for units in [8000 - news_units, 8001 - news_units, 9999, 10000, 10001] {
-        let pad = "x".repeat(units - tail("").encode_utf16().count());
+    for units in [
+        8000 - news_units,
+        8001 - news_units,
+        9999,
+        10000,
+        10001,
+        530000,
+    ] {
+        let n = units - tail("").encode_utf16().count();
+        let pad = if units > 10001 {
+            // Four bytes for two units. Only the complete frame exceeds the wire.
+            "💡".repeat(n / 2) + &"x".repeat(n % 2)
+        } else {
+            "x".repeat(n)
+        };
         let expected = tail(&pad);
         assert_eq!(expected.encode_utf16().count(), units);
         let (r, mut p, c) = fixture(pad);
@@ -184,7 +197,7 @@ impl Port for Host<'_> {
         let reply = Reply::Answer {
             generation: Some(self.consumer.generation().clone()),
             report: Some(r.book.offer(lease, bundle).unwrap()),
-            answer: Answer::Block(text),
+            answer: shell::stop_for_wire(call.harness, call.command, Answer::Block(text)),
         };
         let Reply::Answer { answer, report, .. } = Reply::decode(&reply.encode().unwrap()).unwrap()
         else {
@@ -218,32 +231,45 @@ impl Port for Host<'_> {
 }
 
 #[test]
-fn encoded_reply_overflow_refuses_even_though_codex_would_cut_the_tail() {
-    // Each lamp is two UTF-16 units but four UTF-8 bytes. The message fits
-    // the unit check, not the wire. No host cut can rescue this reply.
-    let (r, p, c) = fixture("💡".repeat(squeal_hooks::MAX_REPLY_BYTES / 4));
-    let lease = r.book.reserve(&p, end()).unwrap();
-    let reply = r
-        .observe(
-            &c,
-            Mode::RecordedStop(&r.env),
-            stopped(),
-            Plan::Both(news(Event::Stop, None)),
-            |s| {
-                let draft = s.delta.unwrap().prepared;
-                assert!(draft.vote);
-                let text = draft.text.unwrap();
-                assert!(text.len_utf16() < squeal_hooks::MAX_REPLY_BYTES);
-                assert!(text.as_str().unwrap().len() > squeal_hooks::MAX_REPLY_BYTES);
-                Reply::Answer {
-                    generation: Some(c.generation().clone()),
-                    report: None,
-                    answer: Answer::Block(text),
-                }
-            },
-        )
-        .unwrap();
-    assert!(matches!(reply.encode(), Err(squeal_hooks::Error::TooLarge)));
-    r.book.release(lease).unwrap();
-    check_view(&r, &c, Outcome::Pass);
+fn a_small_display_never_authorizes_a_partial_seed() {
+    for unit in ["\"", "💡"] {
+        let (r, _, original) = stale_failure();
+        let ext = r.inputs(10, true);
+        let key = Key::new(&r.root, "other", "main").unwrap();
+        r.write(move |tx| {
+            let save = |pad: &str| {
+                tx.execute("UPDATE known_states SET summary=? WHERE check_id=1", [pad])?;
+                let (facts, seed) = ext.read(tx, &key, Harness::Codex)?;
+                let opened = consumers::open(tx, &key, &Origin::Start { source: None }, &facts)?;
+                seed.save(tx, &opened)?;
+                Ok(opened.consumer)
+            };
+            let size = || {
+                tx.query_row(
+                    "SELECT length(CAST(value AS BLOB)) FROM meta WHERE key LIKE 'dev.hook-seed:%'",
+                    [],
+                    |row| row.get::<_, u32>(0).map(|size| size as usize),
+                )
+            };
+            tx.execute_batch("SAVEPOINT probe")?;
+            save("x")?;
+            let room = (1 << 20) - size()? + 1;
+            tx.execute_batch("ROLLBACK TO probe")?;
+            let bytes = to_string(&unit.into()).len() - 2;
+            let pad = unit.repeat(room / bytes) + &"x".repeat(room % bytes);
+            assert!(matches!(
+                save(&format!("{pad}x")),
+                Err(rusqlite::Error::InvalidQuery)
+            ));
+            assert!(matches!(size(), Err(rusqlite::Error::QueryReturnedNoRows)));
+            tx.execute_batch("ROLLBACK TO probe; RELEASE probe")?;
+            assert!(key.resolve(tx)?.is_none());
+            let pin = save(&pad)?;
+            assert_eq!(size()?, 1 << 20);
+            assert!(context::owed(tx, &pin)?.is_some());
+            assert_eq!(pin.turn(tx)?.holds, 0);
+            Ok(())
+        });
+        check_view(&r, &original, Outcome::Pass);
+    }
 }

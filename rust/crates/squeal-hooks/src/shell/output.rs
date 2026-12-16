@@ -102,6 +102,28 @@ fn cap(
     JsString::from_utf16(out)
 }
 
+/// Preserve the complete decision until after assembly, then project only
+/// capped Stop hosts whose answer risks overflowing the socket. A JSON unit
+/// costs at most six bytes; leave ample room for both fixed-size tokens.
+/// The final envelope (including any receipt) still needs normal admission.
+/// Claude has no cut. Never feed an over-limit negative-slice result back
+/// through cap: leave the original intact for the shell or refuse at encode.
+pub fn stop_for_wire(harness: Harness, command: &JsString, mut answer: Answer) -> Answer {
+    let text = match (harness, &mut answer) {
+        (Harness::Codex, Answer::Block(text)) | (Harness::Antigravity, Answer::Continue(text)) => {
+            text
+        }
+        _ => return answer,
+    };
+    if text.len_utf16() > (crate::MAX_REPLY_BYTES - 256) / 6 {
+        let projected = cap(text, harness, command, None, false);
+        if projected.len_utf16() <= limit(harness) {
+            *text = projected;
+        }
+    }
+    answer
+}
+
 /// No stream is touched for silence. Reject a mismatched reply before offering any bytes.
 pub(super) fn render(
     entry: Entry,

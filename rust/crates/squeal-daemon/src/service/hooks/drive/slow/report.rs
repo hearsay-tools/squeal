@@ -10,13 +10,16 @@ pub(super) struct Hold {
     pub guard: hook_read::Guard,
 }
 
-fn block(ctx: &Live<'_>, harness: Harness, text: JsString) -> Result<Reply> {
-    let command = match harness {
+fn block(ctx: &Live<'_>, harness: Harness, prepare: &Prepare, text: JsString) -> Result<Reply> {
+    let decision = match harness {
         Harness::ClaudeCode | Harness::Codex => Answer::Block(text),
         Harness::Antigravity => Answer::Continue(text),
         _ => return Err(Refusal::TooLarge),
     };
-    let reply = answer(ctx, command);
+    let reply = answer(
+        ctx,
+        squeal_hooks::shell::stop_for_wire(harness, &prepare.command, decision),
+    );
     checked(&reply)?;
     Ok(reply)
 }
@@ -37,7 +40,7 @@ pub(super) fn take(
         news,
         guard,
     } = hold;
-    let fallback = block(ctx, harness, fallback)?;
+    let fallback = block(ctx, harness, prepare, fallback)?;
     let policy =
         matches!(mode, Mode::RecordedStop(_)).then(|| history::digest(guard.external().policy()));
     let action = Write::TakeHold {
@@ -90,7 +93,7 @@ pub(super) fn take(
             return Ok(fallback);
         };
         let body = decided.finish(Some((delta.status.revision, text)));
-        let Ok(reply) = block(ctx, harness, body) else {
+        let Ok(reply) = block(ctx, harness, prepare, body) else {
             return Ok(fallback);
         };
         let offer = lease.offer(ctx, prepared.bundle, |id| {

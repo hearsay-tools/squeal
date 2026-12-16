@@ -308,22 +308,45 @@ fn oversized_continue_keeps_the_hold_when_news_is_lost() {
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn over_wire_status_keeps_the_handoff_and_hold_budget() {
-    let f = fixture(0, RED);
-    let config = f.settings.root.join("squeal.config.json");
-    let policy = fs::read_to_string(&config)
-        .unwrap()
-        .replace("suite", &"w".repeat(155_000));
-    fs::write(config, policy).unwrap();
-    let c = Case::new(f, Harness::Codex);
-    c.event(|ctx| {
-        ctx.engine().unwrap().evidence(end()).unwrap();
-    });
-    c.handoff(hooks::now().unwrap());
-    assert_eq!(c.send(c.hook().action).err(), Some(Refusal::TooLarge));
-    let (turn, recorded, _) = c.state();
-    assert!(recorded && turn.idle.is_some());
-    assert_eq!(turn.holds, 0);
+fn over_wire_status_projects_before_takeover_or_refuses_without_spending() {
+    for harness in [Harness::Codex, Harness::Antigravity, Harness::ClaudeCode] {
+        let f = fixture(0, RED);
+        let config = f.settings.root.join("squeal.config.json");
+        let policy = fs::read_to_string(&config)
+            .unwrap()
+            .replace("suite", &"w".repeat(155_000));
+        fs::write(config, policy).unwrap();
+        let c = Case::new(f, harness);
+        c.event(|ctx| {
+            ctx.engine().unwrap().evidence(end()).unwrap();
+        });
+        c.handoff(hooks::now().unwrap());
+        if harness != Harness::ClaudeCode {
+            let Reply::Answer {
+                answer,
+                report: None,
+                ..
+            } = c.start()
+            else {
+                panic!("missing projected hold")
+            };
+            match (harness, answer) {
+                (Harness::Codex, Answer::Block(text)) => assert_eq!(text.len_utf16(), 8000),
+                (Harness::Antigravity, Answer::Continue(text)) => {
+                    assert_eq!(text.len_utf16(), 10000)
+                }
+                _ => panic!("wrong host decision"),
+            }
+            let (turn, recorded, _) = c.state();
+            assert!(recorded && turn.idle.is_none());
+            assert_eq!(turn.holds, 1);
+            continue;
+        }
+        assert_eq!(c.send(c.hook().action).err(), Some(Refusal::TooLarge));
+        let (turn, recorded, _) = c.state();
+        assert!(recorded && turn.idle.is_some());
+        assert_eq!(turn.holds, 0);
+    }
 }
 
 #[path = "evidence.rs"]
