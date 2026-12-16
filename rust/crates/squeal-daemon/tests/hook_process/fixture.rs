@@ -36,7 +36,17 @@ pub struct Pair<'a> {
 }
 
 pub fn with_clone(test: impl FnOnce(&mut Pair<'_>)) {
-    let _guard = CHILDREN.lock().unwrap();
+    // Family must see the unwind to reap descendants and restore the old
+    // subreaper. Release the process-wide lock only then, outside the panic.
+    let guard = CHILDREN.lock().unwrap();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_family(test)));
+    drop(guard);
+    if let Err(payload) = result {
+        std::panic::resume_unwind(payload);
+    }
+}
+
+fn with_family(test: impl FnOnce(&mut Pair<'_>)) {
     let tmp = tempfile::Builder::new()
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in("/tmp")
@@ -105,6 +115,15 @@ impl Pair<'_> {
             sink,
             Some(&home(&self.roots[i])),
         )
+    }
+    pub fn hook(&self, d: &Live, hook: squeal_hooks::Hook) -> Result<squeal_hooks::Reply, Refusal> {
+        let request = Request::Hook {
+            root: self.roots[0].path.clone(),
+            registration: self.roots[0].reg.clone(),
+            hook,
+        };
+        let value = socket::call(self.scratch, &d.owner, &request, deadline()).unwrap()?;
+        Ok(squeal_hooks::Reply::decode(&value).unwrap())
     }
     pub fn connect(&mut self, n: usize, root: usize) -> Live {
         let owner = socket::ping(self.scratch, deadline()).unwrap();
@@ -251,4 +270,15 @@ impl Pair<'_> {
         children::no_children();
         self.stopped();
     }
+}
+
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn a_panicking_family_does_not_fail_the_next_clone() {
+    let panic = std::panic::catch_unwind(|| {
+        with_clone(|_| panic!("fixture unwind"));
+    })
+    .unwrap_err();
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"fixture unwind"));
+    with_clone(|_| children::no_children());
 }

@@ -1,6 +1,8 @@
 //! Compare a late waiting entry with both entries running on the same edit.
 use super::*;
 use command::Sink;
+use squeal_daemon::socket::Refusal;
+use squeal_hooks::{Action, Answer, Event, Hook, Prepare, Reply};
 
 const REQUIRED: &str =
     r#""stop":{"slowWaitMs":12000},"checks":[{"name":"suite","runner":"nodeTest","at":"stop"}]"#;
@@ -110,7 +112,10 @@ fn concurrent(scenario: Overlap) {
             slow.assert_running();
             assert_eq!(stdout(prompt(pair, Codex)), "");
             let next = state(pair, &pin);
-            assert!(next.stamp != before.stamp && next.turn.idle.is_none());
+            // ResetPrompt advances a durable counter, not a millisecond clock.
+            // A refused prior can also give empty stdout, before that reset.
+            assert!(next.stamp != before.stamp, "prompt did not rotate the turn");
+            assert!(next.turn.idle.is_none(), "prompt left Fast's handoff idle");
             assert_eq!(next.turn.holds, 0);
             Some(next)
         } else {
@@ -118,7 +123,6 @@ fn concurrent(scenario: Overlap) {
         };
         gate.release();
         pair.produced(&d, 0, 1, 1);
-        gate.once();
         match scenario {
             Overlap::Accept => accepted(pair, &pin, &before, slow),
             Overlap::Reject => rejected(pair, &pin, &before, slow),
@@ -129,6 +133,7 @@ fn concurrent(scenario: Overlap) {
                 owed(pair, &pin, &next);
             }
         }
+        gate.once();
         pair.shutdown(d);
     });
 }
@@ -172,4 +177,87 @@ fn rejected_group_takes_turn_but_leaves_news() {
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn cancelled_by_prompt() {
     concurrent(Overlap::Prompt);
+}
+
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn first_poll_rotates_once_then_holds_on_the_new_nonce() {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    fixture::with_clone(|pair| {
+        let gate = gate::Gate::install(pair, REQUIRED);
+        let d = empty_start(pair);
+        let pin = register(pair, Codex);
+        edit(pair, &d, &gate);
+        // Drive tag 9 directly so the shell cannot hide a rejected poll.
+        let send = |action| {
+            pair.hook(
+                &d,
+                Hook {
+                    harness: Codex,
+                    session: "session".into(),
+                    agent: "main".into(),
+                    action,
+                },
+            )
+        };
+        let slow = Action::Prepare(Box::new(Prepare {
+            generation: Some(pin.generation().clone()),
+            started_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64,
+            process: None,
+            command: "squeal".into(),
+            skill: None,
+            event: Event::StopSlow { guarded: false },
+        }));
+        let Reply::Pending { wait: first, .. } = send(slow).unwrap() else {
+            panic!("Slow did not park")
+        };
+        let before = handoff(pair, &pin);
+        let Reply::Pending {
+            wait: next,
+            retry_ms: 1,
+        } = send(Action::Poll(first.clone())).unwrap()
+        else {
+            panic!("expected a poll after Groups")
+        };
+        assert!(next != first);
+        assert!(matches!(
+            send(Action::Poll(first.clone())),
+            Err(Refusal::Conflict)
+        ));
+        assert!(matches!(
+            send(Action::Cancel(first)),
+            Err(Refusal::Conflict)
+        ));
+        assert!(state(pair, &pin) == before);
+        gate.release();
+        pair.produced(&d, 0, 1, 1);
+        let Reply::Answer {
+            generation: Some(g),
+            report: Some(report),
+            answer: Answer::Block(text),
+        } = send(Action::Poll(next.clone())).unwrap()
+        else {
+            panic!("expected terminal hold")
+        };
+        assert!(&g == pin.generation());
+        assert!(
+            text.as_str()
+                .unwrap()
+                .contains("1 check fails: [app] x.test.mjs > linked")
+        );
+        assert!(matches!(send(Action::Poll(next)), Err(Refusal::Conflict)));
+        let vote = Action::Verdict {
+            report,
+            accepted: true,
+        };
+        assert!(send(vote.clone()).unwrap().matches_control(&vote));
+        let paid = delivered(pair, &pin, &before);
+        assert_eq!(paid.turn.holds, 1);
+        assert!(paid.stamp != before.stamp);
+        gate.once();
+        pair.shutdown(d);
+    });
 }
