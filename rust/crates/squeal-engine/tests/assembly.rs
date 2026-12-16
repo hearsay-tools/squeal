@@ -286,6 +286,8 @@ mod python;
 use python::python;
 #[path = "assembly/container.rs"]
 mod container;
+#[path = "assembly/kit.rs"]
+mod kit;
 #[path = "assembly/native.rs"]
 mod native;
 #[path = "assembly/remote.rs"]

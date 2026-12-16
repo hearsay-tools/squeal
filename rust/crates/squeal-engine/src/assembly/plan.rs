@@ -140,49 +140,6 @@ impl Inventory {
 
 use evidence::duration;
 impl WorktreeEngine {
-    /// Promote a named request, including an unseen baseline miss. No remote fallback.
-    pub fn request(&mut self, files: &[TestFileRef], until: u64) -> io::Result<()> {
-        if self.remote().is_some_and(|r| r.dormant()) || !self.remote.owed.is_empty() {
-            let answer = self.wake_remote(true);
-            if answer.is_ok() || self.remote().is_some_and(|r| r.waits_for_lease()) {
-                self.remote.owed.push((files.to_vec(), until));
-            }
-            return answer.map_err(io::Error::other);
-        }
-        if let Some(remote) = self.remote() {
-            remote.reach_now();
-        }
-        if !self.control().ready {
-            return Err(io::Error::other("not ready to request tests"));
-        }
-        let mut ids = vec![];
-        for f in files {
-            let id = self
-                .inventory
-                .id(&self.ledger, f)
-                .ok_or_else(|| io::Error::other(format!("not listed: {f:?}")))?;
-            ids.push(id);
-        }
-        for (&id, file) in ids.iter().zip(files) {
-            if self
-                .scheduler
-                .state(id)
-                .is_none_or(|(_, phase)| phase == Phase::Unknown)
-            {
-                let work = self.work(&self.inventory, id, file);
-                self.scheduler.enqueue(self.now, work, Origin::Backlog);
-            }
-            self.scheduler
-                .request(id, self.inventory.key(&self.ledger, file));
-        }
-        self.scheduler.promote(self.now, &ids, until);
-        self.planner_wake = None;
-        if self.state == State::Quiet {
-            self.reconcile();
-        }
-        Ok(())
-    }
-
     pub(super) fn work(&self, inventory: &Inventory, id: FileId, f: &TestFileRef) -> Work {
         let part = inventory.entries[&id].part;
         let mut w = Work::new(

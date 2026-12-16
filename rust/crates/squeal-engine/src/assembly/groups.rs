@@ -1,8 +1,69 @@
-//! Explicit group requests use group lanes, never file promotion.
+//! Named requests use promotion. Group requests stay on group lanes.
 use super::*;
 use squeal_scheduler::Origin;
 
 impl WorktreeEngine {
+    /// Promote a named request, including an unseen baseline miss. No remote fallback.
+    pub fn request(&mut self, files: &[TestFileRef], until: u64) -> io::Result<()> {
+        if self.remote().is_some_and(|r| r.dormant()) || !self.remote.owed.is_empty() {
+            let answer = self.wake_remote(true);
+            if answer.is_ok() || self.remote().is_some_and(|r| r.waits_for_lease()) {
+                self.remote.owed.push((files.to_vec(), until));
+            }
+            return answer.map_err(io::Error::other);
+        }
+        if let Some(remote) = self.remote() {
+            remote.reach_now();
+        }
+        self.request_local(files, until, false)
+    }
+
+    /// Request a fresh dispatch even for settled keys. For isolated local
+    /// kit plays only: never replace an active flight or wake a remote.
+    /// `until` is the promotion deadline, not a bypass of holds or claims.
+    pub fn request_forced(&mut self, files: &[TestFileRef], until: u64) -> io::Result<()> {
+        if self.flight.is_some() || self.remote().is_some() {
+            return Err(io::Error::other(
+                "forced dispatch requires an idle local engine",
+            ));
+        }
+        self.request_local(files, until, true)
+    }
+
+    fn request_local(&mut self, files: &[TestFileRef], until: u64, forced: bool) -> io::Result<()> {
+        if !self.control().ready {
+            return Err(io::Error::other("not ready to request tests"));
+        }
+        let mut ids = vec![];
+        for f in files {
+            let id = self
+                .inventory
+                .id(&self.ledger, f)
+                .ok_or_else(|| io::Error::other(format!("not listed: {f:?}")))?;
+            ids.push(id);
+        }
+        for (&id, file) in ids.iter().zip(files) {
+            if forced
+                || self
+                    .scheduler
+                    .state(id)
+                    .is_none_or(|(_, phase)| phase == Phase::Unknown)
+            {
+                let mut work = self.work(&self.inventory, id, file);
+                work.forced = forced;
+                self.scheduler.enqueue(self.now, work, Origin::Backlog);
+            }
+            self.scheduler
+                .request(id, self.inventory.key(&self.ledger, file));
+        }
+        self.scheduler.promote(self.now, &ids, until);
+        self.planner_wake = None;
+        if self.state == State::Quiet {
+            self.reconcile();
+        }
+        Ok(())
+    }
+
     /// Request every keyed miss of each named test group in this inventory.
     /// Return the number of files queued or joined. A rekey can supersede them.
     pub fn request_groups(&mut self, names: &[String]) -> io::Result<usize> {
