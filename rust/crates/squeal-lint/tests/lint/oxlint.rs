@@ -210,6 +210,8 @@ fn above_root_is_unknown_and_nested_configs_are_keyed() {
     assert!(
         matches!(&ox.lint(&[file("a.ts","a")]).unwrap().results["a.ts"],LintFileResult::Unknown{unknown,..} if unknown.ends_with("../.oxlintrc.json"))
     );
+    assert!(ox.inputs(&["a.ts".into()]).is_err());
+    fs::remove_file(tmp.path().join(".oxlintrc.json")).unwrap();
     fs::create_dir(root.join("src")).unwrap();
     fs::write(
         root.join("src/.oxlintrc.jsonc"),

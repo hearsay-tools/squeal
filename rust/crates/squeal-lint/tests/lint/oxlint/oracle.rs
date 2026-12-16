@@ -99,3 +99,26 @@ fn typescript_config_and_cache_match_real_provider() {
         matches!(&ox.lint(&[f]).unwrap().results["file.js"],LintFileResult::Findings(fs) if fs.is_empty())
     );
 }
+
+#[test]
+fn a_previously_held_read_cannot_reload_through_a_link() {
+    let Some(dir) = super::super::eslint::fixture("oxlint") else {
+        return;
+    };
+    let root = dir.path();
+    fs::write(
+        root.join("oxlint.config.ts"),
+        r#"import { readFileSync, appendFileSync } from 'node:fs';
+        appendFileSync('called', 'x');
+        export default { rules: { 'no-debugger': readFileSync('severity','utf8') } };"#,
+    )
+    .unwrap();
+    fs::write(root.join("severity"), "error").unwrap();
+    let mut ox = provider(root);
+    ox.open(ObjectFormat::Sha1).unwrap();
+    let initial = fs::read(root.join("called")).unwrap();
+    fs::rename(root.join("severity"), root.join("real")).unwrap();
+    std::os::unix::fs::symlink("real", root.join("severity")).unwrap();
+    assert!(ox.refresh(LintRefresh::Instance).is_err());
+    assert_eq!(fs::read(root.join("called")).unwrap(), initial);
+}

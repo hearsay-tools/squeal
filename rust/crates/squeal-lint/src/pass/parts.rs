@@ -112,7 +112,7 @@ impl Round<'_> {
                             break;
                         }
                     };
-                    if let Err(e) = self.prove() {
+                    if let Err(e) = self.prove_after(&report.environment) {
                         self.unavailable(p, e.off)?;
                         return Ok(false);
                     }

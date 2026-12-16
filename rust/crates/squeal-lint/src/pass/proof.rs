@@ -7,15 +7,54 @@ impl Round<'_> {
         let snapshot = self.session.snapshot.as_ref().unwrap();
         let env = &snapshot.environment;
         for path in snapshot.declaration.config_files.iter().chain(&env.closure) {
-            let bytes = source::read(&self.o.root, path).map_err(|_| source::unavailable(path))?;
-            if self.blob(path) != Some(&blob_hash(&bytes, self.o.format)) {
+            let Some(blob) = self.blob(path) else {
+                return Err(source::unavailable(path));
+            };
+            if env
+                .held
+                .get(path)
+                .is_some_and(|h| !held::held_at(h, Some(blob)))
+            {
+                return Err(source::unavailable(path));
+            }
+            // Unlisted paths are checked below, including program inputs.
+            if self.listed.contains_key(&self.paths.ids[path.as_str()])
+                && !source::read(&self.o.root, path)
+                    .is_ok_and(|bytes| blob_hash(&bytes, self.o.format) == blob)
+            {
                 return Err(source::unavailable(path));
             }
         }
         for (&id, blob) in &self.outside {
             let path = self.paths.name(id);
             let now = source::optional(&self.o.root, path)?.map(|b| blob_hash(&b, self.o.format));
-            if now != *blob || now.is_none() && env.held.contains_key(path) {
+            if now != *blob
+                || env
+                    .held
+                    .get(path)
+                    .is_some_and(|h| now.is_none() || !held::held_at(h, now.as_deref()))
+            {
+                return Err(source::unavailable(path));
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads discovered during a part must be provable before deciding
+    /// whether that part's results can be kept or need another keying.
+    pub fn prove_after(&self, env: &LintEnvironment) -> std::result::Result<(), LintOff> {
+        self.prove()?;
+        for path in env.held.keys().chain(&env.closure) {
+            if under_modules(path) || self.blob(path).is_some() {
+                continue;
+            }
+            let bytes = source::read(&self.o.root, path).map_err(|_| source::unavailable(path))?;
+            let hash = blob_hash(&bytes, self.o.format);
+            if env
+                .held
+                .get(path)
+                .is_some_and(|h| !held::held_at(h, Some(&hash)))
+            {
                 return Err(source::unavailable(path));
             }
         }

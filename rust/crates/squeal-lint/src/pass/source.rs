@@ -67,8 +67,13 @@ pub(super) fn segment(root: &Path, path: &str) -> io::Result<Vec<u8>> {
 /// Absence is an input only when the name was optional. A failed read,
 /// including a failed type check, is never evidence of absence.
 pub(crate) fn optional(root: &Path, path: &str) -> Result<Option<Vec<u8>>, super::LintOff> {
-    match read(root, path) {
-        Ok(bytes) => Ok(Some(bytes)),
+    match regular(root, path) {
+        Ok(mut file) => {
+            let mut bytes = vec![];
+            file.read_to_end(&mut bytes)
+                .map_err(|_| unavailable(path))?;
+            Ok(Some(bytes))
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(unavailable(path)),
     }

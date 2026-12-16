@@ -107,6 +107,16 @@ impl Round<'_> {
         let mut before = HashMap::new();
         for round in 0..=3 {
             let seen = self.look(&s)?;
+            // One fresh load can retire a deleted dependency. A fresh worker
+            // still holding missing bytes cannot settle by retrying them.
+            if (opened || round > 0)
+                && let Some(&id) = seen
+                    .renew
+                    .iter()
+                    .find(|&&id| self.blob(self.paths.name(id)).is_none())
+            {
+                return Err(source::unavailable(self.paths.name(id)));
+            }
             let kept = seen
                 .loaded
                 .iter()

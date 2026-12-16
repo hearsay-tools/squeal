@@ -30,6 +30,9 @@ impl LintProvider for OxlintProvider {
     }
     fn inputs(&mut self, paths: &[String]) -> Result<BTreeMap<String, LintFileInputs>, String> {
         let ready = self.ready().map_err(|e| e.off)?;
+        if let Some(path) = &ready.configs.above {
+            return Err(source::unavailable(path).off);
+        }
         ready
             .configs
             .verify(&self.options.root, self.format)
@@ -56,7 +59,10 @@ impl LintProvider for OxlintProvider {
                     linted.insert(p.clone());
                 }
                 Some(false) => {}
-                None if self.cache.warm() && likely(p) && self.options.root.join(p).exists() => {
+                None if self.cache.warm()
+                    && likely(p)
+                    && source::regular(&self.options.root, p).is_ok() =>
+                {
                     linted.insert(p.clone());
                 }
                 None => ask.push(p.clone()),

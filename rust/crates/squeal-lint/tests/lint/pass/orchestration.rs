@@ -10,6 +10,8 @@ struct Probe {
     fail: bool,
     unobserved: bool,
     hung: bool,
+    held: Option<LintHeld>,
+    late: bool,
 }
 struct Checking {
     store: Option<SharedLintStore>,
@@ -54,9 +56,16 @@ impl LintProvider for Checking {
     }
     fn refresh(&mut self, _: LintRefresh) -> Result<LintSnapshot, LintOff> {
         drop(self.free());
+        let probe = self.probe.lock().unwrap();
+        let mut environment = LintEnvironment::default();
+        if !probe.late
+            && let Some(h) = &probe.held
+        {
+            environment.held.insert("data".into(), h.clone());
+        }
         Ok(LintSnapshot {
             declaration: Self::declaration(),
-            environment: Default::default(),
+            environment,
         })
     }
     fn inputs(&mut self, paths: &[String]) -> Result<BTreeMap<String, LintFileInputs>, String> {
@@ -81,6 +90,9 @@ impl LintProvider for Checking {
         probe.timeout_keys.push(timeout);
         probe.calls += 1;
         let mut report = LintRunReport::default();
+        if let Some(h) = &probe.held {
+            report.environment.held.insert("data".into(), h.clone());
+        }
         if probe.grow {
             report.environment.program.push("outside.ts".into());
         }
@@ -312,4 +324,34 @@ fn a_link_substituted_during_capacity_wait_never_reaches_the_provider() {
     assert_eq!(f.run().wake_at, None);
     assert_eq!(f.state().outcome, LintOutcome::Unknown);
     assert_eq!(f.probe.lock().unwrap().calls, 0);
+}
+
+#[test]
+fn unlisted_held_bytes_are_required_even_when_first_reported_by_lint() {
+    for late in [false, true] {
+        let mut f = setup(Probe {
+            held: Some(LintHeld {
+                others: vec![blob_hash(b"rules", ObjectFormat::Sha1)],
+                ..Default::default()
+            }),
+            late,
+            ..Default::default()
+        });
+        let file = f.dir.path().join("data");
+        for missing in [true, false] {
+            if !missing {
+                fs::write(f.dir.path().join("real"), "rules").unwrap();
+                std::os::unix::fs::symlink("real", &file).unwrap();
+            }
+            let report = f.run();
+            assert_eq!((report.hits, report.linted, report.wake_at), (0, 0, None));
+            assert_eq!(f.state().outcome, LintOutcome::Unknown);
+            assert!(f.state().judged.is_none());
+        }
+        assert_eq!(f.probe.lock().unwrap().calls, if late { 2 } else { 0 });
+        fs::remove_file(&file).unwrap();
+        fs::write(&file, "rules").unwrap();
+        assert_eq!(f.run().linted, 1);
+        assert_eq!(f.state().outcome, LintOutcome::Pass);
+    }
 }

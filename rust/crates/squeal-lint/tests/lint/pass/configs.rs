@@ -104,6 +104,9 @@ fn two_roots(config: Option<&str>) {
         );
         let report = pass.run(&rev, &policy()).unwrap();
         results.push((report.hits, report.linted, state(&db, id)));
+        if config != Some(LOCAL) {
+            assert_empty(&db);
+        }
         if id == "b" && config != Some(LOCAL) {
             fs::remove_file(root.join(CONFIG_PATH)).unwrap();
             fs::write(root.join(CONFIG_PATH), ON).unwrap();
@@ -143,6 +146,12 @@ fn assert_empty(db: &SharedLintStore) {
 
 #[test]
 fn a_config_swapped_during_oxlint_cannot_publish() {
+    for input in [CONFIG_PATH, "rules.json"] {
+        swap_config(input);
+    }
+}
+
+fn swap_config(input: &str) {
     let Some(dir) = fixture("oxlint") else { return };
     let root = dir.path();
     let scratch = tempfile::tempdir().unwrap();
@@ -152,15 +161,17 @@ fn a_config_swapped_during_oxlint_cannot_publish() {
     fs::write(root.join("rules.json"), OFF).unwrap();
     let wrapper = super::super::oxlint::script(
         root,
-        r#"
+        &format!(
+            r#"
         if [ "$2" = --format ]; then
             node "$@"
             status=$?
-            mv rules.json original
-            ln -s original rules.json
+            mv {input} original
+            ln -s original {input}
             exit $status
         fi
-        exec node "$@""#,
+        exec node "$@""#
+        ),
     );
     let mut pass = LintPass::new(
         LintPassOptions::new(root, "w", LintTool::Oxlint, ObjectFormat::Sha1, 26),
@@ -174,7 +185,7 @@ fn a_config_swapped_during_oxlint_cannot_publish() {
     );
     let rev = revision(root, 0, &["a.js", CONFIG_PATH], "a.js");
     pass.run(&rev, &policy()).unwrap();
-    assert!(root.join("rules.json").is_symlink());
+    assert!(root.join(input).is_symlink());
     assert_empty(&db);
     assert_eq!(state(&db, "w"), LintOutcome::Unknown);
 }

@@ -17,28 +17,39 @@ impl Cache {
         options: &OxlintOptions,
         key: &str,
         format: ObjectFormat,
-    ) -> Option<Value> {
+    ) -> Result<Option<Value>, LintOff> {
         self.meta = format!("oxlint.cache:{}", options.root.display());
-        let entry = self.entry.take().or_else(|| {
+        let Some(entry) = self.entry.clone().or_else(|| {
             let raw = self.store.as_ref()?.cache_read(&self.meta)?;
             parse(&raw).ok()
-        })?;
+        }) else {
+            return Ok(None);
+        };
         if entry["key"] != key || entry["linted"].as_object().is_none() {
-            return None;
+            return Ok(None);
         }
         let config = &entry["config"];
         if !config.is_null() {
-            config["printed"].as_object()?;
-            for row in config["held"].as_array()? {
-                let blob = disk(&options.root, row[0].as_str()?, format).ok()?;
-                if row[1]["unobserved"].as_bool() == Some(true)
-                    || !strings(&row[1]["others"]).any(|b| b == blob)
-                {
-                    return None;
-                }
+            let (Some(_), Some(reads)) = (config["printed"].as_object(), config["held"].as_array())
+            else {
+                return Ok(None);
+            };
+            // A changed hash calls for a reload. An unprovable path forbids
+            // even that reload, including when another hash changed first.
+            let mut changed = false;
+            for row in reads {
+                let Some(path) = row[0].as_str() else {
+                    return Ok(None);
+                };
+                let blob = disk(&options.root, path, format)?;
+                changed |= row[1]["unobserved"].as_bool() == Some(true)
+                    || !strings(&row[1]["others"]).any(|b| b == blob);
+            }
+            if changed {
+                return Ok(None);
             }
         }
-        Some(entry)
+        Ok(Some(entry))
     }
     pub fn activate(&mut self, entry: Option<Value>, write: bool) {
         self.known.clear();
@@ -98,19 +109,12 @@ impl OxlintProvider {
         install: &OxlintInstall,
         configs: &mut ConfigSet,
     ) -> Result<BTreeMap<String, LintHeld>, LintOff> {
-        let paths = sorted_unique(
-            configs
-                .files
-                .iter()
-                .chain(&configs.closure)
-                .chain(&configs.above),
-        );
-        let blobs: Vec<_> = paths
+        if configs.above.is_some() {
+            return Ok(BTreeMap::new());
+        }
+        let blobs: Vec<_> = sorted_unique(configs.hashes.keys())
             .into_iter()
-            .map(|p| {
-                let hash = configs.hashes.get(&p).cloned();
-                (p, hash)
-            })
+            .map(|p| (p.clone(), &configs.hashes[&p]))
             .collect();
         let key = squeal_keys::digest::sha256_text(&to_string(&array![
             1_i64,
@@ -122,7 +126,7 @@ impl OxlintProvider {
         configs.verify(&self.options.root, self.format)?;
         let hit = self
             .cache
-            .hit(&self.options, &key, self.format)
+            .hit(&self.options, &key, self.format)?
             .filter(|v| v["config"].is_null() != configs.has_root);
         let mut held = BTreeMap::new();
         let (entry, write, keep) = if let Some(hit) = hit {

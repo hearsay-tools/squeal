@@ -2,7 +2,7 @@
 //! describes different bytes from the ones used by a rule or the program.
 use super::*;
 
-fn held_at(h: &LintHeld, blob: Option<&str>) -> bool {
+pub(super) fn held_at(h: &LintHeld, blob: Option<&str>) -> bool {
     !h.unobserved
         && h.typescript.as_deref().is_none_or(|b| Some(b) == blob)
         && h.others.iter().all(|b| Some(b.as_str()) == blob)
