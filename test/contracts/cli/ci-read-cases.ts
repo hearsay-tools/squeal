@@ -42,13 +42,23 @@ export const CI_READ_CASES: readonly CliCase[] = [
     id: "ci-proof-ignored",
     argv: proof,
     nowMs: NOW,
-    recipe: () => changed("docs/note.md", { proven: true, ignoredChangedPaths: ["docs/note.md"] }),
+    recipe: () =>
+      changed("docs/note.md", {
+        proven: true,
+        guardCoverage: "inputs+export",
+        ignoredChangedPaths: ["docs/note.md"],
+      }),
   },
   {
     id: "ci-proof-guarded",
     argv: proof,
     nowMs: NOW,
-    recipe: () => changed("src/a.ts", { proven: false, treeDiffPaths: ["src/a.ts"] }),
+    recipe: () =>
+      changed("src/a.ts", {
+        proven: false,
+        guardCoverage: "inputs+export",
+        treeDiffPaths: ["src/a.ts"],
+      }),
   },
   {
     id: "ci-select-json",

@@ -39,7 +39,7 @@ import { statusTextCases } from "./status-text-cases.js";
  */
 
 const argv = ["status", "--json"];
-const at = (id: string, recipe: () => string, more: Partial<CliCase> = {}): CliCase => ({
+const at = (id: string, recipe: CliCase["recipe"], more: Partial<CliCase> = {}): CliCase => ({
   id: `status-json-${id}`,
   argv,
   nowMs: NOW,

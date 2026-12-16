@@ -6,7 +6,7 @@ import { differences, type Ran, runBinary, runTypeScript } from "./parity.js";
 
 /*
  * Spec 032 D7: every case's stdout bytes and exit code from `$SQUEAL_BIN`
- * equal TypeScript's, in process or, for a case with `locale`, in a
+ * equal TypeScript's, in process or, for a case with `locale` or `ownProcess`, in a
  * process of its own. Skipped when `SQUEAL_BIN` is unset, so
  * the ordinary suite and Squeal's own daemon never run a stale binary;
  * the `Rust` job sets it. A case listed in `BINARY_GAPS` for the binary

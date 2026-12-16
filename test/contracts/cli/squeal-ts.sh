@@ -4,4 +4,5 @@
 #     pnpm exec vitest run test/contracts/cli/cli.parity.test.ts
 # SQUEAL_TS_BUNDLE names another build of squeal.mjs; the default is the committed one.
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-exec node "${SQUEAL_TS_BUNDLE:-$here/../../../plugins/claude-code/dist/cli/squeal.mjs}" "$@"
+# Match the installed launcher's Node flags: on Node 22 sqlite warns with a process id.
+exec node --disable-warning=ExperimentalWarning "${SQUEAL_TS_BUNDLE:-$here/../../../plugins/claude-code/dist/cli/squeal.mjs}" "$@"

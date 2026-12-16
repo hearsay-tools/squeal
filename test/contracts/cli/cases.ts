@@ -50,7 +50,7 @@ export interface CliCase {
   readonly argv: readonly string[];
   /** The clock both sides read: `now` in process, `SQUEAL_TEST_NOW_MS` for the binary. */
   readonly nowMs: number;
-  /** Builds the stores on disk and returns the directory the command runs in. */
+  /** Builds the fixture and returns its working directory or the full setup. */
   recipe(): string | CliFixture;
   /**
    * Variables both sides run with, beyond this process's: a harness's
@@ -66,7 +66,7 @@ export interface CliCase {
   readonly locale?: Readonly<Partial<Record<LocaleVariable, string>>>;
   /**
    * TypeScript runs in a process of its own (`ts-main.ts`): for a case whose
-   * output names this runtime's version (`ignoredConfig`), which TypeScript
+   * child inherits stdio, needs its own environment or names this runtime's version, which TypeScript
    * in the test process reads as the fixed test version
    * (`test/fixed-version.ts`) and a process of its own reads from
    * `package.json`, as the binary does.
