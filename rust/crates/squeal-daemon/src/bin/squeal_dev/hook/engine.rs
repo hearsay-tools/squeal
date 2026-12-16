@@ -14,7 +14,7 @@ use squeal_hooks::shell::Fault;
 use squeal_json::Value;
 use squeal_store::layout::worktree_id_of_real_path;
 use std::{
-    fs::{File, OpenOptions},
+    fs::{File, OpenOptions, TryLockError},
     io,
     os::unix::fs::OpenOptionsExt,
     path::Path,
@@ -155,9 +155,17 @@ impl<'a> Selection<'a> {
     /// Cancellation must not block. No discovery or fallback after a pin.
     pub fn lookup_checked(
         &mut self,
-        mut cancelled: impl FnMut() -> bool,
+        cancelled: impl FnMut() -> bool,
     ) -> Result<(Client, Option<String>), Fault> {
-        let end = self.deadline.min(Instant::now() + Duration::from_secs(2));
+        self.lookup_with_launch(cancelled, None)
+    }
+
+    pub fn lookup_with_launch(
+        &mut self,
+        mut cancelled: impl FnMut() -> bool,
+        after_launch: Option<&AfterLaunch<'_>>,
+    ) -> Result<(Client, Option<String>), Fault> {
+        let mut end = self.deadline.min(Instant::now() + Duration::from_secs(2));
         if cancelled() || Instant::now() >= end {
             return Err(MISS);
         }
@@ -169,25 +177,22 @@ impl<'a> Selection<'a> {
         };
         validate()?;
         if self.owner.is_none() {
-            match socket::ping(s, end) {
-                Ok(p) => self.ensured(&p)?,
-                Err(e) if missing(&e) => {
-                    // Order behind a private issue *before* probing either lock.
-                    // Entry alone excludes neither launch nor teardown. A real
-                    // lifetime grant would invalidate a suspended receipt.
-                    launch::with_private_entry(s, end, &mut cancelled, |_| {
-                        let _claim = probe(&s.launch_lock()?)?;
-                        let _lifetime = probe(&s.lifetime_lock()?)?;
-                        Ok(())
-                    })
-                    .flatten()
-                    .map_err(|_| MISS)?;
-                    // The linked root may have moved during contention.
-                    // The private child still rechecks under its own lifetime.
+            match discover(root, after_launch.is_some(), end, &mut cancelled)? {
+                Discovery::Ready(p) => self.ensured(&p)?,
+                Discovery::Absent => validate()?,
+                Discovery::Launching(starting) => {
+                    let observe = after_launch.ok_or(MISS)?;
+                    let p = ready(root, starting, end, &mut cancelled)?;
+                    self.ensured(&p)?;
                     validate()?;
+                    observe(&p)?;
+                    validate()?;
+                    end = self.deadline.min(Instant::now() + Duration::from_secs(2));
                 }
-                Err(_) => return Err(MISS),
             }
+        }
+        if cancelled() {
+            return Err(MISS);
         }
         let target = if let Some(owner) = self.owner.clone() {
             // socket::call checks a fresh Ready greeting against the retained pin.
@@ -215,13 +220,87 @@ impl<'a> Selection<'a> {
     }
 }
 
-fn probe(path: &Path) -> io::Result<File> {
+type AfterLaunch<'a> = dyn Fn(&Pong) -> Result<(), Fault> + 'a;
+
+enum Discovery {
+    Ready(Pong),
+    Absent,
+    Launching(Option<String>),
+}
+
+fn discover(
+    root: &Root,
+    pending: bool,
+    end: Instant,
+    cancelled: impl FnMut() -> bool,
+) -> Result<Discovery, Fault> {
+    let s = &root.scratch;
+    let starting = match socket::ping(s, end) {
+        Ok(p) if pending && p.lifecycle == Lifecycle::Starting => Some(p.incarnation),
+        Ok(p) if p.lifecycle == Lifecycle::Ready => return Ok(Discovery::Ready(p)),
+        Err(e) if missing(&e) => None,
+        _ => return Err(MISS),
+    };
+    // Order behind a private issue before either shared probe. Taking
+    // lifetime as an owner would invalidate a suspended receipt.
+    launch::with_private_entry(s, end, cancelled, |_| {
+        let Some(_claim) = probe(&s.launch_lock()?)? else {
+            return Ok(Discovery::Launching(starting));
+        };
+        if starting.is_some() || probe(&s.lifetime_lock()?)?.is_none() {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        Ok(Discovery::Absent)
+    })
+    .flatten()
+    .map_err(|_| MISS)
+}
+
+// Only after a contended launch probe. Once the claim is released, one
+// final greeting must prove Ready. There is no private fallback.
+fn ready(
+    root: &Root,
+    mut starting: Option<String>,
+    end: Instant,
+    mut cancelled: impl FnMut() -> bool,
+) -> Result<Pong, Fault> {
+    let s = &root.scratch;
+    let mut released = false;
+    loop {
+        if cancelled() || Instant::now() >= end {
+            return Err(MISS);
+        }
+        match socket::ping(s, end) {
+            Ok(p) if starting.as_ref().is_some_and(|id| id != &p.incarnation) => return Err(MISS),
+            Ok(p) if p.lifecycle == Lifecycle::Ready => return Ok(p),
+            Ok(p) if !released && p.lifecycle == Lifecycle::Starting => {
+                starting = Some(p.incarnation)
+            }
+            Err(e) if !released && missing(&e) && starting.is_none() => (),
+            _ => return Err(MISS),
+        }
+        released = probe(&s.launch_lock().map_err(|_| MISS)?)
+            .map_err(|_| MISS)?
+            .is_some();
+        if !released {
+            std::thread::sleep(
+                end.saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(10)),
+            );
+        }
+    }
+}
+
+fn probe(path: &Path) -> io::Result<Option<File>> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
-    file.try_lock_shared()?;
-    Ok(file)
+    match file.try_lock_shared() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
 }
 
 /// Absence requires a well-formed inventory. A malformed peer might be us.

@@ -51,7 +51,7 @@ fn state(pair: &Pair<'_>, pin: &Pin) -> Paid {
     .unwrap()
 }
 
-fn pending(pair: &mut Pair<'_>) -> (Live, Pin, Paid) {
+fn at_stop(pair: &mut Pair<'_>) -> (Live, Pin, Paid) {
     let config = pair.roots[0].path.join("squeal.config.json");
     let original = fs::read_to_string(&config).unwrap();
     fs::write(
@@ -109,6 +109,12 @@ export default 'broken';
         idle.keys.as_deref().unwrap(),
         [("app\0x.test.mjs".into(), Some(key.clone()))]
     );
+    (d, pin, before)
+}
+
+fn pending(pair: &mut Pair<'_>) -> (Live, Pin, Paid) {
+    let (d, pin, before) = at_stop(pair);
+    let home = layout::home(&pair.roots[0]);
     fs::write(home.join("go"), "").unwrap();
     pair.produced(&d, 0, 1, 1);
     assert_eq!(fs::read(home.join("entered")).unwrap(), b"x");
@@ -123,11 +129,131 @@ fn accepted(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
     assert_eq!(lock(pair, pin), Lock::Free);
 }
 
-fn unchanged(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
+#[track_caller]
+fn unpaid(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
     let now = state(pair, pin);
-    assert!(now.stamp == before.stamp && now.idle == before.idle);
+    assert!(now.stamp == before.stamp);
+    assert!(now.idle == before.idle);
     assert_eq!((now.seen, now.delivered), (before.seen, None));
+}
+
+fn unchanged(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
+    unpaid(pair, pin, before);
     told(pair, pin, Outcome::Pass);
+}
+
+// The launcher holds its writable claim until Ready. Only the original
+// waiter opens a read-only launch descriptor between these two busy probes.
+fn across_claim(pair: &Pair<'_>, sink: Sink) -> Call {
+    use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+    let path = pair.scratch.launch_lock().unwrap();
+    let claim = fs::File::open(&path).unwrap();
+    let busy = || {
+        assert!(matches!(
+            claim.try_lock_shared(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+        assert!(!pair.scratch.socket().unwrap().try_exists().unwrap());
+    };
+    busy();
+    let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
+    let wd = inotify::add_watch(&fd, path, WatchFlags::CLOSE_NOWRITE).unwrap();
+    let call = waiter(pair, sink);
+    let mut buffer = [std::mem::MaybeUninit::uninit(); 512];
+    let mut events = inotify::Reader::new(&fd, &mut buffer);
+    idle_barrier(|| match events.next() {
+        Ok(e) => {
+            assert_eq!(e.wd(), wd);
+            assert!(e.events().contains(ReadFlags::CLOSE_NOWRITE));
+            true
+        }
+        Err(rustix::io::Errno::AGAIN) => false,
+        Err(e) => panic!("launch probe: {e}"),
+    });
+    busy();
+    call
+}
+
+const WAKE: &str = "SQUEAL · 1 check changed (1 test) at revision 1
+Revision 1 (changed helper.mjs). No dependencies are installed in this worktree; failures that cannot find a package are expected until an install.
+
+FAIL  [app] x.test.mjs > linked
+      PASS -> FAIL, seen by Squeal's run at revision 1
+      fixed diagnostic
+      at x.test.mjs:26:33
+      its imports include files changed here since this session started: helper.mjs
+
+Full output: squeal why '[app] x.test.mjs > linked'";
+
+fn relaunch(broken: bool) {
+    fixture::with_clone(|pair| {
+        let (old, pin, before) = at_stop(pair);
+        pair.shutdown(old);
+        budget(pair, 15_000);
+        let home = layout::home(&pair.roots[0]);
+        assert_eq!(fs::read(home.join("entered")).unwrap(), b"x");
+        unpaid(pair, &pin, &before);
+        let payload = inputs::session_start("peer", pair.roots[1].name(), "startup");
+        let mut launch = pair.native(1, Codex, "session-start", payload, Broken);
+        pair.launcher.wait(2, &mut launch);
+        let mut first = across_claim(pair, if broken { BrokenStderr } else { Capture });
+        assert_eq!(lock(pair, &pin), Lock::Held);
+        silent(waiter(pair, Capture));
+        first.assert_running();
+        unpaid(pair, &pin, &before);
+        pair.launcher.release();
+        let out = launch.finish();
+        assert_eq!((out.code, out.err), (0, String::new()));
+        let d = pair.connect(2, 1);
+        pair.produced(&d, 1, 0, 0);
+        unpaid(pair, &pin, &before);
+        let other = inputs::session_start("other", pair.roots[0].name(), "startup");
+        lost_live(pair, 0, Codex, "session-start", other);
+        pair.bind(&d, 0);
+        idle_barrier(|| fs::read(home.join("entered")).unwrap() == b"xx");
+        let running = pair.roots[0].until(&d.server, |v| v["files"][0]["phase"] == "running");
+        let idle = before.idle.as_ref().unwrap();
+        assert_eq!(
+            running["files"][0]["key"].as_js_str(),
+            idle.keys.as_ref().unwrap()[0].1.as_ref()
+        );
+        unpaid(pair, &pin, &before);
+        first.assert_running();
+        assert_eq!(lock(pair, &pin), Lock::Held);
+        fs::write(home.join("go"), "").unwrap();
+        pair.produced(&d, 0, 1, 1);
+        assert_eq!(fs::read(home.join("entered")).unwrap(), b"xx");
+        let out = first.finish();
+        assert_eq!((out.code, out.out.as_deref()), (2, Some("")));
+        if broken {
+            unchanged(pair, &pin, &before);
+            assert_eq!(lock(pair, &pin), Lock::Free);
+        } else {
+            assert_eq!(out.err, WAKE);
+            accepted(pair, &pin, &before);
+        }
+        silent(pair.native(
+            0,
+            ClaudeCode,
+            "session-end",
+            input(pair, "SessionEnd"),
+            Capture,
+        ));
+        assert_eq!(lock(pair, &pin), Lock::Absent);
+        pair.shutdown(d);
+    });
+}
+
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn idle_waiter_crosses_launch() {
+    relaunch(false);
+}
+
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn broken_stderr_across_launch_keeps_the_wake() {
+    relaunch(true);
 }
 
 #[test]

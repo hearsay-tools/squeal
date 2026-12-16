@@ -69,6 +69,7 @@ fn absent_socket_does_not_prove_absent_owner() {
     drop(claim);
     let _guard = ServerGuard::acquire(&root.scratch).unwrap();
     assert!(selection.lookup().is_err());
+    assert!(discover(&root, true, selection.deadline, || false).is_err());
 }
 
 const A: &str = "abcdabcdabcdabcdabcdabcdabcdabcd";
@@ -273,3 +274,32 @@ fn unsafe_socket_silent_listener_and_invalid_root_are_not_absence() {
 }
 
 mod entry;
+
+#[test]
+fn only_the_contended_launch_can_finish_starting() {
+    let (_tmp, root) = fixture();
+    let s = &root.scratch;
+    let guard = ServerGuard::acquire(s).unwrap();
+    let (server, stats) = serve(&root, &guard);
+    let end = select(&root).deadline;
+    // Starting alone isn't a launch claim.
+    assert!(discover(&root, true, end, || false).is_err());
+    let claim = File::open(s.launch_lock().unwrap()).unwrap();
+    claim.try_lock().unwrap();
+    let Ok(Discovery::Launching(Some(id))) = discover(&root, true, end, || false) else {
+        panic!("missing Starting pin")
+    };
+    assert_eq!(id, server.incarnation());
+    server.ready();
+    assert!(ready(&root, Some(id.clone()), end, || true).is_err());
+    let pong = ready(&root, Some(id.clone()), end, || false).ok().unwrap();
+    assert_eq!(pong.incarnation, id);
+    assert!(stats.0.lock().unwrap().is_empty());
+    server.close().unwrap();
+    let (replacement, _) = serve(&root, &guard);
+    replacement.ready();
+    assert!(ready(&root, Some(id), end, || false).is_err());
+    replacement.close().unwrap();
+    drop(claim);
+    assert!(ready(&root, None, end, || false).is_err());
+}
