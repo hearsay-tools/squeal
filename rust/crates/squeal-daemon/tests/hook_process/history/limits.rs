@@ -178,9 +178,9 @@ fn state(pair: &Pair<'_>, pin: &Pin, outcome: Outcome, holds: i64, idle: bool) -
     .unwrap()
 }
 
-fn compact(head: &str, rev: i64, observed: &str) -> String {
+fn compact(pair: &Pair<'_>, head: &str, rev: i64, observed: &str) -> String {
     let name = "w".repeat(8000);
-    let origin = attribution::recorded(rev);
+    let origin = attribution::recorded_here(pair, rev);
     format!("{head}
 1 test file; 1 not run at revision {rev} (not queued); `squeal run {name} --wait 60000` runs it now and waits for its result.
 
@@ -193,7 +193,7 @@ FAIL  [app] x.test.mjs > linked
 // D15: TS clips inside the second copy of w*8000 and loses FAIL and Not shown.
 // 234 keeps the command once, then the whole diagnostic or an explicit count.
 // If even Brief cannot fit, TS's preview loses the notice but retains why.
-fn first(width: usize, h: Harness) -> String {
+fn first(pair: &Pair<'_>, width: usize, h: Harness) -> String {
     let intro = "SQUEAL · registered at revision 1\nRevision 1 (changed helper.mjs).\nKnown failures: 1 (1 test);";
     let head = format!("{intro} {COUNTS}");
     if h == Codex {
@@ -201,7 +201,7 @@ fn first(width: usize, h: Harness) -> String {
     }
     let name = "w".repeat(width);
     match width {
-        8000 => compact(&head, 1, ""),
+        8000 => compact(pair, &head, 1, ""),
         9550 => format!("{intro} 1/2 test files current (run on the files as they are now).
 1 manual test file not run at revision 1 (not queued). Run and wait: `squeal run {name} --wait 60000`.
 
@@ -222,7 +222,7 @@ fn oversized_first_failure() {
             pair.roots[0].edit("broken", "first");
             result(pair, &d, 1, 1);
             for h in HOSTS {
-                stop(pair, h, h.name(), &first(width, h), false);
+                stop(pair, h, h.name(), &first(pair, width, h), false);
                 let c = pin(pair, h, h.name());
                 assert_eq!(state(pair, &c, Outcome::Fail, 0, false), None);
             }
@@ -263,7 +263,7 @@ Recorded at revision 2; workspace not confirmed.
 Revision 2 (changed helper.mjs).
 Known failures: 1 (1 test); 1 of 2 test files matched recorded inputs, and `squeal status` counts the rest.
 Recorded tiers: “current” means matched recorded inputs. Revisions show when results were observed.";
-        let body = compact(head, 2, "observed at revision 2. ");
+        let body = compact(pair, head, 2, "observed at revision 2. ");
         let cut = format!("{head}{X_CUT}");
         for h in HOSTS {
             stop(

@@ -1,5 +1,6 @@
 // Installed in the temporary server's plugin directory, never in the user's.
-import { appendFileSync, writeFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+
 const { shims, binding, home, scenario } = JSON.parse(process.env.PROBE);
 const { squealPlugin } = await import(`${shims}/opencode/index.mjs`);
 const { createClient } = await import(`${shims}/client/index.mjs`);

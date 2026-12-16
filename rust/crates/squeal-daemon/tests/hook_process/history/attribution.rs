@@ -6,12 +6,6 @@ use squeal_states::model::{CheckId, Kind};
 
 const UNKNOWN: &str = "Recorded at an unknown time and load: the result that produced it is no longer identifiable in the store";
 
-pub(super) fn recorded(revision: i64) -> String {
-    format!(
-        "Recorded just now in this worktree at revision {revision}, load per CPU then not recorded; no retry asked at these inputs"
-    )
-}
-
 // Read the producing run, never the load of this test process at rendering.
 pub(super) fn recorded_here(pair: &Pair<'_>, revision: i64) -> String {
     let key = pair.key(0, "session", "main");

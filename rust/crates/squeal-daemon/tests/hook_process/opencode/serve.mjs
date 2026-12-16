@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { copyFileSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
-import { tsImport } from "tsx/esm/api";
+import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
+import { tsImport } from "tsx/esm/api";
+
 const input = JSON.parse(readFileSync(0, "utf8"));
 const shims = process.argv[1];
 const root = resolve(shims, "../..");

@@ -143,9 +143,15 @@ mod controls;
 mod budget;
 
 fn stop_bytes(harness: Harness, active: bool, text: &JsString) -> Vec<u8> {
-    let input = squeal_json::to_string(
-        &object! {"cwd"=>"/repo","session_id"=>"s","conversationId"=>"s","hook_event_name"=>"Stop","hookEventName"=>"Stop","stop_hook_active"=>active,"continuationActive"=>active},
-    );
+    let input = squeal_json::to_string(&object! {
+        "cwd" => "/repo",
+        "session_id" => "s",
+        "conversationId" => "s",
+        "hook_event_name" => "Stop",
+        "hookEventName" => "Stop",
+        "stop_hook_active" => active,
+        "continuationActive" => active,
+    });
     let options = Options::new(harness, "squeal".into(), |_| None);
     let mut f = Fixture {
         reply: Some(object! {"block"=>text}),

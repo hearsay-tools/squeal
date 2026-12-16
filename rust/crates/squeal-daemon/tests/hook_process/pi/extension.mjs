@@ -1,6 +1,7 @@
 // A real RPC new_session invalidates the first API. Keep the second context
 // live and vary only the API used by sendMessage, not the result of the call.
 import { appendFileSync } from "node:fs";
+
 const { shims, facts, mode, baseUrl, log, release } = JSON.parse(process.env.PROBE);
 const { squealExtension } = await import(`${shims}/pi/index.mjs`);
 const { createClient } = await import(`${shims}/client/index.mjs`);
