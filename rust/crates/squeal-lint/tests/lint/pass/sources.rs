@@ -72,6 +72,17 @@ fn check(opts: LintPassOptions, config: &str, db: SharedLintStore, provider: imp
     let rev = revision(&root, 1, &[config, "subject.js"], "subject.js");
     assert_eq!(pass.run(&rev, &lint).unwrap().linted, 1);
     assert_eq!(state().outcome, LintOutcome::Fail);
+
+    // No provider lookup or cached failure for a link, even when its
+    // recorded blob would hit the preceding regular file's key.
+    fs::remove_file(&file).unwrap();
+    symlink("debugger;", &file).unwrap();
+    let mut linked = rev;
+    linked.revision = 2;
+    linked.changes = vec![(2, "subject.js".into())];
+    let report = pass.run(&linked, &lint).unwrap();
+    assert_eq!((report.hits, report.linted), (0, 0));
+    assert_eq!(state().outcome, LintOutcome::Unknown);
 }
 
 #[test]

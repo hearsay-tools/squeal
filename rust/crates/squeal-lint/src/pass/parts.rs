@@ -4,6 +4,7 @@ use crate::surface::LintWaitCause;
 const PART_FILES: usize = 16;
 #[derive(Default)]
 struct Part {
+    unavailable: Vec<(Id, &'static str)>,
     hits: Vec<(Id, LintResult)>,
     misses: Vec<Id>,
     call: Vec<LintFile>,
@@ -142,11 +143,16 @@ impl Round<'_> {
                 continue;
             };
             let Ok(bytes) = source::read(&self.o.root, path) else {
-                self.unknown_part(&[id], source::UNAVAILABLE.into())?;
+                if eligible.contains(&id) {
+                    part.unavailable.push((id, source::UNAVAILABLE));
+                }
                 continue;
             };
             if keys.unavailable.contains(&id) || blob_hash(&bytes, self.o.format) != blob {
-                self.unknown_part(&[id], "lint source changed before linting".into())?;
+                if eligible.contains(&id) {
+                    part.unavailable
+                        .push((id, "lint source changed before linting"));
+                }
                 continue;
             }
             let mut call = feed;
@@ -185,6 +191,11 @@ impl Round<'_> {
         )?;
         let mut retry = Set::new();
         let mut writes = vec![];
+        for (id, why) in part.unavailable {
+            let state = self.moved(id, Some(why.into()));
+            self.states.insert(id, state.clone());
+            writes.push(state);
+        }
         for (id, r) in part.hits {
             if !moved(id) {
                 self.hit(&mut changes, id, &r, PassMode::Edit);

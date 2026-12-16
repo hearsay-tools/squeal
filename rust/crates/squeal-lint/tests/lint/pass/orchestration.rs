@@ -294,3 +294,22 @@ fn load_budget_moves_to_pending_then_unknown_without_going_off() {
     assert_eq!(f.run().hits, 1);
     assert_eq!(f.state().outcome, LintOutcome::Pass);
 }
+
+#[test]
+fn a_link_substituted_during_capacity_wait_never_reaches_the_provider() {
+    let mut f = setup(Probe::default());
+    f.rev.refused = Some(LintGate {
+        limit: 1.,
+        busy: None,
+        cause: LintWaitCause::Queue,
+    });
+    assert!(f.run().wake_at.is_some());
+    let file = f.dir.path().join("a.js");
+    fs::remove_file(&file).unwrap();
+    fs::write(f.dir.path().join("same"), "1;").unwrap();
+    std::os::unix::fs::symlink("same", file).unwrap();
+    f.rev.refused = None;
+    assert_eq!(f.run().wake_at, None);
+    assert_eq!(f.state().outcome, LintOutcome::Unknown);
+    assert_eq!(f.probe.lock().unwrap().calls, 0);
+}
