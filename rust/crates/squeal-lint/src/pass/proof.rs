@@ -2,6 +2,27 @@
 //! while a part waits for capacity. Neither proves what a provider will read.
 use super::*;
 
+fn check_held(
+    env: &LintEnvironment,
+    path: &str,
+    blob: Option<&str>,
+) -> std::result::Result<(), LintOff> {
+    if let Some(h) = env.held.get(path) {
+        if h.unobserved {
+            return Err(LintOff {
+                off: format!(
+                    "{}the worker cannot hash its read of {path}",
+                    source::INPUT_ERROR
+                ),
+            });
+        }
+        if blob.is_none() || !held::held_at(h, blob) {
+            return Err(source::unavailable(path));
+        }
+    }
+    Ok(())
+}
+
 impl Round<'_> {
     pub fn prove(&self) -> std::result::Result<(), LintOff> {
         let snapshot = self.session.snapshot.as_ref().unwrap();
@@ -10,13 +31,7 @@ impl Round<'_> {
             let Some(blob) = self.blob(path) else {
                 return Err(source::unavailable(path));
             };
-            if env
-                .held
-                .get(path)
-                .is_some_and(|h| !held::held_at(h, Some(blob)))
-            {
-                return Err(source::unavailable(path));
-            }
+            check_held(env, path, Some(blob))?;
             // Unlisted paths are checked below, including program inputs.
             if self.listed.contains_key(&self.paths.ids[path.as_str()])
                 && !source::read(&self.o.root, path)
@@ -28,12 +43,8 @@ impl Round<'_> {
         for (&id, blob) in &self.outside {
             let path = self.paths.name(id);
             let now = source::optional(&self.o.root, path)?.map(|b| blob_hash(&b, self.o.format));
-            if now != *blob
-                || env
-                    .held
-                    .get(path)
-                    .is_some_and(|h| now.is_none() || !held::held_at(h, now.as_deref()))
-            {
+            check_held(env, path, now.as_deref())?;
+            if now != *blob {
                 return Err(source::unavailable(path));
             }
         }
@@ -50,13 +61,7 @@ impl Round<'_> {
             }
             let bytes = source::read(&self.o.root, path).map_err(|_| source::unavailable(path))?;
             let hash = blob_hash(&bytes, self.o.format);
-            if env
-                .held
-                .get(path)
-                .is_some_and(|h| !held::held_at(h, Some(&hash)))
-            {
-                return Err(source::unavailable(path));
-            }
+            check_held(env, path, Some(&hash))?;
         }
         Ok(())
     }
