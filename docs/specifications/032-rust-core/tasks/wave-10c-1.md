@@ -159,3 +159,17 @@ Four proven blockers (zero should-fix, zero nits), split into two disjoint paral
   - `rust/crates/squeal-lint/tests/lint/**`
 - **Fix:** Have one owner (`ConfigSet`) retain BOTH positive AND negative (absent) ancestor-folder config observations for every keyed path's directory chain between the file and the root (not just root-level absent names). Re-verify that exact chain with non-following reads across eligibility (`--debug files` / before accepting a shared cache hit) AND after lint execution (`--format` / before storing a result). Also audit ESLint's folder-chain / config-absence recheck for the same class defect. On any change or unverifiable path, discard the answer, invalidate the snapshot, and re-key from fresh inputs. Keep the existing key format and keep all filesystem checks outside SQL.
 - **Proofs:** Add both exact `reviews/wave-10c-1-r3.md` two-root `oxlint 1.90.0` regressions (publication timing via `--format` wrapper AND lookup timing via `--debug` wrapper, each with both symlink `sub/.oxlintrc.json -> ../rules.json` and regular copy `sub/.oxlintrc.json`, plus regular-file recovery): zero shared row from contaminated A, zero stale hit in changed B, and clean recovery on both Node 26.13.0 and Node 22.19.0.
+
+---
+
+## R4 Repair (`reviews/wave-10c-1-r4.md`, FAIL `4a04fd82bf`, authorized `askSeq: 7198`)
+
+### R4-B1 (`032-316`): Pin nested ancestor config folders BEFORE ESLint worker open/refresh
+- **Owned files:**
+  - `rust/crates/squeal-lint/src/pass/session.rs`
+  - `rust/crates/squeal-lint/src/pass/mod.rs` (if passing candidate paths into session open/refresh)
+  - `rust/crates/squeal-lint/src/provider/mod.rs`
+  - `rust/crates/squeal-lint/src/provider/eslint/**`
+  - `rust/crates/squeal-lint/tests/lint/pass/configs/**`
+- **Fix:** Pin ALL candidate ancestor folders (from `rev.files` / included lint paths, plus root) BEFORE `EslintProvider::open()` and `EslintProvider::refresh()` invoke the Node worker (instead of `prepare(&[])` pinning only root while `lint-worker.mjs` calls `typedTsconfigs()` / `configOf` on nested dirs during `refresh(None)`!). Carry those exact observations through `inputs`, hit acceptance, and publication; if the chain changed or cannot be proved at any point (during `open`, `refresh`, `inputs`, hit acceptance, or publication), invalidate/close the ESLint worker instance and re-key from fresh inputs. Keep existing key bytes unchanged and all filesystem checks outside SQL.
+- **Proofs:** Add both exact `reviews/wave-10c-1-r4.md` TypeScript `eslint.config.mjs` (`import 'typescript'`, `tsconfig.json` `allowJs` `["sub/deep/a.js"]`) regression cases (seeded A + B AND cold B, plus regular-file recovery at revision 1, and unwrapped `ignores` callback case): zero stale hit or stale published `Pass`, clean recovery on both Node 26.13.0 and Node 22.19.0.
