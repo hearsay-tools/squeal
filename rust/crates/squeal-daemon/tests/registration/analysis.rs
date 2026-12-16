@@ -1,0 +1,76 @@
+//! Block inside the real ESLint bridge, never inside a writer transaction.
+use super::*;
+use squeal_daemon::writer;
+use squeal_store::StoreKind;
+use std::{fs, os::unix::fs::symlink, path::Path};
+
+#[test]
+#[ignore = "requires paired Node executables and pnpm install"]
+fn stale_eslint_completion_cannot_publish_or_drop_a_newer_delta() {
+    let repo = Repo::live("import test from 'node:test';test('works',()=>{});", false);
+    let root = &repo.root;
+    let config = root.join("squeal.config.json");
+    let mut policy = squeal_json::parse(&fs::read_to_string(&config).unwrap()).unwrap();
+    let squeal_json::Value::Object(ref mut p) = policy else {
+        unreachable!()
+    };
+    p.insert("lint",squeal_json::object!{"enabled"=>true,"tools"=>squeal_json::array!["eslint"],"include"=>squeal_json::array!["*.js"]});
+    p.insert(
+        "checks",
+        squeal_json::array![squeal_json::object! {"name"=>"style","lint"=>true,"at"=>"edit"}],
+    );
+    fs::write(config, squeal_json::to_string(&policy)).unwrap();
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/eslint");
+    symlink(
+        package.canonicalize().unwrap(),
+        root.join("node_modules/eslint"),
+    )
+    .unwrap();
+    fs::write(root.join("package.json"), "{}").unwrap();
+    fs::write(root.join("eslint.config.mjs"),r#"
+import {existsSync,writeFileSync} from 'node:fs';
+const gate={create(context){return {DebuggerStatement(){
+ if(!context.filename.endsWith('/old.js'))return;
+ writeFileSync('../started','');
+ const end=Date.now()+10000;
+ while(!existsSync('../release')){
+   if(Date.now()>end)throw Error('gate timed out');
+   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
+ }
+}}}};
+export default [{plugins:{probe:{rules:{gate}}},rules:{'no-debugger':'error','probe/gate':'error'}}];
+"#).unwrap();
+    let old = root.join("old.js");
+    let new = root.join("new.js");
+    fs::write(&old, "export default 0;").unwrap();
+    fs::write(&new, "export default 1;").unwrap();
+    let (pool, _) = single_slot(&repo);
+    let h = pool.start(settings(root)).unwrap();
+    h.refresh(false, end()).unwrap();
+    let settled = |rev| {
+        wait(|| {
+            let progress = h.last().unwrap().analysis[1];
+            assert!(!progress.problem, "{progress:?}");
+            progress.revision == Some(rev) && !progress.pending
+        })
+    };
+    settled(0);
+    fs::write(&old, "debugger;").unwrap();
+    wait(|| root.with_file_name("started").exists());
+    // While the first result is still computing, change a different file, then
+    // supersede the blocked violation. Neither edit may have to wait for lint.
+    fs::write(&new, "debugger; // current").unwrap();
+    assert_eq!(h.refresh(false, end()).unwrap().observation.revision, 2);
+    fs::write(&old, "export default 2;").unwrap();
+    assert_eq!(h.refresh(false, end()).unwrap().observation.revision, 3);
+    fs::write(root.with_file_name("release"), "").unwrap();
+    settled(3);
+    let paths = writer::snapshot(&repo.scratch, StoreKind::Lint, |tx| {
+        tx.prepare("SELECT path FROM transitions t JOIN checks c ON t.check_id=c.id")?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })
+    .unwrap();
+    assert_eq!(paths, ["new.js"]);
+    assert!(!h.retire(end()).unwrap().failed);
+}

@@ -223,3 +223,4 @@ fn owner_retirement_fences_every_queue_without_a_service_or_hook() {
         }
     }
 }
+mod analysis;
