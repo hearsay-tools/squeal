@@ -127,6 +127,12 @@ fn read_once<T>(
     }
     let sqlite = sqlite_error(path);
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    // Private development stores must never follow a link to a live database.
+    let flags = if path.parent().is_some_and(|p| p.ends_with("squeal-dev")) {
+        flags | OpenFlags::SQLITE_OPEN_NOFOLLOW
+    } else {
+        flags
+    };
     let mut conn = Connection::open_with_flags(path, flags).map_err(&sqlite)?;
     conn.busy_timeout(busy_timeout).map_err(&sqlite)?;
     setup(&mut conn);
