@@ -222,3 +222,46 @@ Human instruction (`askSeq: 1998`): "Make sure the class defect is addressed so 
   - Add unit tests in `routed/local.rs` (or `routed.rs`) proving: (a) 2+ local legs accumulate in order without overwriting and merge via `merge_reports` on retire, (b) `complete` stored before `owned.close()` wins over partial legs on retire (covering remote-only & local+remote composite passes), (c) in-flight `current` drained alongside earlier `received` leg 1 on retire, and (d) normal handoff clears all fallback state cleanly.
   - Keep all existing R1 and R2 tests green (direct JS, 1-file Vitest teardown, receipt-first races, K8 live cuts, kit).
   - Verify on BOTH Node 26.13.0 and Node 22.19.0: `cargo fmt --check`, `cargo clippy --locked -j 2 -p squeal-remote -p squeal-engine --all-targets -- -D warnings`, non-ignored `squeal-engine` `--lib` and `--test assembly` tests, and ignored `cancel::` + `kit::` tests (`--test-threads=2`).
+
+## R4 Single-Owner Routed Delivery Repair (`reviews/wave-10a-r4.md` FAIL on `a6bc971e04`, human authorized `askSeq: 2600`, 1 Codex `gpt-6.3-astra` `high` worker)
+
+### R4-B1 (`032-305`): Single-owner routed cancellation delivery across all routed paths (no flag inference)
+- **Role:** Use `/worker`. Shape: repair.
+- **Read:** `docs/specifications/032-rust-core/reviews/wave-10a-r4.md`, `rust/crates/squeal-remote/src/connect/run.rs`, `rust/crates/squeal-remote/src/lane/mod.rs`, `rust/crates/squeal-remote/src/lane/submit.rs`, `rust/crates/squeal-remote/src/lane/placement.rs`, `rust/crates/squeal-engine/src/assembly/host/routed.rs`, `rust/crates/squeal-engine/src/assembly/host/routed/local.rs`, `rust/crates/squeal-engine/src/assembly/host/routed/native.rs`, `rust/crates/squeal-engine/src/assembly/run/flight.rs`, `rust/crates/squeal-engine/tests/assembly/remote/routing.rs`, `rust/crates/squeal-engine/tests/assembly/remote/peer.cjs`, `rust/crates/squeal-engine/tests/assembly/cancel/terminal.rs`.
+- **Owned files:**
+  - `rust/crates/squeal-remote/src/connect/run.rs`
+  - `rust/crates/squeal-remote/src/lane/mod.rs`
+  - `rust/crates/squeal-remote/src/lane/submit.rs`
+  - `rust/crates/squeal-remote/src/lane/placement.rs`
+  - `rust/crates/squeal-remote/tests/remote/connect/transport.rs` (only if asserting `cancel` bool return)
+  - `rust/crates/squeal-engine/src/assembly/host/routed.rs`
+  - `rust/crates/squeal-engine/src/assembly/host/routed/local.rs`
+  - `rust/crates/squeal-engine/src/assembly/host/routed/native.rs`
+  - `rust/crates/squeal-engine/src/assembly/run/flight.rs` (if needed; NEVER restore optimistic flag inference `delivery.is_none()` for routed hosts)
+  - `rust/crates/squeal-engine/tests/assembly/cancel/**` (and `tests/assembly/cancel.rs`; ZERO new top-level `tests/*.rs` binaries)
+  - `rust/crates/squeal-engine/tests/assembly/remote/routing.rs`
+  - `rust/crates/squeal-engine/tests/assembly/remote/peer.cjs`
+- **Single-owner design (one owner: `DispatchEvidence`):**
+  1. **Keep `Flight::request` free of routed flag inference** (`delivered: delivery.is_none() && !self.routed`). Never equate transport success, a cancellation request, a missing file, or loss with delivery. Keep protocol 1 and the Stop controller contract unchanged.
+  2. **Remote peer leg (`squeal-remote`):**
+     - Change `RemoteHost::cancel` and `RemoteHost::cancel_id` (`connect/run.rs:49-63`) to return `Result<bool>` decoded strictly from the peer's actual boolean `Method::Cancel` reply (`reply.as_bool().ok_or(...)` or matching `squeal-wire` boolean receipt; treat non-bool strictly, never conflate `Ok(_)` with `true`).
+     - Add an out-of-band delivery callback on `RunRequest` (e.g., `pub delivered: Option<Arc<dyn Fn(bool) + Send + Sync>>` with a helper method `record_delivered(&self, delivered: bool)`), wired by `Routed::run` into `DispatchEvidence::record_delivery(bool)` (only while active!).
+     - In `Lane::wait_run` (`lane/submit.rs:27-36`), pass the peer's actual boolean reply from `host.call(|h| h.cancel_id(id, which, None))?` to `run.record_delivered(delivered)`. Notice `wait_run` can send both `Cancel::Signal` (`run.cancel`) and `Cancel::Stop` (`run.stop`): combine deliveries monotonically within a leg/dispatch (`prev.unwrap_or(false) || delivered`) so a later `Stop -> false` after an earlier `Signal -> true` never erases confirmed delivery, while a negative-only receipt stays `Some(false)` (distinct from `None` missing/late receipt).
+     - Also check pre-launch / admission short-circuits (`lane/submit.rs:78-80,85-87` and `lane/placement.rs:59-61,77-79,90-92,120-122`): when the lane actively aborts an unlaunched leg specifically because `run.cancelled()` is true (not `self.ending()` alone unless cancelled, and never after all legs already completed), call `run.record_delivered(true)` so cancelling during admission wait or between local leg 1 and remote leg 2 produces `Cancelled`, NOT `Completed/Missing`.
+  3. **Routed native pytest leg (`routed/native.rs:152-170`):**
+     - When `run.cancelled()` is observed while the inner native job is running and `cancel.store(true, Ordering::Release)` is forwarded to the live inner job token (only once per leg, not on the outer flag before submission), record `evidence.record_delivery(true)` under the lock.
+  4. **Local JS leg (`routed/local.rs`):**
+     - Keep real `CancelDelivery` boolean (`true`/`false`) recorded through `DispatchEvidence::record_delivery(delivered)` (note: if an earlier local leg finished uncancelled with `None`/`Some(false)` and a later remote or local leg receives a verified `true`, `record_delivery` preserves `Some(true)`; if a leg receives `false` and no leg received `true`, `delivered` stays `Some(false)` so negative receipts remain distinct from `None` missing/late receipts and never mark `Cancelled`).
+  5. **Loss & handoff invariants:** Keep `retire()` clearing cut/evidence on loss (`Lost`/`Stale`, `delivered == None`, `bar_all`, raw preserved independently of delivery), keep normal `handoff()` returning `Option<bool>` and clearing all fallback state.
+- **Done when:**
+  - `remote::routing::vitest_slow_pass_closes_even_on_cancel` passes on BOTH Node 26.13.0 and Node 22.19.0 through its PID/close assertions.
+  - Add live routed pytest cancellation test (direct vs routed offline `whenLost: "local"` fallback, Python 3.13) asserting `End::Cancelled`, `Decision::Cancelled`, `delivered == Some(CancelCause::Stop)`, raw preserved through ack, and clean recovery on next run.
+  - Add positive AND negative remote-only and split (local leg 1 + remote leg 2) cancellation cases in `tests/assembly/cancel/` (or `tests/assembly/remote/routing.rs`) checking raw through ack, delivered cause (`Some(Stop)` vs `None`), batch end (`Cancelled` vs `Completed`), file decisions (`Cancelled` vs `Missing`/`Accepted`), and recovery.
+  - Verify on BOTH Node 26.13.0 and Node 22.19.0 (`~/.cargo/bin/cargo`, `-j 2`):
+    - `cargo fmt --check`
+    - `cargo clippy --locked -j 2 -p squeal-remote -p squeal-engine --all-targets -- -D warnings`
+    - `cargo test --locked -j 2 -p squeal-remote --lib` and `--test remote`
+    - `cargo test --locked -j 2 -p squeal-engine --lib` and `--test assembly`
+    - `cargo test --locked -j 2 -p squeal-engine --test assembly -- --ignored --test-threads=2 cancel::`
+    - `cargo test --locked -j 2 -p squeal-engine --test assembly -- --ignored --test-threads=2 kit::`
+    - `cargo test --locked -j 2 -p squeal-engine --test assembly -- --ignored --test-threads=2 remote::routing::` (the FULL parent `remote::routing::` filter!)
