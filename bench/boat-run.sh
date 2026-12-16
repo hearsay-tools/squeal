@@ -40,6 +40,7 @@ KEEP=0
 REFS=()
 ATTACH=""
 TRIES=12
+TTL=21600
 while [ $# -gt 0 ]; do
   case $1 in
     --rust) RUST=.; shift; if [[ $# -gt 0 && $1 != --* ]]; then RUST=$1; shift; fi ;;
@@ -62,9 +63,17 @@ done
 if [[ -n $RUST ]]; then
   umask 077
   (( ${#REFS[@]} <= 1 )) || { echo 'use one TS --ref with --rust' >&2; exit 2; }
-  CELLS=${CELLS:-ref,wt-3,wt-6}
-  if [[ ,$CELLS =~ ,(age-store|store-|churn|ff|@(ff|store|all|lists|contention)) ]]; then echo "unsupported cell for Rust: $CELLS" >&2; exit 2; fi
 fi
+if [[ -n $RUST || -n $POST_STOP || $PROFILE == oxlint ]]; then
+  node --input-type=module -e '
+    import { profiledCells } from "./bench/run-all.mjs";
+    try { profiledCells(process.argv[1]); }
+    catch (e) { console.error(e.message); process.exitCode = 2; }
+  ' -- "$CELLS" || exit 2
+fi
+
+# A stuck CLI (including an SSH connect) cannot defeat the polling bound.
+boat() { timeout --kill-after=5 300 boat "$@"; }
 
 # The Boat API sometimes times out; retry each call a few times before giving up.
 retry() {
@@ -96,7 +105,7 @@ STARTED=0
 DONE=0
 cleanup() {
   if [ -n "$ID" ] && [ "$STARTED" = 1 ] && [ "$DONE" = 0 ]; then
-    echo "stopped before the results were fetched; the run goes on. Finish it with: bench/boat-run.sh --attach $ID" >&2
+    echo "results not fetched; if the sandbox is still available, retry with: bench/boat-run.sh --attach $ID" >&2
   elif [ -n "$ID" ] && [ "$KEEP" = 0 ]; then
     boat delete "$ID" --yes >/dev/null 2>&1 || true
   fi
@@ -109,6 +118,7 @@ trap cleanup EXIT
 trap 'exit 143' TERM INT HUP
 
 if [ -n "$ATTACH" ]; then
+  POLL_END=$(( $(date +%s) + TTL + 120 ))
   ID=$ATTACH
   STARTED=1
   if ! RAW=$(boat ssh "$ID" -- 'grep -m1 "model name" /proc/cpuinfo | cut -d: -f2' 2>/dev/null); then
@@ -128,8 +138,10 @@ if [[ -n $RUST ]]; then
   DIGEST=$(sha256sum "$HARNESS/source.tar.gz" | cut -d' ' -f1)
 fi
 for try in $(seq "$TRIES"); do
-  DEADLINE=$(( $(date +%s) + 21600 - 600 ))
-  if ! ID=$(retry boat new --type "$TYPE" --no-env --ttl 21600 --name squeal-bench --json | tail -1 | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).id'); then
+  expires=$(( $(date +%s) + TTL ))
+  POLL_END=$(( expires + 120 ))
+  DEADLINE=$(( expires - 600 ))
+  if ! ID=$(retry boat new --type "$TYPE" --no-env --ttl "$TTL" --name squeal-bench --json | tail -1 | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).id'); then
     echo "try $try: boat new failed"
     ID=""
     continue
@@ -143,11 +155,12 @@ done
 [ -n "$ID" ] || { echo "no sandbox with CPU '$CPU' after $TRIES tries" >&2; exit 1; }
 
 # A push right after `boat new` has been lost once (2026-11-20), so push until the files are there.
-CHECK="test -f /home/user/bench/run-all.mjs"
+CHECK="test -f /home/user/bench/run-all.mjs && test -f /home/user/bench/boat-remote.sh"
 ENTRY='node bench/run-all.mjs'
 ARGS="--profile $PROFILE$POST_STOP --out /home/user/results --steps $STEPS${REPEAT:+ --repeat $REPEAT}"
 if [[ -n $RUST ]]; then
-  CHECK="$CHECK && echo '$DIGEST  /home/user/bench/source.tar.gz' | sha256sum -c -"
+  ENTRY="bash bench/boat-pair.sh"
+  CHECK="$CHECK && test -f /home/user/bench/boat-pair.sh && echo '$DIGEST  /home/user/bench/source.tar.gz' | sha256sum -c -"
   ARGS="$ARGS --rust $RUST_SHA --ts-sha $TS_SHA --deadline $DEADLINE --archive /home/user/bench/source.tar.gz"
 fi
 for i in "${!PLUGINS[@]}"; do
@@ -165,19 +178,27 @@ for _ in 1 2 3 4 5; do
 done
 pushed || { echo "push to $ID failed" >&2; exit 1; }
 [ -n "$CELLS" ] && ARGS="$ARGS --cells $CELLS"
-if [[ -n $RUST ]]; then
-  ENTRY="timeout --kill-after=60 $((DEADLINE - $(date +%s))) bash bench/boat-pair.sh"
-fi
-retry boat ssh "$ID" -- "cd /home/user && { [ -e run.log ] || (setsid nohup $ENTRY $ARGS > run.log 2>&1 < /dev/null &); }"
+retry boat ssh "$ID" -- "cd /home/user && { [ -e run.log ] || (setsid bash bench/boat-remote.sh $DEADLINE $ENTRY $ARGS > run.log 2>&1 < /dev/null &); }"
 sleep 10
 boat ssh "$ID" -- 'test -e /home/user/run.log' >/dev/null 2>&1 || { echo "run did not start on $ID" >&2; exit 1; }
 STARTED=1
 echo "started on $ID; progress: boat ssh $ID -- tail -f /home/user/run.log"
 fi
 
-until boat ssh "$ID" -- 'test -f /home/user/results/FINISHED || { test -f /home/user/results/scorecard.md && ! test -f /home/user/bench/source.tar.gz; }' >/dev/null 2>&1; do
-  sleep 120
-  boat ssh "$ID" -- 'tail -1 /home/user/run.log' 2>/dev/null || true
+# A scorecard can exist before a failed report exits. Only the supervisor's
+# atomic marker is terminal. An attach gets at most one full TTL plus grace.
+while :; do
+  left=$(( POLL_END - $(date +%s) ))
+  if (( left <= 0 )); then
+    echo "deadline waiting for FINISHED on $ID" >&2
+    exit 124
+  fi
+  if RC=$(timeout --kill-after=5 "$((left < 60 ? left : 60))" boat ssh "$ID" -- 'cat /home/user/results/FINISHED' 2>/dev/null); then
+    [[ $RC =~ ^(0|[1-9][0-9]{0,2})$ ]] && (( RC <= 255 )) || { echo "invalid FINISHED on $ID" >&2; exit 1; }
+    break
+  fi
+  left=$(( POLL_END - $(date +%s) ))
+  if (( left > 0 )); then sleep "$((left < 120 ? left : 120))"; fi
 done
 
 VERSION=$(boat ssh "$ID" -- 'cat /home/user/results/meta.json || echo {}' 2>/dev/null | node -e 'const m=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log((m.squealVersion??"partial").replace(/ vs /g,"-vs-"))')
@@ -191,5 +212,8 @@ retry boat scp "$ID:/tmp/results.tgz" "$DEST/results.tgz" >/dev/null
 tar xzf "$DEST/results.tgz" -C "$DEST" --strip-components=1 && rm "$DEST/results.tgz"
 DONE=1
 echo "results in $DEST"
-if [[ -e $DEST/scorecard.md ]]; then node bench/trend.mjs >/dev/null; cat "$DEST/scorecard.md"; fi
-if [[ -e $DEST/PARTIAL ]]; then cat "$DEST/PARTIAL" >&2; exit 1; fi
+if [[ -e $DEST/scorecard.md ]]; then cat "$DEST/scorecard.md"; fi
+if [[ -e $DEST/PARTIAL ]]; then cat "$DEST/PARTIAL" >&2; fi
+if (( RC )); then exit "$RC"; fi
+[[ ! -e $DEST/PARTIAL && -e $DEST/scorecard.md ]] || exit 1
+node bench/trend.mjs >/dev/null

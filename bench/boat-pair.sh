@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# Remote entry only. Publish the terminal marker last, including on build failure.
+# Rust setup inside the common boat-remote.sh deadline and exit recorder.
 set -euo pipefail
 umask 077
 export GIT_NO_REPLACE_OBJECTS=1
-mkdir -p results
-trap 'rc=$?; if ((rc)); then echo "pair exited $rc; see run.log" >> results/PARTIAL; fi; touch results/FINISHED' EXIT
-trap 'exit 143' TERM HUP INT
 export PATH="$HOME/.cargo/bin:$PATH"
 if [[ $(node -v) != v26.13.0 ]]; then
   arch=x64
@@ -20,5 +17,5 @@ fi
 if ! command -v rustup >/dev/null; then
   curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
 fi
-rustup toolchain install 1.100.1 --profile minimal
+rustup toolchain install 1.100.1 --profile minimal --no-self-update
 node bench/run-all.mjs "$@"

@@ -97,6 +97,13 @@ export function selectCells(spec) {
   }
   return CELLS.filter((c) => names.has(c.name));
 }
+// Also called by boat-run before allocating a sandbox. Expand groups here,
+// rather than keeping a second, incomplete list of aliases in the shell.
+export function profiledCells(spec) {
+  const chosen = selectCells(spec || "ref,wt-3,wt-6");
+  for (const c of chosen) assertSupported(c);
+  return chosen;
+}
 /** Runs per cell and version when --repeat is not given: 3 for a paired run (row 025-27), else 1. */
 export function defaultRepeat(versions) {
   return versions > 1 ? 3 : 1;
@@ -105,7 +112,8 @@ export function defaultRepeat(versions) {
 export function schedule(chosen, plugins, repeat, profile = "default") {
   const paired = plugins.length > 1;
   if (!Number.isSafeInteger(repeat) || repeat < 1) throw Error("invalid repeat");
-  if (plugins.some((p) => p.backend === "rust")) for (const c of chosen) assertSupported(c);
+  if (profile === "oxlint" || plugins.some((p) => p.backend === "rust"))
+    for (const c of chosen) assertSupported(c);
   // Names: `<cell>`, `<cell>@<version>` when paired, `-r<n>` added when repeated. Never `#`:
   // the name is a folder in the project's path, and Vite cuts a path at `#` (2026-11-20: every test failed to load).
   return chosen.flatMap((c, i) =>
@@ -134,8 +142,7 @@ async function main() {
   const profiled = !!(o.rust || o["post-stop-idle"] || o.profile === "oxlint");
   const out = resolve(o.out);
   mkdirSync(out, { recursive: true });
-  const chosen = selectCells(o.cells ?? (profiled ? "ref,wt-3,wt-6" : undefined));
-  if (profiled) for (const c of chosen) assertSupported(c);
+  const chosen = profiled ? profiledCells(o.cells) : selectCells(o.cells);
   const plugins = descriptors(o, profiled);
   const binaryArgs = o.rust ? buildPair(o, plugins) : [];
   const pairedWork = profiled ? join(mkdtempSync(`${out}-pair-`), "leg") : null;
