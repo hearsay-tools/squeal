@@ -7,6 +7,7 @@ use crate::socket::native::{Operation, Prior, Route};
 fn lost_history_answer_keeps_the_original_failure_and_side_counts_paid() {
     let c = Case::new(Harness::Codex, REQUIRED, RED);
     c.fail();
+    c.wait_code();
     let f = &c.f;
     f.service
         .unregister(&f.settings.root, &c.id, end())
@@ -18,10 +19,7 @@ fn lost_history_answer_keeps_the_original_failure_and_side_counts_paid() {
         r#"{"coverage":{"enabled":false},"lint":{"enabled":true}}"#,
     )
     .unwrap();
-    c.sql(
-        StoreKind::Code,
-        r#"INSERT INTO meta VALUES('pass:@id','{"revision":1}');"#,
-    );
+
     c.sql(
         StoreKind::Lint,
         r#"INSERT INTO meta VALUES('lint-cursor:@id','{"revision":1,"environment":"env"}');

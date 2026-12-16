@@ -156,7 +156,7 @@ fn recount(f: &Fixture) {
         .submit(Job::new(wt.clone(), Priority::Edit, move |tx| {
             let data = format!(r#"{{"threshold":22,"revision":2,"at":{at},"reason":"threshold"}}"#);
             tx.execute(
-                "INSERT INTO meta VALUES(?,?)",
+                "INSERT OR REPLACE INTO meta VALUES(?,?)",
                 [format!("recount:{wt}"), data],
             )?;
             Ok(())

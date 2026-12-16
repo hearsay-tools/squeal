@@ -219,10 +219,7 @@ fn open_group(n: usize, at: &str) -> Case {
     fs::write(c.f.settings.root.join("y.test.mjs"), "").unwrap();
     c.handle().evidence(end()).unwrap();
     c.fail();
-    c.sql(
-        StoreKind::Code,
-        r#"INSERT INTO meta VALUES('pass:@id','{"revision":1}');"#,
-    );
+    c.wait_code();
     c
 }
 
@@ -269,10 +266,7 @@ fn first_combined_overflow_preserves_policy_and_seed_before_the_host_cut() {
     for (n, command) in [(2, "sq".to_owned()), (4000, "x".repeat(4000))] {
         let c = Case::new(Harness::Codex, &config, RED);
         c.fail();
-        c.sql(
-            StoreKind::Code,
-            r#"INSERT INTO meta VALUES('pass:@id','{"revision":1}');"#,
-        );
+        c.wait_code();
         let hook = if n == 2 {
             delayed(false)
         } else {

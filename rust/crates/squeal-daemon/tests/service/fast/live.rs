@@ -45,6 +45,15 @@ impl Case {
             .handle
             .clone()
     }
+    fn wait_code(&self) {
+        let handle = self.handle();
+        wait(|| {
+            let o = handle.last().unwrap();
+            let code = o.analysis[0];
+            assert!(!code.problem);
+            code.revision == Some(o.revision) && !code.pending
+        });
+    }
     fn open(&self, agent: &str) -> Generation {
         let hook = Hook {
             harness: self.who,

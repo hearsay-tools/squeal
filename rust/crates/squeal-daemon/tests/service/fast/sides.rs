@@ -29,8 +29,7 @@ impl Case {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn sixth_required_lint_finding_and_delta_count_together_once() {
-    // The live JS engine does not admit lint. Exercise the same decision
-    // against explicitly historical evidence, never as a Fresh fallback.
+    // Exercise explicitly historical evidence, never a Fresh fallback.
     let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
     fs::write(c.f.settings.root.join("squeal.config.json"),r#"{"stop":{"maxHolds":2},"lint":{"enabled":true,"blocking":true},
     "checks":[{"name":"early","lint":["eslint"],"at":"manual"},{"name":"last","lint":true,"at":"stop"}]}"#).unwrap();
@@ -76,12 +75,13 @@ fn code_alone_waits_but_new_crossing_blocks_without_spending_a_hold() {
         r#""complexity":{"enabled":true,"blocking":true}"#,
         RED,
     );
-    c.sql(StoreKind::Code,r#"INSERT INTO meta VALUES('pass:@id','{"revision":1}');
- INSERT INTO checks VALUES(1,'x.ts','fn',0);
+    c.wait_code();
+    c.sql(StoreKind::Code,r#"
+ INSERT INTO checks VALUES(1001,'x.ts','fn',0);
  INSERT INTO files VALUES('@id','x.ts','a','typescript',1,128,1,0);
  INSERT INTO counts VALUES('a','typescript',1,'[{"qualifiedName":"fn","occurrence":0,"range":{"startLine":2},"complexity":23}]','[]',1);
- INSERT INTO states VALUES('@id',1,'complexity','fail',23,20,10,'a',1,NULL,NULL);
- INSERT INTO transitions VALUES(NULL,'@id',1,'complexity','pass-to-fail','pass','fail',18,23,20,0,100);"#);
+ INSERT INTO states VALUES('@id',1001,'complexity','fail',23,20,10,'a',1,NULL,NULL);
+ INSERT INTO transitions VALUES(NULL,'@id',1001,'complexity','pass-to-fail','pass','fail',18,23,20,0,100);"#);
     c.open("main");
     let first = c.main(false);
     assert!(
@@ -96,8 +96,8 @@ fn code_alone_waits_but_new_crossing_blocks_without_spending_a_hold() {
         "{:?}",
         first.encode()
     );
-    c.sql(StoreKind::Code,"UPDATE states SET edited_revision=2,edited_at=110;
- INSERT INTO transitions VALUES(NULL,'@id',1,'complexity','pass-to-fail','pass','fail',18,23,20,2,110);");
+    c.sql(StoreKind::Code,"UPDATE states SET edited_revision=2,edited_at=110 WHERE check_id=1001;
+ INSERT INTO transitions VALUES(NULL,'@id',1001,'complexity','pass-to-fail','pass','fail',18,23,20,2,110);");
     assert!(matches!(
         c.main(true),
         Reply::Answer {

@@ -13,21 +13,21 @@ fn replace(path: &Path, old: &str, new: &str) {
     fs::write(path, raw.replacen(old, new, 1)).unwrap();
 }
 
-// Side producers arrive in Wave 9. Use the same scratch rows as service/fast/sides.
+// Seed stopped-root evidence alongside any rows from the live producer.
 fn seed(pair: &Pair<'_>) {
     use writer::{Completion, Job, Priority, Writers};
     let _guard = ServerGuard::acquire(pair.scratch).unwrap();
     let writers = Writers::open(pair.scratch).unwrap();
     let key = pair.key(0, "session", "main");
     let tickets = [
-        (StoreKind::Code, r#"INSERT INTO meta VALUES('pass:@id','{"revision":1}');
-        INSERT INTO checks VALUES(1,'x.ts','fn',0);
-        INSERT INTO states VALUES('@id',1,'complexity','fail',23,20,10,'a',1,NULL,NULL);
-        INSERT INTO transitions VALUES(NULL,'@id',1,'complexity','pass-to-fail','pass','fail',18,23,20,1,100);"#),
+        (StoreKind::Code, r#"INSERT OR REPLACE INTO meta VALUES('pass:@id','{"revision":1}');
+        INSERT INTO checks VALUES(1001,'x.ts','fn',0);
+        INSERT INTO states VALUES('@id',1001,'complexity','fail',23,20,10,'a',1,NULL,NULL);
+        INSERT INTO transitions VALUES(NULL,'@id',1001,'complexity','pass-to-fail','pass','fail',18,23,20,1,100);"#),
         (StoreKind::Lint, r#"INSERT INTO meta VALUES('lint-cursor:@id','{"revision":1,"environment":"env"}');
-        INSERT INTO checks VALUES(1,'x.js','eslint');
-        INSERT INTO states VALUES('@id',1,'fail','K','fail','F','blob',1,0,NULL,10);
-        INSERT INTO transitions VALUES(NULL,'@id',1,'pass-to-fail','[]','[]',1,10);"#),
+        INSERT INTO checks VALUES(1001,'x.js','eslint');
+        INSERT INTO states VALUES('@id',1001,'fail','K','fail','F','blob',1,0,NULL,10);
+        INSERT INTO transitions VALUES(NULL,'@id',1001,'pass-to-fail','[]','[]',1,10);"#),
     ].map(|(kind, sql)| {
         let sql = sql.replace("@id", &key.identity().worktree_id);
         let job = Job::new("side", Priority::Edit, move |tx| tx.execute_batch(&sql));
@@ -163,7 +163,7 @@ fn verify(pair: &Pair<'_>, pin: &Pin, failing: bool, ended: bool) {
             );
             let sql = format!(
                 "SELECT told_at FROM views WHERE worktree_id=? AND session_id=? AND agent_id='main'
-                    AND check_id=1 AND outcome='fail' AND told='count' AND {evidence}"
+                    AND check_id=1001 AND outcome='fail' AND told='count' AND {evidence}"
             );
             let told: i64 = tx.query_row(&sql, [&id.worktree_id, &id.session_id], |r| r.get(0))?;
             assert_eq!(told, pin.registered_at());

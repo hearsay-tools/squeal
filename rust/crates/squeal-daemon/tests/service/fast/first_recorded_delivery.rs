@@ -11,6 +11,7 @@ fn history(config: &str) -> Case {
 }
 
 fn retire(c: Case) -> Case {
+    c.wait_code();
     c.f.service
         .unregister(&c.f.settings.root, &c.id, end())
         .unwrap();
@@ -42,10 +43,7 @@ fn sql_failure_rolls_back_before_either_side_then_admits_the_recorded_header() {
     let c = history(&format!(
         r#"{REQUIRED},"stop":{{"requireFullSuite":true,"blockOnKnownFailures":true}}"#
     ));
-    c.sql(
-        StoreKind::Code,
-        r#"INSERT INTO meta VALUES('pass:@id','{"revision":1}');"#,
-    );
+
     c.sql(
         StoreKind::Main,
         "CREATE TEMP TRIGGER refuse BEFORE INSERT ON main.consumer_views
