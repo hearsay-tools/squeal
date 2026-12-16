@@ -94,7 +94,10 @@ impl Round<'_> {
             } else {
                 keys.key(self, &part);
                 let files = self.files(&part, keys)?;
-                if let Err(e) = self.prove() {
+                if let Err(e) = self
+                    .prove()
+                    .and_then(|_| self.prove_configs(p, keys, &part))
+                {
                     self.unavailable(p, e.off)?;
                     return Ok(false);
                 }
@@ -112,7 +115,10 @@ impl Round<'_> {
                             break;
                         }
                     };
-                    if let Err(e) = self.prove_after(&report.environment) {
+                    if let Err(e) = self
+                        .prove_after(&report.environment)
+                        .and_then(|_| self.prove_configs(p, keys, &part))
+                    {
                         self.unavailable(p, e.off)?;
                         return Ok(false);
                     }

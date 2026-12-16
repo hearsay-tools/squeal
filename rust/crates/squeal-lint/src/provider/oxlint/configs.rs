@@ -13,15 +13,6 @@ const INPUTS: [&str; 2] = [".eslintignore", "oxlint-suppressions.json"];
 pub fn is_oxlint_config_input(path: &str) -> bool {
     INPUTS.contains(&path) || NAMES.contains(&path.rsplit('/').next().unwrap_or_default())
 }
-fn config_in(root: &Path, dir: &str) -> Result<Option<String>, LintOff> {
-    for name in NAMES {
-        let path = Path::new(dir).join(name).display().to_string();
-        if source::optional(root, &path)?.is_some() {
-            return Ok(Some(path));
-        }
-    }
-    Ok(None)
-}
 fn above(root: &Path) -> Option<String> {
     root.ancestors().enumerate().skip(1).find_map(|(n, dir)| {
         NAMES
@@ -30,42 +21,10 @@ fn above(root: &Path) -> Option<String> {
             .map(|name| format!("{}{name}", "../".repeat(n)))
     })
 }
-#[derive(Default)]
-pub(super) struct Folders(HashMap<String, Option<String>>);
-impl Folders {
-    pub fn chain(
-        &mut self,
-        root: &Path,
-        path: &str,
-    ) -> Result<Vec<(String, Option<String>)>, LintOff> {
-        let mut chain = Vec::new();
-        for dir in Path::new(path).ancestors().skip(1) {
-            let here = dir.to_string_lossy().into_owned();
-            if !self.0.contains_key(&here) {
-                self.0.insert(here.clone(), config_in(root, &here)?);
-            }
-            let config = &self.0[&here];
-            chain.push((here, config.clone()));
-            if config.is_some() {
-                break;
-            }
-        }
-        Ok(chain)
-    }
-    pub fn inputs(
-        &mut self,
-        root: &Path,
-        path: &str,
-        configs: &ConfigSet,
-    ) -> Result<String, LintOff> {
-        let chain = self.chain(root, path)?;
-        if let Some((_, Some(name))) = chain.last()
-            && !configs.hashes.contains_key(name)
-        {
-            return Err(source::unavailable(name));
-        }
-        Ok(to_string(&object! {"chain"=>chain}))
-    }
+#[derive(Clone, Default)]
+struct Folder {
+    nearest: Option<String>,
+    absent: Vec<String>,
 }
 fn inventory(options: &OxlintOptions) -> Result<Vec<String>, LintOff> {
     let args = [
@@ -189,6 +148,7 @@ fn sibling(path: &str, entry: &str) -> Result<String, LintOff> {
 }
 #[derive(Clone, Default)]
 pub(super) struct ConfigSet {
+    folders: HashMap<PathBuf, Folder>,
     pub hashes: BTreeMap<String, String>,
     pub files: Vec<String>,
     pub closure: Vec<String>,
@@ -267,6 +227,7 @@ impl ConfigSet {
         }
         squeal_keys::js::sort_utf16(&mut files);
         facts.files = files;
+        facts.record(&[]);
         Ok(facts)
     }
 
@@ -279,13 +240,55 @@ impl ConfigSet {
         }
     }
 
-    pub fn verify(&self, root: &Path, format: ObjectFormat) -> Result<(), LintOff> {
+    /// Freeze all candidates against the same inventory as the hashes and
+    /// extends closure. A name missed by the walk must prove absent on disk.
+    pub fn record(&mut self, paths: &[&str]) {
+        for dir in source::folders(paths.iter().copied()) {
+            self.folders.entry(dir.into()).or_insert_with(|| {
+                let mut folder = Folder::default();
+                for name in NAMES {
+                    let path = dir.join(name).display().to_string();
+                    if self.hashes.contains_key(&path) {
+                        folder.nearest.get_or_insert(path);
+                    } else {
+                        folder.absent.push(path);
+                    }
+                }
+                folder
+            });
+        }
+    }
+
+    pub fn inputs(&self, path: &str) -> String {
+        let mut chain = Vec::new();
+        for dir in Path::new(path).ancestors().skip(1) {
+            let config = &self.folders[dir].nearest;
+            chain.push((dir.to_string_lossy().into_owned(), config.clone()));
+            if config.is_some() {
+                break;
+            }
+        }
+        to_string(&object! {"chain"=>chain})
+    }
+
+    pub fn verify(&self, root: &Path, format: ObjectFormat, paths: &[&str]) -> Result<(), LintOff> {
         for (path, hash) in &self.hashes {
             if disk(root, path, format)? != *hash {
                 return Err(source::unavailable(path));
             }
         }
-        for name in NAMES.into_iter().chain(INPUTS) {
+        for dir in source::folders(paths.iter().copied()) {
+            let folder = self
+                .folders
+                .get(dir)
+                .ok_or_else(|| source::unavailable(&dir.to_string_lossy()))?;
+            for path in &folder.absent {
+                if source::optional(root, path)?.is_some() {
+                    return Err(source::unavailable(path));
+                }
+            }
+        }
+        for name in INPUTS {
             if !self.hashes.contains_key(name) && source::optional(root, name)?.is_some() {
                 return Err(source::unavailable(name));
             }

@@ -9,7 +9,7 @@ mod spawn;
 
 use super::*;
 use crate::pass::source;
-use configs::{ConfigSet, Folders};
+use configs::ConfigSet;
 pub use configs::{is_oxlint_config_input, strip_jsonc};
 pub use discover::{OxlintInstall, discover_oxlint};
 use squeal_json::Value;
@@ -49,6 +49,7 @@ impl OxlintOptions {
         }
     }
 }
+#[derive(Clone)]
 struct Ready {
     install: OxlintInstall,
     configs: ConfigSet,
@@ -122,6 +123,16 @@ impl OxlintProvider {
                 off: "the oxlint provider is not open".into(),
             })
         })
+    }
+    fn prepare(&mut self, paths: &[&str]) -> Result<Arc<Ready>, LintOff> {
+        if let Some(ready) = &mut self.ready {
+            Arc::make_mut(ready).configs.record(paths);
+        }
+        let ready = self.ready()?;
+        ready
+            .configs
+            .verify(&self.options.root, self.format, paths)?;
+        Ok(ready)
     }
     fn load(&mut self) -> Result<Arc<Ready>, LintOff> {
         self.ready = None;

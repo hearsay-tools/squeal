@@ -51,6 +51,22 @@ impl Round<'_> {
         Ok(())
     }
 
+    /// Check just the folders supplied to inputs, including paths the tool
+    /// excluded. A cached eligibility answer is still tied to those folders.
+    pub fn prove_configs(
+        &self,
+        p: &dyn LintProvider,
+        keys: &Keys,
+        ids: &[Id],
+    ) -> std::result::Result<(), LintOff> {
+        let paths: Vec<_> = ids
+            .iter()
+            .filter(|id| keys.inputs.contains_key(id) && !keys.unavailable.contains(id))
+            .map(|&id| self.paths.name(id))
+            .collect();
+        p.verify_configs(&paths)
+    }
+
     /// Reads discovered during a part must be provable before deciding
     /// whether that part's results can be kept or need another keying.
     pub fn prove_after(&self, env: &LintEnvironment) -> std::result::Result<(), LintOff> {

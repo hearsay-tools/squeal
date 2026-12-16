@@ -155,7 +155,8 @@ impl OxlintProvider {
         args.extend(flags.iter().map(OsString::from));
         args.extend(paths.iter().map(OsString::from));
         let observing = observe.then_some((install.package_dir.as_path(), self.format_name()));
-        configs.verify(&self.options.root, self.format)?;
+        let names: Vec<_> = paths.iter().map(String::as_str).collect();
+        configs.verify(&self.options.root, self.format, &names)?;
         let mut process = self
             .options
             .spawn(&self.options.node, args, observing)
@@ -169,7 +170,7 @@ impl OxlintProvider {
             .as_ref()
             .map(|o| held_of(&self.options.root, &install.package_dir, o))
             .unwrap_or_default();
-        configs.verify(&self.options.root, self.format)?;
+        configs.verify(&self.options.root, self.format, &names)?;
         for (path, read) in &held {
             let hash = disk(&self.options.root, path, self.format)?;
             if read.unobserved || read.others.iter().any(|h| h != &hash) {

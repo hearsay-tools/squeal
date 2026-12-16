@@ -1,4 +1,5 @@
 //! ESLint provider over Node `lint-worker.mjs` bridge (`src/core/lint/provider/`).
+mod configs;
 mod protocol;
 mod socket;
 mod thread;
@@ -47,6 +48,7 @@ pub struct EslintProvider {
     options: EslintOptions,
     format: ObjectFormat,
     thread: Option<Thread>,
+    configs: configs::Configs,
     declaration: Option<LintDeclaration>,
     env: LintEnvironment,
     off: Option<String>,
@@ -64,27 +66,18 @@ impl EslintProvider {
             options,
             format: ObjectFormat::Sha1,
             thread: None,
+            configs: Default::default(),
             declaration: None,
             env: Default::default(),
             off: None,
             failures: vec![],
         }
     }
-    // The bridge loads a flat config during open, before declaring its name.
-    // Check candidate names before allowing Node to follow one of them.
-    fn configs<'a>(&self, paths: impl Iterator<Item = &'a str>) -> Result<(), LintOff> {
-        let mut dirs = std::collections::HashSet::new();
-        dirs.insert(std::path::Path::new(""));
-        for path in paths {
-            dirs.extend(std::path::Path::new(path).ancestors().skip(1));
+    fn prepare(&mut self, paths: &[&str]) -> Result<(), LintOff> {
+        if self.thread.is_none() {
+            self.configs = Default::default();
         }
-        for dir in dirs {
-            for ext in ["js", "mjs", "cjs", "ts", "mts", "cts"] {
-                let path = dir.join(format!("eslint.config.{ext}"));
-                source::optional(&self.options.root, &path.to_string_lossy())?;
-            }
-        }
-        Ok(())
+        self.configs.prepare(&self.options.root, self.format, paths)
     }
     fn third_failure(&mut self, now: Instant) -> bool {
         self.failures
@@ -180,39 +173,50 @@ impl LintProvider for EslintProvider {
         self.format = format;
         self.off = None;
         self.failures.clear();
-        self.configs(std::iter::empty())?;
+        self.prepare(&[])?;
         self.start(None).map_err(unavailable)?;
+        self.verify_configs(&[])?;
         Ok(self.declaration.clone().unwrap())
     }
     fn refresh(&mut self, level: LintRefresh) -> Result<LintSnapshot, LintOff> {
         if level != LintRefresh::None {
+            self.configs = Default::default();
             self.off = None;
             self.failures.clear();
         }
         if level == LintRefresh::Thread {
             self.close();
         }
-        self.configs(std::iter::empty())?;
+        self.prepare(&[])?;
         self.start(Some(level == LintRefresh::Instance))
             .map_err(unavailable)?;
+        self.verify_configs(&[])?;
         Ok(LintSnapshot {
             declaration: self.declaration.clone().unwrap(),
             environment: self.env.clone(),
         })
     }
     fn inputs(&mut self, paths: &[String]) -> Result<BTreeMap<String, LintFileInputs>, String> {
-        self.configs(paths.iter().map(String::as_str))
-            .map_err(|e| e.off)?;
-        let mut ask = || self.ask(object! {"type"=>"inputs","paths"=>paths});
-        let answer = match ask() {
-            Err(Failure::Timeout(_)) => ask(),
+        let names: Vec<_> = paths.iter().map(String::as_str).collect();
+        self.prepare(&names).map_err(|e| e.off)?;
+        let mut ask = || {
+            let answer = self.ask(object! {"type"=>"inputs","paths"=>paths});
+            self.verify_configs(&names).map_err(|e| e.off)?;
+            Ok::<_, String>(answer)
+        };
+        let answer = match ask()? {
+            Err(Failure::Timeout(_)) => ask()?,
             other => other,
         }
         .map_err(Failure::reason)?;
         protocol::inputs(&answer).ok_or_else(|| self.failed(invalid()).reason())
     }
+    fn verify_configs(&self, paths: &[&str]) -> Result<(), LintOff> {
+        self.configs.verify(&self.options.root, self.format, paths)
+    }
     fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff> {
-        self.configs(files.iter().map(|f| f.path.as_str()))?;
+        let names: Vec<_> = files.iter().map(|f| f.path.as_str()).collect();
+        self.prepare(&names)?;
         let answer = self.ask(
             object! {"type"=>"lint","files"=>files.iter().map(protocol::file).collect::<Vec<_>>()},
         );

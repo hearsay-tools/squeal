@@ -38,16 +38,7 @@ fn two_roots(config: Option<&str>) {
     let temp = tempfile::tempdir().unwrap();
     let db = store(temp.path());
     let mut results = Vec::new();
-    let major = Command::new("node")
-        .arg("-p")
-        .arg("process.versions.node.split('.')[0]")
-        .output()
-        .unwrap();
-    let major = String::from_utf8(major.stdout)
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
+    let major = node_major();
     for (id, rules) in [("a", OFF), ("b", ON)] {
         let root = temp.path().join(id);
         fs::create_dir_all(root.join("node_modules")).unwrap();
@@ -70,21 +61,7 @@ fn two_roots(config: Option<&str>) {
         } else {
             symlink("rules.json", root.join(CONFIG_PATH)).unwrap();
         }
-        let direct = Command::new("node")
-            .arg(package.join("bin/oxlint"))
-            .args(["--format", "json", "--threads", "1", "--", "a.js"])
-            .current_dir(&root)
-            .output()
-            .unwrap();
-        assert_eq!(
-            direct.status.code(),
-            Some(i32::from(id == "b")),
-            "{direct:?}"
-        );
-        assert_eq!(
-            String::from_utf8_lossy(&direct.stdout).contains("eslint(no-debugger)"),
-            id == "b"
-        );
+        assert_direct(&root, "a.js", id == "b");
         let mut rev = revision(&root, 0, &files, "a.js");
         if config.is_none() {
             rev.files.push((
@@ -135,13 +112,15 @@ fn two_roots(config: Option<&str>) {
 }
 
 fn assert_empty(db: &SharedLintStore) {
-    let rows = db
-        .lock()
+    assert_eq!(rows(db), 0);
+}
+
+fn rows(db: &SharedLintStore) -> i64 {
+    db.lock()
         .unwrap()
         .connection()
         .query_row("SELECT count(*) FROM results", [], |r| r.get::<_, i64>(0))
-        .unwrap();
-    assert_eq!(rows, 0);
+        .unwrap()
 }
 
 #[test]
@@ -259,4 +238,51 @@ fn linked_eslint_config_must_not_load() {
         (0, 0, LintOutcome::Unknown)
     );
     assert_empty(&db);
+}
+
+mod flat;
+mod nested;
+
+fn node_major() -> i64 {
+    let major = Command::new("node")
+        .arg("-p")
+        .arg("process.versions.node.split('.')[0]")
+        .output()
+        .unwrap();
+    String::from_utf8(major.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+fn assert_direct(root: &Path, file: &str, fails: bool) {
+    let direct = Command::new("node")
+        .arg("node_modules/oxlint/bin/oxlint")
+        .args(["--format", "json", "--threads", "1", "--", file])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert_eq!(direct.status.code(), Some(i32::from(fails)), "{direct:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&direct.stdout).contains("eslint(no-debugger)"),
+        fails
+    );
+}
+
+#[test]
+fn nested_link_at_publication() {
+    nested::race("--format", true);
+}
+#[test]
+fn nested_copy_at_publication() {
+    nested::race("--format", false);
+}
+#[test]
+fn nested_link_at_lookup() {
+    nested::race("--debug", true);
+}
+#[test]
+fn nested_copy_at_lookup() {
+    nested::race("--debug", false);
 }

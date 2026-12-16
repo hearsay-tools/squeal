@@ -29,20 +29,14 @@ impl LintProvider for OxlintProvider {
         })
     }
     fn inputs(&mut self, paths: &[String]) -> Result<BTreeMap<String, LintFileInputs>, String> {
-        let ready = self.ready().map_err(|e| e.off)?;
+        let names: Vec<_> = paths.iter().map(String::as_str).collect();
+        let ready = self.prepare(&names).map_err(|e| e.off)?;
         if let Some(path) = &ready.configs.above {
             return Err(source::unavailable(path).off);
         }
-        ready
-            .configs
-            .verify(&self.options.root, self.format)
-            .map_err(|e| e.off)?;
-        let mut folders = Folders::default();
         let mut inputs = BTreeMap::new();
         for p in paths {
-            let config = folders
-                .inputs(&self.options.root, p, &ready.configs)
-                .map_err(|e| e.off)?;
+            let config = ready.configs.inputs(p);
             inputs.insert(
                 p.clone(),
                 LintFileInputs {
@@ -79,12 +73,14 @@ impl LintProvider for OxlintProvider {
         inputs.retain(|p, _| linted.contains(p));
         Ok(inputs)
     }
+    fn verify_configs(&self, paths: &[&str]) -> Result<(), LintOff> {
+        self.ready()?
+            .configs
+            .verify(&self.options.root, self.format, paths)
+    }
     fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff> {
-        let ready = self.ready()?;
-        let mut folders = Folders::default();
-        for file in files {
-            folders.inputs(&self.options.root, &file.path, &ready.configs)?;
-        }
+        let names: Vec<_> = files.iter().map(|f| f.path.as_str()).collect();
+        let ready = self.prepare(&names)?;
         if let Some(p) = &ready.configs.above {
             let results = run::unknowns(
                 files,

@@ -87,3 +87,19 @@ pub(crate) fn unavailable(path: &str) -> super::LintOff {
         off: format!("{INPUT_ERROR}{path} (cannot prove its in-worktree bytes)"),
     }
 }
+
+/// The key can stop at the nearest config. The proof covers *every* ancestor,
+/// including the root and folders shared by several paths in a part.
+pub(crate) fn folders<'a>(
+    paths: impl IntoIterator<Item = &'a str>,
+) -> std::collections::BTreeSet<&'a Path> {
+    let mut dirs = std::collections::BTreeSet::from([Path::new("")]);
+    for path in paths {
+        for dir in Path::new(path).ancestors().skip(1) {
+            if !dirs.insert(dir) {
+                break;
+            }
+        }
+    }
+    dirs
+}

@@ -130,7 +130,7 @@ impl Round<'_> {
             self.records.failed(&mut batch, &why);
             return self.store.commit(batch);
         }
-        for id in asked {
+        for &id in &asked {
             let path = self.paths.name(id);
             if keys.inputs.get(&id).is_some_and(Option::is_some) && !holds_blob(path, &extensions) {
                 extensions.push(lint::extname(path).to_owned());
@@ -138,10 +138,6 @@ impl Round<'_> {
         }
         self.records.extensions = sorted_unique(extensions);
         keys.key(self, &picked);
-        // Extension probes outside the policy do not own checks.
-        for id in extra {
-            keys.unavailable.remove(&id);
-        }
         if !edit {
             self.records.whole.clear();
             self.records.quiet.clear();
@@ -185,8 +181,15 @@ impl Round<'_> {
             self.report.mode = mode;
         }
         let hits = self.hits(&candidates, keys)?;
-        if let Err(e) = self.prove() {
+        if let Err(e) = self
+            .prove()
+            .and_then(|_| self.prove_configs(p, keys, &asked))
+        {
             return self.unavailable(p, e.off);
+        }
+        // Extension probes outside the policy do not own checks.
+        for id in extra {
+            keys.unavailable.remove(&id);
         }
         self.commit_keys(keys, mode, candidates, others, hits)
     }

@@ -123,7 +123,7 @@ impl OxlintProvider {
             self.format_name(),
             blobs
         ]));
-        configs.verify(&self.options.root, self.format)?;
+        configs.verify(&self.options.root, self.format, &[])?;
         let hit = self
             .cache
             .hit(&self.options, &key, self.format)?
