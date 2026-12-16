@@ -1,10 +1,94 @@
 use super::{Pending, Session};
-use crate::{Cancel, ClientError, Method, Notice, WireError, WireError::Invalid};
+use crate::{Cancel, Client, ClientError, Method, Notice, WireError, WireError::Invalid};
 use squeal_json::{JsString, Value};
 use squeal_store::repos::TestFileRef;
 use std::time::Duration;
 
+/// The two kit cuts. A stop also interrupts process runners; a step-down
+/// lets Vitest retain files that finish whole during its grace period.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CancelCause {
+    Stop,
+    StepDown,
+}
+
+/// The host can finish between requests. A negative acknowledgement leaves
+/// the terminal report authoritative, not evidence that we cut the run.
+#[must_use]
+pub struct CancelDelivery {
+    stop: Option<Pending<bool>>,
+    signal: Pending<bool>,
+    found: bool,
+}
+impl CancelDelivery {
+    /// Poll without blocking beforeForce. True only when every requested
+    /// controller found the run. The caller still needs its terminal report.
+    pub fn try_take(&mut self) -> Option<Result<bool, ClientError>> {
+        if let Some(stop) = &mut self.stop {
+            match stop.try_take()? {
+                Ok(found) => self.found = found,
+                Err(e) => return Some(Err(e)),
+            }
+            self.stop = None;
+        }
+        Some(self.signal.try_take()?.map(|signal| self.found && signal))
+    }
+}
+
+fn found(v: Value) -> Result<bool, WireError> {
+    v.as_bool().ok_or(Invalid("cancel"))
+}
+
+impl Client {
+    /// Submit both requests up front. Waiting on stop first can strand the
+    /// signal-only adapter. Each uses the existing protocol 1 cancel method.
+    pub fn cancel_with(
+        &mut self,
+        run: i64,
+        cause: CancelCause,
+        timeout: Duration,
+    ) -> Result<CancelDelivery, ClientError> {
+        let (stop, reason) = match cause {
+            CancelCause::Stop => (
+                Some(Pending::new(
+                    self.cancel(run, Cancel::Stop, None, timeout)?,
+                    found,
+                )),
+                "stop",
+            ),
+            CancelCause::StepDown => (None, "step-down"),
+        };
+        let signal = self.cancel(run, Cancel::Signal, Some(reason.into()), timeout)?;
+        Ok(CancelDelivery {
+            stop,
+            signal: Pending::new(signal, found),
+            found: true,
+        })
+    }
+
+    /// Routed local runs already have wire file references. Keep their reply
+    /// pollable on the same thread that drains events and cancellation.
+    pub fn run_pending(
+        &mut self,
+        files: Value,
+        options: Value,
+        timeout: Duration,
+    ) -> Result<Pending<Value>, ClientError> {
+        let call = self.request(Method::Run, vec![files, options], timeout)?;
+        Ok(Pending::new(call, report))
+    }
+}
+
 impl Session {
+    pub fn cancel_with(
+        &mut self,
+        run: i64,
+        cause: CancelCause,
+        timeout: Duration,
+    ) -> Result<CancelDelivery, ClientError> {
+        self.client.cancel_with(run, cause, timeout)
+    }
+
     /// `options` is WireRunOptions. `timeout` is a separate, finite transport
     /// budget, including when timeoutMs is null. It starts at submission.
     pub fn run(
@@ -24,10 +108,7 @@ impl Session {
             return Err(Invalid("WireRunOptions").into());
         }
         let files = Value::Array(files.iter().map(TestFileRef::json).collect());
-        let call = self
-            .client
-            .request(Method::Run, vec![files, options], timeout)?;
-        Ok(Pending::new(call, report))
+        self.client.run_pending(files, options, timeout)
     }
 
     /// After the beforeForce hook finishes, even if it failed.
@@ -44,7 +125,7 @@ impl Session {
         timeout: Duration,
     ) -> Result<Pending<bool>, ClientError> {
         let call = self.client.cancel(run, which, reason, timeout)?;
-        Ok(Pending::new(call, |v| v.as_bool().ok_or(Invalid("cancel"))))
+        Ok(Pending::new(call, found))
     }
 }
 

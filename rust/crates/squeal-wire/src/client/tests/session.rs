@@ -215,3 +215,41 @@ fn edits_submit_with_a_run_open_and_its_deadline_loses_both() {
     assert_eq!(run.wait(), Err(loss.clone()));
     assert_eq!(session.lost(), Some(&loss));
 }
+
+#[test]
+fn stop_sends_both_controllers_but_step_down_only_signals_and_checks_delivery() {
+    use crate::runner::CancelCause;
+    let mut client = Session::from(peer(
+        r#"
+        recv '{"id":2,"m":"cancel","a":[41,"stop"]}'
+        recv '{"id":3,"m":"cancel","a":[41,"signal","stop"]}'
+        send '{"id":3,"r":true}'
+        send '{"id":2,"r":false}'
+        recv '{"id":4,"m":"cancel","a":[42,"signal","step-down"]}'
+        send '{"id":4,"r":true}'
+        recv '{"id":5,"m":"cancel","a":[43,"stop"]}'
+        recv '{"id":6,"m":"cancel","a":[43,"signal","stop"]}'
+        send '{"id":5,"r":true}'
+        send '{"id":6,"r":false}'
+        recv '{"id":7,"m":"close","a":[]}'
+        send '{"id":7,"r":true}'
+    "#,
+    ));
+    for (id, cause, found) in [
+        (41, CancelCause::Stop, false),
+        (42, CancelCause::StepDown, true),
+        (43, CancelCause::Stop, false),
+    ] {
+        let mut delivery = client.cancel_with(id, cause, WAIT).unwrap();
+        let bound = Instant::now() + WAIT;
+        loop {
+            if let Some(result) = delivery.try_take() {
+                assert_eq!(result, Ok(found));
+                break;
+            }
+            assert!(Instant::now() < bound);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    client.close(WAIT).unwrap();
+}

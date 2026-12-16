@@ -9,6 +9,7 @@ pub use observations::{
     environment_entry, environments, files, invalidation,
 };
 pub use pending::Pending;
+pub use run::{CancelCause, CancelDelivery};
 
 use crate::{
     Client, ClientError, Event, HostRunner, HostStarted, HostValues, Launch, Member, Method,
