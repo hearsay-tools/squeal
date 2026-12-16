@@ -227,6 +227,7 @@ fn live_crap() {
             let status = pair.roots[0].until(&d.server, |v| {
                 let a = &v["observation"]["code"];
                 a["revision"] == rev && a["pending"].as_bool()==Some(false)
+                    && a["measures"]["crap"] == i64::from(outcome == "fail")
                     && v["observation"]["coverage"]["pending"].as_bool()==Some(false)
                     && v["files"][0]["current"].as_bool()==Some(true)
                     && writer::snapshot(pair.scratch, StoreKind::Code, |tx| tx.query_row(

@@ -328,3 +328,6 @@ export default function setup() { return async () => {
     }
     e.shutdown().unwrap();
 }
+
+#[path = "coverage.rs"]
+mod coverage;

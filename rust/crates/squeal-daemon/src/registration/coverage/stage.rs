@@ -122,6 +122,14 @@ impl Batch {
             .unwrap()["exclude"]
             .clone();
         let stage = Stage(Temp::create(env.temp())?);
+        let selected: HashSet<_> = engine
+            .pending_run()
+            .unwrap()
+            .batch
+            .files
+            .iter()
+            .map(|f| &f.file)
+            .collect();
         let mut keys = vec![];
         let mut jobs = vec![];
         let mut seen = HashSet::new();
@@ -135,11 +143,17 @@ impl Batch {
                 .enumerate()
             {
                 index += 1;
-                let claimed = stage.claim(&env, file, index);
                 let Some(test) = TestFileRef::from_json(&file["testFile"]) else {
                     dropped += 1;
                     continue;
                 };
+                // Only a dispatched producer may surrender a payload, even
+                // for cleanup after a cut. Never move a foreign file.
+                if !selected.contains(&test) {
+                    dropped += 1;
+                    continue;
+                }
+                let claimed = stage.claim(&env, file, index);
                 let Some(key) = run.keys.get(&test) else {
                     dropped += 1;
                     continue;
