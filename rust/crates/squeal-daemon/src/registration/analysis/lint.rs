@@ -1,5 +1,6 @@
 //! One warm provider per tool. Store calls are separate, bounded writer jobs;
 //! never lend a SQL connection to a provider.
+mod trigger;
 use super::*;
 use squeal_engine::install::DiskInstall;
 use squeal_json::Value;
@@ -181,7 +182,7 @@ impl Consumer for Lint {
         }
         let providers = self.providers.as_mut().unwrap();
         let now = epoch()?;
-        let pause = (input.at + 3000 - now).max(0);
+        let (pause_in, idle_in) = trigger::delays(db, input, now)?;
         let source = LintRevision {
             revision: input.revision,
             files: input
@@ -198,8 +199,8 @@ impl Consumer for Lint {
             ignored: self.sources.ignored.iter().cloned().collect(),
             installed,
             now,
-            pause_in: pause,
-            idle_in: pause,
+            pause_in,
+            idle_in,
             refused: None,
         };
         let mut status = Progress::default();
@@ -207,7 +208,7 @@ impl Consumer for Lint {
             if db.stale() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
-            if let Some(g) = policy.group_of(tool) {
+            if let Some(g) = policy.group_of(tool).filter(|g| g.at != LintMoment::Edit) {
                 let requested = input.groups.contains(&g.name);
                 let commit = g.at == LintMoment::Commit;
                 if requested || commit {
@@ -217,7 +218,7 @@ impl Consumer for Lint {
                         .filter(|(p, _)| requested || self.sources.committed.contains(p))
                         .cloned()
                         .collect::<Vec<_>>();
-                    release(db, tool, &paths, commit && !requested)?;
+                    trigger::release(db, tool, &paths, commit && !requested)?;
                 }
             }
             let report = match tool {
@@ -243,52 +244,4 @@ impl Consumer for Lint {
             ..committed
         })
     }
-}
-
-// Release exactly these observed blobs. Decode and encode outside the writer;
-// a racing release is not permission to overwrite another mapping.
-fn release(
-    db: &Backend,
-    tool: LintTool,
-    paths: &[(String, String)],
-    commit: bool,
-) -> io::Result<()> {
-    use squeal_lint::store::LintTx;
-    if paths.is_empty() {
-        return Ok(());
-    }
-    let mut updates = vec![];
-    for name in ["release", "committed"] {
-        if !commit && name == "committed" {
-            continue;
-        }
-        let key = format!("lint-{name}:{}", lint_scope(&db.id, tool));
-        let old = db.read(|tx| LintTx::new(tx).meta(&key))?;
-        let mut map = old
-            .as_deref()
-            .and_then(|s| squeal_json::parse(s).ok())
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_default();
-        for (path, blob) in paths {
-            map.insert(
-                path,
-                if name == "release" {
-                    Value::from(blob)
-                } else {
-                    Value::from((blob, 0_i64))
-                },
-            );
-        }
-        updates.push((key, old, squeal_json::to_string(&map.into())));
-    }
-    db.write(move |tx| {
-        let store = LintTx::new(tx);
-        for (key, old, next) in &updates {
-            if store.meta(key)? != *old {
-                return Err(rusqlite::Error::InvalidQuery);
-            }
-            store.set_meta(key, next)?;
-        }
-        Ok(())
-    })
 }

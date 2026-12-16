@@ -21,6 +21,7 @@ struct Shared {
     slot: Mutex<Slot>,
     generation: AtomicU64,
     wake: Condvar,
+    busy: std::sync::atomic::AtomicBool,
 }
 pub(super) struct Lane {
     shared: Arc<Shared>,
@@ -65,6 +66,16 @@ impl Lane {
             ..Default::default()
         };
         self.shared.wake.notify_one();
+    }
+    pub fn busy(&self, busy: bool) {
+        self.shared.busy.store(busy, Ordering::Release);
+    }
+    pub fn nudge(&self) {
+        let mut slot = self.shared.slot.lock().unwrap();
+        if slot.status.wake_at.is_some() {
+            slot.status.wake_at = Some(0);
+            self.shared.wake.notify_one();
+        }
     }
     pub fn status(&self) -> io::Result<Progress> {
         if self.join.as_ref().unwrap().is_finished() {
@@ -157,6 +168,9 @@ impl Backend {
                 };
             }
         }
+    }
+    pub fn busy(&self) -> bool {
+        self.shared.busy.load(Ordering::Acquire)
     }
     pub fn stale(&self) -> bool {
         self.shared.generation.load(Ordering::Acquire) != self.active.load(Ordering::Acquire)

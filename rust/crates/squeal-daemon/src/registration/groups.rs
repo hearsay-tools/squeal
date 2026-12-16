@@ -16,7 +16,7 @@ pub(super) struct Groups {
 }
 
 impl Handle {
-    /// One dispatch for all open required groups. Count queued and running tests.
+    /// One dispatch for required groups or named lint. Count queued and running tests.
     pub fn request_groups(&self, names: &[&str], deadline: Instant) -> io::Result<usize> {
         self.dispatch_groups(names, deadline, None)
     }
@@ -91,7 +91,7 @@ impl Groups {
         let required: HashMap<_, _> = view
             .groups()
             .iter()
-            .filter(|g| g.stop_requires)
+            .filter(|g| g.stop_requires || (self.pin.is_none() && g.select_kind() == "lint"))
             .filter_map(|g| Some((g.name.as_str()?, g.select_kind())))
             .collect();
         let mut tests = Vec::new();

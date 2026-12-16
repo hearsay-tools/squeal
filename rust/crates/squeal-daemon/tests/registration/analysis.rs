@@ -4,9 +4,7 @@ use squeal_daemon::writer;
 use squeal_store::StoreKind;
 use std::{fs, os::unix::fs::symlink, path::Path};
 
-#[test]
-#[ignore = "requires paired Node executables and pnpm install"]
-fn stale_eslint_completion_cannot_publish_or_drop_a_newer_delta() {
+fn eslint(at: &str) -> Repo {
     let repo = Repo::live("import test from 'node:test';test('works',()=>{});", false);
     let root = &repo.root;
     let config = root.join("squeal.config.json");
@@ -17,7 +15,7 @@ fn stale_eslint_completion_cannot_publish_or_drop_a_newer_delta() {
     p.insert("lint",squeal_json::object!{"enabled"=>true,"tools"=>squeal_json::array!["eslint"],"include"=>squeal_json::array!["*.js"]});
     p.insert(
         "checks",
-        squeal_json::array![squeal_json::object! {"name"=>"style","lint"=>true,"at"=>"edit"}],
+        squeal_json::array![squeal_json::object! {"name"=>"style","lint"=>true,"at"=>at}],
     );
     fs::write(config, squeal_json::to_string(&policy)).unwrap();
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/eslint");
@@ -40,6 +38,14 @@ const gate={create(context){return {DebuggerStatement(){
 }}}};
 export default [{plugins:{probe:{rules:{gate}}},rules:{'no-debugger':'error','probe/gate':'error'}}];
 "#).unwrap();
+    repo
+}
+
+#[test]
+#[ignore = "requires paired Node executables and pnpm install"]
+fn stale_eslint_completion_cannot_publish_or_drop_a_newer_delta() {
+    let repo = eslint("edit");
+    let root = &repo.root;
     let old = root.join("old.js");
     let new = root.join("new.js");
     fs::write(&old, "export default 0;").unwrap();
@@ -72,5 +78,36 @@ export default [{plugins:{probe:{rules:{gate}}},rules:{'no-debugger':'error','pr
     })
     .unwrap();
     assert_eq!(paths, ["new.js"]);
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+#[test]
+#[ignore = "requires paired Node executables and pnpm install"]
+fn manual_lint_releases_only_the_requested_snapshot() {
+    let repo = eslint("manual");
+    let file = repo.root.join("new.js");
+    fs::write(&file, "debugger;").unwrap();
+    let (pool, _) = single_slot(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    h.refresh(false, end()).unwrap();
+    let held = |revision| {
+        wait(|| {
+            let status = h.last().unwrap().analysis[1];
+            assert!(!status.problem);
+            status.revision == Some(revision) && status.pending && status.wake_at.is_none()
+        })
+    };
+    held(0);
+    assert!(h.request_groups(&["style", "unknown"], end()).is_err());
+    assert_eq!(h.request_groups(&["style"], end()).unwrap(), 0);
+    wait(|| h.last().unwrap().analysis[1].fail == 1);
+    fs::write(&file, "export default 2;").unwrap();
+    h.refresh(false, end()).unwrap();
+    held(1);
+    assert_eq!(h.request_groups(&["style"], end()).unwrap(), 0);
+    wait(|| {
+        let status = h.last().unwrap().analysis[1];
+        status.revision == Some(1) && !status.pending && status.fail == 0
+    });
     assert!(!h.retire(end()).unwrap().failed);
 }

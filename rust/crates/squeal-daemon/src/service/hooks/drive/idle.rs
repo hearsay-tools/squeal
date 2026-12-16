@@ -100,6 +100,7 @@ fn end_turn(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     if immediate(ctx, action, move |tx| guard.revalidate(tx))? != Applied::Done {
         return Err(Refusal::Conflict);
     }
+    ctx.nudge_lint()?;
     Ok(reply)
 }
 

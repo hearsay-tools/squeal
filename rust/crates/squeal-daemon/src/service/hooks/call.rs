@@ -45,6 +45,19 @@ impl<'a> Call<'a> {
     pub fn engine(&self) -> Result<&'a Handle> {
         Ok(&self.engine_source()?.handle)
     }
+    /// Only after a committed End. Test-lane pending flags do not include
+    /// lint waiting for an idle consumer. The timer survives a missed nudge.
+    pub(super) fn nudge_lint(&self) -> Result<()> {
+        if self.history.is_none() {
+            let handle = self.engine()?;
+            if handle.last().is_ok_and(|o| o.analysis[1].wake_at.is_some())
+                && handle.nudge_pending(self.deadline).is_err()
+            {
+                self.recheck()?;
+            }
+        }
+        Ok(())
+    }
     /// No implicit ensure or edit warning. The owner must provide a confirmed
     /// outcome to History::after when an action depends on it.
     pub fn presence(&self) -> Result<Presence> {

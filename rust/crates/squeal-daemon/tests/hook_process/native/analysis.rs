@@ -8,7 +8,7 @@ fn hook(pair: &Pair<'_>, entry: &str, input: Value) -> String {
     answer.out.unwrap()
 }
 
-fn loopback(tool: &str) {
+fn loopback(tool: &str, at: &str) {
     fixture::with_clone(|pair| {
         let root = &pair.roots[0].path;
         let file = root.join("subject.js");
@@ -46,7 +46,7 @@ fn loopback(tool: &str) {
             );
             p.insert(
                 "checks",
-                array![object! {"name"=>"style","lint"=>array![tool],"at"=>"edit"}],
+                array![object! {"name"=>"style","lint"=>array![tool],"at"=>at}],
             );
             if tool == "eslint" {
                 fs::write(root.join("eslint.config.mjs"), "if (process.execPath !== process.env.LIVE_NODE) throw Error('wrong Node'); export default [{rules:{'no-debugger':'error'}}];").unwrap();
@@ -70,13 +70,21 @@ fn loopback(tool: &str) {
                 status["observation"][side]["fail"],
                 i64::from(outcome == Some("fail"))
             );
-            let rows = writer::snapshot(pair.scratch,kind, |tx| {
+            if complexity {
+                assert_eq!(
+                    status["observation"][side]["measures"]["complexity"],
+                    i64::from(outcome == Some("fail"))
+                );
+            }
+            let rows = writer::snapshot(pair.scratch, kind, |tx| {
                 let sql = if complexity {
                     "SELECT outcome FROM states s JOIN checks c ON c.id=s.check_id WHERE c.path='subject.js' AND s.measure=?"
                 } else {
                     "SELECT outcome FROM states s JOIN checks c ON c.id=s.check_id WHERE c.path='subject.js' AND c.tool=? AND s.stale=0"
                 };
-                tx.prepare(sql)?.query_map([tool], |r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()
+                tx.prepare(sql)?
+                    .query_map([tool], |r| r.get::<_,String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
             }).unwrap();
             assert_eq!(rows, outcome.into_iter().collect::<Vec<_>>(), "{status:?}");
         };
@@ -96,6 +104,29 @@ fn loopback(tool: &str) {
             },
         )
         .unwrap();
+        if at == "pause" {
+            // A live consumer is in a turn, so pause cannot run yet. Its
+            // silent Stop wakes the lane before the periodic recheck.
+            let waiting = pair.roots[0].until(&d.server, |v| {
+                let a = &v["observation"][side];
+                a["revision"] == 1 && a["pending"].as_bool() == Some(true) && !a["wakeAt"].is_null()
+            });
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64;
+            assert!(waiting["observation"][side]["wakeAt"].as_i64().unwrap() > now + 5000);
+            let stop = inputs::event(X.session, "Stop", pair.roots[0].name());
+            assert_eq!(hook(pair, "stop", stop), "");
+            settled(1, Some("fail"));
+            let completed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64;
+            assert!(completed < waiting["observation"][side]["wakeAt"].as_i64().unwrap());
+            pair.shutdown(d);
+            return;
+        }
         settled(1, Some("fail"));
         let news = post();
         assert!(
@@ -122,15 +153,21 @@ fn loopback(tool: &str) {
 #[test]
 #[ignore = "needs paired Node pins, pnpm install and Linux subreaper"]
 fn oxlint() {
-    loopback("oxlint");
+    loopback("oxlint", "edit");
 }
 #[test]
 #[ignore = "needs paired Node pins, pnpm install and Linux subreaper"]
 fn eslint() {
-    loopback("eslint");
+    loopback("eslint", "edit");
 }
 #[test]
 #[ignore = "needs paired Node pins and Linux subreaper"]
 fn complexity() {
-    loopback("complexity");
+    loopback("complexity", "edit");
+}
+
+#[test]
+#[ignore = "needs paired Node pins, pnpm install and Linux subreaper"]
+fn pause_waits_for_the_turn_to_end() {
+    loopback("oxlint", "pause");
 }

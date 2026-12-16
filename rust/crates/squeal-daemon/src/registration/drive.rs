@@ -223,6 +223,7 @@ impl Driver {
                 }),
             Command::Nudge => {
                 e.nudge_pending();
+                analysis.nudge();
                 Ok(Response::Queued(0))
             }
             Command::Run(files, ms) => e

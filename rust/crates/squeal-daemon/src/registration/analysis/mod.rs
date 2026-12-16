@@ -45,6 +45,7 @@ struct Input {
     revision: i64,
     head: Option<String>,
     files: Arc<HashMap<String, sources::File>>,
+    scope: Arc<sources::Scope>,
     tests: Vec<Test>,
     listed: bool,
     at: i64,
@@ -154,6 +155,9 @@ impl Analysis {
         }
         self.refresh = true;
     }
+    pub fn nudge(&self) {
+        self.lint.nudge();
+    }
     pub fn notify_coverage_committed(&mut self) {
         self.rejudge = true;
     }
@@ -174,6 +178,7 @@ impl Analysis {
     }
     pub fn publish(&mut self, e: &WorktreeEngine) -> io::Result<[Progress; 2]> {
         let view = e.status_view();
+        self.lint.busy(view.control().running);
         if !self.held
             && view.control().ready
             && !view.control().quiet
@@ -239,6 +244,7 @@ impl Analysis {
                             sources::File {
                                 blob: blob.to_owned(),
                                 size: size as i64,
+                                moved_at: ledger.moved_at(id),
                             },
                         );
                     }
@@ -252,6 +258,7 @@ impl Analysis {
                     revision,
                     head,
                     files,
+                    scope: Default::default(),
                     tests,
                     listed,
                     format,

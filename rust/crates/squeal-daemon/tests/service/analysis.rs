@@ -27,12 +27,17 @@ fn delayed(trigger: &str) {
             r#"{{
         "nodeTest":[{{"name":"app","include":["**/*.test.mjs"]}}],
         "coverage":{{"enabled":false}},
-        "lint":{{"enabled":true,"tools":["oxlint"],"include":["case.js"]}},
+        "lint":{{"enabled":true,"tools":["oxlint"],"include":["*.js"]}},
         "checks":[{{"name":"check","lint":true,"at":"{trigger}"}}]
     }}"#
         ),
     )
     .unwrap();
+    if trigger == "commit" {
+        fs::write(path.join("unrelated.js"), "debugger; // unrelated").unwrap();
+        git(&path, &["add", "unrelated.js"]);
+        git(&path, &["commit", "-qm", "earlier commit"]);
+    }
     fs::write(path.join("case.js"), "debugger;").unwrap();
     let d = Daemon::init(&path);
     let registration = d.register(root, None, false);
@@ -43,15 +48,20 @@ fn delayed(trigger: &str) {
         let lint = &s["observation"]["lint"];
         assert_ne!(lint["problem"].as_bool(), Some(true), "{s:?}");
         lint["revision"] == 0
-            && lint["pending"].as_bool() == Some(true)
-            && lint["wakeAt"].is_null() == (trigger == "commit")
+            && lint["pending"].as_bool() == Some(trigger == "commit")
+            && lint["wakeAt"].is_null()
     });
     if trigger == "commit" {
         git(&path, &["add", "case.js"]);
         git(&path, &["commit", "-qm", "release lint"]);
         d.call("refresh", &[root, id]);
     }
-    wait(|| status()["observation"]["lint"]["fail"] == 1);
+    wait(|| {
+        let s = status();
+        let lint = &s["observation"]["lint"];
+        assert_ne!(lint["fail"], 2, "unchanged HEAD blob was released: {s:?}");
+        lint["fail"] == 1 && lint["pending"].as_bool() == Some(trigger == "commit")
+    });
     if trigger == "pause" {
         // Changing scope without touching the source retires its last state.
         fs::write(path.join(".gitignore"), "node_modules/\ncase.js\n").unwrap();
@@ -86,7 +96,7 @@ fn delayed(trigger: &str) {
 
 #[test]
 #[ignore = "requires paired Node executables and pnpm install"]
-fn pause_timer_and_git_ignore_change() {
+fn idle_pause_and_git_ignore_change() {
     delayed("pause");
 }
 

@@ -137,6 +137,8 @@ impl Driver<'_> {
             Applied::Done => {
                 if end.nudge {
                     nudge(ctx)?;
+                } else {
+                    ctx.nudge_lint()?;
                 }
                 self.finish(ctx, reply)
             }
