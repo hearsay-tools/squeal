@@ -50,6 +50,19 @@ esac"#,
 }
 
 #[test]
+fn cancel_requires_a_boolean_receipt() {
+    let mut r = Rig::new();
+    let o = peer(&mut r, "if(m==='cancel')reply(a[0]===1 ? false : null);");
+    let h = start_remote_host(o).unwrap();
+    assert!(!h.cancel_id(1, Cancel::Signal, None).unwrap());
+    assert!(matches!(
+        h.cancel_id(2, Cancel::Stop, None),
+        Err(Error::Other(_))
+    ));
+    h.close().unwrap();
+}
+
+#[test]
 fn lossless_events_admission_cancel_and_logs() {
     let mut r = Rig::new();
     let mut o = peer(
@@ -68,7 +81,7 @@ fn lossless_events_admission_cancel_and_logs() {
     if(m==='testFiles')reply([]);
     if(m==='cancel') {
       if(a[0]!==pending || a[1]!=='stop' || a[2]!=='why')process.exit(1);
-      reply(null);
+      reply(true);
       write({id:pending,r:{end:'stopped',proof:{'\ud800':null},coverage:[],logs:[{name:'../bad',data:'AA=='},{name:'nested/log',data:'AP8='}]}});
     }
     if(m==='environment') write({id,e:{message:'not ready'}});
@@ -105,7 +118,7 @@ fn lossless_events_admission_cancel_and_logs() {
         matches!(&events.lock().unwrap()[0],Event::Note{text,..} if text==&JsString::from_utf16(vec![0xd800]))
     );
     assert_eq!(h.call(Method::TestFiles, vec![]).unwrap(), array![]);
-    h.cancel(&run, Cancel::Stop, Some("why".into())).unwrap();
+    assert!(h.cancel(&run, Cancel::Stop, Some("why".into())).unwrap());
     let report = run.wait().unwrap();
     assert_eq!(
         report.to_string(),

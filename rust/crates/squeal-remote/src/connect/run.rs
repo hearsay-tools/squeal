@@ -46,11 +46,11 @@ impl RemoteHost {
             started,
         })
     }
-    pub fn cancel(&self, run: &Run, which: Cancel, reason: Option<JsString>) -> Result<()> {
+    pub fn cancel(&self, run: &Run, which: Cancel, reason: Option<JsString>) -> Result<bool> {
         self.cancel_id(run.id(), which, reason)
     }
     /// Cancel on this session while another thread owns `Run::wait`.
-    pub fn cancel_id(&self, id: i64, which: Cancel, reason: Option<JsString>) -> Result<()> {
+    pub fn cancel_id(&self, id: i64, which: Cancel, reason: Option<JsString>) -> Result<bool> {
         let mode = match which {
             Cancel::Signal => "signal",
             Cancel::Stop => "stop",
@@ -58,8 +58,9 @@ impl RemoteHost {
         let mut args = vec![id.into(), mode.into()];
         args.extend(reason.map(Value::String));
         self.channel
-            .request(Method::Cancel, args, self.launch.deadlines.cancel_ms)?;
-        Ok(())
+            .request(Method::Cancel, args, self.launch.deadlines.cancel_ms)?
+            .as_bool()
+            .ok_or_else(|| format!("expected boolean cancel reply for run {id}").into())
     }
 }
 impl Run {

@@ -57,7 +57,7 @@ fn a_stop_can_reach_a_run_after_wait_takes_ownership() {
  if(m==='run') pending=id;
  if(m==='cancel') {
  if(a[0]!==pending || a[1]!=='stop') process.exit(1);
- reply(null); write({id:pending,r:{end:'stopped'}});
+ reply(true); write({id:pending,r:{end:'stopped'}});
  }
  "#,
     );
@@ -67,7 +67,7 @@ fn a_stop_can_reach_a_run_after_wait_takes_ownership() {
         .unwrap();
     let id = run.id();
     let wait = std::thread::spawn(move || run.wait());
-    host.cancel_id(id, Cancel::Stop, None).unwrap();
+    assert!(host.cancel_id(id, Cancel::Stop, None).unwrap());
     assert_eq!(wait.join().unwrap().unwrap()["end"], "stopped");
     host.close().unwrap();
 }
