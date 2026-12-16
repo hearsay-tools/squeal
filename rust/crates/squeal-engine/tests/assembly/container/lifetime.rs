@@ -113,15 +113,18 @@ fn producer_comparison_obeys_original_deadline() {
     until(|| t.0.join("entered").exists());
     until(|| match e.poll_confirm_inputs(1234, end) {
         Ok(None) => false,
-        Ok(Some(false)) => true,
-        other => panic!("expected refusal, got {other:?}"),
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => true,
+        other => panic!("expected timeout, got {other:?}"),
     });
     assert!(start.elapsed() < Duration::from_millis(300));
+    assert!(e.status().files[0].current);
+    assert!(e.control().last_loss.is_none());
+    assert!(t.0.join("live").exists());
+    fs::remove_file(t.0.join("delay-image")).unwrap();
+    assert!(e.confirm_inputs(1235).unwrap());
+    fs::write(t.0.join("rebuilt"), "").unwrap();
+    assert!(!e.confirm_inputs(1236).unwrap());
     assert!(!e.status().files[0].current);
-    until(|| {
-        e.step(0, 1234).unwrap();
-        e.pending_pass_changed()
-    });
     e.shutdown().unwrap();
     assert!(!t.0.join("live").exists());
 }

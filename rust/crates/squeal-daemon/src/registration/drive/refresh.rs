@@ -48,10 +48,13 @@ impl Driver {
                     return Ok(true); // drive the exact changed pass through the journal
                 }
                 Err(error) => {
-                    j.engine_mut().reconcile();
+                    let retry = error.kind() != io::ErrorKind::TimedOut;
+                    if retry {
+                        j.engine_mut().reconcile();
+                    }
                     let _ = call.reply.try_send(Err(error));
                     self.refresh = None;
-                    return Ok(true);
+                    return Ok(retry);
                 }
             }
         }

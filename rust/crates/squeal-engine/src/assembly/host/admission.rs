@@ -75,7 +75,7 @@ pub(in crate::assembly) struct Probe {
 impl WorktreeEngine {
     pub fn abandon_confirmation(&mut self) {
         if self.probe.as_ref().is_some_and(|p| p.caller.is_some()) {
-            self.withdraw_producers();
+            self.stop_probe();
         }
     }
     pub(in crate::assembly) fn stop_probe(&mut self) {
@@ -123,9 +123,16 @@ impl WorktreeEngine {
             });
         }
         let probe = self.probe.as_ref().unwrap();
-        let current = match probe.result.try_recv() {
+        let result = probe.result.try_recv();
+        // A caller can expire between the owner poll and this receive. Its
+        // deadline also bounds the worker, so a late refusal is not a loss.
+        if caller.is_some_and(|end| Instant::now() >= end) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let current = match result {
             Err(TryRecvError::Empty) if Instant::now() < probe.deadline => return Ok(None),
             Ok(Ok(ok)) => ok && Instant::now() < probe.deadline,
+            Ok(Err(e)) if caller.is_some() && e.kind() == io::ErrorKind::TimedOut => return Err(e),
             Ok(Err(e)) => {
                 self.last_loss = Some(format!("producer comparison: {e}"));
                 false

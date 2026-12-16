@@ -46,37 +46,49 @@ impl WorktreeEngine {
             self.abandon_confirmation();
             return Ok(Some(false));
         }
-        if Instant::now() >= end {
-            self.withdraw_producers();
-            return Ok(Some(false));
-        }
         let result = self.compare(at, end);
         if let Err(error) = &result {
-            self.withdraw_producers();
-            if Instant::now() >= end {
-                self.last_loss = Some(format!("confirmation deadline: {error}"));
-                return Ok(Some(false));
+            if error.kind() == io::ErrorKind::TimedOut {
+                self.abandon_confirmation();
+            } else {
+                self.withdraw_producers();
             }
         }
         result
     }
     fn compare(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {
+        if Instant::now() >= end {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         let Some(current) = self.producers_current(Some(end))? else {
             return Ok(None);
         };
         let moved = !current || self.environment_moved()? || !self.check_project_nodes();
         if Instant::now() >= end {
-            self.withdraw_producers();
-            return Ok(Some(false));
+            if moved {
+                self.withdraw_producers();
+            }
+            return Err(io::ErrorKind::TimedOut.into());
         }
         self.listing.set_deadline(Some(end));
         let pass = self.full_pass(at);
         self.listing.set_deadline(None);
+        // A timeout cannot erase evidence already observed before the disk pass.
+        if moved
+            && pass
+                .as_ref()
+                .is_err_and(|e| e.kind() == io::ErrorKind::TimedOut)
+        {
+            self.withdraw_producers();
+        }
         let mut check = pass?;
-        if moved || Instant::now() >= end {
+        if moved {
             self.invalidate_hosts();
             check.force_withdrawal = true;
         } else if !check.withdraws(&self.ledger) {
+            if Instant::now() >= end {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
             return Ok(Some(self.control().ready));
         }
         self.pass = Some(check);
