@@ -79,7 +79,7 @@ impl Thread {
             ObjectFormat::Sha256 => "sha256",
         };
         let (group, reader) = socket::connect(options, since, |path| {
-            spawn_stdio(
+            let group = spawn_stdio(
                 Command::new(&options.node)
                     .args(["--input-type=module", "-e", BRIDGE, "--"])
                     .arg(&options.script)
@@ -93,7 +93,9 @@ impl Thread {
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null()),
-            )
+            )?;
+            options.live_pid.observe(&group);
+            Ok(group)
         })?;
         let mut writer = reader.try_clone()?;
         let (send, requests) = mpsc::channel::<String>();

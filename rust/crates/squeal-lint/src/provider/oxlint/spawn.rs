@@ -90,6 +90,9 @@ impl OxlintOptions {
                 .insert("SQUEAL_OXLINT_FORMAT".into(), format.into());
         }
         let mut group = start_group(&options);
+        if command == self.node {
+            self.live_pid.observe(&group);
+        }
         let start = Instant::now();
         let (exit, guard) = loop {
             if let Some(exit) = group.try_wait() {

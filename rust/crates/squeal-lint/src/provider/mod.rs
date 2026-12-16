@@ -116,3 +116,16 @@ pub trait LintProvider {
     fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff>;
     fn close(&mut self);
 }
+
+/// One provider's currently owned process, including short-lived CLI calls.
+#[derive(Clone, Default)]
+pub struct LivePid(Arc<Mutex<Option<PidProbe>>>);
+type PidProbe = Box<dyn Fn() -> Option<u32> + Send + Sync>;
+impl LivePid {
+    fn observe(&self, group: &squeal_hosts::process::group::GroupProcess) {
+        *self.0.lock().unwrap() = Some(Box::new(group.live_pid()));
+    }
+    pub fn get(&self) -> Option<u32> {
+        self.0.lock().unwrap().as_ref()?()
+    }
+}

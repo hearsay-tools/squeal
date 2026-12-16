@@ -232,6 +232,12 @@ impl GroupProcess {
         Ok(group)
     }
 
+    /// Non-owning observation. The waiter removes the child before reaping it.
+    pub fn live_pid(&self) -> impl Fn() -> Option<u32> + Send + Sync + use<> {
+        let child = Arc::downgrade(&self.child);
+        move || child.upgrade()?.lock().ok()?.as_ref().map(Child::id)
+    }
+
     pub fn kill(&self, sig: Signal) -> io::Result<()> {
         if let Some(child) = self.child.lock().unwrap().as_ref() {
             let pid = Pid::from_child(child);

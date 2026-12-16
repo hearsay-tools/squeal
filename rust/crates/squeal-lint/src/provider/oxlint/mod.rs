@@ -28,6 +28,7 @@ pub const VITE_PLUS_OFF: &str = "oxlint in Vite+ mode is not supported yet";
 /// Supplied per worktree. The provider never changes process cwd, env or TMPDIR.
 pub struct OxlintOptions {
     pub root: PathBuf,
+    pub live_pid: LivePid,
     pub node: PathBuf,
     pub env: BTreeMap<OsString, OsString>,
     pub temp: PathBuf,
@@ -42,6 +43,7 @@ impl OxlintOptions {
     ) -> Self {
         Self {
             root: root.into(),
+            live_pid: LivePid::default(),
             node: node.into(),
             env,
             temp: temp.into(),

@@ -19,6 +19,7 @@ pub const PROVIDER_VERSION: i64 = 6;
 /// Worktree-specific executable, worker bundle, environment and per-step budgets.
 pub struct EslintOptions {
     pub root: PathBuf,
+    pub live_pid: LivePid,
     pub node: PathBuf,
     pub env: BTreeMap<OsString, OsString>,
     pub script: PathBuf,
@@ -34,6 +35,7 @@ impl EslintOptions {
     ) -> Self {
         Self {
             root: root.into(),
+            live_pid: LivePid::default(),
             node: node.into(),
             env,
             script: script.into(),
