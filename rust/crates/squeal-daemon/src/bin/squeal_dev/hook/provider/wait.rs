@@ -13,11 +13,12 @@ use squeal_daemon::{
         self,
         native::{Prior, Stamp},
     },
-    waiter_lock,
+    test_news, waiter_lock,
 };
 use squeal_hooks::{
     Harness,
-    stop::{Idle, Saved},
+    news::{self, CheckId, TempRoots},
+    stop::{self, Idle, Saved},
 };
 use squeal_policy::{LoadedPolicy, load_bounded_policy};
 use std::{
@@ -57,16 +58,17 @@ fn registered(root: &Root, key: &Key) -> Result<Option<Registered>, Fault> {
     .map_err(|_| MISS)
 }
 
-// A Ready peer has no live lanes for this root yet. Its history alone
-// would trim a saved running key as soon as the old producer exits. Wait
-// for a result or rekey hint, never a verdict: Admit still validates both.
+// A Ready peer without this root would trim *all* the saved keys. A
+// settled or moved sibling only releases its own wait. Scoped news can
+// release the whole wait: Admit still replans before it offers a wake.
 fn needs_producer(
     root: &Root,
     pin: &consumers::Pin,
     turn: &TurnStamp,
     idle: &Idle,
 ) -> Result<bool, Fault> {
-    writer::snapshot(&root.scratch, StoreKind::Main, |tx| {
+    let at = super::now_ms().ok_or(MISS)?;
+    let hint = writer::snapshot(&root.scratch, StoreKind::Main, |tx| {
         let current = pin.turn(tx)?.idle.ok_or(rusqlite::Error::InvalidQuery)?;
         if !turn.current(tx)?
             || pin.harness(tx)? != Harness::ClaudeCode
@@ -76,14 +78,16 @@ fn needs_producer(
         }
         let wt = &pin.key().identity().worktree_id;
         let mut query = tx.prepare(
-            "SELECT key, EXISTS(SELECT 1 FROM checks c CROSS JOIN known_states s
+            "SELECT key, pending IS NOT NULL OR NOT EXISTS(
+             SELECT 1 FROM checks c CROSS JOIN known_states s
              ON s.worktree_id=?1 AND s.check_id=c.id WHERE c.project=?2 AND c.test_path=?3
              AND c.kind IN ('test','file') AND s.validity='current')
              FROM test_file_keys WHERE worktree_id=?1 AND project=?2 AND path=?3",
         )?;
+        let mut files = stop::Files::new();
         let mut pending = false;
         for (file, key) in &idle.owed {
-            let Saved::Key(Some(saved)) = key else {
+            let Saved::Key(saved) = key else {
                 continue;
             };
             let (project, path) = file
@@ -91,20 +95,60 @@ fn needs_producer(
                 .and_then(|f| f.split_once('\0'))
                 .ok_or(rusqlite::Error::InvalidQuery)?;
             let mut rows = query.query([wt.as_str(), project, path])?;
-            let Some(row) = rows.next()? else {
-                return Ok(false);
-            };
-            let saved = saved.as_str().ok_or(rusqlite::Error::InvalidQuery)?;
-            if row.get::<_, Option<String>>(0)?.as_deref() != Some(saved)
-                || row.get::<_, bool>(1)?
-            {
-                return Ok(false);
+            let Some(row) = rows.next()? else { continue };
+            let key = row
+                .get::<_, Option<String>>(0)?
+                .map(squeal_json::JsString::from);
+            // Revision can withdraw keys (NULL) before inventory republishes
+            // them. That's neither proof of a match nor a witnessed rekey.
+            if key.is_none() && saved.is_some() {
+                pending = true;
+                continue;
             }
-            pending = true;
+            if &key == saved {
+                pending |= saved.is_some() && row.get::<_, bool>(1)?;
+                files.insert(
+                    file,
+                    stop::File {
+                        key: Some(saved.as_ref()),
+                        ..Default::default()
+                    },
+                );
+            }
         }
-        Ok(pending)
+        if !pending {
+            return Ok(None);
+        }
+        Ok(Some((test_news::read(tx, pin, at, None)?, files)))
     })
-    .map_err(|_| MISS)
+    .map_err(|_| MISS)?;
+    let Some((read, files)) = hint else {
+        return Ok(false);
+    };
+    Ok(!has_wake(&read, idle, &files)?)
+}
+
+// As in consumers::idle::scoped, plan complete history outside Main.
+// Only eligibility matters here, never the history-only trim or patch.
+fn has_wake(read: &test_news::Read, idle: &Idle, files: &stop::Files<'_>) -> Result<bool, Fault> {
+    let roots = TempRoots::new::<&str>(&[]);
+    for entry in news::plan(&read.snapshot(&roots), None).entries {
+        let (CheckId::Test {
+            project, test_path, ..
+        }
+        | CheckId::File { project, test_path }
+        | CheckId::Setup { project, test_path }) = entry.check;
+        let delta = stop::Delta {
+            file: &squeal_text::js![project, "\0", test_path],
+            first: entry.from.is_none(),
+            retired: entry.kind == news::Kind::FailRetired,
+            observed_at: entry.observed_at.try_into().map_err(|_| MISS)?,
+        };
+        if idle.waited_for(&delta, files) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn pause(entry: &Entry, due: Instant) -> Result<(), Fault> {

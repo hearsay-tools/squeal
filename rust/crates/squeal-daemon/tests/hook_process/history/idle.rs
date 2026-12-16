@@ -51,21 +51,76 @@ fn state(pair: &Pair<'_>, pin: &Pin) -> Paid {
     .unwrap()
 }
 
-fn at_stop(pair: &mut Pair<'_>) -> (Live, Pin, Paid) {
+#[derive(Clone, Copy, PartialEq)]
+enum Order {
+    Alone,
+    PassFirst,
+    FailFirst,
+}
+
+const X: &str = "x.test.mjs";
+const A: &str = "a.test.mjs";
+
+fn start_pair(pair: &mut Pair<'_>) -> Live {
+    // Give the quiet sibling a longer recorded baseline duration than x. If both keys
+    // still need a run on restart, the scheduler picks the shorter one.
+    fs::write(
+        pair.roots[0].path.join(A),
+        r#"
+import fs from 'node:fs';
+import { setTimeout } from 'node:timers/promises';
+import test from 'node:test';
+import value from './helper.mjs';
+test('quiet', async () => {
+  if (value !== 'broken') return setTimeout(500);
+  const dir = process.env.HOME;
+  fs.writeFileSync(dir+'/quiet','a');
+  const limit = Date.now()+30000;
+  while (!fs.existsSync(dir+'/pass')) {
+    if (Date.now()>limit) throw Error('quiet gate timeout');
+    await setTimeout(10);
+  }
+});
+"#,
+    )
+    .unwrap();
+    let mut call = pair.native(0, Codex, "session-start", start(pair, "startup"), Capture);
+    pair.launcher.wait(1, &mut call);
+    pair.launcher.release();
+    silent(call);
+    let d = pair.connect(1, 0);
+    pair.roots[0].until(&d.server, |v| {
+        v["files"].as_array().is_some_and(|files| {
+            files.len() == 2 && files.iter().all(|f| f["current"].as_bool() == Some(true))
+        })
+    });
+    d
+}
+
+fn at_stop(pair: &mut Pair<'_>, order: Order) -> (Live, Pin, Paid) {
     let config = pair.roots[0].path.join("squeal.config.json");
     let original = fs::read_to_string(&config).unwrap();
     fs::write(
         config,
-        original.replacen('{', r#"{"stop":{"waitMs":0},"#, 1),
+        original.replacen('{', r#"{"stop":{"waitMs":0},"runner":{"tierSize":1},"#, 1),
     )
     .unwrap();
-    let d = empty_start(pair);
+    let d = if order == Order::Alone {
+        empty_start(pair)
+    } else {
+        start_pair(pair)
+    };
     let resume = start(pair, "resume");
     let out = pair
         .native(0, ClaudeCode, "session-start", resume, Capture)
         .finish();
     assert_eq!((out.code, out.err.as_str()), (0, ""));
-    assert_eq!(out.out.unwrap(), context("SessionStart", HEADER));
+    let header = if order == Order::Alone {
+        HEADER.to_owned()
+    } else {
+        HEADER.replace("1 test file is", "2 test files are")
+    };
+    assert_eq!(out.out.unwrap(), context("SessionStart", &header));
     silent(pair.native(
         0,
         ClaudeCode,
@@ -81,39 +136,79 @@ fn at_stop(pair: &mut Pair<'_>) -> (Live, Pin, Paid) {
     // Keep the diagnostic's line and column. Gate the imported value itself
     // in the synthetic home, outside the watched root.
     let home = layout::home(&pair.roots[0]);
+    let (first, queued, gate) = match order {
+        Order::Alone => (X, None, "entered"),
+        Order::PassFirst => (A, Some(X), "quiet"),
+        Order::FailFirst => (X, Some(A), "entered"),
+    };
+    if queued.is_some() {
+        // A direct edit runs ahead of the transitive sibling in the old engine.
+        fs::OpenOptions::new()
+            .append(true)
+            .open(pair.roots[0].path.join(first))
+            .unwrap()
+            .write_all(b"// direct edit\n")
+            .unwrap();
+    }
     fs::write(
         pair.roots[0].path.join("helper.mjs"),
         r#"
 import fs from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 const dir = process.env.HOME;
-fs.appendFileSync(dir+'/entered','x');
-const limit = Date.now()+20000;
-while (!fs.existsSync(dir+'/go')) {
-  if (Date.now()>limit) throw Error('idle gate timeout');
-  await setTimeout(10);
+if (process.argv[1].endsWith('x.test.mjs')) {
+  fs.appendFileSync(dir+'/entered','x');
+  const limit = Date.now()+20000;
+  while (!fs.existsSync(dir+'/go')) {
+    if (Date.now()>limit) throw Error('idle gate timeout');
+    await setTimeout(10);
+  }
 }
 export default 'broken';
 "#,
     )
     .unwrap();
-    idle_barrier(|| home.join("entered").try_exists().unwrap());
-    let running = pair.roots[0].until(&d.server, |v| v["files"][0]["phase"] == "running");
+    idle_barrier(|| home.join(gate).try_exists().unwrap());
+    let running = pair.roots[0].until(&d.server, |v| {
+        file(v, first)["phase"] == "running"
+            && queued.is_none_or(|path| file(v, path)["phase"] == "queued")
+    });
     silent(pair.native(0, ClaudeCode, "stop", input(pair, "Stop"), Capture));
     let before = state(pair, &pin);
     let idle = before.idle.as_ref().unwrap();
     assert_eq!(idle.revision, Some(1));
-    assert_eq!(idle.files, ["app\0x.test.mjs"]);
-    let key = running["files"][0]["key"].as_js_str().unwrap();
-    assert_eq!(
-        idle.keys.as_deref().unwrap(),
-        [("app\0x.test.mjs".into(), Some(key.clone()))]
-    );
+    if order == Order::Alone {
+        assert_eq!(idle.files, ["app\0x.test.mjs"]);
+    } else {
+        assert_eq!(idle.files, ["app\0a.test.mjs", "app\0x.test.mjs"]);
+    }
+    assert_keys(&running, idle);
     (d, pin, before)
 }
 
+fn file<'a>(status: &'a Value, path: &str) -> &'a Value {
+    status["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["path"] == path)
+        .unwrap()
+}
+
+fn assert_keys(status: &Value, idle: &consumers::Idle) {
+    let keys = idle.keys.as_ref().unwrap();
+    assert_eq!(keys.len(), idle.files.len());
+    for (id, saved) in keys {
+        let path = id.as_str().unwrap().strip_prefix("app\0").unwrap();
+        assert_eq!(
+            file(status, path)["key"].as_js_str().unwrap(),
+            saved.as_ref().unwrap()
+        );
+    }
+}
+
 fn pending(pair: &mut Pair<'_>) -> (Live, Pin, Paid) {
-    let (d, pin, before) = at_stop(pair);
+    let (d, pin, before) = at_stop(pair, Order::Alone);
     let home = layout::home(&pair.roots[0]);
     fs::write(home.join("go"), "").unwrap();
     pair.produced(&d, 0, 1, 1);
@@ -133,7 +228,11 @@ fn accepted(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
 fn unpaid(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
     let now = state(pair, pin);
     assert!(now.stamp == before.stamp);
-    assert!(now.idle == before.idle);
+    assert!(
+        now.idle == before.idle,
+        "idle changed: {:?}",
+        now.idle.as_ref().map(|i| &i.files)
+    );
     assert_eq!((now.seen, now.delivered), (before.seen, None));
 }
 
@@ -185,12 +284,23 @@ FAIL  [app] x.test.mjs > linked
 
 Full output: squeal why '[app] x.test.mjs > linked'";
 
-fn relaunch(broken: bool) {
+fn relaunch(order: Order, broken: bool) {
     fixture::with_clone(|pair| {
-        let (old, pin, before) = at_stop(pair);
+        let (old, pin, before) = at_stop(pair, order);
+        let home = layout::home(&pair.roots[0]);
+        let idle = before.idle.as_ref().unwrap();
+        if order == Order::PassFirst {
+            fs::write(home.join("pass"), "").unwrap();
+            let status = pair.roots[0].until(&old.server, |v| {
+                file(v, A)["current"].as_bool() == Some(true) && file(v, X)["phase"] == "running"
+            });
+            assert_eq!(file(&status, A)["known"]["fail"], 0);
+            assert_eq!(file(&status, A)["known"]["pass"], 2);
+            assert_keys(&status, idle);
+            idle_barrier(|| home.join("entered").try_exists().unwrap());
+        }
         pair.shutdown(old);
         budget(pair, 15_000);
-        let home = layout::home(&pair.roots[0]);
         assert_eq!(fs::read(home.join("entered")).unwrap(), b"x");
         unpaid(pair, &pin, &before);
         let payload = inputs::session_start("peer", pair.roots[1].name(), "startup");
@@ -211,25 +321,52 @@ fn relaunch(broken: bool) {
         lost_live(pair, 0, Codex, "session-start", other);
         pair.bind(&d, 0);
         idle_barrier(|| fs::read(home.join("entered")).unwrap() == b"xx");
-        let running = pair.roots[0].until(&d.server, |v| v["files"][0]["phase"] == "running");
-        let idle = before.idle.as_ref().unwrap();
-        assert_eq!(
-            running["files"][0]["key"].as_js_str(),
-            idle.keys.as_ref().unwrap()[0].1.as_ref()
-        );
+        let running = pair.roots[0].until(&d.server, |v| file(v, X)["phase"] == "running");
+        assert_keys(&running, idle);
         unpaid(pair, &pin, &before);
         first.assert_running();
         assert_eq!(lock(pair, &pin), Lock::Held);
+        if order == Order::FailFirst {
+            assert_eq!(file(&running, A)["phase"], "queued");
+        }
         fs::write(home.join("go"), "").unwrap();
-        pair.produced(&d, 0, 1, 1);
+        let status =
+            pair.roots[0].until(&d.server, |v| file(v, X)["current"].as_bool() == Some(true));
+        assert_eq!(file(&status, X)["known"]["fail"], 1);
+        assert_keys(&status, idle);
         assert_eq!(fs::read(home.join("entered")).unwrap(), b"xx");
+        if order == Order::Alone {
+            pair.produced(&d, 0, 1, 1);
+        }
+        if order == Order::FailFirst {
+            // Wake well before the 15 s timeout, without opening a's gate.
+            idle_barrier(|| lock(pair, &pin) == Lock::Free);
+            idle_barrier(|| home.join("quiet").try_exists().unwrap());
+        }
         let out = first.finish();
+        if order == Order::FailFirst {
+            assert!(!home.join("pass").exists());
+            assert_eq!(
+                file(&pair.roots[0].snapshot(&d.server, "status"), A)["phase"],
+                "running"
+            );
+            fs::write(home.join("pass"), "").unwrap();
+        }
         assert_eq!((out.code, out.out.as_deref()), (2, Some("")));
         if broken {
             unchanged(pair, &pin, &before);
             assert_eq!(lock(pair, &pin), Lock::Free);
         } else {
-            assert_eq!(out.err, WAKE);
+            let expected = match order {
+                Order::Alone => WAKE.to_owned(),
+                Order::PassFirst => {
+                    WAKE.replace("changed helper.mjs", "changed a.test.mjs, helper.mjs")
+                }
+                Order::FailFirst => WAKE
+                    .replace("helper.mjs", "helper.mjs, x.test.mjs")
+                    .replace("run at revision 1", "run at revision 1, stale"),
+            };
+            assert_eq!(out.err, expected);
             accepted(pair, &pin, &before);
         }
         silent(pair.native(
@@ -247,13 +384,26 @@ fn relaunch(broken: bool) {
 #[test]
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn idle_waiter_crosses_launch() {
-    relaunch(false);
+    relaunch(Order::Alone, false);
+}
+
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn quiet_sibling_across_launch_keeps_the_waiter() {
+    relaunch(Order::PassFirst, false);
+    relaunch(Order::PassFirst, true);
+}
+
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn failure_across_launch_does_not_wait_for_a_quiet_sibling() {
+    relaunch(Order::FailFirst, false);
 }
 
 #[test]
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn broken_stderr_across_launch_keeps_the_wake() {
-    relaunch(true);
+    relaunch(Order::Alone, true);
 }
 
 #[test]
