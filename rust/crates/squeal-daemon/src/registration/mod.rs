@@ -40,6 +40,8 @@ struct Pool {
     prune: remote::Prune,
     scratch: Scratch,
     writer: Writer,
+    code: Writer,
+    lint: Writer,
     capacity: Capacity,
     temp_parent: PathBuf,
     quiet_after: Duration,
@@ -61,6 +63,8 @@ impl Owners {
         Ok(Self(Arc::new(Pool {
             prune: Default::default(),
             scratch,
+            code: main.code().ok_or(io::ErrorKind::BrokenPipe)?,
+            lint: main.lint().ok_or(io::ErrorKind::BrokenPipe)?,
             writer: main,
             capacity,
             temp_parent,
@@ -190,6 +194,10 @@ impl Owner {
                 true
             }
         };
+        // The journal fenced Main, including the unwind path. Sidecars and
+        // analysis jobs share the same root FIFO, even for abandoned tickets.
+        journal::fence(&self.pool.code, &self.id)?;
+        journal::fence(&self.pool.lint, &self.id)?;
         let cleanup_failed = self.temp.cleanup().is_err();
         drop(seat.admission.take());
         self.pool.release(&self.id);

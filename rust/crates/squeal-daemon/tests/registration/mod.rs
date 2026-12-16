@@ -129,17 +129,19 @@ fn unproven_fence_quarantines_the_slot_root_and_temp_until_pool_drop() {
     use squeal_scheduler::capacity::Capacity;
     use std::time::Duration;
     let repo = Repo::new();
-    let closed = Repo::new().writer.clone();
-    assert!(closed.stats().closed);
+    let foreign = Repo::new();
+    let closed = foreign.writer.clone();
     let capacity = Capacity::new(1.try_into().unwrap(), 1.try_into().unwrap());
     let pool = Owners::new(
         repo.scratch.clone(),
-        closed,
+        closed.clone(),
         capacity.clone(),
         temp(&repo),
         Duration::ZERO,
     )
     .unwrap();
+    drop(foreign);
+    assert!(closed.stats().closed);
     let a = pool.start(settings(&repo.root)).unwrap();
     wait(|| a.finished());
     assert!(a.retire(end()).is_err());
@@ -189,3 +191,35 @@ mod live;
 
 mod evidence;
 mod warm;
+
+#[test]
+fn owner_retirement_fences_every_queue_without_a_service_or_hook() {
+    use squeal_daemon::{registration::Owners, writer::Writers};
+    use squeal_scheduler::capacity::Capacity;
+    use squeal_store::StoreKind;
+    #[path = "../common/repo.rs"]
+    mod seed;
+    use std::os::unix::fs::DirBuilderExt;
+    let tmp = seed::repo();
+    let root = tmp.path().join("repo").canonicalize().unwrap();
+    let scratch = squeal_daemon::scratch::Scratch::initialize(&root).unwrap();
+    let writers = Writers::open(&scratch).unwrap();
+    let dir = root.parent().unwrap().join("temp");
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let pool = Owners::new(
+        scratch,
+        writers.writer(StoreKind::Main),
+        Capacity::new(1.try_into().unwrap(), 1.try_into().unwrap()),
+        dir,
+        std::time::Duration::from_secs(2),
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let before = StoreKind::ALL.map(|k| writers.writer(k).stats().fences);
+        let h = pool.start(settings(&root)).unwrap();
+        h.retire(end()).unwrap();
+        for (kind, n) in StoreKind::ALL.into_iter().zip(before) {
+            assert!(writers.writer(kind).stats().fences > n, "{kind:?}");
+        }
+    }
+}
