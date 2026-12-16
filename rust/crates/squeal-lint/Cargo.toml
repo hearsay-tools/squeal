@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 # Spec 032 D8 / Wave 9b: exact lint.sqlite schema v1 writer on scratch/test stores only.
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+# Pin each lint source component with openat before handing bytes to a provider.
+rustix = { version = "1", features = ["fs"] }
 squeal-code = { path = "../squeal-code" }
 squeal-hosts = { path = "../squeal-hosts" }
 squeal-json = { path = "../squeal-json" }

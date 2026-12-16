@@ -1536,6 +1536,7 @@ name = "squeal-lint"
 version = "0.0.0"
 dependencies = [
  "rusqlite",
+ "rustix",
  "squeal-code",
  "squeal-exec",
  "squeal-hosts",
