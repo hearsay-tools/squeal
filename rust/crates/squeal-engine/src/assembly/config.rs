@@ -43,9 +43,6 @@ impl Config {
             PolicyFacts::of(env.root(), &loaded).map_err(|e| io::Error::other(e.to_string()))?;
         let p = &loaded.policy;
         let get = |key: &str| p.get(key).unwrap();
-        if get("lint")["enabled"] == Value::Bool(true) {
-            return Err(io::Error::other("lint execution not supported"));
-        }
         let timeout = get("runner")
             .get("timeoutMs")
             .filter(|v| !v.is_null())
@@ -207,7 +204,8 @@ impl Config {
                 _ => return Err(io::Error::other("unsupported group trigger")),
             };
             if g.select_kind() == "lint" {
-                return Err(io::Error::other("lint group requires native support"));
+                // Analysis owns this trigger. Keep the original slot numbers for tests.
+                continue;
             }
             let limits = self.limits(id);
             let parallel = limits

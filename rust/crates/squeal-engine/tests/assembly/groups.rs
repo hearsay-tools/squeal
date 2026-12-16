@@ -243,3 +243,27 @@ fn check_hold(edit_pending: bool) {
     assert!(!e.control().executing);
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn lint_groups_keep_their_indices_but_never_run_as_tests() {
+    let t = Scratch::new("lint-groups");
+    t.write(
+        "squeal.config.json",
+        r#"{
+        "nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],
+        "lint":{"enabled":true},"coverage":{"enabled":false},
+        "checks":[{"name":"style","lint":true,"at":"edit"},
+                  {"name":"suite","runner":"nodeTest","at":"manual"}]
+    }"#,
+    );
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        e.control().ready
+    });
+    assert!(e.active_tier().is_none());
+    assert_eq!(e.request_groups(&["suite".into()]).unwrap(), 1);
+    assert_eq!(result(&mut e, 1).files[0].decision, Decision::Accepted);
+    e.shutdown().unwrap();
+}
