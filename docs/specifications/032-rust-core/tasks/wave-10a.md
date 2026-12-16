@@ -78,7 +78,48 @@ Board rows: `032-304`, `032-305`, `032-306`, `032-307`, `032-308`, `032-309`.
   - `SQUEAL_BIN_KIND=typescript` wrapper check also passes if exercised.
   - `pnpm run lint` and `pnpm run typecheck` pass.
 
-## Sub-batch 10a-2 (dispatched immediately after 10a-1 merges)
-- **`032-307`:** Engine kit observer, `Work.forced` fresh dispatch, K6/K7/K10 direct-mark wiring (`squeal-scheduler`, `squeal-engine`).
-- **`032-308`:** Consolidated Rust Kit K1-K10 journal runner inside `squeal-daemon/tests/store_and_engine.rs` executing all 69 forms across all 4 packs on both Node 22.19 and 26.13 (66 PASS + 3 KNOWN).
-- **`032-309b`:** `.github/workflows/rust-parity.yml` CI matrix update (Python 3.10/3.13 via `uv`, Jest 29/30, dedicated 69-form Rust kit step on Node 22.19 and 26.13).
+## Sub-batch 10a-2 (2 parallel Codex `gpt-6.3-astra` `high` workers, disjoint ownership)
+
+### Row `032-307`: Engine kit observer, forced fresh dispatch, K6/K7 and K10 direct marks
+- **Role:** Use `/worker`.
+- **Shape:** slice.
+- **Outcome:** Expose the exact bounded kit observation and forced-fresh-dispatch API on `squeal-engine` and `squeal-scheduler` needed by `032-308` to execute all 69 forms of `test/kit/export-plans.ts` (`test/kit/facts.ts`) without synthesizing edits, results, or inputs, and prove lockless K6 package lookup, same-stat K7 content-hash invalidation, and persisted `observedDirect.` K10 direct marks.
+- **Read:**
+  - `test/kit/export-plans.ts`, `test/kit/facts.ts`, `test/kit/assertions.ts`, `test/kit/plan.ts` (read the EXACT JSON fact fields required by `--judge`!).
+  - `docs/specifications/032-rust-core/research/wave-10-kit-survey.md` (Section 2: Observation & force, K10, lockless K6, same-stat K7).
+  - `rust/crates/squeal-scheduler/src/queue.rs`, `rust/crates/squeal-engine/src/assembly/{mod,drive,plan,scan,complete,writer,run,groups,status}.rs`, `rust/crates/squeal-engine/src/keying/{observed,index}.rs`, `rust/crates/squeal-engine/src/assembly/host/{mod,report,python}.rs`.
+- **Starting seam:**
+  1. In `squeal-scheduler/src/queue.rs` (and `squeal-engine/src/assembly/{plan,drive,mod}.rs`), support explicit forced fresh dispatch (`Work.forced` / `engine.force_run(files)` or `request_forced(...)`) so kit runs can execute already-settled test files (including unchanged keys after Vitest K4/K5 misses) without touching real user scheduling semantics.
+  2. In `squeal-engine/src/assembly/`, add a bounded kit inspection/observation surface (e.g. `KitObserver` / `KitTrace` attached only when requested by tests, zero runtime overhead when `None`) that records before release/ack:
+     - `listed`: test paths on open/restart;
+     - raw closure paths (`held`) and keyed closure paths (`keyed`) per test file, plus every project environment file including core additions (`listed` / `environmentFiles`);
+     - on edit (`scan`/`recheck` for in-tree vs external edits): raw invalidate/recheck `recreated` with changed environment, `affected` direct/transitive distances, raw package imports (`packages`: `{ from, name }` for lockless JS K6 lookup!), project environment membership, and whether the edit changed file content hash even with identical size & mtime (`K7`!);
+     - on run completion (`complete.rs` before `writer.rs` releases/acks): raw `end`, raw file outcomes (incomplete files, file errors, real check names & outcomes), and raw `observed` / `environmentObserved` paths from THIS run only;
+     - keep raw runner facts strictly separate from conservative committed/published states!
+  3. Verify `K6` lockless package lookup (from raw host closure/package imports) and `K7` same-stat (`utimes` restored, same byte size) invalidation/rekeying in `squeal-engine/src/keying/` and `assembly/`, and ensure `observedDirect.` marks are not conflated with arbitrary reverse-index hits.
+- **Owned files:**
+  - `rust/crates/squeal-scheduler/src/**`
+  - `rust/crates/squeal-engine/src/**`
+  - `rust/crates/squeal-engine/tests/assembly/**` and `rust/crates/squeal-engine/tests/assembly.rs` (NO new top-level `tests/*.rs` binaries!)
+- **Do not touch:** `test/kit/**`, `test/contracts/**`, `.github/**`, `src/**`, `Cargo.lock`, `docs/board/**`, `rust/crates/squeal-daemon/**`.
+- **Done when:**
+  - `WorktreeEngine` exposes a clean, typed, documented kit observation & forced-dispatch API that directly supplies every field `test/kit/facts.ts` requires (except store-persisted `observedDirect.` which `032-308` reads via `Repo::read`, plus engine raw facts).
+  - Unit/integration tests in `squeal-engine/tests/assembly/` prove: forced fresh dispatch on settled files, observer capturing raw closure/packages/affected/recreation/report/observed before release, lockless K6 package lookup, same-stat K7 content-hash change, and raw vs committed separation.
+  - `~/.cargo/bin/cargo fmt --check`, `~/.cargo/bin/cargo clippy --locked -j 2 -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings`, and `~/.cargo/bin/cargo test --locked -j 2 -p squeal-scheduler -p squeal-engine` pass cleanly (plus targeted ignored assembly tests on both Node 26.13.0 and 22.19.0).
+
+### Row `032-309` (Part 2 — `032-309b`): `.github/workflows/rust-parity.yml` CI matrix for K1-K10 and Python/Jest
+- **Role:** Use `/worker`.
+- **Shape:** slice.
+- **Outcome:** Update `.github/workflows/rust-parity.yml` to install `uv` + Python `3.10` and `3.13` (matching `.github/workflows/ci.yml` lines 322-327) BEFORE the ignored engine tests (so `032-305`'s Python K8 test and `032-308`'s pytest kit forms run cleanly), exclude `kit::` from the broad `store_and_engine` daemon invocation, and add a dedicated bounded step running the 69-form Rust kit (`cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator --test store_and_engine -- kit:: --ignored --test-threads=1`) on BOTH Node 22.19.0 and Node 26.13.0 with matching `PATH` and `SQUEAL_NODE`.
+- **Read:** `.github/workflows/rust-parity.yml`, `.github/workflows/ci.yml` (lines 310-345, 445-470), `docs/specifications/032-rust-core/research/wave-10-kit-survey.md` (Section 4 item 7).
+- **Owned files:** `.github/workflows/rust-parity.yml` ONLY.
+- **Do not touch:** `rust/**`, `test/**`, `src/**`, `docs/board/**`.
+- **Done when:**
+  - `astral-sh/setup-uv@v10.3.0` (`version: "0.12.2"`, `enable-cache: true`) and `uv python install 3.10 3.13` run before the ignored `squeal-engine` step.
+  - The broad `Clone daemon on both Node pairings` step adds `--skip kit::` so the kit does not double-run.
+  - A dedicated step `Rust kit K1-K10 (69 forms on both Node versions)` runs `store_and_engine -- kit:: --ignored --test-threads=1` on both `$FLOOR_NODE` (22.19.0) and `$dev` (`.node-version`) with `PATH="${runtime%/*}:$PATH"` and `SQUEAL_NODE="$runtime"`, with an explicit `timeout-minutes: 25`.
+  - YAML parses cleanly and matches repository workflow conventions (`GIT_NO_REPLACE_OBJECTS: "1"`, `CARGO_INCREMENTAL: "0"`, `failglob`).
+
+## Sub-batch 10a-3 (dispatched immediately after 032-307 merges)
+- **`032-308`:** Consolidated Rust Kit K1-K10 journal runner inside `rust/crates/squeal-daemon/tests/store_and_engine.rs` (`mod kit;`, test filter `kit::`) driving all 69 forms across Vitest, node-test, Jest 29/30, and pytest 3.10/3.13 via `test/kit/export-plans.ts` (`--export`, `--prepare`, `--judge`), proving **66 PASS + 3 KNOWN (Vitest 011 C12 only), 0 FAIL, 0 UNEXPECTED PASS** on both Node 22.19.0 and Node 26.13.0!
+
