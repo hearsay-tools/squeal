@@ -207,7 +207,7 @@ fn shared_parts_monotonic_time_prune_and_missing_sources() {
 }
 
 // Include every column (even ids, sequence counters and encoded blobs).
-fn rows(db: &Connection) -> Vec<Vec<rusqlite::types::Value>> {
+pub(super) fn rows(db: &Connection) -> Vec<Vec<rusqlite::types::Value>> {
     let mut all = Vec::new();
     for table in [
         "meta",

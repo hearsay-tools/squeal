@@ -219,6 +219,7 @@ fn borrowed_pass_replays_staged_edits_head_removals_and_retries() {
         (1, 1, first),
         (2, 2, second),
         (3, 3, ""),
+        (4, 3, "moved"),
         (4, 4, "bad"),
         (4, 5004, "const f=()=>a&&b"),
     ] {
@@ -235,12 +236,14 @@ fn borrowed_pass_replays_staged_edits_head_removals_and_retries() {
                 let mut ignored = Source::bytes(second.as_bytes(), ObjectFormat::Sha1);
                 ignored.ignored = true;
                 pass.update("b.ts", Some(ignored), rev);
-            } else if at == 4 {
+            } else if at == 3 {
                 change(pass, "retry.ts", "const f=()=>a&&b", rev);
             }
         }
         let read = || {
-            if text == "bad" {
+            if text == "moved" {
+                Read::Moved
+            } else if text == "bad" {
                 Read::Failed("broken".into())
             } else {
                 Read::Bytes(text.as_bytes().into())
@@ -267,8 +270,39 @@ fn borrowed_pass_replays_staged_edits_head_removals_and_retries() {
                 .unwrap(),
         );
         assert_eq!(batch.report(), &want);
+        assert_eq!(batch.needs_refresh(), text == "moved");
+        if rev == 2 {
+            // Fail after staged states and crossings, before the cursor swap.
+            let before = super::store::rows(db.connection());
+            db.connection()
+                .execute_batch(
+                    "CREATE TEMP TRIGGER reject BEFORE UPDATE ON meta
+                WHEN NEW.key = 'pass:w' BEGIN SELECT RAISE(ABORT, 'reject'); END;",
+                )
+                .unwrap();
+            let tx = rusqlite::Transaction::new_unchecked(
+                db.connection(),
+                rusqlite::TransactionBehavior::Immediate,
+            )
+            .unwrap();
+            assert!(batch.apply(&tx).unwrap_err().to_string().contains("reject"));
+            tx.rollback().unwrap();
+            assert_eq!(super::store::rows(db.connection()), before);
+            db.connection()
+                .execute_batch("DROP TRIGGER reject")
+                .unwrap();
+        }
         let job = batch.clone();
         super::store::replay(&db, &expected, move |tx| job.apply(tx));
+        if at == 5004 {
+            p.update("retry.ts", None, 5);
+        }
         p.ack(&batch);
     }
+    let next = run(&mut p, &db, 5, "");
+    assert_eq!(
+        next.removed.len(),
+        1,
+        "an edit during publication survives ack"
+    );
 }

@@ -297,7 +297,7 @@ fn borrowed_rejudge_and_remove_checks_at_one_revision() {
     for (round, hit, transitions) in [
         (0, None, 0),
         (1, Some(0), 0),
-        (2, Some(1), 2),
+        (2, None, 2),
         (3, None, 0),
         (4, Some(0), 2),
         (5, None, 0),
@@ -323,6 +323,17 @@ fn borrowed_rejudge_and_remove_checks_at_one_revision() {
         let tx = reader.transaction().unwrap();
         let cursor = step.read(&tx).unwrap();
         tx.commit().unwrap();
+        if round == 1 {
+            // A second result lands after the timestamp snapshot. The outstanding
+            // plan must still judge the first manifest, the next one the recovery.
+            let record = CoverageRecord {
+                sources: vec![source(&file.blob, 1)],
+                unread: vec![],
+            };
+            for store in [&db, &expected] {
+                store.put_parts("k", 4, &record, 1).unwrap();
+            }
+        }
         let plan = cursor.plan().unwrap();
         let tx = reader.transaction().unwrap();
         let inputs = plan.read(&tx).unwrap();

@@ -81,6 +81,12 @@ impl Batch {
     pub fn report(&self) -> &Report {
         &self.report
     }
+    /// A disk race (Read::Moved or mismatched bytes) did not spend the counter
+    /// retry budget. Refresh inputs and retry even without a new revision. For
+    /// counter failures schedule the separate `report().retry_at` deadline.
+    pub fn needs_refresh(&self) -> bool {
+        !self.retry.is_empty()
+    }
     fn staged(&self) -> bool {
         self.report.mode != "edit" || self.report.files > self.limit
     }
