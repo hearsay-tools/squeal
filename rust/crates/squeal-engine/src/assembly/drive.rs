@@ -162,6 +162,7 @@ impl WorktreeEngine {
                     .poll(
                         &mut self.hosts,
                         &self.invalidations,
+                        self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
                         &self.config,
                         &self.remote,
                         self.reg.call_timeout,
@@ -238,6 +239,9 @@ impl WorktreeEngine {
             self.retire_hosts()?;
             self.invalidations.clear();
             self.restart = false;
+        }
+        if let Some(edit) = self.kit.as_deref_mut().and_then(kit::KitTrace::pending) {
+            edit.include(&mut self.invalidations);
         }
         self.scan = Scan::default();
         self.state = State::Discover;

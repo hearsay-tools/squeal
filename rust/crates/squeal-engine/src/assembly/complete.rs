@@ -25,6 +25,9 @@ impl WorktreeEngine {
             if !self.check_project_nodes() {
                 return Ok(());
             }
+            if let Some(kit) = &mut self.kit {
+                kit.capture(&self.ledger, &self.scan, &index, &self.inventory)?;
+            }
             self.publishing =
                 Some(
                     self.inventory

@@ -27,6 +27,8 @@ enum Call {
     Native(host::Reply<host::Discovery>),
     Routed(host::Reply<remote::Discovered>),
     Invalidate(Pending<Invalidation>),
+    Recheck(Pending<Invalidation>),
+    Affected(Pending<squeal_wire::runner::Affected>),
     List(Pending<Vec<TestFileRef>>),
     Environment(Pending<Vec<Environment>>),
     Closure(Pending<Closure>),
@@ -50,6 +52,7 @@ impl Scan {
         &mut self,
         hosts: &mut [Host],
         changes: &[InvalidatedPath],
+        edit: Option<&mut kit::KitEdit>,
         config: &Config,
         remote: &remote::Remote,
         budget: Duration,
@@ -121,10 +124,31 @@ impl Scan {
             Call::Begin if !changes.is_empty() => {
                 Call::Invalidate(host.invalidate(changes, budget)?)
             }
+            Call::Begin if edit.as_ref().is_some_and(|e| e.external()) => {
+                match host.recheck(budget)? {
+                    Some(p) => Call::Recheck(p),
+                    None => Call::List(host.test_files(budget)?),
+                }
+            }
             Call::Begin => Call::List(host.test_files(budget)?),
             Call::Invalidate(p) => {
                 // Always relist and refresh the full graph, including recreated projects.
-                take!(p);
+                let reply = take!(p);
+                if let Some(edit) = edit.filter(|e| !e.external()) {
+                    edit.invalidated.entry(self.part).or_insert(reply);
+                    Call::Affected(host.affected(std::slice::from_ref(&edit.path), budget)?)
+                } else {
+                    Call::List(host.test_files(budget)?)
+                }
+            }
+            Call::Affected(p) => {
+                let reply = take!(p);
+                edit.unwrap().impact.entry(self.part).or_insert(reply);
+                Call::List(host.test_files(budget)?)
+            }
+            Call::Recheck(p) => {
+                let reply = take!(p);
+                edit.unwrap().invalidated.entry(self.part).or_insert(reply);
                 Call::List(host.test_files(budget)?)
             }
             Call::List(p) => {

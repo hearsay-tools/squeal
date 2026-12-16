@@ -8,6 +8,7 @@ mod groups;
 mod host;
 pub use host::ProcessProject;
 use host::{Host, Spec};
+pub mod kit;
 mod learn;
 mod logs;
 mod plan;
@@ -127,6 +128,7 @@ enum State {
 }
 
 pub struct WorktreeEngine {
+    kit: Option<Box<kit::KitTrace>>,
     remote: remote::Remote,
     reg: Registration,
     worktree: String,
@@ -216,6 +218,7 @@ impl WorktreeEngine {
         let config = Config::read(&reg)?;
         let scheduler = config.scheduler()?;
         Ok(Self {
+            kit: None,
             remote: remote::Remote::default(),
             reg,
             worktree,

@@ -1,6 +1,6 @@
 use super::*;
 use crate::python::inventory_paths;
-use squeal_hosts::pytest::run::Outcome as Raw;
+use squeal_engine::assembly::kit::{Change, Distance};
 
 #[test]
 fn dynamic_import_only_marks_its_own_closure_incomplete() {
@@ -126,6 +126,7 @@ fn k3_syntax_break_runs_and_recovers() {
     );
     t.write("leaf.py", "value = 1\n");
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    e.enable_kit();
     assert_pass(&mut e);
     t.write("leaf.py", "value = (\n");
     e.reconcile();
@@ -141,10 +142,12 @@ fn k3_syntax_break_runs_and_recovers() {
     assert_eq!(broken.files[0].decision, Decision::Stale);
     assert!(broken.files[0].states.is_empty());
     assert_incomplete(&e, "leaf.py:1: does not parse");
-    let file = python::raw(&t, "test_loads.py", &[]);
-    assert!(file.results.is_empty());
-    let error = file.file_error.unwrap();
-    let stack = error.errors[0]["stack"].as_str().unwrap();
+    let run = e.take_kit_run().unwrap();
+    let file = run.file(&broken.files[0].file).unwrap();
+    assert!(file.completed && file.file_error && file.results.is_empty());
+    let stack = run.raw.as_ref().unwrap()["fileErrors"][0]["errors"][0]["stack"]
+        .as_str()
+        .unwrap();
     assert!(
         stack.contains("SyntaxError") && stack.contains("leaf.py"),
         "{stack}"
@@ -213,6 +216,7 @@ fn dynamic(source: &str) {
     }
     let reason = format!("{source}:4: dynamic import_module");
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    e.enable_kit();
     let walk = inventory_paths(&mut e, "test_sample.py");
     assert!(
         !walk
@@ -224,7 +228,7 @@ fn dynamic(source: &str) {
     assert_incomplete(&e, &reason);
     let observed = python::learned(&mut e);
     assert_incomplete(&e, &reason);
-    python::assert_raw(&t, args, Raw::Pass);
+    python::assert_raw(&mut e, source, "pass");
     let key = e.status().files[0].key.clone();
     e.shutdown().unwrap();
     let mut e = python::restart(&t, observed);
@@ -246,7 +250,7 @@ fn dynamic(source: &str) {
     assert_ne!(batch.files[0].key, key);
     assert_eq!(batch.files[0].decision, Decision::Stale);
     assert_incomplete(&e, &reason);
-    python::assert_raw(&t, args, Raw::Fail);
+    python::assert_raw(&mut e, source, "fail");
     e.shutdown().unwrap();
 }
 
@@ -260,6 +264,7 @@ def test_sample():
     assert subprocess.check_output([sys.executable, '-c', 'import dep;print(dep.value)']).strip() == b'1'
 "#);
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    e.enable_kit();
     assert!(
         !inventory_paths(&mut e, "test_sample.py")
             .file
@@ -267,15 +272,11 @@ def test_sample():
             .any(|p| p == "dep.py")
     );
     let observed = python::learned(&mut e);
-    let row = &observed["observed"].as_array().unwrap()[0];
-    assert_eq!(row["testFile"]["path"], "test_sample.py");
-    assert!(
-        row["direct"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| *p == "dep.py")
-    );
+    let run = e.take_kit_run().unwrap();
+    assert_eq!(run.learned.as_ref(), Some(&observed));
+    let file = &run.committed.files[0].file;
+    assert_eq!(file.path, "test_sample.py");
+    assert!(run.file(file).unwrap().direct.contains(&"dep.py"));
     assert_pass(&mut e);
     let key = e.status().files[0].key.clone();
     e.shutdown().unwrap();
@@ -288,8 +289,10 @@ def test_sample():
     );
     assert_eq!(key, e.status().files[0].key);
     t.write("dep.py", "value = 2\n");
-    e.reconcile();
+    e.kit_edit("dep.py", Change::Change).unwrap();
     let failed = result(&mut e, 0);
+    let edit = e.kit().edit.as_ref().unwrap();
+    assert_eq!(edit.affected(file), Distance::None);
     assert_ne!(failed.files[0].key, key);
     assert_eq!(failed.files[0].states[0].outcome, Outcome::Fail);
     e.shutdown().unwrap();

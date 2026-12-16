@@ -25,6 +25,7 @@ fn configure(t: &Scratch, settings: Value) {
 
 fn held(t: &Scratch, cause: CancelCause, path: &str, replacement: &str) -> ResultBatch {
     let mut engine = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    engine.enable_kit();
     assert!(!engine.cancel_with(cause).unwrap());
     let start = Instant::now();
     let marker = t.0.join("repo/holds.started");
@@ -49,6 +50,10 @@ fn held(t: &Scratch, cause: CancelCause, path: &str, replacement: &str) -> Resul
     assert_eq!(cancelled.end, End::Cancelled, "{cancelled:?}");
     assert_eq!(cancelled.files.len(), 1);
     let file = &cancelled.files[0];
+    let run = engine.take_kit_run().unwrap();
+    assert_eq!(run.end(), Some("completed"));
+    assert_eq!(run.delivered, Some(cause));
+    assert!(!run.file(&file.file).unwrap().completed);
     assert_eq!(file.file.path, path);
     assert_eq!(file.decision, Decision::Cancelled, "{cancelled:?}");
     assert!(file.states.is_empty() && file.failures.is_empty() && file.transitions.is_empty());
@@ -73,6 +78,10 @@ fn held(t: &Scratch, cause: CancelCause, path: &str, replacement: &str) -> Resul
     }
     assert_eq!(batch.end, End::Completed, "{batch:?}");
     let file = &batch.files[0];
+    let run = engine.take_kit_run().unwrap();
+    assert_eq!(run.end(), Some("completed"));
+    assert_eq!(run.delivered, None);
+    assert!(run.file(&file.file).unwrap().completed);
     assert_eq!(file.file.path, path);
     assert_eq!(
         file.decision,

@@ -142,6 +142,9 @@ impl WorktreeEngine {
             logs.cleanup()?;
             return Err(e);
         }
+        if let Some(kit) = &mut self.kit {
+            kit.run = None;
+        }
         let call = self.hosts[part].run(&files, options, budget);
         self.flight = Some(Flight {
             tier,
@@ -239,6 +242,14 @@ impl WorktreeEngine {
         self.inventory.record_selection(&f, batch);
         if f.routed {
             self.remote.remember(f.report.as_ref(), batch);
+        }
+        if let Some(kit) = &mut self.kit {
+            kit.run = Some(kit::KitRun {
+                delivered: f.delivered(),
+                raw: f.report,
+                learned: f.learned,
+                committed: batch.clone(),
+            });
         }
         let end = match batch.end {
             End::Completed => Finish::Completed,

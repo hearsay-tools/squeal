@@ -20,6 +20,7 @@ pub(in crate::assembly) struct Flight {
     pub bar_all: bool,
 }
 pub(super) struct Cut {
+    cause: CancelCause,
     deadline: u64,
     delivery: Option<CancelDelivery>,
     delivered: bool,
@@ -53,6 +54,12 @@ impl WorktreeEngine {
 }
 
 impl Flight {
+    pub fn delivered(&self) -> Option<CancelCause> {
+        self.cut
+            .as_ref()
+            .filter(|cut| cut.delivered)
+            .map(|cut| cut.cause)
+    }
     pub fn active(&self) -> bool {
         self.call.is_some()
     }
@@ -71,6 +78,7 @@ impl Flight {
         }
         let delivery = call.cancel(&mut hosts[self.part], cause, budget)?;
         self.cut = Some(Cut {
+            cause,
             deadline: now.saturating_add(budget.as_millis() as u64),
             delivered: delivery.is_none(), // Native flag was set synchronously.
             delivery,
@@ -165,6 +173,7 @@ mod tests {
     #[test]
     fn only_a_delivered_cut_and_incomplete_clean_report_count() {
         let mut cut = Cut {
+            cause: CancelCause::Stop,
             deadline: 0,
             delivery: None,
             delivered: false,

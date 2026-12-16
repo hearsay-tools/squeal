@@ -142,30 +142,6 @@ pub(super) fn plugin(t: &Scratch) -> PathBuf {
     entry
 }
 
-// Read native evidence separately: an incomplete graph deliberately leaves no
-// publishable check states in the engine's ResultBatch.
-pub(super) fn raw(t: &Scratch, path: &str, args: &[&str]) -> squeal_hosts::pytest::run::FileReport {
-    use squeal_hosts::pytest::{
-        Project,
-        environment::read_environment,
-        run::{RunEnd, run_pytest},
-    };
-    let reg = native::registration(t);
-    let project = Project {
-        name: "py".into(),
-        args: args.iter().map(|s| (*s).into()).collect(),
-        ..Default::default()
-    };
-    let env = read_environment(&reg.env, &project).unwrap();
-    let mut report = run_pytest(&env, &[path.into()], &Default::default()).unwrap();
-    assert_eq!(report.end, RunEnd::Completed, "{report:?}");
-    assert!(report.failure.is_none() && !report.moved, "{report:?}");
-    assert_eq!(report.completed.len(), 1, "{report:?}");
-    let file = report.completed.pop().unwrap();
-    assert_eq!(file.path, path);
-    file
-}
-
 pub(super) fn learned(e: &mut WorktreeEngine) -> squeal_json::Value {
     let mut observation = None;
     until(|| {
@@ -184,7 +160,11 @@ pub(super) fn learned(e: &mut WorktreeEngine) -> squeal_json::Value {
                 "{batch:?}"
             );
             assert!(batch.files[0].states.is_empty());
-            observation = Some(e.learned().unwrap().clone());
+            let raw = e.pending_kit_report().unwrap();
+            assert_eq!(raw["end"], "completed");
+            let learned = e.learned().unwrap();
+            assert_eq!(raw["observed"], learned["observed"]);
+            observation = Some(learned.clone());
         }
         e.ack(id).unwrap();
         observation.is_some()
@@ -192,12 +172,23 @@ pub(super) fn learned(e: &mut WorktreeEngine) -> squeal_json::Value {
     observation.unwrap()
 }
 
-pub(super) fn assert_raw(t: &Scratch, args: &[&str], expected: squeal_hosts::pytest::run::Outcome) {
-    let file = raw(t, "test_sample.py", args);
-    assert!(file.file_error.is_none(), "{file:?}");
-    assert_eq!(file.results.len(), 1, "{file:?}");
-    assert_eq!(file.results[0].full_name, "test_sample");
-    assert_eq!(file.results[0].outcome, expected, "{file:?}");
+pub(super) fn assert_raw(e: &mut WorktreeEngine, source: &str, outcome: &str) {
+    let run = e.take_kit_run().unwrap();
+    let file = &run.committed.files[0];
+    assert!(file.states.is_empty());
+    let raw = run.file(&file.file).unwrap();
+    assert!(raw.completed && !raw.file_error, "{raw:?}");
+    assert_eq!(raw.results.len(), 1);
+    assert_eq!(raw.results[0].full_name, "test_sample");
+    assert_eq!(raw.results[0].outcome, outcome);
+    let hidden = "hidden.py";
+    if source == "setup_hook.py" {
+        assert!(raw.environment_observed.contains(&hidden), "{raw:?}");
+        assert!(e.kit().environment_files["py"].iter().any(|p| p == hidden));
+        assert!(!e.kit().runners["py"].files.iter().any(|p| p == hidden));
+    } else {
+        assert!(raw.observed.contains(&hidden), "{raw:?}");
+    }
 }
 
 #[derive(Default)]
@@ -235,5 +226,7 @@ pub(super) fn restart(t: &Scratch, observed: squeal_json::Value) -> WorktreeEngi
         observed: Some(observed),
         ..Seed::default()
     };
-    WorktreeEngine::start(native::registration(t), seed, 0).unwrap()
+    let mut e = WorktreeEngine::start(native::registration(t), seed, 0).unwrap();
+    e.enable_kit();
+    e
 }
