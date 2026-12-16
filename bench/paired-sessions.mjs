@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { snapshot } from "./evidence.mjs";
 import { sleep } from "./lib.mjs";
+import { reach } from "./module-tree.mjs";
 import { checkHosts } from "./paired-start.mjs";
 import { summarizeMemory } from "./processes.mjs";
 
@@ -32,7 +33,7 @@ function launch(ctx, root, w) {
   const stopped = Promise.race([new Promise((resolve) => child.once("message", resolve)), done]);
   return { child, done, stopped, file };
 }
-export function checkSession(rows, steps, cell) {
+export function checkSession(rows, steps, cell, wt = 0) {
   const edits = rows.filter((r) => r.kind === "step");
   const hooks = rows.filter((r) => r.kind === "hook");
   const errors = [];
@@ -40,7 +41,13 @@ export function checkSession(rows, steps, cell) {
     errors.push("incomplete session");
   checkHooks(hooks, edits, errors);
   checkPush(rows, errors);
-  let revision = -1;
+  let revision = cell?.baseline?.[wt]?.revision ?? 0;
+  if (wt === 0 && cell?.preflight) revision = cell.preflight.recovery.revision ?? revision;
+  revision = checkSteps(edits, steps, cell, errors, revision);
+  if (cell?.final && revision !== cell.final[wt]?.revision) errors.push("wrong final revision");
+  return errors;
+}
+function checkSteps(edits, steps, cell, errors, revision) {
   for (const [i, s] of edits.entries()) {
     const expected = stepType(i, steps);
     if (s.type !== expected || s.step !== i) errors.push(`missing ${expected} ${i}`);
@@ -53,7 +60,7 @@ export function checkSession(rows, steps, cell) {
     if (!currentEdit(s, revision, cell)) errors.push(`wrong or late ${s.type} ${i}`);
     revision = s.revision;
   }
-  return errors;
+  return revision;
 }
 function checkPush(rows, errors) {
   let post = [];
@@ -88,16 +95,55 @@ function stepType(i, steps) {
   if (i === steps - 1) return "broad";
   return i % 5 === 1 ? "status" : "benign";
 }
+function tsSelection(s, expected) {
+  const a = s.selection;
+  if (
+    a.complete !== true ||
+    a.unknown ||
+    a.unseen?.length ||
+    a.leftForPause?.length ||
+    a.unmatched?.length ||
+    a.verdict?.revision !== s.revision ||
+    a.verdict.testFiles !== expected ||
+    !Array.isArray(a.paths) ||
+    !Array.isArray(a.testFiles) ||
+    !a.paths.every((p) => p?.kind === "source" && p.selects === expected) ||
+    !a.testFiles.every((t) => t?.state === "current" && (!t.verdict || t.verdict === s.result))
+  )
+    return null;
+  return tsPaths(a);
+}
+function tsPaths(a) {
+  const lint = a.lint?.files ?? [];
+  if (
+    a.lint?.unavailable ||
+    !Array.isArray(lint) ||
+    !lint.every((l) => l?.tool === "oxlint" && l.outcome === "pass")
+  )
+    return null;
+  const path = (entry) => entry.path;
+  return { files: a.paths.map(path), tests: a.testFiles.map(path), lint: lint.map(path) };
+}
+function exact(paths, expected) {
+  return (
+    Array.isArray(paths) && paths.length === expected.size && paths.every((p) => expected.delete(p))
+  );
+}
 function selected(s, cell) {
-  const tests = s.selection?.testFiles ?? s.selection?.tests;
-  if (!Array.isArray(tests) || !tests.length || s.selection.complete === false) return false;
-  if (cell && s.type === "broad" && tests.length !== cell.files) return false;
-  if (cell?.profile === "oxlint") {
-    const lint = s.selection.lint?.files ?? s.selection.lint;
-    if (!Array.isArray(lint) || !lint.length || lint.some((l) => l.outcome && l.outcome !== "pass"))
-      return false;
-  }
-  return tests.every((t) => !["pending", "unknown", "stale", "unseen-edit"].includes(t.state));
+  if (!cell || !s.selection || s.selection.complete === false) return false;
+  const broad = s.type === "broad";
+  const i = s.module;
+  if (!broad && (!Number.isSafeInteger(i) || i < 0 || i >= cell.files)) return false;
+  const source = broad ? "src/core.ts" : `src/m${i}.ts`;
+  const modules = broad ? Array.from({ length: cell.files }, (_, i) => i) : reach(i, cell.files);
+  const expected = new Set(Array.from(modules, (i) => `test/m${i}.test.ts`));
+  const paths = cell.backend === "ts" ? tsSelection(s, expected.size) : s.selection;
+  return (
+    !!paths &&
+    exact(paths.files, new Set([source])) &&
+    exact(paths.tests, expected) &&
+    exact(paths.lint, new Set(cell.profile === "oxlint" ? [source] : []))
+  );
 }
 function currentEdit(s, revision, cell) {
   const fail = s.type === "break";
@@ -133,6 +179,9 @@ async function boundary(ctx, seconds, at, offset) {
       (p) => p.type === "child" && p.last >= window[0].at,
     ).length,
   };
+}
+export function editHashes(edits) {
+  return edits.map((r) => [r.type, r.module, r.hash]);
 }
 export async function sessions(ctx) {
   const { roots, cell, meter, now, o } = ctx;
@@ -171,11 +220,11 @@ export async function sessions(ctx) {
       .map((l) => JSON.parse(l)),
   );
   cell.errors.push(
-    ...rows.flatMap((r, i) => checkSession(r, Number(o.steps), cell).map((e) => `wt${i}: ${e}`)),
+    ...rows.flatMap((r, i) => checkSession(r, Number(o.steps), cell, i).map((e) => `wt${i}: ${e}`)),
   );
   if (cell.phases.sessions.some((s) => s.code !== 0)) cell.errors.push("session exit");
   const edits = rows.map((rs) => rs.filter((r) => r.kind === "step" && r.type !== "status"));
-  cell.editHashes = edits.map((rs) => rs.map((r) => [r.type, r.module, r.hash]));
+  cell.editHashes = edits.map(editHashes);
   cell.phases.edits = edits.flat().length;
   return edits.map((rs) => rs.at(-1)?.revision);
 }

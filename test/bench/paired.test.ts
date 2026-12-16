@@ -154,3 +154,9 @@ it("separates Oxlint templates, preserves dependency pins and forecasts both lon
   );
   expect(pairBudget(shape, 3800000)).toBeGreaterThan(3800000);
 });
+it("includes all descendants, bounded by the generated group and the final short group", async () => {
+  const { reach } = await import("../../bench/module-tree.mjs" as string);
+  expect([...reach(1, 500)]).toEqual([1, 3, 4, 7, 8, 9, 10, 15, 16, 17, 18, 19, 20, 21, 22]);
+  expect([...reach(25, 51)]).toEqual(Array.from({ length: 25 }, (_, i) => i + 25));
+  expect([...reach(51, 55)]).toEqual([51, 53, 54]);
+});

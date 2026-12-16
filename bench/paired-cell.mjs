@@ -22,6 +22,8 @@ function checkWriters(cell) {
         "busyUs",
         "waitUs",
         "maxHoldUs",
+        "writeHoldsOver250ms",
+        "writeMaxHoldUs",
         "holdsOver250ms",
         "checkpointBusy",
       ].every((k) => Number.isFinite(w[k]))

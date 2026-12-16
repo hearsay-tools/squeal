@@ -13,6 +13,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { dependencies } from "./lib.mjs";
+import { GROUP, parentOf } from "./module-tree.mjs";
 
 const {
   values: opt,
@@ -32,11 +33,6 @@ if (!dir || !countArg) {
 const count = Number(countArg);
 const caseCount = Number(opt.cases);
 const functions = Number(opt.functions);
-export const GROUP = 25;
-const parentOf = (i) => {
-  const local = i % GROUP;
-  return local === 0 ? null : i - local + Math.floor((local - 1) / 2);
-};
 const coreOf = (i) => i % 7;
 // f_i(x) = f_parent(x) + core(i) + i ; root: x + core(i) + i
 const expected = (i, x) => {

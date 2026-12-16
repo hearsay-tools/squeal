@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { pairedComparison } from "./compare.mjs";
 import { checkEvidence, stores } from "./evidence.mjs";
 import { quantile } from "./lib.mjs";
-import { checkSession } from "./paired-sessions.mjs";
+import { checkSession, editHashes } from "./paired-sessions.mjs";
+import { diagnostic, writeMetrics } from "./paired-writers.mjs";
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 function phases(c, plan) {
@@ -134,65 +135,7 @@ function metrics(c, rows, standard) {
   v["res.impact.rss"] = c.phases.impact.peakRssBytes
     ? c.phases.impact.peakRssBytes / 2 ** 20
     : null;
-  v["store.longWrites"] = c.logs
-    ? c.logs.store.longWrites
-    : Object.values(c.shutdown.writers).reduce((n, w) => n + w.holdsOver250ms, 0);
-  v["store.longWrite.maxMs"] = c.logs
-    ? Math.max(0, ...(c.logs.store.longWriteHoldsMs ?? []))
-    : Math.max(
-        0,
-        ...Object.values(c.shutdown.writers).map((w) =>
-          w.maxHoldUs > 250000 ? w.maxHoldUs / 1000 : 0,
-        ),
-      );
-  return v;
-}
-function diagnostic(c) {
-  if (c.logs)
-    return {
-      lockFailures: c.logs.store.lockFailures,
-      storeExecutionMs: c.logs.storeProcess.busyMs,
-      hookWriteWait: c.logs.hookWriteWait,
-      sqliteBusyUs: null,
-    };
-  const writers = c.shutdown.writers;
-  const sum = (k) => Object.values(writers).reduce((n, w) => n + w[k], 0);
-  return {
-    windows: writerWindows(c),
-    sqliteBusyUs: sum("busyUs"),
-    busyAttempts: sum("busyAttempts"),
-    checkpointBusy: sum("checkpointBusy"),
-    committedChanges: sum("committedChanges"),
-    waitUs: sum("waitUs"),
-    maxHoldUs: Math.max(...Object.values(writers).map((w) => w.maxHoldUs)),
-  };
-}
-function writerWindows(c) {
-  let previous = c.before?.writers;
-  if (!previous) return null;
-  const windows = {};
-  for (const [label, writers] of [
-    ...c.postStop.map((b) => [`stop+${b.seconds}`, b.stats.writers]),
-    ["drain", c.shutdown.writers],
-  ]) {
-    windows[label] = {};
-    for (const name of ["main", "code", "lint"]) {
-      const counters = [
-        "commits",
-        "committedChanges",
-        "busyAttempts",
-        "busyUs",
-        "waitUs",
-        "checkpointBusy",
-        "holdsOver250ms",
-      ];
-      windows[label][name] = Object.fromEntries(
-        counters.map((k) => [k, writers[name][k] - previous[name][k]]),
-      );
-    }
-    previous = writers;
-  }
-  return windows;
+  return { ...v, ...writeMetrics(c) };
 }
 function leg(dir, meta, plan, standard, errors) {
   const path = join(dir, "cells", plan.name);
@@ -204,7 +147,10 @@ function leg(dir, meta, plan, standard, errors) {
       .trim()
       .split("\n")
       .map((l) => ({ ...JSON.parse(l), wt: i }));
-    errors.push(...checkSession(session, meta.steps, c));
+    errors.push(...checkSession(session, meta.steps, c, i));
+    const edits = editHashes(session.filter((r) => r.kind === "step" && r.type !== "status"));
+    if (JSON.stringify(edits) !== JSON.stringify(c.editHashes?.[i]))
+      errors.push(`wt${i}: mismatched edit log`);
     rows.push(...session);
   }
   phases(c, plan);

@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { AREAS, comparison, fmt } from "./compare.mjs";
 import { hookWriteWaitLog, longWriteHolds, quantile } from "./lib.mjs";
 import { machineText } from "./machine.mjs";
+import { reach } from "./module-tree.mjs";
 import { pairedReport } from "./paired-report.mjs";
 
 /** lower is better unless `higher`. */
@@ -519,19 +520,7 @@ function ffValues(rows) {
   };
 }
 
-const GROUP = 25;
 const FAIL_LINE = /(^|\n|-> )FAIL\b/;
-
-/** Module `i` and every module that imports it, directly or not (gen-project.mjs's tree). */
-function reach(i, files) {
-  const out = new Set([i]);
-  const base = i - (i % GROUP);
-  for (let j = i + 1; j < Math.min(base + GROUP, files); j++) {
-    const parent = base + Math.floor(((j % GROUP) - 1) / 2);
-    if (out.has(parent)) out.add(j);
-  }
-  return out;
-}
 
 /**
  * Checks every pushed notice against what the session had broken. A hook row

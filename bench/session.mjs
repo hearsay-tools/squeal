@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { backendOptions, hookFixture, sessionPath, statusCommand, validate } from "./bridge.mjs";
 import { rng, sleep, timed } from "./lib.mjs";
+import { GROUP, parentOf } from "./module-tree.mjs";
 
 const { values: o } = parseArgs({
   options: {
@@ -55,7 +56,6 @@ const plugin = o.plugin;
 const files = Number(o.files);
 const random = rng(Number(o.seed));
 const sessionId = randomUUID();
-const GROUP = 25;
 const NODE = process.execPath;
 // Review 0.1.626 S1: the shipped launchers run `node` from PATH, so this Node comes first there.
 const env = {
@@ -122,8 +122,7 @@ const versions = new Map();
 const broken = new Set();
 let counter = 0;
 function moduleSource(i) {
-  const local = i % GROUP;
-  const p = local === 0 ? null : i - local + Math.floor((local - 1) / 2);
+  const p = parentOf(i);
   const imports = [`import { core } from "./core.js";`];
   if (p !== null) imports.push(`import { f${p} } from "./m${p}.js";`);
   const base = p === null ? "x" : `f${p}(x)`;
