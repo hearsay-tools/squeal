@@ -184,6 +184,11 @@ fn wake(a: &Value, g: &str, accept: bool) {
 #[test]
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn idle_cancellation_and_refused_follow_up_leave_the_news_unpaid() {
+    if std::env::var_os("SQUEAL_REAL_HOSTS").is_some() {
+        for mode in ["stale", "fresh", "async"] {
+            installed::rpc(mode);
+        }
+    }
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
         let pin = startup(pair, &d);
@@ -236,3 +241,5 @@ fn idle_cancellation_and_refused_follow_up_leave_the_news_unpaid() {
         pair.shutdown(d);
     });
 }
+#[path = "installed.rs"]
+mod installed;

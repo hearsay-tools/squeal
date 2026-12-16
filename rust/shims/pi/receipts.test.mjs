@@ -248,3 +248,24 @@ test("a silent debt clear still votes; forget handed only after a durable read",
     [null, generation, generation, null],
   );
 });
+
+test("an error reported after sendMessage returned cannot unhand a header", async () => {
+  const votes = [];
+  const errors = [];
+  const pi = fixture(
+    ([tag]) =>
+      tag === "start"
+        ? answer(["text", "header"], "included", (ok) => votes.push(ok))
+        : answer(["run", null, null]),
+    {
+      send: () => {
+        queueMicrotask(() => errors.push("send_message"));
+      },
+    },
+  );
+  await pi.start();
+  await prompt(pi);
+  assert.deepEqual(errors, ["send_message"]);
+  assert.deepEqual(votes, [true]);
+  assert.equal(pi.calls.at(-1).opts.handed, generation);
+});
