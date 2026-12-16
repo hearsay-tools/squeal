@@ -73,11 +73,25 @@ impl EslintProvider {
             failures: vec![],
         }
     }
-    fn prepare(&mut self, paths: &[&str]) -> Result<(), LintOff> {
-        if self.thread.is_none() {
-            self.configs = Default::default();
+    fn check(&mut self, paths: &[&str]) -> Result<(), LintOff> {
+        self.verify_configs(paths).inspect_err(|_| self.close())
+    }
+    fn pin(&mut self) -> Result<(), LintOff> {
+        self.configs
+            .pin(&self.options.root, self.format)
+            .inspect_err(|_| self.close())
+    }
+    fn load(&mut self, level: Option<LintRefresh>) -> Result<(), LintOff> {
+        // Even the initial open takes a snapshot, which can run configOf for
+        // tsconfig files before the first explicit inputs request.
+        if level != Some(LintRefresh::None) || self.thread.is_none() && self.configs.standalone() {
+            self.pin()?;
+        } else {
+            self.check(&[])?;
         }
-        self.configs.prepare(&self.options.root, self.format, paths)
+        let result = self.start(level.map(|l| l == LintRefresh::Instance));
+        self.check(&[])?;
+        result.map_err(unavailable)
     }
     fn third_failure(&mut self, now: Instant) -> bool {
         self.failures
@@ -168,29 +182,26 @@ impl EslintProvider {
     }
 }
 impl LintProvider for EslintProvider {
+    fn prepare_configs(&mut self, files: &[(String, String)]) -> bool {
+        self.configs.prepare(files)
+    }
     fn open(&mut self, format: ObjectFormat) -> Result<LintDeclaration, LintOff> {
         self.close();
         self.format = format;
         self.off = None;
         self.failures.clear();
-        self.prepare(&[])?;
-        self.start(None).map_err(unavailable)?;
-        self.verify_configs(&[])?;
+        self.load(None)?;
         Ok(self.declaration.clone().unwrap())
     }
     fn refresh(&mut self, level: LintRefresh) -> Result<LintSnapshot, LintOff> {
         if level != LintRefresh::None {
-            self.configs = Default::default();
             self.off = None;
             self.failures.clear();
         }
         if level == LintRefresh::Thread {
             self.close();
         }
-        self.prepare(&[])?;
-        self.start(Some(level == LintRefresh::Instance))
-            .map_err(unavailable)?;
-        self.verify_configs(&[])?;
+        self.load(Some(level))?;
         Ok(LintSnapshot {
             declaration: self.declaration.clone().unwrap(),
             environment: self.env.clone(),
@@ -198,10 +209,10 @@ impl LintProvider for EslintProvider {
     }
     fn inputs(&mut self, paths: &[String]) -> Result<BTreeMap<String, LintFileInputs>, String> {
         let names: Vec<_> = paths.iter().map(String::as_str).collect();
-        self.prepare(&names).map_err(|e| e.off)?;
+        self.check(&names).map_err(|e| e.off)?;
         let mut ask = || {
             let answer = self.ask(object! {"type"=>"inputs","paths"=>paths});
-            self.verify_configs(&names).map_err(|e| e.off)?;
+            self.check(&names).map_err(|e| e.off)?;
             Ok::<_, String>(answer)
         };
         let answer = match ask()? {
@@ -216,10 +227,16 @@ impl LintProvider for EslintProvider {
     }
     fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff> {
         let names: Vec<_> = files.iter().map(|f| f.path.as_str()).collect();
-        self.prepare(&names)?;
+        // A standalone lint can respawn after timeout without a revision.
+        // A pass must keep the original pins even across worker retries.
+        if self.thread.is_none() && self.configs.standalone() {
+            self.pin()?;
+        }
+        self.check(&names)?;
         let answer = self.ask(
             object! {"type"=>"lint","files"=>files.iter().map(protocol::file).collect::<Vec<_>>()},
         );
+        self.check(&names)?;
         let results = match answer.and_then(|a| {
             let decoded = protocol::results(&a, files);
             protocol::answered(&mut self.env, &a)

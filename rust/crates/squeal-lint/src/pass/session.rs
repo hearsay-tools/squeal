@@ -91,6 +91,9 @@ impl Round<'_> {
     }
     fn settle(&mut self, p: &mut dyn LintProvider) -> std::result::Result<bool, LintOff> {
         let opened = !self.session.open;
+        if p.prepare_configs(&self.source.files) && !opened {
+            self.session.due = Some(Thread);
+        }
         let mut s = if opened {
             self.store.attach(p);
             self.session.open = true;

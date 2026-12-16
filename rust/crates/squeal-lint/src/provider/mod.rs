@@ -99,6 +99,11 @@ pub trait LintProvider {
     }
     /// Optional cache backing. The backend, not the provider, owns transactions.
     fn use_lint_backend(&mut self, _backend: Arc<dyn LintBackend>) {}
+    /// Supply the revision inventory before open or any refresh. Return true
+    /// when a warm worker must restart to cover a previously unseen folder.
+    fn prepare_configs(&mut self, _files: &[(String, String)]) -> bool {
+        false
+    }
     fn open(&mut self, format: ObjectFormat) -> Result<LintDeclaration, LintOff>;
     fn refresh(&mut self, level: LintRefresh) -> Result<LintSnapshot, LintOff>;
     /// An absent path is not linted, distinct from an empty list of findings.

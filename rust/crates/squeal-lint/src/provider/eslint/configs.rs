@@ -2,7 +2,7 @@
 //! find a config. Pin candidates to that instance, not to an individual call.
 use super::*;
 use squeal_keys::files::blob_hash;
-use std::{collections::HashMap, path::Path};
+use std::{collections::BTreeSet, path::Path};
 
 const NAMES: [&str; 6] = [
     "eslint.config.js",
@@ -14,7 +14,11 @@ const NAMES: [&str; 6] = [
 ];
 
 #[derive(Default)]
-pub(super) struct Configs(HashMap<PathBuf, Vec<Option<String>>>);
+pub(super) struct Configs {
+    // Empty only for standalone callers without a revision (root only).
+    scope: BTreeSet<PathBuf>,
+    pinned: BTreeMap<PathBuf, Vec<Option<String>>>,
+}
 
 impl Configs {
     fn read(root: &Path, format: ObjectFormat, dir: &Path) -> Result<Vec<Option<String>>, LintOff> {
@@ -28,29 +32,43 @@ impl Configs {
             .collect()
     }
 
-    pub fn prepare(
-        &mut self,
-        root: &Path,
-        format: ObjectFormat,
-        paths: &[&str],
-    ) -> Result<(), LintOff> {
-        for dir in source::folders(paths.iter().copied()) {
-            let found = Self::read(root, format, dir)?;
-            if let Some(expected) = self.0.get(dir) {
-                Self::compare(dir, expected, &found)?;
-            } else {
-                self.0.insert(dir.into(), found);
-            }
+    pub fn standalone(&self) -> bool {
+        self.scope.is_empty()
+    }
+
+    pub fn prepare(&mut self, files: &[(String, String)]) -> bool {
+        self.scope = source::folders(files.iter().map(|(p, _)| p.as_str()))
+            .into_iter()
+            .map(Path::to_owned)
+            .collect();
+        self.scope.iter().any(|dir| !self.pinned.contains_key(dir))
+    }
+
+    /// Only a new ESLint instance can establish a new set of observations.
+    /// A refresh that keeps the instance must check, not replace, its pins.
+    pub fn pin(&mut self, root: &Path, format: ObjectFormat) -> Result<(), LintOff> {
+        let mut pinned = BTreeMap::new();
+        if self.standalone() {
+            pinned.insert(PathBuf::new(), Self::read(root, format, Path::new(""))?);
         }
+        for dir in &self.scope {
+            pinned.insert(dir.clone(), Self::read(root, format, dir)?);
+        }
+        self.pinned = pinned;
         Ok(())
     }
 
     pub fn verify(&self, root: &Path, format: ObjectFormat, paths: &[&str]) -> Result<(), LintOff> {
-        for dir in source::folders(paths.iter().copied()) {
-            let expected = self
-                .0
-                .get(dir)
-                .ok_or_else(|| source::unavailable(&dir.to_string_lossy()))?;
+        // typedTsconfigs can have consulted any folder, not only this part's.
+        for dir in source::folders(paths.iter().copied())
+            .into_iter()
+            .chain(self.scope.iter().map(PathBuf::as_path))
+        {
+            if !self.pinned.contains_key(dir) {
+                return Err(source::unavailable(&dir.to_string_lossy()));
+            }
+        }
+        for (dir, expected) in &self.pinned {
             Self::compare(dir, expected, &Self::read(root, format, dir)?)?;
         }
         Ok(())
