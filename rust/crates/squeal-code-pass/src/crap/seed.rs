@@ -134,7 +134,7 @@ impl Step<'_> {
         let next = summary
             .as_object()
             .map_or(Value::Null, |prior| without(prior, &gone, retained));
-        db.write(|| {
+        db.write(|_| {
             let mut had = Vec::new();
             for path in left {
                 if db
@@ -221,7 +221,7 @@ impl Step<'_> {
                     }
                 }
             }
-            db.write(|| {
+            db.write(|_| {
                 for state in states {
                     db.put_state(w, &state)?;
                 }

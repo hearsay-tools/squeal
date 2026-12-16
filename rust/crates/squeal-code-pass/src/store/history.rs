@@ -63,7 +63,7 @@ impl Transition {
     }
 }
 const COLUMNS: &str = "worktree_id,check_id,measure,kind,from_outcome,to_outcome,from_value,to_value,threshold,revision,at";
-impl Store {
+impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
     pub fn append(&self, w: &str, t: &Transition) -> Result<()> {
         self.db
             .prepare(&format!(

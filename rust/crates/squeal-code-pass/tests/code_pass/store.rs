@@ -205,3 +205,97 @@ fn shared_parts_monotonic_time_prune_and_missing_sources() {
         }
     );
 }
+
+// Include every column (even ids, sequence counters and encoded blobs).
+fn rows(db: &Connection) -> Vec<Vec<rusqlite::types::Value>> {
+    let mut all = Vec::new();
+    for table in [
+        "meta",
+        "counts",
+        "files",
+        "checks",
+        "states",
+        "transitions",
+        "views",
+        "coverage",
+        "coverage_parts",
+        "sqlite_sequence",
+    ] {
+        let mut query = db.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let cols = query.column_count();
+        let order = (1..=cols)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        query = db
+            .prepare(&format!("SELECT * FROM {table} ORDER BY {order}"))
+            .unwrap();
+        all.push(vec![table.to_owned().into()]);
+        all.extend(
+            query
+                .query_map([], |r| {
+                    (0..cols)
+                        .map(|i| r.get(i))
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                })
+                .unwrap()
+                .map(Result::unwrap),
+        );
+    }
+    all
+}
+
+pub(super) fn replay(
+    db: &Store,
+    expected: &Store,
+    apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+) {
+    use rusqlite::{Transaction, TransactionBehavior};
+    let before = rows(db.connection());
+    for rollback in [true, false] {
+        let tx =
+            Transaction::new_unchecked(db.connection(), TransactionBehavior::Immediate).unwrap();
+        apply(&tx).unwrap();
+        assert_eq!(rows(&tx), rows(expected.connection()));
+        if rollback {
+            tx.rollback().unwrap();
+            assert_eq!(rows(db.connection()), before);
+        } else {
+            tx.commit().unwrap();
+            assert_eq!(rows(db.connection()), rows(expected.connection()));
+        }
+    }
+}
+
+#[test]
+fn borrowed_store_uses_outer_transaction_for_parts_and_meta() {
+    let dirs = [(); 2].map(|_| tempfile::tempdir().unwrap());
+    let [db, expected] = dirs
+        .each_ref()
+        .map(|d| Store::create_scratch(d.path()).unwrap());
+    let record = CoverageRecord {
+        sources: vec![CoverageSource {
+            path: "test.ts".into(),
+            blob: "blob".into(),
+            lines: vec![1],
+            covered: vec![1],
+            functions: vec![],
+        }],
+        unread: vec![],
+    };
+    expected.put_parts("k", 4, &record, 12).unwrap();
+    expected.set_meta("test", Some("ok")).unwrap();
+    let parts = CoverageParts::new(&record, 4);
+    replay(&db, &expected, move |tx| {
+        let view = StoreTx::new(tx);
+        view.put_parts("k", &parts, 12)?;
+        view.set_meta("test", Some("ok"))?;
+        assert_eq!(view.meta("test")?.as_deref(), Some("ok"));
+        Ok(())
+    });
+    let tx = db.connection().unchecked_transaction().unwrap();
+    assert_eq!(
+        StoreTx::new(&tx).coverage("k", 4).unwrap(),
+        expected.coverage("k", 4).unwrap()
+    );
+}

@@ -90,7 +90,7 @@ pub(super) fn count_missing(
                 entries[i].count = Some(count.clone());
             }
         }
-        r.db.write(|| {
+        r.db.write(|_| {
             for c in &fresh {
                 r.db.put_count(c, r.at)?;
             }

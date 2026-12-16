@@ -200,7 +200,7 @@ impl Pass {
             return Ok(None);
         }
         let mut entries = self.plan(&round, since, due)?;
-        db.write(|| {
+        db.write(|_| {
             meta.big_files(self, &round, &entries, since)?;
             for entry in &entries {
                 if let Some(file) = &entry.file {

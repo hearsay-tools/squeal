@@ -39,7 +39,7 @@ fn state(r: &Row) -> Result<CodeState> {
     })
 }
 
-impl Store {
+impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
     pub fn check_id(&self, c: &CodeCheck) -> Result<Option<i64>> {
         self.db
             .prepare("SELECT id FROM checks WHERE path=? AND qualified_name=? AND occurrence=?")?

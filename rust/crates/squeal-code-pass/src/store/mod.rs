@@ -3,6 +3,7 @@ mod coverage;
 mod parts;
 mod prune;
 pub use coverage::{COVERAGE_RECORD_VERSION, CoverageRecord, CoverageSource};
+pub use parts::CoverageParts;
 pub use prune::{Prune, Removed};
 mod counts;
 mod history;
@@ -10,11 +11,30 @@ mod states;
 pub use history::Transition;
 use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
 pub use squeal_code::store::{CodeCheck, CodeFile, CodeState, Measure, Outcome, Told, ViewEntry};
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
-pub struct Store {
+/// Only the standalone scratch owner can open or finish transactions.
+pub struct Store<C = Scratch> {
+    db: C,
+}
+/// A view of a caller-owned transaction, never a new connection or savepoint.
+pub type StoreTx<'a> = Store<&'a Connection>;
+impl<'a> StoreTx<'a> {
+    pub fn new(tx: &'a rusqlite::Transaction<'_>) -> Self {
+        Self { db: tx }
+    }
+}
+
+pub struct Scratch {
     db: Connection,
     path: PathBuf,
+}
+impl Deref for Scratch {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.db
+    }
 }
 impl Store {
     /// Reserve a fresh file in the caller's scratch directory. In particular a
@@ -34,21 +54,37 @@ impl Store {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(include_str!("schema.sql"))?;
         tx.commit()?;
-        Ok(Self { db, path })
+        Ok(Self {
+            db: Scratch { db, path },
+        })
     }
     pub fn path(&self) -> &Path {
-        &self.path
+        &self.db.path
     }
     pub fn connection(&self) -> &Connection {
         &self.db
     }
     /// Only internal, synchronous database work may enter a writer transaction.
-    pub(crate) fn write<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub(crate) fn write<T>(
+        &self,
+        f: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
         let tx = rusqlite::Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
-        let result = f()?;
+        let result = f(&tx)?;
         tx.commit()?;
         Ok(result)
     }
+    pub(crate) fn snapshot<T>(
+        &self,
+        f: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let tx = self.db.unchecked_transaction()?;
+        let result = f(&tx)?;
+        tx.commit()?;
+        Ok(result)
+    }
+}
+impl<C: Deref<Target = Connection>> Store<C> {
     pub fn meta(&self, key: &str) -> Result<Option<String>> {
         self.db
             .query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))

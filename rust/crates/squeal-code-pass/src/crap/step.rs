@@ -194,7 +194,7 @@ impl<'a> Step<'a> {
             out.insert("children", true);
         }
         let written = to_string(&out.into());
-        db.write(|| {
+        db.write(|_| {
             for (path, update) in updates {
                 update.apply(db, self, path)?;
             }

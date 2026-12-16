@@ -21,7 +21,7 @@ pub(super) fn commit(
     if stage {
         db.clear_stage(&key)?;
         for states in j.states.chunks(limit) {
-            db.write(|| {
+            db.write(|_| {
                 for state in states {
                     db.put_state(&key, state)?;
                 }
@@ -29,7 +29,7 @@ pub(super) fn commit(
             })?;
         }
         for edits in j.edited.chunks(limit) {
-            db.write(|| {
+            db.write(|_| {
                 for c in edits {
                     db.mark_edit(&key, c, Measure::Complexity, r.revision, r.at)?;
                 }
@@ -37,7 +37,7 @@ pub(super) fn commit(
             })?;
         }
         for batch in j.transitions.chunks(limit) {
-            db.write(|| {
+            db.write(|_| {
                 for t in batch {
                     db.append(&key, t)?;
                 }
@@ -45,7 +45,7 @@ pub(super) fn commit(
             })?;
         }
     }
-    db.write(|| {
+    db.write(|_| {
         for &id in &j.gone_files {
             db.remove_file(w, p.paths.get(id))?;
         }

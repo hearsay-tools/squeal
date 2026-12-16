@@ -46,7 +46,7 @@ fn decoded<T>(r: &Row, key: &str, decode: fn(&Value) -> Option<T>) -> Result<Vec
             )
         })
 }
-impl Store {
+impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
     pub fn count(&self, file: &CodeFile) -> Result<Option<FileCount>> {
         let language = match file.language.as_str() {
             "typescript" => Language::Typescript,

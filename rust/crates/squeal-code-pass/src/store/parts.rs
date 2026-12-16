@@ -1,6 +1,6 @@
 //! Source-sharing manifests. The stored prefix and delta pairs are part of the v1 contract.
 use super::{
-    Store,
+    Store, StoreTx,
     coverage::{CoverageRecord, inflate, stored},
 };
 use rusqlite::{Connection, OptionalExtension, Result, params};
@@ -85,8 +85,6 @@ pub(super) fn assemble(db: &Connection, bytes: &[u8]) -> Result<Option<Vec<u8>>>
     Ok(Some(out))
 }
 impl Store {
-    /// Reuse identical source JSON across result keys, retaining source order and
-    /// advancing the record timestamp even when the caller's clock went backwards.
     pub fn put_parts(
         &self,
         key: &str,
@@ -94,6 +92,18 @@ impl Store {
         record: &CoverageRecord,
         at: i64,
     ) -> Result<()> {
+        let parts = CoverageParts::new(record, version);
+        self.write(|tx| StoreTx::new(tx).put_parts(key, &parts, at))
+    }
+}
+/// Compute source hashes and encode payloads before entering a writer job.
+pub struct CoverageParts {
+    version: i64,
+    tail: String,
+    sources: Vec<(i64, String, Vec<u8>)>,
+}
+impl CoverageParts {
+    pub fn new(record: &CoverageRecord, version: i64) -> Self {
         let paths = sorted_unique(
             record
                 .sources
@@ -121,46 +131,52 @@ impl Store {
                 (index[&s.path], hash, bytes)
             })
             .collect();
-        self.write(|| {
-            let time = self.stored_at(key, version)?.map_or(at, |n| at.max(n + 1));
-            let mut last = (0, 0);
-            let mut pairs = Vec::new();
-            for (position, hash, bytes) in &parts {
-                let known: Option<(i64, i64)> = self
-                    .db
-                    .query_row(
-                        "SELECT id,used_at FROM coverage_parts WHERE hash=?",
-                        [hash],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()?;
-                let id = if let Some((id, used)) = known {
-                    if used < time - REFRESH {
-                        self.db.execute(
-                            "UPDATE coverage_parts SET used_at=? WHERE id=?",
-                            [time, id],
-                        )?;
-                    }
-                    id
-                } else {
-                    self.db.execute(
-                        "INSERT INTO coverage_parts(hash,part,used_at) VALUES (?,?,?)",
-                        params![hash, bytes, time],
-                    )?;
-                    self.db.last_insert_rowid()
-                };
-                pairs.extend([position - last.0, id - last.1]);
-                last = (*position, id);
-            }
-            let mut bytes = stored(HEAD, false);
-            let tail = format!(
-                "{},\"unreadAt\":{},\"unread\":{}}}",
-                to_string(&pairs.into()),
+        Self {
+            version,
+            sources: parts,
+            tail: format!(
+                ",\"unreadAt\":{},\"unread\":{}}}",
                 to_string(&unread.into()),
                 to_string(&Value::from(&paths))
-            );
-            bytes.extend(stored(&tail, true));
-            self.put_coverage(key, version, &bytes, time)
-        })
+            ),
+        }
+    }
+}
+impl StoreTx<'_> {
+    /// SQLite assigns the part ids. Only the delta pairs depend on these ids.
+    pub fn put_parts(&self, key: &str, parts: &CoverageParts, at: i64) -> Result<()> {
+        let version = parts.version;
+        let time = self.stored_at(key, version)?.map_or(at, |n| at.max(n + 1));
+        let mut last = (0, 0);
+        let mut pairs = Vec::new();
+        for (position, hash, bytes) in &parts.sources {
+            let known: Option<(i64, i64)> = self
+                .db
+                .query_row(
+                    "SELECT id,used_at FROM coverage_parts WHERE hash=?",
+                    [hash],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let id = if let Some((id, used)) = known {
+                if used < time - REFRESH {
+                    self.db
+                        .execute("UPDATE coverage_parts SET used_at=? WHERE id=?", [time, id])?;
+                }
+                id
+            } else {
+                self.db.execute(
+                    "INSERT INTO coverage_parts(hash,part,used_at) VALUES (?,?,?)",
+                    params![hash, bytes, time],
+                )?;
+                self.db.last_insert_rowid()
+            };
+            pairs.extend([position - last.0, id - last.1]);
+            last = (*position, id);
+        }
+        let mut bytes = stored(HEAD, false);
+        let tail = to_string(&pairs.into()) + &parts.tail;
+        bytes.extend(stored(&tail, true));
+        self.put_coverage(key, version, &bytes, time)
     }
 }

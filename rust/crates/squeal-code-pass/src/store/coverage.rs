@@ -128,7 +128,7 @@ impl CoverageRecord {
         })
     }
 }
-impl Store {
+impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
     pub fn stored_at(&self, key: &str, version: i64) -> Result<Option<i64>> {
         self.db
             .query_row(
@@ -148,21 +148,27 @@ impl Store {
         )?;
         Ok(())
     }
-    /// Missing and mismatched parts become unread paths, never a negative hit.
+}
+impl Store {
     pub fn coverage(&self, key: &str, version: i64) -> Result<Option<Vec<u8>>> {
-        let tx = self.db.unchecked_transaction()?;
-        let row: Option<Vec<u8>> = tx
+        self.snapshot(|tx| super::StoreTx::new(tx).coverage(key, version))
+    }
+}
+impl super::StoreTx<'_> {
+    pub(crate) fn record(&self, key: &str, version: i64) -> Result<Option<Vec<u8>>> {
+        self.db
             .query_row(
                 "SELECT record FROM coverage WHERE result_key=? AND provider_version=?",
                 params![key, version],
                 |r| r.get(0),
             )
-            .optional()?;
-        let result = match row {
-            Some(bytes) if parts::is_manifest(&bytes) => parts::assemble(&tx, &bytes)?,
-            other => other,
-        };
-        tx.commit()?;
-        Ok(result)
+            .optional()
+    }
+    /// Missing and mismatched parts become unread paths, never a negative hit.
+    pub fn coverage(&self, key: &str, version: i64) -> Result<Option<Vec<u8>>> {
+        match self.record(key, version)? {
+            Some(bytes) if parts::is_manifest(&bytes) => parts::assemble(self.db, &bytes),
+            other => Ok(other),
+        }
     }
 }
