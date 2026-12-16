@@ -1,4 +1,6 @@
 //! Scratch SQL shared by a standalone owner and the daemon's borrowed transactions.
+mod backend;
+mod batch;
 mod codec;
 mod prune;
 mod results;
@@ -6,6 +8,9 @@ mod transitions;
 mod views;
 
 use crate::core::LintCheckId;
+pub(crate) use backend::read;
+pub use backend::{LintBackend, LintQuery};
+pub use batch::LintBatch;
 pub use prune::*;
 pub use results::*;
 use rusqlite::{Connection, Error, OptionalExtension, Result, Transaction, TransactionBehavior};

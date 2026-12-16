@@ -30,28 +30,30 @@ impl<C: super::LintConnection> LintStore<C> {
             .optional()
     }
     pub fn put_result(&self, r: &LintResult, at: i64) -> Result<()> {
-        self.transaction(|| {
-            self.db
-                .prepare(
-                    "INSERT INTO results(check_id, key, outcome, findings, fingerprint,
+        let findings = encode(&r.findings);
+        self.transaction(|| self.put_encoded(r, &findings, at))
+    }
+    pub(super) fn put_encoded(&self, r: &LintResult, findings: &str, at: i64) -> Result<()> {
+        self.db
+            .prepare(
+                "INSERT INTO results(check_id, key, outcome, findings, fingerprint,
                tool_version, linted_at, used_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON
                CONFLICT(check_id, key) DO UPDATE SET outcome=excluded.outcome,
                findings=excluded.findings,  fingerprint=excluded.fingerprint,
                tool_version=excluded.tool_version,  linted_at=excluded.linted_at,
                used_at=excluded.used_at",
-                )?
-                .execute(params![
-                    self.ensure_check(&r.check)?,
-                    r.key,
-                    r.outcome.as_str(),
-                    encode(&r.findings),
-                    r.fingerprint,
-                    r.tool_version,
-                    r.linted_at,
-                    at
-                ])?;
-            Ok(())
-        })
+            )?
+            .execute(params![
+                self.ensure_check(&r.check)?,
+                r.key,
+                r.outcome.as_str(),
+                findings,
+                r.fingerprint,
+                r.tool_version,
+                r.linted_at,
+                at
+            ])?;
+        Ok(())
     }
     pub fn use_result(&self, check: &LintCheckId, key: &str, at: i64) -> Result<()> {
         if let Some(id) = self.find_check(check)? {

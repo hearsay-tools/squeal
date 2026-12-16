@@ -66,17 +66,43 @@ impl Paths {
     }
 }
 
-/// The pass never locates a store. Only a supplied scratch connection is used.
+/// The caller supplies either a standalone scratch store or its own writer.
 pub struct LintPass<P: LintProvider> {
     options: LintPassOptions,
-    store: SharedLintStore,
+    store: Storage,
     provider: P,
     paths: Paths,
     session: Session,
     retired: bool,
 }
-fn lock(store: &SharedLintStore) -> Result<std::sync::MutexGuard<'_, LintStore>> {
-    store.lock().map_err(|_| rusqlite::Error::InvalidQuery)
+// Keep the original provider hook for standalone callers. Both routes use
+// the same query and batch implementation.
+enum Storage {
+    Standalone(SharedLintStore),
+    Writer(Arc<dyn LintBackend>),
+}
+impl Storage {
+    fn attach(&self, p: &mut dyn LintProvider) {
+        match self {
+            Self::Standalone(store) => p.use_lint_store(store.clone()),
+            Self::Writer(store) => p.use_lint_backend(store.clone()),
+        }
+    }
+    fn backend(&self) -> &dyn LintBackend {
+        match self {
+            Self::Standalone(store) => store.as_ref(),
+            Self::Writer(store) => store.as_ref(),
+        }
+    }
+    fn read<T>(&self, query: impl FnOnce(&LintTx<'_>) -> Result<T>) -> Result<T> {
+        read(self.backend(), query)
+    }
+    fn commit(&self, batch: LintBatch) -> Result<()> {
+        if batch.is_empty() {
+            return Ok(());
+        }
+        self.backend().commit(batch)
+    }
 }
 impl<P: LintProvider> Drop for LintPass<P> {
     fn drop(&mut self) {
@@ -85,6 +111,17 @@ impl<P: LintProvider> Drop for LintPass<P> {
 }
 impl<P: LintProvider> LintPass<P> {
     pub fn new(options: LintPassOptions, store: SharedLintStore, provider: P) -> Self {
+        Self::build(options, Storage::Standalone(store), provider)
+    }
+    /// A caller-owned scratch writer. Only committed parts advance the pass.
+    pub fn with_backend(
+        options: LintPassOptions,
+        store: Arc<dyn LintBackend>,
+        provider: P,
+    ) -> Self {
+        Self::build(options, Storage::Writer(store), provider)
+    }
+    fn build(options: LintPassOptions, store: Storage, provider: P) -> Self {
         Self {
             options,
             store,
@@ -133,7 +170,7 @@ impl<P: LintProvider> LintPass<P> {
         let o = &self.options;
         if !policy.enabled || !policy.tools.contains(&o.tool) {
             if policy.enabled && !self.retired {
-                records::retire(&*lock(&self.store)?, o)?;
+                records::retire(&self.store, o)?;
                 self.retired = true;
             }
             self.close();
@@ -184,7 +221,7 @@ struct Round<'a> {
     o: &'a LintPassOptions,
     source: &'a LintRevision,
     policy: &'a LintPolicy,
-    store: &'a SharedLintStore,
+    store: &'a Storage,
     paths: &'a mut Paths,
     session: &'a mut Session,
     records: Records,
@@ -201,7 +238,7 @@ impl<'a> Round<'a> {
         o: &'a LintPassOptions,
         source: &'a LintRevision,
         policy: &'a LintPolicy,
-        store: &'a SharedLintStore,
+        store: &'a Storage,
         paths: &'a mut Paths,
         session: &'a mut Session,
     ) -> Result<Self> {
@@ -210,10 +247,7 @@ impl<'a> Round<'a> {
             .iter()
             .map(|(p, b)| (paths.intern(p), b.as_str()))
             .collect();
-        let records = {
-            let db = lock(store)?;
-            db.read(|| Records::read(&db, o, paths))?
-        };
+        let records = Records::read(store, o, paths)?;
         let since = records.cursor.as_ref().map_or(source.revision, |c| c.0);
         let changed = source.after(since).map(|p| paths.intern(p)).collect();
         Ok(Self {

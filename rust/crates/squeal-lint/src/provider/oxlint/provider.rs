@@ -1,7 +1,7 @@
 use super::*;
 
 impl LintProvider for OxlintProvider {
-    fn use_lint_store(&mut self, store: SharedLintStore) {
+    fn use_lint_backend(&mut self, store: Arc<dyn LintBackend>) {
         self.cache.store = Some(store);
     }
     fn open(&mut self, format: ObjectFormat) -> Result<LintDeclaration, LintOff> {

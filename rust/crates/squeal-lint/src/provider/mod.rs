@@ -5,7 +5,7 @@ pub mod oxlint;
 
 use crate::{
     core::{LintFinding, LintTool},
-    store::LintStore,
+    store::{LintBackend, LintStore},
 };
 use squeal_keys::files::ObjectFormat;
 use std::{
@@ -94,7 +94,11 @@ pub type SharedLintStore = Arc<Mutex<LintStore>>;
 /// Serialized per worktree. `inputs` can fail transiently without switching the provider off.
 pub trait LintProvider {
     /// Called before open. Never retain a guard across provider work.
-    fn use_lint_store(&mut self, _store: SharedLintStore) {}
+    fn use_lint_store(&mut self, store: SharedLintStore) {
+        self.use_lint_backend(store);
+    }
+    /// Optional cache backing. The backend, not the provider, owns transactions.
+    fn use_lint_backend(&mut self, _backend: Arc<dyn LintBackend>) {}
     fn open(&mut self, format: ObjectFormat) -> Result<LintDeclaration, LintOff>;
     fn refresh(&mut self, level: LintRefresh) -> Result<LintSnapshot, LintOff>;
     /// An absent path is not linted, distinct from an empty list of findings.

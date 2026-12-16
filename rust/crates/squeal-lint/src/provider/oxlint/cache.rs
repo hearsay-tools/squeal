@@ -5,7 +5,7 @@ use squeal_keys::js::sorted_unique;
 
 #[derive(Default)]
 pub(super) struct Cache {
-    pub store: Option<SharedLintStore>,
+    pub store: Option<Arc<dyn LintBackend>>,
     entry: Option<Value>,
     meta: String,
     known: BTreeMap<String, bool>,
@@ -20,13 +20,7 @@ impl Cache {
     ) -> Option<Value> {
         self.meta = format!("oxlint.cache:{}", options.root.display());
         let entry = self.entry.take().or_else(|| {
-            let raw = self
-                .store
-                .as_ref()?
-                .try_lock()
-                .ok()?
-                .meta(&self.meta)
-                .ok()??;
+            let raw = self.store.as_ref()?.cache_read(&self.meta)?;
             parse(&raw).ok()
         })?;
         if entry["key"] != key || entry["linted"].as_object().is_none() {
@@ -65,10 +59,9 @@ impl Cache {
     fn save(&self) {
         if let Some(entry) = &self.entry
             && let Some(store) = &self.store
-            && let Ok(db) = store.try_lock()
         {
             // Cache writes are best effort. A busy backing leaves the memory entry valid.
-            let _ = db.set_meta(&self.meta, &to_string(entry));
+            store.cache_write(&self.meta, to_string(entry));
         }
     }
     pub fn known(&self, path: &str) -> Option<bool> {

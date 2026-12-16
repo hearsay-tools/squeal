@@ -31,23 +31,32 @@ fn record(r: &Row<'_>) -> Result<LintTransitionRecord> {
 impl<C: super::LintConnection> LintStore<C> {
     pub fn append(&self, items: &[LintTransition]) -> Result<()> {
         self.transaction(|| {
-            let mut stmt = self.db.prepare(
-                "INSERT INTO transitions(worktree_id, check_id, kind, added, removed, revision,
-               at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            )?;
             for t in items {
-                stmt.execute(params![
-                    t.worktree_id,
-                    self.ensure_check(&t.check)?,
-                    t.change.kind.as_str(),
-                    encode(&t.change.added),
-                    encode(&t.change.removed),
-                    t.revision,
-                    t.at
-                ])?;
+                self.append_encoded(t, &encode(&t.change.added), &encode(&t.change.removed))?;
             }
             Ok(())
         })
+    }
+    pub(super) fn append_encoded(
+        &self,
+        t: &LintTransition,
+        added: &str,
+        removed: &str,
+    ) -> Result<()> {
+        let mut stmt = self.db.prepare(
+            "INSERT INTO transitions(worktree_id, check_id, kind, added, removed, revision,
+               at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )?;
+        stmt.execute(params![
+            t.worktree_id,
+            self.ensure_check(&t.check)?,
+            t.change.kind.as_str(),
+            added,
+            removed,
+            t.revision,
+            t.at
+        ])?;
+        Ok(())
     }
     pub fn history(&self, worktree: &str, check: &LintCheckId) -> Result<Vec<LintTransition>> {
         self.db

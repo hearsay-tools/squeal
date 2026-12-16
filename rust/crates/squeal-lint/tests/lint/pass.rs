@@ -279,3 +279,5 @@ fn a_nudge_between_parts_leaves_backlog_for_the_next_revision() {
     assert_eq!(report.linted, 2);
     assert_eq!(report.transitions, 1);
 }
+
+pub(super) mod borrowed;

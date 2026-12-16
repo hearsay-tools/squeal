@@ -1,7 +1,55 @@
 //! A pending or unknown judgment preserves the last comparable result, not a pass.
 use super::*;
 use crate::surface::findings_of;
+
+// A cold rekey can visit the whole worktree. Release the reader between
+// groups of point lookups rather than pinning the WAL for the entire walk.
+const LOOKUPS_PER_SNAPSHOT: usize = 256;
+
+#[derive(Default)]
+pub(super) struct Judgments {
+    pub batch: LintBatch,
+    before: HashMap<Id, Vec<LintFinding>>,
+}
 impl Round<'_> {
+    /// A pruned failure stays absent, not an empty set of findings.
+    pub fn judgments(&self, ids: impl Iterator<Item = Id>) -> Result<Judgments> {
+        let prior: Vec<_> = ids
+            .filter_map(|id| {
+                let state = self.states.get(&id)?;
+                (state.judged.as_ref()?.outcome == JudgedOutcome::Fail).then_some((id, state))
+            })
+            .collect();
+        let mut judgments = Judgments::default();
+        for group in prior.chunks(LOOKUPS_PER_SNAPSHOT) {
+            self.store.read(|db| {
+                for &(id, state) in group {
+                    if let Some(findings) = findings_of(db, state)? {
+                        judgments.before.insert(id, findings);
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        Ok(judgments)
+    }
+    pub fn hits(&self, ids: &[Id], keys: &Keys) -> Result<HashMap<Id, LintResult>> {
+        let mut hits = HashMap::new();
+        for group in ids.chunks(LOOKUPS_PER_SNAPSHOT) {
+            self.store.read(|db| {
+                for &id in group {
+                    if let Some(key) = keys.keys.get(&id)
+                        && let Some(result) = db.result(&self.check(id), key)?
+                    {
+                        hits.insert(id, result);
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        Ok(hits)
+    }
+
     pub fn check(&self, id: Id) -> LintCheckId {
         LintCheckId {
             path: self.paths.name(id).into(),
@@ -60,41 +108,43 @@ impl Round<'_> {
     }
     fn change(
         &self,
-        db: &LintStore,
+        writes: &Judgments,
         id: Id,
         after: Option<&[LintFinding]>,
         cause: LintCause,
-    ) -> Result<Option<LintChange>> {
-        let Some(prior) = self.states.get(&id).filter(|s| s.judged.is_some()) else {
-            return Ok(lint_transition(None, after, cause));
+    ) -> Option<LintChange> {
+        let Some(prior) = self.states.get(&id).and_then(|s| s.judged.as_ref()) else {
+            return lint_transition(None, after, cause);
         };
-        if let Some(before) = findings_of(db, prior)? {
-            return Ok(lint_transition(Some(&before), after, cause));
+        if prior.outcome == JudgedOutcome::Pass {
+            return lint_transition(Some(&[]), after, cause);
+        }
+        if let Some(before) = writes.before.get(&id) {
+            return lint_transition(Some(before), after, cause);
         }
         // A pruned failure proves only a fingerprint. Never invent its findings.
         let now = after.and_then(lint_fingerprint);
-        if cause == LintCause::Config || now == prior.judged.as_ref().unwrap().fingerprint {
-            return Ok(None);
+        if cause == LintCause::Config || now == prior.fingerprint {
+            return None;
         }
         let kind = match after {
             None => LintChangeKind::Removed,
             Some([]) => LintChangeKind::FailToPass,
             _ => LintChangeKind::FailChanged,
         };
-        Ok(Some(LintChange {
+        Some(LintChange {
             kind,
             added: after.unwrap_or_default().to_vec(),
             removed: vec![],
-        }))
+        })
     }
-    /// Called only in the short write phase, before replacing the result row.
     pub fn judge(
         &mut self,
-        db: &LintStore,
+        writes: &mut Judgments,
         id: Id,
         result: Option<&LintResult>,
         mode: PassMode,
-    ) -> Result<()> {
+    ) {
         let quiet = self.records.quiet.remove(&id);
         let cause = if quiet || mode != PassMode::Edit {
             LintCause::Config
@@ -102,14 +152,15 @@ impl Round<'_> {
             LintCause::Edit
         };
         let check = self.check(id);
-        if let Some(change) = self.change(db, id, result.map(|r| r.findings.as_slice()), cause)? {
-            db.append(&[LintTransition {
+        if let Some(change) = self.change(writes, id, result.map(|r| r.findings.as_slice()), cause)
+        {
+            writes.batch.append(LintTransition {
                 worktree_id: self.o.worktree_id.clone(),
                 check: check.clone(),
                 change,
                 revision: self.source.revision,
                 at: self.source.now,
-            }])?;
+            });
             self.report.transitions += 1;
         }
         self.records.timeouts.remove(&id);
@@ -125,14 +176,12 @@ impl Round<'_> {
             self.states.insert(id, state);
         } else {
             self.states.remove(&id);
-            db.remove_states(&self.o.worktree_id, &[check])?;
+            writes.batch.remove(&self.o.worktree_id, vec![check]);
         }
-        Ok(())
     }
-    pub fn hit(&mut self, db: &LintStore, id: Id, r: &LintResult, mode: PassMode) -> Result<()> {
-        self.judge(db, id, Some(r), mode)?;
-        db.use_result(&r.check, &r.key, self.source.now)?;
+    pub fn hit(&mut self, writes: &mut Judgments, id: Id, r: &LintResult, mode: PassMode) {
+        self.judge(writes, id, Some(r), mode);
+        writes.batch.touch(r, self.source.now);
         self.report.hits += 1;
-        Ok(())
     }
 }

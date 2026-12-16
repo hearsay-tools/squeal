@@ -7,72 +7,49 @@ pub fn lint_scope(worktree: &str, tool: LintTool) -> String {
         LintTool::Oxlint => format!("{worktree}:{tool}"),
     }
 }
-pub(super) fn json(db: &LintStore, key: &str) -> Result<Value> {
-    Ok(db
-        .meta(key)?
-        .and_then(|s| squeal_json::parse(&s).ok())
-        .unwrap_or(Value::Null))
+pub(super) fn json(raw: Option<&str>) -> Value {
+    raw.and_then(|s| squeal_json::parse(s).ok())
+        .unwrap_or(Value::Null)
 }
-pub(super) fn reason(db: &LintStore, key: &str, value: Option<&str>) -> Result<()> {
-    if db.meta(key)?.as_deref() == value {
-        return Ok(());
-    }
-    match value {
-        Some(text) => db.set_meta(key, text),
-        None => db.delete_meta(key),
-    }
-}
-pub(super) fn write_map(db: &LintStore, key: &str, map: Object) -> Result<()> {
+pub(super) fn write_map(batch: &mut LintBatch, key: &str, map: Object) {
     if map.is_empty() {
-        db.delete_meta(key)
+        batch.delete(key);
     } else {
-        reason(db, key, Some(&to_string(&map.into())))
+        batch.set(key, to_string(&map.into()));
     }
 }
-fn count(db: &LintStore, key: &str) -> Result<()> {
-    db.set_meta(
-        key,
-        &json(db, key)?
-            .as_i64()
-            .unwrap_or(0)
-            .saturating_add(1)
-            .to_string(),
-    )
-}
-pub(super) fn retire(db: &LintStore, o: &LintPassOptions) -> Result<()> {
+pub(super) fn retire(store: &Storage, o: &LintPassOptions) -> Result<()> {
     let scope = o.scope();
-    db.transaction(|| {
-        let mine = db.states(
+    let mine = store.read(|db| {
+        db.states(
             &o.worktree_id,
             LintStateFilter {
                 tool: Some(o.tool),
                 ..Default::default()
             },
-        )?;
-        db.remove_states(
-            &o.worktree_id,
-            &mine.into_iter().map(|s| s.check).collect::<Vec<_>>(),
-        )?;
-        for name in [
-            "cursor",
-            "quiet",
-            "edited",
-            "program",
-            "inputs",
-            "off",
-            "failed",
-            "timeouts",
-            "release",
-            "committed",
-            "held",
-        ] {
-            db.delete_meta(&format!("lint-{name}:{scope}"))?;
-        }
-        Ok(())
-    })
+        )
+    })?;
+    let mut batch = LintBatch::default();
+    batch.remove(&o.worktree_id, mine.into_iter().map(|s| s.check).collect());
+    for name in [
+        "cursor",
+        "quiet",
+        "edited",
+        "program",
+        "inputs",
+        "off",
+        "failed",
+        "timeouts",
+        "release",
+        "committed",
+        "held",
+    ] {
+        batch.delete(&format!("lint-{name}:{scope}"));
+    }
+    store.commit(batch)
 }
-pub(super) fn keying(db: &LintStore, id: &str) -> Result<(i64, i64)> {
-    let v = json(db, &format!("lint-keying:{id}"))?;
+pub(super) fn keying(raw: Option<&str>) -> (i64, i64) {
+    let v = json(raw);
     if let (Some(seq), Some(cut), Some("first" | "config"), Some(_), Some(_)) = (
         v["seq"].as_i64(),
         v["transition"].as_i64(),
@@ -80,13 +57,16 @@ pub(super) fn keying(db: &LintStore, id: &str) -> Result<(i64, i64)> {
         v["at"].as_i64(),
         v["revision"].as_i64(),
     ) {
-        Ok((seq, cut))
+        (seq, cut)
     } else {
-        Ok((0, 0))
+        (0, 0)
     }
 }
 pub(super) struct Records {
     pub scope: String,
+    off: Option<String>,
+    failures: i64,
+    offs: i64,
     pub cursor: Option<(i64, String)>,
     pub inputs: Option<Vec<(String, Option<String>)>>,
     pub whole: Set,
@@ -123,27 +103,36 @@ fn valid_inputs(v: &Value, env: &str) -> Option<Vec<(String, Option<String>)>> {
         .collect()
 }
 impl Records {
-    pub fn read(db: &LintStore, o: &LintPassOptions, paths: &mut Paths) -> Result<Self> {
+    pub fn read(store: &Storage, o: &LintPassOptions, paths: &mut Paths) -> Result<Self> {
         let scope = o.scope();
-        let get = |name: &str| json(db, &format!("lint-{name}:{scope}"));
-        let v = get("cursor")?;
+        let mut rows = store.read(|db| {
+            [
+                "cursor", "inputs", "quiet", "edited", "program", "timeouts", "off", "offs",
+                "failures",
+            ]
+            .into_iter()
+            .map(|name| Ok((name, db.meta(&format!("lint-{name}:{scope}"))?)))
+            .collect::<Result<HashMap<_, _>>>()
+        })?;
+        let get = |name: &str| json(rows[name].as_deref());
+        let v = get("cursor");
         let cursor = v["revision"]
             .as_i64()
             .zip(v["environment"].as_str().map(str::to_owned));
-        let v = get("inputs")?;
+        let v = get("inputs");
         let inputs = cursor.as_ref().and_then(|(_, env)| valid_inputs(&v, env));
         let mut ids = |v: &Value| strings(v).map(|p| paths.intern(p)).collect::<Set>();
-        let quiet = ids(&get("quiet")?);
-        let mut edited = ids(&get("edited")?);
+        let quiet = ids(&get("quiet"));
+        let mut edited = ids(&get("edited"));
         edited.retain(|p| quiet.contains(p));
-        let mut program = get("program")?;
+        let mut program = get("program");
         if program["segment"].as_str().is_none() || program["files"].as_array().is_none() {
             program = Value::Null;
         }
         let whole = ids(&program["files"]);
         let extensions = strings(&program["extensions"]).map(str::to_owned).collect();
         let segment = program["segment"].as_str().unwrap_or_default().into();
-        let timeouts = get("timeouts")?
+        let timeouts = get("timeouts")
             .as_object()
             .into_iter()
             .flat_map(Object::iter)
@@ -151,6 +140,9 @@ impl Records {
             .collect();
         Ok(Self {
             scope,
+            failures: get("failures").as_i64().unwrap_or(0),
+            offs: get("offs").as_i64().unwrap_or(0),
+            off: rows.remove("off").flatten(),
             cursor,
             inputs,
             whole,
@@ -164,37 +156,45 @@ impl Records {
     pub fn key(&self, name: &str) -> String {
         format!("lint-{name}:{}", self.scope)
     }
-    pub fn write_paths(&self, db: &LintStore, paths: &Paths, name: &str, set: &Set) -> Result<()> {
+    pub fn write_paths(&self, batch: &mut LintBatch, paths: &Paths, name: &str, set: &Set) {
         let key = self.key(name);
         if set.is_empty() {
-            return db.delete_meta(&key);
+            return batch.delete(&key);
         }
-        db.set_meta(&key, &to_string(&names(paths, set).into()))
+        batch.set(&key, to_string(&names(paths, set).into()))
     }
-    pub fn write_timeouts(&self, db: &LintStore, paths: &Paths) -> Result<()> {
+    pub fn write_timeouts(&self, batch: &mut LintBatch, paths: &Paths) {
         let mut entries: Vec<_> = self
             .timeouts
             .iter()
             .map(|(&id, k)| (paths.name(id), k))
             .collect();
         entries.sort_by(|a, b| compare_utf16(a.0, b.0));
-        write_map(db, &self.key("timeouts"), entries.into_iter().collect())
+        write_map(batch, &self.key("timeouts"), entries.into_iter().collect())
     }
-    pub fn failed(&self, db: &LintStore, why: &str) -> Result<()> {
-        reason(db, &self.key("failed"), Some(why))?;
-        count(db, &self.key("failures"))
+    pub fn failed(&mut self, batch: &mut LintBatch, why: &str) {
+        batch.set(&self.key("failed"), why.into());
+        self.failures = self.failures.saturating_add(1);
+        batch.set(&self.key("failures"), self.failures.to_string());
     }
-    pub fn off(&self, db: &LintStore, tool: LintTool, why: Option<&str>) -> Result<()> {
-        let key = self.key("off");
-        if let Some(text) = why
-            && db.meta(&key)?.as_deref() != why
-            && (tool == LintTool::Eslint
-                || !(text.starts_with("no ESLint installed in ")
-                    || text.starts_with("no oxlint installed in ")))
-        {
-            count(db, &self.key("offs"))?;
+    pub fn off(&mut self, batch: &mut LintBatch, tool: LintTool, why: Option<&str>) {
+        if self.off.as_deref() == why {
+            return;
         }
-        reason(db, &key, why)
+        self.off = why.map(str::to_owned);
+        let key = self.key("off");
+        if let Some(text) = why {
+            if tool == LintTool::Eslint
+                || !(text.starts_with("no ESLint installed in ")
+                    || text.starts_with("no oxlint installed in "))
+            {
+                self.offs = self.offs.saturating_add(1);
+                batch.set(&self.key("offs"), self.offs.to_string());
+            }
+            batch.set(&key, text.into());
+        } else {
+            batch.delete(&key);
+        }
     }
 }
 fn names<'a>(paths: &'a Paths, set: &Set) -> Vec<&'a str> {
@@ -205,24 +205,30 @@ fn names<'a>(paths: &'a Paths, set: &Set) -> Vec<&'a str> {
         .collect()
 }
 impl Round<'_> {
-    pub fn write_keying(&self, db: &LintStore, keys: &Keys, mode: PassMode) -> Result<()> {
+    pub fn write_keying(&self, batch: &mut LintBatch, keys: &Keys, mode: PassMode) -> Result<()> {
         let r = &self.records;
         let id = &self.o.worktree_id;
         let rev = self.source.revision;
-        db.set_meta(
+        batch.set(
             &r.key("cursor"),
-            &to_string(&object! {"revision"=>rev,"environment"=>&keys.environment}),
-        )?;
+            to_string(&object! {"revision"=>rev,"environment"=>&keys.environment}),
+        );
         let files = lint::key_input_files(&keys.basis, |p| self.blob(p).map(str::to_owned));
-        reason(
-            db,
+        batch.set(
             &r.key("inputs"),
-            Some(&to_string(
+            to_string(
                 &object! {"environment"=>&keys.environment,"files"=>files,"installed"=>!keys.basis.packages.is_empty()},
-            )),
-        )?;
+            ),
+        );
         if mode != PassMode::Edit {
-            let seq = keying(db, id)?.0.saturating_add(1);
+            // First/config keying produces no transitions. Take the delivery
+            // cut before submitting, rejecting a concurrent tool's rekey.
+            let key = format!("lint-keying:{id}");
+            let (previous, cut) = self
+                .store
+                .read(|db| Ok((db.meta(&key)?, db.last_id(id)?)))?;
+            let seq = keying(previous.as_deref()).0.saturating_add(1);
+            batch.expect(&key, previous);
             let mode = if mode == PassMode::First {
                 "first"
             } else {
@@ -230,19 +236,20 @@ impl Round<'_> {
             };
             let keying = object! {
                 "seq" => seq, "mode" => mode, "revision" => rev,
-                "at" => self.source.now, "transition" => db.last_id(id)?,
+                "at" => self.source.now, "transition" => cut,
             };
-            db.set_meta(&format!("lint-keying:{id}"), &to_string(&keying))?;
+            batch.set(&key, to_string(&keying));
         }
         let program = object! {
             "segment" => &r.segment,
             "files" => names(self.paths, &r.whole),
             "extensions" => &r.extensions,
         };
-        db.set_meta(&r.key("program"), &to_string(&program))?;
-        r.write_paths(db, self.paths, "quiet", &r.quiet)?;
-        r.write_paths(db, self.paths, "edited", &r.edited)?;
-        r.write_timeouts(db, self.paths)?;
-        db.delete_meta(&r.key("failed"))
+        batch.set(&r.key("program"), to_string(&program));
+        r.write_paths(batch, self.paths, "quiet", &r.quiet);
+        r.write_paths(batch, self.paths, "edited", &r.edited);
+        r.write_timeouts(batch, self.paths);
+        batch.delete(&r.key("failed"));
+        Ok(())
     }
 }

@@ -281,3 +281,18 @@ fn inventory_ignores_hook_repo_variables_and_debug_answers_only_for_named_files(
     let inputs = ox.inputs(&["a.ts".into()]).unwrap();
     assert_eq!(inputs.into_keys().collect::<Vec<_>>(), ["a.ts"]);
 }
+
+#[test]
+fn borrowed_oxlint_results_and_cache_replay_as_owned_batches() {
+    let Some(dir) = super::eslint::fixture("oxlint") else {
+        return;
+    };
+    let root = dir.path();
+    let config = ".oxlintrc.json";
+    fs::write(root.join(config), r#"{"rules":{"no-debugger":"error"}}"#).unwrap();
+    super::pass::borrowed::parity(root, config, squeal_lint::core::LintTool::Oxlint, || {
+        provider(root)
+    });
+}
+
+mod borrowed;

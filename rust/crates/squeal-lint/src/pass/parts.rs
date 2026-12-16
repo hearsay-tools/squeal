@@ -107,16 +107,20 @@ impl Round<'_> {
                 q.retain(|id| !part.contains(id) || retry.contains(id));
             }
         }
-        self.records.write_paths(
-            &*lock(self.store)?,
-            self.paths,
-            "quiet",
-            &self.records.quiet,
-        )?;
+        let mut batch = LintBatch::default();
+        self.records
+            .write_paths(&mut batch, self.paths, "quiet", &self.records.quiet);
+        self.store.commit(batch)?;
         Ok(grew)
     }
     fn files(&mut self, ids: &[Id], keys: &Keys) -> Result<Part> {
         let mut part = Part::default();
+        let eligible: Vec<_> = ids
+            .iter()
+            .copied()
+            .filter(|id| !self.held.contains(id) && self.states.get(id).is_some_and(moment::waits))
+            .collect();
+        let mut hits = self.hits(&eligible, keys)?;
         for &id in ids {
             let feed = self.session.feed.remove(&id);
             let path = self.paths.name(id);
@@ -130,12 +134,8 @@ impl Round<'_> {
                 continue;
             }
             let mut call = feed;
-            if let Some(key) = keys.keys.get(&id)
-                && !self.held.contains(&id)
-                && self.states.get(&id).is_some_and(moment::waits)
-            {
-                let hit = lock(self.store)?.result(&self.check(id), key)?;
-                if let Some(hit) = hit {
+            if keys.keys.contains_key(&id) && eligible.contains(&id) {
+                if let Some(hit) = hits.remove(&id) {
                     part.hits.push((id, hit));
                 } else {
                     part.misses.push(id);
@@ -161,57 +161,61 @@ impl Round<'_> {
         judged: bool,
     ) -> Result<Set> {
         let moved = |id| observed.closure || observed.program && keys.whole(id);
-        let db = lock(self.store)?;
-        db.transaction(|| {
-            let mut retry = Set::new();
-            let mut writes = vec![];
-            for (id, r) in part.hits {
-                if !moved(id) {
-                    self.hit(&db, id, &r, PassMode::Edit)?;
-                    writes.push(self.states[&id].clone());
-                }
-            }
-            for id in part.misses {
-                if !judged || moved(id) || observed.spoiled.contains(&id) {
-                    continue;
-                }
-                let answer = if let Some(reason) = observed.unknown.get(&id) {
-                    LintFileResult::Unknown {
-                        unknown: reason.clone(),
-                        timed_out: false,
-                    }
-                } else {
-                    results
-                        .remove(self.paths.name(id))
-                        .unwrap_or_else(|| LintFileResult::Unknown {
-                            unknown: "the provider gave no result".into(),
-                            timed_out: false,
-                        })
-                };
-                match answer {
-                    LintFileResult::Unknown { unknown, timed_out } => {
-                        let key = &keys.keys[&id];
-                        if timed_out && self.records.timeouts.get(&id) != Some(key) {
-                            self.records.timeouts.insert(id, key.clone());
-                            retry.insert(id);
-                            continue;
-                        }
-                        self.records.timeouts.remove(&id);
-                        self.states.insert(id, self.moved(id, Some(unknown)));
-                    }
-                    LintFileResult::Findings(f) => {
-                        let result = self.result_of(id, keys, f);
-                        self.judge(&db, id, Some(&result), PassMode::Edit)?;
-                        db.put_result(&result, self.source.now)?;
-                    }
-                }
+        let mut changes = self.judgments(
+            part.hits
+                .iter()
+                .map(|(id, _)| *id)
+                .chain(part.misses.iter().copied()),
+        )?;
+        let mut retry = Set::new();
+        let mut writes = vec![];
+        for (id, r) in part.hits {
+            if !moved(id) {
+                self.hit(&mut changes, id, &r, PassMode::Edit);
                 writes.push(self.states[&id].clone());
-                self.report.linted += 1;
             }
-            db.upsert_states(&writes)?;
-            self.records.write_timeouts(&db, self.paths)?;
-            Ok(retry)
-        })
+        }
+        for id in part.misses {
+            if !judged || moved(id) || observed.spoiled.contains(&id) {
+                continue;
+            }
+            let answer = if let Some(reason) = observed.unknown.get(&id) {
+                LintFileResult::Unknown {
+                    unknown: reason.clone(),
+                    timed_out: false,
+                }
+            } else {
+                results
+                    .remove(self.paths.name(id))
+                    .unwrap_or_else(|| LintFileResult::Unknown {
+                        unknown: "the provider gave no result".into(),
+                        timed_out: false,
+                    })
+            };
+            match answer {
+                LintFileResult::Unknown { unknown, timed_out } => {
+                    let key = &keys.keys[&id];
+                    if timed_out && self.records.timeouts.get(&id) != Some(key) {
+                        self.records.timeouts.insert(id, key.clone());
+                        retry.insert(id);
+                        continue;
+                    }
+                    self.records.timeouts.remove(&id);
+                    self.states.insert(id, self.moved(id, Some(unknown)));
+                }
+                LintFileResult::Findings(f) => {
+                    let result = self.result_of(id, keys, f);
+                    self.judge(&mut changes, id, Some(&result), PassMode::Edit);
+                    changes.batch.put(result, self.source.now);
+                }
+            }
+            writes.push(self.states[&id].clone());
+            self.report.linted += 1;
+        }
+        changes.batch.states(writes);
+        self.records.write_timeouts(&mut changes.batch, self.paths);
+        self.store.commit(changes.batch)?;
+        Ok(retry)
     }
     fn unknown_part(&mut self, part: &[Id], why: String) -> Result<()> {
         let mut states = vec![];
@@ -223,13 +227,16 @@ impl Round<'_> {
                 states.push(state);
             }
         }
-        lock(self.store)?.upsert_states(&states)
+        let mut batch = LintBatch::default();
+        batch.states(states);
+        self.store.commit(batch)
     }
     fn granted(&self) -> Result<bool> {
         let key = self.records.key("cpu-wait");
-        let db = lock(self.store)?;
+        let mut batch = LintBatch::default();
         let Some(gate) = &self.source.refused else {
-            db.delete_meta(&key)?;
+            batch.delete(&key);
+            self.store.commit(batch)?;
             return Ok(true);
         };
         let cause = match gate.cause {
@@ -237,7 +244,7 @@ impl Round<'_> {
             LintWaitCause::Queue => "queue",
             LintWaitCause::Ceiling => "ceiling",
         };
-        let prev = records::json(&db, &key)?;
+        let prev = records::json(self.store.read(|db| db.meta(&key))?.as_deref());
         let now = self.source.now;
         let age = prev["at"].as_i64().map(|t| now.saturating_sub(t));
         let live = age.is_some_and(|a| (0..=30000).contains(&a));
@@ -249,7 +256,8 @@ impl Round<'_> {
             "since" => since, "at" => now, "busy" => gate.busy,
             "limit" => gate.limit, "cause" => cause,
         };
-        db.set_meta(&key, &to_string(&wait))?;
+        batch.set(&key, to_string(&wait));
+        self.store.commit(batch)?;
         Ok(false)
     }
 }

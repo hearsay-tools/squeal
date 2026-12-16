@@ -35,8 +35,17 @@ impl Round<'_> {
     /// On an edit, skip settled checks outside the changed, quiet and program sets.
     /// A hold can also need a settled check's commit provenance.
     pub fn read_states(&mut self, all: bool) -> Result<()> {
-        let db = lock(self.store)?;
-        let states = db.read(|| {
+        let paths: Vec<_> = if all {
+            Vec::new()
+        } else {
+            self.changed
+                .iter()
+                .chain(&self.records.quiet)
+                .chain(&self.records.whole)
+                .map(|&id| self.paths.name(id).to_owned())
+                .collect()
+        };
+        let states = self.store.read(|db| {
             let list = |paths, outcome| {
                 db.states(
                     &self.o.worktree_id,
@@ -51,13 +60,6 @@ impl Round<'_> {
                 return list(None, None);
             }
             let mut rows = list(None, Some(LintOutcome::Pending))?;
-            let paths: Vec<_> = self
-                .changed
-                .iter()
-                .chain(&self.records.quiet)
-                .chain(&self.records.whole)
-                .map(|&id| self.paths.name(id).to_owned())
-                .collect();
             if !paths.is_empty() {
                 rows.extend(list(Some(&paths), None)?);
             }
@@ -112,19 +114,18 @@ impl Round<'_> {
         let asked = [picked.as_slice(), extra.as_slice()].concat();
         if let Err(why) = keys.inputs(self, p, &asked) {
             self.report.failed = Some(why.clone());
-            let db = lock(self.store)?;
-            return db.transaction(|| {
-                let mut writes = vec![];
-                for id in candidates {
-                    if self.states.contains_key(&id) {
-                        let state = self.moved(id, Some(why.clone()));
-                        self.states.insert(id, state.clone());
-                        writes.push(state);
-                    }
+            let mut batch = LintBatch::default();
+            let mut writes = vec![];
+            for id in candidates {
+                if self.states.contains_key(&id) {
+                    let state = self.moved(id, Some(why.clone()));
+                    self.states.insert(id, state.clone());
+                    writes.push(state);
                 }
-                db.upsert_states(&writes)?;
-                self.records.failed(&db, &why)
-            });
+            }
+            batch.states(writes);
+            self.records.failed(&mut batch, &why);
+            return self.store.commit(batch);
         }
         for id in asked {
             let path = self.paths.name(id);
@@ -185,47 +186,49 @@ impl Round<'_> {
         candidates: Vec<Id>,
         others: Vec<Id>,
     ) -> Result<()> {
-        let db = lock(self.store)?;
-        db.transaction(|| {
-            let mut writes = vec![];
-            for id in candidates {
-                let Some(key) = keys.keys.get(&id) else {
-                    if self.states.contains_key(&id) {
-                        self.judge(&db, id, None, mode)?;
-                    }
-                    continue;
-                };
-                if let Some(result) = db.result(&self.check(id), key)? {
-                    self.hit(&db, id, &result, mode)?;
-                } else {
-                    self.states.insert(id, self.moved(id, None));
-                    if mode != PassMode::Edit {
-                        self.records.quiet.insert(id);
-                    }
-                    if self.records.timeouts.get(&id) != Some(key) {
-                        self.records.timeouts.remove(&id);
-                    }
+        let hits = self.hits(&candidates, keys)?;
+        let mut changes = self.judgments(candidates.iter().copied().filter(|id| {
+            mode == PassMode::Edit && (hits.contains_key(id) || !keys.keys.contains_key(id))
+        }))?;
+        let mut writes = vec![];
+        for id in candidates {
+            let Some(key) = keys.keys.get(&id) else {
+                if self.states.contains_key(&id) {
+                    self.judge(&mut changes, id, None, mode);
                 }
-                writes.push(self.states[&id].clone());
-            }
-            for id in others {
-                if let Some(s) = self.states.get_mut(&id)
-                    && !s.stale
-                    && s.outcome != LintOutcome::Pending
-                {
-                    s.stale = true;
-                    writes.push(s.clone());
-                    self.report.stale += 1;
+                continue;
+            };
+            if let Some(result) = hits.get(&id) {
+                self.hit(&mut changes, id, result, mode);
+            } else {
+                self.states.insert(id, self.moved(id, None));
+                if mode != PassMode::Edit {
+                    self.records.quiet.insert(id);
+                }
+                if self.records.timeouts.get(&id) != Some(key) {
+                    self.records.timeouts.remove(&id);
                 }
             }
-            self.records
-                .edited
-                .extend(self.changed.intersection(&self.records.quiet));
-            self.records
-                .edited
-                .retain(|id| self.records.quiet.contains(id));
-            db.upsert_states(&writes)?;
-            self.write_keying(&db, keys, mode)
-        })
+            writes.push(self.states[&id].clone());
+        }
+        for id in others {
+            if let Some(s) = self.states.get_mut(&id)
+                && !s.stale
+                && s.outcome != LintOutcome::Pending
+            {
+                s.stale = true;
+                writes.push(s.clone());
+                self.report.stale += 1;
+            }
+        }
+        self.records
+            .edited
+            .extend(self.changed.intersection(&self.records.quiet));
+        self.records
+            .edited
+            .retain(|id| self.records.quiet.contains(id));
+        changes.batch.states(writes);
+        self.write_keying(&mut changes.batch, keys, mode)?;
+        self.store.commit(changes.batch)
     }
 }

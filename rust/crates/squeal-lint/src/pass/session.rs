@@ -40,8 +40,9 @@ impl Round<'_> {
             ..Default::default()
         };
         self.report.off = Some(why.clone());
-        self.records
-            .off(&*lock(self.store)?, self.o.tool, Some(&why))
+        let mut batch = LintBatch::default();
+        self.records.off(&mut batch, self.o.tool, Some(&why));
+        self.store.commit(batch)
     }
     pub fn ready(&mut self, p: &mut dyn LintProvider) -> Result<bool> {
         if let Some((rev, why)) = &self.session.off
@@ -61,7 +62,9 @@ impl Round<'_> {
         }
         match self.settle(p) {
             Ok(ready) => {
-                self.records.off(&*lock(self.store)?, self.o.tool, None)?;
+                let mut batch = LintBatch::default();
+                self.records.off(&mut batch, self.o.tool, None);
+                self.store.commit(batch)?;
                 self.session.timeouts = 0;
                 Ok(ready)
             }
@@ -85,7 +88,7 @@ impl Round<'_> {
     fn settle(&mut self, p: &mut dyn LintProvider) -> std::result::Result<bool, LintOff> {
         let opened = !self.session.open;
         let mut s = if opened {
-            p.use_lint_store(self.store.clone());
+            self.store.attach(p);
             self.session.open = true;
             self.session.off = None;
             p.open(self.o.format)?;
@@ -231,35 +234,32 @@ impl Round<'_> {
             .changed
             .iter()
             .any(|&id| config(self.o.tool, self.paths.name(id)));
-        let db = lock(self.store)?;
-        db.transaction(|| {
-            self.records.off(&db, self.o.tool, None)?;
-            let mut writes = vec![];
-            for (&id, s) in &self.states {
-                if hung || (!s.stale && matches!(s.outcome, LintOutcome::Pass | LintOutcome::Fail))
-                {
-                    writes.push(self.moved(id, hung.then(|| why.clone())));
-                    if !hung && config {
-                        self.records.quiet.insert(id);
-                    }
-                } else if config && s.outcome == LintOutcome::Pending {
+        let mut batch = LintBatch::default();
+        self.records.off(&mut batch, self.o.tool, None);
+        let mut writes = vec![];
+        for (&id, s) in &self.states {
+            if hung || (!s.stale && matches!(s.outcome, LintOutcome::Pass | LintOutcome::Fail)) {
+                writes.push(self.moved(id, hung.then(|| why.clone())));
+                if !hung && config {
                     self.records.quiet.insert(id);
                 }
+            } else if config && s.outcome == LintOutcome::Pending {
+                self.records.quiet.insert(id);
             }
-            db.upsert_states(&writes)?;
-            if hung {
-                self.records.failed(&db, &why)?;
-                if let Some((rev, _)) = &self.records.cursor {
-                    db.set_meta(
-                        &self.records.key("cursor"),
-                        &to_string(&object! {"revision"=>*rev,"environment"=>""}),
-                    )?;
-                }
-            } else if config {
-                self.records
-                    .write_paths(&db, self.paths, "quiet", &self.records.quiet)?;
+        }
+        batch.states(writes);
+        if hung {
+            self.records.failed(&mut batch, &why);
+            if let Some((rev, _)) = &self.records.cursor {
+                batch.set(
+                    &self.records.key("cursor"),
+                    to_string(&object! {"revision"=>*rev,"environment"=>""}),
+                );
             }
-            Ok(())
-        })
+        } else if config {
+            self.records
+                .write_paths(&mut batch, self.paths, "quiet", &self.records.quiet);
+        }
+        self.store.commit(batch)
     }
 }

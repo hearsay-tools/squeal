@@ -274,3 +274,19 @@ fn real_eslint_concurrent_noise_cannot_split_a_large_reply() {
 fn real_eslint_keeps_truncated_utf16() {
     reports(&["cut"; 3]);
 }
+
+#[test]
+fn borrowed_eslint_parts_replay_without_rerunning_the_worker() {
+    let Some(dir) = fixture("eslint") else { return };
+    let root = dir.path();
+    let config = "eslint.config.mjs";
+    fs::write(
+        root.join(config),
+        format!("{PID} export default [{{rules:{{'no-debugger':'error'}}}}];"),
+    )
+    .unwrap();
+    super::pass::borrowed::parity(root, config, LintTool::Eslint, || {
+        EslintProvider::new(options(root))
+    });
+    gone(&pid(root));
+}
