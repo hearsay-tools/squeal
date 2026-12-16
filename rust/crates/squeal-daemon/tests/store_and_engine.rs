@@ -8,6 +8,7 @@ mod hook_read;
 mod hook_view;
 mod inventory;
 mod journal;
+mod kit;
 mod ledger;
 mod mixed_flight;
 #[path = "common/poll.rs"]

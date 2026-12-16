@@ -9,6 +9,8 @@ use squeal_engine::assembly::{Registration, Write};
 use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
 use std::{
+    collections::BTreeMap,
+    ffi::OsString,
     fs,
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
@@ -52,7 +54,7 @@ impl Repo {
             }
         })
     }
-    fn init(setup: impl FnOnce(&Path)) -> Self {
+    pub fn init(setup: impl FnOnce(&Path)) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap().join("repo");
         fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
@@ -82,6 +84,10 @@ impl Repo {
             _tmp: tmp,
         }
     }
+    pub fn close(self) -> std::io::Result<()> {
+        self._writers.close()?;
+        self._tmp.close()
+    }
     pub fn linked(&self) -> PathBuf {
         git(
             &self.root,
@@ -105,26 +111,36 @@ impl Repo {
         .unwrap()
     }
     pub fn registration(&self, root: &Path, incarnation: &str) -> Registration {
+        self.registration_with(root, incarnation, |_| {})
+    }
+    pub fn registration_with(
+        &self,
+        root: &Path,
+        incarnation: &str,
+        configure: impl FnOnce(&mut BTreeMap<OsString, OsString>),
+    ) -> Registration {
         let tmp = self.root.parent().unwrap().join(incarnation);
         fs::DirBuilder::new().mode(0o700).create(&tmp).unwrap();
         // Non-live cases stop before a host is launched.
         let node = PathBuf::from(
             std::env::var_os("SQUEAL_NODE").unwrap_or_else(|| "/usr/bin/true".into()),
         );
+        let mut vars = [
+            (
+                "PATH".into(),
+                squeal_worktree::path_first(&node, None).unwrap(),
+            ),
+            ("GIT_NO_REPLACE_OBJECTS".into(), "1".into()),
+        ]
+        .into();
+        configure(&mut vars);
         let env = WorktreeEnv::new(
             root.into(),
             tmp,
             self.root.parent().unwrap().into(),
             "/usr/bin/git".into(),
-            Some(node.clone()),
-            [
-                (
-                    "PATH".into(),
-                    squeal_worktree::path_first(&node, None).unwrap(),
-                ),
-                ("GIT_NO_REPLACE_OBJECTS".into(), "1".into()),
-            ]
-            .into(),
+            Some(node),
+            vars,
         )
         .unwrap();
         Registration::new(
