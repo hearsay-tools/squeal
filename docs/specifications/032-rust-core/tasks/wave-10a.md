@@ -185,3 +185,40 @@ Mechanism count: B1 routed local terminal-evidence capture (repair #2 of 1 mecha
   - Add the exact real Vitest `globalSetup` async teardown reproduction from `reviews/wave-10a-r2.md` (`group:suite:vitest`, `remote.alwaysLocal: ["**/a.test.mjs"]`, failing `a.test.mjs`, `globalSetup` teardown sleeping 3.5 s, Stop at marker +25 ms while teardown runs) into `tests/assembly/cancel/`: assert exact raw failure preserved through `pending_kit_report()` (including across rejected ack) and `take_kit_run()` after exact ack, `End::Lost` / `Decision::Stale`, `delivered == None`, and no current result.
   - Keep all existing R1 direct + routed receipt-first regression tests green.
   - Verify on BOTH Node 26.13.0 and Node 22.19.0: `cargo fmt --check`, `cargo clippy --locked -j 2 -p squeal-engine --all-targets -- -D warnings`, non-ignored `assembly` tests, and ignored `cancel::` + `kit::` tests (`--test-threads=2`).
+
+## R3 Single-Owner Class Repair (`reviews/wave-10a-r3.md` FAIL on `66266b6af3`, human authorized `askSeq: 1998`, 1 Codex `gpt-6.3-astra` `high` worker)
+
+Human instruction (`askSeq: 1998`): "Make sure the class defect is addressed so we don't keep finding another case of the same issue every review round."
+
+### Single-Owner Architecture Replacing Per-Leg Slot Patching (`032-305`)
+- **Role:** Use `/worker`. Shape: repair.
+- **Read:** `docs/specifications/032-rust-core/reviews/wave-10a-r3.md`, `rust/crates/squeal-engine/src/assembly/host/routed.rs`, `rust/crates/squeal-engine/src/assembly/host/routed/local.rs`, `rust/crates/squeal-engine/src/assembly/host/routed/native.rs`, `rust/crates/squeal-engine/src/assembly/run/flight.rs`, `rust/crates/squeal-remote/src/lane/placement.rs`, `rust/crates/squeal-remote/src/lane/reports.rs`, `rust/crates/squeal-engine/tests/assembly/cancel/terminal.rs`.
+- **Owned files:**
+  - `rust/crates/squeal-engine/src/assembly/host/routed.rs`
+  - `rust/crates/squeal-engine/src/assembly/host/routed/local.rs`
+  - `rust/crates/squeal-engine/src/assembly/host/routed/native.rs` (if native routed leg needs accumulator hook)
+  - `rust/crates/squeal-engine/src/assembly/run/flight.rs`
+  - `rust/crates/squeal-engine/tests/assembly/cancel/**` (and `tests/assembly/cancel.rs`; ZERO new top-level `tests/*.rs` binaries)
+  - `rust/crates/squeal-remote/src/lane/mod.rs` (ONLY a one-line `pub use reports::merge_reports;` if `merge_reports` is not yet publicly reachable from `squeal-engine`)
+- **Single-owner design closing EVERY case of the class:**
+  1. Replace `LocalRun`'s single `Option<Value>` side-slot with ONE dispatch-scoped **`DispatchEvidence`** (`Arc<Mutex<DispatchEvidence>>`) owned by EVERY `Routed` host and shared with `Local` and `Native` (covering local JS, multi-leg local+local JS, remote-only passes, split local+remote passes, pass-owned `slow:`/`group:`/`beside:` Vitest, AND routed native pytest).
+  2. `DispatchEvidence` holds cleanly separated fields (reset at `Routed::run` start, cleared completely on `handoff()` or `retire()`):
+     - `complete: Option<Value>`: recorded IMMEDIATELY in `routed.rs` as soon as `owned.run(&files, &run)` or `r.run(&files, &run)` returns `Ok(report)`, **BEFORE `owned.close()` AND BEFORE `Inputs::filtered(...)`** (so ANY composite remote-only, local+remote, multi-local, or routed native answer already finished by the lane can NEVER be lost during `owned.close()` or filtering).
+     - `received: Vec<Value>`: appends every completed local leg's terminal report in order in both `routed/local.rs` and `routed/native.rs` (starting a 2nd/Nth leg NEVER overwrites earlier legs). Check local-provenance validity before retaining in `routed/local.rs` so bogus remote provenance from local never leaks.
+     - `current: Option<Pending<Value>>`: the currently active in-flight `Local::wait` receiver; `poll()` drains `current` into `received` as soon as `try_take()` returns `Ok(report)` (so even a cancel-receipt timeout or `deadline` expiry never drops that leg's reply).
+     - `delivered: Option<bool>`: tracks verified cancel delivery of the active/final local leg (`handoff()` returns `delivered` and clears all state).
+  3. On `retire()` (called by `Flight::lost` on timeout/loss):
+     - Take & clear all state.
+     - If `complete` is `Some(report)`, return `Some(report)` (the exact complete lane composite answer!).
+     - Otherwise drain `current` (`try_take()?.ok()`) into `received`:
+       - 0 legs -> `None`
+       - 1 leg -> `Some(leg)` (exact single reply, untouched)
+       - >=2 legs -> `Some(merge_reports(...))` in order using `squeal_remote::lane::merge_reports` (preserving every leg's `completedFiles`, `results`, `fileErrors`, `observed`, `end`, `failure`!).
+     - Prefer a complete worker reply in `Flight::poll` when already available before calling `retire()`.
+     - Never extend cancellation grace, never infer delivery from the worker flag, and never publish lost evidence (`Lost`/`Stale`, `bar_all`, `delivered == None`, neither file current).
+  4. Audit `routed/native.rs` (routed pytest) and `routed.rs` (`r.run` and `owned.run`) to verify NO other leg or post-`run` close/filter step can drop an already-returned terminal report before handoff.
+- **Done when:**
+  - Add the exact R3 2-file split-local Vitest `globalSetup` teardown case (`a.test.mjs` fail via `alwaysLocal` + `b.test.mjs` pass via offline `whenLost: "local"` fallback, `cache: false`, Stop +25 ms after `b` marker with `closing` present) AND its no-Stop control to `tests/assembly/cancel/`: assert BOTH `a` fail AND `b` pass are preserved in raw through rejected and exact ack, `End::Lost` / `Decision::Stale`, `delivered == None`, and neither file current.
+  - Add unit tests in `routed/local.rs` (or `routed.rs`) proving: (a) 2+ local legs accumulate in order without overwriting and merge via `merge_reports` on retire, (b) `complete` stored before `owned.close()` wins over partial legs on retire (covering remote-only & local+remote composite passes), (c) in-flight `current` drained alongside earlier `received` leg 1 on retire, and (d) normal handoff clears all fallback state cleanly.
+  - Keep all existing R1 and R2 tests green (direct JS, 1-file Vitest teardown, receipt-first races, K8 live cuts, kit).
+  - Verify on BOTH Node 26.13.0 and Node 22.19.0: `cargo fmt --check`, `cargo clippy --locked -j 2 -p squeal-remote -p squeal-engine --all-targets -- -D warnings`, non-ignored `squeal-engine` `--lib` and `--test assembly` tests, and ignored `cancel::` + `kit::` tests (`--test-threads=2`).
