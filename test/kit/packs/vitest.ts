@@ -1,6 +1,5 @@
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
+
 import type { Pack } from "../driver.js";
 import { isTest, type Module, type Written } from "../scenarios/types.js";
 import type { Gap } from "../verdicts.js";
@@ -111,55 +110,57 @@ function text(module: Written, of: (name: string) => Module): string {
 const config = (setupFiles: readonly string[]) =>
   `export default { test: { include: ["test/**/*.test.ts"], setupFiles: ${JSON.stringify(setupFiles)} } };\n`;
 
-const base: Pack = {
-  name: "vitest",
-  path: (name, module) => {
-    if (isTest(module)) return `test/${name}.test.ts`;
-    if (module.kind === "child") return `src/${name}.mjs`;
-    return module.kind === "dependency" ? `node_modules/${name}/index.js` : `src/${name}.ts`;
-  },
-  text,
-  fullName: (check) => check,
-  project: {
-    "package.json": '{ "name": "kit", "private": true, "type": "module" }\n',
-    "vitest.config.ts": config([]),
-  },
-  open: (root, _scratch, { hooks }) => {
-    // `vitest/node` and `vitest` resolve from the fixture root: the repository's own Vitest,
-    // linked alone so that a scenario's installed package lands in the fixture's `node_modules`.
-    // A restart opens over the same root, which has the link.
-    const link = join(root, "node_modules", "vitest");
-    mkdirSync(join(root, "node_modules"), { recursive: true });
-    if (!existsSync(link)) symlinkSync(join(REPO, "node_modules", "vitest"), link);
-    if (hooks.length > 0) writeFileSync(join(root, "vitest.config.ts"), config(hooks));
-    return createVitestAdapter({ root, observe: () => true });
-  },
-  known: { K4: C12, K5: C12, K10 },
-};
-
-/** A held run cut for `step-down`, whose grace keeps a file that ended whole. */
-const stepDown: Pack = { ...base, name: "vitest step-down", cut: "step-down" };
-
-export const vitest: Pack = {
-  ...base,
-  variants: [
-    { name: "step-down", scenarios: ["K8"], pack: stepDown },
-    {
-      // 011 `reviews/0.1.287.md` B1: an interrupted `it.fails` whose cleanup throws reads as passed.
-      name: "it.fails, step-down",
-      scenarios: ["K8"],
-      pack: {
-        ...stepDown,
-        name: "vitest it.fails step-down",
-        text: (module, of) =>
-          module.kind === "held"
-            ? held(
-                module,
-                "it.fails",
-                `afterEach((ctx) => {\n  if (ctx.signal.aborted) throw new Error("cleanup aborted");\n});`,
-              )
-            : text(module, of),
-      },
+function baseAt(repo: string): Pack {
+  return {
+    name: "vitest",
+    path: (name, module) => {
+      if (isTest(module)) return `test/${name}.test.ts`;
+      if (module.kind === "child") return `src/${name}.mjs`;
+      return module.kind === "dependency" ? `node_modules/${name}/index.js` : `src/${name}.ts`;
     },
-  ],
-};
+    text,
+    fullName: (check) => check,
+    project: {
+      "package.json": '{ "name": "kit", "private": true, "type": "module" }\n',
+    },
+    setup: ({ hooks }) => ({
+      files: { "vitest.config.ts": config(hooks) },
+      links: { "node_modules/vitest": join(repo, "node_modules", "vitest") },
+    }),
+    open: async (root) => {
+      const { createVitestAdapter } = await import("../../../src/runners/vitest/index.js");
+      return createVitestAdapter({ root, observe: () => true });
+    },
+    known: { K4: C12, K5: C12, K10 },
+  };
+}
+export function vitestPack(repo: string): Pack {
+  const base = baseAt(repo);
+  /** A held run cut for `step-down`, whose grace keeps a file that ended whole. */
+  const stepDown: Pack = { ...base, name: "vitest step-down", cut: "step-down" };
+
+  return {
+    ...base,
+    variants: [
+      { name: "step-down", scenarios: ["K8"], pack: stepDown },
+      {
+        // 011 `reviews/0.1.287.md` B1: an interrupted `it.fails` whose cleanup throws reads as passed.
+        name: "it.fails, step-down",
+        scenarios: ["K8"],
+        pack: {
+          ...stepDown,
+          name: "vitest it.fails step-down",
+          text: (module, of) =>
+            module.kind === "held"
+              ? held(
+                  module,
+                  "it.fails",
+                  `afterEach((ctx) => {\n  if (ctx.signal.aborted) throw new Error("cleanup aborted");\n});`,
+                )
+              : text(module, of),
+        },
+      },
+    ],
+  };
+}
+export const vitest = vitestPack(REPO);

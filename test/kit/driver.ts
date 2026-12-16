@@ -1,13 +1,14 @@
-import { mkdirSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { AbsolutePath } from "../../src/core/types/common.js";
-import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { CancelCause, RunnerAdapter } from "../../src/core/types/runner.js";
+import { Assertions } from "./assertions.js";
 import { FixtureFiles } from "./files.js";
-import { isTest, type Module, type Scenario, type Written } from "./scenarios/types.js";
-import { type Last, playStep, type Stage } from "./steps.js";
-import { type Gap, type Played, verdictOf } from "./verdicts.js";
-import { initRepository, OpenWorktree } from "./worktrees.js";
+import { render, type Setup } from "./fixture.js";
+import type { Module, Scenario, Written } from "./scenarios/types.js";
+import { playStep } from "./steps.js";
+import type { Gap, Played } from "./verdicts.js";
+import type { OpenWorktree } from "./worktrees.js";
 
 /*
  * Spec 016 D1: the kit's driver. It writes a scenario's fixture with a
@@ -46,6 +47,8 @@ export interface Pack {
   readonly fullName: (check: string) => string;
   /** The project's own files, by path from the fixture root. */
   readonly project: Readonly<Record<string, string>>;
+  /** Hook-dependent project files, ignored links and project configuration. */
+  readonly setup?: (fixture: Fixture) => Setup;
   /**
    * Opens the adapter over the written fixture; `scratch` is the
    * worktree's own directory outside it, kept across a restart.
@@ -107,7 +110,6 @@ interface Tree {
   /** Its directory outside the files, the pack's `scratch`. */
   readonly home: AbsolutePath;
   readonly files: FixtureFiles;
-  readonly write: (name: string, module: Written) => void;
   opened: OpenWorktree | null;
 }
 
@@ -116,129 +118,70 @@ interface Tree {
  * worktree `a`, and each worktree a step names, all over one store.
  */
 export async function play(scenario: Scenario, pack: Pack, scratch: string): Promise<Played> {
+  const { initRepository, OpenWorktree } = await import("./worktrees.js");
   const dir = join(scratch, `${scenario.name}-${pack.name.replace(/\W+/g, "-")}`);
   mkdirSync(join(dir, "common"), { recursive: true });
   const common = realpathSync(join(dir, "common")) as AbsolutePath;
-  const modules = new Map(Object.entries(scenario.modules));
-  const pathOf = (name: string) => pack.path(name, of(name));
-  function of(name: string): Module {
-    const module = modules.get(name);
-    if (module === undefined) throw new Error(`${scenario.name} has no module ${name}`);
-    return module;
-  }
-  const tests = [...modules].filter(([, m]) => isTest(m)).map(([name]) => name);
-  const hooks = [...modules].filter(([, m]) => m.kind === "hook").map(([name]) => pathOf(name));
+  const fixture = render(scenario, pack);
+  const score = new Assertions(fixture.tests);
   const trees = new Map<string, Tree>();
   /** Writes worktree `name`: the pack's project files and the scenario's modules, as first written. */
   const plant = (name: string): Tree => {
     mkdirSync(join(dir, name, "worktree"), { recursive: true });
     const files = new FixtureFiles(realpathSync(join(dir, name, "worktree")));
-    /** What an install wrote beside each module, so the next one removes what it no longer lists. */
-    const besides = new Map<string, readonly string[]>();
-    const write = (module: string, written: Written) => {
-      files.put(pathOf(module), pack.text(written, of));
-      const beside = pack.beside?.(module, written) ?? {};
-      for (const path of besides.get(module) ?? []) if (!(path in beside)) files.remove(path);
-      for (const [path, text] of Object.entries(beside)) files.put(path, text);
-      besides.set(module, Object.keys(beside));
-    };
-    for (const [path, text] of Object.entries(pack.project)) files.put(path, text);
-    for (const [module, written] of modules) if (written.kind !== "absent") write(module, written);
+    for (const [path, text] of Object.entries(fixture.files)) files.put(path, text);
+    for (const [path, target] of Object.entries(fixture.links)) {
+      mkdirSync(dirname(files.at(path)), { recursive: true });
+      symlinkSync(target, files.at(path));
+    }
     initRepository(files.root);
     const home = realpathSync(join(dir, name)) as AbsolutePath;
-    const tree: Tree = { name, home, files, write, opened: null };
+    const tree: Tree = { name, home, files, opened: null };
     trees.set(name, tree);
     return tree;
   };
 
-  const lines: string[] = [];
-  const failed: string[] = [];
-  let errored = false;
-  const say = (pass: boolean, text: string) => {
-    if (!pass) failed.push(text);
-    lines.push(`${pass ? "ok  " : "FAIL"} ${text}`);
-  };
-  const caught = (text: string) => {
-    errored = true;
-    lines.push(`FAIL ${text}`);
-  };
-  /** Opens `tree` over the store, and asserts its adapter lists every test module. */
-  const open = async (tree: Tree, at: string): Promise<OpenWorktree> => {
-    const root = tree.files.root as AbsolutePath;
-    const opened = await OpenWorktree.open(tree.name, root, common, () =>
-      pack.open(root, tree.home, { hooks }),
-    );
-    tree.opened = opened;
-    const listed = await opened.adapter.testFiles();
-    say(
-      tests.every((t) => listed.some((f) => f.path === pathOf(t))),
-      `${at}lists ${tests.map(pathOf).join(", ")} (got ${listed.map((f) => f.path).join(", ")})`,
-    );
-    return opened;
-  };
   try {
-    let tree = plant("a");
-    const listed = await (await open(tree, "")).adapter.testFiles();
-    const ref = (name: string): TestFileRef => {
-      const found = listed.find((f) => f.path === pathOf(name));
-      if (found === undefined) throw new Error(`${pathOf(name)} is not listed`);
-      return found;
-    };
-    const stageOf = (current: Tree): Stage => {
-      const opened = current.opened;
-      if (opened === null) throw new Error(`worktree ${current.name} is not open`);
-      return {
-        files: current.files,
-        dir,
-        adapter: opened.adapter,
-        modules,
-        tests,
-        pathOf,
-        ref,
-        fullName: pack.fullName,
-        cut: pack.cut ?? "stop",
-        write: current.write,
-        keyed: (file) => opened.keyed(file),
-        environmentFiles: (project) => opened.environmentFiles(project),
-        marked: (file, path) => opened.marked(file, path),
-        record: (files, run) => opened.record(files, run),
-        say,
-        note: (text) => lines.push(`note ${text}`),
-      };
-    };
-    let stage = stageOf(tree);
-    let last: Last = null;
-    for (const [at, step] of scenario.steps.entries()) {
-      if ("worktree" in step || "restart" in step) {
-        if ("worktree" in step) {
-          tree = trees.get(step.worktree) ?? plant(step.worktree);
-          if (tree.opened === null) await open(tree, `step ${at} in ${tree.name}: `);
-        } else {
-          const closing = tree.opened;
-          tree.opened = null;
-          await closing?.close();
-          await open(tree, `step ${at} restarted ${tree.name}: `);
-        }
-        stage = stageOf(tree);
-        // What the adapter saw of a run in another worktree, or before a restart, is no reach.
-        last = null;
-        continue;
+    for (const op of fixture.steps) {
+      const { at, tree: name, kind } = op;
+      const tree = trees.get(name) ?? plant(name);
+      if (kind === "open" || kind === "restart") {
+        const closing = tree.opened;
+        tree.opened = null;
+        await closing?.close();
+        const root = tree.files.root as AbsolutePath;
+        tree.opened = await OpenWorktree.open(name, root, common, () =>
+          pack.open(root, tree.home, fixture),
+        );
+        const listed = (await tree.opened.adapter.testFiles()).map((file) => file.path);
+        score.score(op, { at, tree: name, kind, listed });
+      } else if (kind === "switch") score.score(op, { at, tree: name, kind });
+      else {
+        if (!tree.opened) throw new Error(`worktree ${name} is not open`);
+        const facts = await playStep(
+          {
+            opened: tree.opened,
+            files: tree.files,
+            dir,
+            tests: fixture.tests,
+            note: (text) => score.note(text),
+          },
+          op,
+        );
+        score.score(op, facts);
       }
-      last = await playStep(stage, at, step, last);
     }
   } catch (error) {
-    caught(`threw: ${errorText(error)}`);
+    score.error(`threw: ${errorText(error)}`);
   } finally {
     for (const tree of trees.values()) {
       try {
         await tree.opened?.close();
       } catch (error) {
-        caught(`close threw: ${errorText(error)}`);
+        score.error(`close threw: ${errorText(error)}`);
       }
       tree.files.cleanup();
     }
   }
-  const gap = pack.known?.[scenario.name];
-  const verdict = verdictOf(failed, errored, gap);
-  return { scenario: scenario.name, pack: pack.name, verdict, known: gap?.spec, lines };
+  return score.played(scenario.name, pack.name, pack.known?.[scenario.name]);
 }

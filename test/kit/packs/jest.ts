@@ -1,7 +1,5 @@
-import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
-import type { AbsolutePath } from "../../../src/core/types/common.js";
-import { createJestAdapter } from "../../../src/runners/jest/adapter.js";
 import type { Fixture, Pack } from "../driver.js";
 import { isTest, type Module, type Written } from "../scenarios/types.js";
 
@@ -9,8 +7,8 @@ import { isTest, type Module, type Written } from "../scenarios/types.js";
  * Jest's pack (spec 016 D1, spec 028 D6): CommonJS modules under `src/`,
  * tests under `test/`, a dependency under `node_modules/`, and the installed
  * Jest (`installJest`) linked in as `node_modules/jest`. A startup hook is a
- * `setupFiles` entry; its variant a `setupFilesAfterEnv` one. Hooks are known
- * at open, so `jest.config.js` is written then, the same text in every
+ * `setupFiles` entry; its variant a `setupFilesAfterEnv` one. Hooks determine
+ * `jest.config.js` at render time, the same text in every
  * worktree. Runs observe (`observe-runtime.cjs`, `recorder.cjs`), and the
  * core keeps what they saw (spec 016 D4).
  */
@@ -99,24 +97,27 @@ function config(hooks: readonly string[], key: "setupFiles" | "setupFilesAfterEn
 }
 
 /**
- * Jest's pack over the installed fixture `jest` returns, the root of an
- * `installJest` copy, read at the first open only.
+ * `jest` returns the installJest root. The exporter passes a portable package target.
  */
-export function jestPack(major: number, jest: () => string): Pack {
-  const opener =
+export function jestPack(major: number, jest: (() => string) | string): Pack {
+  const project = {
+    name: "kit",
+    config: "jest.config.js",
+    include: [],
+    exclude: [],
+    args: [],
+    env: {},
+  };
+  const setup =
     (key: "setupFiles" | "setupFilesAfterEnv") =>
-    (root: AbsolutePath, scratch: AbsolutePath, { hooks }: Fixture) => {
-      writeFileSync(join(root, "jest.config.js"), config(hooks, key));
-      const link = join(root, "node_modules", "jest");
-      if (!existsSync(link)) {
-        mkdirSync(join(root, "node_modules"), { recursive: true });
-        symlinkSync(realpathSync(join(jest(), "node_modules", "jest")), link);
-      }
-      return createJestAdapter(
-        { name: "kit", config: "jest.config.js", include: [], exclude: [], args: [], env: {} },
-        { root, cacheDir: join(scratch, "jest-cache") as AbsolutePath },
-      );
-    };
+    ({ hooks }: Fixture) => ({
+      files: { "jest.config.js": config(hooks, key) },
+      policy: { jest: [project] },
+      links: {
+        "node_modules/jest":
+          typeof jest === "string" ? jest : realpathSync(join(jest(), "node_modules", "jest")),
+      },
+    });
   const base: Pack = {
     name: `jest ${major}`,
     path,
@@ -129,7 +130,11 @@ export function jestPack(major: number, jest: () => string): Pack {
         : {},
     fullName: (check) => check,
     project: { "package.json": '{ "name": "kit", "private": true }\n' },
-    open: opener("setupFiles"),
+    setup: setup("setupFiles"),
+    open: async (root, scratch) => {
+      const { createJestAdapter } = await import("../../../src/runners/jest/adapter.js");
+      return createJestAdapter(project, { root, cacheDir: join(scratch, "jest-cache") });
+    },
   };
   return {
     ...base,
@@ -140,7 +145,7 @@ export function jestPack(major: number, jest: () => string): Pack {
         pack: {
           ...base,
           name: `jest ${major} setupFilesAfterEnv`,
-          open: opener("setupFilesAfterEnv"),
+          setup: setup("setupFilesAfterEnv"),
         },
       },
     ],

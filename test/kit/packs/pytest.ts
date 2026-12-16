@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { AbsolutePath } from "../../../src/core/types/common.js";
 import type { PytestProject } from "../../../src/core/types/policy.js";
-import { createPytestAdapter } from "../../../src/runners/pytest/adapter.js";
+
 import type { Fixture, Pack } from "../driver.js";
 import { isTest, type Module, type Written } from "../scenarios/types.js";
 
@@ -115,7 +115,7 @@ const moduleOf = (path: string) => path.replace(/\.py$/, "").split("/").join("."
  * pytest's pack over the declared environment `python`, its runs
  * inheriting `source`.
  */
-export function pytestPack(python: string, source: NodeJS.ProcessEnv): Pack {
+export function pytestPack(python: string, source: NodeJS.ProcessEnv, site?: string): Pack {
   const project: PytestProject = {
     name: "kit",
     python,
@@ -123,16 +123,26 @@ export function pytestPack(python: string, source: NodeJS.ProcessEnv): Pack {
     env: {},
     include: ["tests/test_*.py"],
   };
-  const opener =
-    (plugins: (hooks: readonly string[]) => readonly string[]) =>
-    (root: AbsolutePath, scratch: AbsolutePath, { hooks }: Fixture) =>
-      createPytestAdapter(
-        { ...project, args: plugins(hooks) },
-        { root, source, cacheDir: join(scratch, "cache") as AbsolutePath },
-      );
+  function options(
+    plugins: (hooks: readonly string[]) => readonly string[],
+  ): Pick<Pack, "setup" | "open"> {
+    const configured = ({ hooks }: Fixture) => ({ ...project, args: plugins(hooks) });
+    return {
+      setup: (fixture) => ({ policy: { pytest: [configured(fixture)] } }),
+      open: async (root, scratch, fixture) => {
+        const { createPytestAdapter } = await import("../../../src/runners/pytest/adapter.js");
+        return createPytestAdapter(configured(fixture), {
+          root,
+          source,
+          cacheDir: join(scratch, "cache") as AbsolutePath,
+        });
+      },
+    };
+  }
   const path = (name: string, module: Module) => {
     if (isTest(module)) return `tests/test_${name}.py`;
-    if (module.kind === "dependency") return join(sitePackages(python), name, "__init__.py");
+    if (module.kind === "dependency")
+      return join(site ?? sitePackages(python), name, "__init__.py");
     return `kit/${name}.py`;
   };
   const base: Pack = {
@@ -142,7 +152,7 @@ export function pytestPack(python: string, source: NodeJS.ProcessEnv): Pack {
     beside: (name, module) =>
       module.kind === "dependency"
         ? {
-            [join(sitePackages(python), `${name}-${module.value}.0.dist-info`, "METADATA")]:
+            [join(site ?? sitePackages(python), `${name}-${module.value}.0.dist-info`, "METADATA")]:
               `Metadata-Version: 2.1\nName: ${name}\nVersion: ${module.value}.0\n`,
           }
         : {},
@@ -151,7 +161,7 @@ export function pytestPack(python: string, source: NodeJS.ProcessEnv): Pack {
       "pyproject.toml": '[tool.pytest.ini_options]\npythonpath = ["."]\n',
       "kit/__init__.py": "",
     },
-    open: opener((hooks) => hooks.flatMap((hook) => ["-p", moduleOf(hook)])),
+    ...options((hooks) => hooks.flatMap((hook) => ["-p", moduleOf(hook)])),
   };
   return {
     ...base,
@@ -163,7 +173,7 @@ export function pytestPack(python: string, source: NodeJS.ProcessEnv): Pack {
           ...base,
           name: "pytest conftest.py",
           path: (name, module) => (module.kind === "hook" ? "conftest.py" : path(name, module)),
-          open: opener(() => []),
+          ...options(() => []),
         },
       },
     ],

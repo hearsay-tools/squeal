@@ -1,5 +1,5 @@
 import type { NodeTestProject } from "../../../src/core/types/policy.js";
-import { createNodeTestAdapter } from "../../../src/runners/node-test/adapter.js";
+
 import type { Fixture, Pack } from "../driver.js";
 import { isTest, type Module, type Written } from "../scenarios/types.js";
 
@@ -96,87 +96,93 @@ function path(name: string, module: Module): string {
   return module.kind === "dependency" ? `node_modules/${name}/index.js` : `src/${name}.mjs`;
 }
 
-const PROJECT: NodeTestProject = {
-  name: "kit",
-  node: process.execPath,
-  argv: [],
-  env: {},
-  include: ["test/*.test.mjs"],
-};
-
-/**
- * Opens with each hook preloaded as `preload` gives its arguments and env,
- * as `createNodeTestRunners` opens a project, `slow` as `slow: true` marks
- * one.
- */
-const opener =
-  (preload: (hook: string) => Pick<NodeTestProject, "argv" | "env">, slow = false) =>
-  (root: string, _scratch: string, { hooks }: Fixture) =>
-    createNodeTestAdapter(
-      {
-        ...PROJECT,
+export function nodePack(node: string): Pack {
+  /**
+   * Opens with each hook preloaded as `preload` gives its arguments and env,
+   * as `createNodeTestRunners` opens a project, `slow` as `slow: true` marks
+   * one.
+   */
+  function options(
+    preload: (hook: string) => Pick<NodeTestProject, "argv" | "env">,
+    slow = false,
+  ): Pick<Pack, "setup" | "open"> {
+    function project({ hooks }: Fixture): NodeTestProject {
+      return {
+        name: "kit",
+        node,
+        include: ["test/*.test.mjs"],
+        argv: [],
+        env: {},
         ...(hooks[0] === undefined ? {} : preload(`./${hooks[0]}`)),
         ...(slow ? { slow } : {}),
-      },
-      { root },
-    );
-
-const imported = (hook: string) => ({ argv: ["--import", hook], env: {} });
-
-const base: Pack = {
-  name: "node-test",
-  path,
-  text,
-  fullName: (check) => check,
-  project: { "package.json": '{ "name": "kit", "private": true, "type": "module" }\n' },
-  open: opener(imported),
-};
-
-/** A `--require` preload: CommonJS modules under `src/`, the hook's load a computed `require`. */
-const required: Pack = {
-  ...base,
-  path: (name, module) => (isTest(module) ? path(name, module) : `src/${name}.cjs`),
-  text: (module, of) => {
-    switch (module.kind) {
-      case "value":
-        return `module.exports = { value: ${module.value} };\n`;
-      case "hook":
-        return `${SHARED} = require(["./${module.from}", "cjs"].join(".")).value;\n`;
-      default:
-        return text(module, of);
+      };
     }
-  },
-};
+    return {
+      setup: (fixture) => ({ policy: { nodeTest: [project(fixture)] } }),
+      open: async (root, _scratch, fixture) => {
+        const { createNodeTestAdapter } = await import("../../../src/runners/node-test/adapter.js");
+        return createNodeTestAdapter(project(fixture), { root });
+      },
+    };
+  }
+  const imported = (hook: string) => ({ argv: ["--import", hook], env: {} });
 
-export const nodeTest: Pack = {
-  ...base,
-  variants: [
-    {
-      name: "slow",
-      scenarios: ["K10"],
-      pack: {
-        ...base,
-        name: "node-test slow",
-        open: opener(imported, true),
-      },
+  const base: Pack = {
+    name: "node-test",
+    path,
+    text,
+    fullName: (check) => check,
+    project: { "package.json": '{ "name": "kit", "private": true, "type": "module" }\n' },
+    ...options(imported),
+  };
+
+  /** A `--require` preload: CommonJS modules under `src/`, the hook's load a computed `require`. */
+  const required: Pack = {
+    ...base,
+    path: (name, module) => (isTest(module) ? path(name, module) : `src/${name}.cjs`),
+    text: (module, of) => {
+      switch (module.kind) {
+        case "value":
+          return `module.exports = { value: ${module.value} };\n`;
+        case "hook":
+          return `${SHARED} = require(["./${module.from}", "cjs"].join(".")).value;\n`;
+        default:
+          return text(module, of);
+      }
     },
-    {
-      name: "--require",
-      scenarios: ["K5"],
-      pack: {
-        ...required,
-        name: "node-test --require",
-        open: opener((hook) => ({ argv: ["--require", hook], env: {} })),
+  };
+
+  return {
+    ...base,
+    variants: [
+      {
+        name: "slow",
+        scenarios: ["K10"],
+        pack: {
+          ...base,
+          name: "node-test slow",
+          ...options(imported, true),
+        },
       },
-    },
-    {
-      name: "quoted NODE_OPTIONS",
-      scenarios: ["K5"],
-      pack: {
-        ...required,
-        name: "node-test quoted NODE_OPTIONS",
-        open: opener((hook) => ({ argv: [], env: { NODE_OPTIONS: `"--require" ${hook}` } })),
+      {
+        name: "--require",
+        scenarios: ["K5"],
+        pack: {
+          ...required,
+          name: "node-test --require",
+          ...options((hook) => ({ argv: ["--require", hook], env: {} })),
+        },
       },
-    },
-  ],
-};
+      {
+        name: "quoted NODE_OPTIONS",
+        scenarios: ["K5"],
+        pack: {
+          ...required,
+          name: "node-test quoted NODE_OPTIONS",
+          ...options((hook) => ({ argv: [], env: { NODE_OPTIONS: `"--require" ${hook}` } })),
+        },
+      },
+    ],
+  };
+}
+export const nodeTest = nodePack(process.execPath);

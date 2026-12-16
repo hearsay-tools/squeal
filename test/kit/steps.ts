@@ -1,82 +1,24 @@
 import { existsSync, rmSync, statSync, utimesSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { TestFileRef } from "../../src/core/types/keys.js";
-import type {
-  AffectedTestFiles,
-  CancelCause,
-  RunnerAdapter,
-  RunReport,
-} from "../../src/core/types/runner.js";
+import type { RunReport } from "../../src/core/types/runner.js";
+import type { Edit, Run } from "./facts.js";
 import type { FixtureFiles } from "./files.js";
-import { isTest, type Module, type Outcome, type Step, type Written } from "./scenarios/types.js";
+import { MARKER_WAIT_MS, type Operation, TIMEOUT_MS } from "./fixture.js";
+import type { OpenWorktree } from "./worktrees.js";
 
-/*
- * Spec 016 D1: how the driver plays each step of a scenario through an
- * opened adapter. It names no runner: paths and texts come from the pack.
- */
-
-/** What a step needs of the scenario being played. */
-export interface Stage {
-  readonly files: FixtureFiles;
-  readonly dir: string;
-  readonly adapter: RunnerAdapter;
-  readonly modules: ReadonlyMap<string, Module>;
-  readonly tests: readonly string[];
-  readonly pathOf: (name: string) => string;
-  readonly ref: (name: string) => TestFileRef;
-  readonly fullName: (check: string) => string;
-  /** The cause a held run is cut for. */
-  readonly cut: CancelCause;
-  /** Writes the module's text at its path. */
-  readonly write: (name: string, module: Written) => void;
-  /** The closure this worktree's keys assemble for the test file (`OpenWorktree.keyed`). */
-  readonly keyed: (ref: TestFileRef) => Promise<readonly string[]>;
-  /** The files the core keys the project's environment with (`OpenWorktree.environmentFiles`). */
-  readonly environmentFiles: (project: string) => readonly string[];
-  /** Whether the core's stored direct marks make the test file a direct importer of the path (`OpenWorktree.marked`). */
-  readonly marked: (ref: TestFileRef, path: string) => boolean;
-  /** Runs by `run` and records what it observed, as the core does (`OpenWorktree.record`). */
-  readonly record: (
-    files: readonly TestFileRef[],
-    run: () => Promise<RunReport>,
-  ) => Promise<RunReport>;
-  /** Records one assertion. */
-  readonly say: (pass: boolean, text: string) => void;
-  readonly note: (text: string) => void;
+interface Stage {
+  files: FixtureFiles;
+  dir: string;
+  tests: readonly { path: string }[];
+  opened: OpenWorktree;
+  note: (text: string) => void;
 }
-
-/** The step's run, or the last run before it; `null` before any. */
-export type Last = RunReport | null;
-
-function outcomeOf(report: RunReport, file: TestFileRef, fullName: string): Outcome {
-  const same = (ref: TestFileRef) => ref.project === file.project && ref.path === file.path;
-  if (!report.completedFiles.some(same)) return "unknown";
-  if (report.fileErrors.some((e) => same(e.testFile))) return "file-error";
-  const result = report.results.find(
-    ({ check }) =>
-      check.kind === "test" &&
-      check.project === file.project &&
-      check.testPath === file.path &&
-      check.fullName === fullName,
-  );
-  return result?.outcome ?? "absent";
-}
-
 const delay = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** How a cut step's wait for the held file's marker ended. */
-type Wait = "cut" | "ended" | "waited";
-
-const MARKER_WAIT_MS = 60_000;
-
-/**
- * Waits for `marker`, then calls `abort`. `ended`: the run ended before
- * the abort, so nothing was cut. `waited`: the marker did not appear in
- * time; `abort` still ends the run, but nothing was cut at the marker.
- */
-async function cutAt(marker: string, ended: () => boolean, abort: () => void): Promise<Wait> {
+/** Wait for the marker before aborting. An already ended run cut nothing. */
+async function cutAt(marker: string, ended: () => boolean, abort: () => void) {
   for (const end = Date.now() + MARKER_WAIT_MS; Date.now() < end; await delay(20)) {
-    // A run that ended cut nothing, though it wrote the marker first.
     if (ended()) return "ended";
     if (existsSync(marker)) {
       abort();
@@ -87,39 +29,48 @@ async function cutAt(marker: string, ended: () => boolean, abort: () => void): P
   return "waited";
 }
 
-const WAITS: Readonly<Record<Wait, string>> = {
-  cut: "the held file started, then the abort was sent",
-  ended: "the run ended before the abort, so nothing was cut",
-  waited: `the held file did not start within ${MARKER_WAIT_MS / 1000} s, so nothing was cut at it`,
-};
+function fileFacts(report: RunReport, file: TestFileRef) {
+  const same = (ref: TestFileRef) => ref.project === file.project && ref.path === file.path;
+  return {
+    path: file.path,
+    completed: report.completedFiles.some(same),
+    fileError: report.fileErrors.some((e) => same(e.testFile)),
+    results: report.results
+      .filter(
+        ({ check }) =>
+          check.kind === "test" && check.project === file.project && check.testPath === file.path,
+      )
+      .map(({ check, outcome }) => ({ fullName: check.fullName, outcome })),
+    observed: (report.observed ?? []).filter((o) => same(o.testFile)).flatMap((o) => o.paths),
+  };
+}
 
-async function run(stage: Stage, at: number, step: Extract<Step, { run: true }>): Promise<Last> {
-  const { adapter, tests, ref } = stage;
-  // Spec 016 D2: a directory no earlier run used, as the daemon gives.
-  const options = { runId: `run-${at}`, logDir: join(stage.dir, "logs", `run-${at}`) };
-  const files = tests.map(ref);
+async function run(
+  stage: Stage,
+  op: Extract<Operation, { kind: "run" }>,
+  files: TestFileRef[],
+): Promise<Run> {
+  const { opened } = stage;
+  const { at, kind, tree } = op;
+  const options = {
+    runId: `run-${at}`,
+    logDir: join(stage.dir, "logs", `run-${at}`),
+    timeoutMs: TIMEOUT_MS,
+  };
   let report: RunReport;
-  if (step.cut === undefined) {
-    report = await stage.record(files, () =>
-      adapter.run(files, { ...options, timeoutMs: 120_000 }),
-    );
+  let cut: Run["cut"] = null;
+  if (!op.cut) {
+    report = await opened.record(files, () => opened.adapter.run(files, options));
   } else {
-    const held = stage.modules.get(step.cut);
-    if (held?.kind !== "held") throw new Error(`${step.cut} is no held module`);
-    const marker = stage.files.at(`${held.holds}.started`);
+    const marker = stage.files.at(op.cut.marker);
     rmSync(marker, { force: true });
     const signal = new AbortController();
     const stop = new AbortController();
     let ended = false;
-    const by = stage.cut;
-    const running = stage
+    const by = op.cut.cause;
+    const running = opened
       .record(files, () =>
-        adapter.run(files, {
-          ...options,
-          timeoutMs: 120_000,
-          signal: signal.signal,
-          stop: stop.signal,
-        }),
+        opened.adapter.run(files, { ...options, signal: signal.signal, stop: stop.signal }),
       )
       .finally(() => {
         ended = true;
@@ -133,183 +84,114 @@ async function run(stage: Stage, at: number, step: Extract<Step, { run: true }>)
       },
     );
     report = await running;
-    // Review 0.1.303 B2: a run that never reached its marker reads `unknown` too, so the cut
-    // itself is asserted: the marker was reached and the requested abort was sent.
-    const sent = signal.signal.aborted && (by !== "stop" || stop.signal.aborted);
-    stage.say(wait === "cut" && sent, `step ${at} cut for ${by}: ${WAITS[wait]}`);
+    cut = { wait, signal: signal.signal.aborted ? by : null, stop: stop.signal.aborted };
   }
   if (report.failure !== null) stage.note(`step ${at} failure: ${report.failure}`);
-  for (const [name, expected] of Object.entries(step.expect)) {
-    const module = stage.modules.get(name);
-    if (module === undefined || !isTest(module)) throw new Error(`${name} is no test module`);
-    const got = outcomeOf(report, ref(name), stage.fullName(module.check));
-    stage.say(
-      got === expected,
-      `step ${at} run (${report.end}): ${name} is ${got}, expected ${expected}`,
-    );
-  }
-  return report;
+  return {
+    at,
+    tree,
+    kind,
+    cut,
+    end: report.end,
+    files: files.map((file) => fileFacts(report, file)),
+  };
 }
 
-/** The directories a lookup from `from` tries, nearest first, as `PackageImport` has it. */
-function lookups(from: string): string[] {
-  const parts = from === "" ? [] : from.split("/");
-  return parts.map((_, at) => `${parts.slice(0, parts.length - at).join("/")}/`).concat("");
-}
-
-/** Whether `edited` is in an installed package `imports` names. */
-function installs(edited: string, imports: readonly { from: string; name: string }[]): boolean {
-  return imports.some(({ from, name }) =>
-    lookups(from).some((dir) => edited.startsWith(`${dir}node_modules/${name}/`)),
-  );
-}
-
-/** What an edit did to the adapter's view, as a revision or a quiet pass hands it over. */
-interface Seen {
-  readonly edited: string;
-  readonly affected: AffectedTestFiles;
-  /** Projects recreated with another environment. */
-  readonly recreated: readonly string[];
-  /** Projects whose environment files hold the edited path, which the core hashes into their key. */
-  readonly keyed: readonly string[];
-  readonly last: Last;
-}
-
-/** How the edit reaches test module `name`, as one assertion's text, and whether it does. */
-async function reach(stage: Stage, seen: Seen, name: string): Promise<[boolean, string]> {
-  const ref = stage.ref(name);
-  const same = (f: TestFileRef) => f.path === ref.path;
-  const { edited } = seen;
-  const by = seen.affected.direct.some(same)
-    ? "direct"
-    : seen.affected.transitive.some(same)
-      ? "transitive"
-      : "none";
-  const closure = await stage.adapter.closure(ref);
-  const held = closure.paths.includes(edited);
-  const keyed = (await stage.keyed(ref)).includes(edited);
-  const named = installs(edited, closure.packages?.imports ?? []);
-  const observed = (seen.last?.observed ?? []).some(
-    (o) => same(o.testFile) && o.paths.includes(edited),
-  );
-  const recreated = seen.recreated.includes(ref.project);
-  const environment = seen.keyed.includes(ref.project);
-  return [
-    by !== "none" || held || keyed || named || observed || recreated || environment,
-    `affected=${by}, closure=${held}, keyed=${keyed}, package=${named}, observed=${observed}, recreated=${recreated}, environment=${environment}`,
-  ];
-}
-
-/** Whether `environment`, or the core's files for its project, lists `path`. */
+/** Include the core's startup additions, not just what the adapter sees. */
 function lists(
-  stage: Stage,
+  opened: OpenWorktree,
   environment: { project: string; files: readonly string[] },
   path: string,
 ) {
   return (
-    environment.files.includes(path) || stage.environmentFiles(environment.project).includes(path)
+    environment.files.includes(path) || opened.environmentFiles(environment.project).includes(path)
   );
 }
 
-/**
- * Hands the edit of `edited` to the adapter: a path in the worktree as a
- * revision does, `invalidate` and `affected`; one outside it as a quiet
- * pass does, `recheck` alone, since no revision names it (007 wave 2 B1).
- */
-async function hand(stage: Stage, edited: string, added: boolean, last: Last): Promise<Seen> {
-  const { adapter } = stage;
-  const before = JSON.stringify(await adapter.environment());
-  const none = { direct: [], transitive: [] };
-  const inside = !isAbsolute(edited);
-  const result = inside
-    ? await adapter.invalidate([{ path: edited, kind: added ? "add" : "change" }])
-    : await adapter.recheck?.();
-  const affected = inside ? await adapter.affected([edited]) : none;
-  const environments = await adapter.environment();
-  const moved = JSON.stringify(environments) !== before;
-  return {
-    edited,
-    affected,
-    recreated: moved ? (result?.recreatedProjects ?? []) : [],
-    keyed: environments.filter((e) => lists(stage, e, edited)).map((e) => e.project),
-    last,
-  };
-}
-
-async function edit(stage: Stage, at: number, step: Extract<Step, { edit: string }>, last: Last) {
-  const edited = stage.pathOf(step.edit);
-  const file = stage.files.at(edited);
+function apply(files: FixtureFiles, op: Extract<Operation, { kind: "edit" }>) {
+  const {
+    at,
+    write: { path, text, remove, beside },
+  } = op;
+  const file = files.at(path);
   const before = existsSync(file) ? statSync(file) : null;
-  stage.write(step.edit, step.to);
-  if (step.sameStat === true) {
-    if (before === null || statSync(file).size !== before.size) {
-      throw new Error(`step ${at} edit ${edited} changes the size it is to keep`);
-    }
+  files.put(path, text);
+  for (const old of remove) files.remove(old);
+  for (const [name, value] of Object.entries(beside)) files.put(name, value);
+  if (op.sameStat) {
+    if (before === null || statSync(file).size !== before.size)
+      throw new Error(`step ${at} edit ${path} changes the size it is to keep`);
     utimesSync(file, before.atime, before.mtime);
   }
-  const seen = await hand(stage, edited, before === null, last);
-  for (const name of step.reaches) {
-    const [reached, how] = await reach(stage, seen, name);
-    stage.say(reached, `step ${at} edit ${edited}: reaches ${name} by ${how}`);
-  }
-  for (const name of step.direct ?? []) {
-    const ref = stage.ref(name);
-    const by = seen.affected.direct.some((f) => f.path === ref.path)
-      ? "direct"
-      : seen.affected.transitive.some((f) => f.path === ref.path)
-        ? "transitive"
-        : "none";
-    // Spec 016 D4: the core keeps what a process the file started imported as its direct marks.
-    const marked = stage.marked(ref, edited);
-    stage.say(
-      by === "direct" || marked,
-      `step ${at} direct: ${edited} puts ${name} in direct (affected=${by}, marked=${marked})`,
-    );
-  }
+  return before === null ? "add" : "change";
 }
 
-/** Whether `name`'s closure holds `path`: the adapter's, the keyed one; and whether an environment lists it, the core's files too. */
-async function closures(stage: Stage, name: string, path: string) {
-  const ref = stage.ref(name);
-  return {
-    held: (await stage.adapter.closure(ref)).paths.includes(path),
-    keyed: (await stage.keyed(ref)).includes(path),
-    listed: (await stage.adapter.environment()).some((e) => lists(stage, e, path)),
-  };
-}
-
-async function lacks(stage: Stage, at: number, step: Extract<Step, { lacks: string }>) {
-  const path = stage.pathOf(step.lacks);
-  for (const name of step.of) {
-    const { held, keyed, listed } = await closures(stage, name, path);
-    stage.say(
-      !held && !keyed && !listed,
-      `step ${at} before any run: ${path} is in no static closure of ${name} (closure=${held}, keyed=${keyed}, environment=${listed})`,
-    );
-  }
-}
-
-async function holds(stage: Stage, at: number, step: Extract<Step, { holds: string }>) {
-  const path = stage.pathOf(step.holds);
-  for (const name of step.of) {
-    const { held, keyed } = await closures(stage, name, path);
-    stage.say(
-      held || keyed,
-      `step ${at} holds: ${path} is in a closure of ${name} (closure=${held}, keyed=${keyed})`,
-    );
-  }
-}
-
-/** Plays `step`, the `at`th, after `last`; returns the last run. */
-export async function playStep(
+async function edit(
   stage: Stage,
-  at: number,
-  step: Exclude<Step, { worktree: string } | { restart: true }>,
-  last: Last,
-): Promise<Last> {
-  if ("run" in step) return run(stage, at, step);
-  if ("edit" in step) await edit(stage, at, step, last);
-  else if ("lacks" in step) await lacks(stage, at, step);
-  else await holds(stage, at, step);
-  return last;
+  op: Extract<Operation, { kind: "edit" }>,
+  ref: (test: { path: string }) => TestFileRef,
+): Promise<Edit> {
+  const { files, opened } = stage;
+  const { adapter } = opened;
+  const {
+    at,
+    tree,
+    kind,
+    write: { path },
+  } = op;
+  const change = apply(files, op);
+  // In-tree edits are revisions. External installs only reach the adapter through recheck.
+  const prior = JSON.stringify(await adapter.environment());
+  const inside = !isAbsolute(path);
+  const result = inside
+    ? await adapter.invalidate([{ path, kind: change }])
+    : await adapter.recheck?.();
+  const affected = inside ? await adapter.affected([path]) : { direct: [], transitive: [] };
+  const environments = await adapter.environment();
+  const moved = JSON.stringify(environments) !== prior;
+  const readers: Edit["readers"] = [];
+  for (const test of op.reaches) {
+    const file = ref(test);
+    const same = (other: TestFileRef) => other.path === file.path;
+    const closure = await adapter.closure(file);
+    readers.push({
+      path: file.path,
+      held: closure.paths.includes(path),
+      keyed: (await opened.keyed(file)).includes(path),
+      imports: (closure.packages?.imports ?? []).map(({ from, name }) => ({ from, name })),
+      affected: affected.direct.some(same)
+        ? "direct"
+        : affected.transitive.some(same)
+          ? "transitive"
+          : "none",
+      recreated: moved && (result?.recreatedProjects ?? []).includes(file.project),
+      environment: environments.some((e) => e.project === file.project && lists(opened, e, path)),
+      marked: op.direct.some((t) => t.path === file.path) && opened.marked(file, path),
+    });
+  }
+  return { at, tree, kind, sameStat: op.sameStat ? true : null, readers };
+}
+
+/** Only gather facts here. The shared ledger makes every assertion. */
+export async function playStep(stage: Stage, op: Operation) {
+  const { opened } = stage;
+  const listed = await opened.adapter.testFiles();
+  const ref = ({ path }: { path: string }) => {
+    const file = listed.find((f) => f.path === path);
+    if (!file) throw new Error(`${path} is not listed`);
+    return file;
+  };
+  if (op.kind === "run") return run(stage, op, stage.tests.map(ref));
+  if (op.kind === "edit") return edit(stage, op, ref);
+  if (!("of" in op)) throw new Error(`unexpected step ${op.kind}`);
+  const readers = [];
+  for (const file of op.of.map(ref)) {
+    readers.push({
+      path: file.path,
+      held: (await opened.adapter.closure(file)).paths.includes(op.path),
+      keyed: (await opened.keyed(file)).includes(op.path),
+      listed: (await opened.adapter.environment()).some((e) => lists(opened, e, op.path)),
+    });
+  }
+  return { at: op.at, tree: op.tree, kind: op.kind, readers };
 }
