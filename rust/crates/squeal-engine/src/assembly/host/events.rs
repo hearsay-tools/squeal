@@ -7,8 +7,9 @@ impl WorktreeEngine {
         for (part, host) in self.hosts.iter_mut().enumerate() {
             let flight = self
                 .flight
-                .as_ref()
-                .filter(|f| f.part == part && f.owned.is_none());
+                .iter()
+                .chain(&self.sibling)
+                .find(|f| f.part == part && f.owned.is_none());
             if host.drain(&mut self.events, &mut |event| {
                 if let Event::FileEnded { run, test_file } = &event
                     && let Some(f) = flight
@@ -17,6 +18,9 @@ impl WorktreeEngine {
                     && let Some(id) = self.inventory.id(&self.ledger, &file)
                 {
                     self.scheduler.file_ended(f.tier.id, id);
+                }
+                if matches!(&event, Event::Coverage(w) if !flight.is_some_and(|f| w["runId"] == f.run.as_str())) {
+                    return;
                 }
                 sink(event);
             })? {
@@ -61,5 +65,85 @@ impl Host {
             return Err(io::Error::other(e.clone()));
         }
         Ok(false)
+    }
+}
+
+/// The producer keys are frozen by the terminal result, never by a later
+/// inventory lookup. Unaccepted files remain in the wire for cleanup only.
+pub struct LocalCoverage {
+    pub wires: Vec<Value>,
+    pub keys: HashMap<TestFileRef, String>,
+}
+
+impl WorktreeEngine {
+    /// The daemon has no raw event consumer. Keep just the verified Vitest
+    /// wires with the dispatch that produced them, through Main commit.
+    pub fn step_collect_coverage(
+        &mut self,
+        now: u64,
+        at: i64,
+        grant: impl FnMut(squeal_scheduler::Ask) -> Option<squeal_scheduler::Grant>,
+        sample: impl FnOnce() -> Option<f64>,
+    ) -> io::Result<u64> {
+        let mut coverage = vec![];
+        let wake = self.step_with_load(
+            now,
+            at,
+            grant,
+            |ev| {
+                if let Event::Coverage(wire) = ev {
+                    coverage.push(wire);
+                }
+            },
+            sample,
+        )?;
+        for wire in coverage {
+            self.retain_coverage(wire);
+        }
+        Ok(wake)
+    }
+
+    /// Call immediately after a step, before polling its publication. The
+    /// host drain has already checked that this id belongs to its own lane.
+    fn retain_coverage(&mut self, wire: Value) {
+        if self.reg.coverage_provider.is_none()
+            || self.config.policy["coverage"] != Value::Bool(true)
+        {
+            return;
+        }
+        if let Some(f) = self
+            .flight
+            .iter_mut()
+            .chain(&mut self.sibling)
+            .find(|f| wire["runId"] == f.run.as_str())
+            && matches!(
+                self.config.hosts.get(f.part),
+                Some(Spec::Js(HostRunner::Vitest, _))
+            )
+            && f.coverage.len() < f.files.len()
+        {
+            f.coverage.push(wire);
+        }
+    }
+
+    /// Transfer once after the Main commit, before ack retires the host.
+    pub fn take_local_coverage(&mut self) -> Option<LocalCoverage> {
+        use crate::outcomes::{Decision, End};
+        let batch = self.outcomes.pending()?;
+        let flight = self.flight.as_mut()?;
+        if flight.coverage.is_empty() || batch.run.run_id != flight.run {
+            return None;
+        }
+        let valid = batch.end == End::Completed && !flight.cutting() && !flight.bar_all;
+        let keys = batch
+            .files
+            .iter()
+            .filter(|f| valid && f.remote.is_none() && f.decision == Decision::Accepted)
+            .map(|f| (f.file.clone(), f.key.clone()))
+            .collect();
+        Some(LocalCoverage {
+            wires: std::mem::take(&mut flight.coverage),
+            keys,
+        })
     }
 }

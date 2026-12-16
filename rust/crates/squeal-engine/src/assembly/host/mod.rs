@@ -4,6 +4,7 @@ mod admission;
 pub(super) use admission::{Admission, Probe};
 mod container;
 mod events;
+pub use events::LocalCoverage;
 mod graph;
 mod python;
 mod report;

@@ -1,6 +1,7 @@
 //! One disposable owner. On error retire, then start with a fresh registration.
 mod batch;
-mod coverage;
+pub(crate) mod coverage;
+use crate::registration::{CoverageStats, coverage::Mapper};
 pub(crate) mod queue;
 mod shared;
 pub use queue::fence;
@@ -33,6 +34,9 @@ pub struct Journal {
     checked: Option<u64>,
     pending: Option<Pending>,
     code: Option<coverage::Saving>,
+    mapper: Mapper,
+    bundle: std::path::PathBuf,
+    local_save: Option<Request<()>>,
     coverage_committed: bool,
     failed: bool,
 }
@@ -90,6 +94,7 @@ impl Journal {
             .extract_if(.., |(_, k)| k.run.worktree != id)
             .collect();
         let incarnation = Arc::from(reg.incarnation.as_str());
+        let bundle = reg.cli.clone();
         let mut engine = WorktreeEngine::start(reg, seed, now)?;
         engine.restore_inherited(inherited)?;
         let mut journal = Self {
@@ -102,6 +107,9 @@ impl Journal {
             checked: None,
             pending: None,
             code: None,
+            bundle,
+            mapper: Mapper::default(),
+            local_save: None,
             coverage_committed: false,
             failed: false,
         };
@@ -111,6 +119,7 @@ impl Journal {
 
     /// Signal a confirmed Code-side commit even when no new revision is due.
     pub fn notify_coverage_committed(&mut self) {
+        self.mapper.stats.commits += 1;
         self.coverage_committed = true;
     }
     pub(crate) fn take_coverage_committed(&mut self) -> bool {
@@ -130,6 +139,7 @@ impl Journal {
         if self.failed {
             return Err(io::Error::other("journal needs recovery"));
         }
+        self.poll_local();
         let result = self.advance(at);
         self.failed = result.is_err();
         result
@@ -157,6 +167,7 @@ impl Journal {
             }
             Step::Committed(commit) => commit,
         };
+        self.mapper.enqueue(&mut self.engine);
         if let Some(job) = self.coverage_job()
             && let Some(writer) = self.writer.code()
         {

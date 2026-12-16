@@ -7,6 +7,8 @@ pub(in crate::assembly) struct Flight {
     pub owned: Option<Host>,
     pub files: Vec<TestFileRef>,
     pub run: String,
+    pub coverage: Vec<Value>,
+    pub(super) draining: bool,
     pub selection: Option<std::sync::Arc<str>>,
     pub logs: logs::RunLogs,
     pub(super) sequence: u64,
@@ -100,7 +102,9 @@ impl Flight {
             .map(|cut| cut.cause)
     }
     pub fn active(&self) -> bool {
-        self.call.is_some() || self.cut.as_ref().is_some_and(|c| c.delivery.is_some())
+        self.draining
+            || self.call.is_some()
+            || self.cut.as_ref().is_some_and(|c| c.delivery.is_some())
     }
     fn request(
         &mut self,
@@ -201,6 +205,7 @@ impl Flight {
         self.bar_all = true;
         self.call = None;
         self.cut = None;
+        self.draining = false;
         self.lost = true;
     }
     pub fn lost_or_not_started(&self) -> bool {

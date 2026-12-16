@@ -165,6 +165,8 @@ impl WorktreeEngine {
         };
         *slot = Some(Flight {
             owned,
+            coverage: vec![],
+            draining: false,
             beside,
             run,
             tier,

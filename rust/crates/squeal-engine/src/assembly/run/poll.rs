@@ -11,10 +11,36 @@ impl WorktreeEngine {
             .chain(&mut self.sibling)
             .filter(|f| f.active())
         {
-            let advanced = match f.owned.as_mut().map(|h| h.drain(&mut self.events, event)) {
+            let run = f.run.clone();
+            let mut drain = |host: &mut Host| {
+                host.drain(&mut self.events, &mut |ev| {
+                    if !matches!(&ev, squeal_wire::Event::Coverage(w) if w["runId"] != run.as_str())
+                    {
+                        event(ev)
+                    }
+                })
+            };
+            let advanced = match f.owned.as_mut().map(&mut drain) {
                 Some(Ok(true)) => continue,
                 Some(Err(e)) => Err(e),
-                _ => f.advance(self.now, &mut self.hosts, self.reg.close_timeout),
+                _ if f.draining => {
+                    f.draining = false;
+                    Ok(true)
+                }
+                _ => f
+                    .advance(self.now, &mut self.hosts, self.reg.close_timeout)
+                    .and_then(|done| {
+                        // A reply may become visible between the first drain and poll.
+                        // Its earlier frames must not be stranded in a retired pass.
+                        if done
+                            && let Some(h) = &mut f.owned
+                            && drain(h)?
+                        {
+                            f.draining = true;
+                            return Ok(false);
+                        }
+                        Ok(done)
+                    }),
             };
             match advanced {
                 Ok(false) => continue,

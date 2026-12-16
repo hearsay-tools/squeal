@@ -171,3 +171,103 @@ fn complexity() {
 fn pause_waits_for_the_turn_to_end() {
     loopback("oxlint", "pause");
 }
+
+#[test]
+#[ignore = "needs paired Node pins, pnpm install and Linux subreaper"]
+fn live_crap() {
+    fixture::with_analysis(|pair| {
+        let root = pair.roots[0].path.clone();
+        let source = root.join("subject.js");
+        let tests = root.join("x.test.mjs");
+        let test = |calls: &str| {
+            format!(
+                r#"
+            import {{it}} from 'vitest';
+            import {{score}} from './subject.js';
+            import {{existsSync}} from 'node:fs';
+            it('covers', async () => {{
+                if (process.execPath !== process.env.LIVE_NODE) throw Error('wrong Node');
+                {calls}
+            }});
+        "#
+            )
+        };
+        fs::write(&source, "export function score(x){return x}").unwrap();
+        fs::write(&tests, test("score(0)")).unwrap();
+        fs::write(
+            root.join("package.json"),
+            r#"{"type":"module","devDependencies":{"vitest":"*"}}"#,
+        )
+        .unwrap();
+        fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        symlink(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../node_modules/vitest")
+                .canonicalize()
+                .unwrap(),
+            root.join("node_modules/vitest"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("squeal.config.json"),
+            r#"{
+            "baseline":{"onStart":"lookup-then-run-missing"},"observe":{"runtimeInputs":false},
+            "coverage":{"enabled":true,"untested":false},"lint":{"enabled":false},
+            "complexity":{"enabled":true,"threshold":20,"include":["subject.js"]},
+            "crap":{"enabled":true,"threshold":6}
+        }"#,
+        )
+        .unwrap();
+        let mut call = pair.native(0, Codex, "session-start", start(pair, "startup"), Capture);
+        pair.launcher.wait(1, &mut call);
+        pair.launcher.release();
+        assert_eq!(call.finish().code, 0);
+        let d = pair.connect(1, 0);
+        let settled = |rev: i64, outcome: &str| {
+            let status = pair.roots[0].until(&d.server, |v| {
+                let a = &v["observation"]["code"];
+                a["revision"] == rev && a["pending"].as_bool()==Some(false)
+                    && v["observation"]["coverage"]["pending"].as_bool()==Some(false)
+                    && v["files"][0]["current"].as_bool()==Some(true)
+                    && writer::snapshot(pair.scratch, StoreKind::Code, |tx| tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM states s JOIN checks c ON c.id=s.check_id WHERE c.path='subject.js' AND s.measure='crap' AND s.outcome=?) AND EXISTS(SELECT 1 FROM coverage WHERE result_key=? AND provider_version=4) AND EXISTS(SELECT 1 FROM coverage_parts)",
+                        [outcome,v["files"][0]["key"].as_str().unwrap()], |r|r.get::<_,bool>(0))).unwrap()
+            });
+            let mapped = &status["observation"]["coverage"];
+            assert_eq!(mapped["drops"], 0, "{status:?}");
+            assert_eq!(mapped["helpers"], rev + 1);
+            assert_eq!(mapped["commits"], rev + 1);
+            assert_eq!(status["files"][0]["known"]["fail"], 0, "{status:?}");
+            assert_eq!(
+                status["observation"]["code"]["measures"]["crap"],
+                i64::from(outcome == "fail")
+            );
+            status["files"][0]["key"].clone()
+        };
+        settled(0, "pass");
+        let input = inputs::event(X.session, "UserPromptSubmit", pair.roots[0].name());
+        assert!(hook(pair, "user-prompt-submit", input).contains("registered"));
+        let post = || {
+            let (entry, _, input) = X.post_input(pair);
+            hook(pair, entry, input)
+        };
+        fs::write(&source, "export function score(x){\nif(x===0)return 0;\nif(x===1)return 1;\nif(x===2)return 2;\nif(x===3)return 3;\nreturn 4;\n}").unwrap();
+        let fail = settled(1, "fail");
+        let news = post();
+        assert!(news.contains("CRAP") && news.contains("score"), "{news}");
+        assert!(!post().contains("subject.js"));
+        fs::write(tests,test("while (!existsSync('../release')) await new Promise(r=>setTimeout(r,10)); for(let x=0;x<=4;x++) score(x);")).unwrap();
+        pair.roots[0].until(&d.server, |v| {
+            v["observation"]["code"]["revision"] == 2
+                && v["observation"]["executing"].as_bool() == Some(true)
+                && v["observation"]["coverage"]["commits"] == 2
+        });
+        fs::write(root.join("../release"), "").unwrap();
+        assert_ne!(fail, settled(2, "pass"));
+        let clear = post();
+        assert!(clear.contains("PASS") || clear.contains("clear"), "{clear}");
+        assert!(!post().contains("subject.js"));
+        pair.unregister(&d, 0);
+        pair.shutdown(d);
+    });
+}

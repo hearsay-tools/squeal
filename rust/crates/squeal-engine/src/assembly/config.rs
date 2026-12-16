@@ -55,7 +55,9 @@ impl Config {
             && (reg.processes.is_empty() || squeal_policy::status::vitest_detected(env.root()))
         {
             let mut options = object! {"childEnv"=>object!{}};
-            if let Some(provider) = &reg.coverage_provider {
+            if get("coverage")["enabled"] == Value::Bool(true)
+                && let Some(provider) = &reg.coverage_provider
+            {
                 options = object! {"childEnv"=>object!{},"coverage"=>object!{"provider"=>text(provider)?,"tempDir"=>temp}};
             }
             hosts.push(Spec::Js(HostRunner::Vitest, options));

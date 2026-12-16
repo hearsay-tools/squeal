@@ -93,6 +93,7 @@ impl Owner {
             if j.take_coverage_committed() {
                 analysis.notify_coverage_committed();
             }
+            driver.counters.coverage = j.coverage_stats();
             driver.counters.analysis = analysis.publish(j.engine())?;
             if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {
                 wake = self.pool.now();
@@ -144,11 +145,10 @@ impl Driver {
         // If launch unwinds, even a provisional offer may have been spent.
         // Suppress Turn's normal withdrawal until the whole admission retires.
         let mut turn = std::mem::ManuallyDrop::new(admission.turn(now));
-        let stepped = e.step_with_load(
+        let stepped = e.step_collect_coverage(
             now,
             at,
             |ask| turn.offer(ask),
-            |_| {},
             || {
                 let load = squeal_presence::host::host_load();
                 load.one_minute.map(|one| one / load.cpus.max(1) as f64)
@@ -270,7 +270,7 @@ impl Driver {
 
     fn idle(&mut self, e: &mut WorktreeEngine, after: Duration) {
         let c = e.control();
-        if self.refresh.is_some() || !c.ready || c.running {
+        if self.refresh.is_some() || !c.ready || c.running || self.counters.coverage.pending {
             self.settled = None;
             e.set_idle(false);
             return;

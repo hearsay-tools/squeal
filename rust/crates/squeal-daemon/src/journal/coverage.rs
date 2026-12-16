@@ -4,6 +4,8 @@ use super::*;
 use rusqlite::params;
 use squeal_remote::coverage::{COVERAGE_RECORD_VERSION, SharedRecord};
 
+pub(crate) type Records = Vec<(String, Arc<SharedRecord>)>;
+
 pub(super) struct Saving {
     pub token: u64,
     pub writer: Writer,
@@ -17,8 +19,36 @@ impl Journal {
         if records.is_empty() {
             return None;
         }
-        let at = run.batch.at;
-        Some(Job::new(
+        Some(self.record_job(run.batch.at, records))
+    }
+    pub(crate) fn coverage_stats(&self) -> CoverageStats {
+        self.mapper.stats
+    }
+    pub(super) fn poll_local(&mut self) {
+        let request = if let Some(request) = self.local_save.take() {
+            request
+        } else if let Some((at, records)) = self.mapper.poll(&self.bundle) {
+            Request::new(self.record_job(at, records))
+        } else {
+            return;
+        };
+        match self
+            .writer
+            .code()
+            .ok_or_else(|| io::Error::other("missing code writer"))
+            .and_then(|w| request.poll(&w))
+        {
+            Ok(Step::Pending(request)) => self.local_save = Some(request),
+            Ok(Step::Committed(())) => self.notify_coverage_committed(),
+            Err(e) => self.coverage_error(e),
+        }
+    }
+    fn coverage_error(&mut self, e: io::Error) {
+        self.mapper.stats.drops += 1;
+        eprintln!("coverage for {}: {e}", self.engine.worktree());
+    }
+    fn record_job(&self, at: i64, records: Records) -> Job<()> {
+        Job::new(
             self.engine.worktree().to_owned(),
             Priority::Ledger,
             move |tx| {
@@ -30,7 +60,7 @@ impl Journal {
                 }
                 Ok(())
             },
-        ))
+        )
     }
     pub(super) fn save_coverage(&mut self, saving: Saving) -> io::Result<Progress> {
         match saving.request.poll(&saving.writer) {
@@ -39,7 +69,7 @@ impl Journal {
                 return Ok(Progress::Pending);
             }
             Ok(Step::Committed(())) => self.notify_coverage_committed(),
-            Err(e) => eprintln!("coverage for {}: {e}", self.engine.worktree()),
+            Err(e) => self.coverage_error(e),
         }
         self.committed(saving.token, saving.commit)
     }

@@ -1,6 +1,8 @@
 //! One independently driven engine per root. See NOTES.md for ownership and retirement.
 mod analysis;
+pub(crate) mod coverage;
 pub use analysis::Progress as AnalysisProgress;
+pub use coverage::Stats as CoverageStats;
 mod drive;
 pub mod evidence;
 mod groups;
@@ -160,7 +162,8 @@ struct Owner {
 impl Owner {
     fn start(&self, s: Settings) -> io::Result<Journal> {
         let env = s.worktree_env(&self.temp.path)?;
-        let reg = Registration::new(env, s.bundle, self.temp.incarnation.clone());
+        let mut reg = Registration::new(env, s.bundle, self.temp.incarnation.clone());
+        reg.coverage_provider = coverage::provider(&reg.cli);
         Journal::start(
             &self.pool.scratch,
             &self.pool.writer,
