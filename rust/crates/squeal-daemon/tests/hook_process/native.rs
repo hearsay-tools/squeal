@@ -239,3 +239,6 @@ fn current_at_one(pair: &Pair<'_>, d: &Live) {
         v["observation"]["revision"] == 1 && v["files"][0]["current"].as_bool() == Some(true)
     });
 }
+
+#[path = "native/analysis.rs"]
+mod analysis;

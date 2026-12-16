@@ -262,7 +262,10 @@ fn request(
     pin: GroupPin,
 ) -> Result<()> {
     if !lint.is_empty() {
-        request_lint_groups(ctx, lint, end);
+        ctx.recheck()?;
+        ctx.engine()?
+            .request_lint_groups(lint, &pin.policy, end)
+            .map_err(unavailable)?;
     }
     if !tests.is_empty() && Instant::now() < end {
         let names = tests.iter().map(String::as_str).collect::<Vec<_>>();
@@ -274,7 +277,3 @@ fn request(
     }
     ctx.recheck()
 }
-
-// Wave 9: dispatch these names to the lint producer under the same deadline.
-// Until then leave the observed checks open; never send them to the test owner.
-fn request_lint_groups(_ctx: &Live<'_>, _groups: &[String], _end: Instant) {}

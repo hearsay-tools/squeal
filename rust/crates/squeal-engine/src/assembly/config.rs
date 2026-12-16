@@ -93,7 +93,8 @@ impl Config {
             "coverageChildren"=>get("coverage")["children"].clone(),
             "tierSize"=>get("runner")["tierSize"].clone(),"inputs"=>get("inputs").clone()
         };
-        let needs_node = hosts.iter().any(|spec| matches!(spec, Spec::Js(..)));
+        let needs_node = get("lint")["enabled"] == Value::Bool(true)
+            || hosts.iter().any(|spec| matches!(spec, Spec::Js(..)));
         let (program, vars) = if needs_node {
             let node = env
                 .node_launch(&env.pinned_node())?
@@ -253,4 +254,16 @@ fn load(root: &Path) -> io::Result<LoadedPolicy> {
         _ => (),
     }
     squeal_policy::load_bounded_policy(root)
+}
+
+impl WorktreeEngine {
+    /// Side passes share this registration's Git object identity, pinned launch
+    /// environment and runner ownership. Never infer them from the daemon.
+    pub fn analysis_environment(&self) -> (Arc<WorktreeEnv>, squeal_keys::files::ObjectFormat) {
+        (self.config.effective.clone(), self.listing.format())
+    }
+
+    pub fn analysis_runner(&self, project: &str) -> Kind {
+        self.config.facts.runner_kind(project)
+    }
 }

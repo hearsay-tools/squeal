@@ -33,6 +33,7 @@ pub struct Journal {
     checked: Option<u64>,
     pending: Option<Pending>,
     code: Option<coverage::Saving>,
+    coverage_committed: bool,
     failed: bool,
 }
 
@@ -101,10 +102,19 @@ impl Journal {
             checked: None,
             pending: None,
             code: None,
+            coverage_committed: false,
             failed: false,
         };
         journal.sync_shared()?;
         Ok(journal)
+    }
+
+    /// Signal a confirmed Code-side commit even when no new revision is due.
+    pub fn notify_coverage_committed(&mut self) {
+        self.coverage_committed = true;
+    }
+    pub(crate) fn take_coverage_committed(&mut self) -> bool {
+        std::mem::take(&mut self.coverage_committed)
     }
 
     pub fn engine(&self) -> &WorktreeEngine {

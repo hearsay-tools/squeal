@@ -1,0 +1,254 @@
+//! The engine is the sole watcher. Copy closure membership before inventory
+//! acknowledgement, but never start a pass from an unacknowledged publication.
+mod code;
+mod lane;
+mod lint;
+mod sources;
+use super::{Owner, epoch};
+use crate::{scratch::Scratch, writer};
+pub use lane::Progress;
+use lane::{Backend, Consumer, Lane};
+use squeal_engine::{
+    assembly::{WorktreeEngine, Write},
+    outcomes::Outcome,
+    revision::Content,
+};
+use squeal_keys::files::ObjectFormat;
+use squeal_policy::{Kind, LoadedPolicy};
+use squeal_store::{StoreKind, repos::TestFileRef};
+use squeal_worktree::WorktreeEnv;
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
+
+#[derive(PartialEq, Eq)]
+struct Test {
+    project: String,
+    path: String,
+    runner: Kind,
+    key: String,
+    current: bool,
+    skipped: bool,
+    keyed: bool,
+    imports: Option<Arc<Vec<String>>>,
+}
+struct Input {
+    policy: Arc<LoadedPolicy>,
+    env: Arc<WorktreeEnv>,
+    format: ObjectFormat,
+    revision: i64,
+    head: Option<String>,
+    files: Arc<HashMap<String, sources::File>>,
+    tests: Vec<Test>,
+    listed: bool,
+    at: i64,
+    groups: HashSet<String>,
+}
+
+type Walks = HashMap<TestFileRef, (String, Arc<Vec<String>>)>;
+pub(super) struct Analysis {
+    code: Lane,
+    lint: Lane,
+    token: Option<u64>,
+    staged: Option<Walks>,
+    walks: Walks,
+    last: Option<Arc<Input>>,
+    dirty: bool,
+    rejudge: bool,
+    refresh: bool,
+    held: bool,
+    groups: HashSet<String>,
+}
+impl Drop for Analysis {
+    fn drop(&mut self) {
+        // Interrupt both before joining either, also on owner unwind.
+        self.code.stop();
+        self.lint.stop();
+    }
+}
+impl Analysis {
+    pub fn start(owner: &Owner, bundle: PathBuf) -> io::Result<Self> {
+        let code = Lane::start(owner, StoreKind::Code, owner.pool.code.clone(), || {
+            Box::<code::Code>::default()
+        })?;
+        let lint = Lane::start(owner, StoreKind::Lint, owner.pool.lint.clone(), move || {
+            Box::new(lint::Lint::new(bundle))
+        })?;
+        Ok(Self {
+            code,
+            lint,
+            token: None,
+            staged: None,
+            walks: HashMap::new(),
+            last: None,
+            dirty: true,
+            rejudge: false,
+            refresh: false,
+            held: false,
+            groups: HashSet::new(),
+        })
+    }
+    fn withdraw(&mut self) {
+        if !self.dirty {
+            self.code.replace(None);
+            self.lint.replace(None);
+            self.dirty = true;
+        }
+    }
+    pub fn before_poll(&mut self, e: &WorktreeEngine) -> io::Result<()> {
+        let held = e.control().hold_until.is_some()
+            || e.control().conflict
+            || e.control().problem.is_some();
+        if held && !self.held {
+            self.withdraw();
+        }
+        self.held = held;
+        let Some((token, publication)) = e.pending() else {
+            return Ok(());
+        };
+        if self.token == Some(token) {
+            return Ok(());
+        }
+        self.token = Some(token);
+        match publication {
+            Write::Revision(r) => {
+                if e.pending_pass_changed() || e.ledger().head() != Some(r.head()) {
+                    self.withdraw();
+                }
+            }
+            Write::Inventory(index) => {
+                let mut walks = HashMap::new();
+                if e.status_view().policy().policy.get("coverage").unwrap()["enabled"]
+                    == squeal_json::Value::Bool(true)
+                {
+                    for f in e.inventory_files() {
+                        if let Some(key) = index.get(e.ledger(), &f) {
+                            let paths = key.closure_paths(e.ledger())?;
+                            walks.insert(f, (key.key.clone(), Arc::new(paths)));
+                        }
+                    }
+                }
+                self.staged = Some(walks);
+            }
+            Write::Results(_) => (),
+        }
+        Ok(())
+    }
+    pub fn committed(&mut self) {
+        self.token = None;
+        if let Some(walks) = self.staged.take() {
+            self.walks = walks;
+        }
+        self.refresh = true;
+    }
+    pub fn notify_coverage_committed(&mut self) {
+        self.rejudge = true;
+    }
+    pub fn release(&mut self, names: &[String]) {
+        self.groups.extend(names.iter().cloned());
+    }
+    pub fn publish(&mut self, e: &WorktreeEngine) -> io::Result<[Progress; 2]> {
+        let view = e.status_view();
+        if !self.held
+            && view.control().ready
+            && !view.control().quiet
+            && (self.refresh || self.dirty || self.rejudge || !self.groups.is_empty())
+        {
+            self.refresh = false;
+            let (env, format) = e.analysis_environment();
+            let policy = view.policy();
+            let revision = e.ledger().number();
+            let head = e.ledger().head().and_then(|h| h.head.clone());
+            let old = self.last.as_deref();
+            let changed = self.dirty
+                || old.is_none_or(|o| {
+                    o.revision != revision || o.head != head || !Arc::ptr_eq(&o.policy, &policy)
+                });
+            let coverage =
+                policy.policy.get("coverage").unwrap()["enabled"].as_bool() == Some(true);
+            let tests = if coverage {
+                view.file_details()
+                    .map(|f| {
+                        let row = f.file;
+                        let imports = self
+                            .walks
+                            .get(&TestFileRef::new(row.project, row.path))
+                            .filter(|(k, _)| k == row.key)
+                            .map(|(_, paths)| paths.clone());
+                        Test {
+                            project: row.project.into(),
+                            path: row.path.into(),
+                            key: row.key.into(),
+                            runner: e.analysis_runner(row.project),
+                            current: row.current,
+                            keyed: f.keyed,
+                            skipped: row.known.is_some_and(|k| {
+                                k.states.iter().any(|s| s.outcome == Outcome::Skip)
+                            }),
+                            imports,
+                        }
+                    })
+                    .collect()
+            } else {
+                vec![]
+            };
+            let listed = view.omitted() == Some(0);
+            let code = changed
+                || self.rejudge
+                || old.is_none_or(|o| o.tests != tests || o.listed != listed);
+            let lint = changed || !self.groups.is_empty();
+            if code || lint {
+                let files = if changed {
+                    let mut files = HashMap::new();
+                    let ledger = e.ledger();
+                    for id in ledger.present() {
+                        let Content::Present(blob) = ledger.hash(id) else {
+                            continue;
+                        };
+                        let Ok(name) = str::from_utf8(ledger.paths().require(id)?) else {
+                            continue;
+                        };
+                        let size = ledger.record(id).unwrap().stat.size;
+                        files.insert(
+                            name.to_owned(),
+                            sources::File {
+                                blob: blob.to_owned(),
+                                size: size as i64,
+                            },
+                        );
+                    }
+                    Arc::new(files)
+                } else {
+                    old.unwrap().files.clone()
+                };
+                let input = Arc::new(Input {
+                    env,
+                    policy,
+                    revision,
+                    head,
+                    files,
+                    tests,
+                    listed,
+                    format,
+                    at: epoch()?,
+                    groups: std::mem::take(&mut self.groups),
+                });
+                if code {
+                    self.code.replace(Some(input.clone()));
+                }
+                if lint {
+                    self.lint.replace(Some(input.clone()));
+                }
+                self.last = Some(input);
+            }
+            self.dirty = false;
+            self.rejudge = false;
+        }
+        Ok([self.code.status()?, self.lint.status()?])
+    }
+}

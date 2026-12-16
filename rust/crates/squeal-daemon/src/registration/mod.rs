@@ -1,4 +1,6 @@
 //! One independently driven engine per root. See NOTES.md for ownership and retirement.
+mod analysis;
+pub use analysis::Progress as AnalysisProgress;
 mod drive;
 pub mod evidence;
 mod groups;
@@ -176,10 +178,12 @@ impl Owner {
             admission: Some(admission),
         };
         let result = catch_unwind(AssertUnwindSafe(|| -> io::Result<bool> {
+            let bundle = settings.bundle.clone();
             let mut j = self.start(settings)?;
             self.configure(j.engine_mut(), seat.admission.as_ref().unwrap())?;
+            let analysis = analysis::Analysis::start(&self, bundle)?;
             let failed = self
-                .drive(&mut j, seat.admission.as_mut().unwrap())
+                .drive(&mut j, seat.admission.as_mut().unwrap(), analysis)
                 .is_err();
             self.mail.stop();
             j.retire()?;

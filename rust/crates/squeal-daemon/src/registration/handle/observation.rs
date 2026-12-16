@@ -20,6 +20,7 @@ pub struct Observation {
     pub last_loss: bool,
     pub idle_due: bool,
     pub unsatisfiable: Option<Ask>,
+    pub analysis: [crate::registration::AnalysisProgress; 2],
     pub notifications: u64,
     /// Last committed (transition id, revision), under this handle's incarnation only.
     pub latest: Option<(i64, i64)>,
@@ -27,6 +28,7 @@ pub struct Observation {
 #[derive(Default)]
 pub(in crate::registration) struct Counters {
     pub unsatisfiable: Option<Ask>,
+    pub analysis: [crate::registration::AnalysisProgress; 2],
     pub notifications: u64,
     pub latest: Option<(i64, i64)>,
 }
@@ -49,6 +51,7 @@ impl Counters {
             last_loss: c.last_loss.is_some(),
             idle_due: c.idle_due,
             unsatisfiable: self.unsatisfiable,
+            analysis: self.analysis,
             notifications: self.notifications,
             latest: self.latest,
         }

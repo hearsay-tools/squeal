@@ -9,6 +9,7 @@ use std::sync::mpsc::RecvTimeoutError;
 struct Driver {
     remote: remote::Desk,
     counters: Counters,
+    lint: Vec<String>,
     refresh: Option<Refresh>,
     settled: Option<Instant>,
     burst: u8,
@@ -29,7 +30,12 @@ impl Refresh {
 }
 
 impl Owner {
-    pub(super) fn drive(&self, j: &mut Journal, admission: &mut Admission) -> io::Result<()> {
+    pub(super) fn drive(
+        &self,
+        j: &mut Journal,
+        admission: &mut Admission,
+        mut analysis: analysis::Analysis,
+    ) -> io::Result<()> {
         let mut driver = Driver::default();
         driver.remote.exiting = j.engine().remote().cloned();
         let mut delay = Duration::ZERO;
@@ -61,6 +67,7 @@ impl Owner {
             }
             #[cfg(test)]
             (self.pool.probe)(faults::Cut::BeforePoll, j);
+            analysis.before_poll(j.engine())?;
             match j.poll(epoch()?)? {
                 Progress::Idle => (),
                 Progress::Pending => {
@@ -69,6 +76,7 @@ impl Owner {
                     wake = wake.min(self.pool.now().saturating_add(5));
                 }
                 Progress::Committed(news) => {
+                    analysis.committed();
                     admission
                         .turn(self.pool.now())
                         .finish(j.engine().active_tier());
@@ -83,6 +91,14 @@ impl Owner {
             if self.mail.stopped() {
                 break;
             }
+            if j.take_coverage_committed() {
+                analysis.notify_coverage_committed();
+            }
+            if !driver.lint.is_empty() {
+                analysis.release(&driver.lint);
+                driver.lint.clear();
+            }
+            driver.counters.analysis = analysis.publish(j.engine())?;
             if driver.finish_refresh(j, &self.pool, &self.mail)? {
                 wake = self.pool.now();
             }
@@ -205,6 +221,15 @@ impl Driver {
                         self.active(e);
                         Response::Queued(queued)
                     })
+            }
+            Command::Lint(names, policy) => {
+                let view = e.status_view();
+                if !view.control().ready || *view.policy() != **policy {
+                    Err(io::ErrorKind::WouldBlock.into())
+                } else {
+                    self.lint = names.clone();
+                    Ok(Response::Queued(0))
+                }
             }
             Command::Nudge => {
                 e.nudge_pending();

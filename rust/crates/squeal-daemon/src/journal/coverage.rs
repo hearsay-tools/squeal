@@ -38,7 +38,7 @@ impl Journal {
                 self.code = Some(Saving { request, ..saving });
                 return Ok(Progress::Pending);
             }
-            Ok(Step::Committed(())) => (),
+            Ok(Step::Committed(())) => self.notify_coverage_committed(),
             Err(e) => eprintln!("coverage for {}: {e}", self.engine.worktree()),
         }
         self.committed(saving.token, saving.commit)

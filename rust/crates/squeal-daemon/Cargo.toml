@@ -14,6 +14,9 @@ daemon-allocator = ["dep:tikv-jemallocator", "dep:tikv-jemalloc-ctl", "dep:tikv-
 [dependencies]
 # One engine and explicit worktree environment per registration.
 squeal-engine = { path = "../squeal-engine" }
+# Registration-local analysis over the existing scratch writer queues.
+squeal-code-pass = { path = "../squeal-code-pass" }
+squeal-lint = { path = "../squeal-lint" }
 squeal-remote = { path = "../squeal-remote" }
 squeal-worktree = { path = "../squeal-worktree" }
 # Shared admission and tier priorities.

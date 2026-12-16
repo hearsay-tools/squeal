@@ -10,6 +10,9 @@ use crate::{
 use squeal_json::{Value, object};
 use squeal_scheduler::Phase;
 
+fn analysis(p: crate::registration::AnalysisProgress) -> Value {
+    object! {"revision"=>p.revision,"pending"=>p.pending,"problem"=>p.problem,"fail"=>p.fail,"unknown"=>p.unknown,"wakeAt"=>p.wake_at}
+}
 pub(super) fn observation(o: Observation) -> Value {
     object! {
         "atMs"=>o.at_ms as i64,"revision"=>o.revision,"ready"=>o.ready,"quiet"=>o.quiet,
@@ -18,6 +21,7 @@ pub(super) fn observation(o: Observation) -> Value {
         "hosts"=>o.hosts as i64,"events"=>o.events as i64,"problem"=>o.problem,
         "lastLoss"=>o.last_loss,"idleDue"=>o.idle_due,"unsatisfiable"=>o.unsatisfiable.is_some(),
         "notifications"=>o.notifications as i64,"latest"=>o.latest,
+        "code"=>analysis(o.analysis[0]),"lint"=>analysis(o.analysis[1]),
     }
 }
 fn known(k: Counts) -> Value {
@@ -136,6 +140,7 @@ mod tests {
             last_loss: false,
             idle_due: false,
             unsatisfiable: None,
+            analysis: Default::default(),
             notifications: 1,
             latest: Some((1, 4)),
         };
@@ -151,7 +156,7 @@ mod tests {
         };
         assert_eq!(
             squeal_json::to_string(&render(None).unwrap()),
-            r#"{"registration":"id","fresh":false,"observation":{"atMs":10,"revision":5,"ready":true,"quiet":true,"running":false,"executing":false,"pending":false,"conflict":false,"held":false,"fileCount":2049,"hosts":0,"events":0,"problem":false,"lastLoss":false,"idleDue":false,"unsatisfiable":false,"notifications":1,"latest":[1,4]},"hostPids":null,"files":null}"#
+            r#"{"registration":"id","fresh":false,"observation":{"atMs":10,"revision":5,"ready":true,"quiet":true,"running":false,"executing":false,"pending":false,"conflict":false,"held":false,"fileCount":2049,"hosts":0,"events":0,"problem":false,"lastLoss":false,"idleDue":false,"unsatisfiable":false,"notifications":1,"latest":[1,4],"code":{"revision":null,"pending":false,"problem":false,"fail":0,"unknown":0,"wakeAt":null},"lint":{"revision":null,"pending":false,"problem":false,"fail":0,"unknown":0,"wakeAt":null}},"hostPids":null,"files":null}"#
         );
         assert_eq!(render(Some(Err(Refusal::TooLarge))), Err(Refusal::TooLarge));
     }
