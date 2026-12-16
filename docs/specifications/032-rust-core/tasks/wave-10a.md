@@ -120,6 +120,34 @@ Board rows: `032-304`, `032-305`, `032-306`, `032-307`, `032-308`, `032-309`.
   - A dedicated step `Rust kit K1-K10 (69 forms on both Node versions)` runs `store_and_engine -- kit:: --ignored --test-threads=1` on both `$FLOOR_NODE` (22.19.0) and `$dev` (`.node-version`) with `PATH="${runtime%/*}:$PATH"` and `SQUEAL_NODE="$runtime"`, with an explicit `timeout-minutes: 25`.
   - YAML parses cleanly and matches repository workflow conventions (`GIT_NO_REPLACE_OBJECTS: "1"`, `CARGO_INCREMENTAL: "0"`, `failglob`).
 
-## Sub-batch 10a-3 (dispatched immediately after 032-307 merges)
-- **`032-308`:** Consolidated Rust Kit K1-K10 journal runner inside `rust/crates/squeal-daemon/tests/store_and_engine.rs` (`mod kit;`, test filter `kit::`) driving all 69 forms across Vitest, node-test, Jest 29/30, and pytest 3.10/3.13 via `test/kit/export-plans.ts` (`--export`, `--prepare`, `--judge`), proving **66 PASS + 3 KNOWN (Vitest 011 C12 only), 0 FAIL, 0 UNEXPECTED PASS** on both Node 22.19.0 and Node 26.13.0!
+## Sub-batch 10a-3 (1 Codex `gpt-6.3-astra` `high` worker)
+
+### Row `032-308`: Consolidated Rust Kit K1-K10 journal runner (all 69 forms across all 4 packs)
+- **Role:** Use `/worker`.
+- **Shape:** slice.
+- **Outcome:** Add one ignored serial module (`mod kit;`, test filter `kit::`) inside the existing consolidated `rust/crates/squeal-daemon/tests/store_and_engine.rs` binary that drives all **69 kit forms** (`12 Vitest + 13 node-test + 2x11 Jest 29/30 + 2x11 pytest 3.10/3.13`) end-to-end through real `Scratch::initialize`, `Writers`, shared scratch `store.sqlite`, and per-worktree `Journal` + `WorktreeEngine`, scoring every form through `test/kit/export-plans.ts --judge` and achieving **66 PASS + 3 KNOWN (Vitest 011 C12 only), 0 FAIL, 0 UNEXPECTED PASS** on BOTH Node 22.19.0 and Node 26.13.0.
+- **Read:**
+  - `test/kit/export-plans.ts`, `test/kit/facts.ts`, `test/kit/plan.ts`, `test/kit/assertions.ts`, `test/kit/judge.ts`.
+  - `rust/crates/squeal-engine/src/assembly/kit.rs`, `rust/crates/squeal-engine/src/assembly/kit/report.rs`, `rust/crates/squeal-engine/tests/assembly/kit.rs`, `rust/crates/squeal-engine/tests/assembly/cancel.rs`.
+  - `rust/crates/squeal-daemon/tests/store_and_engine.rs`, `rust/crates/squeal-daemon/tests/common/engine/journal.rs`, `rust/crates/squeal-daemon/src/journal/mod.rs`.
+  - `docs/specifications/032-rust-core/research/wave-10-kit-survey.md` (Section 2).
+- **Exact engine API from `032-307`:**
+  - Call `e.enable_kit()` before stepping; hold dispatch (`hold_until(Some(u64::MAX))`) through discovery and edits (especially worktree `b` which must NEVER run!).
+  - Inspect `e.kit().listed`, `closures[&TestFileRef].{held, keyed, imports}`, and `environment_files[project]` (including startup/core additions).
+  - After writing fixture edits (`path`, removing `remove`, writing `beside`, restoring mtime for K7 `sameStat`), call `e.kit_edit(path, Change::{Add, Change})` (absolute external paths recheck only), wait until ready, and read `e.kit().edit.as_ref().unwrap().{affected(&file), recreated(&project), same_stat(), hash_changed()}`.
+  - For runs: remove stale cut marker before a cut run, call `e.request_forced(&files, until)` when ready/idle, release hold, for K8 poll marker and call `e.cancel_with(CancelCause::Stop | CancelCause::StepDown)`, and immediately after EACH result ack drain `e.take_kit_run() -> Option<KitRun>` and re-hold until next dispatch.
+  - For K10 `direct` marks: read persisted `observedDirect.` marks directly via `Repo::read` on the shared scratch `store.sqlite` (do NOT infer direct from keyed reverse edges!). On worktree `a` restart: retire `a`'s `Journal` cleanly and open a brand-new `Journal` reloaded from disk (never cloning the index).
+- **Owned files:**
+  - `rust/crates/squeal-daemon/tests/store_and_engine.rs`
+  - `rust/crates/squeal-daemon/tests/kit/**` (submodules included by `store_and_engine.rs` — ZERO new top-level `tests/*.rs` binaries!)
+  - `rust/crates/squeal-daemon/tests/common/engine/**` (generalize private init/linked helpers if needed without breaking existing tests)
+  - Small real correctness fixes in `rust/crates/squeal-engine/src/**`, `rust/crates/squeal-hosts/src/**`, or `rust/crates/squeal-daemon/src/journal/**` ONLY if driving all 69 real forms uncovers a genuine Rust defect (keep each fix minimal, well-tested, and documented in your summary).
+- **Do not touch:** `src/**`, `plugins/**`, `test/contracts/binary-gaps.ts`, `Cargo.lock`, `docs/board/**`, `.github/**`.
+- **Done when:**
+  - `kit::` test inside `squeal-daemon/tests/store_and_engine.rs` runs `--export`, `--prepare` (in caller-owned temp dir cleaned up even on failure), executes all **69 forms**, and passes `--judge` with **66 PASS, 3 KNOWN (Vitest 011 C12 only), 0 FAIL, 0 UNEXPECTED PASS** (asserting exact counts and form IDs!).
+  - Verified on BOTH Node 26.13.0 and Node 22.19.0:
+    `SQUEAL_NODE="$runtime" PATH="${runtime%/*}:$PATH" ~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator --test store_and_engine -- kit:: --ignored --test-threads=1`
+  - Existing non-ignored `store_and_engine` tests (`cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator --test store_and_engine`), `cargo fmt --check`, and `cargo clippy --locked -j 2 -p squeal-daemon --features daemon-allocator --all-targets -- -D warnings` all pass cleanly.
+  - Files stay <= ~300 lines (split cleanly into `tests/kit/*.rs` submodules), `unsafe_code = "deny"`, zero live user store writes.
+
 
