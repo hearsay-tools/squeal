@@ -82,6 +82,7 @@ const HOOK_LIFECYCLE: u8 = 10;
 const HOOK_OPEN: u8 = 11;
 pub(super) const NATIVE: u8 = 12;
 const REMOTE: u8 = 13;
+const CHECKPOINT: u8 = 14;
 
 fn utf8(p: &Path) -> io::Result<&str> {
     p.to_str().filter(|s| s.len() <= 4096).ok_or_else(invalid)
@@ -195,6 +196,22 @@ impl Request {
                 registration,
                 payload,
             } => (REMOTE, array![utf8(root)?, registration, payload.clone()]),
+            Self::Checkpoint {
+                root,
+                registration,
+                query: q,
+            } => (
+                CHECKPOINT,
+                array![
+                    utf8(root)?,
+                    registration,
+                    q.wait,
+                    q.refresh,
+                    q.selection,
+                    q.analysis,
+                    q.files.iter().cloned().collect::<Vec<_>>()
+                ],
+            ),
             Self::Stats => (STATS, Value::Null),
             Self::Shutdown => (SHUTDOWN, Value::Null),
         };
@@ -239,6 +256,29 @@ impl Request {
                     registration: registration(reg)?,
                     files: flag(files)?,
                 },
+                (CHECKPOINT, [root, reg, wait, refresh, selection, analysis, files]) => {
+                    let mut query = super::Checkpoint {
+                        wait: flag(wait)?,
+                        refresh: flag(refresh)?,
+                        selection: flag(selection)?,
+                        analysis: flag(analysis)?,
+                        ..Default::default()
+                    };
+                    for raw in args(files)? {
+                        let name = text(raw)?;
+                        if name.len() > 4096
+                            || name.split('/').any(|p| matches!(p, "" | "." | ".."))
+                        {
+                            return Err(invalid());
+                        }
+                        query.files.insert(name.to_owned());
+                    }
+                    Self::Checkpoint {
+                        root: path(root)?,
+                        registration: registration(reg)?,
+                        query,
+                    }
+                }
                 (RUN, [root, reg, files, ms]) => {
                     let promote_ms =
                         u32::try_from(ms.as_i64().ok_or_else(invalid)?).map_err(|_| invalid())?;

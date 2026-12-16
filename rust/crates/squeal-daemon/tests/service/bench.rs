@@ -70,3 +70,175 @@ fn holds_distinguish_rollback_and_queue_wait_from_busy_begin() {
     assert!(s.recent_holds[0].rollback);
     assert_eq!(s.max_hold, s.recent_holds[0].duration);
 }
+
+use squeal_json::Value;
+use std::{path::Path, process::Command};
+
+fn invoke(d: &Daemon, op: &str, root: &str, id: &str, args: &[&str], exit: i32) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_squeal-dev"))
+        .env_clear()
+        .arg(op)
+        .arg(&d.root)
+        .args([&d.server, root, id])
+        .args(args)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(exit),
+        "{op} {args:?}: {text} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    text
+}
+fn json(d: &Daemon, op: &str, root: &str, id: &str, args: &[&str], exit: i32) -> Value {
+    squeal_json::parse(&invoke(d, op, root, id, args, exit)).unwrap()
+}
+const ALL: &[&str] = &["--all", "--wait", "--timeout-ms", "20000"];
+#[test]
+#[ignore = "requires explicit Node and pnpm install"]
+fn checkpoint_rekeys_named_wait_recovers_and_peer_inherits() {
+    let tmp = repo();
+    let path = tmp.path().join("repo").canonicalize().unwrap();
+    let root = path.to_str().unwrap();
+    fs::write(path.join("squeal.config.json"),r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false},"lint":{"enabled":false}}"#).unwrap();
+    let helper = path.join("helper.mjs");
+    fs::write(&helper, "export default true;").unwrap();
+    fs::write(path.join("x.test.mjs"),"import test from 'node:test'; import ok from './helper.mjs'; test('one',()=>{if(!ok) throw Error('bad')});").unwrap();
+    fs::write(
+        path.join("y.test.mjs"),
+        "import test from 'node:test'; test('two',()=>{});",
+    )
+    .unwrap();
+    git(&path, &["add", "."]);
+    git(
+        &path,
+        &[
+            "-c",
+            "user.email=t@example.org",
+            "-c",
+            "user.name=T",
+            "commit",
+            "-qm",
+            "files",
+        ],
+    );
+    git(&path, &["worktree", "add", "-q", "--detach", "../peer"]);
+    let peer = path.parent().unwrap().join("peer");
+    for r in [&path, &peer] {
+        fs::create_dir(r.join("node_modules")).unwrap();
+    }
+    let d = Daemon::init(&path);
+    let reg = d.register(root, None, false);
+    let id = reg["registration"].as_str().unwrap();
+    let timeout = json(
+        &d,
+        "bench-run",
+        root,
+        id,
+        &["--all", "--wait", "--timeout-ms", "0"],
+        3,
+    );
+    assert_eq!(timeout["timedOut"].as_bool(), Some(true));
+    let cold = json(&d, "bench-run", root, id, ALL, 0);
+    assert_eq!(cold["passed"], 2);
+    assert_eq!(cold["executed"], 2);
+    let peer = peer.to_str().unwrap();
+    let reg = d.register(peer, None, false);
+    let peer_id = reg["registration"].as_str().unwrap();
+    let warm = json(&d, "bench-run", peer, peer_id, ALL, 0);
+    assert_eq!(warm["inherited"], 2);
+    assert_eq!(warm["executed"], 0);
+    let trace = d.call("status", &[peer, peer_id])["trace"].clone();
+    assert_eq!(trace["inheritedFiles"], 2);
+    assert_eq!(trace["executedFiles"], 0);
+    assert!(trace["firstResultCommitMs"].is_null());
+    assert!(!trace["firstFreshVisibilityMs"].is_null());
+    let wait_args = ["--wait", "20000", "helper.mjs", "--json"];
+    let named = |exit| json(&d, "bench-status", root, id, &wait_args, exit);
+    let pass = named(0);
+    assert_eq!(pass["selection"]["tests"].as_array().unwrap().len(), 1);
+    assert_eq!(pass["wait"]["result"], "pass");
+    let snapshot = json(&d, "bench-status", root, id, &["--json"], 0);
+    assert_eq!(snapshot["schemaVersion"], 1);
+    assert_eq!(snapshot["daemon"]["state"], "alive");
+    assert!(invoke(&d, "bench-status", root, id, &[], 0).contains("Known failures"));
+    wait(|| d.call("status", &[root, id])["observation"]["quiet"].as_bool() == Some(true));
+    json(&d, "bench-status", root, id, &["--json"], 3);
+    fs::write(&helper, "export default false;").unwrap();
+    let bad = named(1);
+    assert_eq!(bad["wait"]["result"], "fail");
+    let failed = json(&d, "bench-run", root, id, ALL, 1);
+    assert_eq!(failed["failed"], 1);
+    json(&d, "bench-status", root, id, &["--json"], 1);
+    fs::write(&helper, "export default true; // fixed").unwrap();
+    let fixed = named(0);
+    assert_eq!(fixed["wait"]["outcome"], "settled");
+    assert!(fixed["status"]["revision"].as_i64() > bad["status"]["revision"].as_i64());
+    d.shutdown();
+    assert!(!path.join(".git/squeal").exists());
+}
+
+#[test]
+#[ignore = "requires explicit Node and pnpm install"]
+fn analysis_waits_for_code_and_oxlint_on_each_revision() {
+    use std::os::unix::fs::symlink;
+    let tmp = repo();
+    let path = tmp.path().join("repo").canonicalize().unwrap();
+    let root = path.to_str().unwrap();
+    fs::create_dir(path.join("node_modules")).unwrap();
+    let ox = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/oxlint");
+    symlink(ox.canonicalize().unwrap(), path.join("node_modules/oxlint")).unwrap();
+    fs::write(path.join(".gitignore"), "node_modules/\n").unwrap();
+    fs::write(path.join("package.json"), "{}").unwrap();
+    fs::write(
+        path.join(".oxlintrc.json"),
+        r#"{"rules":{"no-debugger":"error"}}"#,
+    )
+    .unwrap();
+    fs::write(path.join("squeal.config.json"),r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false},"lint":{"enabled":true,"tools":["oxlint"],"include":["*.js"]}}"#).unwrap();
+    fs::write(path.join("case.js"), "debugger;").unwrap();
+    fs::write(
+        path.join("x.test.mjs"),
+        "import test from 'node:test'; test('x',()=>{});",
+    )
+    .unwrap();
+    let d = Daemon::init(&path);
+    let reg = d.register(root, None, false);
+    let id = reg["registration"].as_str().unwrap();
+    let run = |exit| {
+        json(
+            &d,
+            "bench-run",
+            root,
+            id,
+            &[
+                "--all",
+                "--wait",
+                "--settle-analysis",
+                "--timeout-ms",
+                "20000",
+            ],
+            exit,
+        )
+    };
+    let bad = run(1);
+    assert_eq!(bad["lint"]["fail"], 1);
+    let named = json(
+        &d,
+        "bench-status",
+        root,
+        id,
+        &["--wait", "10000", "case.js", "--json"],
+        1,
+    );
+    assert_eq!(named["selection"]["lint"].as_array().unwrap().len(), 1);
+    fs::write(path.join("case.js"), "console.log(1);").unwrap();
+    let good = run(0);
+    for key in ["code", "lint"] {
+        assert_eq!(good[key]["revision"], good["revision"]);
+        assert_eq!(good[key]["pending"].as_bool(), Some(false));
+    }
+    d.shutdown();
+}

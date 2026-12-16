@@ -55,6 +55,20 @@ impl Driver {
                 }
             }
         }
+        if let Command::Checkpoint(q) = &call.command {
+            if j.refresh_shared()? {
+                return Ok(true);
+            }
+            let result =
+                analysis.checkpoint(pool, j.engine_mut(), q, &self.counters, call.deadline);
+            if j.refresh_shared()? {
+                return Ok(true);
+            }
+            mail.publish(self.counters.observe(j.engine().control(), pool.now()));
+            let _ = call.reply.try_send(result.map(Response::Checkpoint));
+            self.refresh = None;
+            return Ok(true);
+        }
         if let Command::Groups(groups) = &call.command {
             // The result ack ended this flight. Never treat a joined file as
             // proof that the other names are settled. Submit the full set once.
@@ -93,7 +107,9 @@ impl Driver {
             Response::Projected(s) => s.observation.ready,
             Response::Evidence(Ok(s)) => s.fresh,
             Response::Evidence(Err(_)) => true,
-            Response::Remote(_) | Response::Queued(_) => unreachable!("not a refresh"),
+            Response::Checkpoint(_) | Response::Remote(_) | Response::Queued(_) => {
+                unreachable!("not a refresh")
+            }
         };
         if c.ready && !c.quiet && ready {
             // A caller can read last() as soon as the reply arrives. Publish

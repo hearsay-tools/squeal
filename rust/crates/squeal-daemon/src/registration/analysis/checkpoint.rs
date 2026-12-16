@@ -1,0 +1,238 @@
+//! One inventory cut per poll. Only the owner sees all file keys; never project
+//! the full history, split a request at 1024 pairs, or treat a request as a pass.
+use super::*;
+use crate::registration::{
+    Handle, Pool,
+    handle::{Command, Counters, Response},
+};
+use crate::socket::Checkpoint;
+use squeal_json::{Value, object};
+use std::time::Instant;
+
+impl Handle {
+    pub fn checkpoint(&self, query: Checkpoint, end: Instant) -> io::Result<Value> {
+        let Response::Checkpoint(reply) = self.send(Command::Checkpoint(query), end, false)? else {
+            unreachable!()
+        };
+        Ok(reply)
+    }
+}
+
+#[derive(Default)]
+struct Counts {
+    passed: i64,
+    failed: i64,
+    unknown: i64,
+    inherited: i64,
+    executed: i64,
+    tests: Vec<String>,
+    misses: Vec<TestFileRef>,
+}
+
+impl Analysis {
+    fn select(&self, e: &WorktreeEngine, query: &Checkpoint) -> io::Result<Counts> {
+        let view = e.status_view();
+        let names = &query.files;
+        let own: HashSet<_> = if names.is_empty() {
+            HashSet::new()
+        } else {
+            view.files()
+                .filter_map(|row| names.contains(row.path).then_some(row.path))
+                .collect()
+        };
+        let mut counts = Counts::default();
+        for row in view.file_details() {
+            let f = row.file;
+            let file = TestFileRef::new(f.project, f.path);
+            if !names.is_empty() && !names.contains(f.path) {
+                let (_, walk) = self
+                    .walks
+                    .get(&file)
+                    .filter(|(k, _)| k == f.key)
+                    .ok_or(io::ErrorKind::WouldBlock)?;
+                if !walk
+                    .iter()
+                    .any(|name| names.contains(name) && !own.contains(name.as_str()))
+                {
+                    continue;
+                }
+            }
+            if query.selection {
+                counts.tests.push(f.path.to_owned());
+            }
+            let Some(k) = f.known.filter(|_| f.current) else {
+                counts.unknown += 1;
+                counts.misses.push(file);
+                continue;
+            };
+            if k.run.run_id.starts_with(view.incarnation()) {
+                counts.executed += 1;
+            } else {
+                counts.inherited += 1;
+            }
+            if k.states.is_empty() || k.states.iter().any(|s| s.outcome == Outcome::Unknown) {
+                counts.unknown += 1;
+            } else if k.states.iter().any(|s| s.outcome == Outcome::Fail) {
+                counts.failed += 1;
+            } else {
+                counts.passed += 1;
+            }
+        }
+        Ok(counts)
+    }
+
+    // Release only requested blobs for non-edit lint groups, once per input.
+    fn promote_lint(&mut self, query: &Checkpoint) -> bool {
+        let Some(input) = self.last.as_mut() else {
+            return false;
+        };
+        if input.policy.policy.get("lint").unwrap()["enabled"].as_bool() != Some(true)
+            || !input
+                .policy
+                .policy
+                .get("checks")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|g| g.get("lint").is_some() && g["at"] != "edit")
+        {
+            return false;
+        }
+        let paths = input
+            .files
+            .keys()
+            .filter(|p| {
+                (query.files.is_empty() || query.files.contains(*p)) && !input.promoted.contains(*p)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        if paths.is_empty() {
+            return false;
+        }
+        Arc::make_mut(input).promoted.extend(paths);
+        self.lint.replace(Some(input.clone()));
+        true
+    }
+
+    fn selected_lint(
+        &self,
+        pool: &Pool,
+        e: &WorktreeEngine,
+        q: &Checkpoint,
+        mut status: Progress,
+    ) -> io::Result<(Vec<String>, Progress)> {
+        if !q.selection || status.revision != Some(e.ledger().number()) || status.problem {
+            return Ok((vec![], status));
+        }
+        let input = self.last.as_ref().ok_or(io::ErrorKind::WouldBlock)?;
+        if input.policy.policy.get("lint").unwrap()["enabled"].as_bool() != Some(true) {
+            return Ok((vec![], status));
+        }
+        if !q.files.is_empty() {
+            status.pending = false;
+            status.fail = 0;
+            status.unknown = 0;
+        }
+        writer::snapshot(&pool.scratch, StoreKind::Lint, |tx| {
+            let mut statement=tx.prepare("SELECT c.path,s.outcome,s.stale,s.judged_blob FROM states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? ORDER BY c.path,c.tool")?;
+            let mut rows = statement.query([e.worktree()])?;
+            let mut selected = vec![];
+            while let Some(row) = rows.next()? {
+                let path: String = row.get(0)?;
+                if !q.files.is_empty() {
+                    if !q.files.contains(&path) {
+                        continue;
+                    }
+                    let blob: Option<String> = row.get(3)?;
+                    if row.get::<_, bool>(2)?
+                        || input
+                            .files
+                            .get(&path)
+                            .is_none_or(|f| Some(&f.blob) != blob.as_ref())
+                    {
+                        status.pending = true;
+                    }
+                    match row.get::<_, String>(1)?.as_str() {
+                        "pass" => (),
+                        "fail" => status.fail += 1,
+                        "pending" => status.pending = true,
+                        _ => status.unknown += 1,
+                    }
+                }
+                selected.push(path);
+            }
+            Ok((selected, status))
+        })
+    }
+
+    pub(in crate::registration) fn checkpoint(
+        &mut self,
+        pool: &Pool,
+        e: &mut WorktreeEngine,
+        q: &Checkpoint,
+        counters: &Counters,
+        end: Instant,
+    ) -> io::Result<Value> {
+        let c = e.control();
+        let revision = c.revision;
+        let ready = c.ready
+            && !c.quiet
+            && !c.conflict
+            && !e.tentative_inventory()
+            && e.status_view().omitted() == Some(0);
+        let mut counts = if ready {
+            self.select(e, q)?
+        } else {
+            Counts {
+                unknown: c.files as i64,
+                ..Default::default()
+            }
+        };
+        let [code, mut lint] = counters.analysis;
+        let mut selected = vec![];
+        let mut pending = !ready || !counts.misses.is_empty();
+        if ready && (q.selection || q.analysis) {
+            if q.wait && self.promote_lint(q) {
+                lint = Progress {
+                    pending: true,
+                    ..Default::default()
+                };
+            }
+            (selected, lint) = self.selected_lint(pool, e, q, lint)?;
+            let waiting = |p: Progress| !p.problem && (p.pending || p.revision != Some(revision));
+            pending |=
+                waiting(lint) || (q.analysis && (waiting(code) || counters.coverage.pending));
+        }
+        if ready && q.wait && !counts.misses.is_empty() && Instant::now() < end {
+            e.request(
+                &counts.misses,
+                pool.now().saturating_add(
+                    end.saturating_duration_since(Instant::now()).as_millis() as u64,
+                ),
+            )?;
+        }
+        let total = counts.passed + counts.failed + counts.unknown;
+        let problem = |p: Progress| p.problem || p.unknown > 0;
+        let unknown = counts.unknown > 0
+            || ((q.selection || q.analysis) && problem(lint))
+            || (q.analysis && problem(code))
+            || (!q.files.is_empty() && total == 0 && selected.is_empty());
+        let failed = counts.failed > 0
+            || ((q.selection || q.analysis) && lint.fail > 0)
+            || (q.analysis && code.fail > 0);
+        let result = if pending || unknown {
+            "unknown"
+        } else if failed {
+            "fail"
+        } else {
+            "pass"
+        };
+        counts.tests.sort();
+        Ok(
+            object! {"revision"=>revision,"total"=>total,"passed"=>counts.passed,"failed"=>counts.failed,"unknown"=>counts.unknown,
+            "inherited"=>counts.inherited,"executed"=>counts.executed,"pending"=>pending,"result"=>result,
+            "tests"=>counts.tests,"lintFiles"=>selected},
+        )
+    }
+}

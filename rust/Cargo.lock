@@ -1428,6 +1428,7 @@ dependencies = [
  "squeal-remote",
  "squeal-scheduler",
  "squeal-states",
+ "squeal-status",
  "squeal-store",
  "squeal-text",
  "squeal-worktree",

@@ -26,6 +26,7 @@ squeal-hooks = { path = "../squeal-hooks" }
 squeal-json = { path = "../squeal-json" }
 # Reuse store kinds, layout, key and record encodings.
 squeal-store = { path = "../squeal-store" }
+squeal-status = { path = "../squeal-status" }
 squeal-keys = { path = "../squeal-keys" }
 # Hook evidence uses the same policy, state, process and check identities as status.
 squeal-policy = { path = "../squeal-policy" }

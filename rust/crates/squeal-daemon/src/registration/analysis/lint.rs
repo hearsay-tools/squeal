@@ -222,6 +222,15 @@ impl Consumer for Lint {
             if let Some(g) = policy.group_of(tool).filter(|g| g.at != LintMoment::Edit) {
                 let requested = input.groups.contains(&g.name);
                 let commit = g.at == LintMoment::Commit;
+                if !requested && !input.promoted.is_empty() {
+                    let selected = source
+                        .files
+                        .iter()
+                        .filter(|(p, _)| input.promoted.contains(p))
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    trigger::release(db, tool, &selected, false)?;
+                }
                 if requested || commit {
                     let paths = source
                         .files

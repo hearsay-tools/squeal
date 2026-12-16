@@ -1,5 +1,7 @@
 //! Private Wave 6 driver. See service/NOTES.md. Never reads the ambient
 //! worktree session, never discovers a target owner for a mutation.
+#[path = "squeal_dev/bench.rs"]
+mod bench;
 #[path = "squeal_dev/hook/mod.rs"]
 mod hook;
 #[path = "squeal_dev/tunnel.rs"]
@@ -49,6 +51,15 @@ fn main() -> ExitCode {
     }
     // Caught owner failures and rejected inputs must not expose session data.
     std::panic::set_hook(Box::new(|_| eprintln!("development command failed")));
+    if let Some(name @ ("bench-run" | "bench-status")) = op.as_deref().and_then(|o| o.to_str()) {
+        let args = env::args_os()
+            .skip(2)
+            .map(OsString::into_string)
+            .collect::<Result<Vec<_>, _>>();
+        return ExitCode::from(
+            bench::run(origin, name == "bench-run", &args.unwrap_or_default()).unwrap_or(3),
+        );
+    }
     let (value, code) = match command() {
         Ok(data) => (data, ExitCode::SUCCESS),
         Err(reason) => (object! {"error"=>format!("{reason:?}")}, ExitCode::FAILURE),

@@ -84,6 +84,16 @@ impl PartialEq for Settings {
     }
 }
 
+/// A benchmark poll. Empty paths select every key. Only the first poll forces discovery.
+#[derive(Clone, Default)]
+pub struct Checkpoint {
+    pub files: std::collections::BTreeSet<String>,
+    pub wait: bool,
+    pub refresh: bool,
+    pub selection: bool,
+    pub analysis: bool,
+}
+
 /// One request per connection. `files` opts in to individual observations.
 pub enum Request {
     Register {
@@ -136,6 +146,11 @@ pub enum Request {
         root: PathBuf,
         registration: String,
         payload: Value,
+    },
+    Checkpoint {
+        root: PathBuf,
+        registration: String,
+        query: Checkpoint,
     },
     Stats,
     Shutdown,

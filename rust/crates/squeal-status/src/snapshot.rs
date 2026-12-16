@@ -65,6 +65,7 @@ pub enum ImportsDetail {
 pub(super) fn snapshot(
     s: &Snapshot<'_>,
     reads: &Reads<'_>,
+    scratch: Option<&crate::scratch::Checked>,
 ) -> Result<Result<Pending, Thrown>, StoreError> {
     let wt = match worktree_id_for(reads.root) {
         Ok(id) => id,
@@ -73,14 +74,18 @@ pub(super) fn snapshot(
     let root = reads.root.to_string_lossy();
     let row = worktree(s, &wt)?;
     let latest = latest_revision(s, &wt)?;
-    let view = daemon_view(
-        s,
-        &wt,
-        reads.now,
-        row.as_ref(),
-        Some(reads.common_dir),
-        &System,
-    )?;
+    let view = if let Some(dev) = scratch {
+        dev.view.clone()
+    } else {
+        daemon_view(
+            s,
+            &wt,
+            reads.now,
+            row.as_ref(),
+            Some(reads.common_dir),
+            &System,
+        )?
+    };
     let daemon = squeal_states::DaemonView(view.to_json());
     let at = row
         .as_ref()
@@ -220,7 +225,10 @@ pub(super) fn snapshot(
     let common = row.as_ref().map_or(reads.common_dir.to_path_buf(), |w| {
         Path::new(&w.common_dir).to_path_buf()
     });
-    let paths = StorePaths::of(&common);
+    let paths = match scratch {
+        Some(dev) => &dev.paths,
+        None => &StorePaths::of(&common),
+    };
     let code = policy.code();
     splice(
         &mut o,

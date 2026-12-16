@@ -10,7 +10,7 @@ use crate::{
 use squeal_json::{Value, object};
 use squeal_scheduler::Phase;
 
-fn analysis(p: crate::registration::AnalysisProgress) -> Value {
+pub(super) fn analysis(p: crate::registration::AnalysisProgress) -> Value {
     let mut value = object! {
         "revision"=>p.revision,"pending"=>p.pending,"problem"=>p.problem,
         "fail"=>p.fail,"unknown"=>p.unknown,"wakeAt"=>p.wake_at

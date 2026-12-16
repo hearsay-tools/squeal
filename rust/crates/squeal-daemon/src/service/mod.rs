@@ -167,6 +167,26 @@ impl Service {
             } => self.pinned(&root, &registration, end, |h| {
                 h.remote(payload, end).map_err(unavailable)
             }),
+            Request::Checkpoint {
+                root,
+                registration,
+                query,
+            } => self.pinned(&root, &registration, end, |h| {
+                let mut value = h.checkpoint(query, end).map_err(unavailable)?;
+                let obs = h.last().map_err(unavailable)?;
+                let heartbeat = self.origin.saturating_add(obs.at_ms as i64);
+                if hooks::now()?.saturating_sub(heartbeat)
+                    > 5000 * squeal_presence::HEARTBEAT_GRACE_INTERVALS
+                {
+                    return Err(Refusal::Unavailable);
+                }
+                if let Value::Object(o) = &mut value {
+                    o.insert("heartbeat", heartbeat);
+                    o.insert("code", output::analysis(obs.analysis[0]));
+                    o.insert("lint", output::analysis(obs.analysis[1]));
+                }
+                Ok(value)
+            }),
             Request::Stats => Ok(self.stats()),
             Request::Register { settings, replace } => self.register(settings, replace, end),
             Request::Unregister { root, registration } => {

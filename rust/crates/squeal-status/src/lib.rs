@@ -13,6 +13,7 @@ mod json;
 pub mod notice;
 pub mod open;
 mod policy;
+pub mod scratch;
 mod snapshot;
 pub mod text;
 mod text_view;
@@ -71,6 +72,13 @@ pub fn status_json(request: &Request<'_>, imports: ImportsDetail) -> (Value, boo
 
 /// `readStatus(cwd, { now, busyRetryMs: CLI_READ_RETRY_MS, shell, imports })`.
 fn read(request: &Request<'_>, imports: ImportsDetail) -> (Object, bool) {
+    read_from(request, imports, None)
+}
+fn read_from(
+    request: &Request<'_>,
+    imports: ImportsDetail,
+    scratch: Option<&scratch::Checked>,
+) -> (Object, bool) {
     let shell = wait_consumer(|name| (request.env)(name));
     let collation = Collation::from_env(|name| (request.env)(name));
     let policies = Policies::default();
@@ -85,7 +93,7 @@ fn read(request: &Request<'_>, imports: ImportsDetail) -> (Object, bool) {
         version: request.version,
         imports,
     };
-    let result = open::read_status(request, &owned);
+    let result = open::read_from(request, &owned, scratch);
     let available = result.get("available").and_then(Value::as_bool) == Some(true);
     (result, available)
 }
@@ -113,7 +121,19 @@ pub fn status_text(
         ImportsDetail::Newest
     };
     let (result, available) = read(request, imports);
-    let harness = harness::harness_line(request.cwd, request.env, t.exe);
+    let body = render_text(request, t, &result, available, true)?;
+    Ok((body, available))
+}
+fn render_text(
+    request: &Request<'_>,
+    t: &TextRequest<'_>,
+    result: &Object,
+    available: bool,
+    live_layout: bool,
+) -> Result<String, text::FormatError> {
+    let harness = live_layout
+        .then(|| harness::harness_line(request.cwd, request.env, t.exe))
+        .flatten();
     let command = harness::status_command(request.env, t.exe);
     let base = if available {
         let root = result
@@ -125,7 +145,11 @@ pub fn status_text(
     } else {
         JsString::new()
     };
-    let lead = notice::status_lead(&result, request.cwd, request.now, &command);
+    let lead = if live_layout {
+        notice::status_lead(result, request.cwd, request.now, &command)
+    } else {
+        Default::default()
+    };
     let collation = Collation::from_env(|name| (request.env)(name));
     // The strings as JavaScript holds them, lone surrogates included (review wave-3c B2).
     let collate = |a: &JsString, b: &JsString| {
@@ -144,10 +168,10 @@ pub fn status_text(
         zone: &squeal_text::zone::Local,
         collate: &collate,
     };
-    let body = text::format_status(&result, &options)?;
+    let body = text::format_status(result, &options)?;
     let mut out = squeal_text::js![lead, body].to_string_lossy().into_owned();
     out.push_str(harness.as_deref().unwrap_or(""));
-    Ok((out, available))
+    Ok(out)
 }
 
 /// `baseOf(root, cwd)` (`src/cli/named-selection.ts`): the directory `status` ran in, relative

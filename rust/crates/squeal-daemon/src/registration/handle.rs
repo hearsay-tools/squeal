@@ -27,6 +27,7 @@ pub struct Exit {
 }
 
 pub(super) enum Response {
+    Checkpoint(squeal_json::Value),
     Full(Snapshot),
     Remote(squeal_json::Value),
     Queued(usize),
@@ -35,6 +36,7 @@ pub(super) enum Response {
 }
 
 pub(super) enum Command {
+    Checkpoint(crate::socket::Checkpoint),
     Remote(squeal_json::Value),
     Status,
     Inspect,

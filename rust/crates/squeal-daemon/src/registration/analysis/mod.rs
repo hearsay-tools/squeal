@@ -1,5 +1,6 @@
 //! The engine is the sole watcher. Copy closure membership before inventory
 //! acknowledgement, but never start a pass from an unacknowledged publication.
+mod checkpoint;
 mod code;
 mod lane;
 mod lint;
@@ -50,6 +51,7 @@ struct Input {
     listed: bool,
     at: i64,
     groups: HashSet<String>,
+    promoted: HashSet<String>,
 }
 
 type Walks = HashMap<TestFileRef, (String, Arc<Vec<String>>)>;
@@ -130,8 +132,6 @@ impl Analysis {
             }
             Write::Inventory(index) => {
                 let mut walks = HashMap::new();
-                if e.status_view().policy().policy.get("coverage").unwrap()["enabled"]
-                    == squeal_json::Value::Bool(true)
                 {
                     for f in e.inventory_files() {
                         if let Some(key) = index.get(e.ledger(), &f) {
@@ -263,6 +263,7 @@ impl Analysis {
                     format,
                     at: epoch()?,
                     groups: HashSet::new(),
+                    promoted: HashSet::new(),
                 });
                 self.coverage.take();
                 self.code.replace(Some(input.clone()));

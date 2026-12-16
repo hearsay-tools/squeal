@@ -184,18 +184,29 @@ impl Driver {
                 .remote
                 .dispatch(owner, e, payload)
                 .map(Response::Remote),
+            Command::Checkpoint(q) if !q.wait => analysis
+                .checkpoint(pool, e, q, &self.counters, call.deadline)
+                .map(Response::Checkpoint),
             Command::Status | Command::Inspect => Ok(self.snapshot(e, pool, &call)),
             // A published comparison must not acquire readiness by stepping
             // past an intervening withdrawal or pending journal write.
             Command::Confirm { pin_idle: true } if !e.control().ready || e.control().quiet => {
                 Err(io::ErrorKind::WouldBlock.into())
             }
-            Command::Refresh(_) | Command::Evidence | Command::Fresh | Command::Confirm { .. }
+            Command::Checkpoint(_)
+            | Command::Refresh(_)
+            | Command::Evidence
+            | Command::Fresh
+            | Command::Confirm { .. }
                 if self.refresh.is_some() =>
             {
                 Err(io::ErrorKind::WouldBlock.into())
             }
-            Command::Refresh(_) | Command::Evidence | Command::Fresh | Command::Confirm { .. } => {
+            Command::Checkpoint(_)
+            | Command::Refresh(_)
+            | Command::Evidence
+            | Command::Fresh
+            | Command::Confirm { .. } => {
                 let view = e.status_view();
                 let flight_withdrawals = (matches!(call.command, Command::Fresh)
                     && view.control().running)
@@ -205,7 +216,10 @@ impl Driver {
                     flight_withdrawals,
                 };
                 if !refresh.compares() {
-                    e.reconcile();
+                    if !matches!(&refresh.call.command,Command::Checkpoint(q) if !q.refresh && !e.control().quiet)
+                    {
+                        e.reconcile();
+                    }
                     self.active(e);
                 }
                 self.refresh = Some(refresh);

@@ -147,6 +147,13 @@ fn is_corruption(error: &StoreError) -> bool {
 /// `readStatus` then `withConfigProblems`: the snapshot, or the unavailable result with the
 /// worktree's config problems and ignored keys.
 pub fn read_status(request: &Request<'_>, owned: &ReadsOwned<'_>) -> Object {
+    read_from(request, owned, None)
+}
+pub(super) fn read_from(
+    request: &Request<'_>,
+    owned: &ReadsOwned<'_>,
+    scratch: Option<&crate::scratch::Checked>,
+) -> Object {
     let root = find_worktree_root(request.cwd);
     let common = root
         .as_deref()
@@ -154,10 +161,20 @@ pub fn read_status(request: &Request<'_>, owned: &ReadsOwned<'_>) -> Object {
     let (Some(root), Some(common)) = (root.clone(), common) else {
         return with_config_problems(outside(request.cwd), root.as_deref(), owned);
     };
-    let paths = StorePaths::of(&common);
+    let paths = match scratch {
+        Some(dev) if dev.paths.dir == common.join("squeal-dev") && request.cwd == root => {
+            &dev.paths
+        }
+        Some(_) => return outside(request.cwd).to_object(),
+        None => &StorePaths::of(&common),
+    };
     let host_env = HostEnv::from_env(request.env, request.home_dir);
     let read = crate::timing::read(&paths.store, StoreKind::Main, |s| {
-        snapshot(s, &owned.reads(&root, &common, &host_env, request.uid))
+        snapshot(
+            s,
+            &owned.reads(&root, &common, &host_env, request.uid),
+            scratch,
+        )
     });
     let failed = match read {
         // The retry loop has ended and the connection is closed. Never probe under the read.
@@ -167,7 +184,7 @@ pub fn read_status(request: &Request<'_>, owned: &ReadsOwned<'_>) -> Object {
         },
         Ok(Err(Thrown::Io(error))) => thrown(&fs_text(&error)),
         Ok(Err(Thrown::Policy(error))) => thrown(&concat("Error: ", &error)),
-        Err(error) => unavailable_of(&error, &paths),
+        Err(error) => unavailable_of(&error, paths),
     };
     with_config_problems(failed, Some(&root), owned)
 }
