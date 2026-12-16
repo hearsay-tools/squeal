@@ -52,6 +52,7 @@ impl Handler for Service {
             Request::Stats => Ok(object! {"writer"=>object!{"commits"=>5}}),
             Request::Hook { .. }
             | Request::Remote { .. }
+            | Request::Checkpoint { .. }
             | Request::HookLifecycle { .. }
             | Request::HookOpen { .. }
             | Request::Native { .. } => Err(Refusal::Unavailable),
