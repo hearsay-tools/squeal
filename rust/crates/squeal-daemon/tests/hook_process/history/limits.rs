@@ -457,7 +457,13 @@ fn stopped_status_keeps_stale_attribution_before_the_cut() {
 #[test]
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn active_and_inactive_required_policy_crosses_display_and_wire_limits() {
-    for width in [155000, 8001, 9551, 10001] {
+    // Keep the large transport regression in every Linux job. Repeat the
+    // entire shell matrix against live producers in the installed-host run.
+    let mut widths = vec![155000];
+    if std::env::var_os("SQUEAL_REAL_HOSTS").is_some() {
+        widths.extend([8000, 8001, 9550, 9551, 10000, 10001]);
+    }
+    for width in widths {
         fixture::with_clone(|pair| {
             let d = setup(pair, "stop", width);
             passes(pair, &d);
@@ -493,6 +499,12 @@ fn active_and_inactive_required_policy_crosses_display_and_wire_limits() {
                         policy(h, width)
                     };
                     stop_input(pair, h, session, input.into(), &expected, true);
+                    if !active {
+                        eprintln!(
+                            "{width}/{session}: {} units",
+                            expected.encode_utf16().count()
+                        );
+                    }
                     let hold = i64::from(!expected.is_empty());
                     assert_eq!(
                         state(

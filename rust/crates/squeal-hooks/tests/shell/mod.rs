@@ -142,64 +142,93 @@ mod controls;
 
 mod budget;
 
+fn stop_bytes(harness: Harness, active: bool, text: &JsString) -> Vec<u8> {
+    let input = squeal_json::to_string(
+        &object! {"cwd"=>"/repo","session_id"=>"s","conversationId"=>"s","hook_event_name"=>"Stop","hookEventName"=>"Stop","stop_hook_active"=>active,"continuationActive"=>active},
+    );
+    let options = Options::new(harness, "squeal".into(), |_| None);
+    let mut f = Fixture {
+        reply: Some(object! {"block"=>text}),
+        held: true,
+        ..Fixture::default()
+    };
+    assert_eq!(run("stop", &input, &options, &mut f), 0);
+    assert_eq!(f.receipt, ["prepare", "stdout", "ok", "commit"]);
+    f.stdout
+}
+
+// 0.1.812 captures in wave-10b-host-evidence.md. The Antigravity cut
+// bisects the lamp's surrogate pair, so the final unit is a JSON escape.
 #[test]
 fn stop_host_cut_matches_before_and_after_wire_projection() {
-    use squeal_hooks::{Answer, Generation, MAX_REPLY_BYTES, Reply, ReportId};
+    use squeal_hooks::{Answer, Error, Generation, MAX_REPLY_BYTES, Reply, ReportId};
     use squeal_json::to_string;
     for harness in SHELLS {
         let anti = harness == Harness::Antigravity;
-        let reply = |text: JsString| Reply::Answer {
+        let decision = if anti {
+            Answer::Continue
+        } else {
+            Answer::Block
+        };
+        let reply = |answer| Reply::Answer {
             generation: Some(Generation(format!("g{}", "1".repeat(32)))),
             report: Some(ReportId(format!("r{}", "2".repeat(32)))),
-            answer: if anti {
-                Answer::Continue(text)
-            } else {
-                Answer::Block(text)
-            },
+            answer,
         };
-        let overhead = to_string(&reply("".into()).encode().unwrap()).len();
-        for unit in ["\"", "💡"] {
-            let cost = to_string(&unit.into()).len() - 2;
-            let room = MAX_REPLY_BYTES - overhead;
-            let exact = unit.repeat(room / cost) + &"x".repeat(room % cost);
-            let full = reply(exact.clone().into());
-            assert_eq!(to_string(&full.encode().unwrap()).len(), MAX_REPLY_BYTES);
-            let past = exact + "x";
-            let mut large = reply(past.clone().into());
-            assert!(matches!(large.encode(), Err(squeal_hooks::Error::TooLarge)));
-            let options = Options::new(harness, "squeal".into(), |_| None);
-            let Reply::Answer { answer, .. } = &mut large else {
-                unreachable!()
-            };
-            *answer = stop_for_wire(harness, &options.command, answer.clone());
-            if harness == Harness::ClaudeCode {
-                assert!(matches!(large.encode(), Err(squeal_hooks::Error::TooLarge)));
-                continue;
-            }
-            let Reply::Answer {
-                answer: Answer::Block(s) | Answer::Continue(s),
-                ..
-            } = Reply::decode(&large.encode().unwrap()).unwrap()
-            else {
-                panic!()
-            };
-            for active in [false, true] {
-                let input = to_string(
-                    &object! {"cwd"=>"/repo","session_id"=>"s","conversationId"=>"s","hook_event_name"=>"Stop","hookEventName"=>"Stop","stop_hook_active"=>active,"continuationActive"=>active},
-                );
-                let render = |text: JsString| {
-                    let mut f = Fixture {
-                        reply: Some(object! {"block"=>text}),
-                        held: true,
-                        ..Fixture::default()
-                    };
-                    assert_eq!(run("stop", &input, &options, &mut f), 0);
-                    assert_eq!(f.receipt, ["prepare", "stdout", "ok", "commit"]);
-                    f.stdout
+        let overhead = if anti { 109 } else { 106 };
+        for (unit, bytes, units) in [("\"", 2, 1), ("💡", 4, 2)] {
+            for size in [
+                8000,
+                8001,
+                9550,
+                9551,
+                10000,
+                10001,
+                MAX_REPLY_BYTES,
+                MAX_REPLY_BYTES + 1,
+            ] {
+                let (room, cost) = if size >= MAX_REPLY_BYTES {
+                    (size - overhead, bytes)
+                } else {
+                    (size, units)
                 };
-                let bytes = render(s.clone());
-                assert_eq!(bytes, render(past.as_str().into()));
-                assert_eq!(s.len_utf16(), if anti { 10000 } else { 8000 });
+                let text: JsString = (unit.repeat(room / cost) + &"x".repeat(room % cost)).into();
+                let raw = decision(text.clone());
+                let encoded = room / cost * bytes + room % cost;
+                let wire = reply(raw.clone()).encode();
+                if size > MAX_REPLY_BYTES {
+                    assert!(matches!(wire, Err(Error::TooLarge)));
+                } else {
+                    assert_eq!(to_string(&wire.unwrap()).len(), overhead + encoded);
+                }
+                let projected = reply(stop_for_wire(harness, &"squeal".into(), raw));
+                if harness == Harness::ClaudeCode && size > MAX_REPLY_BYTES {
+                    assert!(matches!(projected.encode(), Err(Error::TooLarge)));
+                    continue;
+                }
+                let Reply::Answer {
+                    answer: Answer::Block(s) | Answer::Continue(s),
+                    ..
+                } = Reply::decode(&projected.encode().unwrap()).unwrap()
+                else {
+                    panic!()
+                };
+                let expected = match harness {
+                    Harness::Codex if size > 8000 => 15970,
+                    Harness::Antigravity if size > 10000 => {
+                        if units == 2 {
+                            19970
+                        } else {
+                            19966
+                        }
+                    }
+                    _ => encoded + if anti { 35 } else { 32 },
+                };
+                for active in [false, true] {
+                    let stdout = stop_bytes(harness, active, &s);
+                    assert_eq!(stdout.len(), expected);
+                    assert!(stdout == stop_bytes(harness, active, &text));
+                }
             }
         }
     }
