@@ -110,3 +110,27 @@
   6. **Live daemon CRAP e2e proof** (verified on BOTH Node 26.13.0 and Node 22.19.0):
      - **(4) `CRAP` e2e:** `edit creating untested complex function -> Vitest run commits coverage to scratch code.sqlite -> CRAP rejudges and fails in scratch code.sqlite -> status/code/hook output reports CRAP failure -> edit adding test coverage -> Vitest run commits updated coverage -> same/next-revision CRAP recomputes to PASS -> status/code/hook output clears`.
      - Negative controls: cancellation discards stale coverage, failed sidecar logs/exposes drop without replaying `Main`.
+
+---
+
+## R1 Repairs (`reviews/wave-10c-1.md`, FAIL `2deb11f611`)
+
+Four proven blockers (zero should-fix, zero nits), split into two disjoint parallel repair workers:
+
+### R1 Worker 1 (`B1` + `B4`): Lint non-following regular-file reads and shared `Capacity` admission
+- **Owned files:**
+  - `rust/crates/squeal-scheduler/src/capacity/**`
+  - `rust/crates/squeal-lint/src/pass/**`, `rust/crates/squeal-lint/tests/lint/**`
+  - `rust/crates/squeal-daemon/src/registration/analysis/{lane.rs,lint.rs,lint/**}`
+  - `rust/crates/squeal-daemon/tests/registration/analysis.rs`
+- **B1 fix:** Replace `fs::read(root.join(path))` in `squeal-lint/src/pass/{parts,held,keys}.rs` with a root-relative non-following (`O_NOFOLLOW`) regular-file reader (rejecting symlinks, FIFOs, devices, and directories before reading any bytes). Define the unavailable state cleanly and prove recovery when a symlink is replaced by a regular file, plus exact `reviews/wave-10c-1.md` B1 regression (`subject.js -> ../shared.js`).
+- **B4 fix:** Add scoped RAII backlog permit and edit-running accounting on `squeal_scheduler::capacity::Capacity` (no registration-slot leak; released on every exit/unwind). Wire per-part admission into `LintPass` and `registration/analysis/lint.rs` per `src/core/lint/pass/parts.ts:265-277` and spec 017 D7: first/idle parts take a scoped backlog permit (refusing with persisted retry wake when capacity is full), edit parts account as running, and permits release on every exit. Prove exact `reviews/wave-10c-1.md` B4 regression (`single_slot`, root A holding `local == 1`, linked root B backlog lint waits until A releases).
+
+### R1 Worker 2 (`B2` + `B3`): Clone-wide shared coverage notification for warm siblings and `recorded_stop::delta` fixture recount fix
+- **Owned files:**
+  - `rust/crates/squeal-daemon/src/journal/{coverage,mod}.rs`
+  - `rust/crates/squeal-daemon/src/registration/{mod.rs,drive.rs,analysis/mod.rs,analysis/code.rs}`
+  - `rust/crates/squeal-daemon/tests/registration/coverage.rs`
+  - `rust/crates/squeal-daemon/tests/recorded_stop/{delta.rs,mod.rs}`
+- **B2 fix:** Publish a bounded clone-wide post-Code coverage generation/notification on `Owners`'s `Pool` whenever a `code.sqlite` coverage batch commits, wake all active registrations (even when dormant or mid-read so an in-flight read never misses the wake), and trigger same-revision CRAP rejudgment in `analysis/mod.rs`/`code.rs`. Prove exact `reviews/wave-10c-1.md` B2 regression on both Nodes: linked A & B with held mapper -> B inherits Main while `coverage=0` -> release mapper -> 1 Main run, zero replay, BOTH A and B rejudge to FAIL at revision 0 (including racing in-flight read).
+- **B3 fix:** Update `tests/recorded_stop/delta.rs` (and `mod.rs` if needed) so synthetic `recount:<wt>` seed rows do not collide with the live `Code` pass's `recount:<wt>` insert (replace/wait after retirement while preserving every delivery assertion), proving `hooks_and_settlement` `--ignored recorded_stop::` passes 100% on both Node 26.13.0 and 22.19.0.
