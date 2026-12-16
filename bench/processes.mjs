@@ -1,0 +1,200 @@
+// Linux only. One snapshot per tick, never add independently sampled process peaks.
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { resolve } from "node:path";
+
+const conf = (name) => Number(execFileSync("getconf", [name], { encoding: "utf8" }));
+let hz, page;
+export function procStat(pid) {
+  hz ??= conf("CLK_TCK");
+  page ??= conf("PAGESIZE");
+  try {
+    const raw = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const rest = raw.slice(raw.lastIndexOf(")") + 2).split(" ");
+    if (rest[0] === "Z") return null;
+    const f = (n) => Number(rest[n - 3]);
+    return {
+      pid,
+      ppid: f(4),
+      startTicks: f(22),
+      ownCpuS: (f(14) + f(15)) / hz,
+      childCpuS: (f(16) + f(17)) / hz,
+      rssBytes: f(24) * page,
+    };
+  } catch {
+    return null;
+  }
+}
+export function sameProcess(a, b) {
+  return (
+    !!a && !!b && a.pid === b.pid && Number.isFinite(a.startTicks) && a.startTicks === b.startTicks
+  );
+}
+export function rollup(text) {
+  const rss = /^Rss:\s+(\d+) kB$/m.exec(text),
+    pss = /^Pss:\s+(\d+) kB$/m.exec(text);
+  return rss && pss ? { rss: Number(rss[1]) * 1024, pss: Number(pss[1]) * 1024 } : null;
+}
+function memory(p) {
+  try {
+    const values = rollup(readFileSync(`/proc/${p.pid}/smaps_rollup`, "utf8"));
+    return sameProcess(p, procStat(p.pid)) ? values : null;
+  } catch {
+    return null;
+  }
+}
+export function role({ exe, argv }, scope) {
+  if (scope.dev) {
+    return exe === scope.dev && argv[1] === "serve-inherited" && argv[2] === scope.roots[0]
+      ? "daemon"
+      : null;
+  }
+  if (exe !== scope.node) return null;
+  const i = argv.findIndex((s, i) => i > 0 && s.startsWith("/") && resolve(s) === scope.bundle);
+  if (i < 0) return null;
+  if (argv[i + 1] === "daemon" && scope.roots.includes(argv[i + 2])) return "daemon";
+  if (argv[i + 1] === "store-process" && argv[i + 2] === scope.common && argv[i + 3] === "--store")
+    return "store";
+  return null;
+}
+export function allPids() {
+  return readdirSync("/proc")
+    .filter((s) => /^\d+$/.test(s))
+    .map(Number);
+}
+function inspect(pid) {
+  const p = procStat(pid);
+  if (!p) return null;
+  try {
+    const exe = readlinkSync(`/proc/${pid}/exe`);
+    const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+    return sameProcess(p, procStat(pid)) ? { ...p, exe, argv } : null;
+  } catch {
+    return null;
+  }
+}
+export function owners(scope) {
+  return allPids()
+    .map(inspect)
+    .filter((p) => p && role(p, scope));
+}
+// Only detached store processes belonging to this cell may need a signal after stop.
+export function endStores(scope) {
+  for (const p of owners(scope)) {
+    const now = inspect(p.pid);
+    if (sameProcess(p, now) && role(now, scope) === "store") {
+      try {
+        process.kill(p.pid, "SIGTERM");
+      } catch (e) {
+        if (e.code !== "ESRCH") throw e;
+      }
+    }
+  }
+}
+const identity = (p) => `${p.pid}:${p.startTicks}`;
+export function attribute(rows, scope, pins = new Map()) {
+  const tagged = new Map();
+  for (const p of rows) {
+    const type = role(p, scope);
+    if (type) tagged.set(p.pid, { ...p, type });
+    else if (pins.has(identity(p))) tagged.set(p.pid, { ...p, type: pins.get(identity(p)) });
+    else if (scope.roots.includes(p.argv[3]) && p.argv[1] === scope.session)
+      tagged.set(p.pid, { ...p, type: "driver" });
+    else if (p.ppid === process.pid && (p.exe === scope.dev || p.exe === scope.node))
+      tagged.set(p.pid, { ...p, type: "foreground" });
+  }
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const p of rows) {
+      const parent = tagged.get(p.ppid);
+      if (!parent || tagged.has(p.pid) || p.startTicks < parent.startTicks) continue;
+      const type = ["driver", "foreground"].includes(parent.type) ? "foreground" : "child";
+      tagged.set(p.pid, { ...p, type });
+      changed = true;
+    }
+  }
+  return [...tagged.values()].filter((p) => p.type !== "driver");
+}
+export function total(rows) {
+  if (!rows.length || rows.some((p) => !p.memory)) return null;
+  return rows.reduce((a, p) => ({ pss: a.pss + p.memory.pss, rss: a.rss + p.memory.rss }), {
+    pss: 0,
+    rss: 0,
+  });
+}
+export function summarizeMemory(samples, roots, peak = false) {
+  const known = samples.filter((s) => s.clone);
+  const summary = { samples: samples.length, gaps: samples.length - known.length };
+  for (const key of ["pss", "rss"]) {
+    const xs = known.map((s) => s.clone[key]);
+    const bytes = !xs.length
+      ? null
+      : peak
+        ? Math.max(...xs)
+        : xs.reduce((a, b) => a + b) / xs.length;
+    summary[key] = bytes;
+    summary[`${key}PerRoot`] = bytes === null ? null : bytes / roots;
+  }
+  return summary;
+}
+export function monitor(scope, now) {
+  const lifetime = new Map(),
+    pins = new Map(),
+    samples = [];
+  let last = new Set(),
+    cpu = 0;
+  function sample() {
+    const at = now();
+    const rows = attribute(allPids().map(inspect).filter(Boolean), scope, pins);
+    const ids = new Set();
+    for (const p of rows) {
+      const id = identity(p);
+      ids.add(id);
+      pins.set(id, p.type);
+      if (!lifetime.has(id))
+        lifetime.set(id, {
+          pid: p.pid,
+          startTicks: p.startTicks,
+          parent: p.ppid,
+          exe: p.exe,
+          type: p.type,
+          first: at,
+          exit: null,
+        });
+      const record = lifetime.get(id);
+      record.last = at;
+      record.exit = null;
+      record.ownCpuS = p.ownCpuS;
+      p.memory = memory(p);
+    }
+    for (const id of last) if (!ids.has(id)) lifetime.get(id).exit = at;
+    last = ids;
+    const clone = rows.filter((p) => p.type !== "foreground");
+    // Reaped CPU moves to the parent; count it there, never also add dead child totals.
+    const observed = clone.reduce((a, p) => a + p.ownCpuS + p.childCpuS, 0);
+    cpu = Math.max(cpu, observed);
+    const byRole = Object.fromEntries(
+      ["daemon", "child", "store", "foreground"].map((type) => [
+        type,
+        total(rows.filter((p) => p.type === type)),
+      ]),
+    );
+    const tick = {
+      at,
+      clone: total(clone),
+      byRole,
+      cpu,
+      ids: [...ids],
+      gaps: rows.filter((p) => !p.memory).map(identity),
+    };
+    samples.push(tick);
+    return tick;
+  }
+  return {
+    samples,
+    lifetime,
+    sample,
+    cpu: () => cpu,
+    alive: () => [...last].map((id) => lifetime.get(id)),
+  };
+}

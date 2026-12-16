@@ -47,6 +47,7 @@ import {
   waitForBaselines,
   waitForQuiet,
 } from "./lib.mjs";
+import { endStores } from "./processes.mjs";
 
 const { values: o } = parseArgs({
   options: {
@@ -122,12 +123,18 @@ for (let w = 1; w < cell.worktrees; w++) {
 // Whole-machine CPU and per-daemon RSS, sampled every second for the whole cell.
 const samples = [];
 let lastJ = cpuJiffies();
-const storeMeter = storeProcessMeter();
+const scope = {
+  node: NODE,
+  bundle: join(o.plugin, "dist/cli/squeal.mjs"),
+  roots,
+  common: join(main, ".git"),
+};
+const storeMeter = storeProcessMeter(scope);
 const sampler = setInterval(() => {
   const j = cpuJiffies();
   const busy = (j.busy - lastJ.busy) / Math.max(1, j.total - lastJ.total);
   lastJ = j;
-  const daemons = daemonPids();
+  const daemons = daemonPids(scope);
   let rss = 0;
   let maxDaemonRss = 0;
   for (const pid of daemons.values()) {
@@ -184,14 +191,10 @@ cell.phases.runAll.busyMean = meanBusy(fullMark.sample);
 if (Number(o["age-rounds"]) > 0) {
   log(`age store: ${o["age-rounds"]} rounds`);
   await squeal(main, ["stop"], 60_000);
-  for (let i = 0; i < 100 && daemonPids().size > 0; i++) await sleep(200);
+  for (let i = 0; i < 100 && daemonPids(scope).size > 0; i++) await sleep(200);
   // The code store's process (spec 021 D22) holds code.sqlite's write connection for minutes after its last client.
-  for (const pid of storeProcessPids().keys()) {
-    try {
-      process.kill(pid, "SIGTERM");
-    } catch {}
-  }
-  for (let i = 0; i < 100 && storeProcessPids().size > 0; i++) await sleep(200);
+  endStores(scope);
+  for (let i = 0; i < 100 && storeProcessPids(scope).size > 0; i++) await sleep(200);
   const aged = await timed(
     NODE,
     [
@@ -271,8 +274,8 @@ if (storeMeter.pids().length > 0) {
 
 // 6. Idle.
 log("idle");
-const daemonsBeforeIdle = daemonPids();
-const cpuAt = () => new Map([...daemonPids()].map(([root, pid]) => [root, procStat(pid)]));
+const daemonsBeforeIdle = daemonPids(scope);
+const cpuAt = () => new Map([...daemonPids(scope)].map(([root, pid]) => [root, procStat(pid)]));
 const idle0 = cpuAt();
 const idleStore0 = storeMeter.cpuS();
 await sleep(Number(o.idle));
@@ -398,7 +401,7 @@ cell.storeProcess = {
 for (const root of roots) await squeal(root, ["stop"], 60_000);
 // Review 0.1.626 S2: the logs after the daemons exit, so D9's shutdown summary of the last
 // partial minute of hook writes is in them.
-for (let i = 0; i < 100 && daemonPids().size > 0; i++) await sleep(200);
+for (let i = 0; i < 100 && daemonPids(scope).size > 0; i++) await sleep(200);
 {
   const logs = readDaemonLogs(join(store, "logs"), join(out, "logs"));
   Object.assign(cell.store, logs.store);
@@ -429,11 +432,7 @@ if (o.churn) {
 }
 await sleep(3000);
 // A store process outlives its last client by minutes; it must not run into the next cell.
-for (const pid of [...daemonPids().values(), ...storeProcessPids().keys()]) {
-  try {
-    process.kill(pid, "SIGKILL");
-  } catch {}
-}
+endStores(scope);
 writeFileSync(join(out, "samples.json"), JSON.stringify(samples));
 writeFileSync(join(out, "cell.json"), `${JSON.stringify(cell, null, 2)}\n`);
 rmSync(work, { recursive: true, force: true });

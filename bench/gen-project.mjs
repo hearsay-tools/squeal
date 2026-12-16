@@ -12,7 +12,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { BENCH_DEPS } from "./lib.mjs";
+import { dependencies } from "./lib.mjs";
 
 const {
   values: opt,
@@ -20,6 +20,7 @@ const {
 } = parseArgs({
   allowPositionals: true,
   options: {
+    profile: { type: "string", default: "default" },
     cases: { type: "string", default: "6" },
     functions: { type: "string", default: "0" },
   },
@@ -53,7 +54,7 @@ writeFileSync(
       private: true,
       type: "module",
       scripts: { test: "vitest run" },
-      devDependencies: BENCH_DEPS,
+      devDependencies: dependencies(opt.profile),
     },
     null,
     2,
@@ -61,7 +62,11 @@ writeFileSync(
 );
 writeFileSync(join(dir, "vitest.config.ts"), "export default { test: {} };\n");
 writeFileSync(join(dir, ".gitignore"), "node_modules\n");
-writeFileSync(join(dir, "squeal.config.json"), "{}\n");
+const oxlint = opt.profile === "oxlint";
+if (oxlint)
+  writeFileSync(join(dir, ".oxlintrc.json"), JSON.stringify({ rules: { "no-debugger": "error" } }));
+const config = oxlint ? { lint: { enabled: true, tools: ["oxlint"], include: ["src/**"] } } : {};
+writeFileSync(join(dir, "squeal.config.json"), `${JSON.stringify(config)}\n`);
 writeFileSync(
   join(dir, "tsconfig.json"),
   `${JSON.stringify({ compilerOptions: { target: "es2022", module: "nodenext", strict: true, noEmit: true } }, null, 2)}\n`,

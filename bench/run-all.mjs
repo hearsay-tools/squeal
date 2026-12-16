@@ -11,7 +11,7 @@ import { cpus, freemem, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { installedVersions, timed } from "./lib.mjs";
+import { assertSupported, dependencies, installedVersions, timed } from "./lib.mjs";
 import { calibrate, machineAfter, machineBefore, machineRecord, machineText } from "./machine.mjs";
 
 export const CELLS = [
@@ -60,7 +60,9 @@ export const OPT_IN = new Set(["scale-real"]);
 export function templateKey(c) {
   const cases = c.cases ?? 6;
   const functions = c.functions ?? 0;
-  return cases === 6 && functions === 0 ? `p${c.files}` : `p${c.files}-c${cases}-f${functions}`;
+  const shape =
+    cases === 6 && functions === 0 ? `p${c.files}` : `p${c.files}-c${cases}-f${functions}`;
+  return c.profile === "oxlint" ? `${shape}-oxlint` : shape;
 }
 
 /**
@@ -117,6 +119,28 @@ export function recordMachine(cellDir, before, after) {
   return machine;
 }
 
+export function schedule(chosen, plugins, repeat, profile = "default") {
+  const paired = plugins.length > 1;
+  if (!Number.isSafeInteger(repeat) || repeat < 1) throw Error("invalid repeat");
+  if (plugins.some((p) => p.backend === "rust")) for (const c of chosen) assertSupported(c);
+  // Names: `<cell>`, `<cell>@<version>` when paired, `-r<n>` added when repeated. Never `#`:
+  // the name is a folder in the project's path, and Vite cuts a path at `#` (2026-11-20: every test failed to load).
+  return chosen.flatMap((c, i) =>
+    Array.from({ length: repeat }, (_, k) => {
+      const order = (i + k) % 2 === 0 ? plugins : [...plugins].reverse();
+      return order.map((p) => ({
+        ...c,
+        profile,
+        backend: p.backend,
+        name: `${c.name}${paired ? `@${p.label}` : ""}${repeat > 1 ? `-r${k + 1}` : ""}`,
+        base: c.name,
+        plugin: p.label,
+        rep: k + 1,
+      }));
+    }).flat(),
+  );
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
 
 /** The whole run: machine facts, templates, every chosen cell, the scorecard. */
@@ -125,6 +149,7 @@ async function main() {
     options: {
       // Repeat --plugin to compare versions on one machine: every cell runs once per
       // plugin, in alternating order (A B, then B A), so they share the CPU and its drift.
+      profile: { type: "string", default: "default" },
       plugin: { type: "string", multiple: true },
       out: { type: "string" },
       cells: { type: "string" },
@@ -134,6 +159,7 @@ async function main() {
       repeat: { type: "string" },
     },
   });
+  dependencies(o.profile);
   const HERE = import.meta.dirname;
   const out = o.out;
   mkdirSync(out, { recursive: true });
@@ -148,23 +174,10 @@ async function main() {
     if (plugins.some((q, j) => j !== i && q.version === p.version))
       p.label = `${p.version}-${i + 1}`;
   }
-  const paired = plugins.length > 1;
+
   // One run per cell and plugin. A paired run's name is `<cell>@<label>`.
   const repeat = o.repeat === undefined ? defaultRepeat(plugins.length) : Number(o.repeat);
-  // Names: `<cell>`, `<cell>@<version>` when paired, `-r<n>` added when repeated. Never `#`:
-  // the name is a folder in the project's path, and Vite cuts a path at `#` (2026-11-20: every test failed to load).
-  const cells = chosen.flatMap((c, i) =>
-    Array.from({ length: repeat }, (_, k) => {
-      const order = (i + k) % 2 === 0 ? plugins : [...plugins].reverse();
-      return order.map((p) => ({
-        ...c,
-        name: `${c.name}${paired ? `@${p.label}` : ""}${repeat > 1 ? `-r${k + 1}` : ""}`,
-        base: c.name,
-        plugin: p.label,
-        rep: k + 1,
-      }));
-    }).flat(),
-  );
+  const cells = schedule(chosen, plugins, repeat, o.profile);
   // Machine facts and a single-thread calibration (SHA-256 over 1 MiB for 3 s), three times.
   const meta = {
     startedAt: new Date().toISOString(),
@@ -197,6 +210,8 @@ async function main() {
         join(HERE, "gen-project.mjs"),
         dir,
         String(c.files),
+        "--profile",
+        o.profile,
         "--cases",
         String(c.cases ?? 6),
         "--functions",
@@ -222,7 +237,9 @@ async function main() {
     templates.set(key, dir);
   }
   // What each template installed (BENCH_DEPS pins them; this records that the pin held).
-  meta.deps = Object.fromEntries([...templates].map(([key, dir]) => [key, installedVersions(dir)]));
+  meta.deps = Object.fromEntries(
+    [...templates].map(([key, dir]) => [key, installedVersions(dir, o.profile)]),
+  );
   writeFileSync(join(out, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`);
 
   for (const c of cells) {

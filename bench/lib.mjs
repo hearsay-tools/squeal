@@ -33,10 +33,25 @@ export function timed(cmd, args, { input, env, cwd, timeoutMs = 900_000 } = {}) 
  */
 export const BENCH_DEPS = { vitest: "5.0.3", vite: "8.4.0", "@vitest/coverage-v8": "5.0.3" };
 
+export function assertSupported(c) {
+  if (
+    /^(age-store|store-|churn|ff)/.test(c.name) ||
+    Number(c["age-rounds"] ?? c.ageRounds) > 0 ||
+    c.churn ||
+    (c.ff && c.ff !== "none")
+  )
+    throw Error(`unsupported cell for Rust: ${c.name}`);
+}
+export function dependencies(profile = "default") {
+  if (profile === "oxlint") return { ...BENCH_DEPS, oxlint: "1.90.0" };
+  if (profile !== "default") throw Error(`unknown profile ${profile}`);
+  return BENCH_DEPS;
+}
+
 /** The versions of BENCH_DEPS a project installed, read from its node_modules; null when missing. */
-export function installedVersions(dir) {
+export function installedVersions(dir, profile) {
   return Object.fromEntries(
-    Object.keys(BENCH_DEPS).map((name) => {
+    Object.keys(dependencies(profile)).map((name) => {
       const file = join(dir, "node_modules", name, "package.json");
       return [name, existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).version : null];
     }),
@@ -74,49 +89,15 @@ export function quantile(values, q) {
   return v[lo] + (v[hi] - v[lo]) * (pos - lo);
 }
 
-export const CLK_TCK = 100;
+import { allPids, owners, procStat, role } from "./processes.mjs";
 
-/** /proc/<pid>/stat: own and reaped-children CPU seconds, and RSS bytes. */
-export function procStat(pid) {
-  try {
-    const raw = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const rest = raw.slice(raw.lastIndexOf(")") + 2).split(" ");
-    // rest[0] is field 3 (state). utime=14, stime=15, cutime=16, cstime=17, ppid=4, rss=24.
-    const f = (n) => Number(rest[n - 3]);
-    return {
-      ppid: f(4),
-      ownCpuS: (f(14) + f(15)) / CLK_TCK,
-      childCpuS: (f(16) + f(17)) / CLK_TCK,
-      rssBytes: f(24) * 4096,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function cmdline(pid) {
-  try {
-    return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim();
-  } catch {
-    return "";
-  }
-}
-
-export function allPids() {
-  return readdirSync("/proc")
-    .filter((d) => /^\d+$/.test(d))
-    .map(Number);
-}
-
-/** Daemon pids by worktree root: the daemon's cmdline ends with `daemon <root>`. */
-export function daemonPids() {
-  const out = new Map();
-  for (const pid of allPids()) {
-    const c = cmdline(pid);
-    const m = /squeal\.mjs daemon (\S+)$/.exec(c);
-    if (m) out.set(m[1], pid);
-  }
-  return out;
+export { procStat };
+export function daemonPids(scope) {
+  return new Map(
+    owners(scope)
+      .filter((p) => role(p, scope) === "daemon")
+      .map((p) => [p.argv[p.argv.indexOf("daemon") + 1], p.pid]),
+  );
 }
 
 /** RSS of `root` and all its live descendants, in bytes. */
@@ -155,13 +136,12 @@ export function cpuJiffies() {
 }
 
 /** Store process pids (spec 021 D22): cmdline `... squeal.mjs store-process <commonDir> --store <name>`. */
-export function storeProcessPids() {
-  const out = new Map();
-  for (const pid of allPids()) {
-    const m = /squeal\.mjs store-process (\S+) --store (\S+)/.exec(cmdline(pid));
-    if (m) out.set(pid, `${m[1]}:${m[2]}`);
-  }
-  return out;
+export function storeProcessPids(scope) {
+  return new Map(
+    owners(scope)
+      .filter((p) => role(p, scope) === "store")
+      .map((p) => [p.pid, p.startTicks]),
+  );
 }
 
 /**
@@ -169,15 +149,15 @@ export function storeProcessPids() {
  * process exits a few minutes after its last client, so its CPU is read while
  * it lives and kept after it ends. Call `sample()` often (the cell does every second).
  */
-export function storeProcessMeter() {
+export function storeProcessMeter(scope) {
   const last = new Map();
   return {
     sample() {
       let rss = 0;
-      for (const pid of storeProcessPids().keys()) {
+      for (const [pid, start] of storeProcessPids(scope)) {
         const s = procStat(pid);
-        if (!s) continue;
-        last.set(pid, s.ownCpuS);
+        if (s?.startTicks !== start) continue;
+        last.set(`${pid}:${start}`, s.ownCpuS);
         rss += s.rssBytes;
       }
       return rss;
