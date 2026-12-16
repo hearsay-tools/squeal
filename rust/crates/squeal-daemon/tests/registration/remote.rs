@@ -185,6 +185,128 @@ fn dormant_listing_wakes_for_code_and_never_owns_the_writer_while_ssh_waits() {
     assert!(!h.retire(end()).unwrap().failed);
 }
 
+fn hold(repo: &Repo) -> String {
+    let holds = format!("command-hold:{}", id(repo));
+    let entry = r#"{"v":1,"entries":[{"token":"held","since":1,"until":9000000000000,
+        "command":"test","wrapper":null,"child":null}]}"#;
+    put(repo, holds.clone(), entry.into());
+    holds
+}
+
+fn settle(h: &squeal_daemon::registration::Handle, name: &str) -> Value {
+    let first = h
+        .remote(object! {"type"=>name,"token"=>"held"}, end())
+        .unwrap();
+    let mut reply = Value::Null;
+    wait(|| {
+        let status =
+            object! {"type"=>format!("{name}-status"),"requestId"=>first["requestId"].clone()};
+        reply = h.remote(status, end()).unwrap();
+        reply["settled"].as_bool() == Some(true)
+    });
+    assert!(reply["error"].is_null(), "{reply}");
+    reply["outcome"].clone()
+}
+
+fn gated(name: &str) -> String {
+    format!(
+        r#"import {{it, inject}} from 'vitest';
+import {{writeFileSync}} from 'node:fs';
+it('blocked', {{timeout:60000}}, async () => {{
+    writeFileSync('../{name}', inject('host'));
+    await new Promise(() => {{}});
+}});"#
+    )
+}
+
+fn held_vitest_repo() -> Repo {
+    Repo::init(|root| {
+        fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        fs::create_dir(root.join("node_modules")).unwrap();
+        std::os::unix::fs::symlink(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest"),
+            root.join("node_modules/vitest"),
+        )
+        .unwrap();
+        fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+        fs::write(
+            root.join("vitest.config.mjs"),
+            "export default {test:{cache:false,globalSetup:['./witness.mjs']}};",
+        )
+        .unwrap();
+        // Observe cancellation on each Vitest instance, not just free slots.
+        fs::write(
+            root.join("witness.mjs"),
+            r#"import {writeFileSync} from 'node:fs';
+export default function setup(project) {
+    project.provide('host', String(process.pid));
+    project.vitest.onCancel(reason => writeFileSync(`../cancel-${process.pid}`, reason));
+}"#,
+        )
+        .unwrap();
+        let policy = r#"{
+            "slow":{"include":["**/a.test.mjs"],"trigger":"continuous","maxWorkers":1,"maxLoadPerCpu":100},
+            "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}
+        }"#;
+        fs::write(root.join("squeal.config.json"), policy).unwrap();
+        fs::write(root.join("a.test.mjs"), gated("slow")).unwrap();
+        fs::write(
+            root.join("b.test.mjs"),
+            "import {it} from 'vitest'; it('baseline', () => {});",
+        )
+        .unwrap();
+    })
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn exec_begin_stops_both_gated_vitest_passes_before_placement() {
+    let repo = held_vitest_repo();
+    let (pool, capacity) = single_slot(&repo);
+    let s = settings(&repo.root);
+    let home = s.home.clone();
+    let h = pool.start(s).unwrap();
+    let started = |pass| fs::read_to_string(home.join(pass)).is_ok_and(|pid| !pid.is_empty());
+    wait(|| started("slow"));
+    fs::write(repo.root.join("b.test.mjs"), gated("edit")).unwrap();
+    wait(|| started("edit"));
+    let hosts = ["slow", "edit"].map(|name| fs::read_to_string(home.join(name)).unwrap());
+    assert_ne!(hosts[0], hosts[1]);
+    for pid in &hosts {
+        assert!(!home.join(format!("cancel-{pid}")).exists());
+    }
+    assert_eq!(capacity.usage().local, 1);
+    assert_eq!(capacity.usage().unleased, 1);
+
+    hold(&repo);
+    assert_eq!(settle(&h, "exec-begin")["placement"], "local");
+    let held = h.refresh(false, end()).unwrap().observation;
+    assert!(held.hold_until.is_some() && !held.executing, "{held:?}");
+    for pid in hosts {
+        let reason = fs::read_to_string(home.join(format!("cancel-{pid}"))).unwrap();
+        assert_eq!(reason, "squeal-cancel");
+    }
+
+    wait(|| !h.last().unwrap().running);
+    let settled = h.refresh(true, end()).unwrap();
+    assert!(!settled.observation.problem && !settled.observation.last_loss);
+    let files = settled.detail.unwrap().files;
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().all(|f| !f.current));
+    // The baseline and two interrupted passes all ended cleanly. A crash or
+    // a timeout must not make the hold appear to have drained successfully.
+    let clean: i64 = repo.read(|tx| {
+        tx.query_row(
+            "SELECT count(*) FROM runs WHERE end_state='completed'",
+            [],
+            |r| r.get(0),
+        )
+    });
+    assert_eq!(clean, 3);
+    assert_eq!(capacity.usage(), Default::default());
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn exec_begin_marks_the_held_command_and_end_sweeps_the_fake_tree() {
@@ -194,25 +316,12 @@ fn exec_begin_marks_the_held_command_and_end_sweeps_the_fake_tree() {
         fs::write(s.home.join(file), "").unwrap();
     }
     let h = owners(&repo).start(s).unwrap();
-    let holds = format!("command-hold:{}", id(&repo));
-    put(&repo,holds.clone(),r#"{"v":1,"entries":[{"token":"held","since":1,"until":9000000000000,"command":"test","wrapper":null,"child":null}]}"#.into());
-    let settle = |name: &str| {
-        let first = h
-            .remote(object! {"type"=>name,"token"=>"held"}, end())
-            .unwrap();
-        let mut reply = Value::Null;
-        wait(|| {
-            reply=h.remote(object!{"type"=>format!("{name}-status"),"requestId"=>first["requestId"].clone()},end()).unwrap();
-            reply["settled"].as_bool() == Some(true)
-        });
-        assert!(reply["error"].is_null(), "{reply}");
-        reply["outcome"].clone()
-    };
-    let begin = settle("exec-begin");
+    let holds = hold(&repo);
+    let begin = settle(&h, "exec-begin");
     assert_eq!(begin["placement"], "remote", "{begin}");
     let row = squeal_json::parse(&read(&repo, &holds).unwrap()).unwrap();
     assert_eq!(row["entries"][0]["remoteMachineId"], begin["machineId"]);
-    assert_eq!(settle("exec-end")["kind"], "swept");
+    assert_eq!(settle(&h, "exec-end")["kind"], "swept");
     assert!(!h.retire(end()).unwrap().failed);
 }
 

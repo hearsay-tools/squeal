@@ -1,10 +1,11 @@
 use super::*;
-use squeal_scheduler::Placement;
+use squeal_engine::assembly::CancelCause::Stop;
+use squeal_scheduler::{Kind, Placement, capacity::Capacity};
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn pending_nudge_obeys_stop_moment_and_load_but_a_group_request_releases_it() {
-    use squeal_scheduler::{Allocation, Kind};
+    use squeal_scheduler::Allocation;
     let t = Scratch::new("required");
     t.write(
         "squeal.config.json",
@@ -87,12 +88,13 @@ fn tier_sample_is_from_launch_not_scheduling_or_completion() {
     e.shutdown().unwrap();
 }
 
-#[test]
-#[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn slow_stop_while_the_edit_is_running_preserves_both_writes() {
-    use squeal_engine::assembly::CancelCause::Stop;
-    use squeal_scheduler::{Kind, capacity::Capacity};
-    let t = Scratch::new("slow-first");
+fn gated_passes(
+    t: &Scratch,
+) -> (
+    WorktreeEngine,
+    Capacity,
+    impl FnMut(&mut WorktreeEngine) -> bool,
+) {
     t.write(".gitignore", "node_modules/\n");
     fs::create_dir(t.0.join("repo/node_modules")).unwrap();
     std::os::unix::fs::symlink(
@@ -126,7 +128,7 @@ it('holds', {{timeout:30000}}, async () => {{
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     e.remote_capacity(seat.handoff());
     e.enable_kit();
-    let mut step = |e: &mut WorktreeEngine| {
+    let mut step = move |e: &mut WorktreeEngine| {
         let mut turn = seat.turn(0);
         e.step_with(0, 1000, |ask| turn.offer(ask), |_| {}).unwrap();
         turn.finish(e.active_tier());
@@ -146,7 +148,7 @@ it('holds', {{timeout:30000}}, async () => {{
         assert!(!step(&mut e));
         t.0.join("slow").exists()
     });
-    let slow = e.active_tier().unwrap().id;
+    assert_eq!(e.active_tier().unwrap().kind, Kind::Slow);
     t.write("b.test.mjs", &test("edit"));
     e.reconcile();
     until(|| {
@@ -155,6 +157,15 @@ it('holds', {{timeout:30000}}, async () => {{
     });
     assert_eq!(pool.usage().local, 1);
     assert_eq!(pool.usage().unleased, 1);
+    (e, pool, step)
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn slow_stop_while_the_edit_is_running_preserves_both_writes() {
+    let t = Scratch::new("slow-first");
+    let (mut e, pool, mut step) = gated_passes(&t);
+    let slow = e.active_tier().unwrap().id;
     assert!(e.cancel_tier(slow, Stop).unwrap());
     until(|| step(&mut e));
     let (token, Write::Results(batch)) = e.pending().unwrap() else {
@@ -183,5 +194,52 @@ it('holds', {{timeout:30000}}, async () => {{
     assert_eq!(edit.delivered, None);
     assert_eq!(edit.committed.files[0].file.path, "b.test.mjs");
     assert_eq!(edit.committed.files[0].decision, Decision::Accepted);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn hold_stops_both_gated_passes() {
+    check_hold(false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn hold_stops_the_batch_while_the_edit_awaits_ack() {
+    check_hold(true);
+}
+
+fn check_hold(edit_pending: bool) {
+    let t = Scratch::new("hold");
+    let (mut e, _pool, mut step) = gated_passes(&t);
+    let slow = e.active_tier().unwrap().id;
+    if edit_pending {
+        assert!(e.cancel_with(Stop).unwrap());
+        until(|| step(&mut e));
+        let (_, Write::Results(edit)) = e.pending().unwrap() else {
+            panic!()
+        };
+        assert_eq!(edit.files[0].file.path, "b.test.mjs");
+        assert!(e.control().executing);
+    }
+    e.hold_until(Some(100_000));
+    e.cancel().unwrap();
+    assert!(!e.cancel_tier(slow, Stop).unwrap(), "hold missed the batch");
+    let mut files = Vec::new();
+    for _ in 0..2 {
+        until(|| step(&mut e));
+        let (token, Write::Results(batch)) = e.pending().unwrap() else {
+            panic!()
+        };
+        assert_eq!(batch.end, End::Cancelled, "{batch:?}");
+        assert!(e.ack(token + 1).is_err());
+        e.ack(token).unwrap();
+        let run = e.take_kit_run().unwrap();
+        assert_eq!(run.delivered, Some(Stop));
+        files.push(run.committed.files[0].file.path.clone());
+    }
+    files.sort();
+    assert_eq!(files, ["a.test.mjs", "b.test.mjs"]);
+    assert!(!e.control().executing);
     e.shutdown().unwrap();
 }

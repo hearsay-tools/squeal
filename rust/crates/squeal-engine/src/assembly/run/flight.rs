@@ -45,8 +45,14 @@ impl Cut {
 }
 
 impl WorktreeEngine {
+    /// Stop the whole worktree for a command hold. The owner keeps stepping
+    /// until both flights drain, so submit both even if the first fails.
     pub fn cancel(&mut self) -> io::Result<()> {
-        self.cancel_with(CancelCause::Stop).map(|_| ())
+        let mut result = Ok(());
+        for f in self.flight.iter_mut().chain(&mut self.sibling) {
+            result = result.and(f.cancel(&mut self.hosts, self.now, self.reg.close_timeout, false));
+        }
+        result
     }
 
     /// True means a first request was submitted, not that it interrupted the
