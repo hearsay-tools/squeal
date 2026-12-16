@@ -164,3 +164,42 @@ function rawRows(run, base, labels, metrics) {
   }
   return rows;
 }
+
+// Only compare a complete series. A missing leg, gap or late wait must not
+// silently reduce one side's denominator. Backend counters aren't in values.
+export function pairedComparison(meta, values, gateFails) {
+  const [a, b] = meta.plugins.map((p) => p.label);
+  const lines = [
+    "",
+    "## Matched repetitions",
+    "",
+    `| Cell | Metric | ${a} | ${b ?? "unpaired"} | Δ% |`,
+    "|---|---|---:|---:|---:|",
+  ];
+  for (const base of new Set(meta.cells.map((c) => c.base))) {
+    const group = meta.cells.filter((c) => c.base === base);
+    const series = (label, key) =>
+      group
+        .filter((c) => c.plugin === label)
+        .sort((a, b) => a.rep - b.rep)
+        .map((c) => values[c.name]?.[key]);
+    const failed = group.some((c) => gateFails[c.name]?.length) || group.length !== 2 * meta.repeat;
+    const keys = Object.keys(values[group[0].name] ?? {}).filter((k) =>
+      group.every((c) => Object.hasOwn(values[c.name] ?? {}, k)),
+    );
+    for (const key of keys) {
+      const xs = series(a, key),
+        ys = series(b, key);
+      const first = spread(xs),
+        next = spread(ys);
+      let delta = "";
+      if (!failed && first?.mean && next && first.n === meta.repeat && next.n === meta.repeat) {
+        delta = `${signed((100 * (next.mean - first.mean)) / first.mean)}%${isNoise(first, next) ? NOISE : ""}`;
+      }
+      const show = (samples, s) =>
+        samples.includes(Infinity) ? "late" : s?.n === meta.repeat ? valueText({}, s) : "unknown";
+      lines.push(`| ${base} | ${key} | ${show(xs, first)} | ${show(ys, next)} | ${delta} |`);
+    }
+  }
+  return lines;
+}

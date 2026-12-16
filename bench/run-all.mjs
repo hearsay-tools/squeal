@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpus, freemem, totalmem } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 // Runs the whole benchmark on this machine: machine facts and calibration,
 // one installed template project per size, then every cell in order, then
 // the scorecard. Meant for a fresh boat.dev sandbox (see boat-run.sh), but it
@@ -6,14 +11,12 @@
 //
 // Usage: node run-all.mjs --plugin <squeal claude-code plugin dir> --out <dir>
 //          [--cells ref,size-s,...] [--steps 24] [--repeat N]
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { cpus, freemem, totalmem } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
-import { assertSupported, dependencies, installedVersions, timed } from "./lib.mjs";
-import { calibrate, machineAfter, machineBefore, machineRecord, machineText } from "./machine.mjs";
+import { buildPair, pairBudget } from "./build-pair.mjs";
+import { assertSupported, dependencies, timed } from "./lib.mjs";
+import { calibrate } from "./machine.mjs";
+import { prepareTemplates, recordMachine, runLeg, templateKey } from "./run-leg.mjs";
 
+export { recordMachine, templateKey };
 export const CELLS = [
   { name: "ref", files: 500, worktrees: 1, load: 0 },
   { name: "size-s", files: 100, worktrees: 1, load: 0 },
@@ -55,15 +58,6 @@ export const CELLS = [
 ];
 /** Cells a plain run and `@all` leave out; name them or their group. */
 export const OPT_IN = new Set(["scale-real"]);
-
-/** The template a cell runs on: one per project shape (files, cases per file, helper functions). */
-export function templateKey(c) {
-  const cases = c.cases ?? 6;
-  const functions = c.functions ?? 0;
-  const shape =
-    cases === 6 && functions === 0 ? `p${c.files}` : `p${c.files}-c${cases}-f${functions}`;
-  return c.profile === "oxlint" ? `${shape}-oxlint` : shape;
-}
 
 /**
  * Named groups for `--cells`: `@<group>` stands for its cells, and groups and
@@ -108,17 +102,6 @@ export function defaultRepeat(versions) {
   return versions > 1 ? 3 : 1;
 }
 
-/** Adds the machine speed around the cell to its cell.json (row 025-27); returns the record. */
-export function recordMachine(cellDir, before, after) {
-  const machine = machineRecord(before, after);
-  const file = join(cellDir, "cell.json");
-  if (existsSync(file)) {
-    const cell = JSON.parse(readFileSync(file, "utf8"));
-    writeFileSync(file, `${JSON.stringify({ ...cell, machine }, null, 2)}\n`);
-  }
-  return machine;
-}
-
 export function schedule(chosen, plugins, repeat, profile = "default") {
   const paired = plugins.length > 1;
   if (!Number.isSafeInteger(repeat) || repeat < 1) throw Error("invalid repeat");
@@ -145,10 +128,55 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 
 /** The whole run: machine facts, templates, every chosen cell, the scorecard. */
 async function main() {
+  process.umask(0o077);
+  process.env.GIT_NO_REPLACE_OBJECTS = "1";
+  const o = options(process.argv.slice(2));
+  const profiled = !!(o.rust || o["post-stop-idle"] || o.profile === "oxlint");
+  const out = resolve(o.out);
+  mkdirSync(out, { recursive: true });
+  const chosen = selectCells(o.cells ?? (profiled ? "ref,wt-3,wt-6" : undefined));
+  if (profiled) for (const c of chosen) assertSupported(c);
+  const plugins = descriptors(o, profiled);
+  const binaryArgs = o.rust ? buildPair(o, plugins) : [];
+  const pairedWork = profiled ? join(mkdtempSync(`${out}-pair-`), "leg") : null;
+  const repeat = Number(o.repeat ?? defaultRepeat(plugins.length));
+  const cells = schedule(chosen, plugins, repeat, o.profile);
+  for (const c of cells) c.postStop = !!o["post-stop-idle"] || (profiled && c.base === "wt-3");
+  const meta = metadata(o, plugins, repeat, cells, profiled);
+  save(out, meta);
+  const templates = await prepareTemplates(out, o, meta, log);
+  save(out, meta);
+  await run({ o, meta, out, plugins, pairedWork, binaryArgs, templates });
+  if (meta.partial) writeFileSync(join(out, "PARTIAL"), `${meta.partial}\n`);
+  meta.endedAt = new Date().toISOString();
+  save(out, meta);
+  const s = await timed(process.execPath, [join(import.meta.dirname, "summarize.mjs"), out]);
+  if (s.code !== 0) throw Error(s.stderr);
+  writeFileSync(join(out, "scorecard.md"), s.stdout);
+  console.log(s.stdout + s.stderr);
+  if (profiled && JSON.parse(readFileSync(join(out, "scores.json"))).correctness !== "pass")
+    process.exitCode = 1;
+}
+function log(m) {
+  console.log(`[${new Date().toISOString()}] ${m}`);
+}
+function save(out, meta) {
+  writeFileSync(join(out, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`);
+}
+function options(args) {
+  const rust = args.indexOf("--rust");
+  if (rust >= 0 && (!args[rust + 1] || args[rust + 1].startsWith("--")))
+    args.splice(rust + 1, 0, ".");
   const { values: o } = parseArgs({
+    args,
     options: {
       // Repeat --plugin to compare versions on one machine: every cell runs once per
       // plugin, in alternating order (A B, then B A), so they share the CPU and its drift.
+      rust: { type: "string" },
+      archive: { type: "string" },
+      "ts-sha": { type: "string" },
+      deadline: { type: "string" },
+      "post-stop-idle": { type: "boolean" },
       profile: { type: "string", default: "default" },
       plugin: { type: "string", multiple: true },
       out: { type: "string" },
@@ -160,29 +188,30 @@ async function main() {
     },
   });
   dependencies(o.profile);
-  const HERE = import.meta.dirname;
-  const out = o.out;
-  mkdirSync(out, { recursive: true });
-  const chosen = selectCells(o.cells);
-  const log = (m) => console.log(`[${new Date().toISOString()}] ${m}`);
-
+  return o;
+}
+function descriptors(o, profiled) {
   const plugins = o.plugin.map((dir) => {
     const version = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version;
-    return { dir, version, label: version };
+    return { dir: resolve(dir), version, label: version, backend: profiled ? "ts" : undefined };
   });
   for (const [i, p] of plugins.entries()) {
     if (plugins.some((q, j) => j !== i && q.version === p.version))
       p.label = `${p.version}-${i + 1}`;
   }
 
-  // One run per cell and plugin. A paired run's name is `<cell>@<label>`.
-  const repeat = o.repeat === undefined ? defaultRepeat(plugins.length) : Number(o.repeat);
-  const cells = schedule(chosen, plugins, repeat, o.profile);
+  if (profiled && plugins.length > 2) throw Error("use at most two plugins in a profiled run");
+  return plugins;
+}
+function metadata(o, plugins, repeat, cells, profiled) {
   // Machine facts and a single-thread calibration (SHA-256 over 1 MiB for 3 s), three times.
   const meta = {
     startedAt: new Date().toISOString(),
-    squealVersion: plugins.map((p) => p.version).join(" vs "),
-    plugins: plugins.map(({ version, label }) => ({ version, label })),
+    format: profiled ? "squeal-pair/1" : undefined,
+    profile: o.profile,
+    steps: Number(o.steps),
+    squealVersion: plugins.map((p) => (o.rust ? p.label : p.version)).join(" vs "),
+    plugins: plugins.map(({ dir, ...info }) => info),
     repeat,
     node: process.version,
     cpuModel: cpus()[0]?.model,
@@ -196,99 +225,28 @@ async function main() {
   log(
     `machine ${meta.cpuModel} x${meta.vcpus}, sha256 ${meta.sha256MiBPerS.map((x) => x.toFixed(0)).join("/")} MiB/s`,
   );
-  writeFileSync(join(out, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`);
-
-  // Templates: one generated, committed, installed project per shape (templateKey).
-  const templates = new Map();
-  for (const c of cells) {
-    const key = templateKey(c);
-    if (templates.has(key)) continue;
-    const dir = join(`${out}-templates`, key);
-    if (!existsSync(join(dir, "node_modules"))) {
-      log(`template ${key}`);
-      await timed(process.execPath, [
-        join(HERE, "gen-project.mjs"),
-        dir,
-        String(c.files),
-        "--profile",
-        o.profile,
-        "--cases",
-        String(c.cases ?? 6),
-        "--functions",
-        String(c.functions ?? 0),
-      ]);
-      const gitEnv = {
-        ...process.env,
-        GIT_AUTHOR_NAME: "bench",
-        GIT_AUTHOR_EMAIL: "bench@example.invalid",
-        GIT_COMMITTER_NAME: "bench",
-        GIT_COMMITTER_EMAIL: "bench@example.invalid",
-      };
-      const inst = await timed("pnpm", ["install", "--silent"], { cwd: dir, timeoutMs: 600_000 });
-      if (inst.code !== 0) throw new Error(`pnpm install failed: ${inst.stderr}`);
-      for (const args of [
-        ["init", "-q", "-b", "main"],
-        ["add", "-A"],
-        ["commit", "-qm", "bench project"],
-      ]) {
-        await timed("git", args, { cwd: dir, env: gitEnv });
+  return meta;
+}
+async function run(ctx) {
+  const { o, meta, out } = ctx;
+  const { cells } = meta;
+  const elapsed = new Map();
+  let start;
+  for (const [i, c] of cells.entries()) {
+    if (o.rust && i % 2 === 0) {
+      start = Date.now();
+      if (start + pairBudget(c, elapsed.get(c.base)) >= Number(o.deadline) * 1000) {
+        meta.partial = `Insufficient TTL for ${c.name}`;
+        break;
       }
     }
-    templates.set(key, dir);
+    const code = await runLeg(ctx, c, log);
+    if (o.rust && i % 2 === 1)
+      elapsed.set(c.base, Math.max(Date.now() - start, elapsed.get(c.base) ?? 0));
+    save(out, meta);
+    if (meta.format && code !== 0) {
+      meta.partial = `failed ${c.name} exit ${code}`;
+      break;
+    }
   }
-  // What each template installed (BENCH_DEPS pins them; this records that the pin held).
-  meta.deps = Object.fromEntries(
-    [...templates].map(([key, dir]) => [key, installedVersions(dir, o.profile)]),
-  );
-  writeFileSync(join(out, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`);
-
-  for (const c of cells) {
-    log(`cell ${c.name}: ${c.files} files, ${c.worktrees} worktrees, ${c.load}% load`);
-    const before = machineBefore();
-    const r = await timed(
-      process.execPath,
-      [
-        join(HERE, "run-cell.mjs"),
-        "--name",
-        c.name,
-        "--template",
-        templates.get(templateKey(c)),
-        "--files",
-        String(c.files),
-        "--worktrees",
-        String(c.worktrees),
-        "--load",
-        String(c.load),
-        "--plugin",
-        plugins.find((p) => p.label === c.plugin).dir,
-        "--out",
-        join(out, "cells", c.name),
-        "--steps",
-        o.steps,
-        "--age-rounds",
-        String(c.ageRounds ?? 0),
-        "--age-span-days",
-        String(c.spanDays ?? 7),
-        "--age-lists",
-        c.lists ?? "none",
-        "--ff",
-        c.ff ?? "none",
-        "--ff-mode",
-        c.ffMode ?? "merge",
-        ...(c.churn ? ["--churn"] : []),
-      ],
-      { timeoutMs: 7_200_000 },
-    );
-    writeFileSync(join(out, `cell-${c.name}.log`), r.stdout + r.stderr);
-    const machine = recordMachine(join(out, "cells", c.name), before, machineAfter());
-    log(
-      `cell ${c.name} exit ${r.code} in ${(r.ms / 60000).toFixed(1)} min, ${machineText(machine)}`,
-    );
-  }
-
-  meta.endedAt = new Date().toISOString();
-  writeFileSync(join(out, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`);
-  const s = await timed(process.execPath, [join(HERE, "summarize.mjs"), out]);
-  writeFileSync(join(out, "scorecard.md"), s.stdout);
-  console.log(s.stdout + s.stderr);
 }

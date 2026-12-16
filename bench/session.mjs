@@ -17,14 +17,19 @@
 //   status  plain `squeal status` and `squeal status --json`, timed
 //   broad   (last step) change src/core.ts, which every test file imports,
 //           then wait for the whole suite's verdict
-import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { backendOptions, hookFixture, sessionPath, statusCommand, validate } from "./bridge.mjs";
 import { rng, sleep, timed } from "./lib.mjs";
 
 const { values: o } = parseArgs({
   options: {
+    ...backendOptions,
+    anchor: { type: "string" },
+    server: { type: "string" },
+    registration: { type: "string" },
     root: { type: "string" },
     plugin: { type: "string" },
     files: { type: "string" },
@@ -43,6 +48,8 @@ const { values: o } = parseArgs({
     "ff-wait": { type: "string", default: "900000" },
   },
 });
+validate(o);
+if (o.backend) process.umask(0o077);
 const root = o.root;
 const plugin = o.plugin;
 const files = Number(o.files);
@@ -53,16 +60,11 @@ const NODE = process.execPath;
 // Review 0.1.626 S1: the shipped launchers run `node` from PATH, so this Node comes first there.
 const env = {
   ...process.env,
-  PATH: [dirname(NODE), process.env.PATH].filter(Boolean).join(delimiter),
+  PATH: sessionPath(NODE, process.env.PATH),
   CLAUDE_PLUGIN_ROOT: plugin,
   CLAUDE_PROJECT_DIR: root,
 };
-// The CLI as agents run it: the plugin's bin/squeal (D7's startup), else its bundle directly.
-const launcher = join(plugin, "bin/squeal");
-const [squealCmd, ...squealArgs] = existsSync(launcher)
-  ? [launcher]
-  : [NODE, "--disable-warning=ExperimentalWarning", join(plugin, "dist/cli/squeal.mjs")];
-
+const scratch = o.backend === "rust" ? hookFixture(o, env) : null;
 const record = (row) =>
   appendFileSync(o.out, `${JSON.stringify({ t: Date.now(), session: sessionId, ...row })}\n`);
 
@@ -75,41 +77,44 @@ function hook(name, payload, ifSqueal = false) {
   ];
   const input = JSON.stringify({
     session_id: sessionId,
-    transcript_path: `/tmp/${sessionId}.jsonl`,
+    transcript_path: join(env.TMPDIR ?? "/tmp", `${sessionId}.jsonl`),
     cwd: root,
     permission_mode: "default",
     ...payload,
   });
-  return timed(join(plugin, "hooks/run"), args, { input, env, cwd: root, timeoutMs: 30_000 }).then(
-    (r) => {
-      let text = null;
-      if (r.stdout.trim() !== "") {
-        try {
-          const j = JSON.parse(r.stdout);
-          text =
-            j.hookSpecificOutput?.additionalContext ??
-            j.hookSpecificOutput?.permissionDecisionReason ??
-            j.reason ??
-            null;
-        } catch {
-          text = r.stdout;
-        }
+  const [cmd, ...argv] = scratch
+    ? [o["squeal-dev"], "hook", "--scratch", scratch, "claude-code", name]
+    : [join(plugin, "hooks/run"), ...args];
+  return timed(cmd, argv, { input, env, cwd: root, timeoutMs: 30_000 }).then((r) => {
+    let text = null;
+    if (r.stdout.trim() !== "") {
+      try {
+        const j = JSON.parse(r.stdout);
+        text =
+          j.hookSpecificOutput?.additionalContext ??
+          j.hookSpecificOutput?.permissionDecisionReason ??
+          j.reason ??
+          null;
+      } catch {
+        text = r.stdout;
       }
-      record({
-        kind: "hook",
-        hook: name,
-        ms: r.ms,
-        code: r.code,
-        delivered: text !== null,
-        text: text === null ? null : text.slice(0, 1500),
-      });
-      return { ...r, text };
-    },
-  );
+    }
+    record({
+      kind: "hook",
+      hook: name,
+      ms: r.ms,
+      code: r.code,
+      stderr: r.stderr,
+      delivered: text !== null,
+      text: text === null ? null : o.backend ? text : text.slice(0, 1500),
+    });
+    return { ...r, text };
+  });
 }
 
 function squeal(args, timeoutMs = 900_000) {
-  return timed(squealCmd, [...squealArgs, ...args], { env, cwd: root, timeoutMs });
+  const [cmd, ...argv] = statusCommand(o, root, args.slice(1));
+  return timed(cmd, argv, { env, cwd: root, timeoutMs });
 }
 
 // Module state, so a step knows what each file holds now.
@@ -159,7 +164,12 @@ async function edit(path, write) {
     true,
   );
   counter++;
-  return { editedAt, post, denied };
+  return {
+    editedAt,
+    post,
+    denied,
+    hash: createHash("sha256").update(readFileSync(abs)).digest("hex"),
+  };
 }
 
 /** Calls PostToolBatch about once a second, as an agent's later tool calls would, until `match` sees the push. */
@@ -192,13 +202,19 @@ async function awaitPush(editedAt, first, match) {
 async function verdict(path, waitMs) {
   const r = await squeal(["status", "--wait", String(waitMs), path, "--json"], waitMs + 60_000);
   let wait = null;
+  let snapshot;
   try {
-    wait = JSON.parse(r.stdout).wait ?? null;
+    snapshot = JSON.parse(r.stdout);
+    wait = snapshot.wait ?? null;
   } catch {
     // Reported below as outcome "unparsed".
   }
   return {
     ms: r.ms,
+    code: r.code,
+    revision: (snapshot?.status ?? snapshot)?.revision,
+    selection: snapshot?.selection,
+    stderr: r.stderr,
     outcome: wait?.outcome ?? "unparsed",
     result: wait?.result ?? null,
     waitedMs: wait?.waitedMs ?? null,
@@ -332,16 +348,17 @@ for (const [index, kind] of plan.entries()) {
       statusMs: a.ms,
       statusJsonMs: b.ms,
       code: a.code,
+      jsonCode: b.code,
     });
     continue;
   }
   if (kind === "broad") {
-    const { editedAt, post } = await edit("src/core.ts", (abs) => {
+    const { editedAt, post, hash, denied } = await edit("src/core.ts", (abs) => {
       writeFileSync(
         abs,
         readFileSync(abs, "utf8").replace(
           /CORE_VERSION = \d+/,
-          `CORE_VERSION = ${Date.now() % 100000}`,
+          `CORE_VERSION = ${Number(o.seed) * 100000 + index + 1}`,
         ),
       );
     });
@@ -350,6 +367,8 @@ for (const [index, kind] of plan.entries()) {
       kind: "step",
       step: index,
       type: "broad",
+      hash,
+      denied,
       postMs: post.ms,
       verdictMs: performance.now() - editedAt,
       ...v,
@@ -366,8 +385,8 @@ for (const [index, kind] of plan.entries()) {
     brokenModule = module;
   }
   if (kind === "fix") broken.delete(module);
-  versions.set(module, (versions.get(module) ?? 0) + 1);
-  const { editedAt, post, denied } = await edit(path, (abs) =>
+  versions.set(module, Number(o.seed) * 100000 + index + 1);
+  const { editedAt, post, denied, hash } = await edit(path, (abs) =>
     writeFileSync(abs, moduleSource(module)),
   );
   let pushMs = null;
@@ -380,6 +399,7 @@ for (const [index, kind] of plan.entries()) {
     kind: "step",
     step: index,
     type: kind,
+    hash,
     module,
     postMs: post.ms,
     denied,
@@ -416,3 +436,9 @@ const stop = await hook("stop", {
 });
 record({ kind: "stop", ms: stop.ms });
 record({ kind: "end" });
+if (process.send) {
+  const release = new Promise((resolve) => process.once("message", resolve));
+  process.send({ stopped: process.hrtime.bigint().toString() });
+  if (o["post-stop-idle"]) await release;
+  process.disconnect();
+}

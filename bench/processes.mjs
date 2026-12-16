@@ -100,7 +100,11 @@ export function attribute(rows, scope, pins = new Map()) {
     else if (pins.has(identity(p))) tagged.set(p.pid, { ...p, type: pins.get(identity(p)) });
     else if (scope.roots.includes(p.argv[3]) && p.argv[1] === scope.session)
       tagged.set(p.pid, { ...p, type: "driver" });
-    else if (p.ppid === process.pid && (p.exe === scope.dev || p.exe === scope.node))
+    else if (
+      p.pid !== scope.load &&
+      p.ppid === process.pid &&
+      (p.exe === scope.dev || p.exe === scope.node)
+    )
       tagged.set(p.pid, { ...p, type: "foreground" });
   }
   for (let changed = true; changed; ) {

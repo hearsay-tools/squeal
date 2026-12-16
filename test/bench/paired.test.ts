@@ -60,3 +60,68 @@ it("counts each descendant once, omits unrelated processes and reports gaps", ()
     gaps: 1,
   });
 });
+const bridge = await load("bridge");
+it("dispatches the private wait and encodes only the explicit registration environment", () => {
+  const o = {
+    backend: "rust",
+    "squeal-dev": "/dev-bin",
+    anchor: "/a",
+    server: "s",
+    registration: "r",
+  };
+  expect(bridge.statusCommand(o, "/b", ["--wait", "50", "src/x", "--json"])).toEqual([
+    "/dev-bin",
+    "bench-status",
+    "/a",
+    "s",
+    "/b",
+    "r",
+    "--json",
+    "--wait",
+    "50",
+    "src/x",
+  ]);
+  const settings = bridge.settings("/a", "/b", "/plugin", {
+    HOME: "/h",
+    PATH: "/bin",
+    GIT_NO_REPLACE_OBJECTS: "1",
+    SECRET: "no",
+  });
+  const stdin = bridge.registerInput(settings);
+  expect(stdin).toContain("PATH=/bin\0");
+  expect(stdin).not.toContain("SECRET");
+});
+it("accepts a plain Rust cell and keeps hook and registration settings identical", () => {
+  const o = {
+    backend: "rust",
+    name: "ref",
+    ff: "none",
+    "squeal-dev": "/dev",
+    "squeal-bin": "/cli",
+  };
+  expect(() => bridge.validate(o)).not.toThrow();
+  expect(() => bridge.validate({ ...o, "ff-at": "6" })).toThrow();
+  const env = { PATH: "/n/bin:/bin", HOME: "/h" };
+  expect(bridge.sessionPath("/n/bin/node", env.PATH)).toBe(env.PATH);
+  expect(bridge.registerInput(bridge.settings("/a", "/a", "/p", env))).toBe(
+    "HOME=/h\0PATH=/n/bin:/bin\0",
+  );
+});
+it("requires a current named selection and an actual transition push", async () => {
+  const { checkSession } = await load("paired-sessions");
+  const rows = [
+    {
+      kind: "step",
+      type: "break",
+      step: 3,
+      outcome: "settled",
+      result: "fail",
+      code: 1,
+      hash: "h",
+      selection: { tests: [] },
+    },
+  ];
+  const errors = checkSession(rows, 24);
+  expect(errors).toContain("missed break 0");
+  expect(errors).toContain("wrong or late break 0");
+});

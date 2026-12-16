@@ -1,0 +1,172 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { blob, checkEvidence, evidence, idOf, lintRows, read, visibility } from "./evidence.mjs";
+import { sleep, waitForQuiet } from "./lib.mjs";
+
+// Observation bounds, not daemon internals. Poll all started roots together,
+// including the cold owner while its checkpoint process is still running.
+function observe({ cell, dir, roots, now }) {
+  const active = roots.slice(0, cell.startup.length);
+  if (!active.length) return;
+  const begin = now();
+  try {
+    const rows = visibility(dir, active);
+    for (const [i, row] of rows.entries()) {
+      const s = cell.startup[i];
+      const interval = [s.lastPoll ?? s.spawn, now()];
+      if (row.inventory) s.publication ??= interval;
+      if (row.current) s.firstResult ??= interval;
+      s.lastPoll = begin;
+    }
+  } catch (error) {
+    cell.pollError = String(error);
+  }
+}
+function settled(s, cell) {
+  const f = s.testFileCounts;
+  if (
+    s.daemon?.state !== "alive" ||
+    s.testFilesListed !== true ||
+    f?.current !== cell.files ||
+    f.pending ||
+    f.stale ||
+    f.unknown
+  )
+    return false;
+  if (!s.code?.files || s.code.pending !== 0 || s.counts?.pending !== 0) return false;
+  return cell.profile !== "oxlint" || lintReady(s.lint, cell);
+}
+function lintReady(l, cell) {
+  return (
+    l?.files === cell.files * (cell.functions ? 2 : 1) + 1 &&
+    l.pending === 0 &&
+    l.unknown === 0 &&
+    l.failing === 0 &&
+    l.stale === 0
+  );
+}
+async function settle(ctx, i) {
+  const { cell, roots, bridge, now } = ctx;
+  const start = cell.startup[i];
+  const deadline = now() + 300000;
+  do {
+    const { code, status } = await bridge.status(roots[i]);
+    start.status = {
+      code,
+      revision: status.revision,
+      files: status.testFileCounts,
+      codeFiles: status.code?.files,
+      lint: status.lint,
+    };
+    if (code === 0 && settled(status, cell)) {
+      start.settled = now();
+      observe(ctx);
+      if (!start.publication || !start.firstResult)
+        throw Error(`missing inventory/result: ${cell.pollError}`);
+      return status.revision;
+    }
+    await sleep(1000);
+  } while (now() < deadline);
+  throw Error(`baseline timeout wt${i}: ${JSON.stringify(start.status)}`);
+}
+export function verified(ctx, revisions, warm) {
+  const { roots, dir, cell } = ctx;
+  return roots.map((root, i) => {
+    const proof = evidence(dir, root, cell, revisions[i]);
+    const errors = checkEvidence(proof, cell, warm && i > 0);
+    if (errors.length) throw Error(`wt${i}: ${errors.join(", ")}`);
+    return proof;
+  });
+}
+async function quiet({ meter, cell, now }) {
+  const q = await waitForQuiet(meter.cpu);
+  if (!q.settled) throw Error(`clone not quiet: ${q.lastPct}%`);
+  for (const s of cell.startup) s.quiet ??= now();
+  return q;
+}
+async function startRoot(ctx, i) {
+  const { cell, bridge, roots, now } = ctx;
+  const s = { spawn: now() };
+  cell.startup.push(s);
+  const result = await bridge.start(roots[i], () => {
+    s.ready = now();
+  });
+  s.returned = now();
+  if (result.code !== 0) throw Error(`start wt${i}: ${JSON.stringify(result)}`);
+  return result;
+}
+export async function startup(ctx) {
+  const { cell, bridge, roots, meter } = ctx;
+  cell.startup = [];
+  const poll = setInterval(() => observe(ctx), 200);
+  try {
+    cell.phases.startMain = await startRoot(ctx, 0);
+    cell.phases.runAll = await bridge.full();
+    if (cell.phases.runAll.code !== 0) throw Error(JSON.stringify(cell.phases.runAll));
+    await settle(ctx, 0);
+    await quiet(ctx);
+    cell.phases.startOthers = [];
+    for (let i = 1; i < roots.length; i++) cell.phases.startOthers.push(await startRoot(ctx, i));
+    const revisions = await Promise.all(
+      roots.map((_, i) => (i ? settle(ctx, i) : cell.startup[0].status.revision)),
+    );
+    clearInterval(poll);
+    if (roots.length > 1) await quiet(ctx);
+    cell.joinStats = await bridge.stats();
+    meter.sample();
+    const owners = meter.alive().filter((p) => p.type === "daemon");
+    if (
+      owners.length !== (cell.joinStats ? 1 : roots.length) ||
+      (cell.joinStats && cell.joinStats.pid !== owners[0].pid)
+    )
+      throw Error("daemon identity mismatch");
+    cell.owners = owners;
+    cell.baseline = verified(ctx, revisions, true);
+    for (const peer of cell.baseline.slice(1)) {
+      if (peer.keysHash !== cell.baseline[0].keysHash) throw Error("peer key mismatch");
+      if (!cell.joinStats) continue;
+      const trace = cell.joinStats.roots.find((r) => r.worktree === peer.id)?.trace;
+      if (trace?.inheritedFiles !== cell.files || trace.executedFiles !== 0)
+        throw Error(`peer did not inherit ${cell.files}/${cell.files}`);
+    }
+  } finally {
+    clearInterval(poll);
+  }
+  if (cell.profile === "oxlint") {
+    cell.preflight = await preflight(ctx);
+    const { code, status } = await bridge.status(roots[0]);
+    if (code !== 0 || !settled(status, cell)) throw Error("preflight did not recover");
+  }
+  cell.phases.storeQuiet = await quiet(ctx);
+}
+async function preflight({ roots, dir, bridge, now }) {
+  const root = roots[0],
+    file = "src/m24.ts",
+    path = join(root, file),
+    original = readFileSync(path);
+  async function probe(bytes, outcome) {
+    writeFileSync(path, bytes);
+    const deadline = now() + 60000;
+    do {
+      const lint = read(dir, "lint", (db) => lintRows(db, idOf(root))).find((r) => r.path === file);
+      if (lint?.blob === blob(bytes) && lint.outcome === outcome) {
+        if (outcome === "fail" && !lint.findings.includes("no-debugger"))
+          throw Error(`wrong failure ${lint.findings}`);
+        return lint;
+      }
+      await sleep(250);
+    } while (now() < deadline);
+    throw Error(`Oxlint ${outcome} not observed`);
+  }
+  const failure = await probe(Buffer.concat([original, Buffer.from("debugger;\n")]), "fail");
+  const recovery = await probe(original, "pass");
+  if (recovery.revision <= failure.revision) throw Error("stale lint recovery");
+  // The test key may still be settling after the lint state turned green.
+  const deadline = now() + 60000;
+  while (now() < deadline) {
+    const { status } = await bridge.status(root);
+    if (status.testFileCounts?.pending === 0 && status.code?.pending === 0) break;
+    await sleep(500);
+  }
+  return { failure, recovery };
+}

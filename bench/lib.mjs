@@ -199,16 +199,20 @@ export function relayLog(text) {
 export function timedPeak(cmd, args, { env, cwd, timeoutMs = 600_000 } = {}) {
   return new Promise((resolve) => {
     const t0 = performance.now();
-    let peak = 0;
+    let peak = null;
     let stdout = "";
     const child = spawn(cmd, args, { env, cwd, stdio: ["ignore", "pipe", "ignore"] });
     child.stdout.on("data", (d) => {
-      if (stdout.length < 1 << 20) stdout += d;
+      if (stdout.length < 64 * 2 ** 20) stdout += d;
     });
     const tick = setInterval(() => {
-      peak = Math.max(peak, treeRss(child.pid));
+      const rss = treeRss(child.pid);
+      if (rss) peak = Math.max(peak ?? 0, rss);
     }, 100);
     const kill = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.on("error", (error) => {
+      stdout += error.message;
+    });
     child.on("close", (code) => {
       clearInterval(tick);
       clearTimeout(kill);

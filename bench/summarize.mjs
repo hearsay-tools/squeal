@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { AREAS, comparison, fmt } from "./compare.mjs";
 import { hookWriteWaitLog, longWriteHolds, quantile } from "./lib.mjs";
 import { machineText } from "./machine.mjs";
+import { pairedReport } from "./paired-report.mjs";
 
 /** lower is better unless `higher`. */
 export const METRICS = [
@@ -766,6 +767,8 @@ const mark = (g) => (g === null ? "" : g === 1 ? " ✅" : g === 0.5 ? " ⚠️" 
 
 /** Writes scores.json into `dir`; returns the scorecard's Markdown and the scores. */
 export function summarize(dir) {
+  const input = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
+  if (input.format === "squeal-pair/1") return pairedReport(dir, input, pairedValues, pairedScore);
   const run = scoreRun(dir);
   const { meta, names, results, failed, gateFails, overall, runAreas, scores, areaScores } = run;
   const values = Object.fromEntries(names.map((n) => [n, results[n].v]));
@@ -1000,4 +1003,29 @@ function metricLines({ names, results }) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   console.log(summarize(process.argv[2]).scorecard);
+}
+
+function pairedValues(cell, rows) {
+  const by = (type) => rows.filter((r) => r.kind === "step" && r.type === type);
+  return {
+    ...hookValues(rows),
+    ...commandValues(cell.phases, by),
+    ...verdictValues(by),
+    ...noticeValues(rows, cell.files),
+  };
+}
+// Only grade comparable measures. The legacy overall and busiest-daemon limits
+// have no equivalent for a shared owner. Keep the per-root tree RSS limit.
+function pairedScore(v) {
+  const measures = Object.fromEntries(METRICS.map((m) => [m.id, v[m.id] ?? null]));
+  measures["res.treeRss.max"] = v["peak.rssPerRoot MiB"];
+  const areas = AREAS.map((a) => areaScore(a, measures)).filter((x) => x !== null);
+  const breaches = METRICS.filter((m) => [0, 0.5].includes(grade(m, measures[m.id]))).map(
+    (m) =>
+      `${m.id} ${fmt(m, measures[m.id])} (healthy ${m.higher ? "≥" : "≤"} ${fmt(m, m.healthy)})`,
+  );
+  return {
+    breaches,
+    score: areas.length ? (100 * areas.reduce((a, b) => a + b)) / areas.length : null,
+  };
 }

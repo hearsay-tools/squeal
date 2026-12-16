@@ -25,6 +25,11 @@
 # none of the account's stored secrets; the benchmark needs none.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export GIT_NO_REPLACE_OBJECTS=1
+RUST=""
+PROFILE=default
+POST_STOP=""
+STAGE=""
 TYPE=default
 CPU=""
 CELLS=""
@@ -36,6 +41,9 @@ ATTACH=""
 TRIES=12
 while [ $# -gt 0 ]; do
   case $1 in
+    --rust) RUST=.; shift; if [[ $# -gt 0 && $1 != --* ]]; then RUST=$1; shift; fi ;;
+    --post-stop-idle) POST_STOP=" --post-stop-idle"; shift ;;
+    --profile) PROFILE=$2; shift 2 ;;
     --type) TYPE=$2; shift 2 ;;
     --cpu) CPU=$2; shift 2 ;;
     --cells) CELLS=$2; shift 2 ;;
@@ -47,6 +55,15 @@ while [ $# -gt 0 ]; do
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
 done
+
+[[ $PROFILE == default || $PROFILE == oxlint ]] || { echo 'invalid --profile' >&2; exit 2; }
+[[ $STEPS =~ ^[1-9][0-9]*$ && $REPEAT =~ ^([1-9][0-9]*)?$ && $CELLS =~ ^[a-zA-Z0-9@,.-]*$ ]] || exit 2
+if [[ -n $RUST ]]; then
+  umask 077
+  (( ${#REFS[@]} <= 1 )) || { echo 'use one TS --ref with --rust' >&2; exit 2; }
+  CELLS=${CELLS:-ref,wt-3,wt-6}
+  if [[ ,$CELLS =~ ,(age-store|store-|churn|ff|@(ff|store|all|lists|contention)) ]]; then echo "unsupported cell for Rust: $CELLS" >&2; exit 2; fi
+fi
 
 # The Boat API sometimes times out; retry each call a few times before giving up.
 retry() {
@@ -66,7 +83,7 @@ for ref in "${REFS[@]}"; do
     # Outside any git checkout: `boat push` skips files git ignores, and this task's temp folder is ignored.
     dir=$(mktemp -d /tmp/squeal-bench-plugin.XXXXXX)/claude-code
     mkdir -p "$dir"
-    git archive "$ref" plugins/claude-code | tar x -C "$dir" --strip-components=2
+    git archive "$(git rev-parse --verify --end-of-options "$ref^{commit}")" plugins/claude-code | tar x -C "$dir" --strip-components=2
     PLUGINS+=("$dir")
   fi
 done
@@ -80,6 +97,7 @@ cleanup() {
   elif [ -n "$ID" ] && [ "$KEEP" = 0 ]; then
     boat delete "$ID" --yes >/dev/null 2>&1 || true
   fi
+  if [[ -n $STAGE ]]; then rm -rf "$STAGE"; fi
   for d in "${PLUGINS[@]}"; do
     case $d in /tmp/squeal-bench-plugin.*) rm -rf "$(dirname "$d")" ;; esac
   done
@@ -97,7 +115,19 @@ if [ -n "$ATTACH" ]; then
   fi
   MODEL=$(echo "$RAW" | tr -s ' ' | sed 's/^ //')
 else
+HARNESS=bench
+if [[ -n $RUST ]]; then
+  STAGE=$(mktemp -d /tmp/squeal-pair.XXXXXX)
+  HARNESS=$STAGE/bench
+  mkdir "$HARNESS"
+  cp bench/*.mjs bench/*.sh "$HARNESS/"
+  RUST_SHA=$(bash bench/archive-rust.sh "$RUST" "$HARNESS/source.tar.gz")
+  ts=${REFS[0]}; if [[ $ts == . ]]; then ts=HEAD; git diff --quiet HEAD -- plugins/claude-code || { echo 'paired TS plugin must be clean' >&2; exit 2; }; fi
+  TS_SHA=$(git rev-parse --verify --end-of-options "$ts^{commit}")
+  DIGEST=$(sha256sum "$HARNESS/source.tar.gz" | cut -d' ' -f1)
+fi
 for try in $(seq "$TRIES"); do
+  DEADLINE=$(( $(date +%s) + 21600 - 600 ))
   if ! ID=$(retry boat new --type "$TYPE" --no-env --ttl 21600 --name squeal-bench --json | tail -1 | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).id'); then
     echo "try $try: boat new failed"
     ID=""
@@ -113,7 +143,12 @@ done
 
 # A push right after `boat new` has been lost once (2026-11-20), so push until the files are there.
 CHECK="test -f /home/user/bench/run-all.mjs"
-ARGS="--out /home/user/results --steps $STEPS${REPEAT:+ --repeat $REPEAT}"
+ENTRY='node bench/run-all.mjs'
+ARGS="--profile $PROFILE$POST_STOP --out /home/user/results --steps $STEPS${REPEAT:+ --repeat $REPEAT}"
+if [[ -n $RUST ]]; then
+  CHECK="$CHECK && echo '$DIGEST  /home/user/bench/source.tar.gz' | sha256sum -c -"
+  ARGS="$ARGS --rust $RUST_SHA --ts-sha $TS_SHA --deadline $DEADLINE --archive /home/user/bench/source.tar.gz"
+fi
 for i in "${!PLUGINS[@]}"; do
   CHECK="$CHECK && test -f /home/user/plugin-$i/dist/cli/squeal.mjs"
   ARGS="$ARGS --plugin /home/user/plugin-$i"
@@ -125,23 +160,26 @@ for _ in 1 2 3 4 5; do
   for i in "${!PLUGINS[@]}"; do
     boat push "$ID" "${PLUGINS[$i]}" --to "/home/user/plugin-$i" >/dev/null || true
   done
-  boat push "$ID" bench --to /home/user/bench >/dev/null || true
+  boat push "$ID" "$HARNESS" --to /home/user/bench >/dev/null || true
 done
 pushed || { echo "push to $ID failed" >&2; exit 1; }
 [ -n "$CELLS" ] && ARGS="$ARGS --cells $CELLS"
-retry boat ssh "$ID" -- "cd /home/user && { [ -e run.log ] || (setsid nohup node bench/run-all.mjs $ARGS > run.log 2>&1 < /dev/null &); }"
+if [[ -n $RUST ]]; then
+  ENTRY="timeout --kill-after=60 $((DEADLINE - $(date +%s))) bash bench/boat-pair.sh"
+fi
+retry boat ssh "$ID" -- "cd /home/user && { [ -e run.log ] || (setsid nohup $ENTRY $ARGS > run.log 2>&1 < /dev/null &); }"
 sleep 10
 boat ssh "$ID" -- 'test -e /home/user/run.log' >/dev/null 2>&1 || { echo "run did not start on $ID" >&2; exit 1; }
 STARTED=1
 echo "started on $ID; progress: boat ssh $ID -- tail -f /home/user/run.log"
 fi
 
-until boat ssh "$ID" -- 'test -f /home/user/results/scorecard.md' >/dev/null 2>&1; do
+until boat ssh "$ID" -- 'test -f /home/user/results/FINISHED || { test -f /home/user/results/scorecard.md && ! test -f /home/user/bench/source.tar.gz; }' >/dev/null 2>&1; do
   sleep 120
   boat ssh "$ID" -- 'tail -1 /home/user/run.log' 2>/dev/null || true
 done
 
-VERSION=$(boat ssh "$ID" -- 'cat /home/user/results/meta.json' 2>/dev/null | node -e 'const m=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(m.squealVersion.replace(/ vs /g,"-vs-"))')
+VERSION=$(boat ssh "$ID" -- 'cat /home/user/results/meta.json || echo {}' 2>/dev/null | node -e 'const m=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log((m.squealVersion??"partial").replace(/ vs /g,"-vs-"))')
 SLUG=$(echo "$MODEL" | tr -cs 'A-Za-z0-9' '-' | sed 's/-$//')
 DEST="bench/results/$(date -u +%Y-%m-%d)-$VERSION-$TYPE-$SLUG"
 n=2
@@ -152,5 +190,5 @@ retry boat scp "$ID:/tmp/results.tgz" "$DEST/results.tgz" >/dev/null
 tar xzf "$DEST/results.tgz" -C "$DEST" --strip-components=1 && rm "$DEST/results.tgz"
 DONE=1
 echo "results in $DEST"
-node bench/trend.mjs >/dev/null
-cat "$DEST/scorecard.md"
+if [[ -e $DEST/scorecard.md ]]; then node bench/trend.mjs >/dev/null; cat "$DEST/scorecard.md"; fi
+if [[ -e $DEST/PARTIAL ]]; then cat "$DEST/PARTIAL" >&2; exit 1; fi

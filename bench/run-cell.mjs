@@ -29,6 +29,7 @@ import {
 import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
+import { backendOptions, validate } from "./bridge.mjs";
 import { ciImport } from "./ci-import.mjs";
 import {
   background,
@@ -47,10 +48,13 @@ import {
   waitForBaselines,
   waitForQuiet,
 } from "./lib.mjs";
+import { pairedCell } from "./paired-cell.mjs";
 import { endStores } from "./processes.mjs";
 
 const { values: o } = parseArgs({
   options: {
+    ...backendOptions,
+    work: { type: "string" },
     name: { type: "string" },
     template: { type: "string" },
     files: { type: "string" },
@@ -71,23 +75,40 @@ const { values: o } = parseArgs({
     ff: { type: "string", default: "none" },
     "ff-mode": { type: "string", default: "merge" },
     "ff-modules": { type: "string", default: "125" },
-    "ff-at": { type: "string", default: "6" },
+    "ff-at": { type: "string" },
     churn: { type: "boolean", default: false },
   },
 });
+validate(o);
+if (o.backend || o.profile === "oxlint" || o["post-stop-idle"]) {
+  o.backend ??= "ts";
+  if (o.name.split("@")[0] === "wt-3") o["post-stop-idle"] = true;
+  process.umask(0o077);
+}
 const HERE = import.meta.dirname;
 const pruneWatch = { series: [], timer: null };
 const out = o.out;
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-const work = join(out, "work");
+const work = o.work ?? join(out, "work");
+if (o.backend) mkdirSync(work);
 const home = join(work, "home");
 const runtime = join(work, "run");
 for (const d of [home, runtime]) mkdirSync(d, { recursive: true });
 const NODE = process.execPath;
 // Review 0.1.626 S1: the shipped launchers run `node` from PATH, so this Node comes first there.
 const PATH = [dirname(NODE), process.env.PATH].filter(Boolean).join(delimiter);
-const env = { ...process.env, PATH, HOME: home, XDG_RUNTIME_DIR: runtime };
+const env = o.backend
+  ? {
+      HOME: home,
+      PATH: `${dirname(NODE)}:/usr/local/bin:/usr/bin:/bin`,
+      XDG_RUNTIME_DIR: runtime,
+      XDG_CACHE_HOME: join(work, "cache"),
+      TMPDIR: join(work, "tmp"),
+      GIT_NO_REPLACE_OBJECTS: "1",
+    }
+  : { ...process.env, PATH, HOME: home, XDG_RUNTIME_DIR: runtime };
+if (o.backend) for (const d of [env.TMPDIR, env.XDG_CACHE_HOME]) mkdirSync(d);
 delete env.CLAUDE_PROJECT_DIR;
 // The CLI as agents run it: the plugin's bin/squeal (D7's startup), else its bundle directly.
 const launcher = join(o.plugin, "bin/squeal");
@@ -111,15 +132,24 @@ const cell = {
 
 // 1. Project and worktrees.
 const main = join(work, "wt0");
-await timed("cp", ["-a", o.template, main]);
+function checked(r) {
+  if (r.code !== 0) throw Error(`clone setup: ${r.stderr}`);
+}
+checked(await timed("cp", ["-a", o.template, main], { env }));
 const roots = [main];
 for (let w = 1; w < cell.worktrees; w++) {
   const root = join(work, `wt${w}`);
-  await git(main, ["worktree", "add", "-q", "-b", `wt${w}`, root]);
-  await timed("cp", ["-a", join(main, "node_modules"), join(root, "node_modules")]);
+  checked(await git(main, ["worktree", "add", "-q", "-b", `wt${w}`, root]));
+  checked(
+    await timed("cp", ["-a", join(main, "node_modules"), join(root, "node_modules")], { env }),
+  );
   roots.push(root);
 }
 
+if (o.backend) {
+  await pairedCell(o, cell, roots, work, env);
+  process.exit(0);
+}
 // Whole-machine CPU and per-daemon RSS, sampled every second for the whole cell.
 const samples = [];
 let lastJ = cpuJiffies();
@@ -317,7 +347,7 @@ const sessions = roots.map(async (root, w) => {
       "--out",
       file,
       ...(o.ff !== "none" && w === 0
-        ? ["--ff-at", o["ff-at"], "--ff-ref", "upstream", "--ff-mode", o["ff-mode"]]
+        ? ["--ff-at", o["ff-at"] ?? "6", "--ff-ref", "upstream", "--ff-mode", o["ff-mode"]]
         : []),
     ],
     { env, cwd: root, timeoutMs: 3_600_000 },
