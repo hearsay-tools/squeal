@@ -51,6 +51,8 @@ pub(super) fn writer(w: Stats) -> Value {
     object! {
         "committedChanges"=>w.committed_changes as i64,"maxHoldUs"=>w.max_hold.as_micros() as i64,
         "holdsOver250ms"=>w.holds_over_250ms as i64,
+        "writeMaxHoldUs"=>w.write_max_hold.as_micros() as i64,
+        "writeHoldsOver250ms"=>w.write_holds_over_250ms as i64,
         "recentHolds"=>w.recent_holds.iter().map(|h| object!{
             "kind"=>h.kind,"root"=>h.root.as_ref(),"mode"=>h.mode,"holdUs"=>h.duration.as_micros() as i64,
             "changes"=>h.changes as i64,"rollback"=>h.rollback
@@ -73,6 +75,49 @@ mod tests {
         assembly::FileView,
         outcomes::{Check, Known, Outcome, Provenance, State},
     };
+
+    #[test]
+    fn write_holds_count_immediate_noops_but_not_deferred_reads() {
+        use crate::{
+            scratch::Scratch,
+            writer::{Completion, Job, Priority, Writers},
+        };
+        use std::time::{Duration, Instant};
+        let tmp = super::super::faults::repo::repo();
+        let root = tmp.path().join("repo").canonicalize().unwrap();
+        let scratch = Scratch::initialize(&root).unwrap();
+        let writers = Writers::open(&scratch).unwrap();
+        let main = writers.writer(squeal_store::StoreKind::Main);
+        let job = || {
+            Job::new("root", Priority::Ledger, |tx| {
+                tx.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
+                std::thread::sleep(Duration::from_millis(270));
+                Ok(())
+            })
+        };
+        let hold = |job| {
+            let end = Instant::now() + Duration::from_secs(5);
+            assert!(matches!(
+                main.submit(job).unwrap().wait_until(end),
+                Completion::Committed(())
+            ));
+            writer(main.stats())
+        };
+        let read = hold(job().deferred());
+        assert_eq!(read["holdsOver250ms"], 1);
+        assert!(read["maxHoldUs"].as_i64().unwrap() > 250_000);
+        assert_eq!(read["writeHoldsOver250ms"], 0);
+        assert_eq!(read["writeMaxHoldUs"], 0);
+        let write = hold(job());
+        assert_eq!(write["committedChanges"], 0);
+        assert_eq!(write["holdsOver250ms"], 2);
+        assert_eq!(write["writeHoldsOver250ms"], 1);
+        assert!(write["writeMaxHoldUs"].as_i64().unwrap() > 250_000);
+        assert_eq!(
+            write["writeMaxHoldUs"],
+            write["recentHolds"].as_array().unwrap()[1]["holdUs"]
+        );
+    }
 
     #[test]
     fn mixed_history_bytes() {

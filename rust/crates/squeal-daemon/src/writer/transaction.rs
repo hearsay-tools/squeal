@@ -50,11 +50,12 @@ impl Worker<'_> {
             Err(error) => error,
             Ok(value) => match tx.execute_batch("COMMIT") {
                 Ok(()) => {
+                    let committed = Instant::now();
                     if let Some(stamp) = &job.result {
-                        let _ = stamp.set(Instant::now());
+                        let _ = stamp.set(committed);
                     }
                     self.queue
-                        .record(&job, start.elapsed(), db.total_changes() - before, false);
+                        .record(&job, committed - start, db.total_changes() - before, false);
                     return Completion::Committed(value);
                 }
                 Err(error) => io::Error::other(error),

@@ -14,6 +14,9 @@ pub struct Stats {
     pub committed_changes: u64,
     pub max_hold: Duration,
     pub holds_over_250ms: u64,
+    /// BEGIN IMMEDIATE only, including no-op commits and rollbacks.
+    pub write_max_hold: Duration,
+    pub write_holds_over_250ms: u64,
     pub recent_holds: VecDeque<Hold>,
     pub submitted: u64,
     pub commits: u64,
@@ -117,7 +120,12 @@ impl Queue {
         let stats = &mut self.state.lock().unwrap().stats;
         stats.committed_changes += changes;
         stats.max_hold = stats.max_hold.max(duration);
+        let write = matches!(job.behavior, rusqlite::TransactionBehavior::Immediate);
+        if write {
+            stats.write_max_hold = stats.write_max_hold.max(duration);
+        }
         if duration > Duration::from_millis(250) {
+            stats.write_holds_over_250ms += u64::from(write);
             stats.holds_over_250ms += 1;
             if stats.recent_holds.len() == 16 {
                 stats.recent_holds.pop_front();

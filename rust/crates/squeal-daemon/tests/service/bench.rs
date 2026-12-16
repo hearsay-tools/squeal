@@ -67,6 +67,8 @@ fn holds_distinguish_rollback_and_queue_wait_from_busy_begin() {
     assert!(s.busy_attempts > 0 && !s.busy.is_zero());
     assert!(s.wait > Duration::from_millis(250));
     assert_eq!(s.holds_over_250ms, 1);
+    assert_eq!(s.write_holds_over_250ms, 1);
+    assert_eq!(s.write_max_hold, s.max_hold);
     assert!(s.recent_holds[0].rollback);
     assert_eq!(s.max_hold, s.recent_holds[0].duration);
 }
