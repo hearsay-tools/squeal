@@ -28,7 +28,7 @@ pub enum Priority {
     Prune,
 }
 
-type Apply<T> = dyn Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send;
+type Apply<T> = dyn Fn(&Transaction<'_>) -> rusqlite::Result<Option<T>> + Send;
 
 /// Capture immutable owned inputs. No transaction control, waits, schema or
 /// connection changes, external effects or acknowledgements inside `apply`.
@@ -47,6 +47,16 @@ impl<T> Job<T> {
         root: impl Into<Arc<str>>,
         priority: Priority,
         apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Self {
+        Self::conditional(root, priority, move |tx| apply(tx).map(Some))
+    }
+
+    /// None requests rollback of superseded work. Only a proven rollback
+    /// returns Interrupted, never an apply, commit or rollback failure.
+    pub(crate) fn conditional(
+        root: impl Into<Arc<str>>,
+        priority: Priority,
+        apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<Option<T>> + Send + 'static,
     ) -> Self {
         Self {
             root: root.into(),

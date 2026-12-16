@@ -156,6 +156,10 @@ impl Queue {
         stats.fences += 1;
     }
 
+    pub fn cancelled(&self) {
+        self.state.lock().unwrap().stats.active = false;
+    }
+
     pub fn finished<T>(&self, reply: &Completion<T>) {
         let stats = &mut self.state.lock().unwrap().stats;
         stats.active = false;

@@ -23,6 +23,13 @@ impl Worker<'_> {
             }
         }
         let reply = self.run(job);
+        // Only a conditional job returning None and a successful ROLLBACK
+        // can produce Interrupted here. SQLite errors are wrapped as Other.
+        if matches!(&reply, Completion::RolledBack { error, .. } if error.kind() == io::ErrorKind::Interrupted)
+        {
+            self.queue.cancelled();
+            return reply;
+        }
         // Never leak failed transaction or connection state to a peer.
         if !matches!(reply, Completion::Committed(_)) {
             self.db.take();
@@ -48,7 +55,8 @@ impl Worker<'_> {
         // is proof. Autocommit alone cannot distinguish commit from abort.
         let error = match result {
             Err(error) => error,
-            Ok(value) => match tx.execute_batch("COMMIT") {
+            Ok(None) => io::ErrorKind::Interrupted.into(),
+            Ok(Some(value)) => match tx.execute_batch("COMMIT") {
                 Ok(()) => {
                     let committed = Instant::now();
                     if let Some(stamp) = &job.result {

@@ -203,31 +203,16 @@ impl Backend {
         };
         // An accepted ticket can wait behind a different root. Check inside
         // the writer, not only when submitting. No lock or external work here.
-        let job = Job::new(self.id.clone(), priority, move |tx| {
+        let job = Job::conditional(self.id.clone(), priority, move |tx| {
             if shared.generation.load(Ordering::Acquire) != active {
-                return Ok(false);
+                return Ok(None);
             }
             apply(tx)?;
-            if shared.generation.load(Ordering::Acquire) != active {
-                // Force the outer writer to roll back, including every SQL row
-                // in this part. Only a proven rollback preserves this marker.
-                return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
-                    io::Error::from(io::ErrorKind::Interrupted),
-                )));
-            }
-            Ok(true)
+            Ok((shared.generation.load(Ordering::Acquire) == active).then_some(()))
         });
         match Request::new(job).wait(&self.writer) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(io::ErrorKind::Interrupted.into()),
-            Err(e)
-                if matches!(e.get_ref().and_then(|e| e.downcast_ref::<rusqlite::Error>()),
-                    Some(rusqlite::Error::ToSqlConversionFailure(cause))
-                    if cause.downcast_ref::<io::Error>().is_some_and(|e| e.kind()==io::ErrorKind::Interrupted)
-                ) =>
-            {
-                Err(io::ErrorKind::Interrupted.into())
-            }
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(e),
             Err(e) => {
                 // Includes ambiguous completion. Retire and fence, never replay.
                 self.broken.store(true, Ordering::Release);
@@ -237,3 +222,7 @@ impl Backend {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/registration/lane.rs"]
+mod tests;
