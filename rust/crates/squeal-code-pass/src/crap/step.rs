@@ -1,15 +1,15 @@
 //! One coverage step over current closure inputs. Compute all joins before the
 //! atomic state/evidence/summary update. No database lock surrounds a caller.
-use super::{Loader, judge::judge, loaders::Cache};
-use crate::store::{COVERAGE_RECORD_VERSION, Measure, Store};
+use super::{Batch, Loader, Snapshot, judge::judge, seed::seed};
+use crate::store::{COVERAGE_RECORD_VERSION, CoverageRecord, Measure, Store};
 use rusqlite::Result;
 use squeal_json::{JsString, Object, Value, object, parse, to_string};
 use squeal_keys::js::sort_utf16;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 pub(super) const MEASURES: [Measure; 2] = [Measure::Crap, Measure::Uncovered];
-#[derive(Default, Debug)]
+#[derive(Default, Debug, PartialEq)]
 pub struct StepReport {
     pub judged: usize,
     pub transitions: usize,
@@ -32,13 +32,10 @@ pub struct Step<'a> {
     pub exclude: Vec<JsString>,
     pub children: bool,
 }
-pub(super) fn meta(db: &Store, key: &str) -> Result<Value> {
-    Ok(db
-        .meta(key)?
-        .and_then(|s| parse(&s).ok())
-        .unwrap_or(Value::Null))
+pub(super) fn meta(text: Option<String>) -> Value {
+    text.and_then(|s| parse(&s).ok()).unwrap_or(Value::Null)
 }
-fn brought(db: &Store, w: &str, summary: &Value) -> Result<HashMap<String, i64>> {
+fn brought(pulled: &Value, summary: &Value) -> HashMap<String, i64> {
     let mut result = HashMap::new();
     if let Some(obj) = summary["brought"].as_object() {
         for (p, v) in obj.iter() {
@@ -47,17 +44,13 @@ fn brought(db: &Store, w: &str, summary: &Value) -> Result<HashMap<String, i64>>
             }
         }
     }
-    for pair in meta(db, &format!("pulled:{w}"))?
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
+    for pair in pulled.as_array().into_iter().flatten() {
         if let (Some(path), Some(rev)) = (pair[0].as_str(), pair[1].as_i64()) {
             let was = result.entry(path.into()).or_insert(0);
             *was = rev.max(*was);
         }
     }
-    Ok(result)
+    result
 }
 impl<'a> Step<'a> {
     pub fn new(worktree: &'a str, revision: i64, at: i64, threshold: f64) -> Self {
@@ -84,63 +77,88 @@ impl<'a> Step<'a> {
         }
     }
     pub fn run(&self, db: &Store) -> Result<StepReport> {
-        let w = self.worktree;
-        let key = format!("coverage:{w}");
-        let mut summary = meta(db, &key)?;
-        if summary["v"] != 1
-            || summary["since"].as_i64().is_none()
-            || summary["files"].as_object().is_none()
-        {
-            summary = Value::Null;
+        let cursor = db.snapshot(|tx| self.read(tx))?;
+        let plan = cursor.plan()?;
+        let inputs = db.snapshot(|tx| plan.read(tx))?;
+        inputs.compute()?.commit(db)
+    }
+}
+impl Snapshot<'_> {
+    /// Decode, join, and prepare all writes after releasing the second snapshot.
+    pub fn compute(self) -> Result<Batch> {
+        let mut plan = self.plan;
+        let step = plan.step;
+        let mut batch = Batch::new(step);
+        let reseed = plan.checks.reseed;
+        batch.switch = plan.checks.finish(step, &mut plan.files);
+        if !step.crap && !step.uncovered {
+            return Ok(batch);
         }
-        let mut reseed = self.reseed;
-        let files = self.apply_checks(db, &mut summary, &mut reseed)?;
-        if !self.crap && !self.uncovered {
-            return Ok(StepReport::default());
-        }
+        let summary = plan.summary;
         let start = summary["provider"] != COVERAGE_RECORD_VERSION;
-        if (start || reseed) && !self.seed(db, &files, start, !summary.is_null() && start)? {
-            return Ok(StepReport {
-                counting: true,
-                ..Default::default()
-            });
+        let mut files = Vec::new();
+        let mut seeds = Vec::new();
+        for (i, mut input) in plan.files.into_iter().enumerate() {
+            if i % 32 == 0 {
+                batch.stage_seeds(&mut seeds);
+            }
+            let count = input.count.take().map(|row| row.decode()).transpose()?;
+            if start || reseed {
+                if let Some(c) = &count {
+                    seed(
+                        step,
+                        &input.file,
+                        c,
+                        &mut input.prior,
+                        start && !summary.is_null(),
+                        &mut seeds,
+                    );
+                } else {
+                    let f = &plan.failed[input.file.path.as_str()];
+                    if start && (f["blob"] != input.file.blob.as_str() || !f["retryAt"].is_null()) {
+                        batch.report.counting = true;
+                        return Ok(batch);
+                    }
+                }
+            }
+            files.push((input, count));
         }
-        let mut cache = Cache::default();
-        let mut report = StepReport::default();
+        batch.stage_seeds(&mut seeds);
+        let records = plan
+            .records
+            .into_iter()
+            .filter_map(|(key, record)| {
+                Some((key, CoverageRecord::decode(&record.assemble(&self.parts))?))
+            })
+            .collect();
         let mut next = Object::new();
         let mut quiet = Vec::new();
-        let mut updates = Vec::new();
-        let prior_quiet: HashSet<_> = summary["quiet"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        let brought = brought(db, w, &summary)?;
+        let brought = brought(&plan.pulled, &summary);
         let mut pending = Object::new();
-        for file in &files {
+        for (input, count) in files {
+            let file = &input.file;
             let path = file.path.as_str();
             let before = &summary["files"][path];
-            let q = reseed || prior_quiet.contains(path);
-            let mut e = cache.evidence(db, self, file, before, start, q)?;
+            let q = input.quiet;
+            let mut e = input.signature.evidence(&records, file, before);
             let git = brought.get(path).copied();
             if e.early() {
                 if q {
-                    quiet.push(path);
+                    quiet.push(path.to_owned());
                 }
                 if let Some(rev) = git {
                     pending.insert(path, rev);
                 }
             }
             if !e.unchanged {
-                if let Some(count) = db.count(file)? {
-                    let update = judge(db, self, file, &count, &e, q, git.unwrap_or(-1))?;
+                if let Some(count) = count {
+                    let update = judge(input.prior, step, file, &count, &e, q, git.unwrap_or(-1));
                     if e.early() && (update.judged || update.reused) {
                         e.summary.insert("early", e.signature);
                     }
-                    report.judged += usize::from(update.judged);
-                    report.transitions += update.transitions.len();
-                    updates.push((path, update));
+                    batch.report.judged += usize::from(update.judged);
+                    batch.report.transitions += update.transitions.len();
+                    batch.changes.push((path.to_owned(), update));
                 } else if !e.early() {
                     continue;
                 }
@@ -152,9 +170,9 @@ impl<'a> Step<'a> {
         out.insert(
             "since",
             if start {
-                self.revision
+                step.revision
             } else {
-                summary["since"].as_i64().unwrap_or(self.revision)
+                summary["since"].as_i64().unwrap_or(step.revision)
             },
         );
         out.insert("provider", COVERAGE_RECORD_VERSION);
@@ -170,51 +188,49 @@ impl<'a> Step<'a> {
             sort_utf16(&mut quiet);
             out.insert("quiet", quiet);
         }
-        if self.without_imports > 0 {
-            out.insert("withoutImports", self.without_imports);
+        if step.without_imports > 0 {
+            out.insert("withoutImports", step.without_imports);
         }
-        out.insert("threshold", self.threshold);
+        out.insert("threshold", step.threshold);
         if !pending.is_empty() {
             out.insert("brought", pending);
         }
-        if !self.crap || !self.uncovered {
+        if !step.crap || !step.uncovered {
             out.insert(
                 "checks",
                 MEASURES
                     .into_iter()
-                    .filter(|&m| self.enabled(m))
+                    .filter(|&m| step.enabled(m))
                     .map(Measure::as_str)
                     .collect::<Vec<_>>(),
             );
         }
-        if !self.exclude.is_empty() {
-            out.insert("exclude", &self.exclude);
+        if !step.exclude.is_empty() {
+            out.insert("exclude", &step.exclude);
         }
-        if self.children {
+        if step.children {
             out.insert("children", true);
         }
         let written = to_string(&out.into());
-        db.write(|_| {
-            for (path, update) in updates {
-                update.apply(db, self, path)?;
-            }
-            for path in stale {
-                db.set_meta(&format!("{key}:{path}"), None)?;
-            }
-            if !start
-                && self.crap
-                && !summary["threshold"].is_null()
-                && to_string(&summary["threshold"]) != squeal_json::number(self.threshold)
-            {
-                let record =
-                    object! {"revision"=>self.revision,"at"=>self.at,"threshold"=>self.threshold};
-                db.set_meta(&format!("crapRecount:{w}"), Some(&to_string(&record)))?;
-            }
-            if written != to_string(&summary) {
-                db.set_meta(&key, Some(&written))?;
-            }
-            Ok(())
-        })?;
-        Ok(report)
+        let w = step.worktree;
+        let key = format!("coverage:{w}");
+        for path in stale {
+            batch.updates.set(format!("{key}:{path}"), None);
+        }
+        if !start
+            && step.crap
+            && !summary["threshold"].is_null()
+            && to_string(&summary["threshold"]) != squeal_json::number(step.threshold)
+        {
+            let record =
+                object! {"revision"=>step.revision,"at"=>step.at,"threshold"=>step.threshold};
+            batch
+                .updates
+                .set(format!("crapRecount:{w}"), Some(to_string(&record)));
+        }
+        if written != to_string(&summary) {
+            batch.updates.set(key, Some(written));
+        }
+        Ok(batch)
     }
 }

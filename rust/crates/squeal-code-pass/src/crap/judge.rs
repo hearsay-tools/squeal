@@ -1,8 +1,8 @@
 //! First observation, changes under the old threshold too, and early recovery.
-use super::{Joined, Step, Unknown, join_coverage, loaders::Evidence, score};
+use super::{Joined, Step, Unknown, join_coverage, loaders::Evidence, score, snapshot::Prior};
 use crate::{
     count::FileCount,
-    store::{CodeCheck, CodeFile, CodeState, Measure, Outcome, Store, Transition},
+    store::{CodeCheck, CodeFile, CodeState, Measure, Outcome, StoreTx, Transition},
 };
 use rusqlite::Result;
 use squeal_json::{Object, Value, object, parse, to_string};
@@ -59,8 +59,7 @@ pub(super) struct Changes {
     pub reused: bool,
 }
 impl Changes {
-    pub fn apply(&self, db: &Store, step: &Step, path: &str) -> Result<()> {
-        let w = step.worktree;
+    pub fn apply(&self, db: &StoreTx, w: &str, at: i64, path: &str) -> Result<()> {
         for s in &self.states {
             db.put_state(w, s)?;
         }
@@ -68,7 +67,7 @@ impl Changes {
             db.append(w, t)?;
         }
         for (id, m, rev) in &self.edits {
-            db.mark_edit(w, id, *m, *rev, step.at)?;
+            db.mark_edit(w, id, *m, *rev, at)?;
         }
         if let Some(text) = &self.evidence {
             db.set_meta(
@@ -80,25 +79,28 @@ impl Changes {
     }
 }
 pub(super) fn judge(
-    db: &Store,
+    prior: Prior,
     step: &Step,
     file: &CodeFile,
     count: &FileCount,
     e: &Evidence,
     quiet: bool,
     brought: i64,
-) -> Result<Changes> {
-    let w = step.worktree;
+) -> Changes {
     let rev = step.revision;
     let mut out = Changes::default();
-    let prior = db.states(w, &file.path)?;
+    let Prior {
+        states: prior,
+        edits,
+        evidence: previous,
+    } = prior;
     let states: HashMap<_, _> = prior.iter().map(|s| ((&s.check, s.measure), s)).collect();
     let mut spared = HashSet::new();
     let mut functions = Object::new();
     let skipped = e.unknown == Some(Unknown::Skipped);
     if e.early()
         && !e.drop
-        && let Some(s) = db.meta(&format!("coverage:{w}:{}", file.path))?
+        && let Some(s) = previous
         && let Ok(v) = parse(&s)
         && let Some(old) = v["functions"].as_object()
     {
@@ -128,9 +130,10 @@ pub(super) fn judge(
             {
                 continue;
             }
-            let edit = db
-                .edit(w, &id, Measure::Complexity)?
-                .filter(|(rev, _)| !quiet && *rev > brought);
+            let edit = edits
+                .get(&id)
+                .copied()
+                .filter(|rev| !quiet && *rev > brought);
             for (m, outcome, value) in measures(f.complexity, j, step.threshold, e) {
                 if !step.enabled(m) {
                     continue;
@@ -168,7 +171,7 @@ pub(super) fn judge(
                 {
                     out.transitions.push(t);
                 }
-                if let (Some((revision, _)), Some(old)) = (edit, was)
+                if let (Some(revision), Some(old)) = (edit, was)
                     && revision > old.counted_at
                 {
                     out.edits.push((id.clone(), m, revision));
@@ -201,5 +204,5 @@ pub(super) fn judge(
             &object! {"blob"=>&file.blob,"functions"=>functions},
         ));
     }
-    Ok(out)
+    out
 }

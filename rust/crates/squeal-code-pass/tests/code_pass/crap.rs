@@ -273,3 +273,70 @@ fn early_evidence_only_judges_failures_once_and_never_fails_from_a_subset() {
     );
     assert!(db.meta("coverage:w:a.ts").unwrap().is_none());
 }
+
+#[test]
+fn borrowed_rejudge_and_remove_checks_at_one_revision() {
+    use rusqlite::{Connection, OpenFlags};
+    let dirs = [(); 2].map(|_| tempfile::tempdir().unwrap());
+    let [db, expected] = dirs
+        .each_ref()
+        .map(|d| Store::create_scratch(d.path()).unwrap());
+    let mut reader =
+        Connection::open_with_flags(db.path(), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let mut p = Pass::new("w", ObjectFormat::Sha1);
+    let file = count_source(&mut p, &db, "a.ts", TEXT);
+    count_source(
+        &mut Pass::new("w", ObjectFormat::Sha1),
+        &expected,
+        "a.ts",
+        TEXT,
+    );
+    let mut step = Step::new("w", 1, 1, 3.);
+    step.loaders
+        .insert("a.ts", vec![Loader::ready("z.ts", "k")]);
+    for (round, hit, transitions) in [
+        (0, None, 0),
+        (1, Some(0), 0),
+        (2, Some(1), 2),
+        (3, None, 0),
+        (4, Some(0), 2),
+        (5, None, 0),
+        (6, None, 0),
+    ] {
+        step.at = round;
+        step.uncovered = round < 5;
+        step.crap = round < 6;
+        if let Some(hit) = hit {
+            for store in [&db, &expected] {
+                let record = CoverageRecord {
+                    sources: vec![source(&file.blob, hit)],
+                    unread: vec![],
+                };
+                if round == 4 {
+                    store.put_coverage("k", 4, &record.encode(), 1).unwrap();
+                } else {
+                    store.put_parts("k", 4, &record, 1).unwrap();
+                }
+            }
+        }
+        let want = step.run(&expected).unwrap();
+        let tx = reader.transaction().unwrap();
+        let cursor = step.read(&tx).unwrap();
+        tx.commit().unwrap();
+        let plan = cursor.plan().unwrap();
+        let tx = reader.transaction().unwrap();
+        let inputs = plan.read(&tx).unwrap();
+        tx.commit().unwrap();
+        let batch = inputs.compute().unwrap();
+        assert_eq!(batch.report(), &want);
+        assert_eq!(batch.report().transitions, transitions);
+        if round == 3 {
+            assert_eq!(batch.report().judged, 0);
+        }
+        super::store::replay(&db, &expected, move |tx| batch.apply(tx));
+    }
+    let states = db.states("w", "a.ts").unwrap();
+    assert_eq!(states.len(), 1);
+    assert_eq!(db.history("w", &states[0].check).unwrap().len(), 4);
+    assert!(db.meta("coverage:w:a.ts").unwrap().is_none());
+}

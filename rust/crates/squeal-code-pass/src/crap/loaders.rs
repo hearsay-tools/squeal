@@ -1,8 +1,7 @@
 //! Inputs from the main-store/closure index, resolved against this store's own
 //! coverage timestamps. Absence of a source differs from unread or stale bytes.
 use super::Step;
-use crate::store::{COVERAGE_RECORD_VERSION, CodeFile, CoverageRecord, CoverageSource, Store};
-use rusqlite::Result;
+use crate::store::{CodeFile, CoverageRecord, CoverageSource};
 use squeal_json::{Object, Value, number};
 use squeal_keys::{
     digest::{sha1_16, sha1_hex},
@@ -68,9 +67,16 @@ impl<'a> Loader<'a> {
         }
     }
 }
-#[derive(Default)]
-pub(super) struct Cache {
-    records: HashMap<String, Option<CoverageRecord>>,
+pub(super) struct Signature<'a> {
+    pub ready: Vec<(&'a str, &'a str)>,
+    pub unchanged: bool,
+    pub reuse_early: bool,
+    pending: Option<Pending>,
+    unknown: Option<Unknown>,
+    waiting: i64,
+    set: String,
+    runners: Vec<String>,
+    signature: String,
 }
 /// A loader with the right blob contributes a source. Others may still block judgement.
 pub(super) struct Evidence<'a> {
@@ -90,16 +96,15 @@ impl Evidence<'_> {
         self.pending.is_some() || self.unknown.is_some()
     }
 }
-impl Cache {
-    pub fn evidence<'a>(
-        &'a mut self,
-        db: &Store,
-        step: &'a Step,
+impl<'a> Signature<'a> {
+    pub fn new(
+        records_by_key: &HashMap<&str, Option<(i64, Vec<u8>)>>,
+        step: &Step<'a>,
         file: &CodeFile,
         before: &Value,
         start: bool,
         quiet: bool,
-    ) -> Result<Evidence<'a>> {
+    ) -> Self {
         let loaders = step
             .loaders
             .get(file.path.as_str())
@@ -129,7 +134,7 @@ impl Cache {
                         }
                     }
                     Condition::Ready(key) => {
-                        if let Some(time) = db.stored_at(key, COVERAGE_RECORD_VERSION)? {
+                        if let Some((time, _)) = &records_by_key[key] {
                             records.push(format!("{key} {time}"));
                             ready.push((l.test_path, key));
                         } else {
@@ -164,24 +169,41 @@ impl Cache {
             && before["blob"] == file.blob.as_str()
             && before["early"] == signature.as_str()
             && !(unknown == Some(Unknown::Skipped) && before["loaders"] != set.as_str());
-        let decode = if unchanged || (reuse_early && (pending.is_some() || unknown.is_some())) {
-            &[][..]
-        } else {
-            ready.as_slice()
-        };
-        for &(_, key) in decode {
-            if !self.records.contains_key(key) {
-                let record = db
-                    .coverage(key, COVERAGE_RECORD_VERSION)?
-                    .and_then(|b| CoverageRecord::decode(&b));
-                self.records.insert(key.into(), record);
-            }
+        Self {
+            ready,
+            unchanged,
+            reuse_early,
+            pending,
+            unknown,
+            waiting,
+            set,
+            runners,
+            signature,
         }
+    }
+    pub fn needed(&self) -> &[(&'a str, &'a str)] {
+        if self.unchanged
+            || (self.reuse_early && (self.pending.is_some() || self.unknown.is_some()))
+        {
+            &[]
+        } else {
+            &self.ready
+        }
+    }
+    pub fn evidence<'b>(
+        self,
+        records: &'b HashMap<&str, CoverageRecord>,
+        file: &CodeFile,
+        before: &Value,
+    ) -> Evidence<'b>
+    where
+        'a: 'b,
+    {
         let mut sources = Vec::new();
         let mut paths = Vec::new();
         let mut unread = false;
-        for &(path, key) in decode {
-            let Some(record) = &self.records[key] else {
+        for &(path, key) in self.needed() {
+            let Some(record) = records.get(key) else {
                 unread = true;
                 continue;
             };
@@ -198,6 +220,17 @@ impl Cache {
                 paths.push(path);
             }
         }
+        let Self {
+            ready,
+            unchanged,
+            reuse_early,
+            pending,
+            mut unknown,
+            waiting,
+            set,
+            runners,
+            signature,
+        } = self;
         if unread && pending.is_none() && unknown.is_none() {
             unknown = Some(Unknown::Unread);
         }
@@ -225,7 +258,7 @@ impl Cache {
             summary.insert("signature", &signature);
             summary.insert("loaders", set);
         }
-        Ok(Evidence {
+        Evidence {
             sources,
             paths,
             ready: ready.len(),
@@ -236,6 +269,6 @@ impl Cache {
             unchanged,
             signature,
             reuse_early,
-        })
+        }
     }
 }

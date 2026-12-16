@@ -3,7 +3,7 @@ use super::{
     Store, StoreTx,
     coverage::{CoverageRecord, inflate, stored},
 };
-use rusqlite::{Connection, OptionalExtension, Result, params};
+use rusqlite::{OptionalExtension, Result, params};
 use squeal_json::{Value, quote, to_string};
 use squeal_keys::{digest::sha256_hex, js::sorted_unique};
 use std::collections::HashMap;
@@ -57,32 +57,63 @@ pub(super) fn ids(bytes: &[u8]) -> Vec<i64> {
         .map(|m| m.parts.into_iter().map(|(_, id)| id).collect())
         .unwrap_or_default()
 }
-pub(super) fn assemble(db: &Connection, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
-    let Some(Manifest { parts, mut unread }) = manifest(bytes) else {
-        return Ok(None);
-    };
-    let mut query = db.prepare("SELECT part FROM coverage_parts WHERE id=?")?;
-    let mut out = stored(r#"{"v":1,"sources":["#, false);
-    let mut comma = false;
-    for (path, id) in parts {
-        let part: Option<Vec<u8>> = query.query_row([id], |r| r.get(0)).optional()?;
-        let head = stored(&prefix(&path), false);
-        if let Some(b) = part
-            && b.len() > head.len()
-            && b.starts_with(&head)
-        {
-            if comma {
-                out.extend(stored(",", false));
-            }
-            comma = true;
-            out.extend(b);
+/// Parse manifests between snapshots. Part ids are never reused (AUTOINCREMENT);
+/// a pruned or mismatched part becomes unread, never a negative hit.
+pub(crate) struct Record {
+    bytes: Vec<u8>,
+    manifest: Option<Manifest>,
+}
+#[derive(Default)]
+pub(crate) struct Parts(HashMap<i64, Option<Vec<u8>>>);
+impl Record {
+    pub fn new(bytes: Vec<u8>) -> Option<Self> {
+        let manifest = if is_manifest(&bytes) {
+            Some(manifest(&bytes)?)
         } else {
-            unread.push(path);
-        }
+            None
+        };
+        Some(Self { bytes, manifest })
     }
-    let left = to_string(&Value::from(sorted_unique(unread)));
-    out.extend(stored(&format!("],\"unread\":{left}}}"), true));
-    Ok(Some(out))
+    pub fn read(&self, db: &StoreTx, parts: &mut Parts) -> Result<()> {
+        let Some(m) = &self.manifest else {
+            return Ok(());
+        };
+        let mut query = db
+            .db
+            .prepare("SELECT part FROM coverage_parts WHERE id=?")?;
+        for &(_, id) in &m.parts {
+            if let std::collections::hash_map::Entry::Vacant(slot) = parts.0.entry(id) {
+                slot.insert(query.query_row([id], |r| r.get(0)).optional()?);
+            }
+        }
+        Ok(())
+    }
+    pub fn assemble(self, rows: &Parts) -> Vec<u8> {
+        let Some(Manifest { parts, mut unread }) = self.manifest else {
+            return self.bytes;
+        };
+        let mut out = stored(r#"{"v":1,"sources":["#, false);
+        let mut comma = false;
+        for (path, id) in parts {
+            let part = rows.0[&id].as_ref();
+            let head = stored(&prefix(&path), false);
+            if let Some(b) = part
+                && b.len() > head.len()
+                && b.starts_with(&head)
+            {
+                if comma {
+                    out.extend(stored(",", false));
+                }
+                comma = true;
+                out.extend(b);
+            } else {
+                unread.push(path);
+            }
+        }
+        let left = to_string(&Value::from(sorted_unique(unread)));
+        out.extend(stored(&format!("],\"unread\":{left}}}"), true));
+        out
+    }
 }
 impl Store {
     pub fn put_parts(

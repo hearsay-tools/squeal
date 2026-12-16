@@ -151,24 +151,24 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
 }
 impl Store {
     pub fn coverage(&self, key: &str, version: i64) -> Result<Option<Vec<u8>>> {
-        self.snapshot(|tx| super::StoreTx::new(tx).coverage(key, version))
+        let row = self.snapshot(|tx| super::StoreTx::new(tx).record(key, version))?;
+        let Some(record) = row.and_then(|(_, bytes)| parts::Record::new(bytes)) else {
+            return Ok(None);
+        };
+        let mut parts = parts::Parts::default();
+        self.snapshot(|tx| record.read(&super::StoreTx::new(tx), &mut parts))?;
+        Ok(Some(record.assemble(&parts)))
     }
 }
 impl super::StoreTx<'_> {
-    pub(crate) fn record(&self, key: &str, version: i64) -> Result<Option<Vec<u8>>> {
+    /// A timestamp and its exact bytes (whole record or manifest) from one snapshot.
+    pub fn record(&self, key: &str, version: i64) -> Result<Option<(i64, Vec<u8>)>> {
         self.db
             .query_row(
-                "SELECT record FROM coverage WHERE result_key=? AND provider_version=?",
+                "SELECT recorded_at,record FROM coverage WHERE result_key=? AND provider_version=?",
                 params![key, version],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
-    }
-    /// Missing and mismatched parts become unread paths, never a negative hit.
-    pub fn coverage(&self, key: &str, version: i64) -> Result<Option<Vec<u8>>> {
-        match self.record(key, version)? {
-            Some(bytes) if parts::is_manifest(&bytes) => parts::assemble(self.db, &bytes),
-            other => Ok(other),
-        }
     }
 }

@@ -294,8 +294,5 @@ fn borrowed_store_uses_outer_transaction_for_parts_and_meta() {
         Ok(())
     });
     let tx = db.connection().unchecked_transaction().unwrap();
-    assert_eq!(
-        StoreTx::new(&tx).coverage("k", 4).unwrap(),
-        expected.coverage("k", 4).unwrap()
-    );
+    assert_eq!(StoreTx::new(&tx).record("k", 4).unwrap().unwrap().0, 12);
 }

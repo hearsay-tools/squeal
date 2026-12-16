@@ -1,6 +1,12 @@
 //! Seed existing functions quietly, and retire disabled measures and exclusions.
-use super::step::{MEASURES, Step, meta};
-use crate::store::{CodeCheck, CodeFile, CodeState, Measure, Outcome, Store};
+use super::{
+    Step,
+    batch::Switch,
+    snapshot::{Input, Prior},
+    step::MEASURES,
+};
+use crate::count::FileCount;
+use crate::store::{CodeCheck, CodeFile, CodeState, Measure, Outcome, StoreTx};
 use rusqlite::{Error, Result};
 use squeal_json::{JsString, Object, Value, object, to_string};
 use squeal_policy::InputMatcher;
@@ -63,24 +69,35 @@ fn without(summary: &Object, gone: &HashSet<JsString>, retained: &[Measure]) -> 
     next.into()
 }
 
+/// Retain the intermediate summary: a policy switch must survive a later
+/// rejected judgment, and the final write compares against this summary.
+#[derive(Default)]
+pub(super) struct Checks {
+    pub reseed: bool,
+    off: Vec<Measure>,
+    retained: Vec<Measure>,
+    left: Vec<String>,
+    switch: Option<Switch>,
+    had_summary: bool,
+}
 impl Step<'_> {
-    pub(super) fn apply_checks(
+    pub(super) fn checks(
         &self,
-        db: &Store,
+        inventory: Vec<CodeFile>,
         summary: &mut Value,
-        reseed: &mut bool,
-    ) -> Result<Vec<CodeFile>> {
+    ) -> Result<(Checks, Vec<CodeFile>)> {
         let idle = !self.crap && !self.uncovered;
         let (retained, off): (Vec<_>, Vec<_>) = MEASURES
             .into_iter()
             .filter(|&m| previously_enabled(summary, m))
             .partition(|&m| self.enabled(m));
         if idle && (summary.is_null() || off.is_empty()) {
-            return Ok(Vec::new());
+            return Ok((Checks::default(), Vec::new()));
         }
-        *reseed |= MEASURES
-            .into_iter()
-            .any(|m| self.enabled(m) && !retained.contains(&m));
+        let mut reseed = self.reseed
+            || MEASURES
+                .into_iter()
+                .any(|m| self.enabled(m) && !retained.contains(&m));
         let mut files = Vec::new();
         let mut left = Vec::new();
         let was = summary["exclude"]
@@ -94,34 +111,40 @@ impl Step<'_> {
                 .map_err(|s| Error::InvalidParameterName(s.to_string_lossy().into_owned()))?;
             let previous = InputMatcher::new(was)
                 .map_err(|s| Error::InvalidParameterName(s.to_string_lossy().into_owned()))?;
-            for f in db.files(self.worktree)? {
+            for f in inventory {
                 if exclude.matches(&f.path) {
                     if changed {
                         left.push(f.path);
                     }
                 } else if !f.too_big {
-                    *reseed |= previous.matches(&f.path);
+                    reseed |= previous.matches(&f.path);
                     files.push(f);
                 }
             }
         }
-        if !off.is_empty() || changed {
-            *summary = self.remove_checks(db, summary, &retained, &off, &left)?;
+        let mut checks = Checks {
+            reseed,
+            off,
+            retained,
+            left,
+            switch: None,
+            had_summary: !summary.is_null(),
+        };
+        if !checks.off.is_empty() || changed {
+            checks.switch = Some(checks.remove(self.worktree, summary));
         }
-        Ok(files)
+        Ok((checks, files))
     }
-
-    fn remove_checks(
-        &self,
-        db: &Store,
-        summary: &Value,
-        retained: &[Measure],
-        off: &[Measure],
-        left: &[String],
-    ) -> Result<Value> {
-        let w = self.worktree;
+}
+impl Checks {
+    fn remove(&self, w: &str, summary: &mut Value) -> Switch {
+        let mut switch = Switch::default();
+        switch.removals.extend(self.off.iter().map(|&m| (m, None)));
+        let Some(prior) = summary.as_object() else {
+            return switch;
+        };
         let key = format!("coverage:{w}");
-        let gone: HashSet<JsString> = if retained.is_empty() {
+        let gone: HashSet<JsString> = if self.retained.is_empty() {
             summary["files"]
                 .as_object()
                 .into_iter()
@@ -129,105 +152,104 @@ impl Step<'_> {
                 .map(|(path, _)| path.clone())
                 .collect()
         } else {
-            left.iter().map(JsString::from).collect()
+            self.left.iter().map(JsString::from).collect()
         };
-        let next = summary
-            .as_object()
-            .map_or(Value::Null, |prior| without(prior, &gone, retained));
-        db.write(|_| {
-            let mut had = Vec::new();
-            for path in left {
-                if db
-                    .states(w, path)?
-                    .iter()
-                    .any(|s| retained.contains(&s.measure))
-                {
-                    had.push(path);
-                }
-            }
-            for &m in off {
-                db.remove_measure(w, m, None)?;
-            }
-            for path in &had {
-                for &m in retained {
-                    db.remove_measure(w, m, Some(path))?;
-                }
-            }
-            // Before the first judgment, only discarded seed states can exist.
-            if summary.is_null() {
-                return Ok(Value::Null);
-            }
-            for path in &gone {
-                db.set_meta(&format!("{key}:{}", path.to_string_lossy()), None)?;
-            }
-            if !off.is_empty() || !had.is_empty() {
-                let change = object! {
-                    "revision" => self.revision, "at" => self.at,
-                    "off" => off.iter().copied().map(Measure::as_str).collect::<Vec<_>>(),
-                    "excluded" => had.len() as i64
-                };
-                db.set_meta(&format!("coverageChange:{w}"), Some(&to_string(&change)))?;
-            }
-            if &next != summary {
-                db.set_meta(&key, Some(&to_string(&next)))?;
-            }
-            Ok(next)
-        })
-    }
-
-    pub(super) fn seed(
-        &self,
-        db: &Store,
-        files: &[CodeFile],
-        start: bool,
-        reset: bool,
-    ) -> Result<bool> {
-        let w = self.worktree;
-        let failed = meta(db, &format!("uncountable:{w}"))?;
-        for batch in files.chunks(32) {
-            let mut states = Vec::new();
-            for file in batch {
-                let Some(count) = db.count(file)? else {
-                    let f = &failed[file.path.as_str()];
-                    if start && (f["blob"] != file.blob.as_str() || !f["retryAt"].is_null()) {
-                        return Ok(false);
-                    }
-                    continue;
-                };
-                let old: HashSet<_> = db
-                    .states(w, &file.path)?
-                    .into_iter()
-                    .map(|s| (s.check, s.measure))
-                    .collect();
-                for f in count.functions {
-                    let check = CodeCheck {
-                        path: file.path.clone(),
-                        qualified_name: f.qualified_name,
-                        occurrence: f.occurrence,
-                    };
-                    for m in MEASURES {
-                        if self.enabled(m) && (reset || !old.contains(&(check.clone(), m))) {
-                            states.push(CodeState {
-                                check: check.clone(),
-                                measure: m,
-                                outcome: Outcome::Pending,
-                                value: None,
-                                threshold: None,
-                                blob: file.blob.clone(),
-                                counted_at: self.revision,
-                                changed_at: self.revision,
-                            });
-                        }
-                    }
-                }
-            }
-            db.write(|_| {
-                for state in states {
-                    db.put_state(w, &state)?;
-                }
-                Ok(())
-            })?;
+        let next = without(prior, &gone, &self.retained);
+        for path in gone {
+            switch
+                .updates
+                .set(format!("{key}:{}", path.to_string_lossy()), None);
         }
-        Ok(true)
+        if &next != summary {
+            switch.updates.set(key, Some(to_string(&next)));
+            *summary = next;
+        }
+        switch
+    }
+    pub fn read_exclusions(&mut self, db: &StoreTx, w: &str) -> Result<()> {
+        let mut had = Vec::new();
+        for path in self.left.drain(..) {
+            if db
+                .states(w, &path)?
+                .iter()
+                .any(|s| self.retained.contains(&s.measure))
+            {
+                had.push(path);
+            }
+        }
+        self.left = had;
+        Ok(())
+    }
+    pub fn finish(mut self, step: &Step, files: &mut [Input]) -> Option<Switch> {
+        let mut switch = self.switch.take()?;
+        for path in &self.left {
+            for &m in &self.retained {
+                switch.removals.push((m, Some(path.clone())));
+            }
+        }
+        if self.had_summary && (!self.off.is_empty() || !self.left.is_empty()) {
+            let change = object! {
+                "revision" => step.revision, "at" => step.at,
+                "off" => self.off.iter().copied().map(Measure::as_str).collect::<Vec<_>>(),
+                "excluded" => self.left.len() as i64
+            };
+            switch.updates.set(
+                format!("coverageChange:{}", step.worktree),
+                Some(to_string(&change)),
+            );
+        }
+        // Judge against the post-switch state, not the original snapshot.
+        for input in files {
+            input
+                .prior
+                .states
+                .retain(|s| !self.off.contains(&s.measure));
+        }
+        Some(switch)
+    }
+}
+
+/// Overlay new seed rows on the prior states so a first failure stays quiet
+/// without writing and re-reading anything during computation.
+pub(super) fn seed(
+    step: &Step,
+    file: &CodeFile,
+    count: &FileCount,
+    prior: &mut Prior,
+    reset: bool,
+    seeds: &mut Vec<CodeState>,
+) {
+    let mut existing = std::collections::HashMap::new();
+    for (i, s) in prior.states.iter().enumerate() {
+        existing.insert((s.check.clone(), s.measure), i);
+    }
+    for f in &count.functions {
+        let check = CodeCheck {
+            path: file.path.clone(),
+            qualified_name: f.qualified_name.clone(),
+            occurrence: f.occurrence,
+        };
+        for m in MEASURES {
+            let old = existing.get(&(check.clone(), m));
+            if !step.enabled(m) || (!reset && old.is_some()) {
+                continue;
+            }
+            let state = CodeState {
+                check: check.clone(),
+                measure: m,
+                outcome: Outcome::Pending,
+                value: None,
+                threshold: None,
+                blob: file.blob.clone(),
+                counted_at: step.revision,
+                changed_at: step.revision,
+            };
+            seeds.push(state.clone());
+            if let Some(&i) = old {
+                prior.states[i] = state;
+            } else {
+                prior.states.push(state);
+            }
+        }
     }
 }

@@ -4,6 +4,7 @@ mod parts;
 mod prune;
 pub use coverage::{COVERAGE_RECORD_VERSION, CoverageRecord, CoverageSource};
 pub use parts::CoverageParts;
+pub(crate) use parts::{Parts, Record};
 pub use prune::{Prune, Removed};
 mod counts;
 pub(crate) use counts::CountRow;
@@ -117,6 +118,9 @@ pub(crate) struct Metadata(Vec<(String, Option<String>)>);
 impl Metadata {
     pub fn set(&mut self, key: String, value: Option<String>) {
         self.0.push((key, value));
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
     pub fn apply(&self, db: &StoreTx) -> Result<()> {
         for (key, value) in &self.0 {

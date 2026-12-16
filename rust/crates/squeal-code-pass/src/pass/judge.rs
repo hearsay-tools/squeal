@@ -64,12 +64,11 @@ fn before(p: &Pass, r: &Round, entries: &[Entry]) -> Result<Before> {
             if !e.quiet
                 && blobs.insert(state.blob.clone())
                 && let Some(language) = super::Language::of(path)
+                && let Some(row) = r.db.count(&state.blob, language)
             {
-                if let Some(row) = r.db.count(&state.blob, language) {
-                    let count = row.decode()?;
-                    for f in count.functions {
-                        old.bodies.insert(check(path, &f), f.body_hash);
-                    }
+                let count = row.decode()?;
+                for f in count.functions {
+                    old.bodies.insert(check(path, &f), f.body_hash);
                 }
             }
             old.states.insert(state.check.clone(), state.clone());

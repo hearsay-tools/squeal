@@ -1,4 +1,8 @@
 //! Coverage evidence, scoring and transition rules (spec 015 D9).
+mod batch;
+mod snapshot;
+pub use batch::Batch;
+pub use snapshot::{Cursor, Plan, Snapshot};
 mod join;
 mod judge;
 mod loaders;

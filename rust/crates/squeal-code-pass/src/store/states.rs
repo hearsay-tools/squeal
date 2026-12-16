@@ -58,11 +58,30 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
         self.check_id(c)?.ok_or(Error::QueryReturnedNoRows)
     }
     pub fn states(&self, w: &str, path: &str) -> Result<Vec<CodeState>> {
+        self.states_with_edits(w, path, |_, _| {})
+    }
+    pub(crate) fn states_with_edits(
+        &self,
+        w: &str,
+        path: &str,
+        mut edit: impl FnMut(&CodeCheck, i64),
+    ) -> Result<Vec<CodeState>> {
         let sql =
             "SELECT s.*, c.path, c.qualified_name, c.occurrence FROM checks c CROSS JOIN states s
             ON c.id=s.check_id WHERE c.path=? AND s.worktree_id=? ORDER BY c.qualified_name,
             c.occurrence, s.measure";
-        self.db.prepare(sql)?.query_map([path, w], state)?.collect()
+        self.db
+            .prepare(sql)?
+            .query_map([path, w], |row| {
+                let s = state(row)?;
+                if s.measure == Measure::Complexity
+                    && row.get::<_, Option<i64>>("edited_at")?.is_some()
+                {
+                    edit(&s.check, row.get("edited_revision")?);
+                }
+                Ok(s)
+            })?
+            .collect()
     }
     pub fn put_state(&self, w: &str, s: &CodeState) -> Result<()> {
         let sql = "INSERT INTO states(worktree_id, check_id, measure, outcome, value, threshold,
