@@ -81,7 +81,8 @@ impl Flight {
         self.cut = Some(Cut {
             cause,
             deadline: now.saturating_add(budget.as_millis() as u64),
-            delivered: delivery.is_none(), // Native flag was set synchronously.
+            // Only a direct native worker receives the cut synchronously.
+            delivered: delivery.is_none() && !self.routed,
             delivery,
         });
         Ok(true)
@@ -117,7 +118,7 @@ impl Flight {
             if let Host::Routed(r) = &hosts[self.part] {
                 // Release the raw fallback even without a cut. A routed stop
                 // flag alone does not prove delivery to the local JS adapter.
-                let delivery = r.local_handoff();
+                let delivery = r.handoff();
                 if let (Some(cut), Some(delivered)) = (&mut self.cut, delivery) {
                     cut.delivered = delivered;
                 }
@@ -142,10 +143,21 @@ impl Flight {
         if let Some(Ok(report)) = self.call.as_mut().and_then(Run::try_take) {
             self.report = Some(report);
         }
-        if let Some(Host::Routed(r)) = hosts.get(self.part)
-            && let Some(report) = r.lost_local_report()
-        {
-            self.report.get_or_insert(report);
+        if let Some(Host::Routed(r)) = hosts.get(self.part) {
+            if let Some(report) = r.retire() {
+                self.report.get_or_insert(report);
+            }
+            // Loss skips remote::provenance. As on normal handoff, the
+            // lane's internal key overrides are not part of the kit reply.
+            if let Some(Value::Object(report)) = &mut self.report
+                && (report.get("executedCore").is_some() || report.get("fileCores").is_some())
+            {
+                *report = report
+                    .iter()
+                    .filter(|(k, _)| *k != "executedCore" && *k != "fileCores")
+                    .map(|(k, v)| (k, v.clone()))
+                    .collect();
+            }
         }
         self.bar_all = true;
         self.call = None;

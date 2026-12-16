@@ -13,7 +13,7 @@ use std::time::Instant;
 
 mod local;
 mod native;
-use local::{Local, LocalRun};
+use local::{DispatchEvidence, Local};
 pub(in crate::assembly) use native::{Native, PeerInstall};
 
 struct ReturnPermit(squeal_scheduler::capacity::Permit);
@@ -46,7 +46,7 @@ pub(in crate::assembly) struct Routed {
     pub events: mpsc::Receiver<Event>,
     pub omitted: Arc<AtomicI64>,
     pub native: Option<Arc<Native>>,
-    local: Option<Arc<Mutex<LocalRun>>>,
+    evidence: Arc<Mutex<DispatchEvidence>>,
     inputs: Arc<Mutex<crate::assembly::remote::Inputs>>,
     env: Arc<WorktreeEnv>,
     pass: Option<Pass>,
@@ -64,9 +64,9 @@ impl Routed {
         let pid = Arc::new(AtomicI64::new(std::process::id().into()));
         let (send, events) = mpsc::channel();
         let omitted = Arc::<AtomicI64>::default();
-        let terminal = Arc::default();
+        let evidence = Arc::default();
         let local = Arc::new(Local {
-            terminal: Arc::clone(&terminal),
+            evidence: Arc::clone(&evidence),
             client: Mutex::default(),
             launch: Arc::new(launch),
             kind,
@@ -110,21 +110,18 @@ impl Routed {
         } else {
             None
         };
-        let mut host = Self::bind(remote, spec, pass, None, pid, events, omitted)?;
-        if let Host::Routed(r) = &mut host {
-            r.local = Some(terminal);
-        }
-        Ok(host)
+        let host = Self::bind(remote, spec, pass, evidence, pid, events, omitted)?;
+        Ok(Host::Routed(Box::new(host)))
     }
     fn bind(
         remote: &Remote,
         spec: LaneSpec,
         pass: Option<Pass>,
-        native: Option<Arc<Native>>,
+        evidence: Arc<Mutex<DispatchEvidence>>,
         pid: Arc<AtomicI64>,
         events: mpsc::Receiver<Event>,
         omitted: Arc<AtomicI64>,
-    ) -> io::Result<Host> {
+    ) -> io::Result<Self> {
         let identity = remote.identity.clone().unwrap();
         let runner = Arc::new(remote.handle.as_ref().unwrap().wrap(spec));
         let (tx, rx) = mpsc::channel::<Task>();
@@ -138,11 +135,11 @@ impl Routed {
             }
             lane.close().map_err(io::Error::other)
         })?;
-        Ok(Host::Routed(Box::new(Self {
+        Ok(Self {
             runner,
             worker,
-            native,
-            local: None,
+            native: None,
+            evidence,
             identity,
             pid,
             events,
@@ -152,7 +149,7 @@ impl Routed {
             inputs: remote.inputs.clone(),
             env: remote.environment.clone().unwrap(),
             handoff: remote.handoff.clone(),
-        })))
+        })
     }
     pub(in crate::assembly) fn submit<T: Send + 'static>(
         &self,
@@ -174,11 +171,11 @@ impl Routed {
     pub(in crate::assembly) fn pass_owned(&self, tier: RemoteTier) -> bool {
         self.pass.is_some() && matches!(tier, RemoteTier::Group | RemoteTier::Slow)
     }
-    pub(in crate::assembly) fn lost_local_report(&self) -> Option<Value> {
-        self.local.as_ref()?.lock().unwrap().retire()
+    pub(in crate::assembly) fn retire(&self) -> Option<Value> {
+        self.evidence.lock().unwrap().retire()
     }
-    pub(in crate::assembly) fn local_handoff(&self) -> Option<bool> {
-        self.local.as_ref()?.lock().unwrap().handoff()
+    pub(in crate::assembly) fn handoff(&self) -> Option<bool> {
+        self.evidence.lock().unwrap().handoff()
     }
     pub(super) fn run(
         &self,
@@ -187,9 +184,8 @@ impl Routed {
         budget: Duration,
     ) -> std::result::Result<Run, ClientError> {
         // One dispatch at a time, including separate Vitest pass adapters.
-        if let Some(local) = &self.local {
-            *local.lock().unwrap() = LocalRun::Idle;
-        }
+        let evidence = self.evidence.clone();
+        *evidence.lock().unwrap() = DispatchEvidence::start();
         let files = files.iter().map(TestFileRef::json).collect::<Vec<_>>();
         let logs = PathBuf::from(options["logDir"].as_str().unwrap());
         let mut run = RunRequest::new(options, logs);
@@ -208,18 +204,16 @@ impl Routed {
                     .any(|prefix| id.starts_with(prefix))
             {
                 let owned = create(id);
-                let answer = owned.run(&files, &run);
-                let close = owned.close();
-                if let Err(e) = close {
-                    eprintln!("closing Vitest {id}: {e}");
-                }
-                // This worker belongs to the fast adapter. A failed, already
-                // closed pass is a terminal result, not a loss of that adapter.
+                let answer = after_run(&evidence, owned.run(&files, &run), || {
+                    if let Err(e) = owned.close() {
+                        eprintln!("closing Vitest {id}: {e}");
+                    }
+                });
+                // An isolated pass crash alone does not lose the fast adapter.
                 match answer {
                     Ok(report) => Ok(report),
-                    // On cancellation the local terminal slot, not a synthetic
-                    // pass crash, owns the evidence for the loss path.
-                    Err(e) if run.cancelled() => Err(e),
+                    // A synthetic crash must not displace a completed leg.
+                    Err(e) if run.cancelled() || evidence.lock().unwrap().has_legs() => Err(e),
                     Err(e) => Ok(object! {
                         "end"=>"crashed", "durationMs"=>0, "failure"=>format!("Vitest {id}: {e}"),
                         "completedFiles"=>squeal_json::array![], "results"=>squeal_json::array![],
@@ -227,11 +221,76 @@ impl Routed {
                     }),
                 }
             } else {
-                r.run(&files, &run)
+                after_run(&evidence, r.run(&files, &run), || {})
             }
             .map_err(io::Error::other)?;
             crate::assembly::remote::Inputs::filtered(&inputs, &env, answer)
         })?;
         Ok(Run::Native(reply, cancel))
+    }
+}
+
+// Neither teardown nor filtering owns the only copy of a lane answer.
+fn after_run(
+    evidence: &Mutex<DispatchEvidence>,
+    answer: Result<Value>,
+    close: impl FnOnce(),
+) -> Result<Value> {
+    if let Ok(report) = &answer {
+        evidence.lock().unwrap().complete(report);
+    }
+    close();
+    answer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use squeal_json::array;
+    use squeal_wire::{BUNDLE_VERSION, MARKER, RUNNER_HOST_PROTOCOL};
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    // Close is a barrier: the pump has routed both run replies, but the
+    // worker has not polled the second one. No sleeps or Node required.
+    #[test]
+    fn retirement_drains_current_alongside_the_previous_leg() {
+        let dir = std::env::temp_dir().join(format!("squeal-legs-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let program = dir.join("peer");
+        let started = object! {
+            "protocol"=>RUNNER_HOST_PROTOCOL, "version"=>BUNDLE_VERSION,
+            "host"=>object! {"pid"=>123,"nodeVersion"=>"v26","platform"=>"linux","arch"=>"x64"},
+            "adapter"=>object! {"name"=>"node:test","adapterVersion"=>"1","focuses"=>false,"members"=>array![]},
+            "values"=>object! {"omittedTestFiles"=>0,"widths"=>Value::Null},
+        };
+        let mut script = String::from("#!/bin/sh\n");
+        let leg = |p: &str| object! {"end"=>"completed","durationMs"=>1,"completedFiles"=>array![p],"results"=>array![],"fileErrors"=>array![],"failure"=>Value::Null};
+        for (id, reply) in (1_i64..).zip([started, leg("a"), leg("b"), Value::Null]) {
+            let frame = object! {"id"=>id, "r"=>reply};
+            script.push_str(&format!("read -r line; printf '%s\\n' '{MARKER}{frame}'\n"));
+        }
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let launch = Launch {
+            program,
+            cli: dir.clone(),
+            cwd: dir.clone(),
+            temp: dir.clone(),
+            env: Default::default(),
+        };
+        let wait = Duration::from_secs(5);
+        let mut client =
+            Client::start(launch, HostRunner::NodeTest, object! {}, object! {}, wait).unwrap();
+        let a = client.run_pending(array![], object! {}, wait).unwrap();
+        let b = client.run_pending(array![], object! {}, wait).unwrap();
+        client.close(wait).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        let mut state = DispatchEvidence::start();
+        state.begin().unwrap();
+        state.current = Some(a);
+        assert_eq!(state.poll().unwrap(), Some(&leg("a")));
+        state.begin().unwrap();
+        state.current = Some(b);
+        assert_eq!(state.retire().unwrap()["completedFiles"], array!["a", "b"]);
     }
 }

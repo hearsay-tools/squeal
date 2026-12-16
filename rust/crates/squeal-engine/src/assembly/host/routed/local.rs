@@ -1,52 +1,104 @@
 use super::*;
+use squeal_remote::lane::merge_reports;
 
-// The engine's grace can expire before the worker gets its next turn.
-// Share only the non-blocking run receiver, never the client lock, so the
-// owner can drain it before retirement. No wire annotations.
+// One dispatch can invoke the same local adapter more than once. Keep its
+// receivers here too: the engine can retire before the worker polls again.
 #[derive(Default)]
-pub(super) enum LocalRun {
-    #[default]
-    Idle,
-    Pending(Pending<Value>),
-    Received(Value),
-    Returned {
-        delivered: bool,
-        // Stop may still arrive while the lane closes a pass adapter or
-        // filters the answer. Keep the raw reply until the owner's handoff.
-        evidence: Value,
-    },
+pub(super) struct DispatchEvidence {
+    active: bool,
+    complete: Option<Value>,
+    received: Vec<Value>,
+    pub(super) current: Option<Pending<Value>>,
+    pub(super) native: Option<Reply<Value>>,
+    delivered: Option<bool>,
 }
-impl LocalRun {
-    fn poll(&mut self) -> Result<()> {
-        if matches!(self, Self::Idle) {
-            return Err("local run retired".into());
+impl DispatchEvidence {
+    pub(super) fn start() -> Self {
+        Self {
+            active: true,
+            ..Self::default()
         }
-        if let Self::Pending(call) = self
-            && let Some(reply) = call.try_take()
-        {
-            *self = Self::Received(reply.map_err(err)?);
+    }
+    fn check_active(&self) -> Result<()> {
+        if !self.active {
+            return Err("dispatch retired".into());
         }
         Ok(())
     }
+    pub(super) fn complete(&mut self, report: &Value) {
+        if self.active {
+            self.complete = Some(report.clone());
+        }
+    }
+    pub(super) fn has_legs(&self) -> bool {
+        !self.received.is_empty() || self.current.is_some() || self.native.is_some()
+    }
+    // Submit and register the receiver under the same lock. Never hold it
+    // while waiting for an answer, a receipt or a client to open or close.
+    pub(super) fn begin(&mut self) -> Result<()> {
+        self.check_active()?;
+        if self.current.is_some() || self.native.is_some() {
+            return Err("previous local leg still pending".into());
+        }
+        self.delivered = None;
+        Ok(())
+    }
+    pub(super) fn poll(&mut self) -> Result<Option<&Value>> {
+        self.check_active()?;
+        let reply = if let Some(call) = &mut self.current {
+            call.try_take()
+        } else {
+            self.native.as_ref().and_then(Reply::try_take)
+        };
+        let Some(reply) = reply else { return Ok(None) };
+        self.current = None;
+        self.native = None;
+        let report = reply.map_err(err)?;
+        self.receive(report)?;
+        Ok(self.received.last())
+    }
+    fn receive(&mut self, report: Value) -> Result<()> {
+        if [
+            "remote",
+            "fileRemotes",
+            "executedCore",
+            "fileCores",
+            "remoteRuntimeUnmade",
+        ]
+        .iter()
+        .any(|k| report.get(k).is_some())
+        {
+            return Err("unexpected remote provenance from local adapter".into());
+        }
+        self.received.push(report);
+        Ok(())
+    }
     pub(super) fn retire(&mut self) -> Option<Value> {
-        match std::mem::take(self) {
-            Self::Pending(mut call) => call.try_take()?.ok(),
-            Self::Received(report) => Some(report),
-            Self::Returned { evidence, .. } => Some(evidence),
-            _ => None,
+        let mut state = std::mem::take(self);
+        if let Some(report) = state.complete {
+            return Some(report);
+        }
+        // A missing or invalid last reply cannot erase earlier evidence.
+        let _ = state.poll();
+        match state.received.len() {
+            0 | 1 => state.received.pop(),
+            _ => {
+                let parts = state
+                    .received
+                    .into_iter()
+                    .map(|r| ("here", r))
+                    .collect::<Vec<_>>();
+                Some(merge_reports(&parts))
+            }
         }
     }
     pub(super) fn handoff(&mut self) -> Option<bool> {
-        match std::mem::take(self) {
-            Self::Idle => None,
-            Self::Returned { delivered, .. } => Some(delivered),
-            _ => Some(false),
-        }
+        std::mem::take(self).delivered
     }
 }
 
 pub(super) struct Local {
-    pub(super) terminal: Arc<Mutex<LocalRun>>,
+    pub(super) evidence: Arc<Mutex<DispatchEvidence>>,
     pub(super) client: Mutex<Option<Client>>,
     pub(super) launch: Arc<Launch>,
     pub(super) kind: HostRunner,
@@ -65,7 +117,7 @@ fn err(e: ClientError) -> Error {
 impl Local {
     pub(super) fn separate(&self) -> Arc<Self> {
         Arc::new(Self {
-            terminal: self.terminal.clone(),
+            evidence: self.evidence.clone(),
             client: Mutex::default(),
             launch: self.launch.clone(),
             kind: self.kind,
@@ -109,29 +161,26 @@ impl Local {
         );
         Ok(state.insert(client))
     }
-    fn wait(&self, c: &mut Client, call: Pending<Value>, run: &RunRequest) -> Result<Value> {
-        let id = call.id();
-        *self.terminal.lock().unwrap() = LocalRun::Pending(call);
+    fn wait(&self, c: &mut Client, id: i64, run: &RunRequest) -> Result<Value> {
+        let mut report = None;
         let mut delivery: Option<CancelDelivery> = None;
         let mut deadline = None;
-        let mut delivered = false;
+
         loop {
-            self.terminal.lock().unwrap().poll()?;
+            if let Some(reply) = self.evidence.lock().unwrap().poll()? {
+                report = Some(reply.clone());
+            }
             self.drain(c)?;
             if let Some(answer) = delivery.as_mut().and_then(CancelDelivery::try_take) {
-                delivered = answer.map_err(err)?;
+                let mut evidence = self.evidence.lock().unwrap();
+                evidence.check_active()?;
+                evidence.delivered = Some(answer.map_err(err)?);
                 delivery = None;
             }
-            if delivery.is_none() {
-                let mut terminal = self.terminal.lock().unwrap();
-                if let LocalRun::Received(report) = &mut *terminal {
-                    let report = std::mem::replace(report, Value::Null);
-                    *terminal = LocalRun::Returned {
-                        delivered,
-                        evidence: report.clone(),
-                    };
-                    return Ok(report);
-                }
+            if delivery.is_none()
+                && let Some(report) = report
+            {
+                return Ok(report);
             }
             if run.cancelled() && deadline.is_none() {
                 deadline = Some(Instant::now() + self.close);
@@ -180,26 +229,19 @@ impl Adapter for Local {
         let budget =
             Duration::from_millis(run.options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64)
                 + self.close;
-        let call = c
-            .run_pending(files.into(), run.options.clone(), budget)
-            .map_err(err)?;
-        let report = self.wait(c, call, run).inspect_err(|_| {
+        let files = files.into();
+        let options = run.options.clone();
+        let id = {
+            let mut evidence = self.evidence.lock().unwrap();
+            evidence.begin()?;
+            evidence.delivered = Some(false);
+            let call = c.run_pending(files, options, budget).map_err(err)?;
+            evidence.current.insert(call).id()
+        };
+        self.wait(c, id, run).inspect_err(|_| {
             // Do not wait on close for a retired or failed transport.
             guard.take();
-        })?;
-        if [
-            "remote",
-            "fileRemotes",
-            "executedCore",
-            "fileCores",
-            "remoteRuntimeUnmade",
-        ]
-        .iter()
-        .any(|k| report.get(k).is_some())
-        {
-            return Err("unexpected remote provenance from local adapter".into());
-        }
-        Ok(report)
+        })
     }
     fn close(&self) -> Result<()> {
         if let Some(c) = self.client.lock().unwrap().take() {
@@ -212,15 +254,84 @@ impl Adapter for Local {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use squeal_json::array;
+
+    fn leg(path: &str) -> Value {
+        object! {"end"=>"completed", "durationMs"=>1, "completedFiles"=>array![path],
+        "results"=>array![path], "fileErrors"=>array![], "observed"=>array![path], "failure"=>Value::Null}
+    }
+
+    #[test]
+    fn retirement_merges_every_local_leg_in_order() {
+        let mut state = DispatchEvidence::start();
+        let crash = object! {"end"=>"crashed", "fileErrors"=>array!["b"], "failure"=>"oops"};
+        let parts = [("here", leg("a")), ("here", crash), ("here", leg("c"))];
+        for (_, report) in &parts {
+            state.receive(report.clone()).unwrap();
+        }
+        assert_eq!(state.retire(), Some(merge_reports(&parts)));
+        assert_eq!(state.retire(), None);
+    }
+
+    #[test]
+    fn complete_remote_or_split_answer_wins_during_close() {
+        let remote = object! {"remote"=>"box", "completedFiles"=>array!["b"]};
+        for split in [false, true] {
+            let mut state = DispatchEvidence::start();
+            let answer = if split {
+                state.receive(leg("a")).unwrap();
+                merge_reports(&[("here", leg("a")), ("remote box", remote.clone())])
+            } else {
+                remote.clone()
+            };
+            let evidence = Mutex::new(state);
+            after_run(&evidence, Ok(answer.clone()), || {
+                assert_eq!(evidence.lock().unwrap().retire(), Some(answer));
+            })
+            .unwrap();
+        }
+    }
+
+    fn native(report: Option<Value>) -> Reply<Value> {
+        let (tx, rx) = mpsc::channel();
+        if let Some(report) = report {
+            tx.send(Ok(report)).unwrap();
+        }
+        Reply {
+            rx,
+            started: Instant::now(),
+            budget: Duration::from_secs(5),
+        }
+    }
+
+    #[test]
+    fn native_leg_survives_loss_of_next_worker_call() {
+        let mut state = DispatchEvidence::start();
+        state.begin().unwrap();
+        state.native = Some(native(Some(leg("a"))));
+        assert_eq!(state.poll().unwrap(), Some(&leg("a")));
+        state.begin().unwrap();
+        state.native = Some(native(None));
+        assert_eq!(state.retire(), Some(leg("a")));
+    }
+
+    #[test]
+    fn local_provenance_is_checked_before_retention() {
+        let mut state = DispatchEvidence::start();
+        state.receive(leg("a")).unwrap();
+        assert!(state.receive(object! {"remote"=>"box"}).is_err());
+        assert_eq!(state.retire(), Some(leg("a")));
+    }
 
     #[test]
     fn normal_handoff_releases_the_local_fallback() {
-        let mut terminal = LocalRun::Returned {
-            delivered: false,
-            evidence: object! {"end"=>"completed"},
-        };
-        assert_eq!(terminal.handoff(), Some(false));
-        assert!(matches!(terminal, LocalRun::Idle));
-        assert!(terminal.retire().is_none());
+        let mut state = DispatchEvidence::start();
+        state.receive(leg("a")).unwrap();
+        state.delivered = Some(true);
+        state.complete(&leg("a"));
+        assert_eq!(state.handoff(), Some(true));
+        assert_eq!(state.handoff(), None);
+        state.complete(&leg("late"));
+        assert_eq!(state.retire(), None);
     }
 }

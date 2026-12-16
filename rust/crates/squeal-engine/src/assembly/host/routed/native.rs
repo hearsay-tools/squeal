@@ -6,6 +6,7 @@ use std::sync::Weak;
 
 pub(in crate::assembly) struct Native {
     worker: Mutex<Worker>,
+    evidence: Arc<Mutex<DispatchEvidence>>,
     current: Mutex<Option<Arc<Discovery>>>,
     planned: Mutex<Option<Arc<Discovery>>>,
     probe: LaneSpec,
@@ -35,6 +36,7 @@ impl Routed {
         probe.per_pass = true;
         let native = Arc::new(Native {
             worker: Mutex::new(worker),
+            evidence: Arc::default(),
             current: Mutex::default(),
             planned: Mutex::default(),
             probe,
@@ -46,15 +48,17 @@ impl Routed {
         spec.event = Arc::new(move |event| {
             let _ = send.send(event.clone());
         });
-        Self::bind(
+        let mut host = Self::bind(
             remote,
             spec,
             None,
-            Some(native),
+            native.evidence.clone(),
             Arc::new(AtomicI64::new(std::process::id().into())),
             events,
             Arc::default(),
-        )
+        )?;
+        host.native = Some(native);
+        Ok(Host::Routed(Box::new(host)))
     }
 }
 impl Native {
@@ -145,21 +149,25 @@ impl Adapter for Native {
         let budget =
             Duration::from_millis(run.options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64)
                 + self.timeout;
-        let Run::Native(call, cancel) = self
-            .worker
-            .lock()
-            .unwrap()
-            .run(&files, run.options.clone(), budget)
-            .map_err(|e| e.to_string())?
-        else {
-            unreachable!()
+        let cancel = {
+            let mut worker = self.worker.lock().unwrap();
+            let mut evidence = self.evidence.lock().unwrap();
+            evidence.begin()?;
+            let Run::Native(call, cancel) = worker
+                .run(&files, run.options.clone(), budget)
+                .map_err(|e| e.to_string())?
+            else {
+                unreachable!()
+            };
+            evidence.native = Some(call);
+            cancel
         };
         loop {
             if run.cancelled() {
                 cancel.store(true, Ordering::Release);
             }
-            if let Some(reply) = call.try_take() {
-                return reply.map_err(|e| e.to_string().into());
+            if let Some(report) = self.evidence.lock().unwrap().poll()? {
+                return Ok(report.clone());
             }
             std::thread::sleep(Duration::from_millis(5));
         }

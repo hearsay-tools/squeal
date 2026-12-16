@@ -22,7 +22,8 @@ process.stdout.write = (chunk, ...rest) => {
             return true;
         }
         const ok = write(chunk, ...rest);
-        mark('ready', JSON.stringify(frame.r));
+        const path = frame.r.completedFiles[0]?.path ?? 'incomplete';
+        mark(mode === 'vitest' ? path : 'ready', JSON.stringify(frame.r));
         if (mode === 'stall') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3500);
         return ok;
     }
@@ -204,6 +205,22 @@ fn routed_stop_flag_is_not_a_positive_receipt() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn routed_vitest_stop_during_pass_teardown() {
+    teardown(false, true);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn split_local_stop_during_pass_teardown() {
+    teardown(true, true);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn split_local_pass_teardown_without_stop() {
+    teardown(true, false);
+}
+
+fn teardown(split: bool, stop: bool) {
     let t = Scratch::new("teardown");
     link(
         &t,
@@ -220,9 +237,19 @@ fn routed_vitest_stop_during_pass_teardown() {
         "a.test.mjs",
         "import {it} from 'vitest'; it('bad', () => { throw Error('wrong') });",
     );
+    if split {
+        t.write(
+            "b.test.mjs",
+            "import {it} from 'vitest'; it('good', () => {});",
+        );
+    }
     t.write(
         "vitest.config.mjs",
-        "export default {test:{include:['a.test.mjs'],globalSetup:['./boot.mjs']}};",
+        if split {
+            "export default {test:{cache:false,include:['a.test.mjs','b.test.mjs'],globalSetup:['./boot.mjs']}};"
+        } else {
+            "export default {test:{include:['a.test.mjs'],globalSetup:['./boot.mjs']}};"
+        },
     );
     t.write(
         "boot.mjs",
@@ -236,7 +263,7 @@ export default function setup() { return async () => {
     let mut e = start(&t, "vitest", Some("vitest"));
     let origin = Instant::now();
     let now = || origin.elapsed().as_millis() as u64;
-    let marker = t.0.join("ready");
+    let marker = t.0.join(if split { "b.test.mjs" } else { "a.test.mjs" });
     while !marker.exists() {
         assert!(now() < 12_000, "{:?}", e.status());
         assert!(pump(&mut e, now()).is_none());
@@ -245,25 +272,55 @@ export default function setup() { return async () => {
     }
     std::thread::sleep(Duration::from_millis(25));
     assert!(t.0.join("closing").exists());
-    let sent = squeal_json::parse(&fs::read_to_string(marker).unwrap()).unwrap();
-    assert_eq!(sent["end"], "completed");
-    assert_eq!(sent["completedFiles"][0]["path"], "a.test.mjs");
-    assert!(
-        sent["results"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|r| r["outcome"] == "fail")
-    );
     let cut = Instant::now();
-    assert!(e.cancel_with(CancelCause::Stop).unwrap());
+    if stop {
+        assert!(e.cancel_with(CancelCause::Stop).unwrap());
+    }
     let run = finish(&mut e, origin, cut);
-    assert_eq!(run.raw, Some(sent));
-    assert_eq!(run.committed.end, End::Lost);
-    let file = &run.committed.files[0];
-    assert_eq!(file.decision, Decision::Stale);
-    assert!(file.states.is_empty() && file.failures.is_empty() && file.transitions.is_empty());
+    assert_eq!(run.end(), Some("completed"));
+    let frame = |name| squeal_json::parse(&fs::read_to_string(t.0.join(name)).unwrap()).unwrap();
+    let a = frame("a.test.mjs");
+    assert_eq!(a["end"], "completed");
+    assert_eq!(a["completedFiles"][0]["path"], "a.test.mjs");
+    assert_eq!(a["results"][0]["outcome"], "fail");
+    if split {
+        let b = frame("b.test.mjs");
+        assert_eq!(b["end"], "completed");
+        assert_eq!(b["completedFiles"][0]["path"], "b.test.mjs");
+        assert_eq!(b["results"][0]["outcome"], "pass");
+        let expected = squeal_remote::lane::merge_reports(&[("here", a), ("here", b)]);
+        assert_eq!(run.raw, Some(expected));
+    } else {
+        assert_eq!(run.raw, Some(a));
+    }
     assert_eq!(run.delivered, None);
-    assert!(!e.status().files[0].current);
+    assert_eq!(run.committed.files.len(), if split { 2 } else { 1 });
+    assert_eq!(
+        run.committed.end,
+        if stop { End::Lost } else { End::Completed }
+    );
+    for file in &run.committed.files {
+        let raw = run.file(&file.file).unwrap();
+        assert!(raw.completed);
+        let outcome = if file.file.path == "a.test.mjs" {
+            "fail"
+        } else {
+            "pass"
+        };
+        assert_eq!(raw.results[0].outcome, outcome);
+        if stop {
+            assert_eq!(file.decision, Decision::Stale);
+            assert!(
+                file.states.is_empty() && file.failures.is_empty() && file.transitions.is_empty()
+            );
+        } else {
+            assert_eq!(file.decision, Decision::Accepted);
+        }
+    }
+    if stop {
+        let status = e.status();
+        assert_eq!(status.files.len(), run.committed.files.len());
+        assert!(status.files.iter().all(|f| !f.current));
+    }
     e.shutdown().unwrap();
 }
