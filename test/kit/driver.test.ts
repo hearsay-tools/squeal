@@ -1,6 +1,6 @@
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { forms, type Pack, play } from "./driver.js";
 import { fakePack } from "./fake.js";
@@ -220,6 +220,19 @@ describe("what names a runner (spec 016 D1)", () => {
   it("is each pack, so the rule above can fail", () => {
     for (const name of readdirSync(join(KIT, "packs"))) {
       expect(text(`packs/${name}`), name).toMatch(RUNNER);
+    }
+  });
+
+  it("keeps each runner's kit free of the plan matrix and other packs (spec 016 goal 8)", () => {
+    const specifier = /\b(?:from|import|require)\s*\(?\s*["'`](\.[^"'`]+)["'`]/g;
+    for (const pack of readdirSync(join(KIT, "packs"))) {
+      const file = pack.replace(/\.ts$/, ".test.ts");
+      for (const [, path] of text(file).matchAll(specifier)) {
+        if (!path) continue;
+        const target = posix.normalize(path).replace(/\.[jt]s$/, "");
+        expect(target, file).not.toBe("plan");
+        if (target.startsWith("packs/")) expect(`${target}.ts`, file).toBe(`packs/${pack}`);
+      }
     }
   });
 });

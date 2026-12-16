@@ -95,6 +95,7 @@
 #   test/harness/stop-slow.test.ts
 #   test/harness/test-command.test.ts
 #   test/keys/import-tolerance.test.ts
+#   test/kit/plan.test.ts
 #   test/policy/check-coverage.test.ts
 #   test/policy/check-groups.test.ts
 #   test/policy/checks-after.test.ts

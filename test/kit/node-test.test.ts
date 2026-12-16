@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { forms, play } from "./driver.js";
 import { nodeTest as PACK } from "./packs/node-test.js";
-import { plans } from "./plan.js";
 import { SCENARIOS } from "./scenarios/index.js";
 import { accepted, describePlayed } from "./verdicts.js";
 
@@ -22,15 +21,4 @@ describe("the kit on node:test (spec 016 D1)", () => {
     const played = await play(scenario, pack, scratch);
     expect(accepted(played.verdict), describePlayed(played)).toBe(true);
   });
-});
-
-it("exports every project preload and the slow variant", () => {
-  const all = plans();
-  const project = (id: string) => all.find((p) => p.id === id)?.policy.nodeTest?.[0];
-  expect(project("node-test/K5")?.argv).toEqual(["--import", "./src/setup.mjs"]);
-  expect(project("node-test/K5/--require")?.argv).toEqual(["--require", "./src/setup.cjs"]);
-  expect(project("node-test/K5/quoted NODE_OPTIONS")?.env).toEqual({
-    NODE_OPTIONS: '"--require" ./src/setup.cjs',
-  });
-  expect(project("node-test/K10/slow")?.slow).toBe(true);
 });

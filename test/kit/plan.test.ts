@@ -8,6 +8,13 @@ import type { Operation } from "./fixture.js";
 import { judge } from "./judge.js";
 import { type Plan, plans } from "./plan.js";
 
+const all = plans();
+function plan(id: string) {
+  const found = all.find((p) => p.id === id);
+  if (!found) throw new Error(id);
+  return found;
+}
+
 describe("journal kit plans (032-304)", () => {
   it("exports every form in playback order, independent of temporary directories", () => {
     const expected = Object.entries({
@@ -28,19 +35,10 @@ describe("journal kit plans (032-304)", () => {
         }));
       }).flat(),
     );
-    expect(plans().map(({ id, scenario, variant }) => ({ id, scenario, variant }))).toEqual(
-      expected,
-    );
-    expect(JSON.stringify(plans())).toBe(JSON.stringify(plans()));
+    expect(all.map(({ id, scenario, variant }) => ({ id, scenario, variant }))).toEqual(expected);
+    expect(JSON.stringify(all)).toBe(JSON.stringify(plans()));
   });
 });
-
-const all = plans();
-function plan(id: string) {
-  const found = all.find((p) => p.id === id);
-  if (!found) throw new Error(id);
-  return found;
-}
 
 it("uses the pack's configuration, links, hook forms and runtime policy", () => {
   for (const p of all)
@@ -53,6 +51,13 @@ it("uses the pack's configuration, links, hook forms and runtime policy", () => 
   const v = plan("vitest/K5");
   expect(v.files["vitest.config.ts"]).toContain('setupFiles: ["src/setup.ts"]');
   expect(v.links).toEqual({ "node_modules/vitest": "$REPO/node_modules/vitest" });
+  const project = (id: string) => plan(id).policy.nodeTest?.[0];
+  expect(project("node-test/K5")?.argv).toEqual(["--import", "./src/setup.mjs"]);
+  expect(project("node-test/K5/--require")?.argv).toEqual(["--require", "./src/setup.cjs"]);
+  expect(project("node-test/K5/quoted NODE_OPTIONS")?.env).toEqual({
+    NODE_OPTIONS: '"--require" ./src/setup.cjs',
+  });
+  expect(project("node-test/K10/slow")?.slow).toBe(true);
   for (const major of [29, 30]) {
     const j = plan(`jest-${major}/K5/setupFilesAfterEnv`);
     expect(j.links).toEqual({ "node_modules/jest": `$JEST_${major}` });
