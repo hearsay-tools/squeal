@@ -17,6 +17,7 @@ const NAMES: [&str; 6] = [
 pub(super) struct Configs {
     // Empty only for standalone callers without a revision (root only).
     scope: BTreeSet<PathBuf>,
+    typed_snapshot: bool,
     pinned: BTreeMap<PathBuf, Vec<Option<String>>>,
 }
 
@@ -59,11 +60,47 @@ impl Configs {
     }
 
     pub fn verify(&self, root: &Path, format: ObjectFormat, paths: &[&str]) -> Result<(), LintOff> {
-        // typedTsconfigs can have consulted any folder, not only this part's.
-        for dir in source::folders(paths.iter().copied())
-            .into_iter()
-            .chain(self.scope.iter().map(PathBuf::as_path))
-        {
+        for dir in source::folders(paths.iter().copied()) {
+            let expected = self
+                .pinned
+                .get(dir)
+                .ok_or_else(|| source::unavailable(&dir.to_string_lossy()))?;
+            Self::compare(dir, expected, &Self::read(root, format, dir)?)?;
+        }
+        Ok(())
+    }
+
+    pub fn verify_snapshot(
+        &mut self,
+        root: &Path,
+        format: ObjectFormat,
+        fresh: bool,
+        env: Option<&LintEnvironment>,
+    ) -> Result<(), LintOff> {
+        // A failed load doesn't tell us which folders it consulted.
+        let Some(env) = env else {
+            self.typed_snapshot = false;
+            return self.verify_all(root, format);
+        };
+        // A nested config can first import TypeScript in inputs or lint.
+        // Only a *snapshot* with it runs session.ts's `relevant ??=` walk.
+        let typed = env
+            .packages
+            .iter()
+            .any(|p| Path::new(p).ends_with("typescript"));
+        if fresh || (typed && !self.typed_snapshot) {
+            self.verify_all(root, format)?;
+        } else {
+            self.verify(root, format, &[])?;
+        }
+        self.typed_snapshot = typed;
+        Ok(())
+    }
+
+    /// A snapshot can consult any folder through typedTsconfigs, including
+    /// folders outside the current part or left over from an earlier revision.
+    fn verify_all(&self, root: &Path, format: ObjectFormat) -> Result<(), LintOff> {
+        for dir in &self.scope {
             if !self.pinned.contains_key(dir) {
                 return Err(source::unavailable(&dir.to_string_lossy()));
             }

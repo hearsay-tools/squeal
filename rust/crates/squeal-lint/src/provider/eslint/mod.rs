@@ -89,9 +89,8 @@ impl EslintProvider {
         } else {
             self.check(&[])?;
         }
-        let result = self.start(level.map(|l| l == LintRefresh::Instance));
-        self.check(&[])?;
-        result.map_err(unavailable)
+        self.start(level.map(|l| l == LintRefresh::Instance))
+            .map_err(unavailable)
     }
     fn third_failure(&mut self, now: Instant) -> bool {
         self.failures
@@ -154,26 +153,40 @@ impl EslintProvider {
             if let Some(reason) = &self.off {
                 return Err(Failure::Off(reason.clone()));
             }
+            let fresh = self.declaration.is_none() || refresh == Some(true);
             let answer = if let Some(thread) = &self.thread {
                 match thread.idle() {
                     Err(e) => Err(e),
                     Ok(()) if self.declaration.is_none() => self.snapshot(false),
                     Ok(()) => match refresh {
-                        Some(fresh) => self.snapshot(fresh),
+                        Some(reload) => self.snapshot(reload),
                         None => return Ok(()),
                     },
                 }
             } else {
                 self.spawn()
             };
-            match answer {
-                Ok(true) => return Ok(()),
-                Ok(false) => self.close(),
-                Err(e) => match self.failed(e) {
+            // A moved snapshot is discarded. Its replacement, even on an
+            // inputs/lint retry, must prove the original pins before use.
+            let env = match &answer {
+                Ok(false) => {
+                    self.close();
+                    continue;
+                }
+                Ok(true) => Some(&self.env),
+                Err(_) => None,
+            };
+            self.configs
+                .verify_snapshot(&self.options.root, self.format, fresh, env)
+                .inspect_err(|_| self.close())
+                .map_err(|e| Failure::Off(e.off))?;
+            if let Err(e) = answer {
+                match self.failed(e) {
                     Failure::Thread(_) => continue,
                     other => return Err(other),
-                },
+                }
             }
+            return Ok(());
         }
     }
     fn ask(&mut self, msg: Value) -> Result<Value, Failure> {

@@ -1,4 +1,5 @@
 //! The real flat-config bridge caches the result of a directory lookup too.
+mod bounded;
 mod typed;
 use super::*;
 use typed::{AfterRefresh, direct, project};
@@ -200,7 +201,7 @@ fn inputs_cannot_adopt_an_unpinned_folder() {
 
 #[test]
 fn a_fresh_instance_pins_before_typed_lookup() {
-    for level in [LintRefresh::Instance, LintRefresh::Thread] {
+    for level in [None, Some(LintRefresh::Instance), Some(LintRefresh::Thread)] {
         let Some(dir) = project(EARLY_EDIT) else {
             return;
         };
@@ -209,13 +210,17 @@ fn a_fresh_instance_pins_before_typed_lookup() {
         let mut opts = options(root);
         opts.env.insert("EDIT".into(), "early".into());
         let mut p = EslintProvider::new(opts);
-        fs::rename(root.join("tsconfig.json"), root.join("hidden")).unwrap();
         p.prepare_configs(&rev.files);
-        p.open(ObjectFormat::Sha1).unwrap();
-        assert!(!root.join(NESTED).exists());
-        fs::rename(root.join("hidden"), root.join("tsconfig.json")).unwrap();
-        p.prepare_configs(&rev.files);
-        let error = p.refresh(level).unwrap_err();
+        let error = if let Some(level) = level {
+            fs::rename(root.join("tsconfig.json"), root.join("hidden")).unwrap();
+            p.open(ObjectFormat::Sha1).unwrap();
+            assert!(!root.join(NESTED).exists());
+            fs::rename(root.join("hidden"), root.join("tsconfig.json")).unwrap();
+            p.prepare_configs(&rev.files);
+            p.refresh(level).unwrap_err()
+        } else {
+            p.open(ObjectFormat::Sha1).unwrap_err()
+        };
         assert!(
             root.join(NESTED).is_file() && error.off.contains(NESTED),
             "{error}"
