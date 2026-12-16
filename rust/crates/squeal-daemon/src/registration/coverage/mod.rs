@@ -74,6 +74,7 @@ struct Active {
 
 #[derive(Default)]
 pub(crate) struct Mapper {
+    pub(crate) pid: Arc<std::sync::atomic::AtomicU32>,
     queue: VecDeque<(i64, Batch)>,
     stop: Arc<AtomicBool>,
     active: Option<Active>,
@@ -139,11 +140,12 @@ impl Mapper {
         }
         if let Some((at, batch)) = self.queue.pop_front() {
             let count = batch.keys.len() as u64;
+            let pid = self.pid.clone();
             let stop = self.stop.clone();
             let bundle = cli.to_owned();
             match thread::Builder::new()
                 .name("coverage-map".into())
-                .spawn(move || batch.map(&stop, &bundle))
+                .spawn(move || batch.map(&stop, &bundle, &pid))
             {
                 Ok(thread) => {
                     self.active = Some(Active { thread, count, at });

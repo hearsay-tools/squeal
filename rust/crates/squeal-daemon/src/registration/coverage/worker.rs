@@ -70,7 +70,12 @@ fn decode(value: &Value) -> Option<SharedRecord> {
 }
 
 impl Batch {
-    pub fn map(self, stop: &AtomicBool, bundle: &Path) -> io::Result<(Records, u64)> {
+    pub fn map(
+        self,
+        stop: &AtomicBool,
+        bundle: &Path,
+        pid: &std::sync::atomic::AtomicU32,
+    ) -> io::Result<(Records, u64)> {
         let mapper = bundle.canonicalize()?.with_file_name("coverage-map.mjs");
         bundle_file(&mapper)?;
         let node = self
@@ -112,7 +117,15 @@ impl Batch {
             .stdin(input)
             .stdout(output.try_clone()?)
             .stderr(Stdio::null());
+        struct Clear<'a>(&'a std::sync::atomic::AtomicU32);
+        impl Drop for Clear<'_> {
+            fn drop(&mut self) {
+                self.0.store(0, Ordering::Release);
+            }
+        }
         let mut child = Process(command.spawn()?);
+        pid.store(child.0.id(), Ordering::Release);
+        let clear = Clear(pid);
         let end = Instant::now() + Duration::from_secs(30);
         loop {
             if stop.load(Ordering::Acquire) || Instant::now() >= end {
@@ -129,6 +142,7 @@ impl Batch {
             }
             thread::sleep(Duration::from_millis(10));
         }
+        drop(clear);
         let mut text = String::new();
         output.rewind()?;
         output.take(64 << 20).read_to_string(&mut text)?;

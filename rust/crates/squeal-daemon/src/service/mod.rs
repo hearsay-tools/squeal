@@ -177,11 +177,17 @@ impl Service {
                 registration,
                 files,
             } => self.pinned(&root, &registration, end, |h| {
-                output::snapshot(
+                let mut value = output::snapshot(
                     &registration,
                     false,
                     h.projected_status(files, end).map_err(unavailable)?,
-                )
+                )?;
+                let (trace, pids) = h.telemetry();
+                if let Value::Object(o) = &mut value {
+                    o.insert("trace", trace);
+                    o.insert("hostPids", pids);
+                }
+                Ok(value)
             }),
             Request::Refresh {
                 root,

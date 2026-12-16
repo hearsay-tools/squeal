@@ -38,6 +38,7 @@ impl Owner {
         let mut driver = Driver::default();
         driver.remote.exiting = j.engine().remote().cloned();
         let mut delay = Duration::ZERO;
+        let mut changed = true;
         while !self.mail.stopped() {
             // Exactly one call between steps, including on an immediate wake.
             let input = match self.mail.rx.recv_timeout(delay) {
@@ -67,6 +68,10 @@ impl Owner {
             #[cfg(test)]
             (self.pool.probe)(faults::Cut::BeforePoll, j);
             analysis.before_poll(j.engine())?;
+            let inventory = matches!(
+                j.engine().pending(),
+                Some((_, squeal_engine::assembly::Write::Inventory(_)))
+            );
             match j.poll(epoch()?)? {
                 Progress::Idle => (),
                 Progress::Pending => {
@@ -75,6 +80,10 @@ impl Owner {
                     wake = wake.min(self.pool.now().saturating_add(5));
                 }
                 Progress::Committed(news) => {
+                    changed = true;
+                    if inventory && !j.engine().tentative_inventory() {
+                        self.mail.trace.inventory_ack();
+                    }
                     analysis.committed();
                     admission
                         .turn(self.pool.now())
@@ -92,6 +101,8 @@ impl Owner {
             }
             driver.counters.coverage = j.coverage_stats();
             driver.counters.analysis = analysis.publish(j.engine())?;
+            self.mail.trace.observe(j.engine(), changed);
+            changed = !j.engine().control().ready;
             if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {
                 wake = self.pool.now();
             }

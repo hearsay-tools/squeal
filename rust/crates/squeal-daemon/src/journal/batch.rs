@@ -89,6 +89,7 @@ impl Journal {
                         ..Default::default()
                     })
                 })
+                .result_commit(&self.first_result)
             }
         };
         Ok(Pending {

@@ -168,7 +168,8 @@ impl Registry {
                 };
                 let handle = slot.owner().map(|e| &e.handle);
                 let worktree = root.to_str().map(squeal_store::layout::worktree_id_of_real_path);
-                Some(object! {"worktree"=>worktree,"registration"=>handle.map(Handle::incarnation),"phase"=>phase,
+                let (trace,pids)=handle.map(Handle::telemetry).unwrap_or((Value::Null,vec![]));
+                Some(object! {"hostPids"=>pids,"trace"=>trace,"worktree"=>worktree,"registration"=>handle.map(Handle::incarnation),"phase"=>phase,
                 "observation"=>handle.and_then(|h|h.last().ok()).map(output::observation)})
             })
             .collect();

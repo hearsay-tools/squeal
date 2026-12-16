@@ -299,3 +299,37 @@ fn a_panicking_family_does_not_fail_the_next_clone() {
     assert_eq!(panic.downcast_ref::<&str>(), Some(&"fixture unwind"));
     with_clone(|_| children::no_children());
 }
+
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn hook_owner_reports_commit_before_visibility_and_final_drain() {
+    with_clone(|pair| {
+        let d = crate::empty_start(pair);
+        let stats = pair.stats(&d);
+        let root = &stats["roots"][0];
+        let t = &root["trace"];
+        let times = [
+            "registeredMs",
+            "firstInventoryAckMs",
+            "firstPublicationMs",
+            "firstResultCommitMs",
+            "firstFreshVisibilityMs",
+        ]
+        .map(|name| t[name].as_i64().unwrap());
+        assert!(times.is_sorted(), "{t:?}");
+        assert_eq!(t["executedFiles"], 1);
+        assert_eq!(t["inheritedFiles"], 0);
+        assert!(!root["hostPids"].as_array().unwrap().is_empty());
+        let drain = socket::call(pair.scratch, &d.owner, &Request::Shutdown, deadline())
+            .unwrap()
+            .unwrap();
+        assert!(
+            drain["writers"]["main"]["committedChanges"]
+                .as_i64()
+                .unwrap()
+                > 0
+        );
+        assert_eq!(drain["writers"]["main"]["closed"].as_bool(), Some(true));
+        assert_eq!(children::reap(d.server.pid).exit_status(), Some(0));
+    });
+}

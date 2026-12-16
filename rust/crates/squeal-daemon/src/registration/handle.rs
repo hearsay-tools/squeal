@@ -58,6 +58,7 @@ struct Shared {
     last: Mutex<Option<Observation>>,
 }
 pub(super) struct Mailbox {
+    pub trace: Arc<trace::Trace>,
     shared: Arc<Shared>,
     pub rx: Receiver<Call>,
 }
@@ -78,6 +79,7 @@ enum Thread {
     Done(Result<Exit, io::ErrorKind>),
 }
 struct Endpoint {
+    trace: Arc<trace::Trace>,
     settings: Settings,
     incarnation: String,
     temp: PathBuf,
@@ -94,10 +96,12 @@ impl Drop for Endpoint {
 #[derive(Clone)]
 pub struct Handle(Arc<Endpoint>);
 impl Handle {
-    pub(super) fn channel(temp: &Temp, settings: &Settings) -> (Self, Mailbox) {
+    pub(super) fn channel(temp: &Temp, settings: &Settings, origin: Instant) -> (Self, Mailbox) {
         let (tx, rx) = mpsc::sync_channel(16);
         let shared = Arc::new(Shared::default());
+        let trace = Arc::new(trace::Trace::new(origin));
         let handle = Self(Arc::new(Endpoint {
+            trace: trace.clone(),
             settings: settings.clone(),
             incarnation: temp.incarnation.clone(),
             temp: temp.path.clone(),
@@ -105,7 +109,7 @@ impl Handle {
             tx,
             thread: Mutex::new(Thread::Done(Err(io::ErrorKind::NotConnected))),
         }));
-        (handle, Mailbox { shared, rx })
+        (handle, Mailbox { shared, rx, trace })
     }
     pub(super) fn attach(self, join: thread::JoinHandle<io::Result<Exit>>) -> Self {
         *self.0.thread.lock().unwrap() = Thread::Running(join);
@@ -114,6 +118,9 @@ impl Handle {
     /// Compare the actual registration, including the literal root and session environment.
     pub(crate) fn matches(&self, settings: &Settings) -> bool {
         !self.0.shared.stopped.load(Ordering::Acquire) && self.0.settings == *settings
+    }
+    pub fn telemetry(&self) -> (squeal_json::Value, Vec<i64>) {
+        self.0.trace.fields()
     }
     pub fn incarnation(&self) -> &str {
         &self.0.incarnation

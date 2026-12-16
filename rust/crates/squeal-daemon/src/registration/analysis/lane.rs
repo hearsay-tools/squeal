@@ -41,6 +41,7 @@ impl Lane {
     ) -> io::Result<Self> {
         let shared = Arc::new(Shared::default());
         let db = Backend {
+            pids: owner.mail.trace.lint.clone(),
             kind,
             scratch: owner.pool.scratch.clone(),
             capacity: owner.pool.capacity.clone(),
@@ -102,6 +103,7 @@ impl Drop for Lane {
 }
 
 pub(super) struct Backend {
+    pub pids: [squeal_lint::provider::LivePid; 2],
     pub kind: StoreKind,
     pub scratch: Scratch,
     pub capacity: squeal_scheduler::capacity::Capacity,

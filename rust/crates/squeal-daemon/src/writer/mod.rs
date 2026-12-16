@@ -35,6 +35,7 @@ type Apply<T> = dyn Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send;
 pub struct Job<T> {
     root: Arc<str>,
     priority: Priority,
+    result: Option<Arc<std::sync::OnceLock<Instant>>>,
     kind: &'static str,
     behavior: TransactionBehavior,
     apply: Box<Apply<T>>,
@@ -50,6 +51,7 @@ impl<T> Job<T> {
         Self {
             root: root.into(),
             priority,
+            result: None,
             kind: match priority {
                 Priority::Edit => "edit",
                 Priority::Ledger => "ledger",
@@ -60,6 +62,12 @@ impl<T> Job<T> {
             apply: Box::new(apply),
             signal: None,
         }
+    }
+
+    pub(crate) fn result_commit(mut self, stamp: &Arc<std::sync::OnceLock<Instant>>) -> Self {
+        self.kind = "results";
+        self.result = Some(stamp.clone());
+        self
     }
 
     /// Advance a shared invalidation generation after commit, even if the

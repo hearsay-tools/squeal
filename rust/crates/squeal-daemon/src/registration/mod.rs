@@ -10,6 +10,7 @@ mod handle;
 pub mod projection;
 mod remote;
 mod temp;
+mod trace;
 
 use crate::{
     journal::{self, Journal},
@@ -121,7 +122,7 @@ impl Pool {
         admission: Admission,
     ) -> io::Result<Handle> {
         let temp = Arc::new(Temp::create(&self.temp_parent)?);
-        let (handle, mail) = Handle::channel(&temp, &settings);
+        let (handle, mail) = Handle::channel(&temp, &settings, self.origin);
         let owner = Owner {
             pool: self.clone(),
             id: id.to_owned(),
@@ -185,6 +186,8 @@ impl Owner {
         let result = catch_unwind(AssertUnwindSafe(|| -> io::Result<bool> {
             let bundle = settings.bundle.clone();
             let mut j = self.start(settings)?;
+            j.first_result = self.mail.trace.result.clone();
+            j.mapper.pid = self.mail.trace.mapper.clone();
             j.coverage_generation = self.pool.coverage_generation.clone();
             self.configure(j.engine_mut(), seat.admission.as_ref().unwrap())?;
             let analysis = analysis::Analysis::start(&self, bundle)?;

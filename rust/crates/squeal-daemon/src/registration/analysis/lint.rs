@@ -128,18 +128,17 @@ impl Providers {
         let major = node_major(env)?;
         let node = env.session_node().unwrap();
         let options = |tool| LintPassOptions::new(env.root(), &db.id, tool, input.format, major);
-        let ox = OxlintProvider::new(OxlintOptions::new(
-            env.root(),
-            node,
-            env.vars().clone(),
-            env.temp(),
-        ));
-        let es = EslintProvider::new(EslintOptions::new(
+        let mut ox = OxlintOptions::new(env.root(), node, env.vars().clone(), env.temp());
+        ox.live_pid = db.pids[0].clone();
+        let ox = OxlintProvider::new(ox);
+        let mut es = EslintOptions::new(
             env.root(),
             node,
             env.vars().clone(),
             bundle.with_file_name("lint-worker.mjs"),
-        ));
+        );
+        es.live_pid = db.pids[1].clone();
+        let es = EslintProvider::new(es);
         Ok(Self {
             env: env.clone(),
             oxlint: LintPass::with_backend(options(LintTool::Oxlint), db.clone(), ox),
