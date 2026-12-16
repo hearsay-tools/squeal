@@ -110,7 +110,7 @@ fn no_lookalikes_or_partial_evidence() {
         );
     }
     for sql in [
-        r#"INSERT INTO meta SELECT 'failure-keys:'||id,'{"test\u0000p\u0000x.js\u0000case":"different"}' FROM worktrees"#,
+        r#"INSERT OR REPLACE INTO meta SELECT 'failure-keys:'||id,'{"test\u0000p\u0000x.js\u0000case":"different"}' FROM worktrees"#,
         "DELETE FROM runs",
         "DELETE FROM known_states WHERE outcome='pass'",
         "UPDATE meta SET value='broken' WHERE key LIKE 'dev.results.%'",
@@ -166,19 +166,6 @@ fn inherited_requires_both_maps_and_source_not_local_observation() {
     let (_tmp, _scratch, _guard, mut db, ext) = setup();
     db.execute_batch("DELETE FROM meta WHERE key LIKE 'dev.results.%';
         UPDATE known_states SET origin_kind='inherited',origin_worktree='peer',observed_at=7 WHERE outcome='fail'").unwrap();
-    for (name, value) in [
-        ("failure-keys", r#"{"test\u0000p\u0000x.js\u0000case":"K"}"#),
-        (
-            "failure-producers",
-            r#"{"test\u0000p\u0000x.js\u0000case":{"runId":"own","recordedAt":25}}"#,
-        ),
-    ] {
-        db.execute(
-            "INSERT INTO meta VALUES(?,?)",
-            [format!("{name}:{}", ext.worktree()), value.into()],
-        )
-        .unwrap();
-    }
     assert!(read(&mut db, &ext).unwrap().known[0].recorded_unknown);
     db.execute("UPDATE results SET worktree_id='peer'", [])
         .unwrap();

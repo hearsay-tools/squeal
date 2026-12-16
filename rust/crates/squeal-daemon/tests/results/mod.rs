@@ -160,8 +160,25 @@ fn failure_repeat_recovery_retirement_and_loss_after_restart() {
     inventory(&mut db, "w", Some("B"));
     assert!(run(&mut db, "w", "B", "second", &fail).is_empty());
     assert_eq!(count(&db, "SELECT count(*) FROM failure_texts"), 1);
+    assert_eq!(
+        text(&db, "SELECT value FROM meta WHERE key='failure-keys:w'"),
+        r#"{"test\u0000p\u0000x.js\u0000z":"B"}"#
+    );
+    assert!(
+        text(
+            &db,
+            "SELECT value FROM meta WHERE key='failure-producers:w'"
+        )
+        .contains(r#"{"runId":"second","recordedAt":25}"#)
+    );
     let recovery = run(&mut db, "w", "B", "third", &[("z", "pass")]);
     assert_eq!(recovery[0].transition.kind, Kind::FailToPass);
+    for key in ["failure-keys:w", "failure-producers:w"] {
+        assert_eq!(
+            text(&db, &format!("SELECT value FROM meta WHERE key='{key}'")),
+            "{}"
+        );
+    }
     assert_eq!(count(&db, "SELECT count(*) FROM results WHERE key='B'"), 2);
     assert_eq!(count(&db, "SELECT count(*) FROM state_born"), 2);
     assert_eq!(count(&db, "SELECT count(*) FROM checks"), 3);

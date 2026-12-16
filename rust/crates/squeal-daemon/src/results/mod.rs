@@ -2,6 +2,7 @@
 pub(crate) mod dormant;
 mod history;
 mod inventory;
+mod metadata;
 mod remote;
 mod write;
 
@@ -134,9 +135,14 @@ pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>
     )?;
     let mut notes = vec![];
     let mut writer = write::Writer::new(tx)?;
+    let mut failures = metadata::Failures::read(tx, &run.worktree)?;
     for change in &batch.changes {
+        if let Some(key) = &change.key {
+            failures.applied(&change.file, &change.states, key, &run.run_id, batch.at);
+        }
         writer.replace(tx, batch, change, &mut notes)?;
     }
+    failures.save(tx)?;
     remote::record(tx, batch)?;
     Ok(notes)
 }

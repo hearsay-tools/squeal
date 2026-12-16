@@ -46,8 +46,14 @@ pub(crate) fn adopt(
     let mut insert=tx.prepare("INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,commit_sha,
         origin_kind,origin_worktree,origin_commit,duration_ms,location_path,location_line,location_column,summary,fingerprint)
         VALUES (?1,?2,?3,'current',?4,?5,'inherited',?6,?5,?7,?8,?9,?10,?11,?12)")?;
-    for (f, k) in files {
+    let mut failures = metadata::Failures::read(tx, wt)?;
+    let mut hits: Vec<_> = files.iter().collect();
+    hits.sort_unstable_by_key(|(f, _)| (&f.project, &f.path));
+    for (f, k) in hits {
         let p = &k.run;
+        if let Some(key) = &k.key {
+            failures.applied(f, &k.states, key, &p.run_id, k.recorded_at);
+        }
         tx.execute(
             "DELETE FROM known_states WHERE worktree_id=? AND check_id IN
             (SELECT id FROM checks WHERE project=? AND test_path=? AND kind IN ('file','test'))",
@@ -80,5 +86,5 @@ pub(crate) fn adopt(
         });
         history::witness(&mut evidence, tx, wt, f, &p.run_id, &body, k.states.len())?;
     }
-    Ok(())
+    failures.save(tx)
 }

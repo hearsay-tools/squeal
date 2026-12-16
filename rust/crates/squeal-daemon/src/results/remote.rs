@@ -3,13 +3,13 @@ use super::*;
 use rusqlite::OptionalExtension;
 use squeal_json::{Object, object, parse};
 
-fn read(tx: &Transaction<'_>, key: &str) -> Result<Option<Value>> {
+pub(super) fn read(tx: &Transaction<'_>, key: &str) -> Result<Option<Value>> {
     let raw: Option<String> = tx
         .query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
         .optional()?;
     Ok(raw.and_then(|s| parse(&s).ok()))
 }
-fn put(tx: &Transaction<'_>, key: &str, v: Value) -> Result<()> {
+pub(super) fn put(tx: &Transaction<'_>, key: &str, v: Value) -> Result<()> {
     tx.execute(
         "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
         [key, &to_string(&v)],
