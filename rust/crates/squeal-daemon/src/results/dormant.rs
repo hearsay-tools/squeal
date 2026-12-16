@@ -54,6 +54,10 @@ pub(crate) fn adopt(
     let mut evidence = Evidence::new(tx)?;
     // Copy the witnessed snapshot, not the peer's potentially newer state.
     let mut occupied = tx.prepare(OCCUPIED)?;
+    // Shared input growth can withdraw a just-published key in this job.
+    let mut keyed = tx.prepare(
+        "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=? AND path=? AND key=?",
+    )?;
     let mut writer = write::Writer::new(tx)?;
     let mut insert=tx.prepare("INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,commit_sha,
         origin_kind,origin_worktree,origin_commit,duration_ms,location_path,location_line,location_column,summary,fingerprint)
@@ -68,6 +72,10 @@ pub(crate) fn adopt(
             continue;
         }
         let key = k.key.as_ref().ok_or(rusqlite::Error::InvalidQuery)?;
+        if !keyed.exists(params![wt, f.project, f.path, key])? {
+            retained.push((f.clone(), None));
+            continue;
+        }
         failures.applied(f, &k.states, key, &p.run_id, k.recorded_at);
         let mut order = vec![];
         for state in &k.states {

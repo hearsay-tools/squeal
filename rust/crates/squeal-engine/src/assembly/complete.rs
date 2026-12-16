@@ -37,14 +37,22 @@ impl WorktreeEngine {
             let Some(key) = index.get(&self.ledger, f) else {
                 continue;
             };
-            if self.tentative_inventory()
-                || (matches!(
-                    self.hosts[self.scan.parts[&f.project] as usize],
-                    Host::Js(_)
-                ) && index.is_current(&self.ledger, key))
-            {
-                files.push((f.clone(), key.key.clone()));
+            if !self.tentative_inventory() {
+                let part = self.scan.parts[&f.project] as usize;
+                // node:test omits imports for an incomplete static closure.
+                // Its observed dynamic loads can differ between worktrees even
+                // at the same key. Jest, by contrast, never supplies imports.
+                if !matches!(self.hosts[part], Host::Js(_))
+                    || !index.is_current(&self.ledger, key)
+                    || (matches!(
+                        self.config.hosts[part],
+                        Spec::Js(squeal_wire::HostRunner::NodeTest, _)
+                    ) && c.imports.is_none())
+                {
+                    continue;
+                }
             }
+            files.push((f.clone(), key.key.clone()));
         }
         if files.is_empty() {
             return Ok(HashMap::new());
