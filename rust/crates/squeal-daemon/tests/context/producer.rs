@@ -79,6 +79,10 @@ fn exact_run_only_even_when_peer_matches_time_fingerprint_and_throw() {
         assert_eq!(failure.frame.as_ref().unwrap().line, 10.);
         assert!(!failure.recorded_unknown);
     }
+    let legacy = changed(&mut db, &ext, "DELETE FROM meta WHERE key LIKE 'failure-%'").unwrap();
+    let facts = legacy.known[0].recorded.as_ref().unwrap();
+    assert_eq!(facts.recorded_at, Some(25.));
+    assert_eq!(facts.no_earlier_pass, None);
     produce(&mut db, "peer", "replacement", 20);
     assert_eq!(history(&mut db, ext.worktree())[0].1.run.run_id, "own");
     let seed = read(&mut db, &ext).unwrap();
@@ -214,3 +218,43 @@ fn inherited_requires_both_maps_and_source_not_local_observation() {
 
 #[path = "producer/guards.rs"]
 mod guards;
+
+#[test]
+fn independent_eviction_and_unknown_do_not_reorder_the_same_key() {
+    let (_tmp, _scratch, _guard, mut db, ext) = setup();
+    let wt = ext.worktree();
+    let names: Vec<_> = (0..1025).map(|i| format!("case{i}")).collect();
+    let cases = |outcome| {
+        names
+            .iter()
+            .map(|name| (name.as_str(), outcome))
+            .collect::<Vec<_>>()
+    };
+    run(&mut db, wt, "K", "passes", &cases("pass"));
+    let failed = cases("fail");
+    run(&mut db, wt, "K", "failures", &failed);
+    // The key re-enters only for the one evicted check. All producers
+    // change on this repeat, but none of the flip notes should move.
+    assert!(run(&mut db, wt, "K", "repeat", &failed).is_empty());
+    let lost = batch(&mut db, wt, "K", "lost", Completion::Lost);
+    results_fixture::apply(&mut db, &lost);
+    for (key, gone, newest) in [
+        (format!("failure-keys:{wt}"), 1, 0),
+        (format!("failure-producers:{wt}"), 0, 1024),
+        ("flaky-checks".into(), 0, 1024),
+    ] {
+        let raw: String = db
+            .query_row("SELECT value FROM meta WHERE key=?", [&key], |r| r.get(0))
+            .unwrap();
+        let v = parse(&raw).unwrap();
+        let map = v.as_object().unwrap();
+        let id = |i| format!("test\0p\0x.js\0case{i}");
+        assert_eq!(map.len(), 1024, "{key}");
+        assert!(map.get(&id(gone)).is_none(), "{key}");
+        let (last, value) = map.iter().last().unwrap();
+        assert_eq!(last, id(newest).as_str(), "{key}");
+        if key.starts_with("failure-producers:") {
+            assert_eq!(value["runId"], "repeat");
+        }
+    }
+}

@@ -213,7 +213,8 @@ fn rollback_retries_the_same_bytes_duplicate_run_never_replaces() {
         "unique",
         Completion::Report(&report(&[("x", "fail")])),
     );
-    db.execute_batch("CREATE TEMP TRIGGER fault AFTER INSERT ON transitions BEGIN SELECT RAISE(ABORT,'cut'); END;").unwrap();
+    let before = count(&db, "SELECT count(*) FROM meta");
+    db.execute_batch("CREATE TEMP TRIGGER fault AFTER INSERT ON meta WHEN NEW.key='failure-producers:w' BEGIN SELECT RAISE(ABORT,'cut'); END;").unwrap();
     assert!(results::apply(&db.transaction().unwrap(), &b).is_err());
     for table in [
         "runs",
@@ -225,6 +226,7 @@ fn rollback_retries_the_same_bytes_duplicate_run_never_replaces() {
     ] {
         assert_eq!(count(&db, &format!("SELECT count(*) FROM {table}")), 0);
     }
+    assert_eq!(count(&db, "SELECT count(*) FROM meta"), before);
     db.execute_batch("DROP TRIGGER fault").unwrap();
     assert_eq!(apply(&mut db, &b).len(), 1);
     inventory(&mut db, "peer", Some("A"));
@@ -300,13 +302,28 @@ fn shared_flips_compare_the_replaced_check_not_local_transitions() {
     let x = "test\0p\0x.js\0x";
     let y = "test\0p\0x.js\0y";
     run(&mut db, "w", "K", "first", &[("x", "pass"), ("y", "fail")]);
-    run(
+    let replacement = batch(
         &mut db,
         "peer",
         "K",
         "second",
-        &[("x", "fail"), ("y", "pass")],
+        Completion::Report(&report(&[("x", "fail"), ("y", "pass")])),
     );
+    {
+        let tx = db.transaction().unwrap();
+        results::apply(&tx, &replacement).unwrap();
+        assert_eq!(meta(&tx, "flaky-checks")[x]["to"], "fail");
+        tx.rollback().unwrap();
+    }
+    assert_eq!(text(&db, "SELECT DISTINCT run_id FROM results"), "first");
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM meta WHERE key IN ('flaky-checks','failure-keys:peer','failure-producers:peer','failed-run-loads')"
+        ),
+        0
+    );
+    apply(&mut db, &replacement);
     let notes = meta(&db, "flaky-checks");
     assert_eq!(
         notes[x],
