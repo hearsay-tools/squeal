@@ -32,7 +32,7 @@ impl Entry {
     }
 }
 
-fn pick<'a>(queue: &[&'a Entry], kind: Kind, mut size: usize) -> Vec<&'a Entry> {
+pub(super) fn pick<'a>(queue: &[&'a Entry], kind: Kind, mut size: usize) -> Vec<&'a Entry> {
     let head = queue[0];
     let first = &head.work;
     let slot = first.slot.filter(|_| kind != Kind::Edit);
@@ -149,7 +149,7 @@ impl Scheduler {
             .fast(now, &mut grant, &mut wake)
             .or_else(|| self.slow(now, &mut grant, &mut wake));
         match next {
-            Some(candidate) => self.begin(now, candidate),
+            Some(candidate) => Step::Start(self.begin(now, candidate, false)),
             None => Step::Idle(wake.0),
         }
     }
@@ -215,7 +215,7 @@ impl Scheduler {
         }
     }
 
-    fn begin(&mut self, now: u64, next: Candidate) -> Step {
+    pub(super) fn begin(&mut self, now: u64, next: Candidate, beside: bool) -> Tier {
         let id = RunId(self.sequence());
         let tier = Tier {
             id,
@@ -232,7 +232,7 @@ impl Scheduler {
             selected.insert(*file, self.files[file].work.clone());
             self.files.get_mut(file).unwrap().phase = Phase::Running(id);
         }
-        if next.kind != Kind::Slow {
+        if !beside && next.kind != Kind::Slow {
             self.before_start = Some((id, self.turns));
             let waiting = self.pending().any(|e| e.work.group.is_none() && !e.first());
             if !waiting || next.took_backlog {
@@ -255,6 +255,6 @@ impl Scheduler {
                 ended: BTreeSet::new(),
             },
         );
-        Step::Start(tier)
+        tier
     }
 }

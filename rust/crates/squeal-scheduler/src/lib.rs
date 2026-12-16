@@ -4,6 +4,7 @@
 pub mod capacity;
 mod groups;
 pub use groups::{Group, Moment};
+mod beside;
 mod plan;
 mod queue;
 mod remote;
