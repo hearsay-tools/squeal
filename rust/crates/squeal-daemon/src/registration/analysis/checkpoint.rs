@@ -31,11 +31,28 @@ impl Progress {
 
 impl Handle {
     pub fn checkpoint(&self, query: Checkpoint, end: Instant) -> io::Result<Value> {
+        // Non-wait checkpoints normally read the current view without stepping
+        // the owner. Reconcile this same registration first, without promoting
+        // missing tests or lint as a waiting checkpoint would.
+        if query.refresh && !query.wait {
+            // A forced discovery can queue behind a running tier. Never turn a
+            // non-wait read into a wait for that tier's results.
+            if self.last()?.running {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            self.refresh(false, end)?;
+        }
         let Response::Checkpoint(reply) = self.send(Command::Checkpoint(query), end, false)? else {
             unreachable!()
         };
         Ok(reply)
     }
+}
+
+// A pathless fresh read needs the same rekey proof as a named wait, but
+// should not ship the entire test inventory back over the socket.
+fn stamped(q: &Checkpoint) -> bool {
+    q.selection || (q.refresh && !q.wait)
 }
 
 #[derive(Default)]
@@ -80,6 +97,8 @@ impl Analysis {
             }
             if query.selection {
                 counts.tests.push(f.path.to_owned());
+            }
+            if stamped(query) {
                 // A rekey (including observed inputs) need not advance the revision.
                 for field in [f.project, f.path, f.key] {
                     counts.keys.update(field.as_bytes());
@@ -91,7 +110,7 @@ impl Analysis {
                 counts.misses.push(file);
                 continue;
             };
-            if query.selection {
+            if stamped(query) {
                 counts.keys.update(k.run.run_id.as_bytes());
                 counts.keys.update([0]);
             }
@@ -260,9 +279,7 @@ impl Analysis {
             "pass"
         };
         counts.tests.sort();
-        let stamp = q
-            .selection
-            .then(|| squeal_keys::digest::hex(&counts.keys.finalize()));
+        let stamp = stamped(q).then(|| squeal_keys::digest::hex(&counts.keys.finalize()));
         Ok(
             object! {"revision"=>revision,"total"=>total,"passed"=>counts.passed,"failed"=>counts.failed,"unknown"=>counts.unknown,
             "inherited"=>counts.inherited,"executed"=>counts.executed,"pending"=>pending,"result"=>result,

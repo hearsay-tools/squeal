@@ -104,7 +104,16 @@ fn checkpoint_rekeys_named_wait_recovers_and_peer_inherits() {
     let tmp = repo();
     let path = tmp.path().join("repo").canonicalize().unwrap();
     let root = path.to_str().unwrap();
-    fs::write(path.join("squeal.config.json"),r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false},"lint":{"enabled":false}}"#).unwrap();
+    // Keep x unrun after an edit until the named wait explicitly promotes it.
+    fs::write(
+        path.join("squeal.config.json"),
+        r#"{
+        "nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],
+        "checks":[{"name":"manual","runner":"nodeTest","tests":["**/x.test.mjs"],"at":"manual"}],
+        "coverage":{"enabled":false},"lint":{"enabled":false}
+    }"#,
+    )
+    .unwrap();
     let helper = path.join("helper.mjs");
     fs::write(&helper, "export default true;").unwrap();
     fs::write(path.join("x.test.mjs"),"import test from 'node:test'; import ok from './helper.mjs'; test('one',()=>{if(!ok) throw Error('bad')});").unwrap();
@@ -143,6 +152,14 @@ fn checkpoint_rekeys_named_wait_recovers_and_peer_inherits() {
         3,
     );
     assert_eq!(timeout["timedOut"].as_bool(), Some(true));
+    invoke(
+        &d,
+        "bench-run",
+        root,
+        id,
+        &["--all", "--wait", "--fresh"],
+        3,
+    );
     let cold = json(&d, "bench-run", root, id, ALL, 0);
     assert_eq!(cold["passed"], 2);
     assert_eq!(cold["executed"], 2);
@@ -177,14 +194,40 @@ fn checkpoint_rekeys_named_wait_recovers_and_peer_inherits() {
     assert_eq!(snapshot["schemaVersion"], 1);
     assert_eq!(snapshot["daemon"]["state"], "alive");
     assert!(invoke(&d, "bench-status", root, id, &[], 0).contains("Known failures"));
+    let stale = |flags: &[&str]| {
+        let json_flags = [flags, &["--json"]].concat();
+        let snapshot = json(&d, "bench-status", root, id, &json_flags, 3);
+        assert_eq!(snapshot["schemaVersion"], 1);
+        assert_eq!(snapshot["available"].as_bool(), Some(false));
+        assert_eq!(snapshot["reason"], "stale");
+        let text = invoke(&d, "bench-status", root, id, flags, 3);
+        assert_eq!(
+            text.trim(),
+            "status unavailable (owner quiet or not current)"
+        );
+    };
+    std::thread::sleep(std::time::Duration::from_millis(3300));
     wait(|| d.call("status", &[root, id])["observation"]["quiet"].as_bool() == Some(true));
-    json(&d, "bench-status", root, id, &["--json"], 3);
+    stale(&[]);
+    let fresh = json(&d, "bench-status", root, id, &["--fresh", "--json"], 0);
+    assert_eq!(fresh["available"].as_bool(), Some(true));
+    assert_eq!(fresh["daemon"]["state"], "alive");
+    assert_eq!(fresh["revision"], snapshot["revision"]);
+    wait(|| d.call("status", &[root, id])["observation"]["quiet"].as_bool() == Some(true));
+    let text = invoke(&d, "bench-status", root, id, &["--fresh"], 0);
+    assert!(
+        text.contains("Known failures: 0; all 2 test files current"),
+        "{text}"
+    );
     fs::write(&helper, "export default false;").unwrap();
+    stale(&["--fresh"]);
+    stale(&[]);
     let bad = named(1);
     assert_eq!(bad["wait"]["result"], "fail");
     let failed = json(&d, "bench-run", root, id, ALL, 1);
     assert_eq!(failed["failed"], 1);
     json(&d, "bench-status", root, id, &["--json"], 1);
+    json(&d, "bench-status", root, id, &["--fresh", "--json"], 1);
     fs::write(&helper, "export default true; // fixed").unwrap();
     let fixed = named(0);
     assert_eq!(fixed["wait"]["outcome"], "settled");
@@ -254,5 +297,8 @@ fn analysis_waits_for_code_and_oxlint_on_each_revision() {
         assert_eq!(good[key]["revision"], good["revision"]);
         assert_eq!(good[key]["pending"].as_bool(), Some(false));
     }
+    wait(|| d.call("status", &[root, id])["observation"]["quiet"].as_bool() == Some(true));
+    let fresh = json(&d, "bench-status", root, id, &["--fresh", "--json"], 0);
+    assert_eq!(fresh["revision"], good["revision"]);
     d.shutdown();
 }

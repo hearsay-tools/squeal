@@ -23,6 +23,7 @@ impl Options {
                 (false, true, "--all") => all = true,
                 (false, true, "--wait") => query.wait = true,
                 (false, true, "--settle-analysis") => query.analysis = true,
+                (false, false, "--fresh") => query.refresh = true,
                 (false, false, "--json") => json = true,
                 (false, false, "--") => literal = true,
                 (false, true, "--timeout-ms") | (false, false, "--wait") => {
@@ -53,7 +54,7 @@ impl Options {
             query.selection = query.wait || !query.files.is_empty();
             query.analysis = !query.selection;
         }
-        query.refresh = query.wait;
+        query.refresh |= query.wait;
         Some(Self {
             json,
             timeout,
@@ -151,6 +152,9 @@ pub(super) fn run(start: Instant, run: bool, args: &[String]) -> Option<u8> {
     let mut sample = Value::Null;
     let mut status = object! {"schemaVersion"=>1i64,"available"=>false,"reason"=>"no-store","message"=>"status unavailable, no pinned owner"};
     let mut body = None;
+    let fresh = opt.query.refresh && !opt.query.wait;
+    // Allow at most two rereads for concurrent commits, never wait on pending work.
+    let mut reads = 0;
     let mut confirming = false;
     let outcome = loop {
         let Some(t) = &target else {
@@ -162,7 +166,7 @@ pub(super) fn run(start: Instant, run: bool, args: &[String]) -> Option<u8> {
         match t.poll(&opt.query, end) {
             Ok(value) => {
                 // A registration replacement, edit or peer rekey can land while the
-                // CLI reads the three stores. Bracket wait output with owner cuts.
+                // CLI reads the three stores. Bracket fresh and wait output with owner cuts.
                 if confirming
                     && [
                         "revision",
@@ -174,17 +178,24 @@ pub(super) fn run(start: Instant, run: bool, args: &[String]) -> Option<u8> {
                     ]
                     .iter()
                     .all(|&k| value[k] == sample[k])
+                    && (!opt.query.analysis || value["code"] == sample["code"])
                 {
                     break "settled";
                 }
                 confirming = false;
                 sample = value;
-                opt.query.refresh = false;
+                // Waiting polls drive the owner themselves after the first cut.
+                // Fresh snapshots reconcile on both sides of the store read.
+                opt.query.refresh = fresh;
                 let settled = sample["pending"].as_bool() == Some(false);
                 if run && settled {
                     break "settled";
                 }
-                if !run && (settled || !opt.query.wait) {
+                if !opt.query.wait && (!settled || reads >= 3) {
+                    break "stale";
+                }
+                if !run && settled {
+                    reads += 1;
                     let Ok(read) = t.status(&sample, opt.json) else {
                         break "unavailable";
                     };
@@ -192,8 +203,8 @@ pub(super) fn run(start: Instant, run: bool, args: &[String]) -> Option<u8> {
                     if status["available"].as_bool() != Some(true) {
                         break "unavailable";
                     }
-                    let current = settled && status["revision"] == sample["revision"];
-                    if !opt.query.wait {
+                    let current = status["revision"] == sample["revision"];
+                    if !opt.query.wait && !fresh {
                         break if current { "settled" } else { "stale" };
                     }
                     if current {
@@ -213,6 +224,7 @@ pub(super) fn run(start: Instant, run: bool, args: &[String]) -> Option<u8> {
     };
     let ms = start.elapsed().as_millis() as i64;
     if !run
+        && opt.query.wait
         && outcome == "timeout"
         && let Some(t) = target
         && let Ok(read) = t.status(&sample, opt.json)
@@ -234,6 +246,14 @@ pub(super) fn run(start: Instant, run: bool, args: &[String]) -> Option<u8> {
             "{}",
             squeal_json::to_string(&report(&sample, exit, outcome == "timeout", ms))
         );
+    } else if !opt.query.wait && exit == 3 {
+        if opt.json {
+            let stale = object! {"schemaVersion"=>1i64,"available"=>false,"reason"=>"stale",
+            "message"=>"status unavailable, owner is quiet or not current"};
+            println!("{}", to_string_pretty(&stale));
+        } else {
+            println!("status unavailable (owner quiet or not current)");
+        }
     } else if !opt.json {
         println!("{}", body.as_deref().unwrap_or("status unavailable"));
     } else if opt.query.wait {
