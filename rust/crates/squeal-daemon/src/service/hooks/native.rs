@@ -164,18 +164,19 @@ impl Call<'_> {
         Ok(())
     }
 
-    /// One validated Admit, also inside Private::with_call. The outer owner
-    /// encodes the result and rechecks the fence before leaving its scope.
-    pub(crate) fn admit_native(&mut self, hook: &Hook, prior: &Prior) -> Result<HookReply> {
-        // First entry creates the wait. compare_prior requires an existing
-        // record for resumption, so only this entry compares without it.
-        if self.history.is_none() && first_slow(hook) {
-            return self.direct_slow(hook, prior);
-        }
+    pub(in crate::service) fn compare_native_prior(
+        &self,
+        hook: &Hook,
+        prior: &Prior,
+    ) -> Result<Option<consumers::LeaveStamp>> {
         // Never bind after reading durable evidence. Lifecycle movement in
         // the gap since resolution must invalidate this same pin or absence.
-        let leave = self.owner.exclusive(self.deadline, || {
+        let compare = || {
             self.recheck()?;
+            #[cfg(test)]
+            if let Some(probe) = crate::lifecycle::PIN_ENTER.take() {
+                probe();
+            }
             let local = self.pins.as_ref().map(|(c, _)| c);
             let mark = writer::snapshot(self.scratch, StoreKind::Main, |tx| {
                 Ok(consumers::compare_prior(tx, &self.key, local, hook, prior))
@@ -188,8 +189,25 @@ impl Call<'_> {
             self.check_quiescent()?;
             self.recheck()?;
             Ok(mark)
-        })?;
+        };
+        // A live prior is another requester read, not a lifecycle mutation.
+        // Bind has released its slot; release this one before driving too.
+        if self.history.is_none() {
+            self.owner.live_requester(self.deadline, compare)
+        } else {
+            self.owner.exclusive(self.deadline, compare)
+        }
+    }
 
+    /// One validated Admit, also inside Private::with_call. The outer owner
+    /// encodes the result and rechecks the fence before leaving its scope.
+    pub(crate) fn admit_native(&mut self, hook: &Hook, prior: &Prior) -> Result<HookReply> {
+        // First entry creates the wait. compare_prior requires an existing
+        // record for resumption, so only this entry compares without it.
+        if self.history.is_none() && first_slow(hook) {
+            return self.direct_slow(hook, prior);
+        }
+        let leave = self.compare_native_prior(hook, prior)?;
         let (Action::Prepare(p) | Action::PrepareKept(p)) = &hook.action else {
             return Err(Refusal::Invalid);
         };

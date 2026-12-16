@@ -3,29 +3,38 @@
 use super::*;
 use crate::{
     lifecycle::{PIN_ENTER, PIN_WAIT},
-    socket::native::{Operation, Reply as Native},
+    socket::native::{Operation, Prior, Reply as Native, Route, Stamp},
 };
 
-fn fast(case: &Case) -> Result<()> {
+fn entry(event: Event) -> Hook {
     let mut hook = prepare("main", None);
     let Action::Prepare(p) = &mut hook.action else {
         unreachable!()
     };
     p.started_ms = hooks::now().unwrap();
-    p.event = Event::Stop {
+    p.event = event;
+    hook
+}
+
+fn fast_hook() -> Hook {
+    entry(Event::Stop {
         active: false,
         guarded: false,
-    };
+    })
+}
+
+fn fast(case: &Case) -> Result<Stamp> {
+    let hook = fast_hook();
     let op = Operation::EnginePreflight(case.id.clone());
     let answer = case.f.service.native(&case.f.settings, &op, &hook, end())?;
-    assert!(matches!(
-        Native::decode(&op, &hook, &answer)?,
-        Native::Prelude {
-            eligible: false,
-            stamp: Some(_)
-        }
-    ));
-    Ok(())
+    let Native::Prelude {
+        eligible: false,
+        stamp: Some(stamp),
+    } = Native::decode(&op, &hook, &answer)?
+    else {
+        panic!("expected a current consumer")
+    };
+    Ok(stamp)
 }
 
 fn poll(case: &Case, first: WaitId) -> Result<WaitId> {
@@ -144,7 +153,7 @@ fn replacement_during_entry_does_not_redirect_either_requester() {
             assert_ne!(case.id, f.register());
         },
     );
-    assert_eq!(preflight, Err(Refusal::Conflict));
+    assert!(matches!(preflight, Err(Refusal::Conflict)));
     assert!(matches!(checkout, Err(Refusal::Conflict)));
 }
 
@@ -179,4 +188,120 @@ fn lifecycle_mutation_and_real_bind_conflicts_are_not_waitable() {
     engine.book.current(&other).unwrap();
     engine.book.revoke(&other).unwrap();
     s.event(root, &id, &hook, end(), |_, _| Ok(Miss)).unwrap();
+}
+
+fn parked() -> (Case, WaitId, Stamp) {
+    let f = Fixture::new();
+    fs::write(
+        f.settings.root.join("squeal.config.json"),
+        r#"{"stop":{"requireSlowSuite":true}}"#,
+    )
+    .unwrap();
+    open(&f.service, &f.settings);
+    let id = f.register();
+    let hook = entry(Event::StopSlow { guarded: false });
+    let case = Case { f, id, hook };
+    let stamp = fast(&case).unwrap();
+    let op = Operation::Admit {
+        engine: Some(case.id.clone()),
+        prior: Prior::Expected(stamp.clone()),
+    };
+    let value = case
+        .f
+        .service
+        .native(&case.f.settings, &op, &case.hook, end())
+        .unwrap();
+    let Native::Hook {
+        route: Route::Engine(id),
+        reply,
+    } = Native::decode(&op, &case.hook, &value).unwrap()
+    else {
+        panic!("expected engine reply")
+    };
+    assert_eq!(id, case.id);
+    let first = pending(Ok(reply));
+    let prior = fast(&case).unwrap();
+    assert!(stamp == prior);
+    (case, first, prior)
+}
+
+type Gate = Box<dyn FnOnce() + Send>;
+
+fn gates(prior_first: bool) -> (Gate, Gate) {
+    let (entered, ready) = mpsc::channel();
+    let (waiting, notice) = mpsc::channel();
+    let lead: Gate = Box::new(move || {
+        PIN_ENTER.set(Some(Box::new(move || {
+            entered.send(()).unwrap();
+            notice
+                .recv_timeout(Duration::from_secs(3))
+                .expect("second requester did not wait");
+        })));
+    });
+    let follow: Gate = Box::new(move || {
+        ready.recv_timeout(Duration::from_secs(3)).unwrap();
+        PIN_WAIT.set(Some(waiting));
+    });
+    if prior_first {
+        (lead, follow)
+    } else {
+        (follow, lead)
+    }
+}
+
+fn prior_and_poll(prior_first: bool, hook: Hook) {
+    let (case, first, stamp) = parked();
+    let (prior_gate, poll_gate) = gates(prior_first);
+    // Install the probes only in the driver, after bind. Stop at Admit's
+    // comparison: no Fast End or Prompt mutation can change the poll's pin.
+    let compare = |ctx: &mut Live<'_>, hook: &Hook| {
+        thread::scope(|scope| {
+            let token = first.clone();
+            let poll = scope.spawn(|| {
+                poll_gate();
+                let reply = case
+                    .call(Action::Poll(token), end())
+                    .expect("first poll refused");
+                // Counters are thread-local. No handoff yet, so no Groups.
+                assert_eq!(Step::slow_calls(), (0, 0));
+                reply
+            });
+            prior_gate();
+            let prior = Prior::Expected(stamp.clone());
+            assert!(
+                ctx.compare_native_prior(hook, &prior)
+                    .expect("prior refused")
+                    .is_none()
+            );
+            let next = pending(Ok(poll.join().unwrap()));
+            assert!(next != first);
+            assert!(matches!(
+                case.call(Action::Poll(first), end()),
+                Err(Refusal::Conflict)
+            ));
+            case.call(Action::Cancel(next), end()).unwrap();
+            Ok(Miss)
+        })
+    };
+    case.f
+        .service
+        .event(&case.f.settings.root, &case.id, &hook, end(), compare)
+        .unwrap();
+    assert!(fast(&case).unwrap() == stamp);
+    assert_eq!(Step::slow_calls(), (1, 0));
+}
+
+#[test]
+fn fast_prior_before_first_slow_poll() {
+    prior_and_poll(true, fast_hook());
+}
+
+#[test]
+fn first_slow_poll_before_fast_prior() {
+    prior_and_poll(false, fast_hook());
+}
+
+#[test]
+fn first_slow_poll_before_prompt_prior() {
+    prior_and_poll(false, entry(Event::Prompt { interactive: true }));
 }
