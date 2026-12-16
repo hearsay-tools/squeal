@@ -128,6 +128,7 @@ impl OxlintProvider {
     pub(super) fn run(
         &mut self,
         install: &OxlintInstall,
+        configs: &ConfigSet,
         observe: bool,
         flags: &[&str],
         paths: &[String],
@@ -154,6 +155,7 @@ impl OxlintProvider {
         args.extend(flags.iter().map(OsString::from));
         args.extend(paths.iter().map(OsString::from));
         let observing = observe.then_some((install.package_dir.as_path(), self.format_name()));
+        configs.verify(&self.options.root, self.format)?;
         let mut process = self
             .options
             .spawn(&self.options.node, args, observing)
@@ -167,6 +169,13 @@ impl OxlintProvider {
             .as_ref()
             .map(|o| held_of(&self.options.root, &install.package_dir, o))
             .unwrap_or_default();
+        configs.verify(&self.options.root, self.format)?;
+        for (path, read) in &held {
+            let hash = disk(&self.options.root, path, self.format)?;
+            if read.unobserved || read.others.iter().any(|h| h != &hash) {
+                return Err(source::unavailable(path));
+            }
+        }
         process.failure = failure(&process, observe, report.as_ref());
         if let Some(reason) = &process.failure
             && !process.timed_out
@@ -212,6 +221,7 @@ impl OxlintProvider {
             rest = tail;
             let run = self.run(
                 &ready.install,
+                &ready.configs,
                 ready.configs.javascript,
                 &["--debug", "files", "--threads", "1", "--"],
                 chunk,

@@ -5,6 +5,7 @@ mod judge;
 mod keys;
 mod moment;
 mod parts;
+mod proof;
 mod records;
 mod rekey;
 mod session;
@@ -210,6 +211,9 @@ impl<P: LintProvider> LintPass<P> {
             }
             let mut keys = Keys::new(&round);
             round.rekey(&mut self.provider, &mut keys)?;
+            if round.report.failed.is_some() {
+                return Ok(round.report);
+            }
             round.moment()?;
             let grew = round.parts(&mut self.provider, &mut keys, interrupted, admit)?;
             round.report.grew |= grew;

@@ -70,6 +70,10 @@ impl Round<'_> {
             }
             // open/refresh have only LintOff on the provider boundary. The bridge
             // uses the ThreadTimeout reason for these transient load failures.
+            Err(e) if e.off.starts_with(source::INPUT_ERROR) => {
+                self.unavailable(p, e.off)?;
+                Ok(false)
+            }
             Err(e) if e.off.starts_with("timed out after ") => {
                 p.close();
                 *self.session = Session {
@@ -94,7 +98,7 @@ impl Round<'_> {
             p.open(self.o.format)?;
             let mut s = p.refresh(LintRefresh::None)?;
             self.session.installed = self.source.installed.clone();
-            self.seed(&s);
+            self.seed(&s)?;
             self.extend(&mut s);
             s
         } else {
@@ -102,7 +106,7 @@ impl Round<'_> {
         };
         let mut before = HashMap::new();
         for round in 0..=3 {
-            let seen = self.look(&s);
+            let seen = self.look(&s)?;
             let kept = seen
                 .loaded
                 .iter()
@@ -115,6 +119,7 @@ impl Round<'_> {
             let Some(level) = level else {
                 self.session.last_moving.clear();
                 self.session.snapshot = Some(s);
+                self.prove()?;
                 return Ok(true);
             };
             if round == 3 {
@@ -144,20 +149,20 @@ impl Round<'_> {
         }
         unreachable!()
     }
-    fn seed(&mut self, s: &LintSnapshot) {
+    fn seed(&mut self, s: &LintSnapshot) -> std::result::Result<(), LintOff> {
         let Some(files) = self.records.inputs.clone() else {
-            return;
+            return Ok(());
         };
         if self.changed.iter().any(|&id| {
             let p = self.paths.name(id);
             config(self.o.tool, p) || install(p)
         }) {
-            return;
+            return Ok(());
         }
         for (p, b) in &files {
-            self.read_unlisted(p);
+            self.read_unlisted(p)?;
             if self.blob(p) != b.as_deref() {
-                return;
+                return Ok(());
             }
         }
         for (p, _) in files {
@@ -165,6 +170,7 @@ impl Round<'_> {
                 self.session.seeded.insert(self.paths.intern(&p));
             }
         }
+        Ok(())
     }
     fn level(&self, s: &LintSnapshot, seen: &Seen, revisions: bool) -> Option<LintRefresh> {
         if !seen.renew.is_empty() {

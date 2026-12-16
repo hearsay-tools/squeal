@@ -45,17 +45,17 @@ impl Round<'_> {
         );
         env.closure = sorted_unique(closure);
     }
-    pub fn read_unlisted(&mut self, p: &str) {
+    pub fn read_unlisted(&mut self, p: &str) -> std::result::Result<(), LintOff> {
         let id = self.paths.intern(p);
-        if !self.listed.contains_key(&id) && !under_modules(p) {
-            self.outside.entry(id).or_insert_with(|| {
-                source::read(&self.o.root, p)
-                    .ok()
-                    .map(|b| blob_hash(&b, self.o.format))
-            });
+        if !self.listed.contains_key(&id)
+            && !under_modules(p)
+            && let std::collections::hash_map::Entry::Vacant(slot) = self.outside.entry(id)
+        {
+            slot.insert(source::optional(&self.o.root, p)?.map(|b| blob_hash(&b, self.o.format)));
         }
+        Ok(())
     }
-    pub fn look(&mut self, s: &LintSnapshot) -> Seen {
+    pub fn look(&mut self, s: &LintSnapshot) -> std::result::Result<Seen, LintOff> {
         let env = &s.environment;
         self.outside.clear();
         let closure: HashSet<_> = s
@@ -74,7 +74,7 @@ impl Round<'_> {
             .chain(env.held.keys())
             .chain(env.walked.keys())
         {
-            self.read_unlisted(p);
+            self.read_unlisted(p)?;
         }
         let mut seen = Seen::default();
         for (p, h) in &env.held {
@@ -106,7 +106,7 @@ impl Round<'_> {
             .lookups
             .iter()
             .any(|(p, r)| state::lookup_moved(&self.o.root, p, r, self.o.format));
-        seen
+        Ok(seen)
     }
     fn settled(&mut self, id: Id) -> bool {
         let Some(known) = self.session.settled.get(&id) else {

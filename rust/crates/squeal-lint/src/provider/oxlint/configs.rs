@@ -13,42 +13,61 @@ const INPUTS: [&str; 2] = [".eslintignore", "oxlint-suppressions.json"];
 pub fn is_oxlint_config_input(path: &str) -> bool {
     INPUTS.contains(&path) || NAMES.contains(&path.rsplit('/').next().unwrap_or_default())
 }
-fn config_in(root: &Path, dir: &str) -> Option<String> {
-    NAMES
-        .iter()
-        .map(|n| Path::new(dir).join(n))
-        .find(|p| root.join(p).exists())
-        .map(|p| p.display().to_string())
+fn config_in(root: &Path, dir: &str) -> Result<Option<String>, LintOff> {
+    for name in NAMES {
+        let path = Path::new(dir).join(name).display().to_string();
+        if source::optional(root, &path)?.is_some() {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
 }
 fn above(root: &Path) -> Option<String> {
-    root.ancestors()
-        .enumerate()
-        .skip(1)
-        .find_map(|(n, dir)| config_in(dir, "").map(|name| format!("{}{name}", "../".repeat(n))))
+    root.ancestors().enumerate().skip(1).find_map(|(n, dir)| {
+        NAMES
+            .iter()
+            .find(|name| dir.join(name).symlink_metadata().is_ok())
+            .map(|name| format!("{}{name}", "../".repeat(n)))
+    })
 }
 #[derive(Default)]
 pub(super) struct Folders(HashMap<String, Option<String>>);
 impl Folders {
-    pub fn chain(&mut self, root: &Path, path: &str) -> Vec<(String, Option<String>)> {
+    pub fn chain(
+        &mut self,
+        root: &Path,
+        path: &str,
+    ) -> Result<Vec<(String, Option<String>)>, LintOff> {
         let mut chain = Vec::new();
         for dir in Path::new(path).ancestors().skip(1) {
             let here = dir.to_string_lossy().into_owned();
-            let config = self
-                .0
-                .entry(here.clone())
-                .or_insert_with(|| config_in(root, &here));
+            if !self.0.contains_key(&here) {
+                self.0.insert(here.clone(), config_in(root, &here)?);
+            }
+            let config = &self.0[&here];
             chain.push((here, config.clone()));
             if config.is_some() {
                 break;
             }
         }
-        chain
+        Ok(chain)
     }
-    pub fn inputs(&mut self, root: &Path, path: &str) -> String {
-        to_string(&object! {"chain"=>self.chain(root,path)})
+    pub fn inputs(
+        &mut self,
+        root: &Path,
+        path: &str,
+        configs: &ConfigSet,
+    ) -> Result<String, LintOff> {
+        let chain = self.chain(root, path)?;
+        if let Some((_, Some(name))) = chain.last()
+            && !configs.hashes.contains_key(name)
+        {
+            return Err(source::unavailable(name));
+        }
+        Ok(to_string(&object! {"chain"=>chain}))
     }
 }
-fn inventory(options: &OxlintOptions) -> Vec<String> {
+fn inventory(options: &OxlintOptions) -> Result<Vec<String>, LintOff> {
     let args = [
         "ls-files",
         "--others",
@@ -75,24 +94,31 @@ fn inventory(options: &OxlintOptions) -> Vec<String> {
     let mut todo = vec![PathBuf::new()];
     let mut files = vec![];
     while let Some(dir) = todo.pop() {
-        let Ok(entries) = fs::read_dir(options.root.join(&dir)) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
+        let path = dir.to_string_lossy();
+        let folder =
+            source::lookup(&options.root, &path).map_err(|_| source::unavailable(&path))?;
+        let entries =
+            rustix::fs::Dir::read_from(&folder).map_err(|_| source::unavailable(&path))?;
+        for entry in entries {
+            let entry = entry.map_err(|_| source::unavailable(&path))?;
+            let Ok(name) = entry.file_name().to_str() else {
+                continue;
+            };
+            if matches!(name, "." | ".." | ".git" | "node_modules") {
+                continue;
+            }
             let rel = dir.join(name);
             let path = rel.to_string_lossy();
-            if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                if !matches!(name, ".git" | "node_modules") && !ignored.contains(path.as_ref()) {
-                    todo.push(rel);
-                }
-            } else if NAMES.contains(&name) {
+            if NAMES.contains(&name) {
                 files.push(path.into_owned());
+            } else if entry.file_type() == rustix::fs::FileType::Directory
+                && !ignored.contains(path.as_ref())
+            {
+                todo.push(rel);
             }
         }
     }
-    files
+    Ok(files)
 }
 /// Keep strings intact, removing comments and only commas immediately before closing braces.
 pub fn strip_jsonc(s: &str) -> String {
@@ -138,22 +164,32 @@ pub fn strip_jsonc(s: &str) -> String {
     }
     out
 }
-fn sibling(path: &str, entry: &str) -> String {
+fn sibling(path: &str, entry: &str) -> Result<String, LintOff> {
+    if entry.is_empty() || entry.starts_with('/') || entry.ends_with('/') {
+        return Err(source::unavailable(path));
+    }
+    let mut descending = false;
     let mut parts: Vec<_> = path.split('/').collect();
     parts.pop();
     for part in entry.split('/') {
         match part {
             "" | "." => {}
-            ".." if parts.last().is_some_and(|s| *s != "..") => {
+            // Only collapse parents of the already pinned config directory.
+            ".." if !descending && !parts.is_empty() => {
                 parts.pop();
             }
-            _ => parts.push(part),
+            ".." => return Err(source::unavailable(entry)),
+            _ => {
+                descending = true;
+                parts.push(part);
+            }
         }
     }
-    parts.join("/")
+    Ok(parts.join("/"))
 }
 #[derive(Clone, Default)]
 pub(super) struct ConfigSet {
+    pub hashes: BTreeMap<String, String>,
     pub files: Vec<String>,
     pub closure: Vec<String>,
     pub import_plugin: bool,
@@ -162,10 +198,10 @@ pub(super) struct ConfigSet {
     pub has_root: bool,
 }
 impl ConfigSet {
-    pub fn scan(options: &OxlintOptions) -> Self {
+    pub fn scan(options: &OxlintOptions, format: ObjectFormat) -> Result<Self, LintOff> {
         let root = &options.root;
-        let mut files = inventory(options);
-        let has_root = config_in(root, "").is_some();
+        let mut files = inventory(options)?;
+        let has_root = files.iter().any(|p| !p.contains('/'));
         let mut facts = Self {
             has_root,
             above: if has_root { None } else { above(root) },
@@ -177,18 +213,29 @@ impl ConfigSet {
             if !seen.insert(path.clone()) {
                 continue;
             }
-            if !(path.ends_with(".json") || path.ends_with(".jsonc")) {
+            let bytes = source::read(root, &path).map_err(|_| source::unavailable(&path))?;
+            facts.hashes.insert(path.clone(), blob_hash(&bytes, format));
+            if path.ends_with(".ts") || path.ends_with(".mts") {
                 facts.import_plugin = true;
                 facts.javascript = true;
                 continue;
             }
-            let Some(json) = source::read(root, &path)
+            let text = std::str::from_utf8(&bytes).map_err(|_| source::unavailable(&path))?;
+            let json = parse(&strip_jsonc(text))
                 .ok()
-                .and_then(|b| String::from_utf8(b).ok())
-                .and_then(|s| parse(&strip_jsonc(&s)).ok())
-            else {
-                continue;
-            };
+                .filter(|v| v.as_object().is_some())
+                .ok_or_else(|| source::unavailable(&path))?;
+            if let Some(extends) = json.get("extends") {
+                for entry in extends
+                    .as_array()
+                    .ok_or_else(|| source::unavailable(&path))?
+                {
+                    todo.push(sibling(
+                        &path,
+                        entry.as_str().ok_or_else(|| source::unavailable(&path))?,
+                    )?);
+                }
+            }
             for v in
                 std::iter::once(&json).chain(json["overrides"].as_array().into_iter().flatten())
             {
@@ -200,25 +247,49 @@ impl ConfigSet {
                     });
                 facts.javascript |= strings(&v["jsPlugins"]).next().is_some();
             }
-            facts.closure.extend(
-                strings(&json["jsPlugins"])
-                    .filter(|p| p.starts_with('.'))
-                    .map(|s| sibling(&path, s)),
-            );
-            todo.extend(strings(&json["extends"]).map(|s| sibling(&path, s)));
+            for plugin in strings(&json["jsPlugins"]).filter(|p| p.starts_with('.')) {
+                let file = sibling(&path, plugin)?;
+                facts
+                    .hashes
+                    .insert(file.clone(), disk(root, &file, format)?);
+                facts.closure.push(file);
+            }
         }
         facts.closure.extend(seen);
         let configs: HashSet<_> = files.iter().collect();
         facts.closure.retain(|p| !configs.contains(p));
         facts.closure = squeal_keys::js::sorted_unique(facts.closure);
-        files.extend(
-            INPUTS
-                .iter()
-                .filter(|n| root.join(n).exists())
-                .map(|n| n.to_string()),
-        );
+        for name in INPUTS {
+            if let Some(bytes) = source::optional(root, name)? {
+                facts.hashes.insert(name.into(), blob_hash(&bytes, format));
+                files.push(name.into());
+            }
+        }
         squeal_keys::js::sort_utf16(&mut files);
         facts.files = files;
-        facts
+        Ok(facts)
+    }
+
+    pub fn hold(&self, held: &mut BTreeMap<String, LintHeld>) {
+        for (path, hash) in &self.hashes {
+            held.entry(path.clone()).or_insert_with(|| LintHeld {
+                others: vec![hash.clone()],
+                ..Default::default()
+            });
+        }
+    }
+
+    pub fn verify(&self, root: &Path, format: ObjectFormat) -> Result<(), LintOff> {
+        for (path, hash) in &self.hashes {
+            if disk(root, path, format)? != *hash {
+                return Err(source::unavailable(path));
+            }
+        }
+        for name in NAMES.into_iter().chain(INPUTS) {
+            if !self.hashes.contains_key(name) && source::optional(root, name)?.is_some() {
+                return Err(source::unavailable(name));
+            }
+        }
+        Ok(())
     }
 }

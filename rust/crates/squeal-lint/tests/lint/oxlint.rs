@@ -115,7 +115,7 @@ fn real_install_lints_named_files() {
         matches!(&changing.lint(&files[..1]).unwrap().results["good.js"],LintFileResult::Unknown{unknown,..} if unknown=="it changed while oxlint ran")
     );
 }
-fn script(root: &Path, body: &str) -> std::path::PathBuf {
+pub(super) fn script(root: &Path, body: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let path = root.join("wrapper");
     fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();

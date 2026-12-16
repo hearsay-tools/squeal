@@ -4,6 +4,7 @@ mod socket;
 mod thread;
 use self::thread::{Failure, Thread};
 use super::*;
+use crate::pass::source;
 use squeal_json::{Value, object};
 use std::{
     ffi::OsString,
@@ -68,6 +69,22 @@ impl EslintProvider {
             off: None,
             failures: vec![],
         }
+    }
+    // The bridge loads a flat config during open, before declaring its name.
+    // Check candidate names before allowing Node to follow one of them.
+    fn configs<'a>(&self, paths: impl Iterator<Item = &'a str>) -> Result<(), LintOff> {
+        let mut dirs = std::collections::HashSet::new();
+        dirs.insert(std::path::Path::new(""));
+        for path in paths {
+            dirs.extend(std::path::Path::new(path).ancestors().skip(1));
+        }
+        for dir in dirs {
+            for ext in ["js", "mjs", "cjs", "ts", "mts", "cts"] {
+                let path = dir.join(format!("eslint.config.{ext}"));
+                source::optional(&self.options.root, &path.to_string_lossy())?;
+            }
+        }
+        Ok(())
     }
     fn third_failure(&mut self, now: Instant) -> bool {
         self.failures
@@ -163,6 +180,7 @@ impl LintProvider for EslintProvider {
         self.format = format;
         self.off = None;
         self.failures.clear();
+        self.configs(std::iter::empty())?;
         self.start(None).map_err(unavailable)?;
         Ok(self.declaration.clone().unwrap())
     }
@@ -174,6 +192,7 @@ impl LintProvider for EslintProvider {
         if level == LintRefresh::Thread {
             self.close();
         }
+        self.configs(std::iter::empty())?;
         self.start(Some(level == LintRefresh::Instance))
             .map_err(unavailable)?;
         Ok(LintSnapshot {
@@ -182,6 +201,8 @@ impl LintProvider for EslintProvider {
         })
     }
     fn inputs(&mut self, paths: &[String]) -> Result<BTreeMap<String, LintFileInputs>, String> {
+        self.configs(paths.iter().map(String::as_str))
+            .map_err(|e| e.off)?;
         let mut ask = || self.ask(object! {"type"=>"inputs","paths"=>paths});
         let answer = match ask() {
             Err(Failure::Timeout(_)) => ask(),
@@ -191,6 +212,7 @@ impl LintProvider for EslintProvider {
         protocol::inputs(&answer).ok_or_else(|| self.failed(invalid()).reason())
     }
     fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff> {
+        self.configs(files.iter().map(|f| f.path.as_str()))?;
         let answer = self.ask(
             object! {"type"=>"lint","files"=>files.iter().map(protocol::file).collect::<Vec<_>>()},
         );

@@ -70,8 +70,10 @@ fn strings(value: &Value) -> impl Iterator<Item = &str> {
         .flatten()
         .filter_map(Value::as_str)
 }
-fn disk(root: &Path, path: &str, format: ObjectFormat) -> Option<String> {
-    source::read(root, path).ok().map(|b| blob_hash(&b, format))
+fn disk(root: &Path, path: &str, format: ObjectFormat) -> Result<String, LintOff> {
+    source::read(root, path)
+        .map(|b| blob_hash(&b, format))
+        .map_err(|_| source::unavailable(path))
 }
 fn likely(path: &str) -> bool {
     path.rsplit_once('.').is_some_and(|(stem, ext)| {
@@ -137,8 +139,9 @@ impl OxlintProvider {
                 off: VITE_PLUS_OFF.into(),
             });
         }
-        let mut configs = ConfigSet::scan(&self.options);
-        let held = self.configure(&install, &mut configs)?;
+        let mut configs = ConfigSet::scan(&self.options, self.format)?;
+        let mut held = self.configure(&install, &mut configs)?;
+        configs.hold(&mut held);
         let declaration = LintDeclaration {
             tool: LintTool::Oxlint,
             tool_version: install.version.clone(),
@@ -177,26 +180,9 @@ impl OxlintProvider {
         results: BTreeMap<String, LintFileResult>,
         mut held: BTreeMap<String, LintHeld>,
     ) -> LintRunReport {
-        let root = &self.options.root;
-        self.environment.closure = sorted_unique(
-            self.environment
-                .closure
-                .iter()
-                .chain(held.keys().filter(|p| root.join(p).exists())),
-        );
-        for p in ready.configs.files.iter().chain(&ready.configs.closure) {
-            if !held.contains_key(p)
-                && let Some(blob) = disk(root, p, self.format)
-            {
-                held.insert(
-                    p.clone(),
-                    LintHeld {
-                        others: vec![blob],
-                        ..Default::default()
-                    },
-                );
-            }
-        }
+        self.environment.closure =
+            sorted_unique(self.environment.closure.iter().chain(held.keys()));
+        ready.configs.hold(&mut held);
         self.environment.held = held;
         LintRunReport {
             environment: self.environment.clone(),

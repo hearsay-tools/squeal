@@ -86,20 +86,36 @@ impl Round<'_> {
             part.truncate(PART_FILES);
             let mut retry = Set::new();
             if let Err(why) = keys.inputs(self, p, &part) {
+                if why.starts_with(source::INPUT_ERROR) {
+                    self.unavailable(p, why)?;
+                    return Ok(false);
+                }
                 self.unknown_part(&part, why)?;
             } else {
                 keys.key(self, &part);
                 let files = self.files(&part, keys)?;
+                if let Err(e) = self.prove() {
+                    self.unavailable(p, e.off)?;
+                    return Ok(false);
+                }
                 let mut results = Default::default();
                 let mut observed = held::Observed::default();
                 if !files.call.is_empty() {
                     let report = match p.lint(&files.call) {
                         Ok(report) => report,
+                        Err(e) if e.off.starts_with(source::INPUT_ERROR) => {
+                            self.unavailable(p, e.off)?;
+                            return Ok(false);
+                        }
                         Err(e) => {
                             self.turn_off(p, e.off)?;
                             break;
                         }
                     };
+                    if let Err(e) = self.prove() {
+                        self.unavailable(p, e.off)?;
+                        return Ok(false);
+                    }
                     results = report.results;
                     observed = self.observe(keys, report.environment, &files.misses);
                     grew = observed.closure || observed.program;

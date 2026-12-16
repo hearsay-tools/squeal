@@ -91,6 +91,7 @@ impl Keys {
         p: &mut dyn LintProvider,
         ids: &[Id],
     ) -> std::result::Result<(), String> {
+        r.prove().map_err(|e| e.off)?;
         let (missing, unavailable): (Vec<_>, Vec<_>) = ids
             .iter()
             .copied()
@@ -107,7 +108,9 @@ impl Keys {
                 .iter()
                 .map(|&id| r.paths.name(id).to_owned())
                 .collect();
-            let mut given = p.inputs(&paths)?;
+            let given = p.inputs(&paths);
+            r.prove().map_err(|e| e.off)?;
+            let mut given = given?;
             for id in missing {
                 self.inputs.insert(id, given.remove(r.paths.name(id)));
             }

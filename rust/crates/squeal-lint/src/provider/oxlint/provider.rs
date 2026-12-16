@@ -30,6 +30,24 @@ impl LintProvider for OxlintProvider {
     }
     fn inputs(&mut self, paths: &[String]) -> Result<BTreeMap<String, LintFileInputs>, String> {
         let ready = self.ready().map_err(|e| e.off)?;
+        ready
+            .configs
+            .verify(&self.options.root, self.format)
+            .map_err(|e| e.off)?;
+        let mut folders = Folders::default();
+        let mut inputs = BTreeMap::new();
+        for p in paths {
+            let config = folders
+                .inputs(&self.options.root, p, &ready.configs)
+                .map_err(|e| e.off)?;
+            inputs.insert(
+                p.clone(),
+                LintFileInputs {
+                    config,
+                    whole_program: ready.configs.import_plugin,
+                },
+            );
+        }
         let mut linted = std::collections::BTreeSet::new();
         let mut ask = vec![];
         for p in paths {
@@ -52,32 +70,14 @@ impl LintProvider for OxlintProvider {
             let listed = debug.map_err(|(reason, _)| reason)?;
             linted.extend(ask.into_iter().filter(|p| listed.contains(p)));
         }
-        let mut folders = Folders::default();
-        Ok(linted
-            .into_iter()
-            .map(|p| {
-                let config = folders.inputs(&self.options.root, &p);
-                (
-                    p,
-                    LintFileInputs {
-                        config,
-                        whole_program: ready.configs.import_plugin,
-                    },
-                )
-            })
-            .collect())
+        inputs.retain(|p, _| linted.contains(p));
+        Ok(inputs)
     }
     fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff> {
-        let mut ready = self.ready()?;
+        let ready = self.ready()?;
         let mut folders = Folders::default();
-        if files.iter().any(|f| {
-            folders
-                .chain(&self.options.root, &f.path)
-                .last()
-                .and_then(|(_, p)| p.as_ref())
-                .is_some_and(|p| !ready.configs.files.contains(p))
-        }) {
-            ready = self.load()?;
+        for file in files {
+            folders.inputs(&self.options.root, &file.path, &ready.configs)?;
         }
         if let Some(p) = &ready.configs.above {
             let results = run::unknowns(
@@ -93,6 +93,7 @@ impl LintProvider for OxlintProvider {
         let paths: Vec<_> = files.iter().map(|f| f.path.clone()).collect();
         let run = self.run(
             &ready.install,
+            &ready.configs,
             ready.configs.javascript,
             &["--format", "json", "--threads", "1", "--"],
             &paths,
@@ -127,7 +128,7 @@ impl LintProvider for OxlintProvider {
                 .blob
                 .clone()
                 .unwrap_or_else(|| blob_hash(f.text.as_bytes(), self.format));
-            if disk(&self.options.root, &f.path, self.format).as_ref() != Some(&expected) {
+            if disk(&self.options.root, &f.path, self.format).ok().as_ref() != Some(&expected) {
                 results.insert(
                     f.path.clone(),
                     LintFileResult::Unknown {

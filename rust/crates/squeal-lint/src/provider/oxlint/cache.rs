@@ -30,7 +30,7 @@ impl Cache {
         if !config.is_null() {
             config["printed"].as_object()?;
             for row in config["held"].as_array()? {
-                let blob = disk(&options.root, row[0].as_str()?, format)?;
+                let blob = disk(&options.root, row[0].as_str()?, format).ok()?;
                 if row[1]["unobserved"].as_bool() == Some(true)
                     || !strings(&row[1]["others"]).any(|b| b == blob)
                 {
@@ -108,7 +108,7 @@ impl OxlintProvider {
         let blobs: Vec<_> = paths
             .into_iter()
             .map(|p| {
-                let hash = disk(&self.options.root, &p, self.format);
+                let hash = configs.hashes.get(&p).cloned();
                 (p, hash)
             })
             .collect();
@@ -119,6 +119,7 @@ impl OxlintProvider {
             self.format_name(),
             blobs
         ]));
+        configs.verify(&self.options.root, self.format)?;
         let hit = self
             .cache
             .hit(&self.options, &key, self.format)
@@ -144,7 +145,13 @@ impl OxlintProvider {
                 true,
             )
         } else {
-            let run = self.run(install, true, &["--print-config", "--threads", "1"], &[])?;
+            let run = self.run(
+                install,
+                configs,
+                true,
+                &["--print-config", "--threads", "1"],
+                &[],
+            )?;
             held = run.held;
             let printed = parse(&run.process.stdout)
                 .ok()
@@ -177,11 +184,14 @@ impl OxlintProvider {
             configs.import_plugin |= p["importPlugin"].as_bool() == Some(true);
             configs.javascript |= p["javascript"].as_bool() == Some(true);
         }
-        configs.closure.extend(
-            held.keys()
-                .filter(|p| !configs.files.contains(p) && self.options.root.join(p).exists())
-                .cloned(),
-        );
+        for p in held.keys() {
+            if !configs.files.contains(p) {
+                configs
+                    .hashes
+                    .insert(p.clone(), disk(&self.options.root, p, self.format)?);
+                configs.closure.push(p.clone());
+            }
+        }
         configs.closure = sorted_unique(&configs.closure);
         self.cache.activate(if keep { entry } else { None }, write);
         Ok(held)

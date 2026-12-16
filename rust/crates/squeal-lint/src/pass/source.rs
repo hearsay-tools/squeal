@@ -33,7 +33,7 @@ fn parent<'a>(root: &Path, path: &'a str) -> io::Result<(File, &'a str)> {
     Err(io::ErrorKind::InvalidInput.into())
 }
 
-pub(super) fn lookup(root: &Path, path: &str) -> io::Result<File> {
+pub(crate) fn lookup(root: &Path, path: &str) -> io::Result<File> {
     if matches!(path, "" | ".") {
         return Ok(open(root, DIR, Mode::empty())?.into());
     }
@@ -62,4 +62,23 @@ pub(super) fn segment(root: &Path, path: &str) -> io::Result<Vec<u8>> {
         let (at, name) = parent(root, path)?;
         Ok(readlinkat(at, name, Vec::new())?.into_bytes())
     })
+}
+
+/// Absence is an input only when the name was optional. A failed read,
+/// including a failed type check, is never evidence of absence.
+pub(crate) fn optional(root: &Path, path: &str) -> Result<Option<Vec<u8>>, super::LintOff> {
+    match read(root, path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(unavailable(path)),
+    }
+}
+
+// The provider boundary carries only a reason string (as for load timeouts).
+// Unlike a provider strike, an input failure is retried on the next pass.
+pub(crate) const INPUT_ERROR: &str = "lint input unavailable: ";
+pub(crate) fn unavailable(path: &str) -> super::LintOff {
+    super::LintOff {
+        off: format!("{INPUT_ERROR}{path} (cannot prove its in-worktree bytes)"),
+    }
 }

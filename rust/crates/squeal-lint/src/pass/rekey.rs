@@ -2,7 +2,7 @@
 use super::*;
 use squeal_json::JsString;
 use squeal_policy::InputMatcher;
-fn matcher(patterns: &[String]) -> Result<InputMatcher> {
+pub(super) fn matcher(patterns: &[String]) -> Result<InputMatcher> {
     let patterns: Vec<_> = patterns.iter().map(JsString::from).collect();
     InputMatcher::new(&patterns)
         .map_err(|p| rusqlite::Error::InvalidParameterName(format!("lint glob: {p:?}")))
@@ -113,6 +113,9 @@ impl Round<'_> {
         }
         let asked = [picked.as_slice(), extra.as_slice()].concat();
         if let Err(why) = keys.inputs(self, p, &asked) {
+            if why.starts_with(source::INPUT_ERROR) {
+                return self.unavailable(p, why);
+            }
             self.report.failed = Some(why.clone());
             let mut batch = LintBatch::default();
             let mut writes = vec![];
@@ -181,7 +184,11 @@ impl Round<'_> {
         if !self.report.grew {
             self.report.mode = mode;
         }
-        self.commit_keys(keys, mode, candidates, others)
+        let hits = self.hits(&candidates, keys)?;
+        if let Err(e) = self.prove() {
+            return self.unavailable(p, e.off);
+        }
+        self.commit_keys(keys, mode, candidates, others, hits)
     }
     fn commit_keys(
         &mut self,
@@ -189,8 +196,8 @@ impl Round<'_> {
         mode: PassMode,
         candidates: Vec<Id>,
         others: Vec<Id>,
+        hits: HashMap<Id, LintResult>,
     ) -> Result<()> {
-        let hits = self.hits(&candidates, keys)?;
         let mut changes = self.judgments(candidates.iter().copied().filter(|id| {
             mode == PassMode::Edit && (hits.contains_key(id) || !keys.keys.contains_key(id))
         }))?;
