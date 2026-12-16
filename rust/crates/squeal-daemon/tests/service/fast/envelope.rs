@@ -85,15 +85,26 @@ fn combined(width: usize) {
     let h = c.handle();
     h.evidence(end()).unwrap();
     c.open("main");
-    h.request(
-        vec![squeal_store::repos::TestFileRef {
-            project: "app".into(),
-            path: "x.test.mjs".into(),
-        }],
-        1000,
-        end(),
-    )
-    .unwrap();
+    // Watch delivery can invalidate even a fresh inventory. Only this
+    // exact refusal precedes enqueue and promotion; never retry a lost reply.
+    let by = end();
+    wait(|| {
+        let inventory = h.evidence(by).unwrap();
+        if !inventory.fresh || !inventory.files.iter().any(|f| f.path == "y.test.mjs") {
+            return false;
+        }
+        let x = squeal_store::repos::TestFileRef::new("app", "x.test.mjs");
+        match h.request(vec![x], 1000, by) {
+            Ok(()) => true,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::Other
+                    && e.to_string() == "not ready to request tests" =>
+            {
+                false
+            }
+            Err(e) => panic!("request x at width {width}: {e}"),
+        }
+    });
     wait(|| h.last().is_ok_and(|o| o.notifications > 0 && !o.running));
 
     let paid = || {
