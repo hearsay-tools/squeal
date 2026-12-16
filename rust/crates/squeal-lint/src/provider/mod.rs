@@ -103,6 +103,11 @@ pub trait LintProvider {
     fn refresh(&mut self, level: LintRefresh) -> Result<LintSnapshot, LintOff>;
     /// An absent path is not linted, distinct from an empty list of findings.
     fn inputs(&mut self, paths: &[String]) -> Result<BTreeMap<String, LintFileInputs>, String>;
+    /// Recheck the provider's recorded folder search after a cache read or lint,
+    /// before the pass accepts the answer. Providers without folder inputs need no proof.
+    fn verify_configs(&self, _paths: &[&str]) -> Result<(), LintOff> {
+        Ok(())
+    }
     fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff>;
     fn close(&mut self);
 }
