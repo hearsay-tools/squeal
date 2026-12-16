@@ -25,6 +25,18 @@ pub(super) struct Cut {
     delivered: bool,
 }
 
+impl Cut {
+    fn interrupted(&self, report: &Value, selected: usize) -> bool {
+        // A crash must stay a crash. Likewise a cancel can race the last
+        // whole file, particularly during step-down's grace.
+        self.delivered
+            && report["end"] == "completed"
+            && report["completedFiles"]
+                .as_array()
+                .is_some_and(|files| files.len() < selected)
+    }
+}
+
 impl WorktreeEngine {
     pub fn cancel(&mut self) -> io::Result<()> {
         self.cancel_with(CancelCause::Stop).map(|_| ())
@@ -90,9 +102,9 @@ impl Flight {
                 cut.delivery = None;
             } else if now < cut.deadline {
                 return Ok(None);
-            } else {
-                return Err(io::Error::other("cancellation delivery deadline"));
             }
+            // Even when a receipt is missing at the bound, take an already
+            // queued terminal reply. It cannot certify a cut (delivered=false).
         }
         if let Some(reply) = self.call.as_mut().and_then(Run::try_take) {
             self.call = None;
@@ -132,16 +144,38 @@ impl Flight {
             match self.report.as_ref() {
                 None => Completion::Lost,
                 Some(report)
-                    if self.cut.as_ref().is_some_and(|cut| cut.delivered)
-                        && report["end"] == "completed"
-                        && report["completedFiles"]
-                            .as_array()
-                            .is_some_and(|files| files.len() < self.tier.files.len()) =>
+                    if self
+                        .cut
+                        .as_ref()
+                        .is_some_and(|cut| cut.interrupted(report, self.tier.files.len())) =>
                 {
                     Completion::Cancelled(Some(report))
                 }
                 Some(report) => Completion::Report(report),
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use squeal_json::array;
+
+    #[test]
+    fn only_a_delivered_cut_and_incomplete_clean_report_count() {
+        let mut cut = Cut {
+            deadline: 0,
+            delivery: None,
+            delivered: false,
+        };
+        let partial = object! {"end"=>"completed", "completedFiles"=>array!["first"]};
+        assert!(!cut.interrupted(&partial, 2));
+        cut.delivered = true;
+        assert!(cut.interrupted(&partial, 2));
+        assert!(!cut.interrupted(&partial, 1));
+        for end in ["crashed", "timed-out"] {
+            assert!(!cut.interrupted(&object! {"end"=>end, "completedFiles"=>array![]}, 1));
         }
     }
 }

@@ -101,15 +101,17 @@ impl Adapter for Local {
             .map_err(err)?;
         let mut delivery: Option<CancelDelivery> = None;
         let mut deadline = None;
+        let mut delivered = false;
         let report = loop {
             self.drain(c)?;
             if let Some(answer) = delivery.as_mut().and_then(CancelDelivery::try_take) {
                 // A late stop may miss an already settled call. Drain its
                 // report either way; a failed delivery is a transport error.
-                answer.map_err(err)?;
+                delivered = answer.map_err(err)?;
                 delivery = None;
             }
-            if delivery.is_none()
+            let expired = deadline.is_some_and(|end| Instant::now() >= end);
+            if (delivery.is_none() || expired)
                 && let Some(reply) = call.try_take()
             {
                 self.drain(c)?;
@@ -121,13 +123,24 @@ impl Adapter for Local {
                     c.cancel_with(call.id(), CancelCause::Stop, self.close)
                         .map_err(err)?,
                 );
-            } else if deadline.is_some_and(|end| Instant::now() >= end) {
+            } else if expired {
                 // Do not leave a worker waiting for the original run timeout.
                 guard.take();
                 return Err("local run did not stop within cancellation grace".into());
             }
             std::thread::sleep(Duration::from_millis(5));
         };
+        // The route exposes only a stop flag to the flight. Never let a
+        // missing receipt turn an incomplete local run into a confirmed cut.
+        if deadline.is_some()
+            && !delivered
+            && report["end"] == "completed"
+            && report["completedFiles"]
+                .as_array()
+                .is_some_and(|done| done.len() < files.len())
+        {
+            return Err("unconfirmed local cancellation".into());
+        }
         if [
             "remote",
             "fileRemotes",

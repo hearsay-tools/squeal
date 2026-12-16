@@ -253,3 +253,40 @@ fn stop_sends_both_controllers_but_step_down_only_signals_and_checks_delivery() 
     }
     client.close(WAIT).unwrap();
 }
+
+#[test]
+fn a_missing_signal_ack_is_bounded_and_does_not_replace_a_terminal_report() {
+    let mut client = Session::from(peer(
+        r#"
+        read -r run
+        recv '{"id":3,"m":"cancel","a":[2,"stop"]}'
+        recv '{"id":4,"m":"cancel","a":[2,"signal","stop"]}'
+        send '{"id":2,"r":{"end":"crashed","durationMs":2,"results":[],"fileErrors":[],"failure":"lost worker","completedFiles":[]}}'
+        send '{"id":3,"r":true}'
+        read -r tail
+    "#,
+    ));
+    let options = object! {"runId"=>"r", "logDir"=>"/logs", "timeoutMs"=>Value::Null};
+    let call = client
+        .run(&[TestFileRef::new("p", "file")], options, WAIT)
+        .unwrap();
+    let mut delivery = client
+        .cancel_with(call.id(), crate::runner::CancelCause::Stop, super::SHORT)
+        .unwrap();
+    let bound = Instant::now() + WAIT;
+    loop {
+        if let Some(result) = delivery.try_take() {
+            assert!(matches!(
+                result,
+                Err(ClientError::Lost {
+                    timed_out: true,
+                    ..
+                })
+            ));
+            break;
+        }
+        assert!(Instant::now() < bound);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(call.wait().unwrap()["end"], "crashed");
+}
