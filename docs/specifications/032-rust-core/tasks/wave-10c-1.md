@@ -147,3 +147,15 @@ Four proven blockers (zero should-fix, zero nits), split into two disjoint paral
   - `rust/crates/squeal-daemon/tests/registration/analysis.rs` (optional live daemon check)
 - **Fix:** Keep non-following regular-file reads (`pass/source.rs`). Distinguish a genuinely absent optional config (`ENOENT`) from an unavailable/unprovable config or `extends` closure input (`..` parent escape, symlink, non-regular file, or read error) across `provider/oxlint/{configs,mod,provider,run}.rs` and `pass/{held,keys,rekey,parts}.rs`. If any required config or `extends` closure input cannot be safely proved before lookup/execution (or becomes unavailable after provider work), fail closed (report unavailable: neither consume a cached verdict nor store a verdict). Check ESLint config/input provenance for the same class defect too if applicable.
 - **Proofs:** Add two-root `oxlint 1.90.0` regression tests reproducing `reviews/wave-10c-1-r2.md`: (1) `{"extends":["../rules.json"]}` where parent `rules.json` flips `"no-debugger"` `off -> error` (must NOT reuse A's cached `Pass`!), (2) `.oxlintrc.json -> rules.json` symlink inside root where `rules.json` flips `off -> error` (must NOT reuse A's cached `Pass`!), (3) regular in-root `{"extends":["rules.json"]}` control (must detect change and FAIL), (4) post-run config substitution check, and (5) recovery when all config inputs become regular in-root files. Verify on both Node 26.13.0 and Node 22.19.0.
+
+---
+
+## R3 Repair (`reviews/wave-10c-1-r3.md`, FAIL `58ea964c5f`, authorized `askSeq: 6844`)
+
+### R3-B1 (`032-316`): Retain and re-verify ancestor-folder absent config observations across both lookup and publication
+- **Owned files:**
+  - `rust/crates/squeal-lint/src/provider/oxlint/**`
+  - `rust/crates/squeal-lint/src/pass/**`
+  - `rust/crates/squeal-lint/tests/lint/**`
+- **Fix:** Have one owner (`ConfigSet`) retain BOTH positive AND negative (absent) ancestor-folder config observations for every keyed path's directory chain between the file and the root (not just root-level absent names). Re-verify that exact chain with non-following reads across eligibility (`--debug files` / before accepting a shared cache hit) AND after lint execution (`--format` / before storing a result). Also audit ESLint's folder-chain / config-absence recheck for the same class defect. On any change or unverifiable path, discard the answer, invalidate the snapshot, and re-key from fresh inputs. Keep the existing key format and keep all filesystem checks outside SQL.
+- **Proofs:** Add both exact `reviews/wave-10c-1-r3.md` two-root `oxlint 1.90.0` regressions (publication timing via `--format` wrapper AND lookup timing via `--debug` wrapper, each with both symlink `sub/.oxlintrc.json -> ../rules.json` and regular copy `sub/.oxlintrc.json`, plus regular-file recovery): zero shared row from contaminated A, zero stale hit in changed B, and clean recovery on both Node 26.13.0 and Node 22.19.0.
