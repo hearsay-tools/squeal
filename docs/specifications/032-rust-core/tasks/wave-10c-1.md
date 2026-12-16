@@ -173,3 +173,21 @@ Four proven blockers (zero should-fix, zero nits), split into two disjoint paral
   - `rust/crates/squeal-lint/tests/lint/pass/configs/**`
 - **Fix:** Pin ALL candidate ancestor folders (from `rev.files` / included lint paths, plus root) BEFORE `EslintProvider::open()` and `EslintProvider::refresh()` invoke the Node worker (instead of `prepare(&[])` pinning only root while `lint-worker.mjs` calls `typedTsconfigs()` / `configOf` on nested dirs during `refresh(None)`!). Carry those exact observations through `inputs`, hit acceptance, and publication; if the chain changed or cannot be proved at any point (during `open`, `refresh`, `inputs`, hit acceptance, or publication), invalidate/close the ESLint worker instance and re-key from fresh inputs. Keep existing key bytes unchanged and all filesystem checks outside SQL.
 - **Proofs:** Add both exact `reviews/wave-10c-1-r4.md` TypeScript `eslint.config.mjs` (`import 'typescript'`, `tsconfig.json` `allowJs` `["sub/deep/a.js"]`) regression cases (seeded A + B AND cold B, plus regular-file recovery at revision 1, and unwrapped `ignores` callback case): zero stale hit or stale published `Pass`, clean recovery on both Node 26.13.0 and Node 22.19.0.
+
+---
+
+## R5 Repair (`reviews/wave-10c-1-r5.md`, FAIL `2bddf350ce`, authorized `askSeq: 7591`)
+
+### R5-B1 (`032-316`): Eliminate repeated full-tree folder rescans in ESLint `Configs::verify`
+- **Owned files:**
+  - `rust/crates/squeal-lint/src/provider/eslint/configs.rs`
+  - `rust/crates/squeal-lint/src/provider/eslint/mod.rs`
+  - `rust/crates/squeal-lint/tests/lint/pass/configs/**`
+- **Fix:** Keep full pre-load `pin()` over `self.scope`, folder-set growth restart in `prepare()`, and full `verify_all()` once across any load that can populate the ESLint worker's cache (`open()`, `LintRefresh::Instance`, `LintRefresh::Thread`, or a worker respawn/reload inside `start()`). Separate that full-load proof from ordinary calls:
+  1. `Configs::verify(root, format, paths)` (called by `inputs`, `rekey` `prove_configs`, `parts` `prove_configs`, `lint`, and retained-instance `LintRefresh::None`) verifies ONLY `source::folders(paths.iter().copied())` (the ancestor chains of the requested `paths` up to root `""`), STILL failing closed (`Err(source::unavailable(...))`) if any requested ancestor folder is absent from `self.pinned` or changed on disk. Do NOT loop over all of `self.pinned` on every part or ordinary call, do NOT repin on first use, and do NOT skip failed observations.
+  2. On a retained-instance `LintRefresh::None` (where `start()` keeps the existing thread/instance without respawning or running `fresh()`), `load()` checks only root (`&[]`) before and after `start()`; whenever a fresh `ESLint` instance or thread actually loaded (`open()`, `LintRefresh::Instance`, `LintRefresh::Thread`, or a crash/`moved` respawn inside `start()`, including inside `ask()`), run `verify_all()` once after `start()` to cover `typedTsconfigs()` across the full repo.
+  3. Keep the 16-file part bound, key bytes, `PROVIDER_VERSION`, SQL boundaries, and non-following `pass/source.rs` reads unchanged.
+- **Proofs:**
+  - Retain ALL four R4-B1 TypeScript ESLint schedules on both Node 26.13.0 and Node 22.19.0 (seeded, cold, early `ignores` callback, untyped control, plus recovery at revision 1).
+  - Add a bounded-verification regression test with many unrelated sibling folders and multiple 16-file parts (plus a warm one-file edit) proving the per-part/per-edit folder probe count stays bounded by the requested paths' ancestor chains and does NOT scale with total unrelated sibling folders, while still failing closed if an ancestor folder in the requested path or during fresh load changes.
+  - Run `squeal-lint` (all unit + integration tests), `squeal-daemon` `store_and_engine --ignored analysis::`, and `hook_process --ignored native::analysis::` on both Node 26.13.0 and Node 22.19.0, plus `cargo fmt --check` and `cargo clippy --locked -j 2 --features squeal-daemon/daemon-allocator --all-targets -- -D warnings`.
