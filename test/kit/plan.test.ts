@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "./export-plans.js";
-import { readClosure, readEdit, readRun } from "./facts.js";
+import { readClosure, readEdit, readOpen, readRun } from "./facts.js";
 import type { Operation } from "./fixture.js";
 import { judge } from "./judge.js";
 import { type Plan, plans } from "./plan.js";
@@ -80,7 +80,7 @@ it("uses the pack's configuration, links, hook forms and runtime policy", () => 
 });
 
 it("pins absent, same-stat, cut and restart semantics", () => {
-  expect(plan("node-test/K9").files).not.toHaveProperty("src/later.mjs");
+  expect(plan("node-test/K9").files["src/later.mjs"]).toBeUndefined();
   expect(plan("node-test/K9").steps[2]).toMatchObject({
     write: { path: "src/later.mjs" },
     added: true,
@@ -200,6 +200,11 @@ it("rejects unexpected passes, unlisted failures, missing or surplus evidence an
   const facts = sample();
   expect(() => judge(facts.slice(1))).toThrow(/form count/);
   expect(() => judge([...facts].reverse())).toThrow(/expected form/);
+  expect(() => judge(facts.map((f) => ({ ...f, steps: f.steps.slice(1) })))).toThrow(/step count/);
+  expect(replay("vitest/K4", -1, (s) => ({ ...readOpen(s), listed: ["step 2 edit"] }))).toBe(
+    "FAIL",
+  );
+  expect(replay("vitest/K4", 1, (s) => ({ ...readRun(s), end: "crashed" }))).toBe("FAIL");
   expect(() => replay("vitest/K1", 0, () => null)).toThrow(/step 0/);
   expect(() =>
     replay("vitest/K4", 2, (s) => {

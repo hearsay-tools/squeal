@@ -59,9 +59,10 @@ export class Assertions {
   private errored = false;
   constructor(private readonly tests: ReturnType<typeof render>["tests"]) {}
 
-  private say(pass: boolean, text: string) {
+  // Diagnostic data supplied by a runner must not match a gap substring.
+  private say(pass: boolean, text: string, detail = "") {
     if (!pass) this.failed.push(text);
-    this.lines.push(`${pass ? "ok  " : "FAIL"} ${text}`);
+    this.lines.push(`${pass ? "ok  " : "FAIL"} ${text}${detail}`);
   }
   note(text: string) {
     this.lines.push(`note ${text}`);
@@ -94,7 +95,8 @@ export class Assertions {
         const paths = this.tests.map((t) => t.path);
         this.say(
           paths.every((p) => listed.includes(p)),
-          `${prefix}lists ${paths.join(", ")} (got ${listed.join(", ")})`,
+          `${prefix}lists ${paths.join(", ")}`,
+          ` (got ${listed.join(", ")})`,
         );
         return;
       }
@@ -135,14 +137,12 @@ export class Assertions {
     const { at } = op;
     const { cut, files, end } = run;
     ordered(this.tests, files);
+    if (end !== "completed") this.error(`step ${at} run ${end}`);
     if (op.cut) {
       assert(cut, "missing cut facts");
       const by = op.cut.cause;
       const sent = cut.signal === by && cut.stop === (by === "stop");
-      this.say(
-        cut.wait === "cut" && sent && end === "completed",
-        `step ${at} cut for ${by}: ${WAITS[cut.wait]}`,
-      );
+      this.say(cut.wait === "cut" && sent, `step ${at} cut for ${by}: ${WAITS[cut.wait]}`);
     } else assert.equal(cut, null, "unexpected cut");
     for (const { path, fullName, name, outcome: expected } of op.expect) {
       const file = files.find((f) => f.path === path);

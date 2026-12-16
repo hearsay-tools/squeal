@@ -1,6 +1,7 @@
 import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { AbsolutePath } from "../../src/core/types/common.js";
+import type { TestFileRef } from "../../src/core/types/keys.js";
 import type { CancelCause, RunnerAdapter } from "../../src/core/types/runner.js";
 import { Assertions } from "./assertions.js";
 import { FixtureFiles } from "./files.js";
@@ -106,7 +107,7 @@ const errorText = (error: unknown) =>
 
 /** One worktree of a play: its files, and while open its adapter, keys and store connection. */
 interface Tree {
-  readonly name: string;
+  listed: readonly TestFileRef[];
   /** Its directory outside the files, the pack's `scratch`. */
   readonly home: AbsolutePath;
   readonly files: FixtureFiles;
@@ -136,7 +137,7 @@ export async function play(scenario: Scenario, pack: Pack, scratch: string): Pro
     }
     initRepository(files.root);
     const home = realpathSync(join(dir, name)) as AbsolutePath;
-    const tree: Tree = { name, home, files, opened: null };
+    const tree: Tree = { listed: [], home, files, opened: null };
     trees.set(name, tree);
     return tree;
   };
@@ -153,7 +154,8 @@ export async function play(scenario: Scenario, pack: Pack, scratch: string): Pro
         tree.opened = await OpenWorktree.open(name, root, common, () =>
           pack.open(root, tree.home, fixture),
         );
-        const listed = (await tree.opened.adapter.testFiles()).map((file) => file.path);
+        tree.listed = await tree.opened.adapter.testFiles();
+        const listed = tree.listed.map((file) => file.path);
         score.score(op, { at, tree: name, kind, listed });
       } else if (kind === "switch") score.score(op, { at, tree: name, kind });
       else {
@@ -161,6 +163,7 @@ export async function play(scenario: Scenario, pack: Pack, scratch: string): Pro
         const facts = await playStep(
           {
             opened: tree.opened,
+            listed: tree.listed,
             files: tree.files,
             dir,
             tests: fixture.tests,

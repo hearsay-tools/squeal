@@ -11,6 +11,7 @@ interface Stage {
   files: FixtureFiles;
   dir: string;
   tests: readonly { path: string }[];
+  listed: readonly TestFileRef[];
   opened: OpenWorktree;
   note: (text: string) => void;
 }
@@ -174,8 +175,7 @@ async function edit(
 
 /** Only gather facts here. The shared ledger makes every assertion. */
 export async function playStep(stage: Stage, op: Operation) {
-  const { opened } = stage;
-  const listed = await opened.adapter.testFiles();
+  const { opened, listed } = stage;
   const ref = ({ path }: { path: string }) => {
     const file = listed.find((f) => f.path === path);
     if (!file) throw new Error(`${path} is not listed`);
