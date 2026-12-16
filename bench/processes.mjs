@@ -5,14 +5,21 @@ import { resolve } from "node:path";
 
 const conf = (name) => Number(execFileSync("getconf", [name], { encoding: "utf8" }));
 let hz, page;
-export function procStat(pid) {
+// null means exited. An unreadable or malformed stat is unknown (undefined).
+export function procStat(pid, dir = "/proc") {
   hz ??= conf("CLK_TCK");
   page ??= conf("PAGESIZE");
   try {
-    const raw = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const rest = raw.slice(raw.lastIndexOf(")") + 2).split(" ");
+    const raw = readFileSync(`${dir}/${pid}/stat`, "utf8");
+    const end = raw.lastIndexOf(") ");
+    if (end < 0 || !raw.startsWith(`${pid} (`)) return undefined;
+    const rest = raw
+      .slice(end + 2)
+      .trim()
+      .split(/\s+/);
     if (rest[0] === "Z") return null;
     const f = (n) => Number(rest[n - 3]);
+    if (![4, 14, 15, 16, 17, 22, 24].every((n) => Number.isSafeInteger(f(n)))) return undefined;
     return {
       pid,
       ppid: f(4),
@@ -21,8 +28,8 @@ export function procStat(pid) {
       childCpuS: (f(16) + f(17)) / hz,
       rssBytes: f(24) * page,
     };
-  } catch {
-    return null;
+  } catch (e) {
+    return e.code === "ENOENT" || e.code === "ESRCH" ? null : undefined;
   }
 }
 export function sameProcess(a, b) {
@@ -35,10 +42,10 @@ export function rollup(text) {
     pss = /^Pss:\s+(\d+) kB$/m.exec(text);
   return rss && pss ? { rss: Number(rss[1]) * 1024, pss: Number(pss[1]) * 1024 } : null;
 }
-function memory(p) {
+function memory(p, dir) {
   try {
-    const values = rollup(readFileSync(`/proc/${p.pid}/smaps_rollup`, "utf8"));
-    return sameProcess(p, procStat(p.pid)) ? values : null;
+    const values = rollup(readFileSync(`${dir}/${p.pid}/smaps_rollup`, "utf8"));
+    return sameProcess(p, procStat(p.pid, dir)) ? values : null;
   } catch {
     return null;
   }
@@ -57,25 +64,25 @@ export function role({ exe, argv }, scope) {
     return "store";
   return null;
 }
-export function allPids() {
-  return readdirSync("/proc")
+export function allPids(dir = "/proc") {
+  return readdirSync(dir)
     .filter((s) => /^\d+$/.test(s))
     .map(Number);
 }
-function inspect(pid) {
-  const p = procStat(pid);
+function inspect(pid, dir = "/proc") {
+  const p = procStat(pid, dir);
   if (!p) return null;
   try {
-    const exe = readlinkSync(`/proc/${pid}/exe`);
-    const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
-    return sameProcess(p, procStat(pid)) ? { ...p, exe, argv } : null;
+    const exe = readlinkSync(`${dir}/${pid}/exe`);
+    const argv = readFileSync(`${dir}/${pid}/cmdline`, "utf8").split("\0");
+    return sameProcess(p, procStat(pid, dir)) ? { ...p, exe, argv } : null;
   } catch {
     return null;
   }
 }
 export function owners(scope) {
   return allPids()
-    .map(inspect)
+    .map((pid) => inspect(pid))
     .filter((p) => p && role(p, scope));
 }
 // Only detached store processes belonging to this cell may need a signal after stop.
@@ -166,7 +173,12 @@ export function cloneClock() {
     return [...peak.values()].reduce((a, b) => a + b, 0);
   };
 }
-export function monitor(scope, now) {
+function gap(tick, id, type) {
+  tick.gaps.push(id);
+  tick.byRole[type] = null;
+  if (type !== "foreground") tick.clone = null;
+}
+export function monitor(scope, now, dir = "/proc") {
   const clock = cloneClock();
   const lifetime = new Map(),
     pins = new Map(),
@@ -175,7 +187,13 @@ export function monitor(scope, now) {
     cpu = 0;
   function sample() {
     const at = now();
-    const rows = attribute(allPids().map(inspect).filter(Boolean), scope, pins);
+    const rows = attribute(
+      allPids(dir)
+        .map((pid) => inspect(pid, dir))
+        .filter(Boolean),
+      scope,
+      pins,
+    );
     const ids = new Set();
     for (const p of rows) {
       const id = identity(p);
@@ -195,10 +213,9 @@ export function monitor(scope, now) {
       record.last = at;
       record.exit = null;
       record.ownCpuS = p.ownCpuS;
-      p.memory = memory(p);
+      p.memory = memory(p, dir);
     }
-    for (const id of last) if (!ids.has(id)) lifetime.get(id).exit = at;
-    last = ids;
+
     const clone = rows.filter((p) => p.type !== "foreground");
     cpu = clock(clone);
     const byRole = Object.fromEntries(
@@ -216,6 +233,20 @@ export function monitor(scope, now) {
       ids: [...ids],
       gaps: rows.filter((p) => !p.memory).map(identity),
     };
+    for (const id of last) {
+      if (ids.has(id)) continue;
+      const p = lifetime.get(id);
+      // A missed inspection alone does not establish exit or PID reuse.
+      const current = procStat(p.pid, dir);
+      if (current === null || (current && !sameProcess(p, current))) {
+        p.exit = at;
+        pins.delete(id);
+      } else {
+        ids.add(id);
+        gap(tick, id, p.type);
+      }
+    }
+    last = ids;
     samples.push(tick);
     return tick;
   }
@@ -223,6 +254,9 @@ export function monitor(scope, now) {
     samples,
     lifetime,
     sample,
+    missingHost(pid) {
+      if (procStat(pid, dir) !== null) gap(samples.at(-1), `${pid}:unknown`, "child");
+    },
     cpu: () => cpu,
     alive: () => [...last].map((id) => lifetime.get(id)),
   };

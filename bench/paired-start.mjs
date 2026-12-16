@@ -169,7 +169,10 @@ export function checkHosts(meter, stats) {
   for (const entry of stats.roots) {
     entry.sampledHosts = entry.hostPids.map((pid) => {
       const p = meter.alive().find((p) => p.pid === pid);
-      if (!p) return { pid, startTicks: null };
+      if (!p) {
+        meter.missingHost(pid);
+        return { pid, startTicks: null };
+      }
       if (p.type !== "child") throw Error(`host PID not owned: ${pid}`);
       return { pid, startTicks: p.startTicks };
     });
