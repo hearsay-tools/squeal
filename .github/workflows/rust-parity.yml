@@ -109,6 +109,12 @@ jobs:
             PATH="${runtime%/*}:$PATH" pnpm exec vitest run test/contracts/hooks-{before,header,news,shell}/*.test.ts
             "$runtime" --test --test-concurrency=1 rust/shims/{client,pi,opencode}/*.test.mjs
           done
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.12.2"
+          enable-cache: true
+      - name: Pythons for the pytest fixtures
+        run: uv python install 3.10 3.13
       - name: Engine host tests and live worktrees on both Node versions
         working-directory: rust
         timeout-minutes: 15
@@ -140,10 +146,23 @@ jobs:
               cargo test --locked -j 2 -p squeal-daemon \
               --features daemon-allocator --lib --test store_and_engine --test hooks_and_settlement \
               --test daemon_service --test hook_protocol -- --ignored --test-threads=1 \
-              --skip launch::process::real_scope_ --skip dev_hook::pair::respond
+              --skip launch::process::real_scope_ --skip dev_hook::pair::respond --skip kit::
           }
           daemon "$FLOOR_NODE" "$dev"
           daemon "$dev" "$FLOOR_NODE"
+      - name: Rust kit K1-K10 (69 forms on both Node versions)
+        working-directory: rust
+        shell: bash
+        timeout-minutes: 25
+        run: |
+          shopt -s failglob
+          dev=$(command -v node)
+          for runtime in "$FLOOR_NODE" "$dev"; do
+            "$runtime" --version
+            SQUEAL_NODE="$runtime" PATH="${runtime%/*}:$PATH" \
+              cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator \
+              --test store_and_engine -- kit:: --ignored --test-threads=1
+          done
       # hook_process remains a dedicated binary for its Linux subreaper.
       # The serial Linux process fixtures need their own budget, not the
       # time left after compiling and running the service tests.
