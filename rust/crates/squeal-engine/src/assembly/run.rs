@@ -20,6 +20,8 @@ pub struct PendingRun<'a> {
 }
 
 mod flight;
+mod launch;
+mod poll;
 pub(super) use flight::Flight;
 impl WorktreeEngine {
     /// Available exactly during `Write::Results`. Copy with that token outside
@@ -48,161 +50,6 @@ impl WorktreeEngine {
             return None;
         }
         f.valid_report()?.get("notRun")
-    }
-    pub(super) fn launch(&mut self, tier: Tier) -> io::Result<()> {
-        // Policy reload replaces the planner. Its local ids can repeat, outcome ids cannot.
-        self.sequence = self
-            .sequence
-            .checked_add(1)
-            .ok_or_else(|| io::Error::other("run sequence exhausted"))?;
-        let seq = self.sequence;
-        let run = format!("{}-{seq}", self.reg.incarnation);
-        let part = self.inventory.part(tier.files[0]);
-        let promoted = matches!(tier.kind, Kind::Batch | Kind::Edit);
-        let route = if promoted {
-            self.reg.promoted
-        } else {
-            self.reg.background
-        };
-        let routed = matches!(self.hosts[part], Host::Routed(_));
-        if !routed
-            && (matches!(tier.allocation, Allocation::Remote(_))
-                || matches!(route, Placement::Remote(_)))
-        {
-            return Err(io::Error::other("remote tier requires a remote executor"));
-        }
-        let index = self.inventory.index.as_ref().unwrap();
-        let remote = self.config.hosts[part].remote();
-        let mut files = vec![];
-        let mut selected = vec![];
-        for &id in &tier.files {
-            let file = self.inventory.file(&self.ledger, id);
-            let key = self.inventory.key(&self.ledger, &file);
-            if self.inventory.part(id) != part
-                || self
-                    .scheduler
-                    .selected(tier.id, id)
-                    .is_none_or(|w| w.key != key)
-            {
-                return Err(io::Error::other("stale scheduler selection"));
-            }
-            let selection = index
-                .selection(&self.ledger, &file)
-                .ok_or_else(|| io::Error::other("expired selection"))?;
-            selected.push(match &remote {
-                Some(name) => selection.on_remote(name),
-                None => selection,
-            });
-            files.push(file);
-        }
-        if routed {
-            self.remote
-                .inputs
-                .lock()
-                .unwrap()
-                .select(&run, &files, index, &self.ledger)?;
-        }
-        // A grant can arrive after selection's last disk observation.
-        if !self.check_project_nodes() {
-            self.scheduler.finish(tier.id, Finish::NotStarted, []);
-            return Ok(());
-        }
-        let timeout = self.config.timeout;
-        let workers = match tier.allocation {
-            Allocation::Local(n) | Allocation::Remote(Some(n)) => n,
-            _ => files.len(),
-        };
-        let workers = i64::try_from(workers).map_err(io::Error::other)?;
-        let logs = logs::RunLogs::dispatch(
-            self.reg.env.temp(),
-            matches!(self.hosts[part], Host::Js(_) | Host::Routed(_)),
-        )?;
-        let mut options = object! {
-            "runId" => run.clone(),
-            "logDir" => text(logs.writer())?,
-            "timeoutMs" => timeout.map_or(Value::Null, |ms| Value::from(ms as i64)),
-            "workers" => workers,
-            "beforeForce" => true
-        };
-        if routed && let Value::Object(o) = &mut options {
-            o.insert("background", !promoted);
-            if tier.kind == Kind::Slow {
-                let group = &self.config.facts.groups()[self.inventory.owner(tier.files[0])];
-                let runner = &self.inventory.index.as_ref().unwrap().projects[&files[0].project]
-                    .environment
-                    .descriptor
-                    .runner_name;
-                o.insert(
-                    "lane",
-                    if group.name == "slow" {
-                        format!("slow:{runner}")
-                    } else {
-                        format!("group:{}:{runner}", group.name)
-                    },
-                );
-            }
-        }
-        let budget = Duration::from_millis(timeout.unwrap_or(3_600_000))
-            .saturating_add(self.reg.close_timeout);
-        if let Err(e) = self.outcomes.start(seq, run, &self.ledger, selected) {
-            logs.cleanup()?;
-            return Err(e);
-        }
-        if let Some(kit) = &mut self.kit {
-            kit.run = None;
-        }
-        let call = self.hosts[part].run(&files, options, budget);
-        self.flight = Some(Flight {
-            tier,
-            selection: self.inventory.selection(&files[0].project).cloned(),
-            logs,
-            started_at: None,
-            tier_load: None,
-            sequence: seq,
-            part,
-            call: None,
-            cut: None,
-            timed_out: false,
-            not_started: call.is_err(),
-            remote,
-            routed,
-            machines: HashMap::new(),
-            others: Default::default(),
-            report: None,
-            lost: false,
-            learned: None,
-            barred: HashSet::new(),
-            bar_all: false,
-        });
-        self.flight.as_mut().unwrap().call = Some(call.map_err(io::Error::other)?);
-        Ok(())
-    }
-    pub(super) fn poll_run(&mut self) -> io::Result<()> {
-        let Some(f) = self.flight.as_mut().filter(|f| f.active()) else {
-            return Ok(());
-        };
-        if f.poll(self.now, &self.hosts)? {
-            if f.routed {
-                let files = f
-                    .tier
-                    .files
-                    .iter()
-                    .map(|&id| self.inventory.file(&self.ledger, id))
-                    .collect::<Vec<_>>();
-                f.machines = remote::provenance(
-                    f.report.as_mut().unwrap(),
-                    &files,
-                    self.inventory.index.as_ref().unwrap(),
-                    &mut f.others,
-                )?;
-                self.outcomes.proven_placement(f.sequence, &f.machines);
-            }
-            self.state = State::Dirty;
-            self.watch.request_reconcile();
-        } else if f.tier.deadline.is_some_and(|d| d <= self.now) {
-            f.cancel(&mut self.hosts, self.now, self.reg.close_timeout, true)?;
-        }
-        Ok(())
     }
     pub(super) fn finish(&mut self, at: i64) -> io::Result<()> {
         let f = self.flight.as_ref().unwrap();
@@ -244,10 +91,21 @@ impl WorktreeEngine {
         if let Err(e) = self.reap_finished() {
             self.last_loss = Some(format!("retirement: {e}"));
         }
-        let f = self.flight.take().unwrap();
+        let mut f = self.flight.take().unwrap();
+        self.flight = self.sibling.take();
+        self.planner_wake = None;
+        if self.flight.as_ref().is_some_and(|other| !other.active()) {
+            self.reconcile();
+        }
+        if let Some(host) = f.owned.take()
+            && let Err(e) = self.retire_pass(host, &f.logs)
+        {
+            self.last_loss = Some(format!("retiring {}: {e}", f.run));
+        }
         let batch = self.outcomes.pending().unwrap();
         self.inventory.record_selection(&f, batch);
         if f.routed {
+            self.remote.inputs.lock().unwrap().release(&f.run);
             self.remote.remember(f.valid_report(), batch);
         }
         if let Some(kit) = &mut self.kit {
@@ -279,6 +137,9 @@ impl WorktreeEngine {
                 Some((id, report))
             });
         self.scheduler.finish(f.tier.id, end, reports);
+        if let Some(h) = &self.remote.handoff {
+            h.acknowledged(f.tier.id);
+        }
         self.outcomes.ack(batch.seq)?;
         if let Err(e) = self.release_logs(f.logs) {
             self.last_loss = Some(format!("run log cleanup: {e}"));

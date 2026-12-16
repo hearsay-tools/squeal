@@ -99,7 +99,7 @@ impl WorktreeEngine {
             self.publish(next)?;
             self.keying.ack_globs();
             // The host can be lost while this inventory was on the writer queue.
-            if self.restart {
+            if self.restart || self.state == State::Dirty {
                 self.state = State::Dirty;
             } else {
                 self.state = State::Ready;
@@ -218,7 +218,7 @@ impl WorktreeEngine {
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
         if self.held() {
-            if let Some(f) = &mut self.flight {
+            for f in self.flight.iter_mut().chain(&mut self.sibling) {
                 f.bar_all = true;
             }
             self.state = State::Dirty;
@@ -230,7 +230,7 @@ impl WorktreeEngine {
                     self.affected.insert(id);
                 }
             }
-            if let Some(f) = &mut self.flight {
+            for f in self.flight.iter_mut().chain(&mut self.sibling) {
                 // Publication clears affected. Keep this tier's impacts even if a
                 // revert restores the selected key and the run was never cancelled.
                 f.barred

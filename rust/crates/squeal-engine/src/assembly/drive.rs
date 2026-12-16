@@ -40,8 +40,14 @@ impl WorktreeEngine {
                 self.loss(message.clone());
                 self.problem = Some(message);
                 self.keying.invalidate();
-                if let Some(f) = &mut self.flight {
-                    f.lost(&self.hosts);
+                for f in self.flight.iter_mut().chain(&mut self.sibling) {
+                    if self
+                        .outcomes
+                        .pending()
+                        .is_none_or(|b| b.run.run_id != f.run)
+                    {
+                        f.lost(&self.hosts);
+                    }
                 }
                 if let Err(e) = self.retire_hosts() {
                     self.loss(format!("retirement: {e}"));
@@ -61,7 +67,7 @@ impl WorktreeEngine {
     pub(super) fn loss(&mut self, message: String) {
         self.last_loss = Some(message);
         self.restart = true;
-        if let Some(f) = &mut self.flight {
+        for f in self.flight.iter_mut().chain(&mut self.sibling) {
             f.bar_all = true;
         }
     }
@@ -89,7 +95,7 @@ impl WorktreeEngine {
             return Ok(self.retry_at);
         }
         let more = self.drain(event)?;
-        self.poll_run()?;
+        self.poll_run(event)?;
         self.check_project_nodes();
         let soon = now.saturating_add(5);
         // Continue servicing the native feed during a slow write, but do not
@@ -126,24 +132,32 @@ impl WorktreeEngine {
             self.stage(batch, at)?;
             return Ok(now);
         }
-        if let Some(f) = &mut self.flight
-            && f.active()
+        if more {
+            return Ok(now);
+        }
+        let mut wake = wake;
+        for f in self
+            .flight
+            .iter_mut()
+            .chain(&mut self.sibling)
+            .filter(|f| f.active())
         {
             if f.bar_all
-                || (self.hold.is_none_or(|t| t <= now)
+                // A re-keyed member of a promoted Vitest batch can run at
+                // its new key beside the original. Its old key stays barred.
+                || (!(f.owned.is_some() && f.tier.kind == squeal_scheduler::Kind::Batch)
+                    && self.hold.is_none_or(|t| t <= now)
                     && f.tier.files.iter().all(|id| self.affected.contains(id)))
             {
                 f.cancel(&mut self.hosts, now, self.reg.close_timeout, false)?;
             }
-            if more {
-                return Ok(now);
+            wake = wake
+                .min(soon)
+                .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX));
+            // Owned instances leave the planning adapter free to re-list.
+            if f.owned.is_none() {
+                return Ok(wake);
             }
-            return Ok(soon
-                .min(wake)
-                .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX)));
-        }
-        if more {
-            return Ok(now);
         }
         if self.held() {
             return Ok(wake);
@@ -208,21 +222,14 @@ impl WorktreeEngine {
             }
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
-            State::Ready if self.flight.is_some() => {
+            State::Ready if self.flight.as_ref().is_some_and(|f| !f.active()) => {
                 if !self.producer_ready()? {
                     return Ok(wake.min(soon));
                 }
                 self.complete(at)?;
             }
             State::Ready | State::Quiet => {
-                // No existing flight reaches admission. Stamp this turn's launch
-                // even if sending the call failed after registering the run.
-                let next = self.schedule(wake, grant);
-                if let Some(f) = &mut self.flight {
-                    f.started_at = Some(at);
-                    f.tier_load = sample();
-                }
-                return next;
+                return self.schedule(wake, grant, at, sample);
             }
         }
         Ok(now)
@@ -231,6 +238,10 @@ impl WorktreeEngine {
         let next = Config::read(&self.reg)?;
         let nodes = next.project_nodes()?;
         let reload = !self.config.same_settings(&next);
+        if reload && self.flight.iter().chain(&self.sibling).any(Flight::active) {
+            self.invalidate_hosts();
+            return Ok(());
+        }
         if reload {
             self.remote.prepared.clear();
             if next.loaded.policy.get("remote").unwrap()["allowed"] == Value::Bool(false)
@@ -241,7 +252,7 @@ impl WorktreeEngine {
             }
             self.reschedule
                 .extend(self.scheduler.queued().map(|w| w.id));
-            if let Some(f) = &self.flight {
+            for f in self.flight.iter().chain(&self.sibling) {
                 self.reschedule.extend(&f.tier.files);
             }
             self.scheduler = next.scheduler()?;

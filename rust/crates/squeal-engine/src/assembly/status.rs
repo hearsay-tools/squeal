@@ -82,8 +82,14 @@ impl WorktreeEngine {
         }
         Ok(())
     }
+    /// Primary allocation for capacity reconciliation. A concurrent edit is
+    /// charged separately until either ack, regardless of completion order.
     pub fn active_tier(&self) -> Option<&squeal_scheduler::Tier> {
-        self.flight.as_ref().map(|f| &f.tier)
+        self.flight
+            .iter()
+            .chain(&self.sibling)
+            .min_by_key(|f| f.beside)
+            .map(|f| &f.tier)
     }
     pub fn control(&self) -> Control<'_> {
         let pending = self.pending().is_some();
@@ -101,7 +107,7 @@ impl WorktreeEngine {
             problem: self.problem.as_deref(),
             last_loss: self.last_loss.as_deref(),
             running: self.flight.is_some(),
-            executing: self.flight.as_ref().is_some_and(Flight::active),
+            executing: self.flight.iter().chain(&self.sibling).any(Flight::active),
             hold_until: self.hold.filter(|&t| t > self.now),
             conflict: self.ledger.head().is_some() && self.held(),
             quiet: self.state == State::Quiet,

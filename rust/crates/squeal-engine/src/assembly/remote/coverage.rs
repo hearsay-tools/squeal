@@ -24,7 +24,11 @@ impl Remote {
             };
             let f = TestFileRef::new(project, path);
             let mut current = inputs.lock().unwrap();
-            if &current.run == id && current.files.contains_key(&f) {
+            if let Some(current) = current
+                .runs
+                .get_mut(id)
+                .filter(|s| s.files.contains_key(&f))
+            {
                 current.coverage.insert(f, Arc::new(record));
             }
         });
@@ -37,9 +41,12 @@ impl WorktreeEngine {
             return vec![];
         };
         let current = self.remote.inputs.lock().unwrap();
-        if current.run != run.batch.run.run_id.as_str() {
+        let Some(current) = current
+            .runs
+            .get(&squeal_json::JsString::from(run.batch.run.run_id.as_str()))
+        else {
             return vec![];
-        }
+        };
         run.batch
             .files
             .iter()

@@ -48,7 +48,7 @@ impl WorktreeEngine {
     }
 
     pub(super) fn learn(&mut self) -> io::Result<()> {
-        let Some(f) = &mut self.flight else {
+        let Some(f) = self.flight.as_mut().filter(|f| !f.active()) else {
             return Ok(());
         };
         let Some(v) = &f.report else { return Ok(()) };
@@ -77,12 +77,7 @@ impl WorktreeEngine {
         let mut evidence = squeal_json::Object::new();
         for field in ["observed", "environmentObserved"] {
             if let Some(rows) = v.get(field) {
-                let selected = f
-                    .tier
-                    .files
-                    .iter()
-                    .map(|&id| self.inventory.file(&self.ledger, id))
-                    .collect::<HashSet<_>>();
+                let selected = &f.files;
                 for row in rows
                     .as_array()
                     .ok_or_else(|| io::Error::other("bad runtime observations"))?

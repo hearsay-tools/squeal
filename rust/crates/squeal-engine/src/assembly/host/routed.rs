@@ -34,7 +34,7 @@ impl Permits for ReturnPermit {
     }
 }
 
-type Pass = Arc<dyn Fn(&str) -> Runner + Send + Sync>;
+type Pass = Arc<dyn Fn(&Remote, &str) -> io::Result<Host> + Send + Sync>;
 type Task = Box<dyn FnOnce(&Runner, Arc<AtomicBool>) + Send>;
 pub(in crate::assembly) struct Routed {
     pub runner: Arc<Runner>,
@@ -50,6 +50,7 @@ pub(in crate::assembly) struct Routed {
     inputs: Arc<Mutex<crate::assembly::remote::Inputs>>,
     env: Arc<WorktreeEnv>,
     pass: Option<Pass>,
+    owned: bool,
     handoff: Option<squeal_scheduler::capacity::Handoff>,
 }
 impl Routed {
@@ -92,19 +93,39 @@ impl Routed {
         spec.event = Arc::new(move |event| {
             let _ = send.send(event.clone());
         });
-        let shared = remote.handle.as_ref().unwrap();
         let pass = if kind == HostRunner::Vitest {
             let template = spec.clone();
-            let machine = shared.clone();
             spec = spec.vitest(None);
             // Register once for discovery, first connect and placement, even
-            // when the pool covers only pass tiers. Only run() below opens
+            // when the pool covers only pass tiers. Only instance() opens
             // an execution instance for one of those tiers.
             if let Some(tiers) = &mut spec.tiers {
                 tiers.extend([RemoteTier::Group, RemoteTier::Slow]);
             }
-            let pass: Pass = Arc::new(move |id| {
-                machine.wrap(template.clone().vitest(Some((id, local.separate()))))
+            let pass: Pass = Arc::new(move |remote, id| {
+                let (send, events) = mpsc::channel();
+                let here = local.separate(send.clone());
+                let mut spec = template.clone().vitest(Some((id, here.clone())));
+                spec.event = Arc::new(move |event| {
+                    let _ = send.send(event.clone());
+                });
+                // A promoted batch uses edit routing, not a group policy.
+                if id == "batch" {
+                    spec.tiers = Some(vec![RemoteTier::Edit]);
+                }
+                let mut pass = Self::bind(
+                    remote,
+                    spec,
+                    None,
+                    here.evidence.clone(),
+                    here.pid.clone(),
+                    events,
+                    here.omitted.clone(),
+                )?;
+                if id.starts_with("beside:") {
+                    pass.handoff = None; // Never displace the batch's permit.
+                }
+                Ok(Host::Routed(Box::new(pass)))
             });
             Some(pass)
         } else {
@@ -123,6 +144,7 @@ impl Routed {
         omitted: Arc<AtomicI64>,
     ) -> io::Result<Self> {
         let identity = remote.identity.clone().unwrap();
+        let owned = spec.per_pass;
         let runner = Arc::new(remote.handle.as_ref().unwrap().wrap(spec));
         let (tx, rx) = mpsc::channel::<Task>();
         let lane = runner.clone();
@@ -132,6 +154,9 @@ impl Routed {
                     break;
                 }
                 call(&lane, stop.clone());
+                if owned {
+                    return Ok(()); // The one run closed its adapter before replying.
+                }
             }
             lane.close().map_err(io::Error::other)
         })?;
@@ -146,6 +171,7 @@ impl Routed {
             omitted,
             tx,
             pass,
+            owned,
             inputs: remote.inputs.clone(),
             env: remote.environment.clone().unwrap(),
             handoff: remote.handoff.clone(),
@@ -171,6 +197,9 @@ impl Routed {
     pub(in crate::assembly) fn pass_owned(&self, tier: RemoteTier) -> bool {
         self.pass.is_some() && matches!(tier, RemoteTier::Group | RemoteTier::Slow)
     }
+    pub(in crate::assembly) fn instance(&self, remote: &Remote, id: &str) -> io::Result<Host> {
+        self.pass.as_ref().unwrap()(remote, id)
+    }
     pub(in crate::assembly) fn retire(&self) -> Option<Value> {
         self.evidence.lock().unwrap().retire()
     }
@@ -183,7 +212,6 @@ impl Routed {
         options: Value,
         budget: Duration,
     ) -> std::result::Result<Run, ClientError> {
-        // One dispatch at a time, including separate Vitest pass adapters.
         let evidence = self.evidence.clone();
         *evidence.lock().unwrap() = DispatchEvidence::start();
         let files = files.iter().map(TestFileRef::json).collect::<Vec<_>>();
@@ -197,19 +225,15 @@ impl Routed {
             run.permits = Some(Arc::new(ReturnPermit(h.flight())));
         }
         let cancel = run.stop.clone();
-        let pass = self.pass.clone();
+        let owned = self.owned;
         let inputs = self.inputs.clone();
         let env = self.env.clone();
         let reply = self.submit(budget, move |r, stop| {
             run.shutdown = stop;
-            let answer = if let (Some(create), Some(id)) = (pass, run.options["lane"].as_str())
-                && ["slow:", "group:", "beside:"]
-                    .iter()
-                    .any(|prefix| id.starts_with(prefix))
-            {
-                let owned = create(id);
-                let answer = after_run(&evidence, owned.run(&files, &run), || {
-                    if let Err(e) = owned.close() {
+            let answer = if owned {
+                let id = run.options["lane"].as_str().unwrap_or("batch");
+                let answer = after_run(&evidence, r.run(&files, &run), || {
+                    if let Err(e) = r.close() {
                         eprintln!("closing Vitest {id}: {e}");
                     }
                 });
@@ -234,7 +258,12 @@ impl Routed {
                 after_run(&evidence, r.run(&files, &run), || {})
             }
             .map_err(io::Error::other)?;
-            crate::assembly::remote::Inputs::filtered(&inputs, &env, answer)
+            crate::assembly::remote::Inputs::filtered(
+                &inputs,
+                &env,
+                answer,
+                run.options["runId"].as_js_str().unwrap(),
+            )
         })?;
         Ok(Run::Native(reply, cancel))
     }
@@ -254,53 +283,4 @@ fn after_run(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use squeal_json::array;
-    use squeal_wire::{BUNDLE_VERSION, MARKER, RUNNER_HOST_PROTOCOL};
-    use std::{fs, os::unix::fs::PermissionsExt};
-
-    // Close is a barrier: the pump has routed both run replies, but the
-    // worker has not polled the second one. No sleeps or Node required.
-    #[test]
-    fn retirement_drains_current_alongside_the_previous_leg() {
-        let dir = std::env::temp_dir().join(format!("squeal-legs-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        let program = dir.join("peer");
-        let started = object! {
-            "protocol"=>RUNNER_HOST_PROTOCOL, "version"=>BUNDLE_VERSION,
-            "host"=>object! {"pid"=>123,"nodeVersion"=>"v26","platform"=>"linux","arch"=>"x64"},
-            "adapter"=>object! {"name"=>"node:test","adapterVersion"=>"1","focuses"=>false,"members"=>array![]},
-            "values"=>object! {"omittedTestFiles"=>0,"widths"=>Value::Null},
-        };
-        let mut script = String::from("#!/bin/sh\n");
-        let leg = |p: &str| object! {"end"=>"completed","durationMs"=>1,"completedFiles"=>array![p],"results"=>array![],"fileErrors"=>array![],"failure"=>Value::Null};
-        for (id, reply) in (1_i64..).zip([started, leg("a"), leg("b"), Value::Null]) {
-            let frame = object! {"id"=>id, "r"=>reply};
-            script.push_str(&format!("read -r line; printf '%s\\n' '{MARKER}{frame}'\n"));
-        }
-        fs::write(&program, script).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
-        let launch = Launch {
-            program,
-            cli: dir.clone(),
-            cwd: dir.clone(),
-            temp: dir.clone(),
-            env: Default::default(),
-        };
-        let wait = Duration::from_secs(5);
-        let mut client =
-            Client::start(launch, HostRunner::NodeTest, object! {}, object! {}, wait).unwrap();
-        let a = client.run_pending(array![], object! {}, wait).unwrap();
-        let b = client.run_pending(array![], object! {}, wait).unwrap();
-        client.close(wait).unwrap();
-        fs::remove_dir_all(dir).unwrap();
-        let mut state = DispatchEvidence::start();
-        state.begin().unwrap();
-        state.current = Some(a);
-        assert_eq!(state.poll().unwrap(), Some(&leg("a")));
-        state.begin().unwrap();
-        state.current = Some(b);
-        assert_eq!(state.retire().unwrap()["completedFiles"], array!["a", "b"]);
-    }
-}
+mod tests;

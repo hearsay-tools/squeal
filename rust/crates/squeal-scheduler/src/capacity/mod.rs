@@ -1,4 +1,4 @@
-//! Clone-local admission for independent single-flight engine loops.
+//! Clone-local admission for independent engine loops.
 //! See `NOTES.md` for the step, ack and teardown contract.
 
 mod handoff;
@@ -32,6 +32,7 @@ struct State {
     sequence: u64,
     transfers: BTreeMap<u64, (u64, bool)>,
     slots: BTreeMap<u64, Usage>,
+    beside: BTreeMap<u64, (super::RunId, usize)>,
     waiting: VecDeque<Waiter>,
 }
 
@@ -48,6 +49,9 @@ impl State {
             total.local += slot.local;
             total.reserved += slot.reserved;
             total.unleased = total.unleased.saturating_add(slot.unleased);
+        }
+        for (_, width) in self.beside.values() {
+            total.unleased = total.unleased.saturating_add(*width);
         }
         total
     }
@@ -119,6 +123,7 @@ impl Drop for Admission {
         let mut state = self.pool.state.lock().unwrap();
         state.withdraw(self.owner);
         state.slots.remove(&self.owner);
+        state.beside.remove(&self.owner);
         state.transfers.remove(&self.owner);
     }
 }

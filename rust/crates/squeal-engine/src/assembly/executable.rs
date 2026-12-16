@@ -219,7 +219,7 @@ impl WorktreeEngine {
     pub(super) fn invalidate_hosts(&mut self) {
         self.restart = true;
         self.state = State::Dirty;
-        if let Some(f) = &mut self.flight {
+        for f in self.flight.iter_mut().chain(&mut self.sibling) {
             f.bar_all = true;
         }
     }

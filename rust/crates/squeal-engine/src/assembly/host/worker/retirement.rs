@@ -5,38 +5,18 @@ impl WorktreeEngine {
         self.stop_probe();
         let mut result = Ok(());
         for (part, host) in self.hosts.drain(..).enumerate() {
-            let mut worker = match host {
-                Host::Pytest(w) | Host::Process(w) | Host::Container(w) => w,
-                Host::Routed(h) => {
-                    drop(h.tx);
-                    h.worker
-                }
-                Host::Js(h) => {
-                    let budget = self.reg.close_timeout;
-                    // drain already reported this loss. The transport is
-                    // terminal: sending Close again only repeats that error
-                    // and schedules a second retry instead of recovery.
-                    let lost = self.problem.is_some() && h.lost().is_some();
-                    match Worker::start(move |_, _| {
-                        if lost {
-                            drop(h);
-                            Ok(())
-                        } else {
-                            h.close(budget).map_err(io::Error::other)
-                        }
-                    }) {
-                        Ok(w) => w,
-                        Err(e) => {
-                            result = Err(e);
-                            continue;
-                        }
-                    }
+            let mut worker = match retire(host, self.reg.close_timeout, self.problem.is_some()) {
+                Ok(worker) => worker,
+                Err(e) => {
+                    result = Err(e);
+                    continue;
                 }
             };
             // A timed-out call may already have dropped its reply handle.
             // Tie cleanup to this dispatch, not to probes or other hosts.
             if let Some(f) = &self.flight
                 && f.part == part
+                && f.owned.is_none()
             {
                 worker.writer = Some(f.logs.path.clone());
             }
@@ -44,6 +24,17 @@ impl WorktreeEngine {
             self.retiring.push(worker);
         }
         result
+    }
+    pub(in crate::assembly) fn retire_pass(
+        &mut self,
+        host: Host,
+        logs: &logs::RunLogs,
+    ) -> io::Result<()> {
+        let mut worker = retire(host, self.reg.close_timeout, true)?;
+        worker.writer = Some(logs.path.clone());
+        worker.stop();
+        self.retiring.push(worker);
+        Ok(())
     }
     pub(in crate::assembly) fn reap_finished(&mut self) -> io::Result<()> {
         let mut result = Ok(());
@@ -81,11 +72,24 @@ impl WorktreeEngine {
         if let Some(remote) = self.remote() {
             remote.begin_exit();
         }
-        let cancel = self.cancel().and(self.retire_hosts());
-        let logs = self
-            .flight
-            .filter(|_| self.outcomes.pending().is_none())
-            .map(|f| f.logs);
+        let mut cancel = Ok(());
+        for f in self.flight.iter_mut().chain(&mut self.sibling) {
+            cancel = cancel.and(f.cancel(&mut self.hosts, self.now, budget, false));
+        }
+        cancel = cancel.and(self.retire_hosts());
+        let mut logs = Vec::new();
+        for mut f in self.flight.take().into_iter().chain(self.sibling.take()) {
+            if let Some(host) = f.owned.take() {
+                cancel = cancel.and(self.retire_pass(host, &f.logs));
+            }
+            if !self
+                .outcomes
+                .pending()
+                .is_some_and(|b| b.run.run_id == f.run)
+            {
+                logs.push(f.logs);
+            }
+        }
         let closed = drain_workers(self.retiring, logs, budget.saturating_sub(start.elapsed()));
         self.remote
             .lookup
@@ -103,10 +107,10 @@ impl WorktreeEngine {
 /// close deadline. Container removal deliberately survives cancellation.
 fn drain_workers(
     workers: Vec<Worker>,
-    logs: Option<logs::RunLogs>,
+    logs: Vec<logs::RunLogs>,
     budget: Duration,
 ) -> io::Result<()> {
-    if workers.is_empty() && logs.is_none() {
+    if workers.is_empty() && logs.is_empty() {
         return Ok(());
     }
     let (tx, rx) = mpsc::channel();
@@ -115,7 +119,7 @@ fn drain_workers(
         for mut worker in workers {
             result = result.and(worker.join());
         }
-        if let Some(logs) = logs {
+        for logs in logs {
             result = result.and(logs.cleanup());
         }
         if let Err(mpsc::SendError(Err(error))) = tx.send(result) {
@@ -124,4 +128,26 @@ fn drain_workers(
     });
     rx.recv_timeout(budget)
         .map_err(|e| io::Error::new(io::ErrorKind::TimedOut, format!("host shutdown: {e}")))?
+}
+
+fn retire(host: Host, budget: Duration, failed: bool) -> io::Result<Worker> {
+    match host {
+        Host::Pytest(w) | Host::Process(w) | Host::Container(w) => Ok(w),
+        Host::Routed(h) => {
+            drop(h.tx);
+            Ok(h.worker)
+        }
+        Host::Js(h) => {
+            // Don't send Close again on an already reported transport loss.
+            let lost = failed && h.lost().is_some();
+            Worker::start(move |_, _| {
+                if lost {
+                    drop(h);
+                    Ok(())
+                } else {
+                    h.close(budget).map_err(io::Error::other)
+                }
+            })
+        }
+    }
 }

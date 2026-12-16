@@ -93,6 +93,8 @@ impl WorktreeEngine {
         &mut self,
         wake: u64,
         grant: impl FnMut(Ask) -> Option<Grant>,
+        at: i64,
+        sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<u64> {
         if self.state == State::Quiet {
             if self.runnable() {
@@ -101,11 +103,35 @@ impl WorktreeEngine {
             }
             return Ok(wake.min(self.planner_wake.unwrap_or(wake)));
         }
-        match self.plan(grant) {
+        let next = if let Some(f) = &self.flight {
+            if f.beside
+                || f.bar_all
+                || f.cutting()
+                || self.sibling.is_some()
+                || self.planner_wake.is_some_and(|at| at > self.now)
+            {
+                return Ok(wake);
+            }
+            // Avoid a queue walk on every 5 ms poll. New inventory, a wait,
+            // or either result ack invalidates the cached admission decision.
+            let Some(tier) = self.scheduler.start_beside(self.now, f.tier.id) else {
+                self.planner_wake = Some(self.hold.filter(|t| *t > self.now).unwrap_or(u64::MAX));
+                return Ok(wake);
+            };
+            Step::Start(tier)
+        } else {
+            self.plan(grant)
+        };
+        match next {
             Step::Start(tier) => {
                 let id = tier.id;
-                if let Err(e) = self.launch(tier) {
+                if let Err(e) = self.launch(tier, at, sample) {
                     self.scheduler.finish(id, End::NotStarted, []);
+                    if self.flight.as_ref().is_some_and(|f| f.tier.id != id) {
+                        self.last_loss = Some(format!("beside launch: {e}"));
+                        self.planner_wake = Some(self.now.saturating_add(1000));
+                        return Ok(wake);
+                    }
                     return Err(e);
                 }
                 Ok(self.now)

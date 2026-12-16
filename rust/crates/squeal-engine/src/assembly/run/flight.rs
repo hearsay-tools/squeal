@@ -3,6 +3,10 @@ pub(in crate::assembly) struct Flight {
     pub started_at: Option<i64>,
     pub tier_load: Option<f64>,
     pub tier: Tier,
+    pub beside: bool,
+    pub owned: Option<Host>,
+    pub files: Vec<TestFileRef>,
+    pub run: String,
     pub selection: Option<std::sync::Arc<str>>,
     pub logs: logs::RunLogs,
     pub(super) sequence: u64,
@@ -46,9 +50,33 @@ impl WorktreeEngine {
     }
 
     /// True means a first request was submitted, not that it interrupted the
-    /// adapter. Keep stepping to obtain the terminal ResultBatch.
+    /// adapter. Keep stepping to obtain the terminal ResultBatch. Targets
+    /// the foreground edit when both slots are occupied.
     pub fn cancel_with(&mut self, cause: CancelCause) -> io::Result<bool> {
-        let Some(f) = &mut self.flight else {
+        let Some(id) = self
+            .flight
+            .iter()
+            .chain(&self.sibling)
+            .max_by_key(|f| f.beside)
+            .map(|f| f.tier.id)
+        else {
+            return Ok(false);
+        };
+        self.cancel_tier(id, cause)
+    }
+
+    /// Address a specific live tier, even while the other awaits its write.
+    pub fn cancel_tier(
+        &mut self,
+        id: squeal_scheduler::RunId,
+        cause: CancelCause,
+    ) -> io::Result<bool> {
+        let Some(f) = self
+            .flight
+            .iter_mut()
+            .chain(&mut self.sibling)
+            .find(|f| f.tier.id == id)
+        else {
             return Ok(false);
         };
         f.request(&mut self.hosts, self.now, self.reg.close_timeout, cause)
@@ -56,6 +84,9 @@ impl WorktreeEngine {
 }
 
 impl Flight {
+    pub fn cutting(&self) -> bool {
+        self.cut.is_some()
+    }
     pub fn delivered(&self) -> Option<CancelCause> {
         self.cut
             .as_ref()
@@ -78,7 +109,8 @@ impl Flight {
         if self.cut.is_some() {
             return Ok(false);
         }
-        let delivery = call.cancel(&mut hosts[self.part], cause, budget)?;
+        let host = self.owned.as_mut().unwrap_or_else(|| &mut hosts[self.part]);
+        let delivery = call.cancel(host, cause, budget)?;
         self.cut = Some(Cut {
             cause,
             deadline: now.saturating_add(budget.as_millis() as u64),
@@ -116,7 +148,7 @@ impl Flight {
                 );
                 io::Error::other(e)
             })?);
-            if let Host::Routed(r) = &hosts[self.part] {
+            if let Host::Routed(r) = self.owned.as_ref().unwrap_or_else(|| &hosts[self.part]) {
                 // Release the raw fallback even without a cut. A routed stop
                 // flag alone does not prove delivery to the local JS adapter.
                 let delivery = r.handoff();
@@ -144,7 +176,7 @@ impl Flight {
         if let Some(Ok(report)) = self.call.as_mut().and_then(Run::try_take) {
             self.report = Some(report);
         }
-        if let Some(Host::Routed(r)) = hosts.get(self.part) {
+        if let Some(Host::Routed(r)) = self.owned.as_ref().or_else(|| hosts.get(self.part)) {
             if let Some(report) = r.retire() {
                 self.report.get_or_insert(report);
             }

@@ -154,7 +154,10 @@ pub struct WorktreeEngine {
     invalidations: Vec<InvalidatedPath>,
     changed: HashSet<PathId>,
     affected: HashSet<FileId>,
+    // The front flight owns any pending result write. The other may finish
+    // while it waits, but can move to the front only after that exact ack.
     flight: Option<Flight>,
+    sibling: Option<Flight>,
     pass: Option<PendingPass>,
     publishing: Option<Inventory>,
     token: u64,
@@ -245,6 +248,7 @@ impl WorktreeEngine {
             changed: HashSet::new(),
             affected: HashSet::new(),
             flight: None,
+            sibling: None,
             pass: None,
             publishing: None,
             token: 0,

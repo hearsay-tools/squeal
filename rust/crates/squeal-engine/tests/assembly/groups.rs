@@ -86,3 +86,102 @@ fn tier_sample_is_from_launch_not_scheduling_or_completion() {
     assert_eq!(e.pending_tier_load(), None);
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn slow_stop_while_the_edit_is_running_preserves_both_writes() {
+    use squeal_engine::assembly::CancelCause::Stop;
+    use squeal_scheduler::{Kind, capacity::Capacity};
+    let t = Scratch::new("slow-first");
+    t.write(".gitignore", "node_modules/\n");
+    fs::create_dir(t.0.join("repo/node_modules")).unwrap();
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest"),
+        t.0.join("repo/node_modules/vitest"),
+    )
+    .unwrap();
+    t.write("package.json", r#"{"type":"module"}"#);
+    t.write(
+        "vitest.config.mjs",
+        "export default {test:{cache:false,include:['a.test.mjs','b.test.mjs']}};",
+    );
+    t.write("squeal.config.json",r#"{"slow":{"include":["**/a.test.mjs"],"trigger":"continuous","maxWorkers":1},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+    let test = |name| {
+        format!(
+            r#"import {{it}} from 'vitest';
+import {{writeFileSync,existsSync}} from 'node:fs';
+it('holds', {{timeout:30000}}, async () => {{
+    writeFileSync('../{name}', 'started');
+    while(!existsSync('../release')) await new Promise(done => setTimeout(done, 10));
+}});"#
+        )
+    };
+    t.write("a.test.mjs", &test("slow"));
+    t.write(
+        "b.test.mjs",
+        "import {it} from 'vitest'; it('baseline', () => {});",
+    );
+    let pool = Capacity::new(1.try_into().unwrap(), 1.try_into().unwrap());
+    let mut seat = pool.register().unwrap();
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    e.remote_capacity(seat.handoff());
+    e.enable_kit();
+    let mut step = |e: &mut WorktreeEngine| {
+        let mut turn = seat.turn(0);
+        e.step_with(0, 1000, |ask| turn.offer(ask), |_| {}).unwrap();
+        turn.finish(e.active_tier());
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        match e.pending() {
+            Some((_, Write::Results(_))) => true,
+            Some((token, _)) => {
+                e.ack(token).unwrap();
+                false
+            }
+            None => false,
+        }
+    };
+    until(|| step(&mut e));
+    e.ack(e.pending().unwrap().0).unwrap();
+    until(|| {
+        assert!(!step(&mut e));
+        t.0.join("slow").exists()
+    });
+    let slow = e.active_tier().unwrap().id;
+    t.write("b.test.mjs", &test("edit"));
+    e.reconcile();
+    until(|| {
+        assert!(!step(&mut e));
+        t.0.join("edit").exists()
+    });
+    assert_eq!(pool.usage().local, 1);
+    assert_eq!(pool.usage().unleased, 1);
+    assert!(e.cancel_tier(slow, Stop).unwrap());
+    until(|| step(&mut e));
+    let (token, Write::Results(batch)) = e.pending().unwrap() else {
+        panic!()
+    };
+    assert_eq!(batch.end, End::Cancelled, "{batch:?}");
+    assert_eq!(batch.files[0].file.path, "a.test.mjs");
+    let raw = e.pending_kit_report().unwrap().clone();
+    fs::write(t.0.join("release"), "").unwrap();
+    until(|| {
+        assert!(step(&mut e));
+        !e.control().executing
+    });
+    assert_eq!(e.pending_kit_report(), Some(&raw));
+    assert!(e.ack(token + 1).is_err());
+    assert_eq!(pool.usage().local, 1);
+    e.ack(token).unwrap();
+    assert_eq!(e.take_kit_run().unwrap().delivered, Some(Stop));
+    assert_eq!(e.active_tier().unwrap().kind, Kind::Edit);
+    until(|| step(&mut e));
+    assert_eq!(pool.usage().local, 0);
+    assert_eq!(pool.usage().unleased, 1);
+    assert!(e.ack(token).is_err());
+    e.ack(e.pending().unwrap().0).unwrap();
+    let edit = e.take_kit_run().unwrap();
+    assert_eq!(edit.delivered, None);
+    assert_eq!(edit.committed.files[0].file.path, "b.test.mjs");
+    assert_eq!(edit.committed.files[0].decision, Decision::Accepted);
+    e.shutdown().unwrap();
+}

@@ -4,12 +4,16 @@ use squeal_remote::{lane::Hooks, remote_key::executed_core_of};
 
 #[derive(Default)]
 pub(in crate::assembly) struct Inputs {
-    pub(super) run: JsString,
+    pub(super) runs: HashMap<JsString, Selected>,
+}
+
+pub(super) struct Selected {
     pub(super) coverage: HashMap<TestFileRef, Arc<squeal_remote::coverage::SharedRecord>>,
     pub(super) files: HashMap<TestFileRef, Proof>,
 }
 #[derive(Clone)]
 pub(super) struct Proof {
+    machine: MachineCore,
     known: HashSet<JsString>,
     excluded: HashSet<JsString>,
     declared: Vec<JsString>,
@@ -19,13 +23,11 @@ impl Inputs {
     pub(super) fn attach(inputs: &Arc<Mutex<Self>>, hooks: &mut Hooks, env: Arc<WorktreeEnv>) {
         let current = inputs.clone();
         hooks.proven_observed =
-            Arc::new(move |o| Self::kept(&current, &env, o).map_err(Into::into));
+            Arc::new(move |o| Self::kept(&current, &env, o, None).map_err(Into::into));
         let current = inputs.clone();
         hooks.declared_inputs = Arc::new(move |f, id| {
             let current = current.lock().unwrap();
-            if &current.run != id {
-                return None;
-            }
+            let current = current.runs.get(id)?;
             Some(
                 current
                     .files
@@ -38,10 +40,20 @@ impl Inputs {
         hooks.created_by_run = Arc::new(move |f| {
             let current = current.lock().unwrap();
             TestFileRef::from_json(f)
-                .and_then(|f| current.files.get(&f))
+                .and_then(|f| current.unique(&f))
                 .map(|p| p.created.clone())
                 .unwrap_or_default()
         });
+    }
+    // Hooks without a run id cannot attest two different selections of a
+    // re-keyed file. Never borrow the sibling's proof in that case.
+    fn unique(&self, file: &TestFileRef) -> Option<&Proof> {
+        let mut proofs = self.runs.values().filter_map(|s| s.files.get(file));
+        let proof = proofs.next()?;
+        proofs.next().is_none().then_some(proof)
+    }
+    pub(in crate::assembly) fn release(&mut self, run: &str) {
+        self.runs.remove(&JsString::from(run));
     }
     pub(in crate::assembly) fn select(
         &mut self,
@@ -55,14 +67,21 @@ impl Inputs {
                 .map_err(io::Error::other)?
                 .into())
         };
-        self.run = run.into();
-        self.files.clear();
-        self.coverage.clear();
+        let mut selected = Selected {
+            coverage: HashMap::new(),
+            files: HashMap::new(),
+        };
         for f in files {
             let k = index.get(ledger, f).unwrap();
-            self.files.insert(
+            let d = &index.projects[&f.project].environment.descriptor;
+            selected.files.insert(
                 f.clone(),
                 Proof {
+                    machine: MachineCore {
+                        node_version: d.node_version.clone(),
+                        platform: d.platform.clone(),
+                        arch: d.arch.clone(),
+                    },
                     known: k.inputs.iter().map(resolve).collect::<io::Result<_>>()?,
                     excluded: k.excluded.iter().map(resolve).collect::<io::Result<_>>()?,
                     declared: k.declared.iter().map(resolve).collect::<io::Result<_>>()?,
@@ -70,6 +89,7 @@ impl Inputs {
                 },
             );
         }
+        self.runs.insert(run.into(), selected);
         Ok(())
     }
 }
@@ -79,14 +99,14 @@ impl Inputs {
 /// checking the machine fields against this selection's environment key.
 pub(in crate::assembly) fn provenance(
     report: &mut Value,
-    files: &[TestFileRef],
-    index: &Index,
+    inputs: &Inputs,
+    run: &str,
     others: &mut crate::keying::Others,
 ) -> io::Result<HashMap<TestFileRef, String>> {
     let mut remotes = HashMap::new();
-    for file in files {
+    for (file, proof) in &inputs.runs[&JsString::from(run)].files {
         if let Some(core) = executed_core_of(report, &file.json()) {
-            let d = &index.projects[&file.project].environment.descriptor;
+            let d = &proof.machine;
             if (d.node_version != "native" && core["nodeVersion"] != d.node_version.as_str())
                 || core["platform"] != d.platform.as_str()
                 || core["arch"] != d.arch.as_str()
@@ -142,13 +162,14 @@ impl Inputs {
         current: &Mutex<Self>,
         env: &WorktreeEnv,
         mut report: Value,
+        run: &JsString,
     ) -> io::Result<Value> {
         if let Some(rows) = report.get("observed").and_then(Value::as_array)
             && !rows.is_empty()
         {
             let mut rows = rows.clone();
             for row in &mut rows {
-                let paths = Self::kept(current, env, row)?;
+                let paths = Self::kept(current, env, row, Some(run))?;
                 if let Value::Object(o) = row {
                     o.insert("paths", paths);
                 }
@@ -159,16 +180,23 @@ impl Inputs {
         }
         Ok(report)
     }
-    fn kept(current: &Mutex<Self>, env: &WorktreeEnv, o: &Value) -> io::Result<Vec<JsString>> {
+    fn kept(
+        current: &Mutex<Self>,
+        env: &WorktreeEnv,
+        o: &Value,
+        run: Option<&JsString>,
+    ) -> io::Result<Vec<JsString>> {
         let invalid = || io::Error::other("invalid observed inputs");
         let file = TestFileRef::from_json(&o["testFile"]).ok_or_else(invalid)?;
-        let proof = current
-            .lock()
-            .unwrap()
-            .files
-            .get(&file)
+        let proof = {
+            let inputs = current.lock().unwrap();
+            match run {
+                Some(id) => inputs.runs.get(id).and_then(|s| s.files.get(&file)),
+                None => inputs.unique(&file),
+            }
             .cloned()
-            .ok_or_else(invalid)?;
+            .ok_or_else(invalid)?
+        };
         let written = o["written"]
             .as_array()
             .into_iter()

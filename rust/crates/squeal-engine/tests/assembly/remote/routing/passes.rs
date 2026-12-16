@@ -190,3 +190,188 @@ fn local_and_fallback_own_capacity_through_ack() {
         e.shutdown().unwrap();
     }
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn beside_success() {
+    beside(End::Completed)
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn beside_error() {
+    beside(End::Crashed)
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn beside_cancel() {
+    beside(End::Cancelled)
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn beside_loss_during_close() {
+    beside(End::Lost)
+}
+
+fn beside(expected: End) {
+    use squeal_engine::assembly::CancelCause::Stop;
+    let t = Scratch::new("beside");
+    project(&t, "slow", false);
+    t.write("b.test.mjs", "export default 1;");
+    let Value::Object(mut entry) = lane("box", "not-run") else {
+        unreachable!()
+    };
+    entry.insert("start", "on-demand");
+    let mut e = setup(
+        &t,
+        entry.into(),
+        object! {"files"=>array!["a.test.mjs","b.test.mjs"],"cancel"=>expected == End::Cancelled,"error"=>expected == End::Crashed,"stall"=>expected == End::Lost},
+    );
+    // Gate only peer replies, never supply a lane or a scheduler selection.
+    let peer = include_str!("../peer.cjs")
+        .replace("function run(a, reply, log, id)", "async function run(a, reply, log, id)")
+        .replace("if (config.error)", r#"if (opts.lane?.startsWith('slow:')) {
+            for(let n=0;n<3000 && !fs.existsSync('release');n++) await new Promise(r => setTimeout(r, 5));
+        }
+        if (!opts.lane?.startsWith('beside:')) config.cancel = config.error = config.stall = false;
+        if (config.error)"#)
+        .replace("log(\"close\");", r#"log("close"); if (config.stall) {
+            const gate = setInterval(() => {
+                if (fs.existsSync('release')) { clearInterval(gate); reply(null); }
+            }, 5);
+            return;
+        }"#);
+    fs::write(t.0.join("peer.cjs"), peer).unwrap();
+    e.enable_kit();
+    e.wake_remote(true).unwrap();
+    let calls = || fs::read_to_string(t.0.join("calls")).unwrap_or_default();
+    until(|| {
+        step(&mut e, 0);
+        if let Some((token, _)) = e.pending() {
+            e.ack(token).unwrap();
+        }
+        calls().contains(" run slow:vitest")
+    });
+    let held = e.active_tier().unwrap().clone();
+    assert_eq!(held.kind, Kind::Slow);
+    t.write("b.test.mjs", "export default 2;");
+    e.reconcile();
+    until(|| {
+        assert!(!step(&mut e, 1));
+        calls().contains(" run beside:vitest")
+    });
+    let log = calls();
+    let mut ids = log
+        .lines()
+        .filter_map(|line| line.strip_suffix(" start vitest"));
+    let (fast, slow, edit) = (
+        ids.next().unwrap(),
+        ids.next().unwrap(),
+        ids.next().unwrap(),
+    );
+    assert!(edit != fast && edit != slow && fast != slow, "{log}");
+    assert!(log.contains(&format!("{slow} run slow:vitest")));
+    assert!(log.contains(&format!("{edit} run beside:vitest")));
+    let mut now = 1;
+    if expected == End::Lost {
+        until(|| calls().contains(&format!("{edit} close")));
+        assert!(e.cancel_with(Stop).unwrap());
+        assert!(!step(&mut e, 2000)); // 1999 ms after Stop.
+        now += 2000; // Deadline with a complete reply retained before close.
+    } else if expected == End::Cancelled {
+        assert!(e.cancel_with(Stop).unwrap());
+        assert!(!e.cancel_with(Stop).unwrap());
+    }
+    e.hold_until(Some(10000)); // Do not immediately retry a cancelled edit.
+    until(|| step(&mut e, now));
+    let token = e.pending().unwrap().0;
+    let raw = e.pending_kit_report().unwrap().clone();
+    assert!(!e.status().files.iter().any(|f| f.current));
+    assert!(e.ack(token + 1).is_err());
+    assert_eq!(e.pending_tier_load(), Some(2.));
+    assert_eq!(e.pending_run().unwrap().started_at, 1001);
+    assert_eq!(e.pending_kit_report(), Some(&raw));
+    e.ack(token).unwrap();
+    let run = e.take_kit_run().unwrap();
+    assert_eq!(run.raw.as_ref(), Some(&raw));
+    assert_eq!(run.delivered, (expected == End::Cancelled).then_some(Stop));
+    let batch = run.committed;
+    assert_eq!(batch.end, expected, "{batch:?}");
+    assert_eq!(batch.files[0].file.path, "b.test.mjs");
+    assert_eq!(e.active_tier(), Some(&held));
+    assert!(e.control().executing);
+    let trace = calls();
+    assert!(trace.contains(&format!("{edit} close")), "{trace}");
+    assert!(!trace.contains(&format!("{slow} close")));
+    assert!(!trace.contains(&format!("{slow} cancel")));
+    assert_eq!(
+        trace.contains(&format!("{edit} cancel")),
+        expected == End::Cancelled
+    );
+    if expected == End::Crashed {
+        let why = batch.failure.unwrap().to_string();
+        assert!(
+            why.contains("Vitest beside:vitest:") && why.contains("forced pass error"),
+            "{why}"
+        );
+    }
+    if expected == End::Completed {
+        assert_eq!(batch.files[0].decision, Decision::Accepted);
+        assert_eq!(batch.files[0].remote.as_deref(), Some("box"));
+    }
+    if expected == End::Cancelled {
+        assert_eq!(batch.files[0].decision, Decision::Cancelled);
+        assert_eq!(raw["end"], "completed");
+    }
+    if expected == End::Lost {
+        assert_eq!(raw["end"], "completed");
+        assert_eq!(raw["completedFiles"][0]["path"], "b.test.mjs");
+    }
+    assert_eq!(
+        e.status().files.iter().any(|f| f.current),
+        expected == End::Completed
+    );
+    fs::write(t.0.join("release"), "").unwrap();
+    until(|| step(&mut e, now));
+    let (second, Write::Results(slow_batch)) = e.pending().unwrap() else {
+        panic!()
+    };
+    assert_ne!(second, token);
+    assert_ne!(slow_batch.seq, batch.seq);
+    assert_eq!(slow_batch.files[0].file.path, "a.test.mjs");
+    assert_eq!(slow_batch.files[0].decision, Decision::Accepted);
+    assert!(e.ack(token).is_err());
+    assert_eq!(e.pending_tier_load(), Some(1.));
+    assert_eq!(e.pending_run().unwrap().started_at, 1000);
+    e.ack(second).unwrap();
+    assert_eq!(e.take_kit_run().unwrap().delivered, None);
+    assert!(calls().contains(&format!("{slow} close")));
+    t.write("b.test.mjs", "export default 3;");
+    e.reconcile();
+    e.hold_until(None);
+    assert_eq!(result(&mut e, now).files[0].decision, Decision::Accepted);
+    assert_eq!(calls().matches(&format!("{fast} run fast")).count(), 2);
+    assert!(!calls().contains(&format!("{fast} close")));
+    assert!(e.status().files.iter().all(|f| f.current));
+    e.shutdown().unwrap();
+}
+
+fn step(e: &mut WorktreeEngine, now: u64) -> bool {
+    e.step_with_load(
+        now,
+        1000 + now as i64,
+        |ask| Some(squeal_scheduler::Grant::local(ask.want)),
+        |_| {},
+        || Some(1. + now as f64),
+    )
+    .unwrap();
+    assert!(e.control().problem.is_none(), "{:?}", e.status());
+    match e.pending() {
+        Some((_, Write::Results(_))) => true,
+        Some((token, _)) => {
+            e.ack(token).unwrap();
+            false
+        }
+        None => false,
+    }
+}

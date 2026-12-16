@@ -120,9 +120,9 @@ fn err(e: ClientError) -> Error {
     e.to_string().into()
 }
 impl Local {
-    pub(super) fn separate(&self) -> Arc<Self> {
+    pub(super) fn separate(&self, events: mpsc::Sender<Event>) -> Arc<Self> {
         Arc::new(Self {
-            evidence: self.evidence.clone(),
+            evidence: Arc::default(),
             client: Mutex::default(),
             launch: self.launch.clone(),
             kind: self.kind,
@@ -132,7 +132,7 @@ impl Local {
             pid: Arc::default(),
             call: self.call,
             close: self.close,
-            events: self.events.clone(),
+            events,
             omitted: Arc::default(),
         })
     }

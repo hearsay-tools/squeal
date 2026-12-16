@@ -67,3 +67,25 @@ impl Permit {
         Some(width)
     }
 }
+
+impl Handoff {
+    /// A concurrent edit costs unleased width without taking over the
+    /// batch's transfer generation. The next finish reconciles either ack.
+    pub fn beside(&self, edit: &Tier) {
+        let mut state = self.pool.state.lock().unwrap();
+        if state.slots.contains_key(&self.owner) {
+            state.beside.insert(self.owner, (edit.id, edit.files.len()));
+        }
+    }
+
+    pub fn acknowledged(&self, id: super::super::RunId) {
+        let mut state = self.pool.state.lock().unwrap();
+        if let Some((edit, _)) = state.beside.remove(&self.owner)
+            && edit != id
+        {
+            // Batch acked first. The surviving edit becomes the primary
+            // unleased tier; a late fallback cannot reclaim its slot.
+            state.transfers.remove(&self.owner);
+        }
+    }
+}
