@@ -17,7 +17,9 @@ const code = await main(process.argv.slice(2), {
   stdout: (text) => {
     process.stdout.write(text);
   },
-  stderr: () => {},
+  stderr: (text) => {
+    process.stderr.write(text);
+  },
   cwd: process.cwd(),
   env: process.env,
   now: () => now,

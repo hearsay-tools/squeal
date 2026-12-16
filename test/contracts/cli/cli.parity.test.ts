@@ -56,7 +56,9 @@ describe.skipIf(BIN === undefined)("CLI parity with $SQUEAL_BIN (spec 032 D7)", 
       const expected = await held(c, cwd, "TypeScript", () => runTypeScript(c, cwd, RUN_MS));
       if (expected.error !== null) throw new Error(`TypeScript's run: ${expected.error}`);
       const failed =
-        actual.error === null ? differences(expected, actual) : [`run: ${actual.error}`];
+        actual.error === null
+          ? differences(expected, actual, c.compareStderr)
+          : [`run: ${actual.error}`];
       const judged = judge(id, binary, failed, actual.error !== null);
       expect(judged.accepted, judged.message).toBe(true);
     },

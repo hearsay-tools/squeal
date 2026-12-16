@@ -8,6 +8,7 @@ import { type CliCase, LOCALE_VARIABLES, SESSION_VARIABLES } from "./cases.js";
 
 export interface Ran {
   readonly stdout: Buffer;
+  readonly stderr: Buffer;
   readonly code: number | null;
   /** Why the run gave no exit code: a spawn error or a signal. */
   readonly error: string | null;
@@ -49,16 +50,19 @@ export function runTypeScriptProcess(c: CliCase, cwd: string, timeoutMs: number)
 /** TypeScript's `main()` in process, the clock passed as `now`. */
 export async function runInProcess(c: CliCase, cwd: string): Promise<Ran> {
   let out = "";
+  let err = "";
   const code = await main(c.argv, {
     stdout: (text) => {
       out += text;
     },
-    stderr: () => {},
+    stderr: (text) => {
+      err += text;
+    },
     cwd,
     env: caseEnv(c),
     now: () => c.nowMs,
   });
-  return { stdout: Buffer.from(out, "utf8"), code, error: null };
+  return { stdout: Buffer.from(out), stderr: Buffer.from(err), code, error: null };
 }
 
 /** `bin` in a process of its own, the clock in `SQUEAL_TEST_NOW_MS`. */
@@ -66,22 +70,29 @@ export function runBinary(bin: string, c: CliCase, cwd: string, timeoutMs: numbe
   const r = spawnSync(bin, c.argv, { cwd, env: caseEnv(c), timeout: timeoutMs });
   const error =
     r.error !== undefined ? r.error.message : r.signal !== null ? `killed by ${r.signal}` : null;
-  return { stdout: r.stdout ?? Buffer.alloc(0), code: r.status, error };
+  return {
+    stdout: r.stdout ?? Buffer.alloc(0),
+    stderr: r.stderr ?? Buffer.alloc(0),
+    code: r.status,
+    error,
+  };
 }
 
-/** The failed assertions, one line each: `exit code ...`, `stdout ...`. */
-export function differences(expected: Ran, actual: Ran): string[] {
+/** One line per failed assertion, including stderr only where it is part of the contract. */
+export function differences(expected: Ran, actual: Ran, compareStderr = false): string[] {
   const lines: string[] = [];
   if (expected.code !== actual.code) {
     lines.push(`exit code: expected ${expected.code}, got ${actual.code}`);
   }
   if (!expected.stdout.equals(actual.stdout))
-    lines.push(stdoutLine(expected.stdout, actual.stdout));
+    lines.push(byteDifference("stdout", expected.stdout, actual.stdout));
+  if (compareStderr && !expected.stderr.equals(actual.stderr))
+    lines.push(byteDifference("stderr", expected.stderr, actual.stderr));
   return lines;
 }
 
 /** Where the bytes first differ, with the line each side holds there. */
-function stdoutLine(expected: Buffer, actual: Buffer): string {
+function byteDifference(stream: string, expected: Buffer, actual: Buffer): string {
   let at = 0;
   while (at < expected.length && at < actual.length && expected[at] === actual[at]) at++;
   const lineAt = (bytes: Buffer) => {
@@ -90,5 +101,5 @@ function stdoutLine(expected: Buffer, actual: Buffer): string {
     return JSON.stringify(bytes.subarray(start, end === -1 ? bytes.length : end).toString("utf8"));
   };
   const line = expected.subarray(0, at).toString("utf8").split("\n").length;
-  return `stdout: differs at byte ${at} (line ${line}, ${expected.length} vs ${actual.length} bytes): expected ${lineAt(expected)}, got ${lineAt(actual)}`;
+  return `${stream}: differs at byte ${at} (line ${line}, ${expected.length} vs ${actual.length} bytes): expected ${lineAt(expected)}, got ${lineAt(actual)}`;
 }

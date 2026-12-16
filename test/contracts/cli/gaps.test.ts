@@ -13,6 +13,7 @@ const GAPS: BinaryGaps = {
 const ran = (stdout: string, code: number | null = 0): Ran => ({
   stdout: Buffer.from(stdout),
   code,
+  stderr: Buffer.alloc(0),
   error: null,
 });
 
@@ -48,6 +49,14 @@ describe("binary gaps (spec 032 D6)", () => {
   it("reads the binary from SQUEAL_BIN_KIND, the Rust binary by default", () => {
     expect(binaryOf({})).toBe("rust");
     expect(binaryOf({ SQUEAL_BIN_KIND: "typescript" })).toBe("typescript");
+  });
+
+  it("can distinguish two refusals that both exit 2 with no stdout", () => {
+    const usage = { ...ran("", 2), stderr: Buffer.from("usage") };
+    const unsupported = { ...ran("", 2), stderr: Buffer.from("unsupported") };
+    expect(differences(usage, unsupported, true)).toEqual([
+      'stderr: differs at byte 1 (line 1, 5 vs 11 bytes): expected "usage", got "unsupported"',
+    ]);
   });
 
   it("names the first differing byte and both lines", () => {

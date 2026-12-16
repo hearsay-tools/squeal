@@ -17,6 +17,7 @@ import {
   deadDaemonRecipe,
   noStoreRecipe,
 } from "./code-stores.js";
+import { PUBLIC_CASES } from "./public-cases.js";
 import { STATUS_CASES } from "./status-cases.js";
 import type { Hold } from "./status-holds.js";
 import { outsideRecipe } from "./status-recipes.js";
@@ -58,6 +59,8 @@ export interface CliCase {
    * `package.json`, as the binary does.
    */
   readonly ownProcess?: boolean;
+  /** Also compare diagnostic bytes, e.g. to distinguish a usage error from missing dispatch. */
+  readonly compareStderr?: boolean;
   /**
    * Timing: a lock taken before each side's run and released after it; the
    * side must end under it and leave the locked section out
@@ -119,6 +122,7 @@ function both(id: string, recipe: () => string, more: Partial<CliCase> = {}): Cl
 }
 
 export const CASES: readonly CliCase[] = [
+  ...PUBLIC_CASES,
   { id: "status-json", argv: ["status", "--json"], nowMs: NOW, recipe: statusRecipe },
   ...STATUS_CASES,
   { id: "code-json", argv: ["code", "--json"], nowMs: NOW, recipe: codeRecipe },
