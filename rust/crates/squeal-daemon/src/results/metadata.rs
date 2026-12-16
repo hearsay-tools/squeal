@@ -232,3 +232,16 @@ pub(super) fn flips(tx: &Transaction<'_>, b: &Captured) -> Result<()> {
     }
     Ok(())
 }
+
+pub(super) fn failed_load(tx: &Transaction<'_>, b: &Captured) -> Result<()> {
+    if let Some(load) = b.tier_load
+        && b.changes
+            .iter()
+            .any(|c| c.key.is_some() && c.states.iter().any(|s| s.outcome == Outcome::Fail))
+    {
+        let mut loads = Recent::read(tx, "failed-run-loads".into(), number)?;
+        loads.set((&b.run.run_id).into(), Some(load.into()));
+        loads.save(tx)?;
+    }
+    Ok(())
+}

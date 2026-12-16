@@ -27,6 +27,7 @@ pub struct Captured {
     revision: i64,
     at: i64,
     started_at: i64,
+    tier_load: Option<f64>,
     log_dir: String,
     end: End,
     selection: String,
@@ -61,6 +62,7 @@ pub fn capture(engine: &WorktreeEngine) -> io::Result<Captured> {
         && let Some(run) = engine.pending_run()
     {
         let mut captured = Captured::try_from(run)?;
+        captured.tier_load = engine.pending_tier_load();
         captured.not_run = engine.pending_not_run().cloned();
         return Ok(captured);
     }
@@ -103,6 +105,7 @@ impl TryFrom<PendingRun<'_>> for Captured {
             revision: b.revision,
             at: b.at,
             started_at: pending.started_at,
+            tier_load: None,
             log_dir: pending
                 .log_dir
                 .to_str()
@@ -144,6 +147,7 @@ pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>
         writer.replace(tx, batch, change, &mut notes)?;
     }
     failures.save(tx)?;
+    metadata::failed_load(tx, batch)?;
     remote::record(tx, batch)?;
     Ok(notes)
 }

@@ -62,6 +62,12 @@ fn compare(change_key: bool) {
     );
     let (pool, _) = single_slot(&repo);
     let s = settings(&repo.root);
+    write(&repo, |tx| {
+        tx.execute_batch(
+            "WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<1023)
+            INSERT INTO meta SELECT 'failed-run-loads',json_group_object('old-'||i,0.5) FROM n;",
+        )
+    });
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
     wait(|| h.last().is_ok_and(|o| o.notifications > 0));
@@ -77,7 +83,18 @@ fn compare(change_key: bool) {
     let seed = repo.read(|tx| Ok(owed(tx, &pin)?.unwrap().seed));
     let recorded = seed.recorded().unwrap();
     assert!(recorded.witnessed());
-    assert!(seed.known[0].recorded.is_some());
+    let facts = seed.known[0].recorded.as_ref().unwrap();
+    assert_eq!(facts.no_earlier_pass, Some(true));
+    let load = facts.load_per_cpu.expect("tier load on Unix");
+    assert!(load.is_finite() && load >= 0.);
+    repo.read(|tx| {
+        let (count, oldest, stored): (i64, i64, f64) = tx.query_row(
+            "SELECT count(*),sum(j.key='old-0'),max(CASE WHEN j.key=r.run_id THEN j.value END)
+             FROM meta m, json_each(m.value) j, results r WHERE m.key='failed-run-loads' AND r.outcome='fail'",
+            [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        assert_eq!((count, oldest, stored), (1024, 0, load));
+        Ok(())
+    });
     assert_eq!(recorded.known[0].recorded, seed.known[0].recorded);
     assert_eq!(recorded.header["testFileCounts"]["current"], 1);
     assert_eq!(recorded.known[0].validity, Validity::Current);
@@ -124,6 +141,32 @@ fn compare(change_key: bool) {
         h.retire(end()).unwrap();
         return;
     }
+    // A linked writer can replace the result without touching this root's
+    // witness. Equal key, time, commit and fingerprint do not confirm the seed.
+    let original: (String, String) = repo.read(|tx| {
+        tx.query_row(
+            "SELECT worktree_id,run_id FROM results WHERE outcome='fail'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    });
+    write(&repo, |tx| {
+        tx.execute(
+            "UPDATE results SET worktree_id='peer',run_id='replacement' WHERE outcome='fail'",
+            [],
+        )
+    });
+    assert!(!confirm().unwrap().0);
+    let saved = repo.read(|tx| Ok(owed(tx, &pin)?.unwrap().seed));
+    assert_eq!(saved.known[0].recorded, seed.known[0].recorded);
+    assert_eq!(saved.known[0].validity, Validity::Stale);
+    write(&repo, move |tx| {
+        tx.execute(
+            "UPDATE results SET worktree_id=?,run_id=? WHERE outcome='fail'",
+            original.clone(),
+        )
+    });
+    assert!(confirm().unwrap().0);
     // Same local run and states. Only the shared result lost its epoch match.
     write(&repo, |tx| {
         tx.execute(

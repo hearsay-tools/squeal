@@ -1,6 +1,7 @@
 use super::*;
 pub(in crate::assembly) struct Flight {
     pub started_at: Option<i64>,
+    pub tier_load: Option<f64>,
     pub tier: Tier,
     pub selection: Option<std::sync::Arc<str>>,
     pub logs: logs::RunLogs,

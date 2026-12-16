@@ -34,6 +34,12 @@ impl WorktreeEngine {
         })
     }
 
+    /// The pending run's one-minute load per CPU at launch, if observed.
+    pub fn pending_tier_load(&self) -> Option<f64> {
+        self.outcomes.pending()?;
+        self.flight.as_ref()?.tier_load
+    }
+
     /// The reason belongs to the pending run, not to the subsequent discovery.
     pub fn pending_not_run(&self) -> Option<&Value> {
         self.outcomes.pending()?;
@@ -151,6 +157,7 @@ impl WorktreeEngine {
             selection: self.inventory.selection(&files[0].project).cloned(),
             logs,
             started_at: None,
+            tier_load: None,
             sequence: seq,
             part,
             call: None,

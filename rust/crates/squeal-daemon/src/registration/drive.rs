@@ -133,7 +133,16 @@ impl Driver {
         // If launch unwinds, even a provisional offer may have been spent.
         // Suppress Turn's normal withdrawal until the whole admission retires.
         let mut turn = std::mem::ManuallyDrop::new(admission.turn(now));
-        let stepped = e.step_with(now, at, |ask| turn.offer(ask), |_| {});
+        let stepped = e.step_with_load(
+            now,
+            at,
+            |ask| turn.offer(ask),
+            |_| {},
+            || {
+                let load = squeal_presence::host::host_load();
+                load.one_minute.map(|one| one / load.cpus.max(1) as f64)
+            },
+        );
         let decision = std::mem::ManuallyDrop::into_inner(turn).finish(e.active_tier());
         self.counters.unsatisfiable = decision.unsatisfiable;
         Ok(stepped?.min(decision.retry_at.unwrap_or(u64::MAX)))

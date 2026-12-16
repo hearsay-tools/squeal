@@ -14,13 +14,26 @@ impl WorktreeEngine {
         now: u64,
         at: i64,
         grant: impl FnMut(Ask) -> Option<Grant>,
+        event: impl FnMut(Event),
+    ) -> io::Result<u64> {
+        self.step_with_load(now, at, grant, event, || None)
+    }
+
+    /// Sample the host once on the tier's launch turn. This evidence is not
+    /// the load estimate used to defer work, and polling never resamples it.
+    pub fn step_with_load(
+        &mut self,
+        now: u64,
+        at: i64,
+        grant: impl FnMut(Ask) -> Option<Grant>,
         mut event: impl FnMut(Event),
+        sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<u64> {
         if now < self.now {
             return Err(io::Error::other("engine monotonic clock went backwards"));
         }
         self.now = now;
-        let wake = match self.drive(at, grant, &mut event) {
+        let wake = match self.drive(at, grant, &mut event, sample) {
             Ok(next) => next,
             Err(e) => {
                 let message = e.to_string();
@@ -57,6 +70,7 @@ impl WorktreeEngine {
         at: i64,
         grant: impl FnMut(Ask) -> Option<Grant>,
         event: &mut impl FnMut(Event),
+        sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<u64> {
         let now = self.now;
         // Loss needs neither a live JS host nor rediscovery. Settle the flight
@@ -206,6 +220,7 @@ impl WorktreeEngine {
                 let next = self.schedule(wake, grant);
                 if let Some(f) = &mut self.flight {
                     f.started_at = Some(at);
+                    f.tier_load = sample();
                 }
                 return next;
             }
