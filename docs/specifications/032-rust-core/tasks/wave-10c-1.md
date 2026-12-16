@@ -134,3 +134,16 @@ Four proven blockers (zero should-fix, zero nits), split into two disjoint paral
   - `rust/crates/squeal-daemon/tests/recorded_stop/{delta.rs,mod.rs}`
 - **B2 fix:** Publish a bounded clone-wide post-Code coverage generation/notification on `Owners`'s `Pool` whenever a `code.sqlite` coverage batch commits, wake all active registrations (even when dormant or mid-read so an in-flight read never misses the wake), and trigger same-revision CRAP rejudgment in `analysis/mod.rs`/`code.rs`. Prove exact `reviews/wave-10c-1.md` B2 regression on both Nodes: linked A & B with held mapper -> B inherits Main while `coverage=0` -> release mapper -> 1 Main run, zero replay, BOTH A and B rejudge to FAIL at revision 0 (including racing in-flight read).
 - **B3 fix:** Update `tests/recorded_stop/delta.rs` (and `mod.rs` if needed) so synthetic `recount:<wt>` seed rows do not collide with the live `Code` pass's `recount:<wt>` insert (replace/wait after retirement while preserving every delivery assertion), proving `hooks_and_settlement` `--ignored recorded_stop::` passes 100% on both Node 26.13.0 and 22.19.0.
+
+---
+
+## R2 Repair (`reviews/wave-10c-1-r2.md`, FAIL `1e39646370`, authorized `askSeq: 6494`)
+
+### R2-B1 (`032-316`): Fail closed on unreadable/linked/parent-escaping `oxlint` config and `extends` closure inputs
+- **Owned files:**
+  - `rust/crates/squeal-lint/src/pass/**`
+  - `rust/crates/squeal-lint/src/provider/oxlint/**`
+  - `rust/crates/squeal-lint/tests/lint/**`
+  - `rust/crates/squeal-daemon/tests/registration/analysis.rs` (optional live daemon check)
+- **Fix:** Keep non-following regular-file reads (`pass/source.rs`). Distinguish a genuinely absent optional config (`ENOENT`) from an unavailable/unprovable config or `extends` closure input (`..` parent escape, symlink, non-regular file, or read error) across `provider/oxlint/{configs,mod,provider,run}.rs` and `pass/{held,keys,rekey,parts}.rs`. If any required config or `extends` closure input cannot be safely proved before lookup/execution (or becomes unavailable after provider work), fail closed (report unavailable: neither consume a cached verdict nor store a verdict). Check ESLint config/input provenance for the same class defect too if applicable.
+- **Proofs:** Add two-root `oxlint 1.90.0` regression tests reproducing `reviews/wave-10c-1-r2.md`: (1) `{"extends":["../rules.json"]}` where parent `rules.json` flips `"no-debugger"` `off -> error` (must NOT reuse A's cached `Pass`!), (2) `.oxlintrc.json -> rules.json` symlink inside root where `rules.json` flips `off -> error` (must NOT reuse A's cached `Pass`!), (3) regular in-root `{"extends":["rules.json"]}` control (must detect change and FAIL), (4) post-run config substitution check, and (5) recovery when all config inputs become regular in-root files. Verify on both Node 26.13.0 and Node 22.19.0.
