@@ -20,9 +20,10 @@ impl Owner {
         let saved = store.clone();
         e.dormant_walks(move |files| saved.walks(files));
         let scratch = self.pool.scratch.clone();
+        let id = self.id.clone();
         e.dormant_results(move |files| {
             crate::writer::snapshot(&scratch, squeal_store::StoreKind::Main, |tx| {
-                crate::results::dormant::lookup(tx, files)
+                crate::results::dormant::lookup(tx, &id, files)
             })
         });
         e.configure_remote(|o| {

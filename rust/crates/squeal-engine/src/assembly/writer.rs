@@ -86,7 +86,29 @@ impl WorktreeEngine {
     pub fn learned(&self) -> Option<&Value> {
         self.flight.as_ref()?.learned.as_ref()
     }
+    /// Only for independently verified inherited history of this root, before
+    /// the first step. Like own restart seeds, these still need a fresh key.
+    pub fn restore_inherited(&mut self, rows: Vec<(TestFileRef, Known)>) -> io::Result<()> {
+        if self.token != 0 {
+            return Err(io::Error::other("late inherited history"));
+        }
+        for (f, k) in rows {
+            let path = self.ledger.intern(f.path.as_bytes())?;
+            self.outcomes.seed(&self.ledger, &f, k)?;
+            self.seeded.push((f.project, path));
+        }
+        Ok(())
+    }
     pub fn ack(&mut self, token: u64) -> io::Result<()> {
+        self.ack_with_retained(token, Vec::new())
+    }
+    /// A target row may have appeared after peer lookup. Publish the evidence
+    /// the writer actually retained (or a miss), never the rejected candidate.
+    pub fn ack_with_retained(
+        &mut self,
+        token: u64,
+        retained: Vec<(TestFileRef, Option<Known>)>,
+    ) -> io::Result<()> {
         if token != self.token || self.pending().is_none() {
             return Err(io::Error::other("no matching writer submission"));
         }
@@ -95,6 +117,14 @@ impl WorktreeEngine {
             return self.accept_pass(batch);
         }
         if let Some(mut next) = self.publishing.take() {
+            for (file, kept) in retained {
+                if self.remote.lookup.inherited.remove(&file).is_none() {
+                    return Err(io::Error::other("no matching inherited candidate"));
+                }
+                if let Some(k) = kept {
+                    self.outcomes.seed(&self.ledger, &file, k)?;
+                }
+            }
             next.index.as_mut().unwrap().release_closures();
             self.publish(next)?;
             self.keying.ack_globs();

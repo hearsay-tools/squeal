@@ -34,7 +34,7 @@ struct Listed {
 #[derive(Default)]
 pub(in crate::assembly) struct Dormant {
     walks: Option<Walks>,
-    results: Option<Results>,
+    pub(in crate::assembly) results: Option<Results>,
     pub inherited: HashMap<TestFileRef, Known>,
     enabled: bool,
     machine: Option<MachineCore>,
@@ -102,6 +102,7 @@ impl WorktreeEngine {
     ) {
         self.remote.lookup.walks = Some(Arc::new(read));
     }
+    /// Short snapshot lookup for both local startup and dormant listing.
     pub fn dormant_results(
         &mut self,
         read: impl Fn(&[(TestFileRef, String)]) -> io::Result<HashMap<TestFileRef, Known>>
@@ -205,26 +206,7 @@ impl WorktreeEngine {
             self.watch.request_reconcile();
             return Ok(());
         };
-        let mut candidates = HashMap::new();
-        if let Some(read) = &self.remote.lookup.results {
-            let files = self
-                .scan
-                .closures
-                .iter()
-                .filter_map(|c| {
-                    let f = &c.test_file;
-                    if self.outcomes.known(&self.ledger, f).is_some()
-                        || self.scan.incomplete.contains_key(f)
-                    {
-                        return None;
-                    }
-                    Some((f.clone(), index.get(&self.ledger, f)?.key.clone()))
-                })
-                .collect::<Vec<_>>();
-            if !files.is_empty() {
-                candidates = read(&files)?;
-            }
-        }
+        let mut candidates = self.peer_results(&index)?;
         let mut inherited = HashMap::new();
         let mut miss = false;
         let mut held = false;

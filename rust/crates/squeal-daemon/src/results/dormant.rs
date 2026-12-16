@@ -6,11 +6,19 @@ use rusqlite::OptionalExtension;
 use squeal_engine::outcomes::Known;
 use write::{location, outcome, text};
 
+// Only seed vacant files. Even an unverified or stale own set is not ours to
+// erase. Check again in the writer, before touching states or failure metadata.
+const OCCUPIED: &str = "SELECT 1 FROM checks c CROSS JOIN known_states s
+    ON s.worktree_id=? AND s.check_id=c.id
+    WHERE c.project=? AND c.test_path=? AND c.kind IN ('file','test') LIMIT 1";
+
 pub(crate) fn lookup(
     tx: &Transaction<'_>,
+    target: &str,
     files: &[(TestFileRef, String)],
 ) -> Result<HashMap<TestFileRef, Known>> {
     let mut evidence = Evidence::new(tx)?;
+    let mut occupied = tx.prepare(OCCUPIED)?;
     let mut query = tx.prepare(
         "SELECT worktree_id,run_id FROM results r JOIN checks c ON c.id=r.check_id
         WHERE c.kind='file' AND c.project=? AND c.test_path=? AND r.key=?",
@@ -21,6 +29,8 @@ pub(crate) fn lookup(
             .query_row([&f.project, &f.path, key], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
         if let Some((wt, id)) = source
+            && wt != target
+            && !occupied.exists(params![target, f.project, f.path])?
             && let Some(k) = history::read(&mut evidence, &wt, f)?
             && k.run.run_id == id
             && k.run.worktree == wt
@@ -36,12 +46,14 @@ pub(crate) fn adopt(
     tx: &Transaction<'_>,
     wt: &str,
     files: &HashMap<TestFileRef, Known>,
-) -> Result<()> {
+) -> Result<Vec<(TestFileRef, Option<Known>)>> {
+    let mut retained = Vec::new();
     if files.is_empty() {
-        return Ok(());
+        return Ok(retained);
     }
     let mut evidence = Evidence::new(tx)?;
     // Copy the witnessed snapshot, not the peer's potentially newer state.
+    let mut occupied = tx.prepare(OCCUPIED)?;
     let mut writer = write::Writer::new(tx)?;
     let mut insert=tx.prepare("INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,commit_sha,
         origin_kind,origin_worktree,origin_commit,duration_ms,location_path,location_line,location_column,summary,fingerprint)
@@ -51,14 +63,12 @@ pub(crate) fn adopt(
     hits.sort_unstable_by_key(|(f, _)| (&f.project, &f.path));
     for (f, k) in hits {
         let p = &k.run;
-        if let Some(key) = &k.key {
-            failures.applied(f, &k.states, key, &p.run_id, k.recorded_at);
+        if p.worktree == wt || occupied.exists(params![wt, f.project, f.path])? {
+            retained.push((f.clone(), history::read(&mut evidence, wt, f)?));
+            continue;
         }
-        tx.execute(
-            "DELETE FROM known_states WHERE worktree_id=? AND check_id IN
-            (SELECT id FROM checks WHERE project=? AND test_path=? AND kind IN ('file','test'))",
-            params![wt, f.project, f.path],
-        )?;
+        let key = k.key.as_ref().ok_or(rusqlite::Error::InvalidQuery)?;
+        failures.applied(f, &k.states, key, &p.run_id, k.recorded_at);
         let mut order = vec![];
         for state in &k.states {
             let id = writer.ensure(f, &state.check, k.recorded_at)?;
@@ -86,5 +96,6 @@ pub(crate) fn adopt(
         });
         history::witness(&mut evidence, tx, wt, f, &p.run_id, &body, k.states.len())?;
     }
-    failures.save(tx)
+    failures.save(tx)?;
+    Ok(retained)
 }

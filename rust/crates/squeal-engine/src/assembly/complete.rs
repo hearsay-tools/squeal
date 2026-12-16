@@ -20,6 +20,52 @@ impl WorktreeEngine {
             self.flight.as_mut().map(|f| &mut f.others),
         )
     }
+    /// Reuse is a startup seed, never a replacement for a file already observed
+    /// by this engine. Dormant listings have their own runtime-input proof.
+    pub(super) fn peer_results(&self, index: &Index) -> io::Result<HashMap<TestFileRef, Known>> {
+        let Some(read) = &self.remote.lookup.results else {
+            return Ok(HashMap::new());
+        };
+        let mut files = Vec::new();
+        for c in &self.scan.closures {
+            let f = &c.test_file;
+            if self.outcomes.known(&self.ledger, f).is_some()
+                || self.scan.incomplete.contains_key(f)
+            {
+                continue;
+            }
+            let Some(key) = index.get(&self.ledger, f) else {
+                continue;
+            };
+            if self.tentative_inventory()
+                || (matches!(
+                    self.hosts[self.scan.parts[&f.project] as usize],
+                    Host::Js(_)
+                ) && index.is_current(&self.ledger, key))
+            {
+                files.push((f.clone(), key.key.clone()));
+            }
+        }
+        if files.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut hits = read(&files)?;
+        let mut inherited = HashMap::new();
+        for (f, key) in files {
+            if let Some(k) = hits.remove(&f)
+                && k.run.worktree != self.worktree
+                && !key.is_empty()
+                && k.key.as_ref() == Some(&key)
+                && k.states
+                    .iter()
+                    .any(|s| s.check == crate::outcomes::Check::File)
+                && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
+            {
+                inherited.insert(f, k);
+            }
+        }
+        Ok(inherited)
+    }
     pub(super) fn key(&mut self) -> io::Result<()> {
         if let Some(index) = self.refresh()? {
             if !self.check_project_nodes() {
@@ -27,6 +73,9 @@ impl WorktreeEngine {
             }
             if let Some(kit) = &mut self.kit {
                 kit.capture(&self.ledger, &self.scan, &index, &self.inventory)?;
+            }
+            if self.inventory.index.is_none() && !self.tentative_inventory() {
+                self.remote.lookup.inherited = self.peer_results(&index)?;
             }
             self.publishing =
                 Some(

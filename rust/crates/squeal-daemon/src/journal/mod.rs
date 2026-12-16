@@ -69,7 +69,7 @@ impl Journal {
             ledger::register(tx, &root, &common, main, at)
         });
         let id = Request::new(register).wait(writer)?;
-        let (seed, cursor, stamp) = writer::snapshot(scratch, StoreKind::Main, |tx| {
+        let (mut seed, cursor, stamp) = writer::snapshot(scratch, StoreKind::Main, |tx| {
             let ledger = ledger::load(tx, &id)?;
             let shared = inventory::load(tx)?;
             let seed = Seed {
@@ -82,11 +82,20 @@ impl Journal {
             };
             Ok((seed, ledger.cursor, shared.stamp))
         })?;
+        // results::load verified the witness against this root's own state
+        // rows. Keep its original producer, not a second local attribution.
+        let inherited = seed
+            .known
+            .extract_if(.., |(_, k)| k.run.worktree != id)
+            .collect();
+        let incarnation = Arc::from(reg.incarnation.as_str());
+        let mut engine = WorktreeEngine::start(reg, seed, now)?;
+        engine.restore_inherited(inherited)?;
         let mut journal = Self {
             scratch: scratch.clone(),
             writer: writer.clone(),
-            incarnation: Arc::from(reg.incarnation.as_str()),
-            engine: WorktreeEngine::start(reg, seed, now)?,
+            incarnation,
+            engine,
             cursor,
             stamp,
             checked: None,
@@ -151,7 +160,7 @@ impl Journal {
         self.committed(pending.token, commit)
     }
     fn committed(&mut self, token: u64, commit: batch::Commit) -> io::Result<Progress> {
-        self.engine.ack(token)?;
+        self.engine.ack_with_retained(token, commit.retained)?;
         if let Some(cursor) = commit.cursor {
             self.cursor = cursor;
         }

@@ -3,8 +3,9 @@ use crate::{
     inventory, ledger, results,
     writer::{Job, Priority},
 };
-use squeal_engine::assembly::Write;
+use squeal_engine::{assembly::Write, outcomes::Known};
 use squeal_scheduler::Kind;
+use squeal_store::repos::TestFileRef;
 use std::{io, sync::Arc};
 
 pub(super) struct Pending {
@@ -15,6 +16,7 @@ pub(super) struct Pending {
 
 #[derive(Default)]
 pub(super) struct Commit {
+    pub retained: Vec<(TestFileRef, Option<Known>)>,
     pub cursor: Option<ledger::Cursor>,
     pub growth: Option<inventory::Growth>,
     pub notifications: Vec<results::Notification>,
@@ -59,9 +61,10 @@ impl Journal {
                 Job::new(id.clone(), Priority::Reconcile, move |tx| {
                     let removed = inventory.replace(tx)?;
                     let growth = shared::publish(tx, &id, &delta, Some(applied))?;
-                    results::dormant::adopt(tx, &id, &inherited)?;
+                    let retained = results::dormant::adopt(tx, &id, &inherited)?;
                     results::reclassify(tx, &id, &removed)?;
                     Ok(Commit {
+                        retained,
                         cursor: Some(ledger::replace_exact(tx, &exact)?),
                         growth: Some(growth),
                         ..Default::default()
