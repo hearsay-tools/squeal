@@ -78,10 +78,14 @@ function offline(ctx) {
   }
   return normal;
 }
-async function impact(ctx) {
+export async function offlineImpact(ctx, revisions, invoke = timedPeak) {
   const { o, roots, cell, env } = ctx;
+  if (!cell.closed) throw Error("store not closed");
+  const normal = offline(ctx);
+  if (!revisions) return;
+  cell.final = verified({ ...ctx, dir: normal }, revisions, false);
   const cmd = o.backend === "rust" ? o["squeal-bin"] : join(o.plugin, "bin/squeal");
-  const result = await timedPeak(cmd, ["impact", "--json"], { env, cwd: roots[0] });
+  const result = await invoke(cmd, ["impact", "--json"], { env, cwd: roots[0] });
   const { stdout, ...timing } = result;
   writeFileSync(join(o.out, "impact.json"), stdout);
   cell.phases.impact = { ...timing, command: "impact" };
@@ -153,10 +157,7 @@ async function measure(ctx) {
       clearInterval(sampler);
     }
   }
-  const normal = offline(ctx);
-  if (!revisions) return;
-  cell.final = verified({ ...ctx, dir: normal }, revisions, false);
-  await impact(ctx);
+  await offlineImpact(ctx, revisions);
 }
 export async function pairedCell(o, cell, roots, work, env) {
   const common = join(roots[0], ".git");

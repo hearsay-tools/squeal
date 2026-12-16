@@ -88,3 +88,60 @@ it("checks real D5 tables including test-file coverage parts, changed bytes and 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+const { offlineImpact } = await import("../../bench/paired-cell.mjs" as string);
+it.each(["ts", "rust"])(
+  "times %s impact only on independent copies after shutdown",
+  async (backend) => {
+    const work = mkdtempSync(join(tmpdir(), "bench-closed-"));
+    const root = join(work, "wt0");
+    const common = join(root, ".git");
+    const normal = join(common, "squeal");
+    const dir = backend === "ts" ? normal : join(common, "squeal-dev");
+    for (const d of [dir, join(root, "src"), join(root, "test")]) mkdirSync(d, { recursive: true });
+    const { main, code, lint } = fixture(dir, root, idOf(root));
+    main.prepare("UPDATE worktrees SET common_dir=?").run(common);
+    for (const db of [main, code, lint]) db.close();
+    const cell = {
+      closed: false,
+      files: 1,
+      cases: 1,
+      clone: idOf(common),
+      profile: "oxlint",
+      phases: {},
+      errors: [],
+    };
+    const o = { backend, "squeal-bin": "/release/squeal", plugin: "/plugin", out: work };
+    const ctx = { cell, o, roots: [root], scope: { common }, dir, work, env: {} };
+    const invoke = async (cmd: string, args: string[], opts: { cwd: string }) => {
+      expect(cmd).toBe(backend === "ts" ? "/plugin/bin/squeal" : "/release/squeal");
+      expect(args).toEqual(["impact", "--json"]);
+      expect(opts.cwd).toBe(root);
+      for (const name of ["store", "code", "lint"]) {
+        const copy = join(normal, `${name}.sqlite`);
+        const original = join(work, "closed", `${name}.sqlite`);
+        const bytes = readFileSync(original);
+        expect(readFileSync(copy).equals(bytes)).toBe(true);
+        writeFileSync(copy, "changed");
+        expect(readFileSync(original).equals(bytes)).toBe(true);
+      }
+      const report = {
+        suite: { testFiles: 1 },
+        files: [{}],
+        testFiles: [{}],
+        coverage: "on",
+        coverageSource: "current",
+      };
+      return { code: 0, ms: 12, stdout: JSON.stringify(report) };
+    };
+    try {
+      await expect(offlineImpact(ctx, [0], invoke)).rejects.toThrow(/not closed/);
+      cell.closed = true;
+      await offlineImpact(ctx, [0], invoke);
+      expect(cell.phases).toMatchObject({ impact: { ms: 12, files: 1 } });
+      expect(cell.errors).toEqual([]);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  },
+);

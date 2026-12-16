@@ -14,8 +14,7 @@ if [[ $(node -v) != v26.13.0 ]]; then
   curl -fsSLO "https://nodejs.org/dist/v26.13.0/$file"
   curl -fsSL https://nodejs.org/dist/v26.13.0/SHASUMS256.txt | grep "  $file$" | sha256sum -c -
   tar xf "$file"
-  trap 'exit 143' TERM HUP INT
-export PATH="$PWD/${file%.tar.xz}/bin:$PATH"
+  export PATH="$PWD/${file%.tar.xz}/bin:$PATH"
 fi
 [[ $(node -v) == v26.13.0 ]]
 if ! command -v rustup >/dev/null; then
