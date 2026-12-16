@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { copyFileSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
-import { createRequire } from "node:module";
+import { tsImport } from "tsx/esm/api";
 import { resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 const input = JSON.parse(readFileSync(0, "utf8"));
@@ -23,15 +23,13 @@ const gate = async (name) => {
   await until(() => existsSync(`${home}/${name}.done`));
 };
 async function probe() {
-  const require = createRequire(`${root}/package.json`);
-  const { tsImport } = require("tsx/esm/api");
   const { runOpenCode, opencodeUnavailable } = await tsImport(
     `${root}/test/helpers/opencode.ts`,
     import.meta.url,
   );
   assert.equal(opencodeUnavailable(), undefined);
   const plugin = `${home}/probe.js`;
-  copyFileSync(`${root}/rust/crates/squeal-daemon/tests/hook_process/opencode/plugin.mjs`, plugin);
+  copyFileSync(new URL("./plugin.mjs", import.meta.url), plugin);
   let active;
   const run = await runOpenCode({
     mode: "serve",

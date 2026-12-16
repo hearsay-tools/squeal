@@ -1,5 +1,12 @@
 use super::*;
 
+// Import from the test tree so tsx resolves the same way as for the TS hosts,
+// not from the throwaway checkout used as cwd by Pair::js.
+const SERVE: &str = r#"
+import { pathToFileURL } from "node:url";
+await import(pathToFileURL(process.argv[1] + "/../crates/squeal-daemon/tests/hook_process/opencode/serve.mjs"));
+"#;
+
 pub(super) fn run() {
     for scenario in ["before", "after", "early", "late", "refuse"] {
         sample(scenario, 1500);
@@ -24,7 +31,7 @@ fn sample(scenario: &str, wait: i64) {
             "binding"=>pair.shim_facts(&d,0,OpenCode,"chat","main")
         };
         thread::scope(|scope| {
-            let js = scope.spawn(|| pair.js(1, include_str!("serve.mjs"), &input));
+            let js = scope.spawn(|| pair.js(1, SERVE, &input));
             let mut initial = None;
             for gate in ["active", "blocked", "heard"] {
                 if gate == "blocked" && !matches!(scenario, "before" | "after") {
