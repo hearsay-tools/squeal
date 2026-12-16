@@ -30,7 +30,8 @@ impl Lane {
             {
                 if !sent[i] && (flag.load(Acquire) || (i == 1 && self.ending())) {
                     sent[i] = true;
-                    host.call(|h| h.cancel_id(id, which, None))?;
+                    let delivered = host.call(|h| h.cancel_id(id, which, None))?;
+                    run.record_delivered(delivered);
                 }
             }
         }
@@ -76,13 +77,14 @@ impl Lane {
                 timed_out: false,
             })?;
             let Some(grant) = granted else {
+                run.abort_before_launch();
                 return Ok(None);
             };
             if background || run.permits.is_some() {
                 self.state.lock().unwrap().grant = Some(grant.width as usize)
             }
             let _git = self.o.share.as_ref().map(|m| m.git_lease());
-            if self.ending() || run.cancelled() {
+            if run.abort_before_launch() || self.ending() {
                 return Ok(None);
             }
             let expected = self.blobs(inputs);

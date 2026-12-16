@@ -56,12 +56,13 @@ impl Lane {
                 .is_empty()
     }
     pub(super) fn local(&self, files: &[Value], run: &RunRequest, dir: &str) -> Result<Value> {
-        if self.ending() || run.cancelled() {
+        if run.abort_before_launch() || self.ending() {
             return Ok(cancelled());
         }
         let mut request = run.clone();
         if let Some(permits) = request.permits.take() {
             let Some(width) = permits.back(run) else {
+                run.abort_before_launch();
                 return Ok(cancelled());
             };
             set(&mut request.options, "workers", width as f64)
@@ -74,7 +75,7 @@ impl Lane {
                 request.logs.to_str().ok_or("invalid log directory")?,
             );
         }
-        if self.ending() || run.cancelled() {
+        if run.abort_before_launch() || self.ending() {
             return Ok(cancelled());
         }
         self.state.lock().unwrap().opened = true;
@@ -87,7 +88,7 @@ impl Lane {
     }
     pub fn run(self: &Arc<Self>, files: &[Value], run: &RunRequest) -> Result<Value> {
         let _activity = self.begin(true);
-        if self.ending() || run.cancelled() {
+        if run.abort_before_launch() || self.ending() {
             return Ok(cancelled());
         }
         if files.is_empty() || !self.o.config.lanes.contains(&remote_tier_of(&run.options)) {
@@ -117,7 +118,7 @@ impl Lane {
             return self.remote(&there, run, wait);
         }
         let mut own = self.local(&here, run, "repository")?;
-        if run.stop.load(Acquire) {
+        if run.abort_before_launch() {
             return Ok(own);
         }
         if own.get("startupFailure").is_some() {
@@ -132,6 +133,9 @@ impl Lane {
     }
     fn remote(self: &Arc<Self>, files: &[Value], run: &RunRequest, wait: bool) -> Result<Value> {
         let Some(mut h) = self.ready(wait, Some(run)) else {
+            if run.abort_before_launch() {
+                return Ok(cancelled());
+            }
             return self.instead(files, run, None);
         };
         let id = run.id()?;

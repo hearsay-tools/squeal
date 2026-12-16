@@ -55,6 +55,10 @@ fn start(t: &Scratch, mode: &str, routed: Option<&str>) -> WorktreeEngine {
         format!("const bundle={bundle}, prefix={prefix}, mode='{mode}';\n{WRAPPER}"),
     )
     .unwrap();
+    start_kit(t, reg, routed)
+}
+
+pub(super) fn start_kit(t: &Scratch, reg: Registration, routed: Option<&str>) -> WorktreeEngine {
     if let Some(runner) = routed {
         fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
         let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
@@ -72,7 +76,7 @@ fn start(t: &Scratch, mode: &str, routed: Option<&str>) -> WorktreeEngine {
     e
 }
 
-fn finish(e: &mut WorktreeEngine, origin: Instant, cut: Instant) -> KitRun {
+pub(super) fn finish(e: &mut WorktreeEngine, origin: Instant, cut: Instant) -> KitRun {
     let token = loop {
         assert!(cut.elapsed() < Duration::from_secs(5), "{:?}", e.status());
         let at = origin.elapsed().as_millis() as u64;

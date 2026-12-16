@@ -189,6 +189,10 @@ impl Routed {
         let files = files.iter().map(TestFileRef::json).collect::<Vec<_>>();
         let logs = PathBuf::from(options["logDir"].as_str().unwrap());
         let mut run = RunRequest::new(options, logs);
+        let receipts = evidence.clone();
+        run.delivered = Some(Arc::new(move |delivered| {
+            receipts.lock().unwrap().record_delivery(delivered);
+        }));
         if let Some(h) = &self.handoff {
             run.permits = Some(Arc::new(ReturnPermit(h.flight())));
         }

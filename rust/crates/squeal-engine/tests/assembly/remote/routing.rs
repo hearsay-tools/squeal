@@ -255,3 +255,42 @@ mod pytest;
 mod abort;
 #[path = "routing/passes.rs"]
 mod passes;
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn remote_cancel_receipts() {
+    for delivered in [false, true] {
+        remote_cut(false, Some(delivered));
+        remote_cut(true, Some(delivered));
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn stop_during_remote_admission() {
+    remote_cut(false, None);
+    remote_cut(true, None);
+}
+
+fn remote_cut(split: bool, receipt: Option<bool>) {
+    let t = Scratch::new("receipt");
+    t.write("b.test.mjs", "export default 1;");
+    let files = if split {
+        // A group runs both placements in a single tier, in local-first order.
+        t.write("squeal.config.json",r#"{"checks":[{"name":"suite","runner":"vitest","at":"edit"}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"remote":{"alwaysLocal":["**/a.test.mjs"]}}"#);
+        fs::write(t.0.join("local-peer"), "").unwrap();
+        array!["a.test.mjs", "b.test.mjs"]
+    } else {
+        array!["b.test.mjs"]
+    };
+    if receipt.is_none() {
+        fs::write(t.0.join("wait-admission"), "").unwrap();
+    }
+    let e = setup(
+        &t,
+        lane("box", "not-run"),
+        object! {"files"=>files,"cancel"=>receipt.is_some(),"delivered"=>receipt.unwrap_or(false)},
+    );
+    e.wake_remote(true).unwrap();
+    crate::cancel::routed::cut(&t, e, split, receipt);
+}

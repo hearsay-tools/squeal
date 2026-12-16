@@ -37,7 +37,7 @@ require("node:readline")
       log("close");
       return reply(null);
     }
-    if (m === "admit") return reply({ grant: a[0].want });
+    if (m === "admit") return admit(a[0], reply, log);
     if (m === "coreEnvironment") return reply(core);
     if (m === "environment" || m === "recheck") return environment(m, reply);
     if (m === "blobs") return reply({});
@@ -45,21 +45,30 @@ require("node:readline")
       return reply({ testFile: a[0], paths: [a[0].path, ...(config.closure ?? [])] });
     if (m === "invalidate") return reply({ recreatedProjects: [] });
     if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
-    if (m === "cancel" && pending) {
-      log("cancel");
-      reply(true);
-      return pending({
-        end: "completed",
-        durationMs: 1,
-        completedFiles: [],
-        fileErrors: [],
-        results: [],
-        failure: null,
-      });
-    }
+    if (m === "cancel") return cancel(reply, log);
     if (m === "run") return run(a, reply, log, id);
     reply(null);
   });
+function admit(ask, reply, log) {
+  if (!fs.existsSync("wait-admission")) return reply({ grant: ask.want });
+  log("waiting");
+  return reply({ grant: 0 });
+}
+function cancel(reply, log) {
+  if (!pending) return reply(false);
+  log("cancel");
+  reply(config.delivered ?? true);
+  const finish = pending;
+  pending = undefined;
+  return finish({
+    end: "completed",
+    durationMs: 1,
+    completedFiles: [],
+    fileErrors: [],
+    results: [],
+    failure: null,
+  });
+}
 function run(a, reply, log, id) {
   const [files, opts] = a;
   log(`run ${opts.lane ?? "fast"}`);
@@ -67,7 +76,9 @@ function run(a, reply, log, id) {
     return process.stdout.write(
       `${marker}${JSON.stringify({ id, e: { message: "forced pass error" } })}\n`,
     );
-  if (config.cancel) {
+  if (config.cancel && opts.admitted && !fs.existsSync("cancelled")) {
+    fs.writeFileSync("cancelled", "");
+    log("held");
     pending = (r) => reply({ ...r, proof: opts.expected });
     return;
   }

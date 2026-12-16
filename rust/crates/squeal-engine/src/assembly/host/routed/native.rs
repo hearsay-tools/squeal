@@ -162,13 +162,18 @@ impl Adapter for Native {
             evidence.native = Some(call);
             cancel
         };
+        let mut forwarded = false;
         loop {
-            if run.cancelled() {
-                cancel.store(true, Ordering::Release);
-            }
-            if let Some(report) = self.evidence.lock().unwrap().poll()? {
+            let mut evidence = self.evidence.lock().unwrap();
+            if let Some(report) = evidence.poll()? {
                 return Ok(report.clone());
             }
+            if !forwarded && run.cancelled() {
+                cancel.store(true, Ordering::Release);
+                evidence.record_delivery(true);
+                forwarded = true;
+            }
+            drop(evidence);
             std::thread::sleep(Duration::from_millis(5));
         }
     }

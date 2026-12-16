@@ -124,6 +124,8 @@ pub struct RunRequest {
     pub cancel: Arc<AtomicBool>,
     pub stop: Arc<AtomicBool>,
     pub permits: Option<Arc<dyn Permits>>,
+    /// Per-dispatch cancellation receipts, independent of the run report.
+    pub delivered: Option<Arc<dyn Fn(bool) + Send + Sync>>,
 }
 impl RunRequest {
     pub fn new(options: Value, logs: PathBuf) -> Self {
@@ -133,10 +135,24 @@ impl RunRequest {
             cancel: Arc::default(),
             stop: Arc::default(),
             permits: None,
+            delivered: None,
         }
     }
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Acquire) || self.stop.load(Acquire)
+    }
+    fn record_delivered(&self, delivered: bool) {
+        if let Some(record) = &self.delivered {
+            record(delivered);
+        }
+    }
+    // Only at a launch boundary: cancellation prevents this leg from running.
+    fn abort_before_launch(&self) -> bool {
+        if !self.cancelled() {
+            return false;
+        }
+        self.record_delivered(true);
+        true
     }
     fn id(&self) -> Result<&JsString> {
         self.options["runId"]

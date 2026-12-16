@@ -24,8 +24,17 @@ fn configure(t: &Scratch, settings: Value) {
 }
 
 fn held(t: &Scratch, cause: CancelCause, path: &str, replacement: &str) -> ResultBatch {
-    let mut engine = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
-    engine.enable_kit();
+    held_on(t, cause, path, replacement, None)
+}
+
+fn held_on(
+    t: &Scratch,
+    cause: CancelCause,
+    path: &str,
+    replacement: &str,
+    routed: Option<&str>,
+) -> ResultBatch {
+    let mut engine = terminal::start_kit(t, t.reg(), routed);
     assert!(!engine.cancel_with(cause).unwrap());
     let start = Instant::now();
     let marker = t.0.join("repo/holds.started");
@@ -46,11 +55,11 @@ fn held(t: &Scratch, cause: CancelCause, path: &str, replacement: &str) -> Resul
     assert!(engine.cancel_with(cause).unwrap());
     assert!(!engine.cancel_with(CancelCause::Stop).unwrap());
     assert!(cut.elapsed() < Duration::from_secs(1));
-    let cancelled = next(&mut engine, start);
+    let run = terminal::finish(&mut engine, start, cut);
+    let cancelled = &run.committed;
     assert_eq!(cancelled.end, End::Cancelled, "{cancelled:?}");
     assert_eq!(cancelled.files.len(), 1);
     let file = &cancelled.files[0];
-    let run = engine.take_kit_run().unwrap();
     assert_eq!(run.end(), Some("completed"));
     assert_eq!(run.delivered, Some(cause));
     assert!(!run.file(&file.file).unwrap().completed);
@@ -78,10 +87,10 @@ fn held(t: &Scratch, cause: CancelCause, path: &str, replacement: &str) -> Resul
     }
     assert_eq!(batch.end, End::Completed, "{batch:?}");
     let file = &batch.files[0];
-    let run = engine.take_kit_run().unwrap();
-    assert_eq!(run.end(), Some("completed"));
-    assert_eq!(run.delivered, None);
-    assert!(run.file(&file.file).unwrap().completed);
+    let recovered = engine.take_kit_run().unwrap();
+    assert_eq!(recovered.end(), Some("completed"));
+    assert_eq!(recovered.delivered, None);
+    assert!(recovered.file(&file.file).unwrap().completed);
     assert_eq!(file.file.path, path);
     assert_eq!(
         file.decision,
@@ -103,7 +112,7 @@ fn held(t: &Scratch, cause: CancelCause, path: &str, replacement: &str) -> Resul
     assert!(file.states.iter().all(|s| s.outcome == Outcome::Pass));
     assert!(engine.status().files[0].current);
     engine.shutdown().unwrap();
-    cancelled
+    run.committed
 }
 
 fn next(engine: &mut WorktreeEngine, start: Instant) -> ResultBatch {
@@ -262,6 +271,16 @@ test('holds', async () => {
 #[test]
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
 fn pytest_stop() {
+    pytest(None);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn routed_pytest_stop() {
+    pytest(Some("pytest"));
+}
+
+fn pytest(routed: Option<&str>) {
     let t = Scratch::new("pytest");
     let python = fixture(
         &t,
@@ -284,13 +303,17 @@ def test_holds():
     time.sleep(600)
 "#,
     );
-    held(
+    held_on(
         &t,
         CancelCause::Stop,
         "test_cut.py",
         "def test_cut(): pass\n",
+        routed,
     );
 }
 
 #[path = "cancel/terminal.rs"]
 mod terminal;
+
+#[path = "cancel/routed.rs"]
+pub(crate) mod routed;

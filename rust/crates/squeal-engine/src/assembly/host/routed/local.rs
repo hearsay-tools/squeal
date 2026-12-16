@@ -40,8 +40,13 @@ impl DispatchEvidence {
         if self.current.is_some() || self.native.is_some() {
             return Err("previous local leg still pending".into());
         }
-        self.delivered = None;
         Ok(())
+    }
+    pub(super) fn record_delivery(&mut self, delivered: bool) {
+        // A later negative receipt (e.g. Stop after Signal) cannot undo delivery.
+        if self.active {
+            self.delivered = Some(self.delivered.unwrap_or(false) || delivered);
+        }
     }
     pub(super) fn poll(&mut self) -> Result<Option<&Value>> {
         self.check_active()?;
@@ -174,7 +179,7 @@ impl Local {
             if let Some(answer) = delivery.as_mut().and_then(CancelDelivery::try_take) {
                 let mut evidence = self.evidence.lock().unwrap();
                 evidence.check_active()?;
-                evidence.delivered = Some(answer.map_err(err)?);
+                evidence.record_delivery(answer.map_err(err)?);
                 delivery = None;
             }
             if delivery.is_none()
@@ -234,7 +239,6 @@ impl Adapter for Local {
         let id = {
             let mut evidence = self.evidence.lock().unwrap();
             evidence.begin()?;
-            evidence.delivered = Some(false);
             let call = c.run_pending(files, options, budget).map_err(err)?;
             evidence.current.insert(call).id()
         };
@@ -324,14 +328,34 @@ mod tests {
     }
 
     #[test]
+    fn delivery_is_monotone_until_handoff_or_loss() {
+        let mut state = DispatchEvidence::start();
+        state.record_delivery(false);
+        assert_eq!(state.handoff(), Some(false));
+        let mut state = DispatchEvidence::start();
+        state.record_delivery(false);
+        state.record_delivery(true);
+        state.begin().unwrap();
+        state.record_delivery(false);
+        assert_eq!(state.handoff(), Some(true));
+        let mut state = DispatchEvidence::start();
+        state.record_delivery(true);
+        state.retire();
+        state.record_delivery(true);
+        assert_eq!(state.handoff(), None);
+    }
+
+    #[test]
     fn normal_handoff_releases_the_local_fallback() {
         let mut state = DispatchEvidence::start();
         state.receive(leg("a")).unwrap();
-        state.delivered = Some(true);
+        state.record_delivery(true);
         state.complete(&leg("a"));
         assert_eq!(state.handoff(), Some(true));
         assert_eq!(state.handoff(), None);
+        state.record_delivery(true);
         state.complete(&leg("late"));
+        assert_eq!(state.delivered, None);
         assert_eq!(state.retire(), None);
     }
 }
