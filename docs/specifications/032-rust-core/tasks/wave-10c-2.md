@@ -1,0 +1,122 @@
+# Wave 10 Slice 10c-2: Private Bench Bridge, Paired Rust-vs-TS Harness, boat.dev Execution & Wave 10 Closeout (`032-319`..`032-322`)
+
+Grounded in `docs/specifications/032-rust-core/research/wave-10-bench-design.md` Sections 2 through 4, `docs/specifications/032-rust-core/research/wave-10b-host-evidence.md`, `bench/README.md`, and `docs/specifications/032-rust-core/spec.md` (D2, D8, D12, D14, D15).
+
+## Hard Guardrails (Apply to ALL Workers)
+- **ZERO edits** to TypeScript `src/` or `plugins/*/dist/`.
+- **ZERO writes** to live user stores or `~/.squeal` (all Rust daemon runs use explicit initialized `<common>/squeal-dev` scratch namespaces).
+- **Keep `squeal-cli` decoupled** from `squeal-daemon`, `squeal-engine`, `squeal-code-pass`, and `squeal-lint` (Wave 7q D2). `squeal-status` stays read-only and never imports `squeal-daemon`.
+- **Keep pure-Rust TLS** (`rustls` + `ring` + macOS `security-framework`; zero `openssl-sys`, `native-tls`, `aws-lc-rs`, `tokio`, `reqwest`, `hyper`).
+- **Keep `unsafe_code = "deny"`** and **ZERO new top-level `tests/*.rs` binaries** in Rust crates.
+- **NEVER run `bench/` on this shared host or the lab VM!** `032-320` proves the harness with unit tests in `test/bench/` only; actual boat.dev execution belongs exclusively to `032-321` via `bench/boat-run.sh`.
+- **Use `-j 2` with `~/.cargo/bin/cargo`** on this shared host. No local full Vitest suite.
+
+---
+
+## Shared CLI & JSON Contract Between `032-319` (`squeal-dev`) and `032-320` (`bench/`)
+
+Both workers implement against this exact contract so integration is conflict-free:
+
+### 1. Existing `squeal-dev` subcommands (kept unchanged in argv/compat, enriched in telemetry)
+- `squeal-dev init <anchor>` -> `{"clone":"<id>"}`
+- `squeal-dev ensure <anchor>` -> `{"server":"<incarnation>","launched":"scope"|"setsid"|null}`
+- `squeal-dev ping <anchor>` -> `{"server":...,"lifecycle":...,"version":...,"clone":...}`
+- `squeal-dev register <anchor> <server> <root> <home> <git> <node> <bundle> [old]` (NUL-delimited allowlisted env on stdin) -> `{"registration":"<id>","observation":{...},...}`
+- `squeal-dev unregister <anchor> <server> <root> <id>`
+- `squeal-dev hook --scratch <settings.json> claude-code <session-start|pre-tool-use|post-tool-batch|stop>`
+- `squeal-dev stats <anchor> <server>`:
+  - Keeps existing top-level fields (`pid`, `writers: { main, code, lint }`, `registrations`, etc.).
+  - Enriches each writer (`main`, `code`, `lint`) with:
+    - existing `submitted`, `commits`, `failures`, `ambiguous`, `full`, `fences`, `waitUs` (including fence waits), `busyUs`, `busyAttempts`, `shrinks`, `checkpointBusy`, `maintenanceErrors`, `depth`, `peakDepth`, `active`, `idle`, `closed`
+    - NEW: `committedChanges` (cumulative SQLite row changes across commits, distinguishing no-op commits from data writes), `maxHoldUs`, `holdsOver250ms` (total count of tx held > 250 ms from lock acquisition through commit/rollback), and `recentHolds` (bounded recent vec of `{ kind, root, mode, holdUs, changes, rollback }` for holds > 250 ms).
+  - Enriches each registration entry in `stats` (and `status`) with:
+    - `hostPids`: array of currently live runner-host / lint-worker / coverage-mapper PIDs owned by that registration.
+    - `trace`: monotonic ms timestamps relative to daemon startup (`registeredMs`, `firstInventoryAckMs`, `firstPublicationMs`, `firstResultCommitMs`, `firstFreshVisibilityMs`, each `null` until reached) plus `inheritedFiles` and `executedFiles` counts.
+- `squeal-dev shutdown <anchor> <server>`:
+  - Unregisters/stops cleanly and returns a final JSON payload including `drained: true` and `writers: { main, code, lint }` final post-drain stats snapshot so the harness captures exact final commit/busy/hold totals right before daemon exit.
+
+### 2. NEW `squeal-dev` private benchmark subcommands (`032-319`)
+All use the explicitly initialized `<anchor>` scratch namespace (NEVER live `.git/squeal` or `~/.squeal`):
+
+1. **`squeal-dev bench-run <anchor> <server> <root> <reg_id> --all --wait [--timeout-ms <ms>] [--settle-analysis]`**
+   - Private equivalent of `squeal run --all --wait`.
+   - Forces a fresh owner checkpoint over ALL current test file keys of `<reg_id>` (not Stop group admission, not capped at 1024 request pairs). Promotes and runs all missing/stale keys, rechecks after every rekey/commit until all current keys have current results (and when `--settle-analysis` is passed, waits for enabled `code` and `lint` analysis passes on that revision to settle too) or `--timeout-ms` (default 600,000 ms, capped cleanly) expires.
+   - Prints JSON on stdout: `{ "ok": bool, "timedOut": bool, "revision": i64, "total": u64, "passed": u64, "failed": u64, "unknown": u64, "inherited": u64, "executed": u64, "waitedMs": u64, "code": { ... }, "lint": { ... } }`.
+   - Exit codes matching `squeal run --all --wait`: `0` (all current keys settled with 0 fail, 0 unknown, and analysis settled if requested with 0 problem/unknown), `1` (at least one test/analysis failure), `3` (timeout, unknown, or unavailable).
+
+2. **`squeal-dev bench-status <anchor> <server> <root> <reg_id> [--json] [--wait <ms>] [--] [file...]`**
+   - Private equivalent of `squeal status`, `squeal status --json`, and `squeal status --wait <ms> <file...> --json`.
+   - Reads the initialized scratch databases (`<common>/squeal-dev/{store,code,lint}.sqlite`) via shared `squeal-status` readers/renderers (add a clean checked scratch-open helper in `squeal-status` without importing `squeal-daemon` into `squeal-cli`!) combined with live daemon presence/state.
+   - Pathless without `--wait`: outputs D9 status JSON (`--json`) or rendered text (`squeal-text`), with exit codes `0` (clean pass) / `1` (failure) / `3` (unavailable/unknown).
+   - With `--wait <ms>` (and optional file paths): syncs revision (`refresh`), selects affected test closures and named lint for the given files (or all files when none given), promotes missing/stale files through the daemon, and rechecks current keys after every commit/rekey until settled or `<ms>` expires. Never treats quiet history as current!
+   - `--wait <ms> --json` outputs JSON containing the fields `bench/session.mjs` checks: `{ "selection": { "files": [...], "tests": [...], "lint": [...] }, "wait": { "outcome": "settled"|"timeout"|"stale"|"unavailable", "result": "pass"|"fail"|"unknown", "waitedMs": u64 }, "status": <D9 status snapshot> }`, with exit code `0` (settled pass), `1` (settled fail), `3` (timeout / unknown / stale / unavailable).
+
+---
+
+## Sub-batch 10c-2a (2 Disjoint Parallel Workers, Codex `gpt-6.3-astra` `high`)
+
+### Worker A: `032-319` (`squeal-dev` benchmark bridge & telemetry)
+- **Owned files:**
+  - `rust/crates/squeal-status/src/**` (read-only scratch-open entry point; MUST NOT import `squeal-daemon`)
+  - `rust/crates/squeal-daemon/src/bin/squeal-dev.rs`
+  - `rust/crates/squeal-daemon/src/bin/squeal_dev/**`
+  - `rust/crates/squeal-daemon/src/socket/**`
+  - `rust/crates/squeal-daemon/src/service/**`
+  - `rust/crates/squeal-daemon/src/registration/**`
+  - `rust/crates/squeal-daemon/src/writer/**`
+  - `rust/crates/squeal-daemon/tests/daemon_service/**`
+  - `rust/crates/squeal-daemon/tests/hook_process/**`
+- **Deliverables:**
+  1. Implement `bench-run` (all-keys owner checkpoint with rekey loop, optional `--settle-analysis`, 0/1/3 exits) and `bench-status` (shared `squeal-status` scratch readers, affected-closure selection + promotion + current-key recheck on `--wait`, D9 JSON & text rendering, 0/1/3 exits) in `squeal-dev` and daemon socket/service.
+  2. Add monotonic registration trace milestones (`registeredMs`, `firstInventoryAckMs`, `firstPublicationMs`, `firstResultCommitMs`, `firstFreshVisibilityMs`, `inheritedFiles`, `executedFiles`), live `hostPids` in `stats`, and writer telemetry (`committedChanges`, `maxHoldUs`, `holdsOver250ms`, `recentHolds`, final post-drain `writers` snapshot returned by `shutdown`).
+  3. Add focused integration tests in existing `daemon_service` and `hook_process` binaries (ZERO new top-level `tests/*.rs` binaries!) covering:
+     - `bench-run --all --wait` cold pass, fail (exit 1), timeout/unknown (exit 3), and `--settle-analysis` with code + oxlint
+     - `bench-status` pathless text + JSON, `--wait <ms> <file> --json` affected selection, stale-history refusal (never treats quiet history as current), fail -> fix recovery, and scratch isolation (zero writes to `.git/squeal` or `~/.squeal`)
+     - Writer telemetry (`committedChanges`, `holdsOver250ms`, `waitUs` including fences, `busyAttempts`, final `shutdown` drain snapshot) and registration monotonic trace + `inheritedFiles` vs `executedFiles` on a warm peer join.
+  4. Verify on BOTH Node 26.13.0 and Node 22.19.0:
+     - `cargo fmt --check`
+     - `cargo tree --locked -p squeal-cli` (confirm ZERO `squeal-daemon`/`squeal-engine`/`squeal-code-pass`/`squeal-lint`/`openssl`/`native-tls`/`aws-lc-rs`/`tokio`/`reqwest`/`hyper`)
+     - `cargo clippy --locked -j 2 --features squeal-daemon/daemon-allocator --all-targets -- -D warnings`
+     - `cargo test --locked -j 2 -p squeal-status -- --test-threads=1`
+     - Targeted `squeal-daemon` tests in `daemon_service` and `hook_process` (and `store_and_engine --ignored analysis::`).
+
+### Worker B: `032-320` (Paired Rust-vs-TS `bench/` harness, fair measurement & Oxlint profile)
+- **Owned files:**
+  - `bench/**` (excluding `bench/results/**`)
+  - `test/bench/**`
+- **Deliverables:**
+  1. **Opt-in Rust-vs-TS paired execution (`bench/boat-run.sh`, `bench/run-all.mjs`, `bench/run-cell.mjs`, `bench/session.mjs`, `bench/gen-project.mjs`, `bench/lib.mjs`):**
+     - Keep existing TS-vs-TS `--ref` behavior and all existing `test/bench/*.test.ts` tests 100% intact.
+     - Add opt-in `--rust [<git-ref>]` (default `.`) and `--profile <default|oxlint>` flags to `bench/boat-run.sh` and `bench/run-all.mjs` (plus `--backend ts|rust`, `--squeal-dev <path>`, `--squeal-bin <path>`, `--profile <default|oxlint>` on `run-cell.mjs` / `session.mjs`).
+     - In `bench/boat-run.sh`: in one `--no-env` boat.dev sandbox, transfer the pinned TS plugin (`--ref`, e.g. `ace84ed8f3` or `.`) AND (when `--rust` is given) a tracked source archive (`rust/`, `package.json`, `pnpm-lock.yaml`, schemas/assets needed by Cargo) so the sandbox builds BOTH release binaries with `cargo build --release --locked -j 2 -p squeal-daemon --features daemon-allocator --bin squeal-dev` and `cargo build --release --locked -j 2 -p squeal-cli --bin squeal`. Record distinct backend/SHA labels, binary SHA-256s, Rust/Cargo version, Node version, installed dep versions, and machine calibration. Reject version/protocol mismatch; fail cleanly before TTL with a partial-evidence marker if remaining sandbox time is insufficient for another pair.
+     - Reject unsupported cells on the Rust backend explicitly (`age-store`, `churn`, `ff*`, `store-*`) with a clear error instead of silent TS fallback.
+  2. **Explicit Oxlint 1.90.0 + code + coverage profile (`--profile oxlint`):**
+     - `gen-project.mjs` installs pinned `oxlint: "1.90.0"` alongside `BENCH_DEPS` (`vitest`, `vite`, `@vitest/coverage-v8`), writes `.oxlintrc.json` (e.g. `no-debugger: "error"`) and `squeal.config.json` (`{"lint":{"enabled":true,"tools":["oxlint"],"include":["src/**"]}}`), keeping complexity and coverage enabled.
+     - Preflight outside scored pushes proves a deterministic `.oxlintrc.json` (`debugger;`) lint failure and recovery on BOTH legs, rejecting silent disabled work.
+     - Replace `Date.now()` edit content in `session.mjs` with deterministic nonzero root-specific values so both legs write identical bytes and record edit content hashes for comparison.
+  3. **Fair measurement contract (`bench/lib.mjs`, `bench/run-cell.mjs`):**
+     - Scoped process attribution by NUL `/proc/<pid>/cmdline`, executable/bundle, and exact worktree/common path pinned by `(pid, startTicks)`. Read `getconf PAGESIZE` and `getconf CLK_TCK` dynamically. Never kill processes by global regex.
+     - Simultaneous `/proc/<pid>/smaps_rollup` `Pss` + `Rss` across the whole clone (daemon + hosts + lint + coverage mapper + store process, separating foreground CLI/hook trees), reporting both clone total and per-root (`total / worktrees`) peaks and idle averages.
+     - Monotonic startup milestones (cold main & warm peer joins separately: spawn, ready, first publication/inventory, first current result, baseline settled, quiet), explicitly verifying **500/500 warm peer inheritance with 0 peer executions before edits** on `wt-3`/`wt-6`.
+     - Post-Stop passive idle sampling on `wt-3` (and when `--post-stop-idle` is passed): keep session parents alive after Stop, sample `/proc` PSS/RSS, transient children, DB/WAL sizes (`store.sqlite`, `code.sqlite`, `lint.sqlite`), logical row counts, and passive writer stats at **+120 s and +420 s** after last Stop.
+     - Offline `impact --json` runs AFTER `stop` on BOTH legs over independent consistent copies of the closed DBs in normal layout at identical canonical paths (excluding copy time), using real `squeal impact --json` (Rust release `squeal` vs TS `bin/squeal`), verifying IDs and output availability without touching live stores.
+     - Correctness & SQLite integrity gate before crediting timings: verify per-root test keys/counts/revision, code files/counts/states, coverage manifests/parts, lint checks/states, expected break/fix hook push deliveries, and `PRAGMA integrity_check` + `PRAGMA foreign_key_check` on all three closed DBs.
+  4. **Paired reporting (`bench/summarize.mjs`, `bench/compare.mjs`, `bench/trend.mjs`):**
+     - Preserve all existing TS-vs-TS scoring and trend generation.
+     - Support versioned paired Rust-vs-TS comparison: distinct backend+SHA labels, paired deltas on common metrics only (whole-clone & per-root PSS/RSS, cold/warm startup, first publication vs first result, hook/wait latencies, SQLite busy/holds, post-Stop +120/+420 s idle, offline `impact`), separate diagnostic counters, and raw error/failure preservation.
+  5. **Unit tests in `test/bench/` (ZERO boat.dev or live bench execution in `032-320`!):**
+     - Keep all existing `test/bench/*.test.ts` green on BOTH Node 26.13.0 and Node 22.19.0.
+     - Add focused unit tests in `test/bench/` proving: alternating Rust-vs-TS scheduling & unsupported-cell rejection, `smaps_rollup` PSS/RSS + scoped `(pid, startTicks)` attribution, correctness/integrity gate rejecting disabled lint/missing coverage/stale results, and paired `summarize`/`compare`/`trend` output.
+     - Run `pnpm run lint`, `pnpm run typecheck`, and `pnpm exec vitest run test/bench/` on BOTH Node 26.13.0 and Node 22.19.0.
+
+---
+
+## Sub-batch 10c-2b & 10c-2c (After `032-319` + `032-320` Land on `main` After Candidate CI & Review PASS)
+
+- **`032-321` (boat.dev execution ONLY via `bench/boat-run.sh`):**
+  1. Run paired Rust-vs-TS (`ace84ed8f3` / TS `0.1.812` vs landed Rust candidate) on boat.dev: `--cells ref,wt-3,wt-6 --steps 24 --repeat 3 --profile oxlint` (with code + coverage + Oxlint `1.90.0` + post-Stop +120/+420 s idle on `wt-3` + offline `impact` + 500/500 warm inheritance check).
+  2. Run separate paired `size-l` pair on boat.dev (`--cells size-l --steps 24 --repeat 3 --profile oxlint`).
+  3. Confirm carried Wave 10b notes on quiet boat.dev (`--release`): OpenCode Stop `waitMs=0` & `1500` latency breakdown (without loosening 500 ms) and 155,000-`w` native process proof.
+  4. Fix and re-pair any real correctness or performance regression (>=15 points or healthy-limit breach).
+- **`032-322` (Wave 10 closeout):**
+  - Commit raw boat.dev results under `bench/results/`, regenerate `bench/results/TREND.md`, record full K1-K10 verdict, carried Wave 7/9.5d host proofs, 4-surface live e2e proof, paired boat.dev scorecard, and **Wave 11 unported CLI command list** in `status.md` and `docs/board/active/032-rust-core.md`, archive `032-319`..`032-322`, delete all `cand/032*` branches, and stop cleanly.
