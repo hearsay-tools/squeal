@@ -2,6 +2,7 @@ import { check, state } from "../../status/helpers.js";
 import { FAST, NOW, SLOW_A, seed } from "../../status/slow-tier-seed.js";
 import { CHECKS_CASES } from "./checks-cases.js";
 import { CI_CASES } from "./ci-cases.js";
+import { CI_READ_CASES } from "./ci-read-cases.js";
 import {
   codeRecipe,
   coverageRecipe,
@@ -17,6 +18,8 @@ import {
   deadDaemonRecipe,
   noStoreRecipe,
 } from "./code-stores.js";
+import type { Ran } from "./parity.js";
+import { POOL_CASES } from "./pool-cases.js";
 import { PUBLIC_CASES } from "./public-cases.js";
 import { STATUS_CASES } from "./status-cases.js";
 import type { Hold } from "./status-holds.js";
@@ -30,6 +33,16 @@ import { outsideRecipe } from "./status-recipes.js";
  * Its contract test id is `cli/<id>` (`../binary-gaps.ts`).
  */
 
+/** Cases needing per-test paths, independent writer checkouts or side-effect checks. */
+export interface CliFixture {
+  readonly cwd: string;
+  readonly env?: Readonly<Record<string, string>>;
+  /** Supply a fresh checkout for TypeScript after the binary has run. */
+  reference?(): string;
+  /** Assert the fixture was exercised as intended, after each run. */
+  verify?(cwd: string, result: Ran): void;
+}
+
 export interface CliCase {
   /** Unique; names the case in the gap list as `cli/<id>`. */
   readonly id: string;
@@ -38,7 +51,7 @@ export interface CliCase {
   /** The clock both sides read: `now` in process, `SQUEAL_TEST_NOW_MS` for the binary. */
   readonly nowMs: number;
   /** Builds the stores on disk and returns the directory the command runs in. */
-  recipe(): string;
+  recipe(): string | CliFixture;
   /**
    * Variables both sides run with, beyond this process's: a harness's
    * session variable. Every one `SESSION_VARIABLES` names is unset otherwise.
@@ -123,6 +136,7 @@ function both(id: string, recipe: () => string, more: Partial<CliCase> = {}): Cl
 
 export const CASES: readonly CliCase[] = [
   ...PUBLIC_CASES,
+  ...POOL_CASES,
   { id: "status-json", argv: ["status", "--json"], nowMs: NOW, recipe: statusRecipe },
   ...STATUS_CASES,
   { id: "code-json", argv: ["code", "--json"], nowMs: NOW, recipe: codeRecipe },
@@ -222,6 +236,7 @@ export const CASES: readonly CliCase[] = [
     recipe: codeRecipe,
   },
   ...CI_CASES,
+  ...CI_READ_CASES,
   ...CHECKS_CASES,
 ];
 

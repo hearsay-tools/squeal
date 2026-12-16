@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { squealBin } from "../../helpers/squeal-bin.js";
 import { binaryOf, judge } from "../binary-gaps.js";
-import { CASES, type CliCase, caseTestId } from "./cases.js";
+import { CASES, type CliCase, type CliFixture, caseTestId } from "./cases.js";
 import { differences, type Ran, runBinary, runTypeScript } from "./parity.js";
 
 /*
@@ -48,13 +48,21 @@ describe.skipIf(BIN === undefined)("CLI parity with $SQUEAL_BIN (spec 032 D7)", 
   const binary = binaryOf();
   it.each(CASES.map((c) => [caseTestId(c), c] as const))(
     "%s",
-    async (id, c) => {
-      const cwd = c.recipe();
-      // The binary first: TypeScript's `code` may write the store it reads (it migrates an
-      // older `code.sqlite`), and the binary reads none, so each reads the recipe's stores.
+    async (id, entry) => {
+      const recipe = entry.recipe();
+      const fixture: CliFixture = typeof recipe === "string" ? { cwd: recipe } : recipe;
+      const { cwd } = fixture;
+      const c = fixture.env ? { ...entry, env: { ...entry.env, ...fixture.env } } : entry;
+      // Rust reads before TypeScript can migrate an older code.sqlite. For writing commands
+      // the recipe supplies a separate reference checkout, even when stdout names the cwd.
       const actual = await held(c, cwd, "the binary", () => runBinary(bin, c, cwd, RUN_MS));
-      const expected = await held(c, cwd, "TypeScript", () => runTypeScript(c, cwd, RUN_MS));
+      if (actual.error === null) fixture.verify?.(cwd, actual);
+      const reference = fixture.reference?.() ?? cwd;
+      const expected = await held(c, reference, "TypeScript", () =>
+        runTypeScript(c, reference, RUN_MS),
+      );
       if (expected.error !== null) throw new Error(`TypeScript's run: ${expected.error}`);
+      fixture.verify?.(reference, expected);
       const failed =
         actual.error === null
           ? differences(expected, actual, c.compareStderr)
