@@ -50,11 +50,11 @@ Full output: squeal why '[app] x.test.mjs > linked'");
     to_string(&object! {"decision"=>"block", "reason"=>news})
 }
 
-pub(super) fn block() -> String {
+pub(super) fn block(pair: &Pair<'_>) -> String {
     let sides = "
 Complexity: 1 function over 20; squeal code lists them.
 Lint: 1 file with findings; squeal lint lists them.";
-    header(sides, "x.test.mjs:26:33", &recorded(1))
+    header(sides, "x.test.mjs:26:33", &recorded_here(pair, 1))
 }
 
 // Identical inputs, throw and fingerprint, but two distinct test-file frames.

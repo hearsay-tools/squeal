@@ -176,7 +176,7 @@ fn verify(pair: &Pair<'_>, pin: &Pin, failing: bool, ended: bool) {
 fn first(linked: bool, failing: bool) {
     history(linked, failing, |pair| {
         let marker = registration::mark(pair, &pair.key(0, "session", "main"));
-        let expected = if failing { block() } else { String::new() };
+        let expected = if failing { block(pair) } else { String::new() };
         for (session, lost) in [("session", false), ("broken-pipe", true)] {
             let key = pair.key(0, session, "main");
             let stop = inputs::event(session, "Stop", pair.roots[0].name());
@@ -316,7 +316,7 @@ fn suppression(linked: bool) {
             .unwrap();
         }
         let _mark = registration::mark(pair, &key);
-        check(pair, "stop", stop, &block());
+        check(pair, "stop", stop, &block(pair));
         assert_eq!(
             fs::read_to_string(&entered).unwrap(),
             "status\nresumed\nstatus\nresumed\n"
