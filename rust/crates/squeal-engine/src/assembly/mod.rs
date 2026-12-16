@@ -37,6 +37,7 @@ use squeal_keys::volatile::TempRoots;
 use squeal_scheduler::{FileId, Phase, Placement, Scheduler};
 use squeal_store::repos::TestFileRef;
 use squeal_watch::Watch;
+pub use squeal_wire::runner::CancelCause;
 use squeal_wire::runner::{InvalidatedPath, Session};
 use squeal_worktree::WorktreeEnv;
 use std::{

@@ -241,6 +241,8 @@ fn directory_only_pass_bars_even_a_reverted_listing() {
     e.shutdown().unwrap();
 }
 
+#[path = "assembly/cancel.rs"]
+mod cancel;
 #[path = "assembly/groups.rs"]
 mod groups;
 #[path = "assembly/ignored_seed.rs"]

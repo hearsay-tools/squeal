@@ -96,45 +96,51 @@ impl Adapter for Local {
         let budget =
             Duration::from_millis(run.options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64)
                 + self.close;
-        let call = c
-            .request(Method::Run, vec![files.into(), run.options.clone()], budget)
+        let mut call = c
+            .run_pending(files.into(), run.options.clone(), budget)
             .map_err(err)?;
-        let id = call.id();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(call.wait());
-        });
-        let mut sent = false;
-        loop {
+        let mut delivery: Option<CancelDelivery> = None;
+        let mut deadline = None;
+        let report = loop {
             self.drain(c)?;
-            if run.cancelled() && !sent {
-                sent = true;
-                c.cancel(id, Cancel::Stop, None, self.close).map_err(err)?;
+            if let Some(answer) = delivery.as_mut().and_then(CancelDelivery::try_take) {
+                // A late stop may miss an already settled call. Drain its
+                // report either way; a failed delivery is a transport error.
+                answer.map_err(err)?;
+                delivery = None;
             }
-            match rx.recv_timeout(Duration::from_millis(5)) {
-                Ok(reply) => {
-                    self.drain(c)?;
-                    let report = reply.map_err(err)?;
-                    if [
-                        "remote",
-                        "fileRemotes",
-                        "executedCore",
-                        "fileCores",
-                        "remoteRuntimeUnmade",
-                    ]
-                    .iter()
-                    .any(|k| report.get(k).is_some())
-                    {
-                        return Err("unexpected remote provenance from local adapter".into());
-                    }
-                    return Ok(report);
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err("local host disappeared".into());
-                }
-                _ => (),
+            if delivery.is_none()
+                && let Some(reply) = call.try_take()
+            {
+                self.drain(c)?;
+                break reply.map_err(err)?;
             }
+            if run.cancelled() && deadline.is_none() {
+                deadline = Some(Instant::now() + self.close);
+                delivery = Some(
+                    c.cancel_with(call.id(), CancelCause::Stop, self.close)
+                        .map_err(err)?,
+                );
+            } else if deadline.is_some_and(|end| Instant::now() >= end) {
+                // Do not leave a worker waiting for the original run timeout.
+                guard.take();
+                return Err("local run did not stop within cancellation grace".into());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        if [
+            "remote",
+            "fileRemotes",
+            "executedCore",
+            "fileCores",
+            "remoteRuntimeUnmade",
+        ]
+        .iter()
+        .any(|k| report.get(k).is_some())
+        {
+            return Err("unexpected remote provenance from local adapter".into());
         }
+        Ok(report)
     }
     fn close(&self) -> Result<()> {
         if let Some(c) = self.client.lock().unwrap().take() {

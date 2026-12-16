@@ -16,8 +16,8 @@ use squeal_hosts::process::command::{GenericProcessHost, ProcessCommand};
 use squeal_hosts::process::pool::ProcessPoolOptions;
 use squeal_keys::environment::RunnerEnvironment;
 use squeal_wire::{
-    Cancel, ClientError, HostRunner,
-    runner::{Closure, Environment, Pending},
+    ClientError, HostRunner,
+    runner::{CancelDelivery, Closure, Environment, Pending},
 };
 use std::sync::{
     Arc,
@@ -186,13 +186,25 @@ impl Run {
             Self::Native(p, _) => p.try_take(),
         }
     }
-    pub fn stop(&self, host: &mut Host, budget: Duration) -> io::Result<Option<Pending<bool>>> {
+    pub fn cancel(
+        &self,
+        host: &mut Host,
+        cause: CancelCause,
+        budget: Duration,
+    ) -> io::Result<Option<CancelDelivery>> {
         match (self, host) {
             (Self::Js(p), Host::Js(h)) => h
-                .cancel(p.id(), Cancel::Stop, None, budget)
+                .cancel_with(p.id(), cause, budget)
                 .map(Some)
                 .map_err(io::Error::other),
             (Self::Native(_, cancel), _) => {
+                // Routed and native workers only carry a hard stop flag.
+                if cause != CancelCause::Stop {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "runner has no signal channel",
+                    ));
+                }
                 cancel.store(true, Ordering::Release);
                 Ok(None)
             }

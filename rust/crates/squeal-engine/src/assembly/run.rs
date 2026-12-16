@@ -6,7 +6,7 @@ use crate::{
 };
 use host::Run;
 use squeal_scheduler::{Allocation, End as Finish, Kind, Report, Tier};
-use squeal_wire::{ClientError, runner::Pending};
+use squeal_wire::{ClientError, runner::CancelDelivery};
 
 /// Dispatch facts for the writer (032-64). `batch.run.run_id` is the id sent
 /// to the host. `batch.files` has one `file` per original selection, in order,
@@ -42,14 +42,6 @@ impl WorktreeEngine {
             return None;
         }
         f.report.as_ref()?.get("notRun")
-    }
-    pub fn cancel(&mut self) -> io::Result<()> {
-        if let Some(f) = &mut self.flight
-            && f.active()
-        {
-            f.cancel(&mut self.hosts, self.now, self.reg.close_timeout, false)?;
-        }
-        Ok(())
     }
     pub(super) fn launch(&mut self, tier: Tier) -> io::Result<()> {
         // Policy reload replaces the planner. Its local ids can repeat, outcome ids cannot.
@@ -159,8 +151,7 @@ impl WorktreeEngine {
             sequence: seq,
             part,
             call: None,
-            cancel: None,
-            stop_at: None,
+            cut: None,
             timed_out: false,
             not_started: call.is_err(),
             remote,
@@ -179,22 +170,7 @@ impl WorktreeEngine {
         let Some(f) = self.flight.as_mut().filter(|f| f.active()) else {
             return Ok(());
         };
-        if let Some(answer) = f.cancel.as_mut().and_then(Pending::try_take) {
-            f.cancel = None;
-            answer.map_err(io::Error::other)?;
-        }
-        if let Some(reply) = f.call.as_mut().unwrap().try_take() {
-            f.call = None;
-            let mut report = reply.map_err(|e| {
-                f.timed_out |= matches!(
-                    e,
-                    ClientError::Lost {
-                        timed_out: true,
-                        ..
-                    }
-                );
-                io::Error::other(e)
-            })?;
+        if let Some(mut report) = f.poll(self.now)? {
             if f.routed {
                 let files = f
                     .tier
@@ -213,10 +189,6 @@ impl WorktreeEngine {
             f.report = Some(report);
             self.state = State::Dirty;
             self.watch.request_reconcile();
-        } else if f.stop_at.is_some_and(|end| end <= self.now) {
-            return Err(io::Error::other(
-                "run did not stop within cancellation grace",
-            ));
         } else if f.tier.deadline.is_some_and(|d| d <= self.now) {
             f.cancel(&mut self.hosts, self.now, self.reg.close_timeout, true)?;
         }
