@@ -62,6 +62,12 @@ pub(super) fn snapshot(id: &str, fresh: bool, s: Projected) -> Reply {
 
 pub(super) fn writer(w: Stats) -> Value {
     object! {
+        "committedChanges"=>w.committed_changes as i64,"maxHoldUs"=>w.max_hold.as_micros() as i64,
+        "holdsOver250ms"=>w.holds_over_250ms as i64,
+        "recentHolds"=>w.recent_holds.iter().map(|h| object!{
+            "kind"=>h.kind,"root"=>h.root.as_ref(),"mode"=>h.mode,"holdUs"=>h.duration.as_micros() as i64,
+            "changes"=>h.changes as i64,"rollback"=>h.rollback
+        }).collect::<Vec<_>>(),
         "submitted"=>w.submitted as i64,"commits"=>w.commits as i64,
         "failures"=>w.failures as i64,"ambiguous"=>w.ambiguous as i64,"full"=>w.full as i64,
         "fences"=>w.fences as i64,"waitUs"=>w.wait.as_micros() as i64,

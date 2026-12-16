@@ -33,10 +33,12 @@ impl Worker<'_> {
 
     fn run<T>(&self, job: Job<T>) -> Completion<T> {
         let db = self.db.as_ref().unwrap();
+        let before = db.total_changes();
         let tx = match begin(db, self.queue, job.behavior) {
             Ok(tx) => tx,
             Err(error) => return Completion::RolledBack { job, error },
         };
+        let start = Instant::now();
         let result = self.store.validate(&tx).and_then(|_| {
             catch_unwind(AssertUnwindSafe(|| (job.apply)(&tx)))
                 .map_err(|_| io::Error::other("writer job panicked"))?
@@ -47,11 +49,17 @@ impl Worker<'_> {
         let error = match result {
             Err(error) => error,
             Ok(value) => match tx.execute_batch("COMMIT") {
-                Ok(()) => return Completion::Committed(value),
+                Ok(()) => {
+                    self.queue
+                        .record(&job, start.elapsed(), db.total_changes() - before, false);
+                    return Completion::Committed(value);
+                }
                 Err(error) => io::Error::other(error),
             },
         };
-        match tx.rollback() {
+        let rollback = tx.rollback();
+        self.queue.record(&job, start.elapsed(), 0, true);
+        match rollback {
             Ok(()) => Completion::RolledBack { job, error },
             Err(rollback) => {
                 Completion::Ambiguous(io::Error::other(format!("{error}; rollback: {rollback}")))

@@ -89,8 +89,11 @@ impl Service {
         })
     }
 
-    fn stats(&self) -> Value {
+    fn writer_stats(&self) -> Value {
         let [main, code, lint] = self.writers.each_ref().map(|w| output::writer(w.stats()));
+        object! {"main"=>main,"code"=>code,"lint"=>lint}
+    }
+    fn stats(&self) -> Value {
         let used = self.capacity.usage();
         let c = self.controls;
         let (roots, failures, cleanup) = self.registry.lock().unwrap().observations();
@@ -98,14 +101,14 @@ impl Service {
             "server"=>&self.server,"pid"=>i64::from(std::process::id()),
             "allocator"=>object!{"dirtyDecayMs"=>c.dirty_decay_ms as i64,"backgroundThread"=>c.background_thread,
                 "purges"=>self.purges.load(Relaxed),"purgeFailures"=>self.purge_failures.load(Relaxed)},
-            "writers"=>object!{"main"=>main,"code"=>code,"lint"=>lint},
+            "writers"=>self.writer_stats(),
             "capacity"=>object!{"limit"=>SLOTS as i64,"local"=>used.local as i64,"reserved"=>used.reserved as i64,"unleased"=>used.unleased as i64},
             "roots"=>roots,"ownerFailures"=>failures,"cleanupFailures"=>cleanup,
         }
     }
     fn purge(&self, last: &mut [u64; 3]) {
         let stats = self.writers.each_ref().map(Writer::stats);
-        let counts = stats.map(|s| s.shrinks);
+        let counts = stats.each_ref().map(|s| s.shrinks);
         if counts != *last && stats.iter().all(|s| s.idle && s.shrinks > 0) {
             *last = counts;
             let counter = if allocator::purge().is_ok() {
@@ -212,10 +215,24 @@ fn unavailable(e: io::Error) -> Refusal {
 }
 
 #[derive(Default)]
-struct Desk(OnceLock<Service>);
+struct Desk(OnceLock<Service>, OnceLock<bool>);
 impl Handler for Desk {
     fn handle(&self, req: Request, end: Instant) -> Reply {
-        self.0.get().ok_or(Refusal::Unavailable)?.dispatch(req, end)
+        let service = self.0.get().ok_or(Refusal::Unavailable)?;
+        let shutdown = matches!(req, Request::Shutdown);
+        let reply = service.dispatch(req, end)?;
+        if !shutdown {
+            return Ok(reply);
+        }
+        // The supervisor joins the writers before closing (and joining) the desk.
+        while self.1.get().is_none() {
+            registry::check(end)?;
+            thread::sleep(Duration::from_millis(2));
+        }
+        if self.1.get() != Some(&true) {
+            return Err(Refusal::Failed);
+        }
+        Ok(object! {"drained"=>true,"writers"=>service.writer_stats()})
     }
 }
 
@@ -266,8 +283,11 @@ pub fn serve(anchor: &Path, inherited: bool) -> io::Result<()> {
         thread::sleep(TICK);
         service.tick(Instant::now());
     }
-    let socket = server.close();
     let closed = writers.close();
+    let _ = desk
+        .1
+        .set(closed.is_ok() && !service.registry.lock().unwrap().failed);
+    let socket = server.close();
     if service.registry.lock().unwrap().failed {
         return Err(io::Error::other("quarantined registration"));
     }

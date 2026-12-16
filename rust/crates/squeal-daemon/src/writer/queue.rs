@@ -9,8 +9,12 @@ pub const CAPACITY: usize = 64;
 const IDLE: Duration = Duration::from_secs(1);
 
 /// Per database, cumulative except `depth`, `active`, `closed` and `idle`.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 pub struct Stats {
+    pub committed_changes: u64,
+    pub max_hold: Duration,
+    pub holds_over_250ms: u64,
+    pub recent_holds: VecDeque<Hold>,
     pub submitted: u64,
     pub commits: u64,
     pub failures: u64,
@@ -28,6 +32,16 @@ pub struct Stats {
     pub active: bool,
     pub idle: bool,
     pub closed: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Hold {
+    pub kind: &'static str,
+    pub root: Arc<str>,
+    pub mode: &'static str,
+    pub duration: Duration,
+    pub changes: u64,
+    pub rollback: bool,
 }
 
 pub(super) struct Entry {
@@ -96,7 +110,30 @@ impl Queue {
     }
 
     pub fn stats(&self) -> Stats {
-        self.state.lock().unwrap().stats
+        self.state.lock().unwrap().stats.clone()
+    }
+
+    pub fn record<T>(&self, job: &super::Job<T>, duration: Duration, changes: u64, rollback: bool) {
+        let stats = &mut self.state.lock().unwrap().stats;
+        stats.committed_changes += changes;
+        stats.max_hold = stats.max_hold.max(duration);
+        if duration > Duration::from_millis(250) {
+            stats.holds_over_250ms += 1;
+            if stats.recent_holds.len() == 16 {
+                stats.recent_holds.pop_front();
+            }
+            stats.recent_holds.push_back(Hold {
+                kind: job.kind,
+                root: job.root.clone(),
+                duration,
+                changes,
+                rollback,
+                mode: match job.behavior {
+                    rusqlite::TransactionBehavior::Deferred => "deferred",
+                    _ => "immediate",
+                },
+            });
+        }
     }
 
     pub fn busy(&self, elapsed: Duration) {

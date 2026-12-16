@@ -35,6 +35,7 @@ type Apply<T> = dyn Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send;
 pub struct Job<T> {
     root: Arc<str>,
     priority: Priority,
+    kind: &'static str,
     behavior: TransactionBehavior,
     apply: Box<Apply<T>>,
     signal: Option<Arc<AtomicU64>>,
@@ -49,6 +50,12 @@ impl<T> Job<T> {
         Self {
             root: root.into(),
             priority,
+            kind: match priority {
+                Priority::Edit => "edit",
+                Priority::Ledger => "ledger",
+                Priority::Reconcile => "reconcile",
+                Priority::Prune => "prune",
+            },
             behavior: TransactionBehavior::Immediate,
             apply: Box::new(apply),
             signal: None,

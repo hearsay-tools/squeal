@@ -1,4 +1,5 @@
 #![cfg(feature = "daemon-allocator")]
+mod bench;
 mod fixture;
 use fixture::*;
 use std::fs;
