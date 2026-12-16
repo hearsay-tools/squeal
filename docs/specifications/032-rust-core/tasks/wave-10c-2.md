@@ -120,3 +120,33 @@ All use the explicitly initialized `<anchor>` scratch namespace (NEVER live `.gi
   4. Fix and re-pair any real correctness or performance regression (>=15 points or healthy-limit breach).
 - **`032-322` (Wave 10 closeout):**
   - Commit raw boat.dev results under `bench/results/`, regenerate `bench/results/TREND.md`, record full K1-K10 verdict, carried Wave 7/9.5d host proofs, 4-surface live e2e proof, paired boat.dev scorecard, and **Wave 11 unported CLI command list** in `status.md` and `docs/board/active/032-rust-core.md`, archive `032-319`..`032-322`, delete all `cand/032*` branches, and stop cleanly.
+
+---
+
+## R1 Repair (`reviews/wave-10c-2.md`, FAIL `50af73a273`, 6 blockers + S1)
+
+Dispatched as 2 disjoint parallel Codex `gpt-6.3-astra` `high` workers:
+
+### R1 Worker 1 (Rust `032-319`: B2 Rust half + B5 Rust half)
+- **Owned files:**
+  - `rust/crates/squeal-daemon/src/bin/squeal_dev/bench.rs`
+  - `rust/crates/squeal-daemon/src/registration/analysis/checkpoint.rs`
+  - `rust/crates/squeal-daemon/src/writer/{queue.rs,transaction.rs,mod.rs}`
+  - `rust/crates/squeal-daemon/src/service/output.rs`
+  - `rust/crates/squeal-daemon/tests/service/bench.rs`
+- **Fixes:**
+  1. **B2 (Rust):** Add explicit `--fresh` flag to `squeal-dev bench-status` (sets `query.refresh = true` without `--wait`, establishing a fresh pinned owner cut and bracketing the scratch read with owner cuts so unchanged quiet roots return exit `0` with verified current D9 JSON/text while edited/unsettled roots still report stale/noncurrent). When `bench-status` (without `--wait`) cannot substantiate current D9 counts (`outcome != "settled"`), return an explicitly noncurrent/unavailable JSON (`available: false`, `reason: "stale"`) and text body instead of printing unqualified `available: true` / `all N test files current`! Add tests covering both renderings after 3s+ quiet AND after a real edit, with and without `--fresh`.
+  2. **B5 (Rust):** Keep all-transaction diagnostics (`maxHoldUs`, `holdsOver250ms`, `recentHolds`, `committedChanges`) AND expose cumulative `BEGIN IMMEDIATE`-only write-hold counters (`writeMaxHoldUs`, `writeHoldsOver250ms`, including immediate no-op holds, excluding `BEGIN DEFERRED` reads) on `writer::Stats` and `service/output.rs`. Add unit/service tests proving a >250 ms deferred read increments `holdsOver250ms` with `writeHoldsOver250ms == 0`, while a >250 ms immediate write (including no-op) increments both.
+
+### R1 Worker 2 (Bench `032-320`: B1, B2 bench half, B3, B4, B5 bench half, B6, S1)
+- **Owned files:**
+  - `bench/**` (excluding `bench/results/**`)
+  - `test/bench/**`
+- **Fixes:**
+  1. **B1:** `bench/boat-pair.sh`: pass `--no-self-update` to `rustup toolchain install 1.100.1 --profile minimal --no-self-update`, keeping exact toolchain checks.
+  2. **B2 (Bench):** `bench/bridge.mjs`: pass `--fresh` on Rust pathless `bench-status` calls (`!args.includes("--wait")`), charging refresh cost inside the timed status call, keeping exit `3` as failure in `checkSession` and preserving default 3000-8000 ms think times.
+  3. **B3:** `bench/paired-sessions.mjs` & `bench/paired-report.mjs`: normalize TS selection objects and Rust path arrays; compute the exact expected unique test closure from the generated `GROUP = 25` module tree (or all `N` tests on `broad`) and expected edited Oxlint source file under `--profile oxlint`, check named request & revision, and reject partial, extra, unrelated, or duplicate entries. Add negative replay unit tests for BOTH TS and Rust (wrong file selection and duplicate broad test).
+  4. **B4:** `bench/bridge.mjs` & `bench/paired-start.mjs`: remove `--settle-analysis` from `bridge.full()` so BOTH TS (`run --all --wait 600000`) and Rust (`bench-run --all --wait`) time the exact same test-only checkpoint in `runAll`, while BOTH legs separately time and require full analysis settlement in `settle(ctx, 0)`. Add unit test with delayed coverage after last test result.
+  5. **B5 (Bench):** `bench/paired-report.mjs` & `bench/summarize.mjs`: read cumulative immediate-only `writeHoldsOver250ms` and `writeMaxHoldUs` for Rust `store.longWrites` comparison (keeping all-tx `holdsOver250ms`/`maxHoldUs` as separate diagnostics). Add unit test proving a 300 ms deferred read hold does not penalize `store.longWrites` or score while an immediate write hold does.
+  6. **B6:** `bench/boat-run.sh`, `bench/boat-pair.sh`, `bench/run-all.mjs`: validate profiled cells before provisioning on BOTH TS-only and Rust-paired paths; give every profiled remote launch an outer `trap` exit recorder that always writes `PARTIAL` + `FINISHED` with exit code on failure; propagate nonzero exits and bound the SSH poll loop for both launch and `--attach`. Add unit tests for early rejection, summary failure, and missing-marker/bounded polling.
+  7. **S1:** `bench/processes.mjs` & `bench/paired-start.mjs`: distinguish confirmed process exit (`ENOENT`/`ESRCH`) from unreadable `/proc` inspection on a still-live pinned child and mark that tick's clone total `null`/unknown rather than returning a partial sum. Add unit test.
