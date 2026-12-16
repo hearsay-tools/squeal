@@ -43,6 +43,29 @@ impl Waiter {
         info.si_code == libc::CLD_STOPPED
     }
 
+    // SIGSTOP can freeze a grace poll inside WAL recovery. A simultaneous
+    // debt read can then exhaust SQLite's protocol retries. Stop between
+    // snapshots, before either the debt read or Open, never retry either.
+    fn park(&self, _fixture: &Fixture) {
+        let by = Instant::now() + Duration::from_secs(3);
+        crate::poll::until(by, 5, || {
+            self.signal(libc::SIGSTOP);
+            crate::poll::until(by, 5, || self.stopped());
+            #[cfg(target_os = "linux")]
+            {
+                let pid = self.0.as_ref().unwrap().id();
+                let main = _fixture.scratch.database(StoreKind::Main).unwrap();
+                for fd in fs::read_dir(format!("/proc/{pid}/fd")).unwrap() {
+                    if fs::read_link(fd.unwrap().path()).unwrap() == main {
+                        self.signal(libc::SIGCONT);
+                        return false;
+                    }
+                }
+            }
+            true
+        });
+    }
+
     pub(super) fn resume(mut self) -> Output {
         self.signal(libc::SIGCONT);
         waiter_barrier(|| self.0.as_mut().unwrap().try_wait().unwrap().is_some());
@@ -59,8 +82,7 @@ pub(super) fn park_in_grace(f: &Fixture) -> Waiter {
 
     // Sending STOP is not a barrier. Observe the stopped child before Open
     // publishes the generation. The original grace clock keeps running.
-    first.signal(libc::SIGSTOP);
-    waiter_barrier(|| first.stopped());
+    first.park(f);
     assert!(held());
     assert!(!f.marker("launched") && f.debt("main").is_none());
     first

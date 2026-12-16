@@ -22,9 +22,15 @@ use std::{
 // or a lifetime lock that is meant to drop before the next owner binds.
 use crate::CHILDREN as SERIAL;
 
+// Like suspension, keep excluding concurrent forks after an unrelated
+// panic. This lock guards no shared fixture data. Each clone is fresh.
+fn serial() -> MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[test]
 fn invalid_entry_is_inert() {
-    let _guard = SERIAL.lock().unwrap();
+    let _guard = serial();
     for args in [
         &[][..],
         &["--scratch", "/missing", "claude", "session-start"],
@@ -58,7 +64,7 @@ use crate::common::git;
 
 impl Fixture {
     fn new() -> Self {
-        let guard = SERIAL.lock().unwrap();
+        let guard = serial();
         let tmp = tempfile::tempdir().unwrap();
         let base = tmp.path().canonicalize().unwrap();
         let root = base.join("main");
