@@ -16,7 +16,7 @@ pub(super) struct Groups {
 }
 
 impl Handle {
-    /// One dispatch for all open required test groups. Count queued and running files.
+    /// One dispatch for all open required groups. Count queued and running tests.
     pub fn request_groups(&self, names: &[&str], deadline: Instant) -> io::Result<usize> {
         self.dispatch_groups(names, deadline, None)
     }
@@ -60,6 +60,7 @@ impl Groups {
         pool: &Pool,
         mail: &Mailbox,
         deadline: Instant,
+        analysis: &mut analysis::Analysis,
     ) -> io::Result<usize> {
         let view = engine.status_view();
         let c = view.control();
@@ -87,19 +88,28 @@ impl Groups {
         if !c.ready {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        let required: std::collections::HashSet<_> = view
+        let required: HashMap<_, _> = view
             .groups()
             .iter()
-            .filter(|g| g.stop_requires && g.select_kind() != "lint")
-            .filter_map(|g| g.name.as_str())
+            .filter(|g| g.stop_requires)
+            .filter_map(|g| Some((g.name.as_str()?, g.select_kind())))
             .collect();
-        if self
-            .names
-            .iter()
-            .any(|name| !required.contains(name.as_str()))
-        {
-            return Err(io::ErrorKind::InvalidInput.into());
+        let mut tests = Vec::new();
+        let mut lint = Vec::new();
+        for name in &self.names {
+            match required.get(name.as_str()) {
+                Some(&"lint") => lint.push(name.clone()),
+                Some(_) => tests.push(name.clone()),
+                None => return Err(io::ErrorKind::InvalidInput.into()),
+            }
         }
-        engine.request_groups(&self.names)
+        if !lint.is_empty() {
+            analysis.release(engine, &lint)?;
+        }
+        if tests.is_empty() {
+            Ok(0)
+        } else {
+            engine.request_groups(&tests)
+        }
     }
 }

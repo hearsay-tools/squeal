@@ -9,7 +9,6 @@ use std::sync::mpsc::RecvTimeoutError;
 struct Driver {
     remote: remote::Desk,
     counters: Counters,
-    lint: Vec<String>,
     refresh: Option<Refresh>,
     settled: Option<Instant>,
     burst: u8,
@@ -55,7 +54,7 @@ impl Owner {
             if let Some(call) = input
                 && !self.mail.stopped()
             {
-                driver.control(j.engine_mut(), self, call);
+                driver.control(j.engine_mut(), self, call, &mut analysis);
             }
             if self.mail.stopped() {
                 break;
@@ -94,12 +93,8 @@ impl Owner {
             if j.take_coverage_committed() {
                 analysis.notify_coverage_committed();
             }
-            if !driver.lint.is_empty() {
-                analysis.release(&driver.lint);
-                driver.lint.clear();
-            }
             driver.counters.analysis = analysis.publish(j.engine())?;
-            if driver.finish_refresh(j, &self.pool, &self.mail)? {
+            if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {
                 wake = self.pool.now();
             }
             driver.idle(j.engine_mut(), self.pool.quiet_after);
@@ -164,7 +159,13 @@ impl Driver {
         Ok(stepped?.min(decision.retry_at.unwrap_or(u64::MAX)))
     }
 
-    fn control(&mut self, e: &mut WorktreeEngine, owner: &Owner, call: Call) {
+    fn control(
+        &mut self,
+        e: &mut WorktreeEngine,
+        owner: &Owner,
+        call: Call,
+        analysis: &mut analysis::Analysis,
+    ) {
         let pool = &owner.pool;
         if Instant::now() >= call.deadline {
             let _ = call.reply.try_send(Err(io::ErrorKind::TimedOut.into()));
@@ -214,23 +215,12 @@ impl Driver {
                     return;
                 }
             }
-            Command::Groups(groups) => {
-                groups
-                    .queue(e, pool, &owner.mail, call.deadline)
-                    .map(|queued| {
-                        self.active(e);
-                        Response::Queued(queued)
-                    })
-            }
-            Command::Lint(names, policy) => {
-                let view = e.status_view();
-                if !view.control().ready || *view.policy() != **policy {
-                    Err(io::ErrorKind::WouldBlock.into())
-                } else {
-                    self.lint = names.clone();
-                    Ok(Response::Queued(0))
-                }
-            }
+            Command::Groups(groups) => groups
+                .queue(e, pool, &owner.mail, call.deadline, analysis)
+                .map(|queued| {
+                    self.active(e);
+                    Response::Queued(queued)
+                }),
             Command::Nudge => {
                 e.nudge_pending();
                 Ok(Response::Queued(0))

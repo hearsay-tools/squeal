@@ -12,6 +12,7 @@ pub(super) struct Code {
     pass: Option<Pass>,
     sources: sources::Sources,
     disabled: bool,
+    retry_at: Option<i64>,
 }
 
 // Pin each ancestor, not just the leaf. The size limit still applies if the
@@ -61,6 +62,7 @@ impl Consumer for Code {
         let p = &input.policy.policy;
         let cp = squeal_policy::Policy::from_settled(p).complexity;
         if !cp.enabled {
+            self.retry_at = None;
             self.disabled = true;
             self.pass = None;
             self.sources = Default::default();
@@ -108,7 +110,6 @@ impl Consumer for Code {
                 }
             })
             .map_err(io::Error::other)?;
-        let mut status = Progress::default();
         if let Some(batch) = batch {
             let batch = Arc::new(batch);
             for i in 0..batch.stages() {
@@ -118,27 +119,22 @@ impl Consumer for Code {
             let b = batch.clone();
             db.write(move |tx| b.publish(tx))?;
             pass.ack(&batch);
-            status.wake_at = if batch.needs_refresh() {
+            self.retry_at = if batch.needs_refresh() {
                 Some(at + 250)
             } else {
                 batch.report().retry_at
             };
-            status.pending = status.wake_at.is_some();
         }
         self.sources.ack();
-        coverage(db, input, at, policy.coverage_exclude)?;
-        status.fail = db.read(|tx| {
-            tx.query_row(
-                "SELECT count(*) FROM states WHERE worktree_id=? AND outcome='fail'",
-                [&db.id],
-                |r| r.get(0),
-            )
-        })?;
+        let counting = coverage(db, input, at, policy.coverage_exclude)?;
+        let mut status = db.read(|tx| Progress::code(tx, &db.id))?;
+        status.wake_at = self.retry_at;
+        status.pending |= counting || status.wake_at.is_some();
         Ok(status)
     }
 }
 
-fn coverage(db: &Backend, input: &Input, at: i64, exclude: Vec<JsString>) -> io::Result<()> {
+fn coverage(db: &Backend, input: &Input, at: i64, exclude: Vec<JsString>) -> io::Result<bool> {
     let p = &input.policy.policy;
     let cov = p.get("coverage").unwrap();
     let crap = p.get("crap").unwrap();
@@ -188,5 +184,7 @@ fn coverage(db: &Backend, input: &Input, at: i64, exclude: Vec<JsString>) -> io:
         let b = batch.clone();
         db.write(move |tx| b.stage(tx, i))?;
     }
-    db.write(move |tx| batch.publish(tx))
+    let counting = batch.report().counting;
+    db.write(move |tx| batch.publish(tx))?;
+    Ok(counting)
 }

@@ -5,8 +5,8 @@ mod lane;
 mod lint;
 mod sources;
 use super::{Owner, epoch};
+pub use crate::surfaces::Progress;
 use crate::{scratch::Scratch, writer};
-pub use lane::Progress;
 use lane::{Backend, Consumer, Lane};
 use squeal_engine::{
     assembly::{WorktreeEngine, Write},
@@ -26,7 +26,7 @@ use std::{
     time::Duration,
 };
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Test {
     project: String,
     path: String,
@@ -37,6 +37,7 @@ struct Test {
     keyed: bool,
     imports: Option<Arc<Vec<String>>>,
 }
+#[derive(Clone)]
 struct Input {
     policy: Arc<LoadedPolicy>,
     env: Arc<WorktreeEnv>,
@@ -62,7 +63,6 @@ pub(super) struct Analysis {
     rejudge: bool,
     refresh: bool,
     held: bool,
-    groups: HashSet<String>,
 }
 impl Drop for Analysis {
     fn drop(&mut self) {
@@ -90,7 +90,6 @@ impl Analysis {
             rejudge: false,
             refresh: false,
             held: false,
-            groups: HashSet::new(),
         })
     }
     fn withdraw(&mut self) {
@@ -104,7 +103,12 @@ impl Analysis {
         let held = e.control().hold_until.is_some()
             || e.control().conflict
             || e.control().problem.is_some();
-        if held && !self.held {
+        if (held && !self.held)
+            || self
+                .last
+                .as_ref()
+                .is_some_and(|snapshot| !Arc::ptr_eq(&snapshot.policy, &e.status_view().policy()))
+        {
             self.withdraw();
         }
         self.held = held;
@@ -133,6 +137,10 @@ impl Analysis {
                         }
                     }
                 }
+                if walks != self.walks {
+                    self.code.replace(None);
+                    self.rejudge = true;
+                }
                 self.staged = Some(walks);
             }
             Write::Results(_) => (),
@@ -149,15 +157,28 @@ impl Analysis {
     pub fn notify_coverage_committed(&mut self) {
         self.rejudge = true;
     }
-    pub fn release(&mut self, names: &[String]) {
-        self.groups.extend(names.iter().cloned());
+    // A group request is authority for observed blobs only. Never transfer it
+    // to the next revision or a policy reloaded under the same name.
+    pub fn release(&mut self, e: &WorktreeEngine, names: &[String]) -> io::Result<()> {
+        let Some(last) = self.last.as_mut().filter(|input| {
+            !self.dirty
+                && !self.held
+                && input.revision == e.ledger().number()
+                && Arc::ptr_eq(&input.policy, &e.status_view().policy())
+        }) else {
+            return Err(io::ErrorKind::WouldBlock.into());
+        };
+        Arc::make_mut(last).groups.extend(names.iter().cloned());
+        self.lint.replace(Some(last.clone()));
+        Ok(())
     }
     pub fn publish(&mut self, e: &WorktreeEngine) -> io::Result<[Progress; 2]> {
         let view = e.status_view();
         if !self.held
             && view.control().ready
             && !view.control().quiet
-            && (self.refresh || self.dirty || self.rejudge || !self.groups.is_empty())
+            && self.token.is_none()
+            && (self.refresh || self.dirty || self.rejudge)
         {
             self.refresh = false;
             let (env, format) = e.analysis_environment();
@@ -201,8 +222,7 @@ impl Analysis {
             let code = changed
                 || self.rejudge
                 || old.is_none_or(|o| o.tests != tests || o.listed != listed);
-            let lint = changed || !self.groups.is_empty();
-            if code || lint {
+            if code {
                 let files = if changed {
                     let mut files = HashMap::new();
                     let ledger = e.ledger();
@@ -236,12 +256,10 @@ impl Analysis {
                     listed,
                     format,
                     at: epoch()?,
-                    groups: std::mem::take(&mut self.groups),
+                    groups: HashSet::new(),
                 });
-                if code {
-                    self.code.replace(Some(input.clone()));
-                }
-                if lint {
+                self.code.replace(Some(input.clone()));
+                if changed {
                     self.lint.replace(Some(input.clone()));
                 }
                 self.last = Some(input);

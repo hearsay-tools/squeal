@@ -11,7 +11,17 @@ use squeal_json::{Value, object};
 use squeal_scheduler::Phase;
 
 fn analysis(p: crate::registration::AnalysisProgress) -> Value {
-    object! {"revision"=>p.revision,"pending"=>p.pending,"problem"=>p.problem,"fail"=>p.fail,"unknown"=>p.unknown,"wakeAt"=>p.wake_at}
+    let mut value = object! {
+        "revision"=>p.revision,"pending"=>p.pending,"problem"=>p.problem,
+        "fail"=>p.fail,"unknown"=>p.unknown,"wakeAt"=>p.wake_at
+    };
+    if let (Value::Object(fields), Some([complexity, crap, uncovered])) = (&mut value, p.measures) {
+        fields.insert(
+            "measures",
+            object! {"complexity"=>complexity,"crap"=>crap,"uncovered"=>uncovered},
+        );
+    }
+    value
 }
 pub(super) fn observation(o: Observation) -> Value {
     object! {

@@ -4,6 +4,8 @@ mod budget;
 mod code;
 mod lint;
 mod patch;
+mod progress;
+pub use progress::Progress;
 mod stop;
 
 use budget::Budget;

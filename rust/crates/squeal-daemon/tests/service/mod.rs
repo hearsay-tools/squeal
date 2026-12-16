@@ -224,4 +224,5 @@ fn remote_action_is_pinned_before_and_after_the_call() {
     assert_eq!(ask(action), Err(Refusal::Conflict));
     daemon.shutdown();
 }
+mod analysis;
 mod remote_tunnel;

@@ -10,16 +10,6 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Progress {
-    pub revision: Option<i64>,
-    pub pending: bool,
-    pub problem: bool,
-    pub fail: i64,
-    pub unknown: i64,
-    pub wake_at: Option<i64>,
-}
-
 #[derive(Default)]
 struct Slot {
     next: Option<Arc<Input>>,
@@ -198,11 +188,26 @@ impl Backend {
                 return Ok(false);
             }
             apply(tx)?;
+            if shared.generation.load(Ordering::Acquire) != active {
+                // Force the outer writer to roll back, including every SQL row
+                // in this part. Only a proven rollback preserves this marker.
+                return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
+                    io::Error::from(io::ErrorKind::Interrupted),
+                )));
+            }
             Ok(true)
         });
         match Request::new(job).wait(&self.writer) {
             Ok(true) => Ok(()),
             Ok(false) => Err(io::ErrorKind::Interrupted.into()),
+            Err(e)
+                if matches!(e.get_ref().and_then(|e| e.downcast_ref::<rusqlite::Error>()),
+                    Some(rusqlite::Error::ToSqlConversionFailure(cause))
+                    if cause.downcast_ref::<io::Error>().is_some_and(|e| e.kind()==io::ErrorKind::Interrupted)
+                ) =>
+            {
+                Err(io::ErrorKind::Interrupted.into())
+            }
             Err(e) => {
                 // Includes ambiguous completion. Retire and fence, never replay.
                 self.broken.store(true, Ordering::Release);

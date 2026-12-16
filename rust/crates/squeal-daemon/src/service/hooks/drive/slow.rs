@@ -261,14 +261,12 @@ fn request(
     end: Instant,
     pin: GroupPin,
 ) -> Result<()> {
-    if !lint.is_empty() {
-        ctx.recheck()?;
-        ctx.engine()?
-            .request_lint_groups(lint, &pin.policy, end)
-            .map_err(unavailable)?;
-    }
-    if !tests.is_empty() && Instant::now() < end {
-        let names = tests.iter().map(String::as_str).collect::<Vec<_>>();
+    if (!tests.is_empty() || !lint.is_empty()) && Instant::now() < end {
+        let names = tests
+            .iter()
+            .chain(lint)
+            .map(String::as_str)
+            .collect::<Vec<_>>();
         #[cfg(test)]
         probe::request();
         ctx.engine()?

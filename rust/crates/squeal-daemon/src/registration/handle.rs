@@ -40,7 +40,6 @@ pub(super) enum Command {
     Inspect,
     Groups(groups::Groups),
     Nudge,
-    Lint(Vec<String>, Box<squeal_policy::LoadedPolicy>),
     Evidence,
     Fresh,
     Confirm { pin_idle: bool },
@@ -238,20 +237,6 @@ impl Handle {
                 Err(mpsc::RecvTimeoutError::Timeout) => (),
             }
         }
-    }
-    /// Release only named lint groups at the policy observed by the caller.
-    pub fn request_lint_groups(
-        &self,
-        names: &[String],
-        policy: &squeal_policy::LoadedPolicy,
-        deadline: Instant,
-    ) -> io::Result<()> {
-        self.send(
-            Command::Lint(names.to_vec(), Box::new(policy.clone())),
-            deadline,
-            false,
-        )
-        .map(|_| ())
     }
     pub fn stop(&self) {
         self.0.shared.stopped.store(true, Ordering::Release);

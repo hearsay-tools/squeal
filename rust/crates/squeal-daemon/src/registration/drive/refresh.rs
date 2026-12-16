@@ -7,6 +7,7 @@ impl Driver {
         j: &mut Journal,
         pool: &Pool,
         mail: &Mailbox,
+        analysis: &mut analysis::Analysis,
     ) -> io::Result<bool> {
         let Some(refresh) = &self.refresh else {
             return Ok(false);
@@ -61,7 +62,7 @@ impl Driver {
                 self.refuse_comparison(j);
                 return Ok(true);
             }
-            let result = groups.queue(j.engine_mut(), pool, mail, call.deadline);
+            let result = groups.queue(j.engine_mut(), pool, mail, call.deadline, analysis);
             let reply = self.refresh.take().unwrap().call.reply;
             if result.is_ok() {
                 self.active(j.engine_mut());

@@ -217,7 +217,7 @@ impl Consumer for Lint {
                         .filter(|(p, _)| requested || self.sources.committed.contains(p))
                         .cloned()
                         .collect::<Vec<_>>();
-                    release(db, tool, &paths, commit)?;
+                    release(db, tool, &paths, commit && !requested)?;
                 }
             }
             let report = match tool {
@@ -232,10 +232,16 @@ impl Consumer for Lint {
                 status.wake_at = Some(status.wake_at.map_or(at, |w| w.min(at)));
             }
         }
-        self.sources.ack();
-        (status.fail,status.unknown,status.pending)=db.read(|tx|tx.query_row("SELECT count(*) FILTER(WHERE outcome='fail' AND stale=0),count(*) FILTER(WHERE outcome='unknown'),count(*) FILTER(WHERE outcome='pending' OR stale!=0)>0 FROM states WHERE worktree_id=?",[&db.id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))))?;
-        status.pending |= status.wake_at.is_some();
-        Ok(status)
+        if !status.problem {
+            self.sources.ack();
+        }
+        let committed = db.read(|tx| Progress::lint(tx, &db.id))?;
+        Ok(Progress {
+            problem: status.problem,
+            wake_at: status.wake_at,
+            pending: committed.pending || status.wake_at.is_some(),
+            ..committed
+        })
     }
 }
 
