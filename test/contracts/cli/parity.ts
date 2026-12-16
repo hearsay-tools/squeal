@@ -67,7 +67,12 @@ export async function runInProcess(c: CliCase, cwd: string): Promise<Ran> {
 
 /** `bin` in a process of its own, the clock in `SQUEAL_TEST_NOW_MS`. */
 export function runBinary(bin: string, c: CliCase, cwd: string, timeoutMs: number): Ran {
-  const r = spawnSync(bin, c.argv, { cwd, env: caseEnv(c), timeout: timeoutMs });
+  const env = caseEnv(c);
+  // The self-check wrapper must launch even when the case tests an empty PATH (managerPin).
+  if (process.env.SQUEAL_BIN_KIND === "typescript" && bin === process.env.SQUEAL_BIN) {
+    env.SQUEAL_TS_NODE = process.execPath;
+  }
+  const r = spawnSync(bin, c.argv, { cwd, env, timeout: timeoutMs });
   const error =
     r.error !== undefined ? r.error.message : r.signal !== null ? `killed by ${r.signal}` : null;
   return {
