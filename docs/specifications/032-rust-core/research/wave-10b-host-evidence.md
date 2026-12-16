@@ -270,3 +270,35 @@ with the producer first on PATH. From `rust/` with `~/.cargo/bin/cargo`,
 - `test -p squeal-hooks`: 1 unit and 122 integration passed. Daemon `test --lib`: 267 passed, 127 ignored. `test --test hooks_and_settlement`: 261 passed, 15 ignored. `test --lib -- --ignored fast::live::envelope:: slow::live::over --test-threads=1`: 15 passed. Counts per order.
 - `node --test --test-concurrency=1 shims/pi/*.test.mjs shims/opencode/*.test.mjs`: 62 passed per Node. `cargo fmt --check` and scoped Clippy with `--all-targets -- -D warnings` clean.
 - Temporary TS probes: 42 policy tests plus 3 shell loops (96 cases), then 24 exact-edge policy tests per Node. `cmp` identical between Nodes. No TS or package changes. The extra path substitutions and seed-length diagnostics were probe-only, not a new binary.
+
+## Quiet boat.dev --release confirmation (1ef4927412)
+
+032-321b, 2026-12-17 (Europe/Warsaw). One fresh `--no-env` Linux x64 VM (4 vCPU, AMD EPYC), shallow `1ef4927412488b6daef9646ac1fb92e797e1549a`. Serial runs after `pnpm install --frozen-lockfile` (12.15.0) and `cargo build --release --locked -j 2 -p squeal-daemon --features daemon-allocator --bin squeal-dev` (Rust 1.100.1). Same Cargo flags for `test --test hook_process -- <filter> --ignored --test-threads=1 --nocapture`, `SQUEAL_REAL_HOSTS=1`.
+
+**OpenCode 1.18.35**, `opencode::idle_wake_echo_and_cancellation`, 26/22. Six planned pairs yielded only five complete pairs, so a third batch supplied three more. All reported samples below, in order. Cumulative ms from `session.idle` to Stop prepare, socket answer, positive verdict ACK and `promptAsync` return. A miss time replaces the missing answer or ACK. F counts `PASS -> FAIL` in the continuation at the loopback provider, not a provider timestamp.
+
+| Wait | Lookup | Answer | Verdict | SDK | F | Writer / SDK abort (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 0 | 2.670 | 441.914 | 446.786 | 459.552 | 1 | paid |
+| 1500 | 1.885 | 413.934 | 419.213 | 430.598 | 1 | paid |
+| 0 | 2.758 | 489.082 | 494.232 | 510.123 | 0 | paid / 509.998 |
+| 1500 | 4.199 | 418.233 | 424.239 | 436.594 | 1 | paid |
+| 0 | 4.783 | 496.814 | 502.446 miss | n/a | 0 | owed |
+| 1500 | 3.822 | 704.922 | 713.135 | 737.054 | 1 | paid |
+| 0 | 4.201 | 485.909 | 492.372 | 509.705 | 0 | paid / 509.487 |
+| 1500 | 2.413 | 455.696 | 463.691 | 476.875 | 1 | paid |
+| 0 | 3.187 | 501.680 miss | n/a | n/a | 0 | owed |
+| 1500 | 5.346 | 589.203 | 598.970 | 621.406 | 1 | paid |
+| 0 | 11.584 | 502.783 miss | n/a | n/a | 0 | owed |
+| 0 | 2.770 | 461.608 | 469.904 | 501.580 | 0 | paid / 501.375 |
+| 1500 | 3.839 | 499.563 | 506.265 | 518.393 | 1 | paid |
+| 0 | 30.813 | 502.733 miss | n/a | n/a | 0 | owed |
+| 1500 | 3.471 | 803.823 | 822.509 | 874.904 | 1 | paid |
+| 0 | 7.881 | 501.879 miss | n/a | n/a | 0 | owed |
+| 1500 | 2.886 | 448.581 | 455.599 | 471.580 | 1 | paid |
+
+**`waitMs=0`: 1/9 timely, 8/9 missed the unchanged 500 ms budget.** Four answer misses and one verdict miss left PASS revision 0 with FAIL owed before fallback Wait. Three positive ACKs paid FAIL revision 1 before SDK abort. No continuation was observed by the cut on any miss. This does not establish permanent loss.
+
+**`waitMs=1500`: 8/8 measured timely within 2000 ms**, all paid and observed. One attempt unmeasured: batch 2 failed at `opencode.rs:53` (registration still owed), then `command.rs:126` (command deadline), before its last 1500 row. Cause unknown. Batch results: PASS 90.04 s, FAIL 125.77 s, PASS 88.54 s.
+
+**Native**, `history::limits::active_and_inactive_required_policy_crosses_display_and_wire_limits`: 1 passed, 0 failed per order, `cleanupFailures == 0`. All seven widths together took 116.60 s (26/22) and 114.19 s (22/26). At 155,000 `w`s under the unchanged two-second deadline, both flags gave Codex 8,000 UTF-16 units and one hold, Claude and Antigravity empty output and zero holds.
