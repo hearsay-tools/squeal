@@ -1,10 +1,11 @@
 //! Compare a program lookup with the worker's stat, or its observed bytes for a racy stat.
 use super::*;
+use rustix::fs::{Dir, FileType, readlinkat};
 use squeal_json::number;
 use squeal_keys::js::{sort_utf16, stat_ms};
-use std::os::unix::fs::MetadataExt;
-fn path_state(path: &Path) -> String {
-    let Ok(s) = fs::metadata(path) else {
+use std::{fs::File, os::unix::fs::MetadataExt};
+fn path_state(file: Option<&File>) -> String {
+    let Some(s) = file.and_then(|f| f.metadata().ok()) else {
         return "missing".into();
     };
     format!(
@@ -15,31 +16,32 @@ fn path_state(path: &Path) -> String {
         number(s.ino() as f64)
     )
 }
-fn entries(dir: &Path) -> Option<String> {
+fn entries(dir: &File) -> Option<String> {
     let mut list = vec![];
-    for e in fs::read_dir(dir).ok()? {
+    for e in Dir::read_from(dir).ok()? {
         let e = e.ok()?;
-        let name = e.file_name().to_string_lossy().into_owned();
-        let t = e.file_type().ok()?;
-        list.push(if t.is_symlink() {
-            format!(
-                "l {name} {}",
-                fs::read_link(e.path()).unwrap_or_default().display()
-            )
-        } else if t.is_dir() {
-            format!("d {name}")
-        } else {
-            format!("f {name}")
+        let name = e.file_name().to_string_lossy();
+        if matches!(name.as_ref(), "." | "..") {
+            continue;
+        }
+        list.push(match e.file_type() {
+            FileType::Symlink => {
+                let target = readlinkat(dir, e.file_name(), Vec::new()).ok()?;
+                format!("l {name} {}", target.to_string_lossy())
+            }
+            FileType::Directory => format!("d {name}"),
+            _ => format!("f {name}"),
         });
     }
     sort_utf16(&mut list);
     Some(list.join("\n"))
 }
-pub(super) fn lookup_moved(path: &Path, record: &str, format: ObjectFormat) -> bool {
+pub(super) fn lookup_moved(root: &Path, path: &str, record: &str, format: ObjectFormat) -> bool {
     let Some((state, read)) = record.split_once('\n') else {
         return true;
     };
-    let now = path_state(path);
+    let file = source::lookup(root, path).ok();
+    let now = path_state(file.as_ref());
     if now == state {
         return false;
     }
@@ -47,9 +49,9 @@ pub(super) fn lookup_moved(path: &Path, record: &str, format: ObjectFormat) -> b
         return true;
     }
     if let Some(expected) = read.strip_prefix('#') {
-        return !fs::read(path).is_ok_and(|b| blob_hash(&b, format) == expected);
+        return !source::read(root, path).is_ok_and(|b| blob_hash(&b, format) == expected);
     }
-    entries(path).as_deref() != Some(read)
+    file.as_ref().and_then(entries).as_deref() != Some(read)
 }
 pub(super) fn config(tool: LintTool, path: &str) -> bool {
     if tool == LintTool::Oxlint {

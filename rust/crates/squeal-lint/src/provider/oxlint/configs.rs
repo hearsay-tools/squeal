@@ -182,8 +182,9 @@ impl ConfigSet {
                 facts.javascript = true;
                 continue;
             }
-            let Some(json) = fs::read_to_string(root.join(&path))
+            let Some(json) = source::read(root, &path)
                 .ok()
+                .and_then(|b| String::from_utf8(b).ok())
                 .and_then(|s| parse(&strip_jsonc(&s)).ok())
             else {
                 continue;

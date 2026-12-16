@@ -49,7 +49,7 @@ impl Round<'_> {
         let id = self.paths.intern(p);
         if !self.listed.contains_key(&id) && !under_modules(p) {
             self.outside.entry(id).or_insert_with(|| {
-                fs::read(self.o.root.join(p))
+                source::read(&self.o.root, p)
                     .ok()
                     .map(|b| blob_hash(&b, self.o.format))
             });
@@ -105,7 +105,7 @@ impl Round<'_> {
         seen.lookups = env
             .lookups
             .iter()
-            .any(|(p, r)| state::lookup_moved(&self.o.root.join(p), r, self.o.format));
+            .any(|(p, r)| state::lookup_moved(&self.o.root, p, r, self.o.format));
         seen
     }
     fn settled(&mut self, id: Id) -> bool {

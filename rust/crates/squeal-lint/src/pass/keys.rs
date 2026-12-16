@@ -31,6 +31,7 @@ pub(super) struct Keys {
     pub program: Set,
     pub inputs: HashMap<Id, Option<LintFileInputs>>,
     pub keys: HashMap<Id, String>,
+    pub unavailable: Set,
 }
 impl Keys {
     pub fn new(r: &Round) -> Self {
@@ -49,6 +50,7 @@ impl Keys {
                 .collect(),
             inputs: HashMap::new(),
             keys: HashMap::new(),
+            unavailable: Set::new(),
         }
     }
     pub fn whole(&self, id: Id) -> bool {
@@ -67,12 +69,7 @@ impl Keys {
             if !holds_blob(p, &r.records.extensions) {
                 return false;
             }
-            let path = r.o.root.join(p);
-            let bytes = if path.is_symlink() {
-                fs::read_link(path).map(|p| p.as_os_str().as_encoded_bytes().to_vec())
-            } else {
-                fs::read(path)
-            };
+            let bytes = source::segment(&r.o.root, p);
             !bytes.is_ok_and(|b| blob_hash(&b, r.o.format) == *hash)
         })
     }
@@ -94,11 +91,17 @@ impl Keys {
         p: &mut dyn LintProvider,
         ids: &[Id],
     ) -> std::result::Result<(), String> {
-        let missing: Vec<_> = ids
+        let (missing, unavailable): (Vec<_>, Vec<_>) = ids
             .iter()
             .copied()
             .filter(|id| !self.inputs.contains_key(id) && r.listed.contains_key(id))
-            .collect();
+            .partition(|&id| source::regular(&r.o.root, r.paths.name(id)).is_ok());
+        // Both provider.inputs (oxlint --debug files) and the eventual lint
+        // call can pass names to another process. Filter before either call.
+        for id in unavailable {
+            self.unavailable.insert(id);
+            self.inputs.insert(id, None);
+        }
         if !missing.is_empty() {
             let paths: Vec<_> = missing
                 .iter()

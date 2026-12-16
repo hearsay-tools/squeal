@@ -8,6 +8,7 @@ mod parts;
 mod records;
 mod rekey;
 mod session;
+pub(crate) mod source;
 mod state;
 mod types;
 
@@ -29,7 +30,6 @@ use squeal_keys::{
 };
 use std::{
     collections::{HashMap, HashSet},
-    fs,
     path::Path,
     sync::Arc,
 };

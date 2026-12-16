@@ -135,6 +135,10 @@ impl Round<'_> {
         }
         self.records.extensions = sorted_unique(extensions);
         keys.key(self, &picked);
+        // Extension probes outside the policy do not own checks.
+        for id in extra {
+            keys.unavailable.remove(&id);
+        }
         if !edit {
             self.records.whole.clear();
             self.records.quiet.clear();
@@ -192,6 +196,12 @@ impl Round<'_> {
         }))?;
         let mut writes = vec![];
         for id in candidates {
+            if keys.unavailable.contains(&id) {
+                let state = self.moved(id, Some(source::UNAVAILABLE.into()));
+                self.states.insert(id, state.clone());
+                writes.push(state);
+                continue;
+            }
             let Some(key) = keys.keys.get(&id) else {
                 if self.states.contains_key(&id) {
                     self.judge(&mut changes, id, None, mode);

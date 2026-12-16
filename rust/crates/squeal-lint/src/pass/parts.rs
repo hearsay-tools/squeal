@@ -127,10 +127,12 @@ impl Round<'_> {
             let Some(blob) = self.blob(path) else {
                 continue;
             };
-            let Ok(bytes) = fs::read(self.o.root.join(path)) else {
+            let Ok(bytes) = source::read(&self.o.root, path) else {
+                self.unknown_part(&[id], source::UNAVAILABLE.into())?;
                 continue;
             };
-            if blob_hash(&bytes, self.o.format) != blob {
+            if keys.unavailable.contains(&id) || blob_hash(&bytes, self.o.format) != blob {
+                self.unknown_part(&[id], "lint source changed before linting".into())?;
                 continue;
             }
             let mut call = feed;

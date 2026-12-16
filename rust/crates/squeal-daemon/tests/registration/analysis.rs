@@ -6,13 +6,18 @@ use std::{fs, os::unix::fs::symlink, path::Path};
 
 fn eslint(at: &str) -> Repo {
     let repo = Repo::live("import test from 'node:test';test('works',()=>{});", false);
-    let root = &repo.root;
+    configure(&repo.root, at, "*.js");
+    repo
+}
+
+fn configure(root: &Path, at: &str, include: &str) {
     let config = root.join("squeal.config.json");
     let mut policy = squeal_json::parse(&fs::read_to_string(&config).unwrap()).unwrap();
     let squeal_json::Value::Object(ref mut p) = policy else {
         unreachable!()
     };
-    p.insert("lint",squeal_json::object!{"enabled"=>true,"tools"=>squeal_json::array!["eslint"],"include"=>squeal_json::array!["*.js"]});
+    p.insert("baseline", squeal_json::object! {"onStart"=>"lookup-only"});
+    p.insert("lint",squeal_json::object!{"enabled"=>true,"tools"=>squeal_json::array!["eslint"],"include"=>squeal_json::array![include]});
     p.insert(
         "checks",
         squeal_json::array![squeal_json::object! {"name"=>"style","lint"=>true,"at"=>at}],
@@ -25,6 +30,18 @@ fn eslint(at: &str) -> Repo {
     )
     .unwrap();
     fs::write(root.join("package.json"), "{}").unwrap();
+    fs::write(
+        root.join("eslint.config.mjs"),
+        "export default [{rules:{'no-debugger':'error'}}];",
+    )
+    .unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables and pnpm install"]
+fn stale_eslint_completion_cannot_publish_or_drop_a_newer_delta() {
+    let repo = eslint("edit");
+    let root = &repo.root;
     fs::write(root.join("eslint.config.mjs"),r#"
 import {existsSync,writeFileSync} from 'node:fs';
 const gate={create(context){return {DebuggerStatement(){
@@ -38,14 +55,6 @@ const gate={create(context){return {DebuggerStatement(){
 }}}};
 export default [{plugins:{probe:{rules:{gate}}},rules:{'no-debugger':'error','probe/gate':'error'}}];
 "#).unwrap();
-    repo
-}
-
-#[test]
-#[ignore = "requires paired Node executables and pnpm install"]
-fn stale_eslint_completion_cannot_publish_or_drop_a_newer_delta() {
-    let repo = eslint("edit");
-    let root = &repo.root;
     let old = root.join("old.js");
     let new = root.join("new.js");
     fs::write(&old, "export default 0;").unwrap();
@@ -108,6 +117,38 @@ fn manual_lint_releases_only_the_requested_snapshot() {
     wait(|| {
         let status = h.last().unwrap().analysis[1];
         status.revision == Some(1) && !status.pending && status.fail == 0
+    });
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+#[test]
+#[ignore = "requires paired Node executables and pnpm install"]
+fn linked_source_is_unknown_without_reading_target_then_recovers() {
+    let repo = Repo::live(journal::PASS, false);
+    configure(&repo.root, "edit", "subject.js");
+    let file = repo.root.join("subject.js");
+    let target = repo.root.with_file_name("shared.js");
+    fs::write(&target, "debugger;").unwrap();
+    let untouched = std::time::UNIX_EPOCH;
+    fs::File::open(&target)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_accessed(untouched))
+        .unwrap();
+    symlink("../shared.js", &file).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    h.refresh(false, end()).unwrap();
+    wait(|| h.last().unwrap().analysis[1].revision == Some(0));
+    let result = h.last().unwrap().analysis[1];
+    assert_eq!(target.metadata().unwrap().accessed().unwrap(), untouched);
+    assert!(!result.pending && !result.problem, "{result:?}");
+    assert_eq!((result.unknown, result.fail), (1, 0));
+    fs::remove_file(&file).unwrap();
+    fs::write(&file, "debugger;").unwrap();
+    h.refresh(false, end()).unwrap();
+    wait(|| {
+        let result = h.last().unwrap().analysis[1];
+        !result.pending && result.unknown == 0 && result.fail == 1
     });
     assert!(!h.retire(end()).unwrap().failed);
 }

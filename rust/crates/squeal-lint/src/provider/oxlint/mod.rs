@@ -8,6 +8,7 @@ mod run;
 mod spawn;
 
 use super::*;
+use crate::pass::source;
 use configs::{ConfigSet, Folders};
 pub use configs::{is_oxlint_config_input, strip_jsonc};
 pub use discover::{OxlintInstall, discover_oxlint};
@@ -70,9 +71,7 @@ fn strings(value: &Value) -> impl Iterator<Item = &str> {
         .filter_map(Value::as_str)
 }
 fn disk(root: &Path, path: &str, format: ObjectFormat) -> Option<String> {
-    fs::read(root.join(path))
-        .ok()
-        .map(|b| blob_hash(&b, format))
+    source::read(root, path).ok().map(|b| blob_hash(&b, format))
 }
 fn likely(path: &str) -> bool {
     path.rsplit_once('.').is_some_and(|(stem, ext)| {

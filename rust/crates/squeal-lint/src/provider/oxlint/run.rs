@@ -132,6 +132,24 @@ impl OxlintProvider {
         flags: &[&str],
         paths: &[String],
     ) -> Result<Run, LintOff> {
+        // Recheck each chunk, including retries. A stale file is not a
+        // provider failure and must not contribute to the strike counter.
+        if let Some(path) = paths
+            .iter()
+            .find(|p| source::regular(&self.options.root, p).is_err())
+        {
+            let reason = format!("{path}: {}", source::UNAVAILABLE);
+            return Ok(Run {
+                process: Process {
+                    failure: Some(reason.clone()),
+                    ..Default::default()
+                },
+                report: None,
+                held: BTreeMap::new(),
+                held_order: vec![],
+                unknown: Some(reason),
+            });
+        }
         let mut args = vec![install.bin.clone().into_os_string()];
         args.extend(flags.iter().map(OsString::from));
         args.extend(paths.iter().map(OsString::from));
