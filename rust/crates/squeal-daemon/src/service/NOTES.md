@@ -64,8 +64,9 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   handler checks the real root and settings before retirement and again
   before starting. Actual bundle and host verification is engine work.
 * `status` and `refresh` take an optional final `files`. Both return
-  `{registration,fresh,observation,files,hostPids}`. Last status is never
-  fresh. Without detail it reads only the bounded last observation. Refresh
+  `{registration,fresh,observation,files,hostPids}`. `status` adds `trace`
+  and includes host PIDs even without `files`. Last status is never fresh.
+  Without detail it reads only the bounded last observation and telemetry. Refresh
   waits for a new ready, nonquiet reconciliation and peer check, never falls
   back to last. This does not wait for all tests, nor prove an atomic disk
   view. Recheck the registration after any wait, including reply projection.
@@ -74,7 +75,7 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   `fileCount`, `hosts`, `events`, `problem`, `lastLoss`, `idleDue`,
   `unsatisfiable`, `notifications` and `latest` (last committed transition
   `[id,revision]` or null, within this registration). Ready is requestable,
-  not passing. `files` and `hostPids` are null unless requested. Each file:
+  not passing. `files` is null unless requested. Each file:
   `{project,path,key,current,phase,known}`. Phase is queued/running/settled/
   unknown or null. Known is null or `{runId,revision,recordedAt,pass,fail,
   skip,unknown}`. Counts include file checks. Known is history, even if its
@@ -83,9 +84,19 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
 * `request` takes promotion ms (1..120000) then 1..1024 project/path pairs.
   Returns `{registration}` for acceptance only. A rekey can supersede it.
   `unregister` returns `{registration,failed,cleanupFailed}` after fencing.
-  `shutdown` returns `{}` for **acceptance**. Wait for foreground exit or
+  `shutdown` returns `{drained:true,writers}` after writer joins. Wait for foreground exit or
   verified lifetime release before discarding a fixture. Socket absence
   alone is insufficient. Verify direct child exit separately after a crash.
+
+* `bench-run C S R A --all --wait [--timeout-ms N] [--settle-analysis]`
+  promotes misses in the owner, not through the bounded `request` selection.
+  The client polls that same registration after a forced reconciliation,
+  for at most 600000 ms. Analysis adds code and lint settlement at that revision.
+* `bench-status C S R A [--json] [--wait N] [--] [file...]` renders D9 from
+  the explicit scratch databases and a pinned owner heartbeat. Wait selects
+  test closures and named lint (all if pathless), checks the keys again
+  after rendering, and wraps JSON in `{selection,wait,status}`. Both bench
+  commands exit 0 on pass, 1 on failure, 3 on unknown or unavailable evidence.
 
 ## Limits and failure handling
 
@@ -102,8 +113,8 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   for the owner mailbox, boot, polling and quiet behaviour. See 65 for
   independent bounded socket lanes. The map lock never spans an engine call
   that waits, a start, join, cleanup or disk I/O. Shutdown closes admission,
-  stops all roots, drains reservations and reaps before closing the socket
-  and then joining the writers, all under the same lifetime guard.
+  stops all roots, drains reservations and reaps before joining the writers
+  and then closing the socket, all under the same lifetime guard.
 * Supervisor tick 25 ms. Quiet after 3 s settled or earlier engine idle due.
   Normal retirement after 600 s unused **and** settled quiet. Targeted calls,
   changes in revision/events/notification count and active flights renew use.
@@ -115,11 +126,15 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   Stats and ping are not keepalives. No hard bound against a filesystem stall.
 * `stats`: `server`, actual `pid`, `capacity` (`limit`, `local`, `reserved`,
   `unleased`), `roots` (`worktree` id, `registration`, `phase`, last
-  `observation` or null), `ownerFailures`, `cleanupFailures`. `writers` keys
+  `observation` or null, `hostPids` of runners and analysis helpers, `trace`
+  with first milestones in clone-clock ms and current file provenance counts),
+  `ownerFailures`, `cleanupFailures`. `writers` keys
   `main`, `code`, `lint`: cumulative `submitted`, `commits`, `failures`,
   `ambiguous`, `full`, `fences`, `waitUs` (queue), `busyUs` (SQLite BEGIN
   including backoff), `busyAttempts`, `shrinks`, `checkpointBusy`,
   `maintenanceErrors`, `peakDepth`, plus `depth`, `active`, `idle`, `closed`.
+  `committedChanges` counts SQLite changes from committed jobs only. `maxHoldUs`,
+  `holdsOver250ms` and the last 16 long `recentHolds` exclude BEGIN contention.
   [61](../writer/NOTES.md) parks after 1 s empty. `allocator` reports actual
   `dirtyDecayMs`, `backgroundThread`, `purges`, `purgeFailures`. One purge
   attempt on new shrink counts with all writers parked, independent of host

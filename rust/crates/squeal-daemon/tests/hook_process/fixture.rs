@@ -320,6 +320,29 @@ fn hook_owner_reports_commit_before_visibility_and_final_drain() {
         assert_eq!(t["executedFiles"], 1);
         assert_eq!(t["inheritedFiles"], 0);
         assert!(!root["hostPids"].as_array().unwrap().is_empty());
+        let r = &pair.roots[0];
+        let fake_home = home(r);
+        assert!(!fake_home.join(".squeal").exists());
+        let out = Command::new(DEV)
+            .env_clear()
+            .env("HOME", &fake_home)
+            .args([
+                "bench-status",
+                r.name(),
+                &d.owner.incarnation,
+                r.name(),
+                &r.reg,
+                "--wait",
+                "10000",
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        let snapshot = squeal_json::parse(std::str::from_utf8(&out.stdout).unwrap()).unwrap();
+        assert_eq!(out.status.code(), Some(0), "{snapshot:?}");
+        assert_eq!(snapshot["status"]["daemon"]["state"], "alive");
+        assert!(!fake_home.join(".squeal").exists());
+        sentinels(r, false);
         let drain = socket::call(pair.scratch, &d.owner, &Request::Shutdown, deadline())
             .unwrap()
             .unwrap();

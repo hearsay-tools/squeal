@@ -6,8 +6,28 @@ use crate::registration::{
     handle::{Command, Counters, Response},
 };
 use crate::socket::Checkpoint;
+use sha2::{Digest, Sha256};
 use squeal_json::{Value, object};
 use std::time::Instant;
+
+impl Progress {
+    pub(crate) fn projection(self) -> Value {
+        let p = self;
+        let mut value = object! {
+            "revision"=>p.revision,"pending"=>p.pending,"problem"=>p.problem,
+            "fail"=>p.fail,"unknown"=>p.unknown,"wakeAt"=>p.wake_at
+        };
+        if let (Value::Object(fields), Some([complexity, crap, uncovered])) =
+            (&mut value, p.measures)
+        {
+            fields.insert(
+                "measures",
+                object! {"complexity"=>complexity,"crap"=>crap,"uncovered"=>uncovered},
+            );
+        }
+        value
+    }
+}
 
 impl Handle {
     pub fn checkpoint(&self, query: Checkpoint, end: Instant) -> io::Result<Value> {
@@ -26,6 +46,7 @@ struct Counts {
     inherited: i64,
     executed: i64,
     tests: Vec<String>,
+    keys: Sha256,
     misses: Vec<TestFileRef>,
 }
 
@@ -59,12 +80,21 @@ impl Analysis {
             }
             if query.selection {
                 counts.tests.push(f.path.to_owned());
+                // A rekey (including observed inputs) need not advance the revision.
+                for field in [f.project, f.path, f.key] {
+                    counts.keys.update(field.as_bytes());
+                    counts.keys.update([0]);
+                }
             }
             let Some(k) = f.known.filter(|_| f.current) else {
                 counts.unknown += 1;
                 counts.misses.push(file);
                 continue;
             };
+            if query.selection {
+                counts.keys.update(k.run.run_id.as_bytes());
+                counts.keys.update([0]);
+            }
             if k.run.run_id.starts_with(view.incarnation()) {
                 counts.executed += 1;
             } else {
@@ -179,6 +209,7 @@ impl Analysis {
         let ready = c.ready
             && !c.quiet
             && !c.conflict
+            && (!c.running || c.executing)
             && !e.tentative_inventory()
             && e.status_view().omitted() == Some(0);
         let mut counts = if ready {
@@ -229,10 +260,14 @@ impl Analysis {
             "pass"
         };
         counts.tests.sort();
+        let stamp = q
+            .selection
+            .then(|| squeal_keys::digest::hex(&counts.keys.finalize()));
         Ok(
             object! {"revision"=>revision,"total"=>total,"passed"=>counts.passed,"failed"=>counts.failed,"unknown"=>counts.unknown,
             "inherited"=>counts.inherited,"executed"=>counts.executed,"pending"=>pending,"result"=>result,
-            "tests"=>counts.tests,"lintFiles"=>selected},
+            "tests"=>counts.tests,"lintFiles"=>selected,"stamp"=>stamp,
+            "code"=>code.projection(),"lint"=>lint.projection()},
         )
     }
 }

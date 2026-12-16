@@ -10,19 +10,6 @@ use crate::{
 use squeal_json::{Value, object};
 use squeal_scheduler::Phase;
 
-pub(super) fn analysis(p: crate::registration::AnalysisProgress) -> Value {
-    let mut value = object! {
-        "revision"=>p.revision,"pending"=>p.pending,"problem"=>p.problem,
-        "fail"=>p.fail,"unknown"=>p.unknown,"wakeAt"=>p.wake_at
-    };
-    if let (Value::Object(fields), Some([complexity, crap, uncovered])) = (&mut value, p.measures) {
-        fields.insert(
-            "measures",
-            object! {"complexity"=>complexity,"crap"=>crap,"uncovered"=>uncovered},
-        );
-    }
-    value
-}
 pub(super) fn observation(o: Observation) -> Value {
     object! {
         "atMs"=>o.at_ms as i64,"revision"=>o.revision,"ready"=>o.ready,"quiet"=>o.quiet,
@@ -32,7 +19,7 @@ pub(super) fn observation(o: Observation) -> Value {
         "lastLoss"=>o.last_loss,"idleDue"=>o.idle_due,"unsatisfiable"=>o.unsatisfiable.is_some(),
         "notifications"=>o.notifications as i64,"latest"=>o.latest,
         "coverage"=>object!{"helpers"=>o.coverage.helpers as i64,"pending"=>o.coverage.pending,"commits"=>o.coverage.commits as i64,"drops"=>o.coverage.drops as i64},
-        "code"=>analysis(o.analysis[0]),"lint"=>analysis(o.analysis[1]),
+        "code"=>o.analysis[0].projection(),"lint"=>o.analysis[1].projection(),
     }
 }
 fn known(k: Counts) -> Value {

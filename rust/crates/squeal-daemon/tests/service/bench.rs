@@ -157,6 +157,17 @@ fn checkpoint_rekeys_named_wait_recovers_and_peer_inherits() {
     assert!(!trace["firstFreshVisibilityMs"].is_null());
     let wait_args = ["--wait", "20000", "helper.mjs", "--json"];
     let named = |exit| json(&d, "bench-status", root, id, &wait_args, exit);
+    let stale = json(&d, "bench-status", root, peer_id, &wait_args, 3);
+    assert_eq!(stale["wait"]["outcome"], "stale");
+    let missing = json(
+        &d,
+        "bench-status",
+        root,
+        id,
+        &["--wait", "10000", "--json", "--", "unrelated"],
+        3,
+    );
+    assert_eq!(missing["wait"]["result"], "unknown");
     let pass = named(0);
     assert_eq!(pass["selection"]["tests"].as_array().unwrap().len(), 1);
     assert_eq!(pass["wait"]["result"], "pass");
@@ -224,6 +235,7 @@ fn analysis_waits_for_code_and_oxlint_on_each_revision() {
         )
     };
     let bad = run(1);
+    assert!(bad["code"]["measures"].as_object().is_some());
     assert_eq!(bad["lint"]["fail"], 1);
     let named = json(
         &d,

@@ -149,7 +149,10 @@ pub(super) fn run(start: Instant, run: bool, args: &[String]) -> Option<u8> {
     let end = start + Duration::from_millis(opt.timeout.unwrap_or(30_000));
     let target = Target::new(anchor, server, root, id).ok();
     let mut sample = Value::Null;
-    let mut outcome = loop {
+    let mut status = object! {"schemaVersion"=>1i64,"available"=>false,"reason"=>"no-store","message"=>"status unavailable, no pinned owner"};
+    let mut body = None;
+    let mut confirming = false;
+    let outcome = loop {
         let Some(t) = &target else {
             break "unavailable";
         };
@@ -158,14 +161,46 @@ pub(super) fn run(start: Instant, run: bool, args: &[String]) -> Option<u8> {
         }
         match t.poll(&opt.query, end) {
             Ok(value) => {
-                sample = value;
-                if sample["pending"].as_bool() == Some(false) {
+                // A registration replacement, edit or peer rekey can land while the
+                // CLI reads the three stores. Bracket wait output with owner cuts.
+                if confirming
+                    && [
+                        "revision",
+                        "stamp",
+                        "pending",
+                        "result",
+                        "lintFiles",
+                        "lint",
+                    ]
+                    .iter()
+                    .all(|&k| value[k] == sample[k])
+                {
                     break "settled";
                 }
-                if !opt.query.wait {
-                    break "stale";
-                }
+                confirming = false;
+                sample = value;
                 opt.query.refresh = false;
+                let settled = sample["pending"].as_bool() == Some(false);
+                if run && settled {
+                    break "settled";
+                }
+                if !run && (settled || !opt.query.wait) {
+                    let Ok(read) = t.status(&sample, opt.json) else {
+                        break "unavailable";
+                    };
+                    (status, body) = read;
+                    if status["available"].as_bool() != Some(true) {
+                        break "unavailable";
+                    }
+                    let current = settled && status["revision"] == sample["revision"];
+                    if !opt.query.wait {
+                        break if current { "settled" } else { "stale" };
+                    }
+                    if current {
+                        confirming = true;
+                        continue;
+                    }
+                }
             }
             Err(Refusal::Busy) if opt.query.wait => (),
             Err(Refusal::NotRegistered | Refusal::Conflict) => break "stale",
@@ -177,19 +212,12 @@ pub(super) fn run(start: Instant, run: bool, args: &[String]) -> Option<u8> {
         );
     };
     let ms = start.elapsed().as_millis() as i64;
-    let mut status = object! {"schemaVersion"=>1i64,"available"=>false,"reason"=>"no-store","message"=>"status unavailable, no pinned owner"};
-    let mut body = None;
-    if !run && let Some(t) = target {
-        if let Ok(read) = t.status(&sample, opt.json) {
-            (status, body) = read;
-        }
-        if outcome == "settled" {
-            if status["available"].as_bool() != Some(true) {
-                outcome = "unavailable";
-            } else if status["revision"] != sample["revision"] {
-                outcome = "stale";
-            }
-        }
+    if !run
+        && outcome == "timeout"
+        && let Some(t) = target
+        && let Ok(read) = t.status(&sample, opt.json)
+    {
+        (status, body) = read;
     }
     let result = if outcome == "settled" {
         sample["result"].as_str().unwrap_or("unknown")

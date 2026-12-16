@@ -182,8 +182,6 @@ impl Service {
                 }
                 if let Value::Object(o) = &mut value {
                     o.insert("heartbeat", heartbeat);
-                    o.insert("code", output::analysis(obs.analysis[0]));
-                    o.insert("lint", output::analysis(obs.analysis[1]));
                 }
                 Ok(value)
             }),
