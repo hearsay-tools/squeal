@@ -31,7 +31,7 @@ export async function within(limit, call) {
   return null;
 }
 
-export function sessions(host, binding) {
+export function sessions(host, binding, connect = createClient) {
   const parents = new Map();
   const active = new Map();
   const saw = ({ id, parentID }) => parents.set(id, parentID ?? null);
@@ -54,7 +54,7 @@ export function sessions(host, binding) {
         if (root.includes("\n") || agent.includes("\n")) return null;
         const key = `${root}\n${agent}`;
         if (!active.has(key)) {
-          const client = createClient({
+          const client = connect({
             ...binding,
             harness: "opencode",
             session: root,

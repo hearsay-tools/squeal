@@ -17,7 +17,7 @@ function partAfter(parts) {
 }
 
 /** Private factory for the OpenCode server callback, not a shipping entry. */
-export function squealPlugin({ directory, bin, binding, path, worktree = binding?.root }) {
+export function squealPlugin({ directory, bin, binding, path, worktree = binding?.root, client }) {
   return async (input) => {
     if (
       !binding ||
@@ -28,7 +28,7 @@ export function squealPlugin({ directory, bin, binding, path, worktree = binding
       !isAbsolute(bin)
     )
       return {};
-    const map = sessions(input.client.session, binding);
+    const map = sessions(input.client.session, binding, client);
     const pending = new Set();
     const turn = turns(input.client.session);
     let disposed = false;

@@ -44,3 +44,15 @@ In a debug build with the default 0 (500 ms total), the SDK continuation
 sometimes did not arrive. Three successful Node 26 producer / Node 22 host
 probes used 468, 458 and 485 ms. This is not a timing test or evidence of
 release latency. No change to a shim or driver deadline.
+
+## Installed host extension (032-313)
+
+With the frozen pnpm install, `SQUEAL_REAL_HOSTS=1` adds the isolated
+`serve` runs to `idle_wake_echo_and_cancellation`. No host is discovered
+from PATH. `serve.mjs` runs in the peer Node and loads `runOpenCode`.
+`plugin.mjs` runs in OpenCode. It wraps the real client to gate delivery of
+an answer or verdict, and the real SDK to pair an exact echo with an HTTP
+400. These are controlled orderings, not reports of naturally occurring
+400s on a valid turn. The Rust-only CI job keeps the socket scenarios above.
+`--release` additionally takes three interleaved pairs of Stop samples.
+See `research/wave-10b-host-evidence.md` in spec 032 for the measured cuts.

@@ -1,4 +1,5 @@
-//! The SDK is synthetic. All decisions, transfers and votes use the clone socket.
+//! Synthetic SDK by default. SQUEAL_REAL_HOSTS adds installed OpenCode serve.
+//! Both use the clone socket for all decisions, transfers and votes.
 use super::{Live, Pair, Pin, Slot, StoreKind, empty_start, fixture, layout, remaining, writer};
 use squeal_daemon::{consumers, context};
 use squeal_engine::outcomes::Outcome;
@@ -41,7 +42,11 @@ fn host(pair: &Pair<'_>, d: &Live, scenario: &str, steps: &[&str], mut at: impl 
 }
 
 fn paid(pair: &Pair<'_>, agent: &str, revision: i64, failures: usize) -> Pin {
-    let key = pair.key(0, "chat", agent);
+    view(pair, "chat", agent, revision, failures)
+}
+
+fn view(pair: &Pair<'_>, session: &str, agent: &str, revision: i64, failures: usize) -> Pin {
+    let key = pair.key(0, session, agent);
     writer::snapshot(pair.scratch, StoreKind::Main, |tx| {
         let pin = key.resolve(tx)?.expect("missing OpenCode consumer");
         assert_eq!(pin.harness(tx)?, OpenCode);
@@ -193,6 +198,9 @@ fn late_vote_cannot_pay_or_dispose_a_replacement() {
 #[test]
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn idle_wake_echo_and_cancellation() {
+    if std::env::var_os("SQUEAL_REAL_HOSTS").is_some() {
+        installed::run();
+    }
     fixture::with_clone(|pair| {
         // Exercise the configured 2 s idle case, not a race against the
         // default 500 ms debug-build budget for both Stop and promptAsync.
@@ -244,3 +252,6 @@ fn idle_wake_echo_and_cancellation() {
 
 #[path = "opencode/overtaken.rs"]
 mod overtaken;
+
+#[path = "opencode/installed.rs"]
+mod installed;
