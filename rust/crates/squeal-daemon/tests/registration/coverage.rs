@@ -1,7 +1,7 @@
 //! Real Vitest and provider, with barriers only at the bundled Worker boundary.
 use super::*;
 use squeal_daemon::{registration::Handle, socket::Settings, writer};
-use squeal_store::StoreKind;
+use squeal_store::{StoreKind, layout::worktree_id_for};
 use std::{fs, os::unix::fs::symlink, path::Path};
 
 const PASS: &str = "import {it} from 'vitest'; it('works',()=>{});";
@@ -237,9 +237,7 @@ fn rewrite(s: &Settings, transform: &str) {
     .unwrap();
 }
 
-#[test]
-#[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn legacy_sources_rejudge_after_main_and_complexity_settle_without_a_revision() {
+fn score_project() -> Repo {
     let repo = project();
     fs::write(repo.root.join("subject.js"), "export function score(x){\nif(x===0)return 0;\nif(x===1)return 1;\nif(x===2)return 2;\nreturn 3;\n}").unwrap();
     fs::write(repo.root.join("x.test.mjs"), "import {it} from 'vitest'; import {score} from './subject.js'; it('works',()=>{score(0)});").unwrap();
@@ -253,6 +251,91 @@ fn legacy_sources_rejudge_after_main_and_complexity_settle_without_a_revision() 
     }"#,
     )
     .unwrap();
+    repo
+}
+
+fn summaries(repo: &Repo, state: &str, reason: Option<&str>) -> i64 {
+    writer::snapshot(&repo.scratch, StoreKind::Code, |tx| {
+        tx.query_row(
+            r#"SELECT count(*) FROM meta WHERE key LIKE 'coverage:%'
+               AND json_extract(value,'$.files."subject.js".state')=?
+               AND json_extract(value,'$.files."subject.js".reason') IS ?"#,
+            rusqlite::params![state, reason],
+            |r| r.get(0),
+        )
+    })
+    .unwrap()
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn warm_sibling_rejudges_shared_coverage_even_while_quiet() {
+    for quiet in [false, true] {
+        let repo = score_project();
+        crate::common::git(&repo.root, &["add", "."]);
+        crate::common::git(&repo.root, &["commit", "-qm", "score"]);
+        let peer = repo.linked();
+        symlink(
+            repo.root
+                .join("node_modules/vitest")
+                .canonicalize()
+                .unwrap(),
+            peer.join("node_modules/vitest"),
+        )
+        .unwrap();
+        let pool = if quiet {
+            owners(&repo)
+        } else {
+            single_slot(&repo).0
+        };
+        let mut s = gated(&repo);
+        let a = pool.start(s.clone()).unwrap();
+        started(&repo);
+        let key = current(&a, 0);
+        s.root = peer;
+        let b = pool.start(s).unwrap();
+        let inherited = b
+            .refresh(true, end())
+            .unwrap()
+            .detail
+            .unwrap()
+            .files
+            .remove(0);
+        assert!(inherited.current);
+        assert_eq!(inherited.key, key);
+        assert_eq!(
+            inherited.known.unwrap().run.worktree,
+            worktree_id_for(&repo.root).unwrap()
+        );
+        wait(|| summaries(&repo, "pending", Some("record")) == 2);
+        if quiet {
+            wait(|| b.last().unwrap().quiet);
+        }
+        assert!(keys(&repo).is_empty());
+        assert_eq!(runs(&repo), 1);
+        fs::write(repo.root.with_file_name("release"), "").unwrap();
+        // No API call wakes B. Even its parked Code lane must see A's commit.
+        for h in [&a, &b] {
+            wait(|| h.last().unwrap().analysis[0].measures == Some([0, 1, 0]));
+            let obs = h.last().unwrap();
+            assert_eq!((obs.revision, obs.analysis[0].fail), (0, 1));
+        }
+        assert_eq!(summaries(&repo, "judged", None), 2);
+        assert_eq!(b.last().unwrap().quiet, quiet);
+        let fresh = b.refresh(true, end()).unwrap();
+        assert_eq!(fresh.observation.revision, 0);
+        assert!(fresh.detail.unwrap().files[0].current);
+        assert_eq!(keys(&repo), [key]);
+        assert_eq!(runs(&repo), 1);
+        assert!(!b.retire(end()).unwrap().failed);
+        assert!(!a.retire(end()).unwrap().failed);
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn legacy_sources_rejudge_after_main_and_complexity_settle_without_a_revision() {
+    let repo = score_project();
     let s = gated(&repo);
     rewrite(
         &s,

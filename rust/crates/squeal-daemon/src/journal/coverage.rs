@@ -60,7 +60,7 @@ impl Journal {
                 }
                 Ok(())
             },
-        )
+        ).signal_commit(&self.coverage_generation)
     }
     pub(super) fn save_coverage(&mut self, saving: Saving) -> io::Result<Progress> {
         match saving.request.poll(&saving.writer) {

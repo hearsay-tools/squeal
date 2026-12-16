@@ -5,7 +5,36 @@ use squeal_code_pass::{
     pass::{self, Pass, Read, Source},
 };
 use squeal_json::{JsString, Value};
-use std::{fs::File, io::Read as _, path::Path};
+use std::{
+    fs::File,
+    io::Read as _,
+    path::Path,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+/// One cursor per owner, sampled before queuing the lane, never on reply.
+/// A commit racing either of the CRAP snapshots must remain outstanding.
+pub(super) struct Coverage {
+    committed: Arc<AtomicU64>,
+    queued: u64,
+}
+impl Coverage {
+    pub fn new(committed: Arc<AtomicU64>) -> Self {
+        Self {
+            committed,
+            queued: 0,
+        }
+    }
+    pub fn follow_up(&mut self, status: Progress) -> bool {
+        // A newly queued pass has no revision until it answers. Pending
+        // *with* a revision can mean it is waiting for this very record.
+        (status.revision.is_some() || status.problem) && self.take()
+    }
+    pub fn take(&mut self) -> bool {
+        let current = self.committed.load(Ordering::Acquire);
+        std::mem::replace(&mut self.queued, current) != current
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Code {
@@ -187,4 +216,50 @@ fn coverage(db: &Backend, input: &Input, at: i64, exclude: Vec<JsString>) -> io:
     let counting = batch.report().counting;
     db.write(move |tx| batch.publish(tx))?;
     Ok(counting)
+}
+
+#[test]
+fn coverage_commits_between_crap_reads_survive_a_dropped_ticket_and_coalesce() {
+    use crate::{
+        journal::fence,
+        writer::{Job, Priority, Writers},
+    };
+    use std::os::unix::fs::DirBuilderExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap().join("repo");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&root)
+        .unwrap();
+    crate::common::git(&root, &["init", "-q"]);
+    let scratch = Scratch::initialize(&root).unwrap();
+    let writers = Writers::open(&scratch).unwrap();
+    let writer = writers.writer(StoreKind::Code);
+    let generation = Arc::new(AtomicU64::default());
+    let mut peer = Coverage::new(generation.clone());
+    let mut progress = Progress {
+        pending: true,
+        ..Default::default()
+    };
+    assert!(!peer.take());
+    let step = Step::new("peer", 0, 1, 4.);
+    let cursor = writer::snapshot(&scratch, StoreKind::Code, |tx| step.read(tx)).unwrap();
+    // Two accepted jobs, then a duplicate which rolls back. The producer
+    // retires without collecting any replies, while the peer holds its cursor.
+    for key in ["a", "b", "b"] {
+        let job = Job::new("producer", Priority::Ledger, move |tx| {
+            tx.execute("INSERT INTO coverage VALUES(?,4,x'',1)", [key])?;
+            Ok(())
+        })
+        .signal_commit(&generation);
+        drop(writer.submit(job).unwrap());
+    }
+    fence(&writer, "producer").unwrap();
+    assert_eq!(generation.load(Ordering::Acquire), 2);
+    assert!(!peer.follow_up(progress));
+    let plan = cursor.plan().unwrap();
+    writer::snapshot(&scratch, StoreKind::Code, |tx| plan.read(tx)).unwrap();
+    progress.revision = Some(0);
+    assert!(peer.follow_up(progress));
+    assert!(!peer.follow_up(progress));
 }

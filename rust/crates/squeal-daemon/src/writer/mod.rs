@@ -11,7 +11,11 @@ use database::Database;
 use queue::{Entry, Queue};
 use rusqlite::{Transaction, TransactionBehavior};
 use squeal_store::StoreKind;
-use std::sync::{Arc, mpsc};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+    mpsc,
+};
 use std::{fmt, io, thread, time::Instant};
 use transaction::Worker;
 
@@ -33,6 +37,7 @@ pub struct Job<T> {
     priority: Priority,
     behavior: TransactionBehavior,
     apply: Box<Apply<T>>,
+    signal: Option<Arc<AtomicU64>>,
 }
 
 impl<T> Job<T> {
@@ -46,7 +51,15 @@ impl<T> Job<T> {
             priority,
             behavior: TransactionBehavior::Immediate,
             apply: Box::new(apply),
+            signal: None,
         }
+    }
+
+    /// Advance a shared invalidation generation after commit, even if the
+    /// submitter has already retired and dropped the ticket.
+    pub(crate) fn signal_commit(mut self, generation: &Arc<AtomicU64>) -> Self {
+        self.signal = Some(generation.clone());
+        self
     }
 
     /// Only for proven reads. A lock upgrade inside `apply` cannot retry BEGIN.
@@ -135,7 +148,13 @@ impl Writer {
                 priority: job.priority,
                 queued: Instant::now(),
                 run: Box::new(move |worker| {
+                    let signal = job.signal.clone();
                     let reply = worker.execute(job);
+                    if let Some(generation) = signal
+                        && matches!(reply, Completion::Committed(_))
+                    {
+                        generation.fetch_add(1, Ordering::Release);
+                    }
                     // A retired caller may have dropped the ticket. Still commit once.
                     let _ = send.send(reply);
                 }),

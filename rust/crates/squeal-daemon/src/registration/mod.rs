@@ -30,7 +30,7 @@ use std::{
     io,
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::AtomicU64},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -45,6 +45,7 @@ struct Pool {
     scratch: Scratch,
     writer: Writer,
     code: Writer,
+    coverage_generation: Arc<AtomicU64>,
     lint: Writer,
     capacity: Capacity,
     temp_parent: PathBuf,
@@ -66,6 +67,7 @@ impl Owners {
         temp::validate(&temp_parent)?;
         Ok(Self(Arc::new(Pool {
             prune: Default::default(),
+            coverage_generation: Arc::default(),
             scratch,
             code: main.code().ok_or(io::ErrorKind::BrokenPipe)?,
             lint: main.lint().ok_or(io::ErrorKind::BrokenPipe)?,
@@ -183,6 +185,7 @@ impl Owner {
         let result = catch_unwind(AssertUnwindSafe(|| -> io::Result<bool> {
             let bundle = settings.bundle.clone();
             let mut j = self.start(settings)?;
+            j.coverage_generation = self.pool.coverage_generation.clone();
             self.configure(j.engine_mut(), seat.admission.as_ref().unwrap())?;
             let analysis = analysis::Analysis::start(&self, bundle)?;
             let failed = self

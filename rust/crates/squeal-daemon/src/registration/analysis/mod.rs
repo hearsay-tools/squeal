@@ -55,6 +55,7 @@ struct Input {
 type Walks = HashMap<TestFileRef, (String, Arc<Vec<String>>)>;
 pub(super) struct Analysis {
     code: Lane,
+    coverage: code::Coverage,
     lint: Lane,
     token: Option<u64>,
     staged: Option<Walks>,
@@ -82,6 +83,7 @@ impl Analysis {
         })?;
         Ok(Self {
             code,
+            coverage: code::Coverage::new(owner.pool.coverage_generation.clone()),
             lint,
             token: None,
             staged: None,
@@ -157,9 +159,6 @@ impl Analysis {
     }
     pub fn nudge(&self) {
         self.lint.nudge();
-    }
-    pub fn notify_coverage_committed(&mut self) {
-        self.rejudge = true;
     }
     // A group request is authority for observed blobs only. Never transfer it
     // to the next revision or a policy reloaded under the same name.
@@ -265,6 +264,7 @@ impl Analysis {
                     at: epoch()?,
                     groups: HashSet::new(),
                 });
+                self.coverage.take();
                 self.code.replace(Some(input.clone()));
                 if changed {
                     self.lint.replace(Some(input.clone()));
@@ -274,6 +274,22 @@ impl Analysis {
             self.dirty = false;
             self.rejudge = false;
         }
-        Ok([self.code.status()?, self.lint.status()?])
+        // The driver caps even a quiet mailbox wait at 25ms. Wake only the Code
+        // lane, using the last acknowledged keys (quiet hosts are unkeyed).
+        // Let an in-flight pass finish: commits during it coalesce into one
+        // follow-up rather than repeatedly cancelling the running reader.
+        let mut code = self.code.status()?;
+        if !self.held
+            && !self.dirty
+            && self.token.is_none()
+            && view.control().ready
+            && let Some(input) = &self.last
+            && !input.tests.is_empty()
+            && self.coverage.follow_up(code)
+        {
+            self.code.replace(Some(input.clone()));
+            code = self.code.status()?;
+        }
+        Ok([code, self.lint.status()?])
     }
 }

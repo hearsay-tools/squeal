@@ -90,9 +90,6 @@ impl Owner {
             if self.mail.stopped() {
                 break;
             }
-            if j.take_coverage_committed() {
-                analysis.notify_coverage_committed();
-            }
             driver.counters.coverage = j.coverage_stats();
             driver.counters.analysis = analysis.publish(j.engine())?;
             if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {

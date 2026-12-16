@@ -15,7 +15,11 @@ use batch::Pending;
 use queue::{Request, Step};
 use squeal_engine::assembly::{Registration, Seed, WorktreeEngine};
 use squeal_store::{StoreKind, layout};
-use std::{io, path::Path, sync::Arc};
+use std::{
+    io,
+    path::Path,
+    sync::{Arc, atomic::AtomicU64},
+};
 
 /// Writer state only. A committed transition is history, not a freshness proof.
 pub enum Progress {
@@ -37,7 +41,7 @@ pub struct Journal {
     mapper: Mapper,
     bundle: std::path::PathBuf,
     local_save: Option<Request<()>>,
-    coverage_committed: bool,
+    pub(crate) coverage_generation: Arc<AtomicU64>,
     failed: bool,
 }
 
@@ -110,20 +114,17 @@ impl Journal {
             bundle,
             mapper: Mapper::default(),
             local_save: None,
-            coverage_committed: false,
+            coverage_generation: Arc::default(),
             failed: false,
         };
         journal.sync_shared()?;
         Ok(journal)
     }
 
-    /// Signal a confirmed Code-side commit even when no new revision is due.
+    /// Account for a confirmed Code-side commit. The writer notifies peers
+    /// independently of whether this journal survives to receive the reply.
     pub fn notify_coverage_committed(&mut self) {
         self.mapper.stats.commits += 1;
-        self.coverage_committed = true;
-    }
-    pub(crate) fn take_coverage_committed(&mut self) -> bool {
-        std::mem::take(&mut self.coverage_committed)
     }
 
     pub fn engine(&self) -> &WorktreeEngine {
