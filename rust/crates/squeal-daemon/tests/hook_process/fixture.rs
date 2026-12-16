@@ -36,6 +36,23 @@ pub struct Pair<'a> {
 }
 
 pub fn with_clone(test: impl FnOnce(&mut Pair<'_>)) {
+    // Byte-for-byte test-runner transcripts must not depend on whether the
+    // independent code producer finished before the first registration.
+    with_analysis(|pair| {
+        for root in &pair.roots {
+            let path = root.path.join("squeal.config.json");
+            let config = fs::read_to_string(&path).unwrap();
+            fs::write(
+                path,
+                config.replacen('{', r#"{"complexity":{"enabled":false},"#, 1),
+            )
+            .unwrap();
+        }
+        test(pair);
+    });
+}
+
+pub fn with_analysis(test: impl FnOnce(&mut Pair<'_>)) {
     // Family must see the unwind to reap descendants and restore the old
     // subreaper. Release the process-wide lock only then, outside the panic.
     let guard = CHILDREN.lock().unwrap();

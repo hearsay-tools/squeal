@@ -63,7 +63,7 @@ fn producer(pair: &Pair<'_>) -> (String, i64, String) {
 }
 
 fn history(linked: bool, failing: bool, test: impl FnOnce(&Pair<'_>)) {
-    fixture::with_clone(|pair| {
+    fixture::with_analysis(|pair| {
         let d = empty_start(pair);
         pair.roots[0].edit(if failing { "broken" } else { "good" }, "before-loss");
         pair.produced(&d, 0, 1, i64::from(failing));

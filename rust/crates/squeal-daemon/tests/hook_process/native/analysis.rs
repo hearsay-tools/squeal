@@ -9,7 +9,7 @@ fn hook(pair: &Pair<'_>, entry: &str, input: Value) -> String {
 }
 
 fn loopback(tool: &str, at: &str) {
-    fixture::with_clone(|pair| {
+    fixture::with_analysis(|pair| {
         let root = &pair.roots[0].path;
         let file = root.join("subject.js");
         let complexity = tool == "complexity";

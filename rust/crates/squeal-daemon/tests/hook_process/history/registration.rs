@@ -28,9 +28,17 @@ pub(super) fn mark(pair: &Pair<'_>, key: &Key) -> tempfile::NamedTempFile {
     file
 }
 
+const COMPLEXITY: &str = "Complexity: 0 functions over 20; squeal code lists them.";
+
+fn counted(pair: &mut Pair<'_>) -> Live {
+    let d = empty_start(pair);
+    pair.roots[0].until(&d.server, |v| v["observation"]["code"]["revision"] == 0);
+    d
+}
+
 fn stopped(linked: bool) {
-    fixture::with_clone(|pair| {
-        let d = empty_start(pair);
+    fixture::with_analysis(|pair| {
+        let d = counted(pair);
         without_engine(pair, d, linked, |pair| {
             let key = pair.key(0, "session", "main");
             let stop = mark(pair, &key);
@@ -63,6 +71,7 @@ fn stopped(linked: bool) {
 Recorded at revision 0; workspace not confirmed.
 Revision 0: The daemon is stopped until `squeal start` (`squeal stop --until-start`); no edit or Git operation starts one; results are as of revision 0.
 Known failures: 0; 1 of 1 test file matched recorded inputs.
+{COMPLEXITY}
 
 {PRIMER}"
             );
@@ -117,8 +126,8 @@ fn peer_stopped_tool() {
 // A registered root need not have a consumer. The missing prompt opens
 // in-turn before launching (or joining) and loses its first answer.
 fn missing(linked: bool) {
-    fixture::with_clone(|pair| {
-        let d = empty_start(pair);
+    fixture::with_analysis(|pair| {
+        let d = counted(pair);
         let key = pair.key(0, "session", "main");
         let payload = input(pair, "UserPromptSubmit");
         let owed = |pair: &Pair<'_>| {
@@ -161,7 +170,10 @@ fn missing(linked: bool) {
             pair,
             "user-prompt-submit",
             payload.clone(),
-            &context("UserPromptSubmit", &format!("{HEADER}\n\n{PRIMER}")),
+            &context(
+                "UserPromptSubmit",
+                &format!("{HEADER}\n{COMPLEXITY}\n\n{PRIMER}"),
+            ),
         );
         let renewed = writer::snapshot(pair.scratch, StoreKind::Main, |tx| key.resolve(tx))
             .unwrap()
