@@ -26,6 +26,7 @@ pub struct ScratchFailures<'a> {
     keys: Index,
     producers: Index,
     loads: Index,
+    notes: Index,
     remotes: HashMap<String, Index>,
     retries: HashMap<(String, String), (Value, usize)>,
     remaining: usize,
@@ -60,7 +61,7 @@ impl<'a> ScratchFailures<'a> {
         let producers = meta_key("failure-producers:", wt);
         let mut stmt = s
             .connection()
-            .prepare("SELECT value FROM meta WHERE key IN (?,?,?,?,?)")
+            .prepare("SELECT value FROM meta WHERE key IN (?,?,?,?,?,?)")
             .map_err(|e| s.error(e))?;
         let mut rows = stmt
             .query([
@@ -69,6 +70,7 @@ impl<'a> ScratchFailures<'a> {
                 "failed-run-loads",
                 "failed-run-remotes",
                 "retries",
+                "flaky-checks",
             ])
             .map_err(|e| s.error(e))?;
         while let Some(row) = rows.next().map_err(|e| s.error(e))? {
@@ -112,6 +114,7 @@ impl<'a> ScratchFailures<'a> {
             keys: index(&keys)?,
             producers: index(&producers)?,
             loads: index("failed-run-loads")?,
+            notes: index("flaky-checks")?,
             remotes,
             retries,
         })
@@ -210,17 +213,25 @@ impl<'a> ScratchFailures<'a> {
         if let Some((_, bytes)) = retry {
             spend(s, &mut self.remaining, *bytes)?;
         }
-        // Scratch has no flip writer. No note does not prove no earlier pass.
-        out.insert(
-            "recorded",
-            recorded(
-                &r,
-                cols.text_or_null("root")?,
-                load,
-                remote.map(Value::from).as_ref().or(kept),
-                retry.map(|(fact, _)| fact.clone()),
-            ),
+        let mut facts = recorded(
+            &r,
+            cols.text_or_null("root")?,
+            load,
+            remote.map(Value::from).as_ref().or(kept),
+            retry.map(|(fact, _)| fact.clone()),
         );
+        // A legacy witness alone predates flip recording. It still proves the
+        // run and time, but cannot support advice about missing passes.
+        if saved_key.is_some()
+            && saved_producer.is_some()
+            && !self
+                .notes
+                .get(&identity)
+                .is_some_and(|n| is_note(n) && n["key"] == key)
+        {
+            facts.insert("noEarlierPass", true);
+        }
+        out.insert("recorded", facts);
         if intact
             && let Some(loc) = out.get("location").and_then(SourceLocation::from_json)
             && r.errors

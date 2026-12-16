@@ -282,3 +282,56 @@ mod live;
 mod evidence;
 
 mod collision;
+
+fn meta(db: &Connection, key: &str) -> squeal_json::Value {
+    let raw: String = db
+        .query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
+        .unwrap();
+    squeal_json::parse(&raw).unwrap()
+}
+
+#[test]
+fn shared_flips_compare_the_replaced_check_not_local_transitions() {
+    use squeal_json::object;
+    let mut db = store();
+    for wt in ["w", "peer"] {
+        inventory(&mut db, wt, Some("K"));
+    }
+    let x = "test\0p\0x.js\0x";
+    let y = "test\0p\0x.js\0y";
+    run(&mut db, "w", "K", "first", &[("x", "pass"), ("y", "fail")]);
+    run(
+        &mut db,
+        "peer",
+        "K",
+        "second",
+        &[("x", "fail"), ("y", "pass")],
+    );
+    let notes = meta(&db, "flaky-checks");
+    assert_eq!(
+        notes[x],
+        object! {"key"=>"K", "from"=>"pass", "to"=>"fail", "fromWorktreeId"=>"w", "toWorktreeId"=>"peer", "at"=>25}
+    );
+    assert_eq!(notes[y]["noEarlierPass"].as_bool(), Some(true));
+    assert_eq!(
+        notes[y]["failure"],
+        text(&db, "SELECT summary FROM failure_texts").as_str()
+    );
+    assert!(run(&mut db, "w", "K", "third", &[("x", "pass"), ("y", "fail")]).is_empty());
+    let recovered = meta(&db, "flaky-checks");
+    assert_eq!(recovered[x]["fromWorktreeId"], "peer");
+    assert_eq!(recovered[x]["to"], "pass");
+    assert!(recovered[x].get("noEarlierPass").is_none());
+    db.execute_batch(r#"INSERT INTO meta VALUES('observedStartup.p','["startup"]');"#)
+        .unwrap();
+    run(&mut db, "peer", "K", "fourth", &[("x", "fail")]);
+    assert_eq!(meta(&db, "flaky-checks"), recovered);
+    db.execute_batch(
+        r#"INSERT INTO worktree_environment_hashes VALUES ('w','p','hash',1);
+        INSERT INTO environment_walks VALUES ('p','hash','["startup"]','[]',X'',1);"#,
+    )
+    .unwrap();
+    run(&mut db, "w", "K", "fifth", &[("x", "pass"), ("z", "pass")]);
+    run(&mut db, "w", "K", "sixth", &[("z", "fail")]);
+    assert_eq!(meta(&db, "flaky-checks")["test\0p\0x.js\0z"]["to"], "fail");
+}

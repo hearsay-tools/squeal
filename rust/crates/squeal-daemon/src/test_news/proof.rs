@@ -111,9 +111,8 @@ pub(super) fn verify(
             s.validity = s.effective_validity(false);
             continue;
         };
-        // D5's scratch writer records a whole-file result witness rather
-        // than the TS failure-keys map. A shared row may already have been
-        // replaced: require that exact producer before using its stack.
+        // A key alone cannot identify the producer of a shared stack.
+        // The whole-file witness takes precedence over a key-only lookup.
         if s.seen.outcome == news::Outcome::Fail
             && let Some(k) = &f.known
             && let Some(key) = &k.key
@@ -151,7 +150,7 @@ pub(super) fn verify(
                 {
                     *claim = Some(super::RecordedClass::Matched);
                 }
-                if saved.outcome == Outcome::Fail && k.key.is_some() {
+                if saved.outcome == Outcome::Fail && k.key.is_some() && k.run.worktree == wt {
                     let source = producer.get_or_insert_with(|| {
                         std::sync::Arc::new(super::Producer {
                             run: k.run.clone(),

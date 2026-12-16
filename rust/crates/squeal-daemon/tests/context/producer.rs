@@ -75,7 +75,7 @@ fn exact_run_only_even_when_peer_matches_time_fingerprint_and_throw() {
         assert_eq!(facts.revision, 1.);
         assert_eq!(facts.recorded_at, Some(25.));
         assert_eq!(facts.load_per_cpu, None);
-        assert_eq!(facts.no_earlier_pass, None);
+        assert_eq!(facts.no_earlier_pass, Some(true));
         assert_eq!(failure.frame.as_ref().unwrap().line, 10.);
         assert!(!failure.recorded_unknown);
     }
@@ -85,6 +85,25 @@ fn exact_run_only_even_when_peer_matches_time_fingerprint_and_throw() {
     for failure in [&seed.known[0], &seed.recorded().unwrap().known[0]] {
         assert!(failure.recorded.is_none() && failure.recorded_unknown && failure.frame.is_none());
     }
+}
+
+#[test]
+fn an_actual_same_key_pass_suppresses_new_failure_advice() {
+    let (_tmp, _scratch, _guard, mut db, ext) = setup();
+    inventory(&mut db, "peer", Some("K"));
+    let pass = batch(
+        &mut db,
+        "peer",
+        "K",
+        "pass",
+        Completion::Report(&report(&[("case", "pass")])),
+    );
+    results_fixture::apply(&mut db, &pass);
+    produce(&mut db, ext.worktree(), "again", 30);
+    let seed = read(&mut db, &ext).unwrap();
+    let f = &seed.known[0];
+    assert_eq!(f.recorded.as_ref().unwrap().no_earlier_pass, None);
+    assert_eq!(f.frame.as_ref().unwrap().line, 30.);
 }
 
 #[test]
@@ -157,7 +176,7 @@ fn historical_key_and_placement_survive_inventory_changes() {
                 outcome: RetryOutcome::Pending
             })
         );
-        assert_eq!(facts.no_earlier_pass, None);
+        assert_eq!(facts.no_earlier_pass, Some(true));
     }
 }
 

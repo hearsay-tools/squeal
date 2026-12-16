@@ -76,8 +76,7 @@ fn accepted_failure_leaves_recovery_and_retry_only_at_the_producing_run() {
     let current = publish(&w, &scratch, "recovery", None);
     accept(&w, held);
     write(&w, move |tx| {
-        tx.execute_batch(r#"INSERT INTO meta VALUES('flaky-checks','{"test\u0000app\u0000x\u0000case":{"key":"K","from":"fail","to":"pass","fromWorktreeId":"root","toWorktreeId":"root","at":11,"noEarlierPass":true}}');
-        INSERT INTO meta VALUES('retries','[{"id":"n","key":"K","session":"a","testFile":{"project":"app","path":"x"},"reason":"load","askedAt":10,"askedIn":"root","claim":null,"end":{"outcome":"passed","runId":"recovery"}}]');"#)?;
+        tx.execute_batch(r#"INSERT INTO meta VALUES('retries','[{"id":"n","key":"K","session":"a","testFile":{"project":"app","path":"x"},"reason":"load","askedAt":10,"askedIn":"root","claim":null,"end":{"outcome":"passed","runId":"recovery"}}]');"#)?;
         let roots = news::TempRoots::new(&["/tmp"]);
         let read = live(tx, &a, &current)?;
         let p = news::plan(&read.snapshot(&roots), None);
@@ -87,7 +86,7 @@ fn accepted_failure_leaves_recovery_and_retry_only_at_the_producing_run() {
         assert!(
             e.facts
                 .flaky
-                .is_some_and(|f| f.recovered && f.no_earlier_pass)
+                .is_some_and(|f| f.recovered && !f.no_earlier_pass)
         );
         assert_eq!(e.facts.retry, Some(news::RetryReason::Load));
         let patch = p.patch;

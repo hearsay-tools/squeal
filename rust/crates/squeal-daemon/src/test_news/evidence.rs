@@ -112,7 +112,11 @@ impl<'a> Context<'a> {
                 e.closure = attribution::closure(tx, self.wt, check, b)?;
             }
             e.recent = attribution::recent(tx, id, b)?;
-            if let Some(key) = self.failure_keys.get(&identity).and_then(Value::as_str) {
+            // Own scratch frames require the exact verified run in proof::verify.
+            // A key-only lookup would also charge a second copy of its errors.
+            if !matches!(e.origin, news::Origin::Own)
+                && let Some(key) = self.failure_keys.get(&identity).and_then(Value::as_str)
+            {
                 e.frame = attribution::frame(tx, id, check, key, None, b)?;
             }
         }

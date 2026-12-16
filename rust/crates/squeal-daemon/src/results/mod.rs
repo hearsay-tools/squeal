@@ -135,6 +135,7 @@ pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>
     )?;
     let mut notes = vec![];
     let mut writer = write::Writer::new(tx)?;
+    metadata::flips(tx, batch)?;
     let mut failures = metadata::Failures::read(tx, &run.worktree)?;
     for change in &batch.changes {
         if let Some(key) = &change.key {
