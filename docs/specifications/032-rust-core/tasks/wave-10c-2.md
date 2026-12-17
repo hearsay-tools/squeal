@@ -329,4 +329,30 @@ Close all 3 review findings (`B1`, `B2`, `S1`) cleanly with zero unrelated chang
 - **R2-B2 (`assembly/edit.rs` dual declared + runtime-observed reader parity with `edit-cut.ts:110-125`):**
   - Ownership: `rust/crates/squeal-engine/src/keying/**` (minimal read-only accessor for per-file observed path membership), `rust/crates/squeal-engine/src/assembly/edit.rs`, and `rust/crates/squeal-engine/tests/assembly/discovery/edit.rs`.
   - Expose per-file observed path membership from `Keying` to `assembly/edit.rs`. For a held changed path, count a runtime-observed read in `cut.readers` even when the same path is also in `key.declared` (matching `src/core/scheduler/edit-cut.ts:110-125` `heldBeyondInputs`). Keep it in budgeted readers (never bare direct fallback), and do NOT restore an unconditional small-edit shortcut.
-  - Add a red-to-green no-wait regression test in `tests/assembly/discovery/edit.rs` with both a declared-and-runtime-read file (`inputs: ["data.txt"]`, `observe: { runtimeInputs: true }`, reads `data.txt`) AND a separate declared-only control (`inputs: ["data.txt"]`, does not read `data.txt`): require the observed reader's failure at scheduler time 0 while the declared-only control remains in `Origin::EditCatchUp`.
+  - Add a red-to-green no-wait regression test in `tests/assembly/discovery/edit.rs` with both a declared-and-runtime-read file (`inputs: ["data.txt"]`, `observe: { runtimeInputs: true }`, reads `data.txt`) AND a separate declared-only control (`inputs: ["data.txt"]`, does NOT read `data.txt`): require the observed reader's failure at scheduler time 0 while the declared-only control remains in `Origin::EditCatchUp`.
+
+### Perf Repair v4 (`032-321`: Astra Priority 1 Proof-Preserving SQLite Hook & Snapshot Optimization)
+
+Authorized by human (2026-12-17 17:26 CET) from Astra verification report (`@2277.77`) while Run 4 paired boat.dev benchmarks complete in the background. **Do NOT weaken any safety fence, do NOT change the `2/2/3` hook pass contract, and do NOT change tests-first withdrawal guard ordering.**
+
+- **Ownership (STRICT):**
+  - `rust/crates/squeal-daemon/src/writer/database.rs`
+  - `rust/crates/squeal-daemon/src/test_news/**`
+  - `rust/crates/squeal-daemon/src/results/history.rs` (read-side consolidation helpers shared with `test_news` only; zero write-side/schema changes)
+  - `rust/crates/squeal-daemon/src/hook_read/**`
+  - Tests in `rust/crates/squeal-daemon/tests/hook_read/**`, `rust/crates/squeal-daemon/tests/service/fast/**`, `rust/crates/squeal-daemon/src/writer/**`, `rust/crates/squeal-daemon/src/test_news/**`
+  - ZERO edits to TS `src/`, `plugins/*/dist/`, `Cargo.toml`/`Cargo.lock`, schema SQL, or any file outside ownership. ZERO new top-level `tests/*.rs` binaries.
+
+- **Required Optimizations (100% proof-preserving, baseline -> after measured on boat.dev):**
+  1. **Cache ONLY the immutable expected reference schema fingerprint per `StoreKind` (`writer/database.rs:44-53`):**
+     - Compute the in-memory `SCHEMA` reference fingerprint once per process per `StoreKind` (`OnceLock` / static array) instead of opening an in-memory SQLite DB and executing `schema.sql` on every `writer::snapshot` / `Database::new`.
+     - Continue opening the actual scratch store read-only (`SQLITE_OPEN_NOFOLLOW`), starting a transaction, and validating live pragmas + live `sqlite_schema` fingerprint on every snapshot. Never cache actual database validity.
+  2. **Eliminate N+1 witness point queries & duplicate `results::load` scans inside `test_news` (`test_news/proof.rs`, `results/history.rs`):**
+     - Replace the per-file `SELECT key,value FROM meta WHERE key=?` loop + separate `results::load(tx, wt)` re-scan with a single indexed prefix/range scan of `meta` for `wt`'s witness keys (`dev.results.[<wt>,...`) paired with the ordered `test_file_keys` scan, decoding/verifying each witness once in the same transaction while preserving exact digest byte order (`Budget` hashing), row/file bounds (`FILES`/`CHECKS`), missing/orphan/malformed witness rejection (`Error::InvalidQuery`), and witness-count parity.
+     - Keep `results::load(tx, wt)` intact for all other callers (sharing the clean prefix-scan helper).
+  3. **Specialize `test_news::Guard::revalidate` and avoid redundant work (`test_news/mod.rs:70-110`, `test_news/rows.rs`, `test_news/proof.rs`, `hook_read/project.rs`):**
+     - Preserve exact byte-for-byte `Guard` digest equivalence with `read(tx, &self.pin, 0, None)` (including `QueryReturnedNoRows` -> `Ok(false)`, invalid witness -> `Err(InvalidQuery)`, failing-check `witnessed_frame` budget charges, and tests-first withdrawal ordering in `hook_read/guard.rs` & `hook_read/owner/mod.rs`), while eliminating unnecessary allocations/presentation building (`view`, `states`, `ids`, `producers`, `history_keys`) during guard-only revalidation.
+     - Preserve raw closure-byte proof in `hook_read/owner/durable.rs`; avoid decoding closures or rebuilding equivalent indexes when the caller does not need them.
+  4. **Verification & timing proof:**
+     - Add parity tests asserting `Guard::revalidate` produces the exact same outcome (`Ok(true)`, `Ok(false)`, `Err(InvalidQuery)`) as full `read()` across: clean state, changed check/state, withdrawn key (`key=NULL`), removed/replaced pin, missing/corrupt/extra witness, and failing-check frame attribution.
+     - Measure before-vs-after isolated release timings on a disposable boat.dev sandbox at 500-file and 2,000-file scale (`writer::snapshot`, `test_news::read`, `Guard::revalidate`, and `unchanged_hook_passes` 2/2/3 intact), and verify full targeted Cargo gates on BOTH Node `26.13.0` and `22.19.0` pairings. Do NOT run `bench/` (paired Run 5 starts ONLY after Run 4 completes and Perf-v4 lands).
