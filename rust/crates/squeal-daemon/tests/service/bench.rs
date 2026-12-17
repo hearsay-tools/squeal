@@ -316,3 +316,6 @@ fn analysis_waits_for_code_and_oxlint_on_each_revision() {
     assert_eq!(fresh["revision"], good["revision"]);
     d.shutdown();
 }
+
+#[path = "wide.rs"]
+mod wide;

@@ -165,6 +165,28 @@ impl WorktreeEngine {
                 w.max_workers = n as usize;
             }
         }
+        if let Some(Host::Js(host)) = self.hosts.get(part as usize)
+            && let Some(width) = host
+                .values()
+                .widths
+                .get("projects")
+                .and_then(Value::as_array)
+                .and_then(|projects| projects.iter().find(|p| p["project"] == f.project.as_str()))
+        {
+            let workers = |key: &str| {
+                width
+                    .get(key)?
+                    .as_i64()
+                    .filter(|n| *n > 0)
+                    .and_then(|n| usize::try_from(n).ok())
+            };
+            if let Some(max) = workers("ceiling") {
+                w.max_workers = w.max_workers.min(max);
+            }
+            if let Some(min) = workers("floor") {
+                w.min_workers = w.min_workers.max(min);
+            }
+        }
         let known = self.outcomes.known(&self.ledger, f);
         w.duration_ms = known.and_then(duration);
         w.priority = if known.is_some_and(|k| k.states.iter().any(|s| s.outcome == Outcome::Fail)) {

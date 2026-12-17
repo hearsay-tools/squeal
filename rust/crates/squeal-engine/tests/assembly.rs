@@ -303,3 +303,5 @@ mod kit;
 mod native;
 #[path = "assembly/remote.rs"]
 mod remote;
+#[path = "assembly/discovery.rs"]
+mod discovery;

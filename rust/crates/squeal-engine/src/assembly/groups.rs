@@ -15,7 +15,13 @@ impl WorktreeEngine {
         if let Some(remote) = self.remote() {
             remote.reach_now();
         }
-        self.request_local(files, until, false)
+        self.request_local(files, Some(until), false)
+    }
+
+    /// Join or enqueue a broad wait without promoting it onto the named batch lane.
+    pub fn request_backlog(&mut self, files: &[TestFileRef]) -> io::Result<()> {
+        self.wake_remote(false).map_err(io::Error::other)?;
+        self.request_local(files, None, false)
     }
 
     /// Request a fresh dispatch even for settled keys. For isolated local
@@ -27,10 +33,15 @@ impl WorktreeEngine {
                 "forced dispatch requires an idle local engine",
             ));
         }
-        self.request_local(files, until, true)
+        self.request_local(files, Some(until), true)
     }
 
-    fn request_local(&mut self, files: &[TestFileRef], until: u64, forced: bool) -> io::Result<()> {
+    fn request_local(
+        &mut self,
+        files: &[TestFileRef],
+        until: Option<u64>,
+        forced: bool,
+    ) -> io::Result<()> {
         if !self.control().ready {
             return Err(io::Error::other("not ready to request tests"));
         }
@@ -56,7 +67,9 @@ impl WorktreeEngine {
             self.scheduler
                 .request(id, self.inventory.key(&self.ledger, file));
         }
-        self.scheduler.promote(self.now, &ids, until);
+        if let Some(until) = until {
+            self.scheduler.promote(self.now, &ids, until);
+        }
         self.planner_wake = None;
         if self.state == State::Quiet {
             self.reconcile();

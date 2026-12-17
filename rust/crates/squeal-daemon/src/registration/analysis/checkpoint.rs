@@ -255,12 +255,17 @@ impl Analysis {
                 waiting(lint) || (q.analysis && (waiting(code) || counters.coverage.pending));
         }
         if ready && q.wait && !counts.misses.is_empty() && Instant::now() < end {
-            e.request(
-                &counts.misses,
-                pool.now().saturating_add(
-                    end.saturating_duration_since(Instant::now()).as_millis() as u64,
-                ),
-            )?;
+            const SOURCE_PROMOTE_CAP: usize = 50;
+            if q.files.is_empty() || counts.misses.len() > SOURCE_PROMOTE_CAP {
+                e.request_backlog(&counts.misses)?;
+            } else {
+                e.request(
+                    &counts.misses,
+                    pool.now().saturating_add(
+                        end.saturating_duration_since(Instant::now()).as_millis() as u64,
+                    ),
+                )?;
+            }
         }
         let total = counts.passed + counts.failed + counts.unknown;
         let problem = |p: Progress| p.problem || p.unknown > 0;
