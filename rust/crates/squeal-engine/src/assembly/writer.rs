@@ -6,6 +6,7 @@ pub(super) struct PendingPass {
     pass: Pass,
     impact: Option<Impact>,
     lost: bool,
+    preserve_index: bool,
     pub(super) force_withdrawal: bool,
 }
 
@@ -164,9 +165,8 @@ impl WorktreeEngine {
             pass.force_withdrawal = true;
             self.state = State::Dirty;
         }
-        // Even accepting an empty revision advances ledger.epoch(), expiring
-        // the live index. Discard a proven no-op before submitting the pass.
-        // Native admission was checked before a hint-free periodic drain.
+        // Preserve the journal's FIFO cursor check and peer refresh even for
+        // a no-op. Native admission was checked on a hint-free periodic drain.
         if self.state == State::Ready
             && !self.held()
             && !self.restart
@@ -174,10 +174,12 @@ impl WorktreeEngine {
             && self.invalidations.is_empty()
             && (self.inventory.admissions.is_empty() || (full && !hinted))
             && !pass.withdraws(&self.ledger)
-            && !self.environment_moved()?
-            && self.check_project_nodes()
         {
-            return Ok(());
+            if self.environment_moved()? || !self.check_project_nodes() {
+                self.withdraw_producers();
+            } else {
+                pass.preserve_index = true;
+            }
         }
         pass.force_withdrawal |= std::mem::take(&mut self.withdraw_next);
         self.pass = Some(pass);
@@ -232,6 +234,7 @@ impl WorktreeEngine {
             pass,
             impact,
             lost: batch.lost.is_some(),
+            preserve_index: false,
             force_withdrawal: false,
         })
     }
@@ -244,6 +247,12 @@ impl WorktreeEngine {
         Ok(())
     }
     fn accept_pass(&mut self, batch: PendingPass) -> io::Result<()> {
+        // Accepting even an empty revision advances ledger.epoch(), expiring
+        // the published index. Keep the existing epoch and any intervening
+        // withdrawal or reconcile request instead.
+        if batch.preserve_index {
+            return Ok(());
+        }
         let rev = batch.pass.revision();
         let changed = batch.changed();
         if batch.withdraws(&self.ledger) {
