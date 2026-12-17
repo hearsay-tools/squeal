@@ -2,7 +2,7 @@ use super::*;
 use squeal_scheduler::{Grant, Kind};
 
 // Count requests at the real Vitest host, not adapter cache hits or retained graphs.
-fn vitest(t: &Scratch) -> WorktreeEngine {
+fn start(t: &Scratch) -> WorktreeEngine {
     t.write(".gitignore", "node_modules/\n");
     fs::create_dir(t.0.join("repo/node_modules")).unwrap();
     std::os::unix::fs::symlink(
@@ -40,7 +40,10 @@ while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));});"#,
             "import {it} from 'vitest'; it('b',()=>{});",
         );
     }
-    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
+}
+fn vitest(t: &Scratch) -> WorktreeEngine {
+    let mut e = start(t);
     ready(&mut e);
     assert_eq!(calls(t).len(), 35);
     e
@@ -61,6 +64,31 @@ fn calls(t: &Scratch) -> Vec<String> {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn incremental_edit_only_fetches_readers_but_structure_and_settings_relist() {
+    let t = Scratch::new("incremental");
+    let mut e = vitest(&t);
+    t.write("n.mjs", "export default 2;");
+    assert!(!e.confirm_inputs(1000).unwrap());
+    ready(&mut e);
+    assert_eq!(calls(&t), ["a.test.mjs"]);
+    for name in ["add", "delete", "config"] {
+        match name {
+            "add" => t.write("extra.mjs", "export default 1;"),
+            "delete" => fs::remove_file(t.0.join("repo/extra.mjs")).unwrap(),
+            _ => t.write(
+                "squeal.config.json",
+                r#"{"coverage":{"enabled":false},"lint":{"enabled":false}}"#,
+            ),
+        }
+        assert!(!e.confirm_inputs(1000).unwrap());
+        ready(&mut e);
+        assert_eq!(calls(&t).len(), 35, "{name}");
+    }
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn clean_completion_reuses_inventory_but_mid_run_edit_rejects_it() {
     let t = Scratch::new("terminal");
     let mut e = vitest(&t);
@@ -77,7 +105,8 @@ fn clean_completion_reuses_inventory_but_mid_run_edit_rejects_it() {
     // The first Vitest run reports a new snapshot read. It must rekey;
     // repeating the same observation must not invalidate the index again.
     assert_eq!(calls(&t).len(), 35);
-    e.request_forced(std::slice::from_ref(&file), 10000).unwrap();
+    e.request_forced(std::slice::from_ref(&file), 10000)
+        .unwrap();
     assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
     assert!(calls(&t).is_empty());
     fs::remove_file(t.0.join("entered")).unwrap();
@@ -129,5 +158,36 @@ fn periodic_noop_keeps_the_live_index() {
     assert!(e.control().ready);
     assert_eq!(e.ledger().epoch(), epoch);
     assert!(calls(&t).is_empty());
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn discovery_submits_a_window_and_progress_never_sleeps() {
+    let t = Scratch::new("pipeline");
+    let mut e = start(&t);
+    until(|| {
+        let count = e.discovered_closures();
+        let wake = e.step(0, 1000).unwrap();
+        if count < e.discovered_closures() {
+            assert_eq!(wake, 0);
+        }
+        if let Some((token, _)) = e.pending() {
+            e.ack(token).unwrap();
+        }
+        t.0.join("calls").exists()
+    });
+    // Without another owner step, the rest of the window still reaches JS.
+    until(|| {
+        fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .lines()
+            .count()
+            >= 32
+    });
+    ready(&mut e);
+    let names = calls(&t);
+    assert_eq!(names.len(), 35);
+    assert!(names.is_sorted());
     e.shutdown().unwrap();
 }

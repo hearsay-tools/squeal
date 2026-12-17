@@ -1,0 +1,155 @@
+//! A completed local scan can supply walks to the very next invalidation
+//! of those same sessions. Move the walks, never copy or share a live graph.
+use super::*;
+use squeal_keys::packages::{PackageImport, RunnerPackages};
+use squeal_wire::runner::{Affected, Change, FileImports};
+
+pub(in crate::assembly) type Cache = HashMap<usize, Part>;
+
+#[derive(Default)]
+pub(in crate::assembly) struct Part {
+    environments: Vec<Environment>,
+    closures: HashMap<TestFileRef, Closure>,
+}
+
+impl WorktreeEngine {
+    pub(in crate::assembly) fn release_scan(&mut self) {
+        let scan = std::mem::take(&mut self.scan);
+        self.cache.clear();
+        for env in scan.environments {
+            let part = scan.parts[&env.runner.project] as usize;
+            if matches!(self.hosts.get(part), Some(Host::Js(_))) {
+                self.cache.entry(part).or_default().environments.push(env);
+            }
+        }
+        for c in scan.closures {
+            let part = scan.parts[&c.test_file.project] as usize;
+            if let Some(cache) = self.cache.get_mut(&part)
+                && !scan.incomplete.contains_key(&c.test_file)
+                && c.imports.is_some()
+                && c.globs.is_none()
+            {
+                cache.closures.insert(c.test_file.clone(), c);
+            }
+        }
+    }
+
+    pub(in crate::assembly) fn begin_scan(&mut self) {
+        let changes = &self.invalidations;
+        let mut cache = std::mem::take(&mut self.cache);
+        let edit = self.kit.as_deref_mut().and_then(kit::KitTrace::pending);
+        if changes.is_empty()
+            || !changes.iter().all(incremental)
+            || edit.is_some_and(|e| e.external() || changes.iter().any(|c| c.path != e.path))
+        {
+            cache.clear();
+        }
+        // If a second edit interrupts discovery the old walks go away with
+        // that scan. Never apply just the second delta to the first graph.
+        self.scan = Scan {
+            cache,
+            ..Default::default()
+        };
+    }
+}
+
+fn incremental(change: &InvalidatedPath) -> bool {
+    let name = change.path.rsplit('/').next().unwrap();
+    change.kind == Change::Change
+        && !change.path.split('/').any(|p| p == "node_modules")
+        && !name.contains(".config.")
+        && !name.starts_with("tsconfig")
+        && !name.starts_with("jsconfig")
+        && !matches!(
+            name,
+            "package.json"
+                | "package-lock.json"
+                | "npm-shrinkwrap.json"
+                | "pnpm-workspace.yaml"
+                | "pnpm-lock.yaml"
+                | "yarn.lock"
+                | "bun.lock"
+                | "bun.lockb"
+                | ".gitignore"
+        )
+}
+
+impl Part {
+    pub(super) fn invalidate(&mut self, changes: &[InvalidatedPath], affected: &Affected) {
+        let paths: HashSet<_> = changes.iter().map(|c| c.path.as_str()).collect();
+        let files: HashSet<_> = affected.direct.iter().chain(&affected.transitive).collect();
+        self.closures.retain(|file, c| {
+            !files.contains(file)
+                && !paths.contains(file.path.as_str())
+                && !c.paths.iter().any(|p| paths.contains(p.as_str()))
+        });
+        if self
+            .environments
+            .iter()
+            .any(|e| e.runner.files.iter().any(|p| paths.contains(p.as_str())))
+        {
+            self.closures.clear();
+        }
+    }
+
+    pub(super) fn matches(&self, envs: &[Environment]) -> bool {
+        self.environments.len() == envs.len()
+            && self
+                .environments
+                .iter()
+                .zip(envs)
+                .all(|(a, b)| same_environment(a, b))
+    }
+
+    pub(super) fn take(&mut self, file: &TestFileRef) -> Option<Closure> {
+        self.closures.remove(file)
+    }
+}
+
+// The protocol types are observations, not key hashes. Compare every field,
+// including the walks and package lookups omitted from runner descriptors.
+fn same_environment(a: &Environment, b: &Environment) -> bool {
+    let (x, y) = (&a.runner, &b.runner);
+    x.project == y.project
+        && x.runner_name == y.runner_name
+        && x.runner_version == y.runner_version
+        && x.adapter_version == y.adapter_version
+        && x.resolved_config == y.resolved_config
+        && x.files == y.files
+        && a.root == b.root
+        && a.roots == b.roots
+        && a.observed_loads == b.observed_loads
+        && same_packages(a.packages.as_ref(), b.packages.as_ref())
+        && same_imports(a.imports.as_deref(), b.imports.as_deref())
+}
+
+fn same_packages(a: Option<&RunnerPackages>, b: Option<&RunnerPackages>) -> bool {
+    fn same(a: &[PackageImport], b: &[PackageImport]) -> bool {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(x, y)| x.from == y.from && x.name == y.name && x.manifest == y.manifest)
+    }
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            a.builtins == b.builtins && same(&a.imports, &b.imports) && same(&a.runner, &b.runner)
+        }
+        _ => false,
+    }
+}
+fn same_imports(a: Option<&[FileImports]>, b: Option<&[FileImports]>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            a.len() == b.len()
+                && a.iter().zip(b).all(|(x, y)| {
+                    x.path == y.path
+                        && x.sha1 == y.sha1
+                        && x.static_paths == y.static_paths
+                        && x.dynamic == y.dynamic
+                })
+        }
+        _ => false,
+    }
+}

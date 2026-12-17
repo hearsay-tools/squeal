@@ -91,7 +91,7 @@ impl WorktreeEngine {
                         .replace(&self.scan, index, &mut self.ledger, &self.config)?,
                 );
             if self.flight.is_none() {
-                self.scan = Scan::default();
+                self.release_scan();
             }
             self.state = State::Publish;
             self.submit()?;
@@ -183,7 +183,7 @@ impl WorktreeEngine {
         }
         self.inventory.admissions = std::mem::take(&mut self.scan.admissions);
         self.inventory.index = Some(index);
-        self.scan = Scan::default();
+        self.release_scan();
         self.finish(at)
     }
 }

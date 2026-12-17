@@ -297,11 +297,11 @@ mod python_kit;
 use python::python;
 #[path = "assembly/container.rs"]
 mod container;
+#[path = "assembly/discovery.rs"]
+mod discovery;
 #[path = "assembly/kit.rs"]
 mod kit;
 #[path = "assembly/native.rs"]
 mod native;
 #[path = "assembly/remote.rs"]
 mod remote;
-#[path = "assembly/discovery.rs"]
-mod discovery;

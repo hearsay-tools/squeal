@@ -186,6 +186,7 @@ impl WorktreeEngine {
                 let listing = self.config.vitest_instance(&self.reg, f.part, fast)?;
                 // The running pass keeps its session (including pending
                 // events and cancellation receipts) through result ack.
+                self.cache.remove(&f.part);
                 f.owned = Some(std::mem::replace(&mut self.hosts[f.part], listing));
             }
         }
@@ -220,23 +221,27 @@ impl WorktreeEngine {
                         None => self.config.start(&self.reg, part, Some(&self.remote))?,
                     };
                     self.hosts.push(host);
-                } else if self
-                    .scan
-                    .poll(
-                        &mut self.hosts,
-                        &self.invalidations,
-                        self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
-                        &self.config,
-                        &self.remote,
-                        self.reg.call_timeout,
-                    )
-                    .map_err(io::Error::other)?
-                {
-                    self.remote.listing.lock().unwrap().take();
-                    self.invalidations.clear();
-                    self.state = State::Fence;
                 } else {
-                    return Ok(wake.min(soon));
+                    match self
+                        .scan
+                        .poll(
+                            &mut self.hosts,
+                            &self.invalidations,
+                            self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
+                            &self.config,
+                            &self.remote,
+                            self.reg.call_timeout,
+                        )
+                        .map_err(io::Error::other)?
+                    {
+                        scan::Poll::Progressed => return Ok(now),
+                        scan::Poll::Waiting => return Ok(wake.min(soon)),
+                        scan::Poll::Done => {
+                            self.remote.listing.lock().unwrap().take();
+                            self.invalidations.clear();
+                            self.state = State::Fence;
+                        }
+                    }
                 }
             }
             State::Fence => {
@@ -310,7 +315,7 @@ impl WorktreeEngine {
         if let Some(edit) = self.kit.as_deref_mut().and_then(kit::KitTrace::pending) {
             edit.include(&mut self.invalidations);
         }
-        self.scan = Scan::default();
+        self.begin_scan();
         self.state = State::Discover;
         Ok(())
     }

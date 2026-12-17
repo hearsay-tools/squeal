@@ -3,6 +3,7 @@ use super::*;
 impl WorktreeEngine {
     pub(in crate::assembly) fn retire_hosts(&mut self) -> io::Result<()> {
         self.stop_probe();
+        self.cache.clear();
         let mut result = Ok(());
         for (part, host) in self.hosts.drain(..).enumerate() {
             let mut worker = match retire(host, self.reg.close_timeout, self.problem.is_some()) {
