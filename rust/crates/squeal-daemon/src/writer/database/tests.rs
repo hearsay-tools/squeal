@@ -58,7 +58,7 @@ fn seed(tx: &Transaction<'_>, wt: &str, paths: &[String], fail: bool) -> Result<
         files.push(Selection::new(file, "K", vec![input]));
         let errors = if fail {
             array![
-                object! {"name"=>"Error","message"=>"bad","stack"=>"at src:1:2\nat x:3:4","location"=>Value::Null,"diff"=>Value::Null}
+                object! {"name"=>"Error","message"=>"bad","stack"=>"at src:1:2\nat x:3:4","location"=>object!{"path"=>"src","line"=>1,"column"=>2},"diff"=>Value::Null}
             ]
         } else {
             array![]
@@ -173,6 +173,7 @@ fn snapshot_and_news_timings() -> Result<()> {
     }
     Ok(())
 }
+
 #[test]
 fn orphan_witness_is_not_a_retirement() -> Result<()> {
     let (_tmp, _scratch, mut db) = fixture();
@@ -225,5 +226,70 @@ fn witness_order_matches_point_reads() -> Result<()> {
     assert_eq!(point.finish(), range.finish());
     assert!(!read.guard().revalidate(&tx)?);
     assert_eq!(results::load(&tx, wt)?.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn revalidation_matches_history() -> Result<()> {
+    let (_tmp, _scratch, mut db) = fixture();
+    let tx = db.transaction()?;
+    let pin = seed(&tx, "root", &["x".into()], true)?;
+    let original = test_news::read(&tx, &pin, 0, None)?;
+    let guard = original.guard();
+    assert!(
+        original
+            .snapshot(&news::TempRoots::new(&["/tmp"]))
+            .states
+            .iter()
+            .any(|s| s.evidence.frame.is_some())
+    );
+    let parity = |expected: Result<bool>| {
+        let full = match test_news::read(&tx, &pin, 0, None) {
+            Ok(now) => Ok(guard.same_digest(now.guard())),
+            Err(Error::QueryReturnedNoRows) => Ok(false),
+            Err(e) => Err(e),
+        };
+        assert_eq!(full, expected);
+        assert_eq!(guard.revalidate(&tx), full);
+    };
+    parity(Ok(true));
+    for sql in [
+        "UPDATE test_file_keys SET key=NULL",
+        "UPDATE known_states SET validity='stale'",
+        "UPDATE results SET run_id='other' WHERE outcome='fail'",
+        "DELETE FROM meta WHERE key LIKE 'dev.results.%'",
+        "DELETE FROM consumer_views",
+    ] {
+        tx.execute_batch("SAVEPOINT movement")?;
+        assert!(tx.execute(sql, [])? > 0);
+        parity(Ok(false));
+        tx.execute_batch("ROLLBACK TO movement; RELEASE movement")?;
+    }
+    for sql in [
+        "UPDATE checks SET full_name='changed' WHERE kind='test'",
+        "UPDATE known_states SET fingerprint='changed'",
+        "DELETE FROM runs",
+        "DELETE FROM known_states WHERE outcome='fail'",
+        "UPDATE meta SET value='broken' WHERE key LIKE 'dev.results.%'",
+        r#"INSERT INTO meta VALUES('dev.results.["root","app","extra"]','bad')"#,
+        r#"INSERT INTO meta VALUES('dev.results.["root",not-json','bad')"#,
+        "DELETE FROM test_file_keys",
+        "UPDATE failure_texts SET errors=printf('%*s', 4300000, '[]')",
+    ] {
+        tx.execute_batch("SAVEPOINT damage")?;
+        assert!(tx.execute(sql, [])? > 0);
+        parity(Err(Error::InvalidQuery));
+        tx.execute_batch("ROLLBACK TO damage; RELEASE damage")?;
+    }
+    tx.execute_batch("SAVEPOINT missing; DROP TABLE runs")?;
+    assert!(matches!(
+        guard.revalidate(&tx),
+        Err(Error::SqliteFailure(..))
+    ));
+    tx.execute_batch("ROLLBACK TO missing; RELEASE missing")?;
+    assert!(pin.end(&tx, 2)?);
+    parity(Ok(false));
+    register(&tx, "root")?;
+    parity(Ok(false));
     Ok(())
 }

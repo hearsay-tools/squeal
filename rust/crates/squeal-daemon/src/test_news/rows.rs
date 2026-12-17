@@ -120,7 +120,7 @@ pub(super) fn js(r: &Row<'_>, i: usize) -> Result<Option<JsString>> {
     Ok(r.get::<_, Option<String>>(i)?.map(Into::into))
 }
 
-fn check(r: &Row<'_>) -> Result<(model::CheckId, CheckId)> {
+fn check(r: &Row<'_>) -> Result<model::CheckId> {
     let kind = model::Kind::of(r.get_ref(3)?.as_str()?).ok_or(Error::InvalidQuery)?;
     let project = r.get_ref(1)?.as_str()?;
     let test_path = r.get_ref(2)?.as_str()?;
@@ -132,24 +132,26 @@ fn check(r: &Row<'_>) -> Result<(model::CheckId, CheckId)> {
     {
         return Err(Error::InvalidQuery);
     }
-    let stored = model::CheckId {
+    Ok(model::CheckId {
         kind,
         project: project.into(),
         test_path: test_path.into(),
         full_name: (kind == model::Kind::Test).then(|| full_name.into()),
-    };
-    let project = project.into();
-    let test_path = test_path.into();
-    let check = match kind {
+    })
+}
+
+fn display(stored: &model::CheckId) -> CheckId {
+    let project = stored.project.as_str().into();
+    let test_path = stored.test_path.as_str().into();
+    match stored.kind {
         model::Kind::Test => CheckId::Test {
             project,
             test_path,
-            full_name: full_name.into(),
+            full_name: stored.full_name.as_deref().unwrap().into(),
         },
         model::Kind::File => CheckId::File { project, test_path },
         model::Kind::Setup => CheckId::Setup { project, test_path },
-    };
-    Ok((stored, check))
+    }
 }
 
 // LEFT JOIN from membership: a missing identity is an error, not a retirement.
@@ -164,83 +166,131 @@ const CHECKS_SQL: &str = "WITH ids(id) AS (
     LEFT JOIN state_born b ON b.worktree_id=?1 AND b.check_id=i.id
     ORDER BY c.project,c.test_path,c.kind,c.full_name";
 
+pub(super) enum Target<'a> {
+    Full(&'a mut Read),
+    Guard(&'a View, &'a mut Vec<Checked>),
+}
+
+pub(super) struct Checked {
+    pub id: i64,
+    pub check: model::CheckId,
+    pub seen: Option<Observation>,
+}
+
 pub(super) fn collect(
     tx: &Transaction<'_>,
     pin: &Pin,
-    read: &mut Read,
+    mut target: Target<'_>,
     b: &mut Budget,
 ) -> Result<()> {
     let c = pin.key().identity();
     let w = &c.worktree_id;
-    let context = evidence::Context::load(tx, pin, read, b)?;
+    let output = match &mut target {
+        Target::Full(read) => Some(&mut **read),
+        Target::Guard(..) => None,
+    };
+    let context = evidence::Context::load(tx, pin, output, b)?;
     let mut q = tx.prepare(CHECKS_SQL)?;
     let mut rows = q.query(params![w, c.session_id, c.agent_id])?;
+    let mut count = 0;
     while let Some(r) = rows.next()? {
         b.row(r)?;
         let id = r.get(0)?;
-        let (stored, check) = check(r)?;
-        if read.ids.insert(identity(&check), id).is_some() {
-            return Err(Error::InvalidQuery);
-        }
-        if let Some(entry) = read.prior.stored().get(&id) {
-            read.view.push(news::View {
-                check: check.clone(),
-                told_at: entry.told_at,
-                seen: Observation {
-                    outcome: super::proof::outcome(entry.outcome),
-                    fingerprint: entry.fingerprint.as_ref().map(Into::into),
-                },
-            });
-        }
-        let Some(seen) = r.get::<_, Option<String>>(5)? else {
+        let stored = check(r)?;
+        let (prior, check) = match &mut target {
+            Target::Full(read) => {
+                let check = display(&stored);
+                if read.ids.insert(identity(&check), id).is_some() {
+                    return Err(Error::InvalidQuery);
+                }
+                if let Some(entry) = read.prior.stored().get(&id) {
+                    read.view.push(news::View {
+                        check: check.clone(),
+                        told_at: entry.told_at,
+                        seen: Observation {
+                            outcome: super::proof::outcome(entry.outcome),
+                            fingerprint: entry.fingerprint.as_ref().map(Into::into),
+                        },
+                    });
+                }
+                (&read.prior, Some(check))
+            }
+            Target::Guard(prior, checks) => {
+                // CHECKS_SQL orders by the entire validated identity, including
+                // retired rows. Equal identities must be adjacent.
+                if checks.last().is_some_and(|last| last.check == stored) {
+                    return Err(Error::InvalidQuery);
+                }
+                (*prior, None)
+            }
+        };
+        let Some(seen) = r.get_ref(5)?.as_str_or_null()? else {
+            if let Target::Guard(_, checks) = &mut target {
+                checks.push(Checked {
+                    id,
+                    check: stored,
+                    seen: None,
+                });
+            }
             continue;
         };
-        if read.states.len() >= CHECKS {
-            return Err(Error::InvalidQuery);
-        }
+        count += 1;
         let born: i64 = r.get(10)?;
-        if born <= 0 || Some(born) > read.prior.high() {
+        if count > CHECKS || born <= 0 || Some(born) > prior.high() {
             return Err(Error::InvalidQuery);
         }
         let seen = Observation {
-            outcome: outcome(&seen)?,
+            outcome: outcome(seen)?,
             fingerprint: js(r, 9)?,
         };
+        let failed = seen.outcome == Outcome::Fail;
         let validity = Validity::decode(&Value::from(r.get_ref(6)?.as_str()?), "validity")
             .map_err(|_| Error::InvalidQuery)?;
-        let mut state = State {
-            check,
-            seen,
-            validity,
-            observed_at: r.get(7)?,
-            summary: js(r, 8)?,
-            born: Some(born),
-            history: vec![],
-            baseline: None,
-            evidence: Default::default(),
-        };
-        if state.seen.outcome == Outcome::Fail
-            && read
-                .prior
+        let observed_at = r.get(7)?;
+        let summary = r.get_ref(8)?.as_str_or_null()?;
+        let history = if failed
+            && prior
                 .told(id)
                 .is_none_or(|e| e.outcome == squeal_engine::outcomes::Outcome::Unknown)
         {
-            state.history = history(tx, w, id, b)?;
+            history(tx, w, id, b)?
+        } else {
+            vec![]
+        };
+        let pending = r.get_ref(17)?.as_str_or_null()?.is_some();
+        match &mut target {
+            Target::Guard(_, checks) => {
+                context.fill(tx, r, &stored, failed, None, b)?;
+                checks.push(Checked {
+                    id,
+                    check: stored,
+                    seen: Some(seen),
+                });
+            }
+            Target::Full(read) => {
+                if !read.fresh {
+                    read.stored.push(match validity {
+                        Validity::Current => None,
+                        Validity::Pending => Some(RecordedClass::Pending),
+                        Validity::Stale => Some(RecordedClass::Stale),
+                        Validity::Unknown => Some(RecordedClass::Unknown),
+                    });
+                }
+                let mut state = State {
+                    check: check.unwrap(),
+                    seen,
+                    validity: if pending { Validity::Pending } else { validity },
+                    observed_at,
+                    summary: summary.map(Into::into),
+                    born: Some(born),
+                    history,
+                    baseline: None,
+                    evidence: Default::default(),
+                };
+                context.fill(tx, r, &stored, failed, Some(&mut state), b)?;
+                read.states.push(state);
+            }
         }
-        if !read.fresh {
-            // Presentation may substitute Pending below, then demote to history.
-            read.stored.push(match validity {
-                Validity::Current => None,
-                Validity::Pending => Some(RecordedClass::Pending),
-                Validity::Stale => Some(RecordedClass::Stale),
-                Validity::Unknown => Some(RecordedClass::Unknown),
-            });
-        }
-        if r.get::<_, Option<String>>(17)?.is_some() {
-            state.validity = Validity::Pending;
-        }
-        context.fill(tx, r, &stored, &mut state, b)?;
-        read.states.push(state);
     }
     Ok(())
 }

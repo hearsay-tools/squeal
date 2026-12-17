@@ -14,7 +14,7 @@ pub(super) struct Registration {
 pub(super) fn registration(
     tx: &Transaction<'_>,
     pin: &Pin,
-    read: &mut Read,
+    read: Option<&mut Read>,
     b: &mut Budget,
 ) -> Result<Option<Registration>> {
     let Some(v) = pin.key().registration(tx)? else {
@@ -77,15 +77,15 @@ pub(super) fn registration(
             &mut changes.changed
         };
         for change in json.as_array().ok_or(Error::InvalidQuery)? {
-            paths.insert(
-                change["path"]
-                    .as_js_str()
-                    .ok_or(Error::InvalidQuery)?
-                    .clone(),
-            );
+            let path = change["path"].as_js_str().ok_or(Error::InvalidQuery)?;
+            if read.is_some() {
+                paths.insert(path.clone());
+            }
         }
     }
-    read.changes = Some(changes);
+    if let Some(read) = read {
+        read.changes = Some(changes);
+    }
     Ok(Some(Registration {
         keys: pin.keys(tx)?,
         commit,

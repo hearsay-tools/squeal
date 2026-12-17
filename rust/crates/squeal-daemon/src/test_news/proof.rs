@@ -220,3 +220,76 @@ impl File {
         Ok(())
     }
 }
+
+// A history-only replay. Both cursors use SQLite's binary project/path order.
+// Keep only check identities and observations, not the presentation or its
+// indexes. Frame rows follow *all* inventory rows in the original digest.
+pub(super) fn digest(tx: &Transaction<'_>, pin: &crate::consumers::Pin) -> Result<[u8; 32]> {
+    use super::rows;
+    let mut b = Budget::default();
+    let (prior, _, _) = rows::prior(tx, pin, &mut b)?;
+    let mut checks = vec![];
+    rows::collect(tx, pin, rows::Target::Guard(&prior, &mut checks), &mut b)?;
+    let wt = &pin.key().identity().worktree_id;
+    let mut remaining = checks.as_slice();
+    let mut frames = vec![];
+    let mut copies = 0usize;
+    b.inventory(tx, wt, |row, file, k| {
+        row.get_ref(2)?.as_str_or_null()?;
+        row.get_ref(3)?.as_str_or_null()?;
+        let Some(k) = k else { return Ok(()) };
+        let compare = |s: &rows::Checked| {
+            (&s.check.project, &s.check.test_path).cmp(&(&file.project, &file.path))
+        };
+        remaining = &remaining[remaining.partition_point(|s| compare(s).is_lt())..];
+        let (group, rest) = remaining.split_at(remaining.partition_point(|s| compare(s).is_eq()));
+        remaining = rest;
+        for saved in &k.states {
+            let key = match &saved.check {
+                Check::Test(n) => ("test", n.as_str().ok_or(Error::InvalidQuery)?),
+                Check::File => ("file", ""),
+            };
+            let i = group
+                .binary_search_by(|s| {
+                    (
+                        s.check.kind.as_str(),
+                        s.check.full_name.as_deref().unwrap_or(""),
+                    )
+                        .cmp(&key)
+                })
+                .map_err(|_| Error::InvalidQuery)?;
+            if group[i]
+                .seen
+                .as_ref()
+                .ok_or(Error::InvalidQuery)?
+                .fingerprint
+                != saved.fingerprint
+            {
+                return Err(Error::InvalidQuery);
+            }
+        }
+        if let Some(key) = k.key {
+            copies = copies.saturating_add(key.len().saturating_mul(k.states.len()));
+            let mut failed = group
+                .iter()
+                .filter(|s| {
+                    s.check.kind != squeal_states::model::Kind::Setup
+                        && s.seen
+                            .as_ref()
+                            .is_some_and(|seen| seen.outcome == news::Outcome::Fail)
+                })
+                .peekable();
+            if failed.peek().is_some() {
+                frames.push((failed, key, k.run));
+            }
+        }
+        Ok(())
+    })?;
+    for (failed, key, run) in frames {
+        for s in failed {
+            attribution::frame(tx, s.id, &s.check, &key, Some(&run), &mut b)?;
+        }
+    }
+    b.charge(copies)?;
+    Ok(b.finish())
+}

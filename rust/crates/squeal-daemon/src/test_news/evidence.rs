@@ -3,7 +3,7 @@
 use super::{Budget, Read, attribution, changes, rows::js};
 use crate::consumers::Pin;
 use rusqlite::{Error, Result, Row, Transaction, params};
-use squeal_hooks::news::{self, Flaky, Outcome, PassedRetry, RetryReason, State};
+use squeal_hooks::news::{self, Flaky, PassedRetry, RetryReason, State};
 use squeal_json::{JsString, Value};
 use squeal_states::model;
 use std::collections::HashMap;
@@ -22,12 +22,15 @@ impl<'a> Context<'a> {
     pub fn load(
         tx: &Transaction<'_>,
         pin: &'a Pin,
-        read: &mut Read,
+        mut read: Option<&mut Read>,
         b: &mut Budget,
     ) -> Result<Self> {
         let wt = pin.key().identity().worktree_id.as_str();
-        let registration = changes::registration(tx, pin, read, b)?;
-        read.installed = changes::installed(tx, wt, b)?;
+        let registration = changes::registration(tx, pin, read.as_deref_mut(), b)?;
+        let installed = changes::installed(tx, wt, b)?;
+        if let Some(read) = read {
+            read.installed = installed;
+        }
         let mut runners = HashMap::new();
         let records = b.meta(tx, &format!("runners:{wt}"))?;
         for r in records.as_array().into_iter().flatten() {
@@ -71,14 +74,20 @@ impl<'a> Context<'a> {
         tx: &Transaction<'_>,
         r: &Row<'_>,
         check: &model::CheckId,
-        s: &mut State,
+        failed: bool,
+        mut state: Option<&mut State>,
         b: &mut Budget,
     ) -> Result<()> {
         let id: i64 = r.get(0)?;
-        let identity = check.identity();
-        let e = &mut s.evidence;
+        let present = state.is_some();
+        let mut discarded = news::Evidence::default();
+        let e = state
+            .as_deref_mut()
+            .map_or(&mut discarded, |s| &mut s.evidence);
         b.charge(self.wt.len())?;
-        e.worktree = self.wt.into();
+        if present {
+            e.worktree = self.wt.into();
+        }
         e.origin = attribution::origin(tx, r, b)?;
         if let Some(path) = js(r, 11)? {
             e.location = Some(news::SourceLocation {
@@ -89,8 +98,14 @@ impl<'a> Context<'a> {
         }
         if let Some(name) = self.runners.get(&check.project) {
             b.charge(name.len())?;
-            e.runner = Some(name.clone());
+            if present {
+                e.runner = Some(name.clone());
+            }
         }
+        if !failed && self.flaky.as_object().is_none_or(|o| o.is_empty()) {
+            return Ok(());
+        }
+        let identity = check.identity();
         e.flaky = self.flaky.get(&identity).and_then(flaky);
         if let Some(note) = &e.flaky {
             let mut q = tx.prepare(
@@ -105,8 +120,7 @@ impl<'a> Context<'a> {
                 }
             }
         }
-        if s.seen.outcome == Outcome::Fail {
-            s.baseline = self.baseline.get(&identity).cloned();
+        if failed {
             if let Some(reg) = &self.registration {
                 e.before = Some(attribution::before(tx, reg, check, id, b)?);
                 e.closure = attribution::closure(tx, self.wt, check, b)?;
@@ -118,6 +132,9 @@ impl<'a> Context<'a> {
                 && let Some(key) = self.failure_keys.get(&identity).and_then(Value::as_str)
             {
                 e.frame = attribution::frame(tx, id, check, key, None, b)?;
+            }
+            if let Some(s) = state {
+                s.baseline = self.baseline.get(&identity).cloned();
             }
         }
         Ok(())

@@ -68,11 +68,16 @@ pub struct Guard {
 }
 
 impl Guard {
+    #[cfg(test)]
+    pub(crate) fn same_digest(&self, other: &Self) -> bool {
+        self.digest == other.digest
+    }
+
     /// For an immediate action, inside its writer job, before any changes. The
     /// caller separately fences the engine projection, turn and other stores.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {
-        match read(tx, &self.pin, 0, None) {
-            Ok(now) => Ok(now.guard.digest == self.digest),
+        match proof::digest(tx, &self.pin) {
+            Ok(now) => Ok(now == self.digest),
             Err(Error::QueryReturnedNoRows) => Ok(false), // Pin replaced or removed.
             Err(e) => Err(e),
         }
@@ -104,7 +109,7 @@ pub fn read(tx: &Transaction<'_>, pin: &Pin, at: i64, proof: Option<&Evidence>) 
             digest: [0; 32],
         },
     };
-    rows::collect(tx, pin, &mut read, &mut budget)?;
+    rows::collect(tx, pin, rows::Target::Full(&mut read), &mut budget)?;
     proof::verify(tx, wt, &mut read, &mut budget, proof)?;
     read.guard.digest = budget.finish();
     Ok(read)
