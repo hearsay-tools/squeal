@@ -82,6 +82,40 @@ pub struct Report {
     pub retry_at: Option<i64>,
 }
 
+/// A cleanup failure carries the committed report, including any counter wake.
+/// Never replay publication for that error. The next staged round clears leftovers.
+#[derive(Debug)]
+pub enum RunError {
+    Pass(Error),
+    Cleanup { report: Box<Report>, source: Error },
+}
+impl From<Error> for RunError {
+    fn from(error: Error) -> Self {
+        Self::Pass(error)
+    }
+}
+impl std::fmt::Display for RunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Pass(error) => error.fmt(f),
+            Self::Cleanup { report, source } => {
+                write!(
+                    f,
+                    "revision {} published, cleanup failed: {source}",
+                    report.revision
+                )
+            }
+        }
+    }
+}
+impl std::error::Error for RunError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Pass(source) | Self::Cleanup { source, .. } => Some(source),
+        }
+    }
+}
+
 type Id = u32;
 #[derive(Default)]
 struct Paths {
@@ -183,19 +217,25 @@ impl Pass {
         revision: i64,
         at: i64,
         read: impl FnMut(&str) -> Read,
-    ) -> Result<Option<Report>> {
+    ) -> Result<Option<Report>, RunError> {
         let cursor = db.snapshot(|tx| self.read(tx))?;
         let plan = self.plan(cursor, policy, revision, at)?;
         let inputs = db.snapshot(|tx| plan.read(tx))?;
         let Some(batch) = inputs.compute(read)? else {
             return Ok(None);
         };
-        batch.commit(db)?;
+        batch.commit_publication(db)?;
         self.ack(&batch);
+        if let Err(source) = batch.cleanup_reserved(db) {
+            return Err(RunError::Cleanup {
+                report: Box::new(batch.report),
+                source,
+            });
+        }
         Ok(Some(batch.report))
     }
-    /// Call once, in order, only after the writer confirms publication. Keep
-    /// updates that arrived while this job was in flight.
+    /// Call once when the writer confirms publication, before any cleanup job.
+    /// Keep updates that arrived while this job was in flight.
     pub fn ack(&mut self, batch: &Batch) {
         self.retry.clone_from(&batch.retry);
         self.started = true;

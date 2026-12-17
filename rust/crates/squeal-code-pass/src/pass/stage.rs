@@ -243,11 +243,13 @@ impl Batch {
         }
         Ok(())
     }
-    pub(super) fn commit(&self, db: &Store) -> Result<()> {
+    pub(super) fn commit_publication(&self, db: &Store) -> Result<()> {
         for i in 0..self.stages() {
             db.write(|tx| self.stage(tx, i))?;
         }
-        db.write(|tx| self.publish(tx))?;
+        db.write(|tx| self.publish(tx))
+    }
+    pub(super) fn cleanup_reserved(&self, db: &Store) -> Result<()> {
         for _ in 0..self.cleanups() {
             db.write(|tx| self.cleanup(tx))?;
         }

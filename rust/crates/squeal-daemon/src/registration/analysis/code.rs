@@ -1,7 +1,7 @@
 use super::*;
 use rustix::fs::{Mode, OFlags, open, openat};
 use squeal_code_pass::{
-    crap::{Condition, Loader, Pending, Step, Unknown},
+    crap::{self, Condition, Loader, Pending, Step, Unknown},
     pass::{self, Pass, Read, Source},
 };
 use squeal_json::{JsString, Value};
@@ -147,27 +147,58 @@ impl Consumer for Code {
             }
             let b = batch.clone();
             db.write(move |tx| b.publish(tx))?;
-            pass.ack(&batch);
-            for _ in 0..batch.cleanups() {
+            self.published(&batch, at, || {
                 let b = batch.clone();
-                db.write(move |tx| b.cleanup(tx))?;
-            }
-            self.retry_at = if batch.needs_refresh() {
-                Some(at + 250)
-            } else {
-                batch.report().retry_at
-            };
+                db.write(move |tx| b.cleanup(tx))
+            })?;
+        } else {
+            self.sources.ack();
         }
-        self.sources.ack();
-        let counting = coverage(db, input, at, policy.coverage_exclude)?;
+        let batch = coverage(db, input, at, policy.coverage_exclude)?;
         let mut status = db.read(|tx| Progress::code(tx, &db.id))?;
         status.wake_at = self.retry_at;
-        status.pending |= counting || status.wake_at.is_some();
+        status.pending |= batch.report().counting || status.wake_at.is_some();
+        // Reserved rows cannot change the committed observation. A replacement
+        // discards this status and reads the live rows again, never this stage.
+        for _ in 0..batch.cleanups() {
+            let b = batch.clone();
+            if let Err(e) = db.write(move |tx| b.cleanup(tx)) {
+                // Backend logs and fences a broken writer; never replay the step.
+                status.problem = e.kind() != io::ErrorKind::Interrupted;
+                break;
+            }
+        }
         Ok(status)
     }
 }
 
-fn coverage(db: &Backend, input: &Input, at: i64, exclude: Vec<JsString>) -> io::Result<bool> {
+impl Code {
+    fn published(
+        &mut self,
+        batch: &pass::Batch,
+        at: i64,
+        mut cleanup: impl FnMut() -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.pass.as_mut().unwrap().ack(batch);
+        self.retry_at = match (batch.needs_refresh(), batch.report().retry_at) {
+            (true, Some(deadline)) => Some(deadline.min(at + 250)),
+            (true, None) => Some(at + 250),
+            (false, deadline) => deadline,
+        };
+        self.sources.ack();
+        for _ in 0..batch.cleanups() {
+            cleanup()?;
+        }
+        Ok(())
+    }
+}
+
+fn coverage(
+    db: &Backend,
+    input: &Input,
+    at: i64,
+    exclude: Vec<JsString>,
+) -> io::Result<Arc<crap::Batch>> {
     let p = &input.policy.policy;
     let cov = p.get("coverage").unwrap();
     let crap = p.get("crap").unwrap();
@@ -217,14 +248,9 @@ fn coverage(db: &Backend, input: &Input, at: i64, exclude: Vec<JsString>) -> io:
         let b = batch.clone();
         db.write(move |tx| b.stage(tx, i))?;
     }
-    let counting = batch.report().counting;
     let b = batch.clone();
     db.write(move |tx| b.publish(tx))?;
-    for _ in 0..batch.cleanups() {
-        let b = batch.clone();
-        db.write(move |tx| b.cleanup(tx))?;
-    }
-    Ok(counting)
+    Ok(batch)
 }
 
 #[test]
@@ -271,4 +297,49 @@ fn coverage_commits_between_crap_reads_survive_a_dropped_ticket_and_coalesce() {
     progress.revision = Some(0);
     assert!(peer.follow_up(progress));
     assert!(!peer.follow_up(progress));
+}
+
+#[test]
+fn replacement_at_cleanup_keeps_the_same_revision_wake() {
+    use squeal_code_pass::store::Store;
+    for (read, wake) in [(Read::Failed("broken".into()), 5000), (Read::Moved, 250)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Store::create_scratch(tmp.path()).unwrap();
+        let mut code = Code::default();
+        let pass = code.pass.insert(Pass::new("w", ObjectFormat::Sha1));
+        let bytes = b"function f() {}";
+        pass.update("foo.ts", Some(Source::bytes(bytes, ObjectFormat::Sha1)), 1);
+        let policy = pass::Policy::default();
+        let tx = db.connection().unchecked_transaction().unwrap();
+        let cursor = pass.read(&tx).unwrap();
+        let snapshot = pass.plan(cursor, &policy, 1, 0).unwrap().read(&tx).unwrap();
+        tx.commit().unwrap();
+        let mut read = Some(read);
+        let batch = snapshot.compute(|_| read.take().unwrap()).unwrap().unwrap();
+        let tx = db.connection().unchecked_transaction().unwrap();
+        for i in 0..batch.stages() {
+            batch.stage(&tx, i).unwrap();
+        }
+        batch.publish(&tx).unwrap();
+        tx.commit().unwrap();
+        // Backend::write refuses the first cleanup job after Lane::replace.
+        let err = code
+            .published(&batch, 0, || Err(io::ErrorKind::Interrupted.into()))
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Interrupted);
+        assert_eq!(code.retry_at, Some(wake));
+        let pass = code.pass.as_mut().unwrap();
+        if !batch.needs_refresh() {
+            assert!(
+                pass.run(&db, &policy, 1, 1, |_| panic!())
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        let retried = pass
+            .run(&db, &policy, 1, wake, |_| Read::Bytes(bytes.to_vec()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(retried.counted, 1);
+    }
 }

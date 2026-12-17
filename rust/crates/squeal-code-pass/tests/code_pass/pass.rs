@@ -60,6 +60,61 @@ fn edit_rename_delete_and_recount() {
     assert_eq!(db.history("w", new).unwrap()[1].kind, "removed");
     assert!(db.states("w", "b.ts").unwrap().is_empty());
 }
+
+#[test]
+fn cleanup_abort_keeps_retries_at_the_published_revision() {
+    for (read, deadline) in [
+        (Read::Moved, None),
+        (Read::Failed("broken".into()), Some(5000)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Store::create_scratch(dir.path()).unwrap();
+        let mut pass = Pass::new("w", ObjectFormat::Sha1);
+        let text = "function f(){ return 1 }";
+        change(&mut pass, "foo.ts", text, 1);
+        db.connection()
+            .execute_batch(
+                "CREATE TEMP TRIGGER interrupt BEFORE DELETE ON files
+                 WHEN OLD.worktree_id = 'w recount'
+                 BEGIN SELECT RAISE(ABORT, 'cleanup interrupted'); END;",
+            )
+            .unwrap();
+        let mut read = Some(read);
+        let err = pass
+            .run(&db, &policy(), 1, 0, |_| read.take().unwrap())
+            .unwrap_err();
+        let RunError::Cleanup { report, source } = err else {
+            panic!("expected a committed pass: {err}");
+        };
+        assert_eq!(report.revision, 1);
+        assert_eq!(report.retry_at, deadline);
+        assert!(source.to_string().contains("cleanup interrupted"));
+        assert_eq!(db.files("w").unwrap().len(), 1);
+        assert_eq!(db.files("w recount").unwrap().len(), 1);
+        db.connection()
+            .execute_batch("DROP TRIGGER interrupt")
+            .unwrap();
+        if deadline.is_some() {
+            assert!(
+                pass.run(&db, &policy(), 1, 1, |_| panic!())
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        let mut reads = 0;
+        let retry = pass
+            .run(&db, &policy(), 1, deadline.unwrap_or(250), |path| {
+                assert_eq!(path, "foo.ts");
+                reads += 1;
+                Read::Bytes(text.as_bytes().into())
+            })
+            .unwrap();
+        assert_eq!(retry.unwrap().counted, 1);
+        assert_eq!(reads, 1);
+        assert_eq!(db.states("w", "foo.ts").unwrap().len(), 1);
+    }
+}
+
 #[test]
 fn retries_are_per_blob_and_quiet_on_a_failed_seed() {
     let dir = tempfile::tempdir().unwrap();
