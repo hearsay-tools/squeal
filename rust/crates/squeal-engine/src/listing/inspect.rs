@@ -26,7 +26,7 @@ const FLAGS: OFlags = OFlags::RDONLY
 const NOFOLLOW: AtFlags = AtFlags::SYMLINK_NOFOLLOW;
 
 pub(super) struct Root {
-    fd: OwnedFd,
+    pub(super) fd: OwnedFd,
     before: Stat,
 }
 impl Root {
@@ -75,7 +75,10 @@ fn leaf(dir: &OwnedFd, part: &OsStr) -> io::Result<Entry> {
         Err(e) => return Err(e.into()),
     };
     Ok(match FileType::from_raw_mode(stat.st_mode) {
-        FileType::Directory => return descend(dir, part),
+        FileType::Directory => match descend(dir, part)? {
+            Entry::Missing => return Err(moved()),
+            entry => entry,
+        },
         FileType::Symlink => Entry::Link(FileStat::from_disk(&stat)?),
         FileType::RegularFile => Entry::File(FileStat::from_disk(&stat)?, stat.st_nlink > 1),
         _ => Entry::Other,
@@ -140,7 +143,7 @@ fn verify(a: &Stat, result: rustix::io::Result<Stat>) -> io::Result<()> {
 #[derive(Default)]
 pub(super) struct Walk {
     dirs: HashMap<PathBuf, (OwnedFd, Stat)>,
-    closed: Vec<(PathBuf, Stat)>,
+    closed: HashMap<PathBuf, Stat>,
 }
 impl Walk {
     pub fn inspect(&mut self, root: &Root, path: &Path) -> io::Result<Entry> {
@@ -158,8 +161,9 @@ impl Walk {
             return leaf(dir, name);
         }
         if self.dirs.len() >= 128 {
-            self.closed
-                .extend(self.dirs.drain().map(|(p, (_, stat))| (p, stat)));
+            for (path, (_, stat)) in self.dirs.drain() {
+                self.closed.insert(path, stat);
+            }
         }
         let mut prefix = PathBuf::new();
         for part in parent {
@@ -171,6 +175,9 @@ impl Walk {
             match descend(dir, part)? {
                 Entry::Directory(fd) => {
                     let stat = fs::fstat(&fd)?;
+                    if let Some(before) = self.closed.remove(&prefix) {
+                        verify(&before, Ok(stat))?;
+                    }
                     self.dirs.insert(prefix.clone(), (fd, stat));
                 }
                 boundary => return Ok(boundary),

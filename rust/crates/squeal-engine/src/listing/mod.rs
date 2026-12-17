@@ -146,7 +146,7 @@ impl Listing {
             ledger.head().is_none() && ledger.number() == 0 && ledger.present().next().is_none();
         let selection = self.select(ledger, hints, full, &membership.ids)?;
         let mut rules = self.rules.clone();
-        let mut candidates = Vec::new();
+        let mut candidates = Vec::with_capacity(selection.len());
         let mut check_ignore = Vec::new();
         let root = Root::open(&self.repo.root)?;
         let mut walk = inspect::Walk::default();
@@ -220,7 +220,7 @@ impl Listing {
             head: status.into_head(ledger)?,
             candidates,
         };
-        let mut source = Disk::new(&self.repo.root, self.repo.format, || created_at)?.listed();
+        let mut source = Disk::listed(&self.repo.root, &root.fd, self.repo.format, || created_at)?;
         let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
         let (views, moved) = self.observe_views(&root, ledger, &revision)?;
         walk.verify(&root)?;

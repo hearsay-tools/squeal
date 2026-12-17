@@ -53,8 +53,10 @@
 ## Bounds and choices
 
 - One object-format probe at registration, one status for initial rules.
-  Each stage: one porcelain v2 status and one whole `ls-files` (no path
-  argv). At most one extra `check-ignore --no-index -z --stdin` for names
+  Each stage: one porcelain v2 status. Reuse accepted git member ids
+  only for the same registration and ledger, identical status bytes and
+  a stable matching index. Otherwise one whole `ls-files` (no path argv).
+  At most one extra `check-ignore --no-index -z --stdin` for names
   outside that list, including deleted ignored inputs. Each `Tree` invocation
   has the supplied deadline including pipe collection, 128 MiB stdout limit,
   and fails on diagnostics: git can skip unreadable folders and exit zero.
@@ -63,8 +65,15 @@
   Startup, changed extras, loss, explicit reconciliation, changed HEAD and
   ignore-file hints cause full passes. Only a fresh empty ledger at revision
   zero seeds without edits. Git names stay bytes. A surviving temporary is
-  admitted by the watch's expiry hint. Every successful pass calls `update`,
-  including loss with identical rules. No fallback backend.
+  admitted by the watch's expiry hint. Public stages always call `update`.
+  The engine can skip it only on its own attached watch with identical
+  synced exclusions, extras registration, ledger and link rules, no loss
+  and no pending rearm. Sync occurs at successful update, not writer ack.
+  No fallback backend.
+- Group ancestor reads within a pass only. Verify each pinned edge and the
+  root after staging. The live no-follow leaf stat replaces the first ledger
+  stat for files and links only. Hash and re-stat unsettled, changed and
+  unverified inputs; never publish an unstable read.
 - Every named directory is re-read on every pass, including ignored entries
   on disk. A recursive expansion uses accepted membership. Per-directory
   limit: 2,000,000 entries. The view keeps only identity and digests, not

@@ -12,6 +12,13 @@ fn reject_ancestor_replacement_between_inspection_and_staging() -> io::Result<()
         let repo = Repo::new_named(label);
         repo.write("src/sub/one", "one");
         repo.write("src/sub/two", "two");
+        if label == "nested" {
+            // Evict src's descriptors before the swap; closed groups must
+            // still reject a late checkout marker.
+            for i in 0..130 {
+                repo.write(format!("wide/{i}/item"), "file");
+            }
+        }
         repo.git(&["add", "."]);
         // Force a deterministic race at the ignore check. Even the leaf inodes
         // and bytes survive these replacements.

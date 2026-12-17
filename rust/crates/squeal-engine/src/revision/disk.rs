@@ -52,9 +52,19 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
 
     // Listing boundaries are stricter than ordinary in-tree link resolution.
     // Never redirect a retry through a new directory link or nested checkout.
-    pub(crate) fn listed(mut self) -> Self {
-        self.listed = true;
-        self
+    pub(crate) fn listed(
+        root: &'a Path,
+        fd: &OwnedFd,
+        format: ObjectFormat,
+        clock: C,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            root,
+            fd: fd.try_clone()?,
+            format,
+            clock,
+            listed: true,
+        })
     }
 
     fn at<T>(
