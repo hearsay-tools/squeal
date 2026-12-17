@@ -112,10 +112,7 @@ impl WorktreeEngine {
             && self.changed.is_empty()
             && self.invalidations.is_empty()
             && !self.withdraw_next
-            && self
-                .hosts
-                .iter()
-                .all(|h| matches!(h, Host::Js(_)) && h.omitted() == 0)
+            && self.can_confirm_refresh()
             && self
                 .inventory
                 .index

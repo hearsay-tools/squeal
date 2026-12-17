@@ -4,6 +4,18 @@ use super::*;
 use std::time::Instant;
 
 impl WorktreeEngine {
+    /// Only live, complete local JS sessions can refresh by comparison alone.
+    /// A native graph probe runs between reading the producer and confirming
+    /// it for a denial. Skipping that probe can miss a late install or image change.
+    pub fn can_confirm_refresh(&self) -> bool {
+        !self.tentative_inventory()
+            && self.hosts.len() == self.config.hosts.len()
+            && self
+                .hosts
+                .iter()
+                .all(|h| matches!(h, Host::Js(_)) && h.omitted() == 0)
+    }
+
     /// Synchronous convenience for callers without an owner loop.
     pub fn confirm_inputs(&mut self, at: i64) -> io::Result<bool> {
         let end = Instant::now() + self.reg.call_timeout;

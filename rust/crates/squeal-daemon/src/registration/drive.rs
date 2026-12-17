@@ -229,6 +229,7 @@ impl Driver {
                     && !c.quiet
                     && !c.running
                     && !c.pending
+                    && e.can_confirm_refresh()
                     && (matches!(call.command, Command::Fresh | Command::Refresh(_))
                         || matches!(&call.command, Command::Checkpoint(q) if q.refresh));
                 let refresh = Refresh {
