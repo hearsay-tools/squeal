@@ -300,3 +300,26 @@ Run 3 (`99283d8fc2`) beat TS on `ref` (`score 87 vs 82`, `0` long writes vs `2`,
      - Skip redundant `DELETE` + re-`INSERT` churn for files whose key/walks/package views are unchanged, and skip unnecessary `DELETE` statements on fresh inserts where no prior row exists.
      - Keep 100% atomicity, schema compatibility, and exact functional equivalence.
   2. Add a 2,000-file (`size-l`-scale) release-mode test in `inventory/tests.rs` verifying exact functional equivalence and measuring both cold and incremental inventory publish holds well below 250 ms (target < 120 ms).
+
+### Perf Repair v3 R1 (`reviews/wave-10c-2-perf3.md` FAIL at `2b34651e51`)
+
+Close all 3 review findings (`B1`, `B2`, `S1`) cleanly with zero unrelated changes:
+
+- **B1 (`hook_read` guard order on same-revision key withdrawal):**
+  - Ownership: `rust/crates/squeal-daemon/src/hook_read/{guard.rs,owner/mod.rs,owner/durable.rs}` + `rust/crates/squeal-daemon/tests/hook_read/**`.
+  - Restore the test-news check BEFORE the inventory mark (once in the same transaction) in both `hook_read/guard.rs:60-71` and `hook_read/owner/mod.rs:270-280` so a legitimately withdrawn key (`test_file_keys.key = NULL` without advancing revision) returns `Ok(false)` (movement / `Stale`) rather than `Err(InvalidQuery)` (`durable.rs:70-77`).
+  - Keep deadline, identity, live-handle checks, and effect-boundary full-pass counts (`2/2/3`, 0 `git ls-files`) intact. Never turn arbitrary SQL errors into movement.
+  - Verify `store_and_engine hook_read::fresh_failure_and_withdrawal` passes on BOTH Node pairings and pin all four guard outcomes (`tests`, `owner`, `facts`, `peek`) to `Ok(false)` after key withdrawal.
+- **B2 (`assembly` edit-cut runner direct vs transitive reach, matching `011 C4 step 4` + TS `edit-select.ts:94-108` / `edit-cut.ts`):**
+  - Ownership: `rust/crates/squeal-engine/src/assembly/{groups.rs,plan.rs,mod.rs,affected.rs}` (and any direct sibling files in `squeal-engine/src/assembly/` needed to thread runner direct/transitive reach cleanly), `rust/crates/squeal-engine/tests/assembly/**`, and `rust/crates/squeal-daemon/tests/service/wide.rs`.
+  - Carry runner direct vs transitive reach into `enqueue_edits`:
+    1. Always keep directly edited/named test files (`self.changed`) outside the budget.
+    2. For each changed non-test source held by a closure, keep its reached namesakes; for a bare source (no reached namesake), keep its direct importers outside the budget (matching `selectEditWork` + `fetchEditCut`).
+    3. Spend each runner part's `tierSize` short-file budget on remaining direct importers (shortest last-known duration first, unknown last), then on remaining transitive/reading files (shortest first).
+    4. When runner reach is unavailable, keep edit work as `Origin::Edit` (do not demote blind).
+    5. Demote remaining reached transitive files beyond the budget to `Origin::EditCatchUp` (still woken immediately on `request_backlog`).
+  - Add a red-to-green regression test covering the exact 5-file no-wait case from `reviews/wave-10c-2-perf3.md` (`n.mjs` -> `mid.mjs` -> `a..d.test.mjs` transitive + `z.test.mjs` sole direct importer failing on edit: `z.test.mjs` runs at time 0 without waiting 120 s).
+  - Update `rust/crates/squeal-daemon/tests/service/wide.rs` so the broad fixture uses actual transitive fanout (e.g., `core.mjs` -> `mid-*.mjs` -> `t-*.test.mjs`, matching `bench/gen-project.mjs`) or a reached namesake so both `wide_all` and `wide_named` still prove immediate wide backlog dispatch without depending on wrong direct-importer demotion.
+- **S1 (`inventory::tests::size_l` release-only gate):**
+  - Ownership: `rust/crates/squeal-daemon/src/inventory/tests.rs`.
+  - Guard `fn size_l()` with `#[cfg(not(debug_assertions))]` so `cargo test -p squeal-daemon --lib -- --ignored` in debug CI does not run the release-only 150 ms timing assertion (`503 ms` under parallel debug CI), while `cargo test --release -p squeal-daemon --lib inventory::tests::size_l -- --ignored --nocapture` still enforces the exact `< 150 ms` bound unchanged. Keep `inventory_replay_is_quiet_and_exact` (`scale::exercise(16)`) running in debug mode with zero Clippy `dead_code` warnings.
