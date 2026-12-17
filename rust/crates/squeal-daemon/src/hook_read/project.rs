@@ -66,13 +66,19 @@ impl Decision<'_> {
 impl<'a> Prepared<'a> {
     // Match delivery::sides::loaders and uncovered edits. Even without
     // failures a Tool or Stop can need coverage counts for code news.
-    pub fn needs_walks(&self, evidence: &Evidence) -> bool {
-        self.delivery.is_some_and(|d| {
-            d.existing.is_some()
-                || (!evidence.refining
-                    && d.sides.code.is_some()
-                    && !matches!(d.event, Event::Peek | Event::Idle))
-        })
+    pub fn walks(&self, evidence: &Evidence) -> Walks {
+        let Some(d) = self.delivery else {
+            return Walks::MarkOnly;
+        };
+        if d.existing.is_some()
+            || (!evidence.refining
+                && d.sides.code.is_some()
+                && !matches!(d.event, Event::Peek | Event::Idle))
+        {
+            Walks::Decode
+        } else {
+            Walks::Slots
+        }
     }
 
     pub fn read(

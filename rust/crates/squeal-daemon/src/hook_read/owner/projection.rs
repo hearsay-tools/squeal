@@ -43,7 +43,7 @@ impl Projection {
         pin: &Pin,
         at: i64,
         external: &context::External,
-        walks: bool,
+        walks: Walks,
         project: impl FnOnce(Inputs<'_>) -> Result<T>,
     ) -> Result<(T, Guard)> {
         let wt = external.worktree();
@@ -115,7 +115,9 @@ impl Opening {
         external: &context::External,
         project: impl FnOnce(Inputs<'_>) -> Result<T>,
     ) -> Result<T> {
-        let (value, guard) = self.projection.read(tx, pin, at, external, true, project)?;
+        let (value, guard) = self
+            .projection
+            .read(tx, pin, at, external, Walks::Decode, project)?;
         if guard.mark != self.mark || guard.handle.live().is_err() {
             return Err(Error::InvalidQuery);
         }

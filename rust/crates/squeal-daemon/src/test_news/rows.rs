@@ -197,10 +197,15 @@ pub(super) fn collect(
         b.row(r)?;
         let id = r.get(0)?;
         let stored = check(r)?;
+        let seen = r.get_ref(5)?.as_str_or_null()?;
         let (prior, check) = match &mut target {
             Target::Full(read) => {
                 let check = display(&stored);
-                if read.ids.insert(identity(&check), id).is_some() {
+                let member = super::Member {
+                    id,
+                    state: seen.map(|_| read.states.len()),
+                };
+                if read.ids.insert(identity(&check), member).is_some() {
                     return Err(Error::InvalidQuery);
                 }
                 if let Some(entry) = read.prior.stored().get(&id) {
@@ -224,7 +229,7 @@ pub(super) fn collect(
                 (*prior, None)
             }
         };
-        let Some(seen) = r.get_ref(5)?.as_str_or_null()? else {
+        let Some(seen) = seen else {
             if let Target::Guard(_, checks) = &mut target {
                 checks.push(Checked {
                     id,

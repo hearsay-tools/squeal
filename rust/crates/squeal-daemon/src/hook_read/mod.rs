@@ -28,6 +28,12 @@ use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
 use std::{io, sync::Arc, time::Instant};
 
+enum Walks {
+    MarkOnly,
+    Slots,
+    Decode,
+}
+
 #[derive(Clone, Copy)]
 pub enum Mode<'a> {
     Fresh(&'a Owner<'a>),
@@ -229,7 +235,7 @@ impl Request<'_> {
                     presence,
                     |ext| {
                         let p = before(ext)?;
-                        let walks = p.needs_walks(cut.evidence());
+                        let walks = p.walks(cut.evidence());
                         Ok((p, walks))
                     },
                     |tx, i, p| {

@@ -1,5 +1,5 @@
 //! Additional SQL facts not covered by the test-news guard.
-use super::Evidence;
+use super::{Evidence, Walks};
 use rusqlite::{Error, Result, Transaction};
 use sha2::{Digest, Sha256};
 use squeal_json::{JsString, Value, parse};
@@ -11,12 +11,13 @@ pub(super) fn load(
     tx: &Transaction<'_>,
     wt: &str,
     e: &Evidence,
-    walks: bool,
+    walks: Walks,
 ) -> Result<(Mark, Closures)> {
-    if !walks {
-        // Maintain positional correspondence for delivery without claiming
-        // any paths. The raw bytes still participate in every guard.
-        return Ok((mark(tx, wt, e)?, vec![None; e.files.len()]));
+    match walks {
+        Walks::MarkOnly => return Ok((mark(tx, wt, e)?, vec![])),
+        // Delivery requires positional correspondence even without paths.
+        Walks::Slots => return Ok((mark(tx, wt, e)?, vec![None; e.files.len()])),
+        Walks::Decode => {}
     }
     let mut closures = Vec::with_capacity(e.files.len());
     let mark = scan(tx, wt, e, Some(&mut closures))?;

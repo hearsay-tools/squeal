@@ -85,7 +85,7 @@ pub(super) fn verify(
             && let Some(k) = &f.known
             && let Some(key) = &k.key
         {
-            let id = read.ids[&identity(&s.check)];
+            let id = read.ids[&identity(&s.check)].id;
             s.evidence.frame = attribution::witnessed_frame(tx, id, &name, &check, key, &k.run, b)?;
         }
         f.states.insert(check, i);

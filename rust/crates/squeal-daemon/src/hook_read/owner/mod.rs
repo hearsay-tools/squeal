@@ -5,6 +5,7 @@ mod projection;
 pub use command::Command;
 pub(crate) use projection::Opening;
 
+use super::Walks;
 use crate::{
     consumers::Pin,
     context,
@@ -217,7 +218,7 @@ impl Cut<'_> {
             at,
             process,
             live,
-            |ext| Ok((before(ext)?, true)),
+            |ext| Ok((before(ext)?, Walks::Decode)),
             project,
         )?;
         result.1.recheck(self.owner)?;
@@ -232,7 +233,7 @@ impl Cut<'_> {
         at: i64,
         process: Option<&Process>,
         live: context::Presence,
-        before: impl FnOnce(&context::External) -> io::Result<(P, bool)>,
+        before: impl FnOnce(&context::External) -> io::Result<(P, Walks)>,
         project: impl FnOnce(&Transaction<'_>, Inputs<'_>, P) -> Result<T>,
     ) -> io::Result<(T, Guard, context::External)> {
         let external = self.owner.external(at, process, live, self.end)?;

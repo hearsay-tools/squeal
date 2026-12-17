@@ -34,11 +34,17 @@ pub(crate) struct Producer {
     pub remote: Option<String>,
 }
 
+struct Member {
+    id: i64,
+    // Told-only identities are still addressable for removals.
+    state: Option<usize>,
+}
+
 pub struct Read {
     prior: View,
     view: Vec<news::View>,
     states: Vec<news::State>,
-    ids: HashMap<Identity, i64>,
+    ids: HashMap<Identity, Member>,
     producers: HashMap<usize, std::sync::Arc<Producer>>,
     mark: Option<Mark>,
     changes: Option<news::Changes>,
@@ -142,7 +148,7 @@ impl Read {
             .filter(|(_, s)| s.seen.outcome == news::Outcome::Fail)
             .map(|(i, s)| {
                 (
-                    self.ids[&identity(&s.check)],
+                    self.ids[&identity(&s.check)].id,
                     s,
                     self.producers.get(&i).map(AsRef::as_ref),
                 )
@@ -206,15 +212,13 @@ impl Read {
     pub fn prepare(self, patch: news::Patch) -> Result<Prepared> {
         let mut updates = Vec::new();
         let mut used = HashSet::new();
-        let states: HashMap<_, _> = self
-            .states
-            .iter()
-            .map(|s| (identity(&s.check), s))
-            .collect();
         for v in patch.writes {
-            let key = identity(&v.check);
-            let state = states.get(&key).ok_or(Error::InvalidQuery)?;
-            let id = self.ids[&key];
+            let member = self
+                .ids
+                .get(&identity(&v.check))
+                .ok_or(Error::InvalidQuery)?;
+            let state = &self.states[member.state.ok_or(Error::InvalidQuery)?];
+            let id = member.id;
             if v.told_at != self.at || state.seen != v.seen || !used.insert(id) {
                 return Err(Error::InvalidQuery);
             }
@@ -240,10 +244,9 @@ impl Read {
         }
         for c in patch.removals {
             let key = identity(&c);
-            let id = *self.ids.get(&key).ok_or(Error::InvalidQuery)?;
-            if states.contains_key(&key)
-                || !self.prior.stored().contains_key(&id)
-                || !used.insert(id)
+            let member = self.ids.get(&key).ok_or(Error::InvalidQuery)?;
+            let id = member.id;
+            if member.state.is_some() || !self.prior.stored().contains_key(&id) || !used.insert(id)
             {
                 return Err(Error::InvalidQuery);
             }
@@ -257,7 +260,7 @@ impl Read {
             // them as input and compresses against the captured high mark.
             let before = updates.len();
             for s in &self.states {
-                let id = self.ids[&identity(&s.check)];
+                let id = self.ids[&identity(&s.check)].id;
                 if self.prior.told(id).is_none() && !used.contains(&id) {
                     if s.seen.outcome != news::Outcome::Pass {
                         return Err(Error::InvalidQuery);
