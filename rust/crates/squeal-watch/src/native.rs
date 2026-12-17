@@ -31,6 +31,12 @@ impl Watch {
         })
     }
 
+    /// Backend loss still requires an update, even with identical rules.
+    /// A failed replacement does not clear this flag.
+    pub fn needs_rearm(&self) -> bool {
+        self.rearm
+    }
+
     /// Register the replacement first. On error the old subscription is still live.
     pub fn update(&mut self, spec: WatchSpec) -> io::Result<()> {
         let spec = Rules::new(spec).inspect_err(|_| self.request_reconcile())?;

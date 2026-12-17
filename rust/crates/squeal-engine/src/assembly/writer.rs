@@ -209,9 +209,9 @@ impl WorktreeEngine {
         if let Some(loss) = &batch.lost {
             self.loss(format!("watch: {loss:?}"));
         }
-        let pass = self
-            .listing
-            .stage(&mut self.ledger, &mut self.watch, &batch, self.now, at)?;
+        let pass =
+            self.listing
+                .stage_attached(&mut self.ledger, &mut self.watch, &batch, self.now, at)?;
         let impact = self
             .inventory
             .index

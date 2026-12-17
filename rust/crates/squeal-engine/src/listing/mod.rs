@@ -1,7 +1,9 @@
 //! Observe git scope and reconcile one native batch. Publish only after ack.
 mod git;
 mod inspect;
+mod subscription;
 mod views;
+use subscription::Synced;
 
 use crate::{
     paths::PathId,
@@ -35,6 +37,7 @@ pub struct Listing {
     registration: Arc<()>,
     membership: Option<Arc<git::Membership>>,
     repo: Repository,
+    synced: Option<Synced>,
     extras: Option<BTreeSet<PathId>>,
     rules: Rules,
     full: bool,
@@ -78,6 +81,7 @@ impl Listing {
         Ok(Self {
             registration: Arc::new(()),
             membership: None,
+            synced: None,
             repo: Repository::new(env, timeout)?,
             extras: None,
             rules: Rules::default(),
@@ -97,28 +101,6 @@ impl Listing {
         }
     }
 
-    /// Initial registration. The first drain closes the gap after reading exclusions.
-    pub fn watch_spec(&self, ledger: &Ledger) -> io::Result<WatchSpec> {
-        let status = Status::read(&self.repo.tree()?)?;
-        self.spec(ledger, &status, &self.rules)
-    }
-
-    fn spec(&self, ledger: &Ledger, status: &Status, rules: &Rules) -> io::Result<WatchSpec> {
-        let mut spec = WatchSpec {
-            excluded: status.excluded.clone(),
-            ..WatchSpec::default()
-        };
-        for &id in self.extras.iter().flatten() {
-            spec.extra_files
-                .insert(path(ledger.paths().require(id)?).to_owned());
-        }
-        for (&id, &inode) in &rules.links {
-            spec.hard_links
-                .insert(path(ledger.paths().require(id)?).to_owned(), inode);
-        }
-        Ok(spec)
-    }
-
     /// Process one drain before the next. `now` is the watch clock; `created_at`
     /// is epoch ms. On error the next drain requires a new full observation.
     pub fn stage(
@@ -129,7 +111,7 @@ impl Listing {
         now: u64,
         created_at: i64,
     ) -> io::Result<Pass> {
-        self.observe(ledger, watch, hints, now, created_at)
+        self.observe(ledger, watch, hints, now, created_at, &mut None)
             .inspect_err(|_| watch.request_reconcile())
     }
 
@@ -140,6 +122,7 @@ impl Listing {
         hints: &Hints,
         now: u64,
         created_at: i64,
+        synced: &mut Option<Synced>,
     ) -> io::Result<Pass> {
         let (status, membership) = self.membership(ledger)?;
         let full = self.full
@@ -219,7 +202,18 @@ impl Listing {
             candidates.push(candidate.ignored(excluded));
         }
         git::mark_ignored(&self.repo.tree()?, ledger, &check_ignore, &mut candidates)?;
-        let spec = self.spec(ledger, &status, &rules)?;
+        let spec = if hints.lost.is_none()
+            && !watch.needs_rearm()
+            && synced
+                .as_ref()
+                .is_some_and(|s| s.matches(self, ledger, &status, &rules))
+        {
+            None
+        } else {
+            let spec = self.spec(ledger, &status, &rules)?;
+            *synced = Some(Synced::new(self, ledger, &status, &rules));
+            Some(spec)
+        };
         let batch = Batch {
             trigger,
             created_at,
@@ -231,8 +225,9 @@ impl Listing {
         let (views, moved) = self.observe_views(&root, ledger, &revision)?;
         walk.verify(&root)?;
         root.verify(&self.repo.root)?;
-        // Also rearm after backend loss when the rule set is unchanged.
-        watch.update(spec)?;
+        if let Some(spec) = spec {
+            watch.update(spec)?;
+        }
         Ok(Pass {
             registration: self.registration.clone(),
             membership: membership.cacheable().then_some(membership),
