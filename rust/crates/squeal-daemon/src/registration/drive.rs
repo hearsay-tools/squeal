@@ -1,3 +1,6 @@
+#[cfg(test)]
+#[path = "../../tests/registration/idle.rs"]
+mod idle;
 mod refresh;
 use super::*;
 use crate::journal::Progress;
@@ -10,9 +13,17 @@ struct Driver {
     remote: remote::Desk,
     counters: Counters,
     refresh: Option<Refresh>,
-    settled: Option<Instant>,
+    settled: Option<Settled>,
     burst: u8,
     burst_at: u64,
+}
+
+struct Settled {
+    since: Instant,
+    revision: i64,
+    withdrawals: u64,
+    events: u64,
+    policy: Arc<squeal_policy::LoadedPolicy>,
 }
 
 struct Refresh {
@@ -106,7 +117,7 @@ impl Owner {
             if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {
                 wake = self.pool.now();
             }
-            driver.idle(j.engine_mut(), self.pool.quiet_after);
+            driver.idle(j.engine_mut(), self.pool.quiet_after, Instant::now());
             let now = self.pool.now();
             self.mail
                 .publish(driver.counters.observe(j.engine().control(), now));
@@ -290,19 +301,41 @@ impl Driver {
         }
     }
 
-    fn idle(&mut self, e: &mut WorktreeEngine, after: Duration) {
+    fn idle(&mut self, e: &mut WorktreeEngine, after: Duration, now: Instant) {
         let view = e.status_view();
         let c = view.control();
-        if self.refresh.is_some() || !c.ready || c.running || self.counters.coverage.pending {
+        let busy = self.refresh.is_some() || c.running || self.counters.coverage.pending;
+        let policy = view.policy();
+        let withdrawals = view.withdrawals();
+        // A periodic scan temporarily loses readiness. Its acknowledgement
+        // only advances withdrawals for real invalidations, even without a
+        // numbered revision. A settings reload replaces the policy Arc.
+        if busy
+            || self.settled.as_ref().is_some_and(|s| {
+                s.revision != c.revision
+                    || s.withdrawals != withdrawals
+                    || s.events != c.events
+                    || !Arc::ptr_eq(&s.policy, &policy)
+            })
+        {
             self.settled = None;
+        }
+        if busy || !c.ready {
             e.set_idle(false);
             return;
         }
         let (quiet, due) = (c.quiet, c.idle_due);
-        let timeout = quiet_after(&view.policy(), after);
+        let timeout = quiet_after(&policy, after);
+        let settled = self.settled.get_or_insert(Settled {
+            since: now,
+            revision: c.revision,
+            withdrawals,
+            events: c.events,
+            policy,
+        });
         e.set_unused(true);
         e.set_idle(true);
-        let elapsed = self.settled.get_or_insert_with(Instant::now).elapsed();
+        let elapsed = now.duration_since(settled.since);
         if !quiet && (due || timeout.is_some_and(|limit| elapsed >= limit)) && e.quiet().is_err() {
             // quiet records the loss and schedules its own reconciliation.
             self.settled = None;

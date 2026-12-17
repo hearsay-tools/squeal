@@ -3,7 +3,7 @@ use super::*;
 use crate as daemon;
 use crate::writer::{Job, Priority};
 #[path = "../common/engine/mod.rs"]
-mod fixture;
+pub(super) mod fixture;
 #[path = "publication.rs"]
 mod publication;
 #[path = "settlement.rs"]

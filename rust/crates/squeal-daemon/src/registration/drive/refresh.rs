@@ -12,12 +12,16 @@ impl Driver {
         let Some(refresh) = &self.refresh else {
             return Ok(false);
         };
+        // Even a comparison that finishes on its first turn is activity.
+        self.settled = None;
         let call = &refresh.call;
         if Instant::now() >= call.deadline {
+            // Abandonment can withdraw a queued producer refusal. Drive its
+            // reconciliation immediately, without extending the caller budget.
             j.engine_mut().abandon_confirmation();
             let _ = call.reply.try_send(Err(io::ErrorKind::TimedOut.into()));
             self.refresh = None;
-            return Ok(false);
+            return Ok(!j.engine().control().ready);
         }
         let view = j.engine().status_view();
         let c = view.control();
@@ -54,7 +58,7 @@ impl Driver {
                     }
                     let _ = call.reply.try_send(Err(error));
                     self.refresh = None;
-                    return Ok(retry);
+                    return Ok(retry || !j.engine().control().ready);
                 }
             }
         }
