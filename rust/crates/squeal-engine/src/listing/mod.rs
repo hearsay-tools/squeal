@@ -8,7 +8,7 @@ use crate::{
     revision::{Batch, Candidate, Content, Disk, Ledger, Staged, Trigger},
 };
 use git::{Repository, Status};
-use inspect::{Entry, inspect};
+use inspect::{Entry, Root};
 use squeal_watch::{Batch as Hints, Watch, WatchSpec};
 use squeal_worktree::WorktreeEnv;
 use std::{
@@ -33,6 +33,7 @@ struct Rules {
 
 pub struct Listing {
     registration: Arc<()>,
+    membership: Option<Arc<git::Membership>>,
     repo: Repository,
     extras: Option<BTreeSet<PathId>>,
     rules: Rules,
@@ -43,6 +44,7 @@ pub struct Listing {
 #[must_use = "acknowledge the pass after writing, or request reconciliation"]
 pub struct Pass {
     registration: Arc<()>,
+    membership: Option<Arc<git::Membership>>,
     revision: Staged,
     moved: Vec<String>,
     views: views::Views,
@@ -75,6 +77,7 @@ impl Listing {
     pub fn new(env: &WorktreeEnv, timeout: Duration) -> io::Result<Self> {
         Ok(Self {
             registration: Arc::new(()),
+            membership: None,
             repo: Repository::new(env, timeout)?,
             extras: None,
             rules: Rules::default(),
@@ -138,7 +141,7 @@ impl Listing {
         now: u64,
         created_at: i64,
     ) -> io::Result<Pass> {
-        let status = Status::read(&self.repo.tree()?)?;
+        let (status, membership) = self.membership()?;
         let full = self.full
             || hints.reconcile
             || hints.lost.is_some()
@@ -158,14 +161,15 @@ impl Listing {
         };
         let seed =
             ledger.head().is_none() && ledger.number() == 0 && ledger.present().next().is_none();
-        let selection = self.select(ledger, hints, full, &self.repo.tree()?.raw_paths()?)?;
+        let selection = self.select(ledger, hints, full, &membership.paths)?;
         let mut rules = self.rules.clone();
         let mut candidates = Vec::new();
         let mut check_ignore = Vec::new();
+        let root = Root::open(&self.repo.root)?;
         for (id, listed) in selection {
             let rel = path(ledger.paths().require(id)?);
             let tracked = ledger.record(id).is_some();
-            let entry = inspect(&self.repo.root, rel)?;
+            let entry = root.inspect(rel)?;
             let exists = matches!(entry, Entry::File(_) | Entry::Link);
             if watch.hold_temp(now, rel, exists, tracked) {
                 rules.held.insert(id);
@@ -224,6 +228,7 @@ impl Listing {
         watch.update(spec)?;
         Ok(Pass {
             registration: self.registration.clone(),
+            membership: membership.cacheable().then_some(membership),
             revision,
             rules,
             views,
@@ -269,6 +274,7 @@ impl Listing {
             return Err(io::Error::other("foreign or stale listing batch"));
         }
         ledger.accept(pass.revision)?;
+        self.membership = pass.membership;
         self.rules = pass.rules;
         self.views = pass.views;
         self.full = false;

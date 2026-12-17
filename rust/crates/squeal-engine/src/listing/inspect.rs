@@ -13,39 +13,81 @@ pub(super) enum Entry {
 }
 
 pub(super) fn inspect(root: &Path, path: &Path) -> io::Result<Entry> {
-    inspect_at(root, path).map_err(|e| io::Error::new(e.kind(), format!("inspect {path:?}: {e}")))
+    Root::open(root)?.inspect(path)
 }
 
-fn inspect_at(root: &Path, path: &Path) -> io::Result<Entry> {
-    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
-    let mut dir = fs::open(root, flags, Mode::empty())?;
-    let mut parts = path.iter().peekable();
-    while let Some(part) = parts.next() {
-        if part == ".git" {
-            return Ok(Entry::Outside);
-        }
-        let stat = match fs::statat(&dir, part, AtFlags::SYMLINK_NOFOLLOW) {
-            Ok(s) => s,
-            Err(Errno::NOENT) => return Ok(Entry::Missing),
-            Err(e) => return Err(e.into()),
-        };
-        match FileType::from_raw_mode(stat.st_mode) {
-            FileType::Directory => {
-                dir = fs::openat(&dir, part, flags, Mode::empty())?;
-                match fs::statat(&dir, ".git", AtFlags::SYMLINK_NOFOLLOW) {
-                    Ok(_) => return Ok(Entry::Outside),
-                    Err(Errno::NOENT) => (),
+const FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::CLOEXEC)
+    .union(OFlags::NOFOLLOW);
+
+// Pin only the root for a pass. Re-resolve every descendant and nested
+// checkout marker so an ancestor replacement cannot reuse a stale fd.
+pub(super) struct Root(OwnedFd);
+impl Root {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        fs::open(path, FLAGS, Mode::empty())
+            .map(Self)
+            .map_err(Into::into)
+    }
+    pub fn inspect(&self, path: &Path) -> io::Result<Entry> {
+        self.inspect_at(path)
+            .map_err(|e| io::Error::new(e.kind(), format!("inspect {path:?}: {e}")))
+    }
+    fn inspect_at(&self, path: &Path) -> io::Result<Entry> {
+        let mut child = None;
+        let mut parts = path.iter().peekable();
+        while let Some(part) = parts.next() {
+            if part == ".git" {
+                return Ok(Entry::Outside);
+            }
+            let dir = child.as_ref().unwrap_or(&self.0);
+            // Opening an intermediate directory with NOFOLLOW proves its
+            // kind. A separate lstat is only needed on failure (distinguish
+            // a symlink boundary from a missing/non-directory parent).
+            if parts.peek().is_some() {
+                match descend(dir, part) {
+                    Ok(Some(next)) => {
+                        child = Some(next);
+                        continue;
+                    }
+                    Ok(None) => return Ok(Entry::Outside),
+                    Err(Errno::NOENT) => return Ok(Entry::Missing),
+                    Err(Errno::NOTDIR | Errno::LOOP) => (),
                     Err(e) => return Err(e.into()),
                 }
             }
-            FileType::Symlink if parts.peek().is_some() => return Ok(Entry::Outside),
-            _ if parts.peek().is_some() => return Ok(Entry::Missing),
-            FileType::Symlink => return Ok(Entry::Link),
-            FileType::RegularFile => {
-                return Ok(Entry::File((stat.st_nlink > 1).then_some(stat.st_ino)));
+            let stat = match fs::statat(dir, part, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(s) => s,
+                Err(Errno::NOENT) => return Ok(Entry::Missing),
+                Err(e) => return Err(e.into()),
+            };
+            match FileType::from_raw_mode(stat.st_mode) {
+                FileType::Directory => match descend(dir, part)? {
+                    None => return Ok(Entry::Outside),
+                    Some(next) => child = Some(next),
+                },
+                FileType::Symlink if parts.peek().is_some() => return Ok(Entry::Outside),
+                _ if parts.peek().is_some() => return Ok(Entry::Missing),
+                FileType::Symlink => return Ok(Entry::Link),
+                FileType::RegularFile => {
+                    return Ok(Entry::File((stat.st_nlink > 1).then_some(stat.st_ino)));
+                }
+                _ => return Ok(Entry::Other),
             }
-            _ => return Ok(Entry::Other),
         }
+        Ok(Entry::Directory(match child {
+            Some(fd) => fd,
+            None => fs::openat(&self.0, ".", FLAGS, Mode::empty())?,
+        }))
     }
-    Ok(Entry::Directory(dir))
+}
+
+fn descend(dir: &OwnedFd, part: &std::ffi::OsStr) -> rustix::io::Result<Option<OwnedFd>> {
+    let next = fs::openat(dir, part, FLAGS, Mode::empty())?;
+    match fs::statat(&next, ".git", AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(_) => Ok(None),
+        Err(Errno::NOENT) => Ok(Some(next)),
+        Err(e) => Err(e),
+    }
 }

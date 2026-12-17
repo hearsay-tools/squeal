@@ -230,3 +230,65 @@ fn hard_link_rules_update_with_membership_and_disappearance() -> io::Result<()> 
     assert!(e.listing.watch_spec(&e.ledger)?.hard_links.is_empty());
     Ok(())
 }
+
+#[test]
+#[ignore = "full-pass timing probe on a quiet host"]
+fn unchanged_full_pass_cost() -> io::Result<()> {
+    for size in [500, 2000] {
+        let repo = Repo::new();
+        for i in 0..size {
+            repo.write(format!("src/file-{i}.ts"), "export const x=1");
+            repo.write(
+                format!("test/file-{i}.test.ts"),
+                "import {x} from '../src/file';",
+            );
+        }
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-qm", "clean"]);
+        let mut engine = repo.start(Ledger::default())?;
+        engine.start()?;
+        // First pass rehashes racy files. The next ones can trust matching
+        // stats after the synthetic two-second window.
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+            + 3000;
+        for i in 1..=4 {
+            let start = std::time::Instant::now();
+            let pass =
+                engine
+                    .listing
+                    .stage(&mut engine.ledger, &mut engine.watch, &full(), i, at)?;
+            eprintln!("{size} tests full pass {i}: {:?}", start.elapsed());
+            assert!(pass.revision().changes().is_empty());
+            engine.apply(pass)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn accepted_membership_never_hides_untracked_or_status_invisible_edits() -> io::Result<()> {
+    let repo = Repo::new();
+    repo.write("tracked", "old");
+    repo.git(&["add", "tracked"]);
+    repo.git(&["commit", "-qm", "base"]);
+    repo.git(&["update-index", "--assume-unchanged", "tracked"]);
+    repo.write("untracked", "a");
+    let mut e = repo.start(Ledger::default())?;
+    e.start()?;
+    repo.write("tracked", "changed");
+    let pass = e.stage(&full(), 1)?;
+    e.apply(pass)?;
+    assert_eq!(
+        e.hash("tracked"),
+        Content::Present(&blob_hash(b"changed", ObjectFormat::Sha1))
+    );
+    fs::rename(repo.0.join("untracked"), repo.0.join("new"))?;
+    let pass = e.stage(&full(), 2)?;
+    e.apply(pass)?;
+    assert_eq!(e.hash("untracked"), Content::Absent);
+    assert!(matches!(e.hash("new"), Content::Present(_)));
+    Ok(())
+}

@@ -8,7 +8,15 @@ use crate::{
 use squeal_keys::files::ObjectFormat;
 use squeal_wire::tree::Tree;
 use squeal_worktree::WorktreeEnv;
-use std::{collections::BTreeSet, ffi::OsString, io, path::PathBuf, time::Duration};
+use std::{
+    collections::{BTreeSet, HashSet},
+    ffi::OsString,
+    io::{self, Read},
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 pub(super) struct Repository {
     pub root: PathBuf,
@@ -58,6 +66,104 @@ impl Repository {
     }
 }
 
+// Cache only membership. Even a completely clean git status proves nothing
+// about file bytes, hard links, ignored inputs or registered directory views.
+#[derive(PartialEq)]
+struct Index {
+    dev: u64,
+    inode: u64,
+    size: u64,
+    mtime: (i64, i64),
+    ctime: (i64, i64),
+}
+
+fn index(root: &Path) -> Option<Index> {
+    let marker = root.join(".git");
+    let meta = marker.symlink_metadata().ok()?;
+    let dir = if meta.is_dir() {
+        marker
+    } else if meta.is_file() && meta.len() <= 4096 {
+        // A linked worktree has its own index, not the common directory's.
+        use rustix::fs::{Mode, OFlags, open};
+        let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+        let file = std::fs::File::from(open(marker, flags, Mode::empty()).ok()?);
+        let mut bytes = vec![];
+        if file.take(4097).read_to_end(&mut bytes).ok()? > 4096 {
+            return None;
+        }
+        let name = bytes.strip_prefix(b"gitdir: ")?;
+        let name = name.strip_suffix(b"\n").unwrap_or(name);
+        root.join(path(name.strip_suffix(b"\r").unwrap_or(name)))
+    } else {
+        return None;
+    };
+    let m = dir.join("index").symlink_metadata().ok()?;
+    m.is_file().then(|| Index {
+        dev: m.dev(),
+        inode: m.ino(),
+        size: m.size(),
+        mtime: (m.mtime(), m.mtime_nsec()),
+        ctime: (m.ctime(), m.ctime_nsec()),
+    })
+}
+
+pub(super) struct Membership {
+    index: Option<Index>,
+    status: Vec<u8>,
+    pub paths: Vec<u8>,
+}
+
+impl super::Listing {
+    pub(super) fn membership(&self) -> io::Result<(Status, Arc<Membership>)> {
+        let before = index(&self.repo.root);
+        let raw = self.repo.tree()?.raw_status()?;
+        let status = Status::parse(&raw)?;
+        if let Some(old) = &self.membership
+            && before.is_some()
+            && old.index == before
+            && old.status == raw
+            && index(&self.repo.root) == before
+        {
+            return Ok((status, old.clone()));
+        }
+        let paths = self.repo.tree()?.raw_paths()?;
+        // Do not remember a torn pair: an untracked path may have gone
+        // away between status and ls-files and be back at the next poll.
+        let stable = before.filter(|b| Some(b) == index(&self.repo.root).as_ref());
+        let mut untracked: HashSet<_> = records(&raw)?
+            .filter_map(|r| r.strip_prefix(b"? ").filter(|p| !p.ends_with(b"/")))
+            .collect();
+        // The inverse race can list an extra name inside an ignored
+        // directory. Never remember it as tracked on the next pass.
+        let mut consistent = true;
+        for name in records(&paths)? {
+            untracked.remove(name);
+            if !status.excluded.is_empty()
+                && path(name).ancestors().any(|p| status.excluded.contains(p))
+            {
+                consistent = false;
+                break;
+            }
+        }
+        let index = stable
+            .filter(|_| consistent && untracked.is_empty() && raw.len() + paths.len() <= 8 << 20);
+        Ok((
+            status,
+            Arc::new(Membership {
+                index,
+                status: raw,
+                paths,
+            }),
+        ))
+    }
+}
+
+impl Membership {
+    pub(super) fn cacheable(&self) -> bool {
+        self.index.is_some()
+    }
+}
+
 pub(super) struct Status {
     pub head: Option<String>,
     pub excluded: BTreeSet<PathBuf>,
@@ -88,12 +194,14 @@ impl super::Listing {
 }
 impl Status {
     pub fn read(tree: &Tree<'_>) -> io::Result<Self> {
-        let raw = tree.raw_status()?;
+        Self::parse(&tree.raw_status()?)
+    }
+    fn parse(raw: &[u8]) -> io::Result<Self> {
         let mut oid = None;
         let mut excluded = BTreeSet::new();
         let mut dirty = false;
         let mut unmerged = vec![];
-        for entry in records(&raw)? {
+        for entry in records(raw)? {
             match entry {
                 [b'#', b' ', ..] => {
                     if let Some(head) = entry.strip_prefix(b"# branch.oid ") {
