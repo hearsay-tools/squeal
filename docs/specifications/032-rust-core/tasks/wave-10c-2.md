@@ -370,6 +370,7 @@ Authorized by human (2026-12-17 20:41 CET) while Run 5 `ref,wt-3` (`bench-w10-ma
   - `rust/crates/squeal-engine/src/assembly/writer.rs`
   - `rust/crates/squeal-engine/src/assembly/executable.rs`
   - `rust/crates/squeal-engine/src/assembly/host/admission.rs`
+  - `rust/crates/squeal-watch/src/native.rs` (minimal read-only `Watch::needs_rearm(&self) -> bool` accessor, coordinator-authorized during execution after baseline showed `spec` + `watch.update` = 17.0 ms/pass)
   - Tests in `rust/crates/squeal-engine/tests/**` (existing binaries only) and `rust/crates/squeal-daemon/tests/service/fast/**` (existing binary only)
   - ZERO edits to TS `src/`, `plugins/*/dist/`, `Cargo.toml`/`Cargo.lock`, `squeal-keys`, `squeal-daemon/src/`, or any file outside ownership. ZERO new top-level `tests/*.rs` binaries.
 
