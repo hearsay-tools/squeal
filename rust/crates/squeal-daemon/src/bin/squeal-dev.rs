@@ -76,18 +76,22 @@ fn command() -> Reply {
         return Err(Refusal::Invalid);
     };
     let root = Path::new(anchor);
-    if rest.is_empty() {
-        match op.as_str() {
-            "init" => {
-                let scratch = Scratch::initialize(root).map_err(|_| Refusal::Invalid)?;
-                return Ok(object! {"clone"=>scratch.clone_id()});
+    if matches!(op.as_str(), "serve" | "serve-inherited") {
+        let inherited = op == "serve-inherited";
+        match rest {
+            [] => service::serve(root, inherited),
+            [flag, ms] if flag == "--quiet-ms" => {
+                let ms = ms.parse().map_err(|_| Refusal::Invalid)?;
+                service::serve_with_quiet_after(root, inherited, Duration::from_millis(ms))
             }
-            "serve" | "serve-inherited" => {
-                service::serve(root, op == "serve-inherited").map_err(|_| Refusal::Failed)?;
-                return Ok(object! {});
-            }
-            _ => (),
+            _ => return Err(Refusal::Invalid),
         }
+        .map_err(|_| Refusal::Failed)?;
+        return Ok(object! {});
+    }
+    if rest.is_empty() && op == "init" {
+        let scratch = Scratch::initialize(root).map_err(|_| Refusal::Invalid)?;
+        return Ok(object! {"clone"=>scratch.clone_id()});
     }
     let scratch = Scratch::open(root).map_err(|_| Refusal::Invalid)?;
     let end = Instant::now() + Duration::from_secs(30);
