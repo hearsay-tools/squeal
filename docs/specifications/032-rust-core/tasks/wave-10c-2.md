@@ -240,3 +240,29 @@ Run 2 (`a9be47bb40`) proved Run 1 fixes held (`writers.{main,code,lint}.failures
      - Stage `self.files` in bounded chunks (instead of writing 4,000 un-staged `put_file` rows inside `publish()`) and move `clear_stage(&key)` out of `publish()` into bounded post-publish cleanup writer jobs (called by `code.rs`, while `commit()`/`apply()` keep standalone cleanup; `stage(0)` already clears any leftover staging rows so crash safety is preserved).
      - Optimize `adopt_states` / `adopt_transitions` (e.g. fast-path `UPDATE ... SET worktree_id = ? WHERE worktree_id = ?` when `w` has no existing rows, or bounded adoption without redundant deletes in the same transaction) and check `crap::Batch::publish()` on 2,000+ files so neither `pass` nor `crap` exceeds 250 ms.
   2. Add a 4,000-file (`size-l`-scale) regression test in `squeal-code-pass` verifying exact functional equivalence and asserting that `publish()` and every individual stage/cleanup transaction hold stays well under 250 ms (target < 100 ms).
+
+### `032-321` Perf Repair v2 R1 (Closing B1-B4 and S1 from `reviews/wave-10c-2-perf2.md`)
+
+#### R1 Worker A (`032-321-perf2-r1-engine`): B1, B2, B3, and S1
+- **Owned files (strict, disjoint from R1 Worker B):**
+  - `rust/crates/squeal-engine/src/assembly/**`
+  - `rust/crates/squeal-engine/tests/**` (existing binaries only)
+  - `rust/crates/squeal-scheduler/src/**`
+  - `rust/crates/squeal-scheduler/tests/**` (existing binaries only)
+  - `rust/crates/squeal-daemon/src/registration/drive.rs`
+  - `rust/crates/squeal-daemon/src/registration/drive/**`
+  - `rust/crates/squeal-daemon/src/registration/analysis/checkpoint.rs`
+  - `rust/crates/squeal-daemon/tests/service/**`
+- **Required Fixes:**
+  1. **B1 (Stale coverage key after provider failure):** Require a clean terminal report (`End::Completed`, not `Crashed`/`TimedOut`/`Cancelled`/`Lost`) before taking the direct completion fence in `assembly/complete.rs` / `run/poll.rs`. Force rediscovery on adapter failure or recreation and honor adapter-side drift (`recheck` / invalidated cache) before reusing the inventory. Add a real Vitest regression test (coverage enabled, `observe.runtimeInputs: false`, moving external copy of provider after ready) proving the second request cannot publish under the old key while clean completions remain at 0 closure calls.
+  2. **B2 (Permanent backlog starvation at `Capacity(1)`):** When the permanent host limit (`Capacity.limit` / `Grant.full_width`) cannot satisfy a multi-file `isolate: false` floor (e.g. `limit = 1 < floor = 2` on 1-2 CPU hosts), offer a single file with a 1-slot lease in `squeal-scheduler` (`width.rs` / `capacity`) without treating temporary contention (`full_width >= least`) as permanent. Cover both `wide_all` and `wide_named` at limits 1 and 3, keeping explicit caps and wide first tiers at 3.
+  3. **B3 (Pipelined closure timeouts despite steady progress):** Preserve the hung-head `budget` timeout without charging queued closures for predecessors (track head-of-line stall time bounded by `budget` with sufficient wire deadline for the bounded window, and/or adaptively reduce the window down to serial on timeout). Test both steady slow progress (32 closures exceeding one `budget` in aggregate) and a truly stalled head timing out at `budget`.
+  4. **S1 (`tests/service/boundary/presentation.rs`):** Update `same_revision_republication_does_not_confirm_a_pi_seed` to force an actual equal-revision publication via `Handle::evidence`, verify the stamp changed, and retain the refusal assertion (matching `published::idle_failure`), keeping no-op refresh covered separately. Verify `squeal-daemon --lib -- same_revision_republication_does_not_confirm_a_pi_seed clean_registered_head_skips_open_checks_without_claiming_a_run --ignored` passes on both Nodes!
+
+#### R1 Worker B (`032-321-perf2-r1-code-pass`): B4
+- **Owned files (strict, disjoint from R1 Worker A):**
+  - `rust/crates/squeal-code-pass/src/**`
+  - `rust/crates/squeal-code-pass/tests/**` (existing binaries only)
+  - `rust/crates/squeal-daemon/src/registration/analysis/code.rs`
+- **Required Fix:**
+  1. **B4 (Cleanup failure loses committed pass retry):** Acknowledge successful publication (`pass.ack(&batch)`) and retain all retry obligations (`Read::Moved` retry set and `retry_at`) BEFORE any cleanup job runs in both standalone `squeal-code-pass` (`pass/mod.rs`, `pass/stage.rs`) and daemon `registration/analysis/code.rs`. Distinguish a cleanup failure from a failed publication so an interrupted cleanup or replacement generation between `publish` and `cleanup` never loses `Read::Moved` / `Read::Failed` retries or scheduled wakes. Add both regression tests (interrupted standalone cleanup with same-revision retry, plus daemon replacement between publish and cleanup) and verify release `size_l` holds remain well under 250 ms.
