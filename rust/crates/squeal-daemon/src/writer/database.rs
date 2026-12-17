@@ -3,7 +3,7 @@ use crate::scratch::Scratch;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 use squeal_store::StoreKind;
-use std::{fs, io, time::Duration};
+use std::{fs, io, sync::Mutex, time::Duration};
 
 const SCHEMA: &str = include_str!("../../../../../test/contracts/store/schema.sql");
 
@@ -40,16 +40,28 @@ pub(super) struct Database {
     expected: [u8; 32],
 }
 
+// Only the embedded D5 reference is immutable. Serialize initialization per
+// kind, leaving failed opens retryable. Never memoize a scratch observation.
+fn expected(kind: StoreKind) -> rusqlite::Result<[u8; 32]> {
+    static REFERENCES: [Mutex<Option<[u8; 32]>>; StoreKind::ALL.len()] =
+        [const { Mutex::new(None) }; StoreKind::ALL.len()];
+    let mut slot = REFERENCES[kind as usize].lock().expect("schema reference");
+    if let Some(sum) = *slot {
+        return Ok(sum);
+    }
+    let reference = Connection::open_in_memory()?;
+    reference.execute_batch(section(kind))?;
+    let sum = fingerprint(&reference)?;
+    *slot = Some(sum);
+    Ok(sum)
+}
+
 impl Database {
     pub fn new(scratch: &Scratch, kind: StoreKind) -> io::Result<Self> {
-        let reference = Connection::open_in_memory().map_err(io::Error::other)?;
-        reference
-            .execute_batch(section(kind))
-            .map_err(io::Error::other)?;
         Ok(Self {
             scratch: scratch.clone(),
             kind,
-            expected: fingerprint(&reference).map_err(io::Error::other)?,
+            expected: expected(kind).map_err(io::Error::other)?,
         })
     }
 
@@ -132,3 +144,6 @@ pub fn snapshot<T>(
     tx.commit().map_err(io::Error::other)?;
     Ok(value)
 }
+
+#[cfg(test)]
+mod tests;
