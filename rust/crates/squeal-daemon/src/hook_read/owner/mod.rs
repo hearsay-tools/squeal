@@ -268,9 +268,9 @@ impl Guard {
     }
     /// Supply to 103 in the writer, alongside caller-specific slot/turn and side guards.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {
-        Ok(self.revalidate_inventory(tx)?
+        Ok(Instant::now() < self.end
             && self.tests.revalidate(tx)?
-            && Instant::now() < self.end)
+            && self.revalidate_inventory(tx)?)
     }
 
     pub(super) fn revalidate_inventory(&self, tx: &Transaction<'_>) -> Result<bool> {

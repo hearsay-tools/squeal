@@ -29,7 +29,7 @@ fn fresh_failure_and_withdrawal() {
     wait(|| h.last().is_ok_and(|o| o.notifications > 0));
     let command = "squeal".into();
     let req = request(&pin, &command);
-    let guard = req
+    let facts = req
         .observe(
             &repo.scratch,
             Mode::Fresh(&owner),
@@ -43,13 +43,34 @@ fn fresh_failure_and_withdrawal() {
             },
         )
         .unwrap();
-    assert!(repo.read(|tx| guard.revalidate(tx)));
+    let peek = req
+        .observe(
+            &repo.scratch,
+            Mode::Fresh(&owner),
+            live(),
+            Plan::News(news(Event::Peek)),
+            |step| Ok(step.guard),
+        )
+        .unwrap();
+    let (tests, cut) = owner
+        .fresh(end())
+        .unwrap()
+        .project(&pin, 200, None, live(), |_, i| Ok(i.read.guard().clone()))
+        .unwrap();
+    assert!(repo.read(|tx| Ok(tests.revalidate(tx)?
+        && cut.revalidate(tx)?
+        && facts.revalidate(tx)?
+        && peek.revalidate(tx)?)));
     write(&repo, move |tx, id| {
-        tx.execute(
+        let withdrawn = tx.execute(
             "UPDATE test_file_keys SET key=NULL WHERE worktree_id=?",
             [id],
         )?;
-        assert!(!guard.revalidate(tx)?);
+        assert_eq!(withdrawn, 1);
+        assert!(!tests.revalidate(tx)?);
+        assert!(!cut.revalidate(tx)?);
+        assert!(!facts.revalidate(tx)?);
+        assert!(!peek.revalidate(tx)?);
         Ok(())
     });
     h.retire(end()).unwrap();

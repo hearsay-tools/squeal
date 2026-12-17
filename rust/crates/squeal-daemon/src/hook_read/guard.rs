@@ -57,20 +57,23 @@ impl Guard {
         {
             return Ok(false);
         }
-        if let Some(g) = &self.fresh
-            // Both Check variants hold the exact test-news guard from
-            // this projection. Compare it once, in this same transaction.
-            && !g.revalidate_inventory(tx)?
-        {
-            return Ok(false);
-        }
+        // Both variants compare test news once. A key withdrawn at the same
+        // revision is movement, not an invalid inventory projection.
         let valid = match &self.check {
             Check::Stop(g) => g.revalidate(tx, &self.external)?,
             Check::News(tests, since) => {
                 tests.revalidate(tx)? && stop_facts::code_seen_up_to(tx, self.pin.key())? == *since
             }
         };
-        Ok(valid && Instant::now() < self.end)
+        if !valid {
+            return Ok(false);
+        }
+        if let Some(g) = &self.fresh
+            && !g.revalidate_inventory(tx)?
+        {
+            return Ok(false);
+        }
+        Ok(Instant::now() < self.end)
     }
 }
 
