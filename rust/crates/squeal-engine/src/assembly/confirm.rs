@@ -41,6 +41,10 @@ impl WorktreeEngine {
     /// Poll with the original absolute deadline until Some. Abandon a pending
     /// request explicitly if its caller goes away.
     pub fn poll_confirm_inputs(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {
+        if Instant::now() >= end {
+            self.abandon_confirmation();
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         let control = self.control();
         if !control.ready || control.quiet {
             self.abandon_confirmation();
@@ -57,9 +61,6 @@ impl WorktreeEngine {
         result
     }
     fn compare(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {
-        if Instant::now() >= end {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
         let Some(current) = self.producers_current(Some(end))? else {
             return Ok(None);
         };

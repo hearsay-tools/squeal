@@ -129,6 +129,65 @@ fn producer_comparison_obeys_original_deadline() {
     assert!(!t.0.join("live").exists());
 }
 
+fn poll_after_expiry(e: &mut WorktreeEngine) {
+    let end = Instant::now() + Duration::from_millis(500);
+    assert_eq!(e.poll_confirm_inputs(1234, end).unwrap(), None);
+    // Let the worker reply, but keep the owner off the channel until expiry.
+    std::thread::sleep(end.saturating_duration_since(Instant::now()));
+    assert_eq!(
+        e.poll_confirm_inputs(1234, end).unwrap_err().kind(),
+        std::io::ErrorKind::TimedOut
+    );
+}
+
+#[test]
+fn expired_owner_keeps_healthy_host() {
+    let t = Scratch::new("queued-current");
+    let reg = fixture(&t);
+    allow(&t, true);
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    result(&mut e, 0);
+    poll_after_expiry(&mut e);
+    assert!(e.status().files[0].current);
+    assert!(e.control().last_loss.is_none());
+    assert!(t.0.join("live").exists());
+    e.shutdown().unwrap();
+}
+
+fn delayed_poll(revoke: bool) {
+    let t = Scratch::new("queued-refusal");
+    let reg = fixture(&t);
+    allow(&t, true);
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    result(&mut e, 0);
+    assert!(e.status().files[0].current);
+    if revoke {
+        allow(&t, false);
+    } else {
+        fs::write(t.0.join("rebuilt"), "").unwrap();
+    }
+    poll_after_expiry(&mut e);
+    assert!(!e.status().files[0].current);
+    e.step(1, 1235).unwrap();
+    assert!(e.pending_pass_changed());
+    if revoke {
+        assert!(e.control().last_loss.unwrap().contains("allow-container"));
+    } else {
+        assert!(e.control().last_loss.is_none());
+    }
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn expired_owner_keeps_queued_image_mismatch() {
+    delayed_poll(false);
+}
+
+#[test]
+fn expired_owner_keeps_queued_revocation() {
+    delayed_poll(true);
+}
+
 #[test]
 fn shutdown_retains_cleanup_past_deadline() {
     let t = Scratch::new("retiring");

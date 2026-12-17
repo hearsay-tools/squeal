@@ -24,6 +24,14 @@ pub(in crate::assembly) enum Admission {
         Option<Arc<super::container::Proof>>,
     ),
 }
+
+enum Comparison {
+    Current,
+    Changed,
+    Error(io::Error),
+    Expired,
+}
+
 impl Admission {
     pub(in crate::assembly) fn local_selection(&self) -> Option<&Arc<str>> {
         match self {
@@ -32,10 +40,23 @@ impl Admission {
         }
     }
 
-    fn current(&self, stop: &AtomicBool, deadline: Instant, quiet: bool) -> io::Result<bool> {
-        if stop.load(Ordering::Acquire) || Instant::now() >= deadline {
-            return Ok(false);
+    fn current(&self, stop: &AtomicBool, deadline: Instant, quiet: bool) -> Comparison {
+        let expired = || stop.load(Ordering::Acquire) || Instant::now() >= deadline;
+        if expired() {
+            return Comparison::Expired;
         }
+        // Mounted inputs can return false on expiry; Docker can return a
+        // refusal. Classify here, not when the owner gets around to polling.
+        match self.check(stop, deadline, quiet) {
+            _ if expired() => Comparison::Expired,
+            Ok(true) => Comparison::Current,
+            Ok(false) => Comparison::Changed,
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => Comparison::Expired,
+            Err(e) => Comparison::Error(e),
+        }
+    }
+
+    fn check(&self, stop: &AtomicBool, deadline: Instant, quiet: bool) -> io::Result<bool> {
         match self {
             Self::Python {
                 tree,
@@ -69,7 +90,7 @@ impl Admission {
 
 pub(in crate::assembly) struct Probe {
     worker: Worker,
-    result: mpsc::Receiver<io::Result<bool>>,
+    result: mpsc::Receiver<Comparison>,
     deadline: Instant,
     caller: Option<Instant>,
     token: u64,
@@ -77,9 +98,34 @@ pub(in crate::assembly) struct Probe {
 impl WorktreeEngine {
     pub fn abandon_confirmation(&mut self) {
         if self.probe.as_ref().is_some_and(|p| p.caller.is_some()) {
-            self.stop_probe();
+            self.expire_probe(None);
         }
     }
+
+    // Expiring a request does not undo a completed refusal for this inventory.
+    fn expire_probe(&mut self, reply: Option<Comparison>) {
+        let Some(probe) = self.probe.as_ref() else {
+            return;
+        };
+        let same = probe.token == self.token;
+        let reply = reply.or_else(|| probe.result.try_recv().ok());
+        self.stop_probe();
+        if same && reply.is_some_and(|r| self.producer_changed(r)) {
+            self.withdraw_producers();
+        }
+    }
+
+    fn producer_changed(&mut self, reply: Comparison) -> bool {
+        match reply {
+            Comparison::Current | Comparison::Expired => false,
+            Comparison::Changed => true,
+            Comparison::Error(e) => {
+                self.last_loss = Some(format!("producer comparison: {e}"));
+                true
+            }
+        }
+    }
+
     pub(in crate::assembly) fn stop_probe(&mut self) {
         if let Some(mut probe) = self.probe.take() {
             probe.worker.stop();
@@ -100,7 +146,7 @@ impl WorktreeEngine {
             .as_ref()
             .is_some_and(|p| p.caller != caller || p.token != self.token)
         {
-            self.stop_probe();
+            self.expire_probe(None);
             return Ok(Some(false));
         }
         if self.probe.is_none() {
@@ -110,9 +156,11 @@ impl WorktreeEngine {
             let quiet = self.state == State::Quiet;
             let (tx, result) = mpsc::channel();
             let worker = Worker::start(move |_, stop| {
-                let current = saved.values().try_fold(true, |ok, proof| {
-                    Ok(ok && proof.current(&stop, deadline, quiet)?)
-                });
+                let current = saved
+                    .values()
+                    .map(|proof| proof.current(&stop, deadline, quiet))
+                    .find(|reply| !matches!(reply, Comparison::Current))
+                    .unwrap_or(Comparison::Current);
                 let _ = tx.send(current);
                 Ok(())
             })?;
@@ -126,21 +174,15 @@ impl WorktreeEngine {
         }
         let probe = self.probe.as_ref().unwrap();
         let result = probe.result.try_recv();
-        // A caller can expire between the owner poll and this receive. Its
-        // deadline also bounds the worker, so a late refusal is not a loss.
         let expired = Instant::now() >= probe.deadline;
-        if caller.is_some() && expired {
+        if caller.is_some() && (expired || matches!(result, Ok(Comparison::Expired))) {
+            self.expire_probe(result.ok());
             return Err(io::ErrorKind::TimedOut.into());
         }
         let current = match result {
             Err(TryRecvError::Empty) if !expired => return Ok(None),
-            Ok(Ok(ok)) => ok && !expired,
-            Ok(Err(e)) if caller.is_some() && e.kind() == io::ErrorKind::TimedOut => return Err(e),
-            Ok(Err(e)) => {
-                self.last_loss = Some(format!("producer comparison: {e}"));
-                false
-            }
-            Err(_) => false,
+            Ok(Comparison::Expired) | Err(_) => false,
+            Ok(reply) => !self.producer_changed(reply) && !expired,
         };
         self.stop_probe();
         Ok(Some(current))
