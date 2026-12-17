@@ -389,3 +389,30 @@ Authorized by human (2026-12-17 20:41 CET) while Run 5 `ref,wt-3` (`bench-w10-ma
      - `unchanged_hook_passes` stays at exact `2/2/3` full passes with `0` `git ls-files`.
   4. **Verification:**
      - Run full targeted Cargo gates on BOTH Node `26.13.0` and `22.19.0` pairings on boat.dev (`fmt`, `tree` 0 forbidden, debug + release `clippy -D warnings`, `squeal-engine` `--test listing --test assembly --test outcomes --test paths -- --include-ignored`, `squeal-daemon` `--test daemon_service --test store_and_engine -- --include-ignored --skip kit:: --skip launch::process::real_scope_`, `--lib -- --include-ignored ::fast::`), plus `lint`, `typecheck`, `git diff --check`. Do NOT run `bench/` (paired Run 6 starts ONLY after `bench-w10-main-v5` completes AND Perf-v5 lands). Delete the boat.dev sandbox and confirm deletion before finishing.
+
+### Perf Repair v5 R1 (`reviews/wave-10c-2-perf5.md` FAIL at `78ffc6f7a3` — close B1 and B2 cleanly)
+
+Close both review blockers (`B1`, `B2`) with zero unrelated edits while preserving the full Perf-v5 latency win (`full_pass` ~11.5 ms at 500 tests / ~30 ms at 2,000 tests) and exact `2/2/3` hook pass contract:
+
+- **Ownership (STRICT):**
+  - `rust/crates/squeal-engine/src/listing/{mod.rs,inspect.rs,git.rs,NOTES.md}`
+  - `rust/crates/squeal-engine/src/revision/disk.rs`
+  - Tests in `rust/crates/squeal-engine/tests/listing/**` and `rust/crates/squeal-engine/tests/assembly/**` (existing binaries only; ZERO new top-level `tests/*.rs` binaries)
+  - ZERO edits to TS `src/`, `plugins/*/dist/`, `Cargo.toml`/`Cargo.lock`, `squeal-keys`, `squeal-daemon/src/`, `squeal-watch/`, or any file outside ownership.
+- **Required Fixes:**
+  1. **B1 (Stale leaf stat across external `git check-ignore` wait — `listing/mod.rs`, `listing/git.rs`):**
+     - Never reuse a leaf `FileStat` (or hard-link rule) captured *before* an external `git check-ignore --no-index` subprocess completes.
+     - Arrange the ignore check strictly BEFORE `Root::open` + `Walk` leaf inspection (or refresh leaf evidence after any non-empty ignore check — running `check-ignore` BEFORE `Walk` is strongly preferred if it preserves single-stat reuse when `check-ignore` runs AND avoids holding any `Walk` FDs across the `git` subprocess, while checking exact `Entry::Outside`/`hold_temp` equivalence).
+     - Add both regression tests from `reviews/wave-10c-2-perf5.md`:
+       1. Real `assembly` `Scratch` `node:test` test (`n.mjs=1` settled mtime, `inputs: ["missing.txt"]`, armed Git wrapper overwriting `n.mjs=2` during `check-ignore`): assert `confirm_inputs` returns `false`, `status().files[0].current` is `false`, and `pending_pass_changed()` is `true` without any intervening watch drain.
+       2. `tests/listing` test (`abc` -> `xyz` written during `check-ignore`): assert 1 change, 1 update, and accepted hash for `xyz`.
+  2. **B2 (Unbounded directory FDs under low `ulimit -n 256` — `listing/inspect.rs`, `listing/mod.rs`, `revision/disk.rs`):**
+     - Hard-cap live `Walk` directory descriptors to a small bound (e.g. `<= 16` open FDs) enforced **before every `descend()` open**, spilling evicted/closed entries to `self.closed` (`HashMap<PathBuf, Stat>`, 0 FDs) for end-of-pass verification — even while descending a 70-deep path!
+     - Spill/close ALL `Walk` directory descriptors into `self.closed` BEFORE any external wait (`check-ignore`) and BEFORE `Ledger::stage` (`Disk`) runs (preserving full end-of-pass `walk.verify(&root)` + `root.verify(&self.repo.root)`!).
+     - In `Disk::listed` (`revision/disk.rs`), stream no-follow parent descent holding at most 2 FDs (current + next) instead of accumulating a full `Vec<OwnedFd>` stack (keeping ordinary `Disk::new` symlink-following walk intact!).
+     - Add low-FD (`RLIMIT_NOFILE = 256` child-process) regression tests in `tests/listing/comparison.rs` covering BOTH shapes from `reviews/wave-10c-2-perf5.md`:
+       1. 125 sibling dirs (`a0/f`..`a124/f`) + 70-deep `z/sub/.../item` at revision 0.
+       2. Two concurrent shallow `Listing` passes (126 one-level dirs each, first paused 300 ms in `check-ignore`).
+     - Keep all evicted-group ancestor-swap/symlink/nested-`.git` rejection tests passing!
+  3. **Verification:**
+     - Confirm both B1 & B2 tests fail before the fix (or verify red->green cleanly), verify `--release` isolated timings on boat.dev still retain the Perf-v5 `full_pass` win (including with `check-ignore` and wide trees), and pass the targeted Cargo matrix on BOTH Node `26.13.0` and `22.19.0` pairings (`fmt`, `tree`, debug+release `clippy -D warnings`, `squeal-engine` lib/listing/assembly/outcomes/paths/revision/revision_disk, `squeal-watch`, `squeal-daemon` `daemon_service` + `store_and_engine` + `--lib ::fast::`, `lint`, `typecheck`, `git diff --check`). Delete the boat.dev sandbox and confirm deletion before settling!
