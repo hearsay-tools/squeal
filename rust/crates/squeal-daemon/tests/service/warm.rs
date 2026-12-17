@@ -90,7 +90,12 @@ fn think_pauses_keep_vitest_warm_and_deliver_both_transitions() {
         &path,
         file.path(),
         "session-start",
-        object! {"session_id"=>"warm","hook_event_name"=>"SessionStart","cwd"=>root,"source"=>"startup"},
+        object! {
+            "session_id" => "warm",
+            "hook_event_name" => "SessionStart",
+            "cwd" => root,
+            "source" => "startup",
+        },
     );
     assert!(start.contains("registered"), "{start}");
     for (rev, body, transition) in [
@@ -108,7 +113,12 @@ fn think_pauses_keep_vitest_warm_and_deliver_both_transitions() {
             &path,
             file.path(),
             "post-tool-batch",
-            object! {"session_id"=>"warm","hook_event_name"=>"PostToolBatch","cwd"=>root,"tool_calls"=>array![object!{"tool_name"=>"Edit"}]},
+            object! {
+                "session_id" => "warm",
+                "hook_event_name" => "PostToolBatch",
+                "cwd" => root,
+                "tool_calls" => array![object! {"tool_name" => "Edit"}],
+            },
         );
         let elapsed = now.elapsed();
         eprintln!("{transition}: {elapsed:?}");
