@@ -169,11 +169,14 @@ impl<C: super::Database> Store<C> {
         )?;
         Ok(())
     }
+    // The worktree id is part of every WITHOUT ROWID primary and secondary
+    // key. Copy in key order; an UPDATE would also delete every staged key
+    // under the publish lock. Preserve any edit not superseded this round.
     pub(crate) fn adopt_states(&self, w: &str, staged: &str) -> Result<usize> {
         let sql = "INSERT INTO states(worktree_id, check_id, measure, outcome, value, threshold,
-            counted_at, blob, changed_at, edited_revision, edited_at)             SELECT ?,
+            counted_at, blob, changed_at, edited_revision, edited_at) SELECT ?,
             check_id, measure, outcome, value, threshold, counted_at, blob, changed_at,
-            edited_revision, edited_at FROM states WHERE worktree_id=? AND measure='complexity'
+            edited_revision, edited_at FROM states WHERE worktree_id=?
             ON CONFLICT(worktree_id, check_id, measure) DO UPDATE SET outcome=excluded.outcome,
             value=excluded.value, threshold=excluded.threshold, counted_at=excluded.counted_at,
             blob=excluded.blob, changed_at=excluded.changed_at,

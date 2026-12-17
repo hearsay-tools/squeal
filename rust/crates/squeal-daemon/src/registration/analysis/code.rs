@@ -148,6 +148,10 @@ impl Consumer for Code {
             let b = batch.clone();
             db.write(move |tx| b.publish(tx))?;
             pass.ack(&batch);
+            for _ in 0..batch.cleanups() {
+                let b = batch.clone();
+                db.write(move |tx| b.cleanup(tx))?;
+            }
             self.retry_at = if batch.needs_refresh() {
                 Some(at + 250)
             } else {

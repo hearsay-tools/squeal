@@ -62,7 +62,6 @@ impl Transition {
         }
     }
 }
-const COLUMNS: &str = "worktree_id,check_id,measure,kind,from_outcome,to_outcome,from_value,to_value,threshold,revision,at";
 impl<C: super::Database> Store<C> {
     pub fn append(&self, w: &str, t: &Transition) -> Result<()> {
         let sql = "INSERT INTO transitions (worktree_id, check_id, measure, kind, from_outcome,
@@ -110,37 +109,16 @@ impl<C: super::Database> Store<C> {
             })?
             .collect()
     }
-    pub(crate) fn adopt_transitions(
-        &self,
-        w: &str,
-        staged: &str,
-        expected: usize,
-    ) -> Result<usize> {
-        let n: i64 = self.db.query_row(
-            "SELECT count(*) FROM transitions WHERE worktree_id=?",
-            [staged],
-            |r| r.get(0),
-        )?;
-        if n != expected as i64 {
-            return Ok(0);
-        }
+    pub(crate) fn adopt_transitions(&self, w: &str, staged: &str) -> Result<usize> {
+        // Allocate live ids in stage order, as before. Moving the staged ids
+        // in place would expose older ids than a concurrent publisher's.
         self.db.execute(
-            &format!(
-                "INSERT INTO transitions ({COLUMNS})
-            SELECT ?,check_id,measure,kind,from_outcome,to_outcome,from_value,to_value,
-                threshold,revision,at FROM transitions WHERE worktree_id=? ORDER BY id"
-            ),
+            "INSERT INTO transitions (worktree_id, check_id, measure, kind, from_outcome,
+                to_outcome, from_value, to_value, threshold, revision, at)
+             SELECT ?, check_id, measure, kind, from_outcome, to_outcome, from_value, to_value,
+                threshold, revision, at FROM transitions WHERE worktree_id=? ORDER BY id",
             [w, staged],
         )
-    }
-    pub(crate) fn clear_stage(&self, staged: &str) -> Result<()> {
-        if !staged.ends_with(" recount") {
-            return Err(Error::InvalidParameterName(staged.into()));
-        }
-        self.remove_measure(staged, Measure::Complexity, None)?;
-        self.db
-            .execute("DELETE FROM transitions WHERE worktree_id=?", [staged])?;
-        Ok(())
     }
     pub fn put_view(
         &self,

@@ -1,7 +1,9 @@
 //! Counts and reserved recount rows may be staged in bounded writer jobs. Only
 //! publication changes the worktree's file index, states, history and cursor.
 use super::{Id, Pass, Report, Round, judge::Judged, matcher, meta::Meta};
-use crate::store::{CodeFile, CodeState, CountRow, Measure, Metadata, Store, StoreTx, Transition};
+use crate::store::{
+    CodeFile, CodeState, CountRow, Measure, Metadata, Recount, Store, StoreTx, Transition,
+};
 use rusqlite::{Result, Transaction};
 use std::collections::HashSet;
 
@@ -9,6 +11,7 @@ use std::collections::HashSet;
 /// stage indices in order, then publish. Never acknowledge a failed ticket.
 pub struct Batch {
     worktree: String,
+    recount: Recount,
     at: i64,
     limit: usize,
     counts: Vec<CountRow>,
@@ -31,6 +34,7 @@ impl Batch {
         files: usize,
         counts: Vec<CountRow>,
         meta: &Meta,
+        recount: Recount,
     ) -> Result<Self> {
         let exclude = matcher(&r.policy.coverage_exclude)?;
         let excluded = j
@@ -50,6 +54,7 @@ impl Batch {
         let (updates, conditional) = meta.finish(p, r, counts.len());
         Ok(Self {
             worktree: p.w.clone(),
+            recount,
             at: r.at,
             limit: p.part_files.max(1),
             files: Vec::new(),
@@ -90,6 +95,11 @@ impl Batch {
     fn staged(&self) -> bool {
         self.report.mode != "edit" || self.report.files > self.limit
     }
+    // Also cover a replay from stage zero after the last job rolled back.
+    // Files and states upsert, but repeating an append would duplicate history.
+    fn resets(&self) -> usize {
+        self.recount.reset.max(Recount::chunks(self.transitions.len()))
+    }
     /// Number of bounded jobs before the final swap. Serialize these for a worktree.
     pub fn stages(&self) -> usize {
         let counts = self.counts.len().div_ceil(COUNT_LIMIT);
@@ -97,7 +107,8 @@ impl Batch {
             return counts;
         }
         counts
-            + 1
+            + self.resets()
+            + self.files.len().div_ceil(self.limit)
             + self.states.len().div_ceil(self.limit)
             + self.report.edited.len().div_ceil(self.limit)
             + self.transitions.len().div_ceil(self.limit)
@@ -116,28 +127,35 @@ impl Batch {
             }
             return Ok(());
         }
-        let key = format!("{} recount", self.worktree);
+        let key = &self.recount.key;
         let mut i = index - self.counts.len().div_ceil(COUNT_LIMIT);
-        if i == 0 {
-            return db.clear_stage(&key);
+        if i < self.resets() {
+            return self.recount.clear(tx);
         }
-        i -= 1;
+        i -= self.resets();
+        if let Some(files) = self.files.chunks(self.limit).nth(i) {
+            for f in files {
+                db.put_file(key, f)?;
+            }
+            return Ok(());
+        }
+        i -= self.files.len().div_ceil(self.limit);
         if let Some(states) = self.states.chunks(self.limit).nth(i) {
             for state in states {
-                db.put_state(&key, state)?;
+                db.put_state(key, state)?;
             }
             return Ok(());
         }
         i -= self.states.len().div_ceil(self.limit);
         if let Some(edits) = self.report.edited.chunks(self.limit).nth(i) {
             for c in edits {
-                db.mark_edit(&key, c, Measure::Complexity, self.report.revision, self.at)?;
+                db.mark_edit(key, c, Measure::Complexity, self.report.revision, self.at)?;
             }
             return Ok(());
         }
         i -= self.report.edited.len().div_ceil(self.limit);
         for t in self.transitions.chunks(self.limit).nth(i).unwrap() {
-            db.append(&key, t)?;
+            db.append(key, t)?;
         }
         Ok(())
     }
@@ -145,9 +163,14 @@ impl Batch {
     pub fn publish(&self, tx: &Transaction<'_>) -> Result<()> {
         let db = StoreTx::new(tx);
         let w = &self.worktree;
-        let key = format!("{w} recount");
-        for f in &self.files {
-            db.put_file(w, f)?;
+        let key = &self.recount.key;
+        if self.staged() {
+            self.recount
+                .check("files", db.adopt_files(w, key)?, self.files.len())?;
+        } else {
+            for f in &self.files {
+                db.put_file(w, f)?;
+            }
         }
         for path in &self.gone {
             db.remove_file(w, path)?;
@@ -163,17 +186,21 @@ impl Batch {
         for c in &self.report.removed {
             db.remove_states(w, c)?;
         }
-        if !self.staged() || db.adopt_states(w, &key)? != self.states.len() {
+        if self.staged() {
+            self.recount
+                .check("states", db.adopt_states(w, key)?, self.states.len())?;
+            self.recount.check(
+                "transitions",
+                db.adopt_transitions(w, key)?,
+                self.transitions.len(),
+            )?;
+        } else {
             for state in &self.states {
                 db.put_state(w, state)?;
             }
             for c in &self.report.edited {
                 db.mark_edit(w, c, Measure::Complexity, self.report.revision, self.at)?;
             }
-        }
-        if !self.staged()
-            || db.adopt_transitions(w, &key, self.transitions.len())? != self.transitions.len()
-        {
             for t in &self.transitions {
                 db.append(w, t)?;
             }
@@ -186,22 +213,42 @@ impl Batch {
             }
             db.set_meta(&awaited, None)?;
         }
-        if self.staged() {
-            db.clear_stage(&key)?;
-        }
         Ok(())
+    }
+    /// After publication commits, remove only reserved rows, before the next round.
+    pub fn cleanups(&self) -> usize {
+        if !self.staged() {
+            return 0;
+        }
+        Recount::chunks(
+            self.files
+                .len()
+                .max(self.states.len())
+                .max(self.transitions.len()),
+        )
+    }
+    pub fn cleanup(&self, tx: &Transaction<'_>) -> Result<()> {
+        self.recount.clear(tx)
     }
     /// Single-job alternative to `stage` + `publish`. The caller owns rollback.
     pub fn apply(&self, tx: &Transaction<'_>) -> Result<()> {
         for i in 0..self.stages() {
             self.stage(tx, i)?;
         }
-        self.publish(tx)
+        self.publish(tx)?;
+        for _ in 0..self.cleanups() {
+            self.cleanup(tx)?;
+        }
+        Ok(())
     }
     pub(super) fn commit(&self, db: &Store) -> Result<()> {
         for i in 0..self.stages() {
             db.write(|tx| self.stage(tx, i))?;
         }
-        db.write(|tx| self.publish(tx))
+        db.write(|tx| self.publish(tx))?;
+        for _ in 0..self.cleanups() {
+            db.write(|tx| self.cleanup(tx))?;
+        }
+        Ok(())
     }
 }

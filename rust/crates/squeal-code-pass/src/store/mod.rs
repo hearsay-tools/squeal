@@ -2,10 +2,12 @@
 mod coverage;
 mod parts;
 mod prune;
+mod recount;
 pub use coverage::{COVERAGE_RECORD_VERSION, CoverageRecord, CoverageSource};
 pub use parts::CoverageParts;
 pub(crate) use parts::{Parts, Record};
 pub use prune::{Prune, Removed};
+pub(crate) use recount::Recount;
 mod counts;
 pub(crate) use counts::CountRow;
 mod history;

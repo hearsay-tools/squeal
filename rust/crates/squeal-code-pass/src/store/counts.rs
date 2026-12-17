@@ -171,6 +171,17 @@ impl<C: super::Database> Store<C> {
         )?;
         Ok(())
     }
+    pub(crate) fn adopt_files(&self, w: &str, staged: &str) -> Result<usize> {
+        self.db.execute(
+            "INSERT INTO files(worktree_id, path, blob, language, counter_version,
+            size, revision, too_big) SELECT ?, path, blob, language, counter_version, size,
+            revision, too_big FROM files WHERE worktree_id=?
+            ON CONFLICT(worktree_id, path) DO UPDATE SET blob=excluded.blob,
+            language=excluded.language, counter_version=excluded.counter_version,
+            size=excluded.size, revision=excluded.revision, too_big=excluded.too_big",
+            [w, staged],
+        )
+    }
     pub fn remove_file(&self, w: &str, path: &str) -> Result<()> {
         self.db.execute_cached(
             "DELETE FROM files WHERE worktree_id=? AND path=?",

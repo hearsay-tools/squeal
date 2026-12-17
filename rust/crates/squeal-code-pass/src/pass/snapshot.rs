@@ -5,7 +5,7 @@ use super::{
     meta::{self, Meta},
     stage::Batch,
 };
-use crate::store::{CodeFile, CodeState, CountRow, Measure, StoreTx};
+use crate::store::{CodeFile, CodeState, CountRow, Measure, Recount, StoreTx};
 use rusqlite::{Result, Transaction};
 use squeal_keys::js::compare_utf16;
 use std::collections::{HashMap, HashSet, hash_map};
@@ -46,7 +46,7 @@ pub struct Plan<'a> {
     ids: HashSet<Id>,
     entries: Vec<Entry>,
 }
-pub struct Snapshot<'a>(Plan<'a>);
+pub struct Snapshot<'a>(Plan<'a>, Recount);
 impl Pass {
     /// Read via writer::snapshot. Serialize rounds per worktree through ack.
     pub fn read(&self, tx: &Transaction<'_>) -> Result<Cursor> {
@@ -148,7 +148,8 @@ impl<'a> Plan<'a> {
             }
             rows.states.insert(path.into(), states);
         }
-        Ok(Snapshot(self))
+        let recount = Recount::read(&db, &p.w)?;
+        Ok(Snapshot(self, recount))
     }
 }
 impl Snapshot<'_> {
@@ -186,7 +187,7 @@ impl Snapshot<'_> {
             meta.judged(p, &r, e);
         }
         let judged = judge::judge(p, &r, &entries)?;
-        let mut batch = Batch::new(p, &r, judged, size, counts, &meta)?;
+        let mut batch = Batch::new(p, &r, judged, size, counts, &meta, self.1)?;
         batch.files = files;
         batch.retry = retry;
         Ok(Some(batch))

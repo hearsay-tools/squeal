@@ -41,6 +41,15 @@ fn measure(
     stage_max.max(rollback).max(commit)
 }
 
+fn cleanup(db: &Store, jobs: usize, clear: impl Fn(&Transaction) -> Result<()>) -> Duration {
+    let max = (0..jobs)
+        .map(|_| hold(db, &clear, false))
+        .max()
+        .unwrap_or_default();
+    eprintln!("{jobs} cleanups max={max:?}");
+    max
+}
+
 fn update(p: &mut Pass, rev: i64, text: &str) {
     let source = Source::bytes(text.as_bytes(), ObjectFormat::Sha1);
     for i in 0..2000 {
@@ -125,6 +134,7 @@ fn size_l() {
         ));
         p.ack(&batch);
         if rev != 2 {
+            longest = longest.max(cleanup(&db, batch.cleanups(), |tx| batch.cleanup(tx)));
             assert!(rows(db.connection()) == rows(expected.connection()));
         } else {
             // Drop this batch before cleanup. A fresh owner must be able to
