@@ -59,6 +59,27 @@ export default {test:{cache:false,isolate:false,include:['*.test.mjs']}};
             assert_eq!(workers, "3");
         }
     }
+    // A broad edit keeps a short first tier. Both broad wait forms must
+    // wake the delayed remainder and drain it as backlog, not edit tiers.
+    if limit > 1 {
+        fs::write(path.join("common.mjs"), "export const x = 2;").unwrap();
+        if all {
+            assert_eq!(json(&d, "bench-run", root, id, ALL, 0)["passed"], 51);
+        } else {
+            let args = ["--wait", wait, "common.mjs", "--json"];
+            assert_eq!(
+                json(&d, "bench-status", root, id, &args, 0)["wait"]["result"],
+                "pass"
+            );
+        }
+        let log = fs::read_to_string(tmp.path().join("tiers")).unwrap();
+        let sizes: Vec<usize> = log[tiers.len()..]
+            .lines()
+            .map(|l| l.split_once(':').unwrap().0.parse().unwrap())
+            .collect();
+        assert_eq!(sizes.iter().sum::<usize>(), 51, "{sizes:?}");
+        assert!(sizes[0] <= 4 && sizes.iter().any(|&s| s > 4), "{sizes:?}");
+    }
     d.shutdown();
 }
 

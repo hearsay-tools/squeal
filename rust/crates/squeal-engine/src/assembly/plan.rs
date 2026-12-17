@@ -226,6 +226,7 @@ impl WorktreeEngine {
         let baseline =
             self.inventory.index.is_none() || std::mem::take(&mut self.remote.lookup.baseline);
         let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
+        let mut edits = Vec::new();
         for (id, file) in next.files(&self.ledger) {
             let key = next
                 .index
@@ -263,6 +264,10 @@ impl WorktreeEngine {
                 if baseline && !warm && !edited {
                     continue;
                 }
+                if !baseline && moved && !self.changed.is_empty() && work.group.is_none() {
+                    edits.push((file, work));
+                    continue;
+                }
                 let origin = if baseline && !edited {
                     Origin::Backlog
                 } else {
@@ -271,6 +276,7 @@ impl WorktreeEngine {
                 self.scheduler.enqueue(self.now, work, origin);
             }
         }
+        self.enqueue_edits(&next, edits);
         self.planner_wake = None;
         self.inventory = next;
         self.reschedule.clear();

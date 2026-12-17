@@ -1,6 +1,6 @@
 //! Named requests use promotion. Group requests stay on group lanes.
 use super::*;
-use squeal_scheduler::Origin;
+use squeal_scheduler::{Origin, Work};
 
 impl WorktreeEngine {
     /// Promote a named request, including an unseen baseline miss. No remote fallback.
@@ -21,7 +21,9 @@ impl WorktreeEngine {
     /// Join or enqueue a broad wait without promoting it onto the named batch lane.
     pub fn request_backlog(&mut self, files: &[TestFileRef]) -> io::Result<()> {
         self.wake_remote(false).map_err(io::Error::other)?;
-        self.request_local(files, None, false)
+        self.request_local(files, None, false)?;
+        self.scheduler.release_catch_up(None);
+        Ok(())
     }
 
     /// Request a fresh dispatch even for settled keys. For isolated local
@@ -133,4 +135,111 @@ impl WorktreeEngine {
     pub fn nudge_pending(&mut self) {
         self.planner_wake = None;
     }
+}
+
+// 011-25: cut only new edit misses, never a baseline, promotion or group.
+// A direct edit or namesake does not spend the runner part's short-file budget.
+impl WorktreeEngine {
+    pub(super) fn enqueue_edits(&mut self, next: &Inventory, mut edits: Vec<(TestFileRef, Work)>) {
+        let size = self.config.policy["tierSize"].as_i64().unwrap() as usize;
+        if edits.len() <= size {
+            for (_, work) in edits {
+                self.scheduler.enqueue(self.now, work, Origin::Edit);
+            }
+            return;
+        }
+        let tests: HashSet<_> = next.files(&self.ledger).map(|(_, f)| f.path).collect();
+        let sources = self.changed.iter().filter_map(|&id| {
+            let path = str::from_utf8(self.ledger.paths().resolve(id)?).ok()?;
+            (!tests.contains(path)).then_some(path)
+        });
+        let named = namesakes(&tests, sources);
+        edits.sort_by(|(a, x), (b, y)| {
+            (
+                x.part,
+                x.duration_ms.unwrap_or(u64::MAX),
+                &a.project,
+                &a.path,
+            )
+                .cmp(&(
+                    y.part,
+                    y.duration_ms.unwrap_or(u64::MAX),
+                    &b.project,
+                    &b.path,
+                ))
+        });
+        let mut remaining = vec![size; self.config.hosts.len()];
+        for (file, work) in edits {
+            let path = self.ledger.paths().lookup(file.path.as_bytes()).unwrap();
+            let budget = &mut remaining[work.part as usize];
+            let origin = if self.changed.contains(&path) || named.contains(file.path.as_str()) {
+                Origin::Edit
+            } else if *budget > 0 {
+                *budget -= 1;
+                Origin::Edit
+            } else {
+                Origin::EditCatchUp
+            };
+            self.scheduler.enqueue(self.now, work, origin);
+        }
+    }
+}
+
+// As in namesakes.ts, prefer siblings, __tests__ and mirrored src trees.
+// Only a unique name can match outside those directories.
+fn namesakes<'a, 'b>(
+    tests: &'a HashSet<String>,
+    sources: impl Iterator<Item = &'b str>,
+) -> HashSet<&'a str> {
+    fn split(path: &str) -> Option<(&str, bool)> {
+        let (stem, ext) = path.rsplit('/').next()?.rsplit_once('.')?;
+        match ext {
+            "py" => Some((stem, true)),
+            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Some((stem, false)),
+            _ => None,
+        }
+    }
+    let mut by_name = HashMap::<_, Vec<&str>>::new();
+    for test in tests {
+        let Some((stem, python)) = split(test) else {
+            continue;
+        };
+        let name = if python {
+            stem.strip_prefix("test_")
+                .or_else(|| stem.strip_suffix("_test"))
+        } else {
+            stem.strip_suffix(".test")
+                .or_else(|| stem.strip_suffix(".spec"))
+                .or_else(|| (test.rsplit('/').nth(1) == Some("__tests__")).then_some(stem))
+        };
+        if let Some(name) = name.filter(|s| !s.is_empty()) {
+            by_name.entry((name, python)).or_default().push(test);
+        }
+    }
+    let mut kept = HashSet::new();
+    for source in sources {
+        let Some(key) = split(source) else { continue };
+        if key.0 == "index" {
+            continue;
+        }
+        let Some(matches) = by_name.get(&key) else {
+            continue;
+        };
+        let dir = Path::new(source).parent().unwrap();
+        let mut dirs = vec![dir.to_owned(), dir.join("__tests__")];
+        if let Some(src) = dir.ancestors().filter(|p| p.ends_with("src")).last() {
+            for tree in ["test", "tests"] {
+                dirs.push(
+                    src.with_file_name(tree)
+                        .join(dir.strip_prefix(src).unwrap()),
+                );
+            }
+        }
+        for &test in matches {
+            if matches.len() == 1 || dirs.iter().any(|d| Path::new(test).parent() == Some(d)) {
+                kept.insert(test);
+            }
+        }
+    }
+    kept
 }
