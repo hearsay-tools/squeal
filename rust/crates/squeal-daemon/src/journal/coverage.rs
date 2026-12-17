@@ -52,11 +52,20 @@ impl Journal {
             self.engine.worktree().to_owned(),
             Priority::Ledger,
             move |tx| {
+                let mut parts = tx.prepare(
+                    "INSERT INTO coverage_parts(hash,part,used_at) VALUES(?,?,?)
+                     ON CONFLICT(hash) DO UPDATE SET used_at=max(used_at,excluded.used_at) RETURNING id",
+                )?;
+                let mut save = tx.prepare(
+                    "INSERT INTO coverage(result_key,provider_version,record,recorded_at) VALUES(?,?,?,?)
+                     ON CONFLICT DO UPDATE SET record=excluded.record,
+                         recorded_at=max(excluded.recorded_at, recorded_at+1)",
+                )?;
                 for (key, record) in &records {
                     let manifest = manifest(record, |hash, part| {
-                        tx.query_row("INSERT INTO coverage_parts(hash,part,used_at) VALUES(?,?,?) ON CONFLICT(hash) DO UPDATE SET used_at=max(used_at,excluded.used_at) RETURNING id",params![hash,part,at],|r|r.get(0))
+                        parts.query_row(params![hash,part,at],|r|r.get(0))
                     })?;
-                    tx.execute("INSERT INTO coverage(result_key,provider_version,record,recorded_at) VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET record=excluded.record, recorded_at=max(excluded.recorded_at, recorded_at+1)",params![key,COVERAGE_RECORD_VERSION,manifest,at])?;
+                    save.execute(params![key,COVERAGE_RECORD_VERSION,manifest,at])?;
                 }
                 Ok(())
             },

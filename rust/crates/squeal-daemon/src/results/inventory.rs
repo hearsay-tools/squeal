@@ -1,50 +1,100 @@
 use super::*;
-use rusqlite::{Error, OptionalExtension};
+use rusqlite::{Error, OptionalExtension, Statement};
 use squeal_json::{object, parse};
+use std::fmt::Write;
 
 const SCOPE: &str = "worktree_id=?1 AND check_id IN (SELECT id FROM checks WHERE project=?2 AND test_path=?3 AND kind IN ('test','file'))";
 
-/// Withdraw this root's inventory claims, not its membership or history.
-/// A late result will classify against NULL too. Only inventory replacement
-/// can supply a key again, revalidating matching witnessed states.
-/// Return true only if a key or pending phase was withdrawn.
+/// Keep the root and project updates distinct: peer invalidation must use
+/// the (worktree_id, project) index prefix, even for a very large clone.
+const KEYS: &str = "UPDATE test_file_keys SET key=NULL,pending=NULL
+                    WHERE worktree_id=?1 AND (key IS NOT NULL OR pending IS NOT NULL)";
+
+const WITHDRAW: &str =
+    "UPDATE known_states SET validity=CASE WHEN outcome='unknown' THEN ?3 ELSE ?2 END,
+    pending_phase=NULL WHERE worktree_id=?1
+    AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)
+    AND EXISTS (SELECT 1 FROM checks WHERE id=known_states.check_id AND kind IN ('test','file')
+                AND (?4 IS NULL OR project=?4))";
+
+fn withdraw(states: &mut Statement<'_>, worktree: &str, project: Option<&str>) -> Result<()> {
+    let (stale, _) = classify(Outcome::Pass, None, None, None);
+    let (unknown, _) = classify(Outcome::Unknown, None, None, None);
+    states.execute(params![worktree, stale, unknown, project])?;
+    Ok(())
+}
+
+pub(crate) struct Invalidation<'a> {
+    keys: Statement<'a>,
+    states: Statement<'a>,
+}
+
+impl<'a> Invalidation<'a> {
+    pub(crate) fn new(tx: &'a Transaction<'_>) -> Result<Self> {
+        Ok(Self {
+            keys: tx.prepare(&format!("{KEYS} AND project=?2"))?,
+            states: tx.prepare(WITHDRAW)?,
+        })
+    }
+
+    pub(crate) fn project(&mut self, worktree: &str, project: &str) -> Result<bool> {
+        if self.keys.execute([worktree, project])? == 0 {
+            return Ok(false);
+        }
+        withdraw(&mut self.states, worktree, Some(project))?;
+        Ok(true)
+    }
+}
+
+/// Withdraw claims, not membership or history. Even a late result must
+/// classify against NULL until inventory can prove the key again.
 pub(crate) fn invalidate(
     tx: &Transaction<'_>,
     worktree: &str,
     project: Option<&str>,
 ) -> Result<bool> {
-    let keys = "UPDATE test_file_keys SET key=NULL,pending=NULL
-                WHERE worktree_id=?1 AND (key IS NOT NULL OR pending IS NOT NULL)";
-    let changed = match project {
-        Some(name) => tx.execute(&format!("{keys} AND project=?2"), [worktree, name])?,
-        None => tx.execute(keys, [worktree])?,
-    };
-    if changed == 0 && project.is_some() {
-        return Ok(false);
+    if let Some(project) = project {
+        return Invalidation::new(tx)?.project(worktree, project);
     }
-    let (stale, _) = classify(Outcome::Pass, None, None, None);
-    let (unknown, _) = classify(Outcome::Unknown, None, None, None);
-    tx.execute(
-        "UPDATE known_states SET validity=CASE WHEN outcome='unknown' THEN ?3 ELSE ?2 END,
-         pending_phase=NULL WHERE worktree_id=?1
-         AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)
-         AND EXISTS (SELECT 1 FROM checks WHERE id=known_states.check_id AND kind IN ('test','file')
-                     AND (?4 IS NULL OR project=?4))",
-        params![worktree, stale, unknown, project],
-    )?;
+    let changed = tx.execute(KEYS, [worktree])?;
+    withdraw(&mut tx.prepare(WITHDRAW)?, worktree, None)?;
     Ok(changed > 0)
 }
 
 /// After replacing test_file_keys, before committing that same transaction.
 /// No result lookup: shared rows can have the same timestamp and owner-independent key.
 pub fn reclassify(tx: &Transaction<'_>, worktree: &str, delisted: &[TestFileRef]) -> Result<()> {
-    let mut evidence = history::Evidence::new(tx)?;
+    let mut forget = tx.prepare("DELETE FROM meta WHERE key=?")?;
     let mut remove = tx.prepare(&format!("DELETE FROM known_states WHERE {SCOPE}"))?;
     for f in delisted {
         remove.execute(params![worktree, f.project, f.path])?;
-        tx.prepare("DELETE FROM meta WHERE key=?")?
-            .execute([history::name(worktree, f)])?;
+        forget.execute([history::name(worktree, f)])?;
     }
+    if tx
+        .prepare("SELECT 1 FROM known_states WHERE worktree_id=?")?
+        .exists([worktree])?
+    {
+        classify_files(tx, worktree)?;
+    }
+    runners(tx, worktree)
+}
+
+fn classify_files(tx: &Transaction<'_>, worktree: &str) -> Result<()> {
+    let mut evidence = history::Evidence::new(tx)?;
+    // Encode SQLite integers directly. JS number formatting rounds IDs above 2^53.
+    let mut current = String::from("[");
+    let matched = "CASE WHEN outcome='unknown' THEN 'unknown' ELSE 'current' END";
+    let mut restore = tx.prepare(&format!(
+        "UPDATE known_states SET validity={matched},pending_phase=NULL
+         WHERE worktree_id=? AND check_id IN (SELECT value FROM json_each(?))
+         AND (validity<>{matched} OR pending_phase IS NOT NULL)"
+    ))?;
+    let mut flush = |ids: &mut String| -> Result<()> {
+        ids.push(']');
+        restore.execute([worktree, ids.as_str()])?;
+        ids.truncate(1);
+        Ok(())
+    };
     let validity = "CASE WHEN outcome='unknown' THEN ?5 ELSE ?4 END";
     let mut update = tx.prepare(&format!(
         "UPDATE known_states SET validity={validity},pending_phase=?6
@@ -59,13 +109,31 @@ pub fn reclassify(tx: &Transaction<'_>, worktree: &str, delisted: &[TestFileRef]
         };
         let key: Option<String> = row.get(2)?;
         let pending: Option<String> = row.get(3)?;
-        let prior = evidence.verified(worktree, &file, |_| Ok(()))?;
+        // Take IDs from the actual witnessed rows, not from metadata. Never
+        // promote any of them unless the *whole* file and its run verify.
+        let start = current.len();
+        let prior = evidence.verified(worktree, &file, |r| {
+            if current.len() > 1 {
+                current.push(',');
+            }
+            write!(current, "{}", r.get::<_, i64>(0)?).expect("writing to String");
+            Ok(())
+        })?;
         let (validity, phase) = classify(
             Outcome::Pass,
             prior.as_ref().and_then(|p| p["key"].as_str()),
             key.as_deref(),
             pending.as_deref(),
         );
+        // A revision withdraws even unchanged keys. Restore matching files in
+        // one indexed pass rather than resolving all their checks a second time.
+        if validity == "current" && pending.is_none() {
+            if current.len() >= 64 * 1024 {
+                flush(&mut current)?;
+            }
+            continue;
+        }
+        current.truncate(start);
         let (unknown, _) = classify(Outcome::Unknown, None, key.as_deref(), pending.as_deref());
         update.execute(params![
             worktree,
@@ -76,7 +144,10 @@ pub fn reclassify(tx: &Transaction<'_>, worktree: &str, delisted: &[TestFileRef]
             phase
         ])?;
     }
-    runners(tx, worktree)
+    if current.len() > 1 {
+        flush(&mut current)?;
+    }
+    Ok(())
 }
 
 // scheduler/ledger.ts records the current project's runner, not a launch

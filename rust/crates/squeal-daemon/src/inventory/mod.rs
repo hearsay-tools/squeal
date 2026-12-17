@@ -2,11 +2,11 @@
 mod capture;
 mod sets;
 mod shared;
+mod walks;
 pub use shared::{Delta, Growth, Shared, load, stamp};
 
 use rusqlite::{Result, Transaction, params};
 use squeal_json::{Value, to_string};
-use squeal_keys::digest::sha256;
 use squeal_store::repos::TestFileRef;
 use std::collections::HashMap;
 
@@ -37,7 +37,6 @@ struct File {
 
 struct Walk {
     hash: String,
-    bytes_hash: [u8; 32],
     bytes: Vec<u8>,
 }
 
@@ -46,38 +45,40 @@ impl Inventory {
     /// key rows and process the returned removals before committing. Never ack on error.
     pub fn replace(&self, tx: &Transaction<'_>) -> Result<Vec<TestFileRef>> {
         self.environments(tx)?;
-        let removed = self.membership(tx)?;
+        // Publish in primary-key order, including for the shared walk tables.
+        let mut files: Vec<_> = self.files.iter().collect();
+        files.sort_unstable_by_key(|(f, _)| (&f.project, &f.path));
+        let removed = self.membership(tx, &files)?;
         if !self.tentative {
-            self.closures(tx)?;
+            self.closures(tx, &files)?;
         }
         Ok(removed)
     }
 
     fn environments(&self, tx: &Transaction<'_>) -> Result<()> {
+        let mut environment = tx.prepare(
+            "INSERT INTO environments(hash,descriptor,recorded_at) VALUES (?,?,?)
+             ON CONFLICT(hash) DO UPDATE SET descriptor=excluded.descriptor,
+                 recorded_at=excluded.recorded_at
+             WHERE json_type(environments.descriptor,'$.browser') IS NULL
+               AND json_type(excluded.descriptor,'$.browser') IS NOT NULL",
+        )?;
+        let mut associate = tx.prepare(
+            "INSERT INTO worktree_environment_hashes(worktree_id,project,hash,recorded_at)
+             VALUES (?,?,?,?) ON CONFLICT(worktree_id,project) DO UPDATE SET
+                 hash=excluded.hash,recorded_at=excluded.recorded_at
+             WHERE hash<>excluded.hash",
+        )?;
+        let mut walk = tx.prepare(
+            "INSERT INTO environment_walks(project,environment,files,roots,imports,recorded_at)
+             VALUES (?,?,?,?,?,?) ON CONFLICT(project,environment) DO NOTHING",
+        )?;
         for (name, p) in &self.projects {
-            tx.execute(
-                "INSERT INTO environments(hash,descriptor,recorded_at) VALUES (?,?,?)
-                 ON CONFLICT(hash) DO UPDATE SET descriptor=excluded.descriptor,
-                     recorded_at=excluded.recorded_at
-                 WHERE json_type(environments.descriptor,'$.browser') IS NULL
-                   AND json_type(excluded.descriptor,'$.browser') IS NOT NULL",
-                params![p.hash, p.descriptor, self.at],
-            )?;
-            tx.execute(
-                "INSERT INTO worktree_environment_hashes(worktree_id,project,hash,recorded_at)
-                 VALUES (?,?,?,?) ON CONFLICT(worktree_id,project) DO UPDATE SET
-                     hash=excluded.hash,recorded_at=excluded.recorded_at
-                 WHERE hash<>excluded.hash",
-                params![self.worktree, name, p.hash, self.at],
-            )?;
-            if self.tentative {
-                continue;
+            environment.execute(params![p.hash, p.descriptor, self.at])?;
+            associate.execute(params![self.worktree, name, p.hash, self.at])?;
+            if !self.tentative {
+                walk.execute(params![name, p.hash, p.files, p.roots, p.imports, self.at])?;
             }
-            tx.execute(
-                "INSERT INTO environment_walks(project,environment,files,roots,imports,recorded_at)
-                VALUES (?,?,?,?,?,?) ON CONFLICT(project,environment) DO NOTHING",
-                params![name, p.hash, p.files, p.roots, p.imports, self.at],
-            )?;
         }
         let names: Vec<_> = self.projects.keys().collect();
         tx.execute(
@@ -88,20 +89,38 @@ impl Inventory {
         Ok(())
     }
 
-    fn membership(&self, tx: &Transaction<'_>) -> Result<Vec<TestFileRef>> {
+    fn membership(
+        &self,
+        tx: &Transaction<'_>,
+        files: &[(&TestFileRef, &File)],
+    ) -> Result<Vec<TestFileRef>> {
         let mut current = tx.prepare(
-            "SELECT project,path FROM test_file_keys WHERE worktree_id=? ORDER BY project,path",
+            "SELECT project,path,key,revision,pending FROM test_file_keys
+             WHERE worktree_id=? ORDER BY project,path",
         )?;
+        let mut rows = current.query([&self.worktree])?;
         let mut removed = Vec::new();
-        for row in current.query_map([&self.worktree], |r| {
-            Ok(TestFileRef {
-                project: r.get(0)?,
-                path: r.get(1)?,
-            })
-        })? {
-            let file = row?;
-            if !self.files.contains_key(&file) {
-                removed.push(file);
+        let mut changed = Vec::new();
+        let mut next = files.iter().copied().peekable();
+        while let Some(row) = rows.next()? {
+            let project = row.get_ref(0)?.as_str()?;
+            let path = row.get_ref(1)?.as_str()?;
+            let id = (project, path);
+            while let Some(pair) = next.next_if(|(f, _)| (f.project.as_str(), f.path.as_str()) < id)
+            {
+                changed.push(pair);
+            }
+            let Some((file, entry)) =
+                next.next_if(|(f, _)| (f.project.as_str(), f.path.as_str()) == id)
+            else {
+                removed.push(TestFileRef::new(project, path));
+                continue;
+            };
+            if row.get::<_, i64>(3)? != self.revision
+                || row.get_ref(4)? != rusqlite::types::ValueRef::Null
+                || row.get_ref(2)?.as_str_or_null()? != entry.key.as_deref()
+            {
+                changed.push((file, entry));
             }
         }
         let mut delete =
@@ -112,10 +131,9 @@ impl Inventory {
         let mut upsert = tx.prepare(
             "INSERT INTO test_file_keys(worktree_id,project,path,key,revision,pending)
             VALUES (?,?,?,?,?,NULL) ON CONFLICT(worktree_id,project,path) DO UPDATE SET
-            key=excluded.key,revision=excluded.revision,pending=NULL
-            WHERE key IS NOT excluded.key OR revision<>excluded.revision OR pending IS NOT NULL",
+            key=excluded.key,revision=excluded.revision,pending=NULL",
         )?;
-        for (file, row) in &self.files {
+        for (file, row) in changed.into_iter().chain(next) {
             upsert.execute(params![
                 self.worktree,
                 file.project,
@@ -127,42 +145,32 @@ impl Inventory {
         Ok(removed)
     }
 
-    fn closures(&self, tx: &Transaction<'_>) -> Result<()> {
+    fn closures(&self, tx: &Transaction<'_>, files: &[(&TestFileRef, &File)]) -> Result<()> {
         // A post-walk view alone cannot prove the before/after equality for an own walk.
         tx.execute(
             "DELETE FROM test_file_own_walks WHERE worktree_id=?",
             [&self.worktree],
         )?;
+        // A new timestamp or producer is observable even when the paths match.
         let mut list = tx.prepare(
-            "INSERT OR REPLACE INTO test_files
-            (project,path,closure_paths,complete,method,updated_at,updated_by)
-            VALUES (?,?,?,0,'static imports plus declared inputs',?,?)",
+            "INSERT INTO test_files(project,path,closure_paths,complete,method,updated_at,updated_by)
+             VALUES (?,?,?,0,'static imports plus declared inputs',?,?)
+             ON CONFLICT(project,path) DO UPDATE SET closure_paths=excluded.closure_paths,
+                complete=0,method=excluded.method,updated_at=excluded.updated_at,updated_by=excluded.updated_by
+             WHERE updated_at<>excluded.updated_at OR updated_by<>excluded.updated_by
+                OR complete<>0 OR method<>excluded.method OR closure_paths<>excluded.closure_paths",
         )?;
+        // No package proof is captured. Only invalidate actual rows, not every
+        // fresh file, and never rely on local membership to infer shared absence.
+        let has_packages = tx
+            .prepare("SELECT 1 FROM test_file_list_package_views")?
+            .exists([])?;
+        let mut packages =
+            tx.prepare("SELECT 1 FROM test_file_list_package_views WHERE project=? AND path=?")?;
         let mut drop_packages =
             tx.prepare("DELETE FROM test_file_list_package_views WHERE project=? AND path=?")?;
-        let mut unbind =
-            tx.prepare("DELETE FROM test_file_list_walks WHERE project=? AND path=?")?;
-        let mut insert = tx.prepare(
-            "INSERT INTO test_file_imports(project,path,key,environment,imports,recorded_at)
-            VALUES (?,?,?,?,?,?) ON CONFLICT(project,path,key) DO NOTHING",
-        )?;
-        let mut stored = tx.prepare(
-            "SELECT imports FROM test_file_imports
-             WHERE project=? AND path=? AND key=? AND environment=?",
-        )?;
-        let mut bind = tx.prepare(
-            "INSERT INTO test_file_list_walks
-             (project,path,key,walk_hash,list_updated_at,list_updated_by,recorded_at)
-             VALUES (?,?,?,?,?,?,?)",
-        )?;
-        // Only while writing this file's new list. Delisting must leave its last walk alone.
-        let mut prune = tx.prepare(
-            "DELETE FROM test_file_imports AS i WHERE project=? AND path=? AND key<>?
-             AND NOT EXISTS (SELECT 1 FROM test_file_keys k
-                 WHERE k.key=i.key AND k.project=i.project AND k.path=i.path)",
-        )?;
-        for (file, row) in &self.files {
-            let id = [&file.project, &file.path];
+        let mut walks = walks::Writer::new(tx)?;
+        for &(file, row) in files {
             list.execute(params![
                 file.project,
                 file.path,
@@ -170,52 +178,19 @@ impl Inventory {
                 self.at,
                 self.worktree
             ])?;
-            drop_packages.execute(id)?;
-            unbind.execute(id)?;
-            let (Some(key), Some(walk)) = (&row.key, &row.walk) else {
-                continue;
-            };
-            let env = &self.projects[&file.project].hash;
-            let inserted = insert.execute(params![
-                file.project,
-                file.path,
-                key,
-                env,
-                walk.bytes,
-                self.at
-            ])?;
-            prune.execute([&file.project, &file.path, key])?;
-            if !row.has_view {
-                continue;
+            let id = [&file.project, &file.path];
+            if has_packages && packages.exists(id)? {
+                drop_packages.execute(id)?;
             }
-            // A peer may have stored a different graph at this digest. First walk wins,
-            // but its presence is not proof that it wrote this particular closure.
-            if inserted == 0 {
-                let mut found = stored.query([&file.project, &file.path, key, env])?;
-                let Some(existing) = found.next()? else {
-                    continue;
-                };
-                if sha256(&[existing.get_ref(0)?.as_blob()?]) != walk.bytes_hash {
-                    continue;
-                }
-            }
-            bind.execute(params![
-                file.project,
-                file.path,
-                key,
-                walk.hash,
-                self.at,
-                self.worktree,
-                self.at
-            ])?;
+            walks.publish(self, file, row)?;
         }
+        let mut prune = tx.prepare(
+            "DELETE FROM environment_walks WHERE project=?1
+             AND environment NOT IN (SELECT hash FROM worktree_environment_hashes WHERE project=?1)
+             AND environment NOT IN (SELECT environment FROM test_file_imports WHERE project=?1)",
+        )?;
         for project in self.projects.keys() {
-            tx.execute(
-                "DELETE FROM environment_walks WHERE project=?1
-                 AND environment NOT IN (SELECT hash FROM worktree_environment_hashes WHERE project=?1)
-                 AND environment NOT IN (SELECT environment FROM test_file_imports WHERE project=?1)",
-                [project],
-            )?;
+            prune.execute([project])?;
         }
         Ok(())
     }

@@ -102,7 +102,15 @@ pub(crate) fn adopt(
             "dirty"=>p.dirty,"at"=>k.recorded_at,"key"=>k.key.as_ref(),
             "remote"=>k.remote.as_ref(),"order"=>order,"producer"=>&p.worktree,
         });
-        history::witness(&mut evidence, tx, wt, f, &p.run_id, &body, k.states.len())?;
+        history::witness(
+            &mut evidence,
+            &mut writer.witness,
+            wt,
+            f,
+            &p.run_id,
+            &body,
+            k.states.len(),
+        )?;
     }
     failures.save(tx)?;
     Ok(retained)

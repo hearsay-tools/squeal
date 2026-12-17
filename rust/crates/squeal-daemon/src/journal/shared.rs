@@ -3,21 +3,18 @@ use crate::{
     inventory::{Delta, Growth},
     results,
 };
-use rusqlite::{Error, OptionalExtension, Result, Transaction};
+use rusqlite::{Error, OptionalExtension, Result, Statement, Transaction};
 
-fn remember(tx: &Transaction<'_>, key: String, stamp: u64) -> Result<()> {
-    tx.execute(
-        "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
-        [key, stamp.to_string()],
-    )?;
+const GET: &str = "SELECT value FROM meta WHERE key=?";
+
+fn remember(put: &mut Statement<'_>, key: String, stamp: u64) -> Result<()> {
+    put.execute([key, stamp.to_string()])?;
     Ok(())
 }
 
-fn newer(tx: &Transaction<'_>, key: String, applied: u64) -> Result<bool> {
-    let last = tx
-        .query_row("SELECT value FROM meta WHERE key=?", [&key], |r| {
-            r.get::<_, String>(0)
-        })
+fn newer(query: &mut Statement<'_>, key: String, applied: u64) -> Result<bool> {
+    let last = query
+        .query_row([&key], |r| r.get::<_, String>(0))
         .optional()?;
     match last {
         Some(raw) => {
@@ -35,12 +32,22 @@ fn newer(tx: &Transaction<'_>, key: String, applied: u64) -> Result<bool> {
 }
 
 pub(super) fn withdrawn_since(tx: &Transaction<'_>, id: &str, applied: u64) -> Result<bool> {
-    newer(tx, format!("dev.inventory.withdrawn.{id}"), applied)
+    newer(
+        &mut tx.prepare(GET)?,
+        format!("dev.inventory.withdrawn.{id}"),
+        applied,
+    )
 }
 
-fn withdraw(tx: &Transaction<'_>, id: &str, project: &str, stamp: u64) -> Result<()> {
-    if results::invalidate(tx, id, Some(project))? {
-        remember(tx, format!("dev.inventory.withdrawn.{id}"), stamp)?;
+fn withdraw(
+    invalidate: &mut results::Invalidation<'_>,
+    put: &mut Statement<'_>,
+    id: &str,
+    project: &str,
+    stamp: u64,
+) -> Result<()> {
+    if invalidate.project(id, project)? {
+        remember(put, format!("dev.inventory.withdrawn.{id}"), stamp)?;
     }
     Ok(())
 }
@@ -55,6 +62,11 @@ pub(super) fn publish(
     inventory_at: Option<u64>,
 ) -> Result<Growth> {
     let (growth, projects) = delta.merge_projects(tx)?;
+    if projects.is_empty() && inventory_at.is_none_or(|stamp| stamp == growth.before) {
+        return Ok(growth);
+    }
+    let mut put = tx.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)")?;
+    let mut invalidate = results::Invalidation::new(tx)?;
     if let Some(applied) = inventory_at
         && applied != growth.before
     {
@@ -66,17 +78,26 @@ pub(super) fn publish(
         )?;
         let mut stmt =
             tx.prepare("SELECT project FROM worktree_environment_hashes WHERE worktree_id=?")?;
+        let mut query = tx.prepare(GET)?;
         let mut rows = stmt.query([id])?;
         while let Some(row) = rows.next()? {
             let project = row.get_ref(0)?.as_str()?;
-            if newer(tx, format!("dev.inventory.project.{project}"), applied)? {
-                withdraw(tx, id, project, growth.before)?;
+            if newer(
+                &mut query,
+                format!("dev.inventory.project.{project}"),
+                applied,
+            )? {
+                withdraw(&mut invalidate, &mut put, id, project, growth.before)?;
             }
         }
     }
     if !projects.is_empty() {
         for project in &projects {
-            remember(tx, format!("dev.inventory.project.{project}"), growth.after)?;
+            remember(
+                &mut put,
+                format!("dev.inventory.project.{project}"),
+                growth.after,
+            )?;
         }
         // Scan only the compact root/project directory, once per growing
         // transaction. Reach keys by the (worktree_id, project) prefix.
@@ -87,7 +108,13 @@ pub(super) fn publish(
         while let Some(row) = rows.next()? {
             let project = row.get_ref(1)?.as_str()?;
             if projects.contains(project) {
-                withdraw(tx, row.get_ref(0)?.as_str()?, project, growth.after)?;
+                withdraw(
+                    &mut invalidate,
+                    &mut put,
+                    row.get_ref(0)?.as_str()?,
+                    project,
+                    growth.after,
+                )?;
             }
         }
     }

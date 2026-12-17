@@ -166,3 +166,56 @@ fn prune_only_superseded_walks_not_other_worktrees_or_shared_lists() {
         2
     );
 }
+
+#[test]
+fn replay_repairs_peer_rows_even_with_the_same_key_and_timestamp() {
+    let mut db = database();
+    let tx = db.transaction().unwrap();
+    let inv = view("a", "same", "dep");
+    inv.replace(&tx).unwrap();
+    tx.execute_batch("INSERT INTO test_file_list_package_views VALUES
+        ('app','t','[]','old'),('app','other','[]','keep');
+        UPDATE test_files SET complete=1,method='peer';
+        UPDATE test_file_list_walks SET walk_hash='other',recorded_at=0;
+        UPDATE test_file_keys SET pending='queued';
+        INSERT INTO test_file_keys VALUES ('a','app','s','gone',1,NULL),('a','app','u','gone',1,NULL);").unwrap();
+    assert_eq!(
+        inv.replace(&tx).unwrap(),
+        [TestFileRef::new("app", "s"), TestFileRef::new("app", "u")]
+    );
+    assert_eq!(
+        count(&tx, "SELECT count(*) FROM test_file_list_package_views"),
+        1
+    );
+    assert_eq!(
+        count(
+            &tx,
+            "SELECT count(*) FROM test_file_list_package_views WHERE path='other'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &tx,
+            "SELECT count(*) FROM test_files WHERE complete=0 AND method='static imports plus declared inputs'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &tx,
+            "SELECT count(*) FROM test_file_list_walks WHERE walk_hash<>'other' AND recorded_at=777"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &tx,
+            "SELECT count(*) FROM test_file_keys WHERE pending IS NULL AND path='t'"
+        ),
+        1
+    );
+    let changes = tx.total_changes();
+    inv.replace(&tx).unwrap();
+    assert_eq!(tx.total_changes(), changes);
+}

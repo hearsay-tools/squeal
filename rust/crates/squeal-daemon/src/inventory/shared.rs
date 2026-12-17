@@ -3,7 +3,7 @@ use super::sets::{
     Family::{self, *},
     array, directory, invalid, marker, text,
 };
-use rusqlite::{Error, OptionalExtension, Result, Transaction};
+use rusqlite::{Error, OptionalExtension, Result, Statement, Transaction};
 use squeal_engine::{
     assembly::{WorktreeEngine, Write},
     keying::GlobListings,
@@ -38,18 +38,10 @@ pub struct Delta {
     additions: HashMap<(Family, String), Entries>,
 }
 
-fn get(tx: &Transaction<'_>, key: &str) -> Result<Option<String>> {
-    tx.query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
-        .optional()
-}
+const GET: &str = "SELECT value FROM meta WHERE key=?";
 
-fn put(tx: &Transaction<'_>, key: &str, value: &str) -> Result<()> {
-    tx.execute(
-        "INSERT INTO meta(key,value) VALUES (?,?)
-         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        [key, value],
-    )?;
-    Ok(())
+fn get(query: &mut Statement<'_>, key: &str) -> Result<Option<String>> {
+    query.query_row([key], |r| r.get(0)).optional()
 }
 
 fn bad(key: &str) -> Error {
@@ -66,7 +58,11 @@ fn bad(key: &str) -> Error {
 
 /// Read in the transaction whose freshness is being checked, not on another connection.
 pub fn stamp(tx: &Transaction<'_>) -> Result<u64> {
-    get(tx, STAMP)?.map_or(Ok(0), |raw| raw.parse().map_err(|_| bad(STAMP)))
+    read_stamp(&mut tx.prepare(GET)?)
+}
+
+fn read_stamp(query: &mut Statement<'_>) -> Result<u64> {
+    get(query, STAMP)?.map_or(Ok(0), |raw| raw.parse().map_err(|_| bad(STAMP)))
 }
 
 impl Delta {
@@ -154,11 +150,16 @@ impl Delta {
     /// Only actual additions, not all the projects in a repeated report.
     pub(crate) fn merge_projects(&self, tx: &Transaction<'_>) -> Result<(Growth, BTreeSet<&str>)> {
         let mut projects = BTreeSet::new();
-        let before = stamp(tx)?;
+        let mut query = tx.prepare(GET)?;
+        let before = read_stamp(&mut query)?;
+        let mut put = tx.prepare(
+            "INSERT INTO meta(key,value) VALUES (?,?)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        )?;
         let mut after = before;
         for ((family, project), adds) in &self.additions {
             let key = family.key(project);
-            let mut entries = get(tx, &key)?
+            let mut entries = get(&mut query, &key)?
                 .map(|raw| family.decode(&raw).map_err(|_| bad(&key)))
                 .transpose()?
                 .unwrap_or_default();
@@ -173,12 +174,12 @@ impl Delta {
             }
             if grew {
                 after = before.checked_add(1).ok_or_else(|| bad(STAMP))?;
-                put(tx, &key, &family.encode(entries))?;
+                put.execute([key, family.encode(entries)])?;
                 projects.insert(project.as_str());
             }
         }
         if after != before {
-            put(tx, STAMP, &after.to_string())?;
+            put.execute([STAMP, &after.to_string()])?;
         }
         Ok((Growth { before, after }, projects))
     }

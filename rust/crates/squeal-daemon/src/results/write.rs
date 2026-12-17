@@ -43,6 +43,7 @@ const STATE: &str = "INSERT INTO known_states(worktree_id,check_id,outcome,valid
 // compiling the upsert and its triggers for every test case.
 pub(super) struct Writer<'a> {
     evidence: history::Evidence<'a>,
+    pub(super) witness: Statement<'a>,
     state: Statement<'a>,
     check: Statement<'a>,
     find: Statement<'a>,
@@ -55,6 +56,7 @@ impl<'a> Writer<'a> {
     pub fn new(tx: &'a Transaction<'_>) -> Result<Self> {
         Ok(Self {
             evidence: history::Evidence::new(tx)?,
+            witness: tx.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)")?,
             state: tx.prepare(STATE)?,
             check: tx.prepare(
                 "INSERT INTO checks(project,test_path,kind,full_name,templated,first_seen_at)
@@ -229,7 +231,7 @@ impl<'a> Writer<'a> {
                 to_string(&Value::from(&order))
             ],
         )?;
-        history::save(&mut self.evidence, tx, b, c, &order)?;
+        history::save(&mut self.evidence, &mut self.witness, b, c, &order)?;
         for t in &c.transitions {
             let id = self.append(b, *ids.get(&t.check).ok_or(Error::QueryReturnedNoRows)?, t)?;
             notes.push(Notification {

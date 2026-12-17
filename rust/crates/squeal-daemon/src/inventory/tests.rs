@@ -167,6 +167,9 @@ fn frozen_shared_rows_round_trip_and_a_stale_noop_reports_peer_growth() {
     let mut db = database();
     let tx = db.transaction().unwrap();
     let frozen = include_str!("../../../../../test/contracts/store/rows.jsonl");
+    let mut seed = tx
+        .prepare("INSERT INTO meta(key,value) VALUES (?,?)")
+        .unwrap();
     for line in frozen.lines() {
         let entry = squeal_json::parse(line).unwrap();
         if entry["table"] == "meta" {
@@ -175,14 +178,12 @@ fn frozen_shared_rows_round_trip_and_a_stale_noop_reports_peer_growth() {
                 continue;
             };
             if sets::Family::identify(key).is_some() {
-                tx.execute(
-                    "INSERT INTO meta(key,value) VALUES (?,?)",
-                    [key, row["value"]["text"].as_str().unwrap()],
-                )
-                .unwrap();
+                seed.execute([key, row["value"]["text"].as_str().unwrap()])
+                    .unwrap();
             }
         }
     }
+    drop(seed);
     let initial = load(&tx).unwrap();
     assert_eq!(
         initial.globs[0].listings,
@@ -215,4 +216,22 @@ fn frozen_shared_rows_round_trip_and_a_stale_noop_reports_peer_growth() {
     assert_eq!(merged.observed, initial.observed);
     let names: Vec<_> = merged.globs.iter().map(|g| g.module.as_str()).collect();
     assert_eq!(names, ["src/b.ts", "😀", "\u{e000}"]);
+}
+
+mod scale;
+
+// Run alone with cargo test --release -p squeal-daemon --lib inventory::tests::size_l -- --ignored --nocapture
+#[test]
+#[ignore = "writer latency requires an isolated release build"]
+fn size_l() {
+    let longest = scale::exercise(2000);
+    assert!(
+        longest < std::time::Duration::from_millis(150),
+        "longest inventory hold: {longest:?}"
+    );
+}
+
+#[test]
+fn inventory_replay_is_quiet_and_exact() {
+    scale::exercise(16);
 }

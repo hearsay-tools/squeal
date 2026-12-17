@@ -52,6 +52,7 @@ impl<'a> Evidence<'a> {
         &mut self,
         wt: &str,
         f: &TestFileRef,
+        key: &str,
         id: &str,
         body: &str,
         mut visit: impl FnMut(&Row<'_>) -> Result<()>,
@@ -67,7 +68,7 @@ impl<'a> Evidence<'a> {
         }
         let mut hash = Sha256::new();
         hash.update(self.runs[id]);
-        hash.update(name(wt, f));
+        hash.update(key);
         hash.update(body);
         let mut rows = self.states.query(params![wt, f.project, f.path])?;
         while let Some(row) = rows.next()? {
@@ -83,9 +84,10 @@ impl<'a> Evidence<'a> {
         f: &TestFileRef,
         visit: impl FnMut(&Row<'_>) -> Result<()>,
     ) -> Result<Option<Value>> {
+        let key = name(wt, f);
         let value: Option<String> = self
             .meta
-            .query_row([name(wt, f)], |r| self.budget.history_meta(r))
+            .query_row([&key], |r| self.budget.history_meta(r))
             .optional()?;
         let Some((sum, body)) = value.as_deref().and_then(|v| v.split_once(':')) else {
             return Ok(None);
@@ -96,7 +98,7 @@ impl<'a> Evidence<'a> {
         let Some(id) = record["run"].as_str() else {
             return Ok(None);
         };
-        Ok((self.digest(wt, f, id, body, visit)?.as_deref() == Some(sum)).then_some(record))
+        Ok((self.digest(wt, f, &key, id, body, visit)?.as_deref() == Some(sum)).then_some(record))
     }
 }
 
@@ -122,7 +124,7 @@ pub(super) fn entry(id: i64, s: &State) -> Value {
 
 pub(super) fn save(
     evidence: &mut Evidence<'_>,
-    tx: &Transaction<'_>,
+    put: &mut Statement<'_>,
     b: &Captured,
     c: &Change,
     ids: &[i64],
@@ -140,7 +142,7 @@ pub(super) fn save(
     });
     witness(
         evidence,
-        tx,
+        put,
         &p.worktree,
         &c.file,
         &p.run_id,
@@ -151,16 +153,17 @@ pub(super) fn save(
 
 pub(super) fn witness(
     evidence: &mut Evidence<'_>,
-    tx: &Transaction<'_>,
+    put: &mut Statement<'_>,
     wt: &str,
     file: &TestFileRef,
     run: &str,
     body: &str,
     len: usize,
 ) -> Result<()> {
+    let key = name(wt, file);
     let mut count = 0;
     let sum = evidence
-        .digest(wt, file, run, body, |_| {
+        .digest(wt, file, &key, run, body, |_| {
             count += 1;
             Ok(())
         })?
@@ -168,8 +171,7 @@ pub(super) fn witness(
     if count != len {
         return Err(Error::InvalidQuery);
     }
-    tx.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)")?
-        .execute(params![name(wt, file), format!("{sum}:{body}")])?;
+    put.execute(params![key, format!("{sum}:{body}")])?;
     Ok(())
 }
 

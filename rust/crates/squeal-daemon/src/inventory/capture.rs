@@ -8,7 +8,7 @@ use squeal_engine::{
     revision::Ledger,
 };
 use squeal_json::{Value, array, to_string};
-use squeal_keys::{digest::sha256, walk::walk_hash};
+use squeal_keys::walk::walk_hash;
 use std::{collections::HashMap, io};
 
 fn path(ledger: &Ledger, id: PathId) -> io::Result<&str> {
@@ -44,7 +44,6 @@ impl Walk {
         let bytes = compress_to_vec(json.as_bytes(), 6);
         Ok(Self {
             hash: walk_hash(json.as_bytes()),
-            bytes_hash: sha256(&[&bytes]),
             bytes,
         })
     }

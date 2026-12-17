@@ -8,8 +8,8 @@ mod write;
 
 pub use history::load;
 pub(crate) use history::load_selected;
-pub(crate) use inventory::invalidate;
 pub use inventory::reclassify;
+pub(crate) use inventory::{Invalidation, invalidate};
 use rusqlite::{Result, Transaction, params};
 use squeal_engine::{
     assembly::{PendingRun, WorktreeEngine, Write},
