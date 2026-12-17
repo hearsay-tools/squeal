@@ -136,16 +136,22 @@ impl WorktreeEngine {
             return Ok(now);
         }
         let mut wake = wake;
+        let paired = self.sibling.is_some();
         for f in self
             .flight
             .iter_mut()
             .chain(&mut self.sibling)
             .filter(|f| f.active())
         {
+            let vitest_batch = f.tier.kind == squeal_scheduler::Kind::Batch
+                && matches!(
+                    self.config.hosts[f.part],
+                    Spec::Js(squeal_wire::HostRunner::Vitest, _)
+                );
             if f.bar_all
                 // A re-keyed member of a promoted Vitest batch can run at
                 // its new key beside the original. Its old key stays barred.
-                || (!(f.owned.is_some() && f.tier.kind == squeal_scheduler::Kind::Batch)
+                || (!vitest_batch
                     && self.hold.is_none_or(|t| t <= now)
                     && f.tier.files.iter().all(|id| self.affected.contains(id)))
             {
@@ -154,9 +160,29 @@ impl WorktreeEngine {
             wake = wake
                 .min(soon)
                 .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX));
-            // Owned instances leave the planning adapter free to re-list.
-            if f.owned.is_none() {
+            if f.owned.is_some() {
+                continue;
+            }
+            if !vitest_batch || f.cutting() {
                 return Ok(wake);
+            }
+            // No discovery on a busy adapter. A timer-only reconciliation
+            // can wait; an edit or a second pass needs a separate listing.
+            if self.state != State::Ready {
+                if !paired
+                    && self.changed.is_empty()
+                    && self.invalidations.is_empty()
+                    && self.affected.is_empty()
+                {
+                    return Ok(wake);
+                }
+                let Host::Js(fast) = &self.hosts[f.part] else {
+                    unreachable!()
+                };
+                let listing = self.config.vitest_instance(&self.reg, f.part, fast)?;
+                // The running pass keeps its session (including pending
+                // events and cancellation receipts) through result ack.
+                f.owned = Some(std::mem::replace(&mut self.hosts[f.part], listing));
             }
         }
         if self.held() {

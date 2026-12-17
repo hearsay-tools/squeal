@@ -267,3 +267,6 @@ fn lint_groups_keep_their_indices_but_never_run_as_tests() {
     assert_eq!(result(&mut e, 1).files[0].decision, Decision::Accepted);
     e.shutdown().unwrap();
 }
+
+#[path = "groups/batch.rs"]
+mod batch;

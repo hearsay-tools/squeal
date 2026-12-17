@@ -80,25 +80,14 @@ impl WorktreeEngine {
         } else {
             None
         };
-        let mut owned = if (lane.is_some() || tier.kind == Kind::Batch)
+        let mut owned = if (lane.is_some() || (routed && tier.kind == Kind::Batch))
             && matches!(
                 self.config.hosts[part],
                 Spec::Js(squeal_wire::HostRunner::Vitest, _)
             ) {
             Some(match &self.hosts[part] {
                 Host::Routed(h) => h.instance(&self.remote, lane.as_deref().unwrap_or("batch"))?,
-                Host::Js(fast) => {
-                    let instance = self.config.start(&self.reg, part, None)?;
-                    let Host::Js(pass) = &instance else {
-                        unreachable!()
-                    };
-                    if crate::keying::Identity::host(fast.started())?
-                        != crate::keying::Identity::host(pass.started())?
-                    {
-                        return Err(io::Error::other("Vitest pass identity changed"));
-                    }
-                    instance
-                }
+                Host::Js(fast) => self.config.vitest_instance(&self.reg, part, fast)?,
                 _ => unreachable!(),
             })
         } else {
@@ -193,5 +182,25 @@ impl WorktreeEngine {
         });
         slot.as_mut().unwrap().call = Some(call.map_err(io::Error::other)?);
         Ok(())
+    }
+}
+
+impl Config {
+    pub(in crate::assembly) fn vitest_instance(
+        &self,
+        reg: &Registration,
+        part: usize,
+        fast: &Session,
+    ) -> io::Result<Host> {
+        let instance = self.start(reg, part, None)?;
+        let Host::Js(pass) = &instance else {
+            unreachable!()
+        };
+        if crate::keying::Identity::host(fast.started())?
+            != crate::keying::Identity::host(pass.started())?
+        {
+            return Err(io::Error::other("Vitest pass identity changed"));
+        }
+        Ok(instance)
     }
 }
