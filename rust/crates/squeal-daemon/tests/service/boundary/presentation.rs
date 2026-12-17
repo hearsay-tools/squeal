@@ -118,18 +118,33 @@ fn same_revision_republication_does_not_confirm_a_pi_seed() {
         Some(g.clone()),
         Event::Start { source },
     );
-    let refreshed = f
+    let h = f
         .service
-        .dispatch(
-            Request::Refresh {
-                root: f.settings.root.clone(),
-                registration: id.clone(),
-                files: true,
-            },
-            end(),
-        )
-        .unwrap();
-    assert_eq!(refreshed["observation"]["revision"], 1);
+        .registry
+        .lock()
+        .unwrap()
+        .active(&f.settings.root, &id, end())
+        .unwrap()
+        .handle
+        .clone();
+    let before = h.published(end()).unwrap();
+    assert_eq!(before.revision, 1);
+    let stamp = || {
+        writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
+            tx.query_row(
+                "SELECT value FROM meta WHERE key='dev.ledger.'||?||'.stamp'",
+                [&before.worktree],
+                |row| row.get::<_, String>(0),
+            )
+        })
+        .unwrap()
+    };
+    let original = stamp();
+    let later = h.evidence(end()).unwrap();
+    assert_eq!(later.revision, before.revision);
+    assert_eq!(later.files, before.files);
+    assert_ne!(original, stamp());
+    assert!(!h.confirm(&before, end()).unwrap());
     let Reply::PiAnswer {
         report: Some(r),
         answer: Answer::Text(Some(text)),
