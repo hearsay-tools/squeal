@@ -204,3 +204,39 @@ The first boat.dev paired run (`ref@ts-ace84ed8f3eb-r1` vs `ref@rust-1ef49274124
   - `rust/crates/squeal-daemon/tests/live/fixture.rs`
   - `rust/crates/squeal-daemon/tests/live/proof.rs`
 - **Required Fix (R2-B1):** Restore the original `CONFIG` in `tests/live/fixture.rs` (remove `"daemon":{"unusedExitMinutes":0.05}` from the shared `linked(tmp)` seed so `tests/hook_process/fixture.rs` keeps the default policy), and add a separate seed helper (e.g. `linked_with_config` or `linked_short_exit`) called ONLY from `tests/live/proof.rs::linked_worktrees_survive_owner_loss` before the seed commit. Keep all assertions in `proof.rs` and `hook_process` intact. Verify BOTH `hook_protocol -- live::proof::linked_worktrees_survive_owner_loss` AND the three `hook_process` tests (`history::arrival::lost_live_vote`, `history::arrival::private_to_peer_to_engine`, `history::idle::peer_trim_then_live_timeout`) pass on BOTH Node 26.13.0 and Node 22.19.0 pairings!
+
+### `032-321` Perf Repair v2 (Boat.dev Run 2 Root-Caused Bottlenecks)
+
+Run 2 (`a9be47bb40`) proved Run 1 fixes held (`writers.{main,code,lint}.failures == 0`, `busyAttempts == 0`, warm Vitest host stayed alive across the run), and isolated three remaining performance defects on 4-vCPU boat.dev (`ref` 500 files, `size-l` 2,000 files):
+
+#### Worker 1 (`032-321-perf2-engine`): Engine & Daemon Fast Refresh, Post-Run Fence, Incremental/Pipelined Closures, and Wide Backlog/WidthTable
+- **Owned files (strict, disjoint from Worker 2):**
+  - `rust/crates/squeal-engine/src/assembly/**`
+  - `rust/crates/squeal-engine/tests/**` (existing test binaries only; ZERO new top-level `tests/*.rs` binaries)
+  - `rust/crates/squeal-daemon/src/registration/drive.rs`
+  - `rust/crates/squeal-daemon/src/registration/drive/**`
+  - `rust/crates/squeal-daemon/src/registration/analysis/checkpoint.rs`
+  - `rust/crates/squeal-daemon/tests/service/**`
+- **Required Changes:**
+  1. **Pipelined, zero-sleep `Scan::poll` (`assembly/scan.rs`, `assembly/drive.rs`):** Pipeline a bounded window of `Host::Js` `closure` calls (e.g. up to 32 in flight while preserving deterministic closure ordering), drain all ready replies in one poll call, and return `Ok(now)` in `assembly/drive.rs` whenever `Scan::poll` made progress instead of sleeping 5 ms (`soon`) per file.
+  2. **Fast-path unchanged `State::Ready` (`Fresh`/`Refresh`/`Checkpoint`, periodic watch scans, and post-tier completion):**
+     - In `registration/drive.rs` + `drive/refresh.rs` + `assembly/confirm.rs`: when `e.control().ready && !e.control().quiet && !e.control().running && e.pending().is_none()`, confirm inputs (including `Config::read(&self.reg)?.same_settings(&self.config)` inside `compare()`) BEFORE calling `e.reconcile()`. If `Ok(Some(true))` (zero disk/producer/env/node/config drift), stay `State::Ready` and reply immediately with 0 `closure` IPC calls. If `Ok(Some(false))`, `compare()` already staged the changed pass; do NOT return `WouldBlock` for `Fresh`/`Refresh`/`Checkpoint` (only for `Confirm` / `flight_withdrawals`), instead wait for the normal `Discover -> Fence -> Key -> Publish -> Ready` cycle and reply once ready.
+     - In `assembly/writer.rs`: on a no-op periodic watch scan (`!changed && !self.held() && self.state == State::Ready`), stay `State::Ready` unless `self.restart || self.withdraw_next || !self.invalidations.is_empty() || self.environment_moved()? || !self.check_project_nodes() || !Config::read(&self.reg)?.same_settings(&self.config)` (or a native producer drifted).
+     - In `assembly/run/poll.rs` + `assembly/complete.rs`: when a tier finishes cleanly (`Ok(true)`, `self.state == State::Ready`, `!f.bar_all`, `f.barred.is_empty()`, `self.changed.is_empty()`, `self.invalidations.is_empty()`, `!self.restart`, `!self.withdraw_next`, `self.deferred.is_none()`, `self.pending().is_none()`), run `self.learn()?` first; if `learn()` did not invalidate and a full post-run fence (`producer_ready()`, `completion_moved(at)`, `Config::same_settings`, `environment_moved()`, `check_project_nodes()`, `full_pass(at)` with `!check.withdraws(&self.ledger)`) proves nothing moved during the tier, call `self.finish(at)` directly without re-running `State::Discover` or re-keying all test files. If anything moved, fall back to full `State::Dirty -> Discover -> Fence -> Key -> complete()`.
+  3. **Incremental `Closure` cache on live `Host::Js` edits (`assembly/scan.rs`, `assembly/mod.rs`, `assembly/writer.rs`):** Cache per-part `(Vec<Environment>, HashMap<TestFileRef, Closure>)` on `WorktreeEngine` (cleared on host restart/retire/replace, `relist == Some(true)`, non-empty `recreated_projects`, changed `Environment`, `kit` external recheck, non-`Change::Change` or config/manifest edits, or empty `changes`). On an incremental edit, call `host.affected(&changed_paths)` and only re-fetch `host.closure(&file)` for test files that are absent from cache, in `affected.direct`/`affected.transitive`, whose cached `Closure.paths` contains a changed path or matches `file.path`, or that had incomplete closures or `globs`; reuse cached `Closure` for all untouched files. Preserve Kit K1-K10 soundness completely.
+  4. **Vitest `WidthTable` + `Kind::Backlog` for `run --all` and broad (`>50`-file) waits (`assembly/plan.rs`, `assembly/groups.rs`, `registration/analysis/checkpoint.rs`):**
+     - Parse `host.values().widths` (`projects` matching `f.project`: `ceiling` -> `w.max_workers`, `floor` -> `w.min_workers`) in `WorktreeEngine::work()`, matching `src/runners/vitest/width.ts`.
+     - Add `WorktreeEngine::request_backlog(&mut self, files: &[TestFileRef]) -> io::Result<()>` to enqueue missing files in `Origin::Backlog` and wake the planner without creating a `Kind::Batch`.
+     - In `checkpoint.rs`, when `q.files.is_empty()` (`bench-run --all`) or `counts.misses.len() > 50` (matching TS `SOURCE_PROMOTE_CAP = 50`), call `e.request_backlog(&counts.misses)?` instead of `e.request(...)` so 4-vCPU hosts (`Capacity(limit = 3)`) run wide `Kind::Backlog` batches (up to `backlog_size` = 200) instead of falling back to 4-file `Unleased` tiers.
+
+#### Worker 2 (`032-321-perf2-code-pass`): Bounded `squeal-code-pass` SQLite `publish()` Hold on 4,000-File `size-l`
+- **Owned files (strict, disjoint from Worker 1):**
+  - `rust/crates/squeal-code-pass/src/**`
+  - `rust/crates/squeal-code-pass/tests/**` (existing test binaries only; ZERO new top-level `tests/*.rs` binaries)
+  - `rust/crates/squeal-daemon/src/registration/analysis/code.rs` (only the `pass::Batch` / `crap::Batch` write-loop call site)
+- **Required Changes:**
+  1. Eliminate the `254.3 ms` (`40,006` changes) SQLite `code` writer hold observed on `size-l` (`2,000` source + `2,000` test = `4,000` files):
+     - Use `prepare_cached` across `squeal-code-pass/src/store/` hot loops (`states.rs`, `history.rs`, `counts.rs`, `parts.rs`, `mod.rs`, file queries).
+     - Stage `self.files` in bounded chunks (instead of writing 4,000 un-staged `put_file` rows inside `publish()`) and move `clear_stage(&key)` out of `publish()` into bounded post-publish cleanup writer jobs (called by `code.rs`, while `commit()`/`apply()` keep standalone cleanup; `stage(0)` already clears any leftover staging rows so crash safety is preserved).
+     - Optimize `adopt_states` / `adopt_transitions` (e.g. fast-path `UPDATE ... SET worktree_id = ? WHERE worktree_id = ?` when `w` has no existing rows, or bounded adoption without redundant deletes in the same transaction) and check `crap::Batch::publish()` on 2,000+ files so neither `pass` nor `crap` exceeds 250 ms.
+  2. Add a 4,000-file (`size-l`-scale) regression test in `squeal-code-pass` verifying exact functional equivalence and asserting that `publish()` and every individual stage/cleanup transaction hold stays well under 250 ms (target < 100 ms).
