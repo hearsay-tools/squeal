@@ -138,8 +138,9 @@ fn verify(a: &Stat, result: rustix::io::Result<Stat>) -> io::Result<()> {
     Ok(())
 }
 
-// Pin common prefixes through hashing. Bound descriptor use on wide trees:
-// evicted groups retain their stamps, never a proof from a closed handle.
+// Leave one slot for a directory leaf, even on a cache hit.
+const MAX_PARENTS: usize = 15;
+
 #[derive(Default)]
 pub(super) struct Walk {
     dirs: HashMap<PathBuf, (OwnedFd, Stat)>,
@@ -160,18 +161,23 @@ impl Walk {
         if let Some((dir, _)) = self.dirs.get(parent) {
             return leaf(dir, name);
         }
-        if self.dirs.len() >= 128 {
-            for (path, (_, stat)) in self.dirs.drain() {
-                self.closed.insert(path, stat);
-            }
-        }
         let mut prefix = PathBuf::new();
         for part in parent {
-            let dir = self.dirs.get(&prefix).map_or(&root.fd, |(fd, _)| fd);
             prefix.push(part);
             if self.dirs.contains_key(&prefix) {
                 continue;
             }
+            // Bound even a single deep descent. Only the next open needs
+            // its parent pinned; the other edges can be checked by name.
+            let from = prefix.parent().unwrap();
+            if self.dirs.len() == MAX_PARENTS {
+                self.spill_except(Some(from));
+            }
+            let dir = if from.as_os_str().is_empty() {
+                &root.fd
+            } else {
+                &self.dirs[from].0
+            };
             match descend(dir, part)? {
                 Entry::Directory(fd) => {
                     let stat = fs::fstat(&fd)?;
@@ -186,29 +192,25 @@ impl Walk {
         leaf(&self.dirs[parent].0, name)
     }
 
-    // Check each edge against its pinned parent, not just fstat on a possibly
-    // renamed fd. Recheck markers too: one could appear before the first fstat.
-    pub fn verify(self, root: &Root) -> io::Result<()> {
+    fn spill_except(&mut self, keep: Option<&Path>) {
+        for (path, (_, stat)) in self.dirs.extract_if(|p, _| Some(p.as_path()) != keep) {
+            self.closed.insert(path, stat);
+        }
+    }
+
+    pub fn spill(&mut self) {
+        self.spill_except(None);
+    }
+
+    // Reopen every edge without following links and recheck markers too:
+    // one could appear before the first fstat.
+    pub fn verify(mut self, root: &Root) -> io::Result<()> {
+        self.spill();
         for (path, before) in self.closed {
             let Entry::Directory(fd) = root.inspect(&path)? else {
                 return Err(moved());
             };
             verify(&before, fs::fstat(fd))?;
-        }
-        for (path, (fd, before)) in &self.dirs {
-            let parent = self
-                .dirs
-                .get(path.parent().unwrap())
-                .map_or(&root.fd, |(fd, _)| fd);
-            verify(
-                before,
-                fs::statat(parent, path.file_name().unwrap(), NOFOLLOW),
-            )?;
-            match fs::statat(fd, ".git", NOFOLLOW) {
-                Err(Errno::NOENT) => (),
-                Ok(_) => return Err(moved()),
-                Err(e) => return Err(e.into()),
-            }
         }
         Ok(())
     }

@@ -201,6 +201,7 @@ impl Listing {
             }
             candidates.push(candidate.ignored(excluded));
         }
+        walk.spill();
         git::mark_ignored(&self.repo.tree()?, ledger, &check_ignore, &mut candidates)?;
         let spec = if hints.lost.is_none()
             && !watch.needs_rearm()

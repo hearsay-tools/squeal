@@ -2,6 +2,32 @@ use super::*;
 use squeal_engine::revision::{Disk, Source};
 use std::os::unix::fs::{PermissionsExt, symlink};
 
+fn with_ignore(repo: &Repo, action: &str) -> io::Result<Engine> {
+    let script = format!(
+        r#"#!/bin/sh
+set -e
+if [ "$1" = check-ignore ]; then {action}; fi
+exec /usr/bin/git "$@"
+"#,
+    );
+    repo.write(".git/wrapped", &script);
+    let git = repo.0.join(".git/wrapped");
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o700))?;
+    let env = WorktreeEnv::new(
+        repo.0.clone(),
+        repo.0.clone(),
+        repo.0.clone(),
+        git,
+        None,
+        [("GIT_NO_REPLACE_OBJECTS".into(), "1".into())].into(),
+    )?;
+    let mut e = repo.start(Ledger::default())?;
+    e.listing = Listing::new(&env, Duration::from_secs(5))?;
+    let extra = e.ledger.intern(b"missing")?;
+    e.listing.set_extras(&[extra]);
+    Ok(e)
+}
+
 #[test]
 fn reject_ancestor_replacement_between_inspection_and_staging() -> io::Result<()> {
     for (label, swap) in [
@@ -22,21 +48,7 @@ fn reject_ancestor_replacement_between_inspection_and_staging() -> io::Result<()
         repo.git(&["add", "."]);
         // Force a deterministic race at the ignore check. Even the leaf inodes
         // and bytes survive these replacements.
-        repo.write(".git/wrapped", &format!("#!/bin/sh\nset -e\nif [ \"$1\" = check-ignore ]; then {swap}; fi\nexec /usr/bin/git \"$@\"\n"));
-        let git = repo.0.join(".git/wrapped");
-        fs::set_permissions(&git, fs::Permissions::from_mode(0o700))?;
-        let env = WorktreeEnv::new(
-            repo.0.clone(),
-            repo.0.clone(),
-            repo.0.clone(),
-            git,
-            None,
-            [("GIT_NO_REPLACE_OBJECTS".into(), "1".into())].into(),
-        )?;
-        let mut e = repo.start(Ledger::default())?;
-        e.listing = Listing::new(&env, Duration::from_secs(5))?;
-        let extra = e.ledger.intern(b"missing")?;
-        e.listing.set_extras(&[extra]);
+        let mut e = with_ignore(&repo, swap)?;
         let error = e
             .stage(&full(), 0)
             .err()
@@ -160,4 +172,72 @@ fn restored_mtime_and_matching_restart_stat_cannot_hide_new_bytes() -> io::Resul
         Content::Present(&blob_hash(b"xyz", ObjectFormat::Sha1))
     );
     Ok(())
+}
+
+// The descriptor limit is process-wide. Only lower it in a fresh test process.
+fn low_fd(run: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    if std::env::var_os("SQUEAL_LOW_FD_CHILD").is_some() {
+        return run();
+    }
+    let status = Command::new("/bin/sh")
+        .args(["-c", "ulimit -n 256 && exec \"$@\"", "sh"])
+        .arg(std::env::current_exe()?)
+        .arg("--exact")
+        .arg(std::thread::current().name().unwrap())
+        .env("SQUEAL_LOW_FD_CHILD", "1")
+        .status()?;
+    assert!(status.success(), "low-FD child: {status}");
+    Ok(())
+}
+
+fn wide(label: &str, count: usize) -> Repo {
+    let repo = Repo::new_named(label);
+    for i in 0..count {
+        repo.write(format!("a{i}/f"), "file");
+    }
+    repo
+}
+
+#[test]
+fn low_fd_deep_descent_after_wide_group() -> io::Result<()> {
+    low_fd(|| {
+        let repo = wide("deep", 125);
+        let item = format!("z/{}item", "sub/".repeat(69));
+        repo.write(&item, "file");
+        repo.git(&["add", "."]);
+        let mut e = repo.start(Ledger::default())?;
+        e.start()?;
+        assert_eq!(e.ledger.number(), 0);
+        assert_eq!(e.ledger.present().count(), 126);
+        assert!(matches!(e.hash(item), Content::Present(_)));
+        Ok(())
+    })
+}
+
+#[test]
+fn low_fd_concurrent_shallow_passes() -> io::Result<()> {
+    low_fd(|| {
+        let first = wide("first", 126);
+        let second = wide("second", 126);
+        first.git(&["add", "."]);
+        second.git(&["add", "."]);
+        let mut other = second.start(Ledger::default())?;
+        std::thread::scope(|scope| {
+            let one = scope.spawn(|| {
+                let mut e = with_ignore(&first, ": >.git/ready; /bin/sleep 0.3")?;
+                e.start()?;
+                assert_eq!(e.ledger.present().count(), 126);
+                Ok(())
+            });
+            let ready = first.0.join(".git/ready");
+            let start = std::time::Instant::now();
+            while !ready.exists() {
+                assert!(!one.is_finished() && start.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            other.start()?;
+            assert_eq!(other.ledger.present().count(), 126);
+            one.join().unwrap()
+        })
+    })
 }

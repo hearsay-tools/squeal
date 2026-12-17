@@ -74,10 +74,16 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
     ) -> io::Result<Option<T>> {
         validate(name)?;
         let path = Path::new(OsStr::from_bytes(name));
-        let mut dirs = Vec::new();
-        let result = self
-            .walk(path.parent().unwrap(), &mut dirs, &mut 40)
-            .and_then(|()| read(dirs.last().unwrap_or(&self.fd), path.file_name().unwrap()));
+        let parent = path.parent().unwrap();
+        let leaf = path.file_name().unwrap();
+        let result = if self.listed {
+            self.listed_parent(parent)
+                .and_then(|dir| read(dir.as_ref().unwrap_or(&self.fd), leaf))
+        } else {
+            let mut dirs = Vec::new();
+            self.walk(parent, &mut dirs, &mut 40)
+                .and_then(|()| read(dirs.last().unwrap_or(&self.fd), leaf))
+        };
         match result {
             Err(e)
                 if matches!(
@@ -89,6 +95,33 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             }
             other => other,
         }
+    }
+
+    // Validated names have no `..` and listed walks never follow links.
+    // Keep only the parent needed to open the next component.
+    fn listed_parent(&self, path: &Path) -> io::Result<Option<OwnedFd>> {
+        let mut current = None;
+        for name in path {
+            let parent = current.as_ref().unwrap_or(&self.fd);
+            let next = match openat(parent, name, DIRECTORY, Mode::empty()) {
+                Ok(dir) => dir,
+                Err(Errno::NOTDIR | Errno::LOOP) => {
+                    let stat = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+                    return Err(match FileType::from_raw_mode(stat.st_mode) {
+                        FileType::Symlink | FileType::Directory => io::ErrorKind::WouldBlock,
+                        _ => io::ErrorKind::NotADirectory,
+                    }
+                    .into());
+                }
+                Err(e) => return Err(e.into()),
+            };
+            match statat(&next, ".git", AtFlags::SYMLINK_NOFOLLOW) {
+                Err(Errno::NOENT) => current = Some(next),
+                Ok(_) => return Err(io::ErrorKind::WouldBlock.into()),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(current)
     }
 
     /// `..` in a link pops a pinned descriptor, not a filesystem parent that
@@ -118,25 +151,8 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             };
             let parent = dirs.last().unwrap_or(&self.fd);
             match openat(parent, name, DIRECTORY, Mode::empty()) {
-                Ok(dir) => {
-                    if self.listed {
-                        match statat(&dir, ".git", AtFlags::SYMLINK_NOFOLLOW) {
-                            Err(Errno::NOENT) => (),
-                            Ok(_) => return Err(io::ErrorKind::WouldBlock.into()),
-                            Err(e) => return Err(e.into()),
-                        }
-                    }
-                    dirs.push(dir);
-                }
+                Ok(dir) => dirs.push(dir),
                 Err(Errno::NOTDIR | Errno::LOOP) => {
-                    if self.listed {
-                        let stat = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
-                        return Err(match FileType::from_raw_mode(stat.st_mode) {
-                            FileType::Symlink | FileType::Directory => io::ErrorKind::WouldBlock,
-                            _ => io::ErrorKind::NotADirectory,
-                        }
-                        .into());
-                    }
                     let target = match readlinkat(parent, name, Vec::new()) {
                         Ok(link) => link,
                         Err(Errno::INVAL) => return Err(io::ErrorKind::NotADirectory.into()),
