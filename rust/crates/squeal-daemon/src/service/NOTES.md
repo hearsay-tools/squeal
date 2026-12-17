@@ -49,7 +49,9 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   `{"error":"Invalid"}` or another [65 refusal](../socket/NOTES.md).
   `serve C` instead of `ensure C` runs a foreground owner until exit.
   `serve-inherited` is for [66](../launch/NOTES.md) only. Do not retry it
-  directly. Both server paths check actual jemalloc settings. `ensure`
+  directly. For tests, `serve C --quiet-ms N` and `serve-inherited C
+  --quiet-ms N` replace the default host retirement delay with N milliseconds.
+  Both server paths check actual jemalloc settings. `ensure`
   passes only bus discovery inputs. `launched` is `"scope"` (Linux user
   scope), `"setsid"` (session, **not** cgroup isolation), or null (join).
   Check actual cgroup/session independently with `stats.pid`.
@@ -108,14 +110,19 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   by reference and copies only admitted fields. The budget counts UTF-8 bytes
   before JSON escaping, not serialized frame bytes. No raw diagnostics, settings or session
   values in service output. Not memory zeroization or a sandbox for test code.
-* 32 owner slots including starts and retirements. Two shared Local slots.
+* 32 owner slots including starts and retirements. Shared Local slots:
+  `max(1, cpus - 1)` from available parallelism at startup (fallback: 2 CPUs).
   Unleased edits can exceed that limit. See [68](../registration/NOTES.md)
   for the owner mailbox, boot, polling and quiet behaviour. See 65 for
   independent bounded socket lanes. The map lock never spans an engine call
   that waits, a start, join, cleanup or disk I/O. Shutdown closes admission,
   stops all roots, drains reservations and reaps before joining the writers
   and then closing the socket, all under the same lifetime guard.
-* Supervisor tick 25 ms. Quiet after 3 s settled or earlier engine idle due.
+* Supervisor tick 25 ms. Consumer expiry is 3 s, independent of host
+  retirement. Settled hosts quiet after 120 s by default. A positive
+  `runner.hostIdleMinutes` overrides the default (including `--quiet-ms`);
+  null uses it and zero disables this timer. Engine idle due can still
+  quiet hosts earlier. No-op watch scans do not restart the host timer.
   Normal retirement after 600 s unused **and** settled quiet. Targeted calls,
   changes in revision/events/notification count and active flights renew use.
   A periodic no-op write defers expiry without renewing. No expiry while

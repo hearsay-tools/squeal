@@ -14,6 +14,7 @@ use std::{
 
 const CONFIG: &str = r#"{
   "nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],
+  "daemon":{"unusedExitMinutes":0.05},
   "baseline":{"onStart":"lookup-then-run-missing"},
   "observe":{"runtimeInputs":false},"coverage":{"enabled":false}
 }"#;
