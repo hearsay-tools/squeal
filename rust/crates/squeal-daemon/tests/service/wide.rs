@@ -32,8 +32,9 @@ export default {test:{cache:false,isolate:false,include:['*.test.mjs']}};
     )
     .unwrap();
     fs::write(path.join("common.mjs"), "export const x = 1;").unwrap();
+    fs::write(path.join("mid.mjs"), "export {x} from './common.mjs';").unwrap();
     for i in 0..51 {
-        fs::write(path.join(format!("{i}.test.mjs")),"import {it} from 'vitest'; import {x} from './common.mjs'; it('x',()=>{if(!x)throw Error()});").unwrap();
+        fs::write(path.join(format!("{i}.test.mjs")),"import {it} from 'vitest'; import {x} from './mid.mjs'; it('x',()=>{if(!x)throw Error()});").unwrap();
     }
     let d = Daemon::init(&path);
     let reg = d.register(root, None, false);

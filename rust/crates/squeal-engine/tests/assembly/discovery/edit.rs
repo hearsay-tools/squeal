@@ -1,0 +1,161 @@
+use super::*;
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn broad_edit_keeps_direct_namesake_and_four_then_wakes_backlog() {
+    let t = Scratch::new("broad");
+    let body =
+        "import {it} from 'vitest'; import n from './n.mjs'; it('n',()=>{if(!n)throw Error()});";
+    for i in 0..52 {
+        t.write(&format!("c{i:02}.test.mjs"), body);
+    }
+    t.write("n.test.mjs", body);
+    // An unreached namesake does not count. Only the bare source's two direct
+    // readers are exempt. Even a lexically earlier transitive reader waits.
+    t.write(
+        "other.test.mjs",
+        "import {it} from 'vitest'; it('unrelated',()=>{});",
+    );
+    t.write("other.mjs", "export default 1;");
+    for name in ["y", "z"] {
+        t.write(
+            &format!("{name}.test.mjs"),
+            &body.replace("./n.mjs", "./other.mjs"),
+        );
+    }
+    t.write("mid.mjs", "export {default} from './n.mjs'");
+    t.write("0.test.mjs", &body.replace("./n.mjs", "./mid.mjs"));
+    let mut e = start(&t);
+    ready(&mut e);
+    t.write("other.mjs", "export default 2;");
+    t.write("c51.test.mjs", &format!("{body}\n// edited"));
+    t.write("n.mjs", "export default 2;");
+    assert!(!e.confirm_inputs(1000).unwrap());
+    ready(&mut e);
+    let mut first = Vec::new();
+    while first.len() < 8 {
+        until(|| {
+            pump(&mut e, 0);
+            e.active_tier().is_some()
+        });
+        assert_eq!(e.active_tier().unwrap().kind, Kind::Edit);
+        first.extend(result(&mut e, 0).files.into_iter().map(|r| r.file.path));
+    }
+    // Edited test, namesake, two bare direct importers, four other direct importers.
+    first.sort();
+    assert_eq!(
+        first,
+        [
+            "a.test.mjs",
+            "c00.test.mjs",
+            "c01.test.mjs",
+            "c02.test.mjs",
+            "c51.test.mjs",
+            "n.test.mjs",
+            "y.test.mjs",
+            "z.test.mjs"
+        ]
+    );
+    ready(&mut e);
+    let pending: Vec<_> = e
+        .status()
+        .files
+        .into_iter()
+        .filter(|f| (f.file.path.starts_with('c') || f.file.path == "0.test.mjs") && !f.current)
+        .map(|f| f.file)
+        .collect();
+    assert_eq!(pending.len(), 49);
+    // Do not advance the clock to the two-minute catch-up deadline.
+    e.request_backlog(&pending).unwrap();
+    until(|| {
+        e.step_with(
+            0,
+            1000,
+            |ask| {
+                assert_eq!(ask.kind, Kind::Backlog);
+                Some(Grant::local(3))
+            },
+            |_| {},
+        )
+        .unwrap();
+        e.active_tier().is_some()
+    });
+    assert_eq!(e.active_tier().unwrap().files.len(), 49);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn bare_direct_failure_does_not_wait_for_catch_up() {
+    let t = Scratch::new("bare");
+    install(&t);
+    t.write("squeal.config.json", r#"{"coverage":{"enabled":false}}"#);
+    t.write(
+        "vitest.config.mjs",
+        "export default {test:{cache:false,isolate:false,include:['*.test.mjs']}};",
+    );
+    t.write("mid.mjs", "export {default} from './n.mjs'");
+    for name in ['a', 'b', 'c', 'd'] {
+        t.write(
+            &format!("{name}.test.mjs"),
+            "import {it,expect} from 'vitest'; import n from './mid.mjs'; it('ok',()=>expect(n).toBeTruthy())",
+        );
+    }
+    t.write(
+        "z.test.mjs",
+        "import {it,expect} from 'vitest'; import n from './n.mjs'; it('one',()=>expect(n).toBe(1))",
+    );
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    e.hold_until(Some(u64::MAX));
+    ready(&mut e);
+    assert_eq!(e.control().files, 5);
+    t.write("n.mjs", "export default 2;");
+    assert!(!e.confirm_inputs(1000).unwrap());
+    ready(&mut e);
+    e.hold_until(None);
+    let first = result(&mut e, 0);
+    assert!(first.files.iter().any(|r| r.file.path == "z.test.mjs"
+        && r.decision == Decision::Accepted
+        && r.states.iter().any(|s| s.outcome == Outcome::Fail)));
+    // The four transitive readers still get the whole short-file budget.
+    let mut paths: Vec<_> = first.files.into_iter().map(|r| r.file.path).collect();
+    paths.extend(result(&mut e, 0).files.into_iter().map(|r| r.file.path));
+    paths.sort();
+    assert_eq!(
+        paths,
+        [
+            "a.test.mjs",
+            "b.test.mjs",
+            "c.test.mjs",
+            "d.test.mjs",
+            "z.test.mjs"
+        ]
+    );
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn relist_without_runner_reach_keeps_all_edit_work() {
+    let t = Scratch::new("relist");
+    for name in ["n", "b", "c", "d", "e", "f", "g", "h"] {
+        t.write(&format!("{name}.test.mjs"), "import {it} from 'vitest'; import n from './n.mjs'; it('n',()=>{if(!n)throw Error()});");
+    }
+    let mut e = start(&t);
+    ready(&mut e);
+    // Adding a path discards incremental reach. No wait asks for backlog.
+    t.write("new.mjs", "export default 0;");
+    t.write("n.mjs", "export default 2;");
+    assert!(!e.confirm_inputs(1000).unwrap());
+    ready(&mut e);
+    let mut files = std::collections::HashSet::new();
+    while files.len() < 9 {
+        let batch = result(&mut e, 0);
+        assert!(!batch.files.is_empty());
+        for r in batch.files {
+            assert_eq!(r.decision, Decision::Accepted);
+            assert!(files.insert(r.file.path));
+        }
+    }
+    e.shutdown().unwrap();
+}

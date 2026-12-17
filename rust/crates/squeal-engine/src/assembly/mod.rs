@@ -3,6 +3,7 @@ mod complete;
 mod config;
 mod confirm;
 mod drive;
+mod edit;
 mod executable;
 mod groups;
 mod host;

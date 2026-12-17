@@ -85,11 +85,11 @@ impl WorktreeEngine {
             if self.inventory.index.is_none() && !self.tentative_inventory() {
                 self.remote.lookup.inherited = self.peer_results(&index)?;
             }
-            self.publishing =
-                Some(
-                    self.inventory
-                        .replace(&self.scan, index, &mut self.ledger, &self.config)?,
-                );
+            let mut next =
+                self.inventory
+                    .replace(&self.scan, index, &mut self.ledger, &self.config)?;
+            next.cuts = std::mem::take(&mut self.scan.cuts);
+            self.publishing = Some(next);
             if self.flight.is_none() {
                 self.release_scan();
             }

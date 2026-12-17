@@ -243,6 +243,9 @@ impl WorktreeEngine {
                         scan::Poll::Progressed => return Ok(now),
                         scan::Poll::Waiting => return Ok(wake.min(soon)),
                         scan::Poll::Done => {
+                            if !self.edit_cuts().map_err(io::Error::other)? {
+                                return Ok(wake.min(soon));
+                            }
                             self.remote.listing.lock().unwrap().take();
                             self.invalidations.clear();
                             self.state = State::Fence;

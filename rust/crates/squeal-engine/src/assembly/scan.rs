@@ -8,7 +8,7 @@ use super::*;
 use crate::keying::{Identity, Producer};
 use squeal_wire::{
     ClientError,
-    runner::{Closure, Environment, InvalidatedPath, Invalidation, Pending},
+    runner::{Affected, Closure, Environment, InvalidatedPath, Invalidation, Pending},
 };
 use std::collections::VecDeque;
 
@@ -26,6 +26,9 @@ pub(super) struct Scan {
     files: VecDeque<TestFileRef>,
     window: window::Window,
     cache: Cache,
+    pub affected: HashMap<usize, Affected>,
+    pub cuts: HashMap<usize, edit::Cut>,
+    pub bare: Vec<(usize, Pending<Affected>)>,
     pub parts: HashMap<String, u32>,
     pub environments: Vec<Environment>,
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
@@ -41,7 +44,7 @@ enum Call {
     Routed(host::Reply<remote::Discovered>),
     Invalidate(Pending<Invalidation>),
     Recheck(Pending<Invalidation>),
-    Affected(Pending<squeal_wire::runner::Affected>),
+    Affected(Pending<Affected>),
     List(Pending<Vec<TestFileRef>>),
     Environment(Pending<Vec<Environment>>),
     Closures,
@@ -163,13 +166,27 @@ impl Scan {
                     }
                 }
                 Call::Affected(p) => {
-                    let reply = take!(p);
+                    let reply = match p.try_take() {
+                        None => return Ok(progress),
+                        Some(Ok(reply)) => reply,
+                        // No runner answer: refetch all walks and keep the edit uncut.
+                        Some(Err(ClientError::Rejected(_))) if edit.is_none() => {
+                            self.cache.remove(&self.part);
+                            self.call = Call::List(host.test_files(budget)?);
+                            return Ok(Poll::Progressed);
+                        }
+                        Some(Err(e)) => return Err(e),
+                    };
                     if let Some(cache) = self.cache.get_mut(&self.part) {
                         cache.invalidate(changes, &reply);
                     }
                     if let Some(edit) = edit.as_deref_mut() {
-                        edit.impact.entry(self.part).or_insert(reply);
+                        edit.impact.entry(self.part).or_insert_with(|| Affected {
+                            direct: reply.direct.clone(),
+                            transitive: reply.transitive.clone(),
+                        });
                     }
+                    self.affected.insert(self.part, reply);
                     Call::List(host.test_files(budget)?)
                 }
                 Call::Recheck(p) => {

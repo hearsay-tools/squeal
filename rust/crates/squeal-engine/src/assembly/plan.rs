@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Inventory {
     pub index: Option<Index>,
+    pub cuts: HashMap<usize, edit::Cut>,
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
     pub install_roots: Vec<(String, Option<PathId>)>,
     projects: HashMap<String, u32>,
@@ -35,6 +36,7 @@ impl Inventory {
     ) -> io::Result<Self> {
         let mut next = Self {
             index: Some(index),
+            cuts: HashMap::new(),
             admissions: scan.admissions.clone(),
             install_roots: vec![],
             projects: self.projects.clone(),
@@ -203,7 +205,7 @@ impl WorktreeEngine {
         w
     }
 
-    pub(super) fn publish(&mut self, next: Inventory) -> io::Result<()> {
+    pub(super) fn publish(&mut self, mut next: Inventory) -> io::Result<()> {
         for (f, k) in self.remote.lookup.inherited.drain() {
             self.outcomes.seed(&self.ledger, &f, k)?;
         }
@@ -276,7 +278,7 @@ impl WorktreeEngine {
                 self.scheduler.enqueue(self.now, work, origin);
             }
         }
-        self.enqueue_edits(&next, edits);
+        self.enqueue_edits(&mut next, edits);
         self.planner_wake = None;
         self.inventory = next;
         self.reschedule.clear();
