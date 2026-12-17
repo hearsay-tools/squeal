@@ -136,6 +136,71 @@ fn bare_direct_failure_does_not_wait_for_catch_up() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn declared_runtime_reader_does_not_wait_for_catch_up() {
+    let t = Scratch::new("declared");
+    install(&t);
+    // Spare edit slots can take catch-up files. Give the reader just one slot.
+    t.write(
+        "squeal.config.json",
+        r#"{"inputs":["data.txt"],"observe":{"runtimeInputs":true},"runner":{"tierSize":1},
+            "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
+    );
+    t.write(
+        "vitest.config.mjs",
+        "export default {test:{cache:false,isolate:false,include:['*.test.mjs']}};",
+    );
+    t.write("data.txt", "1");
+    t.write(
+        "a.test.mjs",
+        "import {it,expect} from 'vitest'; import {readFileSync} from 'node:fs';
+         it('read',()=>expect(readFileSync('data.txt','utf8')).toBe('1'));",
+    );
+    t.write(
+        "control.test.mjs",
+        "import {it} from 'vitest'; it('declared only',()=>{});",
+    );
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    ready(&mut e);
+    assert_eq!(e.control().files, 2);
+    until(|| {
+        pump(&mut e, 0);
+        e.status().files.iter().all(|f| f.current)
+    });
+    t.write("data.txt", "2");
+    assert!(!e.confirm_inputs(1000).unwrap());
+    ready(&mut e);
+
+    // Let the scheduler dispatch without a wait or backlog request.
+    pump(&mut e, 0);
+    let now = if e.active_tier().is_some() {
+        0
+    } else {
+        120_001
+    };
+    let first = result(&mut e, now);
+    assert!(first.files.iter().any(|r| r.file.path == "a.test.mjs"
+        && r.decision == Decision::Accepted
+        && r.states.iter().any(|s| s.outcome == Outcome::Fail)));
+    assert_eq!(now, 0, "runtime reader failed only at catch-up");
+    assert_eq!(first.files.len(), 1);
+    pump(&mut e, 119_999);
+    assert!(
+        e.status()
+            .files
+            .iter()
+            .any(|f| f.file.path == "control.test.mjs"
+                && !f.current
+                && f.phase == Some(Phase::Queued))
+    );
+    let catch_up = result(&mut e, 120_001);
+    assert_eq!(catch_up.files.len(), 1);
+    assert_eq!(catch_up.files[0].file.path, "control.test.mjs");
+    assert_eq!(catch_up.files[0].decision, Decision::Accepted);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn relist_without_runner_reach_keeps_all_edit_work() {
     let t = Scratch::new("relist");
     for name in ["n", "b", "c", "d", "e", "f", "g", "h"] {

@@ -70,10 +70,12 @@ impl WorktreeEngine {
             if let Some(key) = old {
                 for path in key.inputs.iter().filter(|p| self.changed.contains(p)) {
                     held.insert(*path);
-                    if key.declared.contains(path) {
-                        declared = true;
-                    } else {
+                    if !key.declared.contains(path)
+                        || self.keying.observed_path(&self.ledger, f, *path)
+                    {
                         reads = true;
+                    } else {
+                        declared = true;
                     }
                 }
             }

@@ -99,6 +99,14 @@ impl Keying {
         self.extras.iter().copied()
     }
 
+    pub(crate) fn observed_path(&self, ledger: &Ledger, file: &TestFileRef, path: PathId) -> bool {
+        ledger
+            .paths()
+            .lookup(file.path.as_bytes())
+            .and_then(|test| self.observed.files.get(&(file.project.clone(), test)))
+            .is_some_and(|reads| reads.paths.contains(&path))
+    }
+
     /// Retire the last selection on host loss, policy replacement or failed reads.
     pub fn invalidate(&mut self) {
         self.live = Arc::new(());
