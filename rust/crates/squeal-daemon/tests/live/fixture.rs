@@ -14,7 +14,6 @@ use std::{
 
 const CONFIG: &str = r#"{
   "nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],
-  "daemon":{"unusedExitMinutes":0.05},
   "baseline":{"onStart":"lookup-then-run-missing"},
   "observe":{"runtimeInputs":false},"coverage":{"enabled":false}
 }"#;
@@ -122,10 +121,20 @@ pub struct Root {
     home: PathBuf,
 }
 
+#[allow(dead_code, reason = "Only hook_process uses the default exit policy")]
 pub fn linked(tmp: &Path) -> [Root; 2] {
+    linked_with_config(tmp, CONFIG)
+}
+
+pub fn linked_short_exit(tmp: &Path) -> [Root; 2] {
+    let config = CONFIG.replacen('{', r#"{"daemon":{"unusedExitMinutes":0.05},"#, 1);
+    linked_with_config(tmp, &config)
+}
+
+fn linked_with_config(tmp: &Path, config: &str) -> [Root; 2] {
     let base = tmp.canonicalize().unwrap();
     let seed = base.join("repo");
-    fs::write(seed.join("squeal.config.json"), CONFIG).unwrap();
+    fs::write(seed.join("squeal.config.json"), config).unwrap();
     fs::write(seed.join("x.test.mjs"), TEST).unwrap();
     fs::write(seed.join("helper.mjs"), "export default 'good';").unwrap();
     git(&seed, &["add", "."]);

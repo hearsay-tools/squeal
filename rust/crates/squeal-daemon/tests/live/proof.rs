@@ -1,6 +1,6 @@
 use super::{
     children::{self, Family},
-    fixture::{Root, Server, invoke, linked},
+    fixture::{Root, Server, invoke, linked_short_exit},
 };
 use rusqlite::{Connection, OpenFlags, params};
 use squeal_daemon::{launch::ServerGuard, scratch::Scratch};
@@ -177,7 +177,7 @@ fn stale(s: &Scratch, d: &Server, a: &Root, owners: &Path) {
 fn linked_worktrees_survive_owner_loss() {
     let _exclusive = super::CHILDREN.lock().unwrap();
     let tmp = super::repo();
-    let [mut a, mut b] = linked(tmp.path());
+    let [mut a, mut b] = linked_short_exit(tmp.path());
     let live = a.path.join(".git/squeal");
     sentinels(&live, true);
     let init = invoke(&a.path, "init", &[], "", 0);
