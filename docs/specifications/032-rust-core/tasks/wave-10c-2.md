@@ -323,3 +323,10 @@ Close all 3 review findings (`B1`, `B2`, `S1`) cleanly with zero unrelated chang
 - **S1 (`inventory::tests::size_l` release-only gate):**
   - Ownership: `rust/crates/squeal-daemon/src/inventory/tests.rs`.
   - Guard `fn size_l()` with `#[cfg(not(debug_assertions))]` so `cargo test -p squeal-daemon --lib -- --ignored` in debug CI does not run the release-only 150 ms timing assertion (`503 ms` under parallel debug CI), while `cargo test --release -p squeal-daemon --lib inventory::tests::size_l -- --ignored --nocapture` still enforces the exact `< 150 ms` bound unchanged. Keep `inventory_replay_is_quiet_and_exact` (`scale::exercise(16)`) running in debug mode with zero Clippy `dead_code` warnings.
+
+### Perf Repair v3 R2 (`reviews/wave-10c-2-perf3-r2.md` FAIL at `5281b678ae` — single blocker `R2-B2`)
+
+- **R2-B2 (`assembly/edit.rs` dual declared + runtime-observed reader parity with `edit-cut.ts:110-125`):**
+  - Ownership: `rust/crates/squeal-engine/src/keying/**` (minimal read-only accessor for per-file observed path membership), `rust/crates/squeal-engine/src/assembly/edit.rs`, and `rust/crates/squeal-engine/tests/assembly/discovery/edit.rs`.
+  - Expose per-file observed path membership from `Keying` to `assembly/edit.rs`. For a held changed path, count a runtime-observed read in `cut.readers` even when the same path is also in `key.declared` (matching `src/core/scheduler/edit-cut.ts:110-125` `heldBeyondInputs`). Keep it in budgeted readers (never bare direct fallback), and do NOT restore an unconditional small-edit shortcut.
+  - Add a red-to-green no-wait regression test in `tests/assembly/discovery/edit.rs` with both a declared-and-runtime-read file (`inputs: ["data.txt"]`, `observe: { runtimeInputs: true }`, reads `data.txt`) AND a separate declared-only control (`inputs: ["data.txt"]`, does not read `data.txt`): require the observed reader's failure at scheduler time 0 while the declared-only control remains in `Origin::EditCatchUp`.
