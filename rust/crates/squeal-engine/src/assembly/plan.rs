@@ -184,7 +184,9 @@ impl WorktreeEngine {
                 w.max_workers = w.max_workers.min(max);
             }
             if let Some(min) = workers("floor") {
-                w.min_workers = w.min_workers.max(min);
+                // Work::width applies the floor last. A project pinned to one
+                // worker (or a stricter group cap) wins even without isolation.
+                w.min_workers = w.min_workers.max(min).min(w.max_workers);
             }
         }
         let known = self.outcomes.known(&self.ledger, f);
