@@ -356,3 +356,35 @@ Authorized by human (2026-12-17 17:26 CET) from Astra verification report (`@227
   4. **Verification & timing proof:**
      - Add parity tests asserting `Guard::revalidate` produces the exact same outcome (`Ok(true)`, `Ok(false)`, `Err(InvalidQuery)`) as full `read()` across: clean state, changed check/state, withdrawn key (`key=NULL`), removed/replaced pin, missing/corrupt/extra witness, and failing-check frame attribution.
      - Measure before-vs-after isolated release timings on a disposable boat.dev sandbox at 500-file and 2,000-file scale (`writer::snapshot`, `test_news::read`, `Guard::revalidate`, and `unchanged_hook_passes` 2/2/3 intact), and verify full targeted Cargo gates on BOTH Node `26.13.0` and `22.19.0` pairings. Do NOT run `bench/` (paired Run 5 starts ONLY after Run 4 completes and Perf-v4 lands).
+
+### Perf Repair v5 (`032-321`: Astra Priority 2 Proof-Preserving Disk Comparison & `full_pass()` Optimization)
+
+Authorized by human (2026-12-17 20:41 CET) while Run 5 `ref,wt-3` (`bench-w10-main-v5`) finishes in the background. Run 5 `size-l` (2,000 tests / 4,000+ files) proved Perf-v4 eliminated long `writers.main` holds (`max 82.7 ms`, `0` holds > 250 ms) and brought `hook.sessionStart` inside the 750 ms healthy limit (`691 ms`), while hook confirmations still hit the 2,000 ms cap on 4,000+ files (`pre-tool-use` 584 ms med / 950 ms p95, `post-tool-batch` 1,094 ms med / 1,910 ms p95 / 2,013 ms max, `stop` 2,007 ms). **Do NOT weaken any safety fence, do NOT change the `2/2/3` hook pass contract, and do NOT skip fresh disk verification.**
+
+- **Ownership (STRICT):**
+  - `rust/crates/squeal-engine/src/listing/**`
+  - `rust/crates/squeal-engine/src/revision/**`
+  - `rust/crates/squeal-engine/src/install/**`
+  - `rust/crates/squeal-engine/src/assembly/confirm.rs`
+  - `rust/crates/squeal-engine/src/assembly/quiet.rs`
+  - `rust/crates/squeal-engine/src/assembly/writer.rs`
+  - `rust/crates/squeal-engine/src/assembly/executable.rs`
+  - `rust/crates/squeal-engine/src/assembly/host/admission.rs`
+  - Tests in `rust/crates/squeal-engine/tests/**` (existing binaries only) and `rust/crates/squeal-daemon/tests/service/fast/**` (existing binary only)
+  - ZERO edits to TS `src/`, `plugins/*/dist/`, `Cargo.toml`/`Cargo.lock`, `squeal-keys`, `squeal-daemon/src/`, or any file outside ownership. ZERO new top-level `tests/*.rs` binaries.
+
+- **Required Work (measure first, optimize strictly proof-preserving, verify before/after on boat.dev):**
+  1. **Measure per-phase `--release` spans FIRST on boat.dev (500-file and 2,000-file / 4,000-total-file fixture with realistic `node_modules`):**
+     - Break down `WorktreeEngine::confirm_inputs()` / `compare()` + `full_pass()` wall time into: `producers_current`, `environment_moved` (`Config::read` vs `installed_dependencies`), `check_project_nodes`, `listing.membership` (`git status` + index stat), `listing.select`, `root.inspect` loop, `git::mark_ignored`, `listing.spec`, `ledger.stage` (`Disk::stat` + hashing), `observe_views`, `watch.update`, and `index.impact`.
+     - Report exact baseline vs after per-phase medians (and 500-file + 2,000-file end-to-end `Before`/`Post`/`Stop` hook medians) from the SAME boat.dev VM.
+  2. **Eliminate redundant per-file syscalls and re-work inside `Listing::observe` + `Ledger::stage` (100% proof-preserving):**
+     - **Single `statat` per file across `listing/inspect.rs` and `revision/mod.rs`:** `Root::inspect` already calls `statat(dir, part, SYMLINK_NOFOLLOW)` on every file and discards all stat fields except hard-link `st_ino`, and then `Disk::stat` re-walks every ancestor and calls `statat(..., SYMLINK_NOFOLLOW)` a second time on all 4,000 files. Carry the live `FileStat` observed during `Listing::observe` directly into `Ledger::stage` as the initial `before` stat for unchanged verified non-racy regular files and leaf symlinks. Whenever a file is changed, unverified (restored), racy (`< 2000 ms`), or negative `ctime`, `observe` MUST still execute the full 3-attempt `Disk::hash` + `Disk::stat` moving-read verification loop.
+     - **Eliminate O(depth * N) repeated ancestor `openat` + `.git` `statat` + `close` in `listing/inspect.rs`:** Group or traverse selected paths by parent directory so each ancestor directory is opened once with `NOFOLLOW` and checked for nested `.git` once per directory (with end-of-directory identity verification against ancestor replacement/TOCTOU, matching `listing/views.rs` safety, never reusing fds across passes or accepting a swapped ancestor or nested checkout).
+     - **Cache validated `PathId` membership on accepted `git::Membership` (`listing/git.rs`, `listing/mod.rs`):** When `self.membership` is reused unchanged (0 `git ls-files`), avoid re-parsing all raw NUL-delimited bytes, re-running `validate()`, re-interning 4,000 paths via `ledger.intern()`, and rebuilding a fresh `BTreeMap` on every pass. Invalidate cleanly on membership refresh or registration/ledger change.
+     - **Reuse the pinned `Root` fd in `observe_views` (`listing/views.rs`) and optimize any other dominant phase revealed by step 1** (e.g., `environment_moved` / `DiskInstall`, `listing.spec` / unchanged `watch.update` while strictly preserving rearm-after-loss).
+  3. **Strict correctness invariants (must add/keep adversarial tests for every one):**
+     - Restored-mtime / 2-second racy window / 3-attempt moving-read `WouldBlock` rejection.
+     - Ancestor directory replaced by symlink or swapped mid-pass (`Entry::Outside` / `WouldBlock`), nested `.git` directory rejection, leaf symlink hash (`readlinkat`), hard-link `rules.links` tracking, FIFO/non-regular file (`Entry::Other`) handling, ignored-file extra inputs (`check-ignore --no-index`), and watch rearm after backend loss.
+     - `unchanged_hook_passes` stays at exact `2/2/3` full passes with `0` `git ls-files`.
+  4. **Verification:**
+     - Run full targeted Cargo gates on BOTH Node `26.13.0` and `22.19.0` pairings on boat.dev (`fmt`, `tree` 0 forbidden, debug + release `clippy -D warnings`, `squeal-engine` `--test listing --test assembly --test outcomes --test paths -- --include-ignored`, `squeal-daemon` `--test daemon_service --test store_and_engine -- --include-ignored --skip kit:: --skip launch::process::real_scope_`, `--lib -- --include-ignored ::fast::`), plus `lint`, `typecheck`, `git diff --check`. Do NOT run `bench/` (paired Run 6 starts ONLY after `bench-w10-main-v5` completes AND Perf-v5 lands). Delete the boat.dev sandbox and confirm deletion before finishing.
