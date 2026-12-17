@@ -43,12 +43,16 @@ impl Driver {
         let running = c.running;
         let pin_idle = refresh.flight_withdrawals.is_some()
             || matches!(call.command, Command::Confirm { pin_idle: true });
-        if refresh.compares() {
+        if refresh.compares() || refresh.try_confirm {
             match j.engine_mut().poll_confirm_inputs(epoch()?, call.deadline) {
                 Ok(None) => return Ok(false),
                 Ok(Some(true)) => (),
                 Ok(Some(false)) => {
-                    self.refuse_comparison(j);
+                    if refresh.try_confirm {
+                        self.refresh.as_mut().unwrap().try_confirm = false;
+                    } else {
+                        self.refuse_comparison(j);
+                    }
                     return Ok(true); // drive the exact changed pass through the journal
                 }
                 Err(error) => {

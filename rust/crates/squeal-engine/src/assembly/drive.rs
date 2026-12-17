@@ -121,7 +121,7 @@ impl WorktreeEngine {
             self.finish(at)?;
             return Ok(now);
         }
-        if self.quiet_check_pending()? {
+        if self.watch_check_pending()? {
             return Ok(soon);
         }
         let batch = self.deferred.take();

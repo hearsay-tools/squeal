@@ -20,8 +20,8 @@ impl WorktreeEngine {
         self.invalidate_hosts();
         self.reconcile();
     }
-    pub(super) fn quiet_check_pending(&mut self) -> io::Result<bool> {
-        if self.state == State::Quiet
+    pub(super) fn watch_check_pending(&mut self) -> io::Result<bool> {
+        if matches!(self.state, State::Quiet | State::Ready)
             && self
                 .deferred
                 .as_ref()
@@ -64,6 +64,8 @@ impl WorktreeEngine {
         let Some(current) = self.producers_current(Some(end))? else {
             return Ok(None);
         };
+        // environment_moved includes Config::read and same_settings, even for
+        // changes outside the files reported by git.
         let moved = !current || self.environment_moved()? || !self.check_project_nodes();
         if Instant::now() >= end {
             if moved {

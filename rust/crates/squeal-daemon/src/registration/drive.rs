@@ -31,6 +31,8 @@ struct Refresh {
     // Withdrawal counter at Fresh or terminal Groups dispatch, even if JS
     // finishes during the next step. A Confirm never waits for settlement.
     flight_withdrawals: Option<u64>,
+    // Unlike Confirm, a refresh follows a failed comparison through publication.
+    try_confirm: bool,
 }
 
 impl Refresh {
@@ -222,12 +224,21 @@ impl Driver {
                 let flight_withdrawals = (matches!(call.command, Command::Fresh)
                     && view.control().running)
                     .then(|| view.withdrawals());
+                let c = view.control();
+                let try_confirm = c.ready
+                    && !c.quiet
+                    && !c.running
+                    && !c.pending
+                    && (matches!(call.command, Command::Fresh | Command::Refresh(_))
+                        || matches!(&call.command, Command::Checkpoint(q) if q.refresh));
                 let refresh = Refresh {
+                    try_confirm,
                     call,
                     flight_withdrawals,
                 };
                 if !refresh.compares() {
-                    if !matches!(&refresh.call.command,Command::Checkpoint(q) if !q.refresh && !e.control().quiet)
+                    if !try_confirm
+                        && !matches!(&refresh.call.command,Command::Checkpoint(q) if !q.refresh && !e.control().quiet)
                     {
                         e.reconcile();
                     }
@@ -244,6 +255,7 @@ impl Driver {
                     self.refresh = Some(Refresh {
                         call,
                         flight_withdrawals: Some(e.status_view().withdrawals()),
+                        try_confirm: false,
                     });
                     return;
                 }

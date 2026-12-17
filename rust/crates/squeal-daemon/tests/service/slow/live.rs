@@ -360,3 +360,60 @@ mod handoff;
 mod history;
 #[path = "movement.rs"]
 mod movement;
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn unchanged_refresh_fresh_and_checkpoint_skip_closures() {
+    let f = fixture(1000, "import {it} from 'vitest'; it('x',()=>{});");
+    let root = &f.settings.root;
+    let calls = root.parent().unwrap().join("calls");
+    fs::write(root.join("package.json"), "{}").unwrap();
+    fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest"),
+        root.join("node_modules/vitest"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("squeal.config.json"),
+        r#"{"coverage":{"enabled":false},"lint":{"enabled":false}}"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("vitest.config.mjs"),
+        r#"
+import {appendFileSync} from 'node:fs';
+import {createInterface} from 'node:readline';
+createInterface({input:process.stdin}).on('line', line => {
+  if (JSON.parse(line.slice(20)).m === 'closure') appendFileSync('../calls','x');
+});
+export default {test:{cache:false,include:['*.test.mjs']}};
+"#,
+    )
+    .unwrap();
+    let c = Case::new(f, Harness::Codex);
+    c.event(|ctx| {
+        let h = ctx.engine().unwrap();
+        h.refresh(false, end()).unwrap();
+        let before = fs::read(&calls).unwrap();
+        assert!(!before.is_empty());
+        h.fresh(end()).unwrap();
+        h.refresh(false, end()).unwrap();
+        let query = crate::socket::Checkpoint {
+            files: ["missing".into()].into(),
+            wait: true,
+            refresh: true,
+            selection: false,
+            analysis: false,
+        };
+        h.checkpoint(query, end()).unwrap();
+        assert_eq!(fs::read(&calls).unwrap(), before);
+        fs::write(
+            c.f.settings.root.join("x.test.mjs"),
+            "import {it} from 'vitest'; it('edited',()=>{});",
+        )
+        .unwrap();
+        h.refresh(false, end()).unwrap();
+        assert!(fs::read(&calls).unwrap().len() > before.len());
+    });
+}

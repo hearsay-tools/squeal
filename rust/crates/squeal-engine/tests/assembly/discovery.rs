@@ -83,3 +83,16 @@ fn vitest_width_table_bounds_the_three_worker_offer() {
     assert_eq!(e.active_tier().unwrap().files.len(), 35);
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn periodic_noop_keeps_the_live_index() {
+    let t = Scratch::new("periodic");
+    let mut e = vitest(&t);
+    let epoch = e.ledger().epoch();
+    pump(&mut e, 30_000);
+    assert!(e.control().ready);
+    assert_eq!(e.ledger().epoch(), epoch);
+    assert!(calls(&t).is_empty());
+    e.shutdown().unwrap();
+}
