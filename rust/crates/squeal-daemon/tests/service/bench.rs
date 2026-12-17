@@ -1,6 +1,21 @@
 use super::*;
 
 #[test]
+fn host_capacity_leaves_one_cpu_free() {
+    let tmp = repo();
+    let root = tmp.path().join("repo").canonicalize().unwrap();
+    let d = Daemon::init(&root);
+    let cpus = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(2);
+    assert_eq!(
+        d.call("stats", &[])["capacity"]["limit"],
+        cpus.saturating_sub(1).max(1) as i64
+    );
+    d.shutdown();
+}
+
+#[test]
 fn shutdown_includes_final_drained_counters() {
     let tmp = repo();
     let root = tmp.path().join("repo").canonicalize().unwrap();

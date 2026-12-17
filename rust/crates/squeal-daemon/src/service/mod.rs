@@ -31,7 +31,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SLOTS: usize = 2;
+fn default_host_slots() -> usize {
+    thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(2)
+        .saturating_sub(1)
+        .max(1)
+}
+
 const QUIET: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_millis(25);
 
@@ -44,6 +51,7 @@ struct Service {
     owners: Owners,
     lifecycle: crate::lifecycle::Owner,
     origin: i64,
+    slots: usize,
     capacity: Capacity,
     writers: [Writer; 3],
     controls: allocator::Controls,
@@ -58,7 +66,8 @@ impl Service {
         writers: &Writers,
         controls: allocator::Controls,
     ) -> io::Result<Self> {
-        let capacity = Capacity::new(SLOTS.try_into().unwrap(), ROOTS.try_into().unwrap());
+        let slots = default_host_slots();
+        let capacity = Capacity::new(slots.try_into().unwrap(), ROOTS.try_into().unwrap());
         let main = writers.writer(StoreKind::Main);
         let origin = hooks::now().map_err(|_| io::Error::other("service clock"))?;
         let owners = Owners::new(
@@ -77,6 +86,7 @@ impl Service {
             owners,
             origin,
             lifecycle: crate::lifecycle::Owner::new(scratch, writers, crate::context::forget),
+            slots,
             capacity,
             writers: [
                 main,
@@ -102,7 +112,7 @@ impl Service {
             "allocator"=>object!{"dirtyDecayMs"=>c.dirty_decay_ms as i64,"backgroundThread"=>c.background_thread,
                 "purges"=>self.purges.load(Relaxed),"purgeFailures"=>self.purge_failures.load(Relaxed)},
             "writers"=>self.writer_stats(),
-            "capacity"=>object!{"limit"=>SLOTS as i64,"local"=>used.local as i64,"reserved"=>used.reserved as i64,"unleased"=>used.unleased as i64},
+            "capacity"=>object!{"limit"=>self.slots as i64,"local"=>used.local as i64,"reserved"=>used.reserved as i64,"unleased"=>used.unleased as i64},
             "roots"=>roots,"ownerFailures"=>failures,"cleanupFailures"=>cleanup,
         }
     }
