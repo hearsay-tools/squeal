@@ -12,7 +12,7 @@ use inspect::{Entry, Root};
 use squeal_watch::{Batch as Hints, Watch, WatchSpec};
 use squeal_worktree::WorktreeEnv;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ffi::OsStr,
     io,
     os::unix::ffi::OsStrExt,
@@ -166,11 +166,13 @@ impl Listing {
         let mut candidates = Vec::new();
         let mut check_ignore = Vec::new();
         let root = Root::open(&self.repo.root)?;
+        let mut walk = inspect::Walk::default();
+        let mut inspected = HashMap::with_capacity(selection.len());
         for (id, listed) in selection {
             let rel = path(ledger.paths().require(id)?);
             let tracked = ledger.record(id).is_some();
-            let entry = root.inspect(rel)?;
-            let exists = matches!(entry, Entry::File(_) | Entry::Link);
+            let entry = walk.inspect(&root, rel)?;
+            let exists = matches!(entry, Entry::File(..) | Entry::Link(_));
             if watch.hold_temp(now, rel, exists, tracked) {
                 rules.held.insert(id);
                 continue;
@@ -193,8 +195,11 @@ impl Listing {
                 }
                 continue;
             }
-            if let Entry::File(Some(inode)) = entry {
-                rules.links.insert(id, inode);
+            if let Entry::File(stat, true) = entry {
+                rules.links.insert(id, stat.inode);
+            }
+            if let Entry::File(stat, _) | Entry::Link(stat) = entry {
+                inspected.insert(id, stat);
             }
             // Excluded paths reaching here are exact inputs. Seed first
             // discovery only: the ledger still diffs every known value,
@@ -221,9 +226,11 @@ impl Listing {
             head: status.into_head(ledger)?,
             candidates,
         };
-        let mut source = Disk::new(&self.repo.root, self.repo.format, || created_at)?;
-        let revision = ledger.stage(&mut source, batch)?;
-        let (views, moved) = self.observe_views(ledger, &revision)?;
+        let mut source = Disk::new(&self.repo.root, self.repo.format, || created_at)?.listed();
+        let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
+        let (views, moved) = self.observe_views(&root, ledger, &revision)?;
+        walk.verify(&root)?;
+        root.verify(&self.repo.root)?;
         // Also rearm after backend loss when the rule set is unchanged.
         watch.update(spec)?;
         Ok(Pass {

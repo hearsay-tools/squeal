@@ -37,9 +37,14 @@ pub(super) fn observe(
     source: &mut impl Source,
     path: &[u8],
     trusted: Option<&Record>,
+    inspected: Option<FileStat>,
 ) -> io::Result<Observation> {
-    let Some(mut before) = source.stat(path)? else {
-        return Ok(Observation::Absent);
+    let mut before = match inspected {
+        Some(stat) => stat,
+        None => match source.stat(path)? {
+            Some(stat) => stat,
+            None => return Ok(Observation::Absent),
+        },
     };
     if before.ctime_ms >= 0.0 && trusted.is_some_and(|record| record.stat == before) {
         return Ok(Observation::Reused);
@@ -68,4 +73,62 @@ pub(super) fn observe(
         io::ErrorKind::WouldBlock,
         "stat changed across three reads",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Moving(FileStat, usize);
+    impl Source for Moving {
+        fn stat(&mut self, _: &[u8]) -> io::Result<Option<FileStat>> {
+            assert_ne!(self.1, 0, "repeated the initial stat");
+            self.0.size += 1;
+            Ok(Some(self.0))
+        }
+        fn hash(&mut self, _: &[u8]) -> io::Result<Option<String>> {
+            self.1 += 1;
+            Ok(Some(String::from("moving")))
+        }
+        fn now(&mut self) -> i64 {
+            3000
+        }
+    }
+
+    #[test]
+    fn live_initial_stat_never_shortcuts_untrusted_or_unsettled_reads() {
+        let mut stat = FileStat {
+            inode: 1,
+            size: 2,
+            mtime_ms: 1001.,
+            ctime_ms: 1001.,
+        };
+        let record = Record {
+            stat,
+            hash: "old".into(),
+        };
+        let mut source = Moving(stat, 0);
+        assert_eq!(
+            observe(&mut source, b"file", Some(&record), Some(stat)).unwrap(),
+            Observation::Reused
+        );
+        let unsettled = Record {
+            stat: FileStat {
+                ctime_ms: -1.,
+                ..stat
+            },
+            hash: "old".into(),
+        };
+        for (trusted, ctime) in [
+            (None, 1001.),
+            (Some(&record), 1002.),
+            (Some(&unsettled), -1.),
+        ] {
+            stat.ctime_ms = ctime;
+            let mut source = Moving(stat, 0);
+            let error = observe(&mut source, b"file", trusted, Some(stat)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+            assert_eq!(source.1, 3);
+        }
+    }
 }

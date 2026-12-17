@@ -28,6 +28,7 @@ pub struct Disk<'a, C> {
     fd: OwnedFd,
     format: ObjectFormat,
     clock: C,
+    listed: bool,
 }
 
 impl<'a, C: FnMut() -> i64> Disk<'a, C> {
@@ -45,7 +46,15 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             fd,
             format,
             clock,
+            listed: false,
         })
+    }
+
+    // Listing boundaries are stricter than ordinary in-tree link resolution.
+    // Never redirect a retry through a new directory link or nested checkout.
+    pub(crate) fn listed(mut self) -> Self {
+        self.listed = true;
+        self
     }
 
     fn at<T>(
@@ -99,8 +108,25 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             };
             let parent = dirs.last().unwrap_or(&self.fd);
             match openat(parent, name, DIRECTORY, Mode::empty()) {
-                Ok(dir) => dirs.push(dir),
+                Ok(dir) => {
+                    if self.listed {
+                        match statat(&dir, ".git", AtFlags::SYMLINK_NOFOLLOW) {
+                            Err(Errno::NOENT) => (),
+                            Ok(_) => return Err(io::ErrorKind::WouldBlock.into()),
+                            Err(e) => return Err(e.into()),
+                        }
+                    }
+                    dirs.push(dir);
+                }
                 Err(Errno::NOTDIR | Errno::LOOP) => {
+                    if self.listed {
+                        let stat = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+                        return Err(match FileType::from_raw_mode(stat.st_mode) {
+                            FileType::Symlink | FileType::Directory => io::ErrorKind::WouldBlock,
+                            _ => io::ErrorKind::NotADirectory,
+                        }
+                        .into());
+                    }
                     let target = match readlinkat(parent, name, Vec::new()) {
                         Ok(link) => link,
                         Err(Errno::INVAL) => return Err(io::ErrorKind::NotADirectory.into()),
@@ -113,6 +139,25 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             }
         }
         Ok(())
+    }
+}
+
+impl FileStat {
+    pub(crate) fn from_disk(s: &rustix::fs::Stat) -> io::Result<Self> {
+        // Nanoseconds are unsigned on Linux and signed on macOS.
+        fn nanos(n: impl TryInto<i64>) -> io::Result<i64> {
+            n.try_into()
+                .map_err(|_| io::Error::other("invalid stat nanoseconds"))
+        }
+        Ok(Self {
+            mtime_ms: stat_ms(s.st_mtime, nanos(s.st_mtime_nsec)?),
+            ctime_ms: stat_ms(s.st_ctime, nanos(s.st_ctime_nsec)?),
+            size: s
+                .st_size
+                .try_into()
+                .map_err(|_| io::Error::other("negative file size"))?,
+            inode: s.st_ino,
+        })
     }
 }
 
@@ -130,20 +175,7 @@ impl<C: FnMut() -> i64> Source for Disk<'_, C> {
             ) {
                 return Ok(None);
             }
-            // Nanoseconds are unsigned on Linux and signed on macOS.
-            fn nanos(n: impl TryInto<i64>) -> io::Result<i64> {
-                n.try_into()
-                    .map_err(|_| io::Error::other("invalid stat nanoseconds"))
-            }
-            Ok(Some(FileStat {
-                mtime_ms: stat_ms(s.st_mtime, nanos(s.st_mtime_nsec)?),
-                ctime_ms: stat_ms(s.st_ctime, nanos(s.st_ctime_nsec)?),
-                size: s
-                    .st_size
-                    .try_into()
-                    .map_err(|_| io::Error::other("negative file size"))?,
-                inode: s.st_ino,
-            }))
+            FileStat::from_disk(&s).map(Some)
         })
     }
 

@@ -143,6 +143,17 @@ impl Ledger {
     }
 
     pub fn stage(&self, source: &mut impl Source, batch: Batch) -> io::Result<Staged> {
+        self.stage_inspected(source, batch, &HashMap::new())
+    }
+
+    /// Only live leaf stats from this listing pass. Missing and non-file
+    /// entries still go through Source::stat; a hint never proves absence.
+    pub(crate) fn stage_inspected(
+        &self,
+        source: &mut impl Source,
+        batch: Batch,
+        inspected: &HashMap<PathId, FileStat>,
+    ) -> io::Result<Staged> {
         let (mut staged, candidates) = Staged::prepare(self, batch)?;
         for candidate in candidates {
             let path = self.paths.require(candidate.path)?;
@@ -153,7 +164,13 @@ impl Ledger {
                 let trusted = cached
                     .filter(|e| e.verified && !e.racy)
                     .and_then(|e| e.record.as_ref());
-                observe(source, path, trusted).map_err(|e| {
+                observe(
+                    source,
+                    path,
+                    trusted,
+                    inspected.get(&candidate.path).copied(),
+                )
+                .map_err(|e| {
                     io::Error::new(
                         e.kind(),
                         format!(

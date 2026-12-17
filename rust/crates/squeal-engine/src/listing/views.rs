@@ -2,7 +2,7 @@
 //! root) and the two different digests: key names and raw name/kind proof.
 use super::{
     Listing, Pass,
-    inspect::{Entry, inspect},
+    inspect::{Entry, Root},
     path,
 };
 use crate::{
@@ -131,6 +131,7 @@ impl Listing {
 
     pub(super) fn observe_views(
         &self,
+        root: &Root,
         ledger: &Ledger,
         revision: &Staged,
     ) -> io::Result<(Views, Vec<String>)> {
@@ -162,7 +163,7 @@ impl Listing {
                 }
                 None => "",
             };
-            let next = observe(&self.repo.root, Path::new(name))
+            let next = observe(root, Path::new(name))
                 .map_err(|e| io::Error::new(e.kind(), format!("list {name:?}: {e}")))?;
             if old.as_ref() != Some(&next) || affected.contains(&id) {
                 moved.push(listing(name));
@@ -191,10 +192,10 @@ fn identity(dir: &File) -> io::Result<Identity> {
     })
 }
 
-fn observe(root: &Path, rel: &Path) -> io::Result<Read> {
-    let dir = match inspect(root, rel)? {
+fn observe(root: &Root, rel: &Path) -> io::Result<Read> {
+    let dir = match root.inspect(rel)? {
         Entry::Directory(fd) => File::from(fd),
-        Entry::Link | Entry::Outside => {
+        Entry::Link(_) | Entry::Outside => {
             return Ok(Read {
                 names: None,
                 view: ViewRead::Unknown,
@@ -204,7 +205,7 @@ fn observe(root: &Path, rel: &Path) -> io::Result<Read> {
         entry => {
             let kind = match entry {
                 Entry::Missing => "-",
-                Entry::File(_) => "f",
+                Entry::File(..) => "f",
                 _ => "o",
             };
             return Ok(Read {
@@ -234,7 +235,7 @@ fn observe(root: &Path, rel: &Path) -> io::Result<Read> {
         entries.push((name.to_bytes().to_vec(), kind));
     }
     // Reopen from the root as well: the original fd may be a moved directory.
-    let after = match inspect(root, rel)? {
+    let after = match root.inspect(rel)? {
         Entry::Directory(fd) => Some(identity(&File::from(fd))?),
         _ => None,
     };
