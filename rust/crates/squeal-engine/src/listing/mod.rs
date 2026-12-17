@@ -4,7 +4,7 @@ mod inspect;
 mod views;
 
 use crate::{
-    paths::{PathId, validate},
+    paths::PathId,
     revision::{Batch, Candidate, Content, Disk, Ledger, Staged, Trigger},
 };
 use git::{Repository, Status};
@@ -141,7 +141,7 @@ impl Listing {
         now: u64,
         created_at: i64,
     ) -> io::Result<Pass> {
-        let (status, membership) = self.membership()?;
+        let (status, membership) = self.membership(ledger)?;
         let full = self.full
             || hints.reconcile
             || hints.lost.is_some()
@@ -161,7 +161,7 @@ impl Listing {
         };
         let seed =
             ledger.head().is_none() && ledger.number() == 0 && ledger.present().next().is_none();
-        let selection = self.select(ledger, hints, full, &membership.paths)?;
+        let selection = self.select(ledger, hints, full, &membership.ids)?;
         let mut rules = self.rules.clone();
         let mut candidates = Vec::new();
         let mut check_ignore = Vec::new();
@@ -243,25 +243,26 @@ impl Listing {
         })
     }
 
-    /// True for a git member. Carry removed descendants too, even if the
-    /// directory still exists or has become a file since the hint.
+    /// Recompute the non-git tail even on a cache hit: the ledger, held
+    /// temporaries and exact inputs can change without a membership change.
     fn select(
         &self,
-        ledger: &mut Ledger,
+        ledger: &Ledger,
         hints: &Hints,
         full: bool,
-        raw: &[u8],
-    ) -> io::Result<BTreeMap<PathId, bool>> {
+        members: &[PathId],
+    ) -> io::Result<Vec<(PathId, bool)>> {
         let roots: HashSet<_> = hints.paths.iter().map(|p| p.as_path()).collect();
-        let selected = |p: &Path| full || p.ancestors().any(|parent| roots.contains(parent));
-        let mut ids = BTreeMap::new();
-        for name in git::records(raw)? {
-            if name.ends_with(b"/") {
-                continue;
-            }
-            validate(name)?;
-            if selected(path(name)) {
-                ids.insert(ledger.intern(name)?, true);
+        let selected = |id| -> io::Result<bool> {
+            Ok(full
+                || path(ledger.paths().require(id)?)
+                    .ancestors()
+                    .any(|p| roots.contains(p)))
+        };
+        let mut ids = Vec::with_capacity(members.len());
+        for &id in members {
+            if selected(id)? {
+                ids.push((id, true));
             }
         }
         for id in ledger
@@ -269,10 +270,13 @@ impl Listing {
             .chain(self.extras.iter().flatten().copied())
             .chain(self.rules.held.iter().copied())
         {
-            if selected(path(ledger.paths().require(id)?)) {
-                ids.entry(id).or_insert(false);
+            if members.binary_search(&id).is_err() && selected(id)? {
+                ids.push((id, false));
             }
         }
+        // Keep hold_temp and ignore checks in the original PathId order.
+        ids.sort_unstable();
+        ids.dedup();
         Ok(ids)
     }
 

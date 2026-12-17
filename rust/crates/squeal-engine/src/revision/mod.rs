@@ -98,6 +98,12 @@ impl Ledger {
         Ok(ledger)
     }
 
+    // Path ids are append-only for the lifetime of this ledger, not the
+    // allocation address of its (movable) path table.
+    pub(crate) fn owner(&self) -> &Arc<()> {
+        &self.owner
+    }
+
     pub fn paths(&self) -> &PathTable {
         &self.paths
     }

@@ -2,7 +2,7 @@
 //! listing without pathspecs also finds descendants and preserves raw names.
 use super::path;
 use crate::{
-    paths::validate,
+    paths::{PathId, validate},
     revision::{HeadState, Ledger},
 };
 use squeal_keys::files::ObjectFormat;
@@ -110,15 +110,19 @@ fn index(root: &Path) -> Option<Index> {
 pub(super) struct Membership {
     index: Option<Index>,
     status: Vec<u8>,
-    pub paths: Vec<u8>,
+    registration: Arc<()>,
+    owner: Arc<()>,
+    pub ids: Vec<PathId>,
 }
 
 impl super::Listing {
-    pub(super) fn membership(&self) -> io::Result<(Status, Arc<Membership>)> {
+    pub(super) fn membership(&self, ledger: &mut Ledger) -> io::Result<(Status, Arc<Membership>)> {
         let before = index(&self.repo.root);
         let raw = self.repo.tree()?.raw_status()?;
         let status = Status::parse(&raw)?;
         if let Some(old) = &self.membership
+            && Arc::ptr_eq(&old.owner, ledger.owner())
+            && Arc::ptr_eq(&old.registration, &self.registration)
             && before.is_some()
             && old.index == before
             && old.status == raw
@@ -147,12 +151,22 @@ impl super::Listing {
         }
         let index = stable
             .filter(|_| consistent && untracked.is_empty() && raw.len() + paths.len() <= 8 << 20);
+        // Intern validates every new name. Reuse only the accepted ids, never
+        // status as evidence of file content or exact input membership.
+        let mut ids = records(&paths)?
+            .filter(|name| !name.ends_with(b"/"))
+            .map(|name| ledger.intern(name))
+            .collect::<io::Result<Vec<_>>>()?;
+        ids.sort_unstable();
+        ids.dedup();
         Ok((
             status,
             Arc::new(Membership {
                 index,
                 status: raw,
-                paths,
+                registration: self.registration.clone(),
+                owner: ledger.owner().clone(),
+                ids,
             }),
         ))
     }
