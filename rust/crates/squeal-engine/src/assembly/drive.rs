@@ -95,7 +95,7 @@ impl WorktreeEngine {
             return Ok(self.retry_at);
         }
         let more = self.drain(event)?;
-        self.poll_run(event)?;
+        let ended = self.poll_run(event)?;
         self.check_project_nodes();
         let soon = now.saturating_add(5);
         // Continue servicing the native feed during a slow write, but do not
@@ -105,6 +105,10 @@ impl WorktreeEngine {
             if self.deferred.as_ref().is_some_and(|b| b.reconcile) {
                 self.reconciling = false;
             }
+        }
+        if ended && !self.can_verify_tier() {
+            self.state = State::Dirty;
+            self.watch.request_reconcile();
         }
         if self.pending().is_some() {
             return Ok(soon);
@@ -249,6 +253,12 @@ impl WorktreeEngine {
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
             State::Ready if self.flight.as_ref().is_some_and(|f| !f.active()) => {
+                // A full discovery leaves its scan for complete(). An unchanged
+                // local run has only the published index, never a new scan.
+                if self.scan.parts.is_empty() {
+                    self.verify_tier(at)?;
+                    return Ok(now);
+                }
                 if !self.producer_ready()? {
                     return Ok(wake.min(soon));
                 }

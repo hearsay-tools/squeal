@@ -61,6 +61,41 @@ fn calls(t: &Scratch) -> Vec<String> {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn clean_completion_reuses_inventory_but_mid_run_edit_rejects_it() {
+    let t = Scratch::new("terminal");
+    let mut e = vitest(&t);
+    let file = e
+        .status()
+        .files
+        .into_iter()
+        .find(|f| f.file.path == "a.test.mjs")
+        .unwrap()
+        .file;
+    e.request_forced(std::slice::from_ref(&file), 10000)
+        .unwrap();
+    assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+    // The first Vitest run reports a new snapshot read. It must rekey;
+    // repeating the same observation must not invalidate the index again.
+    assert_eq!(calls(&t).len(), 35);
+    e.request_forced(std::slice::from_ref(&file), 10000).unwrap();
+    assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+    assert!(calls(&t).is_empty());
+    fs::remove_file(t.0.join("entered")).unwrap();
+    fs::write(t.0.join("gate"), "").unwrap();
+    e.request_forced(&[file], 10000).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        t.0.join("entered").exists()
+    });
+    t.write("n.mjs", "export default 42;");
+    fs::remove_file(t.0.join("gate")).unwrap();
+    assert_ne!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+    assert!(calls(&t).iter().any(|name| name == "a.test.mjs"));
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn vitest_width_table_bounds_the_three_worker_offer() {
     let t = Scratch::new("width");
     let mut e = vitest(&t);

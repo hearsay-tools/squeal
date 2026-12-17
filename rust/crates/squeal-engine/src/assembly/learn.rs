@@ -98,8 +98,15 @@ impl WorktreeEngine {
             }
         }
         let learned = Value::Object(evidence);
-        self.keying.learn(&mut self.ledger, &learned)?;
+        // Merge with the same monotone sets as a peer update. Unlike loading
+        // a seed, a repeated observation must not expire the published index.
+        let grew = self
+            .keying
+            .merge_shared(&mut self.ledger, |_| true, Some(&learned), &[])?;
         f.learned = Some(learned);
+        if grew && self.state == State::Ready {
+            self.reconcile();
+        }
         Ok(())
     }
 }

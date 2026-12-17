@@ -4,7 +4,8 @@ impl WorktreeEngine {
     pub(in crate::assembly) fn poll_run(
         &mut self,
         event: &mut impl FnMut(squeal_wire::Event),
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
+        let mut ended = false;
         for f in self
             .flight
             .iter_mut()
@@ -60,8 +61,7 @@ impl WorktreeEngine {
                 }
                 Err(e) => return Err(e),
             }
-            self.state = State::Dirty;
-            self.watch.request_reconcile();
+            ended = true;
         }
         // Only a terminal flight can own a staged write. Never rotate one
         // out when the other worker answers during discovery or writer retry.
@@ -70,7 +70,7 @@ impl WorktreeEngine {
         {
             std::mem::swap(&mut self.flight, &mut self.sibling);
         }
-        Ok(())
+        Ok(ended)
     }
 }
 

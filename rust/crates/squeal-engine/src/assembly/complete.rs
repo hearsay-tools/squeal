@@ -100,6 +100,51 @@ impl WorktreeEngine {
         }
         Ok(())
     }
+    // A native producer proof or remote placement needs a fresh scan. Paired
+    // flights can own a different listing host, so keep their original barrier.
+    pub(super) fn can_verify_tier(&self) -> bool {
+        self.state == State::Ready
+            && self.control().ready
+            && self.sibling.is_none()
+            && self.flight.as_ref().is_some_and(|f| {
+                !f.active() && !f.lost_or_not_started() && !f.bar_all && f.barred.is_empty()
+            })
+            && self.changed.is_empty()
+            && self.invalidations.is_empty()
+            && !self.withdraw_next
+            && self
+                .hosts
+                .iter()
+                .all(|h| matches!(h, Host::Js(_)) && h.omitted() == 0)
+            && self
+                .inventory
+                .index
+                .as_ref()
+                .is_some_and(|index| index.fresh(&self.ledger))
+    }
+
+    pub(super) fn verify_tier(&mut self, at: i64) -> io::Result<()> {
+        if !self.can_verify_tier() {
+            self.reconcile();
+            return Ok(());
+        }
+        self.learn()?;
+        if self.state != State::Ready || !self.producer_ready()? || self.completion_moved(at)? {
+            return Ok(());
+        }
+        if self.environment_moved()? || !self.check_project_nodes() {
+            self.withdraw_producers();
+            return Ok(());
+        }
+        // Close the disk window after the environment and executable probes.
+        let check = self.full_pass(at)?;
+        if check.withdraws(&self.ledger) {
+            self.pass = Some(check);
+            return self.submit();
+        }
+        self.finish(at)
+    }
+
     /// A writer ack may have taken arbitrarily long. Do not spend the discovery
     /// fence twice. Recheck even directory-only and non-git install inputs here.
     pub(super) fn complete(&mut self, at: i64) -> io::Result<()> {
