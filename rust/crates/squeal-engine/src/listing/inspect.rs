@@ -125,7 +125,7 @@ fn descend(dir: &OwnedFd, part: &OsStr) -> io::Result<Entry> {
     }
 }
 
-fn moved() -> io::Error {
+pub(super) fn moved() -> io::Error {
     io::Error::new(
         io::ErrorKind::WouldBlock,
         "directory changed during inspection",
@@ -170,8 +170,9 @@ impl Walk {
         watch: &mut Watch,
         now: u64,
         held: &mut BTreeSet<PathId>,
-    ) -> io::Result<Vec<u8>> {
+    ) -> io::Result<(Vec<u8>, BTreeSet<PathId>)> {
         let mut input = Vec::new();
+        let mut outside = BTreeSet::new();
         let mut guarded = None;
         for &(id, scope) in selection {
             let name = ledger.paths().require(id)?;
@@ -196,7 +197,9 @@ impl Walk {
                 continue;
             }
             held.remove(&id);
-            if query && !matches!(entry, Some(Entry::Outside)) {
+            if query && matches!(entry, Some(Entry::Outside)) {
+                outside.insert(id);
+            } else if query {
                 // Prefix ./ to prevent leading colons from becoming pathspec magic.
                 input.extend_from_slice(b"./");
                 input.extend_from_slice(name);
@@ -204,7 +207,7 @@ impl Walk {
             }
         }
         self.spill();
-        Ok(input)
+        Ok((input, outside))
     }
 
     pub fn inspect(&mut self, root: &Root, path: &Path) -> io::Result<Entry> {

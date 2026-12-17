@@ -159,12 +159,12 @@ impl Listing {
         let preflight = selection
             .iter()
             .any(|&(_, scope)| scope == Scope::CheckIgnore);
-        let ignored = if preflight {
-            let input =
+        let (ignored, outside) = if preflight {
+            let (input, outside) =
                 walk.ignore_input(&root, ledger, &selection, watch, now, &mut rules.held)?;
-            git::ignored(&self.repo.tree()?, ledger, &input)?
+            (git::ignored(&self.repo.tree()?, ledger, &input)?, outside)
         } else {
-            BTreeSet::new()
+            (BTreeSet::new(), BTreeSet::new())
         };
         let mut inspected = HashMap::with_capacity(selection.len());
         for (id, scope) in selection {
@@ -173,6 +173,10 @@ impl Listing {
             }
             let rel = path(ledger.paths().require(id)?);
             let entry = walk.inspect(&root, rel)?;
+            // Git never classified a path hidden by a boundary at preflight.
+            if preflight && outside.contains(&id) && !matches!(entry, Entry::Outside) {
+                return Err(inspect::moved());
+            }
             let exists = matches!(entry, Entry::File(..) | Entry::Link(_));
             let excluded = scope == Scope::Excluded;
             if !preflight {

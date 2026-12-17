@@ -207,6 +207,48 @@ fn check_ignore_edit_updates_the_accepted_hash() -> io::Result<()> {
     Ok(())
 }
 
+#[test]
+fn check_ignore_retries_when_a_nested_checkout_disappears() -> io::Result<()> {
+    let repo = Repo::new();
+    repo.write(".gitignore", "inner/file\n");
+    // The tracked sibling keeps status from reporting the nested checkout.
+    repo.write("inner/foo", "ordinary");
+    repo.git(&["add", "."]);
+    let mut e = with_ignore(
+        &repo,
+        "if [ -f .git/edit ]; then mv .git/edit .git/done; mv inner/.git .git/prev; printf xyz >inner/file; fi",
+    )?;
+    let file = e.ledger.intern(b"inner/file")?;
+    let missing = e.ledger.intern(b"missing")?;
+    e.listing.set_extras(&[file, missing]);
+    e.start()?;
+    assert_eq!(e.ledger.hash(file), Content::Absent);
+
+    repo.git(&["init", "-q", "inner"]);
+    repo.write(".git/edit", "");
+    match e.stage(&full(), 1) {
+        Ok(pass) => panic!(
+            "staged without ignore evidence: {:?}",
+            pass.revision().changes()
+        ),
+        Err(err) => assert_eq!(err.kind(), io::ErrorKind::WouldBlock),
+    }
+    assert_eq!(e.ledger.hash(file), Content::Absent);
+
+    let pass = e.stage(&full(), 2)?;
+    let changes = pass.revision().changes();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].path, file);
+    assert!(changes[0].old_hash.is_none());
+    assert!(changes[0].ignored);
+    e.apply(pass)?;
+    assert_eq!(
+        e.ledger.hash(file),
+        Content::Present(&blob_hash(b"xyz", ObjectFormat::Sha1))
+    );
+    Ok(())
+}
+
 // The descriptor limit is process-wide. Only lower it in a fresh test process.
 fn low_fd(run: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     if std::env::var_os("SQUEAL_LOW_FD_CHILD").is_some() {
