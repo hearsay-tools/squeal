@@ -90,7 +90,7 @@ impl Store {
         self.insert_count(&CountRow::encode(count), at)
     }
 }
-impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
+impl<C: super::Database> Store<C> {
     pub(crate) fn count_row(
         &self,
         blob: &str,
@@ -99,8 +99,7 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
     ) -> Result<Option<CountRow>> {
         let sql = "SELECT functions, errors FROM counts WHERE blob=? AND language=? AND counter_version=?";
         self.db
-            .prepare(sql)?
-            .query_row(params![blob, language, version], |r| {
+            .query_cached(sql, params![blob, language, version], |r| {
                 Ok(CountRow {
                     blob: blob.into(),
                     language: language.into(),
@@ -115,14 +114,17 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
         let sql =
             "INSERT INTO counts(blob, language, counter_version, functions, errors, counted_at)
             VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING";
-        self.db.prepare(sql)?.execute(params![
-            count.blob,
-            count.language,
-            count.version,
-            count.functions,
-            count.errors,
-            at
-        ])?;
+        self.db.execute_cached(
+            sql,
+            params![
+                count.blob,
+                count.language,
+                count.version,
+                count.functions,
+                count.errors,
+                at
+            ],
+        )?;
         Ok(())
     }
     pub fn files(&self, w: &str) -> Result<Vec<CodeFile>> {
@@ -133,8 +135,11 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
     }
     pub fn file(&self, w: &str, path: &str) -> Result<Option<CodeFile>> {
         self.db
-            .prepare("SELECT * FROM files WHERE worktree_id=? AND path=?")?
-            .query_row([w, path], file)
+            .query_cached(
+                "SELECT * FROM files WHERE worktree_id=? AND path=?",
+                [w, path],
+                file,
+            )
             .optional()
     }
     pub fn uncounted(&self, w: &str) -> Result<Vec<CodeFile>> {
@@ -151,22 +156,26 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
             blob=excluded.blob, language=excluded.language,
             counter_version=excluded.counter_version, size=excluded.size,
             revision=excluded.revision, too_big=excluded.too_big";
-        self.db.prepare(sql)?.execute(params![
-            w,
-            f.path,
-            f.blob,
-            f.language,
-            f.counter_version,
-            f.size,
-            f.revision,
-            f.too_big
-        ])?;
+        self.db.execute_cached(
+            sql,
+            params![
+                w,
+                f.path,
+                f.blob,
+                f.language,
+                f.counter_version,
+                f.size,
+                f.revision,
+                f.too_big
+            ],
+        )?;
         Ok(())
     }
     pub fn remove_file(&self, w: &str, path: &str) -> Result<()> {
-        self.db
-            .prepare("DELETE FROM files WHERE worktree_id=? AND path=?")?
-            .execute([w, path])?;
+        self.db.execute_cached(
+            "DELETE FROM files WHERE worktree_id=? AND path=?",
+            [w, path],
+        )?;
         Ok(())
     }
 }

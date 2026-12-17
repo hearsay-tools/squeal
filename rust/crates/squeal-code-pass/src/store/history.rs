@@ -63,13 +63,13 @@ impl Transition {
     }
 }
 const COLUMNS: &str = "worktree_id,check_id,measure,kind,from_outcome,to_outcome,from_value,to_value,threshold,revision,at";
-impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
+impl<C: super::Database> Store<C> {
     pub fn append(&self, w: &str, t: &Transition) -> Result<()> {
-        self.db
-            .prepare(&format!(
-                "INSERT INTO transitions ({COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
-            ))?
-            .execute(params![
+        let sql = "INSERT INTO transitions (worktree_id, check_id, measure, kind, from_outcome,
+            to_outcome, from_value, to_value, threshold, revision, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)";
+        self.db.execute_cached(
+            sql,
+            params![
                 w,
                 self.ensure(&t.check)?,
                 t.measure.as_str(),
@@ -81,7 +81,8 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
                 t.threshold,
                 t.revision,
                 t.at
-            ])?;
+            ],
+        )?;
         Ok(())
     }
     pub fn history(&self, w: &str, c: &CodeCheck) -> Result<Vec<Transition>> {
@@ -152,7 +153,7 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
             threshold, told, told_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET
             outcome=excluded.outcome, threshold=excluded.threshold, told=excluded.told,
             told_at=excluded.told_at";
-        self.db.execute(
+        self.db.execute_cached(
             sql,
             params![
                 user.worktree_id,
@@ -200,7 +201,7 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
         let sql =
             "DELETE FROM views WHERE worktree_id=? AND session_id=? AND agent_id=? AND check_id=?
             AND measure=?";
-        self.db.execute(
+        self.db.execute_cached(
             sql,
             params![
                 user.worktree_id,
@@ -213,7 +214,7 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
         Ok(())
     }
     pub fn clear_views(&self, user: &Consumer) -> Result<()> {
-        self.db.execute(
+        self.db.execute_cached(
             "DELETE FROM views WHERE worktree_id=? AND session_id=? AND agent_id=?",
             params![user.worktree_id, user.session_id, user.agent_id],
         )?;

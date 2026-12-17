@@ -1,6 +1,6 @@
 //! Source-sharing manifests. The stored prefix and delta pairs are part of the v1 contract.
 use super::{
-    Store, StoreTx,
+    Database, Store, StoreTx,
     coverage::{CoverageRecord, inflate, stored},
 };
 use rusqlite::{OptionalExtension, Result, params};
@@ -78,12 +78,15 @@ impl Record {
         let Some(m) = &self.manifest else {
             return Ok(());
         };
-        let mut query = db
-            .db
-            .prepare("SELECT part FROM coverage_parts WHERE id=?")?;
         for &(_, id) in &m.parts {
             if let std::collections::hash_map::Entry::Vacant(slot) = parts.0.entry(id) {
-                slot.insert(query.query_row([id], |r| r.get(0)).optional()?);
+                slot.insert(
+                    db.db
+                        .query_cached("SELECT part FROM coverage_parts WHERE id=?", [id], |r| {
+                            r.get(0)
+                        })
+                        .optional()?,
+                );
             }
         }
         Ok(())
@@ -183,7 +186,7 @@ impl StoreTx<'_> {
         for (position, hash, bytes) in &parts.sources {
             let known: Option<(i64, i64)> = self
                 .db
-                .query_row(
+                .query_cached(
                     "SELECT id,used_at FROM coverage_parts WHERE hash=?",
                     [hash],
                     |r| Ok((r.get(0)?, r.get(1)?)),
@@ -191,12 +194,14 @@ impl StoreTx<'_> {
                 .optional()?;
             let id = if let Some((id, used)) = known {
                 if used < time - REFRESH {
-                    self.db
-                        .execute("UPDATE coverage_parts SET used_at=? WHERE id=?", [time, id])?;
+                    self.db.execute_cached(
+                        "UPDATE coverage_parts SET used_at=? WHERE id=?",
+                        [time, id],
+                    )?;
                 }
                 id
             } else {
-                self.db.execute(
+                self.db.execute_cached(
                     "INSERT INTO coverage_parts(hash,part,used_at) VALUES (?,?,?)",
                     params![hash, bytes, time],
                 )?;

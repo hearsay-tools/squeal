@@ -39,22 +39,25 @@ fn state(r: &Row) -> Result<CodeState> {
     })
 }
 
-impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
+impl<C: super::Database> Store<C> {
     pub fn check_id(&self, c: &CodeCheck) -> Result<Option<i64>> {
         self.db
-            .prepare("SELECT id FROM checks WHERE path=? AND qualified_name=? AND occurrence=?")?
-            .query_row(params![c.path, c.qualified_name, c.occurrence], |r| {
-                r.get(0)
-            })
+            .query_cached(
+                "SELECT id FROM checks WHERE path=? AND qualified_name=? AND occurrence=?",
+                params![c.path, c.qualified_name, c.occurrence],
+                |r| r.get(0),
+            )
             .optional()
     }
     pub(super) fn ensure(&self, c: &CodeCheck) -> Result<i64> {
         let sql =
             "INSERT INTO checks(path, qualified_name, occurrence) VALUES (?,?,?) ON CONFLICT DO
             NOTHING";
+        if let Some(id) = self.check_id(c)? {
+            return Ok(id);
+        }
         self.db
-            .prepare(sql)?
-            .execute(params![c.path, c.qualified_name, c.occurrence])?;
+            .execute_cached(sql, params![c.path, c.qualified_name, c.occurrence])?;
         self.check_id(c)?.ok_or(Error::QueryReturnedNoRows)
     }
     pub fn states(&self, w: &str, path: &str) -> Result<Vec<CodeState>> {
@@ -70,9 +73,8 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
             "SELECT s.*, c.path, c.qualified_name, c.occurrence FROM checks c CROSS JOIN states s
             ON c.id=s.check_id WHERE c.path=? AND s.worktree_id=? ORDER BY c.qualified_name,
             c.occurrence, s.measure";
-        self.db
-            .prepare(sql)?
-            .query_map([path, w], |row| {
+        self.db.statement(sql, |stmt| {
+            stmt.query_map([path, w], |row| {
                 let s = state(row)?;
                 if s.measure == Measure::Complexity
                     && row.get::<_, Option<i64>>("edited_at")?.is_some()
@@ -82,6 +84,7 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
                 Ok(s)
             })?
             .collect()
+        })
     }
     pub fn put_state(&self, w: &str, s: &CodeState) -> Result<()> {
         let sql = "INSERT INTO states(worktree_id, check_id, measure, outcome, value, threshold,
@@ -89,17 +92,20 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
             check_id, measure) DO UPDATE SET outcome=excluded.outcome, value=excluded.value,
             threshold=excluded.threshold, counted_at=excluded.counted_at, blob=excluded.blob,
             changed_at=excluded.changed_at";
-        self.db.prepare(sql)?.execute(params![
-            w,
-            self.ensure(&s.check)?,
-            s.measure.as_str(),
-            s.outcome.as_str(),
-            s.value,
-            s.threshold,
-            s.counted_at,
-            s.blob,
-            s.changed_at
-        ])?;
+        self.db.execute_cached(
+            sql,
+            params![
+                w,
+                self.ensure(&s.check)?,
+                s.measure.as_str(),
+                s.outcome.as_str(),
+                s.value,
+                s.threshold,
+                s.counted_at,
+                s.blob,
+                s.changed_at
+            ],
+        )?;
         Ok(())
     }
     pub fn edit(&self, w: &str, c: &CodeCheck, m: Measure) -> Result<Option<(i64, i64)>> {
@@ -107,8 +113,7 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
             "SELECT edited_revision, edited_at FROM states WHERE worktree_id=? AND check_id=? AND
             measure=? AND edited_at IS NOT NULL";
         self.db
-            .prepare(sql)?
-            .query_row(params![w, self.check_id(c)?, m.as_str()], |r| {
+            .query_cached(sql, params![w, self.check_id(c)?, m.as_str()], |r| {
                 Ok((r.get(0)?, r.get(1)?))
             })
             .optional()
@@ -118,21 +123,29 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
             "UPDATE states SET edited_revision=?, edited_at=? WHERE worktree_id=? AND check_id=?
             AND measure=?";
         self.db
-            .prepare(sql)?
-            .execute(params![rev, at, w, self.check_id(c)?, m.as_str()])?;
+            .execute_cached(sql, params![rev, at, w, self.check_id(c)?, m.as_str()])?;
         Ok(())
     }
     pub fn remove_states(&self, w: &str, c: &CodeCheck) -> Result<()> {
-        self.db
-            .prepare("DELETE FROM states WHERE worktree_id=? AND check_id=?")?
-            .execute(params![w, self.check_id(c)?])?;
+        self.db.execute_cached(
+            "DELETE FROM states WHERE worktree_id=? AND check_id=?",
+            params![w, self.check_id(c)?],
+        )?;
         Ok(())
     }
     pub fn remove_measure(&self, w: &str, m: Measure, path: Option<&str>) -> Result<()> {
-        let sql =
-            "DELETE FROM states WHERE worktree_id=? AND measure=? AND (?3 IS NULL OR check_id IN
-            (SELECT id FROM checks WHERE path=?3))";
-        self.db.execute(sql, params![w, m.as_str(), path])?;
+        if let Some(path) = path {
+            self.db.execute_cached(
+                "DELETE FROM states WHERE worktree_id=? AND measure=? AND check_id IN
+                (SELECT id FROM checks WHERE path=?)",
+                [w, m.as_str(), path],
+            )?;
+        } else {
+            self.db.execute_cached(
+                "DELETE FROM states WHERE worktree_id=? AND measure=?",
+                [w, m.as_str()],
+            )?;
+        }
         Ok(())
     }
     pub(crate) fn move_check(&self, w: &str, from: &CodeCheck, to: &CodeCheck) -> Result<()> {
@@ -140,19 +153,17 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
             return Ok(());
         };
         let new = self.ensure(to)?;
-        for table in ["states", "views"] {
-            self.db.execute(
-                &format!(
-                    "UPDATE OR REPLACE {table} SET check_id=? WHERE worktree_id=? AND check_id=?"
-                ),
-                params![new, w, old],
-            )?;
+        for sql in [
+            "UPDATE OR REPLACE states SET check_id=? WHERE worktree_id=? AND check_id=?",
+            "UPDATE OR REPLACE views SET check_id=? WHERE worktree_id=? AND check_id=?",
+        ] {
+            self.db.execute_cached(sql, params![new, w, old])?;
         }
-        self.db.execute(
+        self.db.execute_cached(
             "DELETE FROM transitions WHERE worktree_id=? AND check_id=?",
             params![w, new],
         )?;
-        self.db.execute(
+        self.db.execute_cached(
             "UPDATE transitions SET check_id=? WHERE worktree_id=? AND check_id=?",
             params![new, w, old],
         )?;

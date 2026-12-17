@@ -9,10 +9,12 @@ pub use prune::{Prune, Removed};
 mod counts;
 pub(crate) use counts::CountRow;
 mod history;
+mod statements;
 mod states;
 pub use history::Transition;
 use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
 pub use squeal_code::store::{CodeCheck, CodeFile, CodeState, Measure, Outcome, Told, ViewEntry};
+use statements::{Borrowed, Database};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
@@ -21,10 +23,12 @@ pub struct Store<C = Scratch> {
     db: C,
 }
 /// A view of a caller-owned transaction, never a new connection or savepoint.
-pub type StoreTx<'a> = Store<&'a Connection>;
+pub type StoreTx<'a> = Store<Borrowed<'a>>;
 impl<'a> StoreTx<'a> {
     pub fn new(tx: &'a rusqlite::Transaction<'_>) -> Self {
-        Self { db: tx }
+        Self {
+            db: Borrowed::new(tx),
+        }
     }
 }
 
@@ -86,19 +90,20 @@ impl Store {
         Ok(result)
     }
 }
-impl<C: Deref<Target = Connection>> Store<C> {
+impl<C: Database> Store<C> {
     pub fn meta(&self, key: &str) -> Result<Option<String>> {
         self.db
-            .query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
+            .query_cached("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
             .optional()
     }
     pub fn set_meta(&self, key: &str, value: Option<&str>) -> Result<()> {
         if let Some(value) = value {
             let sql = "INSERT INTO meta(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET
             value=excluded.value";
-            self.db.execute(sql, params![key, value])?;
+            self.db.execute_cached(sql, params![key, value])?;
         } else {
-            self.db.execute("DELETE FROM meta WHERE key=?", [key])?;
+            self.db
+                .execute_cached("DELETE FROM meta WHERE key=?", [key])?;
         }
         Ok(())
     }
@@ -106,7 +111,7 @@ impl<C: Deref<Target = Connection>> Store<C> {
         let sql =
             "INSERT INTO meta(key, value) SELECT ?,? WHERE EXISTS(SELECT 1 FROM meta WHERE key=?)
             ON CONFLICT(key) DO UPDATE SET value=excluded.value";
-        self.db.execute(sql, [key, value, present])?;
+        self.db.execute_cached(sql, [key, value, present])?;
         Ok(())
     }
 }

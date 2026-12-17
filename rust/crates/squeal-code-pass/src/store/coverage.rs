@@ -1,6 +1,6 @@
 //! Version-four coverage rows. Both whole records and manifests decode to the
 //! same v1 payload. Bitsets use zero-based lines, low bit first.
-use super::{Store, parts};
+use super::{Database, Store, parts};
 use rusqlite::{OptionalExtension, Result, params};
 use squeal_json::{Value, object, parse, to_string};
 use squeal_keys::digest::base64;
@@ -128,10 +128,10 @@ impl CoverageRecord {
         })
     }
 }
-impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
+impl<C: super::Database> Store<C> {
     pub fn stored_at(&self, key: &str, version: i64) -> Result<Option<i64>> {
         self.db
-            .query_row(
+            .query_cached(
                 "SELECT recorded_at FROM coverage INDEXED BY coverage_stored
             WHERE result_key=? AND provider_version=?",
                 params![key, version],
@@ -140,7 +140,7 @@ impl<C: std::ops::Deref<Target = rusqlite::Connection>> Store<C> {
             .optional()
     }
     pub fn put_coverage(&self, key: &str, version: i64, record: &[u8], at: i64) -> Result<()> {
-        self.db.execute(
+        self.db.execute_cached(
             "INSERT INTO coverage(result_key,provider_version,record,recorded_at)
             VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET record=excluded.record,
             recorded_at=max(excluded.recorded_at, recorded_at+1)",
@@ -164,7 +164,7 @@ impl super::StoreTx<'_> {
     /// A timestamp and its exact bytes (whole record or manifest) from one snapshot.
     pub fn record(&self, key: &str, version: i64) -> Result<Option<(i64, Vec<u8>)>> {
         self.db
-            .query_row(
+            .query_cached(
                 "SELECT recorded_at,record FROM coverage WHERE result_key=? AND provider_version=?",
                 params![key, version],
                 |r| Ok((r.get(0)?, r.get(1)?)),
