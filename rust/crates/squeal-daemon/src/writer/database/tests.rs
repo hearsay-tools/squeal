@@ -1,4 +1,15 @@
 use super::*;
+use crate::{consumers, results, test_news};
+use rusqlite::{Error, Result, params};
+use squeal_engine::{
+    assembly::PendingRun,
+    outcomes::{Completion, Current, Outcomes, Selection},
+    revision::{Batch, Candidate, Disk, HeadState, Ledger, Trigger},
+};
+use squeal_hooks::{Harness, Origin, news};
+use squeal_json::{Value, array, object};
+use squeal_keys::files::ObjectFormat;
+use squeal_store::repos::TestFileRef;
 use std::os::unix::fs::PermissionsExt;
 
 fn fixture() -> (tempfile::TempDir, Scratch, Connection) {
@@ -12,6 +23,93 @@ fn fixture() -> (tempfile::TempDir, Scratch, Connection) {
         .writer(true)
         .unwrap();
     (tmp, scratch, db)
+}
+
+fn register(tx: &Transaction<'_>, wt: &str) -> Result<consumers::Pin> {
+    Ok(consumers::open(
+        tx,
+        &consumers::Key::new(wt, "a", "main")?,
+        &Origin::Register,
+        &consumers::Facts::new(1, Harness::OpenCode),
+    )?
+    .consumer)
+}
+
+// Real writer witnesses, one file state and one named check per file.
+fn seed(tx: &Transaction<'_>, wt: &str, paths: &[String], fail: bool) -> Result<consumers::Pin> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut disk = Disk::new(dir.path(), ObjectFormat::Sha1, || 4_000_000_000_000).unwrap();
+    let mut ledger = Ledger::default();
+    let mut out = Outcomes::new(wt, news::TempRoots::new(&["/tmp"]));
+    let mut files = vec![];
+    let mut completed = vec![];
+    let mut results = vec![];
+    let mut candidates = vec![];
+    tx.execute(
+        "INSERT INTO revisions VALUES(?,1,10,NULL,1,'watch','[]')",
+        [wt],
+    )?;
+    for path in paths {
+        let file = TestFileRef::new("app", path);
+        let input = ledger.intern(path.as_bytes()).unwrap();
+        fs::write(dir.path().join(path), "source").unwrap();
+        candidates.push(Candidate::file(input));
+        completed.push(file.json());
+        files.push(Selection::new(file, "K", vec![input]));
+        let errors = if fail {
+            array![
+                object! {"name"=>"Error","message"=>"bad","stack"=>"at src:1:2\nat x:3:4","location"=>Value::Null,"diff"=>Value::Null}
+            ]
+        } else {
+            array![]
+        };
+        results.push(object! {
+            "check"=>object!{"kind"=>"test","project"=>"app","testPath"=>path,"fullName"=>"case"},
+            "outcome"=>if fail {"fail"} else {"pass"},"durationMs"=>1,"errors"=>errors,"location"=>Value::Null
+        });
+        tx.execute(
+            "INSERT INTO test_file_keys VALUES(?,'app',?,'K',1,NULL)",
+            params![wt, path],
+        )?;
+    }
+    let staged = ledger
+        .stage(
+            &mut disk,
+            Batch {
+                trigger: Trigger::Watch,
+                created_at: 10,
+                head: HeadState {
+                    head: None,
+                    dirty: true,
+                    unmerged: None,
+                },
+                candidates,
+            },
+        )
+        .unwrap();
+    ledger.accept(staged).unwrap();
+    out.start(1, "run", &ledger, files).unwrap();
+    let report = object! {"end"=>"completed","durationMs"=>1,"failure"=>Value::Null,
+    "completedFiles"=>completed,"fileErrors"=>array![],"results"=>results};
+    let batch = out
+        .finish(
+            1,
+            Completion::Report(&report),
+            &ledger,
+            &mut disk,
+            25,
+            |_| Some(Current::local("K")),
+        )
+        .unwrap();
+    let captured = results::Captured::try_from(PendingRun {
+        batch,
+        started_at: 11,
+        log_dir: dir.path(),
+    })
+    .unwrap();
+    results::apply(tx, &captured)?;
+    assert_eq!(results::load(tx, wt)?.len(), paths.len());
+    register(tx, wt)
 }
 
 #[test]
@@ -34,5 +132,98 @@ fn snapshot_always_checks_live_schema_and_pragmas() -> io::Result<()> {
         db.execute_batch("DROP TABLE unexpected").unwrap();
         check()?;
     }
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[test]
+#[ignore = "isolated release timing on boat.dev"]
+fn snapshot_and_news_timings() -> Result<()> {
+    fn median(mut f: impl FnMut()) -> Duration {
+        f();
+        let mut samples = std::array::from_fn::<_, 21, _>(|_| {
+            let start = std::time::Instant::now();
+            f();
+            start.elapsed()
+        });
+        samples.sort_unstable();
+        samples[10]
+    }
+    for n in [500, 2000] {
+        let (_tmp, scratch, mut db) = fixture();
+        let tx = db.transaction()?;
+        let paths: Vec<_> = (0..n).map(|i| format!("case-{i}.test.js")).collect();
+        let pin = seed(&tx, "root", &paths, false)?;
+        tx.commit()?;
+        let open = median(|| snapshot(&scratch, StoreKind::Main, |_| Ok(())).unwrap());
+        snapshot(&scratch, StoreKind::Main, |tx| {
+            let read = test_news::read(tx, &pin, 0, None)?;
+            assert_eq!(
+                read.snapshot(&news::TempRoots::new(&["/tmp"])).states.len(),
+                2 * n
+            );
+            let full = median(|| {
+                std::hint::black_box(test_news::read(tx, &pin, 0, None).unwrap());
+            });
+            let guard = median(|| assert!(read.guard().revalidate(tx).unwrap()));
+            eprintln!("{n} files: snapshot={open:?} read={full:?} revalidate={guard:?}");
+            Ok(())
+        })
+        .unwrap();
+    }
+    Ok(())
+}
+#[test]
+fn orphan_witness_is_not_a_retirement() -> Result<()> {
+    let (_tmp, _scratch, mut db) = fixture();
+    let tx = db.transaction()?;
+    let pin = seed(&tx, "root", &["x".into()], false)?;
+    let read = test_news::read(&tx, &pin, 0, None)?;
+    tx.execute("DELETE FROM test_file_keys", [])?;
+    assert!(matches!(
+        read.guard().revalidate(&tx),
+        Err(Error::InvalidQuery)
+    ));
+    Ok(())
+}
+
+#[test]
+fn witness_order_matches_point_reads() -> Result<()> {
+    use squeal_json::{array, to_string};
+    use test_news::Budget;
+    let (_tmp, _scratch, mut db) = fixture();
+    let tx = db.transaction()?;
+    let wt = "w\"\\%_🦀";
+    // '"' precedes 'A' in SQL; its escaped spelling follows 'A' in JSON.
+    let pin = seed(&tx, wt, &["\"quoted".into(), "A".into(), "é".into()], false)?;
+    let read = test_news::read(&tx, &pin, 0, None)?;
+    let sibling = format!(
+        "dev.results.{}",
+        to_string(&array![format!("{wt}2"), "app", "A"])
+    );
+    tx.execute("INSERT INTO meta VALUES(?,'broken')", [sibling])?;
+    tx.execute(
+        "INSERT INTO test_file_keys VALUES(?,'app','new',NULL,1,NULL)",
+        [wt],
+    )?;
+    let mut point = Budget::default();
+    let mut files = tx.prepare("SELECT project,path,key,pending,revision FROM test_file_keys WHERE worktree_id=? ORDER BY project,path")?;
+    let mut rows = files.query([wt])?;
+    let mut meta = tx.prepare("SELECT key,value FROM meta WHERE key=?")?;
+    while let Some(row) = rows.next()? {
+        point.row(row)?;
+        let key = format!(
+            "dev.results.{}",
+            to_string(&array![wt, "app", row.get_ref(1)?.as_str()?])
+        );
+        if let Some(r) = meta.query([key])?.next()? {
+            point.row(r)?;
+        }
+    }
+    let mut range = Budget::default();
+    range.inventory(&tx, wt, |_, _, _| Ok(()))?;
+    assert_eq!(point.finish(), range.finish());
+    assert!(!read.guard().revalidate(&tx)?);
+    assert_eq!(results::load(&tx, wt)?.len(), 3);
     Ok(())
 }

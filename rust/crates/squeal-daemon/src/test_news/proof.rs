@@ -1,18 +1,10 @@
 //! The shared results table can be overwritten by a peer. Verify local runs
 //! through the result writer's witness, not a row with a similar timestamp.
-use super::{
-    Budget, Read, attribution,
-    budget::{CHECKS, FILES},
-    identity,
-};
-use crate::{
-    registration::evidence::{self, Evidence},
-    results,
-};
+use super::{Budget, Read, attribution, budget::CHECKS, identity};
+use crate::registration::evidence::{self, Evidence};
 use rusqlite::{Error, Result, Transaction};
 use squeal_engine::outcomes::{Check, Known, Outcome};
 use squeal_hooks::news::{self, CheckId, State, Validity};
-use squeal_json::{array, to_string};
 use squeal_scheduler::Phase;
 use squeal_store::repos::TestFileRef;
 use std::collections::{HashMap, HashSet};
@@ -35,42 +27,18 @@ struct File {
 
 fn inventory(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<HashMap<TestFileRef, File>> {
     let mut files = HashMap::new();
-    let mut q = tx.prepare("SELECT project,path,key,pending,revision FROM test_file_keys WHERE worktree_id=? ORDER BY project,path")?;
-    let mut rows = q.query([wt])?;
-    let mut witness = tx.prepare("SELECT key,value FROM meta WHERE key=?")?;
-    let mut recorded = 0;
-    while let Some(r) = rows.next()? {
-        if files.len() == FILES {
-            return Err(Error::InvalidQuery);
-        }
-        b.row(r)?;
-        let file = TestFileRef::new(r.get_ref(0)?.as_str()?, r.get_ref(1)?.as_str()?);
-        let key = format!(
-            "dev.results.{}",
-            to_string(&array![wt, &file.project, &file.path])
-        );
-        if let Some(row) = witness.query([key])?.next()? {
-            b.row(row)?;
-            recorded += 1;
-        }
+    b.inventory(tx, wt, |r, file, known| {
         files.insert(
             file,
             File {
                 key: r.get(2)?,
-                pending: r.get::<_, Option<String>>(3)?.is_some(),
+                pending: r.get_ref(3)?.as_str_or_null()?.is_some(),
                 states: HashMap::new(),
-                known: None,
+                known,
             },
         );
-    }
-    let known = results::load(tx, wt)?;
-    if known.len() != recorded {
-        return Err(Error::InvalidQuery);
-    }
-    for (name, k) in known {
-        let f = files.get_mut(&name).ok_or(Error::InvalidQuery)?;
-        f.known = Some(k);
-    }
+        Ok(())
+    })?;
     Ok(files)
 }
 
@@ -136,7 +104,7 @@ pub(super) fn verify(
                 if s.seen.fingerprint != saved.fingerprint {
                     return Err(Error::InvalidQuery);
                 }
-                // results::load already verified the run and its complete ordered
+                // The inventory scan verified the run and its complete ordered
                 // local state digest. Validity is derived and not in that digest.
                 if let Some(claim) = read.stored.get_mut(i)
                     && claim.is_none()

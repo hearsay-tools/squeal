@@ -7,7 +7,7 @@ mod proof;
 mod rows;
 
 use crate::consumers::{Entry, Pin, View};
-use budget::Budget;
+pub(crate) use budget::{Budget, FILES};
 use rusqlite::{Error, Result, Transaction};
 use squeal_engine::outcomes::Outcome;
 use squeal_hooks::news::{self, CheckId, Mark};

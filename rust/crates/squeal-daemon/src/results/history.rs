@@ -85,11 +85,25 @@ impl<'a> Evidence<'a> {
         visit: impl FnMut(&Row<'_>) -> Result<()>,
     ) -> Result<Option<Value>> {
         let key = name(wt, f);
-        let value: Option<String> = self
-            .meta
-            .query_row([&key], |r| self.budget.history_meta(r))
-            .optional()?;
-        let Some((sum, body)) = value.as_deref().and_then(|v| v.split_once(':')) else {
+        let value = self.lookup(&key)?;
+        self.verify_value(wt, f, &key, value.as_deref(), visit)
+    }
+
+    fn lookup(&mut self, key: &str) -> Result<Option<String>> {
+        self.meta
+            .query_row([key], |r| self.budget.history_meta(r))
+            .optional()
+    }
+
+    fn verify_value(
+        &mut self,
+        wt: &str,
+        f: &TestFileRef,
+        key: &str,
+        value: Option<&str>,
+        visit: impl FnMut(&Row<'_>) -> Result<()>,
+    ) -> Result<Option<Value>> {
+        let Some((sum, body)) = value.and_then(|v| v.split_once(':')) else {
             return Ok(None);
         };
         let Ok(record) = parse(body) else {
@@ -98,7 +112,7 @@ impl<'a> Evidence<'a> {
         let Some(id) = record["run"].as_str() else {
             return Ok(None);
         };
-        Ok((self.digest(wt, f, &key, id, body, visit)?.as_deref() == Some(sum)).then_some(record))
+        Ok((self.digest(wt, f, key, id, body, visit)?.as_deref() == Some(sum)).then_some(record))
     }
 }
 
@@ -183,8 +197,20 @@ pub(super) fn read(
     wt: &str,
     f: &TestFileRef,
 ) -> Result<Option<Known>> {
+    let key = name(wt, f);
+    let value = evidence.lookup(&key)?;
+    read_value(evidence, wt, f, &key, value.as_deref())
+}
+
+fn read_value(
+    evidence: &mut Evidence<'_>,
+    wt: &str,
+    f: &TestFileRef,
+    key: &str,
+    value: Option<&str>,
+) -> Result<Option<Known>> {
     let mut rows = HashMap::new();
-    let Some(record) = evidence.verified(wt, f, |r| {
+    let Some(record) = evidence.verify_value(wt, f, key, value, |r| {
         rows.insert(r.get(0)?, decode(r)?);
         Ok(())
     })?
@@ -214,23 +240,95 @@ pub(super) fn read(
 pub(super) const FILES: &str =
     "SELECT project,path,key,pending FROM test_file_keys WHERE worktree_id=? ORDER BY project,path";
 
+// The comma following the quoted worktree is part of every canonical key.
+// Its byte successor '-' closes the range, even for escaped or non-ASCII ids.
+fn witnesses(
+    tx: &Transaction<'_>,
+    wt: &str,
+    mut visit: impl FnMut(&Row<'_>) -> Result<()>,
+) -> Result<()> {
+    let prefix = format!("dev.results.[{}", squeal_json::quote(wt));
+    let mut meta = tx.prepare("SELECT key,value FROM meta WHERE key>=? AND key<? ORDER BY key")?;
+    let mut rows = meta.query([format!("{prefix},"), format!("{prefix}-")])?;
+    while let Some(row) = rows.next()? {
+        visit(row)?;
+    }
+    Ok(())
+}
+
 /// The saved key is historical. Only the engine's independently validated
 /// complete key can promote it to a hit. Unproved sets are not seeded.
-pub fn load(tx: &Transaction<'_>, worktree: &str) -> Result<Vec<(TestFileRef, Known)>> {
+pub fn load(tx: &Transaction<'_>, wt: &str) -> Result<Vec<(TestFileRef, Known)>> {
+    // Recovery can exceed hook limits. Index only admitted names and never
+    // buffer the raw witness bodies (including unrelated orphans).
     let mut stmt = tx.prepare(FILES)?;
-    let mut files = stmt.query([worktree])?;
-    let mut known = vec![];
-    let mut evidence = Evidence::new(tx)?;
+    let mut files = stmt.query([wt])?;
+    let mut names = HashMap::new();
     while let Some(row) = files.next()? {
-        let file = TestFileRef {
-            project: row.get(0)?,
-            path: row.get(1)?,
-        };
-        if let Some(k) = read(&mut evidence, worktree, &file)? {
+        let file = TestFileRef::new(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
+        names.insert(name(wt, &file), file);
+    }
+    let mut evidence = Evidence::new(tx)?;
+    let mut known = vec![];
+    witnesses(tx, wt, |row| {
+        let key = row.get_ref(0)?.as_str()?;
+        if let Some(file) = names.remove(key)
+            && let Some(k) = read_value(
+                &mut evidence,
+                wt,
+                &file,
+                key,
+                Some(row.get_ref(1)?.as_str()?),
+            )?
+        {
             known.push((file, k));
         }
-    }
+        Ok(())
+    })?;
+    known.sort_unstable_by(|(a, _), (b, _)| (&a.project, &a.path).cmp(&(&b.project, &b.path)));
     Ok(known)
+}
+
+impl crate::test_news::Budget {
+    pub(crate) fn inventory(
+        &mut self,
+        tx: &Transaction<'_>,
+        wt: &str,
+        mut visit: impl FnMut(&Row<'_>, TestFileRef, Option<Known>) -> Result<()>,
+    ) -> Result<()> {
+        let mut pending = HashMap::<String, String>::new();
+        witnesses(tx, wt, |row| {
+            if pending.len() == crate::test_news::FILES {
+                return Err(Error::InvalidQuery);
+            }
+            self.defer(row)?;
+            pending.insert(row.get(0)?, row.get(1)?);
+            Ok(())
+        })?;
+        let mut stmt = tx.prepare("SELECT project,path,key,pending,revision FROM test_file_keys WHERE worktree_id=? ORDER BY project,path")?;
+        let mut files = stmt.query([wt])?;
+        let mut evidence = Evidence::new(tx)?;
+        for _ in 0..crate::test_news::FILES {
+            let Some(row) = files.next()? else { break };
+            self.row(row)?;
+            let file = TestFileRef::new(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
+            let key = name(wt, &file);
+            let known = if let Some(value) = pending.remove(&key) {
+                self.witness(&key, &value);
+                Some(
+                    read_value(&mut evidence, wt, &file, &key, Some(&value))?
+                        .ok_or(Error::InvalidQuery)?,
+                )
+            } else {
+                None
+            };
+            visit(row, file, known)?;
+        }
+        if files.next()?.is_some() || !pending.is_empty() {
+            return Err(Error::InvalidQuery);
+        }
+        Ok(())
+    }
 }
 
 /// One witness per requested file in request order. No partial answer or full history scan.

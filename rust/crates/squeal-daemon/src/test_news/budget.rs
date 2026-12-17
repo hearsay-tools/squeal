@@ -6,9 +6,9 @@ use sha2::{Digest, Sha256};
 use squeal_json::{Value, parse};
 
 pub(super) const CHECKS: usize = 16384;
-pub(super) const FILES: usize = 2048;
+pub(crate) const FILES: usize = 2048;
 
-pub(super) struct Budget {
+pub(crate) struct Budget {
     hash: Sha256,
     budget: SqlBudget,
 }
@@ -31,6 +31,22 @@ impl Budget {
     }
     pub fn row(&mut self, row: &Row<'_>) -> Result<()> {
         self.budget.row(&mut self.hash, row)
+    }
+
+    // Range order is JSON byte order, not file order. Charge each borrowed
+    // witness before buffering it. Replay just its two TEXT cells after the
+    // corresponding inventory row (see witness_order_matches_point_reads).
+    pub(crate) fn defer(&mut self, row: &Row<'_>) -> Result<()> {
+        self.budget.row(&mut Sha256::new(), row)
+    }
+
+    pub(crate) fn witness(&mut self, key: &str, value: &str) {
+        self.hash.update(b"R");
+        for text in [key, value] {
+            self.hash.update(b"T");
+            self.hash.update(text.len().to_le_bytes());
+            self.hash.update(text);
+        }
     }
 
     pub fn meta(&mut self, tx: &Transaction<'_>, key: &str) -> Result<Value> {
