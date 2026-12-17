@@ -221,6 +221,7 @@ fn frozen_shared_rows_round_trip_and_a_stale_noop_reports_peer_growth() {
 mod scale;
 
 // Run alone with cargo test --release -p squeal-daemon --lib inventory::tests::size_l -- --ignored --nocapture
+#[cfg(not(debug_assertions))]
 #[test]
 #[ignore = "writer latency requires an isolated release build"]
 fn size_l() {
