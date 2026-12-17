@@ -266,3 +266,37 @@ Run 2 (`a9be47bb40`) proved Run 1 fixes held (`writers.{main,code,lint}.failures
   - `rust/crates/squeal-daemon/src/registration/analysis/code.rs`
 - **Required Fix:**
   1. **B4 (Cleanup failure loses committed pass retry):** Acknowledge successful publication (`pass.ack(&batch)`) and retain all retry obligations (`Read::Moved` retry set and `retry_at`) BEFORE any cleanup job runs in both standalone `squeal-code-pass` (`pass/mod.rs`, `pass/stage.rs`) and daemon `registration/analysis/code.rs`. Distinguish a cleanup failure from a failed publication so an interrupted cleanup or replacement generation between `publish` and `cleanup` never loses `Read::Moved` / `Read::Failed` retries or scheduled wakes. Add both regression tests (interrupted standalone cleanup with same-revision retry, plus daemon replacement between publish and cleanup) and verify release `size_l` holds remain well under 250 ms.
+
+### `032-321` Perf Repair v3 (Boat.dev Run 3 Remaining Hook Latency, Broad-Edit Catch-Up, `bench-status` Exit-3, and `main` Inventory Hold)
+
+Run 3 (`99283d8fc2`) beat TS on `ref` (`score 87 vs 82`, `0` long writes vs `2`, `-52%` idle PSS, `-85%` startup), proved `500/500` warm peer inheritance (`0` executions) on `wt-3`, achieved `0` `code`/`lint` holds over 250 ms on 4,000-file `size-l` (`code` max `122.7 ms`, `lint` max `25.6 ms`), and matched TS `keysHash` bit-for-bit on `size-l`. Three remaining issues blocked `wt-3` and `size-l`:
+
+#### Worker 1 (`032-321-perf3-engine-hooks`): Hook Latency, Broad-Edit Catch-Up (011-25), and `bench-status --fresh` Exit-3
+- **Owned files (strict, disjoint from Worker 2):**
+  - `rust/crates/squeal-engine/src/assembly/plan.rs`
+  - `rust/crates/squeal-engine/src/assembly/groups.rs`
+  - `rust/crates/squeal-engine/src/assembly/confirm.rs`
+  - `rust/crates/squeal-engine/src/listing/**`
+  - `rust/crates/squeal-engine/tests/**` (existing binaries only)
+  - `rust/crates/squeal-daemon/src/hook_read/**`
+  - `rust/crates/squeal-daemon/src/service/hooks/drive/**`
+  - `rust/crates/squeal-daemon/src/registration/analysis/checkpoint.rs`
+  - `rust/crates/squeal-daemon/src/bin/squeal_dev/bench.rs`
+  - `rust/crates/squeal-daemon/tests/service/**`
+- **Required Changes:**
+  1. **`bench-status --fresh` exit 3 during background analysis (`squeal_dev/bench.rs`):** For non-`--wait` `bench-status` (`!opt.query.wait`), do not set `query.analysis = true` (keep `query.analysis = false` unless `--settle-analysis` is passed on `bench-run --all`), so background `code`/`coverage` work across 3-6 worktrees never causes `bench-status --fresh` to exit 3 (`stale`) while the owner is live and ready and tests are current. Keep exit 3 when the owner is quiet/unready. Add regression coverage in `tests/service/bench.rs`.
+  2. **Broad-edit catch-up demotion (`011-25`, `assembly/plan.rs`, `assembly/groups.rs`, `checkpoint.rs`):** Match TS `src/core/scheduler/edit-cut.ts` + `refinement.ts:412-420`: when an edit re-keys a wide set of test files (e.g. `src/core.ts` -> 500 or 2,000 files), keep directly edited test files, namesakes of changed sources, and up to `tier_size` shortest remaining affected files as `Origin::Edit`, and enqueue the rest as `Origin::EditCatchUp` (so they run as wide `Kind::Backlog` 200-file tiers instead of 500 four-file `Kind::Edit` tiers). In `WorktreeEngine::request_backlog`, release catch-up (`self.scheduler.release_catch_up(None)`) so broad waits wake catch-up batches immediately.
+  3. **Cut hook `pre-tool-use`/`post-tool-batch`/`stop` latency (`hook_read/**`, `service/hooks/drive/**`, `listing/**`):**
+     - Eliminate redundant duplicate `guard.recheck()` / `full_pass()` calls within a single hook invocation (`observe_with` + `peek.rs` / `ordinary.rs` currently run 3 `full_pass()` + 4 `durable::mark()` calls per tool hook, and `fast.rs` `Precheck -> News -> Decide` runs up to 9 `full_pass()` calls per Stop hook!) while preserving the exact final `Command::Confirm` + `durable::mark()` + SQL guard before any reply or write.
+     - Optimize `Listing::observe` / `listing/git.rs` / `inspect.rs` (e.g. avoid redundant `git ls-files` subprocesses when `.git/index` stat and `HEAD` and status are unchanged, and eliminate per-file overhead in `full_pass()`) and `durable::scan` (avoid redundant JSON parsing of all 500-2,000 closures when only a mark or non-closure check is needed) so `pre-tool-use`/`post-tool-batch` drop well below 150 ms and `stop` stays well below 400 ms even on 2,000-file `size-l` and `wt-3`/`wt-6`.
+
+#### Worker 2 (`032-321-perf3-main-writer`): Bounded `writers.main` Inventory Write Hold (< 150 ms on 2,000-File `size-l`)
+- **Owned files (strict, disjoint from Worker 1):**
+  - `rust/crates/squeal-daemon/src/inventory/**`
+  - `rust/crates/squeal-daemon/src/journal/**`
+- **Required Changes:**
+  1. Eliminate the `265.6 ms` (`55,983` changes) `writers.main` inventory hold observed on 2,000-file `size-l` (`inventory/mod.rs`, `inventory/shared.rs`, `journal/**`):
+     - Reuse transaction-scoped prepared statements for EVERY SQL statement executed inside loops (no `tx.execute` / `tx.prepare` inside per-file loops).
+     - Skip redundant `DELETE` + re-`INSERT` churn for files whose key/walks/package views are unchanged, and skip unnecessary `DELETE` statements on fresh inserts where no prior row exists.
+     - Keep 100% atomicity, schema compatibility, and exact functional equivalence.
+  2. Add a 2,000-file (`size-l`-scale) release-mode test in `inventory/tests.rs` verifying exact functional equivalence and measuring both cold and incremental inventory publish holds well below 250 ms (target < 120 ms).
