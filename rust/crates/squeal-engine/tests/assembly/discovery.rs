@@ -2,7 +2,7 @@ use super::*;
 use squeal_scheduler::{Grant, Kind};
 
 // Count requests at the real Vitest host, not adapter cache hits or retained graphs.
-fn start(t: &Scratch) -> WorktreeEngine {
+fn install(t: &Scratch) {
     t.write(".gitignore", "node_modules/\n");
     fs::create_dir(t.0.join("repo/node_modules")).unwrap();
     std::os::unix::fs::symlink(
@@ -11,6 +11,14 @@ fn start(t: &Scratch) -> WorktreeEngine {
     )
     .unwrap();
     t.write("package.json", r#"{"type":"module"}"#);
+}
+
+fn start(t: &Scratch) -> WorktreeEngine {
+    start_with(t, t.reg())
+}
+
+fn start_with(t: &Scratch, reg: Registration) -> WorktreeEngine {
+    install(t);
     t.write("squeal.config.json", r#"{"coverage":{"enabled":false}}"#);
     t.write(
         "vitest.config.mjs",
@@ -40,7 +48,7 @@ while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));});"#,
             "import {it} from 'vitest'; it('b',()=>{});",
         );
     }
-    WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
+    WorktreeEngine::start(reg, Seed::default(), 0).unwrap()
 }
 fn vitest(t: &Scratch) -> WorktreeEngine {
     let mut e = start(t);
@@ -189,5 +197,99 @@ fn discovery_submits_a_window_and_progress_never_sleeps() {
     let names = calls(&t);
     assert_eq!(names.len(), 35);
     assert!(names.is_sorted());
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn provider_failure_cannot_publish_coverage_off_under_the_old_key() {
+    let t = Scratch::new("provider");
+    install(&t);
+    t.write(
+        "a.test.mjs",
+        "import {it} from 'vitest'; it('pass',()=>{});",
+    );
+    t.write(
+        "squeal.config.json",
+        r#"{"coverage":{"enabled":true},"observe":{"runtimeInputs":false}}"#,
+    );
+    let mut reg = t.reg();
+    let provider = t.0.join("provider.mjs");
+    fs::copy(
+        reg.cli.parent().unwrap().join("../coverage/provider.mjs"),
+        &provider,
+    )
+    .unwrap();
+    reg.coverage_provider = Some(provider.clone());
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    ready(&mut e);
+    let old = e.status().files.remove(0);
+    fs::rename(provider, t.0.join("away.mjs")).unwrap();
+    e.request(std::slice::from_ref(&old.file), 10_000).unwrap();
+    let failed = result(&mut e, 0);
+    assert_eq!(
+        (failed.end, failed.files[0].decision),
+        (End::Crashed, Decision::Unknown)
+    );
+    assert!(!e.confirm_inputs(1000).unwrap());
+    ready(&mut e);
+    assert!(e.confirm_inputs(1000).unwrap());
+    assert_ne!(e.status().files[0].key, old.key);
+    e.request(&[old.file], 10_000).unwrap();
+    let retry = result(&mut e, 0);
+    ready(&mut e);
+    let new = e.status().files.remove(0);
+    assert_eq!(
+        (retry.end, retry.files[0].decision),
+        (End::Completed, Decision::Accepted)
+    );
+    assert!(new.current);
+    assert_eq!(retry.files[0].key, new.key);
+    assert_ne!(old.key, new.key);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn adapter_recreation_after_a_completed_run_revokes_reuse() {
+    let t = Scratch::new("recreated");
+    let mut reg = t.reg();
+    let bundle = squeal_json::Value::from(reg.cli.to_str().unwrap());
+    let prefix = squeal_json::Value::from(squeal_wire::MARKER);
+    reg.cli = t.0.join("wrap.mjs");
+    // Change only the recheck answer. No hint or settings change should
+    // be needed for the adapter's own recreation signal to force a scan.
+    let wrapper = r#"
+import {existsSync} from 'node:fs';
+const write = process.stdout.write.bind(process.stdout);
+process.stdout.write = (chunk, ...rest) => {
+    const line = String(chunk);
+    if (line.startsWith(prefix) && existsSync('../drift')) {
+        const frame = JSON.parse(line.slice(prefix.length));
+        if (frame.r?.recreatedProjects) {
+            frame.r.recreatedProjects = [''];
+            return write(prefix + JSON.stringify(frame) + '\n', ...rest);
+        }
+    }
+    return write(chunk, ...rest);
+};
+await import(bundle);
+"#;
+    fs::write(
+        &reg.cli,
+        format!("const bundle={bundle}, prefix={prefix};\n{wrapper}"),
+    )
+    .unwrap();
+    let mut e = start_with(&t, reg);
+    ready(&mut e);
+    let file = e.status().files[0].file.clone();
+    e.request_forced(std::slice::from_ref(&file), 10000)
+        .unwrap();
+    assert_eq!(result(&mut e, 0).end, End::Completed);
+    calls(&t);
+    fs::write(t.0.join("drift"), "").unwrap();
+    e.request_forced(&[file], 10000).unwrap();
+    assert_eq!(result(&mut e, 0).end, End::Completed);
+    assert_eq!(calls(&t).len(), 35);
     e.shutdown().unwrap();
 }

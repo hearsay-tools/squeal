@@ -156,6 +156,7 @@ impl WorktreeEngine {
             owned,
             coverage: vec![],
             draining: false,
+            recheck: None,
             beside,
             run,
             tier,

@@ -107,8 +107,14 @@ impl WorktreeEngine {
             }
         }
         if ended && !self.can_verify_tier() {
+            let empty_crash = self.can_record_empty_crash();
             self.state = State::Dirty;
             self.watch.request_reconcile();
+            if empty_crash {
+                self.learn()?;
+                self.finish(at)?;
+                return Ok(now);
+            }
         }
         if self.pending().is_some() {
             return Ok(soon);

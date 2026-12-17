@@ -100,15 +100,30 @@ impl WorktreeEngine {
         }
         Ok(())
     }
+    // With no completed file, record Unknown against the failed selection
+    // before rediscovery changes its key. Never accept partial evidence this
+    // way. The caller must withdraw readiness before staging the result.
+    pub(super) fn can_record_empty_crash(&self) -> bool {
+        self.control().ready
+            && self.sibling.is_none()
+            && self.flight.as_ref().is_some_and(|f| {
+                !f.active()
+                    && f.empty_crash()
+                    && f.owned.is_none()
+                    && matches!(self.hosts[f.part], Host::Js(_))
+            })
+    }
+
     // A native producer proof or remote placement needs a fresh scan. Paired
     // flights can own a different listing host, so keep their original barrier.
     pub(super) fn can_verify_tier(&self) -> bool {
         self.state == State::Ready
             && self.control().ready
             && self.sibling.is_none()
-            && self.flight.as_ref().is_some_and(|f| {
-                !f.active() && !f.lost_or_not_started() && !f.bar_all && f.barred.is_empty()
-            })
+            && self
+                .flight
+                .as_ref()
+                .is_some_and(|f| !f.active() && f.clean() && !f.bar_all && f.barred.is_empty())
             && self.changed.is_empty()
             && self.invalidations.is_empty()
             && !self.withdraw_next

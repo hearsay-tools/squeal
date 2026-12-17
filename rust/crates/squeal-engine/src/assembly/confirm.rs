@@ -10,6 +10,9 @@ impl WorktreeEngine {
     pub fn can_confirm_refresh(&self) -> bool {
         !self.tentative_inventory()
             && self.hosts.len() == self.config.hosts.len()
+            // Every live JS part gets a cache entry at publication, even
+            // if none of its walks are reusable. Drift revokes that proof.
+            && self.cache.len() == self.hosts.len()
             && self
                 .hosts
                 .iter()

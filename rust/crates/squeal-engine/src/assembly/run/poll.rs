@@ -12,6 +12,18 @@ impl WorktreeEngine {
             .chain(&mut self.sibling)
             .filter(|f| f.active())
         {
+            if let Some(call) = &mut f.recheck {
+                let Some(reply) = call.try_take() else {
+                    continue;
+                };
+                f.recheck = None;
+                let drift = reply.map_err(io::Error::other)?;
+                if drift.relist == Some(true) || !drift.recreated_projects.is_empty() {
+                    self.cache.remove(&f.part);
+                }
+                ended = true;
+                continue;
+            }
             let run = f.run.clone();
             let mut drain = |host: &mut Host| {
                 host.drain(&mut self.events, &mut |ev| {
@@ -61,6 +73,20 @@ impl WorktreeEngine {
                 }
                 Err(e) => return Err(e),
             }
+            // The live adapter can drop its instance or change coverage
+            // without any corresponding filesystem or settings change.
+            if !f.clean() {
+                self.cache.remove(&f.part);
+            } else if f.owned.is_none()
+                && let Host::Js(host) = &mut self.hosts[f.part]
+            {
+                f.recheck = host
+                    .recheck(self.reg.call_timeout)
+                    .map_err(io::Error::other)?;
+                if f.recheck.is_some() {
+                    continue;
+                }
+            }
             ended = true;
         }
         // Only a terminal flight can own a staged write. Never rotate one
@@ -75,6 +101,17 @@ impl WorktreeEngine {
 }
 
 impl Flight {
+    pub(in crate::assembly) fn clean(&self) -> bool {
+        matches!(self.completion(), Completion::Report(r) if r["end"] == "completed"
+            && r["completedFiles"].as_array().is_some_and(|files| files.len() == self.files.len())
+            && r.get("notRun").is_none() && r.get("startupFailure").is_none())
+    }
+
+    pub(in crate::assembly) fn empty_crash(&self) -> bool {
+        matches!(self.completion(), Completion::Report(r) if r["end"] == "crashed"
+            && r["completedFiles"].as_array().is_some_and(|files| files.is_empty()))
+    }
+
     fn advance(&mut self, now: u64, hosts: &mut [Host], budget: Duration) -> io::Result<bool> {
         if self.poll(now, hosts)? {
             return Ok(true);
