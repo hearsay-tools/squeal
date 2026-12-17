@@ -52,7 +52,7 @@ impl Options {
         } else {
             query.wait = timeout.is_some();
             query.selection = query.wait || !query.files.is_empty();
-            query.analysis = !query.selection;
+            // Only bench-run --settle-analysis waits for background analysis.
         }
         query.refresh |= query.wait;
         Some(Self {

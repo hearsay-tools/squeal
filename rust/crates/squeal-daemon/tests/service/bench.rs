@@ -305,7 +305,16 @@ fn analysis_waits_for_code_and_oxlint_on_each_revision() {
         1,
     );
     assert_eq!(named["selection"]["lint"].as_array().unwrap().len(), 1);
+    // Hold the lint writer across a source-only edit. The tests are still
+    // current, but analysis cannot publish the new revision until rollback.
+    let lint =
+        rusqlite::Connection::open(d.scratch.database(squeal_store::StoreKind::Lint).unwrap())
+            .unwrap();
+    lint.execute_batch("BEGIN IMMEDIATE").unwrap();
     fs::write(path.join("case.js"), "console.log(1);").unwrap();
+    let live = json(&d, "bench-status", root, id, &["--fresh", "--json"], 0);
+    assert!(live["revision"].as_i64() > bad["revision"].as_i64());
+    lint.execute_batch("ROLLBACK").unwrap();
     let good = run(0);
     for key in ["code", "lint"] {
         assert_eq!(good[key]["revision"], good["revision"]);
