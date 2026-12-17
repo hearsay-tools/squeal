@@ -85,6 +85,8 @@ fn writer_delay_blocks_refresh_and_replacement_not_last_observation_or_polls() {
         }))
         .unwrap();
     wait(|| repo.writer.stats().active);
+    // An idle refresh needs no write. Queue a revision behind the gate.
+    fs::write(repo.root.join("x.test.mjs"), format!("{BLOCK}\n// edit")).unwrap();
     let short = || Instant::now() + Duration::from_millis(150);
     assert_eq!(
         h.refresh(false, short()).unwrap_err().kind(),
