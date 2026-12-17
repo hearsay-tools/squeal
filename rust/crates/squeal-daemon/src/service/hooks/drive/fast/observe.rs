@@ -90,6 +90,31 @@ impl<'a> Driver<'a> {
                 {
                     return Ok(Err(Refusal::Conflict));
                 }
+                // PrepareNews is only an internal transition. On a pinned
+                // fresh cut News will confirm the very same engine evidence
+                // before its first effect. A wait or tree read must check now.
+                if self.phase == Phase::Precheck && matches!(mode, Mode::Fresh(_)) {
+                    let facts = cut.facts.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+                    let mut view = facts.view(self.step.clean_head().flatten());
+                    view.turn = self.turn;
+                    let mut next = self.state.machine.clone();
+                    if matches!(
+                        next.poll(
+                            self.step.entry().clock.now(),
+                            &view,
+                            &facts.required(),
+                            &facts.fast
+                        ),
+                        FastAction::PrepareNews { register: false }
+                    ) {
+                        cut.before_news()?;
+                        if !ctx.presence().is_ok_and(|p| p.started == started) {
+                            return Ok(Err(Refusal::Conflict));
+                        }
+                        self.state.machine = next;
+                        return Ok(Ok(Next::Again(Phase::News)));
+                    }
+                }
                 cut.recheck()?;
                 if !ctx.presence().is_ok_and(|p| p.started == started) {
                     return Ok(Err(Refusal::Conflict));

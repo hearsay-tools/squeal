@@ -43,6 +43,7 @@ impl Projection {
         pin: &Pin,
         at: i64,
         external: &context::External,
+        walks: bool,
         project: impl FnOnce(Inputs<'_>) -> Result<T>,
     ) -> Result<(T, Guard)> {
         let wt = external.worktree();
@@ -54,7 +55,7 @@ impl Projection {
         {
             return Err(Error::InvalidQuery);
         }
-        let (mark, closures) = durable::load(tx, wt, &self.evidence)?;
+        let (mark, closures) = durable::load(tx, wt, &self.evidence, walks)?;
         let read = test_news::read(tx, pin, at, Some(&self.evidence))?;
         let status = external.status(tx, pin, Some(&self.evidence))?;
         let guard = Guard {
@@ -114,7 +115,7 @@ impl Opening {
         external: &context::External,
         project: impl FnOnce(Inputs<'_>) -> Result<T>,
     ) -> Result<T> {
-        let (value, guard) = self.projection.read(tx, pin, at, external, project)?;
+        let (value, guard) = self.projection.read(tx, pin, at, external, true, project)?;
         if guard.mark != self.mark || guard.handle.live().is_err() {
             return Err(Error::InvalidQuery);
         }

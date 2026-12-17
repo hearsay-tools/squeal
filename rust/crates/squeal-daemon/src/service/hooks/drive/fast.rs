@@ -196,7 +196,7 @@ fn drive_step(
     leave: Option<LeaveStamp>,
     #[cfg(test)] probe: Probe,
 ) -> Result<Reply> {
-    let owner = ctx.bind_owner(unavailable)?;
+    let mut owner = ctx.bind_owner(unavailable)?;
     let generation = ctx.pins.as_ref().map(|(c, _)| c.generation().clone());
     let mut state = match step.take_fast()? {
         Some(state) => state,
@@ -249,19 +249,28 @@ fn drive_step(
     {
         driver.probe = probe;
     }
+    owner.start_stop_attempt();
     loop {
         match driver.observe(ctx, observe::Source::Live(&owner))? {
             Next::Pending(retry) => {
                 return driver.step.pending(ctx, State::Fast(driver.state), retry);
             }
             Next::Tree(by) => {
+                owner.start_stop_attempt();
                 let end = driver.step.entry().clock.by(by).min(ctx.deadline);
                 driver
                     .step
                     .cache_head(stop_facts::clean_head(ctx.scratch, ctx.env, end))?;
                 ctx.recheck()?;
             }
-            Next::Again(phase) => driver.phase = phase,
+            Next::Again(phase) => {
+                // A guarded End miss must restart from new evidence, not
+                // replay the very cut that lost the comparison.
+                if driver.phase == Phase::Decide {
+                    owner.start_stop_attempt();
+                }
+                driver.phase = phase;
+            }
             Next::Done(reply) => return Ok(reply),
         }
     }

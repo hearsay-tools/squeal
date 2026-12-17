@@ -160,7 +160,7 @@ impl Request<'_> {
         // each exactly once. Neither is stored in the value it borrows.
         let setup = std::cell::OnceCell::new();
         let request = std::cell::OnceCell::new();
-        let before = |ext: &External| {
+        let before = |ext: &External| -> io::Result<_> {
             let sides =
                 hook_registration::sides(ext.policy()).map_err(|_| io::ErrorKind::InvalidData)?;
             let policy = (!matches!(plan, Plan::News(_)))
@@ -210,7 +210,8 @@ impl Request<'_> {
             if let Some(run) = BEFORE_FRESH.take() {
                 run();
             }
-            Some(owner.fresh(self.end)?)
+            let (cut, stop) = owner.observe(self.end)?;
+            Some((owner, cut, !stop && news.is_none()))
         } else {
             None
         };
@@ -220,13 +221,17 @@ impl Request<'_> {
         };
         let mut pending = None;
         let (main, fresh, external) = match cut {
-            Some(cut) => {
-                let (main, guard, ext) = cut.project_with_external(
+            Some((owner, cut, standalone)) => {
+                let (main, guard, ext) = cut.prepare_projection(
                     self.pin,
                     self.at,
                     self.process,
                     presence,
-                    before,
+                    |ext| {
+                        let p = before(ext)?;
+                        let walks = p.needs_walks(cut.evidence());
+                        Ok((p, walks))
+                    },
                     |tx, i, p| {
                         p.read(
                             tx,
@@ -238,6 +243,11 @@ impl Request<'_> {
                         )
                     },
                 )?;
+                // Ordinary facts-only readers can branch without a Step
+                // recheck. Keep their original projection fence.
+                if standalone {
+                    guard.recheck(owner)?;
+                }
                 (main, Some(guard), ext)
             }
             None => {

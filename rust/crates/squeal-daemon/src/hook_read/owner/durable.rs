@@ -7,7 +7,17 @@ use squeal_json::{JsString, Value, parse};
 pub(super) type Mark = [u8; 32];
 type Closures = Vec<Option<Vec<JsString>>>;
 
-pub(super) fn load(tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<(Mark, Closures)> {
+pub(super) fn load(
+    tx: &Transaction<'_>,
+    wt: &str,
+    e: &Evidence,
+    walks: bool,
+) -> Result<(Mark, Closures)> {
+    if !walks {
+        // Maintain positional correspondence for delivery without claiming
+        // any paths. The raw bytes still participate in every guard.
+        return Ok((mark(tx, wt, e)?, vec![None; e.files.len()]));
+    }
     let mut closures = Vec::with_capacity(e.files.len());
     let mark = scan(tx, wt, e, Some(&mut closures))?;
     Ok((mark, closures))

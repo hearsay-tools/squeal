@@ -14,6 +14,14 @@ impl Case {
         case
     }
     fn start(who: Harness, config: &str, test: &str) -> Self {
+        Self::configure(who, config, test, |_| {})
+    }
+    fn configure(
+        who: Harness,
+        config: &str,
+        test: &str,
+        setup: impl FnOnce(&mut Settings),
+    ) -> Self {
         let mut f = Fixture::new();
         let s = &mut f.settings;
         let peer = std::env::var("SQUEAL_PEER_NODE").unwrap();
@@ -30,6 +38,7 @@ impl Case {
         fs::write(s.root.join("squeal.config.json"),format!(r#"{{"nodeTest":[{{"name":"app","node":"{peer}","include":["**/*.test.mjs"]}}],"coverage":{{"enabled":false}},{config}}}"#)).unwrap();
         fs::create_dir(s.root.join("node_modules")).unwrap();
         fs::write(s.root.join("x.test.mjs"), test).unwrap();
+        setup(s);
         let id = f.register();
         Self { f, id, who }
     }
@@ -240,3 +249,6 @@ mod first_dispatch_delivery;
 mod races;
 #[path = "sides.rs"]
 mod sides;
+
+#[path = "passes.rs"]
+mod passes;

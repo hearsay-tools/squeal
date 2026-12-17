@@ -58,15 +58,16 @@ impl Guard {
             return Ok(false);
         }
         if let Some(g) = &self.fresh
-            && !g.revalidate(tx)?
+            // Both Check variants hold the exact test-news guard from
+            // this projection. Compare it once, in this same transaction.
+            && !g.revalidate_inventory(tx)?
         {
             return Ok(false);
         }
         let valid = match &self.check {
             Check::Stop(g) => g.revalidate(tx, &self.external)?,
             Check::News(tests, since) => {
-                (self.fresh.is_some() || tests.revalidate(tx)?)
-                    && stop_facts::code_seen_up_to(tx, self.pin.key())? == *since
+                tests.revalidate(tx)? && stop_facts::code_seen_up_to(tx, self.pin.key())? == *since
             }
         };
         Ok(valid && Instant::now() < self.end)
@@ -91,6 +92,18 @@ impl Step<'_> {
     /// Only a successful comparison can report movement. A driver may discard
     /// an uncommitted observation, never replay a submission or reuse its guard.
     pub(crate) fn movement(&self) -> io::Result<Option<Movement>> {
+        self.compare(true)
+    }
+
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn before_news(&self) -> io::Result<()> {
+        match self.compare(false)? {
+            None => Ok(()),
+            Some(_) => Err(io::Error::other("Stop precheck changed")),
+        }
+    }
+
+    fn compare(&self, confirm: bool) -> io::Result<Option<Movement>> {
         let g = &self.guard;
         if Instant::now() >= g.end {
             return Err(io::ErrorKind::TimedOut.into());
@@ -116,6 +129,7 @@ impl Step<'_> {
         }
         let mut moved = None;
         match self.mode {
+            Mode::Fresh(_) if !confirm => check_policy(root, g.external.policy())?,
             Mode::Fresh(owner) => g
                 .fresh
                 .as_ref()

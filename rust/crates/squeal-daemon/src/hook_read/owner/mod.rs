@@ -24,6 +24,7 @@ pub struct Owner<'a> {
     scratch: &'a Scratch,
     handle: &'a Handle,
     env: WorktreeEnv,
+    stop: Option<std::sync::OnceLock<Arc<Evidence>>>,
 }
 
 impl<'a> Owner<'a> {
@@ -43,6 +44,7 @@ impl<'a> Owner<'a> {
             scratch,
             handle,
             env,
+            stop: None,
         })
     }
 
@@ -114,6 +116,36 @@ impl Owner<'_> {
         self.cut(self.handle.fresh(end)?, end)
     }
 
+    // One synchronous fast Stop loop. A tree read or missed End starts
+    // another attempt. Never carry the cut into another poll or invocation.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn start_stop_attempt(&mut self) {
+        self.stop = Some(Default::default());
+    }
+
+    pub(super) fn observe(&self, end: Instant) -> io::Result<(Cut<'_>, bool)> {
+        let Some(pin) = &self.stop else {
+            return Ok((self.fresh(end)?, false));
+        };
+        let evidence = match pin.get() {
+            Some(evidence) => evidence.clone(),
+            None => {
+                let cut = self.fresh(end)?;
+                pin.set(cut.evidence.clone())
+                    .map_err(|_| io::ErrorKind::InvalidData)?;
+                return Ok((cut, true));
+            }
+        };
+        Ok((
+            Cut {
+                owner: self,
+                end,
+                evidence,
+            },
+            true,
+        ))
+    }
+
     /// Try the existing publication only. None means no stable proof, not a
     /// failed registration. Compare the saved seed inside `Cut::project` and
     /// discard the projection on any error, including the final recheck.
@@ -180,19 +212,41 @@ impl Cut<'_> {
         before: impl FnOnce(&context::External) -> io::Result<P>,
         project: impl FnOnce(&Transaction<'_>, Inputs<'_>, P) -> Result<T>,
     ) -> io::Result<(T, Guard, context::External)> {
+        let result = self.prepare_projection(
+            pin,
+            at,
+            process,
+            live,
+            |ext| Ok((before(ext)?, true)),
+            project,
+        )?;
+        result.1.recheck(self.owner)?;
+        Ok(result)
+    }
+
+    // Live Step callers confirm after side projections. Standalone callers
+    // above still receive an already confirmed projection.
+    pub(super) fn prepare_projection<T, P>(
+        &self,
+        pin: &Pin,
+        at: i64,
+        process: Option<&Process>,
+        live: context::Presence,
+        before: impl FnOnce(&context::External) -> io::Result<(P, bool)>,
+        project: impl FnOnce(&Transaction<'_>, Inputs<'_>, P) -> Result<T>,
+    ) -> io::Result<(T, Guard, context::External)> {
         let external = self.owner.external(at, process, live, self.end)?;
         let wt = external.worktree();
         if external.policy() != self.evidence.loaded() || wt != pin.key().identity().worktree_id {
             return Err(io::Error::other("policy or worktree changed"));
         }
-        let prepared = before(&external)?;
+        let (prepared, walks) = before(&external)?;
         let projection = self.projection();
         let (value, guard) = writer::snapshot(self.owner.scratch, StoreKind::Main, |tx| {
-            projection.read(tx, pin, at, &external, |inputs| {
+            projection.read(tx, pin, at, &external, walks, |inputs| {
                 project(tx, inputs, prepared)
             })
         })?;
-        guard.recheck(self.owner)?;
         Ok((value, guard, external))
     }
 }
@@ -214,9 +268,14 @@ impl Guard {
     }
     /// Supply to 103 in the writer, alongside caller-specific slot/turn and side guards.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {
+        Ok(self.revalidate_inventory(tx)?
+            && self.tests.revalidate(tx)?
+            && Instant::now() < self.end)
+    }
+
+    pub(super) fn revalidate_inventory(&self, tx: &Transaction<'_>) -> Result<bool> {
         Ok(Instant::now() < self.end
             && self.handle.live().is_ok()
-            && self.tests.revalidate(tx)?
             && durable::mark(tx, &self.worktree, &self.evidence)? == self.mark
             && Instant::now() < self.end)
     }
