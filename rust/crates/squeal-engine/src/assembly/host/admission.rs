@@ -51,8 +51,10 @@ impl Admission {
             Self::PeerPython(proof) => proof.current(quiet),
             Self::Container(tree, proof, mounted) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
+                // Rounding down can turn caller expiry into an early refusal.
+                let timeout_ms = remaining.as_nanos().div_ceil(1_000_000) as u64;
                 if !proof
-                    .is_current(tree, stop, remaining.as_millis() as u64)
+                    .is_current(tree, stop, timeout_ms)
                     .map_err(|e| io::Error::other(e.note))?
                 {
                     return Ok(false);
@@ -126,12 +128,13 @@ impl WorktreeEngine {
         let result = probe.result.try_recv();
         // A caller can expire between the owner poll and this receive. Its
         // deadline also bounds the worker, so a late refusal is not a loss.
-        if caller.is_some_and(|end| Instant::now() >= end) {
+        let expired = Instant::now() >= probe.deadline;
+        if caller.is_some() && expired {
             return Err(io::ErrorKind::TimedOut.into());
         }
         let current = match result {
-            Err(TryRecvError::Empty) if Instant::now() < probe.deadline => return Ok(None),
-            Ok(Ok(ok)) => ok && Instant::now() < probe.deadline,
+            Err(TryRecvError::Empty) if !expired => return Ok(None),
+            Ok(Ok(ok)) => ok && !expired,
             Ok(Err(e)) if caller.is_some() && e.kind() == io::ErrorKind::TimedOut => return Err(e),
             Ok(Err(e)) => {
                 self.last_loss = Some(format!("producer comparison: {e}"));
