@@ -112,11 +112,14 @@ impl<C: super::Database> Store<C> {
     pub(crate) fn adopt_transitions(&self, w: &str, staged: &str) -> Result<usize> {
         // Allocate live ids in stage order, as before. Moving the staged ids
         // in place would expose older ids than a concurrent publisher's.
+        // Select ids through the covering index first so SQLite orders only
+        // integers, not a second temporary copy of every transition payload.
         self.db.execute(
             "INSERT INTO transitions (worktree_id, check_id, measure, kind, from_outcome,
                 to_outcome, from_value, to_value, threshold, revision, at)
              SELECT ?, check_id, measure, kind, from_outcome, to_outcome, from_value, to_value,
-                threshold, revision, at FROM transitions WHERE worktree_id=? ORDER BY id",
+                threshold, revision, at FROM transitions WHERE id IN
+                (SELECT id FROM transitions WHERE worktree_id=?) ORDER BY id",
             [w, staged],
         )
     }
