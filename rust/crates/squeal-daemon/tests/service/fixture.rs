@@ -104,8 +104,11 @@ impl Daemon {
             format!("PATH={path}:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0FLAG=sensitive{other}\0");
         client(&self.root, "register", &args, &input)
     }
-    pub fn shutdown(mut self) {
+    pub fn shutdown(self) {
         assert!(self.call("shutdown", &[]).get("error").is_none());
+        self.wait_shutdown();
+    }
+    pub fn wait_shutdown(mut self) {
         wait(|| self.child.try_wait().unwrap().is_some());
         assert!(self.child.wait().unwrap().success());
         assert!(!self.scratch.socket().unwrap().exists());

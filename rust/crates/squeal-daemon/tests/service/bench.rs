@@ -29,7 +29,7 @@ fn shutdown_includes_final_drained_counters() {
         assert_eq!(stats["committedChanges"], 0);
         assert_eq!(stats["holdsOver250ms"], 0);
     }
-    wait(|| !d.scratch.socket().unwrap().exists());
+    d.wait_shutdown();
 }
 
 #[test]
