@@ -140,7 +140,14 @@ pub(super) fn allocate(
         }
         return Some(Allocation::Remote(remote));
     }
-    let g = grant(ask).filter(|g| g.workers >= ask.least)?;
+    let g = grant(ask)?;
+    if g.workers > 0 && g.full_width.is_some_and(|limit| limit < ask.least) {
+        files.truncate(1);
+        return Some(Allocation::Local(1));
+    }
+    if g.workers < ask.least {
+        return None;
+    }
     let workers = g.workers.min(ask.want);
     if !slot && kind == Kind::Backlog {
         let share = g

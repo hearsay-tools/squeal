@@ -172,7 +172,15 @@ impl Turn<'_> {
     /// decision share one reservation, the largest grant so far, not their sum.
     pub fn offer(&mut self, ask: Ask) -> Option<Grant> {
         let Admission { pool, owner } = &*self.admission;
-        if ask.least == 0 || ask.least > ask.want || ask.least > pool.limit {
+        // The backlog floor applies to a multi-file tier. When even an
+        // empty pool cannot fit it, reserve for a single file instead.
+        let (least, want) =
+            if matches!(ask.kind, Kind::Backlog | Kind::Turn) && ask.least > pool.limit {
+                (1, 1)
+            } else {
+                (ask.least, ask.want)
+            };
+        if ask.least == 0 || ask.least > ask.want || least > pool.limit {
             self.unsatisfiable.get_or_insert(ask);
             return None;
         }
@@ -183,14 +191,14 @@ impl Turn<'_> {
         }
         let urgent = matches!(ask.kind, Kind::Edit | Kind::Batch);
         let mut available = slot.reserved;
-        if available < ask.want && state.first(*owner, urgent, self.now) {
+        if available < want && state.first(*owner, urgent, self.now) {
             available += state.free(pool.limit);
         }
-        if available < ask.least {
+        if available < least {
             self.denied = true;
             return None;
         }
-        let workers = available.min(ask.want);
+        let workers = available.min(want);
         state.slots.get_mut(owner).unwrap().reserved = slot.reserved.max(workers);
         state.withdraw(*owner);
         Some(Grant {

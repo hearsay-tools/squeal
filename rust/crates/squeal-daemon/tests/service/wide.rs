@@ -25,7 +25,7 @@ import {appendFileSync} from 'node:fs';
 import {createInterface} from 'node:readline';
 createInterface({input:process.stdin}).on('line', line => {
   const {m,a} = JSON.parse(line.slice(20));
-  if (m === 'run') appendFileSync('../tiers', a[0].length+'\n');
+  if (m === 'run') appendFileSync('../tiers', a[0].length+':'+a[1].workers+'\n');
 });
 export default {test:{cache:false,isolate:false,include:['*.test.mjs']}};
 "#,
@@ -38,18 +38,27 @@ export default {test:{cache:false,isolate:false,include:['*.test.mjs']}};
     let d = Daemon::init(&path);
     let reg = d.register(root, None, false);
     let id = reg["registration"].as_str().unwrap();
+    let limit = d.call("stats", &[])["capacity"]["limit"].as_i64().unwrap();
+    // A one-slot host must complete 51 serial Vitest runs, not one wide run.
+    let wait = if limit == 1 { "60000" } else { "20000" };
     if all {
-        assert_eq!(json(&d, "bench-run", root, id, ALL, 0)["passed"], 51);
+        let args = ["--all", "--wait", "--timeout-ms", wait];
+        assert_eq!(json(&d, "bench-run", root, id, &args, 0)["passed"], 51);
     } else {
-        let args = ["--wait", "20000", "common.mjs", "--json"];
+        let args = ["--wait", wait, "common.mjs", "--json"];
         let s = json(&d, "bench-status", root, id, &args, 0);
         assert_eq!(s["selection"]["tests"].as_array().unwrap().len(), 51);
     }
     let tiers = fs::read_to_string(tmp.path().join("tiers")).unwrap();
-    assert!(
-        tiers.lines().next().unwrap().parse::<usize>().unwrap() > 4,
-        "{tiers}"
-    );
+    if limit == 1 {
+        assert_eq!(tiers, "1:1\n".repeat(51));
+    } else {
+        let (files, workers) = tiers.lines().next().unwrap().split_once(':').unwrap();
+        assert!(files.parse::<usize>().unwrap() > 4, "{tiers}");
+        if limit == 3 {
+            assert_eq!(workers, "3");
+        }
+    }
     d.shutdown();
 }
 

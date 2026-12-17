@@ -314,3 +314,6 @@ fn remote_releases_and_reacquires_a_local_slot_until_terminal_ack() {
     admission.turn(1).finish(None);
     assert_eq!(permit.back(3), None, "late fallback after ack");
 }
+
+#[path = "capacity/backlog.rs"]
+mod backlog;

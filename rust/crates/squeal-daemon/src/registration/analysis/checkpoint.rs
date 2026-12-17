@@ -254,9 +254,12 @@ impl Analysis {
             pending |=
                 waiting(lint) || (q.analysis && (waiting(code) || counters.coverage.pending));
         }
+        let total = counts.passed + counts.failed + counts.unknown;
         if ready && q.wait && !counts.misses.is_empty() && Instant::now() < end {
-            const SOURCE_PROMOTE_CAP: usize = 50;
-            if q.files.is_empty() || counts.misses.len() > SOURCE_PROMOTE_CAP {
+            // Measure the selection, not the shrinking tail. Polling a broad
+            // wait must not promote it to an unleased batch mid-backlog.
+            const SOURCE_PROMOTE_CAP: i64 = 50;
+            if q.files.is_empty() || total > SOURCE_PROMOTE_CAP {
                 e.request_backlog(&counts.misses)?;
             } else {
                 e.request(
@@ -267,7 +270,6 @@ impl Analysis {
                 )?;
             }
         }
-        let total = counts.passed + counts.failed + counts.unknown;
         let problem = |p: Progress| p.problem || p.unknown > 0;
         let unknown = counts.unknown > 0
             || ((q.selection || q.analysis) && problem(lint))
