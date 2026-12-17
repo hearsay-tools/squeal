@@ -2,7 +2,8 @@
 //! immutable part ids needed by changed signatures. All decoding is outside SQL.
 use super::{Condition, Step, loaders::Signature, seed::Checks, step::meta};
 use crate::store::{
-    COVERAGE_RECORD_VERSION, CodeCheck, CodeFile, CodeState, CountRow, Parts, Record, StoreTx,
+    COVERAGE_RECORD_VERSION, CodeCheck, CodeFile, CodeState, CountRow, Parts, Record, Recount,
+    StoreTx,
 };
 use rusqlite::{Result, Transaction};
 use squeal_json::Value;
@@ -41,6 +42,7 @@ pub struct Plan<'a> {
 pub struct Snapshot<'a> {
     pub(super) plan: Plan<'a>,
     pub(super) parts: Parts,
+    pub(super) recount: Recount,
 }
 impl Step<'_> {
     /// Serialize with complexity passes for this worktree. A new coverage
@@ -153,6 +155,10 @@ impl<'a> Plan<'a> {
             })?;
             prior.evidence = db.meta(&format!("coverage:{w}:{}", f.path))?;
         }
-        Ok(Snapshot { plan: self, parts })
+        Ok(Snapshot {
+            plan: self,
+            parts,
+            recount: Recount::read(&db, w)?,
+        })
     }
 }

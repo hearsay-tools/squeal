@@ -2,9 +2,8 @@
 use super::{Joined, Step, Unknown, join_coverage, loaders::Evidence, score, snapshot::Prior};
 use crate::{
     count::FileCount,
-    store::{CodeCheck, CodeFile, CodeState, Measure, Outcome, StoreTx, Transition},
+    store::{CodeCheck, CodeFile, CodeState, Measure, Outcome, Transition},
 };
-use rusqlite::Result;
 use squeal_json::{Object, Value, object, parse, to_string};
 use squeal_keys::js::sorted_unique;
 use std::collections::{HashMap, HashSet};
@@ -57,26 +56,6 @@ pub(super) struct Changes {
     pub evidence: Option<String>,
     pub judged: bool,
     pub reused: bool,
-}
-impl Changes {
-    pub fn apply(&self, db: &StoreTx, w: &str, at: i64, path: &str) -> Result<()> {
-        for s in &self.states {
-            db.put_state(w, s)?;
-        }
-        for t in &self.transitions {
-            db.append(w, t)?;
-        }
-        for (id, m, rev) in &self.edits {
-            db.mark_edit(w, id, *m, *rev, at)?;
-        }
-        if let Some(text) = &self.evidence {
-            db.set_meta(
-                &format!("coverage:{w}:{path}"),
-                (!text.is_empty()).then_some(text),
-            )?;
-        }
-        Ok(())
-    }
 }
 pub(super) fn judge(
     prior: Prior,

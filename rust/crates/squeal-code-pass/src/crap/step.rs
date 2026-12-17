@@ -88,7 +88,7 @@ impl Snapshot<'_> {
     pub fn compute(self) -> Result<Batch> {
         let mut plan = self.plan;
         let step = plan.step;
-        let mut batch = Batch::new(step);
+        let mut batch = Batch::new(step, self.recount);
         let reseed = plan.checks.reseed;
         batch.switch = plan.checks.finish(step, &mut plan.files);
         if !step.crap && !step.uncovered {
@@ -158,7 +158,7 @@ impl Snapshot<'_> {
                     }
                     batch.report.judged += usize::from(update.judged);
                     batch.report.transitions += update.transitions.len();
-                    batch.changes.push((path.to_owned(), update));
+                    batch.add(path, update);
                 } else if !e.early() {
                     continue;
                 }

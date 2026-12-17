@@ -218,7 +218,12 @@ fn coverage(db: &Backend, input: &Input, at: i64, exclude: Vec<JsString>) -> io:
         db.write(move |tx| b.stage(tx, i))?;
     }
     let counting = batch.report().counting;
-    db.write(move |tx| batch.publish(tx))?;
+    let b = batch.clone();
+    db.write(move |tx| b.publish(tx))?;
+    for _ in 0..batch.cleanups() {
+        let b = batch.clone();
+        db.write(move |tx| b.cleanup(tx))?;
+    }
     Ok(counting)
 }
 

@@ -28,7 +28,7 @@ fn measure(
     publish: impl Fn(&Transaction) -> Result<()>,
 ) -> Duration {
     let stage_max = (0..stages)
-        .map(|i| hold(db, |tx| stage(tx, i), false))
+        .map(|i| chunk(db, |tx| stage(tx, i)))
         .max()
         .unwrap_or_default();
     let before = rows(db.connection());
@@ -41,18 +41,26 @@ fn measure(
     stage_max.max(rollback).max(commit)
 }
 
+fn chunk(db: &Store, write: impl FnOnce(&Transaction) -> Result<()>) -> Duration {
+    let before = db.connection().total_changes();
+    let elapsed = hold(db, write, false);
+    // Recovery and cleanup remove at most 512 rows from each of three tables.
+    assert!(db.connection().total_changes() - before <= 3 * 512);
+    elapsed
+}
+
 fn cleanup(db: &Store, jobs: usize, clear: impl Fn(&Transaction) -> Result<()>) -> Duration {
     let max = (0..jobs)
-        .map(|_| hold(db, &clear, false))
+        .map(|_| chunk(db, &clear))
         .max()
         .unwrap_or_default();
     eprintln!("{jobs} cleanups max={max:?}");
     max
 }
 
-fn update(p: &mut Pass, rev: i64, text: &str) {
+fn update(p: &mut Pass, rev: i64, text: &str, pairs: usize) {
     let source = Source::bytes(text.as_bytes(), ObjectFormat::Sha1);
-    for i in 0..2000 {
+    for i in 0..pairs {
         for path in [format!("src/{i}.ts"), format!("test/{i}.test.ts")] {
             p.update(&path, Some(source.clone()), rev);
         }
@@ -62,11 +70,26 @@ fn update(p: &mut Pass, rev: i64, text: &str) {
 #[test]
 #[ignore = "writer latency requires an isolated release build"]
 fn size_l() {
+    let longest = exercise(2000);
+    assert!(
+        longest < Duration::from_millis(200),
+        "longest writer hold: {longest:?}"
+    );
+}
+
+#[test]
+fn replay_and_recover_after_skipping_cleanup() {
+    // Exercise multiple chunks in CI too, without a wall-clock assertion.
+    exercise(128);
+}
+
+const W: &str = "0123456789abcdef";
+fn exercise(pairs: usize) -> Duration {
     let dirs = [(); 2].map(|_| tempfile::tempdir().unwrap());
     let [db, expected] = dirs
         .each_ref()
         .map(|d| Store::create_scratch(d.path()).unwrap());
-    let [mut p, mut other] = [(); 2].map(|_| Pass::new("0123456789abcdef", ObjectFormat::Sha1));
+    let [mut p, mut other] = [(); 2].map(|_| Pass::new(W, ObjectFormat::Sha1));
     let mut policy = Policy {
         threshold: 1,
         ..Policy::default()
@@ -82,7 +105,7 @@ fn size_l() {
             )
             .unwrap();
         pass.run(store, &policy, 0, 0, |_| unreachable!()).unwrap();
-        Step::new("0123456789abcdef", 0, 0, 1.).run(store).unwrap();
+        Step::new(W, 0, 0, 1.).run(store).unwrap();
         store
             .put_parts(
                 "key",
@@ -104,15 +127,15 @@ fn size_l() {
             .map(|n| format!("function f{n}(){{return {body}}}\n"))
             .collect::<String>();
         for pass in [&mut p, &mut other] {
-            update(pass, rev, &text);
+            update(pass, rev, &text, pairs);
         }
         let read = |_: &str| Read::Bytes(text.as_bytes().into());
         let report = other
             .run(&expected, &policy, rev, rev, read)
             .unwrap()
             .unwrap();
-        assert_eq!(report.files, 4000);
-        assert_eq!(report.transitions, if rev == 3 { 0 } else { 16000 });
+        assert_eq!(report.files, 2 * pairs);
+        assert_eq!(report.transitions, if rev == 3 { 0 } else { 8 * pairs });
         let cursor = p
             .read(&db.connection().unchecked_transaction().unwrap())
             .unwrap();
@@ -132,6 +155,8 @@ fn size_l() {
             |tx, i| batch.stage(tx, i),
             |tx| batch.publish(tx),
         ));
+        assert_eq!(db.files(W).unwrap(), expected.files(W).unwrap());
+        assert_eq!(db.files(&format!("{W} recount")).unwrap().len(), 2 * pairs);
         p.ack(&batch);
         if rev != 2 {
             longest = longest.max(cleanup(&db, batch.cleanups(), |tx| batch.cleanup(tx)));
@@ -139,12 +164,12 @@ fn size_l() {
         } else {
             // Drop this batch before cleanup. A fresh owner must be able to
             // recount without adopting leftover rows or duplicating history.
-            p = Pass::new("0123456789abcdef", ObjectFormat::Sha1);
+            p = Pass::new(W, ObjectFormat::Sha1);
         }
     }
-    let mut step = Step::new("0123456789abcdef", 3, 3, 1.);
+    let mut step = Step::new(W, 3, 3, 1.);
     step.exclude = vec!["test/**".into()];
-    let files = db.files("0123456789abcdef").unwrap();
+    let files = db.files(W).unwrap();
     for file in &files {
         step.loaders
             .insert(&file.path, vec![Loader::ready("test.ts", "key")]);
@@ -159,8 +184,9 @@ fn size_l() {
         .unwrap()
         .compute()
         .unwrap();
-    assert_eq!(batch.report().judged, 2000);
-    assert_eq!(batch.report().transitions, 16000);
+    assert_eq!(batch.report().judged, pairs);
+    assert_eq!(batch.report().transitions, 8 * pairs);
+    assert!(batch.cleanups() > 0);
     hold(&expected, |tx| batch.apply(tx), false);
     eprintln!("CRAP");
     longest = longest.max(measure(
@@ -169,9 +195,7 @@ fn size_l() {
         |tx, i| batch.stage(tx, i),
         |tx| batch.publish(tx),
     ));
+    longest = longest.max(cleanup(&db, batch.cleanups(), |tx| batch.cleanup(tx)));
     assert!(rows(db.connection()) == rows(expected.connection()));
-    assert!(
-        longest < Duration::from_millis(200),
-        "longest writer hold: {longest:?}"
-    );
+    longest
 }

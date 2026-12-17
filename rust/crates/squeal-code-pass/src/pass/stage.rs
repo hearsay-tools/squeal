@@ -98,7 +98,9 @@ impl Batch {
     // Also cover a replay from stage zero after the last job rolled back.
     // Files and states upsert, but repeating an append would duplicate history.
     fn resets(&self) -> usize {
-        self.recount.reset.max(Recount::chunks(self.transitions.len()))
+        self.recount
+            .reset
+            .max(Recount::chunks(self.transitions.len()))
     }
     /// Number of bounded jobs before the final swap. Serialize these for a worktree.
     pub fn stages(&self) -> usize {
