@@ -291,20 +291,58 @@ impl Driver {
     }
 
     fn idle(&mut self, e: &mut WorktreeEngine, after: Duration) {
-        let c = e.control();
+        let view = e.status_view();
+        let c = view.control();
         if self.refresh.is_some() || !c.ready || c.running || self.counters.coverage.pending {
             self.settled = None;
             e.set_idle(false);
             return;
         }
         let (quiet, due) = (c.quiet, c.idle_due);
+        let timeout = quiet_after(&view.policy(), after);
         e.set_unused(true);
         e.set_idle(true);
         let elapsed = self.settled.get_or_insert_with(Instant::now).elapsed();
-        if !quiet && (due || elapsed >= after) && e.quiet().is_err() {
+        if !quiet && (due || timeout.is_some_and(|limit| elapsed >= limit)) && e.quiet().is_err() {
             // quiet records the loss and schedules its own reconciliation.
             self.settled = None;
         }
+    }
+}
+
+fn quiet_after(policy: &squeal_policy::LoadedPolicy, default: Duration) -> Option<Duration> {
+    use squeal_json::Value;
+    // Settlement admits only null or a nonnegative safe integer, including 1.0.
+    let minutes = match policy
+        .policy
+        .get("runner")
+        .and_then(|r| r.get("hostIdleMinutes"))
+    {
+        Some(Value::Int(n)) => *n as u64,
+        Some(Value::Real(n)) => *n as u64,
+        _ => return Some(default),
+    };
+    (minutes != 0).then(|| Duration::from_secs(minutes * 60))
+}
+
+#[test]
+fn settled_host_idle_minutes_override_the_service_default() {
+    let root = tempfile::tempdir().unwrap();
+    let default = Duration::from_secs(120);
+    let timeout = || quiet_after(&squeal_policy::load_policy(root.path()), default);
+    assert_eq!(timeout(), Some(default));
+    for (minutes, expected) in [
+        ("null", Some(120)),
+        ("0", None),
+        ("1.0", Some(60)),
+        ("3", Some(180)),
+    ] {
+        std::fs::write(
+            root.path().join("squeal.config.json"),
+            format!(r#"{{"runner":{{"hostIdleMinutes":{minutes}}}}}"#),
+        )
+        .unwrap();
+        assert_eq!(timeout(), expected.map(Duration::from_secs));
     }
 }
 

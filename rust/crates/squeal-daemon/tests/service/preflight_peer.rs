@@ -13,6 +13,7 @@ fn peer(configure: impl FnOnce(&mut Settings), test: impl FnOnce(&Service, &Sett
         temp,
         &writers,
         allocator::controls().unwrap(),
+        crate::service::QUIET_AFTER,
     )
     .unwrap();
     test(&service, &s);

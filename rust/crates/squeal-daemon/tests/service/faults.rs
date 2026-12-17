@@ -33,6 +33,7 @@ impl Fixture {
             temp,
             &writers,
             allocator::controls().unwrap(),
+            Duration::from_secs(3),
         )
         .unwrap();
         let settings = crate::test_settings::settings(&root);
@@ -282,3 +283,9 @@ mod guarded_open;
 
 #[path = "../delivery/status.rs"]
 mod status_queries;
+
+#[test]
+fn host_retirement_is_not_consumer_expiry() {
+    assert_eq!(QUIET_AFTER, Duration::from_secs(120));
+    assert_eq!(CONSUMER_EXPIRY, Duration::from_secs(3));
+}

@@ -39,7 +39,8 @@ fn default_host_slots() -> usize {
         .max(1)
 }
 
-const QUIET: Duration = Duration::from_secs(3);
+const CONSUMER_EXPIRY: Duration = Duration::from_secs(3);
+const QUIET_AFTER: Duration = Duration::from_secs(120);
 const TICK: Duration = Duration::from_millis(25);
 
 struct Service {
@@ -65,6 +66,7 @@ impl Service {
         temp: PathBuf,
         writers: &Writers,
         controls: allocator::Controls,
+        quiet_after: Duration,
     ) -> io::Result<Self> {
         let slots = default_host_slots();
         let capacity = Capacity::new(slots.try_into().unwrap(), ROOTS.try_into().unwrap());
@@ -75,7 +77,7 @@ impl Service {
             main.clone(),
             capacity.clone(),
             temp.clone(),
-            QUIET,
+            quiet_after,
         )?;
         Ok(Self {
             scratch: scratch.clone(),
@@ -273,6 +275,16 @@ impl Handler for Desk {
 /// Dedicated foreground or launch child. Acquire exactly one lifetime guard.
 /// Return only after draining all producers, the socket and the three writers.
 pub fn serve(anchor: &Path, inherited: bool) -> io::Result<()> {
+    serve_with_quiet_after(anchor, inherited, QUIET_AFTER)
+}
+
+/// Private driver override for short retirement tests. A worktree's explicit
+/// host idle policy still takes precedence over this default.
+pub fn serve_with_quiet_after(
+    anchor: &Path,
+    inherited: bool,
+    quiet_after: Duration,
+) -> io::Result<()> {
     let scratch = Scratch::open(anchor)?;
     let guard = if inherited {
         ServerGuard::inherit(&scratch)?
@@ -287,11 +299,18 @@ pub fn serve(anchor: &Path, inherited: bool) -> io::Result<()> {
     let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
     let temp = temp::prepare(&scratch, anchor)?;
     let writers = Writers::open(&scratch)?;
-    let service = Service::new(&scratch, server.incarnation(), temp, &writers, controls)?;
+    let service = Service::new(
+        &scratch,
+        server.incarnation(),
+        temp,
+        &writers,
+        controls,
+        quiet_after,
+    )?;
     let service = desk.0.get_or_init(|| service);
     server.ready();
     let mut last = [0; 3];
-    let mut expiry = Instant::now() + QUIET;
+    let mut expiry = Instant::now() + CONSUMER_EXPIRY;
     loop {
         if server.finished() || server.lifecycle() == Lifecycle::Stopping {
             service.registry.lock().unwrap().stop()
@@ -307,7 +326,7 @@ pub fn serve(anchor: &Path, inherited: bool) -> io::Result<()> {
                 Ok(()) | Err(Refusal::Busy | Refusal::Conflict | Refusal::NotRegistered) => (),
                 Err(_) => service.registry.lock().unwrap().cleanup_failures += 1,
             }
-            expiry = Instant::now() + QUIET;
+            expiry = Instant::now() + CONSUMER_EXPIRY;
         }
         service.purge(&mut last);
         thread::sleep(TICK);
