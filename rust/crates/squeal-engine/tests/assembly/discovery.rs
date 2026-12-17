@@ -293,3 +293,6 @@ await import(bundle);
     assert_eq!(calls(&t).len(), 35);
     e.shutdown().unwrap();
 }
+
+#[path = "discovery/deadline.rs"]
+mod deadline;

@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Instant;
 
 const WINDOW: usize = 32;
 
@@ -8,9 +9,17 @@ enum Slot {
 }
 
 #[derive(Default)]
-pub(super) struct Window(VecDeque<Slot>);
+pub(super) struct Window {
+    slots: VecDeque<Slot>,
+    waiting_since: Option<Instant>,
+    stalled: bool,
+}
 
 impl Scan {
+    pub(in crate::assembly) fn stalled(&self, part: usize) -> bool {
+        self.part == part && self.window.stalled
+    }
+
     // Consume every available reply, but only publish the contiguous prefix
     // in testFiles order. A slow head also bounds out-of-order buffering.
     pub(super) fn closures(
@@ -18,7 +27,10 @@ impl Scan {
         host: &mut Session,
         budget: Duration,
     ) -> Result<Poll, ClientError> {
-        let window = &mut self.window.0;
+        let window = &mut self.window.slots;
+        // A serial adapter can spend a full budget on each predecessor.
+        // Bound time without ordered progress here, not at submission.
+        let wire_budget = budget.saturating_mul(WINDOW as u32);
         let mut progress = Poll::Waiting;
         loop {
             while window.len() < WINDOW {
@@ -32,7 +44,7 @@ impl Scan {
                         .and_then(|part| part.take(&file))
                     {
                         Some(c) => Slot::Ready(c),
-                        None => Slot::Pending(host.closure(&file, budget)?),
+                        None => Slot::Pending(host.closure(&file, wire_budget)?),
                     },
                 );
                 progress = Poll::Progressed;
@@ -48,9 +60,20 @@ impl Scan {
             if window.is_empty() {
                 return Ok(Poll::Done);
             }
-            if matches!(window.front(), Some(Slot::Pending(_))) {
+            if let Some(Slot::Pending(call)) = window.front() {
+                let since = self.window.waiting_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= budget {
+                    self.window.stalled = true;
+                    return Err(ClientError::Lost {
+                        reason: format!("closure #{} timed out", call.id()).into(),
+                        timed_out: true,
+                        stderr: String::new(),
+                    });
+                }
                 return Ok(progress);
             }
+            // Out-of-order replies cannot buy a stalled head more time.
+            self.window.waiting_since = None;
             while let Some(Slot::Ready(c)) = window.pop_front_if(|s| matches!(s, Slot::Ready(_))) {
                 self.closures.push(c);
             }

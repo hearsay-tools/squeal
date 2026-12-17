@@ -6,7 +6,10 @@ impl WorktreeEngine {
         self.cache.clear();
         let mut result = Ok(());
         for (part, host) in self.hosts.drain(..).enumerate() {
-            let mut worker = match retire(host, self.reg.close_timeout, self.problem.is_some()) {
+            // A stalled closure still owns the adapter gate. Drop the
+            // channel like a wire timeout instead of queueing Close behind it.
+            let abort = self.scan.stalled(part) || (self.problem.is_some() && !host.healthy());
+            let mut worker = match retire(host, self.reg.close_timeout, abort) {
                 Ok(worker) => worker,
                 Err(e) => {
                     result = Err(e);
@@ -31,7 +34,8 @@ impl WorktreeEngine {
         host: Host,
         logs: &logs::RunLogs,
     ) -> io::Result<()> {
-        let mut worker = retire(host, self.reg.close_timeout, true)?;
+        let lost = !host.healthy();
+        let mut worker = retire(host, self.reg.close_timeout, lost)?;
         worker.writer = Some(logs.path.clone());
         worker.stop();
         self.retiring.push(worker);
@@ -131,24 +135,20 @@ fn drain_workers(
         .map_err(|e| io::Error::new(io::ErrorKind::TimedOut, format!("host shutdown: {e}")))?
 }
 
-fn retire(host: Host, budget: Duration, failed: bool) -> io::Result<Worker> {
+fn retire(host: Host, budget: Duration, abort: bool) -> io::Result<Worker> {
     match host {
         Host::Pytest(w) | Host::Process(w) | Host::Container(w) => Ok(w),
         Host::Routed(h) => {
             drop(h.tx);
             Ok(h.worker)
         }
-        Host::Js(h) => {
-            // Don't send Close again on an already reported transport loss.
-            let lost = failed && h.lost().is_some();
-            Worker::start(move |_, _| {
-                if lost {
-                    drop(h);
-                    Ok(())
-                } else {
-                    h.close(budget).map_err(io::Error::other)
-                }
-            })
-        }
+        Host::Js(h) => Worker::start(move |_, _| {
+            if abort {
+                drop(h);
+                Ok(())
+            } else {
+                h.close(budget).map_err(io::Error::other)
+            }
+        }),
     }
 }
