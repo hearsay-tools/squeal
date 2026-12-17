@@ -16,7 +16,7 @@ mod repo;
 pub use repo::*;
 #[path = "../common/dev.rs"]
 mod dev;
-fn run(cmd: &mut Command, input: &str) -> (i32, String) {
+pub(super) fn run(cmd: &mut Command, input: &str) -> (i32, String) {
     let mut c = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -47,6 +47,12 @@ impl Daemon {
     }
     pub fn start(root: &Path) -> Self {
         Self::serve(root, dev::command(root, "serve"))
+    }
+    pub fn init_short_idle(root: &Path) -> Self {
+        assert!(client(root, "init", &[], "").get("clone").is_some());
+        let mut cmd = dev::command(root, "serve");
+        cmd.args(["--quiet-ms", "3000"]);
+        Self::serve(root, cmd)
     }
     pub fn init_with_path(root: &Path, path: &Path) -> Self {
         assert!(client(root, "init", &[], "").get("clone").is_some());

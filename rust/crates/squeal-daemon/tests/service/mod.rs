@@ -149,7 +149,7 @@ fn requests_refresh_and_idle_are_distinct_per_root() {
     }
     let root = path.to_str().unwrap();
     let peer = peer.to_str().unwrap();
-    let d = Daemon::init(&path);
+    let d = Daemon::init_short_idle(&path);
     let a = d.register(root, None, false);
     let b = d.register(peer, None, true);
     let id = a["registration"].as_str().unwrap();
@@ -227,3 +227,4 @@ fn remote_action_is_pinned_before_and_after_the_call() {
 }
 mod analysis;
 mod remote_tunnel;
+mod warm;

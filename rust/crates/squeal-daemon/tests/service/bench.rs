@@ -155,7 +155,7 @@ fn checkpoint_rekeys_named_wait_recovers_and_peer_inherits() {
     for r in [&path, &peer] {
         fs::create_dir(r.join("node_modules")).unwrap();
     }
-    let d = Daemon::init(&path);
+    let d = Daemon::init_short_idle(&path);
     let reg = d.register(root, None, false);
     let id = reg["registration"].as_str().unwrap();
     let timeout = json(
@@ -221,7 +221,6 @@ fn checkpoint_rekeys_named_wait_recovers_and_peer_inherits() {
             "status unavailable (owner quiet or not current)"
         );
     };
-    std::thread::sleep(std::time::Duration::from_millis(3300));
     wait(|| d.call("status", &[root, id])["observation"]["quiet"].as_bool() == Some(true));
     stale(&[]);
     let fresh = json(&d, "bench-status", root, id, &["--fresh", "--json"], 0);
@@ -275,7 +274,7 @@ fn analysis_waits_for_code_and_oxlint_on_each_revision() {
         "import test from 'node:test'; test('x',()=>{});",
     )
     .unwrap();
-    let d = Daemon::init(&path);
+    let d = Daemon::init_short_idle(&path);
     let reg = d.register(root, None, false);
     let id = reg["registration"].as_str().unwrap();
     let run = |exit| {
