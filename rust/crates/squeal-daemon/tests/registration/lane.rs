@@ -1,13 +1,18 @@
-#[path = "../common/repo.rs"]
-mod seed;
 use super::*;
 use crate::writer::Writers;
 use squeal_scheduler::capacity::Capacity;
+use std::os::unix::fs::DirBuilderExt;
 
 #[test]
 fn superseded_analysis_rolls_back_without_failing_or_reopening_the_writer() {
-    let tmp = seed::repo();
-    let scratch = Scratch::initialize(&tmp.path().join("repo").canonicalize().unwrap()).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap().join("repo");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&root)
+        .unwrap();
+    crate::common::git(&root, &["init", "-q"]);
+    let scratch = Scratch::initialize(&root).unwrap();
     let writers = Writers::open(&scratch).unwrap();
     for kind in [StoreKind::Code, StoreKind::Lint] {
         let db = Backend {
