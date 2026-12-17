@@ -27,6 +27,13 @@ fn path(bytes: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(bytes))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Scope {
+    Listed,
+    Excluded,
+    CheckIgnore,
+}
+
 #[derive(Clone, Default)]
 struct Rules {
     links: BTreeMap<PathId, u64>,
@@ -144,25 +151,38 @@ impl Listing {
         };
         let seed =
             ledger.head().is_none() && ledger.number() == 0 && ledger.present().next().is_none();
-        let selection = self.select(ledger, hints, full, &membership.ids)?;
+        let selection = self.select(ledger, hints, full, &membership.ids, &status)?;
         let mut rules = self.rules.clone();
         let mut candidates = Vec::with_capacity(selection.len());
-        let mut check_ignore = Vec::new();
         let root = Root::open(&self.repo.root)?;
         let mut walk = inspect::Walk::default();
+        let preflight = selection
+            .iter()
+            .any(|&(_, scope)| scope == Scope::CheckIgnore);
+        let ignored = if preflight {
+            let input =
+                walk.ignore_input(&root, ledger, &selection, watch, now, &mut rules.held)?;
+            git::ignored(&self.repo.tree()?, ledger, &input)?
+        } else {
+            BTreeSet::new()
+        };
         let mut inspected = HashMap::with_capacity(selection.len());
-        for (id, listed) in selection {
-            let rel = path(ledger.paths().require(id)?);
-            let tracked = ledger.record(id).is_some();
-            let entry = walk.inspect(&root, rel)?;
-            let exists = matches!(entry, Entry::File(..) | Entry::Link(_));
-            if watch.hold_temp(now, rel, exists, tracked) {
-                rules.held.insert(id);
+        for (id, scope) in selection {
+            if preflight && rules.held.contains(&id) {
                 continue;
             }
-            rules.held.remove(&id);
+            let rel = path(ledger.paths().require(id)?);
+            let entry = walk.inspect(&root, rel)?;
+            let exists = matches!(entry, Entry::File(..) | Entry::Link(_));
+            let excluded = scope == Scope::Excluded;
+            if !preflight {
+                if watch.hold_temp(now, rel, exists, ledger.record(id).is_some()) {
+                    rules.held.insert(id);
+                    continue;
+                }
+                rules.held.remove(&id);
+            }
             rules.links.remove(&id);
-            let excluded = !listed && rel.ancestors().any(|p| status.excluded.contains(p));
             // Git exclusion alone cannot retire a restored input before
             // discovery. Leave it unverified through the host scan fence.
             if excluded && self.extras.is_none() && exists && ledger.hash(id) == Content::Unknown {
@@ -173,7 +193,7 @@ impl Listing {
             if matches!(entry, Entry::Outside)
                 || (excluded && self.extras.as_ref().is_none_or(|ids| !ids.contains(&id)))
             {
-                if tracked {
+                if ledger.record(id).is_some() {
                     candidates.push(Candidate::absent(id).ignored(excluded));
                 }
                 continue;
@@ -192,17 +212,9 @@ impl Listing {
             } else {
                 Candidate::file(id)
             };
-            if !listed && !excluded {
-                // Status omits ignored paths after deletion. Prefix ./ to
-                // prevent leading colons from becoming pathspec magic.
-                check_ignore.extend_from_slice(b"./");
-                check_ignore.extend_from_slice(rel.as_os_str().as_bytes());
-                check_ignore.push(0);
-            }
-            candidates.push(candidate.ignored(excluded));
+            candidates.push(candidate.ignored(excluded || ignored.contains(&id)));
         }
         walk.spill();
-        git::mark_ignored(&self.repo.tree()?, ledger, &check_ignore, &mut candidates)?;
         let spec = if hints.lost.is_none()
             && !watch.needs_rearm()
             && synced
@@ -247,7 +259,8 @@ impl Listing {
         hints: &Hints,
         full: bool,
         members: &[PathId],
-    ) -> io::Result<Vec<(PathId, bool)>> {
+        status: &Status,
+    ) -> io::Result<Vec<(PathId, Scope)>> {
         let roots: HashSet<_> = hints.paths.iter().map(|p| p.as_path()).collect();
         let selected = |id| -> io::Result<bool> {
             Ok(full
@@ -258,7 +271,7 @@ impl Listing {
         let mut ids = Vec::with_capacity(members.len());
         for &id in members {
             if selected(id)? {
-                ids.push((id, true));
+                ids.push((id, Scope::Listed));
             }
         }
         for id in ledger
@@ -267,7 +280,13 @@ impl Listing {
             .chain(self.rules.held.iter().copied())
         {
             if members.binary_search(&id).is_err() && selected(id)? {
-                ids.push((id, false));
+                let rel = path(ledger.paths().require(id)?);
+                let scope = if rel.ancestors().any(|p| status.excluded.contains(p)) {
+                    Scope::Excluded
+                } else {
+                    Scope::CheckIgnore
+                };
+                ids.push((id, scope));
             }
         }
         // Keep hold_temp and ignore checks in the original PathId order.

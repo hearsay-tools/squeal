@@ -82,3 +82,11 @@
   again on new hints, at completion and periodically. Directory links are
   not expanded. No durable listing reuse: Wave 6 must restore registrations
   and reconcile before reusing walk evidence.
+- When a name may need `check-ignore`, decide temporary holds in path-id
+  order and omit out-of-scope names before sending the batch. Keep the
+  root pinned and ancestor stamps across Git to detect swaps. Collect all
+  reusable leaf stats and hard-link rules after Git, never from that probe.
+  The walk retains at most 15 parents plus one directory leaf. Before Git
+  and ledger staging, close all cached parents. Verify their stamps through
+  fresh no-follow descent after staging. Listed reads need only the current
+  and next parent; only ordinary link resolution needs a stack for `..`.

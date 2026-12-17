@@ -224,3 +224,65 @@ fn relist_without_runner_reach_keeps_all_edit_work() {
     }
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn check_ignore_edit_withdraws_a_settled_pass_without_a_drain() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let t = Scratch::new("ignore");
+    t.write(
+        "squeal.config.json",
+        r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"inputs":["missing.txt"],
+        "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
+    );
+    let mut reg = t.reg();
+    let env = &reg.env;
+    let input = env.root().join("n.mjs");
+    fs::File::open(&input)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1))
+        .unwrap();
+    assert!(
+        Command::new(env.git())
+            .current_dir(env.root())
+            .args(["add", "."])
+            .status()
+            .unwrap()
+            .success()
+    );
+    t.write(
+        ".git/wrapped",
+        r#"#!/bin/sh
+set -e
+if [ "$1" = check-ignore ] && [ -f .git/edit ]; then printf 'export default 2;' >n.mjs; fi
+exec /usr/bin/git "$@"
+"#,
+    );
+    let git = env.root().join(".git/wrapped");
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o700)).unwrap();
+    reg.env = WorktreeEnv::new(
+        env.root().into(),
+        env.temp().into(),
+        env.home().into(),
+        git,
+        Some(env.session_node().unwrap().into()),
+        env.vars().clone(),
+    )
+    .unwrap();
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    assert_eq!(
+        result(&mut e, 10_000).files[0].states[0].outcome,
+        Outcome::Pass
+    );
+    assert!(e.confirm_inputs(11_000).unwrap());
+    assert!(e.status().files[0].current);
+    t.write(".git/edit", "");
+    let ready = e.confirm_inputs(11_001).unwrap();
+    assert_eq!(fs::read_to_string(input).unwrap(), "export default 2;");
+    assert_eq!(
+        (ready, e.status().files[0].current, e.pending_pass_changed()),
+        (false, false, true)
+    );
+    e.shutdown().unwrap();
+}

@@ -1,9 +1,14 @@
 //! No-follow directory descent, including on extra inputs that bypass ignores.
-use crate::revision::FileStat;
+use super::{Scope, path};
+use crate::{
+    paths::PathId,
+    revision::{FileStat, Ledger},
+};
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
+use squeal_watch::Watch;
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     ffi::OsStr,
     io,
     os::fd::OwnedFd,
@@ -40,12 +45,20 @@ impl Root {
 
     // Directory views deliberately re-resolve descendants for the second read.
     pub fn inspect(&self, path: &Path) -> io::Result<Entry> {
+        self.resolve(path, leaf)
+    }
+
+    fn resolve(
+        &self,
+        path: &Path,
+        last: fn(&OwnedFd, &OsStr) -> io::Result<Entry>,
+    ) -> io::Result<Entry> {
         let mut child = None;
         let mut parts = path.iter().peekable();
         while let Some(part) = parts.next() {
             let dir = child.as_ref().unwrap_or(&self.fd);
             if parts.peek().is_none() {
-                return leaf(dir, part);
+                return last(dir, part);
             }
             match descend(dir, part)? {
                 Entry::Directory(fd) => child = Some(fd),
@@ -147,6 +160,53 @@ pub(super) struct Walk {
     closed: HashMap<PathBuf, Stat>,
 }
 impl Walk {
+    // Decide holds exactly once, in PathId order. Git rejects paths beyond
+    // symlinks, so check scope before submitting names. Keep no leaf evidence.
+    pub fn ignore_input(
+        &mut self,
+        root: &Root,
+        ledger: &Ledger,
+        selection: &[(PathId, Scope)],
+        watch: &mut Watch,
+        now: u64,
+        held: &mut BTreeSet<PathId>,
+    ) -> io::Result<Vec<u8>> {
+        let mut input = Vec::new();
+        let mut guarded = None;
+        for &(id, scope) in selection {
+            let name = ledger.paths().require(id)?;
+            let rel = path(name);
+            let query = scope == Scope::CheckIgnore;
+            let tracked = ledger.record(id).is_some();
+            let entry = if query || !tracked {
+                Some(self.inspect(root, rel)?)
+            } else {
+                // Tracked files cannot be held. Guard only their parents
+                // against swaps during Git, saving the leaf stat for later.
+                let parent = rel.parent().unwrap();
+                if guarded != Some(parent.as_os_str()) {
+                    self.guard(root, parent)?;
+                    guarded = Some(parent.as_os_str());
+                }
+                None
+            };
+            let exists = matches!(entry, Some(Entry::File(..) | Entry::Link(_)));
+            if watch.hold_temp(now, rel, exists, tracked) {
+                held.insert(id);
+                continue;
+            }
+            held.remove(&id);
+            if query && !matches!(entry, Some(Entry::Outside)) {
+                // Prefix ./ to prevent leading colons from becoming pathspec magic.
+                input.extend_from_slice(b"./");
+                input.extend_from_slice(name);
+                input.push(0);
+            }
+        }
+        self.spill();
+        Ok(input)
+    }
+
     pub fn inspect(&mut self, root: &Root, path: &Path) -> io::Result<Entry> {
         self.inspect_at(root, path)
             .map_err(|e| io::Error::new(e.kind(), format!("inspect {path:?}: {e}")))
@@ -160,6 +220,18 @@ impl Walk {
         }
         if let Some((dir, _)) = self.dirs.get(parent) {
             return leaf(dir, name);
+        }
+        if let Some(boundary) = self.guard(root, parent)? {
+            return Ok(boundary);
+        }
+        leaf(&self.dirs[parent].0, name)
+    }
+
+    // Keep ancestor swap detection across Git, without statting every leaf
+    // before the wait. A boundary is not a directory to cache or walk into.
+    fn guard(&mut self, root: &Root, parent: &Path) -> io::Result<Option<Entry>> {
+        if parent.as_os_str().is_empty() || self.dirs.contains_key(parent) {
+            return Ok(None);
         }
         let mut prefix = PathBuf::new();
         for part in parent {
@@ -186,10 +258,10 @@ impl Walk {
                     }
                     self.dirs.insert(prefix.clone(), (fd, stat));
                 }
-                boundary => return Ok(boundary),
+                boundary => return Ok(Some(boundary)),
             }
         }
-        leaf(&self.dirs[parent].0, name)
+        Ok(None)
     }
 
     fn spill_except(&mut self, keep: Option<&Path>) {
@@ -207,7 +279,7 @@ impl Walk {
     pub fn verify(mut self, root: &Root) -> io::Result<()> {
         self.spill();
         for (path, before) in self.closed {
-            let Entry::Directory(fd) = root.inspect(&path)? else {
+            let Entry::Directory(fd) = root.resolve(&path, descend)? else {
                 return Err(moved());
             };
             verify(&before, fs::fstat(fd))?;

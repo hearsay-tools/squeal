@@ -174,6 +174,39 @@ fn restored_mtime_and_matching_restart_stat_cannot_hide_new_bytes() -> io::Resul
     Ok(())
 }
 
+#[test]
+fn check_ignore_edit_updates_the_accepted_hash() -> io::Result<()> {
+    let repo = Repo::new();
+    repo.write("file", "abc");
+    fs::File::open(repo.0.join("file"))?
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1))?;
+    repo.git(&["add", "."]);
+    let mut e = with_ignore(
+        &repo,
+        "if [ -f .git/edit ]; then printf xyz >file; /bin/ln file .git/alias; fi",
+    )?;
+    let pass = e
+        .listing
+        .stage(&mut e.ledger, &mut e.watch, &full(), 0, 4000)?;
+    e.apply(pass)?;
+    assert_eq!(
+        e.hash("file"),
+        Content::Present(&blob_hash(b"abc", ObjectFormat::Sha1))
+    );
+    repo.write(".git/edit", "");
+    let pass = e.stage(&full(), 1)?;
+    assert_eq!(fs::read(repo.0.join("file"))?, b"xyz");
+    assert_eq!(pass.revision().changes().len(), 1);
+    assert_eq!(pass.revision().updates().len(), 1);
+    e.apply(pass)?;
+    assert_eq!(e.listing.watch_spec(&e.ledger)?.hard_links.len(), 1);
+    assert_eq!(
+        e.hash("file"),
+        Content::Present(&blob_hash(b"xyz", ObjectFormat::Sha1))
+    );
+    Ok(())
+}
+
 // The descriptor limit is process-wide. Only lower it in a fresh test process.
 fn low_fd(run: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     if std::env::var_os("SQUEAL_LOW_FD_CHILD").is_some() {
