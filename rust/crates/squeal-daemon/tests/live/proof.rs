@@ -111,7 +111,12 @@ fn changes(s: &Scratch, d: &Server, a: &Root) {
     }
     let host = children::pid(&a.snapshot(d, "status")["hostPids"][0]);
     children::host(host, d.pid, &a.node);
-    let quiet = a.until(d, |v| v["observation"]["quiet"].as_bool() == Some(true));
+    // Retirement runs off the owner thread. Require both quiet and process
+    // exit within the same deadline, regardless of which is observed first.
+    let quiet = a.until(d, |v| {
+        v["observation"]["quiet"].as_bool() == Some(true)
+            && !children::process(host).try_exists().unwrap()
+    });
     assert_eq!(quiet["files"][0]["current"].as_bool(), Some(false));
     assert_eq!(quiet["observation"]["hosts"], 0);
     assert!(!children::process(host).try_exists().unwrap());
