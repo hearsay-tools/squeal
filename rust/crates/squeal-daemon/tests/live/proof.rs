@@ -57,10 +57,23 @@ fn current(
     fail: i64,
     notifications: i64,
 ) -> Value {
-    let v = r.until(d, |v| {
-        v["observation"]["revision"] == revision && v["files"][0]["current"].as_bool() == Some(true)
+    let mut v = r.until(d, |v| {
+        let file = &v["files"][0];
+        v["observation"]["revision"] == revision
+            && (file["current"].as_bool() == Some(true)
+                || (v["observation"]["quiet"].as_bool() == Some(true)
+                    && file["known"]["revision"] == revision))
     });
+    // The unused deadline stays due after an edit wakes a quiet root. Wait
+    // passively for the run, then reopen its inventory if it retired on ack.
+    if v["observation"]["quiet"].as_bool() == Some(true) {
+        let known = v["files"][0]["known"].clone();
+        v = r.snapshot(d, "refresh");
+        assert_eq!(v["files"][0]["known"], known);
+    }
+    assert_eq!(v["observation"]["revision"], revision);
     let file = &v["files"][0];
+    assert_eq!(file["current"].as_bool(), Some(true));
     let known = &file["known"];
     assert_eq!(file["phase"], "settled");
     assert_eq!(file["path"], "x.test.mjs");
