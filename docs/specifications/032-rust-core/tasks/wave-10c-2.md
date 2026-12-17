@@ -416,3 +416,16 @@ Close both review blockers (`B1`, `B2`) with zero unrelated edits while preservi
      - Keep all evicted-group ancestor-swap/symlink/nested-`.git` rejection tests passing!
   3. **Verification:**
      - Confirm both B1 & B2 tests fail before the fix (or verify red->green cleanly), verify `--release` isolated timings on boat.dev still retain the Perf-v5 `full_pass` win (including with `check-ignore` and wide trees), and pass the targeted Cargo matrix on BOTH Node `26.13.0` and `22.19.0` pairings (`fmt`, `tree`, debug+release `clippy -D warnings`, `squeal-engine` lib/listing/assembly/outcomes/paths/revision/revision_disk, `squeal-watch`, `squeal-daemon` `daemon_service` + `store_and_engine` + `--lib ::fast::`, `lint`, `typecheck`, `git diff --check`). Delete the boat.dev sandbox and confirm deletion before settling!
+
+### Perf Repair v5 R2 (`reviews/wave-10c-2-perf5-r2.md` FAIL at `730dae8b46` — single blocker `R2-B1`)
+
+- **Ownership (STRICT):**
+  - `rust/crates/squeal-engine/src/listing/{inspect.rs,mod.rs}`
+  - `rust/crates/squeal-engine/tests/listing/comparison.rs`
+  - ZERO edits to any other file.
+- **Required Fix (`R2-B1`):**
+  - Record the `PathId`s omitted for `Entry::Outside` during preflight (`Walk::ignore_input`), without storing any leaf stats.
+  - In the post-`check-ignore` loop (`listing/mod.rs`), if a non-held `Scope::CheckIgnore` path was omitted as `Entry::Outside` in preflight and now observes any non-`Entry::Outside` entry, return `Err(io::ErrorKind::WouldBlock)` before staging so the next observation retries cleanly with fresh `git status` + `check-ignore`.
+  - Do NOT query through symlinks, call `hold_temp` twice, or add a second Git wait after collecting leaf evidence.
+  - Add the exact regression test from `reviews/wave-10c-2-perf5-r2.md` (`inner/file` in `.gitignore`, tracked sibling `inner/foo`, absent exact extras `inner/file` + `missing`, `git init -q inner`, `check-ignore` wrapper moves `inner/.git` and writes `xyz > inner/file`): assert first pass returns `WouldBlock` (no wrong revision) and retry produces one `ignored: true` addition for `inner/file`.
+  - Verify red -> green locally/boat on BOTH Node pairings (`squeal-engine --test listing --test assembly -- --include-ignored`, `squeal-daemon --lib -- --include-ignored unchanged_hook_passes`, `cargo fmt --check`, `cargo clippy --workspace --all-targets --features squeal-daemon/daemon-allocator -- -D warnings`, `git diff --check`). Delete any boat sandbox before settling.
