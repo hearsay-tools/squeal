@@ -8,6 +8,7 @@ pub(in crate::assembly) type Cache = HashMap<usize, Part>;
 
 #[derive(Default)]
 pub(in crate::assembly) struct Part {
+    pub(super) files: Vec<TestFileRef>,
     environments: Vec<Environment>,
     closures: HashMap<TestFileRef, Closure>,
 }
@@ -24,12 +25,14 @@ impl WorktreeEngine {
         }
         for c in scan.closures {
             let part = scan.parts[&c.test_file.project] as usize;
-            if let Some(cache) = self.cache.get_mut(&part)
-                && !scan.incomplete.contains_key(&c.test_file)
-                && c.imports.is_some()
-                && c.globs.is_none()
-            {
-                cache.closures.insert(c.test_file.clone(), c);
+            if let Some(cache) = self.cache.get_mut(&part) {
+                cache.files.push(c.test_file.clone());
+                if !scan.incomplete.contains_key(&c.test_file)
+                    && c.imports.is_some()
+                    && c.globs.is_none()
+                {
+                    cache.closures.insert(c.test_file.clone(), c);
+                }
             }
         }
     }

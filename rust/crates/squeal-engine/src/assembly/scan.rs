@@ -187,7 +187,11 @@ impl Scan {
                         });
                     }
                     self.affected.insert(self.part, reply);
-                    Call::List(host.test_files(budget)?)
+                    if self.cache.contains_key(&self.part) {
+                        Call::Environment(host.environment(budget)?)
+                    } else {
+                        Call::List(host.test_files(budget)?)
+                    }
                 }
                 Call::Recheck(p) => {
                     let reply = take!(p);
@@ -223,12 +227,13 @@ impl Scan {
                         identity: Identity::host(host.started())?,
                         env: config.effective.clone(),
                     };
-                    if self
-                        .cache
-                        .get(&self.part)
-                        .is_some_and(|cache| !cache.matches(&envs))
-                    {
-                        self.cache.remove(&self.part);
+                    if let Some(cache) = self.cache.get_mut(&self.part) {
+                        if !cache.matches(&envs) {
+                            self.cache.remove(&self.part);
+                            self.call = Call::List(host.test_files(budget)?);
+                            return Ok(Poll::Progressed);
+                        }
+                        self.files = std::mem::take(&mut cache.files).into();
                     }
                     for env in envs {
                         if env.runner.runner_version == "unavailable"

@@ -29,6 +29,7 @@ if (!globalThis.listening) {
   globalThis.listening = true;
   createInterface({input:process.stdin}).on('line', line => {
     const {m,a} = JSON.parse(line.slice(20));
+    if (m === 'testFiles') appendFileSync('../lists', 'L');
     if (m === 'closure') appendFileSync('../calls', a[0].path+'\n');
   });
 }
@@ -75,10 +76,13 @@ fn calls(t: &Scratch) -> Vec<String> {
 fn incremental_edit_only_fetches_readers_but_structure_and_settings_relist() {
     let t = Scratch::new("incremental");
     let mut e = vitest(&t);
+    let lists = t.0.join("lists");
+    fs::write(&lists, "").unwrap();
     t.write("n.mjs", "export default 2;");
     assert!(!e.confirm_inputs(1000).unwrap());
     ready(&mut e);
     assert_eq!(calls(&t), ["a.test.mjs"]);
+    assert_eq!(fs::read(&lists).unwrap(), b"");
     for name in ["add", "delete", "config"] {
         match name {
             "add" => t.write("extra.mjs", "export default 1;"),
@@ -91,6 +95,8 @@ fn incremental_edit_only_fetches_readers_but_structure_and_settings_relist() {
         assert!(!e.confirm_inputs(1000).unwrap());
         ready(&mut e);
         assert_eq!(calls(&t).len(), 35, "{name}");
+        assert!(!fs::read(&lists).unwrap().is_empty(), "{name}");
+        fs::write(&lists, "").unwrap();
     }
     e.shutdown().unwrap();
 }
@@ -299,3 +305,48 @@ mod deadline;
 
 #[path = "discovery/edit.rs"]
 mod edit;
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn invalidate_and_environment_can_revoke_list_reuse() {
+    let t = Scratch::new("list-proof");
+    let mut reg = t.reg();
+    let bundle = squeal_json::Value::from(reg.cli.to_str().unwrap());
+    let prefix = squeal_json::Value::from(squeal_wire::MARKER);
+    reg.cli = t.0.join("wrap.mjs");
+    let wrapper = r#"
+import {existsSync,readFileSync} from 'node:fs';
+const write = process.stdout.write.bind(process.stdout);
+process.stdout.write = (chunk, ...rest) => {
+    const line = String(chunk);
+    if (line.startsWith(prefix) && existsSync('../drift')) {
+        const mode = readFileSync('../drift','utf8');
+        const frame = JSON.parse(line.slice(prefix.length));
+        if (frame.r?.recreatedProjects && mode === 'recreate') frame.r.recreatedProjects = [''];
+        if (frame.r?.recreatedProjects && mode === 'relist') frame.r.relist = true;
+        if (frame.r?.[0]?.runnerVersion && mode === 'environment') frame.r[0].adapterVersion += '-new';
+        return write(prefix + JSON.stringify(frame) + '\n', ...rest);
+    }
+    return write(chunk, ...rest);
+};
+await import(bundle);
+"#;
+    fs::write(
+        &reg.cli,
+        format!("const bundle={bundle}, prefix={prefix};\n{wrapper}"),
+    )
+    .unwrap();
+    let mut e = start_with(&t, reg);
+    ready(&mut e);
+    calls(&t);
+    for (i, mode) in ["relist", "recreate", "environment"].iter().enumerate() {
+        fs::write(t.0.join("lists"), "").unwrap();
+        fs::write(t.0.join("drift"), mode).unwrap();
+        t.write("n.mjs", &format!("export default {};", i + 2));
+        assert!(!e.confirm_inputs(1000).unwrap());
+        ready(&mut e);
+        assert_eq!(calls(&t).len(), 35, "{mode}");
+        assert_eq!(fs::read(t.0.join("lists")).unwrap(), b"L", "{mode}");
+    }
+    e.shutdown().unwrap();
+}
