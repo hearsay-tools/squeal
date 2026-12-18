@@ -1,5 +1,5 @@
 //! 032-212, 032-229. One child executes the real private Fast dispatch. Its Git
-//! wrapper stops only while the lifetime witness is suspended.
+//! stub stops only while the lifetime witness is suspended.
 use super::*;
 use crate::{
     consumers::{Key, Slot},
@@ -16,6 +16,8 @@ use squeal_keys::digest::sha256_hex;
 use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
+#[path = "../hook_presence/git_stub.rs"]
+mod git_stub;
 #[path = "order.rs"]
 pub(super) mod order;
 #[path = "steps.rs"]
@@ -124,6 +126,7 @@ fn preflight(root: &Path) {
         end(),
     )
     .unwrap();
+    eprintln!("Fast preflight returned after entry release");
     assert!(matches!(
         reply,
         Reply::Prelude {
@@ -187,24 +190,11 @@ fn slow_record_cannot_invalidate_fast_during_git() {
     let scratch = Scratch::initialize(&root).unwrap();
     let id = worktree_id_of_real_path(root.to_str().unwrap());
     let mark = stop_path(&scratch, &root);
-    let git = base.join("git");
-    fs::write(
-        &git,
-        r#"#!/bin/sh
-umask 077
-: > ../entered
-i=0
-while ! test -f ../released; do
-    i=$((i+1)); test $i -lt 65 || exit 1
-    sleep 0.01
-done
-exec /usr/bin/git "$@"
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&git, fs::Permissions::from_mode(0o700)).unwrap();
+    let git = git_stub::Stub::new(&base);
+    let release = git.gate();
     let mut fast = child(&root);
     wait_for(&mut fast, || base.join("entered").exists());
+    assert_eq!(git.log(), "waiting\n");
     let suspended = scratch.socket().unwrap().with_extension("suspended");
     assert!(suspended.try_exists().unwrap());
     let key = Key::new(&id, "s", "main").unwrap();
@@ -261,9 +251,10 @@ exec /usr/bin/git "$@"
     .unwrap();
     assert!(mark.try_exists().unwrap());
     assert!(suspended.try_exists().unwrap());
-    order::arm(base.join("released"), mark.clone());
+    order::arm(release, mark.clone());
     let slow = dispatch(&scratch, &slow(), end());
     wait_for(&mut fast, || false);
+    assert_eq!(git.log(), "waiting\nhead\nclean\n");
     assert!(matches!(late, Err(crate::socket::Refusal::Unavailable)));
     assert!(expired && !early);
     assert!(!mark.exists(), "Fast did not clear the mark");

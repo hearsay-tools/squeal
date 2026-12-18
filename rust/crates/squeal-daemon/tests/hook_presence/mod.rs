@@ -84,6 +84,7 @@ fn a_stop_is_not_an_outage_and_a_spawn_is_not_a_running_start() {
     );
 }
 
+pub(crate) mod git_stub;
 mod marks;
 
 #[test]

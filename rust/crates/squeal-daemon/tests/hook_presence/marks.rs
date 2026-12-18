@@ -44,7 +44,8 @@ impl Fixture {
         check(&self.scratch, &self.env)
     }
     fn print(&self) -> String {
-        tree_print(&self.scratch, &self.env, end()).unwrap()
+        tree_print(&self.scratch, &self.env, end())
+            .unwrap_or_else(|| panic!("Git print failed or timed out: {:?}", self.env.git()))
     }
     fn mark(&self, raw: &str) {
         let path = self.path();
@@ -83,9 +84,11 @@ const UNTIL: Decision = Decision::Stopped { until_start: true };
 
 #[test]
 fn rowless_first_print_holds_equal_print_holds_second_edit_clears() {
-    let f = Fixture::new();
+    let mut f = Fixture::new();
+    let stub = git_stub::Stub::new(f.env.temp());
+    f.env = environment(f.env.root(), &stub.path);
     assert_eq!(f.check().unwrap(), Decision::Open);
-    assert_eq!(f.print(), sha1_hex(&[b"\0"]));
+    assert_eq!(f.print(), sha1_hex(&[git_stub::HEAD.as_bytes(), b"\0"]));
     let p = f.env.root().join("test file");
     fs::write(&p, "abc").unwrap();
     f.mark(r#"{"at":10,"tree":null}"#);
@@ -98,6 +101,19 @@ fn rowless_first_print_holds_equal_print_holds_second_edit_clears() {
     fs::write(&p, "different").unwrap();
     assert_eq!(f.check().unwrap(), Decision::Open);
     assert!(!f.path().exists());
+    assert_eq!(
+        stub.log(),
+        format!("head\nclean\n{}", "head\ndirty\n".repeat(4))
+    );
+}
+
+#[test]
+fn real_git_unborn_head_and_untracked_print() {
+    let f = Fixture::new();
+    let empty = f.print();
+    assert_eq!(empty, sha1_hex(&[b"\0"]));
+    fs::write(f.env.root().join("test file"), "abc").unwrap();
+    assert_ne!(f.print(), empty);
 }
 
 impl Fixture {
@@ -112,7 +128,7 @@ const OLD: &str = r#"{"at":10,"tree":"old"}"#;
 const HELD: &str = r#"{"at":10,"tree":"old","untilStart":true}"#;
 
 #[test]
-fn no_git_for_absent_or_until_start_and_no_clear_on_failure_or_timeout() {
+fn no_git_for_absent_or_until_start_and_no_clear_on_failure() {
     let f = Fixture::new();
     let called = f.env.temp().join("called");
     let git = f.script("umask >../called; exit 1");
@@ -123,10 +139,25 @@ fn no_git_for_absent_or_until_start_and_no_clear_on_failure_or_timeout() {
     f.mark(OLD);
     assert_eq!(check(&f.scratch, &git).unwrap(), STOP);
     assert_eq!(fs::read_to_string(called).unwrap().trim(), "0077");
-    let stall = f.script("exec /bin/sleep 5");
+    assert_eq!(fs::read_to_string(f.path()).unwrap(), OLD);
+    fs::remove_file(f.path()).unwrap();
+}
+
+#[test]
+fn git_timeout_retains_mark() {
+    let f = Fixture::new();
+    let stub = git_stub::Stub::new(f.env.temp());
+    let _never_release = stub.gate();
+    let stall = environment(f.env.root(), &stub.path);
+    f.mark(OLD);
     let start = Instant::now();
     assert_eq!(check(&f.scratch, &stall).unwrap(), STOP);
-    assert!(start.elapsed() < Duration::from_secs(2));
+    let elapsed = start.elapsed();
+    assert_eq!(stub.log(), "waiting\n");
+    assert!(
+        (Duration::from_secs(1)..Duration::from_secs(2)).contains(&elapsed),
+        "Git timeout: {elapsed:?}"
+    );
     assert_eq!(fs::read_to_string(f.path()).unwrap(), OLD);
     fs::remove_file(f.path()).unwrap();
 }

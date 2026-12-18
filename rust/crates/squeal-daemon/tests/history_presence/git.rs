@@ -1,4 +1,5 @@
 use super::*;
+use crate::hook_presence::git_stub::{HEAD, Stub};
 use squeal_daemon::hook_presence::Git;
 
 #[test]
@@ -7,28 +8,16 @@ fn scoped_git_outside_private_authority_and_legacy_compare_inside_it() {
         return;
     }
     let (_dir, s, root) = fixture();
-    git(&root, &["commit", "--allow-empty", "-qm", "first"]);
-    let settings = settings(&root);
+    let stub = Stub::new(root.parent().unwrap());
+    let mut settings = settings(&root);
+    settings.git = stub.path.clone();
     let git = Git {
         scratch: &s,
         settings: &settings,
     };
     let id = worktree_id(root.to_str().unwrap());
-    // A concurrent Git fixture can inherit the previous lock until exec.
-    // Bound the wait for acquisition only, never retry a write.
-    let acquire = || {
-        let by = end();
-        loop {
-            match ServerGuard::acquire(&s) {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < by => {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                result => break result,
-            }
-        }
-    };
     let store = |raw: &'static str| {
-        let _guard = acquire().unwrap();
+        let _guard = ServerGuard::acquire(&s).unwrap();
         let w = Writers::open(&s).unwrap();
         let key = format!("daemon-stopped:{id}");
         write(&w, move |tx| {
@@ -40,11 +29,12 @@ fn scoped_git_outside_private_authority_and_legacy_compare_inside_it() {
         w.close().unwrap();
     };
     store(r#"{"at":5,"tree":"old"}"#);
-    assert!(git.clean_head(end()).unwrap().is_some());
-    fs::write(root.join("edit"), "yes").unwrap();
+    assert_eq!(git.clean_head(end()).unwrap().as_deref(), Some(HEAD));
+    fs::write(root.join("test file"), "yes").unwrap();
     assert!(git.clean_head(end()).unwrap().is_none());
+    assert_eq!(stub.log(), "clean\nhead\ndirty\n");
     let commit = |change| {
-        let guard = acquire()?;
+        let guard = ServerGuard::acquire(&s)?;
         let w = Writers::open(&s)?;
         let result = History::private(&s, &root, &guard, 11, end())?
             .commit_legacy(change, &w.writer(StoreKind::Main));
@@ -64,6 +54,7 @@ fn scoped_git_outside_private_authority_and_legacy_compare_inside_it() {
         git.preflight(11, end(), |_| panic!()).unwrap(),
         Decision::Stopped { until_start: true }
     );
+    assert_eq!(stub.log(), "clean\nhead\ndirty\nhead\ndirty\nhead\ndirty\n");
 }
 
 #[test]
