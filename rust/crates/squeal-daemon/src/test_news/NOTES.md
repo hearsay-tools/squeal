@@ -73,13 +73,16 @@ receipt, side-store read or writes here. No consumer means no plan.
 
 - Main keeps a query-only observer for its writer lifetime. Compare `PRAGMA
   main.data_version` only on that connection, sampling before a read-only
-  `writer::snapshot` and again **after** schema validation pins it.
+  `writer::snapshot` or `Job::guarded` transaction and again **after**
+  schema validation pins it.
   An external commit, a changing Main writer commit, rollback, ambiguous
   completion or idle shrink retires the epoch. An old reader cannot publish
-  into a newer epoch. A busy observer, a different connection or a writer
-  job forces the original SQL path. Even a guard inside a writer callback
-  cannot infer a clean transaction from `total_changes`: `RETURNING` can
-  expose a write before the statement finishes.
+  into a newer epoch. A busy observer or a different connection forces SQL.
+- Inside a writer transaction only the explicit pre-mutation proof can reuse
+  the epoch. SQLite `query_only` blocks writes. The authorizer also refuses
+  to turn it off, change the transaction or prepare mutations. Both the
+  restriction and pin end before `apply`. Even the first statement there
+  must use SQL: `RETURNING` can expose a write before `total_changes` moves.
 - Retain at most one successfully budgeted projection, keyed by consumer pin
   and exact engine evidence (or history). Obtain the consumer view again at
   the new time. Only a matching epoch can replace the test guard digest and

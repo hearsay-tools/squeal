@@ -40,6 +40,7 @@ pub struct Job<T> {
     result: Option<Arc<std::sync::OnceLock<Instant>>>,
     kind: &'static str,
     behavior: TransactionBehavior,
+    guard: Option<Box<Apply<T>>>,
     apply: Box<Apply<T>>,
     signal: Option<Arc<AtomicU64>>,
 }
@@ -51,6 +52,19 @@ impl<T> Job<T> {
         apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
     ) -> Self {
         Self::conditional(root, priority, move |tx| apply(tx).map(Some))
+    }
+
+    /// Run a read-only proof before any mutation. Some(value) commits a
+    /// no-op with that result; None continues to the uncached apply stage.
+    pub(crate) fn guarded(
+        root: impl Into<Arc<str>>,
+        priority: Priority,
+        guard: impl Fn(&Transaction<'_>) -> rusqlite::Result<Option<T>> + Send + 'static,
+        apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Self {
+        let mut job = Self::new(root, priority, apply);
+        job.guard = Some(Box::new(guard));
+        job
     }
 
     /// None requests rollback of superseded work. Only a proven rollback
@@ -71,6 +85,7 @@ impl<T> Job<T> {
                 Priority::Prune => "prune",
             },
             behavior: TransactionBehavior::Immediate,
+            guard: None,
             apply: Box::new(apply),
             signal: None,
         }

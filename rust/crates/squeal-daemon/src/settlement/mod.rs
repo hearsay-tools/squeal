@@ -135,13 +135,12 @@ impl<P> Submission<'_, Held, P> {
         let leave = bundle.append_guards();
         let advance = bundle.advance;
         let end_child = bundle.unmarked_end || leave.is_some();
+        let consumer = bundle.consumer.clone();
         let main = self
-            .main(move |tx| {
-                if !bundle.consumer.current(tx)? || !check(tx)? {
-                    return Ok(false);
-                }
-                bundle.commit(tx, at)
-            })
+            .main(
+                move |tx| Ok((!consumer.current(tx)? || !check(tx)?).then_some(false)),
+                move |tx| bundle.commit(tx, at),
+            )
             .map_err(Error::from)
             .and_then(|t| await_result(t, self.deadline()));
         match main {

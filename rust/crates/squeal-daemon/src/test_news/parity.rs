@@ -1,4 +1,5 @@
 //! Compare epoch-backed reads with an untracked connection or a full scan in the same transaction.
+mod guarded;
 use super::*;
 use crate::{
     consumers,
@@ -192,12 +193,20 @@ fn uncounted_schema_change_cannot_reuse_guard() {
 
 #[test]
 fn open_returning_cursor_cannot_reuse_a_pre_write_snapshot() {
+    for guarded in [false, true] {
+        check_returning(guarded);
+    }
+}
+
+fn check_returning(guarded: bool) {
     let (_tmp, s, writers, mut db, pin, _) = fixture();
     let cached = snapshot(&s, &pin);
     let control = read(&db.transaction().unwrap(), &pin, 1, None).unwrap();
     assert!(cached.guard().same_digest(control.guard()));
     assert!(cached.rows.view.is_empty());
-    let job = Job::new("w", Priority::Edit, move |tx| {
+    let g = cached.guard().clone();
+    let apply = move |tx: &Transaction<'_>| {
+        assert!(writer::epoch(tx).is_none());
         let before = tx.total_changes();
         let mut insert = tx.prepare(
             "INSERT INTO consumer_views VALUES ('w','a','main',1,'fail',NULL,2) RETURNING check_id",
@@ -219,7 +228,20 @@ fn open_returning_cursor_cannot_reuse_a_pre_write_snapshot() {
         check()?;
         assert!(rows.next()?.is_none());
         check()
-    });
+    };
+    let job = if guarded {
+        Job::guarded(
+            "w",
+            Priority::Edit,
+            move |tx| {
+                assert!(g.unchanged(tx) && g.revalidate(tx)?);
+                Ok(None)
+            },
+            apply,
+        )
+    } else {
+        Job::new("w", Priority::Edit, apply)
+    };
     let reply = writers
         .writer(Main)
         .submit(job)

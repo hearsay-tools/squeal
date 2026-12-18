@@ -206,7 +206,13 @@ impl<P> Authority<Held, P> {
         let submission = self.writing(pin, lease, alongside, by)?;
         let c = c.clone();
         let harness = pin.identity().harness;
-        let ticket = submission.main(move |tx| action.checked(tx, &c, harness, &check));
+        let prior = c.clone();
+        let action = std::sync::Arc::new(action);
+        let proof = action.clone();
+        let ticket = submission.main(
+            move |tx| proof.check(tx, &prior, &check),
+            move |tx| action.commit(tx, &c, harness),
+        );
         let result = ticket
             .map_err(Error::from)
             .and_then(|t| await_result(t, submission.deadline()))
@@ -230,10 +236,8 @@ impl Action {
         harness: Harness,
     ) -> rusqlite::Result<()> {
         if matches!(self, Self::End { .. } | Self::CountHold { .. })
-            && matches!(
-                self.checked(tx, c, harness, |_| Ok(true))?,
-                Ok(Effect::Retained)
-            )
+            && self.check(tx, c, |_| Ok(true))?.is_none()
+            && matches!(self.commit(tx, c, harness)?, Ok(Effect::Retained))
         {
             Ok(())
         } else {
@@ -241,15 +245,14 @@ impl Action {
         }
     }
 
-    pub(super) fn checked(
+    fn check(
         &self,
         tx: &Transaction<'_>,
         c: &consumers::Pin,
-        harness: Harness,
         check: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<bool>,
-    ) -> rusqlite::Result<Result<Effect>> {
+    ) -> rusqlite::Result<Option<Result<Effect>>> {
         if !c.current(tx)? {
-            return Ok(Err(Error::Stale));
+            return Ok(Some(Err(Error::Stale)));
         }
         if let Some(expected) = self.revision() {
             let current: i64 = tx.query_row(
@@ -258,16 +261,25 @@ impl Action {
                 |r| r.get(0),
             )?;
             if current != expected {
-                return Ok(Err(if matches!(self, Action::End { .. }) {
+                return Ok(Some(Err(if matches!(self, Action::End { .. }) {
                     Error::Moved
                 } else {
                     Error::Stale
-                }));
+                })));
             }
         }
         if !check(tx)? {
-            return Ok(Err(Error::Stale));
+            return Ok(Some(Err(Error::Stale)));
         }
+        Ok(None)
+    }
+
+    fn commit(
+        &self,
+        tx: &Transaction<'_>,
+        c: &consumers::Pin,
+        harness: Harness,
+    ) -> rusqlite::Result<Result<Effect>> {
         let result = self.apply(tx, c, harness)?;
         if matches!(result, Ok(Effect::Advanced)) {
             c.advance_turn(tx)?;

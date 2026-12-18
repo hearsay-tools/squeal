@@ -72,11 +72,12 @@ impl<E, P> Authority<E, P> {
 impl<E, P> Submission<'_, E, P> {
     pub(crate) fn main<T: Send + 'static>(
         &self,
+        guard: impl Fn(&Transaction<'_>) -> rusqlite::Result<Option<T>> + Send + 'static,
         apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
     ) -> Result<Ticket<T>, Error> {
         self.submit(
             StoreKind::Main,
-            Job::new(self.book.worktree.clone(), Priority::Edit, apply),
+            Job::guarded(self.book.worktree.clone(), Priority::Edit, guard, apply),
         )
     }
     pub(crate) fn deadline(&self) -> Instant {

@@ -1,4 +1,5 @@
 use super::{Completion, Job, database::Database, queue::Queue};
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
@@ -24,6 +25,7 @@ impl Worker<'_> {
             }
         }
         let before = self.db.as_ref().unwrap().total_changes();
+        let guarded = job.guard.is_some();
         let reply = self.run(job);
         if let Some(f) = &self.fence
             && (!matches!(reply, Completion::Committed(_))
@@ -44,25 +46,55 @@ impl Worker<'_> {
         // Never leak failed transaction or connection state to a peer.
         if !matches!(reply, Completion::Committed(_)) {
             self.db.take();
+        } else if guarded
+            && let Err(error) = self
+                .db
+                .as_mut()
+                .unwrap()
+                .authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
+        {
+            // The job already committed. Retire this handle, never replay it.
+            eprintln!("clearing scratch writer authorizer: {error}");
+            self.db.take();
         }
         self.queue.finished(&reply);
         reply
     }
 
-    fn run<T>(&self, job: Job<T>) -> Completion<T> {
-        let db = self.db.as_ref().unwrap();
+    fn run<T>(&mut self, job: Job<T>) -> Completion<T> {
+        let db = self.db.as_mut().unwrap();
+        if job.guard.is_some()
+            && let Err(e) = db.authorizer(Some(authorize))
+        {
+            return Completion::RolledBack {
+                job,
+                error: io::Error::other(e),
+            };
+        }
         let before = db.total_changes();
+        let fence = job.guard.as_ref().and(self.fence.as_deref());
+        let epoch = fence.and_then(Fence::sample);
         let tx = match begin(db, self.queue, job.behavior) {
             Ok(tx) => tx,
             Err(error) => return Completion::RolledBack { job, error },
         };
         let start = Instant::now();
         let result = self.store.validate(&tx).and_then(|_| {
-            // Never pin an epoch around arbitrary SQL, even for an immediate
-            // guard. RETURNING can expose writes before total_changes moves.
-            catch_unwind(AssertUnwindSafe(|| (job.apply)(&tx)))
-                .map_err(|_| io::Error::other("writer job panicked"))?
-                .map_err(io::Error::other)
+            catch_unwind(AssertUnwindSafe(|| {
+                if let Some(guard) = &job.guard {
+                    let read = QueryOnly::enter(&tx)?;
+                    let result = scoped(fence, epoch, &tx, || guard(&tx));
+                    read.finish()?;
+                    if let Some(value) = result? {
+                        return Ok(Some(value));
+                    }
+                }
+                // RETURNING exposes writes before total_changes moves. Never
+                // pin the epoch across any part of the arbitrary SQL stage.
+                (job.apply)(&tx)
+            }))
+            .map_err(|_| io::Error::other("writer job panicked"))?
+            .map_err(io::Error::other)
         });
         // Keep the handle on COMMIT failure. A successful explicit ROLLBACK
         // is proof. Autocommit alone cannot distinguish commit from abort.
@@ -108,6 +140,71 @@ impl Worker<'_> {
             db.close().map_err(|(_, e)| io::Error::other(e))?;
         }
         Ok(())
+    }
+}
+
+// rusqlite needs &mut Connection to install its authorizer, before BEGIN.
+// Each writer owns a dedicated thread. Restrict preparation only during a
+// guard, even when no epoch is available. Latch denials across caught errors.
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Normal,
+    Guard,
+    Denied,
+}
+thread_local! {
+    static MODE: std::cell::Cell<Mode> = const { std::cell::Cell::new(Mode::Normal) };
+}
+
+fn authorize(ctx: AuthContext<'_>) -> Authorization {
+    use AuthAction::*;
+    if MODE.get() == Mode::Normal
+        || matches!(
+            ctx.action,
+            Select
+                | Read { .. }
+                | Function { .. }
+                | Recursive
+                | Pragma {
+                    pragma_name: "schema_version" | "query_only",
+                    pragma_value: None
+                }
+        )
+    {
+        Authorization::Allow
+    } else {
+        MODE.set(Mode::Denied);
+        Authorization::Deny
+    }
+}
+
+struct QueryOnly<'a>(&'a Connection);
+
+impl<'a> QueryOnly<'a> {
+    fn enter(db: &'a Connection) -> rusqlite::Result<Self> {
+        db.execute_batch("PRAGMA query_only=ON")?;
+        MODE.set(Mode::Guard);
+        Ok(Self(db))
+    }
+
+    fn finish(self) -> rusqlite::Result<()> {
+        let mode = MODE.replace(Mode::Normal);
+        self.0.execute_batch("PRAGMA query_only=OFF")?;
+        if mode == Mode::Denied {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for QueryOnly<'_> {
+    fn drop(&mut self) {
+        if MODE.replace(Mode::Normal) != Mode::Normal
+            && let Err(e) = self.0.execute_batch("PRAGMA query_only=OFF")
+        {
+            // Unwinding. Worker::execute discards this failed connection.
+            eprintln!("restoring scratch writer after guard panic: {e}");
+        }
     }
 }
 
@@ -212,8 +309,8 @@ fn schema(tx: &Transaction<'_>) -> Option<i64> {
     version("PRAGMA main.schema_version")
 }
 
-// Only snapshot() pins the validated read-only connection. A guard in a
-// writer callback or on any other connection must use the full SQL path.
+// Only snapshot() and a read-only pre-mutation guard may pin a validated
+// connection. Other connections and the apply stage use the full SQL path.
 pub(crate) fn epoch(tx: &Transaction<'_>) -> Option<Arc<Epoch>> {
     PIN.with_borrow(|slot| {
         let p = slot.as_ref()?;
@@ -275,4 +372,48 @@ pub fn snapshot<T>(
         f.invalidate();
     }
     result
+}
+
+#[test]
+fn guard_failure_restores_the_same_connection_before_retirement() {
+    use super::Priority;
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    crate::common::git(&root, &["init", "-q"]);
+    let scratch = Scratch::initialize(&root).unwrap();
+    let store = Database::new(&scratch, StoreKind::Main).unwrap();
+    let mut worker = Worker {
+        db: Some(store.writer(true).unwrap()),
+        fence: Fence::register(&scratch, &store).unwrap(),
+        store,
+        queue: &Queue::default(),
+    };
+    for panic in [false, true] {
+        let job = Job::guarded(
+            "w",
+            Priority::Edit,
+            move |tx| {
+                assert!(epoch(tx).is_some());
+                if panic {
+                    panic!("guard fault")
+                }
+                Err(rusqlite::Error::InvalidQuery)
+            },
+            |_| Ok(()),
+        );
+        // Bypass execute's normal discard-on-failure so a replacement
+        // connection cannot conceal leaked state from either exit path.
+        let Completion::RolledBack { error, .. } = worker.run(job) else {
+            panic!("expected rollback")
+        };
+        assert_eq!(error.to_string() == "writer job panicked", panic);
+        assert!(PIN.with_borrow(Option::is_none));
+        let write = Job::new("w", Priority::Edit, |tx| {
+            assert!(!tx.query_row("PRAGMA query_only", [], |row| row.get::<_, bool>(0))?);
+            tx.execute("DELETE FROM test_file_keys", [])
+        });
+        assert!(matches!(worker.run(write), Completion::Committed(0)));
+    }
 }
