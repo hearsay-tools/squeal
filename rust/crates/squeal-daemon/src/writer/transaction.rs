@@ -1,4 +1,4 @@
-use super::{Completion, Job, database::Database, queue::Queue};
+use super::{Completion, Effect, Job, database::Database, queue::Queue};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -24,16 +24,12 @@ impl Worker<'_> {
                 }
             }
         }
-        let before = self.db.as_ref().unwrap().total_changes();
         let guarded = job.guard.is_some();
         let reply = self.run(job);
-        if let Some(f) = &self.fence
-            && (!matches!(reply, Completion::Committed(_))
-                || self.db.as_ref().unwrap().total_changes() != before)
-        {
-            f.invalidate();
-        }
         if !matches!(reply, Completion::Committed(_)) {
+            if let Some(f) = &self.fence {
+                f.invalidate();
+            }
             crate::inventory::witness::clear();
         }
         // Only a conditional job returning None and a successful ROLLBACK
@@ -72,26 +68,37 @@ impl Worker<'_> {
             };
         }
         let before = db.total_changes();
-        let fence = job.guard.as_ref().and(self.fence.as_deref());
+        let fence = self.fence.as_deref();
         let epoch = fence.and_then(Fence::sample);
         let tx = match begin(db, self.queue, job.behavior) {
             Ok(tx) => tx,
             Err(error) => return Completion::RolledBack { job, error },
         };
         let start = Instant::now();
+        let mut effect = Effect::Unknown;
+        let version = fence.and_then(|_| data_version(db));
+        let epoch = epoch.filter(|prior| {
+            fence
+                .and_then(Fence::sample)
+                .is_some_and(|now| Arc::ptr_eq(prior, &now))
+        });
         let result = self.store.validate(&tx).and_then(|_| {
             catch_unwind(AssertUnwindSafe(|| {
                 if let Some(guard) = &job.guard {
                     let read = QueryOnly::enter(&tx)?;
-                    let result = scoped(fence, epoch, &tx, || guard(&tx));
+                    let result = scoped(fence, epoch.clone(), &tx, || guard(&tx));
                     read.finish()?;
                     if let Some(value) = result? {
+                        effect = Effect::Unchanged;
                         return Ok(Some(value));
                     }
                 }
                 // RETURNING exposes writes before total_changes moves. Never
                 // pin the epoch across any part of the arbitrary SQL stage.
-                (job.apply)(&tx)
+                let verified = epoch.as_ref().is_some_and(|prior| {
+                    prior.verified.contains(&job.root) && version.is_some() && schema(&tx).is_some()
+                });
+                (job.apply)(&tx, verified, &mut effect)
             }))
             .map_err(|_| io::Error::other("writer job panicked"))?
             .map_err(io::Error::other)
@@ -106,6 +113,9 @@ impl Worker<'_> {
                     let committed = Instant::now();
                     if let Some(stamp) = &job.result {
                         let _ = stamp.set(committed);
+                    }
+                    if let Some(f) = fence {
+                        f.committed(db, version, epoch, &job.root, effect);
                     }
                     self.queue
                         .record(&job, committed - start, db.total_changes() - before, false);
@@ -254,7 +264,40 @@ pub(super) struct Fence {
     observer: Mutex<(Connection, Option<i64>, Arc<Epoch>)>,
 }
 
+fn data_version(db: &Connection) -> Option<i64> {
+    db.query_row("PRAGMA main.data_version", [], |r| r.get(0))
+        .ok()
+}
+
 impl Fence {
+    // Sample the observer *before* rechecking the writer handle. Our own
+    // COMMIT moves only the observer. An external write through that sample
+    // moves the writer too; a later one is caught by the next sample().
+    fn committed(
+        &self,
+        db: &Connection,
+        version: Option<i64>,
+        prior: Option<Arc<Epoch>>,
+        root: &Arc<str>,
+        effect: Effect,
+    ) {
+        if matches!(effect, Effect::Unchanged) {
+            return;
+        }
+        let mut state = self.observer.lock().unwrap();
+        let (observer, last, epoch) = &mut *state;
+        *last = data_version(observer);
+        if last.is_none()
+            || version.is_none()
+            || data_version(db) != version
+            || !prior.as_ref().is_some_and(|p| Arc::ptr_eq(p, epoch))
+        {
+            *epoch = Arc::default();
+            return;
+        }
+        *epoch = Arc::new(epoch.successor(root, effect));
+    }
+
     pub fn register(scratch: &Scratch, store: &Database) -> io::Result<Option<Arc<Self>>> {
         if store.kind != StoreKind::Main {
             return Ok(None);
@@ -275,9 +318,7 @@ impl Fence {
     fn sample(&self) -> Option<Arc<Epoch>> {
         let mut state = self.observer.try_lock().ok()?;
         let (db, last, epoch) = &mut *state;
-        let version = db
-            .query_row("PRAGMA main.data_version", [], |r| r.get::<_, i64>(0))
-            .ok();
+        let version = data_version(db);
         if *last != version {
             *last = version;
             *epoch = Arc::default();

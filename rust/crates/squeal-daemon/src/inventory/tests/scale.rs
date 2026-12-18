@@ -288,3 +288,71 @@ fn bulk_restore_uses_exact_sqlite_ids_and_rejects_a_damaged_sibling() {
         assert_eq!(row[3], Sql::Text(expected.into()));
     }
 }
+
+#[test]
+fn narrow_replay_matches_full_withdrawal_after_rollback() {
+    let mut db = database();
+    let (mut inv, _) = fixture(12);
+    publish(&mut db, &inv, None, false);
+    seed_history(&mut db, &inv);
+    let file = |i| TestFileRef::new("app", format!("test/{i:04}.test.ts"));
+    inv.revision = 2;
+    inv.at = 200;
+    inv.files.get_mut(&file(0)).unwrap().key = Some("new".into());
+    inv.files.remove(&file(1));
+    let renamed = inv.files.remove(&file(2)).unwrap();
+    inv.files.insert(file(13), renamed);
+    db.execute(
+        "UPDATE test_file_keys SET pending='queued' WHERE path='test/0003.test.ts'",
+        [],
+    )
+    .unwrap();
+    let before = snapshot(&db);
+    // D5 rotates these two random nonces on writes. Check the rotation
+    // before comparing every deterministic cell, including all witnesses.
+    let checked = |db: &Connection| {
+        let mut after = snapshot(db);
+        for name in [format!("states-marker.{ROOT}"), "closure-writes".into()] {
+            let row = after
+                .get_mut("meta")
+                .unwrap()
+                .iter_mut()
+                .find(|r| r[0] == Sql::Text(name.clone()))
+                .unwrap();
+            assert!(!before["meta"].contains(row));
+            assert!(
+                matches!(&row[1],Sql::Text(s) if s.len()==16 && s.bytes().all(|b|b.is_ascii_hexdigit()))
+            );
+            row[1] = Sql::Null;
+        }
+        after
+    };
+    let expected = {
+        let tx = db.transaction().unwrap();
+        results::invalidate(&tx, ROOT, None).unwrap();
+        let removed = inv.replace(&tx).unwrap();
+        results::reclassify(&tx, ROOT, &removed).unwrap();
+        checked(&tx)
+    };
+    for commit in [false, true] {
+        assert_eq!(snapshot(&db), before);
+        let tx = db.transaction().unwrap();
+        results::invalidate_files(&tx, ROOT, &[file(0), file(4)]).unwrap();
+        assert_eq!(
+            tx.query_row(
+                "SELECT count(*) FROM known_states WHERE validity='stale'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            14
+        );
+        let (removed, changed) = inv.replace_tracked(&tx).unwrap();
+        assert_eq!(changed.len(), 4);
+        results::reclassify_files(&tx, ROOT, &removed, &changed).unwrap();
+        assert_eq!(checked(&tx), expected);
+        if commit {
+            tx.commit().unwrap();
+        }
+    }
+}

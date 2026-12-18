@@ -249,3 +249,43 @@ fn check_returning(guarded: bool) {
         .wait_until(Instant::now() + Duration::from_secs(5));
     assert!(matches!(reply, Completion::Committed(())), "{reply:?}");
 }
+
+#[test]
+fn verified_inventory_lineage_stops_at_arbitrary_external_and_rollback() {
+    use writer::Effect;
+    let (_tmp, _s, writers, db, _, _) = fixture();
+    let writer = writers.writer(Main);
+    let run = |job| {
+        writer
+            .submit(job)
+            .unwrap()
+            .wait_until(Instant::now() + Duration::from_secs(5))
+    };
+    let inventory = |want| {
+        let job = Job::journal("w", Priority::Reconcile, move |_, verified| {
+            Ok((verified, Effect::Verified))
+        });
+        assert!(matches!(run(job),Completion::Committed(got) if got==want));
+    };
+    inventory(false);
+    inventory(true);
+    db.execute("UPDATE known_states SET summary='tampered'", [])
+        .unwrap();
+    inventory(false);
+    assert!(matches!(
+        run(Job::new("w", Priority::Edit, |tx| {
+            tx.execute("UPDATE test_file_keys SET key=NULL", [])?;
+            Ok(true)
+        })),
+        Completion::Committed(true)
+    ));
+    inventory(false);
+    assert!(matches!(
+        run(Job::journal("w", Priority::Edit, |_, _| Err(
+            Error::InvalidQuery
+        ))),
+        Completion::RolledBack { .. }
+    ));
+    inventory(false);
+    inventory(true);
+}

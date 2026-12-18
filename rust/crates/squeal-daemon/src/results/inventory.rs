@@ -61,9 +61,43 @@ pub(crate) fn invalidate(
     Ok(changed > 0)
 }
 
+pub(crate) fn invalidate_files(
+    tx: &Transaction<'_>,
+    wt: &str,
+    files: &[TestFileRef],
+) -> Result<()> {
+    let mut keys = tx.prepare(&format!("{KEYS} AND project=?2 AND path=?3"))?;
+    let mut states = tx.prepare(&format!("UPDATE known_states SET validity=CASE WHEN outcome='unknown' THEN ?5 ELSE ?4 END, pending_phase=NULL WHERE {SCOPE} AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)"))?;
+    let (stale, _) = classify(Outcome::Pass, None, None, None);
+    let (unknown, _) = classify(Outcome::Unknown, None, None, None);
+    for f in files {
+        keys.execute([wt, &f.project, &f.path])?;
+        states.execute(params![wt, f.project, f.path, stale, unknown])?;
+    }
+    Ok(())
+}
+
 /// After replacing test_file_keys, before committing that same transaction.
 /// No result lookup: shared rows can have the same timestamp and owner-independent key.
 pub fn reclassify(tx: &Transaction<'_>, worktree: &str, delisted: &[TestFileRef]) -> Result<()> {
+    reconcile(tx, worktree, delisted, None)
+}
+
+pub(crate) fn reclassify_files(
+    tx: &Transaction<'_>,
+    worktree: &str,
+    delisted: &[TestFileRef],
+    changed: &[TestFileRef],
+) -> Result<()> {
+    reconcile(tx, worktree, delisted, Some(changed))
+}
+
+fn reconcile(
+    tx: &Transaction<'_>,
+    worktree: &str,
+    delisted: &[TestFileRef],
+    changed: Option<&[TestFileRef]>,
+) -> Result<()> {
     let mut forget = tx.prepare("DELETE FROM meta WHERE key=?")?;
     let mut remove = tx.prepare(&format!("DELETE FROM known_states WHERE {SCOPE}"))?;
     for f in delisted {
@@ -74,12 +108,16 @@ pub fn reclassify(tx: &Transaction<'_>, worktree: &str, delisted: &[TestFileRef]
         .prepare("SELECT 1 FROM known_states WHERE worktree_id=?")?
         .exists([worktree])?
     {
-        classify_files(tx, worktree)?;
+        classify_files(tx, worktree, changed)?;
     }
     runners(tx, worktree)
 }
 
-fn classify_files(tx: &Transaction<'_>, worktree: &str) -> Result<()> {
+fn classify_files(
+    tx: &Transaction<'_>,
+    worktree: &str,
+    changed: Option<&[TestFileRef]>,
+) -> Result<()> {
     let mut evidence = history::Evidence::new(tx)?;
     let mut cache = crate::inventory::witness::Batch::new();
     // Encode SQLite integers directly. JS number formatting rounds IDs above 2^53.
@@ -101,9 +139,7 @@ fn classify_files(tx: &Transaction<'_>, worktree: &str) -> Result<()> {
         "UPDATE known_states SET validity={validity},pending_phase=?6
          WHERE {SCOPE} AND (validity IS NOT {validity} OR pending_phase IS NOT ?6)"
     ))?;
-    let mut stmt = tx.prepare(history::FILES)?;
-    let mut files = stmt.query([worktree])?;
-    while let Some(row) = files.next()? {
+    let mut visit = |row: &rusqlite::Row<'_>| -> Result<()> {
         let file = TestFileRef {
             project: row.get(0)?,
             path: row.get(1)?,
@@ -131,7 +167,7 @@ fn classify_files(tx: &Transaction<'_>, worktree: &str) -> Result<()> {
             if current.len() >= 64 * 1024 {
                 flush(&mut current)?;
             }
-            continue;
+            return Ok(());
         }
         current.truncate(start);
         let (unknown, _) = classify(Outcome::Unknown, None, key.as_deref(), pending.as_deref());
@@ -143,6 +179,19 @@ fn classify_files(tx: &Transaction<'_>, worktree: &str) -> Result<()> {
             unknown,
             phase
         ])?;
+        Ok(())
+    };
+    if let Some(changed) = changed {
+        let mut stmt = tx.prepare("SELECT project,path,key,pending FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?")?;
+        for f in changed {
+            stmt.query_row([worktree, &f.project, &f.path], &mut visit)?;
+        }
+    } else {
+        let mut stmt = tx.prepare(history::FILES)?;
+        let mut files = stmt.query([worktree])?;
+        while let Some(row) = files.next()? {
+            visit(row)?;
+        }
     }
     if current.len() > 1 {
         flush(&mut current)?;

@@ -45,15 +45,23 @@ impl Inventory {
     /// Apply inside the caller's main transaction. Reclassify known states against these
     /// key rows and process the returned removals before committing. Never ack on error.
     pub fn replace(&self, tx: &Transaction<'_>) -> Result<Vec<TestFileRef>> {
+        self.replace_tracked(tx).map(|(removed, _)| removed)
+    }
+
+    pub(crate) fn replace_tracked(
+        &self,
+        tx: &Transaction<'_>,
+    ) -> Result<(Vec<TestFileRef>, Vec<TestFileRef>)> {
         self.environments(tx)?;
         // Publish in primary-key order, including for the shared walk tables.
         let mut files: Vec<_> = self.files.iter().collect();
         files.sort_unstable_by_key(|(f, _)| (&f.project, &f.path));
-        let removed = self.membership(tx, &files)?;
+        let mut dirty = Vec::new();
+        let removed = self.membership(tx, &files, &mut dirty)?;
         if !self.tentative {
             self.closures(tx, &files)?;
         }
-        Ok(removed)
+        Ok((removed, dirty))
     }
 
     fn environments(&self, tx: &Transaction<'_>) -> Result<()> {
@@ -94,6 +102,7 @@ impl Inventory {
         &self,
         tx: &Transaction<'_>,
         files: &[(&TestFileRef, &File)],
+        dirty: &mut Vec<TestFileRef>,
     ) -> Result<Vec<TestFileRef>> {
         let mut current = tx.prepare(
             "SELECT project,path,key,revision,pending FROM test_file_keys
@@ -109,6 +118,7 @@ impl Inventory {
             let id = (project, path);
             while let Some(pair) = next.next_if(|(f, _)| (f.project.as_str(), f.path.as_str()) < id)
             {
+                dirty.push(pair.0.clone());
                 changed.push(pair);
             }
             let Some((file, entry)) =
@@ -117,11 +127,18 @@ impl Inventory {
                 removed.push(TestFileRef::new(project, path));
                 continue;
             };
-            if row.get::<_, i64>(3)? != self.revision
-                || row.get_ref(4)? != rusqlite::types::ValueRef::Null
+            if row.get_ref(4)? != rusqlite::types::ValueRef::Null
                 || row.get_ref(2)?.as_str_or_null()? != entry.key.as_deref()
             {
+                dirty.push(file.clone());
                 changed.push((file, entry));
+            } else {
+                if entry.key.is_none() {
+                    dirty.push(file.clone());
+                }
+                if row.get::<_, i64>(3)? != self.revision {
+                    changed.push((file, entry));
+                }
             }
         }
         let mut delete =
@@ -134,7 +151,8 @@ impl Inventory {
             VALUES (?,?,?,?,?,NULL) ON CONFLICT(worktree_id,project,path) DO UPDATE SET
             key=excluded.key,revision=excluded.revision,pending=NULL",
         )?;
-        for (file, row) in changed.into_iter().chain(next) {
+        changed.extend(next.inspect(|(file, _)| dirty.push((*file).clone())));
+        for (file, row) in changed {
             upsert.execute(params![
                 self.worktree,
                 file.project,

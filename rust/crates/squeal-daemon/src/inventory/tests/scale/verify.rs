@@ -23,6 +23,7 @@ pub(super) fn snapshot(db: &Connection) -> Snapshot {
         "file_hashes",
         "meta",
         "known_states",
+        "checks",
     ]
     .map(|table| {
         (

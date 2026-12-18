@@ -30,6 +30,25 @@ pub enum Priority {
     Prune,
 }
 
+use squeal_store::repos::TestFileRef;
+
+/// The default is no proof. Only the journal and closed settlement operations
+/// describe their entire write set. Never infer one from priority or row counts.
+#[derive(Default)]
+pub(crate) enum Effect {
+    #[default]
+    Unknown,
+    Unchanged,
+    Settlement,
+    Verified,
+    Files {
+        dirty: Vec<TestFileRef>,
+        inventory: Option<i64>,
+    },
+}
+
+type Mutation<T> =
+    dyn Fn(&Transaction<'_>, bool, &mut Effect) -> rusqlite::Result<Option<T>> + Send;
 type Apply<T> = dyn Fn(&Transaction<'_>) -> rusqlite::Result<Option<T>> + Send;
 
 /// Capture immutable owned inputs. No transaction control, waits, schema or
@@ -41,7 +60,7 @@ pub struct Job<T> {
     kind: &'static str,
     behavior: TransactionBehavior,
     guard: Option<Box<Apply<T>>>,
-    apply: Box<Apply<T>>,
+    apply: Box<Mutation<T>>,
     signal: Option<Arc<AtomicU64>>,
 }
 
@@ -52,6 +71,33 @@ impl<T> Job<T> {
         apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
     ) -> Self {
         Self::conditional(root, priority, move |tx| apply(tx).map(Some))
+    }
+
+    pub(crate) fn journal(
+        root: impl Into<Arc<str>>,
+        priority: Priority,
+        apply: impl Fn(&Transaction<'_>, bool) -> rusqlite::Result<(T, Effect)> + Send + 'static,
+    ) -> Self {
+        let mut job = Self::conditional(root, priority, |_| unreachable!());
+        job.apply = Box::new(move |tx, verified, effect| {
+            let (value, changes) = apply(tx, verified)?;
+            *effect = changes;
+            Ok(Some(value))
+        });
+        job
+    }
+
+    pub(crate) fn settlement(mut self) -> Self
+    where
+        T: 'static,
+    {
+        let apply = self.apply;
+        self.apply = Box::new(move |tx, verified, effect| {
+            let value = apply(tx, verified, effect)?;
+            *effect = Effect::Settlement;
+            Ok(value)
+        });
+        self
     }
 
     /// Run a read-only proof before any mutation. Some(value) commits a
@@ -86,7 +132,7 @@ impl<T> Job<T> {
             },
             behavior: TransactionBehavior::Immediate,
             guard: None,
-            apply: Box::new(apply),
+            apply: Box::new(move |tx, _, _| apply(tx)),
             signal: None,
         }
     }

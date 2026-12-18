@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 #[derive(Default)]
 pub(crate) struct Epoch {
+    pub(crate) verified: HashSet<Arc<str>>,
     news: OnceLock<Cached>,
     pub(crate) current: OnceLock<()>,
     pub(crate) context: OnceLock<crate::context::Inventory>,
@@ -96,6 +97,23 @@ pub(super) fn scan(
 }
 
 impl Epoch {
+    pub(crate) fn successor(&self, root: &Arc<str>, effect: crate::writer::Effect) -> Self {
+        use crate::writer::Effect;
+        let mut next = Self::default();
+        match effect {
+            Effect::Verified => {
+                next.verified.insert(root.clone());
+            }
+            Effect::Files {
+                dirty: _,
+                inventory: _,
+            }
+            | Effect::Settlement => next.verified.clone_from(&self.verified),
+            Effect::Unknown | Effect::Unchanged => (),
+        }
+        next
+    }
+
     pub(crate) fn matches(&self, evidence: &Evidence) -> bool {
         self.news.get().and_then(|c| c.evidence.as_deref()) == Some(evidence)
     }

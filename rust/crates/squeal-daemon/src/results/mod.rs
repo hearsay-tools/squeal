@@ -9,7 +9,7 @@ mod write;
 pub use history::load;
 pub(crate) use history::load_selected;
 pub use inventory::reclassify;
-pub(crate) use inventory::{Invalidation, invalidate};
+pub(crate) use inventory::{Invalidation, invalidate, invalidate_files, reclassify_files};
 use rusqlite::{Result, Transaction, params};
 use squeal_engine::{
     assembly::{PendingRun, WorktreeEngine, Write},
@@ -33,6 +33,12 @@ pub struct Captured {
     selection: String,
     changes: Vec<Change>,
     not_run: Option<Value>,
+}
+
+impl Captured {
+    pub(crate) fn touched(&self) -> Vec<TestFileRef> {
+        self.changes.iter().map(|c| c.file.clone()).collect()
+    }
 }
 
 #[derive(Clone, Debug)]

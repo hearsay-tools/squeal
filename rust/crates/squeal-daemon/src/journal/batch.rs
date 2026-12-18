@@ -1,7 +1,7 @@
 use super::{Journal, queue::Request, shared};
 use crate::{
     inventory, ledger, results,
-    writer::{Job, Priority},
+    writer::{Effect, Job, Priority},
 };
 use squeal_engine::{assembly::Write, outcomes::Known};
 use squeal_scheduler::Kind;
@@ -49,7 +49,9 @@ impl Journal {
                         "revision"=>engine.ledger().number()
                     })
                 });
-                let job = Job::new(id.clone(), Priority::Ledger, move |tx| {
+                let narrow = engine.pending_withdrawal();
+                let stamp = self.stamp;
+                let job = Job::journal(id.clone(), Priority::Ledger, move |tx, verified| {
                     let cursor = ledger::apply(tx, &pass)?;
                     if let Some(value) = &moved {
                         tx.execute(
@@ -57,13 +59,28 @@ impl Journal {
                             (format!("head-move.{id}"), value),
                         )?;
                     }
-                    if revoke {
+                    let effect = if !revoke {
+                        Effect::Unchanged
+                    } else if verified
+                        && let Some(files) = &narrow
+                        && inventory::stamp(tx)? == stamp
+                    {
+                        results::invalidate_files(tx, &id, files)?;
+                        Effect::Files {
+                            dirty: files.clone(),
+                            inventory: None,
+                        }
+                    } else {
                         results::invalidate(tx, &id, None)?;
-                    }
-                    Ok(Commit {
-                        cursor: Some(cursor),
-                        ..Default::default()
-                    })
+                        Effect::Unknown
+                    };
+                    Ok((
+                        Commit {
+                            cursor: Some(cursor),
+                            ..Default::default()
+                        },
+                        effect,
+                    ))
                 });
                 // Without a withdrawal or ledger delta, apply only checks the
                 // cursor. Keep that read ordered with this root's other jobs.
@@ -80,17 +97,33 @@ impl Journal {
                 let inventory = inventory::Inventory::capture(engine, at)?;
                 let delta = inventory::Delta::capture(engine)?;
                 let applied = self.stamp;
-                Job::new(id.clone(), Priority::Reconcile, move |tx| {
-                    let removed = inventory.replace(tx)?;
+                let revision = engine.ledger().number();
+                Job::journal(id.clone(), Priority::Reconcile, move |tx, verified| {
+                    let (removed, mut dirty) = inventory.replace_tracked(tx)?;
                     let growth = shared::publish(tx, &id, &delta, Some(applied))?;
                     let retained = results::dormant::adopt(tx, &id, &inherited)?;
-                    results::reclassify(tx, &id, &removed)?;
-                    Ok(Commit {
-                        retained,
-                        cursor: Some(ledger::replace_exact(tx, &exact)?),
-                        growth: Some(growth),
-                        ..Default::default()
-                    })
+                    let stable = applied == growth.before && growth.before == growth.after;
+                    let effect = if verified && stable && retained.is_empty() {
+                        dirty.extend(inherited.keys().cloned());
+                        results::reclassify_files(tx, &id, &removed, &dirty)?;
+                        dirty.extend(removed);
+                        Effect::Files {
+                            dirty,
+                            inventory: Some(revision),
+                        }
+                    } else {
+                        results::reclassify(tx, &id, &removed)?;
+                        Effect::Verified
+                    };
+                    Ok((
+                        Commit {
+                            retained,
+                            cursor: Some(ledger::replace_exact(tx, &exact)?),
+                            growth: Some(growth),
+                            ..Default::default()
+                        },
+                        effect,
+                    ))
                 })
             }
             Write::Results(_) => {
@@ -104,12 +137,26 @@ impl Journal {
                 } else {
                     Priority::Ledger
                 };
-                Job::new(id.clone(), priority, move |tx| {
-                    Ok(Commit {
-                        notifications: results::apply(tx, &results)?,
-                        growth: Some(shared::publish(tx, &id, &delta, None)?),
-                        ..Default::default()
-                    })
+                let stamp = self.stamp;
+                Job::journal(id.clone(), priority, move |tx, _| {
+                    let notifications = results::apply(tx, &results)?;
+                    let growth = shared::publish(tx, &id, &delta, None)?;
+                    let effect = if growth.before == stamp && growth.before == growth.after {
+                        Effect::Files {
+                            dirty: results.touched(),
+                            inventory: None,
+                        }
+                    } else {
+                        Effect::Unknown
+                    };
+                    Ok((
+                        Commit {
+                            notifications,
+                            growth: Some(growth),
+                            ..Default::default()
+                        },
+                        effect,
+                    ))
                 })
                 .result_commit(&self.first_result)
             }

@@ -41,7 +41,7 @@ pub struct Bundle {
     pub(super) turn: Option<Patch>,
     pub(super) unmarked_end: bool,
     pub(super) child: Option<Box<ChildStop>>,
-    cleanup: Option<Cleanup>,
+    pub(super) cleanup: Option<Cleanup>,
 }
 
 impl Bundle {
