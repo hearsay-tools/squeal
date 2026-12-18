@@ -78,7 +78,7 @@ impl Evidence {
         pin_idle: bool,
     ) -> rusqlite::Result<()> {
         self.growth = Some(crate::inventory::stamp(tx)?);
-        if running || pin_idle {
+        if running || pin_idle || self.files.iter().any(|f| f.phase == Some(Phase::Queued)) {
             let stamp = tx.query_row(
                 "SELECT value FROM meta WHERE key='dev.ledger.'||?||'.stamp'",
                 [worktree],
@@ -179,7 +179,11 @@ impl Handle {
 
     /// Force a full reconciliation, including a final check for shared growth.
     pub fn evidence(&self, deadline: Instant) -> io::Result<Evidence> {
-        self.read_evidence(Command::Evidence, deadline)
+        let mut proof = self.read_evidence(Command::Evidence, deadline)?;
+        // Unlike a Fresh comparison, full reconciliation may republish
+        // the idle ledger. Keep its original unpinned equality contract.
+        proof.ledger = proof.ledger.filter(|l| l.running);
+        Ok(proof)
     }
     /// Choose at dispatch, not from an earlier inspection that can race a launch.
     pub(crate) fn fresh(&self, deadline: Instant) -> io::Result<Evidence> {
@@ -208,14 +212,48 @@ impl Handle {
     /// even before watch delivery, and force the shared check. An unchanged
     /// inventory is not republished. A changed or busy owner can refuse.
     pub fn confirm(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {
-        Ok(before.fresh
-            && before.registration == self.incarnation()
-            && self.read_evidence(
-                Command::Confirm {
-                    pin_idle: before.ledger.as_ref().is_some_and(|l| !l.running),
-                },
-                deadline,
-            )? == *before)
+        self.compare(before, deadline, false)
+    }
+
+    pub(crate) fn compare(
+        &self,
+        before: &Evidence,
+        deadline: Instant,
+        edited: bool,
+    ) -> io::Result<bool> {
+        if !before.fresh || before.registration != self.incarnation() {
+            return Ok(false);
+        }
+        let pin_idle = before.ledger.as_ref().is_some_and(|l| !l.running);
+        let mut after = self.read_evidence(Command::Confirm { pin_idle }, deadline)?;
+        if before.ledger.is_none() {
+            after.ledger = after.ledger.filter(|l| l.running);
+        } else if edited && pin_idle && after.ledger.as_ref().is_some_and(|l| l.running) {
+            // Queued and running both project pending for test news. Accept
+            // only the launch of one Edit flight. Keep the nonce, witnesses,
+            // keys and all other fields in the ordinary equality comparison.
+            let mut launch = None;
+            for (a, b) in before.files.iter().zip(&mut after.files) {
+                if let Some(Phase::Running(id)) = b.phase {
+                    if launch.replace(id).is_some_and(|other| other != id)
+                        || a.phase != Some(Phase::Queued)
+                        || b.tier != Some(Kind::Edit)
+                        || !a.keyed
+                        || a.current
+                    {
+                        return Ok(false);
+                    }
+                    b.phase = Some(Phase::Queued);
+                    b.tier = None;
+                }
+            }
+            if launch.is_some()
+                && let Some(l) = &mut after.ledger
+            {
+                l.running = false;
+            }
+        }
+        Ok(after == *before)
     }
     /// Use the original handle and deadline. Also recheck the outer service/consumer pins.
     pub fn recheck(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {

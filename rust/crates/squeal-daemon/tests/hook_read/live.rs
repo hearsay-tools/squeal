@@ -146,3 +146,65 @@ fn uncovered_edit_is_probed_before_sql_and_checked_again_before_offer() {
     .unwrap();
     h.retire(end()).unwrap();
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn edited_post_confirms_dispatch_but_not_result_or_disk_movement() {
+    let repo = Repo::live("import test from 'node:test';test('works',()=>{});", true);
+    configure(
+        &repo,
+        r#""complexity":{"enabled":false},"lint":{"enabled":false}"#,
+    );
+    let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let s = settings(&repo.root);
+    let pin = write(&repo, |tx, id| {
+        Ok(consumers::open_at_stop(
+            tx,
+            &consumers::Key::new(id, "s", "main")?,
+            &consumers::Facts::new(100, Harness::ClaudeCode),
+        )?
+        .unwrap())
+    });
+    let h = pool.start(s.clone()).unwrap();
+    let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
+    wait(|| {
+        h.hook_status(end()).is_ok_and(|e| {
+            e.files
+                .first()
+                .is_some_and(|f| f.phase == Some(squeal_scheduler::Phase::Settled))
+        })
+    });
+    fs::write(repo.root.join("x.test.mjs"), BLOCK).unwrap();
+    let command = "sq".into();
+    request(&pin, &command)
+        .observe(
+            &repo.scratch,
+            Mode::Fresh(&owner),
+            live(),
+            Plan::News(news(Event::Tool)),
+            |step| {
+                wait(|| h.temp().join("starts").exists());
+                step.recheck()?;
+                fs::write(h.temp().join("go"), "")?;
+                wait(|| h.last().is_ok_and(|o| o.notifications > 0));
+                assert!(step.recheck().is_err());
+                Ok(())
+            },
+        )
+        .unwrap();
+    request(&pin, &command)
+        .observe(
+            &repo.scratch,
+            Mode::Fresh(&owner),
+            live(),
+            Plan::News(news(Event::Tool)),
+            |step| {
+                fs::write(repo.root.join("x.test.mjs"), "")?;
+                assert!(step.recheck().is_err());
+                Ok(())
+            },
+        )
+        .unwrap();
+    h.retire(end()).unwrap();
+}

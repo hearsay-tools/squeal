@@ -86,6 +86,7 @@ pub struct Guard {
     evidence: Arc<Evidence>,
     end: Instant,
     worktree: String,
+    pub(super) edited: bool,
     tests: test_news::Guard,
     mark: durable::Mark,
 }
@@ -265,7 +266,7 @@ impl Guard {
     /// Outside SQL only. The driver pairs this with revalidate in the same
     /// snapshot as the other main guards, not a series of independent reads.
     pub(crate) fn confirm(&self, owner: &Owner<'_>) -> io::Result<()> {
-        projection::confirm(owner, &self.handle, &self.evidence, self.end)
+        projection::confirm(owner, &self.handle, &self.evidence, self.end, self.edited)
     }
     /// Supply to 103 in the writer, alongside caller-specific slot/turn and side guards.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {

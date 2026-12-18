@@ -22,6 +22,7 @@ pub(super) fn confirm(
     handle: &Handle,
     evidence: &Evidence,
     end: Instant,
+    edited: bool,
 ) -> io::Result<()> {
     if Instant::now() >= end {
         return Err(io::ErrorKind::TimedOut.into());
@@ -30,7 +31,7 @@ pub(super) fn confirm(
     let root = owner.env.root();
     owner.scratch.validate_root(root)?;
     check_policy(root, evidence.loaded())?;
-    if !owner.handle.confirm(evidence, end)? {
+    if !owner.handle.compare(evidence, end, edited)? {
         return Err(io::Error::other("engine changed"));
     }
     Ok(())
@@ -63,6 +64,7 @@ impl Projection {
             evidence: self.evidence.clone(),
             end: self.end,
             worktree: wt.into(),
+            edited: false,
             tests: read.guard().clone(),
             mark,
         };
@@ -104,7 +106,7 @@ impl Opening {
 
     pub(crate) fn confirm(&self, owner: &Owner<'_>) -> io::Result<()> {
         let p = &self.projection;
-        confirm(owner, &p.handle, &p.evidence, p.end)
+        confirm(owner, &p.handle, &p.evidence, p.end, false)
     }
 
     pub(crate) fn read<T>(

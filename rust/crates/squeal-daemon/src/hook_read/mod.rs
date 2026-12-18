@@ -228,7 +228,7 @@ impl Request<'_> {
         let mut pending = None;
         let (main, fresh, external) = match cut {
             Some((owner, cut, standalone)) => {
-                let (main, guard, ext) = cut.prepare_projection(
+                let (main, mut guard, ext) = cut.prepare_projection(
                     self.pin,
                     self.at,
                     self.process,
@@ -249,6 +249,14 @@ impl Request<'_> {
                         )
                     },
                 )?;
+                guard.edited = matches!(
+                    plan,
+                    Plan::News(News {
+                        edited: true,
+                        event: Event::Tool,
+                        ..
+                    })
+                );
                 // Ordinary facts-only readers can branch without a Step
                 // recheck. Keep their original projection fence.
                 if standalone {
