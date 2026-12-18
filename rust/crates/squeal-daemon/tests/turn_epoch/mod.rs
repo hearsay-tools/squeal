@@ -130,8 +130,15 @@ fn idle() -> Action {
 
 #[test]
 fn identical_idle_after_prompt_across_owners_rejects_the_original_observation() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let dir = fixture();
     let a = Owner::open(dir.path(), "a");
+    assert_eq!(
+        ServerGuard::acquire(&a.scratch).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
     let c = a.register("s");
     let p = a.enroll(&c);
     a.act(&p, &c, idle());
