@@ -37,6 +37,10 @@ impl Clock {
         if let Some(ms) = crate::service::private::grace::ELAPSED.get() {
             return self.started.saturating_add(ms);
         }
+        #[cfg(test)]
+        if let Some(at) = crate::service::faults::peer_clock::instant() {
+            return self.epoch + at.duration_since(self.anchor).as_millis() as u64;
+        }
         self.epoch
             .saturating_add(self.anchor.elapsed().as_millis() as u64)
     }
