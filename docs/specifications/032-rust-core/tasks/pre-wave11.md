@@ -57,3 +57,47 @@ Peer coordination: `@2462` owns Wave 10d-A (`writer/database.rs`, `journal/mod.r
   - `~/.cargo/bin/cargo fmt --check` and `~/.cargo/bin/cargo clippy --locked --all-targets -- -D warnings` pass (default and `--features daemon-allocator` if applicable).
   - Targeted `squeal-engine` and `squeal-daemon` tests pass, including `--ignored` live Vitest tests (`groups::batch` and new paired-flight/checkpoint tests) on BOTH Node 26.13.0 and Node 22.19.0 (`PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH`).
   - Benchmark cells to compare after integration: `size-l`, `ref`, `wt-3` (`--profile oxlint --steps 24 --repeat 3`).
+
+## WS3: Eliminate repeated 14k-row SQL news/guard scans, context scans, and edited-post refusals/reconcile churn (slice)
+
+- **Role:** Use `/worker`.
+- **Shape:** slice (proof-preserving performance repair guided by WS1 report `docs/specifications/032-rust-core/research/size-l-profile-2026-12-18.md`).
+- **Outcome:** Replace repeated 14k-row whole-state SQL news/guard/context scans with exact incremental/writer-fenced proofs, fix the 19/19 `Edit post` spurious `Unavailable` (`Miss`) refusal when the edit's own flight starts between `Fresh` and `Confirm`, and eliminate redundant edited-post inventory/witness churn while preserving `2/2/3` disk freshness and all `001`/`005`/`011`/`019`/`032 D3/D5/D15` contracts.
+- **Read first:**
+  - `docs/specifications/032-rust-core/research/size-l-profile-2026-12-18.md` (exact WS1 spans!)
+  - `rust/crates/squeal-daemon/src/test_news/{NOTES.md,mod.rs,rows.rs,proof.rs,budget.rs}`
+  - `rust/crates/squeal-daemon/src/hook_read/{NOTES.md,guard.rs,owner/projection.rs,owner/durable.rs}`
+  - `rust/crates/squeal-daemon/src/context/{NOTES.md,external.rs}`
+  - `rust/crates/squeal-daemon/src/registration/evidence.rs`
+  - `rust/crates/squeal-daemon/src/inventory/mod.rs`, `rust/crates/squeal-daemon/src/results/inventory.rs`, `rust/crates/squeal-daemon/src/results/history.rs`
+  - `rust/crates/squeal-daemon/src/service/hooks/drive/boundary/ordinary.rs`
+  - `rust/crates/squeal-daemon/src/writer/{mod.rs,transaction.rs}`
+- **Required changes (measured targets from WS1):**
+  1. **Incremental/cached `test_news::read` + `Guard::revalidate` + `Context status`:**
+     - WS1 showed `test_news::read` (`105-132 ms`) + `Guard::revalidate` (`83-85 ms` each, 2x on pre-Edit, 5x on Stop) + `Context status` (`31 ms` pre/post, `255 ms` Stop) account for **72% of `preToolUse` (`269/376 ms`)** and **63% of `Read post` (`192/304 ms`)** by rescanning all 14k `known_states` + 2k witness files + SHA-256 digests on every call.
+     - Replace repeated whole-inventory SQL walks with equivalent incremental/delta or writer-fenced cached proofs keyed/fenced by SQLite `PRAGMA data_version` AND `Main` writer commit epoch (invalidating/falling back to full scan immediately on any external write, rollback, or unexpected mutation). Maintain exact bit-for-bit parity with the full scan (same digest/decision/budget errors across consumer views, peer healing, rekeying, withdrawals, delisting, oversize limits, and multi-worktree contention).
+  2. **Fix 19/19 `Edit post` spurious `Unavailable` (`Miss`) refusal:**
+     - WS1 proved `Edit post` failed 19/19 because `Fresh` captured an idle snapshot (`ledger = None`), then the engine dispatched the edit flight (`running = true`), then `Confirm` bound a running `ledger` (`Some(...)`) + running phase/tier, and `hook_read/owner/projection.rs:confirm` rejected equality as `engine changed`.
+     - Fix proof-preservingly so starting a flight against the exact same proven revision/inventory/witnesses does not spuriously refuse an `Edit post` hook, while STILL failing closed on any actual revision change, withdrawal, inventory/key change, result commit, policy change, or disk movement.
+  3. **Eliminate redundant edited-post reconciliation & inventory churn (strictly preserving frozen SQLite store semantics):**
+     - Check `inventory/mod.rs` and `results/inventory.rs` (`Main reconcile` did 55,527 changes / 106 ms on fast CPU and 328-599 ms on Run 6 CPU, including 27 ms verifying 2k file witnesses & digests and 30 ms restoring `known_states`). Eliminate redundant unchanged-file witness re-hashing and redundant rewrites ONLY where frozen `032 D3`/`D5` SQLite schema & reader contracts (`test/contracts/store/`, `squeal-status`, `squeal-states`, `squeal-daemon`) remain 100% invariant. Keep tests-first withdrawal ordering intact.
+  4. **Preserve hook freshness:** Do NOT weaken `2/2/3` disk confirmation or replace it with watcher-only liveness. Preserve exact vote/settlement fencing and all `001`/`005`/`011`/`019`/`032 D15` contracts.
+- **Files owned:**
+  - `rust/crates/squeal-daemon/src/test_news/**`
+  - `rust/crates/squeal-daemon/src/hook_read/**`
+  - `rust/crates/squeal-daemon/src/context/**`
+  - `rust/crates/squeal-daemon/src/registration/evidence.rs`
+  - `rust/crates/squeal-daemon/src/inventory/**`
+  - `rust/crates/squeal-daemon/src/results/{inventory,history}.rs`
+  - `rust/crates/squeal-daemon/src/writer/{mod,queue,transaction}.rs` (epoch/invalidation hook only; NEVER `writer/database.rs`)
+  - `rust/crates/squeal-daemon/src/service/hooks/drive/boundary/ordinary.rs` (only if needed)
+  - Tests in existing `rust/crates/squeal-daemon/tests/` modules (`tests/hook_read/`, `tests/registration/evidence.rs`, `tests/results/`, `tests/inventory/`, `tests/context_confirm/`; NO new top-level `tests/*.rs` binaries)
+- **Sibling-owned (DO NOT TOUCH):**
+  - `@2462`: `writer/database.rs`, `journal/mod.rs`, `socket/owner.rs`, `service/{mod,registry,registry/history}.rs`, `bin/squeal_dev/hook/**`, `squeal-cli/**`, `tests/registration/remote*`, `tests/hook_process/{fixture.rs,history/start.rs}`, `tests/socket_owner/main.rs`
+  - WS2: `squeal-engine/**`, `squeal-scheduler/**`, `squeal-daemon/src/registration/drive.rs`, `squeal-daemon/tests/registration/warm.rs`, `squeal-daemon/src/bin/squeal_dev/bench.rs`
+  - Frozen/disallowed: `src/`, `plugins/`, `Cargo.lock`, `docs/board/**`, live user stores. Keep `unsafe_code = "deny"`.
+- **Done when:**
+  - Differential/adversarial tests prove exact parity between the incremental/cached `test_news` + `Guard::revalidate` + `Context status` path and a fresh uncached full SQLite scan across consumer views, peer healing, rekeying, withdrawals, delisting, external SQLite mutation (`PRAGMA data_version` change), rollback, oversize budget refusals, and multi-worktree contention.
+  - Regression tests prove `Edit post` succeeds (not spurious `Unavailable`/`Miss`) when the edit's flight starts on the same proven inventory, and still fails closed when revision/withdrawal/key/result/disk changes.
+  - Local verification only (do NOT create `boat.dev` sandboxes): `cd rust && ~/.cargo/bin/cargo fmt --check`, `~/.cargo/bin/cargo clippy --locked --all-targets -- -D warnings` (default + `--features daemon-allocator`), and targeted `squeal-daemon` tests pass cleanly (including on Node 22.19.0 + Node 26.13.0 for any Node-touching tests).
+  - Benchmark cells to compare after integration: `size-l`, `ref`, `wt-3` (`--profile oxlint --steps 24 --repeat 3`).
