@@ -189,6 +189,85 @@ fn uncounted_schema_change_cannot_reuse_guard() {
         .unwrap()
         .wait_until(Instant::now() + Duration::from_secs(5));
     assert!(matches!(reply, Completion::Committed(true)), "{reply:?}");
+    // Dropping the shadow does not restore trust in the handle.
+    touch_after_schema_change(&s, &writers, &pin, "A");
+}
+
+#[test]
+fn review_temp_schema_uncertain() {
+    let (_tmp, s, writers, _db, pin, _) = fixture();
+    let job = Job::new("w", Priority::Edit, |tx| {
+        tx.execute_batch(
+            "CREATE TEMP TRIGGER changed AFTER UPDATE ON main.consumers
+             BEGIN UPDATE test_file_keys SET key='changed'; END;",
+        )
+    });
+    let reply = writers
+        .writer(Main)
+        .submit(job)
+        .unwrap()
+        .wait_until(Instant::now() + Duration::from_secs(5));
+    assert!(matches!(reply, Completion::Committed(())), "{reply:?}");
+    touch_after_schema_change(&s, &writers, &pin, "changed");
+
+    // A narrow Results-style effect must not seed a successor either.
+    let job = Job::journal("w", Priority::Edit, |_, verified| {
+        assert!(!verified);
+        Ok((
+            (),
+            writer::Effect::Files {
+                dirty: vec![TestFileRef::new("p", "other.js")],
+                inventory: None,
+            },
+        ))
+    });
+    let reply = writers
+        .writer(Main)
+        .submit(job)
+        .unwrap()
+        .wait_until(Instant::now() + Duration::from_secs(5));
+    assert!(matches!(reply, Completion::Committed(())), "{reply:?}");
+    writer::snapshot(&s, Main, |tx| {
+        let warm = read(tx, &pin, 5, None)?;
+        assert_eq!(warm.guard().digest, proof::digest(tx, &pin)?);
+        assert_eq!(writer::epoch(tx).unwrap().refetched(), 1);
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn touch_after_schema_change(s: &Scratch, writers: &Writers, pin: &Pin, expected: &str) {
+    let prior = snapshot(s, pin);
+    let guard = prior.guard().clone();
+    let owner = pin.clone();
+    let job = Job::guarded(
+        "w",
+        Priority::Edit,
+        move |tx| {
+            assert!(!guard.unchanged(tx));
+            assert!(guard.revalidate(tx)?);
+            Ok(None)
+        },
+        move |tx| owner.touch(tx, 4, false),
+    )
+    .settlement();
+    let reply = writers
+        .writer(Main)
+        .submit(job)
+        .unwrap()
+        .wait_until(Instant::now() + Duration::from_secs(5));
+    assert!(matches!(reply, Completion::Committed(true)), "{reply:?}");
+    writer::snapshot(s, Main, |tx| {
+        let warm = read(tx, pin, 4, None)?;
+        let (_, cold) = cache::scan(tx, pin, None)?;
+        assert_eq!(cold.history_keys[0].1.as_deref(), Some(expected));
+        assert_eq!(warm.history_keys(), cold.history_keys);
+        assert_eq!(warm.guard().digest, proof::digest(tx, pin)?);
+        assert!(warm.guard().same_digest(&cold.guard));
+        assert_eq!(writer::epoch(tx).unwrap().refetched(), 1);
+        Ok(())
+    })
+    .unwrap();
 }
 
 #[test]

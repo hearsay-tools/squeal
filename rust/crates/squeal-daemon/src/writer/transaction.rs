@@ -77,10 +77,14 @@ impl Worker<'_> {
         let start = Instant::now();
         let mut effect = Effect::Unknown;
         let version = fence.and_then(|_| data_version(db));
+        // A TEMP trigger can expand even a contact-only write. The same
+        // schema proof gates both narrow SQL and the successor epoch.
+        let trusted = epoch.as_ref().and_then(|_| schema(&tx));
         let epoch = epoch.filter(|prior| {
-            fence
-                .and_then(Fence::sample)
-                .is_some_and(|now| Arc::ptr_eq(prior, &now))
+            trusted.is_some()
+                && fence
+                    .and_then(Fence::sample)
+                    .is_some_and(|now| Arc::ptr_eq(prior, &now))
         });
         let result = self.store.validate(&tx).and_then(|_| {
             catch_unwind(AssertUnwindSafe(|| {
@@ -95,14 +99,15 @@ impl Worker<'_> {
                 }
                 // RETURNING exposes writes before total_changes moves. Never
                 // pin the epoch across any part of the arbitrary SQL stage.
-                let verified = epoch.as_ref().is_some_and(|prior| {
-                    prior.verified.contains(&job.root) && version.is_some() && schema(&tx).is_some()
-                });
+                let verified = epoch
+                    .as_ref()
+                    .is_some_and(|prior| prior.verified.contains(&job.root) && version.is_some());
                 (job.apply)(&tx, verified, &mut effect)
             }))
             .map_err(|_| io::Error::other("writer job panicked"))?
             .map_err(io::Error::other)
         });
+        let epoch = epoch.filter(|_| schema(&tx) == trusted);
         // Keep the handle on COMMIT failure. A successful explicit ROLLBACK
         // is proof. Autocommit alone cannot distinguish commit from abort.
         let error = match result {
@@ -281,7 +286,7 @@ impl Fence {
         root: &Arc<str>,
         effect: Effect,
     ) {
-        if matches!(effect, Effect::Unchanged) {
+        if prior.is_some() && matches!(effect, Effect::Unchanged) {
             return;
         }
         let mut state = self.observer.lock().unwrap();
