@@ -22,7 +22,7 @@ const traits = {
 };
 
 // Each run starts idle. Lose the first answer, accept the next, try once more.
-async function control(harness: keyof typeof traits, toolName: string, scenario = "pass") {
+export async function control(harness: keyof typeof traits, toolName: string, scenario = "pass") {
   const r = squealRepo();
   const { store, worktreeId } = r;
   const deps = { env: {}, ensureDaemon: async () => "alive" as const, now: () => 1_000_000 };
@@ -67,8 +67,8 @@ async function control(harness: keyof typeof traits, toolName: string, scenario 
   return { harness, toolName, scenario, outcomes };
 }
 
-export async function controls() {
-  const rows = [];
+export function controls() {
+  const rows: Parameters<typeof control>[] = [];
   for (const scenario of [
     "fail",
     "absent",
@@ -81,18 +81,17 @@ export async function controls() {
     "pending",
     "missing",
   ])
-    rows.push(await control("claude", "Bash", scenario));
+    rows.push(["claude", "Bash", scenario]);
   for (const harness of Object.keys(traits) as (keyof typeof traits)[]) {
-    rows.push(await control(harness, traits[harness].shellTool));
-    rows.push(await control(harness, "Read", "regress"));
-    for (const edit of traits[harness].editTools)
-      rows.push(await control(harness, edit, "regress"));
+    rows.push([harness, traits[harness].shellTool]);
+    rows.push([harness, "Read", "regress"]);
+    for (const edit of traits[harness].editTools) rows.push([harness, edit, "regress"]);
   }
   rows.push(
-    await control("claude", "Write", "off"),
-    await control("claude", "Write", "first-observed"),
-    await control("claude", "Write", "fail"),
-    await control("pi", "bash", "off"),
+    ["claude", "Write", "off"],
+    ["claude", "Write", "first-observed"],
+    ["claude", "Write", "fail"],
+    ["pi", "bash", "off"],
   );
   return rows;
 }
