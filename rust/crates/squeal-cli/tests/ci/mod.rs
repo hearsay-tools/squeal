@@ -220,13 +220,24 @@ fn record_inherits_stdio_and_reports_spawn_and_signal_status() {
 
 #[test]
 fn record_forwards_during_native_startup() {
+    native_startup("forward");
+}
+
+#[test]
+fn native_startup_fuse_exits_without_a_signal() {
+    native_startup("no-signal");
+}
+
+fn native_startup(mode: &str) {
     let tmp = tempdir().unwrap();
     let out = Command::new("python3")
         .current_dir(tmp.path())
         .args([
+            "-E",
             "-c",
             include_str!("startup.py"),
             env!("CARGO_BIN_EXE_squeal"),
+            mode,
         ])
         .output()
         .unwrap();
