@@ -42,6 +42,32 @@ pub(super) fn project(
             at,
         });
     }
+    let (prior, mut read) = scan(tx, pin, proof)?;
+    if let Some(epoch) = &epoch {
+        read.guard.epoch = Arc::downgrade(epoch);
+    }
+    let rows = Arc::new(read);
+    if let Some(epoch) = epoch
+        && (proof.is_none() || owned.is_some())
+    {
+        let _ = epoch.news.set(Cached {
+            rows: rows.clone(),
+            evidence: owned.cloned(),
+        });
+    }
+    Ok(Read {
+        prior,
+        installed: rows.installed,
+        rows,
+        at,
+    })
+}
+
+pub(super) fn scan(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    proof: Option<&Evidence>,
+) -> Result<(View, Collected)> {
     let mut budget = Budget::default();
     let wt = &pin.key().identity().worktree_id;
     let (prior, mark, revision) = rows::prior(tx, pin, &mut budget)?;
@@ -60,27 +86,13 @@ pub(super) fn project(
         guard: Guard {
             pin: pin.clone(),
             digest: [0; 32],
-            epoch: epoch.as_ref().map(Arc::downgrade).unwrap_or_default(),
+            epoch: Default::default(),
         },
     };
     rows::collect(tx, pin, rows::Target::Full(&prior, &mut read), &mut budget)?;
     proof::verify(tx, wt, &mut read, &mut budget, proof)?;
     read.guard.digest = budget.finish();
-    let rows = Arc::new(read);
-    if let Some(epoch) = epoch
-        && (proof.is_none() || owned.is_some())
-    {
-        let _ = epoch.news.set(Cached {
-            rows: rows.clone(),
-            evidence: owned.cloned(),
-        });
-    }
-    Ok(Read {
-        prior,
-        installed: rows.installed,
-        rows,
-        at,
-    })
+    Ok((prior, read))
 }
 
 impl Epoch {

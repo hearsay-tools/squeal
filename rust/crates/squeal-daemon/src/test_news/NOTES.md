@@ -72,12 +72,14 @@ receipt, side-store read or writes here. No consumer means no plan.
 ## Unchanged Main snapshots (pre-Wave 11 WS3)
 
 - Main keeps a query-only observer for its writer lifetime. Compare `PRAGMA
-  main.data_version` only on that connection, sampling before the ordinary
-  read or writer transaction and again **after** schema validation pins it.
+  main.data_version` only on that connection, sampling before a read-only
+  `writer::snapshot` and again **after** schema validation pins it.
   An external commit, a changing Main writer commit, rollback, ambiguous
   completion or idle shrink retires the epoch. An old reader cannot publish
-  into a newer epoch. A busy observer, a different connection, an untracked
-  transaction or changes within the callback force the original SQL path.
+  into a newer epoch. A busy observer, a different connection or a writer
+  job forces the original SQL path. Even a guard inside a writer callback
+  cannot infer a clean transaction from `total_changes`: `RETURNING` can
+  expose a write before the statement finishes.
 - Retain at most one successfully budgeted projection, keyed by consumer pin
   and exact engine evidence (or history). Obtain the consumer view again at
   the new time. Only a matching epoch can replace the test guard digest and

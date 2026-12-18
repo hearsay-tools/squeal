@@ -1,4 +1,4 @@
-//! The control path is a separate, untracked connection to the same scratch.
+//! Compare epoch-backed reads with an untracked connection or a full scan in the same transaction.
 use super::*;
 use crate::{
     consumers,
@@ -140,11 +140,12 @@ fn old_reader_cannot_repopulate_the_epoch_after_a_peer_commits() {
     let read = snapshot(&s, &a);
     let g = read.guard().clone();
     let job = Job::new("linked", Priority::Edit, move |tx| {
-        let reused = g.unchanged(tx);
+        assert!(!g.unchanged(tx));
+        let valid = g.revalidate(tx)?;
         tx.execute_batch("SAVEPOINT s; UPDATE test_file_keys SET key=NULL;")?;
         let changed = g.revalidate(tx)?;
         tx.execute_batch("ROLLBACK TO s; RELEASE s;")?;
-        Ok((reused, changed, g.unchanged(tx), g.revalidate(tx)?))
+        Ok((valid, changed, g.unchanged(tx), g.revalidate(tx)?))
     });
     assert!(matches!(
         writer
@@ -187,4 +188,42 @@ fn uncounted_schema_change_cannot_reuse_guard() {
         .unwrap()
         .wait_until(Instant::now() + Duration::from_secs(5));
     assert!(matches!(reply, Completion::Committed(true)), "{reply:?}");
+}
+
+#[test]
+fn open_returning_cursor_cannot_reuse_a_pre_write_snapshot() {
+    let (_tmp, s, writers, mut db, pin, _) = fixture();
+    let cached = snapshot(&s, &pin);
+    let control = read(&db.transaction().unwrap(), &pin, 1, None).unwrap();
+    assert!(cached.guard().same_digest(control.guard()));
+    assert!(cached.rows.view.is_empty());
+    let job = Job::new("w", Priority::Edit, move |tx| {
+        let before = tx.total_changes();
+        let mut insert = tx.prepare(
+            "INSERT INTO consumer_views VALUES ('w','a','main',1,'fail',NULL,2) RETURNING check_id",
+        )?;
+        let mut rows = insert.query([])?;
+        assert_eq!(rows.next()?.unwrap().get::<_, i64>(0)?, 1);
+        assert_eq!(tx.total_changes(), before);
+        let check = || -> Result<()> {
+            let projected = read(tx, &pin, 2, None)?;
+            let (_, full) = cache::scan(tx, &pin, None)?;
+            assert_eq!(full.view.len(), 1);
+            assert_eq!(projected.rows.view, full.view);
+            assert!(projected.guard().same_digest(&full.guard));
+            let expected = control.guard().revalidate(tx)?;
+            assert!(!expected);
+            assert_eq!(cached.guard().revalidate(tx)?, expected);
+            Ok(())
+        };
+        check()?;
+        assert!(rows.next()?.is_none());
+        check()
+    });
+    let reply = writers
+        .writer(Main)
+        .submit(job)
+        .unwrap()
+        .wait_until(Instant::now() + Duration::from_secs(5));
+    assert!(matches!(reply, Completion::Committed(())), "{reply:?}");
 }

@@ -52,18 +52,17 @@ impl Worker<'_> {
     fn run<T>(&self, job: Job<T>) -> Completion<T> {
         let db = self.db.as_ref().unwrap();
         let before = db.total_changes();
-        let epoch = self.fence.as_deref().and_then(Fence::sample);
         let tx = match begin(db, self.queue, job.behavior) {
             Ok(tx) => tx,
             Err(error) => return Completion::RolledBack { job, error },
         };
         let start = Instant::now();
         let result = self.store.validate(&tx).and_then(|_| {
-            catch_unwind(AssertUnwindSafe(|| {
-                scoped(self.fence.as_deref(), epoch, &tx, || (job.apply)(&tx))
-            }))
-            .map_err(|_| io::Error::other("writer job panicked"))?
-            .map_err(io::Error::other)
+            // Never pin an epoch around arbitrary SQL, even for an immediate
+            // guard. RETURNING can expose writes before total_changes moves.
+            catch_unwind(AssertUnwindSafe(|| (job.apply)(&tx)))
+                .map_err(|_| io::Error::other("writer job panicked"))?
+                .map_err(io::Error::other)
         });
         // Keep the handle on COMMIT failure. A successful explicit ROLLBACK
         // is proof. Autocommit alone cannot distinguish commit from abort.
@@ -196,7 +195,6 @@ impl Fence {
 
 struct Bound {
     db: *const Connection,
-    changes: u64,
     schema: i64,
     epoch: Arc<Epoch>,
 }
@@ -214,17 +212,13 @@ fn schema(tx: &Transaction<'_>) -> Option<i64> {
     version("PRAGMA main.schema_version")
 }
 
-// Trusted jobs never control the transaction. Bind to the actual connection
-// for the callback only. Any earlier mutation, even rolled back to a savepoint,
-// forfeits reuse. Unknown connections always run the full SQL path.
+// Only snapshot() pins the validated read-only connection. A guard in a
+// writer callback or on any other connection must use the full SQL path.
 pub(crate) fn epoch(tx: &Transaction<'_>) -> Option<Arc<Epoch>> {
     PIN.with_borrow(|slot| {
         let p = slot.as_ref()?;
-        (std::ptr::eq(p.db, &**tx)
-            && p.changes == tx.total_changes()
-            && !tx.is_autocommit()
-            && schema(tx) == Some(p.schema))
-        .then(|| p.epoch.clone())
+        (std::ptr::eq(p.db, &**tx) && !tx.is_autocommit() && schema(tx) == Some(p.schema))
+            .then(|| p.epoch.clone())
     })
 }
 
@@ -251,7 +245,6 @@ fn scoped<T>(
     }
     let _reset = Reset(PIN.replace(Some(Bound {
         db: &**tx,
-        changes: tx.total_changes(),
         schema,
         epoch,
     })));
