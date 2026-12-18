@@ -1,10 +1,10 @@
 //! Keep the real bounded Git driver, porcelain parser and file stats. Only
 //! the answers come from the fixture, using shell builtins (no nested Git).
-use rustix::fs::{CWD, Mode, mkfifoat};
 use std::{
     fs::{self, File, OpenOptions},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 pub(crate) const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -55,7 +55,18 @@ esac
     // driver killed the child. In that case the missing answer fails the test.
     pub(crate) fn gate(&self) -> File {
         let fifo = self.path.with_file_name("release");
-        mkfifoat(CWD, &fifo, Mode::RUSR | Mode::WUSR).unwrap();
+        let output = Command::new("mkfifo")
+            .args(["-m", "600"])
+            .arg(&fifo)
+            .output()
+            .expect("could not run mkfifo for Git gate");
+        assert!(
+            output.status.success(),
+            "mkfifo {} failed ({}): {}",
+            fifo.display(),
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
         OpenOptions::new()
             .read(true)
             .write(true)
