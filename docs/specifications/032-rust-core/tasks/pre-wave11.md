@@ -325,3 +325,47 @@ Peer coordination: `@2462` owns Wave 10d-A (`writer/database.rs`, `journal/mod.r
   - Release micro-check: `cd rust && ~/.cargo/bin/cargo test --locked --release -p squeal-daemon --lib inventory::tests::size_l -- --ignored --nocapture` (< 150 ms)
   - Read `squeal status --wait 60000 <changed-paths>`.
 - **Done when:** All 4 findings (B1, B2, B3, S1) are proven red→green in clean commits, all 199+ `squeal-engine --test assembly` tests pass on both Node orders, all daemon + protected `2/2/3` + release `size_l` + fmt/Clippy/CLI-tree/private gates pass cleanly.
+
+---
+
+## WS3b Repair R2 — Close Residual B1 Install-Drift Window (2026-12-18)
+
+- **Authorization:** Human approved `(Recommended) Surgical B1 repair + R3 re-review` (`askSeq: 5893`).
+- **Review file:** `docs/specifications/032-rust-core/reviews/pre-wave11-ws3b-r2.md` (`110fabcf21`, FAIL on residual B1 only; B2, B3, S1 closed; Attempt-1 CI green on `fe65c0b538`).
+- **Exact defect:** `squeal-engine/src/assembly/quiet.rs:168-189` checks only `installed_dependencies(...).fingerprint` before permitting a narrow `Write::Revision` withdrawal. Two ignored-install edits preserve the lockfile fingerprint while changing sibling test keys between Revision and Inventory:
+  1. **pnpm:** changing `node_modules/.modules.yaml` `nodeLinker` from `isolated` to `hoisted` toggles the pnpm graph with an identical normalized lock fingerprint (`squeal-keys/src/packages/pnpm/mod.rs:32-51,88-100`).
+  2. **npm:** overwriting `node_modules/p/index.js` in place (adding `require('node:child_process')`) switches sibling dependency segments to `whole:<fingerprint>` via package code scanning (`packages/segments.rs:109-130`, `packages/scans.rs:27-61`).
+
+### Required Fix (Red → Green, Proof-Preserving & Fast on `size-l`)
+
+1. **Replay the installed part of keying outside SQL before permitting narrow withdrawal (`squeal-engine/src/assembly/{quiet,writer,confirm,plan}.rs`, `squeal-engine/src/keying/{mod,index,reads/build}.rs`):**
+   - Retain the published runner package observations (and per-file package-import references / dependency segments) on the live `Index` / `ProjectKey` / `FileKey` (or `scan::cache::Part`) so before granting a narrow withdrawal subset (across watch, forced reconcile, confirm, AND completion paths), we replay the installed-dependencies part of keying with a fresh `DiskInstall` source per project:
+     - Compare the effective environment install input (`environment.descriptor` / `installed` / graph mode) AND every retained file's dependency segment against the published `Index`.
+     - Call `DiskInstall::finish()` after the lazy package scans so any late/concurrent read failure or incomplete scan fails closed!
+     - Deny the narrow subset (fall back to whole-root withdrawal `None`) on ANY missing evidence, drift, scan error, or unproven install.
+   - **Performance requirement on `size-l` (2,000 test files):** Reuse one `DiskInstall` (and its per-package scan cache) per project across all 2,000 files so package files in `node_modules/` are scanned at most once per unique imported package (NOT 2,000 times!). Confirm the check adds negligible overhead (< a few ms) when 2,000 files share the same project packages.
+   - Keep the existing key encoding, scope checks, in-transaction growth stamp check, and all B2/B3/S1 fixes completely intact.
+
+2. **Red → Green tests (`squeal-daemon/tests/journal/revision.rs`, plus unit/engine test in `squeal-engine/tests/`):**
+   - Reproduce BOTH exact R2 variants red BEFORE the fix, then green AFTER the fix, for BOTH `reconcile` AND `confirm_inputs`:
+     1. **pnpm `.modules.yaml` (`isolated` → `hoisted`) + `x.test.mjs` edit** across 8 files (`0.test.mjs..6.test.mjs` + `x.test.mjs`): assert `(count(key), current file states)` drops `(8,8) → (0,0)` immediately after Revision (BEFORE discovery), including when discovery fails (`broken config`), restart, Inventory rollback/retry, and final key parity.
+     2. **npm in-place `node_modules/p/index.js` (`module.exports = 1;` → `require('node:child_process'); module.exports = 2;`) + `x.test.mjs` edit** across 8 files importing `'p'`: assert `(8,8) → (0,0)` immediately after Revision (BEFORE discovery), including failed discovery, restart, Inventory rollback/retry, and final key parity.
+   - Retain and verify the positive narrow-withdrawal control (unchanged install + single tracked edit still narrows to 1/8 files!).
+
+### Ownership & Verification
+- **Owned files (surgical):**
+  - `rust/crates/squeal-engine/src/assembly/{quiet,writer,confirm,plan}.rs`
+  - `rust/crates/squeal-engine/src/keying/{mod,index,reads.rs,reads/build.rs,reads/memo.rs}`
+  - `rust/crates/squeal-engine/tests/{assembly.rs,keying.rs}`
+  - `rust/crates/squeal-daemon/tests/journal/revision.rs`
+- **Hard prohibitions:** Do NOT touch `src/`, `plugins/`, `Cargo.toml`, `Cargo.lock`, `squeal-cli/**`, `docs/board/**`, `tests/service/fast/passes.rs`, `tests/assembly/cancel/terminal.rs`, or any `squeal-daemon/src/**` files (unless you explicitly ask the coordinator first). NO `boat.dev` runs, NO benchmarks, NO full project suite. Always run Cargo from inside `rust/`.
+- **Verification (bounded 2-job / 2-test-thread, BOTH Node 26.13.0/22.19.0 orders):**
+  - `cd rust && ~/.cargo/bin/cargo fmt --check`
+  - `cd rust && ~/.cargo/bin/cargo clippy --locked --workspace --all-targets -- -D warnings`
+  - `cd rust && ~/.cargo/bin/cargo clippy --locked --workspace --all-targets --features daemon-allocator -- -D warnings`
+  - `cd rust && ~/.cargo/bin/cargo tree --locked -p squeal-cli` (zero `squeal-daemon` / `squeal-engine`)
+  - `pnpm run check:private`
+  - `squeal-engine --lib keying::`, `--test keying -- --include-ignored`, `--test assembly -- --include-ignored` (all 200+ cases green!) on BOTH Node orders
+  - `squeal-daemon` targeted tests (both default + `--features daemon-allocator`): `--test store_and_engine -- --include-ignored journal::revision:: inventory:: results:: confirmation::`, `--lib unchanged_hook_passes -- --include-ignored --nocapture` (`2/2/3`, allocator) on BOTH Node orders
+  - Read `squeal status --wait 60000 <changed-paths>`.
+- **Done when:** Both B1 variants (pnpm `.modules.yaml` and npm `node_modules/p/index.js`, reconcile + confirm, including discovery failure & rollback/retry) and the positive narrow control are proven red→green in clean commits, and all verification gates pass on both Node orders.
