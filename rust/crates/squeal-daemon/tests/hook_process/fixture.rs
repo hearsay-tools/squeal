@@ -1,3 +1,5 @@
+#[path = "history/start.rs"]
+mod start;
 use super::{
     children::{self, Family},
     command::{self, Call, DEV, Launcher},
@@ -33,6 +35,7 @@ pub struct Pair<'a> {
     pub launcher: Launcher,
     family: Family<'a>,
     settings: [PathBuf; 2],
+    starts: [Mutex<Option<start::Attempt>>; 2],
 }
 
 pub fn with_clone(test: impl FnOnce(&mut Pair<'_>)) {
@@ -89,6 +92,7 @@ fn with_family(test: impl FnOnce(&mut Pair<'_>)) {
         launcher,
         family,
         settings,
+        starts: Default::default(),
     };
     test(&mut pair);
     children::no_children();
@@ -122,10 +126,18 @@ impl Pair<'_> {
         payload: Value,
         sink: command::Sink,
     ) -> Call {
+        let flag = if matches!(entry, "session-start" | "user-prompt-submit") {
+            let attempt = start::Attempt::new(&self.settings[i]);
+            let flag = format!("--scratch-probe={}", attempt.number);
+            *self.starts[i].lock().unwrap() = Some(attempt);
+            flag
+        } else {
+            "--scratch".into()
+        };
         Call::spawn(
             Command::new(DEV)
                 .current_dir(&self.roots[i].path)
-                .args(["hook", "--scratch"])
+                .args(["hook", &flag])
                 .arg(&self.settings[i])
                 .args([host.name(), entry]),
             &to_string(&payload),
@@ -143,36 +155,24 @@ impl Pair<'_> {
         Ok(squeal_hooks::Reply::decode(&value).unwrap())
     }
     pub fn connect(&mut self, n: usize, root: usize) -> Live {
-        let owner = socket::ping(self.scratch, deadline()).unwrap();
-        assert_eq!(owner.lifecycle, Lifecycle::Ready);
-        assert_eq!(owner.clone_id, self.scratch.clone_id());
-        assert_eq!(owner.version, VERSION);
-        let launches = self.launcher.launches();
-        assert_eq!(launches.len(), n);
-        let stats = socket::call(self.scratch, &owner, &Request::Stats, deadline())
+        let attempt = self.starts[root]
+            .lock()
             .unwrap()
-            .unwrap();
-        let pid = children::pid(&stats["pid"]);
-        assert_eq!(stats["pid"], launches[n - 1]);
+            .take()
+            .expect("no start attempt");
+        let (live, registration) = attempt
+            .registered(self, n, root)
+            .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(
             ServerGuard::acquire(self.scratch).unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
         );
         assert_eq!(
-            fs::read_link(children::process(pid).join("exe")).unwrap(),
+            fs::read_link(children::process(live.server.pid).join("exe")).unwrap(),
             Path::new(DEV).canonicalize().unwrap()
         );
-        let server = Server {
-            id: owner.incarnation.clone(),
-            pid,
-        };
-        let live = Live {
-            server,
-            owner,
-            launches,
-        };
         self.bind(&live, root);
-        assert_eq!(stats["roots"].as_array().unwrap().len(), 1);
+        assert_eq!(self.roots[root].reg, registration);
         live
     }
     pub fn stats(&self, d: &Live) -> Value {

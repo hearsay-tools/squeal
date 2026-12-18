@@ -130,3 +130,14 @@ This is not a lease. The private child must check absence and lifetime for
 itself. Entry has no fairness guarantee. Cancellation interrupts contention,
 not an in-flight filesystem or socket call. A pinned service still goes
 straight to Stats against the same greeting. Drop the selection on failure.
+
+### Launch diagnostics (032-325)
+
+`hook_process` can substitute `--scratch-probe=N` for `--scratch`. It binds
+one datagram socket next to the synthetic settings file (extension `probe-N`)
+inside the private fixture directory. Nonblocking datagrams carry only the
+confirmed join (server and registration IDs), native prepare outcome and
+elapsed times. No shell output or settings. No probe on normal invocations.
+A watchdog can exit before either message. The fixture never treats missing
+evidence or exit 0 as success, never submits a second Register, and checks
+the live registration against the original join and launch PID.

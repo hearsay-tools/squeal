@@ -2,7 +2,7 @@
 //! Preflight can permit launch. A failed operation never selects a fallback.
 use super::super::engine::{self, Selection};
 use super::{
-    Admission, Call, Event, Fault, Hook, Lifecycle, LifecycleReply, MISS, Path, Prepared, Root,
+    Admission, Call, Event, Fault, Hook, Lifecycle, LifecycleReply, MISS, Prepared, Root,
     StoreKind, active, consumers, key, lifecycle, writer,
 };
 use squeal_daemon::{
@@ -130,7 +130,7 @@ fn open(
 
 fn ensure(
     root: &Root,
-    dev: &Path,
+    provider: &super::Client<'_>,
     selection: &mut Selection<'_>,
     request: &Admission<'_>,
 ) -> Result<(), Fault> {
@@ -138,11 +138,24 @@ fn ensure(
     // Never rediscover (or start a replacement for) an observed server.
     let owner = match selection.owner() {
         Some(owner) => owner.clone(),
-        None => engine::ensure(root, dev, request.by())?,
+        None => engine::ensure(root, &provider.fixture.dev, request.by())?,
     };
     selection.ensured(&owner)?;
     active(request.entry(), request.by())?;
-    selection.registered(&engine::join(root, owner, request.by())?)
+    let binding = engine::join(root, owner, request.by())?;
+    selection.registered(&binding)?;
+    if let Some(probe) = &provider.probe {
+        let _ = probe.send(
+            format!(
+                "joined {} {} {:?}",
+                binding.owner.incarnation,
+                binding.registration,
+                provider.origin.elapsed()
+            )
+            .as_bytes(),
+        );
+    }
+    Ok(())
 }
 
 // Leave returns this call's committed mark. Neither the initial observation
@@ -172,14 +185,14 @@ fn child(
 
 pub(super) fn prepare(
     root: &Root,
-    dev: &Path,
+    provider: &super::Client<'_>,
     usable: bool,
     request: Admission<'_>,
 ) -> Result<Option<Prepared>, Fault> {
     let Some(plan) = plan(root, &request, usable)? else {
         return Ok(None);
     };
-    let mut selection = Selection::new(root, dev, request.by());
+    let mut selection = Selection::new(root, &provider.fixture.dev, request.by());
     let mut paired = None;
     let (eligible, prior) = match plan {
         Plan::Direct(prior) => (false, prior),
@@ -225,7 +238,7 @@ pub(super) fn prepare(
         }
     };
     if eligible {
-        ensure(root, dev, &mut selection, &request)?;
+        ensure(root, provider, &mut selection, &request)?;
     }
     if !usable {
         return Ok(None);

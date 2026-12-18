@@ -37,9 +37,6 @@ pub(super) fn run(origin: Instant, args: impl Iterator<Item = OsString>) -> Opti
     let [flag, file, h, name] = args.as_slice() else {
         return None;
     };
-    if flag != "--scratch" {
-        return None;
-    }
     let harness = [Harness::ClaudeCode, Harness::Codex, Harness::Antigravity]
         .into_iter()
         .find(|x| h == x.name())?;
@@ -51,6 +48,23 @@ pub(super) fn run(origin: Instant, args: impl Iterator<Item = OsString>) -> Opti
         _ => 2,
     };
     let fixture = Fixture::load(Path::new(file), harness)?;
+    // Explicit process-test probe. A private datagram cannot contaminate the
+    // real shell streams, nor keep a pipe open after a watchdog exit.
+    let probe = if flag == "--scratch" {
+        None
+    } else {
+        let n = flag
+            .to_str()?
+            .strip_prefix("--scratch-probe=")?
+            .parse::<u64>()
+            .ok()?;
+        let socket = std::os::unix::net::UnixDatagram::unbound().ok()?;
+        socket.set_nonblocking(true).ok()?;
+        socket
+            .connect(Path::new(file).with_extension(format!("probe-{n}")))
+            .ok()?;
+        Some(socket)
+    };
     let options = &fixture.options;
     let gate = |bytes: &[u8]| {
         fast_gate(
@@ -85,6 +99,7 @@ pub(super) fn run(origin: Instant, args: impl Iterator<Item = OsString>) -> Opti
         roots: &roots,
         origin,
         waiter: None,
+        probe,
     };
     Some(invocation::stdio(
         &entry,

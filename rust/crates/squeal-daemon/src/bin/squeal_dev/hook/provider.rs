@@ -29,6 +29,7 @@ pub(super) struct Client<'a> {
     pub roots: &'a RefCell<SessionRoots>,
     pub origin: Instant,
     pub waiter: Option<WaiterLock>,
+    pub probe: Option<std::os::unix::net::UnixDatagram>,
 }
 
 fn cancelled(entry: &Entry) -> bool {
@@ -55,6 +56,28 @@ fn key(call: &Call) -> Result<Key, Fault> {
 }
 
 impl<'a> Client<'a> {
+    fn prepare_native(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
+        let call = request.call();
+        let entry = request.entry();
+        let by = request.by();
+        active(entry, by)?;
+        let root = self.root(call.at)?;
+        let usable = consumers::has_store(&root.scratch).map_err(|_| MISS)?;
+        if !usable
+            && !matches!(
+                call.event,
+                Event::Start { .. } | Event::SubagentStart { .. }
+            )
+        {
+            return Ok(None);
+        }
+        match call.event {
+            Event::Wait { timeout_ms } => self.wait(root, key(call)?, *timeout_ms, request),
+            Event::StopSlow { .. } => slow::prepare(root, &self.fixture.dev, request),
+            _ => native::prepare(root, self, usable, request),
+        }
+    }
+
     fn root(&self, at: &Location) -> Result<&'a Root, Fault> {
         let mut roots = self.roots.borrow_mut();
         if roots.take_error().is_some() {
@@ -114,25 +137,18 @@ impl Provider for Client<'_> {
     }
 
     fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
-        let call = request.call();
-        let entry = request.entry();
-        let by = request.by();
-        active(entry, by)?;
-        let root = self.root(call.at)?;
-        let usable = consumers::has_store(&root.scratch).map_err(|_| MISS)?;
-        if !usable
-            && !matches!(
-                call.event,
-                Event::Start { .. } | Event::SubagentStart { .. }
-            )
-        {
-            return Ok(None);
+        let result = self.prepare_native(request);
+        if let Some(probe) = &self.probe {
+            let outcome = match &result {
+                Ok(None) => "silent",
+                Ok(Some(_)) => "prepared",
+                Err(_) => "fault",
+            };
+            // Best effort only. Missing evidence is a fixture failure, never
+            // a reason to change a hook response or replay an admission.
+            let _ = probe.send(format!("{outcome} {:?}", self.origin.elapsed()).as_bytes());
         }
-        match call.event {
-            Event::Wait { timeout_ms } => self.wait(root, key(call)?, *timeout_ms, request),
-            Event::StopSlow { .. } => slow::prepare(root, &self.fixture.dev, request),
-            _ => native::prepare(root, &self.fixture.dev, usable, request),
-        }
+        result
     }
 
     fn end_session(

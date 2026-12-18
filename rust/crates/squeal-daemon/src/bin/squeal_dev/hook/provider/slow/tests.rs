@@ -101,6 +101,7 @@ fn invoke(f: &Fixture, body: &str) -> Decision {
         roots: &roots,
         origin,
         waiter: None,
+        probe: None,
     };
     let (input, mut w) = pipe().unwrap();
     w.write_all(body.as_bytes()).unwrap();
