@@ -17,13 +17,14 @@ use squeal_keys::{
     environment::{KEY_FORMAT_VERSION, environment_record},
     files::{GitEntry, git_entry_hash},
     js::sort_utf16,
-    packages::{InstallSource, RunnerPackages, installed_dependencies},
+    packages::{EntryKind, InstallSource, RunnerPackages, installed_dependencies},
     walk::{ViewRead, walk_view},
 };
 mod imports;
 mod memo;
 pub(super) use memo::Memo;
 use std::{
+    cell::Cell,
     collections::{BTreeSet, HashMap},
     io,
 };
@@ -186,8 +187,7 @@ impl Inputs<'_> {
 }
 
 // Project files are appended together, in keying order. Keep that order for
-// the lazy graph, but share identical consecutive runtime lookups. Manifest
-// lookups can depend on which runtime closures the graph has already seen.
+// the lazy graph, but share identical consecutive runtime lookups.
 pub(super) struct InstallReplay {
     root: String,
     environment: RunnerPackages,
@@ -210,7 +210,7 @@ fn same_runtime(a: &RunnerPackages, b: &RunnerPackages) -> bool {
         && a.imports
             .iter()
             .zip(&b.imports)
-            .all(|(x, y)| !x.manifest && !y.manifest && x.from == y.from && x.name == y.name)
+            .all(|(x, y)| x.from == y.from && x.name == y.name)
 }
 
 impl InstallReplay {
@@ -225,12 +225,25 @@ impl InstallReplay {
             runs: Vec::new(),
         };
         for (slot, file) in (start..).zip(files) {
-            replay.record(slot, file.closure.packages.as_ref()?);
+            replay.record(slot, file.closure.packages.as_ref()?)?;
         }
         Some(replay)
     }
 
-    fn record(&mut self, slot: usize, packages: &RunnerPackages) {
+    fn record(&mut self, slot: usize, packages: &RunnerPackages) -> Option<()> {
+        // A newly edited runtime import can register a location that changes
+        // a later manifest reader's opacity. Replaying old imports misses it.
+        // The host also uses `module` for unnamed loads (e.g. a symlink
+        // resolving under node_modules/.real). There is no lookup to replay.
+        if packages
+            .imports
+            .iter()
+            .chain(&packages.runner)
+            .any(|import| import.manifest)
+            || packages.builtins.iter().any(|name| name == "module")
+        {
+            return None;
+        }
         if let Some((range, previous)) = self.runs.last_mut()
             && same_runtime(previous, packages)
         {
@@ -238,6 +251,43 @@ impl InstallReplay {
         } else {
             self.runs.push((slot..slot + 1, copy_packages(packages)));
         }
+        Some(())
+    }
+}
+
+// The graph borrows its source during discovery. Start counting required
+// reads only afterwards: optional lock files and scopes may be absent.
+struct ReplaySource {
+    disk: DiskInstall,
+    scans_complete: Cell<bool>,
+}
+
+impl InstallSource for ReplaySource {
+    fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
+        let result = self.disk.read(path);
+        // DiskInstall also reports a vanished file as Ok(None).
+        if !matches!(result, Ok(Some(_))) {
+            self.scans_complete.set(false);
+        }
+        result
+    }
+
+    fn entries(&self, dir: &str) -> io::Result<Vec<(String, EntryKind)>> {
+        self.disk
+            .entries(dir)
+            .inspect_err(|_| self.scans_complete.set(false))
+    }
+
+    fn patch_directory_id(&self, path: &str) -> io::Result<Option<String>> {
+        self.disk.patch_directory_id(path)
+    }
+
+    fn modified(&self, path: &str) -> io::Result<Option<f64>> {
+        self.disk.modified(path)
+    }
+
+    fn read_link(&self, path: &str) -> io::Result<String> {
+        self.disk.read_link(path)
     }
 }
 
@@ -250,8 +300,12 @@ impl Index {
             let Some(replay) = &project.replay else {
                 return Ok(false);
             };
-            let source = DiskInstall::new(root)?;
+            let source = ReplaySource {
+                disk: DiskInstall::new(root)?,
+                scans_complete: Cell::new(false),
+            };
             let deps = installed_dependencies(&source, &replay.root)?;
+            source.scans_complete.set(true);
             let proven = deps.note.is_none() && project.note.is_none();
             let mut keys = deps.dependency_keys(Some(&replay.environment));
             let matches = proven
@@ -268,8 +322,8 @@ impl Index {
             // A failed lazy read can produce the same opaque fallback as a
             // successful scan. Consume the source only after the last `of`.
             drop(keys);
-            source.finish()?;
-            if !matches {
+            source.disk.finish()?;
+            if !matches || !source.scans_complete.get() {
                 return Ok(false);
             }
         }

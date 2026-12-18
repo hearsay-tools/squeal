@@ -193,18 +193,20 @@ fn shared_runtime_packages_need_one_segment_replay_for_two_thousand_files() {
     };
     // Nonzero start: an earlier project already owns the first eight slots.
     for slot in 8..2008 {
-        replay.record(slot, &packages);
+        replay.record(slot, &packages).unwrap();
     }
     assert_eq!(replay.runs.len(), 1);
     assert_eq!(replay.runs[0].0, 8..2008);
     packages.imports[0].from = "nested".into();
-    replay.record(2008, &packages);
+    replay.record(2008, &packages).unwrap();
     packages.imports[0].name = "q".into();
-    replay.record(2009, &packages);
+    replay.record(2009, &packages).unwrap();
     packages.builtins.push("child_process".into());
-    replay.record(2010, &packages);
+    replay.record(2010, &packages).unwrap();
+    assert_eq!(replay.runs.len(), 4);
     packages.imports[0].manifest = true;
-    replay.record(2011, &packages);
-    replay.record(2012, &packages);
-    assert_eq!(replay.runs.len(), 6);
+    assert!(replay.record(2011, &packages).is_none());
+    packages.imports[0].manifest = false;
+    packages.builtins.push("module".into());
+    assert!(replay.record(2011, &packages).is_none());
 }
