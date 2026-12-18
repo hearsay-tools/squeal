@@ -7,6 +7,7 @@ pub(super) struct PendingPass {
     impact: Option<Impact>,
     lost: bool,
     preserve_index: bool,
+    pub(super) environment_confirmed: bool,
     pub(super) force_withdrawal: bool,
 }
 
@@ -57,7 +58,10 @@ impl WorktreeEngine {
         let stage = batch.pass.revision();
         let index = self.inventory.index.as_ref()?;
         let impact = batch.impact.as_ref()?;
-        if !index.fresh(&self.ledger)
+        if !batch.environment_confirmed
+            || !self.can_confirm_refresh()
+            || !self.hosts.iter().all(Host::healthy)
+            || !index.fresh(&self.ledger)
             || self.tentative_inventory()
             || self.restart
             || self.held()
@@ -207,7 +211,7 @@ impl WorktreeEngine {
         // delta. Only a hint-free periodic pass can leave hosts asleep.
         let hinted = !batch.paths.is_empty();
         let full = batch.reconcile;
-        let mut pass = self.observe(&batch, at)?;
+        let mut pass = self.observe_change(&batch, at)?;
         if self.state == State::Quiet
             && (hinted
                 || self.ledger.head() != Some(pass.pass.revision().head())
@@ -237,7 +241,7 @@ impl WorktreeEngine {
         self.submit()
     }
     pub(super) fn full_pass(&mut self, at: i64) -> io::Result<PendingPass> {
-        self.observe(
+        self.observe_change(
             &Batch {
                 paths: vec![],
                 lost: None,
@@ -255,6 +259,26 @@ impl WorktreeEngine {
         self.pass = Some(check);
         self.submit()?;
         Ok(true)
+    }
+    // Unlike confirm, watch, forced reconcile and completion can find an
+    // edit before checking producers. Git cannot see ignored install inputs.
+    // Never block the Revision on a failed comparison: withdraw everything
+    // and let discovery report the problem. Native probes are asynchronous,
+    // so only a complete local JS inventory is eligible for this shortcut.
+    fn observe_change(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
+        let mut check = self.observe(batch, at)?;
+        if check.pass.revision().number().is_some()
+            && self.can_confirm_refresh()
+            && self
+                .inventory
+                .index
+                .as_ref()
+                .is_some_and(|i| i.fresh(&self.ledger))
+        {
+            check.environment_confirmed =
+                matches!(self.environment_moved(), Ok(false)) && self.check_project_nodes();
+        }
+        Ok(check)
     }
     pub(super) fn observe(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
         if let Some(loss) = &batch.lost {
@@ -286,6 +310,7 @@ impl WorktreeEngine {
             impact,
             lost: batch.lost.is_some(),
             preserve_index: false,
+            environment_confirmed: false,
             force_withdrawal: false,
         })
     }

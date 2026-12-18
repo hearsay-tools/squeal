@@ -283,3 +283,74 @@ fn narrow_revision_withdraws_one_and_inventory_rechecks_after_external_damage() 
     );
     j.retire().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn review_patch_and_edit_withdraws_all_before_discovery_and_inventory_retry() {
+    patch_and_edit(false);
+    patch_and_edit(true);
+}
+
+fn patch_and_edit(break_discovery: bool) {
+    let repo = Repo::live(PASS, true);
+    for i in 0..7 {
+        fs::write(repo.root.join(format!("{i}.test.mjs")), PASS).unwrap();
+    }
+    fs::write(repo.root.join(".gitignore"), "node_modules/\npatches/\n").unwrap();
+    fs::create_dir(repo.root.join("patches")).unwrap();
+    let patch = repo.root.join("patches/a.patch");
+    fs::write(&patch, "old").unwrap();
+    fs::write(
+        repo.root.join("node_modules/.package-lock.json"),
+        r#"{"lockfileVersion":3,"packages":{}}"#,
+    )
+    .unwrap();
+    let mut j = repo.start("owner");
+    drive(&mut j, |j| {
+        j.engine().control().ready && j.engine().status().files.iter().all(|f| f.current)
+    });
+    let durable = || -> (i64, Option<String>, i64) {
+        repo.read(|tx| {
+            tx.query_row(
+                "SELECT count(key), max(CASE WHEN path='1.test.mjs' THEN key END),
+                 (SELECT count(*) FROM known_states s JOIN checks c ON c.id=s.check_id
+                  WHERE validity='current' AND c.kind='file') FROM test_file_keys",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        })
+    };
+    let (keys, old, current) = durable();
+    assert_eq!((keys, current), (8, 8));
+    fs::write(patch, "new").unwrap();
+    fs::write(repo.root.join("x.test.mjs"), format!("{PASS}\n// edit")).unwrap();
+    j.engine_mut().reconcile();
+    j.engine_mut().step(1, 1000).unwrap();
+    let subset = j.engine().pending_withdrawal();
+    assert!(commit(&mut j).is_empty());
+    assert_eq!(durable(), (0, None, 0), "subset: {subset:?}");
+    assert!(subset.is_none());
+
+    if break_discovery {
+        // Discovery cannot repair a stale Revision if the next config read fails.
+        let config = repo.root.join("squeal.config.json");
+        let good = fs::read(&config).unwrap();
+        fs::write(&config, "{").unwrap();
+        j.engine_mut().step(1, 1000).unwrap();
+        assert!(j.engine().control().problem.is_some());
+        j.retire().unwrap();
+        assert_eq!(durable(), (0, None, 0));
+        fs::write(config, good).unwrap();
+        j = repo.start("retry");
+    }
+    drive(&mut j, |j| {
+        matches!(j.engine().pending(), Some((_, Write::Inventory(_))))
+    });
+    repo.rollback(&mut j);
+    assert_eq!(durable(), (0, None, 0));
+    assert!(commit(&mut j).is_empty());
+    let (keys, new, current) = durable();
+    assert_eq!((keys, current), (8, 0));
+    assert_ne!(old, new);
+    j.retire().unwrap();
+}

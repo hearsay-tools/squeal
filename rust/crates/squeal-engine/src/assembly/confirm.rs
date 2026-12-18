@@ -113,6 +113,7 @@ impl WorktreeEngine {
             self.withdraw_producers();
         }
         let mut check = pass?;
+        check.environment_confirmed = !moved;
         if moved {
             self.invalidate_hosts();
             check.force_withdrawal = true;
