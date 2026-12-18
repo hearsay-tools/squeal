@@ -276,8 +276,10 @@ fn beside(expected: End) {
     if expected == End::Lost {
         until(|| calls().contains(&format!("{edit} close")));
         assert!(e.cancel_with(Stop).unwrap());
-        assert!(!step(&mut e, 2000)); // 1999 ms after Stop.
-        now += 2000; // Deadline with a complete reply retained before close.
+        // The virtual clock starts at 1. Check both sides of the actual
+        // registration deadline with a complete reply retained before close.
+        now += u64::try_from(t.reg().close_timeout.as_millis()).unwrap();
+        assert!(!step(&mut e, now - 1));
     } else if expected == End::Cancelled {
         assert!(e.cancel_with(Stop).unwrap());
         assert!(!e.cancel_with(Stop).unwrap());
