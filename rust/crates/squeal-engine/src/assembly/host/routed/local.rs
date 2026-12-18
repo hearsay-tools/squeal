@@ -112,6 +112,7 @@ pub(super) struct Local {
     pub(super) machine: squeal_remote::remote_key::MachineCore,
     pub(super) pid: Arc<AtomicI64>,
     pub(super) call: Duration,
+    pub(super) cancel: Duration,
     pub(super) close: Duration,
     pub(super) events: mpsc::Sender<Event>,
     pub(super) omitted: Arc<AtomicI64>,
@@ -131,6 +132,7 @@ impl Local {
             machine: self.machine.clone(),
             pid: Arc::default(),
             call: self.call,
+            cancel: self.cancel,
             close: self.close,
             events,
             omitted: Arc::default(),
@@ -194,9 +196,9 @@ impl Local {
             let requested = run.cancelled();
             if deadline.is_none() && (requested || run.stopping()) {
                 credit_stop = requested;
-                deadline = Some(Instant::now() + self.close);
+                deadline = Some(Instant::now() + self.cancel);
                 delivery = Some(
-                    c.cancel_with(id, CancelCause::Stop, self.close)
+                    c.cancel_with(id, CancelCause::Stop, self.cancel)
                         .map_err(err)?,
                 );
             } else if deadline.is_some_and(|end| Instant::now() >= end) {
@@ -239,7 +241,7 @@ impl Adapter for Local {
         std::fs::create_dir_all(&run.logs)?;
         let budget =
             Duration::from_millis(run.options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64)
-                + self.close;
+                + self.cancel;
         let files = files.into();
         let options = run.options.clone();
         let id = {

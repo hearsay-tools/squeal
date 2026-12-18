@@ -76,6 +76,7 @@ impl Routed {
             machine: remote.machine.clone(),
             pid: pid.clone(),
             call: reg.call_timeout,
+            cancel: reg.cancel_timeout(),
             close: reg.close_timeout,
             events: send.clone(),
             omitted: omitted.clone(),
