@@ -110,6 +110,12 @@ impl Round<'_> {
             .group_of(self.o.tool)
             .filter(|g| g.at != LintMoment::Edit)
     }
+    // A Git conversion can have proved a different stored object, but the
+    // release and its news both name the raw object this lane keyed. Never
+    // transfer either across a new listing of the same path.
+    fn listed_at(&self, id: Id, raw: &str) -> bool {
+        self.listed.get(&id).copied() == Some(raw)
+    }
     pub fn moment(&mut self) -> Result<()> {
         let group = self.holds();
         let at = group.map(|g| g.at);
@@ -151,8 +157,8 @@ impl Round<'_> {
             .filter_map(|(p, b)| {
                 let name = p.as_str()?;
                 let id = self.paths.ids.get(name)?;
-                (waiting.contains(id) && self.listed.get(id).copied() == b.as_str())
-                    .then_some((name, b.as_str()?))
+                let raw = b.as_str()?;
+                (waiting.contains(id) && self.listed_at(*id, raw)).then_some((name, raw))
             })
             .collect();
         if at == Some(LintMoment::Commit) {
@@ -205,7 +211,7 @@ impl Round<'_> {
                 (_, Some(blob), Some(last)) => (blob, last),
                 _ => continue,
             };
-            if self.listed.get(&id).copied() != Some(blob) {
+            if !self.listed_at(id, blob) {
                 continue;
             }
             let seen = visible.contains(&s.check);

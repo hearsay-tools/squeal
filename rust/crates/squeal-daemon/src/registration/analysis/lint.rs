@@ -235,26 +235,21 @@ impl Consumer for Lint {
                     trigger::release(db, tool, &source.files, false)?;
                 }
             }
-            // Do not re-release (and reset committed-news cursors) when
-            // capacity or a timer wakes the same pass again.
-            let release = input.releases.lock().unwrap().get(&tool).cloned();
-            if let Some(paths) = release {
-                trigger::release(db, tool, &paths, true)?;
-                input.releases.lock().unwrap().remove(&tool);
-            }
-            let report = match tool {
-                LintTool::Oxlint => {
-                    providers
-                        .oxlint
-                        .run_admitted(&source, &policy, || db.stale(), admit)
+            let report = run_tool(db, input, &policy, tool, || {
+                match tool {
+                    LintTool::Oxlint => {
+                        providers
+                            .oxlint
+                            .run_admitted(&source, &policy, || db.stale(), admit)
+                    }
+                    LintTool::Eslint => {
+                        providers
+                            .eslint
+                            .run_admitted(&source, &policy, || db.stale(), admit)
+                    }
                 }
-                LintTool::Eslint => {
-                    providers
-                        .eslint
-                        .run_admitted(&source, &policy, || db.stale(), admit)
-                }
-            }
-            .map_err(io::Error::other)?;
+                .map_err(io::Error::other)
+            })?;
             if report.failed.is_some() || report.off.is_some() {
                 status.problem = true;
             }
@@ -273,4 +268,42 @@ impl Consumer for Lint {
             ..committed
         })
     }
+}
+
+// A commit may have arrived before the provider's first cursor. Establish
+// availability on this lane before persisting a release. Keep intent until
+// the conditional writer acknowledges it, then consume once, including
+// across superseding publications, capacity retries and timer wakes.
+fn run_tool(
+    db: &Backend,
+    input: &Input,
+    policy: &LintPolicy,
+    tool: LintTool,
+    mut run: impl FnMut() -> io::Result<LintPassReport>,
+) -> io::Result<LintPassReport> {
+    let release = input.releases.lock().unwrap().get(&tool).cloned();
+    let Some(mut paths) = release else {
+        return run();
+    };
+    paths.retain(|(path, raw)| input.files.get(path).is_some_and(|f| f.blob == *raw));
+    if !paths.is_empty()
+        && policy
+            .group_of(tool)
+            .is_some_and(|g| g.at == LintMoment::Commit)
+    {
+        let cursor = format!("lint-cursor:{}", lint_scope(&db.id, tool));
+        if !db.read(|tx| Ok(squeal_lint::store::LintTx::new(tx).meta(&cursor)?.is_some()))? {
+            let report = run()?;
+            if report.interrupted || db.stale() {
+                return Ok(report);
+            }
+            if report.off.is_some() || report.failed.is_some() {
+                input.releases.lock().unwrap().remove(&tool);
+                return Ok(report);
+            }
+        }
+        trigger::release(db, tool, &paths, true)?;
+    }
+    input.releases.lock().unwrap().remove(&tool);
+    run()
 }

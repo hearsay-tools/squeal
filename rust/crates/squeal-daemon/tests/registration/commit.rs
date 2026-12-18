@@ -1,4 +1,5 @@
 mod blobs;
+mod lint;
 mod ordering;
 
 use crate::{common::git, engine::*};

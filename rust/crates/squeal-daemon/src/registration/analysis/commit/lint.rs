@@ -23,7 +23,7 @@ fn meta(db: &LintTx<'_>, scope: &str, name: &str) -> Result<Value> {
         .and_then(|v| parse(&v).ok())
         .unwrap_or(Value::Null))
 }
-fn inputs_match(cursor: &Value, inputs: &Value, side: &Side) -> bool {
+fn inputs_match(cursor: &Value, inputs: &Value, side: &Side, input: &Input) -> bool {
     cursor["environment"].as_str().is_some()
         && inputs["environment"] == cursor["environment"]
         && inputs["installed"]
@@ -35,7 +35,14 @@ fn inputs_match(cursor: &Value, inputs: &Value, side: &Side) -> bool {
                     return false;
                 };
                 match side.committed.get(p) {
-                    Some(blob) => pair[1] == blob.as_str(),
+                    Some(blob) => {
+                        pair[1] == blob.as_str()
+                            || (!side.different.contains(p)
+                                && input
+                                    .files
+                                    .get(p)
+                                    .is_some_and(|file| pair[1] == file.blob.as_str()))
+                    }
                     None => pair[1].is_null(),
                 }
             })
@@ -74,6 +81,7 @@ pub(super) fn tally(
     side: &Side,
     listed: i64,
     ask: bool,
+    status: Progress,
 ) -> Option<Tally> {
     let policy = policy(input).ok().filter(|p| p.enabled)?;
     let mut changed: Vec<_> = side
@@ -99,13 +107,17 @@ pub(super) fn tally(
             let reason = db.meta(&format!("lint-off:{scope}"))?;
             let rev = cursor["revision"].as_i64();
             keyed |= rev.is_some() && reason.is_none();
-            let behind = rev.is_some_and(|r| r < listed) && reason.is_none();
+            // Lane::replace clears the revision until this generation has
+            // returned. A never-keyed, idle or failed tool owns no wait.
+            let listing = status.pending && status.revision.is_none() && !status.problem;
+            let active = reason.is_none() && (rev.is_some() || listing);
+            let behind = active && rev.is_none_or(|r| r < listed);
             if off.is_none() {
                 off = reason;
             }
             let at = policy.group_of(tool).map(|g| g.at);
-            let commit = at == Some(LintMoment::Commit) && rev.is_some();
-            let inputs = inputs_match(&cursor, &meta(&db, &scope, "inputs")?, side);
+            let commit = at == Some(LintMoment::Commit);
+            let inputs = inputs_match(&cursor, &meta(&db, &scope, "inputs")?, side, input);
             let program = meta(&db, &scope, "program")?;
             let extensions: Vec<_> = program["extensions"]
                 .as_array()
@@ -134,10 +146,17 @@ pub(super) fn tally(
             let by_path: HashMap<_, _> = states.iter().map(|s| (&s.check.path, s)).collect();
             let mut own = Counts::default();
             for path in &changed {
-                let blob = &side.committed[path];
-                let matching = !side.different.contains(path);
-                let release = ask && commit && matching;
-                if release {
+                // Git can store normalized bytes. Once Side has proved that
+                // conversion, use the *raw* listed blob throughout the lint
+                // lane, including waiting and the post-completion judgment.
+                let raw = input
+                    .files
+                    .get(path)
+                    .filter(|_| !side.different.contains(path))
+                    .map(|f| &f.blob);
+                let matching = raw.is_some();
+                let release = ask && commit && active && matching;
+                if release && let Some(blob) = raw {
                     releases
                         .entry(tool)
                         .or_default()
@@ -147,6 +166,7 @@ pub(super) fn tally(
                 if let Some(state) = by_path.get(path) {
                     own.files += 1;
                     if state.outcome == LintOutcome::Pending
+                        && active
                         && matching
                         && inputs
                         && at != Some(LintMoment::Manual)
@@ -157,7 +177,7 @@ pub(super) fn tally(
                     } else if !state.stale
                         && !matches!(state.outcome, LintOutcome::Pending | LintOutcome::Unknown)
                         && inputs
-                        && state.judged.as_ref().is_some_and(|j| j.blob == *blob)
+                        && state.judged.as_ref().is_some_and(|j| Some(&j.blob) == raw)
                         && !(differs && whole.contains(path.as_str()))
                         && let Some(findings) = findings_of(&db, state)?
                     {
@@ -169,7 +189,7 @@ pub(super) fn tally(
                     own.unlisted += 1;
                     wait |= matching;
                 }
-                if wait {
+                if wait && let Some(blob) = raw {
                     waiting.push(object! {"tool"=>tool.as_str(),"path"=>path,"blob"=>blob});
                 }
             }
@@ -226,7 +246,7 @@ pub(super) fn ended(
         return true;
     }
     if status.revision.is_none() {
-        return false;
+        return !status.pending;
     }
     let revision = newest["revision"].as_i64().unwrap_or_default();
     writer::snapshot(&pool.scratch, StoreKind::Lint, |tx| {

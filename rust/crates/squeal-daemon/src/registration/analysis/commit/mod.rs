@@ -237,7 +237,15 @@ impl Analysis {
                     .unwrap_or(input.revision)
             };
             let mut lint_wait = vec![];
-            if let Some(lint) = lint::tally(pool, input, e.worktree(), &side, listed, moved) {
+            if let Some(lint) = lint::tally(
+                pool,
+                input,
+                e.worktree(),
+                &side,
+                listed,
+                moved,
+                self.lint.status()?,
+            ) {
                 entry.insert("lint", lint.counts);
                 lint_wait = lint.waiting;
                 if !lint.releases.is_empty() {
