@@ -39,7 +39,7 @@ The generator builds the host under a temp directory: `/proc` with `test/ps/fixt
 - `withoutMarks`: the source reads no marks, as macOS's (D10).
 - `now`, `places` and `roots`.
 
-Paths are written with placeholders: the host directory `$FIXTURE`, this user's uid in the temp dir's user directory `$UID`, and the worktree id of a root under the host `$ID(<root>)`. The tree and each table's rows sort by text once the ids are placeholders, so the file does not hang on the run's temp directory. The host's CPU count is 8, never the machine's.
+Paths are written with placeholders: the host directory `$FIXTURE`, this user's uid in the temp dir's user directory `$UID`, and the worktree id of a root under the host `$ID(<root>)`. The tree and each table's rows sort by text once the ids are placeholders, so the file does not hang on the run's temp directory. `socket-name-order` writes the lower of two fixed socket names last in the input tree so Rust, like TypeScript, creates them in reverse order. Discovery must return them in UTF-16 order. Hashed socket names stay in separate directories from one another and from the fixed names: sorting happens before placeholder substitution. The host's CPU count is 8, never the machine's.
 
 The stages run in `readWindow`'s order: `discover` over the first reading; `readWork`; `phaseOn` for each daemon at `now`; `attribute` with each daemon's token and tiers; `readHeldCommands`; `readLocks` (every store, then the current repository's, from `/work/elsewhere`) and `renderLocks`; then `/proc/locks` is rewritten to the second reading, and `lockedAgain`, `readPool` and `withPermits` read both. A held command's cost is the case's own (`costOf` in `host.ts`), never measured.
 

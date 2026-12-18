@@ -58,6 +58,8 @@ export interface HostBuilt {
   readonly ss?: string | null;
   /** The roots under the host whose worktree id may appear. */
   readonly roots: readonly string[];
+  /** Create this file last on replay, even when its name sorts first. */
+  readonly replayLast?: string;
   /** Files whose mtime a stage reads, under the host, with that mtime (epoch ms). */
   readonly mtimes?: Readonly<Record<string, number>>;
   /** D10: a source without fds, locks or `ss`. */
@@ -203,8 +205,11 @@ const byText = (a: unknown, b: unknown): number => {
  * id is a hash of its path, so the tree and each table's rows sort by text
  * once the ids are placeholders (a parent's path still sorts first).
  */
-function settled(line: HostLine): HostLine {
-  line.input.tree.sort((a, b) => byText(a.path, b.path));
+function settled(line: HostLine, replayLast?: string): HostLine {
+  line.input.tree.sort(
+    (a, b) =>
+      Number(a.path === replayLast) - Number(b.path === replayLast) || byText(a.path, b.path),
+  );
   for (const [path, rows] of Object.entries(line.input.stores)) {
     const tables = [...new Set(rows.map((r) => r.table))];
     line.input.stores[path] = tables.flatMap((t) => rows.filter((r) => r.table === t).sort(byText));
@@ -314,7 +319,7 @@ export function hostLine(c: HostCase): object {
       held,
     };
     const line = stringify({ kind: "host", name: c.name, input, output });
-    return settled(JSON.parse(placeheld(line, base, built.roots)) as HostLine);
+    return settled(JSON.parse(placeheld(line, base, built.roots)) as HostLine, built.replayLast);
   } finally {
     removeTree(base);
   }

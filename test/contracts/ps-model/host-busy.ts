@@ -227,9 +227,9 @@ export const busy: HostCase = {
     put(base, rel(base, join(user, "group.lint.0.lock")));
     put(base, rel(base, join(user, "pool.x.lock")));
     const runSlow = put(base, "run/squeal/slow.1.lock");
+    // One hashed socket per directory. The fixed orphan lives in socket-name-order.
     const alphaSock = put(base, `run/squeal-${alpha.id}.sock`);
     put(base, rel(base, join(user, `squeal-${beta.id}.sock`)));
-    put(base, "run/squeal-0123456789abcdef.sock");
     put(base, "run/squeal-XYZ.sock");
     const ss = [
       "Netid State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess",
@@ -243,7 +243,6 @@ export const busy: HostCase = {
       mtimes: {
         [rel(base, alphaSock)]: STARTED_AT + 1_000,
         [rel(base, join(user, `squeal-${beta.id}.sock`))]: STARTED_AT + 2_000.5,
-        "run/squeal-0123456789abcdef.sock": STARTED_AT - 86_400_000,
       },
       locks: [
         lockLine(1, 800, key(base, alpha.lockPath)),

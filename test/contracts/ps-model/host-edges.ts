@@ -44,11 +44,13 @@ const noCmdline = (base: string, pid: number) => rmSync(join(base, "proc", Strin
 
 const secondReading: HostCase = {
   name: "second-reading-and-edges",
-  build: (base) => {
+  build: (base, places) => {
     const alpha = oneDaemon(base);
     const sock = put(base, `run/squeal-${alpha.id}.sock`);
-    mkdirSync(join(base, "run"), { recursive: true });
-    symlinkSync(join(base, "run", "gone"), join(base, "run", "squeal-0123456789abcdef.sock"));
+    symlinkSync(
+      join(base, "run", "gone"),
+      join(places.tempDir, `squeal-${places.uid}`, "squeal-0123456789abcdef.sock"),
+    );
     return {
       now: NOW,
       roots: ["alpha"],
@@ -225,6 +227,26 @@ const otherUser: HostCase = {
   },
 };
 
+/** Fixed socket names in one directory, created in reverse UTF-16 order on both sides. */
+const socketOrder: HostCase = {
+  name: "socket-name-order",
+  build: (base) => {
+    writeBase(base);
+    const high = "run/squeal-fedcba9876543210.sock";
+    const low = "run/squeal-0123456789abcdef.sock";
+    put(base, high);
+    put(base, low);
+    return {
+      now: NOW,
+      roots: [],
+      locks: [],
+      ss: "",
+      mtimes: { [high]: STARTED_AT, [low]: STARTED_AT - 86_400_000 },
+      replayLast: low,
+    };
+  },
+};
+
 export const EDGE_CASES: readonly HostCase[] = [
   secondReading,
   foreignMarks,
@@ -234,4 +256,5 @@ export const EDGE_CASES: readonly HostCase[] = [
   noTables,
   blindPermits,
   otherUser,
+  socketOrder,
 ];
