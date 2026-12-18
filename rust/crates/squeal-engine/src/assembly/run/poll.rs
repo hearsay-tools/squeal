@@ -31,8 +31,12 @@ impl WorktreeEngine {
                     self.cache.remove(&f.part);
                     // A recreated pass cannot lend its old report to the
                     // replacement, even if discovery returns the same keys.
-                    f.bar_all = true;
-                } else if f.paired_batch
+                    // For paired runs the missing proof bars just completed
+                    // files. Unfinished members keep their cut decisions.
+                    if !f.needs_proof() {
+                        f.bar_all = true;
+                    }
+                } else if f.needs_proof()
                     && let Host::Js(host) =
                         f.owned.as_mut().unwrap_or_else(|| &mut self.hosts[f.part])
                 {
@@ -96,9 +100,11 @@ impl WorktreeEngine {
             }
             // The live adapter can drop its instance or change coverage
             // without any corresponding filesystem or settings change.
-            if !f.clean() {
+            let clean = f.clean();
+            if !clean {
                 self.cache.remove(&f.part);
-            } else if (f.owned.is_none() || f.paired_batch)
+            }
+            if (clean && f.owned.is_none() || f.needs_proof() && !f.completions().is_empty())
                 && let Host::Js(host) = f.owned.as_mut().unwrap_or_else(|| &mut self.hosts[f.part])
             {
                 f.recheck = host
@@ -122,6 +128,18 @@ impl WorktreeEngine {
 }
 
 impl Flight {
+    // A relist can also detach the warm batch before the edit launches.
+    pub(super) fn needs_proof(&self) -> bool {
+        self.paired_batch
+            || self.tier.kind == Kind::Batch && matches!(self.owned, Some(Host::Js(_)))
+    }
+
+    pub(super) fn completions(&self) -> &[Value] {
+        self.valid_report()
+            .and_then(|r| r["completedFiles"].as_array())
+            .map_or(&[], Vec::as_slice)
+    }
+
     pub(in crate::assembly) fn clean(&self) -> bool {
         let Completion::Report(r) = self.completion() else {
             return false;

@@ -53,7 +53,16 @@ impl WorktreeEngine {
     }
     pub(super) fn finish(&mut self, at: i64) -> io::Result<()> {
         let f = self.flight.as_ref().unwrap();
-        let unproven = f.paired_batch && f.clean() && !self.environment_matches(f);
+        // Even a cancelled tier can carry whole files. Discovery can
+        // replace the listing host, but cannot attest a different producer.
+        let unproven: HashSet<_> = if f.needs_proof() && !self.environment_matches(f) {
+            f.completions()
+                .iter()
+                .filter_map(TestFileRef::from_json)
+                .collect()
+        } else {
+            HashSet::new()
+        };
         let inv = &self.inventory;
         let batch = self.outcomes.finish_with_source(
             f.sequence,
@@ -63,7 +72,11 @@ impl WorktreeEngine {
             at,
             |file| {
                 let id = inv.id(&self.ledger, file)?;
-                if unproven || f.bar_all || f.barred.contains(&id) || inv.incomplete(id).is_some() {
+                if unproven.contains(file)
+                    || f.bar_all
+                    || f.barred.contains(&id)
+                    || inv.incomplete(id).is_some()
+                {
                     return None;
                 }
                 if let Some(machine) = f.machines.get(file) {

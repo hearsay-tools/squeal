@@ -5,40 +5,18 @@ fn test(name: &str) -> String {
         r#"import {{it}} from 'vitest';
 import {{existsSync,writeFileSync}} from 'node:fs';
 it('{name}', {{timeout:30000}}, async () => {{
-    writeFileSync('../{name}.entered','');
+    writeFileSync('../{name}.entered',process.env.VARIANT ?? '');
     while (existsSync('../{name}.gate')) await new Promise(done => setTimeout(done, 10));
+    if ('{name}' === 'b' && process.env.VARIANT === 'warm') throw Error('warm');
 }});"#
     )
 }
 
 fn pair(t: &Scratch) -> WorktreeEngine {
-    start(t, false)
+    start(t, false, None)
 }
 
-fn start(t: &Scratch, two_edits: bool) -> WorktreeEngine {
-    t.write(".gitignore", "node_modules/\n");
-    fs::create_dir(t.0.join("repo/node_modules")).unwrap();
-    std::os::unix::fs::symlink(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest"),
-        t.0.join("repo/node_modules/vitest"),
-    )
-    .unwrap();
-    t.write("package.json", r#"{"type":"module"}"#);
-    t.write(
-        "squeal.config.json",
-        r#"{"coverage":{"enabled":false},"runner":{"tierSize":1}}"#,
-    );
-    t.write(
-        "vitest.config.mjs",
-        r#"import {appendFileSync} from 'node:fs';
-appendFileSync('../starts', `${process.pid}\n`);
-export default {test:{cache:false,include:['*.test.mjs']}};"#,
-    );
-    for name in ["a", "b", "c"] {
-        t.write(&format!("{name}.test.mjs"), &test(name));
-        fs::write(t.0.join(format!("{name}.gate")), "").unwrap();
-    }
-    let mut reg = t.reg();
+fn wrap(t: &Scratch, reg: &mut Registration) {
     let bundle = squeal_json::Value::from(reg.cli.to_str().unwrap());
     let prefix = squeal_json::Value::from(squeal_wire::MARKER);
     reg.cli = t.0.join("wrap.mjs");
@@ -78,6 +56,52 @@ await import(bundle);
         format!("const bundle={bundle}, prefix={prefix};\n{wrapper}"),
     )
     .unwrap();
+}
+
+fn start(t: &Scratch, two_edits: bool, differing: Option<bool>) -> WorktreeEngine {
+    t.write(".gitignore", "node_modules/\n");
+    fs::create_dir(t.0.join("repo/node_modules")).unwrap();
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest"),
+        t.0.join("repo/node_modules/vitest"),
+    )
+    .unwrap();
+    t.write("package.json", r#"{"type":"module"}"#);
+    if let Some(differing) = differing {
+        t.write(
+            "squeal.config.json",
+            r#"{"coverage":{"enabled":false},"runner":{"tierSize":2}}"#,
+        );
+        t.write(
+            "vitest.config.mjs",
+            &format!(
+                r#"import {{appendFileSync,readFileSync}} from 'node:fs';
+appendFileSync('../starts', `${{process.pid}}\n`);
+const second = readFileSync('../starts','utf8').trim().split('\n').length === 2;
+const VARIANT = {differing} && second ? 'beside' : 'warm';
+export default {{test:{{cache:false,env:{{VARIANT}},include:['*.test.mjs']}}}};"#
+            ),
+        );
+    } else {
+        t.write(
+            "squeal.config.json",
+            r#"{"coverage":{"enabled":false},"runner":{"tierSize":1}}"#,
+        );
+        t.write(
+            "vitest.config.mjs",
+            r#"import {appendFileSync} from 'node:fs';
+appendFileSync('../starts', `${process.pid}\n`);
+export default {test:{cache:false,include:['*.test.mjs']}};"#,
+        );
+    }
+    for name in ["a", "b", "c"] {
+        t.write(&format!("{name}.test.mjs"), &test(name));
+        fs::write(t.0.join(format!("{name}.gate")), "").unwrap();
+    }
+    let mut reg = t.reg();
+    if differing.is_none() {
+        wrap(t, &mut reg);
+    }
     // As on a warm store, Vitest's implicit snapshot paths are already
     // observed. A first observation would correctly require another scan.
     let observed = ["a", "b", "c"].map(|name| {
@@ -136,7 +160,7 @@ fn finish(e: &mut WorktreeEngine, t: &Scratch, name: &str) {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn beside_first_keeps_the_batch_and_listing_host() {
     let t = Scratch::new("beside-first");
-    let mut e = start(&t, true);
+    let mut e = start(&t, true, None);
     let hosts = e.status().hosts;
     finish(&mut e, &t, "b");
     assert_eq!(e.active_tier().unwrap().kind, Kind::Batch);
@@ -284,5 +308,103 @@ fn invalid_rows_with_exact_completions_fence_admission() {
         assert!(e.control().executing);
         fs::remove_file(t.0.join("a.gate")).unwrap();
         e.shutdown().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn partial_cancel_only_credits_the_producing_environment() {
+    for differing in [true, false] {
+        for warm_first in [false, true] {
+            let t = Scratch::new("partial");
+            let mut e = start(&t, true, Some(differing));
+            let b = t.0.join("b.entered");
+            assert_eq!(fs::read_to_string(t.0.join("a.entered")).unwrap(), "warm");
+            let published = e
+                .status()
+                .files
+                .into_iter()
+                .find(|f| f.file.path == "b.test.mjs")
+                .unwrap();
+            if warm_first {
+                finish(&mut e, &t, "a");
+            }
+            fs::remove_file(t.0.join("b.gate")).unwrap();
+            let mut ended = false;
+            until(|| {
+                e.step_with(0, 1000, |ask| Some(squeal_scheduler::Grant::local(ask.want)), |event| {
+                    ended |= matches!(event, squeal_wire::Event::FileEnded { test_file, .. } if test_file["path"] == "b.test.mjs");
+                }).unwrap();
+                ended && t.0.join("c.entered").exists()
+            });
+            assert_eq!(
+                fs::read_to_string(&b).unwrap(),
+                if differing { "beside" } else { "warm" }
+            );
+            assert!(e.cancel_with(Stop).unwrap());
+            let report = result(&mut e, 0);
+            assert_eq!(report.end, End::Cancelled, "{report:?}");
+            let file = |name| report.files.iter().find(|f| f.file.path == name).unwrap();
+            assert_eq!(file("c.test.mjs").decision, Decision::Cancelled);
+            assert_eq!(
+                file("b.test.mjs").decision,
+                if differing {
+                    Decision::Stale
+                } else {
+                    Decision::Accepted
+                },
+                "{report:?}"
+            );
+            assert_eq!(
+                e.status()
+                    .files
+                    .iter()
+                    .find(|f| f.file == published.file)
+                    .unwrap()
+                    .current,
+                !differing
+            );
+            if !warm_first {
+                fs::remove_file(t.0.join("a.gate")).unwrap();
+            }
+            fs::remove_file(t.0.join("c.gate")).unwrap();
+            until(|| {
+                if !e.control().ready || e.control().running {
+                    pump(&mut e, 0);
+                }
+                e.control().ready && !e.control().running
+            });
+            let after = e
+                .status()
+                .files
+                .into_iter()
+                .find(|f| f.file == published.file)
+                .unwrap();
+            assert_eq!(after.key, published.key);
+            if after.current {
+                // An automatic retry can already have superseded the cancelled tier.
+                assert!(
+                    after
+                        .known
+                        .unwrap()
+                        .states
+                        .iter()
+                        .any(|s| s.outcome == Outcome::Fail)
+                );
+            }
+            e.request_forced(&[published.file], 60_000).unwrap();
+            let rerun = result(&mut e, 0);
+            assert_eq!(fs::read_to_string(&b).unwrap(), "warm");
+            assert_eq!(rerun.files[0].file.path, "b.test.mjs");
+            assert_eq!(rerun.files[0].key, published.key);
+            assert_eq!(rerun.files[0].decision, Decision::Accepted);
+            assert!(
+                rerun.files[0]
+                    .states
+                    .iter()
+                    .any(|s| s.outcome == Outcome::Fail)
+            );
+            e.shutdown().unwrap();
+        }
     }
 }
