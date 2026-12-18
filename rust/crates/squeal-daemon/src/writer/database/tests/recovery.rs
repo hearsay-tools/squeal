@@ -133,3 +133,42 @@ fn persistent_recovery_uses_the_local_cap() {
             .contains(&format!("attempts={} ", PINS.take()))
     );
 }
+
+#[test]
+fn journal_can_sync_again_after_wal_recovery() -> io::Result<()> {
+    use crate::{journal::Journal, writer::Writers};
+    use squeal_engine::assembly::Registration;
+    use squeal_worktree::WorktreeEnv;
+
+    let (root, scratch, db) = fixture();
+    drop(db);
+    let writers = Writers::open(&scratch)?;
+    let writer = writers.writer(StoreKind::Main);
+    let temp = tempfile::tempdir()?;
+    let env = WorktreeEnv::new(
+        root.path().canonicalize()?,
+        temp.path().into(),
+        temp.path().into(),
+        "/usr/bin/git".into(),
+        Some("/usr/bin/true".into()),
+        Default::default(),
+    )?;
+    let reg = Registration::new(env, "/unused".into(), "alpha".into());
+    FAULT.set(Some(ffi::SQLITE_BUSY_RECOVERY));
+    let mut owner = Journal::start(&scratch, &writer, reg, 0, 100)?;
+    assert!(FAULT.get().is_none());
+    PINS.set(0);
+    FAULT.set(Some(ffi::SQLITE_BUSY_RECOVERY));
+    assert!(!owner.refresh_shared().unwrap());
+    assert_eq!(PINS.take(), 2);
+    assert!(!owner.refresh_shared().unwrap());
+    assert_eq!(PINS.take(), 1);
+    FAULT.set(Some(ffi::SQLITE_BUSY));
+    assert_eq!(code(owner.refresh_shared().unwrap_err()), ffi::SQLITE_BUSY);
+    assert_eq!(
+        owner.sync_shared().unwrap_err().to_string(),
+        "journal needs recovery"
+    );
+    owner.retire()?;
+    writers.close()
+}

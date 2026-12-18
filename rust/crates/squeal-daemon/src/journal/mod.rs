@@ -19,6 +19,7 @@ use std::{
     io,
     path::Path,
     sync::{Arc, atomic::AtomicU64},
+    time::{Duration, Instant},
 };
 
 /// Writer state only. A committed transition is history, not a freshness proof.
@@ -44,6 +45,14 @@ pub struct Journal {
     local_save: Option<Request<()>>,
     pub(crate) coverage_generation: Arc<AtomicU64>,
     failed: bool,
+}
+
+fn main_snapshot<T>(
+    scratch: &Scratch,
+    read: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
+) -> io::Result<T> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    writer::snapshot_until(scratch, StoreKind::Main, deadline, read)
 }
 
 impl Journal {
@@ -79,7 +88,7 @@ impl Journal {
             ledger::register(tx, &root, &common, main, at)
         });
         let id = Request::new(register).wait(writer)?;
-        let (mut seed, cursor, stamp) = writer::snapshot(scratch, StoreKind::Main, |tx| {
+        let (mut seed, cursor, stamp) = main_snapshot(scratch, |tx| {
             let ledger = ledger::load(tx, &id)?;
             let shared = inventory::load(tx)?;
             let seed = Seed {
@@ -233,7 +242,7 @@ impl Journal {
         if !force && watermark.is_some() && self.checked == watermark {
             return Ok(false);
         }
-        let shared = writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
+        let shared = main_snapshot(&self.scratch, |tx| {
             if inventory::stamp(tx)? == self.stamp {
                 Ok(None)
             } else {

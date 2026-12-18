@@ -154,7 +154,8 @@ impl Repo {
         )
     }
     pub fn read<T>(&self, f: impl FnOnce(&rusqlite::Transaction) -> rusqlite::Result<T>) -> T {
-        writer::snapshot(&self.scratch, StoreKind::Main, f).unwrap()
+        let deadline = Instant::now() + Duration::from_secs(5);
+        writer::snapshot_until(&self.scratch, StoreKind::Main, deadline, f).unwrap()
     }
 }
 pub fn commit(j: &mut Journal) -> Vec<Notification> {

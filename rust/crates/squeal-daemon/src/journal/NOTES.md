@@ -139,6 +139,12 @@ same captured job. All other errors are terminal except the pending-write
 sync case above. No wait inside SQL. These budgets do not bound synchronous
 filesystem work, snapshot cost, engine shutdown or an already accepted job.
 
+Seed and shared snapshots each have a 5 s admission deadline. The writer's
+[read policy](../writer/NOTES.md#retirement-barrier) caps WAL recovery at
+50 ms within it. Retrying setup does not advance the pre-read watermark or
+replay a merge, write or ack. Exhaustion and all other read errors still
+fail the journal.
+
 On error including ambiguity, a lost reply or failed ack, **stop**. Consume
 `j.retire()` before replacement. It drops unsent retries and tickets, shuts
 the engine down and fences accepted writes, even on a shutdown error. Only
