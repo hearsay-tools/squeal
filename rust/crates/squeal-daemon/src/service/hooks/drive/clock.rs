@@ -33,6 +33,10 @@ impl Clock {
         self.started
     }
     pub(in crate::service) fn now(self) -> u64 {
+        #[cfg(all(test, feature = "daemon-allocator"))]
+        if let Some(ms) = crate::service::private::grace::ELAPSED.get() {
+            return self.started.saturating_add(ms);
+        }
         self.epoch
             .saturating_add(self.anchor.elapsed().as_millis() as u64)
     }

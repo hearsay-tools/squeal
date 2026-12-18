@@ -1,5 +1,8 @@
 //! One inherited event. There is deliberately no Service, engine, or listener.
 mod first;
+#[cfg(all(test, feature = "daemon-allocator"))]
+#[path = "../../tests/launch/grace.rs"]
+pub(crate) mod grace;
 mod idle;
 mod wait;
 pub(crate) use wait::wait;
@@ -115,6 +118,8 @@ impl Packet<'_> {
             // sleep and Git to the original (possibly tighter) Fast clock.
             by = deadline;
             if let Some(ms) = pause.delay_ms() {
+                #[cfg(all(test, feature = "daemon-allocator"))]
+                grace::delay(ms, by);
                 thread::sleep(
                     Duration::from_millis(ms.into())
                         .min(by.saturating_duration_since(Instant::now())),
