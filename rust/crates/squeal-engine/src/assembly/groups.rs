@@ -172,21 +172,35 @@ impl WorktreeEngine {
             .is_some_and(|id| self.scheduler.commit_asked(id, key))
     }
 
-    /// Exact environment files and slash-terminated installed patch roots,
-    /// retained even after releasing closure paths.
-    pub fn environment_paths(&self) -> impl Iterator<Item = &str> {
-        self.inventory
+    /// Compare a set of differences against the effective install. The
+    /// first lock present on either side decides: if it differs, the lock
+    /// alone proves drift (including deletion or fallback). Otherwise both
+    /// sides chose it, and only its observed patch tree matters. A lower
+    /// priority candidate cannot release or invalidate a commit group.
+    pub fn environment_paths(&self, present: impl Fn(&str) -> bool) -> HashSet<&str> {
+        let mut paths = HashSet::new();
+        for p in self
+            .inventory
             .index
             .iter()
             .flat_map(|i| i.projects.values())
-            .flat_map(|p| {
+        {
+            paths.extend(
                 p.environment
                     .descriptor
                     .files
                     .iter()
-                    .map(|(path, _)| path.as_str())
-                    .chain(p.installed_inputs.iter().map(String::as_str))
-            })
+                    .map(|(path, _)| path.as_str()),
+            );
+            let mut probes = p.installed_inputs.iter().map(String::as_str);
+            if let Some(lock) = probes.find(|path| !path.ends_with('/') && present(path)) {
+                paths.insert(lock);
+                if let Some(root) = probes.next().filter(|path| path.ends_with('/')) {
+                    paths.insert(root);
+                }
+            }
+        }
+        paths
     }
 
     /// Invalidate a cached sleep only. The next step checks all lanes against

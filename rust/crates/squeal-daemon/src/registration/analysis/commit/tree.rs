@@ -122,18 +122,27 @@ impl Side {
                 self.different.insert(path.clone());
             }
         }
-        let env: HashSet<_> = e.environment_paths().collect();
-        let environment =
-            |p: &str| env.contains(p) || p.match_indices('/').any(|(i, _)| env.contains(&p[..=i]));
+        let environment = |paths: &HashSet<String>| {
+            // A name in the symmetric difference belonged to at least one
+            // side, even when it disappeared from the new tree.
+            let env = e.environment_paths(|p| self.committed.contains_key(p) || paths.contains(p)
+                // An ignored install can still own a tracked patch tree.
+                || ledger.paths().lookup(p.as_bytes()).is_some_and(|id| matches!(ledger.hash(id), Content::Present(_))));
+            move |p: &str| {
+                env.contains(p) || p.match_indices('/').any(|(i, _)| env.contains(&p[..=i]))
+            }
+        };
+        let differs = environment(&self.different);
         self.environment = self
             .different
             .iter()
-            .filter(|p| environment(p))
+            .filter(|path| differs(path))
             .cloned()
             .collect();
         self.environment
             .sort_by(|a, b| squeal_keys::js::compare_utf16(a, b));
-        self.every = self.changed.iter().any(|p| environment(p));
+        let changed = environment(&self.changed);
+        self.every = self.changed.iter().any(|path| changed(path));
     }
 }
 

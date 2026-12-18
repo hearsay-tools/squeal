@@ -64,3 +64,88 @@ fn changed_installed_patch_is_an_environment_difference() {
     );
     owner.retire(end()).unwrap();
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn deleted_lock_cannot_borrow_a_disk_failure_even_with_fallback() {
+    for fallback in [false, true] {
+        let repo = groups(false);
+        let root = &repo.root;
+        fs::write(root.join("bun.lock"), "lock").unwrap();
+        if fallback {
+            fs::write(root.join("bun.lockb"), "fallback").unwrap();
+        }
+        git(root, &["add", "."]);
+        git(root, &["commit", "-qm", "base"]);
+        let pool = owners(&repo);
+        let owner = pool.start(settings(root)).unwrap();
+        owner.refresh(false, end()).unwrap();
+        fs::remove_file(root.join("bun.lock")).unwrap();
+        fs::write(
+            root.join("x.test.mjs"),
+            r#"import fs from 'node:fs'; import test from 'node:test';
+            test('works',()=>fs.readFileSync(new URL('./bun.lock',import.meta.url)));"#,
+        )
+        .unwrap();
+        git(root, &["add", "x.test.mjs"]);
+        git(root, &["commit", "-qm", "test only"]);
+        owner.refresh(false, end()).unwrap();
+        let report = latest(&repo);
+        let tests = &report["tests"];
+        assert_eq!(tests["notDetermined"], 1, "{report:?}");
+        assert_eq!(
+            tests["notDeterminedFiles"][0]["through"],
+            Value::from(vec!["bun.lock"])
+        );
+        assert_eq!(tests["running"], 0);
+        assert_eq!(tests["failures"], 0);
+        assert!(report.get("waiting").is_none());
+        // Force a real failure at the working-tree key. A second report
+        // must not attribute that known failure to the clean commit.
+        owner
+            .request(
+                vec![squeal_store::repos::TestFileRef::new("app", "x.test.mjs")],
+                10000,
+                end(),
+            )
+            .unwrap();
+        wait(|| owner.status(true, end()).unwrap().detail.unwrap().files[0].current);
+        git(root, &["commit", "--allow-empty", "-qm", "again"]);
+        owner.refresh(false, end()).unwrap();
+        let next = latest(&repo);
+        assert_eq!(next["tests"]["failures"], 0, "{next:?}");
+        assert_eq!(next["tests"]["notDetermined"], 1);
+        owner.retire(end()).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn only_the_effective_lock_triggers_commit_work() {
+    let repo = groups(false);
+    let root = &repo.root;
+    for path in ["bun.lock", "bun.lockb"] {
+        fs::write(root.join(path), path).unwrap();
+    }
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "base"]);
+    let (pool, capacity) = single_slot(&repo);
+    let _lease = capacity.try_backlog(0).unwrap();
+    let owner = pool.start(settings(root)).unwrap();
+    owner.refresh(false, end()).unwrap();
+    fs::write(root.join("bun.lockb"), "unused").unwrap();
+    git(root, &["add", "."]);
+    fs::write(root.join("bun.lockb"), "still unused").unwrap();
+    git(root, &["commit", "-qm", "unused"]);
+    owner.refresh(false, end()).unwrap();
+    let report = latest(&repo);
+    assert_eq!(report["tests"]["running"], 0);
+    assert_eq!(report["tests"]["notDetermined"], 0);
+    git(root, &["checkout", "--", "bun.lockb"]);
+    git(root, &["rm", "-q", "bun.lock"]);
+    git(root, &["commit", "-qm", "effective deletion"]);
+    owner.refresh(false, end()).unwrap();
+    let next = latest(&repo);
+    assert_eq!(next["tests"]["running"], 1, "{next:?}");
+    owner.retire(end()).unwrap();
+}

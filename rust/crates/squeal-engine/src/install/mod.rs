@@ -81,15 +81,18 @@ impl DiskInstall {
         Ok(paths)
     }
 
-    // installed_dependencies searches for the first readable lockfile before
-    // reading package contents. Keep its logical spelling and patch root, not
-    // all potential lockfiles or the physical watcher paths.
+    // Keep the search through the disk winner, including failed probes.
+    // An earlier probe may be the winner in Git. Anything later cannot
+    // affect a matching install. This evidence never enters a key.
     pub(crate) fn installed_inputs(&self, candidates: &[String]) -> Vec<String> {
         let mut paths = Vec::new();
-        if let Some(lock) = self.first_read.get().filter(|p| candidates.contains(p)) {
-            paths.push(lock.clone());
-            if let Some(root) = self.patch_root.get().and_then(|r| r.to_str()) {
-                paths.push(format!("{root}/"));
+        for path in candidates {
+            paths.push(path.clone());
+            if self.first_read.get() == Some(path) {
+                if let Some(root) = self.patch_root.get().and_then(|r| r.to_str()) {
+                    paths.push(format!("{root}/"));
+                }
+                break;
             }
         }
         paths
