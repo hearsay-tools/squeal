@@ -34,7 +34,11 @@ impl Journal {
                 // update need not advance the revision. Discovery may never finish.
                 let revoke = engine.pending_pass_changed() || !pass.is_noop();
                 // An unnumbered pass otherwise leaves status on the last revision's HEAD.
-                let moved = (stage.number().is_none()
+                // A restored ledger has no in-memory head. is_noop compares
+                // the entire staged head with the durable cursor, including
+                // unborn HEAD. Never turn that FIFO read into a write.
+                let moved = (!pass.is_noop()
+                    && stage.number().is_none()
                     && engine
                         .ledger()
                         .head()
@@ -63,11 +67,7 @@ impl Journal {
                 });
                 // Without a withdrawal or ledger delta, apply only checks the
                 // cursor. Keep that read ordered with this root's other jobs.
-                if revoke || engine.ledger().head().is_none() {
-                    job
-                } else {
-                    job.deferred()
-                }
+                if revoke { job } else { job.deferred() }
             }
             Write::Inventory(_) => {
                 let exact = ledger::Inventory::capture(
