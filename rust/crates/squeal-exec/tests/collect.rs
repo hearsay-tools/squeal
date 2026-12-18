@@ -3,10 +3,10 @@
 
 #![cfg(unix)]
 
-use std::ffi::OsStr;
 use std::time::{Duration, Instant};
+use std::{ffi::OsStr, fs, path::Path, process::Command};
 
-use squeal_exec::{Call, Ended, Env, Node, Policy, collect, output_text};
+use squeal_exec::{Call, Collected, Ended, Env, Node, Policy, collect, output_text};
 
 fn sh(script: &str) -> Vec<&OsStr> {
     vec![OsStr::new("-c"), OsStr::new(script)]
@@ -248,14 +248,132 @@ fn the_exit_after_sigterm_is_waited_for() {
     }
 }
 
-#[test]
-fn output_after_sigterm_is_not_read_and_its_write_fails() {
-    // Node closes its pipe ends before the signal: the handler's write fails (EPIPE, or
-    // SIGPIPE for `sh`), so neither call answers.
+// A single-threaded native child, not a shell whose printf and exit disagree.
+// Block SIGPIPE just across the write and its receipt: even SIG_DFL can report
+// -1/EPIPE before unblocking the pending signal. No signal-handler I/O.
+const WRITER: &str = r#"
+#include <errno.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    alarm(10);
+    sigset_t term, pipe;
+    sigemptyset(&term); sigaddset(&term, SIGTERM);
+    sigemptyset(&pipe); sigaddset(&pipe, SIGPIPE);
+    if (argc != 3 || sigprocmask(SIG_SETMASK, &term, NULL) ||
+        signal(SIGPIPE, !strcmp(argv[1], "ignore") ? SIG_IGN : SIG_DFL) == SIG_ERR) return 1;
+    int sig;
+    if (write(1, "good", 4) != 4 || sigwait(&term, &sig) || sig != SIGTERM) return 2;
+    // spawnSync signals *before* closing. Wait for the reader to go away,
+    // bounded so a leaked reader still gives us the real successful write.
+    struct pollfd out = {1, 0, 0};
+    if (poll(&out, 1, 2000) < 0 || sigprocmask(SIG_BLOCK, &pipe, NULL)) return 3;
+    errno = 0;
+    ssize_t n = write(1, "late", 4);
+    int error = errno;
+    FILE *f = fopen(argv[2], "wx");
+    if (!f || fprintf(f, "%zd %d", n, error) < 0 || fclose(f)) return 4;
+    return sigprocmask(SIG_UNBLOCK, &pipe, NULL) ? 5 : 0;
+}
+"#;
+
+const ORACLE: &str = r#"
+const {execFile, spawnSync} = require('node:child_process');
+const [policy, ms, file, ...args] = process.argv.slice(1);
+const opts = {timeout: Number(ms), encoding: 'utf8'};
+function report(status, signal, stdout) {
+  process.stdout.write(`${status}:${signal}:${stdout}`);
+}
+if (policy === 'ExecFile') {
+  execFile(file, args, opts, (err, stdout) => report(err ? err.code : 0, err?.signal ?? null, stdout));
+} else {
+  const r = spawnSync(file, args, opts);
+  if (r.error?.code !== 'ETIMEDOUT') throw r.error ?? Error('no timeout');
+  report(r.status, r.signal, r.stdout);
+}
+"#;
+
+fn with_writer(case: &str, mode: &str, check: impl Fn(Policy, Collected, &Path, &Path)) {
+    let dir =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("pipe-{}-{case}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let source = dir.join("writer.c");
+    let writer = dir.join("writer");
+    fs::write(&source, WRITER).unwrap();
+    assert!(
+        Command::new("cc")
+            .arg(source)
+            .arg("-o")
+            .arg(&writer)
+            .status()
+            .unwrap()
+            .success()
+    );
     let short = Duration::from_millis(200);
-    let script = until_term("printf late; exit 0");
-    assert_eq!(run(&script, Policy::exec_file(short)), None);
-    assert_eq!(run(&script, Policy::spawn_sync(short)), None);
+    for policy in [Policy::exec_file(short), Policy::spawn_sync(short)] {
+        let receipt = dir.join(format!("{:?}", policy.node));
+        let args = [OsStr::new(mode), receipt.as_os_str()];
+        let got = collect(&Call::new(writer.to_str().unwrap(), &args), &policy).unwrap();
+        assert!(
+            got.timed_out && got.terminated && !got.overflowed,
+            "{got:?}"
+        );
+        check(policy, got, &writer, &receipt);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn output_after_sigterm_is_not_read() {
+    // Inspect the bytes directly. A failed exit can hide them from output().
+    with_writer("output", "ignore", |policy, got, _, _| {
+        assert_eq!(got.stdout, b"good", "{policy:?}");
+    });
+}
+
+fn compare_writer(mode: &str, expected: Ended, node_status: &str) {
+    with_writer(mode, mode, |policy, got, writer, receipt| {
+        let node_receipt = receipt.with_extension("node");
+        let oracle = Command::new(std::env::var_os("SQUEAL_NODE").unwrap_or_else(|| "node".into()))
+            .args(["-e", ORACLE])
+            .arg(format!("{:?}", policy.node))
+            .arg(policy.timeout.as_millis().to_string())
+            .arg(writer)
+            .arg(mode)
+            .arg(&node_receipt)
+            .output()
+            .unwrap();
+        assert!(oracle.status.success(), "{oracle:?}");
+        assert_eq!(got.ended, expected, "{mode} {policy:?}: {got:?}");
+        assert_eq!(
+            oracle.stdout,
+            format!("{node_status}:good").as_bytes(),
+            "{mode} {policy:?}: {oracle:?}"
+        );
+        assert_eq!(got.stdout, b"good");
+        assert_eq!(
+            got.output(policy.node),
+            (expected == Ended::Exited(0)).then_some(b"good".as_slice())
+        );
+        for path in [receipt, &node_receipt] {
+            let write = fs::read_to_string(path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+            assert_eq!(write, format!("-1 {}", libc::EPIPE), "{path:?}");
+        }
+    });
+}
+
+#[test]
+fn sigpipe_default_ends_the_writer() {
+    compare_writer("default", Ended::Signalled, "null:SIGPIPE");
+}
+
+#[test]
+fn sigpipe_ignored_keeps_exit_zero() {
+    compare_writer("ignore", Ended::Exited(0), "0:null");
 }
 
 #[test]
