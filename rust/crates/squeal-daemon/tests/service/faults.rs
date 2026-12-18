@@ -3,6 +3,8 @@ use super::*;
 use crate::socket::Settings;
 use crate::writer::{Job, Priority};
 use std::sync::mpsc;
+#[path = "fast/peer_clock.rs"]
+pub(super) mod peer_clock;
 #[path = "repo.rs"]
 pub(super) mod repo;
 use repo::{repo, wait};

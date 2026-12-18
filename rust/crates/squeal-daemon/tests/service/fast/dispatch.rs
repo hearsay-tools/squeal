@@ -21,16 +21,21 @@ fn registered_fast_rotates_then_offers_only_on_the_original_epoch() {
     let f = registered(&main(false));
     stopped(&f);
     write(&f, PENDING);
+    let clock = EventClock::start();
     let mut h = main(false);
     let first = token(native_hook(&f, &h, admit(&f, &h)).unwrap());
+    clock.advance(100);
     h.action = Action::Poll(first.clone());
     let next = token(native_hook(&f, &h, Operation::Observe).unwrap());
+    clock.check(Some(1900), false);
     assert!(first != next);
     assert_eq!(
         native_hook(&f, &h, Operation::Observe).err(),
         Some(Refusal::Conflict)
     );
+    clock.check(None, false); // spent ID, not an expired matching slot
     write(&f, "DELETE FROM test_file_keys");
+    clock.advance(100);
     h.action = Action::Poll(next);
     let (
         Route::History(epoch),
@@ -43,6 +48,8 @@ fn registered_fast_rotates_then_offers_only_on_the_original_epoch() {
     else {
         panic!("expected stopped news")
     };
+    clock.check(Some(1800), false);
+    clock.advance(100);
     h.action = Action::Verdict {
         report,
         accepted: true,
@@ -52,7 +59,7 @@ fn registered_fast_rotates_then_offers_only_on_the_original_epoch() {
     };
     let (route, reply) = native_hook(&f, &h, control.clone()).unwrap();
     assert!(route == Route::History(epoch) && reply.matches_control(&h.action));
-    assert!(native_hook(&f, &h, control).is_err());
+    assert_eq!(native_hook(&f, &h, control).err(), Some(Refusal::Conflict));
 }
 
 #[test]
@@ -69,19 +76,22 @@ fn marked_child_wait_cannot_follow_an_engine_but_can_cancel_after_arrival() {
     let f = registered(&event());
     stopped(&f);
     write(&f, PENDING);
+    let clock = EventClock::start();
     let mut h = event();
     peer(&f, &h, |ctx| leave(ctx, &h)).unwrap();
     let op = admit(&f, &h);
     let first = token(native_hook(&f, &h, op.clone()).unwrap());
     let other = token(native_hook(&f, &h, op).unwrap());
     f.register();
+    clock.advance(100);
     h.action = Action::Poll(first);
-    assert_eq!(
-        native_hook(&f, &h, Operation::Observe).err(),
-        Some(Refusal::Conflict)
-    );
+    let refusal = native_hook(&f, &h, Operation::Observe).err();
+    clock.check(Some(1900), true); // matched a live ID, then hit the engine
+    assert_eq!(refusal, Some(Refusal::Conflict));
+    clock.advance(100);
     h.action = Action::Cancel(other);
     let (route, reply) = native_hook(&f, &h, Operation::Observe).unwrap();
+    clock.check(Some(1800), false);
     assert!(route == Route::Unbound && reply.matches_control(&h.action));
     assert!(turn(&f, &h).is_some());
 }
@@ -103,4 +113,46 @@ fn fork_cleanup_replies_on_history_without_a_leave() {
     assert!(matches!(route, Route::History(_)));
     silent(reply);
     assert!(turn(&f, &h).is_none());
+}
+
+#[test]
+fn expired_prepare_is_unavailable_without_admitting_a_wait() {
+    let f = registered(&main(false));
+    stopped(&f);
+    write(&f, PENDING);
+    let mut h = main(false);
+    let Action::Prepare(p) = &mut h.action else {
+        unreachable!()
+    };
+    p.started_ms -= 2000;
+    assert_eq!(
+        native_hook(&f, &h, admit(&f, &h)).err(),
+        Some(Refusal::Unavailable)
+    );
+    assert!(turn(&f, &h).unwrap().idle.is_none());
+}
+
+#[test]
+fn poll_and_cancel_reject_matching_ids_at_two_seconds() {
+    let f = registered(&main(false));
+    stopped(&f);
+    write(&f, PENDING);
+    let clock = EventClock::start();
+    let mut h = main(false);
+    let op = admit(&f, &h);
+    let issue = || token(native_hook(&f, &h, op.clone()).unwrap());
+    let (live, poll, cancel) = (issue(), issue(), issue());
+    clock.advance(1999);
+    h.action = Action::Cancel(live);
+    let (route, reply) = native_hook(&f, &h, Operation::Observe).unwrap();
+    clock.check(Some(1), false);
+    assert!(route == Route::Unbound && reply.matches_control(&h.action));
+    clock.advance(1);
+    for action in [Action::Poll(poll), Action::Cancel(cancel)] {
+        h.action = action;
+        let refusal = native_hook(&f, &h, Operation::Observe).err();
+        clock.check(Some(0), false);
+        assert_eq!(refusal, Some(Refusal::Conflict));
+    }
+    assert!(turn(&f, &h).unwrap().idle.is_none());
 }

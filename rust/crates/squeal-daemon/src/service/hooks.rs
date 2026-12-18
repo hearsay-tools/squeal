@@ -46,6 +46,10 @@ pub(crate) type Book = Authority<Held, Continuation>;
 type Pins = (consumers::Pin, receipts::Pin);
 
 pub(super) fn now() -> Result<i64> {
+    #[cfg(test)]
+    if let Some(at) = super::faults::peer_clock::wall() {
+        return Ok(at);
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()

@@ -64,7 +64,11 @@ impl Registry {
                 *used = Instant::now();
                 Ok(binding.clone())
             }
-            Some(Slot::Active { .. }) => Err(Refusal::Conflict),
+            Some(Slot::Active { .. }) => {
+                #[cfg(test)]
+                crate::service::faults::peer_clock::active_engine();
+                Err(Refusal::Conflict)
+            }
             Some(_) => Err(Refusal::Busy),
             None if epoch.is_some() => Err(Refusal::Conflict),
             None => {

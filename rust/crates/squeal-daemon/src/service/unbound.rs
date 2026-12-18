@@ -215,7 +215,12 @@ fn locate<P, K>(slots: &[Slot<P, K>], id: &WaitId, matches: impl Fn(&K) -> bool)
     slots
         .iter()
         .position(|s| {
-            s.id.as_ref() == Some(id) && matches(&s.entry.key) && Instant::now() < s.entry.expiry
+            s.id.as_ref() == Some(id) && matches(&s.entry.key) && {
+                let now = Instant::now();
+                #[cfg(test)]
+                let now = super::faults::peer_clock::lookup(s.entry.expiry, now);
+                now < s.entry.expiry
+            }
         })
         .ok_or(Refusal::Conflict)
 }

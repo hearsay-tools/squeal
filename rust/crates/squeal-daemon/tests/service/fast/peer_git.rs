@@ -19,24 +19,22 @@ fn git_releases_the_peer_and_rechecks_after_the_only_probe() {
 umask 077
 if [ "$1" = status ]; then
   echo status >> ../entered
-  n=0
-  while ! test -f ../released; do
-    n=$((n+1))
-    test "$n" -le 70 || exit 1
-    sleep 0.01
-  done
 fi
 exec /usr/bin/git "$@"
 "#,
         )
         .unwrap();
         fs::set_permissions(&f.settings.git, fs::Permissions::from_mode(0o700)).unwrap();
-        let setup = main(true);
-        peer(&f, &setup, |ctx| in_turn(ctx, &setup, || {})).unwrap();
-        write(&f, PENDING);
         let h = main(true);
+        peer(&f, &h, |ctx| in_turn(ctx, &h, || {})).unwrap();
+        write(&f, PENDING);
+        let (probed, ready) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
         let result = thread::scope(|scope| {
             let fast = scope.spawn(|| {
+                let clock = EventClock::start();
+                clock.gate_git(probed, resume);
+                let h = first_entry(h.clone());
                 f.service.peer_fast(
                     &f.settings,
                     &h,
@@ -46,8 +44,11 @@ exec /usr/bin/git "$@"
                     |_, reply| Ok(reply.encode()?),
                 )
             });
-            wait(|| dir.join("entered").exists() || fast.is_finished());
-            assert!(dir.join("entered").exists());
+            // Stop between the only Git probe and reentry, outside both the
+            // peer and Git's independent one-second subprocess budget.
+            ready
+                .recv_timeout(Duration::from_secs(8))
+                .expect("Fast did not finish Git");
             if moved {
                 prompt(&f, &h);
             } else {
@@ -69,7 +70,7 @@ exec /usr/bin/git "$@"
                 })
                 .unwrap();
             }
-            fs::write(dir.join("released"), "").unwrap();
+            release.send(()).unwrap();
             fast.join().unwrap()
         });
         assert_eq!(fs::read_to_string(dir.join("entered")).unwrap(), "status\n");

@@ -47,6 +47,8 @@ impl<'a> Step<'a> {
         match &hook.action {
             Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p) => {
                 let anchor = Instant::now();
+                #[cfg(test)]
+                let anchor = crate::service::faults::peer_clock::instant().unwrap_or(anchor);
                 let clock = Clock::new(p.started_ms, now()?, anchor)?;
                 let deadline = clock.limit(hook.harness, &p.event).unwrap_or(ctx.deadline);
                 Self::start(ctx, hook, p, clock, deadline)

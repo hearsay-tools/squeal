@@ -45,6 +45,8 @@ pub(in crate::service) fn expiry(hook: &Hook, end: Instant) -> Result<Instant> {
     let anchor = Instant::now();
     let elapsed = now()?.saturating_sub(p.started_ms).max(0) as u64;
     let by = end.min(anchor + Duration::from_millis(2000u64.saturating_sub(elapsed)));
+    #[cfg(test)]
+    let by = crate::service::faults::peer_clock::deadline(anchor, by, end);
     registry::check(by)?;
     Ok(by)
 }
@@ -141,6 +143,8 @@ impl Service {
                         },
                         by,
                     )?;
+                    #[cfg(test)]
+                    crate::service::faults::peer_clock::after_git();
                     state = Some(progress);
                 }
             }
