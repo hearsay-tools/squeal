@@ -92,7 +92,7 @@ impl Part {
         }
     }
 
-    pub(super) fn matches(&self, envs: &[Environment]) -> bool {
+    pub(in crate::assembly) fn matches(&self, envs: &[Environment]) -> bool {
         self.environments.len() == envs.len()
             && self
                 .environments

@@ -63,7 +63,14 @@ impl WorktreeEngine {
             _ => files.len(),
         };
         let workers = i64::try_from(workers).map_err(io::Error::other)?;
-        let beside = self.flight.is_some();
+        // Slot order follows pending writes, not adapter ownership. A resumed
+        // batch occupies the second slot but uses the warm listing session.
+        let beside = self.flight.as_ref().is_some_and(|f| !f.beside);
+        let paired_batch = !routed
+            && self
+                .flight
+                .as_ref()
+                .is_some_and(|f| f.tier.kind == Kind::Batch || f.beside_batch());
         let lane = if beside {
             Some("beside:vitest".to_owned())
         } else if tier.kind == Kind::Slow {
@@ -87,12 +94,30 @@ impl WorktreeEngine {
             ) {
             Some(match &self.hosts[part] {
                 Host::Routed(h) => h.instance(&self.remote, lane.as_deref().unwrap_or("batch"))?,
+                Host::Js(_)
+                    if beside
+                        && paired_batch
+                        && self
+                            .parked_beside
+                            .as_ref()
+                            .is_some_and(|(lane, _)| *lane == tier.lane) =>
+                {
+                    self.parked_beside.take().unwrap().1
+                }
                 Host::Js(fast) => self.config.vitest_instance(&self.reg, part, fast)?,
                 _ => unreachable!(),
             })
         } else {
             None
         };
+        if beside
+            && paired_batch
+            && owned.as_ref().is_none_or(|host| {
+                !host.healthy() || host.omitted() != 0 || host.pid() == self.hosts[part].pid()
+            })
+        {
+            return Err(io::Error::other("unproven beside Vitest instance"));
+        }
         let logs = logs::RunLogs::dispatch(
             self.reg.env.temp(),
             matches!(self.hosts[part], Host::Js(_) | Host::Routed(_)),
@@ -147,7 +172,8 @@ impl WorktreeEngine {
         if beside && let Some(h) = &self.remote.handoff {
             h.beside(&tier);
         }
-        let slot = if beside {
+        let slot = if let Some(other) = &mut self.flight {
+            other.paired_batch = paired_batch;
             &mut self.sibling
         } else {
             &mut self.flight
@@ -157,7 +183,10 @@ impl WorktreeEngine {
             coverage: vec![],
             draining: false,
             recheck: None,
+            environment: None,
+            observed_env: None,
             beside,
+            paired_batch,
             run,
             tier,
             epoch: self.ledger.epoch(),

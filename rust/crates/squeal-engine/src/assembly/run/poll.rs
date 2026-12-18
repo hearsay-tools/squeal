@@ -12,6 +12,15 @@ impl WorktreeEngine {
             .chain(&mut self.sibling)
             .filter(|f| f.active())
         {
+            if let Some(call) = &mut f.environment {
+                let Some(reply) = call.try_take() else {
+                    continue;
+                };
+                f.environment = None;
+                f.observed_env = Some(reply.map_err(io::Error::other)?);
+                ended = true;
+                continue;
+            }
             if let Some(call) = &mut f.recheck {
                 let Some(reply) = call.try_take() else {
                     continue;
@@ -20,6 +29,18 @@ impl WorktreeEngine {
                 let drift = reply.map_err(io::Error::other)?;
                 if drift.relist == Some(true) || !drift.recreated_projects.is_empty() {
                     self.cache.remove(&f.part);
+                    // A recreated pass cannot lend its old report to the
+                    // replacement, even if discovery returns the same keys.
+                    f.bar_all = true;
+                } else if f.paired_batch
+                    && let Host::Js(host) =
+                        f.owned.as_mut().unwrap_or_else(|| &mut self.hosts[f.part])
+                {
+                    f.environment = Some(
+                        host.environment(self.reg.call_timeout)
+                            .map_err(io::Error::other)?,
+                    );
+                    continue;
                 }
                 ended = true;
                 continue;
@@ -77,8 +98,8 @@ impl WorktreeEngine {
             // without any corresponding filesystem or settings change.
             if !f.clean() {
                 self.cache.remove(&f.part);
-            } else if f.owned.is_none()
-                && let Host::Js(host) = &mut self.hosts[f.part]
+            } else if (f.owned.is_none() || f.paired_batch)
+                && let Host::Js(host) = f.owned.as_mut().unwrap_or_else(|| &mut self.hosts[f.part])
             {
                 f.recheck = host
                     .recheck(self.reg.call_timeout)
@@ -102,9 +123,28 @@ impl WorktreeEngine {
 
 impl Flight {
     pub(in crate::assembly) fn clean(&self) -> bool {
-        matches!(self.completion(), Completion::Report(r) if r["end"] == "completed"
-            && r["completedFiles"].as_array().is_some_and(|files| files.len() == self.files.len())
-            && r.get("notRun").is_none() && r.get("startupFailure").is_none())
+        let Completion::Report(r) = self.completion() else {
+            return false;
+        };
+        let Some(files) = r["completedFiles"].as_array() else {
+            return false;
+        };
+        if r["end"] != "completed"
+            || files.len() != self.files.len()
+            || r.get("failure") != Some(&Value::Null)
+            || r.get("notRun").is_some()
+            || r.get("startupFailure").is_some()
+            || r.get("withheld")
+                .is_some_and(|v| v.as_array().is_none_or(|a| !a.is_empty()))
+        {
+            return false;
+        }
+        // A count cannot distinguish an exact reply from duplicate or
+        // foreign completions. The host can return files in any order.
+        let mut selected: HashSet<_> = self.files.iter().collect();
+        files
+            .iter()
+            .all(|v| TestFileRef::from_json(v).is_some_and(|file| selected.remove(&file)))
     }
 
     pub(in crate::assembly) fn empty_crash(&self) -> bool {

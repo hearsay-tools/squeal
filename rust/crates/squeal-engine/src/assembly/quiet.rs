@@ -92,7 +92,7 @@ impl WorktreeEngine {
     pub(super) fn schedule(
         &mut self,
         wake: u64,
-        grant: impl FnMut(Ask) -> Option<Grant>,
+        mut grant: impl FnMut(Ask) -> Option<Grant>,
         at: i64,
         sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<u64> {
@@ -103,9 +103,9 @@ impl WorktreeEngine {
             }
             return Ok(wake.min(self.planner_wake.unwrap_or(wake)));
         }
+        let mut denied = false;
         let next = if let Some(f) = &self.flight {
-            if f.beside
-                || f.bar_all
+            if f.bar_all
                 || f.cutting()
                 || self.sibling.is_some()
                 || self.planner_wake.is_some_and(|at| at > self.now)
@@ -114,11 +114,22 @@ impl WorktreeEngine {
             }
             // Avoid a queue walk on every 5 ms poll. New inventory, a wait,
             // or either result ack invalidates the cached admission decision.
-            let Some(tier) = self.scheduler.start_beside(self.now, f.tier.id) else {
+            if f.beside {
+                if !f.beside_batch() || !self.current_flights() {
+                    return Ok(wake);
+                }
+                self.scheduler
+                    .start_batch_while_beside(self.now, f.tier.id, |ask| {
+                        let offer = grant(ask);
+                        denied |= offer.is_none();
+                        offer
+                    })
+            } else if let Some(tier) = self.scheduler.start_beside(self.now, f.tier.id) {
+                Step::Start(tier)
+            } else {
                 self.planner_wake = Some(self.hold.filter(|t| *t > self.now).unwrap_or(u64::MAX));
                 return Ok(wake);
-            };
-            Step::Start(tier)
+            }
         } else {
             self.plan(grant)
         };
@@ -127,7 +138,10 @@ impl WorktreeEngine {
                 let id = tier.id;
                 if let Err(e) = self.launch(tier, at, sample) {
                     self.scheduler.finish(id, End::NotStarted, []);
-                    if self.flight.as_ref().is_some_and(|f| f.tier.id != id) {
+                    if self.sibling.is_none()
+                        && self.flight.as_ref().is_some_and(|f| f.tier.id != id)
+                    {
+                        self.reconcile();
                         self.last_loss = Some(format!("beside launch: {e}"));
                         self.planner_wake = Some(self.now.saturating_add(1000));
                         return Ok(wake);
@@ -136,7 +150,12 @@ impl WorktreeEngine {
                 }
                 Ok(self.now)
             }
-            Step::Idle(next) => Ok(next.map_or(wake, |n| n.min(wake))),
+            Step::Idle(next) => {
+                if self.flight.is_some() && !denied {
+                    self.planner_wake = Some(next.unwrap_or(u64::MAX));
+                }
+                Ok(next.map_or(wake, |n| n.min(wake)))
+            }
             Step::Cancel(..) => unreachable!("only step when no flight owns the host"),
         }
     }

@@ -83,7 +83,8 @@ impl WorktreeEngine {
         Ok(())
     }
     /// Primary allocation for capacity reconciliation. A concurrent edit is
-    /// charged separately until either ack, regardless of completion order.
+    /// charged separately. Local beside edits keep that charge through their
+    /// own ack, even when they are the only surviving tier.
     pub fn active_tier(&self) -> Option<&squeal_scheduler::Tier> {
         self.flight
             .iter()

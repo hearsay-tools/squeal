@@ -4,7 +4,7 @@ impl WorktreeEngine {
     pub(in crate::assembly) fn retire_hosts(&mut self) -> io::Result<()> {
         self.stop_probe();
         self.cache.clear();
-        let mut result = Ok(());
+        let mut result = self.close_beside();
         for (part, host) in self.hosts.drain(..).enumerate() {
             // A stalled closure still owns the adapter gate. Drop the
             // channel like a wire timeout instead of queueing Close behind it.
@@ -18,9 +18,11 @@ impl WorktreeEngine {
             };
             // A timed-out call may already have dropped its reply handle.
             // Tie cleanup to this dispatch, not to probes or other hosts.
-            if let Some(f) = &self.flight
-                && f.part == part
-                && f.owned.is_none()
+            if let Some(f) = self
+                .flight
+                .iter()
+                .chain(&self.sibling)
+                .find(|f| f.part == part && f.owned.is_none())
             {
                 worker.writer = Some(f.logs.path.clone());
             }
@@ -29,14 +31,20 @@ impl WorktreeEngine {
         }
         result
     }
+    pub(in crate::assembly) fn close_beside(&mut self) -> io::Result<()> {
+        if let Some((_, host)) = self.parked_beside.take() {
+            self.retire_pass(host, None)?;
+        }
+        Ok(())
+    }
     pub(in crate::assembly) fn retire_pass(
         &mut self,
         host: Host,
-        logs: &logs::RunLogs,
+        logs: Option<&logs::RunLogs>,
     ) -> io::Result<()> {
         let lost = !host.healthy();
         let mut worker = retire(host, self.reg.close_timeout, lost)?;
-        worker.writer = Some(logs.path.clone());
+        worker.writer = logs.map(|l| l.path.clone());
         worker.stop();
         self.retiring.push(worker);
         Ok(())
@@ -85,7 +93,7 @@ impl WorktreeEngine {
         let mut logs = Vec::new();
         for mut f in self.flight.take().into_iter().chain(self.sibling.take()) {
             if let Some(host) = f.owned.take() {
-                cancel = cancel.and(self.retire_pass(host, &f.logs));
+                cancel = cancel.and(self.retire_pass(host, Some(&f.logs)));
             }
             if !self
                 .outcomes

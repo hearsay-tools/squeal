@@ -1,0 +1,259 @@
+use super::*;
+
+fn test(name: &str) -> String {
+    format!(
+        r#"import {{it}} from 'vitest';
+import {{existsSync,writeFileSync}} from 'node:fs';
+it('{name}', {{timeout:30000}}, async () => {{
+    writeFileSync('../{name}.entered','');
+    while (existsSync('../{name}.gate')) await new Promise(done => setTimeout(done, 10));
+}});"#
+    )
+}
+
+fn pair(t: &Scratch) -> WorktreeEngine {
+    start(t, false)
+}
+
+fn start(t: &Scratch, two_edits: bool) -> WorktreeEngine {
+    t.write(".gitignore", "node_modules/\n");
+    fs::create_dir(t.0.join("repo/node_modules")).unwrap();
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest"),
+        t.0.join("repo/node_modules/vitest"),
+    )
+    .unwrap();
+    t.write("package.json", r#"{"type":"module"}"#);
+    t.write(
+        "squeal.config.json",
+        r#"{"coverage":{"enabled":false},"runner":{"tierSize":1}}"#,
+    );
+    t.write(
+        "vitest.config.mjs",
+        r#"import {appendFileSync} from 'node:fs';
+appendFileSync('../starts', `${process.pid}\n`);
+export default {test:{cache:false,include:['*.test.mjs']}};"#,
+    );
+    for name in ["a", "b", "c"] {
+        t.write(&format!("{name}.test.mjs"), &test(name));
+        fs::write(t.0.join(format!("{name}.gate")), "").unwrap();
+    }
+    let mut reg = t.reg();
+    let bundle = squeal_json::Value::from(reg.cli.to_str().unwrap());
+    let prefix = squeal_json::Value::from(squeal_wire::MARKER);
+    reg.cli = t.0.join("wrap.mjs");
+    // Inject only at the runner boundary, after dispatch. No watch hint
+    // exposes a recreated adapter or a crash to the owner.
+    let wrapper = r#"
+import {existsSync,writeFileSync} from 'node:fs';
+process.on('exit', () => writeFileSync(`../exit.${process.pid}`, ''));
+let ran = false;
+const write = process.stdout.write.bind(process.stdout);
+process.stdout.write = (chunk, ...rest) => {
+    const line = String(chunk);
+    if (line.startsWith(prefix)) {
+        const frame = JSON.parse(line.slice(prefix.length));
+        if (frame.r?.completedFiles) ran = true;
+        if (ran && frame.r?.[0]?.runnerName && existsSync('../env')) {
+            frame.r[0].adapterVersion += '-unkeyed';
+        } else if (frame.r?.recreatedProjects && existsSync('../drift')) {
+            frame.r.recreatedProjects = [''];
+        } else if (frame.r?.completedFiles?.length && existsSync('../ambiguous')) {
+            frame.r.completedFiles[0].path = 'other.test.mjs';
+        } else if (frame.r?.completedFiles && existsSync('../crash')) {
+            Object.assign(frame.r, {end:'crashed',failure:'crash',completedFiles:[],results:[],fileDurations:[]});
+        } else return write(chunk, ...rest);
+        return write(prefix + JSON.stringify(frame) + '\n', ...rest);
+    }
+    return write(chunk, ...rest);
+};
+await import(bundle);
+"#;
+    fs::write(
+        &reg.cli,
+        format!("const bundle={bundle}, prefix={prefix};\n{wrapper}"),
+    )
+    .unwrap();
+    // As on a warm store, Vitest's implicit snapshot paths are already
+    // observed. A first observation would correctly require another scan.
+    let observed = ["a", "b", "c"].map(|name| {
+        object! {
+            "testFile"=> object! {"project"=>"", "path"=>format!("{name}.test.mjs")},
+            "paths"=>array![format!("__snapshots__/{name}.test.mjs.snap")],"directories"=>array![]
+        }
+    });
+    let seed = Seed {
+        observed: Some(object! {"observed"=>squeal_json::Value::Array(observed.into())}),
+        ..Seed::default()
+    };
+    let mut e = WorktreeEngine::start(reg, seed, 0).unwrap();
+    let ready = |e: &mut WorktreeEngine| {
+        until(|| {
+            pump(e, 0);
+            assert!(e.control().problem.is_none(), "{:?}", e.status());
+            e.control().ready
+        })
+    };
+    ready(&mut e);
+    // Queue an edit before starting the named batch. Neither flight will
+    // need a new listing adapter to run against this published inventory.
+    t.write("b.test.mjs", &(test("b") + "\n// edited"));
+    if two_edits {
+        t.write("c.test.mjs", &(test("c") + "\n// edited"));
+    }
+    e.reconcile();
+    ready(&mut e);
+    let a = e
+        .status()
+        .files
+        .into_iter()
+        .find(|f| f.file.path == "a.test.mjs")
+        .unwrap();
+    e.request(&[a.file], 60_000).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        t.0.join("a.entered").exists() && t.0.join("b.entered").exists()
+    });
+    assert_eq!(e.active_tier().unwrap().kind, Kind::Batch);
+    e
+}
+
+fn finish(e: &mut WorktreeEngine, t: &Scratch, name: &str) {
+    fs::remove_file(t.0.join(format!("{name}.gate"))).unwrap();
+    let epoch = e.ledger().epoch();
+    let batch = result(e, 0);
+    assert_eq!(batch.files[0].file.path, format!("{name}.test.mjs"));
+    assert_eq!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
+    assert_eq!(e.ledger().epoch(), epoch, "redundant discovery for {name}");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn beside_first_keeps_the_batch_and_listing_host() {
+    let t = Scratch::new("beside-first");
+    let mut e = start(&t, true);
+    let hosts = e.status().hosts;
+    finish(&mut e, &t, "b");
+    assert_eq!(e.active_tier().unwrap().kind, Kind::Batch);
+    until(|| {
+        pump(&mut e, 0);
+        t.0.join("c.entered").exists()
+    });
+    finish(&mut e, &t, "c");
+    let starts = fs::read_to_string(t.0.join("starts")).unwrap();
+    let pids: Vec<_> = starts.lines().collect();
+    assert_eq!(pids.len(), 2, "second edit must reuse the beside instance");
+    let exit = t.0.join(format!("exit.{}", pids[1]));
+    assert!(!exit.exists());
+    finish(&mut e, &t, "a");
+    until(|| exit.exists());
+    assert_eq!(e.status().hosts, hosts);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn warm_batch_continues_before_beside_finishes() {
+    let t = Scratch::new("warm-first");
+    let mut e = pair(&t);
+    let hosts = e.status().hosts;
+    let c = e
+        .status()
+        .files
+        .into_iter()
+        .find(|f| f.file.path == "c.test.mjs")
+        .unwrap();
+    e.request(&[c.file], 60_000).unwrap();
+    finish(&mut e, &t, "a");
+    pump(&mut e, 0);
+    assert_eq!(e.active_tier().unwrap().kind, Kind::Batch);
+    finish(&mut e, &t, "c");
+    assert!(e.control().executing);
+    finish(&mut e, &t, "b");
+    assert_eq!(e.status().hosts, hosts);
+    assert!(e.status().files.iter().all(|f| f.current));
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn changed_or_unproven_beside_pass_requires_discovery() {
+    for change in ["drift", "crash", "edit", "env", "peer"] {
+        let t = Scratch::new(change);
+        let mut e = pair(&t);
+        let epoch = e.ledger().epoch();
+        if change == "edit" {
+            t.write("b.test.mjs", &(test("b") + "\n// changed again"));
+        } else if change == "peer" {
+            let observed = object! {"observed"=>array![object! {
+                "testFile"=> object! {"project"=>"", "path"=>"b.test.mjs"},
+                "paths"=>array!["n.mjs"],"directories"=>array![]
+            }]};
+            assert!(e.can_join_checkpoint());
+            let before = e.status_view().withdrawals();
+            assert!(e.merge_shared(Some(&observed), &[]).unwrap());
+            assert!(e.status_view().withdrawals() > before);
+            assert!(!e.can_join_checkpoint());
+        } else {
+            fs::write(t.0.join(change), "").unwrap();
+        }
+        fs::remove_file(t.0.join("b.gate")).unwrap();
+        let report = result(&mut e, 0);
+        assert_eq!(report.files[0].file.path, "b.test.mjs");
+        assert_ne!(report.files[0].decision, Decision::Accepted, "{change}");
+        assert!(e.ledger().epoch() > epoch, "{change}");
+        assert!(!e.status().files.iter().any(|f| f.current));
+        fs::remove_file(t.0.join("a.gate")).unwrap();
+        e.shutdown().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn second_reply_during_writer_retry_has_its_own_fence() {
+    for edit in [false, true] {
+        let t = Scratch::new("retry");
+        let mut e = pair(&t);
+        let epoch = e.ledger().epoch();
+        fs::remove_file(t.0.join("a.gate")).unwrap();
+        until(|| {
+            e.step(0, 1000).unwrap();
+            matches!(e.pending(), Some((_, Write::Results(_))))
+        });
+        let first = e.pending().unwrap().0;
+        fs::remove_file(t.0.join("b.gate")).unwrap();
+        until(|| {
+            e.step(0, 1000).unwrap();
+            assert_eq!(e.pending().unwrap().0, first);
+            !e.control().executing
+        });
+        if edit {
+            t.write("b.test.mjs", &(test("b") + "\n// during ack"));
+        }
+        e.ack(first).unwrap();
+        let second = result(&mut e, 0);
+        assert_eq!(second.files[0].file.path, "b.test.mjs");
+        assert_eq!(second.files[0].decision == Decision::Accepted, !edit);
+        assert_eq!(e.ledger().epoch() == epoch, !edit);
+        e.shutdown().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn warm_reply_needs_its_own_environment_and_exact_selection() {
+    for change in ["env", "ambiguous"] {
+        let t = Scratch::new(change);
+        let mut e = pair(&t);
+        let epoch = e.ledger().epoch();
+        fs::write(t.0.join(change), "").unwrap();
+        fs::remove_file(t.0.join("a.gate")).unwrap();
+        let report = result(&mut e, 0);
+        assert_eq!(report.files[0].file.path, "a.test.mjs");
+        assert_ne!(report.files[0].decision, Decision::Accepted, "{change}");
+        assert!(e.ledger().epoch() > epoch, "{change}");
+        fs::remove_file(t.0.join("b.gate")).unwrap();
+        e.shutdown().unwrap();
+    }
+}

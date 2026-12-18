@@ -120,7 +120,7 @@ impl WorktreeEngine {
         self.control().executing && self.current_flights()
     }
 
-    fn current_flights(&self) -> bool {
+    pub(super) fn current_flights(&self) -> bool {
         let Some(index) = &self.inventory.index else {
             return false;
         };
@@ -137,7 +137,7 @@ impl WorktreeEngine {
                     && !f.bar_all
                     && f.barred.is_empty()
                     && !f.cutting()
-                    && f.owned.is_none()
+                    && self.current_host(f)
                     && (f.active() || f.clean())
                     && f.tier.files.iter().zip(&f.files).all(|(&id, file)| {
                         self.inventory.id(&self.ledger, file) == Some(id)
@@ -158,25 +158,33 @@ impl WorktreeEngine {
             })
     }
 
-    // A native producer proof or remote placement needs a fresh scan. Paired
-    // flights can own a different listing host, so keep their original barrier.
+    // The warm adapter is the listing session itself. If it was detached
+    // for a relist, the replacement cannot vouch for it. A beside session
+    // passed the same verified HostStarted identity at launch. Both must
+    // independently report the published environment at completion.
+    fn current_host(&self, f: &Flight) -> bool {
+        if f.paired_batch && !f.active() && !self.environment_matches(f) {
+            return false;
+        }
+        match &f.owned {
+            None => !f.beside,
+            Some(host @ Host::Js(_)) if f.beside_batch() => {
+                host.healthy() && host.omitted() == 0 && host.pid() != self.hosts[f.part].pid()
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn environment_matches(&self, f: &Flight) -> bool {
+        f.observed_env.as_ref().is_some_and(|env| {
+            self.cache
+                .get(&f.part)
+                .is_some_and(|part| part.matches(env))
+        })
+    }
+
     pub(super) fn can_verify_tier(&self) -> bool {
-        self.state == State::Ready
-            && self.control().ready
-            && self.sibling.is_none()
-            && self
-                .flight
-                .as_ref()
-                .is_some_and(|f| !f.active() && f.clean() && !f.bar_all && f.barred.is_empty())
-            && self.changed.is_empty()
-            && self.invalidations.is_empty()
-            && !self.withdraw_next
-            && self.can_confirm_refresh()
-            && self
-                .inventory
-                .index
-                .as_ref()
-                .is_some_and(|index| index.fresh(&self.ledger))
+        self.flight.as_ref().is_some_and(|f| !f.active()) && self.current_flights()
     }
 
     pub(super) fn verify_tier(&mut self, at: i64) -> io::Result<()> {

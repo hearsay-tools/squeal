@@ -53,6 +53,7 @@ impl WorktreeEngine {
     }
     pub(super) fn finish(&mut self, at: i64) -> io::Result<()> {
         let f = self.flight.as_ref().unwrap();
+        let unproven = f.paired_batch && f.clean() && !self.environment_matches(f);
         let inv = &self.inventory;
         self.outcomes.finish_with_source(
             f.sequence,
@@ -62,7 +63,7 @@ impl WorktreeEngine {
             at,
             |file| {
                 let id = inv.id(&self.ledger, file)?;
-                if f.bar_all || f.barred.contains(&id) || inv.incomplete(id).is_some() {
+                if unproven || f.bar_all || f.barred.contains(&id) || inv.incomplete(id).is_some() {
                     return None;
                 }
                 if let Some(machine) = f.machines.get(file) {
@@ -94,11 +95,23 @@ impl WorktreeEngine {
         let mut f = self.flight.take().unwrap();
         self.flight = self.sibling.take();
         self.planner_wake = None;
-        if self.flight.as_ref().is_some_and(|other| !other.active()) {
-            self.reconcile();
-        }
-        if let Some(host) = f.owned.take()
-            && let Err(e) = self.retire_pass(host, &f.logs)
+        let keep = f.beside_batch()
+            && self.state == State::Ready
+            && f.epoch == self.ledger.epoch()
+            && f.withdrawals == self.withdrawals
+            && self.environment_matches(&f)
+            && f.owned.as_ref().is_some_and(Host::healthy)
+            && self
+                .outcomes
+                .pending()
+                .unwrap()
+                .files
+                .iter()
+                .all(|file| file.decision == Decision::Accepted);
+        if keep {
+            self.parked_beside = f.owned.take().map(|host| (f.tier.lane, host));
+        } else if let Some(host) = f.owned.take()
+            && let Err(e) = self.retire_pass(host, Some(&f.logs))
         {
             self.last_loss = Some(format!("retiring {}: {e}", f.run));
         }
@@ -137,10 +150,23 @@ impl WorktreeEngine {
                 Some((id, report))
             });
         self.scheduler.finish(f.tier.id, end, reports);
-        if let Some(h) = &self.remote.handoff {
+        // The surviving local edit stays separately charged. Promoting it
+        // to the primary slot would deny the next batch a grant.
+        if let Some(h) = &self.remote.handoff
+            && !self.flight.as_ref().is_some_and(Flight::beside_batch)
+        {
             h.acknowledged(f.tier.id);
         }
         self.outcomes.ack(batch.seq)?;
+        if self.flight.as_ref().is_some_and(|other| !other.active()) && !self.can_verify_tier() {
+            self.reconcile();
+        }
+        if let Some((lane, _)) = &self.parked_beside
+            && !self.scheduler.has_batch(*lane)
+            && let Err(e) = self.close_beside()
+        {
+            self.last_loss = Some(format!("retiring beside session: {e}"));
+        }
         if let Err(e) = self.release_logs(f.logs) {
             self.last_loss = Some(format!("run log cleanup: {e}"));
         }

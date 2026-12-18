@@ -106,7 +106,9 @@ impl WorktreeEngine {
                 self.reconciling = false;
             }
         }
-        if ended && !self.can_verify_tier() {
+        // A second reply during writer retry belongs to the next turn.
+        // Its own verification starts only after the front result's exact ack.
+        if ended && self.outcomes.pending().is_none() && !self.can_verify_tier() {
             let empty_crash = self.can_record_empty_crash();
             self.state = State::Dirty;
             self.watch.request_reconcile();
@@ -285,6 +287,8 @@ impl WorktreeEngine {
         Ok(now)
     }
     fn prepare(&mut self) -> io::Result<()> {
+        // A parked session has not seen the next listing's invalidations.
+        self.close_beside()?;
         let next = Config::read(&self.reg)?;
         let nodes = next.project_nodes()?;
         let reload = !self.config.same_settings(&next);

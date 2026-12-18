@@ -103,3 +103,6 @@ fn edit_of_a_running_batch_member_finishes_beside_it_without_cancelling_it() {
     assert!(e.control().last_loss.is_none());
     e.shutdown().unwrap();
 }
+
+#[path = "batch/paired.rs"]
+mod paired;

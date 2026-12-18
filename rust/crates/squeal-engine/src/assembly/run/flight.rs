@@ -6,12 +6,17 @@ pub(in crate::assembly) struct Flight {
     pub epoch: u64,
     pub withdrawals: u64,
     pub beside: bool,
+    /// Both halves retain this flag through ack, independent of slot order.
+    pub paired_batch: bool,
     pub owned: Option<Host>,
     pub files: Vec<TestFileRef>,
     pub run: String,
     pub coverage: Vec<Value>,
     pub(super) draining: bool,
     pub(super) recheck: Option<squeal_wire::runner::Pending<squeal_wire::runner::Invalidation>>,
+    pub(super) environment:
+        Option<squeal_wire::runner::Pending<Vec<squeal_wire::runner::Environment>>>,
+    pub observed_env: Option<Vec<squeal_wire::runner::Environment>>,
     pub selection: Option<std::sync::Arc<str>>,
     pub logs: logs::RunLogs,
     pub(super) sequence: u64,
@@ -95,6 +100,9 @@ impl WorktreeEngine {
 }
 
 impl Flight {
+    pub fn beside_batch(&self) -> bool {
+        self.beside && self.paired_batch
+    }
     pub fn cutting(&self) -> bool {
         self.cut.is_some()
     }
@@ -106,6 +114,7 @@ impl Flight {
     }
     pub fn active(&self) -> bool {
         self.draining
+            || self.environment.is_some()
             || self.recheck.is_some()
             || self.call.is_some()
             || self.cut.as_ref().is_some_and(|c| c.delivery.is_some())
@@ -210,6 +219,7 @@ impl Flight {
         self.call = None;
         self.cut = None;
         self.draining = false;
+        self.environment = None;
         self.recheck = None;
         self.lost = true;
     }
