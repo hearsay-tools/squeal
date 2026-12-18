@@ -17,7 +17,7 @@ use squeal_keys::{
     environment::{KEY_FORMAT_VERSION, environment_record},
     files::{GitEntry, git_entry_hash},
     js::sort_utf16,
-    packages::{InstallSource, installed_dependencies},
+    packages::{InstallSource, RunnerPackages, installed_dependencies},
     walk::{ViewRead, walk_view},
 };
 mod imports;
@@ -182,6 +182,98 @@ impl Inputs<'_> {
                 .map(|p| self.id(p))
                 .collect::<io::Result<_>>()?,
         })
+    }
+}
+
+// Project files are appended together, in keying order. Keep that order for
+// the lazy graph, but share identical consecutive runtime lookups. Manifest
+// lookups can depend on which runtime closures the graph has already seen.
+pub(super) struct InstallReplay {
+    root: String,
+    environment: RunnerPackages,
+    runs: Vec<(std::ops::Range<usize>, RunnerPackages)>,
+}
+
+fn copy_packages(packages: &RunnerPackages) -> RunnerPackages {
+    RunnerPackages {
+        imports: packages.imports.clone(),
+        builtins: packages.builtins.clone(),
+        runner: packages.runner.clone(),
+    }
+}
+
+fn same_runtime(a: &RunnerPackages, b: &RunnerPackages) -> bool {
+    a.builtins == b.builtins
+        && a.runner.is_empty()
+        && b.runner.is_empty()
+        && a.imports.len() == b.imports.len()
+        && a.imports
+            .iter()
+            .zip(&b.imports)
+            .all(|(x, y)| !x.manifest && !y.manifest && x.from == y.from && x.name == y.name)
+}
+
+impl InstallReplay {
+    fn capture(
+        host: &squeal_wire::runner::Environment,
+        files: &[File<'_>],
+        start: usize,
+    ) -> Option<Self> {
+        let mut replay = Self {
+            root: host.root.clone().unwrap_or_default(),
+            environment: copy_packages(host.packages.as_ref()?),
+            runs: Vec::new(),
+        };
+        for (slot, file) in (start..).zip(files) {
+            replay.record(slot, file.closure.packages.as_ref()?);
+        }
+        Some(replay)
+    }
+
+    fn record(&mut self, slot: usize, packages: &RunnerPackages) {
+        if let Some((range, previous)) = self.runs.last_mut()
+            && same_runtime(previous, packages)
+        {
+            range.end += 1;
+        } else {
+            self.runs.push((slot..slot + 1, copy_packages(packages)));
+        }
+    }
+}
+
+impl Index {
+    /// A matching lock alone proves neither pnpm graph selection nor npm
+    /// package transparency. Replay just the installed inputs of `build`.
+    pub(crate) fn installs_match(&self, root: &std::path::Path) -> io::Result<bool> {
+        let mut checked = 0;
+        for (name, project) in &self.projects {
+            let Some(replay) = &project.replay else {
+                return Ok(false);
+            };
+            let source = DiskInstall::new(root)?;
+            let deps = installed_dependencies(&source, &replay.root)?;
+            let proven = deps.note.is_none() && project.note.is_none();
+            let mut keys = deps.dependency_keys(Some(&replay.environment));
+            let matches = proven
+                && keys.installed == project.installed
+                && keys.environment == project.environment.descriptor.installed_dependencies
+                && replay.runs.iter().all(|(range, packages)| {
+                    let segment = keys.of(Some(packages));
+                    checked += range.len();
+                    self.rows().get(range.clone()).is_some_and(|rows| {
+                        rows.iter()
+                            .all(|((owner, _), file)| owner == name && file.dependencies == segment)
+                    })
+                });
+            // A failed lazy read can produce the same opaque fallback as a
+            // successful scan. Consume the source only after the last `of`.
+            drop(keys);
+            source.finish()?;
+            if !matches {
+                return Ok(false);
+            }
+        }
+        Ok(checked == self.rows().len())
     }
 }
 

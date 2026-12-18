@@ -23,6 +23,7 @@ pub struct Imports {
 }
 
 pub struct ProjectKey {
+    pub(super) replay: Option<super::reads::InstallReplay>,
     pub environment: EnvironmentRecord,
     pub(super) walk_files: Option<Box<[ClosurePath]>>,
     pub(crate) installed_inputs: Vec<String>,

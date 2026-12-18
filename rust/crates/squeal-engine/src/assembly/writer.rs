@@ -100,6 +100,11 @@ impl WorktreeEngine {
                 return None;
             }
         }
+        // This is the last comparison before journal capture, outside SQL.
+        // On any uncertainty the Revision still commits, withdrawing all.
+        if !matches!(index.installs_match(self.reg.env.root()), Ok(true)) {
+            return None;
+        }
         let mut files: Vec<_> = files.into_iter().collect();
         files.sort_unstable_by(|a, b| (&a.project, &a.path).cmp(&(&b.project, &b.path)));
         Some(files)

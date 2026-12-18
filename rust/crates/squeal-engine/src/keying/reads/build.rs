@@ -80,6 +80,9 @@ pub(in crate::keying) fn build(
             .map(|p| inputs.walk_path(p))
             .collect::<io::Result<Box<_>>>()?;
         let mut project = ProjectKey {
+            // Record the actual observations even on a file memo hit. Equal
+            // segments today need not result from the same package lookups.
+            replay: InstallReplay::capture(host, &files, index.rows().len()),
             walk_files: Some(walk_files),
             installed_inputs: source.installed_inputs(&locks),
             patch_components: BTreeSet::new(),
@@ -171,4 +174,37 @@ pub(in crate::keying) fn build(
     }
     *memo = next;
     Ok(index)
+}
+
+#[test]
+fn shared_runtime_packages_need_one_segment_replay_for_two_thousand_files() {
+    let mut replay = InstallReplay {
+        root: String::new(),
+        environment: RunnerPackages::default(),
+        runs: vec![],
+    };
+    let mut packages = RunnerPackages {
+        imports: vec![squeal_keys::packages::PackageImport {
+            from: "tests".into(),
+            name: "p".into(),
+            manifest: false,
+        }],
+        ..Default::default()
+    };
+    // Nonzero start: an earlier project already owns the first eight slots.
+    for slot in 8..2008 {
+        replay.record(slot, &packages);
+    }
+    assert_eq!(replay.runs.len(), 1);
+    assert_eq!(replay.runs[0].0, 8..2008);
+    packages.imports[0].from = "nested".into();
+    replay.record(2008, &packages);
+    packages.imports[0].name = "q".into();
+    replay.record(2009, &packages);
+    packages.builtins.push("child_process".into());
+    replay.record(2010, &packages);
+    packages.imports[0].manifest = true;
+    replay.record(2011, &packages);
+    replay.record(2012, &packages);
+    assert_eq!(replay.runs.len(), 6);
 }
