@@ -182,6 +182,7 @@ impl WorktreeEngine {
             // can wait; an edit or a second pass needs a separate listing.
             if self.state != State::Ready {
                 if !paired
+                    && !f.paired_batch
                     && self.changed.is_empty()
                     && self.invalidations.is_empty()
                     && self.affected.is_empty()

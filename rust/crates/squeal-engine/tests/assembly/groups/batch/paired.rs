@@ -60,6 +60,10 @@ process.stdout.write = (chunk, ...rest) => {
             frame.r.recreatedProjects = [''];
         } else if (frame.r?.completedFiles?.length && existsSync('../ambiguous')) {
             frame.r.completedFiles[0].path = 'other.test.mjs';
+        } else if (frame.r?.results?.length && existsSync('../foreign-result')) {
+            frame.r.results[0].check.testPath = 'other.test.mjs';
+        } else if (frame.r?.completedFiles?.length && existsSync('../foreign-error')) {
+            frame.r.fileErrors.push({testFile:{project:'',path:'other.test.mjs'},errors:[{message:'no'}]});
         } else if (frame.r?.completedFiles && existsSync('../crash')) {
             Object.assign(frame.r, {end:'crashed',failure:'crash',completedFiles:[],results:[],fileDurations:[]});
         } else return write(chunk, ...rest);
@@ -254,6 +258,31 @@ fn warm_reply_needs_its_own_environment_and_exact_selection() {
         assert_ne!(report.files[0].decision, Decision::Accepted, "{change}");
         assert!(e.ledger().epoch() > epoch, "{change}");
         fs::remove_file(t.0.join("b.gate")).unwrap();
+        e.shutdown().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn invalid_rows_with_exact_completions_fence_admission() {
+    for change in ["foreign-error", "foreign-result"] {
+        let t = Scratch::new(change);
+        let mut e = pair(&t);
+        let epoch = e.ledger().epoch();
+        fs::write(t.0.join(change), "").unwrap();
+        fs::remove_file(t.0.join("b.gate")).unwrap();
+        let report = result(&mut e, 0);
+        assert_eq!(report.end, End::Invalid, "{report:?}");
+        assert_eq!(report.files[0].decision, Decision::Invalid);
+        until(|| {
+            assert!(!e.can_join_checkpoint());
+            assert!(!e.control().ready);
+            assert!(pump(&mut e, 0).is_none());
+            e.control().ready
+        });
+        assert!(e.ledger().epoch() > epoch, "{change}");
+        assert!(e.control().executing);
+        fs::remove_file(t.0.join("a.gate")).unwrap();
         e.shutdown().unwrap();
     }
 }

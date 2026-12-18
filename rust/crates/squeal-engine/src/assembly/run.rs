@@ -55,7 +55,7 @@ impl WorktreeEngine {
         let f = self.flight.as_ref().unwrap();
         let unproven = f.paired_batch && f.clean() && !self.environment_matches(f);
         let inv = &self.inventory;
-        self.outcomes.finish_with_source(
+        let batch = self.outcomes.finish_with_source(
             f.sequence,
             f.completion(),
             &self.ledger,
@@ -82,9 +82,19 @@ impl WorktreeEngine {
                 Some(current)
             },
         )?;
+        // The outcome decoder also validates result and file-error identities.
+        // Exact completions alone cannot leave admission open after rejection.
+        let invalid = batch.end == End::Invalid
+            || batch
+                .files
+                .iter()
+                .any(|file| file.decision == Decision::Invalid);
         if !f.others.is_empty() {
             self.outcomes
                 .other_machines(&f.others, inv.index.as_ref().unwrap());
+        }
+        if invalid {
+            self.reconcile();
         }
         self.submit()
     }
