@@ -6,7 +6,7 @@ The coordinator keeps this file (`docs/board.md`, Layout); workers do not edit i
 
 Spec folder `specifications/032-rust-core/` (stage: approved 2026-12-11; ADR `decisions/0006-rust-core-rewrite.md`). Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`. Waves 0 through 7, Wave 7q (Slices 7q-a `6bc604c9dc`, 7q-b `dd3e5622da`), Wave 8 (8a `2929ac3b65`, 8b `fc680ea63a`), Wave 9a (import graphs and `squeal impact` `ba2b358e8d`), Wave 9b (native `tree-sitter` complexity, bounded keeper listings `032-27`, and `lint` `351cb4eacd`), Wave 9c (`squeal checks` `032-56`/`032-256`, `squeal-ci` `032-24..26`, folded `018-75`, and removal of all 5 Wave 9 `KNOWN` gaps `a985551d8a`), Wave 9.5 (Native Rust remote execution: 9.5a `5802963739`, 9.5b `01f7e27a84`, 9.5c `127ef8c7e0`, 9.5d `b7c6869eb3`, coordinator `023ea3a6`), and Wave 10 (Correctness Gate: 10a `a48cc621e5`, 10b `33bdbe535e`, 10c-1 `2c43164ea9`, 10c-2 harness `1ef4927412`, Perf v1-v5 `96a60ba412`, paired boat.dev scorecards & closeout, coordinator `a6e23fe7`) landed on `main`. Stopped cleanly after Wave 10 (2026-12-18); Waves 11 and 12 await the final release coordinator after human review. `rust-parity` rows (spec D3, D13) go under their own heading below as TypeScript fixes arrive.
 
-No active Wave 0 through Wave 10d rows remain (`032-304` through `032-333` archived); only `032-57` and `032-323` remain in `rust-parity` for Wave 11 / pre-cutover.
+No active Wave 0 through Wave 10d rows remain (`032-304` through `032-333` archived, plus `032-323` archived in pre-Wave 11); only `032-57` remains in `rust-parity` for Wave 11 / cutover.
 
 ### Carried after Wave 10 (coordinator `a6e23fe7`)
 
@@ -21,7 +21,7 @@ No active Wave 0 through Wave 10d rows remain (`032-304` through `032-333` archi
     - `wt-6` baseline note: TS `ace84ed8f3` crashed `2/2` times during idle (`Error: lost daemon during idle` on 8 GB AMD EPYC boat VMs in Runs 4 and 5) before Rust `wt-6` ran.
 - **Wave 11 handoff checklist (for final release coordinator):**
   - Wire remaining unported CLI commands from `src/cli/main.ts` into `squeal-cli`: `start`/`stop`/`run`/`retry`/`hold`/`exec`/`warmup`/`remove`, `status <path>`/`--wait`/`--at`, `code gate`, `lint`, `proof`, `failures`, text `ps`, `init`/`setup`/`update`, `hook`, and harness `status`.
-  - Complete `032-57` (public `start` live handoff) and `032-323` (Spec `019 D5` commit-report producer and bounded `HEAD`-move sync).
+  - Complete `032-57` (public `start` live handoff); `032-323` (Spec `019 D5` commit-report producer and bounded `HEAD`-move sync) landed in pre-Wave 11 (`61bb3d82c6`, `reviews/pre-wave11-032-323-r4.md` PASS).
   - Retire `squeal-dev` / `private-pair` (`D4`), ship static `musl` Linux binaries (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl` with `JEMALLOC_SYS_WITH_LG_PAGE=16` + ARM64 CI smoke test) alongside macOS binaries, and implement confirmed hard-cutover UX in `squeal update` and `install.sh`.
   - Investigate pre-existing intermittent macOS CI flake in `rust/crates/squeal-cli/tests/remote/pools.rs:59` (`daemon_owns_sleep_until_settled_and_only_none_falls_back`, Unix socket `Invalid argument (os error 22)`).
 
@@ -66,9 +66,8 @@ See `quality/2026-12.md`, `quality/2026-12-2.md` and `quality/2026-12-3.md`. D14
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
-Each row names a TypeScript behaviour fix or pre-cutover parity producer that the Rust port must carry and the cases both implementations must pass. Rows `032-24` to `032-28`, `032-56` and `032-256` landed in Waves 8 and 9; `032-57` and `032-323` remain for Wave 11 / pre-cutover.
+Each row names a TypeScript behaviour fix or pre-cutover parity producer that the Rust port must carry and the cases both implementations must pass. Rows `032-24` to `032-28`, `032-56`, `032-256`, and `032-323` landed; only `032-57` remains for Wave 11.
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 | 032-57 rust-parity for 011-304: `start` joins a live handoff | planned (Rust daemon lifecycle and launcher) | `test/contracts/start-handoff/cases.json`, TypeScript replay `test/cli/start-handoff.test.ts`, 011 C9 | Replay cleared and retained predecessor records, pre-registration pings, registration during the decision, equal start times and socket replacement. Only the proven predecessor receives stop. No second lock waiter or claim from the successor. The registered successor serves. |
-| 032-323 rust-parity for 019 D5: commit-report producer and bounded `HEAD`-move sync | planned (Wave 11 / pre-cutover) | `rust/crates/squeal-daemon/src/{registration,service/hooks,journal}/**`, `rust/crates/squeal-engine/**`, matching TS `src/core/scheduler/head-move.ts` and `src/core/commit/boundary.ts` (`docs/specifications/019-run-triggers/spec.md` D5) | Detects `HEAD` moves in the Rust daemon and on editing tool boundaries (bounded 500 ms `syncOnHeadMove` handshake without waiting 30 s), queues `at: "commit"` groups for changed files, computes committed-blob keys (marking unstaged/partially-staged files as `not determined`), writes `commit-reports:<worktree>` to `meta` so existing `squeal-states::commit::commit_line` and delivery hooks report it non-blockingly when `checks` is configured, and proves end-to-end parity with live git commit/rebase/partial-staging tests. |
