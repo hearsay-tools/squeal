@@ -1,3 +1,4 @@
+pub(super) mod recovery;
 use super::*;
 use crate::{consumers, results, test_news};
 use rusqlite::{Error, Result, params};

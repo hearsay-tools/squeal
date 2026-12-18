@@ -82,10 +82,18 @@ cloned handles and repeated `writers.writer(kind)` calls. It does not prove
 success, prevent later submissions or cover a retry accepted after the
 fence. Do not reseed on rejection, timeout or a missing reply.
 
-Then use `writer::snapshot(&scratch, StoreKind::Main, |tx| ...) -> io::Result<T>`
+Then use `writer::snapshot_until(&scratch, StoreKind::Main, deadline, |tx| ...)`
 with one `rusqlite::Result<T>` callback for **all** seed evidence. Synchronous,
 short, read-only, one pinned transaction. Never hold it across waits. An
-error means no seed. Retry the whole read later within the caller's budget.
+error means no seed. `writer::snapshot` remains a single attempt.
+
+After a rollback discards the writer connection, two readers can race to
+rebuild the WAL index. Only `SQLITE_BUSY_RECOVERY` (261) at connect, BEGIN or
+validation permits another `snapshot_until` attempt. Drop both handles before
+backoff (1, 2, 4, then 8 ms), reopen and validate afresh. Stop at the earlier
+of the caller's `Instant` and 50 ms from entry. The local cap applies only
+to recovery. Never retry plain busy, a callback or COMMIT. The deadline
+bounds admission, not synchronous I/O or the duration of a callback.
 
 ## Telemetry (69, 71)
 

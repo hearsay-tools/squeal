@@ -3,7 +3,7 @@ mod database;
 mod queue;
 mod transaction;
 
-pub use database::snapshot;
+pub use database::{snapshot, snapshot_until};
 pub use queue::{CAPACITY, Stats};
 
 use crate::scratch::Scratch;

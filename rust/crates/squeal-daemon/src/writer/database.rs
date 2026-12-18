@@ -1,9 +1,14 @@
 //! The only path to a SQLite handle. Never create, adopt or migrate a file.
 use crate::scratch::Scratch;
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, ffi};
 use sha2::{Digest, Sha256};
 use squeal_store::StoreKind;
-use std::{fs, io, sync::Mutex, time::Duration};
+use std::{
+    fs, io,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
 
 const SCHEMA: &str = include_str!("../../../../../test/contracts/store/schema.sql");
 
@@ -136,13 +141,103 @@ pub fn snapshot<T>(
     kind: StoreKind,
     read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
 ) -> io::Result<T> {
+    snapshot_with(scratch, kind, None, read)
+}
+
+/// Like `snapshot`, but allow a fresh attempt during WAL-index recovery.
+/// `deadline` bounds admission to `read`, not the callback or COMMIT.
+pub fn snapshot_until<T>(
+    scratch: &Scratch,
+    kind: StoreKind,
+    deadline: Instant,
+    read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
+) -> io::Result<T> {
+    snapshot_with(scratch, kind, Some(deadline), read)
+}
+
+const RECOVERY_CAP: Duration = Duration::from_millis(50);
+
+fn snapshot_with<T>(
+    scratch: &Scratch,
+    kind: StoreKind,
+    mut deadline: Option<Instant>,
+    read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
+) -> io::Result<T> {
+    let start = Instant::now();
     let store = Database::new(scratch, kind)?;
-    let mut db = store.connect(OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let tx = db.transaction().map_err(io::Error::other)?;
-    store.validate(&tx)?;
-    let value = read(&tx).map_err(io::Error::other)?;
-    tx.commit().map_err(io::Error::other)?;
-    Ok(value)
+    let mut delay = Duration::from_millis(1);
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        let timeout = |stage: &str, code: &str, end: Instant| {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!(
+                    "{} snapshot stage={stage} sqlite={code} attempts={attempts} elapsed={:?} budget={:?}",
+                    kind.file_name(),
+                    start.elapsed(),
+                    end.saturating_duration_since(start)
+                ),
+            )
+        };
+        // Only setup errors leave this match. In particular, even a 261 from
+        // the callback or COMMIT cannot get back into the retry path.
+        let (stage, error) = match store.connect(OpenFlags::SQLITE_OPEN_READ_ONLY) {
+            Err(error) => ("connect", error),
+            Ok(mut db) => match store.pin(&mut db) {
+                Err(failure) => failure,
+                Ok(tx) => {
+                    if let Some(end) = deadline
+                        && Instant::now() >= end
+                    {
+                        let code = if attempts > 1 { "261" } else { "none" };
+                        return Err(timeout("admission", code, end));
+                    }
+                    let value = read(&tx).map_err(io::Error::other)?;
+                    tx.commit().map_err(io::Error::other)?;
+                    return Ok(value);
+                }
+            },
+        };
+        // Both tx and db have been dropped. Never sleep on a pinned WAL view.
+        let Some(end) = deadline.filter(|_| busy_recovery(&error)) else {
+            return Err(error);
+        };
+        let end = end.min(start + RECOVERY_CAP);
+        if delay >= end.saturating_duration_since(Instant::now()) {
+            return Err(timeout(stage, "261", end));
+        }
+        thread::sleep(delay);
+        if Instant::now() >= end {
+            return Err(timeout(stage, "261", end));
+        }
+        deadline = Some(end);
+        delay = (delay * 2).min(Duration::from_millis(8));
+    }
+}
+
+impl Database {
+    fn pin<'a>(
+        &self,
+        db: &'a mut Connection,
+    ) -> Result<Transaction<'a>, (&'static str, io::Error)> {
+        let tx = db
+            .transaction()
+            .map_err(|e| ("begin", io::Error::other(e)))?;
+        // BEGIN is deferred. The first statement in validate can encounter recovery.
+        #[cfg(test)]
+        tests::recovery::before_validate().map_err(|e| ("validate", e))?;
+        self.validate(&tx).map_err(|e| ("validate", e))?;
+        Ok(tx)
+    }
+}
+
+fn busy_recovery(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<rusqlite::Error>())
+        .and_then(rusqlite::Error::sqlite_error)
+        .is_some_and(|e| e.extended_code.get() == ffi::SQLITE_BUSY_RECOVERY)
 }
 
 #[cfg(test)]

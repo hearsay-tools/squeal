@@ -56,6 +56,7 @@ fn rollback_returns_the_owned_job_without_publishing_partial_state() {
 }
 
 mod ordering;
+mod recovery;
 mod schema;
 
 fn insert(root: &'static str, priority: Priority, key: &'static str) -> Job<usize> {
