@@ -130,8 +130,11 @@ impl Analysis {
         self.token = Some(token);
         match publication {
             Write::Revision(r) => {
-                self.reports.reconcile = r.trigger() != squeal_engine::revision::Trigger::Watch;
                 self.reports.seed(r.head().head.clone());
+                if r.trigger() != squeal_engine::revision::Trigger::Watch {
+                    let (env, _) = e.analysis_environment();
+                    self.reports.stage(env.root(), r.head().head.as_deref());
+                }
                 if e.pending_pass_changed() || e.ledger().head() != Some(r.head()) {
                     self.withdraw();
                 }
@@ -157,7 +160,7 @@ impl Analysis {
         Ok(())
     }
     pub fn committed(&mut self) {
-        self.reports.checked = None;
+        self.reports.acknowledge();
         self.token = None;
         if let Some(walks) = self.staged.take() {
             self.walks = walks;

@@ -54,7 +54,9 @@ impl Reports {
             },
         )?;
         let published = owner.mail.seen();
-        published.lock().unwrap().clone_from(&seen);
+        if seeded {
+            published.publish(&seen);
+        }
         Ok(Self {
             published,
             pending: None,
@@ -62,13 +64,14 @@ impl Reports {
             seen,
             seeded,
             reports,
-            reconcile: false,
+            observations: VecDeque::new(),
+            staged: None,
             checked: None,
         })
     }
     pub(in crate::registration::analysis) fn seed(&mut self, head: Option<String>) {
         if !self.seeded {
-            self.published.lock().unwrap().clone_from(&head);
+            self.published.publish(&head);
             self.seen = head;
             self.seeded = true;
         }
@@ -126,8 +129,11 @@ impl Reports {
             }
             Step::Committed(()) => {
                 self.checked = None;
+                if self.observations.front() == Some(&saving.head) {
+                    self.observations.pop_front();
+                }
                 self.seen = Some(saving.head);
-                self.published.lock().unwrap().clone_from(&self.seen);
+                self.published.publish(&self.seen);
                 self.reports = saving.rows;
             }
         }

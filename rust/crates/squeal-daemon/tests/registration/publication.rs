@@ -59,3 +59,41 @@ fn fresh_success_cannot_outrun_its_ready_observation() {
     release.send(()).unwrap();
     assert!(!h.retire(end()).unwrap().failed);
 }
+
+#[cfg(feature = "daemon-allocator")]
+#[test]
+#[ignore = "requires paired Node executables"]
+fn commit_sync_does_not_hold_refresh_or_fresh_for_git() {
+    use crate::common::git;
+    use std::os::unix::fs::PermissionsExt;
+    let repo = Repo::live(fixture::journal::PASS, false);
+    let home = repo.root.parent().unwrap();
+    let pool = owners(&repo);
+    let mut setup = settings(&repo.root);
+    setup.git = home.join("git");
+    fs::write(
+        &setup.git,
+        r#"#!/bin/sh
+if [ "$1" = ls-tree ] && [ "$4" = --full-tree ]; then
+    : > ../entered
+    n=0
+    while [ ! -f ../resume ] && [ "$n" -lt 250 ]; do /bin/sleep .02; n=$((n+1)); done
+fi
+exec /usr/bin/git "$@"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&setup.git, fs::Permissions::from_mode(0o700)).unwrap();
+    let owner = pool.start(setup).unwrap();
+    owner.refresh(false, end()).unwrap();
+    git(&repo.root, &["commit", "--allow-empty", "-qm", "move"]);
+    let hook = owner.clone();
+    let sync = thread::spawn(move || hook.sync_on_head_move(end()));
+    wait(|| home.join("entered").exists());
+    let by = Instant::now() + Duration::from_secs(2);
+    assert!(owner.refresh(true, by).unwrap().observation.ready);
+    assert!(owner.fresh(by).unwrap().fresh);
+    sync.join().unwrap();
+    fs::write(home.join("resume"), "").unwrap();
+    owner.retire(end()).unwrap();
+}

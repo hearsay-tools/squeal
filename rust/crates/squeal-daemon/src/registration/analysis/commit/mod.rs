@@ -6,19 +6,23 @@ mod tests;
 mod tree;
 use super::*;
 use crate::registration::Pool;
+use crate::registration::handle::Published;
 use squeal_json::{Object, Value, object, parse};
 use squeal_scheduler::Phase;
-use std::time::Instant;
+use std::{collections::VecDeque, time::Instant};
 use tree::Side;
 
 pub(super) struct Reports {
     seen: Option<String>,
-    published: Arc<Mutex<Option<String>>>,
+    published: Arc<Published>,
+    // Only the Git comparison is disposable. Keep each acknowledged HEAD
+    // through the writer acknowledgement, even across a newer inventory.
+    observations: VecDeque<String>,
+    staged: Option<String>,
     pending: Option<Preparation>,
     saving: Option<store::Saving>,
     seeded: bool,
     reports: Vec<Value>,
-    pub(super) reconcile: bool,
     pub(super) checked: Option<(u64, u64)>,
 }
 
@@ -26,6 +30,7 @@ pub(super) struct Reports {
 // the thread boundary. Only an unchanged ledger snapshot can spend its answer.
 struct Preparation {
     input: Arc<Input>,
+    head: String,
     before: Option<String>,
     moved: bool,
     at: i64,
@@ -39,6 +44,33 @@ impl Drop for Reports {
     }
 }
 
+impl Reports {
+    pub(super) fn stage(&mut self, root: &std::path::Path, head: Option<&str>) {
+        self.staged = head
+            .filter(|&h| {
+                self.observations
+                    .back()
+                    .or(self.seen.as_ref())
+                    .map(String::as_str)
+                    != Some(h)
+                    && !squeal_store::layout::git_dir_of(root)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|git| {
+                            git.join("rebase-merge").is_dir() || git.join("rebase-apply").is_dir()
+                        })
+            })
+            .map(str::to_owned);
+    }
+
+    pub(super) fn acknowledge(&mut self) {
+        if let Some(head) = self.staged.take() {
+            self.observations.push_back(head);
+        }
+        self.checked = None;
+    }
+}
+
 impl Analysis {
     pub(in crate::registration) fn report(
         &mut self,
@@ -48,7 +80,6 @@ impl Analysis {
     ) -> io::Result<()> {
         self.reports.poll(pool)?;
         if !explicit
-            && !self.reports.reconcile
             && !self.preparing()
             && self
                 .reports
@@ -71,49 +102,58 @@ impl Analysis {
             e.reconcile();
             return Ok(());
         }
-        if self.reports.saving.is_some() || self.dirty || self.held || !c.ready || c.quiet {
+        if self.dirty || self.held || !c.ready || c.quiet || self.token.is_some() {
             return Ok(());
         }
         let Some(input) = self.last.clone() else {
             return Ok(());
         };
+        if explicit {
+            self.reports.stage(input.env.root(), input.head.as_deref());
+            self.reports.acknowledge();
+        }
+        if self.reports.saving.is_some() {
+            return Ok(());
+        }
+        let mut retry = false;
         if let Some(read) = self.reports.pending.as_ref() {
             if !read.job.is_finished() {
                 return Ok(());
             }
             let read = self.reports.pending.take().unwrap();
-            if Arc::ptr_eq(&input.files, &read.input.files) {
+            if Arc::ptr_eq(&input.files, &read.input.files)
+                && (read.moved || self.reports.observations.is_empty())
+            {
                 return self.finish_report(pool, e, read);
             }
-            // A re-key or edit superseded the snapshot. Compare the same
-            // commit again; a different watch HEAD still awaits a full pass.
-            self.reports.reconcile |= input.head == read.input.head;
+            // Retry initial comparisons on today's keys. An update belongs
+            // only to the newest saved row, never to the observation queue.
+            retry = read.moved;
         }
-        let Some(head) = input.head.as_deref() else {
-            self.reports.reconcile = false;
-            return Ok(());
-        };
-        let moved = self.reports.seen.as_deref() != Some(head);
-        let pass = std::mem::take(&mut self.reports.reconcile) || explicit;
-        let before = if moved {
-            // An interactive rebase can pause long enough for an idle pass
-            // (or a tool) to see a temporary HEAD. Keep the original base.
-            if !pass
-                || squeal_store::layout::git_dir_of(input.env.root())
-                    .ok()
-                    .flatten()
-                    .is_some_and(|git| {
-                        git.join("rebase-merge").is_dir() || git.join("rebase-apply").is_dir()
-                    })
+        let moved = !self.reports.observations.is_empty();
+        let (head, before) = if let Some(head) = self.reports.observations.front() {
+            if let Some(report) = self
+                .reports
+                .reports
+                .iter()
+                .find(|r| r["commit"] == head.as_str())
             {
-                return Ok(());
+                return self
+                    .reports
+                    .save(pool, e.worktree(), &head.clone(), report.clone());
             }
-            if let Some(report) = self.reports.reports.iter().find(|r| r["commit"] == head) {
-                return self.reports.save(pool, e.worktree(), head, report.clone());
+            if !retry {
+                e.commit_moment();
             }
-            e.commit_moment();
-            self.reports.seen.as_deref()
+            (head, self.reports.seen.as_deref())
         } else {
+            let Some(head) = input
+                .head
+                .as_ref()
+                .filter(|h| Some(*h) == self.reports.seen.as_ref())
+            else {
+                return Ok(());
+            };
             let Some(newest) = self
                 .reports
                 .reports
@@ -124,7 +164,7 @@ impl Analysis {
             };
             // Poll only after publication, not once per idle owner turn.
             let stamp = (e.ledger().epoch(), self.lint.finished());
-            if !pass && self.reports.checked == Some(stamp) {
+            if !explicit && self.reports.checked == Some(stamp) {
                 return Ok(());
             }
             self.reports.checked = Some(stamp);
@@ -133,16 +173,17 @@ impl Analysis {
             {
                 return Ok(());
             }
-            newest["from"].as_str()
+            (head, newest["from"].as_str())
         };
         let scratch = pool.scratch.clone();
         let captured = input.clone();
-        let head = head.to_owned();
+        let target = head.clone();
         let from = before.map(str::to_owned);
         let job = thread::Builder::new()
             .name("commit-git".into())
-            .spawn(move || Side::read(&scratch, &captured, &head, from.as_deref()))?;
+            .spawn(move || Side::read(&scratch, &captured, &target, from.as_deref()))?;
         self.reports.pending = Some(Preparation {
+            head: head.clone(),
             input,
             before: before.map(str::to_owned),
             moved,
@@ -153,7 +194,9 @@ impl Analysis {
     }
 
     pub(in crate::registration) fn preparing(&self) -> bool {
-        self.reports.pending.is_some() || self.reports.saving.is_some()
+        !self.reports.observations.is_empty()
+            || self.reports.pending.is_some()
+            || self.reports.saving.is_some()
     }
 
     fn finish_report(
@@ -163,6 +206,7 @@ impl Analysis {
         read: Preparation,
     ) -> io::Result<()> {
         let Preparation {
+            head,
             input,
             before,
             moved,
@@ -173,7 +217,7 @@ impl Analysis {
             .join()
             .unwrap_or_else(|_| Err(io::Error::other("commit Git reader failed")));
         let input = input.as_ref();
-        let head = input.head.as_deref().unwrap();
+        let head = head.as_str();
         let mut entry = Object::new();
         entry.insert("commit", head);
         entry.insert("revision", input.revision);

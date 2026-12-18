@@ -55,8 +55,20 @@ pub(super) struct Call {
     pub reply: SyncSender<io::Result<Response>>,
 }
 #[derive(Default)]
+pub(super) struct Published {
+    // Uninitialized, unborn, or a published SHA.
+    head: Mutex<Option<Option<String>>>,
+    changed: std::sync::Condvar,
+}
+impl Published {
+    pub(super) fn publish(&self, head: &Option<String>) {
+        *self.head.lock().unwrap() = Some(head.clone());
+        self.changed.notify_all();
+    }
+}
+#[derive(Default)]
 struct Shared {
-    seen: Arc<Mutex<Option<String>>>,
+    seen: Arc<Published>,
     stopped: AtomicBool,
     last: Mutex<Option<Observation>>,
 }
@@ -66,7 +78,7 @@ pub(super) struct Mailbox {
     pub rx: Receiver<Call>,
 }
 impl Mailbox {
-    pub(super) fn seen(&self) -> Arc<Mutex<Option<String>>> {
+    pub(super) fn seen(&self) -> Arc<Published> {
         self.shared.seen.clone()
     }
     pub fn stopped(&self) -> bool {
@@ -154,7 +166,7 @@ impl Handle {
             self.compact(deadline)
         }
     }
-    /// The mailbox reply is the sync acknowledgement. Only a tool observing
+    /// The writer acknowledgement wakes the tool. Only a tool observing
     /// a different HEAD waits, and the same absolute bound covers admission
     /// and reply. A lost reply never cancels the owner's report.
     #[cfg(feature = "daemon-allocator")]
@@ -164,19 +176,23 @@ impl Handle {
         let Ok(Some(head)) = squeal_presence::read_git_head(&self.0.settings.root) else {
             return;
         };
-        let moved = self
-            .0
-            .shared
-            .seen
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|seen| seen != &head);
-        if moved {
-            // Best effort only. Timeout, mailbox contention or owner loss
-            // leave the normal delivery and idle reconciliation independent.
-            let _ = self.refresh(false, end);
+        let published = &self.0.shared.seen;
+        let moved = |seen: &Option<Option<String>>| {
+            seen.as_ref().is_some_and(|s| s.as_ref() != Some(&head))
+        };
+        if !moved(&published.head.lock().unwrap()) || self.refresh(false, end).is_err() {
+            return;
         }
+        // Refresh owns the inventory fence only. Wait on publication outside
+        // the mailbox, sharing the original deadline, never delaying peers.
+        let _ack = published
+            .changed
+            .wait_timeout_while(
+                published.head.lock().unwrap(),
+                end.saturating_duration_since(Instant::now()),
+                |seen| moved(seen),
+            )
+            .unwrap();
     }
     pub fn refresh(&self, files: bool, deadline: Instant) -> io::Result<Snapshot> {
         self.call(Command::Refresh(files), deadline)

@@ -1,4 +1,5 @@
 mod blobs;
+mod ordering;
 
 use crate::{common::git, engine::*};
 use rusqlite::OptionalExtension;
@@ -37,7 +38,7 @@ fn commit_even_without_checks_and_amend_and_revisit() {
         ],
     );
     owner.refresh(false, end()).unwrap();
-    let first = reports(&repo).expect("report before refresh replies");
+    let first = published(&repo);
     assert_eq!(first["reports"].as_array().unwrap().len(), 1);
     let entry = &first["reports"].as_array().unwrap()[0];
     assert_eq!(entry["commit"], first["seen"]);
@@ -47,7 +48,7 @@ fn commit_even_without_checks_and_amend_and_revisit() {
         &["commit", "--amend", "--allow-empty", "-qm", "amend"],
     );
     owner.refresh(false, end()).unwrap();
-    let second = reports(&repo).unwrap();
+    let second = published(&repo);
     assert_ne!(second["seen"], first["seen"]);
     assert_eq!(
         second["reports"].as_array().unwrap()[0]["from"],
@@ -63,14 +64,19 @@ fn commit_even_without_checks_and_amend_and_revisit() {
         ],
     );
     owner.refresh(false, end()).unwrap();
-    let back = reports(&repo).unwrap();
+    let back = published(&repo);
     assert_eq!(back["reports"].as_array().unwrap().len(), 2);
     assert_eq!(&back["reports"].as_array().unwrap()[0], entry);
     owner.retire(end()).unwrap();
 }
 
+fn published(repo: &Repo) -> Value {
+    let head = squeal_presence::read_git_head(&repo.root).unwrap().unwrap();
+    wait(|| reports(repo).is_some_and(|row| row["seen"] == head.as_str()));
+    reports(repo).unwrap()
+}
 fn latest(repo: &Repo) -> Value {
-    reports(repo).unwrap()["reports"][0].clone()
+    published(repo)["reports"][0].clone()
 }
 fn groups(lint: bool) -> Repo {
     let repo = Repo::live(journal::PASS, false);
@@ -238,10 +244,7 @@ fn a_paused_rebase_reports_only_its_final_head() {
     assert!(reports(&repo).is_none(), "intermediate HEAD");
     git(root, &["rebase", "--continue"]);
     owner.refresh(false, end()).unwrap();
-    assert_eq!(
-        reports(&repo).unwrap()["reports"].as_array().unwrap().len(),
-        1
-    );
+    assert_eq!(published(&repo)["reports"].as_array().unwrap().len(), 1);
     assert_eq!(latest(&repo)["from"], from.as_str());
     assert_eq!(latest(&repo)["commit"], head().as_str());
     owner.retire(end()).unwrap();
@@ -261,9 +264,10 @@ fn later_commit_joins_an_asked_key_without_repeating_the_run() {
     git(root, &["commit", "-qm", "release"]);
     owner.refresh(false, end()).unwrap();
     assert!(!owner.temp().join("starts").exists());
+    assert_eq!(latest(&repo)["tests"]["running"], 1);
     git(root, &["commit", "--allow-empty", "-qm", "join"]);
     owner.refresh(false, end()).unwrap();
-    let both = reports(&repo).unwrap();
+    let both = published(&repo);
     assert!(both["reports"][1].get("waiting").is_none());
     assert_eq!(both["reports"][0]["tests"]["running"], 1, "{both:?}");
     drop(lease);
@@ -288,8 +292,9 @@ fn stores_only_the_twenty_most_recent_reports() {
         git(&repo.root, &["commit", "--allow-empty", "-qm", "next"]);
         commits.push(squeal_presence::read_git_head(&repo.root).unwrap().unwrap());
         owner.refresh(false, end()).unwrap();
+        published(&repo);
     }
-    let row = reports(&repo).unwrap();
+    let row = published(&repo);
     let kept: Vec<_> = row["reports"]
         .as_array()
         .unwrap()
