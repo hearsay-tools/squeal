@@ -50,7 +50,14 @@ fn reuse_is_tied_to_a_single_unmodified_snapshot() {
     let roots = news::TempRoots::new(&["/tmp"]);
     let states = |r: &Read| r.snapshot(&roots).states.as_ptr();
     assert_eq!(states(&first), states(&snapshot(&s, &a)));
-    let g = first.guard().clone();
+    let aborted = writer::snapshot(&s, Main, |tx| -> Result<()> {
+        assert!(first.guard().unchanged(tx));
+        Err(Error::InvalidQuery)
+    });
+    assert!(aborted.is_err());
+    let next = snapshot(&s, &a);
+    assert_ne!(states(&first), states(&next));
+    let g = next.guard().clone();
     let check = |db: &mut Connection, p: &Pin| {
         let tx = db.transaction().unwrap();
         let full = read(&tx, p, 2, None);
@@ -91,7 +98,7 @@ fn reuse_is_tied_to_a_single_unmodified_snapshot() {
         Completion::RolledBack { .. }
     ));
     check(&mut db, &a);
-    assert_ne!(states(&first), states(&snapshot(&s, &a)));
+    assert_ne!(states(&next), states(&snapshot(&s, &a)));
     for change in [
         "INSERT INTO consumer_views VALUES ('w','a','main',1,'fail',NULL,2)",
         "UPDATE test_file_keys SET key='B'",
@@ -157,4 +164,27 @@ fn old_reader_cannot_repopulate_the_epoch_after_a_peer_commits() {
         Ok(())
     })
     .unwrap();
+}
+
+#[test]
+fn uncounted_schema_change_cannot_reuse_guard() {
+    let (_tmp, s, writers, _db, pin, _) = fixture();
+    let g = snapshot(&s, &pin).guard().clone();
+    // Fault injection, not a supported writer operation. SQLite does not
+    // count a shadow table in total_changes, but it changes the SQL lookup.
+    let job = Job::new("linked", Priority::Edit, move |tx| {
+        let before = tx.total_changes();
+        tx.execute_batch(
+            "CREATE TEMP TABLE test_file_keys AS SELECT * FROM main.test_file_keys WHERE 0;",
+        )?;
+        let ok = tx.total_changes() == before && !g.unchanged(tx) && !g.revalidate(tx)?;
+        tx.execute_batch("DROP TABLE temp.test_file_keys")?;
+        Ok(ok)
+    });
+    let reply = writers
+        .writer(Main)
+        .submit(job)
+        .unwrap()
+        .wait_until(Instant::now() + Duration::from_secs(5));
+    assert!(matches!(reply, Completion::Committed(true)), "{reply:?}");
 }

@@ -197,10 +197,21 @@ impl Fence {
 struct Bound {
     db: *const Connection,
     changes: u64,
+    schema: i64,
     epoch: Arc<Epoch>,
 }
 thread_local! {
     static PIN: RefCell<Option<Bound>> = const { RefCell::new(None) };
+}
+
+// DDL does not increment total_changes. Do not trust a changed schema or
+// a connection on which temp objects could shadow the validated Main tables.
+fn schema(tx: &Transaction<'_>) -> Option<i64> {
+    let version = |sql| tx.query_row(sql, [], |r| r.get::<_, i64>(0)).ok();
+    if version("PRAGMA temp.schema_version")? != 0 {
+        return None;
+    }
+    version("PRAGMA main.schema_version")
 }
 
 // Trusted jobs never control the transaction. Bind to the actual connection
@@ -209,8 +220,11 @@ thread_local! {
 pub(crate) fn epoch(tx: &Transaction<'_>) -> Option<Arc<Epoch>> {
     PIN.with_borrow(|slot| {
         let p = slot.as_ref()?;
-        (std::ptr::eq(p.db, &**tx) && p.changes == tx.total_changes() && !tx.is_autocommit())
-            .then(|| p.epoch.clone())
+        (std::ptr::eq(p.db, &**tx)
+            && p.changes == tx.total_changes()
+            && !tx.is_autocommit()
+            && schema(tx) == Some(p.schema))
+        .then(|| p.epoch.clone())
     })
 }
 
@@ -228,6 +242,7 @@ fn scoped<T>(
     }) else {
         return f();
     };
+    let Some(schema) = schema(tx) else { return f() };
     struct Reset(Option<Bound>);
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -237,6 +252,7 @@ fn scoped<T>(
     let _reset = Reset(PIN.replace(Some(Bound {
         db: &**tx,
         changes: tx.total_changes(),
+        schema,
         epoch,
     })));
     f()
@@ -257,7 +273,13 @@ pub fn snapshot<T>(
         None
     };
     let before = fence.as_deref().and_then(Fence::sample);
-    super::database::snapshot(scratch, kind, |tx| {
+    let result = super::database::snapshot(scratch, kind, |tx| {
         scoped(fence.as_deref(), before, tx, || read(tx))
-    })
+    });
+    if result.is_err()
+        && let Some(f) = fence
+    {
+        f.invalidate();
+    }
+    result
 }

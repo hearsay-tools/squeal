@@ -186,6 +186,22 @@ fn edited_post_confirms_dispatch_but_not_result_or_disk_movement() {
             |step| {
                 wait(|| h.temp().join("starts").exists());
                 step.recheck()?;
+                // Exercise the immediate guard while this very flight is
+                // running. None of its other inputs can be normalized.
+                let mut db = repo.fault_db();
+                for sql in [
+                    "UPDATE test_file_keys SET key=NULL",
+                    "UPDATE test_file_keys SET key='other'",
+                    "UPDATE test_file_keys SET revision=revision+1",
+                    "UPDATE meta SET value='changed' WHERE key LIKE 'dev.ledger.%.stamp'",
+                    "UPDATE known_states SET summary='other'",
+                ] {
+                    let tx = db.transaction().unwrap();
+                    assert!(tx.execute(sql, []).unwrap() > 0);
+                    assert!(!step.guard.revalidate(&tx).unwrap_or(false), "{sql}");
+                    tx.rollback().unwrap();
+                }
+                step.recheck()?;
                 fs::write(h.temp().join("go"), "")?;
                 wait(|| h.last().is_ok_and(|o| o.notifications > 0));
                 assert!(step.recheck().is_err());
