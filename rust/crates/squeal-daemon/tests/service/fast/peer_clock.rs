@@ -20,10 +20,22 @@ struct Trace {
     active: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::service) enum GitGate {
+    Entry,
+    Reentry,
+}
+
+struct Gate {
+    at: GitGate,
+    ready: mpsc::Sender<()>,
+    resume: mpsc::Receiver<()>,
+}
+
 thread_local! {
     static PEER_FAST_CLOCK: Cell<Option<Time>> = const { Cell::new(None) };
     static TRACE: Cell<Trace> = Cell::default();
-    static GIT: Cell<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>> = const { Cell::new(None) };
+    static GIT: Cell<Option<Gate>> = const { Cell::new(None) };
 }
 
 pub(in crate::service) struct EventClock;
@@ -58,10 +70,11 @@ impl EventClock {
 
     pub(in crate::service) fn gate_git(
         &self,
-        probed: mpsc::Sender<()>,
+        at: GitGate,
+        ready: mpsc::Sender<()>,
         resume: mpsc::Receiver<()>,
     ) {
-        GIT.set(Some((probed, resume)));
+        GIT.set(Some(Gate { at, ready, resume }));
     }
 }
 
@@ -107,11 +120,22 @@ pub(in crate::service) fn active_engine() {
     }
 }
 
-pub(in crate::service) fn after_git() {
-    if let Some((probed, resume)) = GIT.take() {
-        probed.send(()).unwrap();
-        resume
-            .recv_timeout(Duration::from_secs(8))
-            .expect("Fast reentry not released");
+fn pause(at: GitGate) {
+    let Some(gate) = GIT.take() else { return };
+    if gate.at != at {
+        GIT.set(Some(gate));
+        return;
     }
+    gate.ready.send(()).unwrap();
+    gate.resume
+        .recv_timeout(Duration::from_secs(8))
+        .unwrap_or_else(|e| panic!("Fast Git {at:?} not released: {e}"));
+}
+
+pub(in crate::service) fn before_git() {
+    pause(GitGate::Entry);
+}
+
+pub(in crate::service) fn after_git() {
+    pause(GitGate::Reentry);
 }

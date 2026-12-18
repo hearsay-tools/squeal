@@ -1,7 +1,17 @@
 use super::*;
+use crate::service::faults::peer_clock::GitGate;
 
 #[test]
 fn git_releases_the_peer_and_rechecks_after_the_only_probe() {
+    check_peer(GitGate::Reentry);
+}
+
+#[test]
+fn peer_is_available_at_git_probe_entry() {
+    check_peer(GitGate::Entry);
+}
+
+fn check_peer(at: GitGate) {
     use std::os::unix::fs::PermissionsExt;
     for moved in [false, true] {
         let mut f = Fixture::new();
@@ -28,12 +38,12 @@ exec /usr/bin/git "$@"
         let h = main(true);
         peer(&f, &h, |ctx| in_turn(ctx, &h, || {})).unwrap();
         write(&f, PENDING);
-        let (probed, ready) = mpsc::channel();
+        let (paused, ready) = mpsc::channel();
         let (release, resume) = mpsc::channel();
         let result = thread::scope(|scope| {
             let fast = scope.spawn(|| {
                 let clock = EventClock::start();
-                clock.gate_git(probed, resume);
+                clock.gate_git(at, paused, resume);
                 let h = first_entry(h.clone());
                 f.service.peer_fast(
                     &f.settings,
@@ -44,11 +54,15 @@ exec /usr/bin/git "$@"
                     |_, reply| Ok(reply.encode()?),
                 )
             });
-            // Stop between the only Git probe and reentry, outside both the
-            // peer and Git's independent one-second subprocess budget.
+            // Stop just before the probe or just after it, never while the
+            // real Git subprocess budget is ticking.
             ready
                 .recv_timeout(Duration::from_secs(8))
-                .expect("Fast did not finish Git");
+                .unwrap_or_else(|e| panic!("Fast did not reach Git {at:?}: {e}"));
+            assert_eq!(
+                dir.join("entered").try_exists().unwrap(),
+                at == GitGate::Reentry
+            );
             if moved {
                 prompt(&f, &h);
             } else {
@@ -58,17 +72,18 @@ exec /usr/bin/git "$@"
                 let Prior::Expected(expected) = prior(&f, &h) else {
                     unreachable!()
                 };
-                peer(&f, &slow, |ctx| {
-                    ctx.prelude(
-                        &slow,
-                        &Operation::RecordWait {
-                            engine: None,
-                            expected,
-                        },
-                        false,
-                    )
-                })
-                .unwrap();
+                let op = Operation::RecordWait {
+                    engine: None,
+                    expected,
+                };
+                let record = || peer(&f, &slow, |ctx| ctx.prelude(&slow, &op, false));
+                if at == GitGate::Entry {
+                    // Negative control: the same admission must detect real
+                    // lifecycle exclusion while Fast is still stopped.
+                    let blocked = f.service.lifecycle.exclusive(end(), || Ok(record().err()));
+                    assert_eq!(blocked, Ok(Some(Refusal::Busy)));
+                }
+                record().unwrap();
             }
             release.send(()).unwrap();
             fast.join().unwrap()

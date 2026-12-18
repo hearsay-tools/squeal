@@ -136,6 +136,8 @@ impl Service {
                 Break(outcome) => return Ok(outcome),
                 Continue((id, by, mut progress)) => {
                     epoch = Some(id);
+                    #[cfg(test)]
+                    crate::service::faults::peer_clock::before_git();
                     progress.probe(
                         Git {
                             scratch: &self.scratch,
