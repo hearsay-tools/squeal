@@ -9,7 +9,8 @@ pub(crate) struct Epoch {
     seed: Option<Seed>,
     base: OnceLock<Arc<Base>>,
     news: OnceLock<Cached>,
-    pub(crate) current: OnceLock<()>,
+    pub(super) durable: OnceLock<(String, Arc<evidence::Durable>, Arc<budget::Rows>)>,
+    pub(crate) current: OnceLock<Arc<Evidence>>,
     pub(crate) context: OnceLock<(String, Arc<crate::context::Inventory>)>,
 }
 struct Cached {
@@ -142,6 +143,8 @@ impl Epoch {
                 next.verified.clone_from(&self.verified);
                 next.seed = self.seed();
                 next.context.clone_from(&self.context);
+                next.current.clone_from(&self.current);
+                next.durable.clone_from(&self.durable);
             }
             Effect::Files { dirty, inventory } => {
                 next.verified.clone_from(&self.verified);
@@ -176,8 +179,8 @@ impl Epoch {
         self.base.get().unwrap().fetched
     }
 
-    pub(crate) fn matches(&self, evidence: &Evidence) -> bool {
-        self.news.get().and_then(|c| c.evidence.as_deref()) == Some(evidence)
+    pub(crate) fn evidence(&self) -> Option<&Arc<Evidence>> {
+        self.news.get()?.evidence.as_ref()
     }
 
     pub(crate) fn admitted(&self, wt: &str) -> bool {

@@ -23,8 +23,12 @@ pub(super) fn check(
     }
     // A prior successful check for this exact owner projection and SQL
     // epoch proves the current check set, not the live phases in this copy.
-    let epoch = crate::writer::epoch(tx).filter(|v| v.matches(e));
-    let checked = epoch.as_ref().is_some_and(|v| v.current.get().is_some());
+    let epoch = crate::writer::epoch(tx);
+    let checked = epoch
+        .as_ref()
+        .and_then(|v| v.current.get())
+        .map(AsRef::as_ref)
+        == Some(e);
     let mut phase_override = false;
     // Take each match once without copying either engine or SQLite strings.
     // SQLite lends its keys only until the next row.
@@ -110,8 +114,10 @@ pub(super) fn check(
     if expected.values().any(|v| v.get().is_some()) {
         return Err(Error::InvalidQuery);
     }
-    if let Some(v) = epoch {
-        let _ = v.current.set(());
+    if let Some(v) = epoch
+        && let Some(proof) = v.evidence().filter(|proof| proof.as_ref() == e)
+    {
+        let _ = v.current.set(proof.clone());
     }
     Ok(phase_override)
 }

@@ -11,6 +11,7 @@ pub(crate) const FILES: usize = 2048;
 pub(crate) struct Budget {
     hash: Sha256,
     budget: SqlBudget,
+    recording: Option<Rows>,
 }
 
 impl Default for Budget {
@@ -18,6 +19,7 @@ impl Default for Budget {
         Self {
             hash: Sha256::new(),
             budget: SqlBudget::guard(131_072),
+            recording: None,
         }
     }
 }
@@ -30,7 +32,28 @@ impl Budget {
         self.budget.charge(n)
     }
     pub fn row(&mut self, row: &Row<'_>) -> Result<()> {
-        self.budget.row(&mut self.hash, row)
+        let Some(rows) = &mut self.recording else {
+            return self.budget.row(&mut self.hash, row);
+        };
+        let before = self.budget.remaining();
+        self.budget.feed(row, |chunk| {
+            self.hash.update(chunk);
+            rows.bytes.extend_from_slice(chunk);
+        })?;
+        rows.text += before - self.budget.remaining();
+        rows.count += 1;
+        Ok(())
+    }
+
+    /// Only for a consecutive run of row() calls with no other charges.
+    pub(super) fn record<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<(T, Rows)> {
+        self.recording = Some(Rows::default());
+        let value = f(self);
+        let rows = self.recording.take().unwrap();
+        Ok((value?, rows))
     }
 
     // Range order is JSON byte order, not file order. Charge each borrowed
@@ -93,6 +116,23 @@ impl Feed {
         } else {
             b.hash.update(&self.bytes);
         }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Rows {
+    bytes: Vec<u8>,
+    count: usize,
+    text: usize,
+}
+impl Rows {
+    pub fn replay(&self, b: &mut Budget) -> Result<()> {
+        for _ in 0..self.count {
+            b.budget.begin_row()?;
+        }
+        b.charge(self.text)?;
+        b.hash.update(&self.bytes);
         Ok(())
     }
 }

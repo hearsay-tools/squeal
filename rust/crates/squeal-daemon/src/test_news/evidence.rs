@@ -9,11 +9,21 @@ use rusqlite::{Error, Result, Transaction, params};
 use squeal_hooks::news::{self, Flaky, PassedRetry, RetryReason, State};
 use squeal_json::{JsString, Value};
 use squeal_states::model;
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
+
+#[cfg(test)]
+thread_local! {pub(super) static LOADS: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};}
 
 pub(super) struct Context<'a> {
     wt: &'a str,
     registration: Option<changes::Registration>,
+    durable: Arc<Durable>,
+}
+
+// Only consumer-only commits can carry these reads over. Never cache the
+// registration, gaps, told history or phase-dependent classification here.
+pub(super) struct Durable {
+    installed: Option<bool>,
     runners: HashMap<String, String>,
     baseline: HashMap<String, JsString>,
     failure_keys: Value,
@@ -27,13 +37,39 @@ impl<'a> Context<'a> {
         pin: &'a Pin,
         mut read: Option<&mut Collected>,
         b: &mut Budget,
+        cached: bool,
     ) -> Result<Self> {
         let wt = pin.key().identity().worktree_id.as_str();
         let registration = changes::registration(tx, pin, read.as_deref_mut(), b)?;
-        let installed = changes::installed(tx, wt, b)?;
+        let epoch = cached.then(|| crate::writer::epoch(tx)).flatten();
+        let durable = if let Some(epoch) = epoch {
+            if let Some((_, saved, rows)) = epoch.durable.get().filter(|(root, _, _)| root == wt) {
+                rows.replay(b)?;
+                saved.clone()
+            } else {
+                let (data, rows) = b.record(|b| Durable::load(tx, wt, b))?;
+                let data = Arc::new(data);
+                let _ = epoch.durable.set((wt.into(), data.clone(), rows.into()));
+                data
+            }
+        } else {
+            Arc::new(Durable::load(tx, wt, b)?)
+        };
         if let Some(read) = read {
-            read.installed = installed;
+            read.installed = durable.installed;
         }
+        Ok(Self {
+            wt,
+            registration,
+            durable,
+        })
+    }
+}
+impl Durable {
+    fn load(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<Self> {
+        #[cfg(test)]
+        LOADS.set(LOADS.get() + 1);
+        let installed = changes::installed(tx, wt, b)?;
         let mut runners = HashMap::new();
         let records = b.meta(tx, &format!("runners:{wt}"))?;
         for r in records.as_array().into_iter().flatten() {
@@ -62,8 +98,7 @@ impl<'a> Context<'a> {
             }
         }
         Ok(Self {
-            wt,
-            registration,
+            installed,
             runners,
             baseline,
             failure_keys: b.meta(tx, &format!("failure-keys:{wt}"))?,
@@ -71,7 +106,8 @@ impl<'a> Context<'a> {
             retries: b.meta(tx, "retries")?,
         })
     }
-
+}
+impl Context<'_> {
     pub fn fill(
         &self,
         tx: &Transaction<'_>,
@@ -94,17 +130,17 @@ impl<'a> Context<'a> {
         }
         e.origin = attribution::origin(tx, fact, b)?;
         e.location.clone_from(&fact.location);
-        if let Some(name) = self.runners.get(&check.project) {
+        if let Some(name) = self.durable.runners.get(&check.project) {
             b.charge(name.len())?;
             if present {
                 e.runner = Some(name.clone());
             }
         }
-        if !failed && self.flaky.as_object().is_none_or(|o| o.is_empty()) {
+        if !failed && self.durable.flaky.as_object().is_none_or(|o| o.is_empty()) {
             return Ok(());
         }
         let identity = check.identity();
-        e.flaky = self.flaky.get(&identity).and_then(flaky);
+        e.flaky = self.durable.flaky.get(&identity).and_then(flaky);
         if let Some(note) = &e.flaky {
             let mut q = tx.prepare(
                 "SELECT run_id,outcome FROM results WHERE check_id=? AND key=? AND worktree_id=?",
@@ -114,7 +150,7 @@ impl<'a> Context<'a> {
                 let run = row.get_ref(0)?.as_str()?;
                 e.current_run = Some(run.into());
                 if row.get_ref(1)?.as_str()? == "pass" {
-                    e.retry = passed_retry(&self.retries, check, &note.key, run);
+                    e.retry = passed_retry(&self.durable.retries, check, &note.key, run);
                 }
             }
         }
@@ -127,12 +163,16 @@ impl<'a> Context<'a> {
             // Own scratch frames require the exact verified run in proof::verify.
             // A key-only lookup would also charge a second copy of its errors.
             if !matches!(e.origin, news::Origin::Own)
-                && let Some(key) = self.failure_keys.get(&identity).and_then(Value::as_str)
+                && let Some(key) = self
+                    .durable
+                    .failure_keys
+                    .get(&identity)
+                    .and_then(Value::as_str)
             {
                 e.frame = attribution::frame(tx, id, check, key, None, b)?;
             }
             if let Some(s) = state {
-                s.baseline = self.baseline.get(&identity).cloned();
+                s.baseline = self.durable.baseline.get(&identity).cloned();
             }
         }
         Ok(())

@@ -185,7 +185,7 @@ pub(super) fn collect(
         Target::Full(_, read) => Some(&mut **read),
         Target::Guard(..) => None,
     };
-    let context = evidence::Context::load(tx, pin, output, b)?;
+    let context = evidence::Context::load(tx, pin, output, b, records.is_some())?;
     let mut count = 0;
     let mut visit = |record: &Record, b: &mut Budget| -> Result<()> {
         let id = record.id;

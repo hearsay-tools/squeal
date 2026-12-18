@@ -78,13 +78,15 @@ impl<T> Job<T> {
         priority: Priority,
         apply: impl Fn(&Transaction<'_>, bool) -> rusqlite::Result<(T, Effect)> + Send + 'static,
     ) -> Self {
-        let mut job = Self::conditional(root, priority, |_| unreachable!());
-        job.apply = Box::new(move |tx, verified, effect| {
-            let (value, changes) = apply(tx, verified)?;
-            *effect = changes;
-            Ok(Some(value))
-        });
-        job
+        Self::mutation(
+            root,
+            priority,
+            Box::new(move |tx, verified, effect| {
+                let (value, changes) = apply(tx, verified)?;
+                *effect = changes;
+                Ok(Some(value))
+            }),
+        )
     }
 
     pub(crate) fn settlement(mut self) -> Self
@@ -120,6 +122,10 @@ impl<T> Job<T> {
         priority: Priority,
         apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<Option<T>> + Send + 'static,
     ) -> Self {
+        Self::mutation(root, priority, Box::new(move |tx, _, _| apply(tx)))
+    }
+
+    fn mutation(root: impl Into<Arc<str>>, priority: Priority, apply: Box<Mutation<T>>) -> Self {
         Self {
             root: root.into(),
             priority,
@@ -132,7 +138,7 @@ impl<T> Job<T> {
             },
             behavior: TransactionBehavior::Immediate,
             guard: None,
-            apply: Box::new(move |tx, _, _| apply(tx)),
+            apply,
             signal: None,
         }
     }

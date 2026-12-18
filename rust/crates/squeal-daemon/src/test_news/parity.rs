@@ -362,3 +362,5 @@ fn patching_replays_identical_digest_including_revision_and_told_only_rows() {
         .unwrap();
     }
 }
+
+mod witnesses;
