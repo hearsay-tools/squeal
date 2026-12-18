@@ -244,6 +244,18 @@ impl Bundle {
         }
         Ok(())
     }
+    // Called after append_guards. Only view/mark and contact may write.
+    // Equal slot CASes are guards, except that an end or leave mark can
+    // rotate private evidence even when its visible value is unchanged.
+    pub(super) fn view_only(&self) -> bool {
+        !self.advance
+            && self.cleanup.is_none()
+            && self.patches.iter().all(|patch| {
+                let (_, slot, prior, next) = patch.retained();
+                prior == next && slot != Slot::Turn && !(slot == Slot::Leaving && next.is_some())
+            })
+    }
+
     pub(super) fn commit(&self, tx: &Transaction<'_>, at: i64) -> rusqlite::Result<bool> {
         let ok = if let Some(t) = &self.tests {
             if let Some(time) = t.advance {

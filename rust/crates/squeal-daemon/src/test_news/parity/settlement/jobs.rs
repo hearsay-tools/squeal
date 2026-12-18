@@ -1,0 +1,222 @@
+use super::*;
+
+#[test]
+fn real_actions_only_seen_preserves_the_base() {
+    let mut case = Case::new();
+    let mut guards = case.check(2, None);
+    for (action, fetched) in [
+        (Action::Seen(2), 0),
+        (Action::RecordWait, 2),
+        (Action::CountHold { holds: 0 }, 2),
+        (Action::ResetPrompt, 2),
+    ] {
+        case.action(action);
+        guards = case.check(fetched, Some(&guards));
+    }
+}
+
+#[test]
+fn real_bundle_view_mark_contact_then_rekey_pruning() {
+    let mut case = Case::new();
+    let guards = case.check(2, None);
+    let mut bundle = Bundle::new(&case.a)
+        .heard(&case.db.transaction().unwrap(), false)
+        .unwrap();
+    bundle.tests = Some(Tests {
+        view: case.a.view(&case.db.transaction().unwrap()).unwrap(),
+        updates: [(1, Outcome::Pass), (2, Outcome::Fail), (3, Outcome::Fail)]
+            .map(|(id, outcome)| {
+                (
+                    id,
+                    Some(Entry {
+                        outcome,
+                        fingerprint: None,
+                        told_at: 3,
+                    }),
+                )
+            })
+            .into(),
+        advance: Some(3),
+    });
+    case.settle(bundle);
+    let guards = case.check(0, Some(&guards));
+    let mut edits = Bundle::new(&case.a);
+    edits.patches.push(
+        case.a
+            .patch(
+                &case.db.transaction().unwrap(),
+                consumers::Change::Edits {
+                    since: 2,
+                    said: false,
+                },
+            )
+            .unwrap(),
+    );
+    case.settle(edits);
+    assert!(
+        !case
+            .db
+            .prepare("SELECT 1 FROM meta WHERE key='rekeyed.'||?")
+            .unwrap()
+            .exists([case.book.worktree()])
+            .unwrap()
+    );
+    case.check(2, Some(&guards));
+}
+
+#[test]
+fn bundle_resuming_idle_must_discard_the_base() {
+    let mut case = Case::new();
+    case.action(Action::End {
+        idle: Default::default(),
+        at_revision: None,
+    });
+    let guards = case.check(2, None);
+    let bundle = Bundle::new(&case.a)
+        .heard_at_stop(&case.db.transaction().unwrap(), false)
+        .unwrap();
+    case.settle(bundle);
+    assert!(
+        case.a
+            .turn(&case.db.transaction().unwrap())
+            .unwrap()
+            .idle
+            .is_none()
+    );
+    case.check(2, Some(&guards));
+}
+
+#[test]
+fn peer_witness_heals_only_at_its_original_key_between_contacts() {
+    use crate::{results, writer::Effect};
+    let mut case = Case::new();
+    let wt = case.book.worktree().to_owned();
+    let tx = case.db.transaction().unwrap();
+    tx.execute_batch("INSERT INTO runs VALUES ('run','peer',1,'[]',NULL,'logs',1,2,'completed');")
+        .unwrap();
+    tx.execute(
+        "DELETE FROM known_states WHERE worktree_id=? AND check_id=1",
+        [&wt],
+    )
+    .unwrap();
+    let file = TestFileRef::new("p", "x.js");
+    assert!(
+        results::dormant::adopt(&tx, &wt, &[(file.clone(), witnesses::peer())].into())
+            .unwrap()
+            .is_empty()
+    );
+    tx.commit().unwrap();
+    let mut guards = case.check(2, None);
+    for key in [None, Some("rekeyed"), Some("A")] {
+        let root = wt.clone();
+        let dirty = vec![file.clone()];
+        let change = Job::journal(wt.clone(), Priority::Ledger, move |tx, _| {
+            if let Some(key) = key {
+                tx.execute(
+                    "UPDATE test_file_keys SET key=? WHERE worktree_id=? AND path='x.js'",
+                    [key, &root],
+                )?;
+                results::reclassify_files(tx, &root, &[], &dirty)?;
+            } else {
+                results::invalidate_files(tx, &root, &dirty)?;
+            }
+            Ok((
+                (),
+                Effect::Files {
+                    dirty: dirty.clone(),
+                    inventory: None,
+                },
+            ))
+        });
+        let result = case
+            .writers
+            .writer(Main)
+            .submit(change)
+            .unwrap()
+            .wait_until(deadline());
+        assert!(matches!(result, Completion::Committed(())), "{result:?}");
+        let current: bool = case
+            .db
+            .query_row(
+                "SELECT validity='current' FROM known_states WHERE worktree_id=? AND check_id=1",
+                [&wt],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(current, key == Some("A"));
+        guards = case.check(1, Some(&guards));
+        case.action(Action::Seen(6));
+        guards = case.check(0, Some(&guards));
+    }
+}
+
+#[test]
+fn view_added_to_cached_rows_cannot_exceed_the_cold_byte_budget() {
+    let mut case = Case::new();
+    case.db
+        .execute(
+            "UPDATE known_states SET summary=printf('%*s', 7800000, 'x')
+         WHERE worktree_id=? AND check_id=1",
+            [case.book.worktree()],
+        )
+        .unwrap();
+    let guard = snapshot(&case.scratch, &case.a).guard().clone();
+    let mut bundle = Bundle::new(&case.a);
+    bundle.tests = Some(Tests {
+        view: case.a.view(&case.db.transaction().unwrap()).unwrap(),
+        updates: vec![(
+            3,
+            Some(Entry {
+                outcome: Outcome::Fail,
+                fingerprint: Some("x".repeat(700_000)),
+                told_at: 4,
+            }),
+        )],
+        advance: None,
+    });
+    case.settle(bundle);
+    writer::snapshot(&case.scratch, Main, |tx| {
+        assert!(matches!(
+            read(tx, &case.a, 5, None),
+            Err(Error::InvalidQuery)
+        ));
+        assert!(matches!(
+            cache::scan(tx, &case.a, None),
+            Err(Error::InvalidQuery)
+        ));
+        assert_eq!(proof::digest(tx, &case.a), Err(Error::InvalidQuery));
+        assert_eq!(guard.revalidate(tx), Err(Error::InvalidQuery));
+        let peer = read(tx, &case.b, 5, None)?;
+        assert_eq!(peer.guard().digest, proof::digest(tx, &case.b)?);
+        assert_eq!(writer::epoch(tx).unwrap().refetched(), 0);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn accepted_registration_cleanup_discards_the_base() {
+    let mut case = Case::new();
+    let guards = case.check(2, None);
+    let clear = case
+        .a
+        .read(
+            &case.db.transaction().unwrap(),
+            consumers::Slot::RegistrationOwed,
+        )
+        .unwrap()
+        .clear();
+    let bundle = Bundle::new(&case.a)
+        .registration(clear, |tx, _| {
+            tx.execute("INSERT INTO meta VALUES('forgotten','yes')", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let lease = case.book.reserve(&case.pin, deadline()).unwrap();
+    let report = case.book.offer(lease, bundle).unwrap();
+    case.book
+        .verdict(&case.pin, &report, true, 5, deadline())
+        .unwrap()
+        .unwrap();
+    case.check(2, Some(&guards));
+}

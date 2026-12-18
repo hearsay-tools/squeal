@@ -2,15 +2,8 @@ use super::*;
 use crate::{inventory::witness::REHASHES, results, writer::Effect};
 use squeal_engine::outcomes::{Check, Known, Provenance, State};
 
-fn history(db: &mut Connection) {
-    let tx = db.transaction().unwrap();
-    tx.execute_batch(
-        "DELETE FROM known_states;
-        INSERT INTO test_file_keys VALUES ('w','p','a.js','A',1,NULL);
-        INSERT INTO runs VALUES ('run','peer',1,'[]',NULL,'logs',1,2,'completed');",
-    )
-    .unwrap();
-    let known = Known {
+pub(super) fn peer() -> Known {
+    Known {
         run: Provenance {
             worktree: "peer".into(),
             run_id: "run".into(),
@@ -32,7 +25,18 @@ fn history(db: &mut Connection) {
                 fingerprint: None,
             })
             .collect(),
-    };
+    }
+}
+
+fn history(db: &mut Connection) {
+    let tx = db.transaction().unwrap();
+    tx.execute_batch(
+        "DELETE FROM known_states;
+        INSERT INTO test_file_keys VALUES ('w','p','a.js','A',1,NULL);
+        INSERT INTO runs VALUES ('run','peer',1,'[]',NULL,'logs',1,2,'completed');",
+    )
+    .unwrap();
+    let known = peer();
     let files = ["a.js", "x.js"].map(|p| (TestFileRef::new("p", p), known.clone()));
     assert!(
         results::dormant::adopt(&tx, "w", &files.into())
