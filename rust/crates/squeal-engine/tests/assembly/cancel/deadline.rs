@@ -56,7 +56,6 @@ fn local_receipt_deadline_respects_shorter_close() {
         assert!(
             e.control()
                 .last_loss
-                .as_deref()
                 .is_some_and(|s| s.contains("cancellation grace")),
             "{:?}",
             e.status()
