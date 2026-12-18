@@ -31,6 +31,9 @@ impl Worker<'_> {
         {
             f.invalidate();
         }
+        if !matches!(reply, Completion::Committed(_)) {
+            crate::inventory::witness::clear();
+        }
         // Only a conditional job returning None and a successful ROLLBACK
         // can produce Interrupted here. SQLite errors are wrapped as Other.
         if matches!(&reply, Completion::RolledBack { error, .. } if error.kind() == io::ErrorKind::Interrupted)
@@ -95,6 +98,7 @@ impl Worker<'_> {
         if let Some(f) = &self.fence {
             f.invalidate();
         }
+        crate::inventory::witness::clear();
         let checkpoint = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0));
         db.execute_batch("PRAGMA shrink_memory")?;
         checkpoint.map(Some)

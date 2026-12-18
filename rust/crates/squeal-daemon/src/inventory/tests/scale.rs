@@ -2,6 +2,7 @@
 //! the file check per test make restoration dominate the one-file edit.
 use super::*;
 use crate::{ledger, results};
+mod replay;
 mod verify;
 use rusqlite::{TransactionBehavior, types::Value as Sql};
 use squeal_engine::{

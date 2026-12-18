@@ -81,6 +81,7 @@ pub fn reclassify(tx: &Transaction<'_>, worktree: &str, delisted: &[TestFileRef]
 
 fn classify_files(tx: &Transaction<'_>, worktree: &str) -> Result<()> {
     let mut evidence = history::Evidence::new(tx)?;
+    let mut cache = crate::inventory::witness::Batch::new();
     // Encode SQLite integers directly. JS number formatting rounds IDs above 2^53.
     let mut current = String::from("[");
     let matched = "CASE WHEN outcome='unknown' THEN 'unknown' ELSE 'current' END";
@@ -112,16 +113,15 @@ fn classify_files(tx: &Transaction<'_>, worktree: &str) -> Result<()> {
         // Take IDs from the actual witnessed rows, not from metadata. Never
         // promote any of them unless the *whole* file and its run verify.
         let start = current.len();
-        let prior = evidence.verified(worktree, &file, |r| {
+        let prior = evidence.verified(worktree, &file, &mut cache, |id| {
             if current.len() > 1 {
                 current.push(',');
             }
-            write!(current, "{}", r.get::<_, i64>(0)?).expect("writing to String");
-            Ok(())
+            write!(current, "{id}").expect("writing to String");
         })?;
         let (validity, phase) = classify(
             Outcome::Pass,
-            prior.as_ref().and_then(|p| p["key"].as_str()),
+            prior.as_deref(),
             key.as_deref(),
             pending.as_deref(),
         );
@@ -147,6 +147,7 @@ fn classify_files(tx: &Transaction<'_>, worktree: &str) -> Result<()> {
     if current.len() > 1 {
         flush(&mut current)?;
     }
+    cache.finish();
     Ok(())
 }
 

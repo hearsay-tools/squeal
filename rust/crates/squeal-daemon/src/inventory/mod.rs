@@ -3,6 +3,7 @@ mod capture;
 mod sets;
 mod shared;
 mod walks;
+pub(crate) mod witness;
 pub use shared::{Delta, Growth, Shared, load, stamp};
 
 use rusqlite::{Result, Transaction, params};

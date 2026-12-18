@@ -82,3 +82,19 @@ shared writers use this protocol. It is not a general SQLite change marker.
   Never prune on delist.
   Unlike permissive TS parsing, reject malformed stored evidence rather
   than restore a smaller set or overwrite an unreadable peer row.
+
+## Reclassification after tests-first withdrawal (WS3)
+
+- A ledger write changes the Main epoch. Never reuse the previous inventory,
+  classifications or a guard across it. Re-read the canonical witness and
+  every ordered, typed state cell. Recompute the run hash once per run. Only
+  when all hash inputs match a prior successful verification can the writer
+  replay its observed check ids and saved result key instead of parsing the
+  witness and hashing the same rows again. Reclassify against today's keys.
+- Keep one writer-thread batch (at most 2,048 images, 64 KiB of state cells
+  per file and 8 MiB of payload total). A miss or oversized file uses the
+  original verifier. Clear on rollback or idle shrink. This is only for
+  inventory reclassification, never a shortcut through a reader's budget.
+- Keep changed revision, timestamp, producer, walk and validity writes even
+  for identical paths. They are observable. The existing conditional updates
+  skip identical rows. `tests/scale` checks whole-table replay and damage.

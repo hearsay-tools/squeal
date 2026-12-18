@@ -1,0 +1,52 @@
+use super::*;
+
+#[test]
+fn inventory_rechecks_every_witness_input_but_does_not_hash_unchanged_files_again() {
+    let mut db = database();
+    let (inv, _) = fixture(3);
+    publish(&mut db, &inv, None, false);
+    seed_history(&mut db, &inv);
+    publish(&mut db, &inv, None, false);
+    let replay = || crate::inventory::witness::REHASHES.take();
+    replay();
+    db.execute("UPDATE known_states SET validity='stale'", [])
+        .unwrap();
+    publish(&mut db, &inv, None, false);
+    assert_eq!(replay(), 0);
+    for sql in [
+        "UPDATE known_states SET duration_ms=15.1 WHERE check_id=2",
+        "UPDATE known_states SET summary='' WHERE check_id=2",
+        "UPDATE checks SET full_name='other' WHERE id=2",
+        "DELETE FROM known_states WHERE check_id=2",
+        "UPDATE runs SET log_dir='other'",
+        "UPDATE meta SET value=replace(value,'peer','other') WHERE key LIKE 'dev.results.%'",
+    ] {
+        let tx = db.transaction().unwrap();
+        assert!(tx.execute(sql, []).unwrap() > 0);
+        results::reclassify(&tx, ROOT, &[]).unwrap();
+        let n: i64 = tx
+            .query_row(
+                "SELECT count(*) FROM known_states WHERE validity='current'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            n,
+            if sql.contains("runs") || sql.contains("meta") {
+                0
+            } else {
+                14
+            },
+            "{sql}"
+        );
+        tx.rollback().unwrap();
+        publish(&mut db, &inv, None, false);
+        assert_eq!(
+            results::load(&db.transaction().unwrap(), ROOT)
+                .unwrap()
+                .len(),
+            3
+        );
+    }
+}

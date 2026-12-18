@@ -1,6 +1,7 @@
 //! One compact witness per file. Neither shared results nor the inventory
 //! identifies the run which produced this worktree's known_states.
 use super::*;
+use crate::inventory::witness::{Batch, Image};
 use crate::sql_budget::SqlBudget;
 use rusqlite::{Error, OptionalExtension, Row, Statement};
 use sha2::{Digest, Sha256};
@@ -57,17 +58,13 @@ impl<'a> Evidence<'a> {
         body: &str,
         mut visit: impl FnMut(&Row<'_>) -> Result<()>,
     ) -> Result<Option<String>> {
-        if !self.runs.contains_key(id) {
-            let mut rows = self.run.query([id])?;
-            let Some(row) = rows.next()? else {
-                return Ok(None);
-            };
-            let mut hash = Sha256::new();
-            self.budget.row(&mut hash, row)?;
-            self.runs.insert(id.into(), hash.finalize().into());
-        }
+        let Some(sum) = self.run_sum(id)? else {
+            return Ok(None);
+        };
         let mut hash = Sha256::new();
-        hash.update(self.runs[id]);
+        #[cfg(test)]
+        crate::inventory::witness::REHASHES.set(crate::inventory::witness::REHASHES.get() + 1);
+        hash.update(sum);
         hash.update(key);
         hash.update(body);
         let mut rows = self.states.query(params![wt, f.project, f.path])?;
@@ -78,15 +75,58 @@ impl<'a> Evidence<'a> {
         Ok(Some(squeal_keys::digest::hex(&hash.finalize())))
     }
 
+    fn run_sum(&mut self, id: &str) -> Result<Option<[u8; 32]>> {
+        if !self.runs.contains_key(id) {
+            let mut rows = self.run.query([id])?;
+            let Some(row) = rows.next()? else {
+                return Ok(None);
+            };
+            let mut hash = Sha256::new();
+            self.budget.row(&mut hash, row)?;
+            self.runs.insert(id.into(), hash.finalize().into());
+        }
+        Ok(Some(self.runs[id]))
+    }
+
     pub fn verified(
         &mut self,
         wt: &str,
         f: &TestFileRef,
-        visit: impl FnMut(&Row<'_>) -> Result<()>,
-    ) -> Result<Option<Value>> {
+        cache: &mut Batch,
+        mut visit: impl FnMut(i64),
+    ) -> Result<Option<String>> {
         let key = name(wt, f);
-        let value = self.lookup(&key)?;
-        self.verify_value(wt, f, &key, value.as_deref(), visit)
+        let Some(value) = self.lookup(&key)? else {
+            return Ok(None);
+        };
+        if let Some(image) = cache.take(&key, &value)
+            && self.run_sum(&image.run)? == Some(image.sum)
+            && image.matches(self.states.query(params![wt, f.project, f.path])?)?
+        {
+            image.ids.iter().copied().for_each(visit);
+            let result = image.key.clone();
+            cache.save(key, image);
+            return Ok(result);
+        }
+        let mut image = Image::default();
+        let mut keep = true;
+        let record = self.verify_value(wt, f, &key, Some(&value), |row| {
+            visit(row.get(0)?);
+            keep = keep && image.capture(row)?;
+            Ok(())
+        })?;
+        let Some(record) = record else {
+            return Ok(None);
+        };
+        let result = record["key"].as_str().map(str::to_owned);
+        if keep {
+            image.run = record["run"].as_str().ok_or(Error::InvalidQuery)?.into();
+            image.sum = self.runs[&image.run];
+            image.witness = value;
+            image.key = result.clone();
+            cache.save(key, image);
+        }
+        Ok(result)
     }
 
     fn lookup(&mut self, key: &str) -> Result<Option<String>> {
