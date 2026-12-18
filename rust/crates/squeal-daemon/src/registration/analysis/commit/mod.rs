@@ -1,6 +1,6 @@
 //! Spec 019 D5. One report decision per acknowledged, non-watch HEAD.
 //! Keep the last look separate from the ledger (watch batches see rebase steps).
-pub(super) mod lint;
+mod lint;
 mod store;
 mod tests;
 mod tree;
@@ -8,9 +8,65 @@ use super::*;
 use crate::registration::Pool;
 use crate::registration::handle::Published;
 use squeal_json::{Object, Value, object, parse};
+use squeal_lint::{core::LintTool, pass::LintMoment};
 use squeal_scheduler::Phase;
 use std::{collections::VecDeque, time::Instant};
 use tree::Side;
+
+type Intent = (LintTool, String, String);
+
+// A report can lose its wait while its lane still owes the work. A new
+// publication may list files immediately, but cannot spend an old HEAD's
+// proof before the commit reader has compared the new tree with the ledger.
+#[derive(Default)]
+pub(super) struct Releases {
+    proven: Option<String>,
+    pending: std::collections::BTreeSet<Intent>,
+}
+impl Releases {
+    pub(super) fn revalidate(&mut self, input: &Input) -> io::Result<()> {
+        if !self.pending.is_empty() {
+            let policy = super::lint::policy(input)?;
+            self.pending.retain(|(tool, path, raw)| {
+                policy.enabled
+                    && policy.tools.contains(tool)
+                    && policy
+                        .group_of(*tool)
+                        .is_some_and(|g| g.at == LintMoment::Commit)
+                    && input.files.get(path).is_some_and(|f| f.blob == *raw)
+            });
+        }
+        Ok(())
+    }
+
+    fn merge(&mut self, head: &str, side: &Side, new: Vec<Intent>) -> bool {
+        self.pending.retain(|(_, path, _)| {
+            side.committed.contains_key(path)
+                && !side.different.contains(path)
+                && !side.changed.contains(path)
+        });
+        self.pending.extend(new);
+        self.proven = Some(head.to_owned());
+        !self.pending.is_empty()
+    }
+
+    pub(super) fn paths(&self, input: &Input, tool: LintTool) -> Vec<(String, String)> {
+        if input.head != self.proven {
+            return vec![];
+        }
+        self.pending
+            .iter()
+            .filter(|(t, _, _)| *t == tool)
+            .map(|(_, p, b)| (p.clone(), b.clone()))
+            .collect()
+    }
+
+    pub(super) fn acknowledge(&mut self, tool: LintTool, paths: Vec<(String, String)>) {
+        for (path, blob) in paths {
+            self.pending.remove(&(tool, path, blob));
+        }
+    }
+}
 
 pub(super) struct Reports {
     seen: Option<String>,
@@ -248,10 +304,15 @@ impl Analysis {
             ) {
                 entry.insert("lint", lint.counts);
                 lint_wait = lint.waiting;
-                if !lint.releases.is_empty() {
-                    let next = self.last.as_mut().unwrap();
-                    Arc::make_mut(next).releases = Arc::new(Mutex::new(lint.releases));
-                    self.lint.replace(Some(next.clone()));
+                if moved {
+                    let pending = self
+                        .releases
+                        .lock()
+                        .unwrap()
+                        .merge(head, &side, lint.releases);
+                    if pending && input.head.as_deref() == Some(head) {
+                        self.lint.replace(self.last.clone());
+                    }
                 }
             }
             if !moved {

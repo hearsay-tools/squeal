@@ -235,7 +235,7 @@ impl Consumer for Lint {
                     trigger::release(db, tool, &source.files, false)?;
                 }
             }
-            let report = run_tool(db, input, &policy, tool, || {
+            let report = run_tool(db, input, tool, || {
                 match tool {
                     LintTool::Oxlint => {
                         providers
@@ -277,33 +277,38 @@ impl Consumer for Lint {
 fn run_tool(
     db: &Backend,
     input: &Input,
-    policy: &LintPolicy,
     tool: LintTool,
     mut run: impl FnMut() -> io::Result<LintPassReport>,
 ) -> io::Result<LintPassReport> {
-    let release = input.releases.lock().unwrap().get(&tool).cloned();
-    let Some(mut paths) = release else {
+    let paths = input.releases.lock().unwrap().paths(input, tool);
+    if paths.is_empty() {
         return run();
-    };
-    paths.retain(|(path, raw)| input.files.get(path).is_some_and(|f| f.blob == *raw));
-    if !paths.is_empty()
-        && policy
-            .group_of(tool)
-            .is_some_and(|g| g.at == LintMoment::Commit)
-    {
-        let cursor = format!("lint-cursor:{}", lint_scope(&db.id, tool));
-        if !db.read(|tx| Ok(squeal_lint::store::LintTx::new(tx).meta(&cursor)?.is_some()))? {
-            let report = run()?;
-            if report.interrupted || db.stale() {
-                return Ok(report);
-            }
-            if report.off.is_some() || report.failed.is_some() {
-                input.releases.lock().unwrap().remove(&tool);
-                return Ok(report);
-            }
-        }
-        trigger::release(db, tool, &paths, true)?;
     }
-    input.releases.lock().unwrap().remove(&tool);
+    let scope = lint_scope(&db.id, tool);
+    let available = || {
+        db.read(|tx| {
+            let store = squeal_lint::store::LintTx::new(tx);
+            Ok(store.meta(&format!("lint-cursor:{scope}"))?.is_some()
+                && store.meta(&format!("lint-off:{scope}"))?.is_none())
+        })
+    };
+    if !available()? {
+        let report = run()?;
+        if report.interrupted || db.stale() {
+            return Ok(report);
+        }
+        if report.off.is_some() || report.failed.is_some() {
+            let mut releases = input.releases.lock().unwrap();
+            if !db.stale() {
+                releases.acknowledge(tool, paths);
+            }
+            return Ok(report);
+        }
+        if !available()? {
+            return Ok(report);
+        }
+    }
+    trigger::release(db, tool, &paths, true)?;
+    input.releases.lock().unwrap().acknowledge(tool, paths);
     run()
 }

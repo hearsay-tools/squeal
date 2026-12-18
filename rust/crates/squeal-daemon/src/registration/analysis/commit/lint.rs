@@ -10,11 +10,10 @@ use squeal_lint::{
     surface::findings_of,
 };
 
-pub(in crate::registration::analysis) type Releases = HashMap<LintTool, Vec<(String, String)>>;
 pub(super) struct Tally {
     pub counts: Value,
     pub waiting: Vec<Value>,
-    pub releases: Releases,
+    pub releases: Vec<Intent>,
 }
 
 fn meta(db: &LintTx<'_>, scope: &str, name: &str) -> Result<Value> {
@@ -91,7 +90,7 @@ pub(super) fn tally(
         .cloned()
         .collect();
     changed.sort_by(|a, b| squeal_keys::js::compare_utf16(a, b));
-    let mut releases = Releases::new();
+    let mut releases = vec![];
     let mut total = Counts::default();
     let mut tools = vec![];
     let mut waiting = vec![];
@@ -107,12 +106,12 @@ pub(super) fn tally(
             let reason = db.meta(&format!("lint-off:{scope}"))?;
             let rev = cursor["revision"].as_i64();
             keyed |= rev.is_some() && reason.is_none();
-            // Lane::replace clears the revision until this generation has
-            // returned. A never-keyed, idle or failed tool owns no wait.
             let listing = status.pending && status.revision.is_none() && !status.problem;
-            let active = reason.is_none() && (rev.is_some() || listing);
-            let behind = active && rev.is_none_or(|r| r < listed);
-            if off.is_none() {
+            // An off marker survives disablement. Until this listing returns,
+            // it proves neither current unavailability nor a usable cursor.
+            let active = listing || (reason.is_none() && rev.is_some());
+            let behind = active && reason.is_none() && rev.is_none_or(|r| r < listed);
+            if !listing && off.is_none() {
                 off = reason;
             }
             let at = policy.group_of(tool).map(|g| g.at);
@@ -157,10 +156,7 @@ pub(super) fn tally(
                 let matching = raw.is_some();
                 let release = ask && commit && active && matching;
                 if release && let Some(blob) = raw {
-                    releases
-                        .entry(tool)
-                        .or_default()
-                        .push((path.clone(), blob.clone()));
+                    releases.push((tool, path.clone(), blob.clone()));
                 }
                 let mut wait = release;
                 if let Some(state) = by_path.get(path) {

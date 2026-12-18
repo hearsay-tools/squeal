@@ -51,7 +51,7 @@ struct Input {
     tests: Vec<Test>,
     listed: bool,
     at: i64,
-    releases: Arc<Mutex<commit::lint::Releases>>,
+    releases: Arc<Mutex<commit::Releases>>,
     groups: HashSet<String>,
     promoted: HashSet<String>,
 }
@@ -59,6 +59,7 @@ struct Input {
 type Walks = HashMap<TestFileRef, (String, Arc<Vec<String>>)>;
 pub(super) struct Analysis {
     reports: commit::Reports,
+    releases: Arc<Mutex<commit::Releases>>,
     code: Lane,
     coverage: code::Coverage,
     lint: Lane,
@@ -88,6 +89,7 @@ impl Analysis {
         })?;
         Ok(Self {
             reports: commit::Reports::load(owner)?,
+            releases: Default::default(),
             code,
             coverage: code::Coverage::new(owner.pool.coverage_generation.clone()),
             lint,
@@ -261,13 +263,6 @@ impl Analysis {
                 } else {
                     old.unwrap().files.clone()
                 };
-                // A superseding publication can cancel the lint reader before
-                // it has acknowledged the release. Preserve the blob-specific
-                // request across a re-key, not across a new policy or HEAD.
-                let releases = old
-                    .filter(|o| o.head == head && Arc::ptr_eq(&o.policy, &policy))
-                    .map(|o| o.releases.clone())
-                    .unwrap_or_default();
                 let input = Arc::new(Input {
                     env,
                     policy,
@@ -279,13 +274,14 @@ impl Analysis {
                     listed,
                     format,
                     at: epoch()?,
-                    releases,
+                    releases: self.releases.clone(),
                     groups: HashSet::new(),
                     promoted: HashSet::new(),
                 });
                 self.coverage.take();
                 self.code.replace(Some(input.clone()));
                 if changed {
+                    self.releases.lock().unwrap().revalidate(&input)?;
                     self.lint.replace(Some(input.clone()));
                 }
                 self.last = Some(input);
