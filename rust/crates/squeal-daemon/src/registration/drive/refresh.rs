@@ -50,10 +50,6 @@ impl Driver {
                 Ok(Some(false)) => {
                     if refresh.try_confirm {
                         self.refresh.as_mut().unwrap().try_confirm = false;
-                        // The comparison submitted its changed pass without
-                        // draining watch hints. Fold those into the refresh
-                        // before a late duplicate can interrupt Confirm.
-                        j.engine_mut().reconcile();
                     } else {
                         self.refuse_comparison(j);
                     }

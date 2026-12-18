@@ -156,7 +156,7 @@ impl WorktreeEngine {
         // delta. Only a hint-free periodic pass can leave hosts asleep.
         let hinted = !batch.paths.is_empty();
         let full = batch.reconcile;
-        let mut pass = self.observe(batch, at)?;
+        let mut pass = self.observe(&batch, at)?;
         if self.state == State::Quiet
             && (hinted
                 || self.ledger.head() != Some(pass.pass.revision().head())
@@ -187,7 +187,7 @@ impl WorktreeEngine {
     }
     pub(super) fn full_pass(&mut self, at: i64) -> io::Result<PendingPass> {
         self.observe(
-            Batch {
+            &Batch {
                 paths: vec![],
                 lost: None,
                 reconcile: true,
@@ -205,13 +205,13 @@ impl WorktreeEngine {
         self.submit()?;
         Ok(true)
     }
-    fn observe(&mut self, batch: Batch, at: i64) -> io::Result<PendingPass> {
+    pub(super) fn observe(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
         if let Some(loss) = &batch.lost {
             self.loss(format!("watch: {loss:?}"));
         }
         let pass =
             self.listing
-                .stage_attached(&mut self.ledger, &mut self.watch, &batch, self.now, at)?;
+                .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at)?;
         let impact = self
             .inventory
             .index
@@ -258,7 +258,8 @@ impl WorktreeEngine {
         if batch.withdraws(&self.ledger) {
             self.note_withdrawal()?;
         }
-        if rev.number().is_some() {
+        let numbered = rev.number().is_some();
+        if numbered {
             self.scheduler.note_revision(self.now);
             self.changed.extend(rev.changes().iter().map(|c| c.path));
         }
@@ -283,11 +284,24 @@ impl WorktreeEngine {
                     .extend(f.tier.files.iter().filter(|id| self.affected.contains(id)));
             }
             if !impact.invalidations.is_empty() {
-                // Bound retained changes to one pass: two undelivered passes require a fresh graph.
-                if !self.invalidations.is_empty() {
+                // An identical hint before delivery needs only one invalidation.
+                // A new numbered edit (even at the same path), or an interrupted
+                // scan, cannot borrow the previous graph.
+                if !self.invalidations.is_empty()
+                    && (self.state != State::Dirty
+                        || numbered
+                        || impact.invalidations.iter().any(|next| {
+                            !self
+                                .invalidations
+                                .iter()
+                                .any(|old| old.path == next.path && old.kind == next.kind)
+                        }))
+                {
                     self.restart = true;
                 }
-                self.invalidations = impact.invalidations;
+                if self.invalidations.is_empty() {
+                    self.invalidations = impact.invalidations;
+                }
             }
         } else if changed && !self.hosts.is_empty() {
             self.restart = true;

@@ -305,3 +305,36 @@ mod kit;
 mod native;
 #[path = "assembly/remote.rs"]
 mod remote;
+
+#[test]
+fn host_close_allows_large_projects() {
+    assert_eq!(
+        Scratch::new("timeout").reg().close_timeout,
+        Duration::from_secs(5)
+    );
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn confirmation_consumes_only_pre_pass_hints() {
+    let t = Scratch::new("confirm-hints");
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        e.control().ready
+    });
+    t.write("n.mjs", "export default 2;");
+    assert!(!e.confirm_inputs(1000).unwrap());
+    let (token, Write::Revision(_)) = e.pending().unwrap() else {
+        panic!()
+    };
+    e.step(0, 1000).unwrap();
+    e.ack(token).unwrap();
+    e.step(501, 1501).unwrap();
+    assert!(e.pending().is_none(), "queued duplicate observation");
+    t.write("n.mjs", "export default 3;");
+    e.step(502, 1502).unwrap();
+    e.step(1003, 2003).unwrap();
+    assert!(matches!(e.pending(),Some((_,Write::Revision(stage))) if stage.number().is_some()));
+    e.shutdown().unwrap();
+}

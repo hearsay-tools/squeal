@@ -88,8 +88,21 @@ impl WorktreeEngine {
             }
             return Err(io::ErrorKind::TimedOut.into());
         }
+        // Flush even debouncing hints *before* the observation. Events arriving
+        // during the pass belong to the next turn. Keep the batch on failure.
+        self.watch.request_reconcile();
+        let mut batch = self.watch.drain(self.now).expect("forced full watch drain");
+        if let Some(deferred) = self.deferred.take() {
+            batch.paths.extend(deferred.paths);
+            batch.paths.sort_unstable();
+            batch.paths.dedup();
+            batch.lost = deferred.lost.or(batch.lost);
+        }
         self.listing.set_deadline(Some(end));
-        let pass = self.full_pass(at);
+        let pass = self.observe(&batch, at);
+        if pass.is_err() {
+            self.deferred = Some(batch);
+        }
         self.listing.set_deadline(None);
         // A timeout cannot erase evidence already observed before the disk pass.
         if moved

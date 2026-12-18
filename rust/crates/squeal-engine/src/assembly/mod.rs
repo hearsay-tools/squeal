@@ -81,7 +81,7 @@ impl Registration {
             incarnation,
             git_timeout: Duration::from_secs(5),
             call_timeout: Duration::from_secs(30),
-            close_timeout: Duration::from_secs(2),
+            close_timeout: Duration::from_secs(5),
             coverage_provider: None,
             background: Placement::Local,
             promoted: Placement::Local,
