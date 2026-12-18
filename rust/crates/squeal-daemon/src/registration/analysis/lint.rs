@@ -232,12 +232,15 @@ impl Consumer for Lint {
                     trigger::release(db, tool, &selected, false)?;
                 }
                 if requested {
-                    let paths = source.files.iter().cloned().collect::<Vec<_>>();
-                    trigger::release(db, tool, &paths, false)?;
+                    trigger::release(db, tool, &source.files, false)?;
                 }
             }
-            if let Some(paths) = input.releases.get(&tool) {
-                trigger::release(db, tool, paths, true)?;
+            // Do not re-release (and reset committed-news cursors) when
+            // capacity or a timer wakes the same pass again.
+            let release = input.releases.lock().unwrap().get(&tool).cloned();
+            if let Some(paths) = release {
+                trigger::release(db, tool, &paths, true)?;
+                input.releases.lock().unwrap().remove(&tool);
             }
             let report = match tool {
                 LintTool::Oxlint => {

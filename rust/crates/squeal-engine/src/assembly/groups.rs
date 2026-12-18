@@ -145,7 +145,31 @@ impl WorktreeEngine {
             return Ok(());
         }
         self.wake_remote(false).map_err(io::Error::other)?;
-        self.request_local(files, None, false)
+        for file in files {
+            let id = self
+                .inventory
+                .id(&self.ledger, file)
+                .ok_or_else(|| io::Error::other(format!("not listed: {file:?}")))?;
+            if self
+                .scheduler
+                .state(id)
+                .is_none_or(|(_, phase)| phase == Phase::Unknown)
+            {
+                let work = self.work(&self.inventory, id, file);
+                self.scheduler.enqueue(self.now, work, Origin::Backlog);
+            }
+            self.scheduler
+                .ask_commit(id, self.inventory.key(&self.ledger, file));
+        }
+        self.nudge_pending();
+        Ok(())
+    }
+
+    /// A persisted waiting list alone is not evidence that a lane still runs.
+    pub fn commit_asked(&self, file: &TestFileRef, key: &str) -> bool {
+        self.inventory
+            .id(&self.ledger, file)
+            .is_some_and(|id| self.scheduler.commit_asked(id, key))
     }
 
     /// Exact environment files and slash-terminated installed patch roots,

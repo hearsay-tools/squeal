@@ -18,8 +18,9 @@ pub(super) fn ended(e: &WorktreeEngine, waiting: &Value) -> bool {
         })
         .collect();
     !e.status_view().files().any(|f| {
-        matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))
-            && pending.contains(&(f.project, f.path, f.key))
+        pending.contains(&(f.project, f.path, f.key))
+            && (matches!(f.phase, Some(Phase::Running(_)))
+                || e.commit_asked(&TestFileRef::new(f.project, f.path), f.key))
     })
 }
 
@@ -115,7 +116,7 @@ fn deleted(
             ))
         })?;
         rows.filter(|r| {
-            r.as_ref().is_ok_and(|f| {
+            r.as_ref().map_or(true, |f| {
                 projects.contains(f.project.as_str())
                     && !listed.contains(f.path.as_str())
                     && side.committed.contains_key(&f.path)
@@ -186,7 +187,9 @@ pub(super) fn tally(
             .and_then(|g| g.at.as_str());
         if ask
             && moment == Some("commit")
-            && (side.every || closure.iter().any(|p| side.changed.contains(p)))
+            && (e.commit_asked(&file, row.key)
+                || side.every
+                || closure.iter().any(|p| side.changed.contains(p)))
         {
             counts
                 .waiting

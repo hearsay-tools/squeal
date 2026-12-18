@@ -47,12 +47,31 @@ impl Analysis {
         explicit: bool,
     ) -> io::Result<()> {
         self.reports.poll(pool)?;
-        if self.reports.saving.is_some()
-            || self.dirty
-            || self.held
-            || !e.control().ready
-            || e.control().quiet
+        if !explicit
+            && !self.reports.reconcile
+            && !self.preparing()
+            && self
+                .reports
+                .reports
+                .first()
+                .is_none_or(|r| r.get("waiting").is_none())
         {
+            return Ok(());
+        }
+        let c = e.control();
+        // A lint-only pass can finish after the test hosts have gone quiet.
+        // Wake once for its new evidence, not for unrequested pending work.
+        if c.quiet
+            && c.ready
+            && self
+                .reports
+                .checked
+                .is_some_and(|(_, stamp)| stamp != self.lint.finished())
+        {
+            e.reconcile();
+            return Ok(());
+        }
+        if self.reports.saving.is_some() || self.dirty || self.held || !c.ready || c.quiet {
             return Ok(());
         }
         let Some(input) = self.last.clone() else {
@@ -71,6 +90,7 @@ impl Analysis {
             self.reports.reconcile |= input.head == read.input.head;
         }
         let Some(head) = input.head.as_deref() else {
+            self.reports.reconcile = false;
             return Ok(());
         };
         let moved = self.reports.seen.as_deref() != Some(head);
@@ -177,9 +197,9 @@ impl Analysis {
                 entry.insert("lint", lint.counts);
                 lint_wait = lint.waiting;
                 if !lint.releases.is_empty() {
-                    let mut next = input.clone();
-                    next.releases = Arc::new(lint.releases);
-                    self.lint.replace(Some(Arc::new(next)));
+                    let next = self.last.as_mut().unwrap();
+                    Arc::make_mut(next).releases = Arc::new(Mutex::new(lint.releases));
+                    self.lint.replace(Some(next.clone()));
                 }
             }
             if !moved {

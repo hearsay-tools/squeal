@@ -51,7 +51,7 @@ struct Input {
     tests: Vec<Test>,
     listed: bool,
     at: i64,
-    releases: Arc<commit::lint::Releases>,
+    releases: Arc<Mutex<commit::lint::Releases>>,
     groups: HashSet<String>,
     promoted: HashSet<String>,
 }
@@ -258,6 +258,13 @@ impl Analysis {
                 } else {
                     old.unwrap().files.clone()
                 };
+                // A superseding publication can cancel the lint reader before
+                // it has acknowledged the release. Preserve the blob-specific
+                // request across a re-key, not across a new policy or HEAD.
+                let releases = old
+                    .filter(|o| o.head == head && Arc::ptr_eq(&o.policy, &policy))
+                    .map(|o| o.releases.clone())
+                    .unwrap_or_default();
                 let input = Arc::new(Input {
                     env,
                     policy,
@@ -269,7 +276,7 @@ impl Analysis {
                     listed,
                     format,
                     at: epoch()?,
-                    releases: Default::default(),
+                    releases,
                     groups: HashSet::new(),
                     promoted: HashSet::new(),
                 });

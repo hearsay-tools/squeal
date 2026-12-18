@@ -198,6 +198,7 @@ struct Entry {
     batch: Option<u64>,
     cut: bool,
     requested: bool,
+    commit_asked: bool,
     ready_at: u64,
 }
 

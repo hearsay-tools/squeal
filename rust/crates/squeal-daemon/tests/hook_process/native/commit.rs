@@ -86,10 +86,22 @@ fn stalled_report_does_not_hold_a_tool_call_or_drop_the_report() {
         let now = Instant::now();
         let line = post(pair);
         let elapsed = now.elapsed();
-        assert!(elapsed < Duration::from_secs(1), "{elapsed:?}: {line}");
+        assert!(
+            (Duration::from_millis(450)..Duration::from_secs(1)).contains(&elapsed),
+            "{elapsed:?}: {line}"
+        );
         assert!(!line.contains("Commit "));
         crate::poll::until(now + Duration::from_secs(5), 20, || {
-            writer::snapshot(pair.scratch,StoreKind::Main,|tx|tx.query_row("SELECT count(*) FROM meta WHERE key LIKE 'commit-reports:%' AND value LIKE '%git ls-tree exited with 42%'",[],|r|r.get::<_,i64>(0))).unwrap()==1
+            writer::snapshot(pair.scratch, StoreKind::Main, |tx| {
+                tx.query_row(
+                    "SELECT count(*) FROM meta WHERE key LIKE 'commit-reports:%'
+                    AND value LIKE '%git ls-tree exited with 42%'",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )
+            })
+            .unwrap()
+                == 1
         });
         pair.shutdown(d);
     });

@@ -167,6 +167,7 @@ impl Scheduler {
                     entry.cap = old.cap;
                     entry.discards = old.discards;
                     entry.requested = old.requested;
+                    entry.commit_asked = old.commit_asked;
                     entry.ready_at = old.ready_at;
                     entry.cut = old.cut;
                 }
@@ -205,6 +206,7 @@ impl Entry {
             batch: None,
             cut: false,
             requested: false,
+            commit_asked: false,
             ready_at: 0,
         }
     }

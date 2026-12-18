@@ -1,6 +1,9 @@
+mod blobs;
+
 use crate::{common::git, engine::*};
 use rusqlite::OptionalExtension;
 use squeal_json::Value;
+use std::fs;
 
 fn reports(repo: &Repo) -> Option<Value> {
     repo.read(|tx| {
@@ -66,14 +69,21 @@ fn commit_even_without_checks_and_amend_and_revisit() {
     owner.retire(end()).unwrap();
 }
 
-use std::fs;
 fn latest(repo: &Repo) -> Value {
     reports(repo).unwrap()["reports"][0].clone()
 }
 fn groups(lint: bool) -> Repo {
     let repo = Repo::live(journal::PASS, false);
     let config = repo.root.join("squeal.config.json");
-    let text=fs::read_to_string(&config).unwrap().replacen('{',&format!(r#"{{"checks":[{{"name":"suite","runner":"nodeTest","at":"commit"}},{{"name":"style","lint":true,"at":"commit"}}],"lint":{{"enabled":{lint},"tools":["oxlint"],"include":["*.js"]}},"#),1);
+    let prefix = format!(
+        r#"{{
+        "checks":[{{"name":"suite","runner":"nodeTest","at":"commit"}},
+                  {{"name":"style","lint":true,"at":"commit"}}],
+        "lint":{{"enabled":{lint},"tools":["oxlint"],"include":["*.js"]}},"#
+    );
+    let text = fs::read_to_string(&config)
+        .unwrap()
+        .replacen('{', &prefix, 1);
     fs::write(config, text).unwrap();
     if lint {
         let package =
@@ -239,65 +249,53 @@ fn a_paused_rebase_reports_only_its_final_head() {
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn git_conversion_and_unanswered_are_distinct_from_unstaged() {
-    use std::{
-        os::unix::fs::PermissionsExt,
-        time::{Duration, SystemTime},
-    };
-    let repo = Repo::live(journal::PASS, false);
+fn later_commit_joins_an_asked_key_without_repeating_the_run() {
+    let repo = groups(false);
     let root = &repo.root;
-    let shim = root.parent().unwrap().join("git-convert");
-    fs::write(&shim,"#!/bin/sh\nif [ \"$1\" = hash-object ] && [ -f ../silent ]; then exit 42; fi\nexec /usr/bin/git \"$@\"\n").unwrap();
-    fs::set_permissions(&shim, fs::Permissions::from_mode(0o700)).unwrap();
-    let mut setup = settings(root);
-    setup.git = shim;
-    let pool = owners(&repo);
-    let owner = pool.start(setup).unwrap();
+    fs::write(root.join("x.test.mjs"), BLOCK).unwrap();
+    let (pool, capacity) = single_slot(&repo);
+    let lease = capacity.try_backlog(0).unwrap();
+    let owner = pool.start(settings(root)).unwrap();
     owner.refresh(false, end()).unwrap();
-    fs::write(root.join(".gitattributes"), "*.mjs text eol=crlf\n").unwrap();
-    let path = root.join("x.test.mjs");
-    fs::write(&path, format!("{}\r\n// converted\r\n", journal::PASS)).unwrap();
-    fs::File::open(path)
-        .unwrap()
-        .set_modified(SystemTime::now() - Duration::from_secs(10))
-        .unwrap();
     git(root, &["add", "."]);
-    git(root, &["commit", "-qm", "converted"]);
+    git(root, &["commit", "-qm", "release"]);
     owner.refresh(false, end()).unwrap();
-    assert_eq!(latest(&repo)["tests"]["notDetermined"], 0);
-    fs::write(root.parent().unwrap().join("silent"), "").unwrap();
-    git(root, &["commit", "--allow-empty", "-qm", "unanswered"]);
+    assert!(!owner.temp().join("starts").exists());
+    git(root, &["commit", "--allow-empty", "-qm", "join"]);
     owner.refresh(false, end()).unwrap();
-    let report = latest(&repo);
-    assert_eq!(report["tests"]["unanswered"], 1, "{report:?}");
+    let both = reports(&repo).unwrap();
+    assert!(both["reports"][1].get("waiting").is_none());
+    assert_eq!(both["reports"][0]["tests"]["running"], 1, "{both:?}");
+    drop(lease);
+    fs::write(owner.temp().join("go"), "").unwrap();
+    wait(|| latest(&repo)["updated"] == Value::Bool(true));
     assert_eq!(
-        report["tests"]["notDeterminedFiles"][0]["unanswered"][0],
-        "x.test.mjs"
+        fs::read_to_string(owner.temp().join("starts")).unwrap(),
+        "x"
     );
     owner.retire(end()).unwrap();
 }
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn changed_installed_patch_is_an_environment_difference() {
-    let repo = groups(false);
-    let root = &repo.root;
-    fs::write(root.join("bun.lock"), "lock").unwrap();
-    fs::create_dir(root.join("patches")).unwrap();
-    let patch = root.join("patches/pkg.patch");
-    fs::write(&patch, "before").unwrap();
-    git(root, &["add", "."]);
-    git(root, &["commit", "-qm", "base"]);
+fn stores_only_the_twenty_most_recent_reports() {
+    let repo = Repo::live(journal::PASS, false);
     let pool = owners(&repo);
-    let owner = pool.start(settings(root)).unwrap();
+    let owner = pool.start(settings(&repo.root)).unwrap();
     owner.refresh(false, end()).unwrap();
-    fs::write(patch, "after").unwrap();
-    git(root, &["commit", "--allow-empty", "-qm", "not the patch"]);
-    owner.refresh(false, end()).unwrap();
-    let report = latest(&repo);
-    assert_eq!(
-        report["tests"]["notDeterminedFiles"][0]["through"][0], "patches/pkg.patch",
-        "{report:?}"
-    );
+    let mut commits = vec![];
+    for _ in 0..21 {
+        git(&repo.root, &["commit", "--allow-empty", "-qm", "next"]);
+        commits.push(squeal_presence::read_git_head(&repo.root).unwrap().unwrap());
+        owner.refresh(false, end()).unwrap();
+    }
+    let row = reports(&repo).unwrap();
+    let kept: Vec<_> = row["reports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["commit"].as_str().unwrap())
+        .collect();
+    assert_eq!(kept, commits.iter().rev().take(20).collect::<Vec<_>>());
     owner.retire(end()).unwrap();
 }

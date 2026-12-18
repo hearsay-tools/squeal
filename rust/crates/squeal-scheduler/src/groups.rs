@@ -104,7 +104,7 @@ impl Scheduler {
         self.revision_at = Some(at);
     }
 
-    /// A narrow explicit ask or commit trigger. A re-key invalidates it.
+    /// A narrow explicit ask. A re-key invalidates it.
     pub fn request(&mut self, id: FileId, key: &str) -> bool {
         let Some(entry) = self.files.get_mut(&id) else {
             return false;
@@ -116,11 +116,35 @@ impl Scheduler {
         true
     }
 
+    /// Commit asks open the moment at this key only. Unlike a human request
+    /// they do not bypass the group's load guard or capacity budget.
+    pub fn ask_commit(&mut self, id: FileId, key: &str) {
+        if let Some(entry) = self.files.get_mut(&id)
+            && entry.work.key == key
+            && matches!(entry.phase, Phase::Queued | Phase::Running(_))
+            && entry
+                .work
+                .group
+                .is_some_and(|g| self.groups[&g].policy.moment == Moment::Commit)
+        {
+            entry.commit_asked = true;
+        }
+    }
+
+    pub fn commit_asked(&self, id: FileId, key: &str) -> bool {
+        self.files.get(&id).is_some_and(|e| {
+            e.commit_asked
+                && e.work.key == key
+                && matches!(e.phase, Phase::Queued | Phase::Running(_))
+        })
+    }
+
     fn holds_followers(&self, id: u32) -> bool {
         self.flights.values().any(|f| f.group() == Some(id))
             || self.pending().any(|e| {
                 e.work.group == Some(id)
                     && (e.requested
+                        || e.commit_asked
                         || !matches!(
                             self.groups[&id].policy.moment,
                             Moment::Manual | Moment::Commit
@@ -169,8 +193,10 @@ impl Scheduler {
                 continue;
             }
             let explicit = queue.iter().any(|e| e.requested);
-            if explicit || !group.moment(now, self.idle, self.revision_at, wake) {
+            if explicit {
                 queue.retain(|e| e.requested);
+            } else if !group.moment(now, self.idle, self.revision_at, wake) {
+                queue.retain(|e| e.commit_asked);
             }
             queue.sort_unstable_by_key(|e| e.order());
             let Some(first) = queue.first() else {
