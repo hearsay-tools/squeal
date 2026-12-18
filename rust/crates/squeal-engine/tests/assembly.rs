@@ -339,13 +339,7 @@ fn confirmation_consumes_only_pre_pass_hints() {
     e.shutdown().unwrap();
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-#[ignore = "requires SQUEAL_NODE"]
-fn late_package_scan_failure_cannot_certify_an_unchanged_opaque_segment() {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-
-    let t = Scratch::new("opaque");
+fn pending_package_edit(t: &Scratch, last_import: &str) -> WorktreeEngine {
     t.write(".gitignore", "node_modules/\n");
     let nested = t.0.join("repo/node_modules/p/lib");
     fs::create_dir_all(&nested).unwrap();
@@ -361,9 +355,10 @@ fn late_package_scan_failure_cannot_certify_an_unchanged_opaque_segment() {
         "node_modules/.package-lock.json",
         r#"{"lockfileVersion":3,"packages":{"node_modules/p":{"version":"1.0.0"}}}"#,
     );
-    for i in 0..7 {
+    for i in 0..6 {
         t.write(&format!("{i}.test.mjs"), "import 'p';");
     }
+    t.write("z.test.mjs", last_import);
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     until(|| {
         pump(&mut e, 0);
@@ -372,13 +367,39 @@ fn late_package_scan_failure_cannot_certify_an_unchanged_opaque_segment() {
     assert_eq!(e.status().files.len(), 8);
     t.write("n.mjs", "export default 2;");
     assert!(!e.confirm_inputs(1000).unwrap());
+    assert!(matches!(e.pending(), Some((_, Write::Revision(_)))));
+    e
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn late_package_scan_failure_cannot_certify_an_unchanged_opaque_segment() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let t = Scratch::new("opaque");
+    let e = pending_package_edit(&t, "import 'p';");
     let targets = e.pending_withdrawal().unwrap();
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].path, "a.test.mjs");
 
     // Only the lazy directory scan sees the invalid name, not npm's folder
     // freshness check. Both the successful and failed scan key p as opaque.
-    fs::write(nested.join(OsStr::from_bytes(b"\xff")), "").unwrap();
+    fs::write(
+        t.0.join("repo/node_modules/p/lib")
+            .join(OsStr::from_bytes(b"\xff")),
+        "",
+    )
+    .unwrap();
+    assert!(e.pending_withdrawal().is_none());
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn one_manifest_lookup_vetoes_replay_even_without_install_drift() {
+    let t = Scratch::new("manifest");
+    let e = pending_package_edit(&t, "import pkg from 'p/package.json' with {type:'json'};");
     assert!(e.pending_withdrawal().is_none());
     e.shutdown().unwrap();
 }

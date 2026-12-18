@@ -321,10 +321,42 @@ fn confirm_npm_scan_drift() {
     install_and_edit(Install::Npm, true, true);
 }
 
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn reconcile_npm_manifest_after_new_runtime_import() {
+    install_and_edit(Install::Manifest, false, false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn reconcile_npm_manifest_after_new_runtime_import_with_broken_discovery() {
+    install_and_edit(Install::Manifest, false, true);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn confirm_npm_manifest_after_new_runtime_import() {
+    install_and_edit(Install::Manifest, true, false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn confirm_npm_manifest_after_new_runtime_import_with_broken_discovery() {
+    install_and_edit(Install::Manifest, true, true);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn confirm_dangling_npm_link_with_unchanged_opaque_key() {
+    install_and_edit(Install::Dangling, true, false);
+}
+
 enum Install {
     Patch,
     Pnpm,
     Npm,
+    Manifest,
+    Dangling,
 }
 
 fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
@@ -339,7 +371,7 @@ fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
                 r#"{"lockfileVersion":3,"packages":{}}"#,
             )
             .unwrap();
-            (repo.root.join("patches/a.patch"), "old", "new")
+            (repo.root.join("patches/a.patch"), "old", Some("new"))
         }
         Install::Pnpm => {
             fs::create_dir(modules.join(".pnpm")).unwrap();
@@ -351,10 +383,24 @@ fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
             (
                 modules.join(".modules.yaml"),
                 r#"{"nodeLinker":"isolated","virtualStoreDir":".pnpm"}"#,
-                r#"{"nodeLinker":"hoisted","virtualStoreDir":".pnpm"}"#,
+                Some(r#"{"nodeLinker":"hoisted","virtualStoreDir":".pnpm"}"#),
             )
         }
-        Install::Npm => {
+        Install::Dangling => {
+            fs::create_dir_all(modules.join(".real/lib")).unwrap();
+            std::os::unix::fs::symlink(".real", modules.join("p")).unwrap();
+            fs::write(
+                modules.join("p/package.json"),
+                r#"{"name":"p","version":"1.0.0","main":"lib/index.js"}"#,
+            )
+            .unwrap();
+            (
+                modules.join("p/lib/index.js"),
+                "require('node:child_process'); module.exports = 1;",
+                None,
+            )
+        }
+        Install::Npm | Install::Manifest => {
             fs::create_dir(modules.join("p")).unwrap();
             fs::write(
                 modules.join("p/package.json"),
@@ -364,22 +410,30 @@ fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
             (
                 modules.join("p/index.js"),
                 "module.exports = 1;",
-                "require('node:child_process'); module.exports = 2;",
+                Some("require('node:child_process'); module.exports = 2;"),
             )
         }
     };
     fs::write(&path, before).unwrap();
-    let mut test = PASS.to_owned();
-    if matches!(install, Install::Npm) {
+    if matches!(
+        install,
+        Install::Npm | Install::Manifest | Install::Dangling
+    ) {
         fs::write(
             modules.join(".package-lock.json"),
             r#"{"lockfileVersion":3,"packages":{"node_modules/p":{"version":"1.0.0"}}}"#,
         )
         .unwrap();
-        test.insert_str(0, "import 'p'; ");
     }
+    // The new runtime lookup by x must precede the manifest readers.
+    let (name, prefix) = match install {
+        Install::Manifest => ("y", "import pkg from 'p/package.json' with {type:'json'}; "),
+        Install::Npm | Install::Dangling => ("", "import 'p'; "),
+        _ => ("", ""),
+    };
+    let sibling = |i| format!("{name}{i}.test.mjs");
     for i in 0..7 {
-        fs::write(repo.root.join(format!("{i}.test.mjs")), &test).unwrap();
+        fs::write(repo.root.join(sibling(i)), format!("{prefix}{PASS}")).unwrap();
     }
     let fingerprint = || {
         let source = DiskInstall::new(&repo.root).unwrap();
@@ -394,10 +448,10 @@ fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
     let durable = || -> (i64, Option<String>, i64) {
         repo.read(|tx| {
             tx.query_row(
-                "SELECT count(key), max(CASE WHEN path='1.test.mjs' THEN key END),
+                "SELECT count(key), max(CASE WHEN path=? THEN key END),
                  (SELECT count(*) FROM known_states s JOIN checks c ON c.id=s.check_id
                   WHERE validity='current' AND c.kind='file') FROM test_file_keys",
-                [],
+                [sibling(1)],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
         })
@@ -405,8 +459,17 @@ fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
     let (keys, old, current) = durable();
     assert_eq!((keys, current), (8, 8));
     let published = fingerprint();
-    fs::write(path, after).unwrap();
-    fs::write(repo.root.join("x.test.mjs"), format!("{PASS}\n// edit")).unwrap();
+    if let Some(after) = after {
+        fs::write(path, after).unwrap();
+    } else {
+        fs::rename(modules.join(".real"), modules.join(".gone")).unwrap();
+    }
+    let edit = if matches!(install, Install::Manifest) {
+        format!("import 'p'; {PASS}")
+    } else {
+        format!("{PASS}\n// edit")
+    };
+    fs::write(repo.root.join("x.test.mjs"), edit).unwrap();
     assert_eq!(
         published == fingerprint(),
         !matches!(install, Install::Patch)
@@ -429,6 +492,7 @@ fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
         fs::write(&config, "{").unwrap();
         j.engine_mut().step(1, 1000).unwrap();
         assert!(j.engine().control().problem.is_some());
+        assert_eq!(durable(), (0, None, 0));
         j.retire().unwrap();
         assert_eq!(durable(), (0, None, 0));
         fs::write(config, good).unwrap();
@@ -441,8 +505,15 @@ fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
     assert_eq!(durable(), (0, None, 0));
     assert!(commit(&mut j).is_empty());
     let (keys, new, current) = durable();
-    assert_eq!((keys, current), (8, 0));
-    assert_ne!(old, new);
+    assert_eq!(keys, 8);
+    if matches!(install, Install::Dangling) {
+        // Missing and opaque scans key alike, but only a successful scan is proof.
+        assert_eq!(old, new);
+        assert_eq!(current, 7);
+    } else {
+        assert_eq!(current, 0);
+        assert_ne!(old, new);
+    }
     let keys = |j: &squeal_daemon::journal::Journal| {
         j.engine()
             .status()
@@ -452,7 +523,7 @@ fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
             .collect::<std::collections::BTreeMap<_, _>>()
     };
     let retried = keys(&j);
-    assert_eq!(retried.get("1.test.mjs"), new.as_ref());
+    assert_eq!(retried.get(&sibling(1)), new.as_ref());
     j.retire().unwrap();
     let mut cold = repo.start("cold");
     ready(&mut cold);
