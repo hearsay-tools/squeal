@@ -14,6 +14,7 @@ mod warning;
 use crate::registration::evidence::Evidence;
 pub use confirmation::Confirmed;
 pub use delivery::{Delivery, Event, Report};
+pub(crate) use external::Inventory;
 pub use external::{External, Presence};
 pub use recorded::Recorded;
 pub use seed::{Owed, Registration, Seed, forget, owed};
@@ -130,8 +131,7 @@ impl External {
         }
         let latest = repos::latest_revision(s, id).map_err(store)?;
         let revision = latest.as_ref().map_or(0, |r| r.number);
-        let mut states = states::states::read_worktree_states(s, id).map_err(store)?;
-        let mut keys = repos::test_file_keys(s, id).map_err(store)?;
+        let (mut states, mut keys) = external::inventory(tx, s, id)?;
         let mut phase_override = false;
         if let Basis::Live(proof) = basis {
             if row.is_none()

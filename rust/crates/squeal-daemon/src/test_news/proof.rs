@@ -1,6 +1,6 @@
 //! The shared results table can be overwritten by a peer. Verify local runs
 //! through the result writer's witness, not a row with a similar timestamp.
-use super::{Budget, Read, attribution, budget::CHECKS, identity};
+use super::{Budget, Collected, attribution, budget::CHECKS, identity};
 use crate::registration::evidence::{self, Evidence};
 use rusqlite::{Error, Result, Transaction};
 use squeal_engine::outcomes::{Check, Known, Outcome};
@@ -45,7 +45,7 @@ fn inventory(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<HashMap<T
 pub(super) fn verify(
     tx: &Transaction<'_>,
     wt: &str,
-    read: &mut Read,
+    read: &mut Collected,
     b: &mut Budget,
     proof: Option<&Evidence>,
 ) -> Result<()> {

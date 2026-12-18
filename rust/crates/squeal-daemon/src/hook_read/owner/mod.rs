@@ -278,7 +278,8 @@ impl Guard {
     pub(super) fn revalidate_inventory(&self, tx: &Transaction<'_>) -> Result<bool> {
         Ok(Instant::now() < self.end
             && self.handle.live().is_ok()
-            && durable::mark(tx, &self.worktree, &self.evidence)? == self.mark
+            && (self.tests.unchanged(tx)
+                || durable::mark(tx, &self.worktree, &self.evidence)? == self.mark)
             && Instant::now() < self.end)
     }
 }

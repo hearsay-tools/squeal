@@ -6,6 +6,7 @@ use std::{io, thread};
 
 pub(super) struct Worker<'a> {
     pub store: Database,
+    pub fence: Option<Arc<Fence>>,
     pub db: Option<Connection>,
     pub queue: &'a Queue,
 }
@@ -22,7 +23,14 @@ impl Worker<'_> {
                 }
             }
         }
+        let before = self.db.as_ref().unwrap().total_changes();
         let reply = self.run(job);
+        if let Some(f) = &self.fence
+            && (!matches!(reply, Completion::Committed(_))
+                || self.db.as_ref().unwrap().total_changes() != before)
+        {
+            f.invalidate();
+        }
         // Only a conditional job returning None and a successful ROLLBACK
         // can produce Interrupted here. SQLite errors are wrapped as Other.
         if matches!(&reply, Completion::RolledBack { error, .. } if error.kind() == io::ErrorKind::Interrupted)
@@ -41,15 +49,18 @@ impl Worker<'_> {
     fn run<T>(&self, job: Job<T>) -> Completion<T> {
         let db = self.db.as_ref().unwrap();
         let before = db.total_changes();
+        let epoch = self.fence.as_deref().and_then(Fence::sample);
         let tx = match begin(db, self.queue, job.behavior) {
             Ok(tx) => tx,
             Err(error) => return Completion::RolledBack { job, error },
         };
         let start = Instant::now();
         let result = self.store.validate(&tx).and_then(|_| {
-            catch_unwind(AssertUnwindSafe(|| (job.apply)(&tx)))
-                .map_err(|_| io::Error::other("writer job panicked"))?
-                .map_err(io::Error::other)
+            catch_unwind(AssertUnwindSafe(|| {
+                scoped(self.fence.as_deref(), epoch, &tx, || (job.apply)(&tx))
+            }))
+            .map_err(|_| io::Error::other("writer job panicked"))?
+            .map_err(io::Error::other)
         });
         // Keep the handle on COMMIT failure. A successful explicit ROLLBACK
         // is proof. Autocommit alone cannot distinguish commit from abort.
@@ -81,6 +92,9 @@ impl Worker<'_> {
 
     pub fn shrink(&mut self) -> rusqlite::Result<Option<bool>> {
         let Some(db) = &self.db else { return Ok(None) };
+        if let Some(f) = &self.fence {
+            f.invalidate();
+        }
         let checkpoint = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0));
         db.execute_batch("PRAGMA shrink_memory")?;
         checkpoint.map(Some)
@@ -118,4 +132,128 @@ fn begin<'a>(
         }
     }
     unreachable!()
+}
+
+// data_version is connection-local. Neither a newly opened snapshot nor a
+// reopened writer can compare it to a prior sample. Keep one query-only
+// observer for the Main writer lifetime. A change replaces the entire epoch,
+// including on rollback, before the next job or acknowledgement. Snapshots
+// racing a commit can only populate their original, now detached epoch.
+use crate::{scratch::Scratch, test_news::cache::Epoch};
+use squeal_store::StoreKind;
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex, Weak},
+};
+
+static MAIN: LazyLock<Mutex<HashMap<String, Weak<Fence>>>> = LazyLock::new(Default::default);
+
+pub(super) struct Fence {
+    path: String,
+    observer: Mutex<(Connection, Option<i64>, Arc<Epoch>)>,
+}
+
+impl Fence {
+    pub fn register(scratch: &Scratch, store: &Database) -> io::Result<Option<Arc<Self>>> {
+        if store.kind != StoreKind::Main {
+            return Ok(None);
+        }
+        let db = store.writer(false)?;
+        db.execute_batch("PRAGMA query_only=ON")
+            .map_err(io::Error::other)?;
+        let fence = Arc::new(Self {
+            path: db.path().ok_or(io::ErrorKind::InvalidData)?.into(),
+            observer: Mutex::new((db, None, Arc::default())),
+        });
+        let mut main = MAIN.lock().unwrap();
+        main.retain(|_, f| f.strong_count() != 0);
+        main.insert(scratch.clone_id().into(), Arc::downgrade(&fence));
+        Ok(Some(fence))
+    }
+
+    fn sample(&self) -> Option<Arc<Epoch>> {
+        let mut state = self.observer.try_lock().ok()?;
+        let (db, last, epoch) = &mut *state;
+        let version = db
+            .query_row("PRAGMA main.data_version", [], |r| r.get::<_, i64>(0))
+            .ok();
+        if *last != version {
+            *last = version;
+            *epoch = Arc::default();
+        }
+        version.map(|_| epoch.clone())
+    }
+
+    fn invalidate(&self) {
+        self.observer.lock().unwrap().2 = Arc::default();
+    }
+}
+
+struct Bound {
+    db: *const Connection,
+    changes: u64,
+    epoch: Arc<Epoch>,
+}
+thread_local! {
+    static PIN: RefCell<Option<Bound>> = const { RefCell::new(None) };
+}
+
+// Trusted jobs never control the transaction. Bind to the actual connection
+// for the callback only. Any earlier mutation, even rolled back to a savepoint,
+// forfeits reuse. Unknown connections always run the full SQL path.
+pub(crate) fn epoch(tx: &Transaction<'_>) -> Option<Arc<Epoch>> {
+    PIN.with_borrow(|slot| {
+        let p = slot.as_ref()?;
+        (std::ptr::eq(p.db, &**tx) && p.changes == tx.total_changes() && !tx.is_autocommit())
+            .then(|| p.epoch.clone())
+    })
+}
+
+fn scoped<T>(
+    fence: Option<&Fence>,
+    before: Option<Arc<Epoch>>,
+    tx: &Transaction<'_>,
+    f: impl FnOnce() -> T,
+) -> T {
+    let Some(epoch) = before.filter(|a| {
+        fence
+            .filter(|f| tx.path() == Some(f.path.as_str()))
+            .and_then(Fence::sample)
+            .is_some_and(|b| Arc::ptr_eq(a, &b))
+    }) else {
+        return f();
+    };
+    struct Reset(Option<Bound>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            PIN.replace(self.0.take());
+        }
+    }
+    let _reset = Reset(PIN.replace(Some(Bound {
+        db: &**tx,
+        changes: tx.total_changes(),
+        epoch,
+    })));
+    f()
+}
+
+/// Pin the ordinary D5-validated read between two samples, not after it.
+pub fn snapshot<T>(
+    scratch: &Scratch,
+    kind: StoreKind,
+    read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
+) -> io::Result<T> {
+    let fence = if kind == StoreKind::Main {
+        MAIN.lock()
+            .unwrap()
+            .get(scratch.clone_id())
+            .and_then(Weak::upgrade)
+    } else {
+        None
+    };
+    let before = fence.as_deref().and_then(Fence::sample);
+    super::database::snapshot(scratch, kind, |tx| {
+        scoped(fence.as_deref(), before, tx, || read(tx))
+    })
 }

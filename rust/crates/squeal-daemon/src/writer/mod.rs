@@ -3,8 +3,10 @@ mod database;
 mod queue;
 mod transaction;
 
-pub use database::{snapshot, snapshot_until};
+pub use database::snapshot_until;
 pub use queue::{CAPACITY, Stats};
+pub(crate) use transaction::epoch;
+pub use transaction::snapshot;
 
 use crate::scratch::Scratch;
 use database::Database;
@@ -228,12 +230,14 @@ impl Writers {
             let db = store
                 .writer(true)
                 .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", kind.file_name())))?;
+            let fence = transaction::Fence::register(scratch, &store)?;
             let writer = Writer(Arc::default(), None);
             let queue = writer.0.clone();
             let thread = thread::Builder::new()
                 .name(format!("writer-{}", kind.file_name()))
                 .spawn(move || {
                     queue.run(Worker {
+                        fence,
                         store,
                         db: Some(db),
                         queue: &queue,

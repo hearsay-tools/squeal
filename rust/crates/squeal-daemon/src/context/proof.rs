@@ -21,6 +21,10 @@ pub(super) fn check(
     {
         return Err(Error::InvalidQuery);
     }
+    // A prior successful check for this exact owner projection and SQL
+    // epoch proves the current check set, not the live phases in this copy.
+    let epoch = crate::writer::epoch(tx).filter(|v| v.matches(e));
+    let checked = epoch.as_ref().is_some_and(|v| v.current.get().is_some());
     let mut phase_override = false;
     // Take each match once without copying either engine or SQLite strings.
     // SQLite lends its keys only until the next row.
@@ -42,7 +46,7 @@ pub(super) fn check(
         }
         phase_override |= k.pending != pending;
         k.pending = pending;
-        if !f.current {
+        if checked || !f.current {
             continue;
         }
         let known = f.known.as_ref().ok_or(Error::InvalidQuery)?;
@@ -79,6 +83,9 @@ pub(super) fn check(
             }
         }
     }
+    if checked {
+        return Ok(phase_override);
+    }
     let mut q = tx.prepare(
         "SELECT c.kind,c.project,c.test_path,c.full_name,s.outcome,s.fingerprint
              FROM known_states s LEFT JOIN checks c ON c.id=s.check_id
@@ -102,6 +109,9 @@ pub(super) fn check(
     }
     if expected.values().any(|v| v.get().is_some()) {
         return Err(Error::InvalidQuery);
+    }
+    if let Some(v) = epoch {
+        let _ = v.current.set(());
     }
     Ok(phase_override)
 }

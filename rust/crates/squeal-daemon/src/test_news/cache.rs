@@ -1,0 +1,96 @@
+//! One bounded, successful news projection per Main epoch. Never cache an
+//! effect, the observation time, consumer authority or any external probes.
+use super::*;
+use std::sync::{Arc, OnceLock};
+
+#[derive(Default)]
+pub(crate) struct Epoch {
+    news: OnceLock<Cached>,
+    pub(crate) current: OnceLock<()>,
+    pub(crate) context: OnceLock<crate::context::Inventory>,
+}
+struct Cached {
+    rows: Arc<Collected>,
+    evidence: Option<Arc<Evidence>>,
+}
+
+pub(crate) fn live(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    at: i64,
+    evidence: &Arc<Evidence>,
+) -> Result<Read> {
+    project(tx, pin, at, Some(evidence), Some(evidence))
+}
+
+pub(super) fn project(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    at: i64,
+    proof: Option<&Evidence>,
+    owned: Option<&Arc<Evidence>>,
+) -> Result<Read> {
+    let epoch = crate::writer::epoch(tx);
+    if let Some(cached) = epoch.as_ref().and_then(|e| e.news.get())
+        && cached.rows.guard.pin == *pin
+        && cached.evidence.as_deref() == proof
+    {
+        return Ok(Read {
+            prior: pin.view(tx)?,
+            installed: cached.rows.installed,
+            rows: cached.rows.clone(),
+            at,
+        });
+    }
+    let mut budget = Budget::default();
+    let wt = &pin.key().identity().worktree_id;
+    let (prior, mark, revision) = rows::prior(tx, pin, &mut budget)?;
+    let mut read = Collected {
+        mark,
+        revision,
+        view: vec![],
+        states: vec![],
+        ids: HashMap::new(),
+        producers: HashMap::new(),
+        changes: None,
+        stored: vec![],
+        history_keys: vec![],
+        fresh: proof.is_some(),
+        installed: None,
+        guard: Guard {
+            pin: pin.clone(),
+            digest: [0; 32],
+            epoch: epoch.as_ref().map(Arc::downgrade).unwrap_or_default(),
+        },
+    };
+    rows::collect(tx, pin, rows::Target::Full(&prior, &mut read), &mut budget)?;
+    proof::verify(tx, wt, &mut read, &mut budget, proof)?;
+    read.guard.digest = budget.finish();
+    let rows = Arc::new(read);
+    if let Some(epoch) = epoch
+        && (proof.is_none() || owned.is_some())
+    {
+        let _ = epoch.news.set(Cached {
+            rows: rows.clone(),
+            evidence: owned.cloned(),
+        });
+    }
+    Ok(Read {
+        prior,
+        installed: rows.installed,
+        rows,
+        at,
+    })
+}
+
+impl Epoch {
+    pub(crate) fn matches(&self, evidence: &Evidence) -> bool {
+        self.news.get().and_then(|c| c.evidence.as_deref()) == Some(evidence)
+    }
+
+    pub(crate) fn admitted(&self, wt: &str) -> bool {
+        self.news
+            .get()
+            .is_some_and(|c| c.rows.guard.pin.key().identity().worktree_id == wt)
+    }
+}

@@ -1,6 +1,6 @@
 //! Registration-relative changedAfter, excluding gaps and keeping ambiguous
 //! start-scan paths out of the definite set.
-use super::{Budget, Read};
+use super::{Budget, Collected};
 use crate::consumers::Pin;
 use rusqlite::{Error, Result, Transaction, params};
 use squeal_hooks::news::Changes;
@@ -14,7 +14,7 @@ pub(super) struct Registration {
 pub(super) fn registration(
     tx: &Transaction<'_>,
     pin: &Pin,
-    read: Option<&mut Read>,
+    read: Option<&mut Collected>,
     b: &mut Budget,
 ) -> Result<Option<Registration>> {
     let Some(v) = pin.key().registration(tx)? else {

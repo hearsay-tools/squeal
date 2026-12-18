@@ -68,3 +68,23 @@ receipt, side-store read or writes here. No consumer means no plan.
   inherited frame and retry metadata, mark compression, torn proof, overflow
   and delayed votes. They do not prove the live service, receipt manager,
   producer coverage for seeded data, launcher performance or TS text parity.
+
+## Unchanged Main snapshots (pre-Wave 11 WS3)
+
+- Main keeps a query-only observer for its writer lifetime. Compare `PRAGMA
+  main.data_version` only on that connection, sampling before the ordinary
+  read or writer transaction and again **after** schema validation pins it.
+  An external commit, a changing Main writer commit, rollback, ambiguous
+  completion or idle shrink retires the epoch. An old reader cannot publish
+  into a newer epoch. A busy observer, a different connection, an untracked
+  transaction or changes within the callback force the original SQL path.
+- Retain at most one successfully budgeted projection, keyed by consumer pin
+  and exact engine evidence (or history). Obtain the consumer view again at
+  the new time. Only a matching epoch can replace the test guard digest and
+  durable inventory comparison. Context shares the unmodified SQL tallies
+  and keys, and can reuse a successful current-set comparison for the same
+  evidence. It still applies phases, policy, host facts and slots anew.
+- No disk or engine check, side check, deadline, immediate action or held vote
+  is cached. An edited Tool news step alone can confirm the launch of one
+  Edit flight from its queued files. Both cuts must bind the same ledger
+  nonce, keys, withdrawal count, policy, growth, results and inventory.

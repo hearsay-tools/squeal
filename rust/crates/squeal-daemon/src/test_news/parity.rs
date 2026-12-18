@@ -1,0 +1,160 @@
+//! The control path is a separate, untracked connection to the same scratch.
+use super::*;
+use crate::{
+    consumers,
+    scratch::Scratch,
+    writer::{self, Completion, Job, Priority, Writers},
+};
+use rusqlite::Connection;
+use squeal_hooks::Harness;
+use squeal_store::StoreKind::Main;
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    time::{Duration, Instant},
+};
+
+fn fixture() -> (tempfile::TempDir, Scratch, Writers, Connection, Pin, Pin) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    crate::common::git(&root, &["init", "-q"]);
+    let scratch = Scratch::initialize(&root).unwrap();
+    let writers = Writers::open(&scratch).unwrap();
+    let mut db = Connection::open(scratch.database(Main).unwrap()).unwrap();
+    let tx = db.transaction().unwrap();
+    tx.execute_batch("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES (1,'test','p','x.js','case',0,1);
+        INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES ('w',1,'pass','stale');
+        INSERT INTO test_file_keys VALUES ('w','p','x.js','A',1,NULL);").unwrap();
+    let [a, b] = ["a", "b"].map(|session| {
+        consumers::open_at_stop(
+            &tx,
+            &consumers::Key::new("w", session, "main").unwrap(),
+            &consumers::Facts::new(1, Harness::OpenCode),
+        )
+        .unwrap()
+        .unwrap()
+    });
+    tx.commit().unwrap();
+    (tmp, scratch, writers, db, a, b)
+}
+
+fn snapshot(s: &Scratch, p: &Pin) -> Read {
+    writer::snapshot(s, Main, |tx| read(tx, p, 1, None)).unwrap()
+}
+
+#[test]
+fn reuse_is_tied_to_a_single_unmodified_snapshot() {
+    let (_tmp, s, writers, mut db, a, b) = fixture();
+    let first = snapshot(&s, &a);
+    let roots = news::TempRoots::new(&["/tmp"]);
+    let states = |r: &Read| r.snapshot(&roots).states.as_ptr();
+    assert_eq!(states(&first), states(&snapshot(&s, &a)));
+    let g = first.guard().clone();
+    let check = |db: &mut Connection, p: &Pin| {
+        let tx = db.transaction().unwrap();
+        let full = read(&tx, p, 2, None);
+        let expected = g.revalidate(&tx);
+        writer::snapshot(&s, Main, |tx| {
+            assert_eq!(g.revalidate(tx), expected);
+            let new = read(tx, p, 2, None);
+            match (new, full) {
+                (Ok(new), Ok(old)) => {
+                    assert!(new.guard().same_digest(old.guard()));
+                    assert_eq!(
+                        news::plan(&new.snapshot(&roots), None).patch,
+                        news::plan(&old.snapshot(&roots), None).patch
+                    );
+                }
+                (Err(e), Err(f)) => assert_eq!(e, f),
+                _ => panic!("scan and cache disagree"),
+            }
+            Ok(())
+        })
+        .unwrap();
+    };
+    check(&mut db, &a);
+    check(&mut db, &b);
+    let writer = writers.writer(Main);
+    let guard = g.clone();
+    let job = Job::new("other", Priority::Edit, move |tx| -> Result<()> {
+        assert!(guard.revalidate(tx)?);
+        tx.execute("UPDATE test_file_keys SET key=NULL", [])?;
+        assert!(!guard.revalidate(tx)?);
+        Err(Error::InvalidQuery)
+    });
+    assert!(matches!(
+        writer
+            .submit(job)
+            .unwrap()
+            .wait_until(Instant::now() + Duration::from_secs(5)),
+        Completion::RolledBack { .. }
+    ));
+    check(&mut db, &a);
+    assert_ne!(states(&first), states(&snapshot(&s, &a)));
+    for change in [
+        "INSERT INTO consumer_views VALUES ('w','a','main',1,'fail',NULL,2)",
+        "UPDATE test_file_keys SET key='B'",
+        "UPDATE test_file_keys SET key=NULL",
+        "UPDATE known_states SET summary=printf('%*s', 8500000, 'x')",
+        "UPDATE known_states SET summary=NULL",
+        "DELETE FROM known_states; DELETE FROM test_file_keys",
+    ] {
+        db.execute_batch(change).unwrap();
+        check(&mut db, &a);
+        check(&mut db, &b);
+    }
+}
+
+#[test]
+fn old_reader_cannot_repopulate_the_epoch_after_a_peer_commits() {
+    let (_tmp, s, writers, mut db, a, _) = fixture();
+    let writer = writers.writer(Main);
+    writer::snapshot(&s, Main, |old| {
+        let job = Job::new("linked", Priority::Edit, |tx| {
+            tx.execute("UPDATE test_file_keys SET key='peer'", [])
+        });
+        assert!(matches!(
+            writer
+                .submit(job)
+                .unwrap()
+                .wait_until(Instant::now() + Duration::from_secs(5)),
+            Completion::Committed(1)
+        ));
+        let prior = read(old, &a, 1, None)?;
+        assert_eq!(prior.history_keys()[0].1.as_deref(), Some("A"));
+        let newer = snapshot(&s, &a);
+        assert_eq!(newer.history_keys()[0].1.as_deref(), Some("peer"));
+        assert!(!newer.guard().revalidate(old)?);
+        assert!(prior.guard().revalidate(old)?);
+        Ok(())
+    })
+    .unwrap();
+    let read = snapshot(&s, &a);
+    let g = read.guard().clone();
+    let job = Job::new("linked", Priority::Edit, move |tx| {
+        let reused = g.unchanged(tx);
+        tx.execute_batch("SAVEPOINT s; UPDATE test_file_keys SET key=NULL;")?;
+        let changed = g.revalidate(tx)?;
+        tx.execute_batch("ROLLBACK TO s; RELEASE s;")?;
+        Ok((reused, changed, g.unchanged(tx), g.revalidate(tx)?))
+    });
+    assert!(matches!(
+        writer
+            .submit(job)
+            .unwrap()
+            .wait_until(Instant::now() + Duration::from_secs(5)),
+        Completion::Committed((true, false, false, true))
+    ));
+    let current = snapshot(&s, &a);
+    db.execute("UPDATE test_file_keys SET key=NULL", [])
+        .unwrap();
+    let full = db.transaction().unwrap();
+    assert!(!current.guard().revalidate(&full).unwrap());
+    writer::snapshot(&s, Main, |tx| {
+        assert!(!current.guard().unchanged(tx));
+        assert!(!current.guard().revalidate(tx)?);
+        Ok(())
+    })
+    .unwrap();
+}

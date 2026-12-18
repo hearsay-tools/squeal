@@ -1,4 +1,4 @@
-use super::{Budget, Read, RecordedClass, budget::CHECKS, evidence, identity};
+use super::{Budget, Collected, RecordedClass, budget::CHECKS, evidence, identity};
 use crate::consumers::{Pin, View};
 use rusqlite::{Error, Result, Row, Transaction, params};
 use squeal_hooks::news::{
@@ -167,7 +167,7 @@ const CHECKS_SQL: &str = "WITH ids(id) AS (
     ORDER BY c.project,c.test_path,c.kind,c.full_name";
 
 pub(super) enum Target<'a> {
-    Full(&'a mut Read),
+    Full(&'a View, &'a mut Collected),
     Guard(&'a View, &'a mut Vec<Checked>),
 }
 
@@ -186,7 +186,7 @@ pub(super) fn collect(
     let c = pin.key().identity();
     let w = &c.worktree_id;
     let output = match &mut target {
-        Target::Full(read) => Some(&mut **read),
+        Target::Full(_, read) => Some(&mut **read),
         Target::Guard(..) => None,
     };
     let context = evidence::Context::load(tx, pin, output, b)?;
@@ -199,7 +199,7 @@ pub(super) fn collect(
         let stored = check(r)?;
         let seen = r.get_ref(5)?.as_str_or_null()?;
         let (prior, check) = match &mut target {
-            Target::Full(read) => {
+            Target::Full(prior, read) => {
                 let check = display(&stored);
                 let member = super::Member {
                     id,
@@ -208,7 +208,7 @@ pub(super) fn collect(
                 if read.ids.insert(identity(&check), member).is_some() {
                     return Err(Error::InvalidQuery);
                 }
-                if let Some(entry) = read.prior.stored().get(&id) {
+                if let Some(entry) = prior.stored().get(&id) {
                     read.view.push(news::View {
                         check: check.clone(),
                         told_at: entry.told_at,
@@ -218,7 +218,7 @@ pub(super) fn collect(
                         },
                     });
                 }
-                (&read.prior, Some(check))
+                (*prior, Some(check))
             }
             Target::Guard(prior, checks) => {
                 // CHECKS_SQL orders by the entire validated identity, including
@@ -272,7 +272,7 @@ pub(super) fn collect(
                     seen: Some(seen),
                 });
             }
-            Target::Full(read) => {
+            Target::Full(_, read) => {
                 if !read.fresh {
                     read.stored.push(match validity {
                         Validity::Current => None,

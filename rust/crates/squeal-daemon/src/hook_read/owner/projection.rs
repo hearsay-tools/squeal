@@ -57,7 +57,7 @@ impl Projection {
             return Err(Error::InvalidQuery);
         }
         let (mark, closures) = durable::load(tx, wt, &self.evidence, walks)?;
-        let read = test_news::read(tx, pin, at, Some(&self.evidence))?;
+        let read = test_news::cache::live(tx, pin, at, &self.evidence)?;
         let status = external.status(tx, pin, Some(&self.evidence))?;
         let guard = Guard {
             handle: self.handle.clone(),

@@ -1,6 +1,6 @@
 //! Resolve check-scoped facts at their recorded keys. Never use a peer's
 //! current runner or infer a baseline from a transition's age.
-use super::{Budget, Read, attribution, changes, rows::js};
+use super::{Budget, Collected, attribution, changes, rows::js};
 use crate::consumers::Pin;
 use rusqlite::{Error, Result, Row, Transaction, params};
 use squeal_hooks::news::{self, Flaky, PassedRetry, RetryReason, State};
@@ -22,7 +22,7 @@ impl<'a> Context<'a> {
     pub fn load(
         tx: &Transaction<'_>,
         pin: &'a Pin,
-        mut read: Option<&mut Read>,
+        mut read: Option<&mut Collected>,
         b: &mut Budget,
     ) -> Result<Self> {
         let wt = pin.key().identity().worktree_id.as_str();
