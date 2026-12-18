@@ -24,8 +24,12 @@ pub(super) struct Releases {
     pending: std::collections::BTreeSet<Intent>,
 }
 impl Releases {
+    fn is_empty(&self) -> bool {
+        self.pending.is_empty()
+    }
+
     pub(super) fn revalidate(&mut self, input: &Input) -> io::Result<()> {
-        if !self.pending.is_empty() {
+        if !self.is_empty() {
             let policy = super::lint::policy(input)?;
             self.pending.retain(|(tool, path, raw)| {
                 policy.enabled
@@ -47,7 +51,7 @@ impl Releases {
         });
         self.pending.extend(new);
         self.proven = Some(head.to_owned());
-        !self.pending.is_empty()
+        !self.is_empty()
     }
 
     pub(super) fn paths(&self, input: &Input, tool: LintTool) -> Vec<(String, String)> {
@@ -89,6 +93,7 @@ struct Preparation {
     head: String,
     before: Option<String>,
     moved: bool,
+    revisit: Option<Value>,
     at: i64,
     job: thread::JoinHandle<io::Result<Side>>,
 }
@@ -187,21 +192,23 @@ impl Analysis {
             retry = read.moved;
         }
         let moved = !self.reports.observations.is_empty();
-        let (head, before) = if let Some(head) = self.reports.observations.front() {
-            if let Some(report) = self
+        let (head, before, revisit) = if let Some(head) = self.reports.observations.front() {
+            let revisit = self
                 .reports
                 .reports
                 .iter()
-                .find(|r| r["commit"] == head.as_str())
+                .find(|r| r["commit"] == head.as_str());
+            if let Some(report) = revisit
+                && self.releases.lock().unwrap().is_empty()
             {
                 return self
                     .reports
                     .save(pool, e.worktree(), &head.clone(), report.clone());
             }
-            if !retry {
+            if revisit.is_none() && !retry {
                 e.commit_moment();
             }
-            (head, self.reports.seen.as_deref())
+            (head, self.reports.seen.as_deref(), revisit.cloned())
         } else {
             let Some(head) = input
                 .head
@@ -229,7 +236,7 @@ impl Analysis {
             {
                 return Ok(());
             }
-            (head, newest["from"].as_str())
+            (head, newest["from"].as_str(), None)
         };
         let scratch = pool.scratch.clone();
         let captured = input.clone();
@@ -243,6 +250,7 @@ impl Analysis {
             input,
             before: before.map(str::to_owned),
             moved,
+            revisit,
             at: epoch()?,
             job,
         });
@@ -266,6 +274,7 @@ impl Analysis {
             input,
             before,
             moved,
+            revisit,
             at,
             job,
         } = read;
@@ -274,6 +283,22 @@ impl Analysis {
             .unwrap_or_else(|_| Err(io::Error::other("commit Git reader failed")));
         let input = input.as_ref();
         let head = head.as_str();
+        if let Some(saved) = revisit {
+            // The report is reusable, not the previous HEAD's release proof.
+            // A failed comparison leaves the work unproven and the report intact.
+            if let Ok(mut side) = result {
+                side.finish(e);
+                let pending = {
+                    let mut releases = self.releases.lock().unwrap();
+                    releases.revalidate(input)?;
+                    releases.merge(head, &side, vec![])
+                };
+                if pending && input.head.as_deref() == Some(head) {
+                    self.lint.replace(self.last.clone());
+                }
+            }
+            return self.reports.save(pool, e.worktree(), head, saved);
+        }
         let mut entry = Object::new();
         entry.insert("commit", head);
         entry.insert("revision", input.revision);

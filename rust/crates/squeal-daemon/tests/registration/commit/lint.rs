@@ -1,8 +1,9 @@
 use super::*;
-use squeal_daemon::{registration::Handle, writer};
+use squeal_daemon::{registration::Handle, socket::Settings, writer};
 use squeal_store::StoreKind;
 use std::{
     os::unix::fs::PermissionsExt,
+    path::Path,
     time::{Duration, SystemTime},
 };
 
@@ -32,17 +33,20 @@ fn lint_meta(repo: &Repo, name: &str) -> Value {
     })
 }
 
-fn assert_released(repo: &Repo, path: &str, blob: &Value) {
-    let (state, transitions): (String, i64) =
-        writer::snapshot(&repo.scratch, StoreKind::Lint, |tx| {
-            tx.query_row(
-                "SELECT s.outcome, (SELECT count(*) FROM transitions t WHERE t.check_id=c.id)
+fn lint_state(repo: &Repo, path: &str) -> (String, i64) {
+    writer::snapshot(&repo.scratch, StoreKind::Lint, |tx| {
+        tx.query_row(
+            "SELECT s.outcome, (SELECT count(*) FROM transitions t WHERE t.check_id=c.id)
              FROM states s JOIN checks c ON s.check_id=c.id WHERE c.path=?",
-                [path],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-        })
-        .unwrap();
+            [path],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    })
+    .unwrap()
+}
+
+fn assert_released(repo: &Repo, path: &str, blob: &Value) {
+    let (state, transitions) = lint_state(repo, path);
     assert_eq!((state.as_str(), transitions), ("fail", 1), "{path}");
     assert!(blob.as_str().is_some());
     assert_eq!(&lint_meta(repo, "release")[path], blob);
@@ -74,6 +78,18 @@ fn first_listing_survives_an_empty_commit() {
 
 #[test]
 #[ignore = "requires paired Node executables and pnpm install"]
+fn cached_revisit_carries_the_first_listing_across_an_empty_child() {
+    cached_revisit(false);
+}
+
+#[test]
+#[ignore = "requires paired Node executables and pnpm install"]
+fn cached_revisit_rejects_a_changed_blob_with_the_old_bytes_on_disk() {
+    cached_revisit(true);
+}
+
+#[test]
+#[ignore = "requires paired Node executables and pnpm install"]
 fn first_listing_merges_a_disjoint_commit() {
     gated_listing(Listing::Other);
 }
@@ -84,30 +100,13 @@ fn first_listing_rechecks_a_previously_unavailable_provider() {
     gated_listing(Listing::Recovered);
 }
 
-fn gated_listing(scenario: Listing) {
-    let repo = groups(true);
-    let root = &repo.root;
-    let config = root.join("squeal.config.json");
-    let enabled = fs::read_to_string(&config).unwrap();
-    let disable = || {
-        fs::write(
-            &config,
-            enabled.replace("\"enabled\":true", "\"enabled\":false"),
-        )
-        .unwrap();
-        git(root, &["commit", "-qam", "disabled"]);
-    };
-    let oxlint = root.join("node_modules/oxlint");
-    let home = root.parent().unwrap();
-    if matches!(scenario, Listing::Recovered) {
-        fs::rename(&oxlint, home.join("oxlint")).unwrap();
-    } else {
-        disable();
-    }
-    let pool = owners(&repo);
+fn gated_settings(root: &Path) -> Settings {
     let mut setup = settings(root);
-    setup.git = home.join("git");
+    setup.git = root.parent().unwrap().join("git");
     fs::write(&setup.git,r#"#!/bin/sh
+if [ "$1" = ls-tree ] && [ "$4" = --full-tree ] && [ -f ../armed ]; then
+    echo "$5" > ../compared
+fi
 if [ "$1" = ls-files ] && [ "$2" = --cached ] && [ "$3" = --others ] && [ "$4" = --exclude-standard ] && [ "$5" = -z ] && [ -f ../armed ]; then
     : > ../listing
     n=0
@@ -116,7 +115,101 @@ fi
 exec /usr/bin/git "$@"
 "#).unwrap();
     fs::set_permissions(&setup.git, fs::Permissions::from_mode(0o700)).unwrap();
-    let owner = pool.start(setup).unwrap();
+    setup
+}
+
+fn cached_revisit(mismatch: bool) {
+    let repo = groups(true);
+    let root = &repo.root;
+    let home = root.parent().unwrap();
+    let file = root.join("case.js");
+    fs::write(&file, "debugger;").unwrap();
+    git(root, &["add", "case.js"]);
+    git(root, &["commit", "-qm", "A"]);
+    let pool = owners(&repo);
+    let owner = pool.start(gated_settings(root)).unwrap();
+    owner.refresh(false, end()).unwrap();
+    wait(|| owner.last().unwrap().analysis[1].revision == Some(0));
+
+    if mismatch {
+        // Cache B without releasing anything on its first visit either.
+        fs::write(&file, "debugger; // committed in B").unwrap();
+        git(root, &["add", "case.js"]);
+        fs::write(&file, "debugger;").unwrap();
+    }
+    git(root, &["commit", "--allow-empty", "-qm", "B"]);
+    owner.refresh(false, end()).unwrap();
+    let cached = latest(&repo);
+    assert!(cached.get("waiting").is_none());
+    fs::remove_file(&file).unwrap();
+    disable_lint(root);
+    owner.refresh(false, end()).unwrap();
+    let disabled = latest(&repo);
+    wait(|| owner.last().unwrap().analysis[1].revision == disabled["revision"].as_i64());
+
+    fs::write(home.join("armed"), "").unwrap();
+    let a = cached["from"].as_str().unwrap();
+    git(root, &["checkout", "-q", "--detach", a]);
+    owner.refresh(false, end()).unwrap();
+    wait(|| home.join("listing").exists());
+    let initial = latest(&repo);
+    let intent = &initial["waiting"]["lint"][0];
+    assert_eq!(intent["path"], "case.js");
+    assert_eq!(intent["blob"], "9f5fb105ad0c20b0da939d34cc529c8baf241b0c");
+    let b = cached["commit"].as_str().unwrap();
+    git(root, &["checkout", "-q", "--detach", b]);
+    if mismatch {
+        fs::write(&file, "debugger;").unwrap();
+    }
+    let revision = owner.refresh(false, end()).unwrap().observation.revision;
+    let saved = published(&repo);
+    fs::write(home.join("resume"), "").unwrap();
+    assert_eq!(saved["reports"][0], cached);
+    assert_order(&saved, &initial, 3);
+    wait(|| {
+        let p = owner.last().unwrap().analysis[1];
+        p.revision == Some(revision) && p.wake_at.is_none()
+    });
+    owner.refresh(false, end()).unwrap();
+    assert_eq!(published(&repo), saved);
+    assert!(!owner.last().unwrap().analysis[1].problem);
+    assert_eq!(lint_meta(&repo, "cursor")["revision"], revision);
+    if mismatch {
+        assert_unreleased(&repo, &owner);
+        assert_eq!(lint_state(&repo, "case.js").1, 0);
+    } else {
+        assert_released(&repo, "case.js", &intent["blob"]);
+    }
+    // Skipping the comparison would also leave the mismatch unreleased.
+    assert_eq!(fs::read_to_string(home.join("compared")).unwrap().trim(), b);
+    owner.retire(end()).unwrap();
+}
+
+fn disable_lint(root: &Path) {
+    let config = root.join("squeal.config.json");
+    let enabled = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        enabled.replace("\"enabled\":true", "\"enabled\":false"),
+    )
+    .unwrap();
+    git(root, &["commit", "-qam", "disabled"]);
+}
+
+fn gated_listing(scenario: Listing) {
+    let repo = groups(true);
+    let root = &repo.root;
+    let config = root.join("squeal.config.json");
+    let enabled = fs::read_to_string(&config).unwrap();
+    let oxlint = root.join("node_modules/oxlint");
+    let home = root.parent().unwrap();
+    if matches!(scenario, Listing::Recovered) {
+        fs::rename(&oxlint, home.join("oxlint")).unwrap();
+    } else {
+        disable_lint(root);
+    }
+    let pool = owners(&repo);
+    let owner = pool.start(gated_settings(root)).unwrap();
     owner.refresh(false, end()).unwrap();
     if matches!(scenario, Listing::Recovered) {
         wait(|| owner.last().unwrap().analysis[1].problem);
@@ -126,7 +219,7 @@ exec /usr/bin/git "$@"
                 .unwrap()
                 .contains("no oxlint installed")
         );
-        disable();
+        disable_lint(root);
         owner.refresh(false, end()).unwrap();
         wait(|| {
             let p = owner.last().unwrap().analysis[1];
@@ -174,7 +267,7 @@ exec /usr/bin/git "$@"
         git(root, &["commit", "--allow-empty", "-qm", "second"]);
         owner.refresh(false, end()).unwrap();
         let saved = published(&repo);
-        assert_order(&saved, &initial);
+        assert_order(&saved, &initial, 2);
         if matches!(scenario, Listing::Other) {
             assert_eq!(
                 saved["reports"][0]["waiting"]["lint"][0]["path"],
@@ -211,7 +304,7 @@ exec /usr/bin/git "$@"
         }
         if second {
             owner.refresh(false, end()).unwrap();
-            assert_order(&published(&repo), &initial);
+            assert_order(&published(&repo), &initial, 2);
         }
     }
     owner.retire(end()).unwrap();
@@ -223,9 +316,9 @@ fn assert_unreleased(repo: &Repo, owner: &Handle) {
     assert!(lint_meta(repo, "committed")["case.js"].is_null());
 }
 
-fn assert_order(saved: &Value, initial: &Value) {
+fn assert_order(saved: &Value, initial: &Value, count: usize) {
     let rows = saved["reports"].as_array().unwrap();
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), count);
     assert_eq!(rows[0]["commit"], saved["seen"]);
     assert_eq!(rows[0]["from"], initial["commit"]);
     assert_eq!(rows[1]["commit"], initial["commit"]);
