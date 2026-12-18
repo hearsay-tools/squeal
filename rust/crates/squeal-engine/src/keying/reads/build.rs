@@ -4,9 +4,12 @@ pub(in crate::keying) fn build(
     listing: &Listing,
     plan: Plan<'_>,
     live: std::sync::Weak<()>,
-    mut others: Option<&mut crate::keying::Others>,
+    others: Option<&mut crate::keying::Others>,
     memo: &mut Memo,
 ) -> io::Result<Index> {
+    // Local completion supplies an empty map. A real remote selection
+    // always rebuilds its inputs and both machine-specific keys.
+    let mut others = others.filter(|map| !map.is_empty());
     let mut next = Memo::default();
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
     let mut checked = BTreeSet::new();
@@ -111,7 +114,7 @@ pub(in crate::keying) fn build(
                 (&project, &shared),
                 dependencies,
                 &mut hashes,
-                (!others.as_deref().is_some_and(|o| o.contains_key(test))).then_some(&mut attempt),
+                others.is_none().then_some(&mut attempt),
             )?;
             if let Some(other) = others.as_deref_mut().and_then(|m| m.get_mut(test))
                 && super::super::Identity::container(

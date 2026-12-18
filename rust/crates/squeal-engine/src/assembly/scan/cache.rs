@@ -71,6 +71,7 @@ pub(in crate::assembly) fn incremental(change: &InvalidatedPath) -> bool {
                 | "package.json"
                 | "package-lock.json"
                 | "npm-shrinkwrap.json"
+                | "shrinkwrap-deps.json"
                 | "pnpm-workspace.yaml"
                 | "pnpm-lock.yaml"
                 | "yarn.lock"

@@ -100,9 +100,6 @@ impl Inputs<'_> {
         imports: Option<Vec<super::Imports>>,
     ) -> io::Result<FileKey> {
         let test = &file.closure.test_file;
-        if !matches!(self.ledger.hash(self.id(&test.path)?), Content::Present(_)) {
-            return Err(invalid(format!("missing test {test:?}")));
-        }
         let mut inputs = BTreeSet::from_iter(shared.iter().copied());
         let mut segments = vec![];
         let mut closure = Vec::with_capacity(file.paths.len());
@@ -190,3 +187,6 @@ impl Inputs<'_> {
 
 mod build;
 pub(super) use build::build;
+
+#[cfg(test)]
+mod differential;

@@ -1,0 +1,138 @@
+//! Exercise the private completion entry point with and without a remote key.
+use crate::keying::{Identity, Keying, Observation, OtherMachine, Others, Producer};
+use crate::{listing::Listing, revision::Ledger};
+use squeal_keys::environment::RunnerEnvironment;
+use squeal_store::repos::TestFileRef;
+use squeal_watch::{Batch, Watch};
+use squeal_wire::runner::{Closure, Environment};
+use squeal_worktree::WorktreeEnv;
+use std::{fs, io, os::unix::fs::DirBuilderExt, process::Command, sync::Arc, time::Duration};
+
+#[test]
+fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()> {
+    let tmp = std::env::temp_dir()
+        .canonicalize()?
+        .join(format!("squeal-keying-{}", std::process::id()));
+    let root = tmp.join("root");
+    fs::DirBuilder::new().mode(0o700).create(&tmp)?;
+    fs::DirBuilder::new().mode(0o700).create(&root)?;
+    assert!(
+        Command::new("/usr/bin/git")
+            .env_clear()
+            .current_dir(&root)
+            .args(["init", "-q"])
+            .status()?
+            .success()
+    );
+    fs::write(root.join("t"), "test")?;
+    let env = Arc::new(WorktreeEnv::new(
+        root.clone(),
+        tmp.clone(),
+        tmp.clone(),
+        "/usr/bin/git".into(),
+        None,
+        Default::default(),
+    )?);
+    let mut listing = Listing::new(&env, Duration::from_secs(5))?;
+    let mut ledger = Ledger::default();
+    let mut watch = Watch::start(&root, listing.watch_spec(&ledger)?, 0)?;
+    let file = TestFileRef::new("app", "t");
+    let read = Observation {
+        policy: &squeal_policy::LoadedPolicy::defaults().policy,
+        producers: &[(
+            "app".into(),
+            Producer {
+                identity: Identity::container("v22.19.0", "linux", "x64")?,
+                env,
+            },
+        )],
+        environments: &[Environment {
+            runner: RunnerEnvironment {
+                project: "app".into(),
+                runner_name: "vitest".into(),
+                runner_version: "3".into(),
+                adapter_version: "1".into(),
+                resolved_config: "{}".into(),
+                files: vec![".git".into()],
+            },
+            root: None,
+            observed_loads: false,
+            packages: None,
+            imports: None,
+            roots: None,
+        }],
+        closures: &[Closure {
+            test_file: file.clone(),
+            paths: vec![],
+            imports: None,
+            globs: None,
+            packages: None,
+        }],
+    };
+    let mut keying = Keying::default();
+    let mut prior = None;
+    let mut previous_remote = None;
+    for (step, version) in [None, None, Some("v22.19.0"), Some("v26.13.0"), None, None]
+        .into_iter()
+        .enumerate()
+    {
+        if step == 5 {
+            fs::rename(root.join(".git"), tmp.join("metadata"))?;
+            fs::write(root.join(".git"), "gitdir: ../metadata\n")?;
+        }
+        let mut refresh = |keys: &mut Keying| -> io::Result<_> {
+            let mut other = Others::new();
+            if let Some(v) = version {
+                let core = Identity::container(v, "linux", "arm64")?.core("none", vec![]);
+                other.insert(
+                    file.clone(),
+                    OtherMachine {
+                        actual: (&core).into(),
+                        key: None,
+                    },
+                );
+            }
+            for _ in 0..4 {
+                let pass = listing.stage(
+                    &mut ledger,
+                    &mut watch,
+                    &Batch {
+                        paths: vec![],
+                        lost: None,
+                        reconcile: true,
+                    },
+                    100,
+                    1000,
+                )?;
+                listing.accept(&mut ledger, pass)?;
+                if let Some(mut index) = keys.refresh_for(
+                    &mut ledger,
+                    &mut listing,
+                    &read,
+                    version.map(|_| &mut other),
+                )? {
+                    let key = index.get(&ledger, &file).unwrap().clone();
+                    let walk = index.projects["app"].walk_files(&ledger)?;
+                    assert_eq!(key.closure_paths(&ledger)?, ["t"]);
+                    index.release_closures();
+                    keys.invalidate();
+                    return Ok((key, walk, other.remove(&file).map(|v| v.key.unwrap())));
+                }
+            }
+            panic!("registration did not settle")
+        };
+        let warm = refresh(&mut keying)?;
+        assert_eq!(warm, refresh(&mut Keying::default())?);
+        assert_eq!(keying.memo.hits, usize::from(step == 1));
+        assert_eq!(warm.1, [".git"]);
+        if let Some(remote) = warm.2 {
+            assert_ne!(previous_remote.replace(remote.clone()), Some(remote));
+        }
+        if step == 5 {
+            assert_ne!(prior.as_ref(), Some(&warm.0.key));
+        }
+        prior = Some(warm.0.key);
+    }
+    drop(watch);
+    fs::remove_dir_all(tmp)
+}

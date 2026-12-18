@@ -5,6 +5,8 @@ use squeal_store::repos::TestFileRef;
 
 #[derive(Default)]
 pub(in crate::keying) struct Memo {
+    #[cfg(test)]
+    pub(in crate::keying) hits: usize,
     projects: HashMap<String, Common>,
     files: HashMap<TestFileRef, Saved>,
 }
@@ -69,6 +71,12 @@ impl Inputs<'_> {
         attempt: Option<&mut Attempt<'_>>,
     ) -> io::Result<FileKey> {
         let (project, shared) = scope;
+        let test = &file.closure.test_file;
+        // The plan can omit node_modules from closure segments. A memo hit
+        // must never skip the independent existence check for the test.
+        if !matches!(self.ledger.hash(self.id(&test.path)?), Content::Present(_)) {
+            return Err(invalid(format!("missing test {test:?}")));
+        }
         let imports = self.imports(source, &file.closure.imports, hashes)?;
         // A glob expansion or gitfile may need additional proof. Always
         // rebuild those, as well as a remote machine's selection.
@@ -77,7 +85,6 @@ impl Inputs<'_> {
         else {
             return self.file(source, file, project, shared, dependencies, imports);
         };
-        let test = &file.closure.test_file;
         let inputs = file
             .paths
             .iter()
@@ -117,6 +124,10 @@ impl Inputs<'_> {
         {
             for name in file.runtime.keys() {
                 self.verify_runtime(source, name)?;
+            }
+            #[cfg(test)]
+            {
+                attempt.next.hits += 1;
             }
             let key = saved.key.clone();
             attempt.next.files.insert(test.clone(), saved);
