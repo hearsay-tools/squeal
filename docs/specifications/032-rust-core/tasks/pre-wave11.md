@@ -174,3 +174,29 @@ Peer coordination: `@2462` owns Wave 10d-A (`writer/database.rs`, `journal/mod.r
   - `rust/crates/squeal-daemon/tests/registration/commit/lint.rs` (and `tests/registration/commit/` helpers only if strictly needed)
 - **DO NOT TOUCH:** Any other `032-323` closed areas (B1–B4, B6, S1), `squeal-engine/**`, `squeal-lint/**`, `squeal-scheduler/**`, `squeal-cli/**`, `src/`, `plugins/`, `Cargo.lock`, `docs/board/**`, live user stores, or `boat.dev` sandboxes. Keep `unsafe_code = "deny"`.
 - **Done when:** All new B5a (both variants) + B5b tests plus existing `commit::`, `journal::recovery::`, `faults::publication::commit_sync_does`, and `hook_process` `commit::` tests pass locally on BOTH Node 26.13.0 and Node 22.19.0, `cargo fmt --check`, both Clippy profiles (`default` + `--features daemon-allocator`), `cargo tree -p squeal-cli`, and `pnpm run check:private` pass cleanly.
+
+## WS4 (`032-323`) Repair R3: Close `reviews/pre-wave11-032-323-r3.md` cached-revisit B5a (repair, human-authorized `askSeq: 3273`)
+
+- **Role:** Use `/worker`.
+- **Shape:** repair (surgical repair for the sole remaining R3 blocker in `docs/specifications/032-rust-core/reviews/pre-wave11-032-323-r3.md`, authorized by human `askSeq: 3273`).
+- **Outcome:** Decouple `Releases` proof renewal from creating a new commit report so revisiting a `HEAD` whose report is already cached in `self.reports.reports` still verifies outstanding unacknowledged lint release intents asynchronously against the current snapshot and target tree, reuses the saved report unchanged, and wakes the lint lane only for surviving valid intents.
+- **Read first:** `docs/specifications/032-rust-core/reviews/pre-wave11-032-323-r3.md`, `rust/crates/squeal-daemon/src/registration/analysis/commit/{mod.rs,tree.rs,lint.rs}`, `rust/crates/squeal-daemon/tests/registration/commit/lint.rs`.
+- **Fix required:**
+  1. In `registration/analysis/commit/mod.rs`:
+     - Add `is_empty(&self) -> bool` on `Releases` (checking `self.pending.is_empty()`).
+     - When `self.reports.observations.front()` hits a cached report in `self.reports.reports` (`commit/mod.rs:190-200`):
+       - If `self.releases.lock().unwrap().is_empty()`, keep the existing fast path (immediately `self.reports.save(..., report.clone())`, zero extra Git work).
+       - If `!self.releases.lock().unwrap().is_empty()`, do NOT short-circuit past comparison and do NOT simply assign `proven = B` and do NOT call `e.commit_moment()`. Instead run the existing bounded async `Side::read` (`Preparation` carrying `revisit: Some(report.clone())`, `before: self.reports.seen.as_deref()`, `moved: true`).
+     - In `finish_report`, when `revisit` is `Some(saved_report)`:
+       - On `Ok(mut side)`: call `side.finish(e)` (so `side.different` reflects current ledger vs target tree), revalidate `self.releases` against `input` (`revalidate(input)?`), call `merge(head, &side, vec![])` (merging zero new asks for a revisit, keeping only intents still present in `side.committed`, not in `side.different`, and not in `side.changed`, advancing `proven = Some(head)`), and wake `self.lint.replace(self.last.clone())` ONLY if surviving work remains AND `input.head.as_deref() == Some(head)`.
+       - On `Err(_)`: do NOT advance `proven` and do NOT mutate `saved_report` (preserve cached report unchanged).
+       - Call `self.reports.save(pool, e.worktree(), head, saved_report)` so the saved report is reused unchanged with no revived older `waiting` and no late `updated: true` for A.
+     - Keep the 500 ms hook bound, generation fence, and zero new persistent keys.
+  2. **Red-to-green tests (`tests/registration/commit/lint.rs`):** Add both required cases from `reviews/pre-wave11-032-323-r3.md`:
+     - **Cached-revisit B5a:** Seed `A` (enabled, `case.js` `debugger;`) -> empty child `B` (caches `B`) -> `C` disabling lint & deleting `case.js` -> arm `ls-files` gate -> `git checkout --detach A` (`waiting.lint` holds `case.js`) -> while still gated, `git checkout --detach B` -> ungate -> assert `case.js: fail` (one transition), both release and committed maps populated, `wakeAt: null`, cached `B` report reused unchanged, no revived `A` wait or late `A` update.
+     - **Cached-revisit mismatch control:** Same flow except cached target `B` has committed bytes for `case.js` that differ from disk (e.g., disk holds `A`'s bytes while `B` committed different bytes, or `B` deleted `case.js` while disk keeps `A`'s bytes) -> assert NO release, NO transition, and cached report reused unchanged.
+- **Files owned (strictly 2 files!):**
+  - `rust/crates/squeal-daemon/src/registration/analysis/commit/mod.rs`
+  - `rust/crates/squeal-daemon/tests/registration/commit/lint.rs`
+- **DO NOT TOUCH:** Any other file (`commit/lint.rs`, `analysis/lint.rs`, `analysis/mod.rs`, `squeal-engine/**`, `squeal-lint/**`, `squeal-scheduler/**`, `squeal-cli/**`, `src/`, `plugins/`, `Cargo.lock`, `docs/board/**`, live user stores, or `boat.dev`). Leave the non-blocking same-HEAD `commit->manual` note out of scope so R4 stays surgical.
+- **Done when:** Both new cached-revisit tests fail before the fix (red) and pass after (green), all targeted tests (`commit::`, `journal::recovery::`, `faults::publication::commit_sync_does`, `hook_process` `commit::`) pass on BOTH Node 26.13.0 and Node 22.19.0, `cargo fmt --check`, both Clippy profiles (`default` + `--features daemon-allocator`), `cargo tree --locked -p squeal-cli`, and `pnpm run check:private` pass cleanly.
