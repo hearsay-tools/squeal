@@ -114,6 +114,50 @@ impl WorktreeEngine {
             })
     }
 
+    /// Eligibility only. The owner still compares disk and environment,
+    /// then fences the checkpoint against shared updates before and after it.
+    pub fn can_join_checkpoint(&self) -> bool {
+        self.control().executing && self.current_flights()
+    }
+
+    fn current_flights(&self) -> bool {
+        let Some(index) = &self.inventory.index else {
+            return false;
+        };
+        self.state == State::Ready
+            && self.control().ready
+            && self.changed.is_empty()
+            && self.invalidations.is_empty()
+            && !self.withdraw_next
+            && self.can_confirm_refresh()
+            && index.fresh(&self.ledger)
+            && self.flight.iter().chain(&self.sibling).all(|f| {
+                f.epoch == self.ledger.epoch()
+                    && f.withdrawals == self.withdrawals
+                    && !f.bar_all
+                    && f.barred.is_empty()
+                    && !f.cutting()
+                    && f.owned.is_none()
+                    && (f.active() || f.clean())
+                    && f.tier.files.iter().zip(&f.files).all(|(&id, file)| {
+                        self.inventory.id(&self.ledger, file) == Some(id)
+                            && self.inventory.part(id) == f.part
+                            && self.inventory.incomplete(id).is_none()
+                            && self
+                                .scheduler
+                                .state(id)
+                                .is_some_and(|(_, phase)| phase == Phase::Running(f.tier.id))
+                            && index.get(&self.ledger, file).is_some_and(|key| {
+                                key.unmade.is_empty()
+                                    && self
+                                        .scheduler
+                                        .selected(f.tier.id, id)
+                                        .is_some_and(|work| work.key == key.key)
+                            })
+                    })
+            })
+    }
+
     // A native producer proof or remote placement needs a fresh scan. Paired
     // flights can own a different listing host, so keep their original barrier.
     pub(super) fn can_verify_tier(&self) -> bool {

@@ -160,6 +160,8 @@ impl WorktreeEngine {
             beside,
             run,
             tier,
+            epoch: self.ledger.epoch(),
+            withdrawals: self.withdrawals,
             selection: self.inventory.selection(&files[0].project).cloned(),
             logs,
             files,

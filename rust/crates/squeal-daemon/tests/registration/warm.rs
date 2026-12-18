@@ -245,3 +245,38 @@ fn newer_own_witness_between_lookup_and_ack_wins_in_store_and_engine() {
     assert_eq!(runs(&repo, &peer), 1);
     next.retire().unwrap();
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn waiting_checkpoint_joins_a_live_tier_but_rekeys_moved_inputs() {
+    use squeal_daemon::socket::Checkpoint;
+    use std::time::{Duration, Instant};
+    let repo = Repo::live(BLOCK, true);
+    let (pool, _) = single_slot(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    wait(|| h.temp().join("starts").exists());
+    let query = || Checkpoint {
+        files: ["x.test.mjs".into()].into(),
+        wait: true,
+        refresh: true,
+        selection: true,
+        analysis: false,
+    };
+    // A forced discovery waits behind the blocked adapter. The comparison
+    // must return a pending selection without making the test finish first.
+    let joined = h.checkpoint(query(), Instant::now() + Duration::from_secs(3));
+    let running = h.last().unwrap().running;
+    fs::write(repo.root.join("x.test.mjs"), PASS).unwrap();
+    fs::write(h.temp().join("go"), "").unwrap();
+    let joined = joined.unwrap();
+    assert!(running);
+    assert_eq!(joined["unknown"].as_i64(), Some(1));
+    assert_eq!(joined["pending"].as_bool(), Some(true));
+    let moved = h.checkpoint(query(), end()).unwrap();
+    assert!(moved["revision"].as_i64() > joined["revision"].as_i64());
+    assert_ne!(moved["stamp"], joined["stamp"]);
+    assert_eq!(moved["failed"].as_i64(), Some(0));
+    settled(&h, 1);
+    assert_eq!(h.checkpoint(query(), end()).unwrap()["result"], "pass");
+    assert!(!h.retire(end()).unwrap().failed);
+}

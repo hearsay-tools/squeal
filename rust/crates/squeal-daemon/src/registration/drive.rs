@@ -227,7 +227,9 @@ impl Driver {
                 let c = view.control();
                 let try_confirm = c.ready
                     && !c.quiet
-                    && !c.running
+                    && (!c.running
+                        || (matches!(&call.command, Command::Checkpoint(q) if q.wait && q.refresh)
+                            && e.can_join_checkpoint()))
                     && !c.pending
                     && e.can_confirm_refresh()
                     && (matches!(call.command, Command::Fresh | Command::Refresh(_))
