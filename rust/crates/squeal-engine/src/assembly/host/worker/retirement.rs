@@ -91,7 +91,8 @@ impl WorktreeEngine {
         }
         let mut cancel = Ok(());
         for f in self.flight.iter_mut().chain(&mut self.sibling) {
-            cancel = cancel.and(f.cancel(&mut self.hosts, self.now, budget, false));
+            cancel =
+                cancel.and(f.cancel(&mut self.hosts, self.now, self.reg.cancel_timeout(), false));
         }
         cancel = cancel.and(self.retire_hosts());
         let mut logs = Vec::new();

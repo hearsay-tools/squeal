@@ -60,7 +60,8 @@ impl WorktreeEngine {
     pub fn cancel(&mut self) -> io::Result<()> {
         let mut result = Ok(());
         for f in self.flight.iter_mut().chain(&mut self.sibling) {
-            result = result.and(f.cancel(&mut self.hosts, self.now, self.reg.close_timeout, false));
+            result =
+                result.and(f.cancel(&mut self.hosts, self.now, self.reg.cancel_timeout(), false));
         }
         result
     }
@@ -95,7 +96,7 @@ impl WorktreeEngine {
         else {
             return Ok(false);
         };
-        f.request(&mut self.hosts, self.now, self.reg.close_timeout, cause)
+        f.request(&mut self.hosts, self.now, self.reg.cancel_timeout(), cause)
     }
 }
 

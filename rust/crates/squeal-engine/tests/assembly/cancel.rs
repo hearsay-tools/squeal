@@ -317,3 +317,6 @@ mod terminal;
 
 #[path = "cancel/routed.rs"]
 pub(crate) mod routed;
+
+#[path = "cancel/deadline.rs"]
+mod deadline;

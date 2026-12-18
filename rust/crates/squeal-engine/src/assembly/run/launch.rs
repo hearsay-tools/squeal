@@ -140,7 +140,7 @@ impl WorktreeEngine {
             }
         }
         let budget = Duration::from_millis(timeout.unwrap_or(3_600_000))
-            .saturating_add(self.reg.close_timeout);
+            .saturating_add(self.reg.cancel_timeout());
         if routed
             && let Err(e) = self.remote.inputs.lock().unwrap().select(
                 &run,

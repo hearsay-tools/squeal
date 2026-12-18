@@ -73,6 +73,12 @@ pub struct Registration {
     pub promoted: Placement,
 }
 impl Registration {
+    // Host teardown can outlive a Stop. Never give a missing receipt that
+    // extra time, or let cancellation exceed an explicitly shorter close.
+    fn cancel_timeout(&self) -> Duration {
+        self.close_timeout.min(Duration::from_secs(2))
+    }
+
     pub fn new(env: WorktreeEnv, cli: PathBuf, incarnation: String) -> Self {
         Self {
             env,

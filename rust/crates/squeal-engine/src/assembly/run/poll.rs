@@ -29,7 +29,7 @@ impl WorktreeEngine {
                         Ok(true)
                     }
                     _ => f
-                        .advance(self.now, &mut self.hosts, self.reg.close_timeout)
+                        .advance(self.now, &mut self.hosts, self.reg.cancel_timeout())
                         .and_then(|done| {
                             // A reply may become visible between the first drain and poll.
                             // Its earlier frames must not be stranded in a retired pass.
