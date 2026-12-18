@@ -200,3 +200,82 @@ Peer coordination: `@2462` owns Wave 10d-A (`writer/database.rs`, `journal/mod.r
   - `rust/crates/squeal-daemon/tests/registration/commit/lint.rs`
 - **DO NOT TOUCH:** Any other file (`commit/lint.rs`, `analysis/lint.rs`, `analysis/mod.rs`, `squeal-engine/**`, `squeal-lint/**`, `squeal-scheduler/**`, `squeal-cli/**`, `src/`, `plugins/`, `Cargo.lock`, `docs/board/**`, live user stores, or `boat.dev`). Leave the non-blocking same-HEAD `commit->manual` note out of scope so R4 stays surgical.
 - **Done when:** Both new cached-revisit tests fail before the fix (red) and pass after (green), all targeted tests (`commit::`, `journal::recovery::`, `faults::publication::commit_sync_does`, `hook_process` `commit::`) pass on BOTH Node 26.13.0 and Node 22.19.0, `cargo fmt --check`, both Clippy profiles (`default` + `--features daemon-allocator`), `cargo tree --locked -p squeal-cli`, and `pnpm run check:private` pass cleanly.
+
+---
+
+## WS3b — Proof-Preserving `Edit postToolBatch`, Incremental Keying/Withdrawal & Cross-Epoch `test_news` Reuse (2026-12-18)
+
+- **Origin:** Human-approved (`askSeq: 4496`) follow-up after paired `boat.dev` benchmarks on `170b7c34bc` showed:
+  - `ref` (500 files): Rust **92** vs TS **80** (+15%), `session.verdict.p50` **1,152 ms** vs **1,745 ms** (-34%), **0** long writes, but `hook.postToolBatch.p50` **502 ms** vs TS **130 ms**.
+  - `wt-3 --post-stop-idle`: Rust **79** vs TS **72** (+9%), `session.verdict.p50` **1,143 ms** vs **1,660 ms** (-31%), `Stop +420s.rss` **76 MiB** (-89%), but `hook.postToolBatch.p50` **427 ms** (`p95: 1,041 ms`).
+  - `size-l` (2,000 files, 14,000 checks): Rust `r1` and `r2` scored **85.5 / 85.5** vs TS **68 / 58** with **0 / 0** long writes and `verdict.p50` **1,667 / 1,964 ms** (-23%), while `r3` failed `Correctness` because 4 silent `Edit` `postToolBatch` hooks hit `2,011–2,023 ms` (`> 2,000 ms` hook timeout). In attempt 1 `r2`, shutdown also hit `Registration::close_timeout` (`2 s`) closing the 2,000-file Vitest host after 24/24 passing steps.
+- **Evidence:** `docs/specifications/032-rust-core/research/size-l-profile-2026-12-18.md` (WS1 spans) + `170b7c34bc` scorecards.
+- **Goal:** Cut synchronous `Edit` `postToolBatch` (and `preToolUse` / completion re-key) latency substantially across `size-l`, `ref`, and `wt-3` **without weakening** `Mode::Fresh`, `2/2/3` (`tests/service/fast/passes.rs::unchanged_hook_passes`), tests-first withdrawal ordering, read-only pre-mutation guard stage (`Connection::authorizer` + `PRAGMA query_only`, `DML RETURNING` safe), or any `001`/`005`/`011`/`019`/`032 D15` contract.
+
+### Required Changes (All Proof-Preserving)
+
+1. **Eliminate redundant second `full_pass` / `Write::Revision` and watch-race host restart on `Edit post`** (`registration/drive/refresh.rs:51-60`, `squeal-engine/src/assembly/{confirm,writer,drive}.rs`):
+   - When `poll_confirm_inputs` observes a disk change (`!moved`, `check.withdraws(&self.ledger)`), `confirm.rs:112-114` already ran `full_pass(at)`, populated `self.pass = Some(check)`, and submitted `Write::Revision`. Currently `refresh.rs:56` calls `j.engine_mut().reconcile()`, forcing a redundant second `full_pass` + second `Write::Revision` immediately after `accept_pass` (and if an OS watch event races `confirm` for the same path, `writer.rs:287-288` hits `if !self.invalidations.is_empty() { self.restart = true; }`, restarting the Vitest host and discarding all 2,000 cached closures).
+   - Drain already-queued watch events (`self.watch.drain(now)` / `self.deferred`, preserving any watch `lost` event and path hints) into the `confirm` pass so `confirm`'s single `full_pass` supersedes already-queued hints without queueing a second `reconcile` in `refresh.rs:56`, and do not set `self.restart = true` when a late duplicate watch hint produces no new change (`!pass.changed()` / empty `impact.invalidations`) or only duplicates already-pending identical invalidations before scan starts. Preserve `self.restart = true` whenever watch loss or two genuinely distinct undelivered changed passes occur, and never lose genuine post-confirm edits.
+   - Keep `tests/service/fast/passes.rs::unchanged_hook_passes` (`2/2/3`) untouched and passing.
+
+2. **Incremental `test_files` reuse in `Scan` when `invalidate` proves no relist or recreate** (`squeal-engine/src/assembly/scan{,.rs,/cache.rs}`):
+   - Matching TS `src/core/scheduler/refinement.ts:158` (`011-493`), cache `files: Vec<TestFileRef>` in `scan::cache::Part` alongside `environments` and `closures`.
+   - When `self.cache.contains_key(&self.part)` (which already requires strictly incremental `Change::Change` to non-config/non-gitignore/non-lockfile/non-`node_modules` files and no `edit.external()`) AND `invalidate` returns `reply.relist != Some(true) && reply.recreated_projects.is_empty()` AND `Affected` succeeds, skip calling `host.test_files()` and proceed directly to `host.environment()`.
+   - If `!cache.matches(&envs)` (or `relist == Some(true)` or `!recreated_projects.is_empty()` or `Affected` rejects or non-incremental change), immediately discard the cached file list and run `host.test_files()` + full walk as before.
+   - Verify all existing `squeal-engine` discovery/relist/edit tests pass and add a test proving incremental edit skips redundant `testFiles` while `relist: true`, `recreatedProjects`, add/delete, config edit, and changed `environment` all re-run `testFiles`.
+
+3. **Pure-function incremental `Keying::refresh` memo** (`squeal-engine/src/keying/{mod,reads,plan,index}.rs`):
+   - Add a pure-function per-file key memo inside `Keying` (NOT cleared when `Keying::invalidate()` rotates `self.live` to expire old `Index` `Weak<()>` handles; instead validate all inputs against the current `Plan` + `Ledger` + `Listing` before reusing any memoized `FileKey`).
+   - Reuse a cached `FileKey` for `(project, test_path)` ONLY when project env/dependencies/installed/patches/policy/git-entry inputs, `file.paths`, `file.declared`, `file.runtime`, `file.closure.imports`, `file.closure.globs`, and every closure/runtime/declared path hash + directory listing hash match exactly, and `others` is `None` (or remote machine core & key match identically).
+   - Ensure `closure: Box<[ClosurePath]>` and `ProjectKey.walk_files` remain freshly populated for `Inventory` capture before `release_closures()`.
+   - Add differential tests proving **byte-for-byte identical** `Index` vs a cold `Keying::refresh` across single/multi-file edits, dependency edits, add/delete/rename, config/env/lockfile changes, directory listing moves, `.git` changes, `invalidate()`, and `others` remote keying.
+
+4. **Targeted `Write::Revision` withdrawal & narrow `Write::Inventory` reclassification on safe incremental edits** (`squeal-engine/src/assembly/writer.rs`, `squeal-daemon/src/{journal/batch.rs,results/inventory.rs,inventory/mod.rs,writer/transaction.rs}`):
+   - **Narrow `Write::Revision` withdrawal:**
+     - Expose an optional narrow withdrawal list from `WorktreeEngine` for a pending `Write::Revision` ONLY when ALL hold: live non-tentative `Index` prior to this pass, no `self.restart`, no `batch.lost`, no `batch.force_withdrawal`, no `self.held()`, no `HEAD` move, no `pass.moved()` listing moves, `stage.touched().is_empty()`, every change in `stage.changes()` is strictly an in-place `Change` (`old_hash.is_some() && new_hash.is_some()`) satisfying `incremental(...)` (no add/delete/rename, no `squeal.config.json`, `.gitignore`, `node_modules`, `*.config.*`, `tsconfig*`/`jsconfig*`, `package.json`, or lockfiles), `batch.impact` is `Some(impact)` with zero patch-affected projects and zero `listing_readers`.
+     - Conservatively include in the narrow withdrawal set every file in `impact.affected` PLUS any file whose closure is uncertain (`imports.is_none()`, non-empty `unmade`, non-empty `dynamic` imports, or `incomplete`/globs); if the resulting set exceeds 25% of files, fall back to full-root withdrawal (`None`).
+     - In `journal/batch.rs` (`Write::Revision`), verify inside the Main transaction that `crate::inventory::stamp(tx)? == self.stamp` (no peer shared-input growth since `self.stamp`) before calling `results::invalidate_files(tx, &id, &files)`. On ANY peer growth or non-incremental condition, run full `results::invalidate(tx, &id, None)` unchanged.
+   - **Narrow `Write::Inventory` reclassification:**
+     - Keep `results::reclassify(tx, worktree, delisted)` **100% full** for direct callers (`inventory::tests::scale`, `bulk_restore_uses_exact_sqlite_ids_and_rejects_a_damaged_sibling`, etc.).
+     - Add a writer-fenced narrow reclassification path used by `Journal` (`Write::Inventory`) ONLY when `PRAGMA data_version` has not changed since the last verified Main-writer commit, no non-journal/arbitrary writer mutated `known_states` or `test_file_keys` for this worktree, no peer growth or peer withdrawal occurred (`growth.before == growth.after`), `retained` is empty (or included in the changed set), and `Inventory::replace` identifies the exact `TestFileRef`s whose `test_file_keys.key` changed (including `NULL -> Some(k)`), whose `pending` was non-NULL, or that were added/delisted. For untouched files whose `key` remained `Some(k) == next.key`, `pending` was `NULL`, and `known_states` was already verified current under this fenced lineage, skip witness re-verification and `known_states` rewrites.
+     - On ANY external `PRAGMA data_version` bump, arbitrary writer mutation, peer growth/withdrawal, full invalidation, or rollback/uncertainty, fall back to full `results::reclassify(tx, &id, &removed)`.
+   - Add differential parity tests proving exact SQLite state equality (`test_file_keys`, `known_states`, `checks`, `meta`) vs full `invalidate(..., None)` + full `reclassify(...)`, plus adversarial tests for external SQL tampering (`PRAGMA data_version`), peer growth between revision and inventory, broken config, add/delete/rename, dynamic/incomplete closure, and rollback/retry.
+
+5. **Cross-epoch incremental `test_news` & `context::Inventory` reuse** (`squeal-daemon/src/{test_news/**,context/**,writer/transaction.rs}`):
+   - Maintain a Main-writer-owned cross-epoch cache (fenced by `PRAGMA data_version` + tracked Main writer commits, strictly respecting the read-only pre-mutation guard stage `Connection::authorizer` + `PRAGMA query_only` and open `DML RETURNING` cursor safety from WS3!):
+     - On `settlement`-only commits (`consumer_views` / `view-mark:*` / `consumers` writes): mark **0** test files dirty (reuse all cached per-file collected rows, witnesses, and `context::Inventory`; only re-read the consumer's `consumer_views` + `meta` marks + `revisions` max).
+     - On narrow `Write::Revision`, `Write::Inventory`, or `Write::Results` commits: mark ONLY the touched `TestFileRef`s dirty (and refresh/invalidate `context::Inventory` only when needed).
+     - On ANY arbitrary writer job (`Job::new` outside tracked narrow commits), full invalidation, external `PRAGMA data_version` change, or transaction rollback: clear the cross-epoch cache completely so the next read runs a full cold scan.
+   - Guarantee **exact 32-byte `Guard::digest` parity** with cold `test_news::scan(tx, pin, proof)` and `proof::digest(tx, pin)` (e.g., cache per-file collected rows + pre-encoded `Budget` row-feed chunks + verified history witnesses in SQLite binary `(project, path)` order, refresh only dirty files from SQLite, and feed the exact same byte sequence into `Budget`).
+   - Add differential parity & adversarial tests: settlement-only cross-epoch reuse, narrow Revision/Inventory/Results cross-epoch patching, external SQL connection write (`PRAGMA data_version`), arbitrary `Job::new` mutation, `DML RETURNING` open cursor inside guarded tx, peer growth/rekeying, and `Guard::revalidate` + `same_digest` exact parity against cold scans.
+
+6. **Raise default `Registration::close_timeout` from `2 s` to `5 s`** (`squeal-engine/src/assembly/mod.rs:84`):
+   - Keep all explicit test overrides (e.g., `lifetime.rs` `100 ms`) intact.
+
+### Ownership & Constraints
+- **Owned files:**
+  - `rust/crates/squeal-engine/src/assembly/{mod,confirm,drive,writer,scan}.rs` and `rust/crates/squeal-engine/src/assembly/scan/cache.rs`
+  - `rust/crates/squeal-engine/src/keying/{mod,reads,plan,index}.rs`
+  - `rust/crates/squeal-engine/tests/**`
+  - `rust/crates/squeal-daemon/src/registration/drive/refresh.rs`
+  - `rust/crates/squeal-daemon/src/journal/batch.rs`
+  - `rust/crates/squeal-daemon/src/results/inventory.rs`
+  - `rust/crates/squeal-daemon/src/inventory/mod.rs`
+  - `rust/crates/squeal-daemon/src/test_news/**`
+  - `rust/crates/squeal-daemon/src/context/**`
+  - `rust/crates/squeal-daemon/src/writer/{mod,transaction}.rs` and `rust/crates/squeal-daemon/src/settlement/**` (only to tag settlement-only commits for cross-epoch cache hygiene, without weakening any guard or authorizer check!)
+  - Existing `rust/crates/squeal-daemon/tests/**` modules (DO NOT touch `tests/service/fast/passes.rs` — it is a protected invariant!)
+- **Hard prohibitions:** Do NOT edit root `src/`, `plugins/`, `Cargo.lock`, `Cargo.toml`, `squeal-cli/**`, `docs/board/**`, or `tests/service/fast/passes.rs`. Preserve `unsafe_code = "deny"`, zero `openssl-sys`/`native-tls`/`aws-lc-rs`/`tokio`/`reqwest`/`hyper`, zero live user store writes, zero `boat.dev` runs, and zero private paths (`pnpm run check:private`). Always run Cargo from inside `rust/`.
+- **Verification (both Node 26.13.0 and Node 22.19.0, plus both `--features daemon-allocator` and default):**
+  - `cd rust && ~/.cargo/bin/cargo fmt --check`
+  - `cd rust && ~/.cargo/bin/cargo clippy --locked --workspace --all-targets -- -D warnings`
+  - `cd rust && ~/.cargo/bin/cargo clippy --locked --workspace --all-targets --features daemon-allocator -- -D warnings`
+  - `cd rust && ~/.cargo/bin/cargo tree --locked -p squeal-cli` (zero `squeal-daemon` / `squeal-engine`)
+  - `pnpm run check:private`
+  - Targeted tests on BOTH Node 26.13.0 (primary) / 22.19.0 (peer) AND reverse order:
+    - `squeal-engine`: keying, discovery/relist, confirm/passes, and new differential tests
+    - `squeal-daemon`: `test_news` (lib + parity + guarded), `inventory::tests::inventory_replay_is_quiet_and_exact`, `inventory::tests::scale::bulk_restore_uses_exact_sqlite_ids_and_rejects_a_damaged_sibling`, `tests/service/fast/passes.rs::unchanged_hook_passes` (`--include-ignored`), `journal::revision::`, `journal::recovery::`, `journal::visibility::`, `journal::peers::`, `results::`, `hooks_and_settlement`, `store_and_engine` (relevant filters), and all new WS3b differential/adversarial tests.
+  - Also run release micro-check `cd rust && ~/.cargo/bin/cargo test --locked --release -p squeal-daemon --lib inventory::tests::size_l -- --ignored --nocapture` to verify the 2,000-file scale hold stays well below 150 ms.
+  - Read `squeal status --wait 60000 <changed-paths>` before finishing.
+- **Done when:** Clean commit(s) covering items 1–6 with red→green proof for the new regression/differential tests, all verification gates passing on both Node 26.13.0 and 22.19.0, `unchanged_hook_passes` (`2/2/3`) untouched and green, and concise handoff summary.
