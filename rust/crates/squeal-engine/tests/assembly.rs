@@ -403,3 +403,24 @@ fn one_manifest_lookup_vetoes_replay_even_without_install_drift() {
     assert!(e.pending_withdrawal().is_none());
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn missing_lazy_scan_cannot_certify_an_unchanged_opaque_segment() {
+    let t = Scratch::new("missing-scan");
+    // Give the replacement link an mtime no newer than the npm lock.
+    let modules = t.0.join("repo/node_modules");
+    fs::create_dir(&modules).unwrap();
+    std::os::unix::fs::symlink("missing", modules.join(".replacement")).unwrap();
+    let e = pending_package_edit(&t, "import 'p';");
+    let targets = e.pending_withdrawal().unwrap();
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].path, "a.test.mjs");
+
+    // Publish a named runtime lookup before replacing p. The link still
+    // passes lock discovery, but scanning the package now returns NotFound.
+    fs::rename(modules.join("p"), modules.join(".gone")).unwrap();
+    fs::rename(modules.join(".replacement"), modules.join("p")).unwrap();
+    assert!(e.pending_withdrawal().is_none());
+    e.shutdown().unwrap();
+}
