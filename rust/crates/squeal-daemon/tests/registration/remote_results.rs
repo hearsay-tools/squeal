@@ -1,5 +1,5 @@
 use super::*;
-use squeal_json::{array, to_string};
+use remote_fixture::{PEER, fixture};
 use squeal_store::StoreKind;
 
 const LOCAL: &str = if cfg!(target_os = "macos") {
@@ -7,44 +7,6 @@ const LOCAL: &str = if cfg!(target_os = "macos") {
 } else {
     "linux"
 };
-const PEER: &str = if cfg!(target_os = "macos") {
-    "linux"
-} else {
-    "darwin"
-};
-fn fixture(loss: &str, always: bool, coverage: &str) -> (Repo, Settings) {
-    let repo = Repo::live("import test from 'node:test';test('works',()=>{})", true);
-    let s = remote_settings(&repo, "remote");
-    let write = |name: &str, data: Value| fs::write(s.home.join(name), to_string(&data)).unwrap();
-    fs::write(
-        repo.root.join("y.test.mjs"),
-        "import test from 'node:test';test('here',()=>{})",
-    )
-    .unwrap();
-    let local = if always {
-        array!["y.test.mjs"]
-    } else {
-        array![]
-    };
-    write(
-        "repo/squeal.config.json",
-        object! {"checks"=>array![object!{"name"=>"suite","runner"=>"nodeTest","at"=>"edit","limits"=>object!{"maxParallel"=>2}}],"nodeTest"=>array![object!{"name"=>"app","include"=>array!["**/*.test.mjs"]}],"baseline"=>object!{"onStart"=>"lookup-then-run-missing"},"coverage"=>object!{"enabled"=>true},"remote"=>object!{"alwaysLocal"=>local}},
-    );
-    write(
-        ".config/squeal/pools.json",
-        object! {"repositories"=>object!{repo.root.to_str().unwrap()=>object!{"target"=>"fake","start"=>"eager","runners"=>"all","lanes"=>"all","planning"=>"remote","environmentMode"=>"remote-key","coverage"=>coverage,"whenLost"=>loss,"diskCheck"=>object!{"enabled"=>false}}}},
-    );
-    fs::write(
-        s.home.join("peer.cjs"),
-        include_str!("../../../squeal-engine/tests/assembly/remote/peer.cjs"),
-    )
-    .unwrap();
-    write(
-        "peer.json",
-        object! {"files"=>array!["x.test.mjs","y.test.mjs"],"core"=>object!{"platform"=>PEER},"read"=>"bad"},
-    );
-    (repo, s)
-}
 fn exercise(always: bool, loss: &str, coverage: &str) {
     let (repo, s) = fixture(loss, always, coverage);
     let (owners, capacity) = single_slot(&repo);
@@ -77,6 +39,25 @@ fn exercise(always: bool, loss: &str, coverage: &str) {
         }
     } else {
         assert_eq!(keys.len(), 1);
+    }
+    if coverage == "remote" {
+        // This fresh owner has one proven result. Main visibility alone does
+        // not mean the owner has even submitted its optional Code write.
+        wait(|| {
+            let stats = h.last().unwrap().coverage;
+            assert_eq!(stats.drops, 0, "{stats:?}");
+            assert!(stats.commits <= 1, "{stats:?}");
+            stats.commits == 1
+        });
+        let saved: bool = squeal_daemon::writer::snapshot(&repo.scratch, StoreKind::Code, |tx| {
+            tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM coverage WHERE provider_version=4 AND result_key=?)",
+                [&keys[0].1],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+        assert!(saved, "no coverage for {}", keys[0].1);
     }
     assert!(!h.retire(end()).unwrap().failed);
     assert_eq!(capacity.usage().local, 0);

@@ -48,11 +48,10 @@ use squeal_daemon::{
     socket::Settings,
     writer::{Completion, Job, Priority},
 };
-use std::{
-    fs,
-    io::Write,
-    process::{Command, Stdio},
-};
+use std::fs;
+#[path = "remote_fixture.rs"]
+mod remote_fixture;
+use remote_fixture::remote_settings;
 fn id(repo: &Repo) -> String {
     squeal_store::layout::worktree_id_of_real_path(repo.root.to_str().unwrap())
 }
@@ -77,62 +76,6 @@ fn put(repo: &Repo, key: String, value: String) {
         Some(Completion::Committed(1)) => true,
         other => panic!("{other:?}"),
     });
-}
-fn remote_settings(repo: &Repo, planning: &str) -> Settings {
-    let mut s = settings(&repo.root);
-    let config = s.home.join(".config/squeal");
-    fs::create_dir_all(&config).unwrap();
-    let pools = object! {"repositories"=>object!{repo.root.to_str().unwrap()=>object!{
-        "target"=>"fake","start"=>"on-demand","runners"=>squeal_json::array!["node-test"],"lanes"=>"all","planning"=>planning,"whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}
-    }}};
-    fs::write(config.join("pools.json"), squeal_json::to_string(&pools)).unwrap();
-    let mut child = Command::new("/bin/sh")
-        .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "script"])
-        .arg(s.home.join("ssh"))
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(
-            br##"#!/bin/sh
-set -eu
-: > "$HOME/entered"
-if [ -f "$HOME/peer.cjs" ]; then
- cd "$HOME"
- for cmd; do :; done
- case "$cmd" in
-  *" runner-host "*) exec node peer.cjs;;
-  *) PATH="$PATH:/bin:/usr/bin" exec sh -c "$cmd";;
- esac
-fi
-i=0
-while [ ! -f "$HOME/release" ] && [ "$i" -lt 200 ]; do /bin/sleep 0.05; i=$((i+1)); done
-if [ ! -f "$HOME/exec" ]; then exit 255; fi
-PATH="$PATH:/usr/bin:/bin"
-HOME="$HOME/there"
-export HOME
-mkdir -p "$HOME"
-cd "$HOME"
-for cmd; do :; done
-exec sh -c "$cmd"
-"##,
-        )
-        .unwrap();
-    assert!(child.wait().unwrap().success());
-    s.env.insert(
-        "PATH".into(),
-        squeal_worktree::path_first(
-            &s.home.join("ssh"),
-            s.env
-                .get(std::ffi::OsStr::new("PATH"))
-                .map(|p| p.as_os_str()),
-        )
-        .unwrap(),
-    );
-    s
 }
 
 #[test]

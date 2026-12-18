@@ -6,6 +6,10 @@ use crate::writer::{Job, Priority};
 pub(super) mod fixture;
 #[path = "publication.rs"]
 mod publication;
+#[path = "remote_fixture.rs"]
+mod remote_fixture;
+#[path = "remote_retirement.rs"]
+mod remote_retirement;
 #[path = "settlement.rs"]
 mod settlement;
 use fixture::*;

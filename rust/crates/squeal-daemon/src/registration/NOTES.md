@@ -121,6 +121,23 @@ from a new trusted journal snapshot, not an old reply or cached result.
 Local filesystem stalls and direct host shutdown can outlive a caller's
 budget. No ownership of detached test groups or recovery from process abort.
 
+### Remote coverage at retirement (032-326)
+
+Main and Code commit separately. The first result poll submits Main. Only
+when a later poll collects its committed ticket does `Journal::advance`
+form the optional remote coverage job and call `save_coverage`. A stop
+observed between those polls can leave the result current on disk and no
+coverage row, with `Exit.failed == false`. Retirement does not run another
+poll to submit missing work or replay Main. Zero reported drops alone is
+not evidence of a write.
+
+Once Code accepts the job, dropping its ticket does not cancel it. The
+owner fences Code for this root before releasing it. The fence proves
+completion, not success. For a live owner, check the coverage commit and
+drop counts and the row at the result key. A retiring owner need not see
+the commit reply. `tests/registration/remote_retirement.rs` gates the first
+pending ticket and holds the Code writer to prove both orders.
+
 ## Verification
 
 From `rust/`, absolute `SQUEAL_NODE` and `SQUEAL_PEER_NODE` set to 22.19.0
