@@ -212,7 +212,25 @@ impl WorktreeEngine {
             barred: HashSet::new(),
             bar_all: false,
         });
-        slot.as_mut().unwrap().call = Some(call.map_err(io::Error::other)?);
+        match call {
+            Ok(call) => slot.as_mut().unwrap().call = Some(call),
+            Err(e) if paired_batch => {
+                // Registration already owns this turn and its charge. Stage
+                // NotStarted first; only its exact ack can release either.
+                std::mem::swap(&mut self.flight, &mut self.sibling);
+                let run = &self.flight.as_ref().unwrap().run;
+                self.last_loss = Some(format!("{run}: run launch: {e}"));
+                self.reconcile();
+                if !beside {
+                    // The failed warm send was on the listing session. It
+                    // must not fail the next drain; the survivor owns its pass.
+                    if let Err(e) = self.retire_hosts() {
+                        self.last_loss = Some(format!("retiring launch: {e}"));
+                    }
+                }
+            }
+            Err(e) => return Err(io::Error::other(e)),
+        }
         Ok(())
     }
 }

@@ -153,6 +153,7 @@ impl WorktreeEngine {
             });
         }
         let end = match batch.end {
+            End::NotStarted if f.not_started => Finish::NotStarted,
             End::Completed => Finish::Completed,
             End::TimedOut => Finish::TimedOut,
             End::Cancelled => Finish::Cancelled,

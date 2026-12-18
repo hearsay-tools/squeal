@@ -137,6 +137,8 @@ impl WorktreeEngine {
             Step::Start(tier) => {
                 let id = tier.id;
                 if let Err(e) = self.launch(tier, at, sample) {
+                    // Paired sends that fail after slot installation settle
+                    // through launch's terminal write, not this rollback.
                     self.scheduler.finish(id, End::NotStarted, []);
                     if self.sibling.is_none()
                         && self.flight.as_ref().is_some_and(|f| f.tier.id != id)

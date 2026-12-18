@@ -6,9 +6,18 @@ impl WorktreeEngine {
         self.cache.clear();
         let mut result = self.close_beside();
         for (part, host) in self.hosts.drain(..).enumerate() {
+            let dispatch = self
+                .flight
+                .iter()
+                .chain(&self.sibling)
+                .find(|f| f.part == part && f.owned.is_none());
             // A stalled closure still owns the adapter gate. Drop the
             // channel like a wire timeout instead of queueing Close behind it.
-            let abort = self.scan.stalled(part) || (self.problem.is_some() && !host.healthy());
+            // A rejected launch can lose a listing session without a global
+            // problem. Do not send Close on an already failed transport.
+            let abort = self.scan.stalled(part)
+                || (self.problem.is_some() || dispatch.is_some_and(Flight::lost_or_not_started))
+                    && !host.healthy();
             let mut worker = match retire(host, self.reg.close_timeout, abort) {
                 Ok(worker) => worker,
                 Err(e) => {
@@ -18,12 +27,7 @@ impl WorktreeEngine {
             };
             // A timed-out call may already have dropped its reply handle.
             // Tie cleanup to this dispatch, not to probes or other hosts.
-            if let Some(f) = self
-                .flight
-                .iter()
-                .chain(&self.sibling)
-                .find(|f| f.part == part && f.owned.is_none())
-            {
+            if let Some(f) = dispatch {
                 worker.writer = Some(f.logs.path.clone());
             }
             worker.stop();

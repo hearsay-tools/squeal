@@ -12,6 +12,14 @@ it('{name}', {{timeout:30000}}, async () => {{
     )
 }
 
+fn status(e: &WorktreeEngine, path: &str) -> squeal_engine::assembly::FileStatus {
+    e.status()
+        .files
+        .into_iter()
+        .find(|f| f.file.path == path)
+        .unwrap()
+}
+
 fn pair(t: &Scratch) -> WorktreeEngine {
     start(t, false, None)
 }
@@ -54,6 +62,11 @@ process.stdout.write = (chunk, ...rest) => {
     }
     return write(chunk, ...rest);
 };
+// Invalid framing makes the pump publish its terminal error, then reap
+// this idle session. The grant waits for reap before run can be sent.
+setInterval(() => {
+    if (existsSync(`../refuse.${process.pid}`)) write(prefix + 'invalid\n');
+}, 10).unref();
 await import(bundle);
 "#;
     fs::write(
@@ -63,7 +76,7 @@ await import(bundle);
     .unwrap();
 }
 
-fn start(t: &Scratch, two_edits: bool, differing: Option<bool>) -> WorktreeEngine {
+fn prepared(t: &Scratch, two_edits: bool, differing: Option<bool>) -> WorktreeEngine {
     t.write(".gitignore", "node_modules/\n");
     fs::create_dir(t.0.join("repo/node_modules")).unwrap();
     std::os::unix::fs::symlink(
@@ -136,13 +149,13 @@ export default {test:{cache:false,include:['*.test.mjs']}};"#,
     }
     e.reconcile();
     ready(&mut e);
-    let a = e
-        .status()
-        .files
-        .into_iter()
-        .find(|f| f.file.path == "a.test.mjs")
-        .unwrap();
+    let a = status(&e, "a.test.mjs");
     e.request(&[a.file], 60_000).unwrap();
+    e
+}
+
+fn start(t: &Scratch, two_edits: bool, differing: Option<bool>) -> WorktreeEngine {
+    let mut e = prepared(t, two_edits, differing);
     until(|| {
         pump(&mut e, 0);
         assert!(e.control().problem.is_none(), "{:?}", e.status());
@@ -191,12 +204,7 @@ fn warm_batch_continues_before_beside_finishes() {
     let t = Scratch::new("warm-first");
     let mut e = pair(&t);
     let hosts = e.status().hosts;
-    let c = e
-        .status()
-        .files
-        .into_iter()
-        .find(|f| f.file.path == "c.test.mjs")
-        .unwrap();
+    let c = status(&e, "c.test.mjs");
     e.request(&[c.file], 60_000).unwrap();
     finish(&mut e, &t, "a");
     pump(&mut e, 0);
@@ -250,11 +258,7 @@ fn second_reply_during_writer_retry_has_its_own_fence() {
         let mut e = pair(&t);
         let epoch = e.ledger().epoch();
         fs::remove_file(t.0.join("a.gate")).unwrap();
-        until(|| {
-            e.step(0, 1000).unwrap();
-            matches!(e.pending(), Some((_, Write::Results(_))))
-        });
-        let first = e.pending().unwrap().0;
+        let first = pending_result(&mut e);
         fs::remove_file(t.0.join("b.gate")).unwrap();
         until(|| {
             e.step(0, 1000).unwrap();
@@ -325,12 +329,7 @@ fn partial_cancel_only_credits_the_producing_environment() {
             let mut e = start(&t, true, Some(differing));
             let b = t.0.join("b.entered");
             assert_eq!(fs::read_to_string(t.0.join("a.entered")).unwrap(), "warm");
-            let published = e
-                .status()
-                .files
-                .into_iter()
-                .find(|f| f.file.path == "b.test.mjs")
-                .unwrap();
+            let published = status(&e, "b.test.mjs");
             if warm_first {
                 finish(&mut e, &t, "a");
             }
@@ -360,15 +359,7 @@ fn partial_cancel_only_credits_the_producing_environment() {
                 },
                 "{report:?}"
             );
-            assert_eq!(
-                e.status()
-                    .files
-                    .iter()
-                    .find(|f| f.file == published.file)
-                    .unwrap()
-                    .current,
-                !differing
-            );
+            assert_eq!(status(&e, "b.test.mjs").current, !differing);
             if !warm_first {
                 fs::remove_file(t.0.join("a.gate")).unwrap();
             }
@@ -379,12 +370,7 @@ fn partial_cancel_only_credits_the_producing_environment() {
                 }
                 e.control().ready && !e.control().running
             });
-            let after = e
-                .status()
-                .files
-                .into_iter()
-                .find(|f| f.file == published.file)
-                .unwrap();
+            let after = status(&e, "b.test.mjs");
             assert_eq!(after.key, published.key);
             if after.current {
                 // An automatic retry can already have superseded the cancelled tier.
@@ -478,4 +464,72 @@ fn failed_beside_proof_is_local_even_during_writer_retry() {
             e.shutdown().unwrap();
         }
     }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn refused_warm_send_keeps_the_beside_charge_and_terminal_report() {
+    let t = Scratch::new("refuse");
+    let mut e = prepared(&t, false, None);
+    let pool = Capacity::new(2.try_into().unwrap(), 1.try_into().unwrap());
+    let mut seat = pool.register().unwrap();
+    e.remote_capacity(seat.handoff());
+    until(|| {
+        let mut turn = seat.turn(0);
+        e.step_with(0, 1000, |ask| turn.offer(ask), |_| {}).unwrap();
+        turn.finish(e.active_tier());
+        t.0.join("a.entered").exists() && t.0.join("b.entered").exists()
+    });
+    let c = status(&e, "c.test.mjs");
+    e.request(&[c.file], 60_000).unwrap();
+    finish(&mut e, &t, "a");
+    seat.turn(0).finish(e.active_tier());
+    assert_eq!((pool.usage().local, pool.usage().unleased), (0, 1));
+    let pid = e.status().hosts[0];
+    let mut turn = seat.turn(0);
+    e.step_with(
+        0,
+        1000,
+        |ask| {
+            let grant = turn.offer(ask)?;
+            fs::write(t.0.join(format!("refuse.{pid}")), "").unwrap();
+            until(|| {
+                !Command::new("/bin/sh")
+                    .args(["-c", r#"kill -0 "$1" 2>/dev/null"#, "sh", &pid.to_string()])
+                    .status()
+                    .unwrap()
+                    .success()
+            });
+            Some(grant)
+        },
+        |_| {},
+    )
+    .unwrap();
+    turn.finish(e.active_tier());
+    assert!(e.control().executing, "{:?}", e.status());
+    assert_eq!((pool.usage().local, pool.usage().unleased), (1, 1));
+    let token = pending_result(&mut e);
+    let rejected = e.pending_run().unwrap().batch;
+    assert_eq!(rejected.end, End::NotStarted);
+    assert_eq!(rejected.files[0].file.path, "c.test.mjs");
+    assert_eq!(rejected.files[0].decision, Decision::NotStarted);
+    assert!(e.ack(token + 1).is_err());
+    assert_eq!(pending_result(&mut e), token);
+    assert_eq!((pool.usage().local, pool.usage().unleased), (1, 1));
+    e.ack(token).unwrap();
+    seat.turn(0).finish(e.active_tier());
+    assert_eq!((pool.usage().local, pool.usage().unleased), (0, 1));
+    e.hold_until(Some(1000));
+    fs::remove_file(t.0.join("b.gate")).unwrap();
+    let survivor = result(&mut e, 0);
+    assert_eq!(survivor.files[0].file.path, "b.test.mjs");
+    assert_eq!(
+        survivor.files[0].decision,
+        Decision::Accepted,
+        "{survivor:?}"
+    );
+    seat.turn(0).finish(e.active_tier());
+    assert_eq!(pool.usage(), Default::default());
+    assert!(!e.control().running);
+    e.shutdown().unwrap();
 }
