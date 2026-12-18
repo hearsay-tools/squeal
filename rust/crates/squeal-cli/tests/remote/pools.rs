@@ -1,6 +1,15 @@
 mod help;
 use squeal_json::{Value, object, parse, to_string};
-use std::{fs, path::PathBuf, process::Command};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read, Write},
+    net::Shutdown,
+    os::unix::net::{UnixListener, UnixStream},
+    path::PathBuf,
+    process::Command,
+    thread,
+    time::Duration,
+};
 
 struct User {
     _dir: tempfile::TempDir,
@@ -170,6 +179,112 @@ fn daemon_owns_sleep_until_settled_and_only_none_falls_back() {
     assert_eq!(u.run(&args, 0).0, "cmd:x: asked to sleep\n");
     assert_eq!(fs::read_to_string(u.home.join("log")).unwrap(), "sleep:x\n");
     peer.join().unwrap();
+}
+
+const SLEPT: &str = r#"{"ok":true,"type":"remote-sleep","settled":true,"outcome":{"kind":"slept","provider":"command"}}"#;
+
+fn daemon_reply(code: i32, reply: impl FnOnce(UnixStream) + Send + 'static) -> String {
+    let u = User::new();
+    u.write(vec![row(&u.root, "command", "cmd:x", "cloud", true)]);
+    let id = squeal_store::layout::worktree_id_for(std::path::Path::new(&u.root)).unwrap();
+    let socket = UnixListener::bind(u.home.join(format!("squeal-{id}.sock"))).unwrap();
+    let peer = thread::spawn(move || {
+        let (stream, _) = socket.accept().unwrap();
+        drop(socket);
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        assert_eq!(parse(&line).unwrap(), object!("type"=>"remote-sleep"));
+        reply(stream);
+    });
+    let (out, err) = u.run(&["pools", "sleep"], code);
+    peer.join().unwrap();
+    assert!(!u.home.join("log").exists(), "provider replayed sleep");
+    if code == 0 {
+        assert_eq!(out, "cmd:x: asked to sleep\n");
+        assert!(err.is_empty(), "{err}");
+    } else {
+        assert!(out.is_empty(), "{out}");
+    }
+    err
+}
+
+#[test]
+fn daemon_sleep_drains_immediate_close() {
+    daemon_reply(0, |mut s| writeln!(s, "{SLEPT}").unwrap());
+}
+
+#[test]
+fn daemon_sleep_drains_half_close() {
+    daemon_reply(0, |mut s| {
+        writeln!(s, "{SLEPT}").unwrap();
+        s.shutdown(Shutdown::Write).unwrap();
+        assert_eq!(s.read(&mut [0]).unwrap(), 0);
+    });
+}
+
+#[test]
+fn daemon_sleep_assembles_fragments_before_newline() {
+    daemon_reply(0, |mut s| {
+        // Force multiple reads even when the kernel coalesces the writes.
+        s.write_all(&[b' '; 4096]).unwrap();
+        for chunk in SLEPT.as_bytes().chunks(7) {
+            s.write_all(chunk).unwrap();
+        }
+        s.write_all(b"\n").unwrap();
+    });
+}
+
+#[test]
+fn daemon_sleep_ambiguous_owner_does_not_replay() {
+    for outcome in [
+        br#"{"kind":"slept"}"#.as_slice(),
+        b"{\"kind\":\"slept\",\"provider\":\"comm\xffnd\"}",
+    ] {
+        let err = daemon_reply(1, move |mut s| {
+            s.write_all(br#"{"ok":true,"type":"remote-sleep","settled":true,"outcome":"#)
+                .unwrap();
+            s.write_all(outcome).unwrap();
+            s.write_all(b"}\n").unwrap();
+        });
+        assert!(err.contains("malformed answer"), "{err}");
+    }
+}
+
+#[test]
+fn daemon_sleep_waits_for_delayed_reply() {
+    daemon_reply(0, |mut s| {
+        thread::sleep(Duration::from_millis(100));
+        writeln!(s, "{SLEPT}").unwrap();
+    });
+}
+
+#[test]
+fn daemon_sleep_timeout_does_not_restart_on_progress_or_replay() {
+    let err = daemon_reply(1, |mut s| {
+        // Each gap fits separately. A fresh timeout per read would accept the late newline.
+        thread::sleep(Duration::from_millis(1200));
+        s.write_all(SLEPT.as_bytes()).unwrap();
+        thread::sleep(Duration::from_millis(1200));
+        let _ = s.write_all(b"\n"); // The client should have closed by now.
+    });
+    assert!(
+        err.contains("no answer from") && err.contains("in 2000 ms"),
+        "{err}"
+    );
+    assert!(
+        err.contains("remote-sleep poll_read") && err.contains("0 ms remaining"),
+        "{err}"
+    );
+}
+
+#[test]
+fn daemon_sleep_premature_eof_does_not_replay_even_with_valid_json() {
+    let err = daemon_reply(1, |mut s| s.write_all(SLEPT.as_bytes()).unwrap());
+    assert!(err.contains("closed without an answer"), "{err}");
+    assert!(
+        err.contains("remote-sleep read") && err.contains("ms remaining"),
+        "{err}"
+    );
 }
 
 #[test]

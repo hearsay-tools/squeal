@@ -17,7 +17,7 @@ use squeal_store::{
 use squeal_worktree::WorktreeEnv;
 use std::{
     io::{self, Read, Write},
-    os::unix::net::UnixStream,
+    os::{fd::AsRawFd, unix::net::UnixStream},
     path::{Path, PathBuf},
     sync::mpsc,
     thread,
@@ -64,19 +64,112 @@ fn socket(env: &WorktreeEnv, id: &str) -> PathBuf {
         })
 }
 
+struct Exchange<'a> {
+    path: &'a Path,
+    operation: &'a str,
+    deadline: Instant,
+}
+
+impl Exchange<'_> {
+    fn context(&self, phase: &str) -> String {
+        let ms = self
+            .deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis();
+        format!("({} {phase}, {ms} ms remaining)", self.operation)
+    }
+
+    fn error(&self, phase: &str, e: io::Error) -> String {
+        format!(
+            "Error: {}: {e} {}",
+            self.path.display(),
+            self.context(phase)
+        )
+    }
+
+    fn timeout(&self, phase: &str) -> String {
+        format!(
+            "Error: no answer from {} in {} ms {}",
+            self.path.display(),
+            TIMEOUT.as_millis(),
+            self.context(phase)
+        )
+    }
+
+    fn remaining(&self, phase: &str) -> Result<Duration, String> {
+        self.deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or_else(|| self.timeout(phase))
+    }
+
+    fn transfer(
+        &self,
+        stream: &mut UnixStream,
+        events: i16,
+        mut attempt: impl FnMut(&mut UnixStream) -> io::Result<usize>,
+    ) -> Result<usize, String> {
+        let (phase, wait) = if events == libc::POLLIN {
+            ("read", "poll_read")
+        } else {
+            ("write", "poll_write")
+        };
+        loop {
+            self.remaining(phase)?;
+            match attempt(stream) {
+                Ok(n) => return Ok(n),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
+                Err(e) => return Err(self.error(phase, e)),
+            }
+            // Even POLLHUP can have a complete reply queued. Let read drain it.
+            match poll(stream, events, self.remaining(wait)?) {
+                Ok(true) => (),
+                Ok(false) => return Err(self.timeout(wait)),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+                Err(e) => return Err(self.error(wait, e)),
+            }
+        }
+    }
+}
+
+#[allow(unsafe_code)]
+fn poll(stream: &UnixStream, events: i16, remaining: Duration) -> io::Result<bool> {
+    let mut fd = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events,
+        revents: 0,
+    };
+    let ms = remaining.as_nanos().div_ceil(1_000_000) as i32; // At most TIMEOUT.
+    // SAFETY: fd is one writable pollfd and the borrowed stream stays open for the call.
+    let n = unsafe { libc::poll(&mut fd, 1, ms) };
+    if n < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(n != 0)
+    }
+}
+
 // A full Unix accept queue can block even connect(). Only the calling
 // thread may send a request: a late connection is dropped unwritten.
 fn ask(path: &Path, request: &Value) -> Answer {
-    let start = Instant::now();
-    let timeout = || format!("Error: no answer from {} in 2000 ms", path.display());
+    let exchange = Exchange {
+        path,
+        operation: request["type"].as_str().unwrap_or("remote-sleep"),
+        deadline: Instant::now() + TIMEOUT,
+    };
     let (tx, rx) = mpsc::sync_channel(1);
     let target = path.to_owned();
     thread::Builder::new()
         .spawn(move || {
             let _ = tx.send(UnixStream::connect(target));
         })
-        .map_err(|e| e.to_string())?;
-    let mut stream = match rx.recv_timeout(TIMEOUT).map_err(|_| timeout())? {
+        .map_err(|e| exchange.error("spawn_connect", e))?;
+    let connected = rx
+        .recv_timeout(exchange.remaining("connect")?)
+        .map_err(|_| exchange.timeout("connect"))?;
+    exchange.remaining("connect")?;
+    let mut stream = match connected {
         Ok(s) => s,
         Err(e)
             if matches!(
@@ -86,42 +179,38 @@ fn ask(path: &Path, request: &Value) -> Answer {
         {
             return Ok(None);
         }
-        Err(e) => return Err(format!("Error: {}: {e}", path.display())),
+        Err(e) => return Err(exchange.error("connect", e)),
     };
-    let remaining = || {
-        TIMEOUT
-            .checked_sub(start.elapsed())
-            .filter(|d| !d.is_zero())
-            .ok_or_else(timeout)
-    };
-    let error = |e: io::Error| {
-        if matches!(
-            e.kind(),
-            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-        ) {
-            timeout()
-        } else {
-            format!("Error: {}: {e}", path.display())
-        }
-    };
+    // On Darwin, setting a socket timeout after peer close can fail with EINVAL
+    // before we read the already buffered reply. Wait for readiness instead.
     stream
-        .set_write_timeout(Some(remaining()?))
-        .map_err(error)?;
-    writeln!(stream, "{}", to_string(request)).map_err(error)?;
+        .set_nonblocking(true)
+        .map_err(|e| exchange.error("set_nonblocking", e))?;
+    let line = format!("{}\n", to_string(request));
+    let mut pending = line.as_bytes();
+    while !pending.is_empty() {
+        let n = exchange.transfer(&mut stream, libc::POLLOUT, |s| s.write(pending))?;
+        if n == 0 {
+            return Err(exchange.error("write", io::ErrorKind::WriteZero.into()));
+        }
+        pending = &pending[n..];
+    }
     let mut bytes = Vec::new();
     let mut buf = [0; 4096];
     while bytes.len() < 1024 * 1024 {
-        stream.set_read_timeout(Some(remaining()?)).map_err(error)?;
-        let n = stream.read(&mut buf).map_err(error)?;
+        let n = exchange.transfer(&mut stream, libc::POLLIN, |s| s.read(&mut buf))?;
         if n == 0 {
             return Err(format!(
-                "Error: {} closed without an answer",
-                path.display()
+                "Error: {} closed without an answer {}",
+                path.display(),
+                exchange.context("read")
             ));
         }
         if let Some(end) = buf[..n].iter().position(|&b| b == b'\n') {
             bytes.extend_from_slice(&buf[..end]);
-            if let Ok(value) = parse(&String::from_utf8_lossy(&bytes)) {
+            if let Ok(line) = std::str::from_utf8(&bytes)
+                && let Ok(value) = parse(line)
+            {
                 return Ok(Some(value));
             }
             break;
@@ -153,8 +242,17 @@ fn daemon(root: &str, env: &WorktreeEnv, now: f64) -> Answer {
     }
     while answer["ok"].as_bool() == Some(true) && answer["type"] == "remote-sleep" {
         if answer["settled"].as_bool() == Some(true) {
-            if answer["outcome"].as_object().is_some() {
-                return Ok(Some(answer["outcome"].clone()));
+            let outcome = &answer["outcome"];
+            if outcome.as_object().is_some() {
+                // A missing owner is not evidence of a different provider.
+                let owned = matches!(
+                    outcome["kind"].as_str(),
+                    Some("busy" | "slept" | "always-on")
+                ) && outcome["provider"].as_str().is_some_and(|s| !s.is_empty());
+                if outcome["kind"] != "none" && !owned {
+                    return Err(format!("Error: malformed answer from {}", path.display()));
+                }
+                return Ok(Some(outcome.clone()));
             }
             return Err(answer["error"]
                 .as_str()
