@@ -156,3 +156,40 @@ fn poll_and_cancel_reject_matching_ids_at_two_seconds() {
     }
     assert!(turn(&f, &h).unwrap().idle.is_none());
 }
+
+#[test]
+fn pending_grace_ends_at_1500_ms_before_the_event_expires() {
+    let f = registered(&main(false));
+    stopped(&f);
+    write(&f, PENDING);
+    let clock = EventClock::start();
+    let mut h = main(false);
+    let first = token(native_hook(&f, &h, admit(&f, &h)).unwrap());
+    clock.advance(1499);
+    h.action = Action::Poll(first);
+    let (Route::Unbound, Reply::Pending { wait, retry_ms }) =
+        native_hook(&f, &h, Operation::Observe).unwrap()
+    else {
+        panic!("expected one last pending poll");
+    };
+    clock.check(Some(501), false);
+    assert_eq!(retry_ms, 1);
+    clock.advance(1);
+    h.action = Action::Poll(wait);
+    let (route, reply) = native_hook(&f, &h, Operation::Observe).unwrap();
+    clock.check(Some(500), false);
+    // Pending work still exists. Grace expiry refuses another delay, not the event.
+    assert!(matches!(route, Route::History(_)));
+    assert!(
+        matches!(
+            reply,
+            Reply::Answer {
+                report: Some(_),
+                answer: Answer::Block(_),
+                ..
+            }
+        ),
+        "{:?}",
+        reply.encode()
+    );
+}
