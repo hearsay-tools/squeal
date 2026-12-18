@@ -1,0 +1,13 @@
+2026-12-18T02:49:28.330Z [221546] store process: serving /home/user/results-pair-5yifbg/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-5yifbg/leg/run/squeal-code-34fc9502eba37321.sock
+2026-12-18T02:50:28.332Z [221546] store process: last minute: edit: 152 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 473 ms; record: 87 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 619 ms
+2026-12-18T02:51:28.331Z [221546] store process: last minute: record: 86 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 355 ms
+2026-12-18T02:52:28.332Z [221546] store process: last minute: record: 92 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 432 ms
+2026-12-18T02:53:28.333Z [221546] store process: last minute: edit: 5 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 5 ms; record: 32 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 602 ms
+2026-12-18T02:54:28.333Z [221546] store process: last minute: edit: 12 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 38 ms; record: 33 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 172 ms
+2026-12-18T02:55:28.333Z [221546] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 43 ms; record: 73 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 405 ms
+2026-12-18T02:56:28.333Z [221546] store process: last minute: edit: 24 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 219 ms; record: 59 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 263 ms
+2026-12-18T02:57:28.333Z [221546] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 36 ms; record: 46 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 257 ms
+2026-12-18T02:58:28.333Z [221546] store process: last minute: record: 62 written, 0 failed, queue wait p50 0 ms max 2 ms, busy 300 ms
+2026-12-18T02:59:28.333Z [221546] store process: last minute: record: 64 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 391 ms
+2026-12-18T02:59:54.921Z [221546] store process: stopping (stopped): record: 37 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 222 ms
+2026-12-18T02:59:54.960Z [221546] store process: ended (stopped)

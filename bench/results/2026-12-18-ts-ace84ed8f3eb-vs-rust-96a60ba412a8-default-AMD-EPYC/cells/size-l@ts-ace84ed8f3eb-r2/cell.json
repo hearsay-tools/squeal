@@ -1,0 +1,475 @@
+{
+  "name": "size-l@ts-ace84ed8f3eb-r2",
+  "files": 2000,
+  "worktrees": 1,
+  "load": 0,
+  "ageRounds": 0,
+  "ageLists": "none",
+  "ff": null,
+  "churn": false,
+  "cli": "bin/squeal",
+  "phases": {
+    "plainVitest": {
+      "code": 0,
+      "ms": 129054.002474
+    },
+    "startMain": {
+      "ms": 551.918914000009,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon spawned for /home/user/results-pair-5yifbg/leg/wt0\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nLint: linting has not started.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "runAll": {
+      "ms": 199734.134068,
+      "code": 0,
+      "killed": false,
+      "stdout": "Checkpoint 6f86ef89-cdc4-4fc9-8891-72c0fc27980b completed at revision 0: no known failures; 2000 test files, 0 already current, 2000 run now\nCheckpoint 6f86ef89-cdc4-4fc9-8891-72c0fc27980b started at revision 0: 2000 test files to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 2000 test files current\nAffected checks: 14000 passed (12000 tests, 2000 test files loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 216 files wait for coverage records; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nLint: 0 files with findings; squeal lint lists them.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "analysisSettleMs": 1449.4782220000052,
+    "baselineSettledMs": 201735.926695,
+    "startOthers": [],
+    "storeQuiet": {
+      "ms": 2018.6625800000038,
+      "settled": true,
+      "polls": 1,
+      "lastPct": 0.4953828240189155
+    },
+    "sessions": [
+      {
+        "code": 0,
+        "signal": null
+      }
+    ],
+    "edits": 19,
+    "impact": {
+      "ms": 602.1043109999737,
+      "code": 0,
+      "peakRssBytes": 219860992,
+      "command": "impact",
+      "files": 2000
+    }
+  },
+  "format": "squeal-pair/1",
+  "profile": "oxlint",
+  "backend": "ts",
+  "errors": [],
+  "clone": "34fc9502eba37321",
+  "cases": 6,
+  "functions": 0,
+  "startup": [
+    {
+      "spawn": 134062.292629,
+      "lastPoll": 337772.995282,
+      "ready": 134614.428214,
+      "returned": 134614.435994,
+      "publication": [
+        140865.828886,
+        141068.833359
+      ],
+      "firstResult": [
+        158544.46906,
+        158746.250498
+      ],
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 2000,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 4002,
+        "coverage": {
+          "v": 1,
+          "threshold": 30,
+          "crap": 0,
+          "uncovered": 0,
+          "files": 4002,
+          "waitingForRuns": 0,
+          "waitingForRecords": 0,
+          "unknown": {
+            "no-loader": 1
+          }
+        },
+        "lint": {
+          "v": 1,
+          "files": 2001,
+          "failing": 0,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0,
+          "reasons": [],
+          "sinceRegistration": 0,
+          "since": null
+        }
+      },
+      "settled": 335798.219324,
+      "quiet": 337798.321061
+    }
+  ],
+  "pollError": "Error: unable to open database file",
+  "joinStats": null,
+  "owners": [
+    {
+      "pid": 221387,
+      "startTicks": 298093,
+      "parent": 221375,
+      "exe": "/home/user/node-v26.13.0-linux-x64/bin/node",
+      "type": "daemon",
+      "first": 134263.367246,
+      "exit": 768245.936224,
+      "last": 768145.670294,
+      "ownCpuS": 63.13
+    }
+  ],
+  "baseline": [
+    {
+      "revision": 0,
+      "files": 2000,
+      "executed": 10,
+      "current": 2000,
+      "checks": 14000,
+      "inherited": 0,
+      "counts": 2001,
+      "complexity": 2001,
+      "crap": 2001,
+      "uncovered": 2001,
+      "manifests": 2000,
+      "parts": 11920,
+      "statusRevision": 0,
+      "sources": 2001,
+      "lint": 2001,
+      "keysHash": "f96c32686ebbab266716a63f16f4e1821e50ea38edbdcdb63dc85249d55d576b",
+      "id": "617fd94aec4040ab"
+    }
+  ],
+  "preflight": {
+    "begin": 338015.261137,
+    "end": 339020.690682,
+    "failure": {
+      "path": "src/m24.ts",
+      "blob": "be33a9b61510bf0ffe03f802d9b4606733d4f864",
+      "revision": 1,
+      "outcome": "fail",
+      "findings": "[{\"rule\":\"eslint(no-debugger)\",\"message\":\"`debugger` statement is not allowed\",\"severity\":\"error\",\"line\":9,\"column\":1,\"lineHash\":\"9193ae73cb3dd283\"}]"
+    },
+    "recovery": {
+      "path": "src/m24.ts",
+      "blob": "248c70275d9cd57a13cdf9490a75c8acf9847f75",
+      "revision": 2,
+      "outcome": "pass",
+      "findings": "[]"
+    }
+  },
+  "idle": {
+    "samples": 595,
+    "gaps": 0,
+    "pss": 696810962.3932773,
+    "pssPerRoot": 696810962.3932773,
+    "rss": 846666481.8016807,
+    "rssPerRoot": 846666481.8016807,
+    "cpuPct": 0.8000000000000304
+  },
+  "before": null,
+  "lastStop": 765510.116336,
+  "sessionCpuS": 612.49,
+  "postStop": [
+    {
+      "seconds": 0,
+      "elapsedMs": 32.81374499993399,
+      "stats": null,
+      "db": {
+        "store": {
+          "bytes": 25309184,
+          "wal": 7609672,
+          "rows": {
+            "meta": 33,
+            "worktrees": 1,
+            "revisions": 21,
+            "file_hashes": 4009,
+            "test_files": 2000,
+            "test_file_keys": 2000,
+            "checks": 14000,
+            "failure_texts": 84,
+            "results": 28994,
+            "checkpoints": 2,
+            "runs": 72,
+            "known_states": 14000,
+            "transitions": 168,
+            "consumers": 1,
+            "consumer_views": 84,
+            "state_born": 14000,
+            "environments": 1,
+            "worktree_environment_hashes": 1,
+            "test_file_imports": 2000,
+            "environment_walks": 1,
+            "test_file_list_package_views": 2000,
+            "test_file_list_walks": 2000,
+            "request_covered_files": 1
+          }
+        },
+        "code": {
+          "bytes": 27324416,
+          "wal": 42971632,
+          "rows": {
+            "meta": 4006,
+            "counts": 4022,
+            "files": 4002,
+            "checks": 18001,
+            "states": 54003,
+            "transitions": 0,
+            "views": 0,
+            "coverage": 4125,
+            "coverage_parts": 4020
+          }
+        },
+        "lint": {
+          "bytes": 663552,
+          "wal": 4165352,
+          "rows": {
+            "meta": 6,
+            "checks": 2001,
+            "results": 2021,
+            "states": 2001,
+            "transitions": 2,
+            "views": 0
+          }
+        }
+      },
+      "memory": {
+        "samples": 1,
+        "gaps": 0,
+        "pss": 752254976,
+        "pssPerRoot": 752254976,
+        "rss": 902283264,
+        "rssPerRoot": 902283264
+      },
+      "cpu": 1184.95,
+      "atBoundary": {
+        "pss": 752254976,
+        "rss": 902283264
+      },
+      "children": 1
+    }
+  ],
+  "editHashes": [
+    [
+      [
+        "benign",
+        1063,
+        "08130990167c5c48df1329948fe694f5d1aa99d9dec8b47d6aa8e8d5da49fb91"
+      ],
+      [
+        "benign",
+        27,
+        "942cb86123a2020fdf2253694f8b8fa4487cd475b37dc0a3873d6ddc98d255dc"
+      ],
+      [
+        "break",
+        1004,
+        "2986f094fade426fb496b4ff934055534b843c0f345dc88b76eb498ff71a773d"
+      ],
+      [
+        "fix",
+        1004,
+        "613606266d5e3dc38e57e3b9812bcf79630d17fc70df58d9091f8e5ed68ef733"
+      ],
+      [
+        "benign",
+        475,
+        "6f3598b5cfefe2f6158f7c6410bd075d7331fef342bbbfb6e4d45771fb7d50f3"
+      ],
+      [
+        "benign",
+        1000,
+        "257c7ea5a6a8cf1124f0e7bc342b66f63ecc29fc438cc157f1a9b04cf58f4c97"
+      ],
+      [
+        "break",
+        1440,
+        "103d43c49a40c12574a25997c7d35bc1959b2b68c9817134ceefd06dab1a2c5b"
+      ],
+      [
+        "fix",
+        1440,
+        "aae1859480a38d1eae80fd54d6a7a9566e41feefc1e34228d951b679c2818064"
+      ],
+      [
+        "benign",
+        1275,
+        "6e802e3adca6514de74e7462883d862ed3101a7b53a84d70d27fc102e088d128"
+      ],
+      [
+        "benign",
+        1725,
+        "9c91ca9072625af8235f515bfbb336844ab26965c00d697d6883ea882bcbdbf7"
+      ],
+      [
+        "break",
+        1958,
+        "af6ebc84c805a0c1c76599b97da1da07df764e4f5aea276be2fed0af15a6351c"
+      ],
+      [
+        "fix",
+        1958,
+        "1cef40fde51df7f2248a241689c4503316a8ec97e01d7772d66dca9486225dcb"
+      ],
+      [
+        "benign",
+        1317,
+        "7a885a5102694b877d2ce72d5550f43767162e4be96e2bf8639be235731ccb3b"
+      ],
+      [
+        "benign",
+        1772,
+        "ea72940b5ef4b0f21656e872939a7195a561b1b08046fdcd5dfc7e6a5fd2f853"
+      ],
+      [
+        "break",
+        1610,
+        "4b91d3d82d8780eff5f6cc0596fab74d9d4b3e7790152821e47dc21873d9cb92"
+      ],
+      [
+        "fix",
+        1610,
+        "67b783ade3a08a1bfbe7f07ea8ff169786f1b8c5de740a67a67e34920b22739e"
+      ],
+      [
+        "benign",
+        1865,
+        "41e0f124b3da622245d92347270e86f39c396e58a0598621ede865ac1213ea67"
+      ],
+      [
+        "benign",
+        1865,
+        "5d653c9abe811e9d6cd3840eec10bb87f9b96b43e881b2afc321b6387c35343d"
+      ],
+      [
+        "broad",
+        null,
+        "f860ee688b9dc47a9c492bf34f224fae17eba48c418bdfd2e2bdde4022dfe440"
+      ]
+    ]
+  ],
+  "peak": {
+    "samples": 6297,
+    "gaps": 790,
+    "pss": 975278080,
+    "pssPerRoot": 975278080,
+    "rss": 1279815680,
+    "rssPerRoot": 1279815680
+  },
+  "foregroundPeak": {
+    "samples": 6297,
+    "gaps": 2055,
+    "pss": 182017024,
+    "pssPerRoot": 182017024,
+    "rss": 232165376,
+    "rssPerRoot": 232165376
+  },
+  "shutdown": [
+    {
+      "ms": 354.0493860000279,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon stopped for /home/user/results-pair-5yifbg/leg/wt0; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  ],
+  "logs": {
+    "store": {
+      "longWrites": 15,
+      "lockFailures": 0,
+      "longWriteHoldsMs": [
+        267,
+        309,
+        336,
+        376,
+        1354,
+        427,
+        384,
+        375,
+        411,
+        377,
+        379,
+        434,
+        439,
+        411,
+        379
+      ]
+    },
+    "storeProcess": {
+      "written": 885,
+      "failed": 0,
+      "queueWaitMaxMs": 2,
+      "busyMs": 4832,
+      "stops": 1,
+      "failedLines": 0,
+      "relay": {
+        "sent": 885,
+        "direct": 1,
+        "failed": 0
+      }
+    },
+    "hookWriteWait": {
+      "seen": true,
+      "taken": 50,
+      "p95MaxMs": 46,
+      "maxMs": 46,
+      "longWaitsMs": []
+    }
+  },
+  "closed": true,
+  "integrity": {
+    "store": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    },
+    "code": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    },
+    "lint": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    }
+  },
+  "final": [
+    {
+      "revision": 21,
+      "files": 2000,
+      "executed": 72,
+      "current": 2000,
+      "checks": 14000,
+      "inherited": 0,
+      "counts": 2001,
+      "complexity": 2001,
+      "crap": 2001,
+      "uncovered": 2001,
+      "manifests": 2000,
+      "parts": 11920,
+      "statusRevision": 21,
+      "sources": 2001,
+      "lint": 2001,
+      "keysHash": "f0e10850a50b4640731118ecd3011fbd3f8fe96d290088a779cd4a5ced9cd652",
+      "id": "617fd94aec4040ab"
+    }
+  ],
+  "machine": {
+    "sha256Before": 2017.6666666666667,
+    "sha256After": 1939,
+    "stealPct": 0.3011625134330893
+  }
+}
