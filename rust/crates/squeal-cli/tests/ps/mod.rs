@@ -232,23 +232,40 @@ fn source_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// Darwin runs `env ... ps` via PATH. Give the Docker tests a fixed table,
+/// not a second live host probe. A daemon with no absolute root needs no
+/// store, and makes the window follow its PID instead of skipping sample 2.
+fn stub_table(dir: &std::path::Path) {
+    let ps = dir.join("ps");
+    let script = format!(
+        "#!/bin/sh\necho sample >> ps.ran\n\
+         echo '42001 1 1 {} 0 0:00.01 128 Tue Oct 20 12:00:00 2026 node squeal.mjs daemon'\n",
+        squeal_presence::host::uid()
+    );
+    fs::write(&ps, script).unwrap();
+    fs::set_permissions(&ps, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+}
+
 /// `squeal ps --json` with a fixture `docker` (the shell `script`, with file mode `mode`) first
 /// on `PATH`. With `alone`, `PATH` is the stub's directory and [`source_dirs`] only, so no other
 /// `docker` is on it. `execFile` runs `docker` through `PATH`, so this is the production runner
 /// and its bounds.
 fn ps_with_stub(case: &str, script: &str, mode: u32, alone: bool) -> Ps {
-    let dir = std::env::temp_dir().join(format!("squeal-ps-docker-{case}-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let dir = scratch.path();
     let docker = dir.join("docker");
     let marker = dir.join("docker.ran");
     {
         let _writing = FORKS.write().unwrap_or_else(PoisonError::into_inner);
-        let body = format!("#!/bin/sh\n: > '{}'\n{script}\n", marker.display());
+        if cfg!(target_os = "macos") {
+            stub_table(dir);
+        }
+        let body = format!("#!/bin/sh\n: > docker.ran\n{script}\n");
         fs::write(&docker, body).unwrap();
         fs::set_permissions(&docker, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut paths = vec![dir.clone()];
+    let mut paths = vec![dir.to_owned()];
     if alone {
         paths.extend(source_dirs());
     } else {
@@ -257,17 +274,23 @@ fn ps_with_stub(case: &str, script: &str, mode: u32, alone: bool) -> Ps {
     let started = std::time::Instant::now();
     let output = run(Command::new(env!("CARGO_BIN_EXE_squeal"))
         .args(["ps", "--json"])
-        .current_dir(&dir)
+        .current_dir(dir)
         .env("PATH", std::env::join_paths(paths).unwrap()));
     let elapsed = started.elapsed();
     let ran = marker.exists();
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         matches!(output.status.code(), Some(0 | 1)),
         "{case}: exit {:?}: {}",
         output.status.code(),
         String::from_utf8_lossy(&output.stderr)
     );
+    if cfg!(target_os = "macos") {
+        assert_eq!(
+            fs::read_to_string(dir.join("ps.ran")).unwrap(),
+            "sample\nsample\n",
+            "{case}: expected both process-table samples"
+        );
+    }
     let text = String::from_utf8(output.stdout).unwrap();
     let snapshot = squeal_json::parse(text.trim_end()).expect("JSON");
     let Value::Array(containers) = &snapshot["containers"] else {
@@ -331,11 +354,13 @@ fn docker_output_past_execfiles_buffer_lists_no_containers() {
 /// stdout: `execFile` answers at the deadline with what it read.
 #[test]
 fn a_docker_child_holding_stdout_does_not_hold_the_command() {
-    let held = format!("{ROW}\nsleep 20 &");
+    // Only stdout stays open. If the holder cannot start, the 2 s sample
+    // window alone must not count as waiting for the Docker deadline.
+    let held = format!("{ROW}\n/bin/sleep 20 2>/dev/null &");
     let Ps { names, elapsed, .. } = ps_with_docker("held", &held);
     assert_eq!(names, ["squeal-fixture"]);
     assert!(
-        elapsed < std::time::Duration::from_secs(12),
+        (3.0..12.0).contains(&elapsed.as_secs_f64()),
         "took {elapsed:?}"
     );
 }
