@@ -57,7 +57,14 @@ fn dispatch(
     request: &Request,
     by: Instant,
 ) -> Result<Reply, crate::socket::Refusal> {
-    let (frame, held) = private::dispatch(scratch, TOKEN, request, by)?;
+    let result = private::dispatch(scratch, TOKEN, request, by);
+    let remaining = by.saturating_duration_since(Instant::now());
+    let (frame, held) =
+        result.inspect_err(|e| eprintln!("refused: {e:?}, {remaining:?} remaining"))?;
+    eprintln!(
+        "reply: {}, {remaining:?} remaining",
+        String::from_utf8_lossy(&frame[4..])
+    );
     assert!(held.is_none());
     native::decode_reply(TOKEN, request, &frame[4..]).unwrap()
 }

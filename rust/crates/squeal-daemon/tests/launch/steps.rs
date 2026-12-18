@@ -10,7 +10,7 @@ use crate::{
     writer::{Completion, Job, Priority},
 };
 use squeal_hooks::{Answer, Reply as HookReply};
-use std::ops::ControlFlow::Continue;
+use std::{ops::ControlFlow::Continue, sync::mpsc};
 
 fn fixture(run: fn(&Scratch, &Path, Stamp)) {
     if let Some(root) = std::env::var_os(ROOT) {
@@ -72,51 +72,96 @@ fn record(scratch: &Scratch, root: &Path, expected: Stamp) {
     assert!(matches!(reply, Reply::Prelude { eligible: false, stamp: Some(s) } if s == expected));
 }
 
+// Quiet Codex with open work and no registered HEAD goes straight to
+// record grace. Hold the last millisecond open until Slow has committed.
+fn last_millisecond(scratch: &Scratch, root: &Path, stamp: &Stamp, slow: impl FnOnce()) -> Reply {
+    use private::grace::{ELAPSED, GATE, Gate};
+    let fast = codex(
+        root,
+        Operation::Admit {
+            engine: None,
+            prior: Prior::Expected(stamp.clone()),
+        },
+        Event::Stop {
+            active: true,
+            guarded: false,
+        },
+    );
+    let by = end();
+    thread::scope(|scope| {
+        let (paused, delay) = mpsc::channel();
+        let (advance, resume) = mpsc::channel();
+        let worker = scope.spawn(move || {
+            ELAPSED.set(Some(499));
+            GATE.set(Some(Gate { paused, resume }));
+            dispatch(scratch, &fast, by)
+        });
+        let remaining = || by.saturating_duration_since(Instant::now());
+        let (ms, deadline) = delay.recv_timeout(remaining()).unwrap_or_else(|e| {
+            panic!("expected Delay at +499ms: {e}, {:?} remaining", remaining())
+        });
+        assert_eq!(ms, 1, "Delay at +499ms, {:?} remaining", remaining());
+        let dir = fs::File::open(scratch.lifetime_lock().unwrap().parent().unwrap()).unwrap();
+        dir.try_lock().unwrap_or_else(|e| {
+            panic!(
+                "Fast retained entry during Delay: {e}, {:?} remaining",
+                remaining()
+            )
+        });
+        drop(dir);
+        eprintln!(
+            "Delay({ms}) at +499ms, entry released, {:?} remaining",
+            deadline.saturating_duration_since(Instant::now())
+        );
+        slow();
+        advance.send(500).unwrap();
+        worker.join().unwrap().unwrap()
+    })
+}
+
+#[test]
+fn unrecorded_fast_blocks_at_500_ms() {
+    fixture(|scratch, root, stamp| {
+        let reply = last_millisecond(scratch, root, &stamp, || {});
+        assert!(matches!(
+            reply,
+            Reply::Hook {
+                reply: HookReply::Answer {
+                    report: None,
+                    answer: Answer::Block(_),
+                    ..
+                },
+                ..
+            }
+        ));
+        writer::snapshot(scratch, StoreKind::Main, |tx| {
+            let id = worktree_id_of_real_path(root.to_str().unwrap());
+            let c = Key::new(&id, "s", "main").unwrap().resolve(tx)?.unwrap();
+            assert!(!c.read(tx, Slot::StopWait)?.waits(Harness::Codex));
+            assert_eq!(c.turn(tx)?.holds, 1);
+            Ok(())
+        })
+        .unwrap();
+    });
+}
+
 #[test]
 fn slow_enters_during_fast_record_grace_before_end() {
     fixture(|scratch, root, stamp| {
-        let dir = fs::File::open(scratch.lifetime_lock().unwrap().parent().unwrap()).unwrap();
-        // Quiet Codex with open work and no registered HEAD goes straight
-        // to the 500 ms record window. No pending fast work or Git probe.
-        let op = Operation::Admit {
-            engine: None,
-            prior: Prior::Expected(stamp.clone()),
-        };
-        let fast = codex(
-            root,
-            op,
-            Event::Stop {
-                active: true,
-                guarded: false,
-            },
-        );
-        let by = end();
-        thread::scope(|scope| {
-            let worker = scope.spawn(|| dispatch(scratch, &fast, by));
-            // Observe an actual Fast admission before starting Slow. If Fast
-            // holds entry across its loop, it charges a hold before Slow runs.
-            loop {
-                match dir.try_lock_shared() {
-                    Err(fs::TryLockError::WouldBlock) => break,
-                    Err(e) => panic!("{e}"),
-                    Ok(()) => dir.unlock().unwrap(),
-                }
-                assert!(!worker.is_finished() && Instant::now() < by);
-                thread::sleep(Duration::from_micros(250));
-            }
-            record(scratch, root, stamp.clone());
-            assert!(matches!(
-                worker.join().unwrap().unwrap(),
-                Reply::Hook {
-                    reply: HookReply::Answer {
-                        report: None,
-                        answer: Answer::Silent,
-                        ..
-                    },
-                    ..
-                }
-            ));
+        let reply = last_millisecond(scratch, root, &stamp, || {
+            record(scratch, root, stamp.clone())
         });
+        assert!(matches!(
+            reply,
+            Reply::Hook {
+                reply: HookReply::Answer {
+                    report: None,
+                    answer: Answer::Silent,
+                    ..
+                },
+                ..
+            }
+        ));
         writer::snapshot(scratch, StoreKind::Main, |tx| {
             let id = worktree_id_of_real_path(root.to_str().unwrap());
             let c = Key::new(&id, "s", "main").unwrap().resolve(tx)?.unwrap();
