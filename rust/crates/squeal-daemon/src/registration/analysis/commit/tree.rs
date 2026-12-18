@@ -1,3 +1,4 @@
+mod ignore;
 use super::*;
 use crate::stop_facts::tree::bounded_git;
 use squeal_engine::revision::{Disk, Source};
@@ -76,30 +77,17 @@ impl Side {
             committed.keys().cloned().collect()
         };
         let mut both = vec![];
-        let mut absent = false;
+        let mut absent = vec![];
         for (path, file) in input.files.iter() {
             match committed.get(path) {
                 Some(blob) if blob == &file.blob => continue,
                 Some(_) => both.push(path.as_str()),
-                None => absent = true,
+                None => absent.push(path.as_str()),
             }
             different.insert(path.clone());
         }
-        if absent {
-            let listing = git(
-                scratch,
-                input,
-                &[
-                    "ls-files",
-                    "--cached",
-                    "--others",
-                    "--exclude-standard",
-                    "-z",
-                ],
-                end,
-            )?;
-            let visible: HashSet<_> = names(&listing).collect();
-            different.retain(|p| committed.contains_key(p) || visible.contains(p.as_str()));
+        for ignored in ignore::paths(scratch, &input.env, absent, end) {
+            different.remove(ignored);
         }
         let unanswered = converted(scratch, input, both, &committed, &mut different)?;
         Ok(Self {
@@ -125,9 +113,15 @@ impl Side {
         let environment = |paths: &HashSet<String>| {
             // A name in the symmetric difference belonged to at least one
             // side, even when it disappeared from the new tree.
-            let env = e.environment_paths(|p| self.committed.contains_key(p) || paths.contains(p)
+            let env = e.environment_paths(|p| {
                 // An ignored install can still own a tracked patch tree.
-                || ledger.paths().lookup(p.as_bytes()).is_some_and(|id| matches!(ledger.hash(id), Content::Present(_))));
+                self.committed.contains_key(p)
+                    || paths.contains(p)
+                    || ledger
+                        .paths()
+                        .lookup(p.as_bytes())
+                        .is_some_and(|id| matches!(ledger.hash(id), Content::Present(_)))
+            });
             move |p: &str| {
                 env.contains(p) || p.match_indices('/').any(|(i, _)| env.contains(&p[..=i]))
             }
