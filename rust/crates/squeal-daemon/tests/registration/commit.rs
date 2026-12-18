@@ -131,3 +131,38 @@ fn partial_untracked_and_deleted_test_files_are_named_not_run() {
     );
     owner.retire(end()).unwrap();
 }
+
+#[test]
+#[ignore = "requires paired Node executables and pnpm install"]
+fn commit_releases_changed_keys_and_lint_then_updates_only_once() {
+    let repo = groups(true);
+    let root = &repo.root;
+    fs::write(root.join("case.js"), "debugger;").unwrap();
+    fs::write(root.join("x.test.mjs"), BLOCK).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let owner = pool.start(settings(root)).unwrap();
+    owner.refresh(false, end()).unwrap();
+    wait(|| owner.last().unwrap().analysis[1].revision == Some(0));
+    assert!(!owner.temp().join("starts").exists());
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "release"]);
+    owner.refresh(false, end()).unwrap();
+    let first = latest(&repo);
+    assert_eq!(first["tests"]["running"], 1, "{first:?}");
+    assert_eq!(first["waiting"]["tests"][0]["path"], "x.test.mjs");
+    assert_eq!(first["waiting"]["lint"][0]["path"], "case.js", "{first:?}");
+    wait(|| owner.temp().join("starts").exists());
+    fs::write(owner.temp().join("go"), "").unwrap();
+    wait(|| latest(&repo)["updated"] == Value::Bool(true));
+    let updated = latest(&repo);
+    assert_eq!(updated["tests"]["failures"], 1, "{updated:?}");
+    assert_eq!(updated["lint"]["findings"], 1, "{updated:?}");
+    assert!(updated.get("waiting").is_none());
+    owner.refresh(false, end()).unwrap();
+    assert_eq!(latest(&repo), updated);
+    assert_eq!(
+        fs::read_to_string(owner.temp().join("starts")).unwrap(),
+        "x"
+    );
+    owner.retire(end()).unwrap();
+}

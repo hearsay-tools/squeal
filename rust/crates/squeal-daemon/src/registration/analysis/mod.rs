@@ -51,6 +51,7 @@ struct Input {
     tests: Vec<Test>,
     listed: bool,
     at: i64,
+    releases: Arc<commit::lint::Releases>,
     groups: HashSet<String>,
     promoted: HashSet<String>,
 }
@@ -156,6 +157,7 @@ impl Analysis {
         Ok(())
     }
     pub fn committed(&mut self) {
+        self.reports.checked = None;
         self.token = None;
         if let Some(walks) = self.staged.take() {
             self.walks = walks;
@@ -267,6 +269,7 @@ impl Analysis {
                     listed,
                     format,
                     at: epoch()?,
+                    releases: Default::default(),
                     groups: HashSet::new(),
                     promoted: HashSet::new(),
                 });

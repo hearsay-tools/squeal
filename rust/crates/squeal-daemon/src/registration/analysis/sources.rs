@@ -150,7 +150,8 @@ impl Sources {
                     .collect::<rusqlite::Result<Vec<String>>>()
             })?);
         }
-        if self.started
+        if db.kind == StoreKind::Code
+            && self.started
             && self.head != input.head
             && let Some(head) = &input.head
         {

@@ -43,7 +43,7 @@ fn tools(v: &Value) -> io::Result<Vec<LintTool>> {
         .map(|s| LintTool::parse(s).ok_or_else(|| io::Error::other("unsupported lint tool")))
         .collect()
 }
-fn policy(input: &Input) -> io::Result<LintPolicy> {
+pub(super) fn policy(input: &Input) -> io::Result<LintPolicy> {
     let p = &input.policy.policy;
     let lint = p.get("lint").unwrap();
     let mut policy = LintPolicy {
@@ -221,7 +221,7 @@ impl Consumer for Lint {
             }
             if let Some(g) = policy.group_of(tool).filter(|g| g.at != LintMoment::Edit) {
                 let requested = input.groups.contains(&g.name);
-                let commit = g.at == LintMoment::Commit;
+
                 if !requested && !input.promoted.is_empty() {
                     let selected = source
                         .files
@@ -231,15 +231,13 @@ impl Consumer for Lint {
                         .collect::<Vec<_>>();
                     trigger::release(db, tool, &selected, false)?;
                 }
-                if requested || commit {
-                    let paths = source
-                        .files
-                        .iter()
-                        .filter(|(p, _)| requested || self.sources.committed.contains(p))
-                        .cloned()
-                        .collect::<Vec<_>>();
-                    trigger::release(db, tool, &paths, commit && !requested)?;
+                if requested {
+                    let paths = source.files.iter().cloned().collect::<Vec<_>>();
+                    trigger::release(db, tool, &paths, false)?;
                 }
+            }
+            if let Some(paths) = input.releases.get(&tool) {
+                trigger::release(db, tool, paths, true)?;
             }
             let report = match tool {
                 LintTool::Oxlint => {

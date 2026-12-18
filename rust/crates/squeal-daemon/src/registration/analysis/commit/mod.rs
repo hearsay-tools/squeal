@@ -1,5 +1,6 @@
 //! Spec 019 D5. One report decision per acknowledged, non-watch HEAD.
 //! Keep the last look separate from the ledger (watch batches see rebase steps).
+pub(super) mod lint;
 mod tests;
 mod tree;
 use super::*;
@@ -21,6 +22,7 @@ pub(super) struct Reports {
     seeded: bool,
     reports: Vec<Value>,
     pub(super) reconcile: bool,
+    pub(super) checked: Option<(u64, u64)>,
 }
 
 impl Reports {
@@ -54,6 +56,7 @@ impl Reports {
                 seeded,
                 reports: row["reports"].as_array().cloned().unwrap_or_default(),
                 reconcile: false,
+                checked: None,
             })
         })
     }
@@ -90,6 +93,7 @@ impl Reports {
             Ok(())
         }))
         .wait(&pool.writer)?;
+        self.checked = None;
         self.seen = Some(head.to_owned());
         self.reports = rows;
         Ok(())
@@ -106,7 +110,7 @@ impl Analysis {
         if self.dirty || self.held || !e.control().ready || e.control().quiet {
             return Ok(());
         }
-        let Some(input) = self.last.as_ref() else {
+        let Some(input) = self.last.clone() else {
             return Ok(());
         };
         let Some(head) = input.head.as_deref() else {
@@ -132,7 +136,15 @@ impl Analysis {
             else {
                 return Ok(());
             };
-            if !tests::ended(e, &newest["waiting"]["tests"]) {
+            // Poll only after publication, not once per idle owner turn.
+            let stamp = (e.ledger().epoch(), self.lint.finished());
+            if !pass && self.reports.checked == Some(stamp) {
+                return Ok(());
+            }
+            self.reports.checked = Some(stamp);
+            if !tests::ended(e, &newest["waiting"]["tests"])
+                || !lint::ended(pool, &input, e.worktree(), newest, self.lint.status()?)
+            {
                 return Ok(());
             }
             newest["from"].as_str()
@@ -141,19 +153,33 @@ impl Analysis {
         entry.insert("commit", head);
         entry.insert("revision", input.revision);
         entry.insert("at", epoch()?);
-        let result = Side::read(pool, input, e, head, before).and_then(|side| {
-            let (counts, waiting) = tests::tally(pool, input, e, &self.walks, &side, moved)?;
+        let result = Side::read(pool, &input, e, head, before).and_then(|side| {
+            let (counts, waiting) = tests::tally(pool, &input, e, &self.walks, &side, moved)?;
             if let Some(from) = before {
                 entry.insert("from", from);
             }
             entry.insert("tests", counts);
+            let listed = if moved {
+                input.revision
+            } else {
+                self.reports.reports[0]["revision"]
+                    .as_i64()
+                    .unwrap_or(input.revision)
+            };
+            let mut lint_wait = vec![];
+            if let Some(lint) = lint::tally(pool, &input, e.worktree(), &side, listed, moved) {
+                entry.insert("lint", lint.counts);
+                lint_wait = lint.waiting;
+                if !lint.releases.is_empty() {
+                    let mut next = (*input).clone();
+                    next.releases = Arc::new(lint.releases);
+                    self.lint.replace(Some(Arc::new(next)));
+                }
+            }
             if !moved {
                 entry.insert("updated", true);
-            } else if !waiting.is_empty() {
-                entry.insert(
-                    "waiting",
-                    object! {"tests"=>waiting,"lint"=>Value::Array(vec![])},
-                );
+            } else if !waiting.is_empty() || !lint_wait.is_empty() {
+                entry.insert("waiting", object! {"tests"=>waiting,"lint"=>lint_wait});
             }
             Ok(())
         });

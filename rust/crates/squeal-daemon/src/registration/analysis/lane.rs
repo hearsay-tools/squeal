@@ -15,6 +15,7 @@ struct Slot {
     next: Option<Arc<Input>>,
     stopped: bool,
     status: Progress,
+    finished: u64,
 }
 #[derive(Default)]
 struct Shared {
@@ -79,6 +80,9 @@ impl Lane {
             slot.status.wake_at = Some(0);
             self.shared.wake.notify_one();
         }
+    }
+    pub fn finished(&self) -> u64 {
+        self.shared.slot.lock().unwrap().finished
     }
     pub fn status(&self) -> io::Result<Progress> {
         if self.join.as_ref().unwrap().is_finished() {
@@ -154,6 +158,7 @@ impl Backend {
             }
             let mut slot = self.shared.slot.lock().unwrap();
             if !self.stale() {
+                slot.finished = slot.finished.wrapping_add(1);
                 slot.status = match result {
                     Ok(mut progress) => {
                         progress.revision = Some(input.revision);
