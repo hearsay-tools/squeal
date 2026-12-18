@@ -21,6 +21,8 @@ use squeal_keys::{
     walk::{ViewRead, walk_view},
 };
 mod imports;
+mod memo;
+pub(super) use memo::Memo;
 use std::{
     collections::{BTreeSet, HashMap},
     io,
@@ -78,6 +80,16 @@ impl Inputs<'_> {
             Err(_) => ViewRead::Unknown,
         }
     }
+    fn verify_runtime(&self, source: &DiskInstall, name: &str) -> io::Result<bool> {
+        if self.hash(name)?.is_some() {
+            self.verify(source, name)?;
+            Ok(true)
+        } else if source.modified(name)?.is_some() {
+            Err(invalid(format!("unsupported runtime entry {name}")))
+        } else {
+            Ok(false)
+        }
+    }
     fn file(
         &self,
         source: &DiskInstall,
@@ -85,7 +97,7 @@ impl Inputs<'_> {
         project: &ProjectKey,
         shared: &[PathId],
         dependencies: String,
-        hashes: &mut HashMap<PathId, String>,
+        imports: Option<Vec<super::Imports>>,
     ) -> io::Result<FileKey> {
         let test = &file.closure.test_file;
         if !matches!(self.ledger.hash(self.id(&test.path)?), Content::Present(_)) {
@@ -124,11 +136,10 @@ impl Inputs<'_> {
         for name in &paths {
             let id = self.id(name)?;
             inputs.insert(id);
-            if self.hash(name)?.is_some() {
-                self.verify(source, name)?;
-            } else if source.modified(name)?.is_some() {
-                return Err(invalid(format!("unsupported runtime entry {name}")));
-            } else if file.runtime[name] {
+            if self.verify_runtime(source, name)? {
+                continue;
+            }
+            if file.runtime[name] {
                 unmade.push(id);
             } else {
                 missing.push(name.clone());
@@ -147,7 +158,7 @@ impl Inputs<'_> {
             &runtime,
         );
         let view = walk_view(env, &project.installed, &file.paths, |name| self.view(name));
-        let imports = self.imports(source, &file.closure.imports, hashes)?;
+
         Ok(FileKey {
             closure: closure.into_boxed_slice(),
             key,

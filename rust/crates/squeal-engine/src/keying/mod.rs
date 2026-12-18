@@ -42,6 +42,7 @@ type Id = (String, PathId);
 #[derive(Default)]
 pub struct Keying {
     live: Arc<()>,
+    memo: reads::Memo,
     declared: BTreeSet<PathId>,
     extras: BTreeSet<PathId>,
     listings: BTreeSet<Directory>,
@@ -162,6 +163,14 @@ impl Keying {
                 return Err(invalid(format!("no observation of {}", path(ledger, id)?)));
             }
         }
-        reads::build(ledger, listing, plan, Arc::downgrade(&self.live), others).map(Some)
+        reads::build(
+            ledger,
+            listing,
+            plan,
+            Arc::downgrade(&self.live),
+            others,
+            &mut self.memo,
+        )
+        .map(Some)
     }
 }

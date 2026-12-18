@@ -206,3 +206,52 @@ fn bundled_session_rekeys_after_host_invalidation() {
     assert_ne!(t.key(&before, &a.path), t.key(&after, &a.path));
     session.close(wait).unwrap();
 }
+
+#[test]
+fn refreshed_keys_match_cold_after_invalidation_and_input_moves() {
+    let mut t = Fixture::new();
+    t.add("a", &["src/", "src/helper", ".git"]);
+    t.add("b", &["other"]);
+    t.write("src/helper", "1");
+    t.write("setup", "default");
+    t.environments[0].runner.files.push("setup".into());
+    for step in 0..10 {
+        match step {
+            1 => t.write("src/helper", "2"),
+            2 => {
+                t.write("a", "changed");
+                t.write("other", "3");
+            }
+            3 => t.write("src/add", ""),
+            4 => {
+                std::fs::rename(t.env.root().join("src/add"), t.env.root().join("src/new")).unwrap()
+            }
+            5 => std::fs::remove_file(t.env.root().join("src/new")).unwrap(),
+            6 => t.write("setup", "changed"),
+            7 => t.environments[0].runner.runner_version.push('1'),
+            8 => t.write("node_modules/.package-lock.json", "{}"),
+            9 => t.closures[1].paths.push("src/helper".into()),
+            _ => (),
+        }
+        t.pass();
+        t.keying.invalidate();
+        let warm = t.index();
+        let memo = std::mem::take(&mut t.keying);
+        let cold = t.index();
+        t.keying = memo;
+        let (x, y) = (&warm.projects["app"], &cold.projects["app"]);
+        assert_eq!(x.environment.hash, y.environment.hash);
+        assert_eq!(
+            x.walk_files(&t.ledger).unwrap(),
+            y.walk_files(&t.ledger).unwrap()
+        );
+        for path in ["a", "b"] {
+            let get = file(path);
+            assert_eq!(
+                warm.get(&t.ledger, &get),
+                cold.get(&t.ledger, &get),
+                "step {step}"
+            );
+        }
+    }
+}

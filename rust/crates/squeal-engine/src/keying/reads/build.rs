@@ -5,7 +5,9 @@ pub(in crate::keying) fn build(
     plan: Plan<'_>,
     live: std::sync::Weak<()>,
     mut others: Option<&mut crate::keying::Others>,
+    memo: &mut Memo,
 ) -> io::Result<Index> {
+    let mut next = Memo::default();
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
     let mut checked = BTreeSet::new();
     for (name, project_plan) in plan.projects {
@@ -95,6 +97,7 @@ pub(in crate::keying) fn build(
             .filter(|p| p.as_str() != ".git" && !p.ends_with('/'))
             .map(|p| inputs.id(p))
             .collect::<io::Result<Vec<_>>>()?;
+        let mut attempt = next.project(memo, &project, &shared, &inputs)?;
         for file in files {
             let id = inputs.id(&file.closure.test_file.path)?;
             let dependencies = keys
@@ -102,7 +105,14 @@ pub(in crate::keying) fn build(
                 .map(|k| k.of(file.closure.packages.as_ref()))
                 .unwrap_or_default();
             let test = &file.closure.test_file;
-            let entry = inputs.file(&source, file, &project, &shared, dependencies, &mut hashes)?;
+            let entry = inputs.cached_file(
+                &source,
+                file,
+                (&project, &shared),
+                dependencies,
+                &mut hashes,
+                (!others.as_deref().is_some_and(|o| o.contains_key(test))).then_some(&mut attempt),
+            )?;
             if let Some(other) = others.as_deref_mut().and_then(|m| m.get_mut(test))
                 && super::super::Identity::container(
                     &other.actual.node_version,
@@ -156,5 +166,6 @@ pub(in crate::keying) fn build(
             .collect::<io::Result<_>>()?;
         index.projects.insert(name, project);
     }
+    *memo = next;
     Ok(index)
 }

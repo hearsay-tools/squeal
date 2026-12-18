@@ -1,0 +1,139 @@
+//! Cache only the pure part. Every attempt still validates absence, installs,
+//! runtime reads and import bytes. Never share the live-index capability.
+use super::*;
+use squeal_store::repos::TestFileRef;
+
+#[derive(Default)]
+pub(in crate::keying) struct Memo {
+    projects: HashMap<String, Common>,
+    files: HashMap<TestFileRef, Saved>,
+}
+
+#[derive(PartialEq)]
+struct Common {
+    environment: squeal_keys::environment::EnvironmentRecord,
+    installed: String,
+    patches: String,
+    shared: Vec<(PathId, Option<String>)>,
+    walks: Option<Box<[ClosurePath]>>,
+}
+
+struct Saved {
+    paths: Vec<String>,
+    hashes: Vec<Option<String>>,
+    views: Vec<ViewRead>,
+    runtime: Vec<(PathId, bool, Option<String>)>,
+    key: FileKey,
+}
+
+pub(super) struct Attempt<'a> {
+    old: Option<&'a mut Memo>,
+    pub next: &'a mut Memo,
+}
+impl Memo {
+    pub(super) fn project<'a>(
+        &'a mut self,
+        old: &'a mut Self,
+        project: &ProjectKey,
+        shared: &[PathId],
+        inputs: &Inputs<'_>,
+    ) -> io::Result<Attempt<'a>> {
+        let name = &project.environment.descriptor.project;
+        let common = Common {
+            environment: project.environment.clone(),
+            installed: project.installed.clone(),
+            patches: project.patches.clone(),
+            shared: shared
+                .iter()
+                .map(|&id| Ok((id, inputs.hash(crate::keying::path(inputs.ledger, id)?)?)))
+                .collect::<io::Result<_>>()?,
+            walks: project.walk_files.clone(),
+        };
+        let same = old.projects.get(name) == Some(&common);
+        self.projects.insert(name.clone(), common);
+        Ok(Attempt {
+            old: same.then_some(old),
+            next: self,
+        })
+    }
+}
+
+impl Inputs<'_> {
+    pub(super) fn cached_file(
+        &self,
+        source: &DiskInstall,
+        file: File<'_>,
+        scope: (&ProjectKey, &[PathId]),
+        dependencies: String,
+        hashes: &mut HashMap<PathId, String>,
+        attempt: Option<&mut Attempt<'_>>,
+    ) -> io::Result<FileKey> {
+        let (project, shared) = scope;
+        let imports = self.imports(source, &file.closure.imports, hashes)?;
+        // A glob expansion or gitfile may need additional proof. Always
+        // rebuild those, as well as a remote machine's selection.
+        let Some(attempt) = attempt
+            .filter(|_| file.closure.globs.is_none() && !file.paths.iter().any(|p| p == ".git"))
+        else {
+            return self.file(source, file, project, shared, dependencies, imports);
+        };
+        let test = &file.closure.test_file;
+        let inputs = file
+            .paths
+            .iter()
+            .map(|p| self.hash(p))
+            .collect::<io::Result<Vec<_>>>()?;
+        let views = file
+            .paths
+            .iter()
+            .filter(|p| p.ends_with('/'))
+            .map(|p| self.view(p))
+            .collect::<Vec<_>>();
+        let runtime = file
+            .runtime
+            .iter()
+            .map(|(p, &create)| Ok((self.id(p)?, create, self.hash(p)?)))
+            .collect::<io::Result<Vec<_>>>()?;
+        if let Some(saved) = attempt.old.as_mut().and_then(|m| m.files.remove(test))
+            && saved.key.dependencies == dependencies
+            && saved.key.imports == imports
+            && saved.paths == file.paths
+            && saved.hashes == inputs
+            && saved.views == views
+            && saved.runtime == runtime
+            && saved.key.declared.len() == file.declared.len()
+            && saved
+                .key
+                .declared
+                .iter()
+                .zip(&file.declared)
+                .all(|(&id, p)| self.id(p).ok() == Some(id))
+            && saved
+                .key
+                .closure
+                .iter()
+                .zip(&file.paths)
+                .all(|(entry, p)| self.walk_path(p).as_ref().ok() == Some(entry))
+        {
+            for name in file.runtime.keys() {
+                self.verify_runtime(source, name)?;
+            }
+            let key = saved.key.clone();
+            attempt.next.files.insert(test.clone(), saved);
+            return Ok(key);
+        }
+        let paths = file.paths.clone();
+        let key = self.file(source, file, project, shared, dependencies, imports)?;
+        attempt.next.files.insert(
+            test.clone(),
+            Saved {
+                paths,
+                hashes: inputs,
+                views,
+                runtime,
+                key: key.clone(),
+            },
+        );
+        Ok(key)
+    }
+}

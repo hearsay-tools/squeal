@@ -15,7 +15,7 @@ use std::{
     sync::Weak,
 };
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Imports {
     pub path: PathId,
     pub static_paths: Vec<PathId>,
@@ -38,14 +38,14 @@ pub struct ProjectKey {
     pub imports: Option<Vec<Imports>>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum ClosurePath {
     File(PathId),
     Listing(Directory),
     Git,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FileKey {
     pub(super) closure: Box<[ClosurePath]>,
     pub key: String,
