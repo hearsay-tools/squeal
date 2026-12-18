@@ -36,7 +36,7 @@ squeal-text = { path = "../squeal-text" }
 # Resolve the selected worktree TZ before projecting hook clock text.
 squeal-zone = { path = "../squeal-zone" }
 # Scratch writers use the same bundled SQLite and deflate encoding as the reader.
-rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "hooks"] }
 miniz_oxide = "0.8.9"
 # Compact metadata equality checks.
 sha2 = { version = "0.11.3", default-features = false }
