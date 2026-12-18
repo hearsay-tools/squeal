@@ -150,6 +150,16 @@ fn uncovered_edit_is_probed_before_sql_and_checked_again_before_offer() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn edited_post_confirms_dispatch_but_not_result_or_disk_movement() {
+    edited_post(false);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn edited_post_never_offers_queued_hold_end_counts_after_dispatch() {
+    edited_post(true);
+}
+
+fn edited_post(ended_hold: bool) {
     let repo = Repo::live("import test from 'node:test';test('works',()=>{});", true);
     configure(
         &repo,
@@ -158,13 +168,15 @@ fn edited_post_confirms_dispatch_but_not_result_or_disk_movement() {
     let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
     let (pool, _) = single_slot(&repo);
     let s = settings(&repo.root);
-    let pin = write(&repo, |tx, id| {
-        Ok(consumers::open_at_stop(
-            tx,
-            &consumers::Key::new(id, "s", "main")?,
-            &consumers::Facts::new(100, Harness::ClaudeCode),
-        )?
-        .unwrap())
+    let pin = write(&repo, move |tx, id| {
+        let mut facts = consumers::Facts::new(100, Harness::ClaudeCode);
+        if ended_hold {
+            let ended = squeal_json::object! {"cause"=>"merge"};
+            facts
+                .holds
+                .push(squeal_json::object! {"id"=>"merge", "ended"=>ended});
+        }
+        Ok(consumers::open_at_stop(tx, &consumers::Key::new(id, "s", "main")?, &facts)?.unwrap())
     });
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
@@ -184,7 +196,23 @@ fn edited_post_confirms_dispatch_but_not_result_or_disk_movement() {
             live(),
             Plan::News(news(Event::Tool)),
             |step| {
+                assert_eq!(
+                    step.status.raw["testFilesByPhase"]["queued"].as_i64(),
+                    Some(1)
+                );
                 wait(|| h.temp().join("starts").exists());
+                assert!(matches!(
+                    h.hook_status(end())?.files[0].phase,
+                    Some(squeal_scheduler::Phase::Running(_))
+                ));
+                let prepared = &step.delta.as_ref().unwrap().prepared;
+                if ended_hold {
+                    let text = prepared.text.as_ref().unwrap().as_str().unwrap();
+                    assert!(text.contains("1 test file queued"), "{text}");
+                    assert_eq!(step.recheck().unwrap_err().to_string(), "engine changed");
+                    return Ok(());
+                }
+                assert!(prepared.text.is_none(), "{:?}", prepared.text);
                 step.recheck()?;
                 // Exercise the immediate guard while this very flight is
                 // running. None of its other inputs can be normalized.
@@ -216,6 +244,15 @@ fn edited_post_confirms_dispatch_but_not_result_or_disk_movement() {
             live(),
             Plan::News(news(Event::Tool)),
             |step| {
+                if ended_hold {
+                    step.recheck()?;
+                    let prepared = &step.delta.as_ref().unwrap().prepared;
+                    let text = prepared.text.as_ref().unwrap().as_str().unwrap();
+                    assert!(text.contains("0 test files queued, 1 running"), "{text}");
+                    assert!(!text.contains("1 test file queued"));
+                    fs::write(h.temp().join("go"), "")?;
+                    return Ok(());
+                }
                 fs::write(repo.root.join("x.test.mjs"), "")?;
                 assert!(step.recheck().is_err());
                 Ok(())

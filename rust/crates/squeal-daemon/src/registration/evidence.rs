@@ -219,7 +219,7 @@ impl Handle {
         &self,
         before: &Evidence,
         deadline: Instant,
-        edited: bool,
+        allow_edit_launch: bool,
     ) -> io::Result<bool> {
         if !before.fresh || before.registration != self.incarnation() {
             return Ok(false);
@@ -228,7 +228,8 @@ impl Handle {
         let mut after = self.read_evidence(Command::Confirm { pin_idle }, deadline)?;
         if before.ledger.is_none() {
             after.ledger = after.ledger.filter(|l| l.running);
-        } else if edited && pin_idle && after.ledger.as_ref().is_some_and(|l| l.running) {
+        } else if allow_edit_launch && pin_idle && after.ledger.as_ref().is_some_and(|l| l.running)
+        {
             // Queued and running both project pending for test news. Accept
             // only the launch of one Edit flight. Keep the nonce, witnesses,
             // keys and all other fields in the ordinary equality comparison.

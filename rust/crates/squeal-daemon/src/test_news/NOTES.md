@@ -87,6 +87,8 @@ receipt, side-store read or writes here. No consumer means no plan.
   and keys, and can reuse a successful current-set comparison for the same
   evidence. It still applies phases, policy, host facts and slots anew.
 - No disk or engine check, side check, deadline, immediate action or held vote
-  is cached. An edited Tool news step alone can confirm the launch of one
-  Edit flight from its queued files. Both cuts must bind the same ledger
-  nonce, keys, withdrawal count, policy, growth, results and inventory.
+  is cached. An edited Tool news step can confirm the launch of one Edit
+  flight from its queued files only when the draft does not clear the last
+  told hold. That line reports queued and running separately and requires an
+  exact phase match. Both cuts must bind the same ledger nonce, keys,
+  withdrawal count, policy, growth, results and inventory.

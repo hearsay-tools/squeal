@@ -1,7 +1,22 @@
 use super::*;
-use crate::registration::Handle;
+use crate::{consumers::Slot, registration::Handle};
 use rusqlite::{Result, Transaction};
 use squeal_store::repos::Registration;
+
+impl Plan<'_> {
+    pub(super) fn allows_edit_launch(&self, delta: &delivery::Delta) -> bool {
+        let Self::News(news) = self else { return false };
+        // Tool delivery always guards Holds. Clearing the last told hold
+        // prints queued and running separately, unlike pending test news.
+        // Require the prepared slot proof, never infer it from rendered text.
+        news.edited
+            && news.event == Event::Tool
+            && delta.prepared.bundle.patches.iter().any(|patch| {
+                let (_, slot, prior, next) = patch.retained();
+                slot == Slot::Holds && (prior.is_none() || next.is_some())
+            })
+    }
+}
 
 pub(super) enum Check {
     Stop(Box<stop_facts::Guard>),
