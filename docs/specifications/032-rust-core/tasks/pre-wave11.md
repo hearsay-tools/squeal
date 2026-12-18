@@ -369,3 +369,31 @@ Peer coordination: `@2462` owns Wave 10d-A (`writer/database.rs`, `journal/mod.r
   - `squeal-daemon` targeted tests (both default + `--features daemon-allocator`): `--test store_and_engine -- --include-ignored journal::revision:: inventory:: results:: confirmation::`, `--lib unchanged_hook_passes -- --include-ignored --nocapture` (`2/2/3`, allocator) on BOTH Node orders
   - Read `squeal status --wait 60000 <changed-paths>`.
 - **Done when:** Both B1 variants (pnpm `.modules.yaml` and npm `node_modules/p/index.js`, reconcile + confirm, including discovery failure & rollback/retry) and the positive narrow control are proven red→green in clean commits, and all verification gates pass on both Node orders.
+
+---
+
+## WS3b Repair R3 — Close Manifest-Import & Dangling-Symlink Lazy-Scan Veto (2026-12-18)
+
+- **Authorization:** Human explicitly authorized coordinator to make the call on any further review FAIL and drive through landing & benchmarks (2026-12-18 22:00 CET).
+- **Review file:** `docs/specifications/032-rust-core/reviews/pre-wave11-ws3b-r3.md` (`c1e2566088`, FAIL on two small residual B1 gaps only; both exact R2 variants, B2, B3, S1, and all 3 CI workflows passed on `1c409725b2`).
+- **Two exact gaps to close (`rust/crates/squeal-engine/src/keying/{reads.rs,reads/build.rs}`):**
+  1. **Manifest-import ordering hole (`Scans.locations`):** When any file's published imports include a manifest lookup (`PackageImport.manifest == true`), its dependency segment opacity can change if an earlier edited file adds a runtime import of that package alongside an ignored opacity change. **Fix:** Fail closed (decline narrow withdrawal -> whole-root `None`) whenever any published file in the project has a manifest import (`PackageImport.manifest == true`). Keep the runtime-only fast path and 2,000-file coalescing intact.
+  2. **Dangling symlink / missing lazy scan veto:** `DiskInstall` permits `NotFound` during optional lock discovery, and `packages/scans.rs` consumes `NotFound` during lazy scans, so renaming `.real` → `.gone` behind `node_modules/p -> .real` passed `finish() == Ok(())` with equal opaque bytes. **Fix:** After `installed_dependencies(...)` returns (before running `dependency_keys` / lazy scans), wrap the `DiskInstall` in a replay-only `InstallSource` wrapper (or toggle a strict-scan flag on the replay wrapper) that latches ANY `Err` (including `NotFound` / `ENOENT`) from `entries(...)` or file/text reads during `dependency_keys`, and reject the replay proof even when the opaque segment bytes match!
+
+### Red → Green Tests (`rust/crates/squeal-daemon/tests/journal/revision.rs`, `rust/crates/squeal-engine/tests/assembly.rs`)
+1. **Tracked manifest-import + runtime-import + opacity reproducer:** `y0..y6.test.mjs` with `import pkg from 'p/package.json' with {type:'json'}; PASS`, `x.test.mjs` edited from `PASS` to `import 'p'; PASS` alongside `p/index.js` adding `require('node:child_process')`. Test BOTH `reconcile` and `confirm_inputs`, with broken config discovery failure, Inventory rollback/retry, and cold key parity — assert `(0,0)` immediately after Revision (before discovery) and through rollback!
+2. **Dangling npm symlink reproducer:** `node_modules/p -> .real` (initially opaque), rename `.real` → `.gone` + tracked comment edit on `x.test.mjs`, assert `(0,0)` immediately after Revision (before discovery) and through rollback!
+3. **Keep existing positive 1/8 narrow-withdrawal control green** (ordinary runtime imports with unchanged install still narrow to `1/8` and collapse 2,000 identical runtime lookups to 1 replay).
+
+### Ownership & Verification
+- **Owned files (ultra-surgical):**
+  - `rust/crates/squeal-engine/src/keying/{reads.rs,reads/build.rs}`
+  - `rust/crates/squeal-engine/tests/assembly.rs`
+  - `rust/crates/squeal-daemon/tests/journal/revision.rs`
+- **Hard prohibitions:** Do NOT edit any other files without asking first (`src/`, `plugins/`, `Cargo.toml`, `Cargo.lock`, `squeal-cli/**`, `docs/board/**`, `tests/service/fast/passes.rs`, `tests/assembly/cancel/terminal.rs`, `squeal-daemon/src/**`). NO `boat.dev` runs, NO benchmarks, NO full project suite. Use bounded `CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_PROFILE_DEV_DEBUG=0` from inside `rust/`.
+- **Verification (BOTH Node 26.13.0/22.19.0 orders):**
+  - `cargo fmt --check`, both Clippy profiles (`default` and `--features daemon-allocator`), `cargo tree --locked -p squeal-cli` (zero engine/daemon), `pnpm run check:private`
+  - `squeal-engine`: `--lib keying::`, `--test keying -- --include-ignored`, `--test assembly -- --include-ignored` (all 201+ cases green!)
+  - `squeal-daemon` (both default + `--features daemon-allocator`): `--test store_and_engine -- --include-ignored journal::revision:: inventory:: results:: confirmation::`, plus protected `unchanged_hook_passes` (`2/2/3`, allocator)
+  - Read `squeal status --wait 60000 <changed-paths>`.
+- **Done when:** Both new tests reproduce red then pass green in clean commits, and all verification gates pass on both Node orders.
