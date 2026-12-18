@@ -336,6 +336,53 @@ impl crate::test_news::Budget {
         wt: &str,
         mut visit: impl FnMut(&Row<'_>, TestFileRef, Option<Known>) -> Result<()>,
     ) -> Result<()> {
+        self.inventory_witnesses(tx, wt, None, |r, f, k, _| visit(r, f, k))
+    }
+
+    /// Only a writer-fenced patch may omit the range scan. A prior full
+    /// admission excluded orphan witnesses; repeat that check at each edit.
+    pub(crate) fn inventory_witnesses(
+        &mut self,
+        tx: &Transaction<'_>,
+        wt: &str,
+        dirty: Option<&std::collections::HashSet<TestFileRef>>,
+        mut visit: impl FnMut(
+            &Row<'_>,
+            TestFileRef,
+            Option<Known>,
+            Option<(String, String)>,
+        ) -> Result<()>,
+    ) -> Result<()> {
+        let mut evidence = Evidence::new(tx)?;
+        if let Some(files) = dirty {
+            let mut inventory=tx.prepare("SELECT project,path,key,pending,revision FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?")?;
+            let mut meta = tx.prepare("SELECT key,value FROM meta WHERE key=?")?;
+            for f in files {
+                let key = name(wt, f);
+                let value = meta
+                    .query_row([&key], |r| {
+                        self.defer(r)?;
+                        r.get::<_, String>(1)
+                    })
+                    .optional()?;
+                let mut rows = inventory.query([wt, &f.project, &f.path])?;
+                if let Some(row) = rows.next()? {
+                    self.row(row)?;
+                    let known = if let Some(value) = &value {
+                        Some(
+                            read_value(&mut evidence, wt, f, &key, Some(value))?
+                                .ok_or(Error::InvalidQuery)?,
+                        )
+                    } else {
+                        None
+                    };
+                    visit(row, f.clone(), known, value.map(|v| (key, v)))?;
+                } else if value.is_some() {
+                    return Err(Error::InvalidQuery);
+                }
+            }
+            return Ok(());
+        }
         let mut pending = HashMap::<String, String>::new();
         witnesses(tx, wt, |row| {
             if pending.len() == crate::test_news::FILES {
@@ -347,22 +394,22 @@ impl crate::test_news::Budget {
         })?;
         let mut stmt = tx.prepare("SELECT project,path,key,pending,revision FROM test_file_keys WHERE worktree_id=? ORDER BY project,path")?;
         let mut files = stmt.query([wt])?;
-        let mut evidence = Evidence::new(tx)?;
         for _ in 0..crate::test_news::FILES {
             let Some(row) = files.next()? else { break };
             self.row(row)?;
             let file = TestFileRef::new(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
             let key = name(wt, &file);
-            let known = if let Some(value) = pending.remove(&key) {
-                self.witness(&key, &value);
+            let value = pending.remove(&key);
+            let known = if let Some(value) = &value {
+                self.witness(&key, value);
                 Some(
-                    read_value(&mut evidence, wt, &file, &key, Some(&value))?
+                    read_value(&mut evidence, wt, &file, &key, Some(value))?
                         .ok_or(Error::InvalidQuery)?,
                 )
             } else {
                 None
             };
-            visit(row, file, known)?;
+            visit(row, file, known, value.map(|v| (key, v)))?;
         }
         if files.next()?.is_some() || !pending.is_empty() {
             return Err(Error::InvalidQuery);

@@ -40,6 +40,12 @@ impl Budget {
         self.budget.row(&mut Sha256::new(), row)
     }
 
+    pub(super) fn replay_witness(&mut self, key: &str, value: &str) -> Result<()> {
+        self.budget.begin_row()?;
+        self.charge(key.len() + value.len())?;
+        self.witness(key, value);
+        Ok(())
+    }
     pub(crate) fn witness(&mut self, key: &str, value: &str) {
         self.hash.update(b"R");
         for text in [key, value] {
@@ -57,5 +63,36 @@ impl Budget {
         };
         self.row(row)?;
         parse(row.get_ref(1)?.as_str()?).map_err(|_| Error::InvalidQuery)
+    }
+}
+
+/// Exactly one borrowed SQL row, charged before copying. The inventory's
+/// final INTEGER is the only cell a revision-only publication rewrites.
+pub(super) struct Feed {
+    bytes: Box<[u8]>,
+    text: usize,
+}
+impl Feed {
+    pub fn capture(limit: &mut SqlBudget, row: &Row<'_>) -> Result<Self> {
+        let before = limit.remaining();
+        let mut bytes = Vec::new();
+        limit.feed(row, |chunk| bytes.extend_from_slice(chunk))?;
+        Ok(Self {
+            bytes: bytes.into_boxed_slice(),
+            text: before - limit.remaining(),
+        })
+    }
+    pub fn replay(&self, b: &mut Budget, revision: Option<i64>) -> Result<()> {
+        b.budget.begin_row()?;
+        b.charge(self.text)?;
+        if let Some(rev) = revision {
+            let end = self.bytes.len() - 8;
+            debug_assert_eq!(self.bytes[end - 1], b'I');
+            b.hash.update(&self.bytes[..end]);
+            b.hash.update(rev.to_le_bytes());
+        } else {
+            b.hash.update(&self.bytes);
+        }
+        Ok(())
     }
 }

@@ -289,3 +289,76 @@ fn verified_inventory_lineage_stops_at_arbitrary_external_and_rollback() {
     inventory(false);
     inventory(true);
 }
+
+#[test]
+fn patching_replays_identical_digest_including_revision_and_told_only_rows() {
+    use writer::Effect;
+    let (_tmp, s, writers, db, pin, _) = fixture();
+    db.execute_batch("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES (2,'file','p','a.js','',0,1),(3,'test','p','x.js','gone',0,1);
+        INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES ('w',2,'pass','stale');
+        INSERT INTO test_file_keys VALUES ('w','p','a.js','A',1,NULL);").unwrap();
+    let writer = writers.writer(Main);
+    let mut previous = snapshot(&s, &pin);
+    for (sql, dirty, revision) in [
+        (
+            "INSERT INTO consumer_views VALUES ('w','a','main',3,'fail',NULL,2)",
+            false,
+            None,
+        ),
+        (
+            "UPDATE test_file_keys SET key=NULL WHERE path='x.js'",
+            true,
+            None,
+        ),
+        (
+            "UPDATE test_file_keys SET revision=2; UPDATE test_file_keys SET key='new' WHERE path='x.js'",
+            true,
+            Some(2),
+        ),
+        (
+            "UPDATE known_states SET summary='changed',outcome='fail' WHERE check_id=1",
+            true,
+            None,
+        ),
+        ("DELETE FROM consumer_views", false, None),
+    ] {
+        let job = Job::journal("w", Priority::Edit, move |tx, _| {
+            tx.execute_batch(sql)?;
+            Ok((
+                (),
+                if dirty {
+                    Effect::Files {
+                        dirty: vec![TestFileRef::new("p", "x.js")],
+                        inventory: revision,
+                    }
+                } else {
+                    Effect::Settlement
+                },
+            ))
+        });
+        assert!(matches!(
+            writer
+                .submit(job)
+                .unwrap()
+                .wait_until(Instant::now() + Duration::from_secs(5)),
+            Completion::Committed(())
+        ));
+        previous = writer::snapshot(&s, Main, |tx| {
+            let warm = read(tx, &pin, 2, None)?;
+            let (_, cold) = cache::scan(tx, &pin, None)?;
+            assert_eq!(warm.guard().digest, proof::digest(tx, &pin)?);
+            assert!(warm.guard().same_digest(&cold.guard));
+            assert_eq!(
+                previous.guard().revalidate(tx)?,
+                previous.guard().same_digest(&cold.guard)
+            );
+            assert_eq!(warm.rows.view, cold.view);
+            assert_eq!(
+                crate::writer::epoch(tx).unwrap().refetched(),
+                usize::from(dirty)
+            );
+            Ok(warm)
+        })
+        .unwrap();
+    }
+}

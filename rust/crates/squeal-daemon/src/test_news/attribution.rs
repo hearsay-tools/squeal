@@ -14,10 +14,14 @@ fn json(r: &Row<'_>, i: usize) -> Result<Value> {
     parse(r.get_ref(i)?.as_str()?).map_err(|_| Error::InvalidQuery)
 }
 
-pub(super) fn origin(tx: &Transaction<'_>, r: &Row<'_>, b: &mut Budget) -> Result<Origin> {
-    let wt = r.get::<_, Option<String>>(15)?;
-    let commit = js(r, 16)?;
-    match r.get::<_, Option<String>>(14)?.as_deref() {
+pub(super) fn origin(
+    tx: &Transaction<'_>,
+    r: &super::records::Fact,
+    b: &mut Budget,
+) -> Result<Origin> {
+    let wt = r.source.clone();
+    let commit = r.commit.clone();
+    match r.origin.as_deref() {
         Some("inherited") => {
             let wt = wt.ok_or(Error::InvalidQuery)?;
             let mut q = tx.prepare("SELECT root FROM worktrees WHERE id=?")?;

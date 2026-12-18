@@ -259,15 +259,19 @@ impl Probes for External {
 pub(crate) type Inventory = (WorktreeStates, Vec<KeyRow>);
 pub(super) fn inventory(tx: &Transaction<'_>, s: &Snapshot<'_>, id: &str) -> Result<Inventory> {
     let epoch = crate::writer::epoch(tx).filter(|e| e.admitted(id));
-    if let Some(rows) = epoch.as_ref().and_then(|e| e.context.get()) {
-        return Ok(rows.clone());
+    if let Some((root, rows)) = epoch.as_ref().and_then(|e| e.context.get())
+        && root == id
+    {
+        return Ok((**rows).clone());
     }
     let rows = (
         states::states::read_worktree_states(s, id).map_err(store)?,
         repos::test_file_keys(s, id).map_err(store)?,
     );
     if let Some(e) = epoch {
-        let _ = e.context.set(rows.clone());
+        let _ = e
+            .context
+            .set((id.into(), std::sync::Arc::new(rows.clone())));
     }
     Ok(rows)
 }

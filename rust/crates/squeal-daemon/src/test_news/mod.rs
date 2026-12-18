@@ -7,6 +7,7 @@ mod evidence;
 #[cfg(test)]
 mod parity;
 mod proof;
+mod records;
 mod rows;
 
 use crate::consumers::{Entry, Pin, View};

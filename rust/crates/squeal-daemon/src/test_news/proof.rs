@@ -8,6 +8,7 @@ use squeal_hooks::news::{self, CheckId, State, Validity};
 use squeal_scheduler::Phase;
 use squeal_store::repos::TestFileRef;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 pub(super) fn outcome(o: Outcome) -> news::Outcome {
     match o {
@@ -22,7 +23,7 @@ struct File {
     key: Option<String>,
     pending: bool,
     states: HashMap<Check, usize>,
-    known: Option<Known>,
+    known: Option<Arc<Known>>,
 }
 
 fn inventory(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<HashMap<TestFileRef, File>> {
@@ -34,7 +35,7 @@ fn inventory(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<HashMap<T
                 key: r.get(2)?,
                 pending: r.get_ref(3)?.as_str_or_null()?.is_some(),
                 states: HashMap::new(),
-                known,
+                known: known.map(Arc::new),
             },
         );
         Ok(())
@@ -48,6 +49,7 @@ pub(super) fn verify(
     read: &mut Collected,
     b: &mut Budget,
     proof: Option<&Evidence>,
+    cached: Option<&super::cache::Base>,
 ) -> Result<()> {
     if let Some(p) = proof
         && (!p.fresh
@@ -57,7 +59,27 @@ pub(super) fn verify(
     {
         return Err(Error::InvalidQuery);
     }
-    let mut files = inventory(tx, wt, b)?;
+    let mut files = if let Some(base) = cached {
+        let mut files = HashMap::with_capacity(base.witnesses.len());
+        for row in &base.witnesses {
+            row.feed.replay(b, base.revision)?;
+            if let Some((key, value)) = &row.witness {
+                b.replay_witness(key, value)?;
+            }
+            files.insert(
+                row.file.clone(),
+                File {
+                    key: row.key.clone(),
+                    pending: row.pending,
+                    states: HashMap::new(),
+                    known: row.known.clone(),
+                },
+            );
+        }
+        files
+    } else {
+        inventory(tx, wt, b)?
+    };
     for (i, s) in read.states.iter_mut().enumerate() {
         let (project, path, check) = match &s.check {
             CheckId::Test {
@@ -229,7 +251,13 @@ pub(super) fn digest(tx: &Transaction<'_>, pin: &crate::consumers::Pin) -> Resul
     let mut b = Budget::default();
     let (prior, _, _) = rows::prior(tx, pin, &mut b)?;
     let mut checks = vec![];
-    rows::collect(tx, pin, rows::Target::Guard(&prior, &mut checks), &mut b)?;
+    rows::collect(
+        tx,
+        pin,
+        rows::Target::Guard(&prior, &mut checks),
+        None,
+        &mut b,
+    )?;
     let wt = &pin.key().identity().worktree_id;
     let mut remaining = checks.as_slice();
     let mut frames = vec![];

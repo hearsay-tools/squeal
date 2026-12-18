@@ -1,10 +1,11 @@
+use super::records::{self, Record};
 use super::{Budget, Collected, RecordedClass, budget::CHECKS, evidence, identity};
 use crate::consumers::{Pin, View};
 use rusqlite::{Error, Result, Row, Transaction, params};
 use squeal_hooks::news::{
     self, CheckId, History, Kind, Mark, Observation, Outcome, State, Validity,
 };
-use squeal_json::{JsString, Value};
+use squeal_json::JsString;
 use squeal_states::model;
 
 pub(super) fn prior(
@@ -73,7 +74,7 @@ pub(super) fn prior(
     Ok((prior, mark, revision))
 }
 
-fn outcome(s: &str) -> Result<Outcome> {
+pub(super) fn outcome(s: &str) -> Result<Outcome> {
     match s {
         "pass" => Ok(Outcome::Pass),
         "fail" => Ok(Outcome::Fail),
@@ -120,7 +121,7 @@ pub(super) fn js(r: &Row<'_>, i: usize) -> Result<Option<JsString>> {
     Ok(r.get::<_, Option<String>>(i)?.map(Into::into))
 }
 
-fn check(r: &Row<'_>) -> Result<model::CheckId> {
+pub(super) fn check(r: &Row<'_>) -> Result<model::CheckId> {
     let kind = model::Kind::of(r.get_ref(3)?.as_str()?).ok_or(Error::InvalidQuery)?;
     let project = r.get_ref(1)?.as_str()?;
     let test_path = r.get_ref(2)?.as_str()?;
@@ -158,13 +159,7 @@ fn display(stored: &model::CheckId) -> CheckId {
 const CHECKS_SQL: &str = "WITH ids(id) AS (
     SELECT check_id FROM known_states WHERE worktree_id=?1 UNION
     SELECT check_id FROM consumer_views WHERE worktree_id=?1 AND session_id=?2 AND agent_id=?3)
-    SELECT i.id,c.project,c.test_path,c.kind,c.full_name,s.outcome,s.validity,s.observed_at,
-           s.summary,s.fingerprint,b.id,s.location_path,s.location_line,s.location_column,
-           s.origin_kind,s.origin_worktree,s.origin_commit,s.pending_phase,s.commit_sha
-    FROM ids i LEFT JOIN checks c ON c.id=i.id
-    LEFT JOIN known_states s ON s.worktree_id=?1 AND s.check_id=i.id
-    LEFT JOIN state_born b ON b.worktree_id=?1 AND b.check_id=i.id
-    ORDER BY c.project,c.test_path,c.kind,c.full_name";
+";
 
 pub(super) enum Target<'a> {
     Full(&'a View, &'a mut Collected),
@@ -181,6 +176,7 @@ pub(super) fn collect(
     tx: &Transaction<'_>,
     pin: &Pin,
     mut target: Target<'_>,
+    records: Option<&records::Records>,
     b: &mut Budget,
 ) -> Result<()> {
     let c = pin.key().identity();
@@ -190,17 +186,14 @@ pub(super) fn collect(
         Target::Guard(..) => None,
     };
     let context = evidence::Context::load(tx, pin, output, b)?;
-    let mut q = tx.prepare(CHECKS_SQL)?;
-    let mut rows = q.query(params![w, c.session_id, c.agent_id])?;
     let mut count = 0;
-    while let Some(r) = rows.next()? {
-        b.row(r)?;
-        let id = r.get(0)?;
-        let stored = check(r)?;
-        let seen = r.get_ref(5)?.as_str_or_null()?;
+    let mut visit = |record: &Record, b: &mut Budget| -> Result<()> {
+        let id = record.id;
+        let stored = &record.check;
+        let seen = record.state.as_ref();
         let (prior, check) = match &mut target {
             Target::Full(prior, read) => {
-                let check = display(&stored);
+                let check = display(stored);
                 let member = super::Member {
                     id,
                     state: seen.map(|_| read.states.len()),
@@ -223,36 +216,30 @@ pub(super) fn collect(
             Target::Guard(prior, checks) => {
                 // CHECKS_SQL orders by the entire validated identity, including
                 // retired rows. Equal identities must be adjacent.
-                if checks.last().is_some_and(|last| last.check == stored) {
+                if checks.last().is_some_and(|last| &last.check == stored) {
                     return Err(Error::InvalidQuery);
                 }
                 (*prior, None)
             }
         };
-        let Some(seen) = seen else {
+        let Some(fact) = seen else {
             if let Target::Guard(_, checks) = &mut target {
                 checks.push(Checked {
                     id,
-                    check: stored,
+                    check: stored.clone(),
                     seen: None,
                 });
             }
-            continue;
+            return Ok(());
         };
         count += 1;
-        let born: i64 = r.get(10)?;
+        let born = fact.born;
         if count > CHECKS || born <= 0 || Some(born) > prior.high() {
             return Err(Error::InvalidQuery);
         }
-        let seen = Observation {
-            outcome: outcome(seen)?,
-            fingerprint: js(r, 9)?,
-        };
+        let seen = fact.seen.clone();
         let failed = seen.outcome == Outcome::Fail;
-        let validity = Validity::decode(&Value::from(r.get_ref(6)?.as_str()?), "validity")
-            .map_err(|_| Error::InvalidQuery)?;
-        let observed_at = r.get(7)?;
-        let summary = r.get_ref(8)?.as_str_or_null()?;
+        let validity = fact.validity;
         let history = if failed
             && prior
                 .told(id)
@@ -262,13 +249,13 @@ pub(super) fn collect(
         } else {
             vec![]
         };
-        let pending = r.get_ref(17)?.as_str_or_null()?.is_some();
+        let pending = fact.pending;
         match &mut target {
             Target::Guard(_, checks) => {
-                context.fill(tx, r, &stored, failed, None, b)?;
+                context.fill(tx, record, fact, failed, None, b)?;
                 checks.push(Checked {
                     id,
-                    check: stored,
+                    check: stored.clone(),
                     seen: Some(seen),
                 });
             }
@@ -285,16 +272,30 @@ pub(super) fn collect(
                     check: check.unwrap(),
                     seen,
                     validity: if pending { Validity::Pending } else { validity },
-                    observed_at,
-                    summary: summary.map(Into::into),
+                    observed_at: fact.observed_at,
+                    summary: fact.summary.clone(),
                     born: Some(born),
                     history,
                     baseline: None,
                     evidence: Default::default(),
                 };
-                context.fill(tx, r, &stored, failed, Some(&mut state), b)?;
+                context.fill(tx, record, fact, failed, Some(&mut state), b)?;
                 read.states.push(state);
             }
+        }
+        Ok(())
+    };
+    if let Some(records) = records {
+        for saved in records {
+            saved.0.replay(b, None)?;
+            visit(&saved.1, b)?;
+        }
+    } else {
+        let mut q = tx.prepare(&format!("{CHECKS_SQL} {}", records::SELECT))?;
+        let mut rows = q.query(params![w, c.session_id, c.agent_id])?;
+        while let Some(r) = rows.next()? {
+            b.row(r)?;
+            visit(&Record::decode(r)?, b)?;
         }
     }
     Ok(())

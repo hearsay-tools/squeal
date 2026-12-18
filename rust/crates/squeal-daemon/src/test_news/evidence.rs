@@ -1,8 +1,11 @@
 //! Resolve check-scoped facts at their recorded keys. Never use a peer's
 //! current runner or infer a baseline from a transition's age.
-use super::{Budget, Collected, attribution, changes, rows::js};
+use super::{
+    Budget, Collected, attribution, changes,
+    records::{Fact, Record},
+};
 use crate::consumers::Pin;
-use rusqlite::{Error, Result, Row, Transaction, params};
+use rusqlite::{Error, Result, Transaction, params};
 use squeal_hooks::news::{self, Flaky, PassedRetry, RetryReason, State};
 use squeal_json::{JsString, Value};
 use squeal_states::model;
@@ -72,13 +75,14 @@ impl<'a> Context<'a> {
     pub fn fill(
         &self,
         tx: &Transaction<'_>,
-        r: &Row<'_>,
-        check: &model::CheckId,
+        record: &Record,
+        fact: &Fact,
         failed: bool,
         mut state: Option<&mut State>,
         b: &mut Budget,
     ) -> Result<()> {
-        let id: i64 = r.get(0)?;
+        let id = record.id;
+        let check = &record.check;
         let present = state.is_some();
         let mut discarded = news::Evidence::default();
         let e = state
@@ -88,14 +92,8 @@ impl<'a> Context<'a> {
         if present {
             e.worktree = self.wt.into();
         }
-        e.origin = attribution::origin(tx, r, b)?;
-        if let Some(path) = js(r, 11)? {
-            e.location = Some(news::SourceLocation {
-                path,
-                line: r.get(12)?,
-                column: r.get(13)?,
-            });
-        }
+        e.origin = attribution::origin(tx, fact, b)?;
+        e.location.clone_from(&fact.location);
         if let Some(name) = self.runners.get(&check.project) {
             b.charge(name.len())?;
             if present {
