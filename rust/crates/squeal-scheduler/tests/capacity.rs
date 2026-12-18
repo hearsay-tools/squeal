@@ -317,3 +317,36 @@ fn remote_releases_and_reacquires_a_local_slot_until_terminal_ack() {
 
 #[path = "capacity/backlog.rs"]
 mod backlog;
+
+#[test]
+fn surviving_beside_costs_one_worker_but_does_not_own_the_batch_slot() {
+    let capacity = pool(3);
+    let mut seat = capacity.register().unwrap();
+    let mut planner = Scheduler::new(Policy::new(1, 10, None));
+    planner.enqueue(0, work(0), Origin::Backlog);
+    planner.promote(0, &[work(0).id], 100);
+    let mut turn = seat.turn(0);
+    let Step::Start(batch) = planner.step(0, |q| turn.offer(q)) else {
+        panic!()
+    };
+    turn.finish(Some(&batch));
+    planner.enqueue(1, work(1), Origin::Edit);
+    let edit = planner.start_beside(1, batch.id).unwrap();
+    let handoff = seat.handoff();
+    handoff.beside(&edit);
+    seat.turn(1).finish(Some(&batch));
+    assert_eq!(capacity.usage().unleased, 1);
+    planner.finish(batch.id, End::Completed, [(work(0).id, Report::Accepted)]);
+    seat.turn(2).finish(Some(&edit));
+    assert_eq!(capacity.usage().unleased, 1);
+    assert_eq!(capacity.usage().local, 0);
+    let mut turn = seat.turn(3);
+    assert!(turn.offer(ask(Kind::Batch, 3, 3)).is_none());
+    assert_eq!(turn.finish(Some(&edit)).retry_at, Some(28));
+    let mut turn = seat.turn(28);
+    assert_eq!(turn.offer(ask(Kind::Batch, 3, 1)).unwrap().workers, 2);
+    turn.finish(Some(&edit));
+    handoff.acknowledged(edit.id);
+    seat.turn(29).finish(None);
+    assert_eq!(capacity.usage(), Default::default());
+}

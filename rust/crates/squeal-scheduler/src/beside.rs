@@ -3,6 +3,18 @@ use super::*;
 use plan::{Candidate, pick};
 
 impl Scheduler {
+    /// A lane keeps its second instance while a named batch is queued or running.
+    pub fn has_batch(&self, lane: Lane) -> bool {
+        self.running()
+            .any(|t| t.lane == lane && t.kind == Kind::Batch)
+            || self.pending().any(|e| {
+                e.work.lane == lane
+                    && e.batch.is_some()
+                    && e.work.group.is_none()
+                    && e.work.slot.is_none()
+            })
+    }
+
     /// A bounded edit pass beside a running batch. The caller only offers
     /// lanes with an independent adapter (Vitest). No backlog turn is spent.
     pub fn start_beside(&mut self, now: u64, batch: RunId) -> Option<Tier> {
@@ -107,5 +119,52 @@ mod tests {
             s.promote(1, &[work(2).id, work(3).id], 100);
             assert_eq!(s.start_beside(2, held.id).is_some(), allowed);
         }
+    }
+
+    #[test]
+    fn warm_resume_requires_a_surviving_beside_and_respects_the_turn() {
+        let mut s = Scheduler::new(Policy::new(1, 4, None));
+        let held = batch(&mut s);
+        s.enqueue(1, work(2), Origin::Edit);
+        let edit = s.start_beside(1, held.id).unwrap();
+        let grant = |_: Ask| Some(Grant::local(1));
+        s.enqueue(2, work(3), Origin::Backlog);
+        s.promote(2, &[work(3).id], 100);
+        assert!(matches!(
+            s.start_batch_while_beside(2, edit.id, grant),
+            Step::Idle(_)
+        ));
+        s.finish(held.id, End::Completed, [(work(0).id, Report::Accepted)]);
+        // A backlog turn is due. It cannot run concurrently, or be skipped.
+        assert!(matches!(
+            s.start_batch_while_beside(2, edit.id, grant),
+            Step::Idle(_)
+        ));
+        s.forget(work(1).id);
+        s.defer(work(3).id, "3", 5);
+        assert!(matches!(
+            s.start_batch_while_beside(3, edit.id, grant),
+            Step::Idle(Some(5))
+        ));
+        let Step::Start(next) = s.start_batch_while_beside(5, edit.id, grant) else {
+            panic!()
+        };
+        assert_eq!(next.kind, Kind::Batch);
+        assert_eq!(next.files, [work(3).id]);
+        assert_eq!(next.allocation, Allocation::Local(1));
+        assert!(s.has_batch(next.lane));
+        s.finish(next.id, End::Completed, [(work(3).id, Report::Accepted)]);
+        assert!(!s.has_batch(next.lane));
+        s.finish(edit.id, End::Completed, [(work(2).id, Report::Accepted)]);
+        s.enqueue(6, work(4), Origin::Edit);
+        let Step::Start(ordinary) = s.step(6, grant) else {
+            panic!()
+        };
+        s.enqueue(6, work(5), Origin::Backlog);
+        s.promote(6, &[work(5).id], 100);
+        assert!(matches!(
+            s.start_batch_while_beside(6, ordinary.id, grant),
+            Step::Idle(_)
+        ));
     }
 }

@@ -203,6 +203,7 @@ struct Entry {
 
 struct Flight {
     tier: Tier,
+    beside: bool,
     slot: bool,
     seq: u64,
     cancelled: Option<Cancel>,

@@ -221,7 +221,16 @@ impl Turn<'_> {
         }
         let Admission { pool, owner } = &*self.admission;
         let mut state = pool.state.lock().unwrap();
+        // A surviving local beside tier remains in its own unleased charge
+        // through ack. It is not a second charge or a primary-slot owner.
+        let active = active.filter(|tier| {
+            !state
+                .beside
+                .get(owner)
+                .is_some_and(|(id, _)| *id == tier.id)
+        });
         if active.is_none() {
+            actual = Usage::default();
             state.transfers.remove(owner);
         } else if state
             .transfers

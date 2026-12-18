@@ -146,11 +146,50 @@ impl Scheduler {
             wake.at(entry.ready_at);
         }
         let next = self
-            .fast(now, &mut grant, &mut wake)
+            .fast(now, &mut grant, &mut wake, None)
             .or_else(|| self.slow(now, &mut grant, &mut wake));
         match next {
             Some(candidate) => Step::Start(self.begin(now, candidate, false)),
             None => Step::Idle(wake.0),
+        }
+    }
+
+    /// Reopen only the warm batch slot, never an ordinary busy lane. A due
+    /// backlog turn still goes first, so defer if it would win this offer.
+    pub fn start_batch_while_beside(
+        &mut self,
+        now: u64,
+        edit: RunId,
+        mut grant: impl FnMut(Ask) -> Option<Grant>,
+    ) -> Step {
+        let Some(f) = self.flights.get(&edit) else {
+            return Step::Idle(None);
+        };
+        if !f.beside
+            || f.cancelled.is_some()
+            || self.dormant
+            || f.tier.deadline.is_some_and(|end| end <= now)
+            || self
+                .running()
+                .any(|t| t.id != edit && t.lane == f.tier.lane)
+        {
+            return Step::Idle(None);
+        }
+        if let Some(end) = self.hold.filter(|&end| end > now) {
+            return Step::Idle(Some(end));
+        }
+        let mut wake = Wake::default();
+        for entry in self
+            .pending()
+            .filter(|e| e.ready_at > now && e.work.lane == f.tier.lane)
+        {
+            wake.at(entry.ready_at);
+        }
+        match self.fast(now, &mut grant, &mut wake, Some(&f.tier)) {
+            Some(candidate) if candidate.kind == Kind::Batch => {
+                Step::Start(self.begin(now, candidate, false))
+            }
+            _ => Step::Idle(wake.0),
         }
     }
 
@@ -159,10 +198,15 @@ impl Scheduler {
         now: u64,
         grant: &mut impl FnMut(Ask) -> Option<Grant>,
         wake: &mut Wake,
+        beside: Option<&Tier>,
     ) -> Option<Candidate> {
         let mut queue: Vec<_> = self
             .pending()
-            .filter(|e| e.work.group.is_none() && e.ready_at <= now && !self.busy(e))
+            .filter(|e| e.work.group.is_none() && e.ready_at <= now)
+            .filter(|e| match beside {
+                None => !self.busy(e),
+                Some(tier) => e.work.lane == tier.lane && !tier.files.contains(&e.work.id),
+            })
             .collect();
         if queue.is_empty() {
             return None;
@@ -247,6 +291,7 @@ impl Scheduler {
         self.flights.insert(
             id,
             Flight {
+                beside,
                 tier: tier.clone(),
                 selected,
                 slot: next.slot,
