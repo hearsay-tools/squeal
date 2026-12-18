@@ -18,7 +18,7 @@ pub(super) fn raw(s: &Scratch) -> UnixStream {
     stream
 }
 
-pub(super) fn read(s: &mut UnixStream) -> Value {
+pub(super) fn read(s: &mut impl Read) -> Value {
     let mut header = [0; 4];
     s.read_exact(&mut header).unwrap();
     let size = u32::from_be_bytes(header) as usize;
@@ -52,11 +52,18 @@ pub(super) fn request(
     );
     framed(&data)
 }
+
+#[track_caller]
 pub(super) fn closed(s: &mut UnixStream) {
-    match s.read(&mut [0]) {
+    let mut first = [0];
+    match s.read(&mut first) {
         Ok(0) => {}
+        Ok(_) => panic!(
+            "expected EOF, received {}",
+            squeal_json::to_string(&read(&mut first.as_slice().chain(s)))
+        ),
         Err(e) if e.kind() == io::ErrorKind::ConnectionReset => {}
-        other => panic!("connection still active or received data: {other:?}"),
+        Err(e) => panic!("expected EOF: {e}"),
     }
 }
 
@@ -72,29 +79,52 @@ impl Handler for Count {
 fn malformed_and_misrouted_requests_never_get_to_the_handler() {
     let (_tmp, scratch, lock) = fixture();
     let count = Arc::new(Count(AtomicUsize::new(0)));
-    let server = Server::bind(&scratch, &lock, count.clone()).unwrap();
-    server.ready();
-    let id = scratch.clone_id();
-    let inc = server.incarnation();
-    let body = |tag, args| request(tag, VERSION, id, inc, 3000, args);
+    let start = || {
+        let server = Server::bind(&scratch, &lock, count.clone()).unwrap();
+        server.ready();
+        server
+    };
+    let reject = |server: Server<'_>, bad: Vec<u8>| {
+        let mut s = raw(&scratch);
+        s.write_all(&bad).unwrap();
+        closed(&mut s);
+        // EOF can precede worker exit. Drain even the one-slot shutdown lane
+        // before probing another packet, and use the fresh incarnation below.
+        server.close().unwrap();
+        assert_eq!(count.0.load(SeqCst), 0);
+    };
     for bad in [
         0_u32.to_be_bytes().to_vec(),
         u32::MAX.to_be_bytes().to_vec(),
         framed(b"\x07["),
         framed(b"\x07\xff"),
         framed(&[b'['; 3000]),
-        request(8, "older", id, inc, 3000, Value::Null),
-        request(8, VERSION, "different", inc, 3000, Value::Null),
-        request(8, VERSION, id, inc, -1, Value::Null),
-        request(8, VERSION, id, inc, 121000, Value::Null),
-        body(8, object! {"sql"=>"no"}),
-        body(0, Value::Null),
-        body(6, array!["/root"]),
-        body(6, array!["/root", "g".repeat(32)]),
-        body(1, array!["/a", "/h", "/g", "/n", "/b", array![], true]),
-        body(2, array!["relative", inc]),
-        body(2, array!["/a\0b", inc]),
-        body(
+    ] {
+        reject(start(), bad);
+    }
+    let id = scratch.clone_id();
+    // Exact expiry edges belong to message::limits. A day in the future
+    // cannot age into the 120 s window during the 2 s receive deadline.
+    for (version, clone, budget) in [
+        ("older", id, 3000),
+        (VERSION, "different", 3000),
+        (VERSION, id, -1),
+        (VERSION, id, 86_400_000),
+    ] {
+        let server = start();
+        let bad = request(8, version, clone, server.incarnation(), budget, Value::Null);
+        reject(server, bad);
+    }
+    let reg = "ab".repeat(16);
+    for (tag, args) in [
+        (8, object! {"sql"=>"no"}),
+        (0, Value::Null),
+        (6, array!["/root"]),
+        (6, array!["/root", "g".repeat(32)]),
+        (1, array!["/a", "/h", "/g", "/n", "/b", array![], true]),
+        (2, array!["relative", &reg]),
+        (2, array!["/a\0b", &reg]),
+        (
             1,
             array![
                 "/a",
@@ -106,7 +136,7 @@ fn malformed_and_misrouted_requests_never_get_to_the_handler() {
                 Value::Null
             ],
         ),
-        body(
+        (
             1,
             array![
                 "/a",
@@ -118,34 +148,78 @@ fn malformed_and_misrouted_requests_never_get_to_the_handler() {
                 Value::Null
             ],
         ),
-        body(
+        (
             5,
-            array!["/root", inc, array![array!["", "../outside"]], 100],
+            array!["/root", &reg, array![array!["", "../outside"]], 100],
         ),
-        body(5, array!["/root", inc, array![array!["", "a"]], 0]),
-        body(5, array!["/root", inc, array![array!["", "a"]], 0.5]),
-        body(5, array!["/root", inc, array![array!["", "a"]], 120001]),
-        body(
+        (5, array!["/root", &reg, array![array!["", "a"]], 0]),
+        (5, array!["/root", &reg, array![array!["", "a"]], 0.5]),
+        (5, array!["/root", &reg, array![array!["", "a"]], 120001]),
+        (
             5,
-            array!["/root", inc, array![array!["", "a"]], 4294967297_i64],
+            array!["/root", &reg, array![array!["", "a"]], 4294967297_i64],
         ),
-        body(5, array!["/root", inc, array![], 1]),
-        body(5, array!["/root", inc, array![array!["", ""]], 1]),
-        body(5, array!["/root", inc, vec![array!["", "a"]; 1025], 100]),
+        (5, array!["/root", &reg, array![], 1]),
+        (5, array!["/root", &reg, array![array!["", ""]], 1]),
+        (5, array!["/root", &reg, vec![array!["", "a"]; 1025], 100]),
     ] {
-        let mut s = raw(&scratch);
-        s.write_all(&bad).unwrap();
-        closed(&mut s);
+        let server = start();
+        let bad = request(tag, VERSION, id, server.incarnation(), 3000, args);
+        reject(server, bad);
     }
-    assert_eq!(count.0.load(SeqCst), 0);
+    let server = start();
+    let inc = server.incarnation();
     let mut partial = raw(&scratch);
-    let ok = body(7, Value::Null);
+    let ok = request(7, VERSION, id, inc, 3000, Value::Null);
     partial.write_all(&ok[..3]).unwrap();
     assert_eq!(ping(&scratch, soon()).unwrap().lifecycle, Lifecycle::Ready);
     partial.write_all(&ok[3..]).unwrap();
     assert_eq!(read(&mut partial), array![1, inc, true, object! {}]);
     assert_eq!(count.0.load(SeqCst), 1);
     server.close().unwrap();
+}
+
+#[test]
+fn occupied_shutdown_lane_refuses_before_decoding() {
+    struct BlockShutdown(mpsc::SyncSender<()>, std::sync::Mutex<mpsc::Receiver<()>>);
+    impl Handler for BlockShutdown {
+        fn handle(&self, req: Request, end: Instant) -> Reply {
+            assert!(matches!(req, Request::Shutdown));
+            self.0.try_send(()).unwrap();
+            self.1
+                .lock()
+                .unwrap()
+                .recv_timeout(end.saturating_duration_since(Instant::now()))
+                .unwrap();
+            Ok(object! {})
+        }
+    }
+    let (_tmp, scratch, lock) = fixture();
+    let (started, entered) = mpsc::sync_channel(1);
+    let (release, gate) = mpsc::sync_channel(1);
+    let handler = Arc::new(BlockShutdown(started, gate.into()));
+    let server = Server::bind(&scratch, &lock, handler).unwrap();
+    server.ready();
+    let inc = server.incarnation();
+    let mut first = raw(&scratch);
+    first
+        .write_all(&request(
+            8,
+            VERSION,
+            scratch.clone_id(),
+            inc,
+            10_000,
+            Value::Null,
+        ))
+        .unwrap();
+    entered.recv_timeout(Duration::from_secs(3)).unwrap();
+    let mut next = raw(&scratch);
+    next.write_all(&framed(b"\x08[")).unwrap();
+    assert_eq!(read(&mut next), array![1, inc, false, Refusal::Busy as i64]);
+    release.send(()).unwrap();
+    assert_eq!(read(&mut first), array![1, inc, true, object! {}]);
+    server.close().unwrap();
+    assert_eq!(entered.try_recv(), Err(mpsc::TryRecvError::Disconnected));
 }
 
 #[test]

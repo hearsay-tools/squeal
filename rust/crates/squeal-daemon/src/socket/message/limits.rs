@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn shutdown_deadline_bounds_at_a_fixed_clock() {
+    let now = 1_700_000_000_000_i64;
+    let token = "ab".repeat(16);
+    let parse = |expires: i64| {
+        let body = array![1, VERSION, "clone", &token, expires, Value::Null];
+        let (expires, _) = envelope(&body, "clone", &token)?;
+        deadline_ms(expires - now)
+    };
+    assert_eq!(parse(now + 1).unwrap(), 1);
+    assert_eq!(parse(now + 120_000).unwrap(), 120_000);
+    for expires in [now - 1, now, now + 120_001, now + 121_000] {
+        assert_eq!(
+            parse(expires).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+}
+
+#[test]
 fn selection_names_are_bounded_even_before_framing() {
     // These bodies cannot fit on the socket. Exercise the decoded selection
     // separately so a transport rejection cannot hide a missing byte limit.
