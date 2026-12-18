@@ -5,7 +5,10 @@ use consumers::{Turn, TurnStamp};
 use squeal_engine::outcomes::Outcome;
 use squeal_hooks::Harness::Antigravity;
 use squeal_json::{array, parse, to_string};
-use std::fs;
+use std::{
+    fs, io,
+    time::{Duration, Instant},
+};
 
 const CURRENT: &str = "\nKnown failures: 1 ([app] x.test.mjs > linked); all 1 test file is current (run on the files as they are now).";
 fn failure(punctuation: char) -> String {
@@ -114,8 +117,66 @@ struct State {
     recorded: bool,
 }
 
+// The private waiter can briefly hold store.sqlite while we poll. Retry only
+// plain SQLITE_BUSY, after snapshot has released its validated read transaction.
+fn poll_snapshot<T>(budget: Duration, mut read: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let start = Instant::now();
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        let result = read();
+        let Err(ref error) = result else {
+            return result;
+        };
+        let code = error
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<rusqlite::Error>())
+            .and_then(rusqlite::Error::sqlite_error);
+        if !code.is_some_and(|e| e.extended_code.get() == rusqlite::ffi::SQLITE_BUSY) {
+            return result;
+        }
+        let remaining = budget.saturating_sub(start.elapsed());
+        if !remaining.is_zero() {
+            std::thread::sleep(remaining.min(Duration::from_millis(2)));
+        }
+        if start.elapsed() >= budget {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!(
+                    "store.sqlite state: SQLITE_BUSY (5), attempts={attempts} budget={budget:?}: {error}"
+                ),
+            ));
+        }
+    }
+}
+
+#[test]
+fn state_poll_only_retries_plain_busy_and_reports_exhaustion() {
+    use rusqlite::ffi;
+    let failure =
+        |code| io::Error::other(rusqlite::Error::SqliteFailure(ffi::Error::new(code), None));
+    for code in [
+        ffi::SQLITE_LOCKED,
+        ffi::SQLITE_BUSY_RECOVERY,
+        ffi::SQLITE_BUSY_SNAPSHOT,
+    ] {
+        let mut first = Some(failure(code));
+        let error = poll_snapshot(Duration::from_secs(1), || {
+            Err::<(), _>(first.take().expect("retried a non-busy error"))
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+    }
+    let mut first = Some(failure(ffi::SQLITE_BUSY));
+    poll_snapshot(Duration::from_secs(1), || first.take().map_or(Ok(()), Err)).unwrap();
+    let error =
+        poll_snapshot(Duration::ZERO, || Err::<(), _>(failure(ffi::SQLITE_BUSY))).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(error.to_string().contains("SQLITE_BUSY (5)"), "{error}");
+}
+
 fn state(pair: &Pair<'_>, pin: &Pin) -> State {
-    writer::snapshot(pair.scratch, StoreKind::Main, |tx| {
+    let read = |tx: &rusqlite::Transaction<'_>| {
         let c = consumers::candidates(tx, &pin.key().identity().worktree_id)?
             .into_iter()
             .find(|c| c.pin == *pin)
@@ -139,6 +200,9 @@ fn state(pair: &Pair<'_>, pin: &Pin) -> State {
                 .unwrap(),
             recorded: pin.read(tx, Slot::StopWait)?.waits(pin.harness(tx)?),
         })
+    };
+    poll_snapshot(Duration::from_millis(250), || {
+        writer::snapshot(pair.scratch, StoreKind::Main, read)
     })
     .unwrap()
 }
