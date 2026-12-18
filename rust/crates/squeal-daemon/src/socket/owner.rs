@@ -1,4 +1,5 @@
 use super::{Scratch, sys};
+use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::fs::{self, File, Metadata, Permissions};
 use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -42,10 +43,31 @@ impl<'a> Owner<'a> {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
-        let path = scratch.socket()?;
-        let listener = UnixListener::bind(&path)?;
-        fs::set_permissions(&path, Permissions::from_mode(0o600))?;
-        let socket = fs::symlink_metadata(scratch.socket()?)?;
+        // bind has no mode parameter. Do not change the process umask, even
+        // briefly: other threads may be creating private directories.
+        let stage = scratch
+            .socket()?
+            .with_file_name(crate::primitives::random_hex()?);
+        if stage.as_os_str().len() >= 104 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let listener = UnixListener::bind(&stage)?;
+        let socket = fs::symlink_metadata(&stage)?;
+        let publish = || -> io::Result<()> {
+            fs::set_permissions(&stage, Permissions::from_mode(0o600))?;
+            check(scratch, lock)?;
+            let path = scratch.socket()?;
+            verify(&stage, &socket)?;
+            // As with bind, never replace an endpoint won by another caller.
+            renameat_with(CWD, &stage, CWD, path, RenameFlags::NOREPLACE)?;
+            Ok(())
+        };
+        if let Err(error) = publish() {
+            verify(&stage, &socket)?;
+            fs::remove_file(stage)?;
+            return Err(error);
+        }
+        verify(&scratch.socket()?, &socket)?;
         Ok((
             Self {
                 scratch,

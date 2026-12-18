@@ -22,11 +22,12 @@ temp directory or server log in this layer.
   lifetime inode and reasserts nonblocking exclusive flock on that same open
   description. No unlock here. Only this owner may remove an old validated
   endpoint: connect must fail with `ECONNREFUSED`, then device and inode must
-  still match. No cached path authority. Bind then immediately chmod 0600
-  inside 58's 0700 directory before announcing. No umask changes. Death
-  between bind and chmod can leave a wrong mode. Even a stale socket like
-  that blocks `Scratch::open`. Fail closed, discard the disposable fixture
-  and have the developer inspect the orphan, don't repair it on open.
+  still match. No cached path authority. Bind under a random, unpublished
+  name inside 58's 0700 directory. Chmod 0600 before exclusive rename
+  (Linux NOREPLACE, macOS EXCL). No umask changes. Clients see absence
+  or the private socket, never two links or the mask-derived mode. Death
+  before publication can leave a staging inode, never adopted on restart.
+  An unsafe published socket still blocks `Scratch::open`.
   The private-directory trust assumptions of `../scratch/NOTES.md` apply.
 * The desk starts `Starting`. `server.incarnation() -> &str` identifies the
   owner. `server.ready()` advances once. `server.stopping()` is irreversible
