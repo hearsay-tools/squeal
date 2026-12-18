@@ -12,107 +12,71 @@ impl WorktreeEngine {
             .chain(&mut self.sibling)
             .filter(|f| f.active())
         {
-            if let Some(call) = &mut f.environment {
-                let Some(reply) = call.try_take() else {
-                    continue;
-                };
-                f.environment = None;
-                f.observed_env = Some(reply.map_err(io::Error::other)?);
-                ended = true;
-                continue;
-            }
-            if let Some(call) = &mut f.recheck {
-                let Some(reply) = call.try_take() else {
-                    continue;
-                };
-                f.recheck = None;
-                let drift = reply.map_err(io::Error::other)?;
-                if drift.relist == Some(true) || !drift.recreated_projects.is_empty() {
-                    self.cache.remove(&f.part);
-                    // A recreated pass cannot lend its old report to the
-                    // replacement, even if discovery returns the same keys.
-                    // For paired runs the missing proof bars just completed
-                    // files. Unfinished members keep their cut decisions.
-                    if !f.needs_proof() {
-                        f.bar_all = true;
-                    }
-                } else if f.needs_proof()
-                    && let Host::Js(host) =
-                        f.owned.as_mut().unwrap_or_else(|| &mut self.hosts[f.part])
-                {
-                    f.environment = Some(
-                        host.environment(self.reg.call_timeout)
-                            .map_err(io::Error::other)?,
-                    );
-                    continue;
-                }
-                ended = true;
-                continue;
-            }
-            let run = f.run.clone();
-            let mut drain = |host: &mut Host| {
-                host.drain(&mut self.events, &mut |ev| {
-                    if !matches!(&ev, squeal_wire::Event::Coverage(w) if w["runId"] != run.as_str())
-                    {
-                        event(ev)
-                    }
-                })
-            };
-            let advanced = match f.owned.as_mut().map(&mut drain) {
-                Some(Ok(true)) => continue,
-                Some(Err(e)) => Err(e),
-                _ if f.draining => {
-                    f.draining = false;
-                    Ok(true)
-                }
-                _ => f
-                    .advance(self.now, &mut self.hosts, self.reg.close_timeout)
-                    .and_then(|done| {
-                        // A reply may become visible between the first drain and poll.
-                        // Its earlier frames must not be stranded in a retired pass.
-                        if done
-                            && let Some(h) = &mut f.owned
-                            && drain(h)?
-                        {
-                            f.draining = true;
-                            return Ok(false);
+            if f.environment.is_none() && f.recheck.is_none() {
+                let run = f.run.clone();
+                let mut drain = |host: &mut Host| {
+                    host.drain(&mut self.events, &mut |ev| {
+                        if !matches!(&ev, squeal_wire::Event::Coverage(w) if w["runId"] != run.as_str()) {
+                            event(ev)
                         }
-                        Ok(done)
-                    }),
-            };
-            match advanced {
-                Ok(false) => continue,
-                Ok(true) if f.routed => {
-                    f.machines = remote::provenance(
-                        f.report.as_mut().unwrap(),
-                        &self.remote.inputs.lock().unwrap(),
-                        &f.run,
-                        &mut f.others,
-                    )?;
-                    self.outcomes.proven_placement(f.sequence, &f.machines);
+                    })
+                };
+                let advanced = match f.owned.as_mut().map(&mut drain) {
+                    Some(Ok(true)) => continue,
+                    Some(Err(e)) => Err(e),
+                    _ if f.draining => {
+                        f.draining = false;
+                        Ok(true)
+                    }
+                    _ => f
+                        .advance(self.now, &mut self.hosts, self.reg.close_timeout)
+                        .and_then(|done| {
+                            // A reply may become visible between the first drain and poll.
+                            // Its earlier frames must not be stranded in a retired pass.
+                            if done
+                                && let Some(h) = &mut f.owned
+                                && drain(h)?
+                            {
+                                f.draining = true;
+                                return Ok(false);
+                            }
+                            Ok(done)
+                        }),
+                };
+                match advanced {
+                    Ok(false) => continue,
+                    Ok(true) if f.routed => {
+                        f.machines = remote::provenance(
+                            f.report.as_mut().unwrap(),
+                            &self.remote.inputs.lock().unwrap(),
+                            &f.run,
+                            &mut f.others,
+                        )?;
+                        self.outcomes.proven_placement(f.sequence, &f.machines);
+                    }
+                    Ok(true) => (),
+                    Err(e) if f.owned.is_some() => {
+                        self.last_loss = Some(format!("{}: {e}", f.run));
+                        f.lost(&self.hosts);
+                    }
+                    Err(e) => return Err(e),
                 }
-                Ok(true) => (),
-                Err(e) if f.owned.is_some() => {
-                    self.last_loss = Some(format!("{}: {e}", f.run));
-                    f.lost(&self.hosts);
-                }
-                Err(e) => return Err(e),
             }
-            // The live adapter can drop its instance or change coverage
-            // without any corresponding filesystem or settings change.
-            let clean = f.clean();
-            if !clean {
+            // A proof RPC is still part of the producing session. Do not
+            // route a private pass failure through global host loss.
+            if let Err(e) = f.poll_proof(&mut self.hosts, self.reg.call_timeout) {
+                if f.owned.is_none() {
+                    return Err(io::Error::other(e));
+                }
+                self.last_loss = Some(format!("{}: {e}", f.run));
+                // No observed_env: finish withholds the completed files and
+                // ack retires this pass rather than parking it for reuse.
+            }
+            if f.active() {
+                continue;
+            }
+            if !f.clean() || f.bar_all || f.needs_proof() && f.observed_env.is_none() {
                 self.cache.remove(&f.part);
-            }
-            if (clean && f.owned.is_none() || f.needs_proof() && !f.completions().is_empty())
-                && let Host::Js(host) = f.owned.as_mut().unwrap_or_else(|| &mut self.hosts[f.part])
-            {
-                f.recheck = host
-                    .recheck(self.reg.call_timeout)
-                    .map_err(io::Error::other)?;
-                if f.recheck.is_some() {
-                    continue;
-                }
             }
             ended = true;
         }
@@ -128,6 +92,40 @@ impl WorktreeEngine {
 }
 
 impl Flight {
+    // Submit or poll one phase. Clear a consumed call before decoding its
+    // reply so a failed proof is terminal even during another writer's retry.
+    fn poll_proof(&mut self, hosts: &mut [Host], timeout: Duration) -> Result<(), ClientError> {
+        if let Some(call) = &mut self.environment {
+            if let Some(reply) = call.try_take() {
+                self.environment = None;
+                self.observed_env = Some(reply?);
+            }
+        } else if let Some(call) = &mut self.recheck {
+            let Some(reply) = call.try_take() else {
+                return Ok(());
+            };
+            self.recheck = None;
+            let drift = reply?;
+            if drift.relist == Some(true) || !drift.recreated_projects.is_empty() {
+                // Paired completions require observed_env. Leave unfinished
+                // cut members alone, and bar other recreated tiers outright.
+                if !self.needs_proof() {
+                    self.bar_all = true;
+                }
+            } else if self.needs_proof()
+                && let Host::Js(host) = self.owned.as_mut().unwrap_or_else(|| &mut hosts[self.part])
+            {
+                self.environment = Some(host.environment(timeout)?);
+            }
+        } else if (self.needs_proof() && !self.completions().is_empty()
+            || self.owned.is_none() && self.clean())
+            && let Host::Js(host) = self.owned.as_mut().unwrap_or_else(|| &mut hosts[self.part])
+        {
+            self.recheck = host.recheck(timeout)?;
+        }
+        Ok(())
+    }
+
     // A relist can also detach the warm batch before the edit launches.
     pub(super) fn needs_proof(&self) -> bool {
         self.paired_batch

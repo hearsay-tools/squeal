@@ -25,15 +25,20 @@ fn wrap(t: &Scratch, reg: &mut Registration) {
     let wrapper = r#"
 import {existsSync,writeFileSync} from 'node:fs';
 process.on('exit', () => writeFileSync(`../exit.${process.pid}`, ''));
-let ran = false;
+let ran;
 const write = process.stdout.write.bind(process.stdout);
 process.stdout.write = (chunk, ...rest) => {
     const line = String(chunk);
     if (line.startsWith(prefix)) {
         const frame = JSON.parse(line.slice(prefix.length));
-        if (frame.r?.completedFiles) ran = true;
+        if (frame.r?.completedFiles) ran = frame.r.completedFiles[0]?.path;
         if (ran && frame.r?.[0]?.runnerName && existsSync('../env')) {
             frame.r[0].adapterVersion += '-unkeyed';
+        } else if (ran === 'b.test.mjs' && frame.r?.[0]?.runnerName && existsSync('../malformed')) {
+            frame.r[0].runnerName = null;
+        } else if (ran === 'b.test.mjs' && frame.r?.recreatedProjects && existsSync('../recheck')) {
+            delete frame.r;
+            frame.e = {message:'recheck failed'};
         } else if (frame.r?.recreatedProjects && existsSync('../drift')) {
             frame.r.recreatedProjects = [''];
         } else if (frame.r?.completedFiles?.length && existsSync('../ambiguous')) {
@@ -404,6 +409,72 @@ fn partial_cancel_only_credits_the_producing_environment() {
                     .iter()
                     .any(|s| s.outcome == Outcome::Fail)
             );
+            e.shutdown().unwrap();
+        }
+    }
+}
+
+fn pending_result(e: &mut WorktreeEngine) -> u64 {
+    until(|| {
+        e.step(0, 1000).unwrap();
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        match e.pending() {
+            Some((_, Write::Results(_))) => return true,
+            Some((token, _)) => e.ack(token).unwrap(),
+            None => (),
+        }
+        false
+    });
+    e.pending().unwrap().0
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn failed_beside_proof_is_local_even_during_writer_retry() {
+    for fault in ["malformed", "recheck"] {
+        for retry in [false, true] {
+            let t = Scratch::new(fault);
+            let mut e = pair(&t);
+            let epoch = e.ledger().epoch();
+            let starts = fs::read_to_string(t.0.join("starts")).unwrap();
+            let exit = t.0.join(format!("exit.{}", starts.lines().nth(1).unwrap()));
+            let warm = retry.then(|| {
+                fs::remove_file(t.0.join("a.gate")).unwrap();
+                pending_result(&mut e)
+            });
+            fs::write(t.0.join(fault), "").unwrap();
+            fs::remove_file(t.0.join("b.gate")).unwrap();
+            if let Some(token) = warm {
+                until(|| {
+                    e.step(0, 1000).unwrap();
+                    assert_eq!(e.pending().unwrap().0, token);
+                    assert!(e.control().problem.is_none(), "{:?}", e.status());
+                    !e.control().executing
+                });
+                assert_eq!(
+                    e.pending_run().unwrap().batch.files[0].decision,
+                    Decision::Accepted
+                );
+                assert!(e.ack(token + 1).is_err());
+                e.ack(token).unwrap();
+            }
+            let token = pending_result(&mut e);
+            fs::remove_file(t.0.join(fault)).unwrap();
+            let rejected = &e.pending_run().unwrap().batch.files[0];
+            assert_eq!(rejected.file.path, "b.test.mjs");
+            assert_eq!(rejected.decision, Decision::Stale);
+            assert!(e.ledger().epoch() > epoch);
+            assert!(e.control().last_loss.is_some());
+            assert_eq!(e.control().executing, !retry);
+            assert!(e.ack(token + 1).is_err());
+            e.ack(token).unwrap();
+            until(|| exit.exists());
+            if !retry {
+                fs::remove_file(t.0.join("a.gate")).unwrap();
+                let warm = result(&mut e, 0);
+                assert_eq!(warm.files[0].file.path, "a.test.mjs");
+                assert_eq!(warm.files[0].decision, Decision::Accepted, "{warm:?}");
+            }
             e.shutdown().unwrap();
         }
     }
