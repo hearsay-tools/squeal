@@ -1,4 +1,4 @@
-//! One invocation's native evidence, before the shell converts a miss to silence.
+//! One invocation's native evidence, including its decision after watchdog disarm.
 //! No launch, Register, retry of a broken exchange, or adoption of a successor.
 use super::*;
 use std::{
@@ -28,8 +28,8 @@ impl Attempt {
 
     fn evidence(&self) -> Vec<String> {
         let mut messages = vec![];
-        // Bounded even if the child violated the two-message contract.
-        for _ in 0..3 {
+        // Read one extra to reject violations of the three-message contract.
+        for _ in 0..4 {
             let mut buf = [0; 160];
             match self.probe.recv(&mut buf) {
                 Ok(n) => messages.push(String::from_utf8(buf[..n].to_vec()).unwrap()),
@@ -51,7 +51,7 @@ impl Attempt {
         let end = deadline();
         let first = socket::ping(pair.scratch, end);
         let context = format!(
-            "attempt={} root={root} launches={launches:?} native={native:?} (no outcome = interrupted or watchdog) first={first:?} after {:?}",
+            "attempt={} root={root} launches={launches:?} native={native:?} (no completion = interrupted or watchdog) first={first:?} after {:?}",
             self.number,
             self.began.elapsed()
         );
@@ -105,9 +105,7 @@ impl Attempt {
                 }
             }
         };
-        let joined = format!("joined {} {registration} ", owner.incarnation);
-        if !matches!(&native[..], [binding,outcome] if binding.starts_with(&joined) && (outcome.starts_with("silent ") || outcome.starts_with("prepared ")))
-        {
+        if !completed(&native, &owner.incarnation, &registration) {
             return Err(fail(format!(
                 "Ready at {ready_at:?}, active {registration:?} without matching native success"
             )));
@@ -125,6 +123,51 @@ impl Attempt {
             registration,
         ))
     }
+}
+
+// Stats above pins this pair of IDs to the launched PID and the one active
+// worktree. The deadline runs from hook entry, not from observing Ready.
+fn completed(native: &[String], server: &str, registration: &str) -> bool {
+    let [joined, prepare, completion] = native else {
+        return false;
+    };
+    let Some((decision, nanos)) = completion
+        .strip_prefix(&format!("complete {server} {registration} "))
+        .and_then(|s| s.split_once(' '))
+    else {
+        return false;
+    };
+    joined.starts_with(&format!("joined {server} {registration} "))
+        && matches!(
+            (prepare.split_once(' ').map(|p| p.0), decision),
+            (Some("silent"), "Silent") | (Some("prepared"), "Silent" | "Output")
+        )
+        && nanos
+            .parse::<u64>()
+            .is_ok_and(|ns| Duration::from_nanos(ns) < Duration::from_secs(2))
+}
+
+#[test]
+fn completion_must_match_the_join_and_decision_before_the_deadline() {
+    let accepts = |prepare: &str, result: &str| {
+        completed(
+            &[
+                "joined a b 1ms".into(),
+                format!("{prepare} 2ms"),
+                format!("complete {result}"),
+            ],
+            "a",
+            "b",
+        )
+    };
+    assert!(accepts("silent", "a b Silent 1999999999"));
+    assert!(accepts("prepared", "a b Silent 3000000"));
+    assert!(accepts("prepared", "a b Output 3000000"));
+    assert!(!accepts("silent", "a b Output 3000000"));
+    assert!(!accepts("prepared", "a b Miss 3000000"));
+    assert!(!accepts("prepared", "a b Silent 2000000000"));
+    assert!(!accepts("prepared", "c b Output 3000000"));
+    assert!(!accepts("prepared", "a c Output 3000000"));
 }
 
 fn ready(
@@ -197,19 +240,61 @@ fn expired_start_cannot_claim_a_ready_unregistered_daemon() {
             error.contains("expected active") && error.contains("Ready at"),
             "{error}"
         );
-        let owner = socket::ping(pair.scratch, end).unwrap();
-        let launches = pair.launcher.launches();
-        assert_eq!(launches.len(), 1);
-        let server = Server {
-            id: owner.incarnation.clone(),
-            pid: children::pid(&launches[0].into()),
-        };
-        let live = Live {
-            server,
-            owner,
-            launches,
-        };
+        let live = launched(pair);
         assert!(pair.stats(&live)["roots"].as_array().unwrap().is_empty());
         pair.shutdown(live);
     });
+}
+
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn expired_after_prepare_cannot_claim_an_active_registration() {
+    with_clone(|pair| {
+        let attempt = Attempt::new(&pair.settings[0]);
+        let mut call = pair.spawn(
+            0,
+            Harness::Codex,
+            "session-start",
+            crate::start(pair, "startup"),
+            command::Sink::Capture,
+            &format!("--scratch-probe={}:expire", attempt.number),
+        );
+        pair.launcher.wait(1, &mut call);
+        pair.launcher.release();
+        let out = call.finish();
+        assert_eq!(
+            (out.code, out.out.as_deref(), out.err.as_str()),
+            (0, Some(""), "")
+        );
+        assert!(attempt.began.elapsed() >= Duration::from_secs(2));
+        let error = attempt
+            .registered(pair, 1, 0)
+            .err()
+            .expect("watchdog exit accepted");
+        assert!(
+            error.contains("native=[\"joined ")
+                && error.contains("\", \"silent ")
+                && !error.contains("complete ")
+                && error.contains("without matching native success"),
+            "{error}"
+        );
+        let live = launched(pair);
+        assert_eq!(pair.stats(&live)["roots"][0]["phase"], "active");
+        pair.shutdown(live);
+    });
+}
+
+fn launched(pair: &Pair<'_>) -> Live {
+    let owner = socket::ping(pair.scratch, deadline()).unwrap();
+    let launches = pair.launcher.launches();
+    assert_eq!(launches.len(), 1);
+    let server = Server {
+        id: owner.incarnation.clone(),
+        pid: children::pid(&launches[0].into()),
+    };
+    Live {
+        server,
+        owner,
+        launches,
+    }
 }

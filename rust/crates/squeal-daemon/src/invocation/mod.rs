@@ -111,15 +111,19 @@ pub struct Outcome {
     pub verdict: Option<bool>,
 }
 
-/// Dedicated hook process only. No further stdout/stderr after this call.
+/// Dedicated hook process only. Returns after disarming and joining the
+/// watchdog. Use only `exit` for the shell. No further stdout/stderr.
 pub fn stdio(
     entry: &Entry,
     roots: &mut impl Roots,
     provider: &mut impl Provider,
     gate: impl FnOnce(&[u8]) -> bool,
-) -> u8 {
+) -> Outcome {
     let Ok(timer) = Watchdog::arm(entry.deadline) else {
-        return 0;
+        return Outcome {
+            decision: Decision::Miss,
+            ..Outcome::default()
+        };
     };
     invoke(
         entry,
@@ -129,7 +133,6 @@ pub fn stdio(
         gate,
         Some(timer),
     )
-    .exit
 }
 
 /// Explicit dedicated pipes and private outcome evidence. No process exit:

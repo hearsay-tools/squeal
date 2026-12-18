@@ -130,7 +130,7 @@ fn open(
 
 fn ensure(
     root: &Root,
-    provider: &super::Client<'_>,
+    provider: &mut super::Client<'_>,
     selection: &mut Selection<'_>,
     request: &Admission<'_>,
 ) -> Result<(), Fault> {
@@ -144,16 +144,11 @@ fn ensure(
     active(request.entry(), request.by())?;
     let binding = engine::join(root, owner, request.by())?;
     selection.registered(&binding)?;
-    if let Some(probe) = &provider.probe {
-        let _ = probe.send(
-            format!(
-                "joined {} {} {:?}",
-                binding.owner.incarnation,
-                binding.registration,
-                provider.origin.elapsed()
-            )
-            .as_bytes(),
-        );
+    if let Some(probe) = &mut provider.probe {
+        let joined = format!("{} {}", binding.owner.incarnation, binding.registration);
+        let message = format!("joined {joined} {:?}", provider.origin.elapsed());
+        let _ = probe.socket.send(message.as_bytes());
+        probe.joined = Some(joined);
     }
     Ok(())
 }
@@ -185,7 +180,7 @@ fn child(
 
 pub(super) fn prepare(
     root: &Root,
-    provider: &super::Client<'_>,
+    provider: &mut super::Client<'_>,
     usable: bool,
     request: Admission<'_>,
 ) -> Result<Option<Prepared>, Fault> {

@@ -134,10 +134,21 @@ impl Pair<'_> {
         } else {
             "--scratch".into()
         };
+        self.spawn(i, host, entry, payload, sink, &flag)
+    }
+    fn spawn(
+        &self,
+        i: usize,
+        host: Harness,
+        entry: &str,
+        payload: Value,
+        sink: command::Sink,
+        flag: &str,
+    ) -> Call {
         Call::spawn(
             Command::new(DEV)
                 .current_dir(&self.roots[i].path)
-                .args(["hook", &flag])
+                .args(["hook", flag])
                 .arg(&self.settings[i])
                 .args([host.name(), entry]),
             &to_string(&payload),

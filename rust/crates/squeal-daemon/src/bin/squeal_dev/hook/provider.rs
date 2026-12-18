@@ -29,7 +29,7 @@ pub(super) struct Client<'a> {
     pub roots: &'a RefCell<SessionRoots>,
     pub origin: Instant,
     pub waiter: Option<WaiterLock>,
-    pub probe: Option<std::os::unix::net::UnixDatagram>,
+    pub probe: Option<super::Probe>,
 }
 
 fn cancelled(entry: &Entry) -> bool {
@@ -146,7 +146,14 @@ impl Provider for Client<'_> {
             };
             // Best effort only. Missing evidence is a fixture failure, never
             // a reason to change a hook response or replay an admission.
-            let _ = probe.send(format!("{outcome} {:?}", self.origin.elapsed()).as_bytes());
+            let _ = probe
+                .socket
+                .send(format!("{outcome} {:?}", self.origin.elapsed()).as_bytes());
+            if probe.expire_after_prepare {
+                // Negative control: stall here with the real stdio watchdog armed.
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                panic!("start watchdog did not expire");
+            }
         }
         result
     }

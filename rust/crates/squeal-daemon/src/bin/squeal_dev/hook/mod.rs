@@ -17,10 +17,17 @@ use squeal_json::JsString;
 use std::{
     cell::RefCell,
     ffi::OsString,
+    os::unix::net::UnixDatagram,
     path::Path,
     sync::atomic::AtomicBool,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+struct Probe {
+    socket: UnixDatagram,
+    joined: Option<String>,
+    expire_after_prepare: bool,
+}
 
 fn now_ms() -> Option<i64> {
     SystemTime::now()
@@ -53,17 +60,22 @@ pub(super) fn run(origin: Instant, args: impl Iterator<Item = OsString>) -> Opti
     let probe = if flag == "--scratch" {
         None
     } else {
-        let n = flag
-            .to_str()?
-            .strip_prefix("--scratch-probe=")?
-            .parse::<u64>()
-            .ok()?;
-        let socket = std::os::unix::net::UnixDatagram::unbound().ok()?;
+        let number = flag.to_str()?.strip_prefix("--scratch-probe=")?;
+        let expire = number.strip_suffix(":expire");
+        if expire.is_some() && name != "session-start" {
+            return None;
+        }
+        let n = expire.unwrap_or(number).parse::<u64>().ok()?;
+        let socket = UnixDatagram::unbound().ok()?;
         socket.set_nonblocking(true).ok()?;
         socket
             .connect(Path::new(file).with_extension(format!("probe-{n}")))
             .ok()?;
-        Some(socket)
+        Some(Probe {
+            socket,
+            joined: None,
+            expire_after_prepare: expire.is_some(),
+        })
     };
     let options = &fixture.options;
     let gate = |bytes: &[u8]| {
@@ -101,12 +113,20 @@ pub(super) fn run(origin: Instant, args: impl Iterator<Item = OsString>) -> Opti
         waiter: None,
         probe,
     };
-    Some(invocation::stdio(
-        &entry,
-        &mut Routes(&roots),
-        &mut client,
-        |bytes| harness != Harness::Antigravity || gate(bytes),
-    ))
+    let outcome = invocation::stdio(&entry, &mut Routes(&roots), &mut client, |bytes| {
+        harness != Harness::Antigravity || gate(bytes)
+    });
+    // Only now has the watchdog joined. A decision is not a delivery receipt:
+    // a deliberately broken output pipe can still have an Output decision.
+    if let Some(probe) = client.probe {
+        let joined = probe.joined.as_deref().unwrap_or("unjoined");
+        let elapsed_ns = origin.elapsed().as_nanos();
+        let message = format!("complete {joined} {:?} {elapsed_ns}", outcome.decision);
+        if Instant::now() < entry.deadline {
+            let _ = probe.socket.send(message.as_bytes());
+        }
+    }
+    Some(outcome.exit)
 }
 
 // The driver's mutable routing port and the provider recheck the *same* allowlist.

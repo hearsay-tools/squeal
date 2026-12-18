@@ -23,7 +23,7 @@ root persistence, SQL or endpoint discovery. Requires 032-96's rotating
        started_ms, deadline, cancelled: &cancelled, // per-call AtomicBool
    };
    let exit = invocation::stdio(&entry, &mut roots, &mut provider,
-       |bytes| gate(bytes)); // 99's gate, or |_| true on ungated entries
+       |bytes| gate(bytes)).exit; // 99's gate, or |_| true on ungated entries
    ```
 
    `roots: impl shell::Roots` must return only validated canonical scratch

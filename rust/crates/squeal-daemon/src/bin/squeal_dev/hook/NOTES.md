@@ -136,8 +136,12 @@ straight to Stats against the same greeting. Drop the selection on failure.
 `hook_process` can substitute `--scratch-probe=N` for `--scratch`. It binds
 one datagram socket next to the synthetic settings file (extension `probe-N`)
 inside the private fixture directory. Nonblocking datagrams carry only the
-confirmed join (server and registration IDs), native prepare outcome and
-elapsed times. No shell output or settings. No probe on normal invocations.
-A watchdog can exit before either message. The fixture never treats missing
-evidence or exit 0 as success, never submits a second Register, and checks
-the live registration against the original join and launch PID.
+confirmed join (server and registration IDs), native prepare outcome, final
+decision and elapsed times. No shell output or settings. No probe on normal
+invocations. Only after `stdio` returns and joins the watchdog can the probe
+send `complete <server> <registration> <decision> <elapsed-ns>` for a join.
+The fixture requires Silent or Output inside the original 2 s, not delivery
+to a working pipe. It checks both IDs against the active root on the launched
+PID. It never treats missing evidence or exit 0 as success and never submits
+a second Register. `--scratch-probe=N:expire` stalls a test session-start
+after the prepare diagnostic so the real watchdog exits before completion.
