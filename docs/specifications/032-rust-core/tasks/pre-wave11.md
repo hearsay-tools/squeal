@@ -279,3 +279,49 @@ Peer coordination: `@2462` owns Wave 10d-A (`writer/database.rs`, `journal/mod.r
   - Also run release micro-check `cd rust && ~/.cargo/bin/cargo test --locked --release -p squeal-daemon --lib inventory::tests::size_l -- --ignored --nocapture` to verify the 2,000-file scale hold stays well below 150 ms.
   - Read `squeal status --wait 60000 <changed-paths>` before finishing.
 - **Done when:** Clean commit(s) covering items 1–6 with red→green proof for the new regression/differential tests, all verification gates passing on both Node 26.13.0 and 22.19.0, `unchanged_hook_passes` (`2/2/3`) untouched and green, and concise handoff summary.
+
+---
+
+## WS3b Repair R1 — Close B1, B2, B3 & S1 from `reviews/pre-wave11-ws3b.md` (2026-12-18)
+
+- **Review file:** `docs/specifications/032-rust-core/reviews/pre-wave11-ws3b.md` (`d5f8ef3f8d`, FAIL on `c2998d5d82`).
+- **CI evidence on `c2998d5d82`:** `Rust` `50372753866` (3/3 PASS), `Private material` `50372753849` (PASS), `Rust parity` `50372753813` (5/6 shards PASS; `CLI parity and engine` failed only the 4 `assembly::cancel::terminal` tests from B2).
+
+### Required Fixes (Red → Green for Every Finding)
+
+1. **B1 — Require positive settings/install/producer proof before permitting narrow withdrawal (`squeal-engine/src/assembly/{writer,confirm,drive,quiet}.rs`, `squeal-daemon/tests/journal/revision.rs`):**
+   - `stage` / `observe` currently allows a narrow withdrawal subset on numbered watch/reconcile/completion passes without proving the installed environment (`environment_moved()`, `check_project_nodes()`, and ignored install/patch inputs) is unchanged. Editing an ignored `patches/a.patch` alongside `x.test.mjs` left 7 stale sibling `known_states` rows `current` between Revision and Inventory.
+   - Fix: Require a positive settings/install/producer comparison for that observation (outside SQL) before emitting a narrow withdrawal subset on ANY path (watch, forced reconcile, confirm, completion). Fall back to whole-root withdrawal (`None`) on any drift or missing proof.
+   - Add the combined `journal::revision` reproducer (ignored `patches/a.patch` + tracked `x.test.mjs` edit across 8 files): assert durable whole-root withdrawal BEFORE Inventory (including when discovery cannot finish), then verify Inventory + retry.
+
+2. **B2 — Separate cancellation/receipt deadline (`2 s`) from normal host retirement/shutdown (`5 s`) (`squeal-engine/src/assembly/{mod,drive,host/routed,host/worker/retirement,run/{flight,launch,poll}}.rs`, `squeal-engine/tests/assembly{,.rs,/remote/routing/passes.rs}`):**
+   - Raising `Registration::close_timeout` to `5 s` also raised cancellation/receipt deadlines (`drive.rs:170`, `run/flight.rs:63,98`, `run/poll.rs:32`, `run/launch.rs:143`, `host/routed.rs:79`), regressing all 4 `assembly::cancel::terminal` tests (`crash_before_missing_receipt`, `stalled_after_failure`, `routed_vitest_stop_during_pass_teardown`, `split_local_stop_during_pass_teardown`) on both Node orders and CI `50372753813`.
+   - Fix: Keep `5 s` for normal host close/retirement (so closing a 2,000-file Vitest host after broad runs never times out at `2 s`), while keeping cancellation/receipt wait at `2 s` (respecting shorter explicit overrides like `lifetime.rs` `100 ms`). Restore `tests/assembly/remote/routing/passes.rs` to test the `2 s` cancel/close deadline rather than chasing a `5 s` virtual clock, and test both sides of the deadline for local and routed calls. Do NOT weaken `cancel/terminal.rs` assertions (`Lost` must stay `Lost`).
+
+3. **B3 — Restrict `Effect::Settlement` strictly to proven `consumer_views` / `view-mark:*` / `consumers` writes (`squeal-daemon/src/{settlement/{mod,turn,bundle}.rs,receipts/submission.rs,writer/mod.rs,test_news/parity.rs}`):**
+   - `settlement/turn.rs:212-216` passed `true` for every `Action` (including `RecordWait` writing `stop-wait:*`, `CountHold`/`ResetPrompt` writing `turn:*`/`dev.consumer-turn:*`) and `settlement/mod.rs:135-144` checked only `cleanup.is_none()` even when `Bundle` patches mutate `dev.consumer-turn:*` or prune `rekeyed.*`.
+   - Fix: Classify the actual effect at the mutation boundary — tag `Effect::Settlement` ONLY for proven `consumer_views`, `view-mark:*`, and `consumers` contact/view writes (e.g. `Action::Seen` and bundles with zero cleanup, zero turn mutation, and zero non-view/mark slot patches). Default to `Effect::Unknown` for `RecordWait`, `ResetPrompt`, `CountHold`, turn changes, mutable slot patches, cleanup, and unclassified work.
+   - Add tests exercising real `Action` and `Bundle` jobs (checking BOTH next-read fetch count AND 32-byte digest / guard parity against cold reads, including two consumers, peer healing/rekey, retired and setup identities, and over-budget input).
+
+4. **S1 — Discard cross-epoch cache effects when writer schema trust is unavailable (`squeal-daemon/src/writer/transaction.rs`, `squeal-daemon/src/test_news/parity.rs`):**
+   - When `temp_schema_version` is nonzero / writer schema trust is unavailable, discard cross-epoch `Effect` carryover completely (do not seed or carry forward a successor snapshot from `Effect::Settlement` or narrow `Results`/`Inventory`/`Revision`).
+   - Extend `uncounted_schema_change_cannot_reuse_guard` (and add the `review_temp_schema_uncertain` scenario: TEMP trigger on `main.consumers` + real `pin.touch` settlement + subsequent snapshot) proving cold-read agreement on both `test_news` and 32-byte `Guard::digest`.
+
+### Ownership & Verification
+- **Owned files:**
+  - `rust/crates/squeal-engine/src/assembly/{mod,confirm,drive,quiet,writer}.rs`, `rust/crates/squeal-engine/src/assembly/host/{routed,worker/retirement}.rs`, `rust/crates/squeal-engine/src/assembly/run/{flight,launch,poll}.rs`
+  - `rust/crates/squeal-engine/tests/assembly{,.rs,/remote/routing/passes.rs}` (DO NOT weaken `cancel/terminal.rs`!)
+  - `rust/crates/squeal-daemon/src/settlement/{mod,turn,bundle}.rs`, `rust/crates/squeal-daemon/src/receipts/submission.rs`, `rust/crates/squeal-daemon/src/writer/{mod,transaction}.rs`, `rust/crates/squeal-daemon/src/journal/batch.rs`, `rust/crates/squeal-daemon/src/test_news/{cache,parity}.rs`, `rust/crates/squeal-daemon/src/test_news/parity/**`
+  - `rust/crates/squeal-daemon/tests/journal/revision.rs`
+- **Hard prohibitions:** Do NOT edit `src/`, `plugins/`, `Cargo.toml`, `Cargo.lock`, `squeal-cli/**`, `docs/board/**`, `tests/service/fast/passes.rs`, or weaken `tests/assembly/cancel/terminal.rs`. Always run Cargo from inside `rust/`.
+- **Verification (both Node 26.13.0/22.19.0 orders, both default and `--features daemon-allocator`):**
+  - `cd rust && ~/.cargo/bin/cargo fmt --check`
+  - `cd rust && ~/.cargo/bin/cargo clippy --locked --workspace --all-targets -- -D warnings`
+  - `cd rust && ~/.cargo/bin/cargo clippy --locked --workspace --all-targets --features daemon-allocator -- -D warnings`
+  - `cd rust && ~/.cargo/bin/cargo tree --locked -p squeal-cli` (zero `squeal-daemon` / `squeal-engine`)
+  - `pnpm run check:private`
+  - FULL `squeal-engine --test assembly -- --include-ignored` (all 199+ cases, including all 4 `cancel::terminal` tests!) and `--test keying -- --include-ignored` on BOTH Node orders
+  - `squeal-daemon` targeted lib/hooks_and_settlement/store_and_engine tests (both default + allocator) + protected `unchanged_hook_passes` (`2/2/3`) on BOTH Node orders
+  - Release micro-check: `cd rust && ~/.cargo/bin/cargo test --locked --release -p squeal-daemon --lib inventory::tests::size_l -- --ignored --nocapture` (< 150 ms)
+  - Read `squeal status --wait 60000 <changed-paths>`.
+- **Done when:** All 4 findings (B1, B2, B3, S1) are proven red→green in clean commits, all 199+ `squeal-engine --test assembly` tests pass on both Node orders, all daemon + protected `2/2/3` + release `size_l` + fmt/Clippy/CLI-tree/private gates pass cleanly.
