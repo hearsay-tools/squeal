@@ -114,6 +114,7 @@ impl Owner {
             }
             driver.counters.coverage = j.coverage_stats();
             driver.counters.analysis = analysis.publish(j.engine())?;
+            analysis.report(&self.pool, j.engine_mut(), false)?;
             self.mail.trace.observe(j.engine(), changed);
             changed = !j.engine().control().ready;
             if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {

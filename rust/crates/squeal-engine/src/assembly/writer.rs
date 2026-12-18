@@ -262,14 +262,6 @@ impl WorktreeEngine {
             self.scheduler.note_revision(self.now);
             self.changed.extend(rev.changes().iter().map(|c| c.path));
         }
-        if self
-            .ledger
-            .head()
-            .is_some_and(|h| h.head != rev.head().head)
-        {
-            self.scheduler
-                .release_catch_up(Some(rev.number().unwrap_or(self.ledger.number()) as u64));
-        }
         self.listing.accept(&mut self.ledger, batch.pass)?;
         if self.held() {
             for f in self.flight.iter_mut().chain(&mut self.sibling) {

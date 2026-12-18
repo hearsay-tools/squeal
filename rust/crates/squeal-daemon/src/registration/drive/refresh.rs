@@ -70,6 +70,11 @@ impl Driver {
                 }
             }
         }
+        // A watch may already have published this HEAD. A successful explicit
+        // comparison is a non-watch pass too, even without another journal job.
+        if matches!(call.command, Command::Refresh(_) | Command::Fresh) {
+            analysis.report(pool, j.engine_mut(), true)?;
+        }
         if let Command::Checkpoint(q) = &call.command {
             if j.refresh_shared()? {
                 return Ok(true);

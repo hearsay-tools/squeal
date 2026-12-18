@@ -130,6 +130,39 @@ impl WorktreeEngine {
         Ok(queued)
     }
 
+    /// Only a new, unreported HEAD ends catch-up, not a watch hint or checkout
+    /// of an already reported SHA. Release through the acknowledged revision.
+    pub fn commit_moment(&mut self) {
+        self.scheduler
+            .release_catch_up(Some(self.ledger.number() as u64));
+        self.nudge_pending();
+    }
+
+    /// The caller selected these non-current commit-group files from this
+    /// ready inventory. Request their current keys without promoting lanes.
+    pub fn request_commit(&mut self, files: &[TestFileRef]) -> io::Result<()> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        self.wake_remote(false).map_err(io::Error::other)?;
+        self.request_local(files, None, false)
+    }
+
+    /// Environment descriptors are retained even after releasing closure paths.
+    pub fn environment_paths(&self) -> impl Iterator<Item = &str> {
+        self.inventory
+            .index
+            .iter()
+            .flat_map(|i| i.projects.values())
+            .flat_map(|p| {
+                p.environment
+                    .descriptor
+                    .files
+                    .iter()
+                    .map(|(path, _)| path.as_str())
+            })
+    }
+
     /// Invalidate a cached sleep only. The next step checks all lanes against
     /// idle, hold, moment, ordering and load. A quiet engine wakes if runnable.
     pub fn nudge_pending(&mut self) {

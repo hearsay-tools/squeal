@@ -33,8 +33,26 @@ impl Journal {
                 // A listing can move without a ledger delta, and a stat or HEAD
                 // update need not advance the revision. Discovery may never finish.
                 let revoke = engine.pending_pass_changed() || !pass.is_noop();
+                // An unnumbered pass otherwise leaves status on the last revision's HEAD.
+                let moved = (stage.number().is_none()
+                    && engine
+                        .ledger()
+                        .head()
+                        .is_none_or(|last| last.head != stage.head().head))
+                .then(|| {
+                    squeal_json::to_string(&squeal_json::object! {
+                        "head"=>stage.head().head.as_deref(), "dirty"=>stage.head().dirty,
+                        "revision"=>engine.ledger().number()
+                    })
+                });
                 let job = Job::new(id.clone(), Priority::Ledger, move |tx| {
                     let cursor = ledger::apply(tx, &pass)?;
+                    if let Some(value) = &moved {
+                        tx.execute(
+                            "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
+                            (format!("head-move.{id}"), value),
+                        )?;
+                    }
                     if revoke {
                         results::invalidate(tx, &id, None)?;
                     }
@@ -45,7 +63,11 @@ impl Journal {
                 });
                 // Without a withdrawal or ledger delta, apply only checks the
                 // cursor. Keep that read ordered with this root's other jobs.
-                if revoke { job } else { job.deferred() }
+                if revoke || engine.ledger().head().is_none() {
+                    job
+                } else {
+                    job.deferred()
+                }
             }
             Write::Inventory(_) => {
                 let exact = ledger::Inventory::capture(

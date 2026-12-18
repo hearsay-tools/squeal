@@ -2,6 +2,7 @@
 //! acknowledgement, but never start a pass from an unacknowledged publication.
 mod checkpoint;
 mod code;
+mod commit;
 mod lane;
 mod lint;
 mod sources;
@@ -56,6 +57,7 @@ struct Input {
 
 type Walks = HashMap<TestFileRef, (String, Arc<Vec<String>>)>;
 pub(super) struct Analysis {
+    reports: commit::Reports,
     code: Lane,
     coverage: code::Coverage,
     lint: Lane,
@@ -84,6 +86,7 @@ impl Analysis {
             Box::new(lint::Lint::new(bundle))
         })?;
         Ok(Self {
+            reports: commit::Reports::load(owner)?,
             code,
             coverage: code::Coverage::new(owner.pool.coverage_generation.clone()),
             lint,
@@ -126,6 +129,8 @@ impl Analysis {
         self.token = Some(token);
         match publication {
             Write::Revision(r) => {
+                self.reports.reconcile = r.trigger() != squeal_engine::revision::Trigger::Watch;
+                self.reports.seed(r.head().head.clone());
                 if e.pending_pass_changed() || e.ledger().head() != Some(r.head()) {
                     self.withdraw();
                 }
