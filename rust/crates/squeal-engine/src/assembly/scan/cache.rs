@@ -56,7 +56,7 @@ impl WorktreeEngine {
     }
 }
 
-fn incremental(change: &InvalidatedPath) -> bool {
+pub(in crate::assembly) fn incremental(change: &InvalidatedPath) -> bool {
     let name = change.path.rsplit('/').next().unwrap();
     change.kind == Change::Change
         && !change.path.split('/').any(|p| p == "node_modules")
@@ -65,7 +65,10 @@ fn incremental(change: &InvalidatedPath) -> bool {
         && !name.starts_with("jsconfig")
         && !matches!(
             name,
-            "package.json"
+            "squeal.config.json"
+                | ".pnp.cjs"
+                | ".pnp.js"
+                | "package.json"
                 | "package-lock.json"
                 | "npm-shrinkwrap.json"
                 | "pnpm-workspace.yaml"

@@ -50,6 +50,57 @@ impl WorktreeEngine {
             .is_some_and(|p| p.changed() || p.force_withdrawal)
     }
 
+    /// A subset is valid only for this exact revision, and only if the
+    /// writer still sees the same shared-input stamp and verified lineage.
+    pub fn pending_withdrawal(&self) -> Option<Vec<TestFileRef>> {
+        let batch = self.pass.as_ref()?;
+        let stage = batch.pass.revision();
+        let index = self.inventory.index.as_ref()?;
+        let impact = batch.impact.as_ref()?;
+        if !index.fresh(&self.ledger)
+            || self.tentative_inventory()
+            || self.restart
+            || self.held()
+            || batch.lost
+            || batch.force_withdrawal
+            || self.withdraw_next
+            || self.ledger.head()?.head != stage.head().head
+            || !stage.head().unmerged.as_ref().is_some_and(Vec::is_empty)
+            || !batch.pass.moved().is_empty()
+            || !stage.touched().is_empty()
+            || stage.changes().is_empty()
+            || stage
+                .changes()
+                .iter()
+                .any(|c| c.old_hash.is_none() || c.new_hash.is_none())
+            || impact.patches
+            || !impact.listing_readers.is_empty()
+            || !impact.invalidations.iter().all(scan::incremental)
+        {
+            return None;
+        }
+        let limit = self.inventory.len() / 4;
+        let mut files: HashSet<_> = impact.affected.iter().cloned().collect();
+        for (id, _, key) in self.inventory.rows() {
+            if key.globs
+                || !key.unmade.is_empty()
+                || self.inventory.incomplete(id).is_some()
+                || key
+                    .imports
+                    .as_ref()
+                    .is_none_or(|rows| rows.iter().any(|r| !r.dynamic.is_empty()))
+            {
+                files.insert(self.inventory.file(&self.ledger, id));
+            }
+            if files.len() > limit {
+                return None;
+            }
+        }
+        let mut files: Vec<_> = files.into_iter().collect();
+        files.sort_unstable_by(|a, b| (&a.project, &a.path).cmp(&(&b.project, &b.path)));
+        Some(files)
+    }
+
     /// Copy alongside the pending inventory. Only use after committing that
     /// inventory, with the corresponding complete set of file_hashes rows.
     pub fn inventory_inputs(&self) -> io::Result<ExactInputs> {

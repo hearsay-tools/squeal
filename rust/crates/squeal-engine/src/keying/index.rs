@@ -55,6 +55,7 @@ pub struct FileKey {
     pub listings: Vec<(Option<PathId>, String)>,
     pub imports: Option<Vec<Imports>>,
     pub view: Option<String>,
+    pub(crate) globs: bool,
     pub unmade: Vec<PathId>,
     pub(crate) declared: Vec<PathId>,
     pub(crate) created: Vec<PathId>,
@@ -94,6 +95,7 @@ fn resolve(ledger: &Ledger, paths: &[ClosurePath]) -> io::Result<Vec<String>> {
 }
 
 pub struct Impact {
+    pub(crate) patches: bool,
     pub affected: Vec<TestFileRef>,
     /// Even a same-names replacement is a barrier for running readers.
     pub listing_readers: Vec<TestFileRef>,
@@ -280,6 +282,7 @@ impl Index {
             }
         }
         Ok(Impact {
+            patches: !patches.is_empty(),
             affected: self.refs(ledger, affected)?,
             listing_readers: self.refs(ledger, listed)?,
             invalidations,

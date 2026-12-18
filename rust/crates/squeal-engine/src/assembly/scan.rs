@@ -2,7 +2,7 @@
 mod cache;
 mod proof;
 mod window;
-pub(super) use cache::Cache;
+pub(super) use cache::{Cache, incremental};
 
 use super::*;
 use crate::keying::{Identity, Producer};

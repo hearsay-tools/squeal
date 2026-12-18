@@ -168,6 +168,7 @@ impl Inputs<'_> {
             listings,
             imports,
             view,
+            globs: file.closure.globs.is_some(),
             unmade,
             declared: file
                 .declared

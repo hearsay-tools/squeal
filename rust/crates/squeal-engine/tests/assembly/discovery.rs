@@ -80,6 +80,9 @@ fn incremental_edit_only_fetches_readers_but_structure_and_settings_relist() {
     fs::write(&lists, "").unwrap();
     t.write("n.mjs", "export default 2;");
     assert!(!e.confirm_inputs(1000).unwrap());
+    let targets = e.pending_withdrawal().unwrap();
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].path, "a.test.mjs");
     ready(&mut e);
     assert_eq!(calls(&t), ["a.test.mjs"]);
     assert_eq!(fs::read(&lists).unwrap(), b"");
@@ -93,6 +96,7 @@ fn incremental_edit_only_fetches_readers_but_structure_and_settings_relist() {
             ),
         }
         assert!(!e.confirm_inputs(1000).unwrap());
+        assert!(e.pending_withdrawal().is_none(), "{name}");
         ready(&mut e);
         assert_eq!(calls(&t).len(), 35, "{name}");
         assert!(!fs::read(&lists).unwrap().is_empty(), "{name}");
