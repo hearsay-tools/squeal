@@ -120,7 +120,12 @@ impl Owner {
             if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {
                 wake = self.pool.now();
             }
-            driver.idle(j.engine_mut(), self.pool.quiet_after, Instant::now());
+            if analysis.preparing() {
+                // Quiet discards the inventory needed to finish this comparison.
+                driver.active(j.engine_mut());
+            } else {
+                driver.idle(j.engine_mut(), self.pool.quiet_after, Instant::now());
+            }
             let now = self.pool.now();
             self.mail
                 .publish(driver.counters.observe(j.engine().control(), now));

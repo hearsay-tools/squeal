@@ -11,8 +11,8 @@ pub(super) struct Side {
     pub every: bool,
 }
 
-fn git(pool: &Pool, input: &Input, argv: &[&str], end: Instant) -> io::Result<Vec<u8>> {
-    match bounded_git(&pool.scratch, &input.env, end, argv, 16 << 20) {
+fn git(scratch: &Scratch, input: &Input, argv: &[&str], end: Instant) -> io::Result<Vec<u8>> {
+    match bounded_git(scratch, &input.env, end, argv, 16 << 20) {
         Some((0, bytes)) => Ok(bytes),
         Some((code, _)) => Err(io::Error::other(format!(
             "git {} exited with {code}",
@@ -31,42 +31,33 @@ fn names(raw: &[u8]) -> impl Iterator<Item = &str> {
 }
 impl Side {
     pub(super) fn read(
-        pool: &Pool,
+        scratch: &Scratch,
         input: &Input,
-        e: &WorktreeEngine,
         head: &str,
         before: Option<&str>,
     ) -> io::Result<Self> {
         let end = Instant::now() + Duration::from_secs(30);
         let tree = git(
-            pool,
+            scratch,
             input,
             &["ls-tree", "-r", "-z", "--full-tree", head],
             end,
         )?;
         let mut committed = HashMap::new();
         let mut different = HashSet::new();
-        let ledger = e.ledger();
         for row in names(&tree) {
             let (meta, path) = row.split_once('\t').ok_or(io::ErrorKind::InvalidData)?;
             let Some((_, blob)) = meta.split_once(" blob ") else {
                 continue;
             };
             committed.insert(path.to_owned(), blob.to_owned());
-            if ledger
-                .paths()
-                .lookup(path.as_bytes())
-                .is_some_and(|id| ledger.hash(id) == Content::Absent)
-            {
-                different.insert(path.to_owned());
-            }
         }
         let changed: HashSet<String> = if let Some(from) = before {
             if !crate::primitives::git_oid(from.as_bytes()) {
                 return Err(io::Error::other("invalid old HEAD"));
             }
             names(&git(
-                pool,
+                scratch,
                 input,
                 &[
                     "diff",
@@ -96,7 +87,7 @@ impl Side {
         }
         if absent {
             let listing = git(
-                pool,
+                scratch,
                 input,
                 &[
                     "ls-files",
@@ -110,30 +101,44 @@ impl Side {
             let visible: HashSet<_> = names(&listing).collect();
             different.retain(|p| committed.contains_key(p) || visible.contains(p.as_str()));
         }
-        let unanswered = converted(pool, input, both, &committed, &mut different)?;
-        let env: HashSet<_> = e.environment_paths().collect();
-        let mut environment: Vec<_> = different
-            .iter()
-            .filter(|p| env.contains(p.as_str()))
-            .cloned()
-            .collect();
-        environment.sort_by(|a, b| squeal_keys::js::compare_utf16(a, b));
-        let every = changed.iter().any(|p| env.contains(p.as_str()));
+        let unanswered = converted(scratch, input, both, &committed, &mut different)?;
         Ok(Self {
             committed,
             changed,
             different,
             unanswered,
-            environment,
-            every,
+            environment: vec![],
+            every: false,
         })
+    }
+    pub(super) fn finish(&mut self, e: &WorktreeEngine) {
+        let ledger = e.ledger();
+        for path in self.committed.keys() {
+            if ledger
+                .paths()
+                .lookup(path.as_bytes())
+                .is_some_and(|id| ledger.hash(id) == Content::Absent)
+            {
+                self.different.insert(path.clone());
+            }
+        }
+        let env: HashSet<_> = e.environment_paths().collect();
+        self.environment = self
+            .different
+            .iter()
+            .filter(|p| env.contains(p.as_str()))
+            .cloned()
+            .collect();
+        self.environment
+            .sort_by(|a, b| squeal_keys::js::compare_utf16(a, b));
+        self.every = self.changed.iter().any(|p| env.contains(p.as_str()));
     }
 }
 
 // Only ask Git about the actual bytes that made the key. Disk reopens each
 // parent and never follows a leaf link. Bound both argv and the entire batch.
 fn converted(
-    pool: &Pool,
+    scratch: &Scratch,
     input: &Input,
     paths: Vec<&str>,
     committed: &HashMap<String, String>,
@@ -184,7 +189,7 @@ fn converted(
         rest = &rest[n..];
         let mut args = vec!["hash-object", "--"];
         args.extend(batch.iter().map(|(p, _)| *p));
-        let output = git(pool, input, &args, end)
+        let output = git(scratch, input, &args, end)
             .ok()
             .and_then(|v| String::from_utf8(v).ok());
         if let Some(text) = output.filter(|t| t.lines().count() == n) {

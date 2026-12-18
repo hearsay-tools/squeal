@@ -1,4 +1,6 @@
 //! 032-138: exercise the native entries, not the service's internal decisions.
+#[path = "native/commit.rs"]
+mod commit;
 use super::*;
 use squeal_hooks::Harness::Antigravity;
 use squeal_json::{array, to_string};

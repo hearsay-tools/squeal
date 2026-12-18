@@ -56,6 +56,7 @@ pub(super) struct Call {
 }
 #[derive(Default)]
 struct Shared {
+    seen: Arc<Mutex<Option<String>>>,
     stopped: AtomicBool,
     last: Mutex<Option<Observation>>,
 }
@@ -65,6 +66,9 @@ pub(super) struct Mailbox {
     pub rx: Receiver<Call>,
 }
 impl Mailbox {
+    pub(super) fn seen(&self) -> Arc<Mutex<Option<String>>> {
+        self.shared.seen.clone()
+    }
     pub fn stopped(&self) -> bool {
         self.shared.stopped.load(Ordering::Acquire)
     }
@@ -148,6 +152,30 @@ impl Handle {
             self.call(Command::Status, deadline)
         } else {
             self.compact(deadline)
+        }
+    }
+    /// The mailbox reply is the sync acknowledgement. Only a tool observing
+    /// a different HEAD waits, and the same absolute bound covers admission
+    /// and reply. A lost reply never cancels the owner's report.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn sync_on_head_move(&self, deadline: Instant) {
+        const HEAD_MOVE_WAIT_MS: u64 = 500;
+        let end = deadline.min(Instant::now() + Duration::from_millis(HEAD_MOVE_WAIT_MS));
+        let Ok(Some(head)) = squeal_presence::read_git_head(&self.0.settings.root) else {
+            return;
+        };
+        let moved = self
+            .0
+            .shared
+            .seen
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|seen| seen != &head);
+        if moved {
+            // Best effort only. Timeout, mailbox contention or owner loss
+            // leave the normal delivery and idle reconciliation independent.
+            let _ = self.refresh(false, end);
         }
     }
     pub fn refresh(&self, files: bool, deadline: Instant) -> io::Result<Snapshot> {

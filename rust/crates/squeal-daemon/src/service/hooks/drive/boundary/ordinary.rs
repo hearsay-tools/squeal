@@ -32,6 +32,9 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         ),
         _ => return Err(Refusal::Invalid),
     };
+    if edited && ctx.history.is_none() {
+        ctx.engine()?.sync_on_head_move(ctx.deadline);
+    }
     if let Some(history) = &ctx.history {
         // Existing prompts never ensure. Tools and missing interactive prompts
         // only reach history after a suppressed launch. A newly eligible root

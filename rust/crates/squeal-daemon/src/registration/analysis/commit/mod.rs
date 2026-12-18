@@ -19,6 +19,8 @@ const COMMIT_REPORTS_KEPT: usize = 20;
 
 pub(super) struct Reports {
     seen: Option<String>,
+    published: Arc<Mutex<Option<String>>>,
+    pending: Option<Preparation>,
     seeded: bool,
     reports: Vec<Value>,
     pub(super) reconcile: bool,
@@ -40,7 +42,10 @@ impl Reports {
             };
             let row = get(format!("commit-reports:{id}"))?;
             let moved = get(format!("head-move.{id}"))?;
-            let latest=tx.query_row("SELECT number,head FROM revisions WHERE worktree_id=? ORDER BY number DESC LIMIT 1",[id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,Option<String>>(1)?))).optional()?;
+            let latest = tx.query_row(
+                "SELECT number,head FROM revisions WHERE worktree_id=? ORDER BY number DESC LIMIT 1",
+                [id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
+            ).optional()?;
             let seeded = latest.is_some()
                 || moved["revision"].as_i64().is_some()
                 || row["seen"].as_str().is_some();
@@ -51,7 +56,11 @@ impl Reports {
             } else {
                 latest.and_then(|r| r.1)
             };
+            let published = owner.mail.seen();
+            published.lock().unwrap().clone_from(&seen);
             Ok(Self {
+                published,
+                pending: None,
                 seen,
                 seeded,
                 reports: row["reports"].as_array().cloned().unwrap_or_default(),
@@ -62,6 +71,7 @@ impl Reports {
     }
     pub(super) fn seed(&mut self, head: Option<String>) {
         if !self.seeded {
+            self.published.lock().unwrap().clone_from(&head);
             self.seen = head;
             self.seeded = true;
         }
@@ -95,8 +105,26 @@ impl Reports {
         .wait(&pool.writer)?;
         self.checked = None;
         self.seen = Some(head.to_owned());
+        self.published.lock().unwrap().clone_from(&self.seen);
         self.reports = rows;
         Ok(())
+    }
+}
+
+// One in-flight Git read per root. No connection or engine reference crosses
+// the thread boundary. Only an unchanged ledger snapshot can spend its answer.
+struct Preparation {
+    input: Arc<Input>,
+    before: Option<String>,
+    moved: bool,
+    at: i64,
+    job: thread::JoinHandle<io::Result<Side>>,
+}
+impl Drop for Reports {
+    fn drop(&mut self) {
+        if let Some(read) = self.pending.take() {
+            let _ = read.job.join();
+        }
     }
 }
 
@@ -116,6 +144,18 @@ impl Analysis {
         let Some(head) = input.head.as_deref() else {
             return Ok(());
         };
+        if let Some(read) = self.reports.pending.as_ref() {
+            if !read.job.is_finished() {
+                return Ok(());
+            }
+            let read = self.reports.pending.take().unwrap();
+            if Arc::ptr_eq(&input.files, &read.input.files) {
+                return self.finish_report(pool, e, read);
+            }
+            // A re-key or edit superseded the snapshot. Compare the same
+            // commit again; a different watch HEAD still awaits a full pass.
+            self.reports.reconcile |= input.head == read.input.head;
+        }
         let moved = self.reports.seen.as_deref() != Some(head);
         let pass = std::mem::take(&mut self.reports.reconcile) || explicit;
         let before = if moved {
@@ -149,12 +189,52 @@ impl Analysis {
             }
             newest["from"].as_str()
         };
+        let scratch = pool.scratch.clone();
+        let captured = input.clone();
+        let head = head.to_owned();
+        let from = before.map(str::to_owned);
+        let job = thread::Builder::new()
+            .name("commit-git".into())
+            .spawn(move || Side::read(&scratch, &captured, &head, from.as_deref()))?;
+        self.reports.pending = Some(Preparation {
+            input,
+            before: before.map(str::to_owned),
+            moved,
+            at: epoch()?,
+            job,
+        });
+        Ok(())
+    }
+
+    pub(in crate::registration) fn preparing(&self) -> bool {
+        self.reports.pending.is_some()
+    }
+
+    fn finish_report(
+        &mut self,
+        pool: &Pool,
+        e: &mut WorktreeEngine,
+        read: Preparation,
+    ) -> io::Result<()> {
+        let Preparation {
+            input,
+            before,
+            moved,
+            at,
+            job,
+        } = read;
+        let result = job
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("commit Git reader failed")));
+        let input = input.as_ref();
+        let head = input.head.as_deref().unwrap();
         let mut entry = Object::new();
         entry.insert("commit", head);
         entry.insert("revision", input.revision);
-        entry.insert("at", epoch()?);
-        let result = Side::read(pool, &input, e, head, before).and_then(|side| {
-            let (counts, waiting) = tests::tally(pool, &input, e, &self.walks, &side, moved)?;
+        entry.insert("at", at);
+        let result = result.and_then(|mut side| {
+            side.finish(e);
+            let (counts, waiting) = tests::tally(pool, input, e, &self.walks, &side, moved)?;
             if let Some(from) = before {
                 entry.insert("from", from);
             }
@@ -167,11 +247,11 @@ impl Analysis {
                     .unwrap_or(input.revision)
             };
             let mut lint_wait = vec![];
-            if let Some(lint) = lint::tally(pool, &input, e.worktree(), &side, listed, moved) {
+            if let Some(lint) = lint::tally(pool, input, e.worktree(), &side, listed, moved) {
                 entry.insert("lint", lint.counts);
                 lint_wait = lint.waiting;
                 if !lint.releases.is_empty() {
-                    let mut next = (*input).clone();
+                    let mut next = input.clone();
                     next.releases = Arc::new(lint.releases);
                     self.lint.replace(Some(Arc::new(next)));
                 }

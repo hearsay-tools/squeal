@@ -74,6 +74,12 @@ impl Driver {
         // comparison is a non-watch pass too, even without another journal job.
         if matches!(call.command, Command::Refresh(_) | Command::Fresh) {
             analysis.report(pool, j.engine_mut(), true)?;
+            if matches!(call.command, Command::Refresh(_)) && analysis.preparing() {
+                // The hook can abandon this mailbox call after 500 ms. Never
+                // turn a subsequent Fresh/Stop into another report wait.
+                self.refresh.as_mut().unwrap().try_confirm = false;
+                return Ok(false);
+            }
         }
         if let Command::Checkpoint(q) = &call.command {
             if j.refresh_shared()? {
