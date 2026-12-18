@@ -25,6 +25,7 @@ pub struct Imports {
 pub struct ProjectKey {
     pub environment: EnvironmentRecord,
     pub(super) walk_files: Option<Box<[ClosurePath]>>,
+    pub(crate) installed_inputs: Vec<String>,
     pub installed: String,
     pub note: Option<JsString>,
     pub patches: String,

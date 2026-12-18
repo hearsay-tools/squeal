@@ -148,7 +148,8 @@ impl WorktreeEngine {
         self.request_local(files, None, false)
     }
 
-    /// Environment descriptors are retained even after releasing closure paths.
+    /// Exact environment files and slash-terminated installed patch roots,
+    /// retained even after releasing closure paths.
     pub fn environment_paths(&self) -> impl Iterator<Item = &str> {
         self.inventory
             .index
@@ -160,6 +161,7 @@ impl WorktreeEngine {
                     .files
                     .iter()
                     .map(|(path, _)| path.as_str())
+                    .chain(p.installed_inputs.iter().map(String::as_str))
             })
     }
 

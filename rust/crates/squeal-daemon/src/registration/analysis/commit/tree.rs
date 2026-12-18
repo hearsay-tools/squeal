@@ -123,15 +123,17 @@ impl Side {
             }
         }
         let env: HashSet<_> = e.environment_paths().collect();
+        let environment =
+            |p: &str| env.contains(p) || p.match_indices('/').any(|(i, _)| env.contains(&p[..=i]));
         self.environment = self
             .different
             .iter()
-            .filter(|p| env.contains(p.as_str()))
+            .filter(|p| environment(p))
             .cloned()
             .collect();
         self.environment
             .sort_by(|a, b| squeal_keys::js::compare_utf16(a, b));
-        self.every = self.changed.iter().any(|p| env.contains(p.as_str()));
+        self.every = self.changed.iter().any(|p| environment(p));
     }
 }
 

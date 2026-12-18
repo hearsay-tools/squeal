@@ -48,6 +48,7 @@ pub struct DiskInstall {
     root: Root,
     failure: OnceCell<io::Error>,
     patches: RefCell<PatchPaths>,
+    first_read: OnceCell<String>,
     patch_root: OnceCell<PathBuf>,
     #[cfg(test)]
     fault: Option<(&'static str, rustix::io::Errno)>,
@@ -61,6 +62,7 @@ impl DiskInstall {
             })?,
             failure: OnceCell::new(),
             patches: RefCell::default(),
+            first_read: OnceCell::new(),
             patch_root: OnceCell::new(),
             #[cfg(test)]
             fault: None,
@@ -77,6 +79,20 @@ impl DiskInstall {
         let paths = self.patches.take();
         self.finish()?;
         Ok(paths)
+    }
+
+    // installed_dependencies searches for the first readable lockfile before
+    // reading package contents. Keep its logical spelling and patch root, not
+    // all potential lockfiles or the physical watcher paths.
+    pub(crate) fn installed_inputs(&self, candidates: &[String]) -> Vec<String> {
+        let mut paths = Vec::new();
+        if let Some(lock) = self.first_read.get().filter(|p| candidates.contains(p)) {
+            paths.push(lock.clone());
+            if let Some(root) = self.patch_root.get().and_then(|r| r.to_str()) {
+                paths.push(format!("{root}/"));
+            }
+        }
+        paths
     }
 
     // A closure absence check is not a patch observation.
@@ -126,6 +142,7 @@ impl InstallSource for DiskInstall {
             let Some((bytes, inode)) = read_file(dir, name, stat).map_err(changed)? else {
                 return Ok(None);
             };
+            self.first_read.get_or_init(|| path.to_owned());
             if self
                 .patch_root
                 .get()

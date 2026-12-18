@@ -76,6 +76,7 @@ pub(in crate::keying) fn build(
             .collect::<io::Result<Box<_>>>()?;
         let mut project = ProjectKey {
             walk_files: Some(walk_files),
+            installed_inputs: source.installed_inputs(&locks),
             patch_components: BTreeSet::new(),
             patch_subtrees: BTreeSet::new(),
             patch_inodes: BTreeSet::new(),
