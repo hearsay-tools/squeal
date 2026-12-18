@@ -115,7 +115,8 @@ impl Service {
                 "purges"=>self.purges.load(Relaxed),"purgeFailures"=>self.purge_failures.load(Relaxed)},
             "writers"=>self.writer_stats(),
             "capacity"=>object!{"limit"=>self.slots as i64,"local"=>used.local as i64,"reserved"=>used.reserved as i64,"unleased"=>used.unleased as i64},
-            "roots"=>roots,"ownerFailures"=>failures,"cleanupFailures"=>cleanup,
+            "roots"=>roots,"ownerFailures"=>failures,"cleanupFailures"=>cleanup.total(),
+            "cleanupFailureDetails"=>cleanup.details(),
         }
     }
     fn purge(&self, last: &mut [u64; 3]) {
@@ -321,11 +322,8 @@ pub fn serve_with_quiet_after(
         }
         if Instant::now() >= expiry {
             let end = Instant::now() + Duration::from_secs(5);
-            match hooks::now().and_then(|at| service.expire_consumers(at, end)) {
-                // A concurrent transition wins. Take new evidence next time.
-                Ok(()) | Err(Refusal::Busy | Refusal::Conflict | Refusal::NotRegistered) => (),
-                Err(_) => service.registry.lock().unwrap().cleanup_failures += 1,
-            }
+            let result = hooks::now().and_then(|at| service.expire_consumers(at, end));
+            service.registry.lock().unwrap().record_expiry(result);
             expiry = Instant::now() + CONSUMER_EXPIRY;
         }
         service.purge(&mut last);

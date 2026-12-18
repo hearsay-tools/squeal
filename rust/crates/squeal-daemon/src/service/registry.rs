@@ -67,6 +67,44 @@ impl Slot {
     }
 }
 
+// Only closed error categories cross Stats, never raw messages, paths or settings.
+#[derive(Clone, Default)]
+struct Failures {
+    count: i64,
+    last: Option<String>,
+}
+impl Failures {
+    fn add(&mut self, error: String) {
+        self.count += 1;
+        self.last = Some(error);
+    }
+    fn details(&self) -> Value {
+        object! {"count"=>self.count,"lastError"=>self.last.as_deref()}
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Cleanup {
+    owner_temp: Failures,
+    history_fence: Failures,
+    consumer_expiry: Failures,
+}
+impl Cleanup {
+    pub fn total(&self) -> i64 {
+        self.owner_temp.count + self.history_fence.count + self.consumer_expiry.count
+    }
+    pub fn details(&self) -> Value {
+        object! {
+            "ownerTemp"=>self.owner_temp.details(),
+            "historyFence"=>self.history_fence.details(),
+            "consumerExpiry"=>self.consumer_expiry.details()
+        }
+    }
+    fn history_fence(&mut self, error: &io::Error) {
+        self.history_fence.add(format!("{:?}", error.kind()));
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Registry {
     // Compare literal bytes. Path equality folds noncanonical spellings.
@@ -76,7 +114,7 @@ pub(super) struct Registry {
     pub changing: bool,
     pub failed: bool,
     failures: i64,
-    pub cleanup_failures: i64,
+    cleanup: Cleanup,
 }
 
 pub(super) fn check(end: Instant) -> Result<(), Refusal> {
@@ -131,7 +169,17 @@ impl Registry {
     }
     fn record(&mut self, exit: Exit) {
         self.failures += i64::from(exit.failed);
-        self.cleanup_failures += i64::from(exit.cleanup_failed);
+        // Exit exposes only the temp cleanup bit, not the underlying io::Error.
+        if exit.cleanup_failed {
+            self.cleanup.owner_temp.add("TempCleanupFailed".into());
+        }
+    }
+    pub fn record_expiry(&mut self, result: Result<(), Refusal>) {
+        match result {
+            // A concurrent transition wins. Take new evidence next time.
+            Ok(()) | Err(Refusal::Busy | Refusal::Conflict | Refusal::NotRegistered) => (),
+            Err(error) => self.cleanup.consumer_expiry.add(format!("{error:?}")),
+        }
     }
     pub fn stop(&mut self) {
         self.stopping = true;
@@ -154,7 +202,7 @@ impl Registry {
                 .values()
                 .all(|slot| matches!(slot, Slot::Quarantined(_) | Slot::QuarantinedHistory(_)))
     }
-    pub fn observations(&self) -> (Vec<Value>, i64, i64) {
+    pub fn observations(&self) -> (Vec<Value>, i64, Cleanup) {
         let roots = self
             .roots
             .iter()
@@ -173,7 +221,7 @@ impl Registry {
                 "observation"=>handle.and_then(|h|h.last().ok()).map(output::observation)})
             })
             .collect();
-        (roots, self.failures, self.cleanup_failures)
+        (roots, self.failures, self.cleanup.clone())
     }
 }
 
@@ -308,3 +356,35 @@ impl Service {
 
 #[path = "supervise.rs"]
 mod supervise;
+
+#[cfg(test)]
+#[test]
+fn cleanup_failures_keep_site_and_last_error_without_counting_contention() {
+    let mut r = Registry::default();
+    r.record(Exit {
+        failed: true,
+        cleanup_failed: false,
+    });
+    for race in [Refusal::Busy, Refusal::Conflict, Refusal::NotRegistered] {
+        r.record_expiry(Err(race));
+    }
+    assert_eq!(r.cleanup.total(), 0);
+    r.record(Exit {
+        failed: false,
+        cleanup_failed: true,
+    });
+    r.cleanup.history_fence(&io::ErrorKind::BrokenPipe.into());
+    r.record_expiry(Err(Refusal::Failed));
+    r.record_expiry(Err(Refusal::Unavailable));
+    let (_, failures, cleanup) = r.observations();
+    assert_eq!(failures, 1);
+    assert_eq!(cleanup.total(), 4);
+    assert_eq!(
+        cleanup.details(),
+        object! {
+            "ownerTemp"=>object!{"count"=>1, "lastError"=>"TempCleanupFailed"},
+            "historyFence"=>object!{"count"=>1, "lastError"=>"BrokenPipe"},
+            "consumerExpiry"=>object!{"count"=>2, "lastError"=>"Unavailable"}
+        }
+    );
+}

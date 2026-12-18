@@ -121,10 +121,8 @@ impl Service {
     pub(super) fn reap_history(&self, now: Instant) {
         let closing = self.registry.lock().unwrap().take_idle(now);
         for (root, h) in closing {
-            // Failure has already quarantined this book and stopped admission.
-            if self.close_history(&root, h, None).is_err() {
-                self.registry.lock().unwrap().cleanup_failures += 1;
-            }
+            // A failed idle fence is counted and quarantined under the map lock.
+            let _ = self.close_history(&root, h, None);
         }
     }
     pub(super) fn close_history(
@@ -135,7 +133,10 @@ impl Service {
     ) -> Result<(), Refusal> {
         let fenced = h.book.fence();
         let mut r = self.registry.lock().unwrap();
-        if fenced.is_err() {
+        if let Err(error) = fenced {
+            if start.is_none() {
+                r.cleanup.history_fence(&error);
+            }
             r.roots.insert(root.clone(), Slot::QuarantinedHistory(h));
             r.fail();
             return Err(Refusal::Unavailable);

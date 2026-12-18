@@ -183,7 +183,11 @@ impl Pair<'_> {
         assert_eq!(children::pid(&stats["pid"]), d.server.pid);
         assert_eq!(self.launcher.launches(), d.launches);
         assert_eq!(stats["ownerFailures"], 0);
-        assert_eq!(stats["cleanupFailures"], 0);
+        assert_eq!(
+            stats["cleanupFailures"], 0,
+            "cleanup: {:?}",
+            stats["cleanupFailureDetails"]
+        );
         for name in ["main", "code", "lint"] {
             for k in ["failures", "ambiguous", "full", "maintenanceErrors"] {
                 assert_eq!(stats["writers"][name][k], 0, "{name} {k}");
