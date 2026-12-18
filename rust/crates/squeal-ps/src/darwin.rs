@@ -5,13 +5,14 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::Path;
 
 use crate::darwin_os::DarwinOs;
 use crate::darwin_parse::{CLOCK_TICKS, cpu_time, ps_fields, swap_usage, ticks_of, used_memory};
 use crate::date::{Zone, local_time_ms};
 use crate::js::{basename, math_round, max_zero};
-use crate::run::CommandRunner;
+use crate::run::{CommandRunner, run_command, table_command};
 use crate::table::key;
 use crate::types::{
     HostReading, LockEntry, MemoryKind, ProcessMemory, ProcessRow, PsPlatform, TableError,
@@ -41,7 +42,7 @@ struct PsLine {
 
 /// The macOS source.
 pub struct DarwinSource {
-    run: CommandRunner,
+    injected: Option<CommandRunner>,
     os: Box<dyn DarwinOs>,
     zone: Box<dyn Zone>,
     /// Read once, so a process's start ticks are the same in every read.
@@ -58,9 +59,18 @@ impl DarwinSource {
         now: f64,
         zone: impl Zone + 'static,
     ) -> Self {
+        Self::with_runner(Some(Box::new(run)), os, now, zone)
+    }
+
+    fn with_runner(
+        injected: Option<CommandRunner>,
+        os: impl DarwinOs + 'static,
+        now: f64,
+        zone: impl Zone + 'static,
+    ) -> Self {
         let boot = now - os.uptime() * 1000.0;
         Self {
-            run: Box::new(run),
+            injected,
             os: Box::new(os),
             zone: Box::new(zone),
             // To the second, as `kern.boottime` and `lstart` count.
@@ -69,19 +79,26 @@ impl DarwinSource {
         }
     }
 
-    /// The machine's source: `ps` through [`crate::run_command`], libuv's reads, the clock now
+    /// The machine's source: `ps` through the bounded collector, libuv's reads, the clock now
     /// and the local zone.
     #[cfg(target_os = "macos")]
     pub fn host() -> Self {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(f64::NAN, |d| d.as_millis() as f64);
-        Self::new(crate::run_command, crate::MacOs, now, crate::LocalZone)
+        Self::with_runner(None, crate::MacOs, now, crate::LocalZone)
     }
 
     /// `#read()`: rows in `ps` order; a line that does not parse is left out.
-    fn read(&self) -> Result<Vec<PsLine>, TableError> {
-        let output = (self.run)("env", &PS).ok_or(TableError)?;
+    fn read(&self, sample: u8) -> Result<Vec<PsLine>, TableError> {
+        let output = match &self.injected {
+            Some(run) => run("env", &PS).ok_or(TableError)?,
+            None => table_command(sample, "env", &PS).map_err(|why| {
+                // Keep TableError's contract text. Only the live read has collector details.
+                let _ = writeln!(std::io::stderr(), "squeal ps: {why}");
+                TableError
+            })?,
+        };
         let mut lines: Vec<PsLine> = Vec::new();
         let mut index = HashMap::new();
         for text in output.split('\n') {
@@ -186,7 +203,8 @@ impl PsSource for DarwinSource {
         if pids.is_some_and(<[f64]>::is_empty) && since.is_none() {
             return Ok(ProcessTable::new());
         }
-        let lines = self.read()?;
+        // The window opens with all PIDs and closes with the followed set.
+        let lines = self.read(if pids.is_none() { 1 } else { 2 })?;
         let table = lines
             .iter()
             .filter(|line| {
@@ -238,8 +256,9 @@ impl PsSource for DarwinSource {
     fn host(&self) -> HostReading {
         let load = self.os.loadavg();
         let mem_total = self.os.totalmem();
-        let used = used_memory((self.run)("vm_stat", &[]).as_deref());
-        let swap = swap_usage((self.run)("sysctl", &["-n", "vm.swapusage"]).as_deref());
+        let run = self.injected.as_deref().unwrap_or(&run_command);
+        let used = used_memory(run("vm_stat", &[]).as_deref());
+        let swap = swap_usage(run("sysctl", &["-n", "vm.swapusage"]).as_deref());
         HostReading {
             load: (load.len() == 3 && load.iter().all(|x| x.is_finite()))
                 .then(|| [load[0], load[1], load[2]]),

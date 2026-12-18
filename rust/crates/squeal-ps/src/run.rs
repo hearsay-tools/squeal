@@ -2,9 +2,9 @@
 //! that `dockerPs` (`containers.ts`) runs, both through `squeal-exec`'s one collector.
 
 use std::ffi::OsStr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use squeal_exec::{Call, Policy, output_text};
+use squeal_exec::{Call, Ended, Policy, collect, output_text};
 
 /// Runs a command and returns its standard output; `None` when it is missing, fails or times
 /// out.
@@ -15,6 +15,8 @@ const TIMEOUT: Duration = Duration::from_secs(2);
 /// `execFileSync`'s `maxBuffer`: more output than this fails the run.
 const MAX_BUFFER: u64 = 16 * 1024 * 1024;
 
+const SYNC: Policy = Policy::exec_file_sync_stdout(TIMEOUT, MAX_BUFFER);
+
 fn os_args<'a>(args: &[&'a str]) -> Vec<&'a OsStr> {
     args.iter().map(|a| OsStr::new(*a)).collect()
 }
@@ -24,11 +26,35 @@ fn os_args<'a>(args: &[&'a str]) -> Vec<&'a OsStr> {
 /// than 0, is killed by a signal, is still holding stdout at 2 s or writes more than 16 MiB
 /// gives `None`, as `execFileSync` throws for each.
 pub fn run_command(command: &str, args: &[&str]) -> Option<String> {
+    output_text(&Call::new(command, &os_args(args)), &SYNC)
+}
+
+/// Preserve the collector's outcome for the one fatal read (Darwin's process table).
+/// Never put a command line or any captured bytes in a diagnostic.
+pub(crate) fn table_command(sample: u8, command: &str, args: &[&str]) -> Result<String, String> {
     let args = os_args(args);
-    output_text(
-        &Call::new(command, &args),
-        &Policy::exec_file_sync_stdout(TIMEOUT, MAX_BUFFER),
-    )
+    let start = Instant::now();
+    let result = collect(&Call::new(command, &args), &SYNC);
+    let elapsed = start.elapsed();
+    let got = result.map_err(|e| {
+        format!(
+            "sample {sample}: spawn/collect: {e}; no status, 0 bytes collected, elapsed {elapsed:?}"
+        )
+    })?;
+    if let Some(bytes) = got.output(SYNC.node) {
+        return Ok(String::from_utf8_lossy(bytes).into_owned());
+    }
+    let status = match got.ended {
+        Ended::Exited(code) => format!("exit {code}"),
+        Ended::Signalled => "killed by signal".into(),
+    };
+    Err(format!(
+        "sample {sample}: {status}, {} bytes, elapsed {elapsed:?}, timeout={}, overflow={}, SIGTERM sent={}",
+        got.stdout.len(),
+        got.timed_out,
+        got.overflowed,
+        got.terminated
+    ))
 }
 
 /// `execFile(command, args, { timeout, encoding: "utf8" })` with Node's default 1 MiB
@@ -56,6 +82,32 @@ mod tests {
         // `runCommand` ignores stderr, so no amount of it counts.
         let loud = "head -c 17000000 /dev/zero >&2; printf ok";
         assert_eq!(run_command("sh", &["-c", loud]).as_deref(), Some("ok"));
+    }
+
+    #[test]
+    fn table_failure_keeps_the_sample_and_outcome_but_not_the_table() {
+        let error = table_command(2, "sh", &["-c", "printf private; exit 7"]).unwrap_err();
+        for field in [
+            "sample 2",
+            "exit 7",
+            "7 bytes",
+            "elapsed",
+            "timeout=false",
+            "overflow=false",
+        ] {
+            assert!(error.contains(field), "{error}");
+        }
+        assert!(!error.contains("private"));
+        for (command, args, why) in [
+            ("sh", &["-c", "kill -KILL $$"][..], "killed by signal"),
+            ("squeal-no-such-command", &[], "spawn/collect"),
+            ("sleep", &["5"], "timeout=true"),
+            ("head", &["-c", "16777217", "/dev/zero"], "overflow=true"),
+        ] {
+            let error = table_command(1, command, args).unwrap_err();
+            assert!(error.contains("sample 1"), "{error}");
+            assert!(error.contains(why), "{error}");
+        }
     }
 
     #[test]
