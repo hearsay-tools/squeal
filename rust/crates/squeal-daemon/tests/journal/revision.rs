@@ -248,3 +248,38 @@ fn quiet_install_wake_revokes_even_without_ledger_movement() {
     assert!(!file.current);
     restarted.retire().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn narrow_revision_withdraws_one_and_inventory_rechecks_after_external_damage() {
+    let repo = Repo::live(PASS, true);
+    for i in 0..7 {
+        fs::write(repo.root.join(format!("{i}.test.mjs")), PASS).unwrap();
+    }
+    let mut j = repo.start("owner");
+    drive(&mut j, |j| {
+        j.engine().control().ready && j.engine().status().files.iter().all(|f| f.current)
+    });
+    assert_eq!(j.engine().status().files.len(), 8);
+    fs::write(repo.root.join("x.test.mjs"), format!("{PASS}\n// edit")).unwrap();
+    assert!(!j.engine_mut().confirm_inputs(1000).unwrap());
+    assert_eq!(j.engine().pending_withdrawal().unwrap().len(), 1);
+    assert!(commit(&mut j).is_empty());
+    let db = repo.fault_db();
+    let withdrawn: String = db
+        .query_row(
+            "SELECT group_concat(path) FROM test_file_keys WHERE key IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(withdrawn, "x.test.mjs");
+    assert_eq!(db.execute("UPDATE known_states SET summary='damage' WHERE check_id IN (SELECT id FROM checks WHERE test_path='1.test.mjs' AND kind='test')", []).unwrap(), 1);
+    ready(&mut j);
+    let current: i64 = db.query_row("SELECT count(*) FROM known_states s JOIN checks c ON c.id=s.check_id WHERE validity='current' AND c.kind='file'", [], |r| r.get(0)).unwrap();
+    assert_eq!(
+        current, 6,
+        "edited file and damaged sibling must not be current"
+    );
+    j.retire().unwrap();
+}

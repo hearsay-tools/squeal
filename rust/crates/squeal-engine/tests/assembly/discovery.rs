@@ -86,10 +86,11 @@ fn incremental_edit_only_fetches_readers_but_structure_and_settings_relist() {
     ready(&mut e);
     assert_eq!(calls(&t), ["a.test.mjs"]);
     assert_eq!(fs::read(&lists).unwrap(), b"");
-    for name in ["add", "delete", "config"] {
+    for name in ["add", "rename", "delete", "config"] {
         match name {
             "add" => t.write("extra.mjs", "export default 1;"),
-            "delete" => fs::remove_file(t.0.join("repo/extra.mjs")).unwrap(),
+            "rename" => fs::rename(t.0.join("repo/extra.mjs"), t.0.join("repo/new.mjs")).unwrap(),
+            "delete" => fs::remove_file(t.0.join("repo/new.mjs")).unwrap(),
             _ => t.write(
                 "squeal.config.json",
                 r#"{"coverage":{"enabled":false},"lint":{"enabled":false}}"#,
@@ -323,9 +324,14 @@ import {existsSync,readFileSync} from 'node:fs';
 const write = process.stdout.write.bind(process.stdout);
 process.stdout.write = (chunk, ...rest) => {
     const line = String(chunk);
-    if (line.startsWith(prefix) && existsSync('../drift')) {
-        const mode = readFileSync('../drift','utf8');
+    if (line.startsWith(prefix)) {
+        const mode = existsSync('../drift') ? readFileSync('../drift','utf8') : '';
         const frame = JSON.parse(line.slice(prefix.length));
+        switch (frame.r?.testFile?.path) {
+            case 'b1.test.mjs': delete frame.r.imports; break;
+            case 'b2.test.mjs': frame.r.imports[0].dynamic = ['unknown.mjs']; break;
+            case 'b3.test.mjs': frame.r.globs = []; break;
+        }
         if (frame.r?.recreatedProjects && mode === 'recreate') frame.r.recreatedProjects = [''];
         if (frame.r?.recreatedProjects && mode === 'relist') frame.r.relist = true;
         if (frame.r?.[0]?.runnerVersion && mode === 'environment') frame.r[0].adapterVersion += '-new';
@@ -348,6 +354,13 @@ await import(bundle);
         fs::write(t.0.join("drift"), mode).unwrap();
         t.write("n.mjs", &format!("export default {};", i + 2));
         assert!(!e.confirm_inputs(1000).unwrap());
+        if i == 0 {
+            let files = e.pending_withdrawal().unwrap();
+            assert_eq!(
+                files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+                ["a.test.mjs", "b1.test.mjs", "b2.test.mjs", "b3.test.mjs"]
+            );
+        }
         ready(&mut e);
         assert_eq!(calls(&t).len(), 35, "{mode}");
         assert_eq!(fs::read(t.0.join("lists")).unwrap(), b"L", "{mode}");

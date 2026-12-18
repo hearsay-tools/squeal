@@ -210,12 +210,13 @@ fn bundled_session_rekeys_after_host_invalidation() {
 #[test]
 fn refreshed_keys_match_cold_after_invalidation_and_input_moves() {
     let mut t = Fixture::new();
-    t.add("a", &["src/", "src/helper", ".git"]);
+    t.add("git-reader", &[".git"]);
+    t.add("a", &["src/", "src/helper"]);
     t.add("b", &["other"]);
     t.write("src/helper", "1");
     t.write("setup", "default");
     t.environments[0].runner.files.push("setup".into());
-    for step in 0..10 {
+    for step in 0..13 {
         match step {
             1 => t.write("src/helper", "2"),
             2 => {
@@ -230,7 +231,19 @@ fn refreshed_keys_match_cold_after_invalidation_and_input_moves() {
             6 => t.write("setup", "changed"),
             7 => t.environments[0].runner.runner_version.push('1'),
             8 => t.write("node_modules/.package-lock.json", "{}"),
-            9 => t.closures[1].paths.push("src/helper".into()),
+            9 => t.closures[2].paths.push("src/helper".into()),
+            10 => {
+                t.policy.insert("inputs", array!["setup"]);
+            }
+            11 => {
+                t.policy.insert(
+                    "runtimeFiles",
+                    array![
+                        object! {"project"=>"app","tests"=>array!["b"],"paths"=>array!["runtime"]}
+                    ],
+                );
+            }
+            12 => t.write("runtime", "present"),
             _ => (),
         }
         t.pass();
@@ -245,7 +258,7 @@ fn refreshed_keys_match_cold_after_invalidation_and_input_moves() {
             x.walk_files(&t.ledger).unwrap(),
             y.walk_files(&t.ledger).unwrap()
         );
-        for path in ["a", "b"] {
+        for path in ["a", "b", "git-reader"] {
             let get = file(path);
             assert_eq!(
                 warm.get(&t.ledger, &get),
