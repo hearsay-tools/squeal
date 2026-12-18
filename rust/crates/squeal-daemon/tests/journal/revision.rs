@@ -5,8 +5,10 @@ use squeal_daemon::{
 };
 use squeal_engine::{
     assembly::Write,
+    install::DiskInstall,
     outcomes::{Decision, Outcome},
 };
+use squeal_keys::packages::installed_dependencies;
 use std::fs;
 
 fn reader(repo: &Repo, id: &str, old: &str, expected: &str) {
@@ -287,24 +289,104 @@ fn narrow_revision_withdraws_one_and_inventory_rechecks_after_external_damage() 
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
 fn review_patch_and_edit_withdraws_all_before_discovery_and_inventory_retry() {
-    patch_and_edit(false);
-    patch_and_edit(true);
+    install_and_edit(Install::Patch, false, false);
+    install_and_edit(Install::Patch, false, true);
 }
 
-fn patch_and_edit(break_discovery: bool) {
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn reconcile_pnpm_graph_drift() {
+    install_and_edit(Install::Pnpm, false, false);
+    install_and_edit(Install::Pnpm, false, true);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn confirm_pnpm_graph_drift() {
+    install_and_edit(Install::Pnpm, true, false);
+    install_and_edit(Install::Pnpm, true, true);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn reconcile_npm_scan_drift() {
+    install_and_edit(Install::Npm, false, false);
+    install_and_edit(Install::Npm, false, true);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn confirm_npm_scan_drift() {
+    install_and_edit(Install::Npm, true, false);
+    install_and_edit(Install::Npm, true, true);
+}
+
+enum Install {
+    Patch,
+    Pnpm,
+    Npm,
+}
+
+fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
     let repo = Repo::live(PASS, true);
-    for i in 0..7 {
-        fs::write(repo.root.join(format!("{i}.test.mjs")), PASS).unwrap();
+    let modules = repo.root.join("node_modules");
+    let (path, before, after) = match install {
+        Install::Patch => {
+            fs::write(repo.root.join(".gitignore"), "node_modules/\npatches/\n").unwrap();
+            fs::create_dir(repo.root.join("patches")).unwrap();
+            fs::write(
+                modules.join(".package-lock.json"),
+                r#"{"lockfileVersion":3,"packages":{}}"#,
+            )
+            .unwrap();
+            (repo.root.join("patches/a.patch"), "old", "new")
+        }
+        Install::Pnpm => {
+            fs::create_dir(modules.join(".pnpm")).unwrap();
+            fs::write(
+                modules.join(".pnpm/lock.yaml"),
+                "lockfileVersion: '9.0'\nimporters:\n  .: {}\n",
+            )
+            .unwrap();
+            (
+                modules.join(".modules.yaml"),
+                r#"{"nodeLinker":"isolated","virtualStoreDir":".pnpm"}"#,
+                r#"{"nodeLinker":"hoisted","virtualStoreDir":".pnpm"}"#,
+            )
+        }
+        Install::Npm => {
+            fs::create_dir(modules.join("p")).unwrap();
+            fs::write(
+                modules.join("p/package.json"),
+                r#"{"name":"p","version":"1.0.0","main":"index.js"}"#,
+            )
+            .unwrap();
+            (
+                modules.join("p/index.js"),
+                "module.exports = 1;",
+                "require('node:child_process'); module.exports = 2;",
+            )
+        }
+    };
+    fs::write(&path, before).unwrap();
+    let mut test = PASS.to_owned();
+    if matches!(install, Install::Npm) {
+        fs::write(
+            modules.join(".package-lock.json"),
+            r#"{"lockfileVersion":3,"packages":{"node_modules/p":{"version":"1.0.0"}}}"#,
+        )
+        .unwrap();
+        test.insert_str(0, "import 'p'; ");
     }
-    fs::write(repo.root.join(".gitignore"), "node_modules/\npatches/\n").unwrap();
-    fs::create_dir(repo.root.join("patches")).unwrap();
-    let patch = repo.root.join("patches/a.patch");
-    fs::write(&patch, "old").unwrap();
-    fs::write(
-        repo.root.join("node_modules/.package-lock.json"),
-        r#"{"lockfileVersion":3,"packages":{}}"#,
-    )
-    .unwrap();
+    for i in 0..7 {
+        fs::write(repo.root.join(format!("{i}.test.mjs")), &test).unwrap();
+    }
+    let fingerprint = || {
+        let source = DiskInstall::new(&repo.root).unwrap();
+        let value = installed_dependencies(&source, "").unwrap().fingerprint;
+        source.finish().unwrap();
+        value
+    };
     let mut j = repo.start("owner");
     drive(&mut j, |j| {
         j.engine().control().ready && j.engine().status().files.iter().all(|f| f.current)
@@ -322,10 +404,19 @@ fn patch_and_edit(break_discovery: bool) {
     };
     let (keys, old, current) = durable();
     assert_eq!((keys, current), (8, 8));
-    fs::write(patch, "new").unwrap();
+    let published = fingerprint();
+    fs::write(path, after).unwrap();
     fs::write(repo.root.join("x.test.mjs"), format!("{PASS}\n// edit")).unwrap();
-    j.engine_mut().reconcile();
-    j.engine_mut().step(1, 1000).unwrap();
+    assert_eq!(
+        published == fingerprint(),
+        !matches!(install, Install::Patch)
+    );
+    if confirm {
+        assert!(!j.engine_mut().confirm_inputs(1000).unwrap());
+    } else {
+        j.engine_mut().reconcile();
+        j.engine_mut().step(1, 1000).unwrap();
+    }
     let subset = j.engine().pending_withdrawal();
     assert!(commit(&mut j).is_empty());
     assert_eq!(durable(), (0, None, 0), "subset: {subset:?}");
@@ -352,5 +443,19 @@ fn patch_and_edit(break_discovery: bool) {
     let (keys, new, current) = durable();
     assert_eq!((keys, current), (8, 0));
     assert_ne!(old, new);
+    let keys = |j: &squeal_daemon::journal::Journal| {
+        j.engine()
+            .status()
+            .files
+            .into_iter()
+            .map(|f| (f.file.path, f.key))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let retried = keys(&j);
+    assert_eq!(retried.get("1.test.mjs"), new.as_ref());
     j.retire().unwrap();
+    let mut cold = repo.start("cold");
+    ready(&mut cold);
+    assert_eq!(retried, keys(&cold));
+    cold.retire().unwrap();
 }

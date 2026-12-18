@@ -338,3 +338,47 @@ fn confirmation_consumes_only_pre_pass_hints() {
     assert!(matches!(e.pending(),Some((_,Write::Revision(stage))) if stage.number().is_some()));
     e.shutdown().unwrap();
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn late_package_scan_failure_cannot_certify_an_unchanged_opaque_segment() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let t = Scratch::new("opaque");
+    t.write(".gitignore", "node_modules/\n");
+    let nested = t.0.join("repo/node_modules/p/lib");
+    fs::create_dir_all(&nested).unwrap();
+    t.write(
+        "node_modules/p/package.json",
+        r#"{"name":"p","version":"1.0.0","main":"lib/index.js"}"#,
+    );
+    t.write(
+        "node_modules/p/lib/index.js",
+        "require('node:child_process');",
+    );
+    t.write(
+        "node_modules/.package-lock.json",
+        r#"{"lockfileVersion":3,"packages":{"node_modules/p":{"version":"1.0.0"}}}"#,
+    );
+    for i in 0..7 {
+        t.write(&format!("{i}.test.mjs"), "import 'p';");
+    }
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        e.control().ready
+    });
+    assert_eq!(e.status().files.len(), 8);
+    t.write("n.mjs", "export default 2;");
+    assert!(!e.confirm_inputs(1000).unwrap());
+    let targets = e.pending_withdrawal().unwrap();
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].path, "a.test.mjs");
+
+    // Only the lazy directory scan sees the invalid name, not npm's folder
+    // freshness check. Both the successful and failed scan key p as opaque.
+    fs::write(nested.join(OsStr::from_bytes(b"\xff")), "").unwrap();
+    assert!(e.pending_withdrawal().is_none());
+    e.shutdown().unwrap();
+}
