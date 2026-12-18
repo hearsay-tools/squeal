@@ -1,6 +1,7 @@
 //! Keep the producer of a published inventory, not the last selection of
 //! a live worker. Quiet has no live workers and must compare the same proof.
 use super::*;
+use kit::Confirmation;
 use squeal_hosts::{
     container,
     pytest::{Project, environment::read_environment_cancellable},
@@ -155,13 +156,22 @@ impl WorktreeEngine {
             let saved = self.inventory.admissions.clone();
             let quiet = self.state == State::Quiet;
             let (tx, result) = mpsc::channel();
+            let owner = self.kit.as_mut().and_then(|kit| kit.confirmation.take());
+            let sender = owner.clone();
             let worker = Worker::start(move |_, stop| {
                 let current = saved
                     .values()
                     .map(|proof| proof.current(&stop, deadline, quiet))
                     .find(|reply| !matches!(reply, Comparison::Current))
                     .unwrap_or(Comparison::Current);
-                let _ = tx.send(current);
+                if let Some(hook) = &sender {
+                    hook(Confirmation::BeforeSend);
+                }
+                if tx.send(current).is_ok()
+                    && let Some(hook) = sender
+                {
+                    hook(Confirmation::Sent);
+                }
                 Ok(())
             })?;
             self.probe = Some(Probe {
@@ -171,6 +181,9 @@ impl WorktreeEngine {
                 caller,
                 token: self.token,
             });
+            if let Some(hook) = owner {
+                hook(Confirmation::BeforeReceive);
+            }
         }
         let probe = self.probe.as_ref().unwrap();
         let result = probe.result.try_recv();

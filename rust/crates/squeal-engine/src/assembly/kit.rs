@@ -5,12 +5,21 @@ use super::*;
 use squeal_keys::{environment::RunnerEnvironment, packages::PackageImport};
 pub use squeal_wire::runner::Change;
 use squeal_wire::runner::{Affected, Invalidation};
+use std::sync::Arc;
 
 mod report;
 pub use report::{KitCheck, KitFile, KitRun};
 
+/// One producer comparison. `Sent` runs only after a successful enqueue.
+pub enum Confirmation {
+    BeforeSend,
+    Sent,
+    BeforeReceive,
+}
+
 #[derive(Default)]
 pub struct KitTrace {
+    pub(super) confirmation: Option<Arc<dyn Fn(Confirmation) + Send + Sync>>,
     pub listed: Vec<TestFileRef>,
     pub closures: HashMap<TestFileRef, KitClosure>,
     /// Per project, including core startup observations, not just adapter files.
@@ -101,6 +110,12 @@ impl WorktreeEngine {
     /// Enable immediately after start, before the first step of each incarnation.
     pub fn enable_kit(&mut self) {
         self.kit.get_or_insert_default();
+    }
+
+    /// Coordinate the next comparison only. Send events run on the worker,
+    /// the first receive on the owner. Neither consumes or replaces the reply.
+    pub fn kit_confirmation(&mut self, hook: impl Fn(Confirmation) + Send + Sync + 'static) {
+        self.kit.get_or_insert_default().confirmation = Some(Arc::new(hook));
     }
 
     /// Read once control is ready, with dispatch held. A subsequent inventory
