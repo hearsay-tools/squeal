@@ -1005,13 +1005,73 @@ function manage(path,next,allow=false) {
   records.set(path,{path,original:old ? old.original : before,value:next});
   replace(path,before,next);
 }
+// Harness loaders need a runnable default export, not the private factory.
+function entrypoint(shim) {
+  return shim==='pi' ? `import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { squealExtension } from "./shims/pi/index.mjs";
+
+const run = promisify(execFile);
+const bin = ${JSON.stringify(exe)};
+
+export default squealExtension(async ({ cwd, by, signal }) => {
+  const timeout = Math.max(100, Math.min(2000, by - Date.now()));
+  try {
+    const { stdout } = await run(bin, ["hook", "bind", "pi", cwd], {
+      timeout,
+      signal,
+      encoding: "utf8",
+    });
+    const facts = JSON.parse(stdout);
+    return facts ? { ...facts, process: [process.pid] } : null;
+  } catch {
+    return null;
+  }
+});
+` : `import { execFile } from "node:child_process";
+import { dirname } from "node:path";
+import { promisify } from "node:util";
+import { squealPlugin } from "./shims/opencode/index.mjs";
+
+const run = promisify(execFile);
+const bin = ${JSON.stringify(exe)};
+
+export default {
+  id: "squeal",
+  async server(input) {
+    const target = input?.directory || input?.worktree;
+    if (!target) return {};
+    try {
+      const { stdout } = await run(bin, ["hook", "bind", "opencode", target], {
+        timeout: 2000,
+        encoding: "utf8",
+      });
+      const binding = JSON.parse(stdout);
+      if (!binding) return {};
+      return squealPlugin({
+        directory: input.directory,
+        worktree: input.worktree,
+        bin: dirname(bin),
+        binding: { ...binding, process: [process.pid] },
+        path: process.env.PATH ?? "",
+      })(input);
+    } catch {
+      return {};
+    }
+  },
+};
+`;
+}
 function tree(path,bundle,shim) {
   const {dir,files,identity,desc} = bundle;
   const parts = files.filter(f=>!shim || f.path.startsWith('shims/client/') || f.path.startsWith(`shims/${shim}/`));
-  const entry = `./shims/${shim}/index.mjs`;
-  const meta = shim==='pi' ? {pi:{extensions:[entry]}} : {exports:{'./server':entry}};
-  if (shim) parts.push({path:'package.json',mode:0o644,data:json({name:'squeal-'+shim,
-    version:identity.version,type:'module',main:entry,...meta})});
+  if (shim) {
+    const entry = './entry.mjs';
+    const meta = shim==='pi' ? {pi:{extensions:[entry]}} : {exports:{'./server':entry}};
+    parts.push({path:'entry.mjs',mode:0o644,data:entrypoint(shim)},
+      {path:'package.json',mode:0o644,data:json({name:'squeal-'+shim,
+        version:identity.version,type:'module',main:entry,...meta})});
+  }
   const old = records.get(path);
   const names = parts.map(f=>f.path);
   const hashes = Object.fromEntries(parts.map(f=>[f.path,hash(f.data ?? fs.readFileSync(join(dir,f.path)))]));

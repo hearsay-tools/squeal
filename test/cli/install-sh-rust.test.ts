@@ -174,7 +174,49 @@ it("installs only verified tag assets across all five harnesses, then removes on
     expect(
       doc(join(home, ".gemini/config/plugins/squeal/hooks.json")).squeal.PreInvocation,
     ).toHaveLength(1);
-    expect(doc(join(pi, "package.json")).pi.extensions).toEqual(["./shims/pi/index.mjs"]);
+    expect(doc(join(pi, "package.json"))).toMatchObject({
+      main: "./entry.mjs",
+      pi: { extensions: ["./entry.mjs"] },
+    });
+    expect(doc(join(link, "package.json"))).toMatchObject({
+      main: "./entry.mjs",
+      exports: { "./server": "./entry.mjs" },
+    });
+    for (const dir of [pi, link])
+      expect(lstatSync(join(dir, "entry.mjs")).mode & 0o777).toBe(0o644);
+    // Use real ESM resolution and a non-repository cwd under the fixture HOME.
+    const handlers = execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+      import assert from "node:assert/strict";
+      const {default: extension} = await import(process.argv[1]);
+      const {default: plugin} = await import(process.argv[2]);
+      const events = [];
+      extension({on(name, callback) {assert.equal(typeof callback, "function"); events.push(name);}});
+      assert.equal(plugin.id, "squeal");
+      assert.equal(plugin.server.constructor.name, "AsyncFunction");
+      const directory = process.cwd();
+      assert.deepEqual(await plugin.server({directory, worktree:directory, client:{}}), {});
+      console.log(JSON.stringify(events));
+    `,
+        join(pi, "entry.mjs"),
+        join(link, "entry.mjs"),
+      ],
+      { env, cwd: home, encoding: "utf8" },
+    );
+    expect(JSON.parse(handlers)).toEqual(
+      expect.arrayContaining([
+        "session_start",
+        "before_agent_start",
+        "tool_call",
+        "agent_before_settle",
+        "agent_settled",
+        "session_shutdown",
+      ]),
+    );
     expect(doc(join(home, ".pi/agent/settings.json")).packages).toContain(pi);
     expect(readlinkSync(link)).toBe(version);
     expect(doc(oc)).toEqual({ plugin: ["user", `file:${link}`], theme: "custom" });
@@ -264,6 +306,7 @@ it("installs only verified tag assets across all five harnesses, then removes on
       join(env.SQUEAL_NATIVE_HOME, "versions"),
       link,
       join(pi, "shims"),
+      join(pi, "entry.mjs"),
       join(home, ".codex/hooks.json"),
     ])
       expect(lstatSync(file, { throwIfNoEntry: false })).toBeUndefined();
