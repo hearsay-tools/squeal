@@ -16,9 +16,10 @@ impl Call {
         let selected = missing
             .iter()
             .filter(|f| s.at.affected.contains(**f) || self.paths.contains(&f.path))
-            .count();
-        let step = |n: usize, flag: &str| object! {"command"=>format!("{} --run{flag}",self.args.command()),"files"=>n as i64,"seconds"=>Value::Null};
-        object! {"run"=>(selected>0).then(||step(selected,"")),"allMissing"=>(all>selected).then(||step(all," --all-missing"))}
+            .copied()
+            .collect::<Vec<_>>();
+        let step = |files: &[&File], flag: &str| object! {"command"=>format!("{} --run{flag}",self.args.command()),"files"=>files.len() as i64,"seconds"=>estimate::next(self,files)};
+        object! {"run"=>(!selected.is_empty()).then(||step(&selected,"")),"allMissing"=>(all>selected.len()).then(||step(&missing," --all-missing"))}
     }
     fn at_state(&self, s: &Comparison, f: &File) -> Value {
         if !self.blobs.contains_key(&f.path) {

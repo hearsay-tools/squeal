@@ -1,0 +1,70 @@
+//! The queue report is separate from the comparison itself.
+use super::*;
+fn count(v: &Value, key: &str) -> i64 {
+    v[key].as_i64().unwrap_or_default()
+}
+pub(super) fn lines(out: &mut Vec<String>, run: &Value, at: &str) {
+    let (a, b) = (&run["commit"], &run["now"]);
+    let queue = run["mode"] == "queue";
+    let (flag, verb) = if queue {
+        ("--run", "queued")
+    } else {
+        ("--wait", "joined")
+    };
+    let (files, here) = (count(a, "files"), count(b, "files"));
+    let place = a["tree"]
+        .as_str()
+        .map(|t| format!(" (its worktree {t})"))
+        .unwrap_or_default();
+    if let Some(setup) = a["setup"].as_str() {
+        out.push(format!("{flag}: still setting up at {at} ({setup}) in its commit daemon{place}; it queues the files with no result there that the change selects, then runs them"));
+    } else if files > 0 {
+        out.push(format!("{flag}: {verb} {files} test files with no result at {at} in its commit daemon{place}; {} have a result now ({:.1} s)",count(a,"known"),count(run,"usedMs") as f64/1000.));
+    } else if queue {
+        out.push(match a["problem"].as_str() {
+            Some(e) => format!("--run: nothing queued at {at}: {e}"),
+            None => format!("--run: no file with no result at {at} that the change selects to run"),
+        })
+    }
+    let n = count(run, "notSelected");
+    if n > 0 {
+        out.push(format!("{n} more with no result at {at} not selected by the change did not run; `--all-missing` runs {}",if n==1{"it"}else{"them"}));
+    }
+    if here > 0 {
+        out.push(format!("{flag}, now: {verb} {here} test files the change selects with no result in the working tree in this worktree's daemon; {} have a result now",count(b,"known")));
+    } else if queue {
+        out.push(
+            "--run, now: every test file the change selects has a result in the working tree"
+                .into(),
+        );
+    } else if files == 0 {
+        out.push(format!(
+            "--wait: nothing is queued or running for these files at {at} or in the working tree"
+        ));
+    }
+    for (key, prefix, place) in [
+        ("commit", "--wait", format!("at {at}")),
+        ("now", "--wait, now", "in the working tree".into()),
+    ] {
+        let paths = strings(&run["resolved"][key]);
+        let n = paths.len();
+        if n > 0 {
+            out.push(format!(
+                "{prefix}: {n} test file{} went from running to a result {place}: {}",
+                if n == 1 { "" } else { "s" },
+                paths.join(", ")
+            ));
+        }
+    }
+    let (there, here) = (count(a, "running"), count(b, "running"));
+    if let Some(again) = run["again"].as_str()
+        && (there + here > 0 || !a["setup"].is_null())
+    {
+        let there = if let Some(setup) = a["setup"].as_str() {
+            format!("still setting up at {at} ({setup})")
+        } else {
+            format!("{there} still running at {at} (its worktree)")
+        };
+        out.push(format!("{there}, {here} in the working tree; their runs go on in the daemons. {again} waits for them; squeal ps shows them."));
+    }
+}

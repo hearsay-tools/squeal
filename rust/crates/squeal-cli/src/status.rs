@@ -19,6 +19,9 @@ use crate::{Io, VERSION};
 
 /// `squeal status <args>`, timed from `origin`, the binary's start.
 pub fn status(args: &[String], io: &mut Io<'_>, origin: Instant) -> u8 {
+    if let Some(result) = crate::status_at::owner(args, io) {
+        return result;
+    }
     timing::begin(origin);
     let code = untimed(args, io);
     if let Some(t) = timing::end()

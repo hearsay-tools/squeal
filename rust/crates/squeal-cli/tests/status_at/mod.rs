@@ -37,6 +37,8 @@ impl Repo {
     fn git(&self, args: &[&str]) -> String {
         let out = self
             .cmd("git")
+            .env("GIT_AUTHOR_DATE", "2026-10-10T00:00:00Z")
+            .env("GIT_COMMITTER_DATE", "2026-10-10T00:00:00Z")
             .args([
                 "-c",
                 "user.name=test",
@@ -119,7 +121,7 @@ impl Repo {
 }
 fn normalized(v: &Value) -> String {
     let t = squeal_json::to_string_pretty(v);
-    regex::Regex::new(r#"("(?:usedMs|checkoutMs|inputCheckMs)": )\d+"#)
+    regex::Regex::new(r#"("(?:usedMs|checkoutMs|inputCheckMs|startedAt|ran)": )\d+"#)
         .unwrap()
         .replace_all(&t, "${1}0")
         .into_owned()
@@ -162,3 +164,4 @@ fn read_only_comparison_and_proof_hint() {
         "?? \"new file.test.mjs\"\n"
     );
 }
+mod live;

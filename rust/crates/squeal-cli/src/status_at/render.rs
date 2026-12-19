@@ -265,6 +265,9 @@ pub(super) fn format(call: &Call, v: &Value, now: f64) -> String {
         ))
     }
     lines.push(summary);
+    if !v["run"].is_null() {
+        super::progress::lines(&mut lines, &v["run"], at);
+    }
     let days = ((now - call.time) / 86_400_000.).floor() as i64;
     if now - call.time > 604_800_000.
         && files

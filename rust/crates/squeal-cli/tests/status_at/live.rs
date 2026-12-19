@@ -1,0 +1,116 @@
+use super::*;
+
+#[test]
+fn wait_alone_never_creates_a_checkout() {
+    let repo = Repo::pair(PASS, FAIL);
+    let args = ["status", "--at", "HEAD~1", "--wait", "0", "a.test.mjs"];
+    let rust = repo.json(false, &args, 3);
+    assert!(!repo.0.path().join("repo/.git/squeal").exists());
+    assert_eq!(normalized(&rust), normalized(&repo.json(true, &args, 3)));
+}
+struct Cleanup<'a>(&'a Repo, bool);
+impl Drop for Cleanup<'_> {
+    fn drop(&mut self) {
+        self.0.cli(self.1, &["stop", "--at", "HEAD~1"]);
+        self.0.cli(self.1, &["stop"]);
+    }
+}
+#[test]
+fn queue_changed_then_fill_missing() {
+    let r = Repo::pair(PASS, FAIL);
+    let _stop = Cleanup(&r, false);
+    let first = r.json(
+        false,
+        &["status", "--at", "HEAD~1", "--run", "--wait=15000"],
+        3,
+    );
+    assert_eq!(first["counts"]["pass -> fail"], 1, "{first:?}");
+    assert_eq!(first["run"]["notSelected"], 1, "{first:?}");
+    let second = r.json(
+        false,
+        &["status", "--at=HEAD~1", "--all-missing", "--run", "--wait"],
+        0,
+    );
+    assert_eq!(second["counts"]["unchanged"], 1);
+    assert_eq!(second["files"][0]["now"]["failed"][0], "broken");
+}
+fn active_json(v: &Value) -> String {
+    let mut json = normalized(v);
+    if let Some(tree) = v["run"]["commit"]["tree"].as_str() {
+        json = json.replace(tree, "<tree>")
+    }
+    regex::Regex::new(r#""worktreeId": "[a-f0-9]+""#)
+        .unwrap()
+        .replace_all(&json, "\"worktreeId\": \"<id>\"")
+        .into_owned()
+}
+#[test]
+fn live_parity_and_stop() {
+    let run = |ts| {
+        let r = Repo::pair(PASS, FAIL);
+        let initial = r.git(&["worktree", "list", "--porcelain"]);
+        let _stop = Cleanup(&r, ts);
+        let first = r.json(
+            ts,
+            &["status", "--at", "HEAD~1", "--run", "--wait=15000"],
+            3,
+        );
+        let tree = Path::new(first["run"]["commit"]["tree"].as_str().unwrap());
+        assert!(tree.is_dir());
+        let second = r.json(
+            ts,
+            &["status", "--at=HEAD~1", "--all-missing", "--run", "--wait"],
+            0,
+        );
+        let joined = r.json(ts, &["status", "--at=HEAD~1", "--wait"], 0);
+        let text = r.output(ts, &["status", "--at=HEAD~1", "--wait", "--full"], 0);
+        let stop = r.output(ts, &["stop", "--at", "HEAD~1"], 0);
+        assert!(!tree.exists(), "{stop}");
+        assert_eq!(initial, r.git(&["worktree", "list", "--porcelain"]));
+        let text = regex::Regex::new(r"\d+\.\d s")
+            .unwrap()
+            .replace_all(&text.replace(tree.to_str().unwrap(), "<tree>"), "<elapsed>")
+            .into_owned();
+        [
+            active_json(&first),
+            active_json(&second),
+            active_json(&joined),
+            text,
+        ]
+    };
+    for (a, b) in run(false).iter().zip(run(true)) {
+        assert_eq!(a, &b);
+    }
+}
+#[test]
+fn join_pending_does_not_repeat() {
+    let run = |ts| {
+        let slow = "import test from 'node:test';import {appendFileSync} from 'node:fs';test('works',async()=>{appendFileSync(process.env.HOME+'/executed','x');await new Promise(r=>setTimeout(r,4200))})";
+        let r = Repo::pair(slow, FAIL);
+        let _stop = Cleanup(&r, ts);
+        let first = r.json(ts, &["status", "--at=HEAD~1", "--run", "--wait=5000"], 3);
+        let tree = Path::new(first["run"]["commit"]["tree"].as_str().unwrap());
+        let pending = r.json(ts, &["status", "--at=HEAD~1", "--wait=0"], 3);
+        assert_eq!(
+            pending["run"]["commit"]["tree"],
+            first["run"]["commit"]["tree"]
+        );
+        assert_eq!(pending["run"]["commit"]["running"], 1, "{pending:?}");
+        let join = r.json(ts, &["status", "--at=HEAD~1", "--wait", "a.test.mjs"], 0);
+        assert_eq!(join["run"]["resolved"]["commit"][0], "a.test.mjs");
+        assert_eq!(
+            fs::read_to_string(r.0.path().join("home/executed")).unwrap(),
+            "x"
+        );
+        r.output(ts, &["stop", "--at", "HEAD~1"], 0);
+        assert!(!tree.exists());
+        [
+            active_json(&first),
+            active_json(&pending),
+            active_json(&join),
+        ]
+    };
+    for (a, b) in run(false).iter().zip(run(true)) {
+        assert_eq!(a, &b);
+    }
+}

@@ -160,7 +160,7 @@ impl Call {
             .map_err(|e| e.to_string())?
             * 1000.;
         let blobs = squeal_ci::endpoints::committed_inputs(&root, &commit)?;
-        let changed = names(
+        let mut changed = names(
             &root,
             &[
                 "diff",
@@ -172,6 +172,10 @@ impl Call {
                 "--",
             ],
         )?;
+        if args.active {
+            changed.extend(crate::code_gate::changes(&root, "HEAD")?);
+            changed = sorted_unique(changed);
+        }
         Ok(Self {
             args,
             root,

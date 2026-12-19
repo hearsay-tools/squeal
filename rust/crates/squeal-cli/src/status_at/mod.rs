@@ -1,6 +1,11 @@
 //! 023 D1/D3: one comparison, with either independently keyed or daemon-owned sides.
+mod active;
 mod args;
+mod checkout;
+mod estimate;
 mod keyed;
+mod progress;
+mod queue;
 mod render;
 mod report;
 mod state;
@@ -16,7 +21,7 @@ use squeal_store::{StoreKind, layout, repos::TestFileRef as File};
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 struct Call {
@@ -104,7 +109,11 @@ impl Call {
             };
             let _ = writeln!(io.stderr, "squeal: {msg}");
         }
-        let sides = keyed::compare(&self)?;
+        let sides = if self.args.active {
+            active::compare(&self)?
+        } else {
+            keyed::compare(&self)?
+        };
         let (report, code) = self.report(sides)?;
         let out = if self.args.json {
             squeal_json::to_string_pretty(&report)
@@ -133,4 +142,16 @@ pub(super) fn run(words: &[String], io: &mut Io<'_>) -> u8 {
             2
         }
     }
+}
+
+// A detached checkout lease must not record a slow status call in the caller's store.
+pub(super) fn owner(args: &[String], io: &Io<'_>) -> Option<u8> {
+    let (first, rest) = args.split_first()?;
+    if first != "--commit-lease" {
+        return None;
+    }
+    let result = Args::parse(rest)
+        .and_then(|a| Call::locate(a, io))
+        .and_then(|c| checkout::serve(&c));
+    Some(if result.is_ok() { 0 } else { 2 })
 }
