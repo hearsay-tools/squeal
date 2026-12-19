@@ -93,5 +93,5 @@ fn launch_invalidates_before_even_a_failed_spawn() {
     assert!(!path.exists());
 }
 
-#[cfg(feature = "daemon-allocator")]
+#[cfg(all(feature = "daemon-allocator", feature = "dev-harness"))]
 mod private;

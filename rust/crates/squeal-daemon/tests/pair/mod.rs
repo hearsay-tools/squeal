@@ -1,4 +1,4 @@
-#![cfg(feature = "daemon-allocator")]
+#![cfg(all(feature = "daemon-allocator", feature = "dev-harness"))]
 
 mod peer;
 

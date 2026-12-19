@@ -1,4 +1,8 @@
-#![cfg(all(feature = "daemon-allocator", target_os = "linux"))]
+#![cfg(all(
+    feature = "daemon-allocator",
+    feature = "dev-harness",
+    target_os = "linux"
+))]
 
 mod common;
 #[path = "common/poll.rs"]

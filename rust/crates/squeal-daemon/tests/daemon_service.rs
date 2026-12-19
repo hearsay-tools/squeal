@@ -1,4 +1,4 @@
-#[cfg(feature = "daemon-allocator")]
+#[cfg(all(feature = "daemon-allocator", feature = "dev-harness"))]
 use squeal_daemon as daemon;
 mod allocator;
 mod common;
@@ -12,7 +12,7 @@ mod pair;
 mod poll;
 mod service;
 mod socket;
-#[cfg(feature = "daemon-allocator")]
+#[cfg(all(feature = "daemon-allocator", feature = "dev-harness"))]
 #[path = "common/settings.rs"]
 mod test_settings;
 

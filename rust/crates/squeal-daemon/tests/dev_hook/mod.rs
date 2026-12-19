@@ -1,5 +1,5 @@
 //! The private hook is a silent no-op unless explicitly bound to a fixture.
-#![cfg(feature = "daemon-allocator")]
+#![cfg(all(feature = "daemon-allocator", feature = "dev-harness"))]
 
 use squeal_daemon::{
     consumers::{Key, Slot},
