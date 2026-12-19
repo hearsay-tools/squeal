@@ -2,7 +2,6 @@ import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
-  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -59,8 +58,6 @@ function omitDelivery(tar: Buffer) {
   throw Error(`Missing fixture: ${name}`);
 }
 
-// Keep the ordinary TS gate useful even on runners without a Rust build.
-// With SQUEAL_BIN the exact same HTTP path ships the real executable.
 it("installs only verified tag assets across all five harnesses, then removes only owned paths", {
   timeout: 120_000,
 }, async () => {
@@ -101,29 +98,34 @@ it("installs only verified tag assets across all five harnesses, then removes on
       writeFileSync(join(tools, cli), '#!/bin/sh\necho "$0 $*" >> "$HOME/calls"\nexit 1\n', {
         mode: 0o755,
       });
-    const debug = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
     const binary = join(home, "squeal");
-    if (existsSync(debug)) {
-      copyFileSync(realpathSync(debug), binary);
-      if (process.platform === "linux") execFileSync("strip", [binary], { env });
-    } else writeFileSync(binary, '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
-    execFileSync(
-      process.execPath,
-      [
-        "--import",
-        "tsx",
-        "scripts/package-rust-bundle.ts",
-        "--binary",
+    const pack = (reported: string) => {
+      writeFileSync(
         binary,
-        "--target",
-        target,
-        "--version",
-        version,
-        "--out",
-        assets,
-      ],
-      { env },
-    );
+        `#!/bin/sh
+if [ "$1" = --version ]; then echo ${reported}; else echo "$@"; fi
+`,
+        { mode: 0o755 },
+      );
+      execFileSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          "scripts/package-rust-bundle.ts",
+          "--binary",
+          binary,
+          "--target",
+          target,
+          "--version",
+          version,
+          "--out",
+          assets,
+        ],
+        { env },
+      );
+    };
+    pack(version);
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const { port } = server.address() as AddressInfo;
@@ -167,7 +169,7 @@ it("installs only verified tag assets across all five harnesses, then removes on
         input: "{}",
         encoding: "utf8",
       });
-      if (!existsSync(debug)) expect(output.trim()).toBe(`hook ${harness} session-start`);
+      expect(output.trim()).toBe(`hook ${harness} session-start`);
     }
     expect(doc(join(home, ".claude/settings.json")).hooks.SessionStart).toHaveLength(2);
     expect(doc(join(home, ".codex/hooks.json")).hooks.Interrupt).toHaveLength(1);
@@ -284,6 +286,11 @@ it("installs only verified tag assets across all five harnesses, then removes on
       await expect(install(...beta)).rejects.toThrow(error);
       intact();
     }
+    rmSync(archive);
+    rmSync(descriptor);
+    pack("0.1.812");
+    await expect(install(...beta)).rejects.toThrow(/binary version mismatch/);
+    intact();
     expect(requests.every((path) => path.startsWith(`/download/${tag}/`))).toBe(true);
     expect(existsSync(join(home, "calls"))).toBe(false);
     writeFileSync(oc, JSON.stringify({ ...doc(oc), updatedByUser: true }));

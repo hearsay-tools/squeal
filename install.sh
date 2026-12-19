@@ -841,6 +841,11 @@ function download(tmp,version,source) {
   // Even a restrictive user umask must not change the recorded modes.
   execFileSync('tar',['-xzpf',archive,'-C',dir],{env:{PATH:env.PATH}});
   verify(dir, files, identity, d);
+  // Only execute a fully verified bundle. Its runner host requires an exact match.
+  const actual = execFileSync(join(dir,'bin/squeal'),['--version'],{
+    env:{PATH:'/usr/bin:/bin'},encoding:'utf8',timeout:5000
+  }).trim();
+  check(actual===version,'binary version mismatch: expected '+version+', got '+actual);
   return {dir,files,identity,desc:d};
 }
 
