@@ -18,16 +18,12 @@ fn words(text: &str) -> Result<Vec<String>, &'static str> {
     while let Some(c) = chars.next() {
         match c {
             '"' | '\'' => {
-                let quoted: String = chars.by_ref().take_while(|q| *q != c).collect();
-                // `take_while` consumes the closing quote. Check the original suffix too.
-                let end = text.len() - chars.as_str().len();
-                if !text[..end].ends_with(c) || end < quoted.len() + 2 {
-                    return Err("an unclosed quote");
-                }
+                let (quoted, tail) = chars.as_str().split_once(c).ok_or("an unclosed quote")?;
+                chars = tail.chars();
                 if c == '"' && quoted.contains(['$', '`', '\\']) {
                     return Err("a shell expansion");
                 }
-                word.get_or_insert_default().push_str(&quoted);
+                word.get_or_insert_default().push_str(quoted);
             }
             '|' => return Err("a pipe"),
             '&' | ';' | '(' | ')' => return Err("a chain"),

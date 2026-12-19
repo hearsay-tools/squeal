@@ -179,14 +179,13 @@ pub(crate) fn write_file(path: &Path, text: &str) -> Result<(), String> {
             return Err(std::io::Error::other("refusing to overwrite a symlink"));
         }
         let mut file = fs::File::create_new(&tmp)?;
-        let replace = || {
+        let mut replace = || {
             if let Ok(meta) = path.metadata() {
                 file.set_permissions(meta.permissions())?;
             }
             file.write_all(text.as_bytes())?;
             fs::rename(&tmp, path)
         };
-        let mut replace = replace;
         replace().inspect_err(|_| {
             let _ = fs::remove_file(tmp);
         })

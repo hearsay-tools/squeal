@@ -32,11 +32,20 @@ fn fixed_plugin(root: &Path) {
 }
 
 /// A copy of the binary at `<dir>/bin/squeal`.
-fn binary_in(dir: &Path) -> PathBuf {
+fn binary_in(r: &Repo, dir: &Path) -> PathBuf {
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
     let copy = bin.join("squeal");
-    fs::copy(env!("CARGO_BIN_EXE_squeal"), &copy).unwrap();
+    // Only the writer process holds the writable fd. A concurrent fork from the
+    // test binary must not inherit it and make exec fail with ETXTBSY.
+    assert!(
+        r.command("cp")
+            .arg(env!("CARGO_BIN_EXE_squeal"))
+            .arg(&copy)
+            .status()
+            .unwrap()
+            .success()
+    );
     copy
 }
 
@@ -62,7 +71,7 @@ fn launcher_config_names_the_plugin_beside_the_binary_and_writes_nothing() {
     let r = Repo::new();
     let plugin = r.0.path().join("plugin");
     fixed_plugin(&plugin);
-    let bin = binary_in(&plugin);
+    let bin = binary_in(&r, &plugin);
     let (code, stdout, stderr) = output(r.command(bin.to_str().unwrap()).args([
         "init",
         "--harness",
@@ -95,7 +104,7 @@ fn launcher_config_names_the_plugin_beside_the_binary_and_writes_nothing() {
     assert_eq!(got, keys);
     let mut commands = 0;
     for (key, groups) in config.as_object().unwrap().iter() {
-        if key.to_string() == "hooks.state" {
+        if key == "hooks.state" {
             continue;
         }
         for group in groups.as_array().unwrap() {
@@ -139,7 +148,7 @@ fn launcher_config_names_the_plugin_beside_the_binary_and_writes_nothing() {
 #[test]
 fn launcher_config_falls_back_to_the_newest_cached_plugin_or_fails() {
     let r = Repo::new();
-    let bin = binary_in(&r.0.path().join("lone"));
+    let bin = binary_in(&r, &r.0.path().join("lone"));
     let args = ["init", "--harness", "codex", "--print-launcher-config"];
     let (code, stdout, stderr) = output(r.command(bin.to_str().unwrap()).args(args));
     assert_eq!((code, stdout.as_str()), (1, ""));
@@ -207,12 +216,19 @@ impl Fake {
         let bin = dir.join("bin");
         fs::create_dir_all(&bin).unwrap();
         let codex = bin.join("codex");
-        fs::write(&codex, script).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        assert!(
+            r.command("/bin/sh")
+                .args([
+                    "-c",
+                    r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#,
+                    "sh",
+                    script
+                ])
+                .arg(&codex)
+                .status()
+                .unwrap()
+                .success()
+        );
         let hook = |key: &str, event: &str, status: &str, plugin: &str| {
             format!(
                 r#"{{"key":"{plugin}:hooks/hooks.json:{key}","eventName":"{event}","command":"node {event}.mjs","currentHash":"sha256:{key}","trustStatus":"{status}","pluginId":"{plugin}","source":"plugin"}}"#

@@ -82,8 +82,7 @@ pub(super) fn slow_lines(slow: &Value) -> Vec<String> {
     lines
 }
 
-/// The plugin Antigravity's config disables (spec 024 D6, `ANTIGRAVITY_DISABLED`).
-const ANTIGRAVITY_DISABLED: &str = "the Squeal plugin is disabled in ~/.gemini/config/config.json (agy plugin enable squeal enables it)";
+use super::super::harnesses::DISABLED as ANTIGRAVITY_DISABLED;
 
 /// One harness: where it stands, then why its plugin does not run or how to install it.
 pub(super) fn harness_lines(h: &Value) -> Vec<String> {

@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "root": "<root>",
+  "harnesses": [
+    {
+      "id": "claude-code",
+      "onPath": false,
+      "plugin": null,
+      "installCommands": [
+        "claude plugin marketplace add hearsay-tools/marketplace",
+        "claude plugin install squeal@hearsay"
+      ]
+    },
+    {
+      "id": "codex",
+      "onPath": false,
+      "plugin": null,
+      "installCommands": [
+        "codex plugin marketplace add hearsay-tools/marketplace",
+        "codex plugin add squeal@hearsay"
+      ]
+    }
+  ],
+  "runners": {
+    "vitest": true,
+    "vitestBelowRoot": [],
+    "vitestProjects": [],
+    "nodeTest": [],
+    "nodeTestLeftOut": {
+      "notes": [],
+      "templates": []
+    },
+    "pytest": [],
+    "pytestOverlaps": [],
+    "jest": [],
+    "jestNotes": []
+  },
+  "config": {
+    "path": "squeal.config.json",
+    "exists": false,
+    "tracked": false,
+    "elsewhere": null,
+    "problems": [],
+    "missingKeys": []
+  },
+  "instructions": [
+    {
+      "path": "AGENTS.md",
+      "aliases": [],
+      "harnesses": [
+        "claude-code",
+        "codex"
+      ],
+      "exists": true,
+      "tracked": true,
+      "block": {
+        "state": "absent"
+      }
+    }
+  ],
+  "squealMentions": [],
+  "gates": [
+    {
+      "id": "AGENTS.md:1",
+      "file": "AGENTS.md",
+      "line": 1,
+      "text": "Run `npm test`.",
+      "command": "npm test",
+      "proposed": "Run `squeal run --all --wait 110000`. If it exits 3 at its deadline, run it again; if it exits 3 for another reason, `squeal` is unavailable, or you doubt its result, run `npm test` instead.",
+      "reason": null
+    },
+    {
+      "id": "AGENTS.md:4",
+      "file": "AGENTS.md",
+      "line": 4,
+      "text": "Run `npm test && npm run build`.",
+      "command": "npm test && npm run build",
+      "proposed": null,
+      "reason": "runs more than the test command: `npm test && npm run build`"
+    }
+  ],
+  "mentions": [
+    {
+      "file": "AGENTS.md",
+      "line": 2,
+      "text": "Do not run `npm test`."
+    },
+    {
+      "file": "AGENTS.md",
+      "line": 3,
+      "text": "Example: `npm test`."
+    }
+  ],
+  "slow": {
+    "groups": [
+      {
+        "dir": "test/e2e",
+        "files": [
+          "test/e2e/x.test.ts"
+        ],
+        "reasons": [
+          "under a directory named e2e"
+        ],
+        "defaultSlow": true,
+        "declaredSlow": false,
+        "declaredInputs": [],
+        "buildOutputs": [],
+        "exclude": null
+      }
+    ],
+    "unresolvedScripts": []
+  },
+  "excluded": {
+    "vitest": []
+  },
+  "codexTrust": {
+    "state": "not-checked",
+    "command": "squeal init --harness codex --trust"
+  },
+  "codexRuntime": {
+    "state": "no-adapter"
+  },
+  "warmup": {
+    "source": "default",
+    "testFiles": 1,
+    "paths": 1,
+    "withoutCurrentResult": 1
+  },
+  "lint": {
+    "enabled": false,
+    "configuredTools": [
+      "eslint",
+      "oxlint"
+    ],
+    "detected": [
+      {
+        "tool": "eslint",
+        "installed": false,
+        "configFiles": []
+      },
+      {
+        "tool": "oxlint",
+        "installed": false,
+        "configFiles": []
+      }
+    ]
+  },
+  "checks": [],
+  "containers": [],
+  "containerConsentPath": "~/config/squeal/containers.json",
+  "outdated": [
+    "squeal.config.json is missing: worktrees run on defaults"
+  ]
+}
