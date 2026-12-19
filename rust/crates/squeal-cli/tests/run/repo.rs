@@ -114,3 +114,45 @@ fn on_demand_remote_wakes_and_never_credits_an_unreachable_runner() {
     assert!(repo.home.join("entered").exists(), "{output:?}");
     assert_eq!(output.status.code(), Some(3), "{output:?}");
 }
+
+#[test]
+fn a_page_cannot_continue_across_revisions() {
+    use squeal_daemon::{
+        launch,
+        socket::{Explicit, Refusal},
+    };
+    let r = Repo::new();
+    r.put("squeal.config.json", super::CONFIG);
+    r.put("z.test.mjs", super::FAIL);
+    r.cli(&["run", "tests", "--wait", "10000"], 0);
+    let layout = Scratch::open_live_in(&r.root, Some(r.home.clone())).unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    let owner = socket::ping(&layout, end).unwrap();
+    let stats = socket::call(&layout, &owner, &Request::Stats, end)
+        .unwrap()
+        .unwrap();
+    let id = squeal_store::layout::worktree_id_for(&r.root).unwrap();
+    let registration = launch::registration(&stats, &owner.incarnation, &id)
+        .unwrap()
+        .unwrap();
+    let page = |offset| {
+        socket::call(
+            &layout,
+            &owner,
+            &Request::Explicit {
+                root: r.root.clone(),
+                registration: registration.clone(),
+                action: Explicit::Page {
+                    revision: 0,
+                    offset,
+                },
+            },
+            end,
+        )
+        .unwrap()
+    };
+    assert!(page(0).is_ok());
+    r.put("x.test.mjs", super::FAIL);
+    r.cli(&["run", "tests", "--wait", "10000"], 1);
+    assert_eq!(page(1).unwrap_err(), Refusal::Invalid);
+}

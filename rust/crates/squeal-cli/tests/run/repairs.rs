@@ -105,3 +105,31 @@ fn slow_wait_returns_news_not_a_failure_verdict() {
     assert!(ordinary.contains("1 known failure"), "{ordinary}");
     r.cli(&["run", "--slow", "--wait=0"], 3);
 }
+
+fn large_inventory(dir: &str, extra: usize) {
+    let r = Repo::new();
+    r.put("squeal.config.json", CONFIG);
+    fs::create_dir_all(r.root.join(dir)).unwrap();
+    for i in 0..extra {
+        r.put(&format!("{dir}/{i}.test.mjs"), FAIL);
+    }
+    let text = r.cli(&["run", "tests", "x.test.mjs", "--wait", "60000"], 0);
+    assert!(text.contains("these paths select 1 test file"), "{text}");
+    let counts: (i64, i64) = r
+        .db()
+        .query_row(
+            "SELECT count(*), (SELECT count(*) FROM runs) FROM test_file_keys",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(counts, (extra as i64 + 1, 1));
+}
+#[test]
+fn one_path_beyond_projection_count() {
+    large_inventory("a", 2048);
+}
+#[test]
+fn one_path_beyond_projection_bytes() {
+    large_inventory(&vec!["a".repeat(180); 4].join("/"), 1500);
+}

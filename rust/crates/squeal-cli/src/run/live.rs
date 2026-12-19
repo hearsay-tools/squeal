@@ -117,7 +117,27 @@ impl Live {
         .map(drop)
     }
     pub fn queue(&self, files: Vec<TestFileRef>, force: bool) -> io::Result<()> {
-        for chunk in files.chunks(1024) {
+        let mut pending = files.as_slice();
+        while !pending.is_empty() {
+            // Count the escaped names too. Leave room for root, pins and framing.
+            let mut left = 220 * 1024usize;
+            let count = pending
+                .iter()
+                .take(1024)
+                .take_while(|file| {
+                    let n = squeal_json::to_string(&file.json()).len() + 1;
+                    let Some(rest) = left.checked_sub(n) else {
+                        return false;
+                    };
+                    left = rest;
+                    true
+                })
+                .count();
+            if count == 0 {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            let (chunk, rest) = pending.split_at(count);
+            pending = rest;
             if force {
                 self.explicit(Explicit::Force(chunk.to_vec()))?;
             } else {
@@ -130,6 +150,54 @@ impl Live {
             }
         }
         Ok(())
+    }
+    /// One compact control cut, then bounded detail pages. Registration is
+    /// pinned by send; a re-key can withdraw a listing even at the same revision.
+    pub fn inventory(&self, refresh: bool) -> io::Result<Value> {
+        let compact = self.snapshot(refresh, false)?;
+        let obs = &compact["observation"];
+        if obs["ready"].as_bool() != Some(true)
+            || obs["quiet"].as_bool() != Some(false)
+            || obs["conflict"].as_bool() != Some(false)
+        {
+            return Ok(compact);
+        }
+        let revision = obs["revision"].as_i64().ok_or(io::ErrorKind::InvalidData)?;
+        let total = obs["fileCount"]
+            .as_i64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or(io::ErrorKind::InvalidData)?;
+        let mut files = vec![];
+        let mut fence = None;
+        loop {
+            let offset = files.len() as u32;
+            let page = self.send(|root, registration| Request::Explicit {
+                root,
+                registration,
+                action: Explicit::Page { revision, offset },
+            })?;
+            let current = &page["observation"];
+            let withdrawals = page["withdrawals"]
+                .as_i64()
+                .ok_or(io::ErrorKind::InvalidData)?;
+            let rows = page["files"].as_array().ok_or(io::ErrorKind::InvalidData)?;
+            if current["revision"] != revision
+                || current["fileCount"] != i64::from(total)
+                || fence
+                    .replace(withdrawals)
+                    .is_some_and(|prior| prior != withdrawals)
+                || (rows.is_empty() && offset != total)
+                || rows.len() > (total - offset) as usize
+            {
+                return Err(io::Error::other("the inventory changed during selection"));
+            }
+            files.extend_from_slice(rows);
+            if files.len() == total as usize {
+                return Ok(
+                    object! {"observation"=>current.clone(), "files"=>files, "withdrawals"=>withdrawals},
+                );
+            }
+        }
     }
     pub fn snapshot(&self, refresh: bool, files: bool) -> io::Result<Value> {
         self.send(|root, registration| {

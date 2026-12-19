@@ -99,6 +99,11 @@ pub struct Checkpoint {
 pub enum Explicit {
     /// An explicit run may start an on-demand remote before listing files.
     Wake,
+    /// A bounded slice of the ordered inventory at this exact revision.
+    Page {
+        revision: i64,
+        offset: u32,
+    },
     Force(Vec<TestFileRef>),
     Lint {
         group: String,

@@ -141,7 +141,7 @@ impl Selection {
         }
         let mut confirm = false;
         loop {
-            let reply = match live.snapshot(confirm, true) {
+            let reply = match live.inventory(confirm) {
                 Ok(v) => v,
                 Err(e) if e.kind() == io::ErrorKind::TimedOut => break,
                 Err(e) => return (format!("the daemon stopped or did not answer: {e}"), 3),

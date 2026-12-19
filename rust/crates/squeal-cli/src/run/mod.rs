@@ -134,10 +134,11 @@ impl Plan {
         }
         let live = Live::connect(&self.root, end, true)?;
         live.wake()?;
-        let first = live.snapshot(true, self.lint.is_none())?;
         if let Some(lint) = &self.lint {
+            let first = live.snapshot(true, false)?;
             return lint.run(self, io, &live, &first);
         }
+        let first = live.inventory(true)?;
         let mut selection = selection::Selection::new(self, &live, &first)?;
         // The daemon owns the broad backlog. Never promote a full suite to
         // the named-request lane just because a client is waiting on it.

@@ -21,6 +21,7 @@ pub type Projected = Snapshot<Result<Detail, Refusal>>;
 pub struct Detail {
     pub files: Vec<File>,
     pub hosts: Vec<i64>,
+    pub withdrawals: u64,
 }
 #[derive(Debug)]
 pub struct File {
@@ -65,7 +66,32 @@ fn counts(k: &Known) -> Counts {
 
 pub(super) fn detail(view: &StatusView<'_>) -> Result<Detail, Refusal> {
     let c = view.control();
-    project(c.files, c.hosts, || view.files(), || view.hosts())
+    let mut detail = project(c.files, c.hosts, || view.files(), || view.hosts())?;
+    detail.withdrawals = view.withdrawals();
+    Ok(detail)
+}
+
+fn bytes(f: &FileView<'_>) -> usize {
+    f.project.len() + f.path.len() + f.key.len() + f.known.map_or(0, |k| k.run.run_id.len())
+}
+
+/// Even worst-case JSON escaping (six bytes per input byte) leaves room
+/// for the per-row fields and envelope inside the 2 MiB response frame.
+pub(super) fn page(view: &StatusView<'_>, offset: usize) -> Result<Detail, Refusal> {
+    let mut remaining = 192 * 1024usize;
+    let rows = view.files().skip(offset).take(1024).take_while(|f| {
+        let Some(left) = remaining.checked_sub(bytes(f)) else {
+            return false;
+        };
+        remaining = left;
+        true
+    });
+    let mut detail = project(1024, 0, || rows, std::iter::empty)?;
+    if detail.files.is_empty() && offset < view.control().files {
+        return Err(Refusal::TooLarge);
+    }
+    detail.withdrawals = view.withdrawals();
+    Ok(detail)
 }
 
 pub(crate) fn project<'a, F, H>(
@@ -82,14 +108,7 @@ where
     let mut budget = budget(files, hosts)?;
     let mut admitted = Vec::with_capacity(files);
     for f in rows() {
-        for bytes in [
-            f.project.len(),
-            f.path.len(),
-            f.key.len(),
-            f.known.map_or(0, |k| k.run.run_id.len()),
-        ] {
-            budget = budget.checked_sub(bytes).ok_or(Refusal::TooLarge)?;
-        }
+        budget = budget.checked_sub(bytes(&f)).ok_or(Refusal::TooLarge)?;
         admitted.push(f);
     }
     let files = admitted
@@ -106,6 +125,7 @@ where
     Ok(Detail {
         files,
         hosts: pids().collect(),
+        withdrawals: 0,
     })
 }
 

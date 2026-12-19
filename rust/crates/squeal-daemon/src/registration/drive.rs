@@ -284,7 +284,22 @@ impl Driver {
                 analysis.nudge();
                 Ok(Response::Queued(0))
             }
+            Command::Explicit(Explicit::Page { revision, offset }) => {
+                let view = e.status_view();
+                let c = view.control();
+                if c.revision != *revision || *offset as usize > c.files {
+                    Err(io::ErrorKind::InvalidInput.into())
+                } else if !c.ready || c.quiet || c.conflict {
+                    Err(io::ErrorKind::WouldBlock.into())
+                } else {
+                    Ok(Response::Projected(Snapshot {
+                        observation: self.counters.observe(c, pool.now()),
+                        detail: Some(projection::page(&view, *offset as usize)),
+                    }))
+                }
+            }
             Command::Explicit(action) => match action {
+                Explicit::Page { .. } => unreachable!(),
                 Explicit::Wake if e.remote().is_some_and(|r| r.dormant()) => e
                     .wake_remote(false)
                     .map_err(io::Error::other)

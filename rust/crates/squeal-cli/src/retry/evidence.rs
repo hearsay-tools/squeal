@@ -178,7 +178,7 @@ impl Lanes {
         use std::time::{Duration, Instant};
         let live =
             super::Live::connect(root, Instant::now() + Duration::from_secs(2), false).ok()?;
-        let state = live.snapshot(false, true).ok()?;
+        let state = live.inventory(false).ok()?;
         if state["observation"]["ready"].as_bool() != Some(true) {
             return None;
         }

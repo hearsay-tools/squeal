@@ -4,6 +4,7 @@ use crate::socket::Explicit;
 pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
     Ok(match action {
         Explicit::Wake => array!["wake"],
+        Explicit::Page { revision, offset } => array!["page", *revision, i64::from(*offset)],
         Explicit::Retries => array!["retries"],
         Explicit::Force(files) => {
             if !selection::valid(files, 1) {
@@ -24,6 +25,13 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
 pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
     match args(value)? {
         [op] if *op == "wake" => Ok(Explicit::Wake),
+        [op, rev, offset] if *op == "page" => Ok(Explicit::Page {
+            revision: rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?,
+            offset: offset
+                .as_i64()
+                .and_then(|n| n.try_into().ok())
+                .ok_or_else(invalid)?,
+        }),
         [op] if *op == "retries" => Ok(Explicit::Retries),
         [op, files] if *op == "force" => Ok(Explicit::Force(run_files(files, 1)?)),
         [op, group, files] if *op == "lint" => {

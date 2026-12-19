@@ -215,6 +215,17 @@ impl Handle {
     pub fn projected_refresh(&self, files: bool, deadline: Instant) -> io::Result<Projected> {
         self.project(Command::Refresh(files), deadline)
     }
+    pub(crate) fn page(
+        &self,
+        revision: i64,
+        offset: u32,
+        deadline: Instant,
+    ) -> io::Result<Projected> {
+        self.project(
+            Command::Explicit(crate::socket::Explicit::Page { revision, offset }),
+            deadline,
+        )
+    }
     pub(crate) fn explicit(
         &self,
         action: crate::socket::Explicit,
