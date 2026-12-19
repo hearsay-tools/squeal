@@ -870,10 +870,9 @@ function probe(pid, args) {
     const argv = text(proc+'/cmdline').split('\0');
     const start = node ? argv.findIndex(a=>a.endsWith('/squeal.mjs')) : 0;
     if (start < 0 || argv[start+1] !== role || argv[start+2] !== root) return;
-    const actual = fs.readlinkSync(proc+'/exe');
-    // A genuine node26 (or other renamed Node) still holds the exact
-    // Squeal lock below. Identify the script, not the interpreter name.
-    if (node ? !fs.statSync(argv[start]).isFile() : actual !== rust[1]) return;
+    // A plugin update can remove the script while its TS writers still
+    // hold the exact Squeal locks checked below.
+    if (rust && fs.readlinkSync(proc+'/exe') !== rust[1]) return;
   }
   const opened = linux ? fs.readdirSync(proc+'/fd').flatMap(fd=>{
     try { return [fs.readlinkSync(proc+'/fd/'+fd)]; }

@@ -6,10 +6,7 @@ use squeal_daemon::{
     socket::{self, Request},
 };
 use squeal_presence::host::{home_dir, uid};
-use squeal_ps::{
-    PsSource,
-    model::{reads::NODE_COMMS, store_processes::is_script},
-};
+use squeal_ps::{PsSource, model::reads::NODE_COMMS};
 use squeal_store::layout;
 use std::{
     fs,
@@ -44,23 +41,21 @@ pub(super) struct Active {
     roots: Vec<PathBuf>,
 }
 
-fn command(node: bool, args: &[String]) -> Option<(Kind, PathBuf)> {
-    let (kind, start) = if node {
-        let at = args.windows(2).position(|w| {
-            is_script(&w[0]) && matches!(w[1].as_str(), "daemon" | "store-process")
-        })?;
-        let kind = if args[at + 1] == "daemon" {
-            Kind::Ts
-        } else {
-            Kind::Store
-        };
-        (kind, at + 2)
-    } else {
-        match args.get(1)?.as_str() {
-            "--serve-live" | "--serve-live-inherited" => (Kind::Native, 2),
-            "daemon" if is_script(&args[0]) => (Kind::Native, 2),
-            _ => return None,
-        }
+fn command(args: &[String]) -> Option<(Kind, PathBuf)> {
+    let (kind, start) = match args.get(1)?.as_str() {
+        "--serve-live" | "--serve-live-inherited" => (Kind::Native, 2),
+        "daemon" if Path::new(&args[0]).ends_with("squeal") => (Kind::Native, 2),
+        _ => args.windows(2).enumerate().skip(1).find_map(|(at, pair)| {
+            if !Path::new(&pair[0]).ends_with("squeal.mjs") {
+                return None;
+            }
+            let kind = match pair[1].as_str() {
+                "daemon" => Kind::Ts,
+                "store-process" => Kind::Store,
+                _ => return None,
+            };
+            Some((kind, at + 2))
+        })?,
     };
     // Darwin ps joins argv with spaces. Roots precede any option suffix.
     let words = args.get(start..)?;
@@ -113,6 +108,22 @@ impl Host {
             .filter(|p| p.as_os_str().len() < 104)
             .unwrap_or_else(|| PathBuf::from(format!("/tmp/squeal-{}", uid())).join(name))
     }
+    // A renamed Node need not have a known comm. Check this PID's open lock
+    // where available, or its expected endpoint on hosts without fd listings.
+    fn writer(&self, pid: f64, kind: Kind, root: &Path, endpoint: &Path) -> bool {
+        let Some(open) = self.ps.fds(pid) else {
+            return endpoint.exists();
+        };
+        let lock = match kind {
+            Kind::Ts => {
+                let id = layout::worktree_id_of_real_path(&root.to_string_lossy());
+                PathBuf::from(format!("squeal/locks/{id}.sqlite"))
+            }
+            Kind::Store => root.join("squeal/locks/store-code.sqlite"),
+            Kind::Native => return false,
+        };
+        open.iter().any(|fd| Path::new(fd).ends_with(&lock))
+    }
     pub fn discover(&self) -> Result<Vec<Active>> {
         let table = self.ps.process_table(None, None)?;
         if !table.contains(f64::from(std::process::id())) {
@@ -124,7 +135,7 @@ impl Host {
             let Some(args) = self.ps.cmdline(row.pid) else {
                 continue;
             };
-            let Some((kind, mut path)) = command(node, &args) else {
+            let Some((kind, mut path)) = command(&args) else {
                 continue;
             };
             if !path.is_absolute() {
@@ -147,6 +158,9 @@ impl Host {
                 .is_some_and(|home| !path.starts_with(home))
                 && !(endpoint.starts_with(self.runtime.as_ref().unwrap()) && endpoint.exists())
             {
+                continue;
+            }
+            if kind != Kind::Native && !node && !self.writer(row.pid, kind, &path, &endpoint) {
                 continue;
             }
             let common = if kind == Kind::Ts {

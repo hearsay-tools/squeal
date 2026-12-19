@@ -245,6 +245,100 @@ fn one_execution_through_both_switches() {
 }
 
 #[test]
+fn a_command_mentioning_a_ts_daemon_is_not_a_writer() {
+    let tmp = temp();
+    let home = tmp.path();
+    let report = ok(isolated(home, "python3")
+        .args(["-c", "import subprocess, sys; subprocess.run([sys.argv[1], 'update', '--check'], check=True)"])
+        .args([BIN, "squeal.mjs", "daemon"])
+        .arg(home));
+    assert!(!report.contains("PID"), "{report}");
+}
+
+#[test]
+fn both_switches_stop_renamed_node_writers_after_plugin_removal() {
+    if !has_packer() {
+        return;
+    }
+    // Don't race the other switch's process inventory against exiting writers.
+    stopped_after_plugin_removal(true);
+    stopped_after_plugin_removal(false);
+}
+
+fn stopped_after_plugin_removal(installer: bool) {
+    let tmp = temp();
+    let home = tmp.path();
+    let repo = Repo::new(home, "repo");
+    let node = home.join("node-custom");
+    let source = ok(repo.cmd("node").args(["-p", "process.execPath"]));
+    fs::copy(source.trim(), &node).unwrap();
+    let dist = home.join("dist");
+    ok(repo
+        .cmd("cp")
+        .arg("-R")
+        .arg(root().join("plugins/claude-code/dist"))
+        .arg(&dist));
+    let ts = || {
+        let mut cmd = repo.cmd(&node);
+        cmd.arg("--disable-warning=ExperimentalWarning")
+            .arg(dist.join("cli/squeal.mjs"));
+        cmd
+    };
+    fixture::release(home, if installer { "0.2.0-beta.1" } else { "0.2.0" });
+    ok(ts().arg("start"));
+    repo.pass(&mut ts());
+    // The first result can be written locally before the shared writer is ready.
+    let id = squeal_store::layout::worktree_id_for(&repo.root.join(".git")).unwrap();
+    let socket = home.join(format!("run/squeal-code-{id}.sock"));
+    let end = Instant::now() + Duration::from_secs(10);
+    while !socket.exists() {
+        assert!(
+            Instant::now() < end,
+            "store process did not bind {socket:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    fs::rename(&dist, home.join("dist.old")).unwrap();
+    let check = || ok(repo.cmd(BIN).args(["update", "--check"]));
+    let report = check();
+    let pids = ["TS daemon PID ", "TS store process PID "].map(|prefix| {
+        let (_, rest) = report
+            .split_once(prefix)
+            .unwrap_or_else(|| panic!("{report}"));
+        rest.split_once(':').unwrap().0.parse::<u32>().unwrap()
+    });
+    assert_ne!(pids[0], pids[1]);
+    if installer {
+        let out = repo
+            .cmd("sh")
+            .arg(root().join("install.sh"))
+            .args(["--native", "--yes", "--antigravity"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let notice = String::from_utf8(out.stderr).unwrap();
+        for pid in pids {
+            assert!(notice.contains(&format!("PID {pid}:")), "{notice}");
+        }
+    } else {
+        ok(repo.cmd(BIN).args(["update", "--yes"]));
+    }
+    assert!(!check().contains("PID"));
+    let table = squeal_ps::host_source()
+        .unwrap()
+        .process_table(None, None)
+        .unwrap();
+    for pid in pids {
+        assert!(
+            table
+                .get(f64::from(pid))
+                .is_none_or(|row| row.state.as_ref().is_some_and(|s| s == "Z")),
+            "writer {pid} survived"
+        );
+    }
+}
+
+#[test]
 fn unrelated_launcher_is_refused_before_drain() {
     let tmp = temp();
     let home = tmp.path();
