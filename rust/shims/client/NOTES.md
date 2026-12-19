@@ -5,7 +5,8 @@ Private ESM. No launch, store, policy or host insertion. Use only a trusted clon
 XDG or the private system temp directory, with a clone-local fallback.
 Supply the same runtime and common directory on the binding. `stats` reads
 tag 7, pinning the first Ready incarnation on that connection. Pass its
-`server` back on later calls. Hook requests always require an existing pin. The endpoint and pins come from its owner, **not** from an untrusted
+`server` back on later calls. Hook requests always require an existing pin.
+The endpoint and pins come from its owner, **not** from an untrusted
 host event. See [scratch](../../crates/squeal-daemon/src/scratch/NOTES.md),
 [socket](../../crates/squeal-daemon/src/socket/NOTES.md) and
 [hook v1](../../crates/squeal-hooks/NOTES.md) for wire types and limits.
@@ -86,22 +87,25 @@ if (opened.kind === 'opened') {
 
 ## Boundaries
 
-Each connect checks canonical sticky root-owned `/tmp`, private 0700 owner
-folder, 0600 single-link socket, then protocol, version, clone, server and
-Ready before writing. Same trust limits as scratch: no defense against
-same-uid replacement or filesystem stalls. Frame limits 512 B / 256 KiB /
-2 MiB (greeting / tagged request / reply), inner 192 KiB / 1 MiB. No clock
+Each connect checks the canonical, owned, non-world-writable runtime or
+common directory, or canonical sticky root-owned `/tmp` for temp endpoints.
+It checks the private 0700 owner folder, 0600 single-link socket, protocol,
+version, clone, server and Ready before writing. As with scratch, this
+does not defend against same-uid replacement or filesystem stalls.
+Frame limits 512 B / 256 KiB / 2 MiB (greeting / tagged request / reply), inner 192 KiB / 1 MiB. No clock
 synchronization: the client also checks monotonic elapsed time. The daemon
 must fence generation, registration and effects through submission.
 
 No D15 host parity claim. The Pi instance owns handed memory, not this
 stateless client. The daemon owns durable evidence. Check the installed Bun
-import allowlist at packaging. No live path, plugin or launcher is exercised.
+import allowlist at packaging. The synthetic shim tests exercise no installed
+plugin or launcher.
 
 From the repository root run `node --test rust/shims/client/*.test.mjs` on
 22.19.0 and 26.13.0. `bun test rust/shims/client/*.test.mjs` is an additional
-compatibility check. Tests bind disposable synthetic sockets only. Real daemon,
-receipt persistence and host callback sequencing need the assembled path.
+compatibility check. These tests bind disposable synthetic sockets only. With
+`SQUEAL_BIN` set, `test/bench/shipping.test.ts` reads Stats from a real
+shipping daemon in a disposable clone.
 
 ## In-turn registration debt (032-107)
 
