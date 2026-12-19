@@ -1,7 +1,7 @@
 //! One isolated protocol-1 session per adapter. Only completed files give evidence.
 mod prepare;
 pub use super::evidence::Evidence;
-use super::{cache, coverage, list};
+use super::{Stop, cache, coverage, list};
 use squeal_json::{Value, object};
 use squeal_policy::{Kind, facts::PolicyFacts};
 use squeal_store::repos::TestFileRef;
@@ -64,7 +64,8 @@ pub fn open(
     vars: &Vars,
     end: Instant,
     gate_children: Option<bool>,
-) -> Result<Vec<Runner>, String> {
+) -> Result<Vec<Runner>, Stop> {
+    Stop::left(end)?;
     let loaded = squeal_policy::load_policy(root);
     let facts = PolicyFacts::of(root, &loaded).map_err(|e| e.to_string())?;
     let mut policy = Value::Object(loaded.policy);
@@ -101,7 +102,7 @@ impl Runner {
         policy: &Value,
         entry: Option<&Value>,
         coverage: bool,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Stop> {
         let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let dir = temp.path().display().to_string();
         let node = env::var_os("SQUEAL_NODE")
@@ -139,17 +140,10 @@ impl Runner {
                 "vitest",
             )
         };
-        let wait = || end.saturating_duration_since(Instant::now());
-        let mut host =
-            Session::start(launch, kind, options, p, wait()).map_err(|e| e.to_string())?;
-        let files = host
-            .test_files(wait())
-            .and_then(|p| p.wait())
-            .map_err(|e| e.to_string())?;
-        let environments = host
-            .environment(wait())
-            .and_then(|p| p.wait())
-            .map_err(|e| e.to_string())?;
+        let mut host = Session::start(launch, kind, options, p, Stop::left(end)?)?;
+        let files = host.test_files(Stop::left(end)?)?.wait()?;
+        let environments = host.environment(Stop::left(end)?)?.wait()?;
+        Stop::left(end)?;
         Ok(Self {
             name,
             files,
@@ -167,11 +161,10 @@ impl Runner {
             container: entry.is_some_and(|p| p["container"].as_str().is_some()),
         })
     }
-    pub fn closure(&mut self, file: &TestFileRef) -> Option<Closure> {
-        self.host
-            .closure(file, self.end.saturating_duration_since(Instant::now()))
-            .and_then(|p| p.wait())
-            .ok()
+    pub fn closure(&mut self, file: &TestFileRef) -> Result<Closure, Stop> {
+        let c = self.host.closure(file, Stop::left(self.end)?)?.wait()?;
+        Stop::left(self.end)?;
+        Ok(c)
     }
     pub fn stored(&self, source: &Path, c: &Closure, coverage: bool) -> Option<Evidence> {
         cache::stored(self, source, c, coverage)
@@ -182,7 +175,7 @@ impl Runner {
         }
         let left = self.end.saturating_duration_since(Instant::now());
         if left < Duration::from_secs(1) {
-            return Evidence::unknown("not run (budget)");
+            return Stop::Budget.evidence();
         }
         let id = match squeal_ci::parts::uuid() {
             Ok(id) => id,
@@ -199,7 +192,9 @@ impl Runner {
             .and_then(|p| p.wait());
         let mut result = match report {
             Ok(v) => Evidence::report(&v, file),
-            Err(_) if Instant::now() >= self.end => Evidence {
+            Err(squeal_wire::ClientError::Lost {
+                timed_out: true, ..
+            }) => Evidence {
                 end: "timeout",
                 from: Some("run"),
                 runs: 1,

@@ -2,19 +2,9 @@ use super::{list, text};
 use squeal_json::Value;
 pub fn rerun(words: &[String], flag: &str, extra: Vec<String>) -> String {
     let mut out = vec!["squeal proof".to_owned()];
-    let mut it = words.iter();
-    while let Some(w) = it.next() {
+    for w in words {
         if w == "--json" {
             continue;
-        }
-        if flag == "--timeout" {
-            if w == flag {
-                it.next();
-                continue;
-            }
-            if w.starts_with("--timeout=") {
-                continue;
-            }
         }
         out.push(squeal_text::words::shell_word(&w.into()).to_string());
     }
@@ -279,4 +269,38 @@ pub fn format(v: &Value) -> String {
         lines.push("Or name each file with --source (product code, taken from each side's code version) or --with (test code, copied from the test version).".into());
     }
     lines.join("\n")
+}
+
+// Build the longer invocation from the original (cwd-relative) arguments.
+pub fn longer(a: &super::Args) -> String {
+    let mut words = a.files.clone();
+    words.extend(["--base".into(), a.base.clone()]);
+    if let Some(case) = &a.case {
+        words.extend(["--case".into(), case.clone()]);
+    }
+    for (name, value) in &a.env {
+        words.extend([
+            "--env".into(),
+            format!("{name}={}", value.as_deref().unwrap_or_default()),
+        ]);
+    }
+    let repeat = if a.repeat > 1 {
+        vec![a.repeat.to_string()]
+    } else {
+        vec![]
+    };
+    for (flag, values) in [
+        ("--without", &a.without),
+        ("--home-keep", &a.keep),
+        ("--repeat", &repeat),
+        ("--with", &a.with),
+        ("--source", &a.source),
+        ("--red-error", &a.red_errors),
+    ] {
+        for value in values {
+            words.extend([flag.into(), value.clone()]);
+        }
+    }
+    let seconds = (a.timeout.min(i32::MAX as i64) + 29) / 30 * 60;
+    rerun(&words, "--timeout", vec![seconds.to_string()])
 }

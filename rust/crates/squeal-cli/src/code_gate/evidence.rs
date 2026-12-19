@@ -12,6 +12,7 @@ pub struct Evidence {
     pub skipped: bool,
     pub record: Option<CoverageRecord>,
     pub runs: i64,
+    pub waiting: bool,
 }
 impl Evidence {
     pub fn unknown(reason: impl Into<String>) -> Self {

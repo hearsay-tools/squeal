@@ -57,7 +57,8 @@ impl Collection {
             &std::env::vars_os().collect(),
             end,
             Some(inv.policy["coverageChildren"].as_bool().unwrap_or(false)),
-        )?;
+        )
+        .map_err(super::Stop::message)?;
         let unknown = a
             .tests
             .iter()
@@ -126,7 +127,7 @@ impl Collection {
                     .push(object! {"project"=>&file.project,"target"=>target,"notRun"=>paths});
             }
             for (file, left, group) in selected {
-                let c = r.closure(&file);
+                let c = r.closure(&file).ok();
                 let loads = c.as_ref().map(|c| c.paths.clone());
                 let mut rerun = None;
                 let mut ms = 0;
@@ -170,7 +171,7 @@ impl Collection {
                         answer
                     }
                 };
-                if !left && (ev.end == "timeout" || ev.why.as_deref() == Some("not run (budget)")) {
+                if !left && (ev.end == "timeout" || ev.waiting) {
                     out.timed_out = true
                 }
                 let row = File {
@@ -231,7 +232,7 @@ impl Collection {
                 squeal_keys::js::sorted_unique(files.iter().filter(|f| include(f)).map(|f| &f.path))
             };
             let mut row = object! {"runner"=>runner,"selected"=>paths(|_|true),"completed"=>paths(|f|f.ev.done()),"notFinished"=>paths(|f|!f.ev.done()&&!matches!(f.ev.why.as_deref(),Some("not-prepared"|"in-container")))};
-            let not_started = paths(|f| f.ev.why.as_deref() == Some("not run (budget)"));
+            let not_started = paths(|f| f.ev.waiting);
             if !not_started.is_empty() {
                 set(&mut row, "notStarted", not_started)
             }

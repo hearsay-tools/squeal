@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod repairs;
 use squeal_json::Value;
 use std::{env, fs, path::Path, process::Command};
 

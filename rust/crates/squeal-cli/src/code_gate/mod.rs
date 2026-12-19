@@ -5,6 +5,7 @@ mod evidence;
 mod parts;
 pub(crate) mod runner;
 mod scope;
+mod stop;
 use crate::Io;
 use squeal_ci::git_names::{byte_names, git_bytes};
 use squeal_json::Value;
@@ -12,6 +13,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
+pub(crate) use stop::Stop;
 
 pub(crate) fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
@@ -60,7 +62,7 @@ pub(crate) fn deadline(seconds: i64) -> Instant {
     Instant::now() + Duration::from_secs(seconds.min(i32::MAX as i64) as u64)
 }
 pub(crate) fn bounded(cmd: &mut std::process::Command, end: Instant) -> Result<(), String> {
-    match bounded_exit(cmd, end)? {
+    match bounded_exit(cmd, end).map_err(Stop::message)? {
         Some(0) => Ok(()),
         code => Err(format!(
             "{} failed ({code:?})",
@@ -68,9 +70,12 @@ pub(crate) fn bounded(cmd: &mut std::process::Command, end: Instant) -> Result<(
         )),
     }
 }
-fn bounded_exit(cmd: &mut std::process::Command, end: Instant) -> Result<Option<i32>, String> {
+pub(crate) fn bounded_exit(
+    cmd: &mut std::process::Command,
+    end: Instant,
+) -> Result<Option<i32>, Stop> {
     if Instant::now() >= end {
-        return Err("budget".into());
+        return Err(Stop::Budget);
     }
     let mut child = squeal_hosts::process::group::spawn_stdio(cmd).map_err(|e| e.to_string())?;
     loop {
@@ -78,7 +83,7 @@ fn bounded_exit(cmd: &mut std::process::Command, end: Instant) -> Result<Option<
             return Ok(exit.code);
         }
         if Instant::now() >= end {
-            return Err("budget".into());
+            return Err(Stop::Budget);
         }
         std::thread::sleep(Duration::from_millis(10));
     }

@@ -133,7 +133,7 @@ fn verdict(red: &Evidence, green: Option<&Evidence>, a: &Args) -> (usize, Option
         "unknown" => {
             return (
                 4,
-                if red.why.as_deref() == Some("not run (budget)") {
+                if red.waiting {
                     Some("budget".into())
                 } else {
                     red.why.clone()
@@ -181,7 +181,7 @@ fn verdict(red: &Evidence, green: Option<&Evidence>, a: &Args) -> (usize, Option
             let reason = green.why.as_deref().unwrap_or("not run");
             (
                 4,
-                Some(if reason == "not run (budget)" {
+                Some(if green.waiting {
                     "budget".into()
                 } else {
                     format!("green side: {reason}")
@@ -205,9 +205,7 @@ pub fn file(
     let evidence = counts(red, a).then(|| kind(red, a));
     let why = match red.end {
         "pass" => "red passed: nothing to prove",
-        "unknown" if red.why.as_deref() == Some("not run (budget)") => {
-            "red not run (budget): nothing to compare"
-        }
+        "unknown" if red.waiting => "red not run (budget): nothing to compare",
         "unknown" => "red has no result: nothing to compare",
         _ => "red failed for another reason: nothing to prove",
     };

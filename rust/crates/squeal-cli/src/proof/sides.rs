@@ -1,22 +1,17 @@
 //! Run only the files for which a keyed result cannot answer. Repeated and conditioned sides are forced.
-use super::{Checkout, Evidence, Proof, Results, Runner, TestFileRef, runner};
+use super::{Checkout, Evidence, Proof, Results, Runner, Stop, TestFileRef, runner};
 impl Checkout {
-    fn verify(&self) -> Result<(), String> {
+    fn verify(&self) -> Result<(), Stop> {
         for hidden in &self.hidden {
-            if self
-                .tree
-                .join(hidden)
-                .try_exists()
-                .map_err(|e| e.to_string())?
-                || self.tree.join(hidden).is_symlink()
-            {
-                return Err(format!(
-                    "{hidden} reappeared; the condition is not known to hold"
-                ));
+            if self.tree.join(hidden).try_exists()? || self.tree.join(hidden).is_symlink() {
+                return Err(
+                    format!("{hidden} reappeared; the condition is not known to hold").into(),
+                );
             }
         }
-        for path in super::names(
+        for path in super::command::names(
             &self.tree,
+            self.end,
             &["diff", "--name-only", "-z", &self.expected, "--"],
         )? {
             if !self
@@ -24,7 +19,7 @@ impl Checkout {
                 .iter()
                 .any(|h| std::path::Path::new(&path).starts_with(h))
             {
-                return Err(format!("{path} changed in the temporary checkout"));
+                return Err(format!("{path} changed in the temporary checkout").into());
             }
         }
         Ok(())
@@ -39,22 +34,29 @@ impl Proof<'_> {
         checkout: &Checkout,
     ) -> Evidence {
         let a = self.args;
-        let Some(c) = runner.closure(f) else {
-            return Evidence::unknown("not keyed");
+        let c = match runner.closure(f) {
+            Ok(c) => c,
+            Err(e) => return e.evidence(),
         };
         if let Some(path) = checkout.absent.iter().find(|p| c.paths.contains(p)) {
             return Evidence::unknown(format!("imports {path}, absent at {}", &checkout.code[..9]));
         }
         if let Err(e) = checkout.verify() {
-            return Evidence::unknown(e);
+            return e.evidence();
         }
         if a.repeat == 1
             && (control || !a.conditioned())
             && let Some(r) = runner.stored(self.root, &c, false)
         {
-            return r;
+            return Stop::left(self.end).map_or_else(|e| e.evidence(), |_| r);
+        }
+        if Stop::left(self.end).is_err() {
+            return Stop::Budget.evidence();
         }
         if !runner.prepare(&f.project, None, &mut Vec::new()) {
+            if Stop::left(self.end).is_err() {
+                return Stop::Budget.evidence();
+            }
             return Evidence {
                 end: "prepare",
                 from: Some("run"),
@@ -67,11 +69,20 @@ impl Proof<'_> {
             let mut r = runner.run(f, false);
             runs += r.runs;
             r.runs = runs;
+            if r.waiting || r.end == "timeout" {
+                return r;
+            }
             if let Err(e) = checkout.verify() {
                 return Evidence {
                     runs,
                     from: Some("run"),
-                    ..Evidence::unknown(e)
+                    ..match e {
+                        Stop::Budget => Evidence {
+                            end: "timeout",
+                            ..Evidence::default()
+                        },
+                        other => other.evidence(),
+                    }
                 };
             }
             if r.end != "pass" || runs >= a.repeat {
@@ -110,7 +121,7 @@ impl Proof<'_> {
         match side {
             Err(e) => {
                 for file in refs {
-                    results.insert(file.clone(), Evidence::unknown(&e));
+                    results.insert(file.clone(), e.evidence());
                 }
             }
             Ok((runners, side)) => {

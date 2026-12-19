@@ -1,18 +1,16 @@
 //! Mixed sides use a private git index and worktree. No checkout or config in the caller changes.
-use super::{Args, Conditions};
-use crate::code_gate::{bounded, runner::Vars};
-use squeal_ci::git_names::git;
+use super::{
+    Args, Conditions, Stop,
+    command::{self, GIT_ENV, install},
+};
+use crate::code_gate::runner::Vars;
 
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     time::Instant,
 };
 
-pub(super) fn err(e: std::io::Error) -> String {
-    e.to_string()
-}
 pub struct Checkout {
     pub(super) dir: tempfile::TempDir,
     pub tree: PathBuf,
@@ -22,6 +20,7 @@ pub struct Checkout {
     pub absent: Vec<String>,
     pub hidden: Vec<String>,
     pub code: String,
+    pub end: Instant,
 }
 impl Checkout {
     pub fn make(
@@ -32,9 +31,10 @@ impl Checkout {
         args: &Args,
         conditions: Option<&Conditions>,
         end: Instant,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Stop> {
+        let git = |root: &Path, args: &[&str]| command::git(root, end, args);
         let start = Instant::now();
-        let dir = tempfile::tempdir().map_err(err)?;
+        let dir = tempfile::tempdir()?;
         let tree = dir.path().join("tree");
         git(
             root,
@@ -57,7 +57,7 @@ impl Checkout {
             }
             if !selected.is_empty() {
                 let file = dir.path().join("overlay");
-                fs::write(&file, selected).map_err(err)?;
+                fs::write(&file, selected)?;
                 git(
                     &tree,
                     &[
@@ -73,10 +73,11 @@ impl Checkout {
                 )?;
             }
         }
-        let expected = git(&tree, &["write-tree"])?;
+        let expected = git(&tree, &["write-tree"])?.trim().to_owned();
         let absent = if tests != code {
-            super::names(
+            command::names(
                 root,
+                end,
                 &[
                     "diff",
                     "--diff-filter=A",
@@ -96,16 +97,10 @@ impl Checkout {
         };
         let mut vars: Vars = env::vars_os().collect();
         // A caller can be a git hook. Its index must never become the checkout's.
-        for k in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_COMMON_DIR",
-            "GIT_OBJECT_DIRECTORY",
-        ] {
+        for k in GIT_ENV {
             vars.remove(std::ffi::OsStr::new(k));
         }
-        install(&tree, &vars, end.min(crate::code_gate::deadline(300)))?;
+        install(&tree, &vars, end)?;
         if !git(&tree, &["diff", "--name-only", "-z", &expected, "--"])?.is_empty() {
             return Err("frozen install changed tracked inputs".into());
         }
@@ -118,38 +113,15 @@ impl Checkout {
             expected,
             absent,
             code: code.into(),
+            end,
             hidden: conditions.map(|c| c.repo.clone()).unwrap_or_default(),
         };
         if let Some(c) = conditions {
             c.apply(args, &checkout, &mut vars, end)?
         }
+        Stop::left(end)?;
         checkout.vars = vars;
         checkout.ms = start.elapsed().as_millis() as i64;
         Ok(checkout)
     }
-}
-fn install(tree: &Path, vars: &Vars, end: Instant) -> Result<(), String> {
-    for (lock, program, args) in [
-        (
-            "pnpm-lock.yaml",
-            "pnpm",
-            &["install", "--frozen-lockfile"][..],
-        ),
-        ("package-lock.json", "npm", &["ci"][..]),
-        ("yarn.lock", "yarn", &["install", "--frozen-lockfile"][..]),
-    ] {
-        if tree.join(lock).is_file() {
-            return bounded(
-                Command::new(program)
-                    .env_clear()
-                    .envs(vars)
-                    .args(args)
-                    .current_dir(tree)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null()),
-                end,
-            );
-        }
-    }
-    Ok(())
 }

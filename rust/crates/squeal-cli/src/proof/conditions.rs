@@ -1,7 +1,8 @@
 //! Validate every requested condition against both commits before running a test.
 use super::{
+    Stop,
     args::{Args, outside},
-    checkout::{Checkout, err},
+    checkout::Checkout,
 };
 use crate::{Io, code::relative, code_gate::runner::Vars};
 use squeal_ci::git_names::git;
@@ -97,8 +98,10 @@ impl Conditions {
             if rel.is_empty() || env::temp_dir().starts_with(c.home.join(&rel)) {
                 return Err("--home-keep cannot include the proof's temporary directory".into());
             }
-            c.copy(Path::new(&rel), None, end)
-                .map_err(|e| format!("--home-keep {name}: {e}"))?;
+            // Budget exhaustion will stop checkout before it starts, not a usage error.
+            if let Err(Stop::Setup(e)) = c.copy(Path::new(&rel), None, end) {
+                return Err(format!("--home-keep {name}: {e}"));
+            }
             c.keep.push(rel);
         }
         Ok(c)
@@ -106,39 +109,36 @@ impl Conditions {
     fn hidden(&self, path: &str) -> bool {
         self.hidden.iter().any(|h| Path::new(path).starts_with(h))
     }
-    fn copy(&self, path: &Path, dest: Option<&Path>, end: Instant) -> Result<(), String> {
+    fn copy(&self, path: &Path, dest: Option<&Path>, end: Instant) -> Result<(), Stop> {
         if self.hidden(&path.to_string_lossy()) {
             return Ok(());
         }
-        if Instant::now() >= end {
-            return Err("budget".into());
-        }
+        Stop::left(end)?;
         let src = self.home.join(path);
         if dest.is_some_and(|p| p.starts_with(&src)) {
             return Err("kept path contains the temporary checkout".into());
         }
         for p in path.ancestors() {
             if self.home.join(p).is_symlink() {
-                return Err(format!(
-                    "~/{} is a link; a kept path must hold none",
-                    p.display()
-                ));
+                return Err(
+                    format!("~/{} is a link; a kept path must hold none", p.display()).into(),
+                );
             }
         }
-        let m = fs::symlink_metadata(&src).map_err(err)?;
+        let m = fs::symlink_metadata(&src)?;
         if m.is_dir() {
             if let Some(d) = dest {
-                fs::create_dir_all(d.join(path)).map_err(err)?
+                fs::create_dir_all(d.join(path))?
             }
-            for item in fs::read_dir(src).map_err(err)? {
-                self.copy(&path.join(item.map_err(err)?.file_name()), dest, end)?
+            for item in fs::read_dir(src)? {
+                self.copy(&path.join(item?.file_name()), dest, end)?
             }
         } else if m.is_file()
             && let Some(d) = dest
         {
             let target = d.join(path);
-            fs::create_dir_all(target.parent().unwrap()).map_err(err)?;
-            fs::copy(src, target).map_err(err)?;
+            fs::create_dir_all(target.parent().unwrap())?;
+            fs::copy(src, target)?;
         }
         Ok(())
     }
@@ -148,7 +148,7 @@ impl Conditions {
         checkout: &Checkout,
         vars: &mut Vars,
         end: Instant,
-    ) -> Result<(), String> {
+    ) -> Result<(), Stop> {
         for (k, v) in &args.env {
             if let Some(v) = v {
                 vars.insert(k.into(), v.into());
@@ -158,7 +158,7 @@ impl Conditions {
         }
         if !self.hidden.is_empty() {
             let home = checkout.dir.path().join("home");
-            fs::create_dir(&home).map_err(err)?;
+            fs::create_dir(&home)?;
             for p in &self.keep {
                 self.copy(Path::new(p), Some(&home), end)?
             }
@@ -169,13 +169,13 @@ impl Conditions {
                 .ancestors()
                 .any(|p| checkout.tree.join(p).is_symlink())
             {
-                return Err(format!("cannot hide linked path {path}"));
+                return Err(format!("cannot hide linked path {path}").into());
             }
             let p = checkout.tree.join(path);
             if p.is_dir() {
-                fs::remove_dir_all(&p).map_err(err)?
-            } else if p.try_exists().map_err(err)? {
-                fs::remove_file(p).map_err(err)?
+                fs::remove_dir_all(&p)?
+            } else if p.try_exists()? {
+                fs::remove_file(p)?
             }
         }
         Ok(())

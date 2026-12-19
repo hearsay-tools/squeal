@@ -1,6 +1,7 @@
 //! Standalone committed proof (023 D5). Never run the green file unless red counts.
 mod args;
 mod checkout;
+mod command;
 mod conditions;
 mod report;
 mod sides;
@@ -8,7 +9,7 @@ mod verdict;
 use crate::{
     Io,
     code_gate::{
-        changes, deadline, list, names,
+        Stop, changes, deadline, list, names,
         runner::{self, Evidence, Runner},
         text,
     },
@@ -77,6 +78,7 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
     };
     let base = commit(&a.base).map_err(|_| format!("\"{}\" names no commit here", a.base))?;
     let head = commit("HEAD").map_err(|_| "HEAD names no commit: commit the test first")?;
+    let longer = report::longer(&a);
     a.locate(&root, &io.cwd)?;
     let changed = names(
         &root,
@@ -126,9 +128,12 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
         for r in green.iter_mut().flatten() {
             for f in r.files.clone().into_iter().filter(|f| &f.path == path) {
                 refs.push(f.clone());
-                let Some(c) = r.closure(&f) else {
-                    stopped.insert(f, Evidence::unknown("not keyed"));
-                    continue;
+                let c = match r.closure(&f) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        stopped.insert(f, e.evidence());
+                        continue;
+                    }
                 };
                 loads.extend(c.paths.clone());
                 if !changed.contains(path) {
@@ -170,13 +175,11 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
             refs.push(f.clone());
             stopped.insert(
                 f,
-                Evidence::unknown(
-                    green
-                        .as_ref()
-                        .err()
-                        .cloned()
-                        .unwrap_or_else(|| format!("{path} is not listed at HEAD")),
-                ),
+                green
+                    .as_ref()
+                    .err()
+                    .map(Stop::evidence)
+                    .unwrap_or_else(|| Evidence::unknown(format!("{path} is not listed at HEAD"))),
             );
         }
     }
@@ -216,7 +219,7 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
         runs += r.runs + g.map_or(0, |v| v.runs) + c.map_or(0, |v| v.runs);
         let (index, file) =
             verdict::file(&f, &a, &r, g, c, imports.remove(&f).unwrap_or(Value::Null));
-        if file["reason"] == "budget" || file["control"]["reason"] == "not run (budget)" {
+        if r.waiting || g.is_some_and(|e| e.waiting) || c.is_some_and(|e| e.waiting) {
             not_run += 1i64
         }
         counts[index] += 1;
@@ -265,10 +268,6 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
         .iter()
         .map(|(k, v)| object! {"name"=>k,"value"=>v.as_deref()})
         .collect::<Vec<_>>();
-    let longer = (not_run > 0).then(|| {
-        let seconds = (a.timeout.min(i32::MAX as i64) + 29) / 30 * 60;
-        report::rerun(words, "--timeout", vec![seconds.to_string()])
-    });
     Ok((
         code,
         object! {
@@ -279,7 +278,7 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
             "dirty" => dirty, "timeoutSeconds" => a.timeout,
             "usedMs" => start.elapsed().as_millis() as i64, "runs" => runs,
             "conditions" => object! { "env" => env, "without" => conditions.given, "homeKeep" => &a.keep },
-            "repeat" => a.repeat, "redErrors" => &a.red_errors, "notRun" => not_run, "rerun" => longer,
+            "repeat" => a.repeat, "redErrors" => &a.red_errors, "notRun" => not_run, "rerun" => (not_run>0).then_some(longer),
             "checkoutMs" => object! {
                 "red" => red_ms, "control" => control_ms, "green" => checkout.as_ref().map_or(0, |c| c.ms)
             },
