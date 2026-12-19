@@ -41,7 +41,10 @@ impl Proof<'_> {
         if let Some(path) = checkout.absent.iter().find(|p| c.paths.contains(p)) {
             return Evidence::unknown(format!("imports {path}, absent at {}", &checkout.code[..9]));
         }
-        if let Err(e) = checkout.verify() {
+        if let Err(e) = checkout
+            .verify()
+            .and_then(|_| self.check_loads(checkout, &c.paths))
+        {
             return e.evidence();
         }
         if a.repeat == 1

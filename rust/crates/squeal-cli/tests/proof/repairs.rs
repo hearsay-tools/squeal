@@ -120,3 +120,45 @@ fn install_setup_and_deadline_are_not_test_failures() {
     );
     assert!(!r.root().join(".git/squeal").exists());
 }
+#[test]
+fn untracked_caller_input_is_not_an_absent_candidate() {
+    let r = source(PACKAGE, &[]);
+    r.put("generated.cjs", "module.exports=2");
+    let v = report(&mut command(&r, ":"), 3);
+    assert_eq!(v["files"][0]["verdict"], "not comparable");
+    assert_eq!(v["files"][0]["reason"], "needs generated.cjs");
+    assert_eq!(v["runs"], 0);
+    fs::remove_file(r.root().join("generated.cjs")).unwrap();
+    let v = report(&mut command(&r, ":"), 0);
+    assert_eq!(v["runs"], 3);
+}
+#[test]
+fn rejects_installer_generated_inputs_even_on_control() {
+    let r = source(PACKAGE, &[]);
+    let installer = "echo module.exports=2 > generated.cjs";
+    let v = report(&mut command(&r, installer), 3);
+    assert_eq!(v["files"][0]["reason"], "needs generated.cjs");
+    assert_eq!(v["runs"], 0);
+    let v = report(
+        command(&r, installer).args(["--without", "generated.cjs"]),
+        0,
+    );
+    assert_eq!(v["runs"], 3);
+    assert_eq!(v["files"][0]["control"]["reason"], "needs generated.cjs");
+}
+#[test]
+fn directory_link_to_tracked_blob_is_held() {
+    let r = Repo::new();
+    fs::create_dir(r.root().join("lib")).unwrap();
+    std::os::unix::fs::symlink("lib", r.root().join("link")).unwrap();
+    r.put("lib/x.cjs", "module.exports=1");
+    r.commit();
+    r.put("lib/x.cjs", "module.exports=2");
+    r.put(
+        "x.test.cjs",
+        "require('node:test')('value',()=>require('node:assert').equal(require('./link/x.cjs'),2))",
+    );
+    r.commit();
+    let v = r.json(&["proof", "x.test.cjs", "--base=HEAD^", "--case=source"], 0);
+    assert_eq!(v["runs"], 2);
+}

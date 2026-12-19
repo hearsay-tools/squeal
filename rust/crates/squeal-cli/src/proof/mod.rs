@@ -3,6 +3,7 @@ mod args;
 mod checkout;
 mod command;
 mod conditions;
+mod held;
 mod report;
 mod sides;
 mod verdict;
@@ -55,6 +56,7 @@ struct Proof<'a> {
     root: &'a Path,
     base: &'a str,
     head: &'a str,
+    head_tree: std::cell::OnceCell<Result<held::Held, Stop>>,
     args: &'a Args,
     changed: &'a [String],
     conditions: &'a Conditions,
@@ -96,6 +98,7 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
     let proof = Proof {
         root: &root,
         head: &head,
+        head_tree: Default::default(),
         base: &base,
         args: &a,
         changed: &changed,

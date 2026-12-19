@@ -17,6 +17,7 @@ pub struct Checkout {
     pub vars: Vars,
     pub ms: i64,
     pub expected: String,
+    pub(super) held: super::held::Held,
     pub absent: Vec<String>,
     pub hidden: Vec<String>,
     pub code: String,
@@ -74,6 +75,9 @@ impl Checkout {
             }
         }
         let expected = git(&tree, &["write-tree"])?.trim().to_owned();
+        // The index tree includes exactly the intentional test overlays, before
+        // the installer can add anything or a condition can hide a path.
+        let held = super::held::Held::read(&tree, &expected, end)?;
         let absent = if tests != code {
             command::names(
                 root,
@@ -111,6 +115,7 @@ impl Checkout {
             vars: Vars::new(),
             ms: 0,
             expected,
+            held,
             absent,
             code: code.into(),
             end,
