@@ -70,14 +70,28 @@ pub fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
     decode_members(bytes, false)
 }
 
-fn decode_members(mut bytes: &[u8], allow_zero_terminator: bool) -> Result<Vec<u8>, String> {
+/// As `gunzip`, but stop inflating once the combined members exceed `limit`.
+/// A member's trailing ISIZE is neither trusted nor an upper bound.
+pub fn gunzip_limited(bytes: &[u8], limit: usize) -> Result<Vec<u8>, String> {
+    decode_limited(bytes, false, limit)
+}
+
+fn decode_members(bytes: &[u8], allow_zero_terminator: bool) -> Result<Vec<u8>, String> {
+    decode_limited(bytes, allow_zero_terminator, usize::MAX)
+}
+
+fn decode_limited(
+    mut bytes: &[u8],
+    allow_zero_terminator: bool,
+    limit: usize,
+) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut state = Box::<DecompressorOxide>::default();
     loop {
         let start = header(bytes).ok_or("invalid gzip header")?;
         let stream = bytes.get(start..).ok_or("truncated gzip header")?;
         let base = out.len();
-        let rest = inflate_member(&mut state, stream, &mut out)?;
+        let rest = inflate_member(&mut state, stream, &mut out, limit)?;
         let (tail, next) = rest.split_at_checked(8).ok_or("truncated gzip trailer")?;
         let member = &out[base..];
         if (member.len() as u32).to_le_bytes() != tail[4..] {
@@ -100,11 +114,12 @@ fn inflate_member<'a>(
     state: &mut DecompressorOxide,
     mut stream: &'a [u8],
     out: &mut Vec<u8>,
+    limit: usize,
 ) -> Result<&'a [u8], String> {
     let base = out.len();
     let mut pos = 0;
     loop {
-        out.resize(base + pos + 32 * 1024, 0);
+        out.resize((base + pos + 32 * 1024).min(limit.saturating_add(1)), 0);
         let (status, used, written) = decompress(
             state,
             stream,
@@ -114,6 +129,9 @@ fn inflate_member<'a>(
         );
         stream = &stream[used..];
         pos += written;
+        if base + pos > limit {
+            return Err("gzip output exceeds limit".into());
+        }
         match status {
             TINFLStatus::Done => {
                 out.truncate(base + pos);
@@ -122,5 +140,18 @@ fn inflate_member<'a>(
             TINFLStatus::HasMoreOutput if written > 0 => (),
             _ => return Err("invalid gzip stream".into()),
         }
+    }
+}
+
+#[test]
+fn output_limit_spans_members_and_allows_exact_boundary() {
+    let mut bytes = gzip(&[42; 65536]);
+    bytes.extend(gzip(b"end"));
+    assert_eq!(gunzip_limited(&bytes, 65539).unwrap().len(), 65539);
+    for limit in [0, 32768, 65536, 65538] {
+        assert_eq!(
+            gunzip_limited(&bytes, limit).unwrap_err(),
+            "gzip output exceeds limit"
+        );
     }
 }
