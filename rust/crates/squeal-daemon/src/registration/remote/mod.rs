@@ -220,12 +220,20 @@ fn run(store: &Store, remote: Option<&DaemonRemote>, allowed: bool, p: &Value) -
     let token = || p["token"].as_js_str().unwrap().clone();
     match p["type"].as_str().unwrap() {
         "exec-begin" => begin(store, remote, allowed, token()),
-        "exec-end" => Ok(remote
-            .map_or_else(
-                || ExecEndOutcome::None(NONE.into()),
-                |r| r.exec_end(token()),
-            )
-            .json()),
+        "exec-end" => match remote.map_or_else(
+            || ExecEndOutcome::None(NONE.into()),
+            |r| r.exec_end(token()),
+        ) {
+            // The provider reports a JS number, but the desk validates the
+            // integer wire shape before JSON serialization can normalize it.
+            ExecEndOutcome::Swept(n)
+                if n >= 0.0 && n.fract() == 0.0 && n <= squeal_json::MAX_SAFE_INTEGER as f64 =>
+            {
+                Ok(object! {"kind"=>"swept","deleted"=>n as i64})
+            }
+            ExecEndOutcome::Swept(_) => Err("invalid remote sweep count".into()),
+            other => Ok(other.json()),
+        },
         "remote-sleep" => Ok(sleep(match remote {
             Some(r) => r.sleep_remote().map_err(|e| e.to_string())?,
             None => SleepOutcome::None(NONE.into()),
