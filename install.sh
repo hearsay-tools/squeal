@@ -686,7 +686,7 @@ native() {
   # fd 3 can be a terminal for sh install.sh, never consume a piped script.
   node --disable-warning=ExperimentalWarning - "$@" 3<&0 <<'NATIVE'
 const fs = require('node:fs');
-const {join, dirname, basename, resolve, isAbsolute} = require('node:path');
+const {join, dirname, resolve, isAbsolute} = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
 const {DatabaseSync} = require('node:sqlite');
@@ -876,7 +876,9 @@ function probe(pid, args) {
     const start = node ? argv.findIndex(a=>a.endsWith('/squeal.mjs')) : 0;
     if (start < 0 || argv[start+1] !== role || argv[start+2] !== root) return;
     const actual = fs.readlinkSync(proc+'/exe');
-    if (node ? !/^node(js)?$/.test(basename(actual)) : actual !== rust[1]) return;
+    // A genuine node26 (or other renamed Node) still holds the exact
+    // Squeal lock below. Identify the script, not the interpreter name.
+    if (node ? !fs.statSync(argv[start]).isFile() : actual !== rust[1]) return;
   }
   const opened = linux ? fs.readdirSync(proc+'/fd').flatMap(fd=>{
     try { return [fs.readlinkSync(proc+'/fd/'+fd)]; }

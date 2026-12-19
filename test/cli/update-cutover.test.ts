@@ -112,7 +112,11 @@ it.skipIf(!existsSync(binary))(
       ts("start");
       ts("run", "tests", "a.test.mjs", "--wait", "10000");
       expect(readFileSync(count, "utf8")).toBe("x");
-      execFileSync(process.execPath, [cli, "start"], { cwd: sibling, env, timeout: 20000 });
+      // A symlink resolves back to node in /proc/<pid>/exe. Copy the executable
+      // so a real writer has a versioned basename throughout discovery and stop.
+      const versionedNode = join(home, `node${process.versions.node.split(".")[0]}`);
+      copyFileSync(process.execPath, versionedNode);
+      execFileSync(versionedNode, [cli, "start"], { cwd: sibling, env, timeout: 20000 });
       const args = ["--native", "--version", version];
       const launch = (...args: string[]) =>
         spawnSync("sh", [script, ...args], { cwd, env, encoding: "utf8", timeout: 30000 });
