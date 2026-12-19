@@ -686,7 +686,7 @@ const {DatabaseSync} = require('node:sqlite');
 const {gunzipSync} = require('node:zlib');
 const {parseArgs, isDeepStrictEqual: same} = require('node:util');
 const env = process.env;
-const {HOME, OWNED, BIN_DIR, PI_HOME, OPENCODE_HOME, ANTIGRAVITY_PLUGIN} = env;
+const {HOME, OWNED, BIN_DIR, PI_HOME, OPENCODE_HOME, ANTIGRAVITY_PLUGIN, ANTIGRAVITY_DATA} = env;
 const home = env.SQUEAL_NATIVE_HOME || join(dirname(PI_HOME), 'native');
 const launcher = join(BIN_DIR, 'squeal');
 const current = join(home, 'current');
@@ -1350,7 +1350,9 @@ function hooks(name,version) {
     });
   }
   if (agy) {
-    pluginLaunchers(ANTIGRAVITY_PLUGIN);
+    for (const dir of [ANTIGRAVITY_PLUGIN,ANTIGRAVITY_DATA,...children(join(ANTIGRAVITY_DATA,'versions'))]) {
+      pluginLaunchers(dir);
+    }
     const manifest = join(ANTIGRAVITY_PLUGIN,'plugin.json');
     const installed = stat(manifest) && JSON.parse(text(manifest)).name==='squeal';
     check(!stat(manifest) || installed,'not a Squeal plugin: '+manifest);
@@ -1419,7 +1421,8 @@ function run() {
     yes:{...bool,short:'y'},rollback:bool,uninstall:bool,
     claude:bool,'claude-code':bool,codex:bool,antigravity:bool,pi:bool,opencode:bool
   }});
-  check([HOME,home,launcher,OWNED,PI_HOME,OPENCODE_HOME].every(isAbsolute),'absolute installation paths required');
+  check([HOME,home,launcher,OWNED,PI_HOME,OPENCODE_HOME,ANTIGRAVITY_PLUGIN,ANTIGRAVITY_DATA].every(isAbsolute),
+    'absolute installation paths required');
 
   check(![...records.keys()].some(path=>path.endsWith('/current') && path!==current && path!==join(OPENCODE_HOME,'current') && path!==join(PI_HOME,'current')),
     'installation paths have changed; use the original SQUEAL_NATIVE_HOME and XDG directories');
@@ -1501,7 +1504,7 @@ main() {
   ANTIGRAVITY_PLUGIN=$HOME/.gemini/config/plugins/squeal
   ANTIGRAVITY_DATA=$HOME/.gemini/antigravity-cli/plugin_data/squeal
   ANTIGRAVITY=
-  export PI_HOME OPENCODE_HOME ANTIGRAVITY_PLUGIN
+  export PI_HOME OPENCODE_HOME ANTIGRAVITY_PLUGIN ANTIGRAVITY_DATA
   # A failed unpack or plugin install leaves no download or staging behind.
   TMP_DIR=
   STAGE=

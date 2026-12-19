@@ -77,11 +77,13 @@ impl Paths {
                 self.wrappers(&mut plan, &dir, harness)?;
             }
         }
-        self.wrappers(
-            &mut plan,
-            &self.home.join(".gemini/config/plugins/squeal"),
-            "antigravity",
-        )?;
+        let agy_data = self.home.join(".gemini/antigravity-cli/plugin_data/squeal");
+        let mut dirs = children(&agy_data.join("versions"))?;
+        dirs.push(agy_data);
+        dirs.push(self.home.join(".gemini/config/plugins/squeal"));
+        for dir in dirs {
+            self.wrappers(&mut plan, &dir, "antigravity")?;
+        }
         for name in ["pi", "opencode"] {
             let base = self.data.join(name);
             if !base.is_dir() {

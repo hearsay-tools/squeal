@@ -2,6 +2,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -21,6 +22,7 @@ import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { expect, it, onTestFinished } from "vitest";
 
+const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
 const version = "0.2.0-beta.1";
 const tag = `squeal--v${version}`;
 const script = resolve("install.sh");
@@ -79,14 +81,7 @@ function fixture() {
   for (const dir of [tools, env.TMPDIR, env.XDG_RUNTIME_DIR]) mkdirSync(dir, { mode: 0o700 });
   symlinkSync(process.execPath, join(tools, "node"));
   const binary = join(home, "squeal");
-  const pack = (reported: string) => {
-    writeFileSync(
-      binary,
-      `#!/bin/sh
-if [ "$1" = --version ]; then echo ${reported}; else echo "$@"; fi
-`,
-      { mode: 0o755 },
-    );
+  const packBinary = (release: string) => {
     execFileSync(
       process.execPath,
       [
@@ -98,12 +93,22 @@ if [ "$1" = --version ]; then echo ${reported}; else echo "$@"; fi
         "--target",
         target,
         "--version",
-        version,
+        release,
         "--out",
         assets,
       ],
       { env },
     );
+  };
+  const pack = (reported: string) => {
+    writeFileSync(
+      binary,
+      `#!/bin/sh
+if [ "$1" = --version ]; then echo ${reported}; else echo "$@"; fi
+`,
+      { mode: 0o755 },
+    );
+    packBinary(version);
   };
   const run = (...args: string[]) =>
     execFileSync("sh", [script, ...args], {
@@ -112,7 +117,7 @@ if [ "$1" = --version ]; then echo ${reported}; else echo "$@"; fi
       encoding: "utf8",
       stdio: "pipe",
     });
-  return { home, env, tools, pack, assets, binary, run };
+  return { home, env, tools, pack, packBinary, assets, binary, run };
 }
 
 it("keeps Rust's launcher backup across a shell upgrade and a later Rust pointer change", {
@@ -168,6 +173,8 @@ it("switches harness-local launchers and restores their exact bytes on rollback"
     join(env.SQUEAL_BIN_DIR, "squeal"),
     join(home, ".codex/plugins/data/squeal-hearsay/bin/squeal"),
     join(home, ".gemini/config/plugins/squeal/bin/squeal"),
+    join(home, ".gemini/antigravity-cli/plugin_data/squeal/bin/squeal"),
+    join(home, ".gemini/antigravity-cli/plugin_data/squeal/versions/0.1.812/bin/squeal"),
     join(home, ".codex/plugins/data/squeal-hearsay/versions/0.1.812/bin/squeal-launcher"),
     join(home, ".claude/plugins/cache/hearsay/squeal/0.1.812/bin/squeal"),
     join(plugin, "bin/squeal-launcher"),
@@ -183,7 +190,9 @@ it("switches harness-local launchers and restores their exact bytes on rollback"
   );
   run("--native", "--codex", "--antigravity", "--claude", "--yes");
   const history = doc(join(env.SQUEAL_NATIVE_HOME, "previous.json"));
+  const owned = contents(join(env.XDG_STATE_HOME, "squeal/installed"));
   for (const path of launchers) {
+    expect(owned).toContain(path);
     expect(contents(path)).toContain("# squeal-launcher format 11");
     expect(execFileSync(path, ["--version"], { env, encoding: "utf8" }).trim()).toBe(version);
     expect(history.originals).toContainEqual(
@@ -195,7 +204,61 @@ it("switches harness-local launchers and restores their exact bytes on rollback"
   }
   run("--rollback", "--yes");
   for (const path of launchers) expect(readFileSync(path)).toEqual(original);
+  run("--native", "--antigravity", "--yes");
+  run("--uninstall");
+  for (const path of launchers) expect(readFileSync(path)).toEqual(original);
 });
+
+it.skipIf(!existsSync(native))(
+  "runs the native data launcher named by Antigravity SessionStart and restores it on rollback",
+  { timeout: 90000 },
+  () => {
+    const { home, env, binary, packBinary, run } = fixture();
+    const cwd = join(home, "repo");
+    mkdirSync(cwd);
+    execFileSync("git", ["init", "-q"], { cwd, env });
+    writeFileSync(join(cwd, "squeal.config.json"), "{}");
+    const actual = execFileSync(native, ["--version"], { cwd, env, encoding: "utf8" }).trim();
+    copyFileSync(native, binary);
+    if (process.platform === "linux") execFileSync("strip", [binary], { env });
+    packBinary(actual);
+    const data = join(home, ".gemini/antigravity-cli/plugin_data/squeal");
+    const launcher = join(data, "bin/squeal");
+    const original = readFileSync("plugins/codex/bin/squeal-launcher");
+    for (const path of [launcher, join(env.SQUEAL_BIN_DIR, "squeal")]) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, original, { mode: 0o755 });
+    }
+    run("--native", "--antigravity", "--version", actual, "--yes");
+    const plugin = join(home, ".gemini/config/plugins/squeal");
+    const { command } = doc(join(plugin, "hooks.json")).squeal.SessionStart[0];
+    const conversationId = "agy-1";
+    try {
+      const output = execFileSync("sh", ["-c", command], {
+        cwd,
+        env: {
+          ...env,
+          ANTIGRAVITY_CONVERSATION_ID: conversationId,
+          PLUGIN_ROOT: plugin,
+          PLUGIN_DATA: data,
+        },
+        input: JSON.stringify({ conversationId, hookEventName: "SessionStart", cwd }),
+        encoding: "utf8",
+      });
+      const text: string = JSON.parse(output).injectSteps[0].systemMessage.systemMessage;
+      const emitted = text.match(/`(\/[^` ]+\/bin\/squeal) /)?.[1] ?? "";
+      expect(emitted, text).toBe(launcher);
+      expect(contents(launcher)).toContain("# squeal-launcher format 11");
+      expect(execFileSync(emitted, ["--version"], { cwd, env, encoding: "utf8" }).trim()).toBe(
+        actual,
+      );
+    } finally {
+      execFileSync(native, ["stop"], { cwd, env });
+    }
+    run("--rollback", "--yes");
+    expect(readFileSync(launcher)).toEqual(original);
+  },
+);
 
 it.each(["tuple", "escaped string", "unparseable"] as const)(
   "does not duplicate an OpenCode registration in JSONC: %s",

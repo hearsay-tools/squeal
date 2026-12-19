@@ -11,6 +11,7 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
     let claude = home.join("claude/plugins/cache/hearsay/squeal/0.1.1");
     let codex = home.join("codex/plugins/cache/hearsay/squeal/1.0.4");
     let data = home.join("data/squeal");
+    let agy = home.join(".gemini/antigravity-cli/plugin_data/squeal/bin/squeal");
     let pi = home.join(".pi/agent/settings.json");
     let open = home.join(".config/opencode/opencode.json");
     fs::write(home.join("bin/squeal"), "# squeal-launcher format 10\n").unwrap();
@@ -27,6 +28,7 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
             r#"{"packages":["../../data/squeal/pi/0.1.1","./other"]}"#,
         ),
         (open.clone(), r#"{"plugin":["other"]}"#),
+        (agy.clone(), "# squeal-launcher format 8\n"),
     ];
     for (path, text) in &originals {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -51,6 +53,7 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
         "native hook codex stop\n"
     );
     assert_eq!(ok(&mut isolated(home, &originals[3].0)), "native\n");
+    assert_eq!(ok(&mut isolated(home, agy)), "native\n");
     for h in ["pi", "opencode"] {
         let dir = data.join(h).join("current");
         assert_eq!(dir.read_link().unwrap(), Path::new("0.2.0"));
@@ -76,6 +79,69 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
         data.join("opencode/current").read_link().unwrap(),
         Path::new("0.1.1")
     );
+}
+
+#[test]
+fn antigravity_session_uses_the_updated_data_launcher_until_rollback() {
+    if !has_packer() {
+        return;
+    }
+    let tmp = temp();
+    let home = tmp.path();
+    let repo = live::Repo::new(home, "repo");
+    let data = home.join(".gemini/antigravity-cli/plugin_data/squeal");
+    let launcher = data.join("bin/squeal");
+    let versioned = data.join("versions/0.1.812/bin/squeal");
+    let original = fs::read(root().join("plugins/codex/bin/squeal-launcher")).unwrap();
+    let paths = [home.join("bin/squeal"), launcher.clone(), versioned];
+    for path in &paths {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, &original).unwrap();
+    }
+    pack(home, Path::new(BIN), env!("SQUEAL_VERSION"));
+    ok(isolated(home, BIN).args(["update", "--yes"]));
+    let input = home.join("start.json");
+    fs::write(
+        &input,
+        squeal_json::to_string(&squeal_json::object! {
+            "conversationId"=>"agy-1", "hookEventName"=>"SessionStart",
+            "cwd"=>home.join("repo").to_str().unwrap()
+        }),
+    )
+    .unwrap();
+    let output = ok(repo
+        .cmd(home.join("bin/squeal"))
+        .args(["hook", "antigravity", "session-start"])
+        .env("ANTIGRAVITY_CONVERSATION_ID", "agy-1")
+        .env("PLUGIN_DATA", &data)
+        .stdin(fs::File::open(input).unwrap()));
+    let hook = squeal_json::parse(&output).unwrap();
+    let text = hook["injectSteps"][0]["systemMessage"]["systemMessage"]
+        .as_str()
+        .unwrap();
+    let cmd = text
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .find_map(|s| s.split_once(' ').map(|(command, _)| command))
+        .unwrap_or_else(|| panic!("no command in {text}"));
+    assert_eq!(Path::new(cmd), launcher, "{text}");
+    for path in &paths {
+        assert!(
+            fs::read_to_string(path)
+                .unwrap()
+                .contains("# squeal-launcher format 11"),
+            "{path:?}"
+        );
+    }
+    assert_eq!(
+        ok(repo.cmd(cmd).arg("--version")).trim(),
+        env!("SQUEAL_VERSION")
+    );
+    ok(isolated(home, BIN).args(["update", "--rollback", "--yes"]));
+    for path in paths {
+        assert_eq!(fs::read(path).unwrap(), original);
+    }
 }
 
 #[test]
