@@ -1,0 +1,113 @@
+//! All calls after discovery name both the clone incarnation and the root's registration.
+use squeal_daemon::{
+    launch,
+    scratch::Scratch,
+    socket::{self, Checkpoint, Lifecycle, Pong, Request},
+};
+use squeal_json::Value;
+use squeal_store::{layout::worktree_id_for, repos::TestFileRef};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+pub(crate) struct Live {
+    layout: Scratch,
+    owner: Pong,
+    root: PathBuf,
+    registration: String,
+}
+
+impl Live {
+    /// A status call never creates a layout or registers a worktree.
+    pub(crate) fn connect(root: &Path, start: bool, end: Instant) -> io::Result<(Self, bool)> {
+        let layout = if start {
+            Scratch::ensure_live(root)?
+        } else {
+            Scratch::open_live(root)?
+        };
+        let owner = if start {
+            launch::ensure_live(&layout, end)?
+        } else {
+            socket::ping(&layout, end)?
+        };
+        if owner.lifecycle != Lifecycle::Ready {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let id = worktree_id_for(root)?;
+        let call = |r| {
+            socket::call(&layout, &owner, &r, end)?
+                .map_err(|why| io::Error::other(format!("clone daemon: {why:?}")))
+        };
+        let current = || launch::registration(&call(Request::Stats)?, &owner.incarnation, &id);
+        let mut found = current()?;
+        let joined = found.is_some();
+        if start && !joined {
+            call(Request::Register {
+                settings: crate::daemon::settings(root)?,
+                replace: None,
+            })?;
+            found = current()?;
+        }
+        let registration = found.ok_or(io::ErrorKind::NotFound)?;
+        Ok((
+            Self {
+                layout,
+                owner,
+                root: root.into(),
+                registration,
+            },
+            joined,
+        ))
+    }
+
+    fn call(&self, end: Instant, op: impl FnOnce(PathBuf, String) -> Request) -> io::Result<Value> {
+        let r = op(self.root.clone(), self.registration.clone());
+        socket::call(
+            &self.layout,
+            &self.owner,
+            &r,
+            end.min(Instant::now() + socket::MAX_WAIT),
+        )?
+        .map_err(|why| io::Error::other(format!("daemon request refused: {why:?}")))
+    }
+    pub(crate) fn checkpoint(&self, query: Checkpoint, end: Instant) -> io::Result<Value> {
+        self.call(end, |root, registration| Request::Checkpoint {
+            root,
+            registration,
+            query,
+        })
+    }
+    pub(crate) fn status(&self, refresh: bool, end: Instant) -> io::Result<Value> {
+        self.call(end, |root, registration| {
+            if refresh {
+                Request::Refresh {
+                    root,
+                    registration,
+                    files: false,
+                }
+            } else {
+                Request::Status {
+                    root,
+                    registration,
+                    files: false,
+                }
+            }
+        })
+        .map(|v| v["observation"].clone())
+    }
+    pub(super) fn ask(&self, files: Vec<TestFileRef>, end: Instant) -> io::Result<()> {
+        let promote_ms = end
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .clamp(1, 120000) as u32;
+        self.call(end, |root, registration| Request::Run {
+            root,
+            registration,
+            files,
+            promote_ms,
+        })
+        .map(drop)
+    }
+}

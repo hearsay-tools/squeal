@@ -26,6 +26,7 @@ mod retry;
 mod run;
 mod setup;
 mod status;
+mod status_wait;
 mod transfer;
 mod why;
 

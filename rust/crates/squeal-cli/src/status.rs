@@ -4,7 +4,7 @@
 //! Exit 0 when the store answered and 1 when it did not. `timedStatus` wraps both: a call slower
 //! than 5 s leaves its timing record (`squeal_status::timing`).
 //!
-//! Not in this build: paths, `--wait`, `--at`, `--check` and `--help`; each exits 2.
+//! Interactive reads live in `status_wait`; `--at` remains reserved for 032-341.
 
 use squeal_worktree::{PinnedNode, WorktreeEnv};
 use std::collections::BTreeMap;
@@ -34,12 +34,8 @@ pub fn status(args: &[String], io: &mut Io<'_>, origin: Instant) -> u8 {
 fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let known = ["--json", "--full", "--notes"];
-    if let Some(other) = args.iter().find(|a| !known.contains(&a.as_str())) {
-        let _ = writeln!(
-            io.stderr,
-            "squeal status {other}: not in this build; it answers pathless status [--full] [--notes] [--json] (spec 032 D10)"
-        );
-        return Some(2);
+    if args.iter().any(|a| !known.contains(&a.as_str())) {
+        return Some(crate::status_wait::run(args, io));
     }
     let all_notes = has("--notes");
     let full = all_notes || has("--full");
@@ -85,7 +81,7 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
 
 /// Capture the complete child environment only for D19. The standalone Rust CLI has no
 /// session executable: look through the managers and PATH, including cwd-sensitive shims.
-fn pinned_node(root: &Path) -> std::io::Result<PinnedNode> {
+pub(super) fn pinned_node(root: &Path) -> std::io::Result<PinnedNode> {
     let mut vars: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
     let temp = ["TMPDIR", "TMP", "TEMP"]
         .into_iter()
@@ -117,7 +113,7 @@ fn error_text(error: &squeal_status::text::FormatError) -> String {
 }
 
 /// The real clock, epoch milliseconds.
-fn wall_ms() -> f64 {
+pub(super) fn wall_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_millis() as f64)
