@@ -1214,14 +1214,20 @@ function config(path,group,fill) {
 function opencode_add(link) {
   const dir = join(env.XDG_CONFIG_HOME || join(HOME,'.config'),'opencode');
   const names = ['opencode.json','opencode.jsonc','config.json'].map(n=>join(dir,n));
-  const existing = names.filter(p=>stat(p));
   const entry = 'file:'+link;
-  const file = existing.find(p=>{
-    try { JSON.parse(text(p)); return true; }
-    catch (e) { if (!(e instanceof SyntaxError)) throw e; return false; }
-  });
-  check(!existing.length || file,'no parseable OpenCode config in '+dir);
-  config(file || names[0],null,add=>add('plugin',[entry],undefined,(x,y)=>(Array.isArray(x)?x[0]:x)===y));
+  let file;
+  for (const path of names) {
+    if (!stat(path)) continue;
+    let doc;
+    try { doc = JSON.parse(text(path)); }
+    catch (e) { if (e instanceof SyntaxError) continue; throw e; }
+    if (!doc || typeof doc!=='object' || Array.isArray(doc)) continue;
+    if (Array.isArray(doc.plugin) && doc.plugin.some(x=>(Array.isArray(x)?x[0]:x)===entry)) return;
+    file ??= path;
+  }
+  // Leave commented JSONC intact and create the primary file if free.
+  check(file || !stat(names[0]),'no parseable OpenCode config in '+dir);
+  config(file || names[0],null,add=>add('plugin',[entry]));
 }
 function hooks(name,version) {
   const wrapper = join(home,'hooks',name);

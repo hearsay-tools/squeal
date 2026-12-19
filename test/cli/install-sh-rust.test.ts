@@ -19,7 +19,7 @@ import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 
 const version = "0.2.0-beta.1";
 const tag = `squeal--v${version}`;
@@ -58,9 +58,7 @@ function omitDelivery(tar: Buffer) {
   throw Error(`Missing fixture: ${name}`);
 }
 
-it("installs only verified tag assets across all five harnesses, then removes only owned paths", {
-  timeout: 120_000,
-}, async () => {
+function fixture() {
   const home = realpathSync(mkdtempSync("/tmp/sq-beta-"));
   const tools = join(home, "tools");
   const env = {
@@ -76,8 +74,78 @@ it("installs only verified tag assets across all five harnesses, then removes on
     GIT_NO_REPLACE_OBJECTS: "1",
     PATH: `${tools}:/usr/bin:/bin`,
   };
-  const requests: string[] = [];
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
   const assets = join(home, "assets");
+  for (const dir of [tools, env.TMPDIR, env.XDG_RUNTIME_DIR]) mkdirSync(dir, { mode: 0o700 });
+  symlinkSync(process.execPath, join(tools, "node"));
+  const binary = join(home, "squeal");
+  const pack = (reported: string) => {
+    writeFileSync(
+      binary,
+      `#!/bin/sh
+if [ "$1" = --version ]; then echo ${reported}; else echo "$@"; fi
+`,
+      { mode: 0o755 },
+    );
+    execFileSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "scripts/package-rust-bundle.ts",
+        "--binary",
+        binary,
+        "--target",
+        target,
+        "--version",
+        version,
+        "--out",
+        assets,
+      ],
+      { env },
+    );
+  };
+  const run = (...args: string[]) =>
+    execFileSync("sh", [script, ...args], {
+      env: { ...env, SQUEAL_RELEASE_SOURCE: assets },
+      cwd: home,
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+  return { home, env, tools, pack, assets, binary, run };
+}
+
+it.each(["comments", "tuple"])(
+  "respects secondary OpenCode configuration: %s",
+  { timeout: 30000 },
+  (kind) => {
+    const { env, pack, run } = fixture();
+    pack(version);
+    const dir = join(env.XDG_CONFIG_HOME, "opencode");
+    mkdirSync(dir, { recursive: true });
+    const primary = join(dir, "opencode.json");
+    const entry = `file:${join(env.XDG_DATA_HOME, "squeal/opencode/current")}`;
+    const comments = kind === "comments";
+    const secondary = join(dir, comments ? "opencode.jsonc" : "config.json");
+    const saved = comments
+      ? '// comment\n{"theme":"other"}'
+      : JSON.stringify({ plugin: [[entry, {}]] });
+    writeFileSync(secondary, saved);
+    if (!comments) writeFileSync(primary, '{"plugin":["user"]}');
+    run("--native", "--opencode", "-y");
+    expect(contents(secondary)).toBe(saved);
+    expect(doc(primary)).toEqual({ plugin: [comments ? entry : "user"] });
+    run("--uninstall");
+    expect(contents(secondary)).toBe(saved);
+    expect(existsSync(primary)).toBe(!comments);
+  },
+);
+
+it("installs only verified tag assets across all five harnesses, then removes only owned paths", {
+  timeout: 120_000,
+}, async () => {
+  const { home, env, tools, assets, binary, pack } = fixture();
+  const requests: string[] = [];
   const archive = join(assets, `${stem}.tar.gz`);
   const descriptor = join(assets, `${stem}.sha256.json`);
   const server = createServer((req, res) => {
@@ -92,39 +160,10 @@ it("installs only verified tag assets across all five harnesses, then removes on
     res.writeHead(404).end();
   });
   try {
-    for (const dir of [tools, env.TMPDIR, env.XDG_RUNTIME_DIR]) mkdirSync(dir, { mode: 0o700 });
-    symlinkSync(process.execPath, join(tools, "node"));
     for (const cli of ["claude", "codex", "agy", "pi", "opencode"])
       writeFileSync(join(tools, cli), '#!/bin/sh\necho "$0 $*" >> "$HOME/calls"\nexit 1\n', {
         mode: 0o755,
       });
-    const binary = join(home, "squeal");
-    const pack = (reported: string) => {
-      writeFileSync(
-        binary,
-        `#!/bin/sh
-if [ "$1" = --version ]; then echo ${reported}; else echo "$@"; fi
-`,
-        { mode: 0o755 },
-      );
-      execFileSync(
-        process.execPath,
-        [
-          "--import",
-          "tsx",
-          "scripts/package-rust-bundle.ts",
-          "--binary",
-          binary,
-          "--target",
-          target,
-          "--version",
-          version,
-          "--out",
-          assets,
-        ],
-        { env },
-      );
-    };
     pack(version);
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
@@ -319,6 +358,5 @@ if [ "$1" = --version ]; then echo ${reported}; else echo "$@"; fi
       expect(lstatSync(file, { throwIfNoEntry: false })).toBeUndefined();
   } finally {
     server.close();
-    rmSync(home, { recursive: true, force: true });
   }
 });
