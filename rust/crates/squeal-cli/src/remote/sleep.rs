@@ -152,7 +152,7 @@ fn poll(stream: &UnixStream, events: i16, remaining: Duration) -> io::Result<boo
 
 // A full Unix accept queue can block even connect(). Only the calling
 // thread may send a request: a late connection is dropped unwritten.
-fn ask(path: &Path, request: &Value) -> Answer {
+pub(crate) fn ask(path: &Path, request: &Value) -> Answer {
     let exchange = Exchange {
         path,
         operation: request["type"].as_str().unwrap_or("remote-sleep"),
