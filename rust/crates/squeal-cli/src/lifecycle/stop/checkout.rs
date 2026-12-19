@@ -81,6 +81,7 @@ pub(in crate::lifecycle) fn at(repo: &Repo, revision: &str, io: &mut Io<'_>) -> 
             code = 1;
             continue;
         };
+        request_lease_stop(repo, &item)?;
         let stopped = retire(&Repo::resolve(c.tree.clone().into())?, now(io), || {})?;
         let end = Instant::now() + Duration::from_secs(30);
         if let Some(daemon) = &m.daemon {
@@ -143,4 +144,39 @@ fn remove(repo: &Repo, item: &CommitIdentity, host: &LeaseHost<'_>) -> Result<()
     fs::remove_file(folder.join("marker.json"))?;
     fs::remove_dir(folder)?;
     Ok(())
+}
+
+// A native commit lease owns setup before there is a registration to
+// retire. Address that lease only, never the shared clone daemon's pid.
+fn request_lease_stop(repo: &Repo, item: &CommitIdentity) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let Some(daemon) = &item.marker.daemon else {
+        return Ok(());
+    };
+    let folder = Path::new(&item.folder);
+    if folder.parent() != Some(&repo.dir.join("checkouts")) {
+        return Ok(());
+    }
+    let run = folder.join("run");
+    let _guard = store::lock(
+        &repo.dir.join("checkouts.lock"),
+        true,
+        Duration::from_secs(5),
+    )?;
+    let private = |path: &Path| {
+        path.symlink_metadata()
+            .is_ok_and(|m| m.is_dir() && m.uid() == host::uid() && m.mode() & 0o077 == 0)
+    };
+    if !private(folder) || !private(&run) || commit_identity(&item.tree).as_ref() != Some(item) {
+        return Ok(());
+    }
+    let native = run.join(format!("native-{}", daemon.pid));
+    if !private(&native) {
+        return Ok(());
+    }
+    match fs::create_dir(native.join("stop")) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
