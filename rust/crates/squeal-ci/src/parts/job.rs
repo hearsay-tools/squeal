@@ -26,17 +26,20 @@ pub(crate) fn dist() -> PathBuf {
         let dir = PathBuf::from(dir);
         return dir.canonicalize().unwrap_or(dir);
     }
-    if let Ok(exe) = env::current_exe() {
-        for base in exe.ancestors().skip(1).take(3) {
-            for path in [base.to_owned(), base.join("dist")] {
-                if path.join("cli/squeal.mjs").is_file() {
-                    return path;
-                }
-            }
-        }
+    if let Some(dir) = env::current_exe().ok().and_then(|exe| dist_for(&exe)) {
+        return dir;
     }
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/claude-code/dist");
     checkout.canonicalize().unwrap_or(checkout)
+}
+fn dist_for(exe: &Path) -> Option<PathBuf> {
+    exe.ancestors()
+        .skip(1)
+        .take(3)
+        .flat_map(|base| [base.to_owned(), base.join("dist")])
+        .find(|path| {
+            path.join("cli/runner-host.mjs").is_file() || path.join("cli/squeal.mjs").is_file()
+        })
 }
 pub(crate) struct Temp(pub PathBuf);
 impl Temp {
@@ -197,4 +200,18 @@ pub(crate) fn snapshot_fields(config: &Value) -> Value {
 pub(crate) fn vitest_resolves(root: &Path) -> bool {
     root.ancestors()
         .any(|p| p.join("node_modules/vitest/package.json").is_file())
+}
+
+#[test]
+fn finds_dist_beside_native_and_legacy_binaries() {
+    let root = Temp::new().unwrap();
+    let exe = root.0.join("bin/squeal");
+    let dist = root.0.join("dist");
+    fs::create_dir_all(dist.join("cli")).unwrap();
+    for name in ["runner-host.mjs", "squeal.mjs"] {
+        let file = dist.join("cli").join(name);
+        fs::write(&file, "").unwrap();
+        assert_eq!(dist_for(&exe).as_ref(), Some(&dist));
+        fs::remove_file(file).unwrap();
+    }
 }
