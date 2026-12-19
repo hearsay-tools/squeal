@@ -28,9 +28,13 @@ kept: `named` for a snapshot, `wait` for a wait.
   differ from the TypeScript daemon's even on identical files.
 - The named wait handles core file verdicts. The specialized TypeScript
   promotion, paused group, per-path lint, remote outage and pending discovery
-  explanations are not reproduced here. A wait sends at most one `Run` for
-  up to 1024 directly named files. The socket deadline bounds daemon requests,
-  not SQLite's busy retry or the cost of the final read and formatting.
+  explanations are not reproduced here. `Run` promotes queued files or requests
+  the focused fallback. Ordinary named misses use the v1 one-shot guard in
+  `ask.rs`. The private retry writer's retention rules are mirrored in
+  `records.rs`; change both together. Only committed IDs appear in `asked`.
+  The daemon can publish a result before closing its retry record. The wait
+  deadline bounds RPCs and the ask transaction (also capped at 10 s), not
+  the cost of the final read and formatting.
 - `warmup::dispatch_warmup_files` requests a waiting checkpoint of the full
   inventory, including slow files. At this baseline that queues missing results,
   not a forced rerun of current files, even for setup. This is the single

@@ -26,10 +26,12 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     execute(&opts, io)
 }
 
+mod ask;
 mod details;
 mod focus;
 pub(crate) mod live;
 mod named;
+mod records;
 mod report;
 mod selection;
 mod snapshot;
@@ -67,7 +69,7 @@ struct Answer {
     ms: i64,
     transitions: i64,
     synced: bool,
-    asked: Vec<(String, &'static str)>,
+    asked: Vec<ask::Ask>,
 }
 
 fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
@@ -84,7 +86,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     // A listener can be up before its writer has initialized the v1 stores.
     // Give that registration time to finish before opening any read transaction.
     let live = Live::discover(&root, end.min(start + SETTLE));
-    let mut asked = vec![];
+    let mut asks = ask::Wait::default();
     let mut refreshed = false;
     let mut initial = if opts.paths.is_empty() {
         let first = snapshot::read(io, opts, None);
@@ -104,7 +106,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .unwrap_or_default();
         // Bracket status with the inventory/state marker: publication can change
         // a result without advancing the workspace revision.
-        let selection = store.read(&readers);
+        let selection = store.read(&readers, &mut asks);
         let before = live
             .as_ref()
             .filter(|_| observation.is_some())
@@ -158,7 +160,6 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             0
         };
         let no_daemon = live.is_none() && status["daemon"]["state"] != "alive";
-        let expired = Instant::now() >= end;
         if !opts.checks.is_empty()
             && !selected.files.iter().any(|f| f.named)
             && yes(&status["testFilesListed"])
@@ -185,42 +186,30 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     outcome = Some("quiet");
                 }
             } else if !yes(&status["runnerPartPending"]) && yes(&status["testFilesListed"]) {
+                let reread = opts.wait.is_some()
+                    && live.as_ref().is_some_and(|l| {
+                        asks.decide(l, &store, &selected, !opts.checks.is_empty(), end, io)
+                    });
+                // The refresh, lock or nudge itself can consume the last of the
+                // budget. Keep this cut instead of settling an unasked miss.
+                let expired = end.saturating_duration_since(Instant::now()).as_millis() == 0;
                 if opts.wait.is_some()
-                    && !expired
-                    && asked.is_empty()
-                    && let Some(l) = &live
+                    && expired
+                    && selected.files.iter().any(|f| f.state != Validity::Current)
                 {
-                    let files = selected
-                        .files
-                        .iter()
-                        .filter(|f| f.named && f.state != Validity::Current && f.row.key.is_some())
-                        .take(1024)
-                        .collect::<Vec<_>>();
-                    if !files.is_empty()
-                        && l.ask(files.iter().map(|f| f.row.test_file.clone()).collect(), by)
-                            .is_ok()
-                    {
-                        asked = files
-                            .into_iter()
-                            .map(|f| (f.row.id(), f.state.as_str()))
-                            .collect();
-                        continue;
-                    }
-                }
-                let pending = selected.files.iter().any(|f| {
-                    f.state == Validity::Pending
-                        || (f.state != Validity::Current
-                            && asked.iter().any(|(id, _)| *id == f.row.id()))
-                });
-                if selected.files.is_empty() {
+                    outcome = Some("timeout");
+                } else if reread {
+                    continue;
+                } else if selected.files.is_empty() {
                     outcome = Some("unmatched");
-                } else if !pending {
+                } else if !selected.files.iter().any(|f| asks.holds(f)) {
                     outcome = Some("settled");
                 } else if opts.wait.is_none() {
                     outcome = Some("timeout");
                 }
             }
         }
+        let expired = Instant::now() >= end;
         // Preserve the last confirmed pending cut at the deadline. Starting a
         // new RPC with zero budget would replace it with an unsynced snapshot.
         let last_poll = outcome.is_none()
@@ -238,7 +227,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     ms: start.elapsed().as_millis() as i64,
                     transitions,
                     synced,
-                    asked,
+                    asked: asks.committed,
                 },
                 opts,
                 io,

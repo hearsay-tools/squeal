@@ -4,28 +4,15 @@ use squeal_text::words::{plural, shell_word};
 
 pub(super) fn asked(a: &Answer, cmd: &str, lines: &mut Vec<String>) -> Vec<Value> {
     let mut entries = vec![];
-    for (id, state) in &a.asked {
-        if *state == "pending" {
-            continue;
-        }
-        let Some(f) = a.selected.files.iter().find(|f| f.row.id() == *id) else {
-            continue;
-        };
-        let pending = f.state != Validity::Current;
-        let mut entry = f.row.test_file.json();
+    for ask in &a.asked {
+        let state = ask.state;
+        let pending = ask.outcome.is_none();
+        let mut entry = ask.file.json();
         insert(&mut entry, "pending", pending);
-        if !pending {
-            insert(
-                &mut entry,
-                "outcome",
-                if f.verdict == Some("fail") {
-                    "failed"
-                } else {
-                    "passed"
-                },
-            );
+        if let Some(outcome) = &ask.outcome {
+            insert(&mut entry, "outcome", outcome.as_str());
         }
-        let path = &f.row.test_file.path;
+        let path = &ask.file.path;
         let arg = shell_word(&path.as_str().into());
         let tail = if pending { "; the run is pending" } else { "" };
         lines.push(format!("Run asked: {path} was {state} with nothing queued, so this wait asked its one run at these inputs, as `{cmd} retry {}` does{tail}.",arg.to_string_lossy()));

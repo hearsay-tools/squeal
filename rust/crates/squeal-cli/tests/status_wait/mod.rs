@@ -1,3 +1,4 @@
+mod guard;
 use std::process::Command;
 
 #[test]
@@ -243,10 +244,26 @@ fn setup_runs_live_warmup_and_does_not_invent_ignored_reads() {
 fn a_deadline_does_not_turn_the_previous_pass_into_a_verdict() {
     let r = Repo::new();
     r.run(&["warmup"], 0);
-    fs::write(r.root.join("x.test.mjs"),"import test from 'node:test'; test('broken', async()=>{await new Promise(r=>setTimeout(r,650));throw Error('deadline')});").unwrap();
+    // A paused CLI must not let a fixed-delay test finish before its deadline starts.
+    fs::write(
+        r.root.join("x.test.mjs"),
+        r#"
+        import test from 'node:test';
+        import {existsSync} from 'node:fs';
+        test('broken', async()=>{
+            const limit = Date.now()+15000;
+            while (!existsSync('../release') && Date.now()<limit) {
+                await new Promise(r=>setTimeout(r,20));
+            }
+            throw Error('deadline');
+        });
+    "#,
+    )
+    .unwrap();
     let timeout = r.status(&["--wait=100", "x.test.mjs"], 3);
     assert_eq!(timeout["wait"]["outcome"], "timeout");
     assert_eq!(timeout["selection"]["result"], "none");
+    fs::write(r.home.join("release"), "").unwrap();
     let fail = r.status(&["--wait=10000", "x.test.mjs"], 1);
     assert_eq!(fail["knownFailures"][0]["summary"], "deadline");
 }

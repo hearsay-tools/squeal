@@ -2,7 +2,7 @@
 use squeal_daemon::{
     launch,
     scratch::Scratch,
-    socket::{self, Checkpoint, Lifecycle, Pong, Request},
+    socket::{self, Checkpoint, Explicit, Lifecycle, Pong, Request},
 };
 use squeal_json::Value;
 use squeal_store::{layout::worktree_id_for, repos::TestFileRef};
@@ -111,7 +111,27 @@ impl Live {
         })
         .map(|v| v["observation"].clone())
     }
-    pub(super) fn ask(&self, files: Vec<TestFileRef>, end: Instant) -> io::Result<()> {
+    pub(super) fn explicit(&self, action: Explicit, end: Instant) -> io::Result<()> {
+        self.call(end, |root, registration| Request::Explicit {
+            root,
+            registration,
+            action,
+        })
+        .map(drop)
+    }
+    pub(super) fn database(&self) -> io::Result<PathBuf> {
+        self.layout.database(squeal_store::StoreKind::Main)
+    }
+    pub(super) fn registrations(&self, id: &str, end: Instant) -> io::Result<Value> {
+        let stats = self.call(end, |_, _| Request::Stats)?;
+        if launch::registration(&stats, &self.owner.incarnation, id)?.as_ref()
+            != Some(&self.registration)
+        {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        Ok(stats)
+    }
+    pub(super) fn promote(&self, files: Vec<TestFileRef>, end: Instant) -> io::Result<()> {
         let promote_ms = end
             .saturating_duration_since(Instant::now())
             .as_millis()

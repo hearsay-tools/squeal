@@ -100,8 +100,13 @@ impl Store {
         }
         readers
     }
-    pub fn read(&self, live: &HashMap<String, Value>) -> Result<Selection, StoreError> {
+    pub fn read(
+        &self,
+        live: &HashMap<String, Value>,
+        asks: &mut ask::Wait,
+    ) -> Result<Selection, StoreError> {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| {
+            asks.observe(db)?;
             self.select(db, live)
         })
     }

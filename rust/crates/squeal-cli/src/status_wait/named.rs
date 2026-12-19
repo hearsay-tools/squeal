@@ -118,7 +118,7 @@ pub(super) fn named(
         _ if !a.synced => Some("unsynced"),
         _ if unlisted => Some("unlisted"),
         _ if total == 0 => Some("unmatched"),
-        _ if counts[1] > 0 || a.outcome == "timeout" => Some("pending"),
+        _ if counts[1] > 0 => Some("pending"),
         _ if counts[2] + counts[3] > 0 => Some("not-current"),
         _ if focused == Some(0) => Some("focused"),
         _ if failed.is_empty() && sel.files.iter().any(|f| f.verdict == Some("fail")) => {
