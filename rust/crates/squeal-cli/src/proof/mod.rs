@@ -100,7 +100,7 @@ impl Proof<'_> {
         let side = checkout
             .as_ref()
             .map_err(Clone::clone)
-            .and_then(|c| runner::open(&c.tree, &c.vars, self.end, false));
+            .and_then(|c| runner::open(&c.tree, &c.vars, self.end, None));
         match side {
             Err(e) => {
                 for file in refs {
@@ -206,7 +206,7 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
     let mut green = checkout
         .as_ref()
         .map_err(Clone::clone)
-        .and_then(|c| runner::open(&c.tree, &c.vars, end, false));
+        .and_then(|c| runner::open(&c.tree, &c.vars, end, None));
     let mut refs = vec![];
     let mut imports = HashMap::new();
     let mut proving = vec![];

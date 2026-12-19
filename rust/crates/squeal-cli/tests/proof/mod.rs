@@ -15,7 +15,10 @@ impl Repo {
         );
         d
     }
-    fn command(&self, exe: &str) -> Command {
+    pub fn root(&self) -> std::path::PathBuf {
+        self.0.path().join("repo")
+    }
+    pub fn command(&self, exe: &str) -> Command {
         let mut c = Command::new(exe);
         let root = self.0.path();
         let cli = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -159,4 +162,76 @@ fn refuses_ambiguous_helpers_and_reports_not_red_and_not_green() {
         r.run(&[&a[..], &["--without", ".git"]].concat(), 2)
             .contains("cannot be hidden")
     );
+}
+
+#[test]
+fn case_test_reuses_stored_red_and_green_and_forces_repeats() {
+    let r = Repo::new();
+    let writer = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../plugins/claude-code/dist/cli/squeal.mjs");
+    for (n, expected) in [(1, 3), (2, 0)] {
+        r.put(
+            "x.test.cjs",
+            &format!("require('node:test')('value',()=>require('node:assert').equal({n},2))"),
+        );
+        r.commit();
+        let out = r
+            .command("node")
+            .arg(&writer)
+            .args(["code", "--base", "HEAD", "--test=x.test.cjs", "--json"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(expected), "{out:?}");
+    }
+    let a = ["proof", "x.test.cjs", "--base=HEAD^", "--case=test"];
+    let v = r.json(&a, 0);
+    assert_eq!(v["runs"], 0, "{}", squeal_json::to_string(&v));
+    for side in ["red", "green"] {
+        assert_eq!(v["files"][0][side]["from"], "store")
+    }
+    let v = r.json(&[&a[..], &["--repeat=2"]].concat(), 0);
+    assert_eq!(v["runs"], 3);
+    let v = r.json(&[&a[..], &["--repeat=2", "--timeout=1"]].concat(), 3);
+    assert_eq!(v["notRun"], 1);
+}
+
+#[test]
+fn home_keep_copies_only_named_paths() {
+    let r = Repo::new();
+    let home = r.0.path().join("home");
+    let visible = home.join("visible");
+    let hidden = home.join("hidden");
+    fs::write(&visible, "yes").unwrap();
+    fs::write(&hidden, "yes").unwrap();
+    r.put("x.test.cjs", "require('node:test')('old',()=>require('node:assert').ok(require('node:fs').existsSync(process.env.HOME+'/hidden')))");
+    r.commit();
+    r.put("x.test.cjs", "require('node:test')('new',()=>{let fs=require('node:fs');let assert=require('node:assert');assert(!fs.existsSync(process.env.HOME+'/hidden'));assert.equal(fs.readFileSync(process.env.HOME+'/visible','utf8'),'yes')})");
+    r.commit();
+    let a = [
+        "proof",
+        "x.test.cjs",
+        "--base=HEAD^",
+        "--case=dependency",
+        "--without",
+        hidden.to_str().unwrap(),
+        "--home-keep",
+        visible.to_str().unwrap(),
+    ];
+    let v = r.json(&a, 0);
+    assert_eq!(
+        v["files"][0]["controlReading"],
+        "red only under the conditions"
+    );
+    assert!(hidden.exists());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&hidden, home.join("linked")).unwrap();
+        assert!(
+            r.run(
+                &[&a[..7], &[home.join("linked").to_str().unwrap()]].concat(),
+                2
+            )
+            .contains("is a link")
+        );
+    }
 }

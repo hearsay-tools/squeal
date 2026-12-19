@@ -59,7 +59,7 @@ pub fn observed(root: &Path, file: &TestFileRef) -> Option<Vec<String>> {
         Some(s) => Some(strings(&parse(&s).ok()?[&*file.path])),
     }
 }
-fn environment(r: &Runner, c: &Closure) -> Option<(Value, String, String)> {
+fn environment(r: &Runner, c: &Closure, for_key: bool) -> Option<(Value, String, String)> {
     let root = &r.root;
     let format = object_format(root).ok()?;
     let id = &r.host.started().host;
@@ -67,10 +67,19 @@ fn environment(r: &Runner, c: &Closure) -> Option<(Value, String, String)> {
         .environments
         .iter()
         .find(|e| e.runner.project == c.test_file.project)?;
-    let disk = DiskInstall::new(root).ok()?;
-    let mut keys = installed_dependencies(&disk, project.root.as_deref().unwrap_or(""))
-        .ok()?
-        .dependency_keys(project.packages.as_ref());
+    let (installed_dependencies, deps) = if for_key {
+        let disk = DiskInstall::new(root).ok()?;
+        let mut keys = installed_dependencies(&disk, project.root.as_deref().unwrap_or(""))
+            .ok()?
+            .dependency_keys(project.packages.as_ref());
+        let deps = keys.of(c.packages.as_ref());
+        let installed = keys.environment.clone();
+        drop(keys);
+        disk.finish().ok()?;
+        (installed, deps)
+    } else {
+        ("none".into(), String::new())
+    };
     let env = strings(&r.policy["env"]["allowlist"])
         .into_iter()
         .filter_map(|k| env::var(&k).ok().map(|v| (k, v)))
@@ -79,7 +88,7 @@ fn environment(r: &Runner, c: &Closure) -> Option<(Value, String, String)> {
         node_version: id.node_version.to_string(),
         platform: id.platform.to_string(),
         arch: id.arch.to_string(),
-        installed_dependencies: keys.environment.clone(),
+        installed_dependencies,
         env,
     };
     let ci = env::var("CI").is_ok_and(|s| !s.is_empty() && s != "false");
@@ -91,9 +100,7 @@ fn environment(r: &Runner, c: &Closure) -> Option<(Value, String, String)> {
         KEY_FORMAT_VERSION,
     )
     .ok()?;
-    let deps = keys.of(c.packages.as_ref());
-    drop(keys);
-    disk.finish().ok()?;
+
     Some((e.descriptor.to_json(), e.hash, deps))
 }
 fn key(r: &Runner, source: &Path, c: &Closure) -> Option<String> {
@@ -103,7 +110,7 @@ fn key(r: &Runner, source: &Path, c: &Closure) -> Option<String> {
     {
         return None;
     }
-    let (_, hash, deps) = environment(r, c)?;
+    let (_, hash, deps) = environment(r, c, true)?;
     let mut inputs = c.paths.clone();
     inputs.push(file.path.clone());
     inputs.extend(observed(source, file)?);
@@ -145,10 +152,7 @@ fn key(r: &Runner, source: &Path, c: &Closure) -> Option<String> {
 }
 pub fn stored(r: &Runner, source: &Path, c: &Closure, collect: bool) -> Option<Evidence> {
     let store = paths(source)?;
-    if r.container
-        || !store.store.is_file()
-        || collect && r.policy["coverage"]["enabled"].as_bool() != Some(true)
-    {
+    if r.container || !store.store.is_file() || collect && !super::runner::coverage_on(&r.policy) {
         return None;
     }
     let key = key(r, source, c)?;
@@ -194,7 +198,7 @@ pub fn stored(r: &Runner, source: &Path, c: &Closure, collect: bool) -> Option<E
     Some(ev)
 }
 fn compatible(r: &Runner, c: &Closure, run: &Value) -> bool {
-    let Some((here, _, _)) = environment(r, c) else {
+    let Some((here, _, _)) = environment(r, c, false) else {
         return false;
     };
     let d = &run["descriptor"];

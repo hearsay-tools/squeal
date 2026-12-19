@@ -87,7 +87,7 @@ pub fn stored(
     if v["v"] != 1 || pairs.len() % 2 != 0 || v["unreadAt"].as_array().is_none() {
         return Ok(None);
     }
-    for pair in pairs.chunks_exact(2) {
+    for pair in pairs.as_chunks::<2>().0 {
         let (Some(a), Some(b)) = (
             pair[0].as_i64().and_then(|x| at.checked_add(x)),
             pair[1].as_i64().and_then(|x| id.checked_add(x)),

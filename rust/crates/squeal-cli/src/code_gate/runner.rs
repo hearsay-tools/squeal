@@ -122,10 +122,25 @@ fn cli() -> Result<PathBuf, String> {
     }
     Err("no runner host bundle; set SQUEAL_RUNNER_HOST".into())
 }
-pub fn open(root: &Path, vars: &Vars, end: Instant, coverage: bool) -> Result<Vec<Runner>, String> {
+pub fn coverage_on(policy: &Value) -> bool {
+    policy["complexity"]["enabled"].as_bool() == Some(true)
+        && policy["coverage"]["enabled"].as_bool() == Some(true)
+}
+pub fn open(
+    root: &Path,
+    vars: &Vars,
+    end: Instant,
+    gate_children: Option<bool>,
+) -> Result<Vec<Runner>, String> {
     let loaded = squeal_policy::load_policy(root);
     let facts = PolicyFacts::of(root, &loaded).map_err(|e| e.to_string())?;
-    let policy = Value::Object(loaded.policy);
+    let mut policy = Value::Object(loaded.policy);
+    let coverage = gate_children.is_some() || coverage_on(&policy);
+    if let Some(children) = gate_children {
+        let mut settings = policy["coverage"].clone();
+        super::set(&mut settings, "children", children);
+        super::set(&mut policy, "coverage", settings);
+    }
     let mut runners = Vec::new();
     if facts.listing_runners().contains(&Kind::Vitest) && root.join("node_modules/vitest").exists()
     {
@@ -174,7 +189,7 @@ impl Runner {
         let (kind, options, name) = if let Some(e) = entry {
             (
                 HostRunner::NodeTest,
-                object! {"childEnv"=>object!{},"process"=>object!{"project"=>e.clone(),"tempDir"=>dir,"coverage"=>true}},
+                object! {"childEnv"=>object!{},"process"=>object!{"project"=>e.clone(),"tempDir"=>dir,"coverage"=>coverage}},
                 "node-test",
             )
         } else {

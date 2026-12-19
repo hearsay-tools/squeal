@@ -219,7 +219,12 @@ impl Collection {
     ) -> Result<Self, String> {
         let mut scope = Scope::new(root, inv, a)?;
         let end = deadline(a.seconds);
-        let runners = runner::open(root, &std::env::vars_os().collect(), end, true)?;
+        let runners = runner::open(
+            root,
+            &std::env::vars_os().collect(),
+            end,
+            Some(inv.policy["coverageChildren"].as_bool().unwrap_or(false)),
+        )?;
         let unknown = a
             .tests
             .iter()
