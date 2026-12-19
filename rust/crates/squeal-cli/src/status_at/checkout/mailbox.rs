@@ -77,6 +77,7 @@ fn execute(c: &mut Call, id: &CommitIdentity, live: Live, ask: &Value) -> Result
         if let Some(p) = keyed::changed(c, Path::new(&id.tree))? {
             return Ok(object! {"changed"=>p,"by"=>"run"});
         }
+        proven::unchanged(c, id)?;
         q.read(c, false)?;
         q.enqueue(c, None)?;
         Ok(q.receipt(c))

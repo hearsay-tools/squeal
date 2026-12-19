@@ -55,6 +55,10 @@ fn setup(c: &Call, id: &CommitIdentity) -> Result<std::result::Result<Live, Valu
     if let Some((path, by)) = change {
         return Ok(Err(object! {"changed"=>path,"by"=>by}));
     }
+    write(
+        &mailbox::inbox(id).join("installed"),
+        &Value::from(proven::stamp(c, id)?),
+    )?;
     // Serialize the transition from setup to a registration with stop's
     // lease request. It must see either the installer or a live root.
     let guard = lock(c)?;

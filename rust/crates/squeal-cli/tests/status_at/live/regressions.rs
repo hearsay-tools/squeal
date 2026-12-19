@@ -232,3 +232,15 @@ fn dead_lease_is_reacquired() {
     at(&r, &["a.test.mjs", "--run"], 0);
     assert_ne!(old, pid());
 }
+#[test]
+fn restored_checkout_does_not_hide_an_in_flight_write() {
+    let r = Repo::pair(
+        "import test from 'node:test';import {readFileSync,writeFileSync} from 'node:fs';test('works',async()=>{const p='unused.txt';const old=readFileSync(p);await new Promise(r=>setTimeout(r,150));writeFileSync(p,'different');const value=readFileSync(p,'utf8');writeFileSync(p,old);if(value==='different')throw Error('wrong bytes')})",
+        FAIL,
+    );
+    let _stop = Cleanup(&r, false);
+    let v = at(&r, &["a.test.mjs", "--run", "--wait=8000"], 3);
+    assert_eq!(v["files"][0]["at"]["state"], "not comparable", "{v:?}");
+    let v = at(&r, &["a.test.mjs", "--wait=0"], 3);
+    assert_eq!(v["files"][0]["at"]["state"], "not comparable", "{v:?}");
+}

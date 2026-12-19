@@ -68,7 +68,20 @@ impl Facts {
                 )
                 .map_err(|e| db.error(e))?;
             let mut paths = HashMap::new();
+            // Parse the project's observed map only once, in the same cut
+            // as its key rows. A malformed map is not proof of no inputs.
+            let mut observed = HashMap::new();
             for f in &side.selected {
+                if !observed.contains_key(&f.project) {
+                    let key = format!("observed.{}", f.project);
+                    let value = db
+                        .meta(&key)?
+                        .map(|s| db.json(&key, &s))
+                        .transpose()?
+                        .unwrap_or(Value::Null);
+                    observed.insert(f.project.clone(), value);
+                }
+                paths.insert(f.clone(), strings(&observed[&f.project][f.path.as_str()]));
                 let Some(key) = side.states[f]["key"].as_str() else {
                     continue;
                 };
@@ -77,7 +90,10 @@ impl Facts {
                     .optional()
                     .map_err(|e| db.error(e))?;
                 if let Some(raw) = raw {
-                    paths.insert(f.clone(), strings(&db.json("closure_paths", &raw)?));
+                    paths
+                        .entry(f.clone())
+                        .or_default()
+                        .extend(strings(&db.json("closure_paths", &raw)?));
                 }
             }
             Ok(paths)
@@ -124,7 +140,6 @@ impl Facts {
             }
             let paths = loads.entry(f.clone()).or_default();
             paths.push(f.path.clone());
-            paths.extend(cache::observed(&c.root, f).ok_or("cannot read observed inputs")?);
             if !declared.is_empty() {
                 let other = extra.get_or_insert_with(|| {
                     names(tree, &["ls-files", "--others", "--exclude-standard", "-z"])
