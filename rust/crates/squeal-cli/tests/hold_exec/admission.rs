@@ -165,3 +165,22 @@ fn refusal_shows_recorded_outage_and_does_not_retry_over_ssh() {
     );
     assert!(!repo.home.join("ssh.log").exists());
 }
+
+#[test]
+fn corrupt_store_is_not_repaired_or_treated_as_a_rejected_write() {
+    let repo = Repo::new();
+    let path = repo.root.join(".git/squeal/store.sqlite");
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    fs::write(&path, "broken database").unwrap();
+    let out = repo
+        .cli()
+        .args(["hold", "sh", "-c", "exit 6"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(6), "{out:?}");
+    assert_eq!(
+        out.stderr,
+        b"squeal: nothing is on hold: its Squeal store could not be opened (corrupt)\n"
+    );
+    assert_eq!(fs::read(path).unwrap(), b"broken database");
+}

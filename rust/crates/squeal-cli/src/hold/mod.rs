@@ -1,5 +1,6 @@
 //! The manual command lifecycle (011 C9, 030 D1). `--max` bounds the
 //! validation hold, not the command. No store or daemon is created here.
+mod args;
 mod daemon;
 mod permit;
 mod store;
@@ -12,55 +13,6 @@ use squeal_store::layout::{find_worktree_root, worktree_id_for};
 use squeal_text::zone::{Local, time_text};
 use std::{path::PathBuf, process::Child};
 use store::Store;
-
-fn duration(text: &str) -> Option<i64> {
-    let (unit, digits) = text.trim().as_bytes().split_last()?;
-    let factor = match unit {
-        b's' => 1000,
-        b'm' => 60000,
-        b'h' => 3600000,
-        b'd' => 86400000,
-        _ => return None,
-    };
-    if !digits.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    std::str::from_utf8(digits)
-        .ok()?
-        .parse::<i64>()
-        .ok()?
-        .checked_mul(factor)
-        .filter(|ms| *ms > 0)
-}
-fn parse(mut args: &[String]) -> Result<(i64, &[String]), String> {
-    let mut max = 3 * 3600000;
-    while let Some((arg, rest)) = args.split_first() {
-        if arg == "--" {
-            args = rest;
-            break;
-        }
-        if !arg.starts_with('-') {
-            break;
-        }
-        let text = if arg == "--max" {
-            args = rest.get(1..).unwrap_or_default();
-            rest.first().map_or("", String::as_str)
-        } else if let Some(text) = arg.strip_prefix("--max=") {
-            args = rest;
-            text
-        } else {
-            return Err(format!("unexpected argument \"{arg}\""));
-        };
-        max = duration(text).ok_or_else(|| {
-            format!("--max takes a duration such as 90s, 30m, 2h or 1d, not \"{text}\"")
-        })?;
-    }
-    if args.is_empty() {
-        Err("expected a command to run".into())
-    } else {
-        Ok((max, args))
-    }
-}
 
 pub(crate) struct Session<'a> {
     pub name: &'a str,
@@ -76,7 +28,7 @@ pub(crate) struct Session<'a> {
 }
 
 pub fn run(name: &str, args: &[String], io: &mut Io<'_>) -> u8 {
-    let (max, command) = match parse(args) {
+    let (max, command) = match args::parse(args) {
         Ok(v) => v,
         Err(e) => {
             let _ = writeln!(
@@ -136,17 +88,16 @@ impl<'a> Session<'a> {
         let id = worktree_id_for(root.as_ref().unwrap_or(&io.cwd)).map_err(|e| e.to_string())?;
         let token = squeal_ci::parts::uuid().map_err(|e| e.to_string())?;
         let text = command.join(" ");
-        let store = root
-            .as_deref()
-            .map(|p| Store::existing(p, &id))
-            .transpose()?
-            .flatten();
+        let store = match root.as_deref() {
+            Some(root) => Store::existing(root, &id),
+            None => Err(format!("{} is not inside a git worktree", io.cwd.display())),
+        };
         let since = io.now as i64;
         let end = since.saturating_add(max);
         let until = format!("until {} ({})", time_text(end as f64, &Local), bound(max));
         let mut daemon = None;
         let mut failed = None;
-        if let (Some(db), Some(p)) = (&store, &root) {
+        if let (Ok(db), Some(p)) = (&store, &root) {
             db.begin(&token, since, end, &text, local)?;
             match Daemon::find(p, &id) {
                 Ok(Some(server)) => {
@@ -164,12 +115,7 @@ impl<'a> Session<'a> {
                     warning(&failed)
                 );
             }
-        } else {
-            let why = if root.is_none() {
-                format!("{} is not inside a git worktree", io.cwd.display())
-            } else {
-                "no Squeal daemon has run in this worktree".into()
-            };
+        } else if let Err(why) = &store {
             let _ = writeln!(io.stderr, "squeal: nothing is on hold: {why}");
         }
         Ok(Self {
@@ -179,7 +125,7 @@ impl<'a> Session<'a> {
             id,
             token,
             signals,
-            store,
+            store: store.ok(),
             until,
             daemon,
             failed,

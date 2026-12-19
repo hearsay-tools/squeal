@@ -6,6 +6,7 @@ use squeal_presence::host::{pid_namespace, read_proc_stat};
 use squeal_ps::model::lock_holders::{describe_holders, holders_from};
 use squeal_store::layout::{StorePaths, resolve_common_dir};
 use std::{
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -29,26 +30,51 @@ fn entries(raw: Option<String>) -> Vec<Value> {
 }
 
 impl Store {
-    pub fn existing(root: &Path, id: &str) -> Result<Option<Self>, String> {
-        let Some(common) = resolve_common_dir(root).map_err(|e| e.to_string())? else {
-            return Ok(None);
-        };
-        let path = StorePaths::of(&common).store;
+    // Failure to open means no hold (never migrate or recover here). Once
+    // admitted, however, a rejected or busy write must prevent execution.
+    pub fn existing(root: &Path, id: &str) -> Result<Self, String> {
+        use squeal_store::{ReadOptions, StoreError, StoreKind, read_with};
+        let missing = "no Squeal daemon has run in this worktree";
+        let common = resolve_common_dir(root)
+            .map_err(|e| e.to_string())?
+            .ok_or(missing)?;
+        let paths = StorePaths::of(&common);
+        let path = paths.store;
         if !path.try_exists().map_err(|e| e.to_string())? {
-            return Ok(None);
+            return Err(missing.into());
         }
-        if !path
-            .parent()
-            .unwrap()
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_dir())
+        if !paths.dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+            || !path
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file() && m.nlink() == 1)
         {
-            return Err("unsafe Squeal store directory".into());
+            return Err("unsafe Squeal store path".into());
         }
-        Ok(Some(Self {
+        match read_with(&path, StoreKind::Main, ReadOptions::ONCE, |_| Ok(())) {
+            Ok(()) | Err(StoreError::Busy { .. }) => (),
+            Err(StoreError::Missing { .. }) => return Err(missing.into()),
+            Err(error) => {
+                let why = match error {
+                    StoreError::Version { found, .. } if found > squeal_store::SCHEMA_VERSION => {
+                        "newer-schema".to_owned()
+                    }
+                    StoreError::Sqlite { ref source, .. }
+                        if matches!(
+                            source.sqlite_error_code(),
+                            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+                        ) =>
+                    {
+                        "corrupt".to_owned()
+                    }
+                    _ => error.to_string(),
+                };
+                return Err(format!("its Squeal store could not be opened ({why})"));
+            }
+        }
+        Ok(Self {
             path,
             key: format!("command-hold:{id}"),
-        }))
+        })
     }
 
     fn write(&self, change: impl FnOnce(&mut Vec<Value>)) -> Result<bool, String> {
@@ -76,7 +102,9 @@ impl Store {
         )?;
         db.busy_timeout(Duration::from_secs(10))?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? != 1 {
+        if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?
+            != squeal_store::SCHEMA_VERSION
+        {
             return Err(rusqlite::Error::InvalidQuery);
         }
         let raw = tx
