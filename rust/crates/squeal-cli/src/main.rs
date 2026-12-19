@@ -10,10 +10,12 @@ pub mod exec_ssh;
 mod failures;
 mod help;
 mod impact;
+mod init;
 mod lint;
 pub mod outage_text;
 mod ps;
 mod remote;
+mod setup;
 mod status;
 mod transfer;
 mod why;
@@ -112,6 +114,8 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "ps" => ps::ps(rest, io),
         "export" | "import" => transfer::run(first, rest, io),
         "impact" | "reach" => impact::run(first, rest, io),
+        "init" => init::run(rest, io),
+        "setup" => setup::run(rest, io),
         "checks" => checks::run(rest, io),
         "ci" => ci::run(rest, io),
         "pools" | "remote" => remote::run(first, rest, io),
