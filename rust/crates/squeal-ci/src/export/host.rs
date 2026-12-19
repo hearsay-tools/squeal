@@ -1,5 +1,5 @@
 use super::*;
-use crate::endpoints::here;
+use crate::{endpoints::here, parts::host_cli};
 use squeal_keys::{
     environment::{CoreEnvironment, KEY_FORMAT_VERSION, environment_record},
     packages::installed_dependencies,
@@ -29,7 +29,7 @@ fn start(
     let dist = dist();
     let launch = Launch {
         program: node()?,
-        cli: dist.join("cli/squeal.mjs"),
+        cli: host_cli(&dist),
         cwd: root.to_owned(),
         temp: temp.to_owned(),
         env: env::vars_os().collect(),

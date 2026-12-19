@@ -32,14 +32,20 @@ pub(crate) fn dist() -> PathBuf {
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/claude-code/dist");
     checkout.canonicalize().unwrap_or(checkout)
 }
+pub(crate) fn host_cli(dist: &Path) -> PathBuf {
+    let native = dist.join("cli/runner-host.mjs");
+    if native.is_file() {
+        native
+    } else {
+        dist.join("cli/squeal.mjs")
+    }
+}
 fn dist_for(exe: &Path) -> Option<PathBuf> {
     exe.ancestors()
         .skip(1)
         .take(3)
         .flat_map(|base| [base.to_owned(), base.join("dist")])
-        .find(|path| {
-            path.join("cli/runner-host.mjs").is_file() || path.join("cli/squeal.mjs").is_file()
-        })
+        .find(|path| host_cli(path).is_file())
 }
 pub(crate) struct Temp(pub PathBuf);
 impl Temp {
@@ -203,15 +209,23 @@ pub(crate) fn vitest_resolves(root: &Path) -> bool {
 }
 
 #[test]
-fn finds_dist_beside_native_and_legacy_binaries() {
+fn finds_dist_and_prefers_native_runner_host_beside_binaries() {
     let root = Temp::new().unwrap();
     let exe = root.0.join("bin/squeal");
     let dist = root.0.join("dist");
     fs::create_dir_all(dist.join("cli")).unwrap();
-    for name in ["runner-host.mjs", "squeal.mjs"] {
-        let file = dist.join("cli").join(name);
-        fs::write(&file, "").unwrap();
-        assert_eq!(dist_for(&exe).as_ref(), Some(&dist));
-        fs::remove_file(file).unwrap();
-    }
+    let legacy = dist.join("cli/squeal.mjs");
+    let native = dist.join("cli/runner-host.mjs");
+
+    fs::write(&legacy, "").unwrap();
+    assert_eq!(dist_for(&exe).as_ref(), Some(&dist));
+    assert_eq!(host_cli(&dist), legacy);
+
+    fs::write(&native, "").unwrap();
+    assert_eq!(dist_for(&exe).as_ref(), Some(&dist));
+    assert_eq!(host_cli(&dist), native);
+
+    fs::remove_file(&legacy).unwrap();
+    assert_eq!(dist_for(&exe).as_ref(), Some(&dist));
+    assert_eq!(host_cli(&dist), native);
 }

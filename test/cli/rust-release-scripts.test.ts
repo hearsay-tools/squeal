@@ -89,7 +89,7 @@ it.each(["Accepted", "Invalid"])(
 );
 
 const smoke = "scripts/smoke-rust-bundle.sh";
-function bundleFixture() {
+function bundleFixture(version = JSON.parse(readFileSync("package.json", "utf8")).version) {
   const dir = temp();
   for (const folder of ["bin", "dist/cli", "shims/client", "shims/pi", "shims/opencode"]) {
     mkdirSync(join(dir, folder), { recursive: true });
@@ -98,6 +98,7 @@ function bundleFixture() {
     copyFileSync(`rust/shims/${shim}/index.mjs`, join(dir, `shims/${shim}/index.mjs`));
   }
   writeFileSync(join(dir, "dist/cli/runner-host.mjs"), "");
+  writeFileSync(join(dir, "bundle.json"), `${JSON.stringify({ schemaVersion: 1, version })}\n`);
   return dir;
 }
 
@@ -105,7 +106,7 @@ it("the smoke isolates the fixture, rejects a false green status and stops on fa
   execFileSync("bash", ["-n", smoke]);
   expect(statSync(smoke).mode & 0o111).toBe(0o111);
   expect(statSync(smoke).mode & 0o002).toBe(0);
-  const dir = bundleFixture();
+  const dir = bundleFixture("0.1.812");
   writeFileSync(
     join(dir, "bin/squeal"),
     `#!/usr/bin/env node
@@ -114,6 +115,9 @@ const assert = require('node:assert/strict');
 const {dirname} = require('node:path');
 const log = __dirname + '/log';
 fs.appendFileSync(log, process.argv.slice(2).join(' ') + '\\n');
+if (process.argv[2] === '--version') {
+  console.log('0.1.812');
+}
 if (process.argv[2] === 'start') {
   for (const key of ['HOME','TMPDIR','XDG_RUNTIME_DIR','XDG_STATE_HOME','XDG_CACHE_HOME']) {
     assert.equal(dirname(process.env[key]), dirname(process.cwd()));
@@ -148,6 +152,16 @@ if (process.argv[2] === 'status') {
   expect(existsSync(readFileSync(join(dir, "bin/log.cwd"), "utf8").trim())).toBe(false);
 });
 
+it("the smoke rejects a binary whose --version disagrees with bundle.json", () => {
+  const dir = bundleFixture("0.1.813");
+  writeFileSync(join(dir, "bin/squeal"), "#!/bin/sh\necho 0.1.812\n", { mode: 0o755 });
+  const result = spawnSync(smoke, [dir], { encoding: "utf8" });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    "bin/squeal --version (0.1.812) != bundle.json version (0.1.813)",
+  );
+});
+
 const local = ["rust/target/debug/squeal", "rust/target/release/squeal"].find((path) =>
   existsSync(path),
 );
@@ -159,10 +173,12 @@ it.skipIf(!local)(
     // Before packaging, the committed CLI implements the same runner-host entry point.
     const dist = "plugins/claude-code/dist";
     copyFileSync(`${dist}/cli/squeal.mjs`, join(dir, "dist/cli/runner-host.mjs"));
-    for (const name of ["node-test", "observe", "coverage"]) {
+    for (const name of ["node-test", "observe", "coverage", "ci"]) {
       cpSync(`${dist}/${name}`, join(dir, "dist", name), { recursive: true });
     }
-    expect(execFileSync(smoke, [dir], { encoding: "utf8" })).toContain("recorded pass: a.test.mjs");
+    const output = execFileSync(smoke, [dir], { encoding: "utf8" });
+    expect(output).toContain("recorded pass: a.test.mjs");
+    expect(output).toContain("ci record + export ok");
   },
   90_000,
 );
