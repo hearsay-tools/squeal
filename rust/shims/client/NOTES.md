@@ -1,8 +1,11 @@
 # Pi and OpenCode clone client (032-92)
 
-Private ESM. No launch, lookup, store, policy, identity discovery or host
-insertion. Use only a trusted, explicitly initialized disposable scratch
-clone. The endpoint and pins come from its owner, **not** from an untrusted
+Private ESM. No launch, store, policy or host insertion. Use only a trusted clone.
+`liveEndpoint({clone, runtime, common})` resolves the shipping socket under
+XDG or the private system temp directory, with a clone-local fallback.
+Supply the same runtime and common directory on the binding. `stats` reads
+tag 7, pinning the first Ready incarnation on that connection. Pass its
+`server` back on later calls. Hook requests always require an existing pin. The endpoint and pins come from its owner, **not** from an untrusted
 host event. See [scratch](../../crates/squeal-daemon/src/scratch/NOTES.md),
 [socket](../../crates/squeal-daemon/src/socket/NOTES.md) and
 [hook v1](../../crates/squeal-hooks/NOTES.md) for wire types and limits.

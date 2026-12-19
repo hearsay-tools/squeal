@@ -1,16 +1,51 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { Socket } from "node:net";
+import { dirname, isAbsolute, join } from "node:path";
+
+// scratch/socket.rs uses the canonical system tmp, never the worktree TMPDIR.
+function temporary(prefix) {
+  const tmp = realpathSync("/tmp");
+  const base = lstatSync(tmp);
+  if (!base.isDirectory() || base.uid !== 0 || !(base.mode & 0o1000))
+    throw Error("unsafe socket base");
+  return `${tmp}/${prefix}-${process.geteuid()}`;
+}
+
+function liveBase(path) {
+  if (!path || !isAbsolute(path)) return false;
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  return (
+    stat?.isDirectory() &&
+    stat.uid === process.geteuid() &&
+    !(stat.mode & 0o002) &&
+    realpathSync(path) === path
+  );
+}
+
+export function liveEndpoint({ clone, runtime = process.env.XDG_RUNTIME_DIR, common }) {
+  if (!/^[a-f0-9]{16}$/.test(clone)) throw Error("invalid clone id");
+  const name = `squeal-${clone}.sock`;
+  if (liveBase(runtime)) {
+    const path = join(runtime, "squeal", name);
+    if (Buffer.byteLength(path) < 104) return path;
+  }
+  const fallback = join(temporary("squeal"), name);
+  if (lstatSync(fallback, { throwIfNoEntry: false }) || !liveBase(common)) return fallback;
+  return join(common, "squeal", name);
+}
 
 // Match Scratch::socket_path on every connect. Only the owner can create,
 // remove or repair anything here, even when the endpoint looks stale.
-function privateEndpoint({ endpoint, clone }) {
+function privateEndpoint(pins) {
+  const { endpoint, clone } = pins;
   const uid = process.geteuid();
-  const tmp = realpathSync("/tmp");
-  const dir = `${tmp}/squeal-dev-${uid}`;
-  if (endpoint !== `${dir}/squeal-${clone}.sock` || Buffer.byteLength(endpoint) >= 104)
+  if (Buffer.byteLength(endpoint) >= 104) return false;
+  if (
+    endpoint !== liveEndpoint(pins) &&
+    endpoint !== `${temporary("squeal-dev")}/squeal-${clone}.sock`
+  )
     return false;
-  const base = lstatSync(tmp);
-  if (!base.isDirectory() || base.uid !== 0 || !(base.mode & 0o1000)) return false;
+  const dir = dirname(endpoint);
   const parent = lstatSync(dir);
   if (!parent.isDirectory() || parent.uid !== uid || (parent.mode & 0o7777) !== 0o700) return false;
   const file = lstatSync(endpoint);
@@ -63,9 +98,28 @@ function reader(max) {
   };
 }
 
+// Request::Stats is tag 7. Tag 10 belongs to hook lifecycle.
+const STATS = 7;
+export async function stats(pins) {
+  const frame = await exchange({ ...pins, endpoint: liveEndpoint(pins) }, STATS, null, {
+    by: Date.now() + 5000,
+    end: performance.now() + 5000,
+  });
+  if (
+    !Array.isArray(frame) ||
+    frame.length !== 4 ||
+    frame[0] !== 1 ||
+    frame[2] !== true ||
+    frame[3]?.server !== frame[1] ||
+    !frame[3]?.writers
+  )
+    throw Error("missing or invalid clone Stats");
+  return frame[3];
+}
+
 function packet({ clone, version, server, root, registration }, expires, tag, hook) {
   if (Buffer.byteLength(JSON.stringify(hook)) > 192 * 1024) return null;
-  const params = tag === 9 ? [root, registration, hook] : [root, hook];
+  const params = tag === STATS ? null : tag === 9 ? [root, registration, hook] : [root, hook];
   const json = JSON.stringify([1, version, clone, server, expires, params]);
   const length = Buffer.byteLength(json) + 1;
   if (length > 256 * 1024) return null;
@@ -99,9 +153,9 @@ export function exchange(pins, tag, hook, budget) {
     const fail = () => finish(null);
     try {
       if (!live()) return fail();
-      const bytes = packet(pins, expires, tag, hook);
-      if (!bytes || !privateEndpoint(pins) || !live()) return fail();
-      const greeting = [1, pins.version, pins.clone, pins.server, "ready"];
+      const request = tag === STATS ? undefined : packet(pins, expires, tag, hook);
+      if (request === null || !privateEndpoint(pins) || !live()) return fail();
+      let server = pins.server;
       let read = reader(512);
       let sent = false;
       socket = new Socket();
@@ -112,8 +166,14 @@ export function exchange(pins, tag, hook, budget) {
           const frame = read(chunk);
           if (!live() || frame === null) return fail();
           if (frame === undefined) return;
-          if (sent) return finish(frame);
+          if (sent) return finish(frame[1] === server ? frame : null);
+          // Only a read-only Stats call can bootstrap its pin from the greeting.
+          if (tag === STATS && server === undefined) server = frame[3];
+          if (!/^[a-f0-9]{32}$/.test(server)) return fail();
+          const greeting = [1, pins.version, pins.clone, server, "ready"];
           if (JSON.stringify(frame) !== JSON.stringify(greeting)) return fail();
+          const bytes = request ?? packet({ ...pins, server }, expires, tag, hook);
+          if (!bytes || !live()) return fail();
           read = reader(2 * 1024 * 1024);
           sent = true;
           socket.write(bytes);

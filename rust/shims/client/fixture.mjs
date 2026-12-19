@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 
 export const generation = `g${"1".repeat(32)}`;
@@ -18,7 +18,8 @@ export function frame(value) {
 
 // A fresh synthetic clone ID in the daemon's private socket namespace. No stores.
 export async function fixture(t, respond, greet = (socket, hello) => socket.write(frame(hello))) {
-  const dir = `${realpathSync("/tmp")}/squeal-dev-${process.geteuid()}`;
+  const runtime = mkdtempSync(`${realpathSync("/tmp")}/sq-shim-`);
+  const dir = `${runtime}/squeal`;
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const parent = lstatSync(dir);
   assert.ok(
@@ -27,6 +28,7 @@ export async function fixture(t, respond, greet = (socket, hello) => socket.writ
   const clone = randomBytes(8).toString("hex");
   const endpoint = `${dir}/squeal-${clone}.sock`;
   const facts = {
+    runtime,
     endpoint,
     clone,
     version: "test",
@@ -56,7 +58,7 @@ export async function fixture(t, respond, greet = (socket, hello) => socket.writ
       if (input.length < 4 || input.length < input.readUInt32BE() + 4) return;
       const body = JSON.parse(input.subarray(5).toString());
       requests.push([input[4], ...body]);
-      respond(socket, body[5].at(-1), reply, body);
+      respond(socket, body[5]?.at(-1), reply, body);
     });
     greet(socket, hello, reply);
   });
@@ -66,6 +68,7 @@ export async function fixture(t, respond, greet = (socket, hello) => socket.writ
   t.after(() => {
     for (const socket of sockets) socket.destroy();
     server.close();
+    rmSync(runtime, { recursive: true, force: true });
   });
   return { facts, requests };
 }

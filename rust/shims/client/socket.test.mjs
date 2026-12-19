@@ -252,3 +252,21 @@ test("exact 192 KiB inner request; reject one byte over before sending", async (
   assert.equal(requests.length, 1);
   assert.equal(Buffer.byteLength(JSON.stringify(requests[0][6][2])), 192 * 1024);
 });
+
+test("live Stats uses the ready incarnation, tag 7 and null parameters", async (t) => {
+  const { liveEndpoint, stats } = await import("./socket.mjs");
+  const { facts, requests } = await fixture(t, (socket, _, __, body) =>
+    socket.end(frame([1, body[3], true, { server: body[3], writers: {} }])),
+  );
+  const { server, clone, runtime, version } = facts;
+  assert.equal(liveEndpoint({ clone, runtime }), facts.endpoint);
+  assert.deepEqual(await stats({ clone, runtime, version }), { server, writers: {} });
+  const local = { clone, runtime: null, common: runtime, version, server };
+  assert.equal(liveEndpoint(local), facts.endpoint);
+  assert.deepEqual(await stats(local), { server, writers: {} });
+  assert.deepEqual(requests[0], [7, 1, version, clone, server, requests[0][5], null]);
+  for (const change of [{ server: "d".repeat(32) }, { version: "wrong" }]) {
+    await assert.rejects(stats({ clone, runtime, version, ...change }));
+  }
+  assert.equal(requests.length, 2);
+});
