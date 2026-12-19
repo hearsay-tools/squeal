@@ -15,6 +15,11 @@ path = "src/main.rs"
 # 032-337: native hooks and the clone service share this executable.
 squeal-daemon = { path = "../squeal-daemon", features = ["daemon-allocator"] }
 squeal-hooks = { path = "../squeal-hooks" }
+# 032-342: count and score changed functions, collect standalone runner evidence.
+squeal-code-pass = { path = "../squeal-code-pass" }
+squeal-wire = { path = "../squeal-wire" }
+squeal-graph = { path = "../squeal-graph" }
+squeal-engine = { path = "../squeal-engine" }
 # 032-336 B3: strict artifact decoding and private, auto-cleaned staging (both already locked).
 base64 = "=0.22.1"
 tempfile = "3"
