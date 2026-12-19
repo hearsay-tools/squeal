@@ -145,8 +145,9 @@ it.skipIf(!existsSync(binary))(
       expect(offline.stdout).toContain("Current (1):\n  1 pass: unit: a.test.mjs");
       expect(readFileSync(count, "utf8")).toBe("x");
       run(launcher, "start");
-      // Registration is separate from the saved verdict above. No named
-      // --wait here: that actively requests a run if the daemon lacks a key.
+      expect(run(launcher, "status", "--wait", "10000", "a.test.mjs")).toContain(
+        "all 1 test file current",
+      );
       expect(readFileSync(count, "utf8")).toBe("x");
       const refused = launch("--rollback");
       expect(refused.stderr).toMatch(/Rust clone daemon PID \d+/);

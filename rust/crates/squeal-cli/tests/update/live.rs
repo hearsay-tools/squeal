@@ -220,10 +220,13 @@ fn one_execution_through_both_switches() {
     r.wal(ino);
     let native = home.join("native/current/bin/squeal");
     r.stored(r.cmd(&native));
+    ok(r.cmd(&launcher).arg("start"));
+    r.pass(&mut r.cmd(&launcher));
     ok(sibling.cmd(&launcher).arg("start"));
     let native_report = check();
     assert!(
         native_report.contains("native clone daemon PID")
+            && native_report.contains(r.root.to_str().unwrap())
             && native_report.contains(sibling.root.to_str().unwrap()),
         "{native_report}"
     );
