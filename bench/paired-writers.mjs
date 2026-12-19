@@ -6,7 +6,7 @@ export function writeMetrics(c) {
       "store.longWrites": c.logs.store.longWrites,
       "store.longWrite.maxMs": Math.max(0, ...(c.logs.store.longWriteHoldsMs ?? [])),
     };
-  const writers = ["main", "code", "lint"].map((name) => c.shutdown.writers[name]);
+  const writers = ["main", "code", "lint"].map((name) => c.preStop.writers[name]);
   for (const w of writers) {
     if (![w.writeHoldsOver250ms, w.writeMaxHoldUs].every((x) => Number.isSafeInteger(x) && x >= 0))
       throw Error("missing immediate writer counters");
@@ -26,7 +26,7 @@ export function diagnostic(c) {
       hookWriteWait: c.logs.hookWriteWait,
       sqliteBusyUs: null,
     };
-  const writers = c.shutdown.writers;
+  const writers = c.preStop.writers;
   const sum = (k) => Object.values(writers).reduce((n, w) => n + w[k], 0);
   return {
     windows: writerWindows(c),
@@ -46,7 +46,7 @@ function writerWindows(c) {
   const windows = {};
   for (const [label, writers] of [
     ...c.postStop.map((b) => [`stop+${b.seconds}`, b.stats.writers]),
-    ["drain", c.shutdown.writers],
+    ["preStop", c.preStop.writers],
   ]) {
     windows[label] = {};
     for (const name of ["main", "code", "lint"]) {

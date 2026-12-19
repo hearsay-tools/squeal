@@ -37,15 +37,15 @@ export function buildPair(o, plugins) {
   )
     throw Error(`paired version mismatch: ${version}, ${ts.version}, ${rustc}, ${cargo}`);
   const target = /^host: (.+)$/m.exec(rustc)[1];
-  const build = (...args) =>
-    execFileSync("cargo", ["build", "--release", "--locked", "-j", "2", "-p", ...args], {
+  execFileSync(
+    "cargo",
+    ["build", "--release", "--locked", "-j", "2", "-p", "squeal-cli", "--bin", "squeal"],
+    {
       cwd,
       stdio: "inherit",
-    });
-  build("squeal-daemon", "--features", "daemon-allocator", "--bin", "squeal-dev");
-  build("squeal-cli", "--bin", "squeal");
-  const dev = join(cwd, "target/release/squeal-dev"),
-    bin = join(cwd, "target/release/squeal");
+    },
+  );
+  const bin = join(cwd, "target/release/squeal");
   if (probe(bin) !== version) throw Error("wrong release binary");
   Object.assign(ts, {
     backend: "ts",
@@ -65,10 +65,9 @@ export function buildPair(o, plugins) {
     rustc,
     cargo,
     archiveSha256: digest(archive),
-    devSha256: digest(dev),
     binSha256: digest(bin),
   });
-  return ["--squeal-dev", dev, "--squeal-bin", bin];
+  return ["--squeal-bin", bin];
 }
 export function pairBudget(cell, elapsed) {
   // TS maxima plus post-Stop residence on both legs. Reforecast from measured pairs.

@@ -23,7 +23,7 @@ function launch(ctx, root, w) {
     o.steps,
     "--out",
     file,
-    ...bridge.sessionArgs(root),
+    ...bridge.sessionArgs(),
   ];
   const child = fork(ctx.scope.session, args, { cwd: root, env, timeout: 3600000, execArgv: [] });
   const done = new Promise((resolve) => {
@@ -95,7 +95,7 @@ function stepType(i, steps) {
   if (i === steps - 1) return "broad";
   return i % 5 === 1 ? "status" : "benign";
 }
-function tsSelection(s, expected) {
+function cliSelection(s, expected, backend) {
   const a = s.selection;
   if (
     a.complete !== true ||
@@ -111,9 +111,9 @@ function tsSelection(s, expected) {
     !a.testFiles.every((t) => t?.state === "current" && (!t.verdict || t.verdict === s.result))
   )
     return null;
-  return tsPaths(a);
+  return cliPaths(a, s, backend);
 }
-function tsPaths(a) {
+function cliPaths(a, s, backend) {
   const lint = a.lint?.files ?? [];
   if (
     a.lint?.unavailable ||
@@ -121,6 +121,11 @@ function tsPaths(a) {
     !lint.every((l) => l?.tool === "oxlint" && l.outcome === "pass")
   )
     return null;
+  if (backend === "rust" && !a.lint && s.lintWitness) {
+    const w = s.lintWitness;
+    if (w.revision !== s.revision || w.outcome !== "pass" || !w.blob) return null;
+    lint.push(w);
+  }
   const path = (entry) => entry.path;
   return { files: a.paths.map(path), tests: a.testFiles.map(path), lint: lint.map(path) };
 }
@@ -137,7 +142,7 @@ function selected(s, cell) {
   const source = broad ? "src/core.ts" : `src/m${i}.ts`;
   const modules = broad ? Array.from({ length: cell.files }, (_, i) => i) : reach(i, cell.files);
   const expected = new Set(Array.from(modules, (i) => `test/m${i}.test.ts`));
-  const paths = cell.backend === "ts" ? tsSelection(s, expected.size) : s.selection;
+  const paths = cliSelection(s, expected.size, cell.backend);
   return (
     !!paths &&
     exact(paths.files, new Set([source])) &&

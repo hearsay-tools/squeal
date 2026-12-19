@@ -117,10 +117,11 @@ function fixture(dir: string, backend: string) {
     idle: memory,
     sessionCpuS: 1,
     logs: backend === "ts" ? { store: { longWrites: 0 }, storeProcess: { busyMs: 42 } } : undefined,
-    shutdown:
+    shutdown: [ok],
+    preStop:
       backend === "rust"
-        ? { drained: true, writers: { main: { ...writer }, code: writer, lint: writer } }
-        : [ok],
+        ? { writers: { main: { ...writer }, code: writer, lint: writer } }
+        : undefined,
   };
   const hooks = ["session-start", "pre-tool-use", "post-tool-batch", "stop"].map((hook) => ({
     kind: "hook",
@@ -141,18 +142,17 @@ function fixture(dir: string, backend: string) {
       result: "pass",
       outcome: "settled",
       verdictMs: 42,
-      selection:
-        backend === "rust"
-          ? { files: [path], tests, lint: [path] }
-          : {
-              paths: [{ path, kind: "source", selects: tests.length }],
-              complete: true,
-              testFiles: tests.map((path) => ({ path, state: "current", verdict: "pass" })),
-              verdict: { revision, testFiles: tests.length },
-              unmatched: [],
-              leftForPause: [],
-              lint: { files: [{ path, tool: "oxlint", outcome: "pass" }] },
-            },
+      lintWitness:
+        backend === "rust" ? { path, revision, outcome: "pass", blob: "current" } : undefined,
+      selection: {
+        paths: [{ path, kind: "source", selects: tests.length }],
+        complete: true,
+        testFiles: tests.map((path) => ({ path, state: "current", verdict: "pass" })),
+        verdict: { revision, testFiles: tests.length },
+        unmatched: [],
+        leftForPause: [],
+        lint: backend === "ts" ? { files: [{ path, tool: "oxlint", outcome: "pass" }] } : undefined,
+      },
     };
   };
   saveRows(dir, [

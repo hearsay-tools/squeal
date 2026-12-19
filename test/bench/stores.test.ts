@@ -97,7 +97,7 @@ it.each(["ts", "rust"])(
     const root = join(work, "wt0");
     const common = join(root, ".git");
     const normal = join(common, "squeal");
-    const dir = backend === "ts" ? normal : join(common, "squeal-dev");
+    const dir = normal;
     for (const d of [dir, join(root, "src"), join(root, "test")]) mkdirSync(d, { recursive: true });
     const { main, code, lint } = fixture(dir, root, idOf(root));
     main.prepare("UPDATE worktrees SET common_dir=?").run(common);

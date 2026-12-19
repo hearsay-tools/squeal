@@ -59,60 +59,21 @@ it("counts each descendant once, omits unrelated processes and reports gaps", ()
   });
 });
 const bridge = await import("../../bench/bridge.mjs" as string);
-it("dispatches the private wait and encodes only the explicit registration environment", () => {
-  const o = {
-    backend: "rust",
-    "squeal-dev": "/dev-bin",
-    anchor: "/a",
-    server: "s",
-    registration: "r",
-  };
-  expect(bridge.statusCommand(o, "/b", [])).toEqual([
-    "/dev-bin",
-    "bench-status",
-    "/a",
-    "s",
-    "/b",
-    "r",
-    "--fresh",
-  ]);
-  expect(bridge.statusCommand(o, "/b", ["--wait", "50", "src/x", "--json"])).toEqual([
-    "/dev-bin",
-    "bench-status",
-    "/a",
-    "s",
-    "/b",
-    "r",
-    "--json",
-    "--wait",
-    "50",
-    "src/x",
-  ]);
-  const settings = bridge.settings("/a", "/b", "/plugin", {
-    HOME: "/h",
-    PATH: "/bin",
-    GIT_NO_REPLACE_OBJECTS: "1",
-    SECRET: "no",
-  });
-  const stdin = bridge.registerInput(settings);
-  expect(stdin).toContain("PATH=/bin\0");
-  expect(stdin).not.toContain("SECRET");
-});
-it("accepts a plain Rust cell and keeps hook and registration settings identical", () => {
-  const o = {
-    backend: "rust",
-    name: "ref",
-    ff: "none",
-    "squeal-dev": "/dev",
-    "squeal-bin": "/cli",
-  };
+it("accepts one release binary and forwards status flags unchanged", () => {
+  const o = { backend: "rust", name: "ref", ff: "none", "squeal-bin": "/cli" };
   expect(() => bridge.validate(o)).not.toThrow();
+  expect(() => bridge.validate({ ...o, "squeal-bin": undefined })).toThrow();
   expect(() => bridge.validate({ ...o, "ff-at": "6" })).toThrow();
-  const env = { PATH: "/n/bin:/bin", HOME: "/h" };
-  expect(bridge.sessionPath("/n/bin/node", env.PATH)).toBe(env.PATH);
-  expect(bridge.registerInput(bridge.settings("/a", "/a", "/p", env))).toBe(
-    "HOME=/h\0PATH=/n/bin:/bin\0",
-  );
+  expect(bridge.sessionPath("/n/bin/node", "/n/bin:/bin")).toBe("/n/bin:/bin");
+  const flags = ["--wait", "50", "src/x", "--json"];
+  expect(bridge.statusCommand(o, flags)).toEqual(["/cli", "status", ...flags]);
+});
+it("attributes only the release daemon for this exact clone", () => {
+  const scope = { bin: "/cli", common: "/wt/.git" };
+  const daemon = { exe: scope.bin, argv: ["squeal", "--serve-live-inherited", scope.common] };
+  expect(proc.role(daemon, scope)).toBe("daemon");
+  expect(proc.role(daemon, { ...scope, common: "/other/.git" })).toBeNull();
+  expect(proc.role({ ...daemon, exe: "/other" }, scope)).toBeNull();
 });
 it("requires a current named selection and an actual transition push", async () => {
   const { checkSession } = await import("../../bench/paired-sessions.mjs" as string);

@@ -8,10 +8,8 @@ import { startup, verified } from "./paired-start.mjs";
 import { endStores, monitor, summarizeMemory } from "./processes.mjs";
 
 function checkWriters(cell) {
-  if (cell.shutdown?.unregistered.some((r) => r.failed || r.cleanupFailed))
-    cell.errors.push("registration cleanup failure");
   for (const name of ["main", "code", "lint"]) {
-    const w = cell.shutdown?.writers?.[name];
+    const w = cell.preStop?.writers?.[name];
     if (
       w?.failures !== 0 ||
       w.ambiguous !== 0 ||
@@ -33,11 +31,15 @@ function checkWriters(cell) {
 }
 async function close(ctx) {
   const { bridge, roots, cell, meter, scope, dir, o } = ctx;
-  cell.shutdown = await bridge.stop(roots);
+  try {
+    cell.preStop = await bridge.stats();
+  } finally {
+    cell.shutdown = await bridge.stop(roots);
+  }
+  if (cell.shutdown.some((r) => r.code !== 0)) throw Error("stop failure");
   if (o.backend === "rust") {
     checkWriters(cell);
   } else {
-    if (cell.shutdown.some((r) => r.code !== 0)) cell.errors.push("stop failure");
     // A daemon may still be flushing its final relay after stop returned.
     for (let i = 0; i < 200 && meter.alive().some((p) => p.type === "daemon"); i++)
       await sleep(100);
@@ -168,10 +170,12 @@ export async function pairedCell(o, cell, roots, work, env) {
     roots,
     node: process.execPath,
     bundle: join(o.plugin, "dist/cli/squeal.mjs"),
-    dev: o.backend === "rust" ? o["squeal-dev"] : null,
+    bin: o.backend === "rust" ? o["squeal-bin"] : null,
     session: join(import.meta.dirname, "session.mjs"),
   };
-  const dir = join(common, scope.dev ? "squeal-dev" : "squeal");
+  const dir = join(common, "squeal");
+  // The archived Rust source has no plugin beside target/release.
+  if (scope.bin) env = { ...env, SQUEAL_RUNNER_HOST: scope.bundle };
   const origin = process.hrtime.bigint();
   const now = () => Number(process.hrtime.bigint() - origin) / 1e6;
   const meter = monitor(scope, now);
@@ -179,7 +183,7 @@ export async function pairedCell(o, cell, roots, work, env) {
     format: "squeal-pair/1",
     profile: o.profile,
     backend: o.backend,
-    cli: scope.dev ? "squeal-dev" : "bin/squeal",
+    cli: scope.bin ? "squeal" : "bin/squeal",
     errors: [],
     clone: idOf(common),
     cases: cell.name.startsWith("scale-real") ? 10 : 6,

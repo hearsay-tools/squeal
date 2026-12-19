@@ -10,6 +10,7 @@ on:
     branches: [main, "cand/**"]
     paths:
       - "rust/**"
+      - "bench/*.mjs"
       - "src/**"
       - "plugins/claude-code/dist/**"
       - "test/**"
@@ -23,6 +24,7 @@ on:
   pull_request:
     paths:
       - "rust/**"
+      - "bench/*.mjs"
       - "src/**"
       - "plugins/claude-code/dist/**"
       - "test/**"
@@ -118,6 +120,7 @@ jobs:
           for runtime in "$FLOOR_NODE" "$dev"; do
             "$runtime" --version
             PATH="${runtime%/*}:$PATH" pnpm exec vitest run test/contracts/hooks-{before,header,news,shell}/*.test.ts
+            PATH="${runtime%/*}:$PATH" SQUEAL_BIN="$GITHUB_WORKSPACE/rust/target/debug/squeal" pnpm exec vitest run test/bench/
             "$runtime" --test --test-concurrency=1 rust/shims/{client,pi,opencode}/*.test.mjs
           done
       - &uv

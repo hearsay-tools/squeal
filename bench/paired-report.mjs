@@ -77,11 +77,7 @@ function proofStores(c) {
     const errors = [...checkEvidence(c.baseline[i], c, i > 0), ...checkEvidence(c.final[i], c)];
     if (errors.length) throw Error(`wt${i}: ${errors.join(", ")}`);
   }
-  if (c.backend === "rust" && !c.shutdown.drained) throw Error("writer drain");
-  if (
-    c.backend === "ts" &&
-    (c.shutdown.length !== c.worktrees || c.shutdown.some((r) => r.code !== 0))
-  )
+  if (c.shutdown.length !== c.worktrees || c.shutdown.some((r) => r.code !== 0))
     throw Error("stop failure");
 }
 function memory(values, key, m) {

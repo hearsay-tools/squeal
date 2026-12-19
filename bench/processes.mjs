@@ -51,8 +51,10 @@ function memory(p, dir) {
   }
 }
 export function role({ exe, argv }, scope) {
-  if (scope.dev) {
-    return exe === scope.dev && argv[1] === "serve-inherited" && argv[2] === scope.roots[0]
+  if (scope.bin) {
+    return exe === scope.bin &&
+      ["--serve-live-inherited", "--serve-live"].includes(argv[1]) &&
+      argv[2] === scope.common
       ? "daemon"
       : null;
   }
@@ -110,7 +112,7 @@ export function attribute(rows, scope, pins = new Map()) {
     else if (
       p.pid !== scope.load &&
       p.ppid === process.pid &&
-      (p.exe === scope.dev || p.exe === scope.node)
+      (p.exe === scope.bin || p.exe === scope.node)
     )
       tagged.set(p.pid, { ...p, type: "foreground" });
   }

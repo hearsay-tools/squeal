@@ -134,6 +134,7 @@ if [[ -n $RUST ]]; then
   HARNESS=$STAGE/bench
   mkdir "$HARNESS"
   cp bench/*.mjs bench/*.sh "$HARNESS/"
+  cp rust/shims/client/socket.mjs "$HARNESS/clone-socket.mjs"
   RUST_SHA=$(bash bench/archive-rust.sh "$RUST" "$HARNESS/source.tar.gz")
   DIGEST=$(sha256sum "$HARNESS/source.tar.gz" | cut -d' ' -f1)
 fi
@@ -160,7 +161,7 @@ ENTRY='node bench/run-all.mjs'
 ARGS="--profile $PROFILE$POST_STOP --out /home/user/results --steps $STEPS${REPEAT:+ --repeat $REPEAT}"
 if [[ -n $RUST ]]; then
   ENTRY="bash bench/boat-pair.sh"
-  CHECK="$CHECK && test -f /home/user/bench/boat-pair.sh && echo '$DIGEST  /home/user/bench/source.tar.gz' | sha256sum -c -"
+  CHECK="$CHECK && test -f /home/user/bench/boat-pair.sh && test -f /home/user/bench/clone-socket.mjs && echo '$DIGEST  /home/user/bench/source.tar.gz' | sha256sum -c -"
   ARGS="$ARGS --rust $RUST_SHA --ts-sha $TS_SHA --deadline $DEADLINE --archive /home/user/bench/source.tar.gz"
 fi
 for i in "${!PLUGINS[@]}"; do

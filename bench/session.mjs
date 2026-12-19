@@ -21,16 +21,15 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { backendOptions, hookFixture, sessionPath, statusCommand, validate } from "./bridge.mjs";
+import { backendOptions, sessionPath, statusCommand, validate } from "./bridge.mjs";
+import { blob, idOf, lintRows, read } from "./evidence.mjs";
 import { rng, sleep, timed } from "./lib.mjs";
 import { GROUP, parentOf } from "./module-tree.mjs";
 
 const { values: o } = parseArgs({
   options: {
     ...backendOptions,
-    anchor: { type: "string" },
-    server: { type: "string" },
-    registration: { type: "string" },
+    common: { type: "string" },
     root: { type: "string" },
     plugin: { type: "string" },
     files: { type: "string" },
@@ -64,7 +63,6 @@ const env = {
   CLAUDE_PLUGIN_ROOT: plugin,
   CLAUDE_PROJECT_DIR: root,
 };
-const scratch = o.backend === "rust" ? hookFixture(o, env) : null;
 const record = (row) =>
   appendFileSync(o.out, `${JSON.stringify({ t: Date.now(), session: sessionId, ...row })}\n`);
 
@@ -82,9 +80,10 @@ function hook(name, payload, ifSqueal = false) {
     permission_mode: "default",
     ...payload,
   });
-  const [cmd, ...argv] = scratch
-    ? [o["squeal-dev"], "hook", "--scratch", scratch, "claude-code", name]
-    : [join(plugin, "hooks/run"), ...args];
+  const [cmd, ...argv] =
+    o.backend === "rust"
+      ? [o["squeal-bin"], "hook", "claude-code", name]
+      : [join(plugin, "hooks/run"), ...args];
   return timed(cmd, argv, { input, env, cwd: root, timeoutMs: 30_000 }).then((r) => {
     let text = null;
     if (r.stdout.trim() !== "") {
@@ -113,7 +112,7 @@ function hook(name, payload, ifSqueal = false) {
 }
 
 function squeal(args, timeoutMs = 900_000) {
-  const [cmd, ...argv] = statusCommand(o, root, args.slice(1));
+  const [cmd, ...argv] = statusCommand(o, args.slice(1));
   return timed(cmd, argv, { env, cwd: root, timeoutMs });
 }
 
@@ -198,6 +197,26 @@ async function awaitPush(editedAt, first, match) {
   return null;
 }
 
+async function lintForEdit(path, revision, selection, remaining) {
+  // Shipping named waits do not yet include per-path lint. Keep the actual
+  // selection intact and require a separate current, same-edit store witness.
+  let lintWitness;
+  if (o.backend === "rust" && o.profile === "oxlint" && !selection?.lint && selection?.complete) {
+    const hash = blob(readFileSync(join(root, path)));
+    const deadline = performance.now() + Math.max(0, remaining);
+    for (;;) {
+      lintWitness = read(join(o.common, "squeal"), "lint", (db) =>
+        lintRows(db, idOf(root)).find(
+          (l) => l.path === path && l.blob === hash && l.revision === revision,
+        ),
+      );
+      if (lintWitness || performance.now() >= deadline) break;
+      await sleep(100);
+    }
+  }
+  return lintWitness;
+}
+
 async function verdict(path, waitMs) {
   const r = await squeal(["status", "--wait", String(waitMs), path, "--json"], waitMs + 60_000);
   let wait = null;
@@ -208,10 +227,12 @@ async function verdict(path, waitMs) {
   } catch {
     // Reported below as outcome "unparsed".
   }
+  const revision = (snapshot?.status ?? snapshot)?.revision;
   return {
     ms: r.ms,
     code: r.code,
-    revision: (snapshot?.status ?? snapshot)?.revision,
+    revision,
+    lintWitness: await lintForEdit(path, revision, snapshot?.selection, waitMs - r.ms),
     selection: snapshot?.selection,
     stderr: r.stderr,
     outcome: wait?.outcome ?? "unparsed",

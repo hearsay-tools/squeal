@@ -1,12 +1,10 @@
-// The only mapping between the private Wave 10 driver and benchmark operations.
-import { mkdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+// Both legs use the shipping CLI. Only passive clone telemetry uses the socket.
+import { existsSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { idOf } from "./evidence.mjs";
 import { assertSupported, dependencies, squealCommand, timed } from "./lib.mjs";
-import { procStat } from "./processes.mjs";
 export const backendOptions = {
   backend: { type: "string" },
-  "squeal-dev": { type: "string" },
   "squeal-bin": { type: "string" },
   profile: { type: "string", default: "default" },
   "post-stop-idle": { type: "boolean" },
@@ -15,8 +13,8 @@ export function validate(o) {
   dependencies(o.profile);
   if (o.backend === "rust") {
     assertSupported(o);
-    if (!o["squeal-dev"] || !o["squeal-bin"] || o["ff-at"])
-      throw Error("Rust requires both release binaries and a supported cell");
+    if (!o["squeal-bin"] || o["ff-at"])
+      throw Error("Rust requires release squeal and a supported cell");
   } else if (o.backend !== undefined && o.backend !== "ts") throw Error("unsupported backend");
 }
 export function sessionPath(node, path) {
@@ -25,190 +23,79 @@ export function sessionPath(node, path) {
     ? path
     : [dirname(node), path].filter(Boolean).join(delimiter);
 }
-export function settings(anchor, root, plugin, env) {
-  const { HOME, PATH, TMPDIR, GIT_NO_REPLACE_OBJECTS, XDG_RUNTIME_DIR, XDG_CACHE_HOME } = env;
-  return {
-    anchor,
-    root,
-    home: HOME,
-    git: "/usr/bin/git",
-    node: process.execPath,
-    bundle: join(plugin, "dist/cli/squeal.mjs"),
-    env: { HOME, PATH, TMPDIR, GIT_NO_REPLACE_OBJECTS, XDG_RUNTIME_DIR, XDG_CACHE_HOME },
-  };
+export function statusCommand(o, args) {
+  const cli = o.backend === "rust" ? [o["squeal-bin"]] : squealCommand(o.plugin, process.execPath);
+  return [...cli, "status", ...args];
 }
-export function registerInput(root) {
-  return Object.entries(root.env)
-    .filter(([, v]) => v !== undefined)
-    .map(([k, v]) => `${k}=${v}\0`)
-    .join("");
+async function liveStats(pins) {
+  // boat-run stages the harness alone, without a checkout beside it.
+  const staged = new URL("./clone-socket.mjs", import.meta.url);
+  const client = await import(existsSync(staged) ? staged : "../rust/shims/client/socket.mjs");
+  return client.stats(pins);
 }
-export function hookFixture(o, env) {
-  const sessions = join(env.HOME, `sessions-${o.seed}`);
-  mkdirSync(sessions, { mode: 0o700 });
-  const path = join(env.HOME, `settings-${o.seed}.json`);
-  const fixture = {
-    version: JSON.parse(readFileSync(join(o.plugin, "package.json"))).version,
-    sessions,
-    cwd: o.root,
-    dev: o["squeal-dev"],
-    command: "squeal",
-    skill: null,
-    process: [process.pid, procStat(process.pid).startTicks, readlinkSync("/proc/self/ns/pid")],
-    env: { CLAUDE_PROJECT_DIR: o.root },
-    roots: [settings(o.anchor, o.root, o.plugin, env)],
-  };
-  writeFileSync(path, JSON.stringify(fixture), { flag: "wx", mode: 0o600 });
-  return path;
-}
-export function statusCommand(o, root, args) {
-  if (o.backend !== "rust")
-    return [...squealCommand(o.plugin, process.execPath), "status", ...args];
-  const flags = args.filter((a) => a !== "--json");
-  return [
-    o["squeal-dev"],
-    "bench-status",
-    o.anchor,
-    o.server,
-    root,
-    o.registration,
-    ...(args.includes("--json") ? ["--json"] : []),
-    ...(args.includes("--wait") ? [] : ["--fresh"]),
-    ...flags,
-  ];
-}
-export function driver(o, anchor, env, invoke = timed) {
+export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
   const rust = o.backend === "rust";
-  const dev = o["squeal-dev"];
-  const regs = new Map();
-  let server;
+  const bin = rust ? o["squeal-bin"] : join(o.plugin, "bin/squeal");
+  const common = join(anchor, ".git");
   const version = JSON.parse(readFileSync(join(o.plugin, "package.json"))).version;
-  const ts = (root, args) =>
-    invoke(join(o.plugin, "bin/squeal"), args, { cwd: root, env, timeoutMs: 720000 });
-  async function request(op, args, input) {
-    const r = await invoke(dev, [op, anchor, ...args], {
-      env,
-      cwd: anchor,
-      input,
-      timeoutMs: 720000,
-    });
-    if (r.code !== 0) throw Error(`${op} exit ${r.code}: ${r.stdout} ${r.stderr}`);
-    return r;
-  }
-  async function call(op, args = [], input) {
-    return JSON.parse((await request(op, args, input)).stdout);
-  }
-  function session(root) {
-    return rust ? { ...o, anchor, server, registration: regs.get(root) } : o;
+  const pins = { clone: idOf(common), common, runtime: env.XDG_RUNTIME_DIR, version };
+  const registrations = new Map();
+  const run = (root, args) => invoke(bin, args, { cwd: root, env, timeoutMs: 720000 });
+  async function stats() {
+    if (!rust) return null;
+    const result = await observe(pins);
+    pins.server ??= result.server;
+    if (result.ownerFailures || result.cleanupFailures) throw Error("daemon owner/cleanup failure");
+    for (const [id, pin] of registrations) {
+      const entry = result.roots.find((r) => r.worktree === id);
+      if (
+        entry?.phase !== "active" ||
+        !entry.registration ||
+        (pin && pin !== entry.registration) ||
+        !entry.trace ||
+        !Array.isArray(entry.hostPids)
+      )
+        throw Error(`lost registration or telemetry: ${id}`);
+      registrations.set(id, entry.registration);
+    }
+    return result;
   }
   return {
     async start(root, ready) {
-      if (!rust) {
-        const r = await ts(root, ["start"]);
-        if (r.code === 0) ready();
-        return r;
-      }
-      const start = performance.now();
-      let launch;
-      if (root === anchor) {
-        const { clone } = await call("init");
-        launch = await call("ensure");
-        server = launch.server;
-        const p = await call("ping");
-        if (
-          clone !== idOf(join(anchor, ".git")) ||
-          !server ||
-          p.clone !== clone ||
-          p.server !== server ||
-          p.lifecycle !== "ready" ||
-          p.version !== version
-        )
-          throw Error(`daemon handshake mismatch ${JSON.stringify(p)}`);
+      const result = await run(root, ["start"]);
+      if (result.code === 0) {
+        registrations.set(idOf(root), null);
         ready();
       }
-      const s = settings(anchor, root, o.plugin, env);
-      const reg = await call(
-        "register",
-        [server, root, s.home, s.git, s.node, s.bundle],
-        registerInput(s),
-      );
-      if (!reg.registration) throw Error("missing registration");
-      regs.set(root, reg.registration);
-      if (root !== anchor) ready();
-      return { code: 0, ms: performance.now() - start, launch, ...reg };
+      return result;
     },
-    async full() {
-      if (!rust) return ts(anchor, ["run", "--all", "--wait", "600000"]);
-      const { ms, stdout } = await request("bench-run", [
-        server,
-        anchor,
-        regs.get(anchor),
-        "--all",
-        "--wait",
-      ]);
-      const result = JSON.parse(stdout);
-      if (
-        !result.ok ||
-        result.total !== Number(o.files) ||
-        result.passed !== result.total ||
-        result.failed !== 0 ||
-        result.unknown !== 0 ||
-        result.timedOut !== false
-      )
-        throw Error(JSON.stringify(result));
-      return { code: 0, ms, result };
-    },
+    full: () => run(anchor, ["run", "--all", "--wait", "600000"]),
     async status(root) {
-      const [cmd, ...args] = statusCommand(session(root), root, ["--json"]);
+      const [cmd, ...args] = statusCommand(o, ["--json"]);
       const r = await invoke(cmd, args, { cwd: root, env, timeoutMs: 60000 });
+      // Pathless status reads the legacy daemon row. Check live registrations
+      // separately rather than presenting a synthetic status snapshot.
+      if (rust) await stats();
       return { code: r.code, status: JSON.parse(r.stdout) };
     },
-    sessionArgs(root) {
+    sessionArgs() {
       return [
         "--backend",
         o.backend ?? "ts",
         "--profile",
         o.profile,
-        ...(rust
-          ? [
-              "--squeal-dev",
-              dev,
-              "--squeal-bin",
-              o["squeal-bin"],
-              "--anchor",
-              anchor,
-              "--server",
-              server,
-              "--registration",
-              regs.get(root),
-            ]
-          : []),
+        ...(rust ? ["--squeal-bin", bin] : []),
+        ...(rust && o.profile === "oxlint" ? ["--common", common] : []),
         ...(o["post-stop-idle"] ? ["--post-stop-idle"] : []),
       ];
     },
-    async stats() {
-      if (!rust) return null;
-      const stats = await call("stats", [server]);
-      const roots = stats.registrations ?? stats.roots;
-      for (const id of regs.values())
-        if (!roots.some((r) => r.registration === id && r.trace && Array.isArray(r.hostPids)))
-          throw Error(`lost registration or telemetry: ${id}`);
-      if (stats.ownerFailures || stats.cleanupFailures) throw Error("daemon owner/cleanup failure");
-      return { ...stats, roots };
-    },
+    stats,
     async stop(roots) {
-      if (!rust) return Promise.all(roots.map((root) => ts(root, ["stop"])));
-      if (!server) return null;
-      const unregistered = [];
-      try {
-        for (const [root, id] of regs)
-          unregistered.push(await call("unregister", [server, root, id]));
-      } finally {
-        const result = await call("shutdown", [server]);
-        this.final = result;
-      }
-      if (!this.final.drained) throw Error("undrained writers");
-      return { ...this.final, unregistered };
+      if (!rust) return Promise.all(roots.map((root) => run(root, ["stop"])));
+      // Serialize unregisters: the last root retires the clone.
+      const results = [];
+      for (const root of roots) results.push(await run(root, ["stop"]));
+      return results;
     },
   };
 }

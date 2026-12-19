@@ -64,7 +64,7 @@ it("grades matched proof only and never mistakes TS store execution time for loc
 const { checkSession } = await import("../../bench/paired-sessions.mjs" as string);
 it.each(plugins)(
   "rejects unrelated, incomplete or duplicated $backend waits before scoring either leg",
-  ({ label, backend }) => {
+  ({ label }) => {
     const dir = mkdtempSync(join(tmpdir(), "bench-pair-"));
     try {
       pair(dir);
@@ -80,31 +80,31 @@ it.each(plugins)(
         "request",
         "revision",
         "lint",
+        "stale-lint",
       ]) {
         const rows = raw.split("\n").map((line) => JSON.parse(line));
         const edits = rows.filter((r) => r.kind === "step");
         const first = edits[0].selection,
           broad = edits[1].selection;
-        const ts = backend === "ts";
-        const tests = ts ? broad.testFiles : broad.tests;
+        const tests = broad.testFiles;
         if (change === "duplicate") tests[1] = tests[0];
         if (change === "extra") tests.push(tests[0]);
         if (change === "partial") tests.pop();
         if (change === "request") {
-          if (ts) first.paths[0].path = "src/m0.ts";
-          else first.files = ["src/m0.ts"];
+          first.paths[0].path = "src/m0.ts";
         }
         if (change === "revision") {
-          if (ts) first.verdict.revision = 0;
-          else edits[0].revision = 0;
+          first.verdict.revision = 0;
         }
         if (change === "wrong") {
-          if (ts) first.testFiles[0].path = "test/m0.test.ts";
-          else first.tests = ["test/m0.test.ts"];
+          first.testFiles[0].path = "test/m0.test.ts";
         }
         if (change === "wrong" || change === "lint") {
-          if (ts) first.lint.files[0].path = "src/m0.ts";
-          else first.lint = ["src/m0.ts"];
+          (edits[0].lintWitness ?? first.lint.files[0]).path = "src/m0.ts";
+        }
+        if (change === "stale-lint") {
+          if (edits[0].lintWitness) edits[0].lintWitness.revision = 0;
+          else first.lint.unavailable = true;
         }
         expect(checkSession(rows, meta.steps, cell), change).not.toEqual([]);
         saveRows(path, rows);
@@ -121,7 +121,7 @@ it("grades only immediate writes and retains deferred holds in diagnostics", () 
     const rust = pair(dir);
     const name = "ref@rust-def";
     const original = summarize(dir).scores[name];
-    const writers = "writers" in rust.shutdown && rust.shutdown.writers;
+    const writers = rust.preStop?.writers;
     if (!writers) throw Error("missing Rust counters");
     const replay = () => {
       writeFileSync(join(dir, "cells", name, "cell.json"), JSON.stringify(rust));

@@ -37,7 +37,7 @@ function counted(code) {
 function settled(s, cell) {
   const f = s.testFileCounts;
   if (
-    s.daemon?.state !== "alive" ||
+    (cell.backend !== "rust" && s.daemon?.state !== "alive") ||
     s.testFilesListed !== true ||
     f?.current !== cell.files ||
     f.pending ||
