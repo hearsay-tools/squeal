@@ -97,8 +97,13 @@ pub struct Checkpoint {
 /// Explicit CLI actions that a benchmark checkpoint cannot express.
 #[derive(Clone)]
 pub enum Explicit {
+    /// An explicit run may start an on-demand remote before listing files.
+    Wake,
     Force(Vec<TestFileRef>),
-    Lint { group: String, paths: Vec<String> },
+    Lint {
+        group: String,
+        paths: Vec<String>,
+    },
     Retries,
 }
 

@@ -3,6 +3,7 @@ use crate::socket::Explicit;
 
 pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
     Ok(match action {
+        Explicit::Wake => array!["wake"],
         Explicit::Retries => array!["retries"],
         Explicit::Force(files) => {
             if !selection::valid(files, 1) {
@@ -22,6 +23,7 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
 
 pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
     match args(value)? {
+        [op] if *op == "wake" => Ok(Explicit::Wake),
         [op] if *op == "retries" => Ok(Explicit::Retries),
         [op, files] if *op == "force" => Ok(Explicit::Force(run_files(files, 1)?)),
         [op, group, files] if *op == "lint" => {

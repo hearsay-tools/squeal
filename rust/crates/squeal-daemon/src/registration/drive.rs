@@ -285,6 +285,11 @@ impl Driver {
                 Ok(Response::Queued(0))
             }
             Command::Explicit(action) => match action {
+                Explicit::Wake if e.remote().is_some_and(|r| r.dormant()) => e
+                    .wake_remote(false)
+                    .map_err(io::Error::other)
+                    .map(|()| e.reconcile()),
+                Explicit::Wake => Ok(()),
                 Explicit::Force(files) => e.request_live_forced(files),
                 Explicit::Lint { group, paths } => analysis.release_lint(e, group, paths),
                 Explicit::Retries => {
