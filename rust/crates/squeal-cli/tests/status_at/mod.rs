@@ -12,12 +12,15 @@ impl Repo {
         let repo = Self(
             tempfile::Builder::new()
                 .prefix("at-")
-                .tempdir_in("/tmp")
+                // Node and Git realpath the root (macOS /tmp is a symlink).
+                .tempdir_in(fs::canonicalize("/tmp").unwrap())
                 .unwrap(),
         );
         for dir in ["repo", "home", "tmp", "run"] {
             fs::create_dir(repo.0.path().join(dir)).unwrap();
         }
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(repo.0.path().join("run"), fs::Permissions::from_mode(0o700)).unwrap();
         repo.git(&["init", "-q"]);
         repo.git(&["commit", "-qm", "initial", "--allow-empty"]);
         repo
@@ -96,11 +99,14 @@ impl Repo {
         fs::write(self.0.path().join("repo").join(path), data).unwrap();
     }
     fn pair(before: &str, after: &str) -> Self {
+        Self::with_b(before, after, PASS)
+    }
+    fn with_b(before: &str, after: &str, b: &str) -> Self {
         let repo = Self::new();
         repo.put("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}"#);
         repo.put("package.json", "{}");
         repo.put("a.test.mjs", before);
-        repo.put("b.test.mjs", PASS);
+        repo.put("b.test.mjs", b);
         repo.put("unused.txt", "no test reads me");
         repo.git(&["add", "."]);
         repo.git(&["commit", "-qm", "base"]);

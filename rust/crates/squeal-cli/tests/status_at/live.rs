@@ -17,7 +17,7 @@ impl Drop for Cleanup<'_> {
 }
 #[test]
 fn queue_changed_then_fill_missing() {
-    let r = Repo::pair(PASS, FAIL);
+    let r = shared_key_fixture();
     let _stop = Cleanup(&r, false);
     let first = r.json(
         false,
@@ -31,6 +31,9 @@ fn queue_changed_then_fill_missing() {
         &["status", "--at=HEAD~1", "--all-missing", "--run", "--wait"],
         0,
     );
+    assert_eq!(second["run"]["now"]["files"], 1);
+    assert_eq!(second["run"]["now"]["reached"].as_bool(), Some(true));
+    assert_eq!(second["run"]["now"]["known"], 1);
     assert_eq!(second["counts"]["unchanged"], 1);
     assert_eq!(second["files"][0]["now"]["failed"][0], "broken");
 }
@@ -47,12 +50,22 @@ fn active_json(v: &Value) -> String {
         .replace_all(&json, "\"worktreeId\": \"<id>\"")
         .into_owned()
 }
+// Both sides must observe the missing key at admission. A trivial b may
+// finish on one daemon before the other even takes its first snapshot.
+fn shared_key_fixture() -> Repo {
+    Repo::with_b(
+        PASS,
+        FAIL,
+        "import test from 'node:test';test('works',()=>new Promise(r=>setTimeout(r,1500)))",
+    )
+}
 #[test]
 fn live_parity_and_stop() {
     let run = |ts| {
-        let r = Repo::pair(PASS, FAIL);
+        let r = shared_key_fixture();
         let initial = r.git(&["worktree", "list", "--porcelain"]);
         let _stop = Cleanup(&r, ts);
+        r.output(ts, &["start"], 0);
         let first = r.json(
             ts,
             &["status", "--at", "HEAD~1", "--run", "--wait=15000"],
@@ -91,6 +104,7 @@ fn join_pending_does_not_repeat() {
         let slow = "import test from 'node:test';import {appendFileSync,existsSync} from 'node:fs';test('works',async()=>{appendFileSync(process.env.HOME+'/executed','x');for(let i=0;i<400 && !existsSync(process.env.HOME+'/release');i++)await new Promise(r=>setTimeout(r,50));await new Promise(r=>setTimeout(r,900))})";
         let r = Repo::pair(slow, FAIL);
         let _stop = Cleanup(&r, ts);
+        r.output(ts, &["start"], 0);
         let first = r.json(ts, &["status", "--at=HEAD~1", "--run", "--wait=8000"], 3);
         assert_eq!(first["run"]["commit"]["running"], 1, "{first:?}");
         let tree = Path::new(first["run"]["commit"]["tree"].as_str().unwrap());
@@ -209,6 +223,7 @@ fn wait_after_stop_uses_only_the_former_keys() {
     let run = |ts| {
         let r = Repo::pair(PASS, FAIL);
         let _stop = Cleanup(&r, ts);
+        r.output(ts, &["start"], 0);
         r.json(
             ts,
             &["status", "--at=HEAD~1", "--run", "--wait", "a.test.mjs"],

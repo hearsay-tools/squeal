@@ -152,6 +152,7 @@ impl Queue {
             self.facts = inputs::Facts::read(call, Path::new(tree), &mut self.side, live.end)
                 .map_err(|e| io::Error::other(e.message()))?;
         }
+        let mut send = Vec::new();
         for f in &self.side.selected {
             if call.args.all
                 || self.side.affected.contains(f)
@@ -171,23 +172,20 @@ impl Queue {
                                 && there["key"] == self.side.states[f]["key"]
                         })
                 });
-                if !shared
-                    && self
-                        .side
-                        .states
-                        .get(f)
-                        .is_some_and(|s| s["state"] == "no result")
+                if self
+                    .side
+                    .states
+                    .get(f)
+                    .is_some_and(|s| s["state"] == "no result")
                 {
+                    // Report both admissions, but grant only one execution.
                     self.files.insert(f.clone());
+                    if !shared && !pending(&self.side.states[f]) {
+                        send.push(f.clone());
+                    }
                 }
             }
         }
-        let mut send: Vec<_> = self
-            .files
-            .iter()
-            .filter(|f| !pending(&self.side.states[*f]))
-            .cloned()
-            .collect();
         send.sort_by(|x, y| compare_utf16(&x.path, &y.path));
         live.queue(send)?;
         for f in &self.files {
