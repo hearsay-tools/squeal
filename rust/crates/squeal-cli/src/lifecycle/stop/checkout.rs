@@ -122,6 +122,11 @@ fn remove(repo: &Repo, item: &CommitIdentity, host: &LeaseHost<'_>) -> Result<()
         true,
         Duration::from_secs(5),
     )?;
+    // A concurrent place waiter can sweep this dead owner between the
+    // outer existence check and this lock. Never touch a replacement.
+    if stat(Path::new(&item.folder))?.is_none() {
+        return Ok(());
+    }
     remove_locked(repo, item, host)
 }
 
