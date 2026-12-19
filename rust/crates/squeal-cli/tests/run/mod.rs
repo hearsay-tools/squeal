@@ -78,6 +78,11 @@ fn group_base_paths_and_failures() {
     assert_eq!(answer["selected"][0]["from"], "store");
     assert_eq!(answer["wholeGroup"], Value::Bool(false));
     assert!(r.cli(&["run", "suite"], 0).contains("all are current"));
+    let ask = r.cli(&["retry", "y.test.mjs", "--reason", "environment"], 0);
+    assert!(
+        ask.contains("the suite group waits for `squeal run suite`"),
+        "{ask}"
+    );
 }
 #[test]
 fn lanes_and_force_really_dispatch() {

@@ -122,6 +122,9 @@ pub(crate) fn command(args: &[String], io: &mut Io<'_>) -> u8 {
     let Ok(id) = layout::worktree_id_for(&root) else {
         return 1;
     };
+    // Take the lane snapshot before the writer transaction. The new retry
+    // itself may open a manual group; do not describe that as a prior start.
+    let lanes = options.reason.and_then(|_| evidence::Lanes::read(&root));
     let start = Instant::now();
     let deadline = start + Duration::from_secs(10);
     let mut code = 0;
@@ -143,6 +146,7 @@ pub(crate) fn command(args: &[String], io: &mut Io<'_>) -> u8 {
                 path: &rel,
                 given,
                 options: &options,
+                lanes: lanes.as_ref(),
             };
             let before = Instant::now();
             let result = db
@@ -193,6 +197,7 @@ struct Request<'a> {
     path: &'a str,
     given: &'a str,
     options: &'a Options<'a>,
+    lanes: Option<&'a evidence::Lanes>,
 }
 type Answer = (u8, String);
 impl Request<'_> {

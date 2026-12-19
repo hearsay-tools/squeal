@@ -168,3 +168,50 @@ impl Request<'_> {
         Ok(format!("unknown: {}", cap(&line.into(), 300.)))
     }
 }
+
+pub(super) struct Lanes {
+    policy: PolicyFacts,
+    files: Vec<Value>,
+}
+impl Lanes {
+    pub fn read(root: &Path) -> Option<Self> {
+        use std::time::{Duration, Instant};
+        let live =
+            super::Live::connect(root, Instant::now() + Duration::from_secs(2), false).ok()?;
+        let state = live.snapshot(false, true).ok()?;
+        if state["observation"]["ready"].as_bool() != Some(true) {
+            return None;
+        }
+        Some(Self {
+            policy: PolicyFacts::of(root, &load_policy(root)).ok()?,
+            files: state["files"].as_array()?.clone(),
+        })
+    }
+    pub fn hold(
+        &self,
+        file: &TestFileRef,
+        key: &str,
+    ) -> Option<squeal_text::retry_views::HoldWait> {
+        use squeal_text::{retry_views::HoldWait, views::Moment};
+        let group = self
+            .policy
+            .group_of(&file.project, &file.path.encode_utf16().collect::<Vec<_>>());
+        group.index?;
+        // A lane with running work needs evidence about that run, not the
+        // default group text. Never infer a lane from an old store alone.
+        if !self.files.iter().any(|r| {
+            r["key"] == key
+                && r["path"] == file.path.as_str()
+                && r["project"] == file.project.as_str()
+                && r["phase"] == "settled"
+        }) {
+            return None;
+        }
+        Some(HoldWait::Group {
+            group: group.name.clone(),
+            at: Moment::decode(&Value::String(group.at.clone()), "at").ok()?,
+            after: group.after.clone(),
+            lane: None,
+        })
+    }
+}

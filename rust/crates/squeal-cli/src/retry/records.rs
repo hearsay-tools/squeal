@@ -208,7 +208,7 @@ impl Request<'_> {
                 0,
                 format!(
                     "Retry queued (reason: {reason}): {path} {}.{join} Its FAIL stays counted until a retry passes; squeal status lists the retry while it is pending. squeal status --wait 60000 {path} waits for its result; the wait leaves the retry at its normal priority.",
-                    when(reason)
+                    when(reason, self.lanes.and_then(|lanes| lanes.hold(file, key)))
                 ),
             ))
         } else {
@@ -240,22 +240,28 @@ impl Request<'_> {
         }
     }
 }
-fn when(reason: &str) -> String {
+fn when(reason: &str, wait: Option<squeal_text::retry_views::HoldWait>) -> String {
+    use squeal_text::{
+        retry::{hold_text, load_allows, load_text},
+        retry_views::{HoldWait, HostLoad},
+    };
     let turn = "runs once more in its turn at its normal priority";
-    let start = "; it has not started; what holds it is not known";
+    let hold = hold_text(
+        &wait.unwrap_or(HoldWait::Unknown),
+        &"squeal".into(),
+        &squeal_zone::Local,
+    );
+    let start = format!("; it has not started{hold}");
     if reason != "load" {
         return format!("{turn}{start}");
     }
-    let load = squeal_presence::host::host_load();
-    let n = load.cpus;
-    let avg = load
-        .one_minute
-        .map_or_else(|| "not known".into(), |v| format!("{v:.2}"));
-    let text = format!(
-        "load average {avg} on {n} CPU{}",
-        if n == 1 { "" } else { "s" }
-    );
-    if load.one_minute.is_some_and(|v| v >= n as f64) {
+    let host = squeal_presence::host::host_load();
+    let load = HostLoad {
+        cpus: host.cpus as f64,
+        one_minute: host.one_minute,
+    };
+    let text = load_text(&load);
+    if !load_allows(&load) {
         format!(
             "joins the queue when the one-minute load average falls below the CPU count, or after at most 10 min above it, then with a load note, and {turn}, at no set time ({text} now)"
         )
