@@ -196,7 +196,18 @@ fn case_test_reuses_stored_red_and_green_and_forces_repeats() {
     }
     let v = r.json(&[&a[..], &["--repeat=2"]].concat(), 0);
     assert_eq!(v["runs"], 3);
-    let v = r.json(&[&a[..], &["--repeat=2", "--timeout=1"]].concat(), 3);
+    // Expire before dispatch, not at a machine-dependent point inside a repeat.
+    let timed = [&a[..], &["--repeat=2", "--timeout=1"]].concat();
+    #[cfg(unix)]
+    let v = repairs::report(
+        r.command(env!("CARGO_BIN_EXE_squeal"))
+            .env("SQUEAL_NODE", repairs::delayed_node(&r))
+            .args(timed)
+            .arg("--json"),
+        3,
+    );
+    #[cfg(not(unix))]
+    let v = r.json(&timed, 3);
     assert_eq!(v["notRun"], 1);
 }
 

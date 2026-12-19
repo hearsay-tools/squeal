@@ -49,7 +49,7 @@ fn command(r: &Repo, install: &str) -> std::process::Command {
     );
     c
 }
-fn report(c: &mut std::process::Command, code: i32) -> squeal_json::Value {
+pub(super) fn report(c: &mut std::process::Command, code: i32) -> squeal_json::Value {
     let out = c.output().unwrap();
     assert_eq!(out.status.code(), Some(code), "{out:?}");
     squeal_json::parse(&String::from_utf8(out.stdout).unwrap()).unwrap()
@@ -78,13 +78,18 @@ fn installs_both_mixed_trees_with_their_manager() {
         );
     }
 }
+pub(super) fn delayed_node(r: &Repo) -> std::path::PathBuf {
+    let slow = r.0.path().join("node");
+    script(&slow, "sleep 2\nexec node \"$@\"");
+    slow
+}
 #[test]
 fn delayed_host_counts_waiting_file_and_cleans_up() {
     let r = source(PACKAGE, &[]);
-    let slow = r.0.path().join("node");
-    script(&slow, "sleep 2\nexec node \"$@\"");
     let v = report(
-        command(&r, ":").env("SQUEAL_NODE", slow).arg("--timeout=1"),
+        command(&r, ":")
+            .env("SQUEAL_NODE", delayed_node(&r))
+            .arg("--timeout=1"),
         3,
     );
     assert_eq!(v["notRun"], 1);
