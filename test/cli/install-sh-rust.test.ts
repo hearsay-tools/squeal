@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { expect, it, onTestFinished } from "vitest";
@@ -156,6 +156,45 @@ it("keeps Rust's launcher backup across a shell upgrade and a later Rust pointer
   expect(readFileSync(launcher)).toEqual(original);
   expect(existsSync(history)).toBe(false);
   expect(lstatSync(current, { throwIfNoEntry: false })).toBeUndefined();
+});
+
+it("switches harness-local launchers and restores their exact bytes on rollback", {
+  timeout: 30000,
+}, () => {
+  const { home, env, pack, run } = fixture();
+  pack(version);
+  const plugin = join(home, ".claude/plugins/registered/squeal");
+  const launchers = [
+    join(env.SQUEAL_BIN_DIR, "squeal"),
+    join(home, ".codex/plugins/data/squeal-hearsay/bin/squeal"),
+    join(home, ".gemini/config/plugins/squeal/bin/squeal"),
+    join(home, ".codex/plugins/data/squeal-hearsay/versions/0.1.812/bin/squeal-launcher"),
+    join(home, ".claude/plugins/cache/hearsay/squeal/0.1.812/bin/squeal"),
+    join(plugin, "bin/squeal-launcher"),
+  ];
+  const original = readFileSync("plugins/codex/bin/squeal-launcher");
+  for (const path of launchers) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, original, { mode: 0o755 });
+  }
+  writeFileSync(
+    join(home, ".claude/plugins/installed_plugins.json"),
+    JSON.stringify({ plugins: { "squeal@hearsay": [{ installPath: plugin }] } }),
+  );
+  run("--native", "--codex", "--antigravity", "--claude", "--yes");
+  const history = doc(join(env.SQUEAL_NATIVE_HOME, "previous.json"));
+  for (const path of launchers) {
+    expect(contents(path)).toContain("# squeal-launcher format 11");
+    expect(execFileSync(path, ["--version"], { env, encoding: "utf8" }).trim()).toBe(version);
+    expect(history.originals).toContainEqual(
+      expect.objectContaining({
+        path,
+        original: { file: original.toString("base64"), mode: 0o755 },
+      }),
+    );
+  }
+  run("--rollback", "--yes");
+  for (const path of launchers) expect(readFileSync(path)).toEqual(original);
 });
 
 it.each(["comments", "tuple"])(

@@ -1289,6 +1289,25 @@ function opencode_add(link) {
   check(file || !stat(names[0]),'no parseable OpenCode config in '+dir);
   config(file || names[0],null,add=>add('plugin',[entry]));
 }
+const launcherScript = regular(`#!/bin/sh\n# squeal-launcher format 11\nexec ${quote(exe)} "$@"\n`,0o755);
+function manageLauncher(path) {
+  const old = snapshot(path);
+  const script = old?.file && content(old);
+  const recognized = script && (/^# squeal-launcher format \d+$/m.test(script) ||
+    (script.includes('cli=squeal') && script.includes('/dist/cli/$cli.mjs')));
+  manage(path,launcherScript,recognized);
+}
+function pluginLaunchers(dir) {
+  for (const name of ['squeal','squeal-launcher']) {
+    const path = join(dir,'bin',name);
+    if (path!==launcher && stat(path)?.isFile()) manageLauncher(path);
+  }
+}
+function children(path) {
+  if (!stat(path)) return [];
+  checkDirectory(path);
+  return fs.readdirSync(path,{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>join(path,d.name));
+}
 function hooks(name,version) {
   const wrapper = join(home,'hooks',name);
   manage(wrapper,regular(`#!/bin/sh\nexec ${quote(exe)} hook ${name} "$@"\n`,0o755));
@@ -1314,6 +1333,7 @@ function hooks(name,version) {
     });
   }
   if (agy) {
+    pluginLaunchers(ANTIGRAVITY_PLUGIN);
     const manifest = join(ANTIGRAVITY_PLUGIN,'plugin.json');
     const installed = stat(manifest) && JSON.parse(text(manifest)).name==='squeal';
     check(!stat(manifest) || installed,'not a Squeal plugin: '+manifest);
@@ -1325,10 +1345,20 @@ function hooks(name,version) {
   const root = claude ? env.CLAUDE_CONFIG_DIR || join(HOME,'.claude') : env.CODEX_HOME || join(HOME,'.codex');
   // An installed TS plugin must not register alongside the native hooks.
   // Switch only Squeal's own declarations, restoring them on rollback.
-  const cache = join(root,'plugins/cache/hearsay/squeal');
+  const plugins = join(root,'plugins');
+  const cache = children(join(plugins,'cache/hearsay/squeal'));
+  const data = join(plugins,'data/squeal-hearsay');
+  const dirs = new Set([...cache,data,...children(join(data,'versions'))]);
+  const registry = join(plugins,'installed_plugins.json');
+  if (claude && stat(registry)) {
+    for (const {installPath} of JSON.parse(text(registry)).plugins?.['squeal@hearsay'] ?? []) {
+      if (typeof installPath==='string' && resolve(installPath).startsWith(plugins+'/')) dirs.add(resolve(installPath));
+    }
+  }
+  for (const dir of dirs) pluginLaunchers(dir);
   let replaced = false;
-  for (const ver of stat(cache) ? fs.readdirSync(cache) : []) {
-    const path = join(cache,ver,'hooks/hooks.json');
+  for (const dir of cache) {
+    const path = join(dir,'hooks/hooks.json');
     if (!stat(path)) continue;
     check(fs.realpathSync(path)===path && (records.has(path) || text(path).includes('/dist/session-start.mjs')),
       'unrecognized Squeal plugin hooks: '+path);
@@ -1424,9 +1454,7 @@ function run() {
   try {
     const bundle = download(tmp,version,v['release-source']);
     tree(join(home,'versions',version),bundle);
-    const old = snapshot(launcher);
-    manage(launcher,regular(`#!/bin/sh\n# squeal-launcher format 11\nexec ${quote(exe)} "$@"\n`,0o755),
-      old?.file && /^# squeal-launcher format \d+$/m.test(content(old)));
+    manageLauncher(launcher);
     integrations(v,bundle);
     saveHistory(before,version);
     manage(current,symlink('versions/'+version));
