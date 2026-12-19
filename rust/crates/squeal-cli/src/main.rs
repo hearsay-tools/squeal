@@ -116,6 +116,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "impact" | "reach" => impact::run(first, rest, io),
         "init" => init::run(rest, io),
         "setup" => setup::run(rest, io),
+        "codex-runtime" => init::codex::command(rest, io),
         "checks" => checks::run(rest, io),
         "ci" => ci::run(rest, io),
         "pools" | "remote" => remote::run(first, rest, io),

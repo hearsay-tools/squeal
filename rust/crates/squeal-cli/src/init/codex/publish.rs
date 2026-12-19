@@ -24,7 +24,7 @@ pub(super) fn unwritable(data: &Path, error: &dyn std::fmt::Display) -> RuntimeE
     )
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub(super) fn sha256(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 

@@ -8,7 +8,7 @@ use squeal_json::{Object, Value};
 
 use super::manifest::node_version;
 use super::paths::{self, is_adapter_root, text};
-use super::store::{read_update_state, readiness, select_new};
+use super::store::{self, read_update_state, readiness, select_new};
 
 /// The installed fixed plugin: `SQUEAL_ADAPTER_ROOT` when it is one, else the newest adapter
 /// in Codex's plugin cache (`codexAdapterRoot`).
@@ -78,36 +78,46 @@ pub(super) fn fact(io: &crate::Io<'_>) -> Value {
     Value::Object(fact)
 }
 
-/// Applying setup for Codex: selects a complete local runtime with no network. Exit 0 when
-/// ready or without a fixed plugin. Without a complete runtime it names the update command
-/// instead of downloading one (D15 gap, `NOTES.md`).
-pub(super) fn prepare(runtime: &Value, io: &mut crate::Io<'_>) -> u8 {
-    let Some(root) = runtime["adapter"]["root"].as_str() else {
-        // `undefined` or `no-adapter`.
-        return 0;
-    };
-    if !matches!(runtime["state"].as_str(), Some("ready" | "not-ready")) {
-        return 0;
-    }
-    let data = paths::runtime_data(io);
-    match select_new(Path::new(root), &data, node_version()) {
-        Ok(selected) => {
-            let _ = writeln!(
-                io.stdout,
-                "Codex runtime {} ready ({}) in {}",
-                selected.version,
-                selected.source,
-                text(&selected.root)
-            );
-            0
-        }
+fn ready(selected: store::Selected, io: &mut crate::Io<'_>) -> u8 {
+    let _ = writeln!(
+        io.stdout,
+        "Codex runtime {} ready ({}) in {}",
+        selected.version,
+        selected.source,
+        text(&selected.root)
+    );
+    0
+}
+
+pub(super) fn ensure(root: &Path, data: &Path, io: &mut crate::Io<'_>) -> u8 {
+    match select_new(root, data, node_version()) {
+        Ok(selected) => ready(selected, io),
         Err(error) => {
-            let _ = writeln!(
-                io.stderr,
-                "squeal setup: no complete Codex runtime here ({}); this native build does not download one: run squeal codex-runtime update --plugin-root {root}, or reinstall the plugin (codex plugin add squeal@hearsay)",
-                error.message
-            );
+            let _ = writeln!(io.stderr, "squeal codex-runtime ensure: {}", error.message);
             1
         }
     }
+}
+
+/// Local selection first. Only setup repairs a failed ensure, and only once.
+pub(super) fn prepare(runtime: &Value, io: &mut crate::Io<'_>) -> u8 {
+    let Some(root) = runtime["adapter"]["root"].as_str().map(Path::new) else {
+        return 0;
+    };
+    let data = paths::runtime_data(io);
+    match select_new(root, &data, node_version()) {
+        Ok(selected) => return ready(selected, io),
+        Err(error) => {
+            let _ = writeln!(
+                io.stdout,
+                "squeal setup: no complete Codex runtime here ({}); downloading the latest release",
+                error.message
+            );
+        }
+    }
+    if let Err(e) = super::update::run(root, &data, None, false, io) {
+        let _ = writeln!(io.stderr, "squeal setup: {e}");
+        return 1;
+    }
+    ensure(root, &data, io)
 }

@@ -36,14 +36,22 @@ const REQUIRED_ENTRIES: [&str; 15] = [
 /// A runtime that cannot be published or selected, with what to do about it.
 #[derive(Debug)]
 pub(super) struct RuntimeError {
+    pub(super) kind: &'static str,
+    pub(super) transient: bool,
     pub(super) message: String,
 }
 
 impl RuntimeError {
-    /// `kind` is TypeScript's `RuntimeErrorKind`, kept at each site for the reader; nothing
-    /// here branches on it.
-    pub(super) fn new(_kind: &'static str, message: String) -> Self {
-        Self { message }
+    pub(super) fn new(kind: &'static str, message: String) -> Self {
+        let transient = matches!(
+            kind,
+            "network" | "timeout" | "staging" | "selection-busy" | "unwritable-data"
+        );
+        Self {
+            kind,
+            transient,
+            message,
+        }
     }
 }
 
@@ -56,7 +64,7 @@ fn invalid(root: &Path, detail: &str) -> RuntimeError {
 
 pub(super) struct Manifest {
     pub(super) version: String,
-    node_floor: String,
+    pub(super) node_floor: String,
     /// Path, SHA-256 and mode, in `runtime.json`'s order.
     pub(super) files: Vec<(String, String, i64)>,
 }
@@ -81,7 +89,7 @@ pub(super) fn node_version() -> Option<&'static str> {
 }
 
 /// Whether Node `node` is at least `floor`.
-fn meets_floor(node: &str, floor: &str) -> bool {
+pub(super) fn meets_floor(node: &str, floor: &str) -> bool {
     let number = |s: Option<&str>| s.map_or(0.0, |p| p.parse::<f64>().unwrap_or(f64::NAN));
     let mut have = node.split('.');
     let mut need = floor.split('.');
@@ -108,7 +116,7 @@ fn is_sha256(text: &str) -> bool {
 }
 
 /// A JavaScript number equal to `n`.
-fn is_number(value: &Value, n: i64) -> bool {
+pub(super) fn is_number(value: &Value, n: i64) -> bool {
     match value {
         Value::Int(x) => *x == n,
         #[allow(clippy::cast_precision_loss)]
@@ -118,7 +126,7 @@ fn is_number(value: &Value, n: i64) -> bool {
 }
 
 /// Parses `runtime.json` text of `root`; `invalid-runtime` for any other shape.
-fn parse_manifest(root: &Path, text: &str) -> Result<Manifest, RuntimeError> {
+pub(super) fn parse_manifest(root: &Path, text: &str) -> Result<Manifest, RuntimeError> {
     let value = squeal_json::parse(text)
         .map_err(|_| invalid(root, &format!("{RUNTIME_MANIFEST} is not JSON")))?;
     let Some(object) = value

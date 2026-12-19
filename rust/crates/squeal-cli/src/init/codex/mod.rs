@@ -1,20 +1,26 @@
 //! `squeal init --harness codex` and setup's Codex facts (row 032-336): the launcher config
 //! (`src/cli/codex/launcher.ts`, `hash.ts`), hook trust through `codex app-server`
 //! (`src/cli/codex/trust.ts`) and the fixed plugin's runtime (`src/cli/codex/runtime.ts`,
-//! `src/cli/setup/codex-runtime.ts`, `src/harness/codex/adapter/**`). Squeal writes nothing under
-//! `CODEX_HOME`: Codex writes its own config; the runtime store lives in the plugin's data
-//! directory, which `prepare` alone writes. Deviations from TypeScript are listed in `NOTES.md`.
+//! `src/cli/setup/codex-runtime.ts`, `src/harness/codex/adapter/**`). Codex writes its own config.
+//! Only the plugin data directory holds runtime writes. See `NOTES.md` for D15 differences.
 
 mod app_server;
+mod artifact;
+mod command;
 mod hash;
 mod launcher;
 mod manifest;
 mod paths;
 mod publish;
+mod release;
+mod retention;
 mod runtime;
+mod status;
 mod store;
 mod trust;
+mod update;
 
+pub(crate) use command::command;
 use std::path::Path;
 
 use squeal_json::Value;
@@ -59,7 +65,7 @@ pub(crate) fn installed(io: &crate::Io<'_>) -> Option<String> {
     paths::newest(&paths::cache_dir(&paths::launcher_codex_home(io)), |_| true)
 }
 
-/// Applying setup for Codex (`prepareCodexRuntime`): selects a complete local runtime. Exit 0
+/// Applying setup for Codex (`prepareCodexRuntime`): selects locally or repairs once. Exit 0
 /// when ready or without a fixed plugin.
 pub(crate) fn prepare(runtime: &Value, io: &mut crate::Io<'_>) -> u8 {
     runtime::prepare(runtime, io)

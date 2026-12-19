@@ -23,7 +23,7 @@ fn current_file(data: &Path) -> PathBuf {
 }
 
 /// `current.json`: `Ok(None)` when absent, `Err(())` when it is no current record.
-fn read_current(data: &Path) -> Result<Option<String>, ()> {
+pub(super) fn read_current(data: &Path) -> Result<Option<String>, ()> {
     let text = match fs::read_to_string(current_file(data)) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -191,7 +191,7 @@ pub(super) fn select_new(
     if check_root(&runtime_root(data, &seed), Some(seed.as_str()), node).is_err() {
         publish(&seed_root, data, node)?;
     }
-    let (root, version) = select_current(data, &seed, node)?;
+    let (root, version) = select_current(data, &seed, node, || Ok(()))?;
     let source = if version == seed { "seed" } else { "current" };
     Ok(Selected {
         root,
@@ -202,13 +202,14 @@ pub(super) fn select_new(
 
 /// Selects monotonically under the selection lock and returns the usable winner
 /// (`selectCurrent`).
-fn select_current(
+pub(super) fn select_current(
     data: &Path,
     version: &str,
     node: Option<&str>,
+    before_select: impl FnOnce() -> Result<(), RuntimeError>,
 ) -> Result<(PathBuf, String), RuntimeError> {
     let lock = acquire_selection(data)?;
-    let result = select_locked(data, version, node);
+    let result = select_locked(data, version, node, before_select);
     drop(lock);
     result
 }
@@ -218,6 +219,7 @@ fn select_locked(
     data: &Path,
     version: &str,
     node: Option<&str>,
+    before_select: impl FnOnce() -> Result<(), RuntimeError>,
 ) -> Result<(PathBuf, String), RuntimeError> {
     let candidate = runtime_root(data, version);
     check_root(&candidate, Some(version), node)?;
@@ -226,6 +228,7 @@ fn select_locked(
         Ok(Some(current)) => is_newer(version, current),
         _ => true,
     };
+    before_select()?;
     if advance {
         write_atomic(
             &current_file(data),
@@ -270,7 +273,7 @@ fn acquire_selection(data: &Path) -> Result<rusqlite::Connection, RuntimeError> 
 }
 
 /// Replaces `path` with `text` whole: written beside it, then renamed over it.
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+pub(super) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }

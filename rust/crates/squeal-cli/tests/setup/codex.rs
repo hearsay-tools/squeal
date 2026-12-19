@@ -380,3 +380,25 @@ fn trust_reports_a_codex_that_lists_nothing_exits_or_is_missing() {
         "squeal init: codex is not on PATH; install the Codex CLI, or trust the hooks with /hooks in the Codex TUI\n"
     );
 }
+
+#[test]
+fn runtime_status_reports_missing_seed_without_preparing_data() {
+    let r = Repo::new();
+    let root = r.0.path().join("plugin");
+    fixed_plugin(&root);
+    let status = r.run(
+        &[
+            "codex-runtime",
+            "status",
+            "--plugin-root",
+            root.to_str().unwrap(),
+            "--json",
+        ],
+        1,
+    );
+    let value = parse(&status).unwrap();
+    assert_eq!(value["adapter"]["version"], "1.0.4");
+    assert!(value["selected"].is_null());
+    assert!(!home(&r).exists());
+}
+mod runtime;

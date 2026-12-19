@@ -1,7 +1,7 @@
 # Codex launcher, trust and runtime (row 032-336)
 
 Ports `src/cli/codex/{launcher,hash,trust,runtime}.ts`, `src/cli/setup/codex-runtime.ts` and
-the read and selection parts of `src/harness/codex/adapter/**`.
+`src/harness/codex/{adapter,runtime-update,runtime-release}/**`.
 
 ## Seams
 
@@ -13,23 +13,28 @@ the read and selection parts of `src/harness/codex/adapter/**`.
   upward (a native binary at `<plugin>/bin/squeal`, or `plugins/codex` of a checkout), then in
   Codex's plugin cache.
 - `app_server.rs`, `trust.rs`: the `codex app-server` conversation (`hooks/list`, then
-  `config/batchWrite`). Codex writes its own config. Squeal opens nothing under `CODEX_HOME`.
+  `config/batchWrite`). Codex writes its own config.
 - `manifest.rs`, `store.rs`, `publish.rs`: `runtime.json` checks, readiness, seed retention and
   monotonic selection. Selection takes the adapter's own lock, a SQLite `BEGIN EXCLUSIVE` on
   `<data>/runtime/current.json.sqlite`, with busy timeout 0.
-- `runtime.rs`: setup's `codexRuntime` fact and `prepare`.
+- `runtime.rs`: setup tries local selection first. Only if that fails does it run one explicit
+  update and select again. `command.rs` dispatches `codex-runtime ensure|update|status`.
+  `ensure` never downloads, and `status.rs` reads readiness, pins and the last check without writes.
+- `update.rs`: `runtime/update.lock.sqlite` serializes checks with the fixed plugin. Foreground
+  waits at most 30 s, background does not wait and respects `runtime/update.json`. One 120 s
+  deadline covers lock wait, downloads and admission to selection. Synchronous copying and
+  cleanup can finish later. `retention.rs` protects current and pinned versions during pruning.
+- `release.rs` resolves the latest release once or uses an exact tag. It accepts only the two
+  fixed assets of that tag. `artifact.rs` checks the compressed SHA-256, bounds inflation via
+  `squeal-ci::codec::gunzip_limited`, and verifies inventory, modes, hashes, version and Node
+  floor before staging. The existing publisher rechecks bytes before monotonic selection.
 
 ## D15 differences
 
-1. **No runtime update.** TypeScript `prepareCodexRuntime` downloads the latest release when no
-   local runtime (current or seed) is complete (`runUpdate`, `src/harness/codex/runtime-update`,
-   `runtime-release`). The native `prepare` does not download. It exits 1 with
-   `squeal setup: no complete Codex runtime here (<why>); this native build does not download one:
-   run squeal codex-runtime update --plugin-root <root>, or reinstall the plugin (codex plugin add
-   squeal@hearsay)`. This is a gap, not wording: the action differs. The `command` field of the
-   fact still names `squeal codex-runtime ensure|update`, which this binary does not answer yet.
-   The selection itself (ensure: current or seed, seed retention, `current.json`) matches
-   TypeScript.
+1. **Transport.** The native updater runs `curl` on PATH instead of Node fetch. It disables
+   curlrc, restricts redirects to HTTPS, and caps time and bytes independently of curl. A missing
+   curl is a transient `network` failure. Error details name curl or the native decoder rather
+   than Node's transport or zlib. Neither the plugin nor the CLI takes an alternate endpoint.
 2. **The Node version.** TypeScript checks a runtime's `nodeFloor` against its own
    `process.versions.node`. The native binary has no Node, so it runs `node --version` once on
    `PATH`: the Node the plugin's hooks run (`node ...` in `hooks.json`). Without a `node` on PATH,
@@ -56,3 +61,6 @@ the read and selection parts of `src/harness/codex/adapter/**`.
   fixed-plugin layout or with a fake plugin cache. Trust talks to a fake `codex app-server`
   (Python) first on `PATH`. Real Codex is never started. If `TMPDIR` sits inside a checkout that
   has `plugins/codex/seed`, the launcher's fallback test finds that plugin first.
+- `tests/setup/codex/runtime.rs`: temporary HOME, mock curl, Codex and Node on PATH and locally
+  generated release assets. Tests exercise selection, repair, failure state, background backoff,
+  version ordering, pin reporting, malformed downloads and contention without contacting GitHub.
