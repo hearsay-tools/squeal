@@ -15,6 +15,8 @@ path = "src/main.rs"
 # Row 032-334: reuse lint surface reads and git blob hashes for on-disk freshness.
 squeal-lint = { path = "../squeal-lint" }
 squeal-keys = { path = "../squeal-keys" }
+# Row 032-334: why shares runtime-file and import provenance with status.
+squeal-sections = { path = "../squeal-sections" }
 # Register the calling environment for bounded Node pin resolution (032-49).
 squeal-worktree = { path = "../squeal-worktree" }
 # Spec 032 D10, Slice 1a: pathless `squeal code`, its report, its JSON and the stores it reads.

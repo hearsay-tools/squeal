@@ -1372,6 +1372,7 @@ dependencies = [
  "squeal-presence",
  "squeal-ps",
  "squeal-remote",
+ "squeal-sections",
  "squeal-states",
  "squeal-status",
  "squeal-store",
