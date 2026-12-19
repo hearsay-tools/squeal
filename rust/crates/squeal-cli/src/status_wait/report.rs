@@ -4,20 +4,27 @@ use squeal_text::{
     detail::checks::{NotCurrentHeader, failure_count_text, not_current_text},
     words::plural,
 };
-use std::collections::HashSet;
+use std::collections::HashMap;
 
-pub(super) fn failures(status: &Value) -> HashSet<String> {
+pub(super) fn failures(status: &Value) -> HashMap<String, String> {
     list(&status["knownFailures"])
         .iter()
         .filter(|f| f["validity"] == "current")
         .map(|f| {
-            format!(
-                "{}:{}",
+            (
                 squeal_json::to_string(&f["check"]),
-                s(&f["fingerprint"])
+                s(&f["fingerprint"]).to_owned(),
             )
         })
         .collect()
+}
+// A changed fingerprint is one transition, not both a recovery and a break.
+pub(super) fn changes(first: &HashMap<String, String>, now: &HashMap<String, String>) -> i64 {
+    (first
+        .iter()
+        .filter(|(k, v)| now.get(*k) != Some(*v))
+        .count()
+        + now.keys().filter(|k| !first.contains_key(*k)).count()) as i64
 }
 fn write(io: &mut Io<'_>, status: &Value) {
     let _ = writeln!(io.stdout, "{}", squeal_json::to_string_pretty(status));
@@ -67,9 +74,7 @@ pub(super) fn print(a: Answer, opts: &Options, io: &mut Io<'_>) -> u8 {
         &std::env::current_exe().unwrap_or_default(),
     );
     let status = &a.status;
-    let mut json = Value::Object(squeal_status::status_snapshot_json(
-        status.as_object().unwrap(),
-    ));
+    let mut json = status.clone();
     let rev = n(&status["revision"]);
     let after = format!("after {:.1} s", a.ms as f64 / 1000.);
     let (code, lines) = if opts.paths.is_empty() {

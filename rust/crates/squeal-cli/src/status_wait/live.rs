@@ -20,6 +20,20 @@ pub(crate) struct Live {
 }
 
 impl Live {
+    pub(super) fn discover(root: &Path, end: Instant) -> Option<Self> {
+        loop {
+            if let Ok((live, _)) = Self::connect(root, false, end) {
+                return Some(live);
+            }
+            if Instant::now() >= end {
+                return None;
+            }
+            std::thread::sleep(
+                std::time::Duration::from_millis(40)
+                    .min(end.saturating_duration_since(Instant::now())),
+            );
+        }
+    }
     /// A status call never creates a layout or registers a worktree.
     pub(crate) fn connect(root: &Path, start: bool, end: Instant) -> io::Result<(Self, bool)> {
         let layout = if start {

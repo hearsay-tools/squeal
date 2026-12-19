@@ -1,20 +1,14 @@
 //! Read and format one snapshot. Never read a second time just to print `--full`.
-use super::{Io, Options};
+use super::{Io, Options, insert};
 use crate::{
     VERSION,
     status::{pinned_node, wall_ms},
 };
 use squeal_json::{JsString, Value};
-use squeal_keys::volatile::{TempRoots, VtPattern};
-use squeal_states::{Collation, FingerprintRules};
-use squeal_status::{
-    ImportsDetail, Request,
-    open::{self, ReadsOwned},
-    text,
-};
-use squeal_store::repos::wait_consumer;
+use squeal_states::Collation;
+use squeal_status::{ImportsDetail, Request, text};
 
-pub(super) fn read(io: &Io<'_>, opts: &Options) -> Value {
+pub(super) fn read(io: &Io<'_>, opts: &Options, owner: Option<&Value>) -> Value {
     let wall = wall_ms();
     let request = Request {
         cwd: &io.cwd,
@@ -26,30 +20,27 @@ pub(super) fn read(io: &Io<'_>, opts: &Options) -> Value {
         uid: squeal_presence::host::uid(),
         version: VERSION,
     };
-    let tmp = std::env::temp_dir();
-    let real = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
-    let owned = ReadsOwned {
-        now: request.now,
-        wall_ms: wall,
-        shell: &wait_consumer(io.env),
-        collation: &Collation::from_env(io.env),
-        policies: &Default::default(),
-        fingerprint: &FingerprintRules {
-            roots: TempRoots::new(&[
-                tmp.to_string_lossy().into_owned(),
-                real.to_string_lossy().into_owned(),
-                "/tmp".into(),
-            ]),
-            vt: VtPattern::Node24_21,
-        },
-        version: VERSION,
-        imports: if opts.full || !opts.paths.is_empty() {
-            ImportsDetail::All
-        } else {
-            ImportsDetail::Newest
-        },
+    let imports = if opts.full || !opts.paths.is_empty() {
+        ImportsDetail::All
+    } else {
+        ImportsDetail::Newest
     };
-    Value::Object(open::read_status(&request, &owned))
+    let mut snapshot = squeal_status::status_json(&request, imports).0;
+    // The pinned owner supplies a wall-clock heartbeat. The legacy row has
+    // none, so its synthetic no-daemon standing no longer applies.
+    if let Some(at) = owner.and_then(|sample| sample["heartbeat"].as_i64())
+        && super::yes(&snapshot["available"])
+    {
+        insert(
+            &mut snapshot,
+            "daemon",
+            squeal_json::object! {"state"=>"alive","lastHeartbeatAt"=>at},
+        );
+        if snapshot["outstanding"][0]["standing"]["kind"] == "no-daemon" {
+            insert(&mut snapshot, "outstanding", Value::Array(vec![]));
+        }
+    }
+    snapshot
 }
 
 pub(super) fn render(io: &Io<'_>, status: &Value, opts: &Options, command: &JsString) -> String {

@@ -158,6 +158,8 @@ fn fresh_edit_and_focused_answers_are_not_file_verdicts() {
     let text = r.run(&["status", "--full", "lib.mjs"], 1);
     assert!(
         text.contains("Known failures: 1")
+            && !text.contains("no daemon has validated")
+            && text.contains("Daemon: running")
             && text.contains("Selected: x.test.mjs")
             && text.contains("fresh failure"),
         "{text}"
@@ -235,4 +237,16 @@ fn setup_runs_live_warmup_and_does_not_invent_ignored_reads() {
     );
     assert!(out.contains("every test file is current") && out.contains("squeal setup: no ignored read recorded for x.test.mjs: not observed by this warm-up"),"{out}");
     r.status(&["x.test.mjs"], 0);
+}
+
+#[test]
+fn a_deadline_does_not_turn_the_previous_pass_into_a_verdict() {
+    let r = Repo::new();
+    r.run(&["warmup"], 0);
+    fs::write(r.root.join("x.test.mjs"),"import test from 'node:test'; test('broken', async()=>{await new Promise(r=>setTimeout(r,650));throw Error('deadline')});").unwrap();
+    let timeout = r.status(&["--wait=100", "x.test.mjs"], 3);
+    assert_eq!(timeout["wait"]["outcome"], "timeout");
+    assert_eq!(timeout["selection"]["result"], "none");
+    let fail = r.status(&["--wait=10000", "x.test.mjs"], 1);
+    assert_eq!(fail["knownFailures"][0]["summary"], "deadline");
 }

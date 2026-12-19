@@ -26,6 +26,20 @@ pub(super) struct Selection {
     pub marker: Option<String>,
 }
 
+impl Selection {
+    // While inventory is tentative a checkpoint can report every file as
+    // unknown at the old revision. That is not proof of an old stored pass.
+    pub fn agrees(&self, p: &Value) -> bool {
+        let current = self.files.iter().filter(|f| f.state == Validity::Current);
+        let failed = current
+            .clone()
+            .filter(|f| f.verdict == Some("fail"))
+            .count() as i64;
+        let passed = current.count() as i64 - failed;
+        n(&p["failed"]) >= failed && n(&p["passed"]) >= passed
+    }
+}
+
 fn readers(
     db: &Snapshot<'_>,
     wt: &str,

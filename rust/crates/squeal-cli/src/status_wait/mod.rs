@@ -14,49 +14,9 @@ struct Options {
     json: bool,
 }
 
-fn parse(args: &[String]) -> Result<Options, String> {
-    let mut options = Options::default();
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        let (flag, inline) = arg
-            .split_once('=')
-            .map_or((arg.as_str(), None), |(k, v)| (k, Some(v)));
-        let mut value = || {
-            inline
-                .or_else(|| args.next().map(String::as_str))
-                .filter(|s| !s.is_empty())
-        };
-        match flag {
-            "--wait" if options.wait.is_none() => {
-                let ms = value()
-                    .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
-                    .and_then(|s| s.parse().ok())
-                    .ok_or("--wait takes a whole number of milliseconds")?;
-                options.wait = Some(Duration::from_millis(ms));
-            }
-            "--check" => options.checks.push(
-                value()
-                    .ok_or("--check takes a part of a check name")?
-                    .into(),
-            ),
-            "--json" if inline.is_none() => options.json = true,
-            "--full" if inline.is_none() => options.full = true,
-            "--notes" if inline.is_none() => {
-                options.notes = true;
-                options.full = true;
-            }
-            _ if arg.starts_with("--") => return Err(format!("unknown option \"{arg}\"")),
-            _ => options.paths.push(arg.clone()),
-        }
-    }
-    if !options.checks.is_empty() && options.paths.is_empty() {
-        return Err(NEEDS_TEST.into());
-    }
-    Ok(options)
-}
-
+mod args;
 pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
-    let opts = match parse(args) {
+    let opts = match args::parse(args) {
         Ok(o) => o,
         Err(e) => {
             let _ = write!(io.stderr, "squeal status: {e}\n\n{}", crate::HELP);
@@ -115,20 +75,24 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         return 2;
     };
     let Some(root) = squeal_store::layout::find_worktree_root(&io.cwd) else {
-        return report::unavailable(snapshot::read(io, opts), opts, io);
+        return report::unavailable(snapshot::read(io, opts, None), opts, io);
     };
     let Some(store) = Store::new(&root, &io.cwd, opts) else {
-        return report::unavailable(snapshot::read(io, opts), opts, io);
+        return report::unavailable(snapshot::read(io, opts, None), opts, io);
     };
-    let mut live = None;
+    // A listener can be up before its writer has initialized the v1 stores.
+    // Give that registration time to finish before opening any read transaction.
+    let live = Live::discover(&root, end.min(start + SETTLE));
     let mut asked = vec![];
     let mut refreshed = false;
-    let mut initial = None;
+    let mut initial = if opts.paths.is_empty() {
+        let first = snapshot::read(io, opts, None);
+        yes(&first["available"]).then(|| report::failures(&first))
+    } else {
+        None
+    };
     loop {
         let by = end.min(Instant::now() + Duration::from_secs(5));
-        if live.is_none() {
-            live = Live::connect(&root, false, by).ok().map(|(l, _)| l);
-        }
         let observation = live.as_ref().and_then(|l| l.status(!refreshed, by).ok());
         refreshed |= observation.is_some();
         let obs = observation.as_ref().unwrap_or(&Value::Null);
@@ -140,7 +104,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // Bracket status with the inventory/state marker: publication can change
         // a result without advancing the workspace revision.
         let selection = store.read(&readers);
-        let mut status = snapshot::read(io, opts);
+        let before = live
+            .as_ref()
+            .filter(|_| observation.is_some())
+            .and_then(|l| l.checkpoint(Checkpoint::default(), by).ok());
+        let status = snapshot::read(io, opts, before.as_ref());
         // The socket may answer ping while registration still creates the schema.
         if (!yes(&status["available"]) || selection.is_err())
             && Instant::now() < end
@@ -168,28 +136,25 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             })
             .and_then(|l| l.checkpoint(Checkpoint::default(), by).ok());
         let synced = proof.as_ref().is_some_and(|p| {
-            p["revision"] == status["revision"]
+            before.as_ref().is_some_and(|b| same_cut(b, p))
+                && !yes(&obs["problem"])
+                && !yes(&obs["unsatisfiable"])
+                && p["revision"] == status["revision"]
                 && p["revision"] == obs["revision"]
                 && p["total"] == obs["fileCount"]
+                && selected.agrees(p)
                 && selected
                     .files
                     .iter()
                     .all(|f| p["revision"] == f.row.revision)
                 && store.unchanged(&selected)
         });
-        if proof.is_some() {
-            insert(
-                &mut status,
-                "daemon",
-                object! {"state"=>"alive","lastHeartbeatAt"=>obs["atMs"].clone()},
-            );
-        }
         let failures = report::failures(&status);
         let first = initial.get_or_insert_with(|| failures.clone());
-        let transitions = first.symmetric_difference(&failures).count() as i64;
+        let transitions = report::changes(first, &failures);
         let down = live.is_none() && status["daemon"]["state"] != "alive";
         let expired = Instant::now() >= end;
-        let no_daemon = down && (expired || start.elapsed() >= SETTLE);
+        let no_daemon = down;
         if !opts.checks.is_empty()
             && !selected.files.iter().any(|f| f.named)
             && yes(&status["testFilesListed"])
@@ -210,6 +175,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 } else if !yes(&obs["pending"])
                     && !yes(&obs["running"])
                     && !yes(&status["runnerPartPending"])
+                    && yes(&status["testFilesListed"])
                 {
                     outcome = Some("quiet");
                 }
@@ -250,7 +216,15 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 }
             }
         }
-        if outcome.is_some() || expired {
+        // Preserve the last confirmed pending cut at the deadline. Starting a
+        // new RPC with zero budget would replace it with an unsynced snapshot.
+        let last_poll = outcome.is_none()
+            && synced
+            && end.saturating_duration_since(Instant::now()) <= Duration::from_millis(60);
+        if last_poll {
+            std::thread::sleep(end.saturating_duration_since(Instant::now()));
+        }
+        if outcome.is_some() || expired || last_poll {
             return report::print(
                 Answer {
                     status,
@@ -272,20 +246,24 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
 }
 
 /// Render the checkpoint only against its own worktree revision.
-pub(crate) fn warmup_text(io: &Io<'_>, revision: i64, at: &Value) -> Option<String> {
+pub(crate) fn warmup_text(io: &Io<'_>, sample: &Value) -> Option<String> {
     let opts = Options::default();
-    let mut status = snapshot::read(io, &opts);
+    let status = snapshot::read(io, &opts, Some(sample));
     if !yes(&status["available"])
-        || status["revision"] != revision
+        || status["revision"] != sample["revision"]
         || !yes(&status["testFilesListed"])
         || yes(&status["runnerPartPending"])
     {
         return None;
     }
-    insert(
-        &mut status,
-        "daemon",
-        object! {"state"=>"alive","lastHeartbeatAt"=>at.clone()},
-    );
     Some(snapshot::render(io, &status, &opts, &"squeal".into()))
+}
+
+/// Compare observations, not the heartbeat which can advance between polls.
+pub(crate) fn same_cut(a: &Value, b: &Value) -> bool {
+    [
+        "revision", "passed", "failed", "unknown", "pending", "total", "result",
+    ]
+    .iter()
+    .all(|k| a[*k] == b[*k])
 }

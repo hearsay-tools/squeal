@@ -137,12 +137,9 @@ fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<u8> {
                         Some("fail") => 1,
                         _ => 3,
                     };
-                    if let Some(text) = warmup_text(io, rev, &obs["atMs"]) {
+                    if let Some(text) = warmup_text(io, &sample) {
                         let confirmed = live.checkpoint(Checkpoint::default(), end)?;
-                        if ["revision", "passed", "failed", "unknown", "pending"]
-                            .iter()
-                            .all(|k| sample[*k] == confirmed[*k])
-                        {
+                        if crate::status_wait::same_cut(&sample, &confirmed) {
                             writeln!(
                                 io.stdout,
                                 "Checkpoint completed at revision {rev}: {done} of {files} done\n\n{text}"
