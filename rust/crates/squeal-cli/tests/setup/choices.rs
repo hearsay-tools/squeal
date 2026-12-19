@@ -18,7 +18,7 @@ fn vitest() -> Repo {
 #[test]
 fn plan_is_byte_identical_to_the_typescript_fixture() {
     let r = vitest();
-    let expected = include_str!("plan.json").replace("<root>", r.root().to_str().unwrap());
+    let expected = include_str!("plan.json.txt").replace("<root>", r.root().to_str().unwrap());
     assert_eq!(r.run(&["setup", "--plan", "--json"], 0), expected);
     assert_eq!(r.run(&["setup", "--check", "--json"], 1), expected);
     assert_eq!(r.read("AGENTS.md"), GATES);

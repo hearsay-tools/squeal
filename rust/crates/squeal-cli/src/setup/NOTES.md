@@ -28,7 +28,7 @@ invented, and `--no-warmup` never reaches this step.
   by build-output evidence. `config` normalizes choice globs against the test
   universe (not included as a separate field in the JSON). `gates` recognizes
   allowed instructions, preserving other mentions, and `block` groups aliases.
-- `tests/setup/choices.rs` compares plan and check bytes against `plan.json`,
+- `tests/setup/choices.rs` compares plan and check bytes against `plan.json.txt`,
   produced by the TypeScript CLI on the test's `vitest()` fixture with only
   the root replaced. This covers the setup commands directly, separately
   from the general `test/contracts/cli/` suite. All CLI fixtures redirect HOME,
