@@ -121,7 +121,7 @@ fn instructs(line: &str, at: usize, prev: &str, compound: bool) -> bool {
     // before a code span; otherwise it can still label a normal imperative.
     let direct = re!(r"(?i)^(?:[-*+]\s+|\d+[.)]\s+)?[*_]*verification:[*_]*\s+")
         .find(prefix)
-        .filter(|m| line[start..].trim_start()[m.end()..].starts_with('`'));
+        .filter(|m| prefix[m.end()..].starts_with('`'));
     let Some(verb) = direct.or_else(|| {
         re!(r"(?i)^(?:[-*+]\s+|\d+[.)]\s+)?[*_]*(?:[a-z]\w*(?: \w+)?:[*_]*\s+)?(?:(?:always|also|then),?\s+)?(?:run|use|execute|verify with|before you finish,\s+run)\s").find(prefix)
     }) else {

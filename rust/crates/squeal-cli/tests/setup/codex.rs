@@ -72,7 +72,11 @@ fn launcher_config_names_the_plugin_beside_the_binary_and_writes_nothing() {
     let plugin = r.0.path().join("plugin");
     fixed_plugin(&plugin);
     let bin = binary_in(&r, &plugin);
-    let (code, stdout, stderr) = output(r.command(bin.to_str().unwrap()).args([
+    let alias_dir = r.0.path().join("alias");
+    fs::create_dir_all(&alias_dir).unwrap();
+    let link = alias_dir.join("squeal-link");
+    std::os::unix::fs::symlink(&bin, &link).unwrap();
+    let (code, stdout, stderr) = output(r.command(link.to_str().unwrap()).args([
         "init",
         "--harness",
         "codex",

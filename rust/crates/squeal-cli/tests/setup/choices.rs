@@ -245,7 +245,7 @@ fn consent_needs_explicit_targets_and_stays_in_xdg_config() {
 #[test]
 fn verification_accepts_both_a_code_span_and_a_labelled_imperative() {
     for (line, cmd) in [
-        ("Verification: `npm test`.", "npm test"),
+        ("Verification: `npm run lint`, `npm test`.", "npm test"),
         ("Verification: run `npm test`.", "npm test"),
         ("**Verification:** Run `npm test`.", "npm test"),
         (
@@ -271,4 +271,15 @@ fn verification_accepts_both_a_code_span_and_a_labelled_imperative() {
             )
         );
     }
+    // Single bare code span has no earlier backtick in the prefix (src/cli/setup/gates.ts:39,208).
+    let r = Repo::new();
+    let single = "Verification: `npm test`.\n";
+    r.put("AGENTS.md", single);
+    r.git(&["add", "AGENTS.md"]);
+    let plan = r.plan();
+    assert_eq!(plan["gates"].as_array().unwrap().len(), 0);
+    assert_eq!(plan["mentions"].as_array().unwrap().len(), 1);
+    let out = r.run(&["init", "--gate", "AGENTS.md:1=reword"], 1);
+    assert!(out.contains("no gate line AGENTS.md:1"), "{out}");
+    assert_eq!(r.read("AGENTS.md"), single);
 }

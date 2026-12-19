@@ -13,9 +13,10 @@ use super::paths;
 /// The fixed plugin for this CLI: the one at or above the executable, or `plugins/codex` of a
 /// checkout there; else the newest one in Codex's plugin cache. `None` when there is none.
 fn find_plugin(io: &crate::Io<'_>) -> Option<PathBuf> {
-    // `import.meta.url` of the bundle; Node resolves symlinks, as `current_exe` does on Linux.
+    // `import.meta.url` of the bundle; Node resolves symlinks, whereas macOS `current_exe` does not.
     if let Some(mut dir) = std::env::current_exe()
         .ok()
+        .map(|exe| fs::canonicalize(&exe).unwrap_or(exe))
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
     {
         loop {
