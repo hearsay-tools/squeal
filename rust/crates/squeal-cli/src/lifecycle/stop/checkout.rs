@@ -13,6 +13,32 @@ use squeal_ps::model::{
 };
 use std::{fs, path::Path, thread};
 
+pub(crate) fn checkout_reads<'a>(xdg: Option<&'a str>, ns: Option<&'a str>) -> CheckoutReads<'a> {
+    CheckoutReads {
+        xdg_cache_home: xdg,
+        home_dir: &host::home_dir,
+        compare: &str::cmp,
+        host: LeaseHost {
+            namespace: ns,
+            stat: &|pid| {
+                Ok(host::read_proc_stat(&squeal_json::number(pid))
+                    .map_err(|_| ())?
+                    .map(|p| ProcStat {
+                        start_time: p.start_time,
+                        state: p.state.into(),
+                    }))
+            },
+            signal: &|pid| {
+                if host::pid_runs(pid.into()) {
+                    Ok(())
+                } else {
+                    Err(SignalRefusal::NoProcess)
+                }
+            },
+        },
+    }
+}
+
 pub(in crate::lifecycle) fn at(repo: &Repo, revision: &str, io: &mut Io<'_>) -> Result<u8> {
     let args = [
         "rev-parse",
@@ -36,29 +62,7 @@ pub(in crate::lifecycle) fn at(repo: &Repo, revision: &str, io: &mut Io<'_>) -> 
     let short = hash.get(..12).ok_or("invalid commit")?;
     let ns = host::pid_namespace();
     let xdg = (io.env)("XDG_CACHE_HOME");
-    let reads = CheckoutReads {
-        xdg_cache_home: xdg.as_deref(),
-        home_dir: &host::home_dir,
-        compare: &str::cmp,
-        host: LeaseHost {
-            namespace: ns.as_deref(),
-            stat: &|pid| {
-                Ok(host::read_proc_stat(&squeal_json::number(pid))
-                    .map_err(|_| ())?
-                    .map(|p| ProcStat {
-                        start_time: p.start_time,
-                        state: p.state.into(),
-                    }))
-            },
-            signal: &|pid| {
-                if host::pid_runs(pid.into()) {
-                    Ok(())
-                } else {
-                    Err(SignalRefusal::NoProcess)
-                }
-            },
-        },
-    };
+    let reads = checkout_reads(xdg.as_deref(), ns.as_deref());
     let common = repo.common().to_string_lossy();
     let cache = Path::new(&cache_checkouts_root("", &reads))
         .join(squeal_store::layout::worktree_id_of_real_path(&common));
@@ -118,20 +122,26 @@ fn remove(repo: &Repo, item: &CommitIdentity, host: &LeaseHost<'_>) -> Result<()
         true,
         Duration::from_secs(5),
     )?;
-    if commit_identity(&item.tree).as_ref() != Some(item)
-        || lease_process_alive(owner_of(&item.marker), host) != Some(false)
+    remove_locked(repo, item, host)
+}
+
+/// Only for native registrations under the caller's checkouts.lock. Never
+/// stop the clone process or a replacement for the dead checkout.
+pub(crate) fn retire_dead(root: &Path, item: &CommitIdentity, host: &LeaseHost<'_>) -> Result<()> {
+    let repo = Repo::resolve(root.into())?;
+    if Path::new(&item.folder).parent() != Some(&repo.dir.join("checkouts"))
+        || item.marker.common_dir != repo.common().to_string_lossy().as_ref()
     {
-        return Err(format!("kept {}: owner is live or changed", item.tree).into());
+        return Err("foreign checkout".into());
     }
+    verify_dead(item, host)?;
+    let tree = Repo::resolve(item.tree.clone().into())?;
+    super::native::stop(&tree, false, Instant::now() + Duration::from_secs(30))?;
+    remove_locked(&repo, item, host)
+}
+fn remove_locked(repo: &Repo, item: &CommitIdentity, host: &LeaseHost<'_>) -> Result<()> {
+    verify_dead(item, host)?;
     let folder = Path::new(&item.folder);
-    for entry in fs::read_dir(folder)? {
-        let e = entry?;
-        match e.file_name().to_str() {
-            Some("tree" | "run") if e.file_type()?.is_dir() => (),
-            Some("marker.json") if e.file_type()?.is_file() => (),
-            _ => return Err(format!("kept {}: unknown checkout contents", item.folder).into()),
-        }
-    }
     let out = git(repo)
         .args(["worktree", "remove", "--force", "--force", "--", &item.tree])
         .output()?;
@@ -179,4 +189,22 @@ fn request_lease_stop(repo: &Repo, item: &CommitIdentity) -> Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
         Err(e) => Err(e.into()),
     }
+}
+
+fn verify_dead(item: &CommitIdentity, host: &LeaseHost<'_>) -> Result<()> {
+    if commit_identity(&item.tree).as_ref() != Some(item)
+        || lease_process_alive(owner_of(&item.marker), host) != Some(false)
+    {
+        return Err(format!("kept {}: owner is live or changed", item.tree).into());
+    }
+    let folder = Path::new(&item.folder);
+    for entry in fs::read_dir(folder)? {
+        let e = entry?;
+        match e.file_name().to_str() {
+            Some("tree" | "run") if e.file_type()?.is_dir() => (),
+            Some("marker.json") if e.file_type()?.is_file() => (),
+            _ => return Err(format!("kept {}: unknown checkout contents", item.folder).into()),
+        }
+    }
+    Ok(())
 }

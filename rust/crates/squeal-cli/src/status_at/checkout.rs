@@ -21,6 +21,7 @@ use std::{
 
 mod mailbox;
 mod proven;
+mod sweep;
 mod worker;
 pub(super) use mailbox::Ticket;
 pub(super) use proven::verify;
@@ -182,6 +183,9 @@ pub(super) fn open(c: &Call) -> Result<Option<Ticket>> {
     };
     if !private(base) {
         return Err("unsafe checkouts directory".into());
+    }
+    if c.args.run {
+        sweep::sweep(c, base)?;
     }
     let fresh = !dir.try_exists()?;
     if fresh && c.args.run {

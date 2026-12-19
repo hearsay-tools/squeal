@@ -6,6 +6,7 @@ mod native;
 mod remove;
 mod start;
 mod stop;
+pub(crate) use stop::{checkout_reads, retire_dead};
 pub(crate) mod store;
 
 use crate::Io;
