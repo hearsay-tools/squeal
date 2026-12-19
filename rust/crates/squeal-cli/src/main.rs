@@ -98,6 +98,8 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             let _ = writeln!(io.stdout, "{VERSION}");
             0
         }
+        // The retired development hook has a fixed refusal, even for non-UTF-8 paths.
+        "hook" if rest.first().is_some_and(|s| s == "--scratch") => unsupported(io.stderr),
         _ if help => help::command(first, io),
         "code" => code::code(rest, io),
         "failures" => failures::run(rest, io),
