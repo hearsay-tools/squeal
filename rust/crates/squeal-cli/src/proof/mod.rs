@@ -1,6 +1,7 @@
 //! Standalone committed proof (023 D5). Never run the green file unless red counts.
 mod args;
 mod checkout;
+mod conditions;
 mod report;
 mod sides;
 mod verdict;
@@ -13,7 +14,8 @@ use crate::{
     },
 };
 use args::Args;
-use checkout::{Checkout, Conditions};
+use checkout::Checkout;
+use conditions::Conditions;
 use squeal_ci::git_names::git;
 use squeal_json::{Value, object};
 use squeal_store::repos::TestFileRef;
@@ -251,15 +253,38 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
             .collect::<Vec<_>>()
     };
     let dirty = changes(&root, "HEAD")?;
+    let red_side = kind.map(|k| {
+        if k == "source" {
+            sides(&head, &base)
+        } else {
+            sides(&base, &head)
+        }
+    });
+    let env = a
+        .env
+        .iter()
+        .map(|(k, v)| object! {"name"=>k,"value"=>v.as_deref()})
+        .collect::<Vec<_>>();
+    let longer = (not_run > 0).then(|| {
+        let seconds = (a.timeout.min(i32::MAX as i64) + 29) / 30 * 60;
+        report::rerun(words, "--timeout", vec![seconds.to_string()])
+    });
     Ok((
         code,
-        object! {"version"=>"squeal-proof/1","case"=>kind,"base"=>&base,"head"=>&head,
-        "red"=>kind.map(|k|if k=="source"{sides(&head,&base)}else{sides(&base,&head)}),"green"=>sides(&head,&head),
-        "withUnused"=>unused(&a.with,&loads),"sourceUnused"=>unused(&a.source,&candidates),"withRerun"=>rerun("--with"),"sourceRerun"=>rerun("--source"),
-        "dirty"=>dirty,"timeoutSeconds"=>a.timeout,"usedMs"=>start.elapsed().as_millis() as i64,"runs"=>runs,
-        "conditions"=>object!{"env"=>a.env.iter().map(|(k,v)|object!{"name"=>k,"value"=>v.as_deref()}).collect::<Vec<_>>(),"without"=>conditions.given,"homeKeep"=>&a.keep},
-        "repeat"=>a.repeat,"redErrors"=>&a.red_errors,"notRun"=>not_run,"rerun"=>(not_run>0).then(||report::rerun(words,"--timeout",vec![((a.timeout.min(i32::MAX as i64)+29)/30*60).to_string()])),
-        "checkoutMs"=>object!{"red"=>red_ms,"control"=>control_ms,"green"=>checkout.as_ref().map_or(0,|c|c.ms)},
-        "counts"=>verdict::VERDICTS.into_iter().zip(counts).collect::<squeal_json::Object>(),"files"=>files},
+        object! {
+            "version" => "squeal-proof/1", "case" => kind, "base" => &base, "head" => &head,
+            "red" => red_side, "green" => sides(&head, &head),
+            "withUnused" => unused(&a.with, &loads), "sourceUnused" => unused(&a.source, &candidates),
+            "withRerun" => rerun("--with"), "sourceRerun" => rerun("--source"),
+            "dirty" => dirty, "timeoutSeconds" => a.timeout,
+            "usedMs" => start.elapsed().as_millis() as i64, "runs" => runs,
+            "conditions" => object! { "env" => env, "without" => conditions.given, "homeKeep" => &a.keep },
+            "repeat" => a.repeat, "redErrors" => &a.red_errors, "notRun" => not_run, "rerun" => longer,
+            "checkoutMs" => object! {
+                "red" => red_ms, "control" => control_ms, "green" => checkout.as_ref().map_or(0, |c| c.ms)
+            },
+            "counts" => verdict::VERDICTS.into_iter().zip(counts).collect::<squeal_json::Object>(),
+            "files" => files
+        },
     ))
 }

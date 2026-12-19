@@ -137,10 +137,20 @@ pub fn run(words: &[String], io: &mut Io<'_>) -> u8 {
         };
         let runs = evidence.runs();
         let unused = exceptions.map(|entries| exceptions::unused(&entries, &inv.base, &rows));
-        let mut v = object! {"format"=>"squeal-code-gate/1","createdAt"=>squeal_zone::iso::iso_string(io.now).map_err(|_|"invalid clock")?,
-        "versions"=>object!{"squeal"=>crate::VERSION,"counter"=>squeal_code_pass::count::COUNTER_VERSION,"coverageProvider"=>3,"coverageRecord"=>squeal_code_pass::store::COVERAGE_RECORD_VERSION,"qualityPolicy"=>5},
-        "base"=>object!{"ref"=>&a.base,"commit"=>inv.base,"policy"=>inv.policy},"head"=>object!{"commit"=>inv.head,"dirty"=>inv.dirty,"paths"=>inv.blobs},
-        "budget"=>object!{"seconds"=>a.seconds,"timedOut"=>evidence.timed_out},"scope"=>evidence.scope,"functions"=>rows,"omitted"=>inv.omitted,"uncounted"=>inv.uncounted};
+        let mut v = object! {
+            "format" => "squeal-code-gate/1",
+            "createdAt" => squeal_zone::iso::iso_string(io.now).map_err(|_| "invalid clock")?,
+            "versions" => object! {
+                "squeal" => crate::VERSION, "counter" => squeal_code_pass::count::COUNTER_VERSION,
+                "coverageProvider" => 3, "coverageRecord" => squeal_code_pass::store::COVERAGE_RECORD_VERSION,
+                "qualityPolicy" => 5
+            },
+            "base" => object! {"ref" => &a.base, "commit" => inv.base, "policy" => inv.policy},
+            "head" => object! {"commit" => inv.head, "dirty" => inv.dirty, "paths" => inv.blobs},
+            "budget" => object! {"seconds" => a.seconds, "timedOut" => evidence.timed_out},
+            "scope" => evidence.scope, "functions" => rows,
+            "omitted" => inv.omitted, "uncounted" => inv.uncounted
+        };
         if let Some(unused) = unused {
             set(&mut v, "exceptions", object! {"unused"=>unused})
         }

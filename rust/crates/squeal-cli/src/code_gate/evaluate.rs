@@ -148,8 +148,13 @@ pub fn evaluate(inv: &Inventory, c: &Collection, entries: &[Value]) -> Result<Ve
             if !m.left.is_empty() {
                 set(&mut loaders, "leftOut", &m.left)
             }
-            let mut row = object! {"path"=>&file.path,"qualifiedName"=>&f.qualified_name,"occurrence"=>f.occurrence,"line"=>f.range.start_line,"bodyHash"=>&f.body_hash,"change"=>if before.is_some(){"edited"}else{"added"},"complexity"=>f.complexity,
-            "coverage"=>joined.map(|j|object!{"lines"=>j.lines,"covered"=>j.covered,"share"=>j.coverage}),"crap"=>crap,"loaders"=>loaders,"state"=>state,"gap"=>why};
+            let mut row = object! {
+                "path" => &file.path, "qualifiedName" => &f.qualified_name,
+                "occurrence" => f.occurrence, "line" => f.range.start_line, "bodyHash" => &f.body_hash,
+                "change" => if before.is_some() { "edited" } else { "added" }, "complexity" => f.complexity,
+                "coverage" => joined.map(|j|object! {"lines"=>j.lines,"covered"=>j.covered,"share"=>j.coverage}),
+                "crap" => crap, "loaders" => loaders, "state" => state, "gap" => why
+            };
             Judgement {
                 base: &inv.base,
                 limit: cc_limit,
@@ -159,7 +164,11 @@ pub fn evaluate(inv: &Inventory, c: &Collection, entries: &[Value]) -> Result<Ve
             }
             .apply(&mut row, entries);
             if row["gap"] == "test-failed" {
-                set(&mut row,"failedTests",failed.iter().map(|f|object!{"path"=>&f.path,"tests"=>f.failed(),"from"=>f.ev.from.unwrap_or("run"),"loader"=>m.expected.contains(&f.path)}).collect::<Vec<_>>())
+                let tests = failed.iter().map(|f| object! {
+                    "path" => &f.path, "tests" => f.failed(), "from" => f.ev.from.unwrap_or("run"),
+                    "loader" => m.expected.contains(&f.path)
+                }).collect::<Vec<_>>();
+                set(&mut row, "failedTests", tests);
             }
             rows.push(row)
         }

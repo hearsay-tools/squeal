@@ -103,11 +103,16 @@ fn side(e: &Evidence, a: &Args, conditioned: bool) -> Value {
     } else {
         "the standalone proof reads the stores only"
     });
-    let failures=e.failures.iter().map(|f|{
-        let lines=list(&f["errors"]).iter().map(|e|format!("{}: {}",text(&e["name"]),text(&e["message"]))).collect::<Vec<_>>().join("\n");
-        object!{"test"=>f["test"].clone(),"kind"=>failure(f,a),"text"=>lines,"errors"=>f["errors"].clone()}
+    let failures = e.failures.iter().map(|f| {
+        let lines = list(&f["errors"]).iter().map(|e| {
+            format!("{}: {}", text(&e["name"]), text(&e["message"]))
+        }).collect::<Vec<_>>().join("\n");
+        object! {"test" => f["test"].clone(), "kind" => failure(f,a), "text" => lines, "errors" => f["errors"].clone()}
     }).collect::<Vec<_>>();
-    object! {"end"=>e.end,"reason"=>e.why.as_deref(),"from"=>e.from,"stored"=>e.from==Some("store"),"notStored"=>why,"runs"=>e.runs,"failures"=>failures}
+    object! {
+        "end" => e.end, "reason" => e.why.as_deref(), "from" => e.from,
+        "stored" => e.from == Some("store"), "notStored" => why, "runs" => e.runs, "failures" => failures
+    }
 }
 fn other(k: &str) -> &'static str {
     match k {
