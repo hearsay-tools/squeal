@@ -8,6 +8,7 @@ mod ci;
 mod code;
 pub mod exec_ssh;
 mod failures;
+mod help;
 mod impact;
 mod lint;
 pub mod outage_text;
@@ -91,25 +92,16 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             let _ = write!(io.stdout, "{HELP}");
             0
         }
-        // Help precedes alias deprecation and parsing. The hidden tunnel has no entry.
-        "pools" | "remote" | "remote-tunnel" if help => {
-            let entries = if first == "remote-tunnel" {
-                "\n"
-            } else {
-                include_str!("help/pools.txt")
-            };
-            let _ = write!(io.stdout, "Usage:\n{entries}");
-            0
-        }
         "--version" | "-v" => {
             // A closed stdout (`squeal --version | true`) is not a failure of the command.
             let _ = writeln!(io.stdout, "{VERSION}");
             0
         }
-        "code" if !help => code::code(rest, io),
-        "failures" if !help => failures::run(rest, io),
-        "lint" if !help => lint::run(rest, io),
-        "why" if !help => why::run(rest, io),
+        _ if help => help::command(first, io),
+        "code" => code::code(rest, io),
+        "failures" => failures::run(rest, io),
+        "lint" => lint::run(rest, io),
+        "why" => why::run(rest, io),
         "status" => {
             let origin = io.origin;
             status::status(rest, io, origin)
@@ -120,7 +112,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "ci" => ci::run(rest, io),
         "pools" | "remote" => remote::run(first, rest, io),
         "remote-tunnel" => remote::tunnel::run(rest, io),
-        _ => unsupported(io.stderr),
+        _ => help::unknown(first, io),
     }
 }
 
@@ -171,12 +163,9 @@ mod tests {
 
     #[test]
     fn refuses_what_it_does_not_answer_yet() {
-        let refused: [&[&str]; 2] = [&["hook"], &["code", "--help"]];
-        for args in refused {
-            let (code, out, err) = call(args);
-            assert_eq!((code, out.as_str()), (2, ""), "{args:?}");
-            assert!(err.contains("--version"), "{err}");
-        }
+        let (code, out, err) = call(&["hook"]);
+        assert_eq!((code, out.as_str()), (2, ""));
+        assert!(err.starts_with("squeal: unknown command \"hook\""), "{err}");
         let args = &["code", "--base", "main"];
         {
             let (code, out, err) = call(args);

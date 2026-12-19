@@ -5,8 +5,7 @@
 //!
 //! Where TypeScript names its own bundle (`node --disable-warning=ExperimentalWarning
 //! <bundle>`, or Pi's and OpenCode's Node and bundle), this binary names itself, shell-quoted:
-//! the command path is decided at cutover (spec 032 D12, Wave 11). A launcher in `PLUGIN_DATA`
-//! and a `PLUGIN_ROOT` name the same command on both sides.
+//! Codex and Antigravity prefer a launcher in plugin data, then in the plugin root.
 
 use std::path::{Path, PathBuf};
 
@@ -45,35 +44,40 @@ fn word(path: &str) -> String {
 
 /// `statusCommand(env, cli)`, `exe` being this binary.
 pub fn status_command(env: Env<'_>, exe: &Path) -> JsString {
-    let me = word(&exe.to_string_lossy());
-    if set(env, "CODEX_SESSION_ID").is_some() {
-        return plugin_command(env, &me).into();
-    }
-    if set(env, "PI_SESSION_ID").is_some() || set(env, "OPENCODE_SESSION_ID").is_some() {
-        return me.into();
-    }
-    if set(env, "ANTIGRAVITY_CONVERSATION_ID").is_some() {
-        return plugin_command(env, &me).into();
-    }
-    "squeal".into()
+    resolve_command(env, exe, &|path| path.is_file())
 }
 
-/// `codexCommand(env, cli)` and `antigravityCommand(env, cli)`: the launcher in `PLUGIN_DATA`
-/// once it exists, else `PLUGIN_ROOT`'s CLI, else this binary.
-fn plugin_command(env: Env<'_>, me: &str) -> String {
-    if let Some(data) = set(env, "PLUGIN_DATA") {
-        let launcher = join(&data, "bin/squeal");
-        if Path::new(&launcher).exists() {
-            return word(&launcher);
+fn resolve_command(env: Env<'_>, exe: &Path, installed: &dyn Fn(&Path) -> bool) -> JsString {
+    for key in [
+        "CODEX_SESSION_ID",
+        "PI_SESSION_ID",
+        "OPENCODE_SESSION_ID",
+        "ANTIGRAVITY_CONVERSATION_ID",
+    ] {
+        if set(env, key).is_none() {
+            continue;
         }
+        // Pi and OpenCode relaunch their own CLI, not an outer shell's plugin.
+        if matches!(key, "CODEX_SESSION_ID" | "ANTIGRAVITY_CONVERSATION_ID") {
+            for variable in ["PLUGIN_DATA", "PLUGIN_ROOT"] {
+                if let Some(dir) = set(env, variable) {
+                    let launcher = join(&dir, "bin/squeal");
+                    if installed(Path::new(&launcher)) {
+                        return word(&launcher).into();
+                    }
+                    if variable == "PLUGIN_ROOT" {
+                        return format!(
+                            "node --disable-warning=ExperimentalWarning {}",
+                            word(&join(&dir, "dist/cli/squeal.mjs"))
+                        )
+                        .into();
+                    }
+                }
+            }
+        }
+        return word(&exe.to_string_lossy()).into();
     }
-    match set(env, "PLUGIN_ROOT") {
-        Some(root) => format!(
-            "node --disable-warning=ExperimentalWarning {}",
-            word(&join(&root, "dist/cli/squeal.mjs"))
-        ),
-        None => me.to_owned(),
-    }
+    "squeal".into()
 }
 
 /// The first harness line that applies: Codex's, Pi's, OpenCode's, then Antigravity's.
@@ -316,7 +320,45 @@ pub fn join(a: &str, b: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::join;
+    use super::*;
+
+    #[test]
+    fn commands_prefer_installed_launchers_only_in_plugin_shells() {
+        let exe = Path::new("/native cli/squeal");
+        for session in [
+            "CODEX_SESSION_ID",
+            "ANTIGRAVITY_CONVERSATION_ID",
+            "PI_SESSION_ID",
+            "OPENCODE_SESSION_ID",
+        ] {
+            let env = |name: &str| match name {
+                "PLUGIN_DATA" => Some("/data here".into()),
+                "PLUGIN_ROOT" => Some("/plugin here".into()),
+                key if key == session => Some("session".into()),
+                _ => None,
+            };
+            let own = "'/native cli/squeal'";
+            assert_eq!(
+                status_command(&|k| (k == session).then(|| "x".into()), exe),
+                own
+            );
+            let command = |present: &dyn Fn(&Path) -> bool| resolve_command(&env, exe, present);
+            if matches!(session, "PI_SESSION_ID" | "OPENCODE_SESSION_ID") {
+                assert_eq!(command(&|_| true), own);
+                continue;
+            }
+            assert_eq!(command(&|_| true), "'/data here/bin/squeal'");
+            assert_eq!(
+                command(&|p| p.starts_with("/plugin here")),
+                "'/plugin here/bin/squeal'"
+            );
+            assert_eq!(
+                command(&|_| false),
+                "node --disable-warning=ExperimentalWarning '/plugin here/dist/cli/squeal.mjs'"
+            );
+        }
+        assert_eq!(status_command(&|_| None, exe), "squeal");
+    }
 
     #[test]
     fn joins_as_node_path_posix() {
