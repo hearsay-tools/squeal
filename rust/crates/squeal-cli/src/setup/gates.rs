@@ -117,13 +117,17 @@ fn instructs(line: &str, at: usize, prev: &str, compound: bool) -> bool {
         return false;
     }
     let prefix = line[start..at].trim_start();
-    let Some(verb)=re!(r"(?i)^(?:[-*+]\s+|\d+[.)]\s+)?[*_]*(?:verification:[*_]*\s+|(?:[a-z]\w*(?: \w+)?:[*_]*\s+)?(?:(?:always|also|then),?\s+)?(?:run|use|execute|verify with|before you finish,\s+run)\s)").find(prefix)else{return false;};
-    let rest = &prefix[verb.end()..];
-    if verb.as_str().to_lowercase().contains("verification:")
-        && !line[start..].trim_start()[verb.end()..].starts_with('`')
-    {
+    // Rust regex has no lookahead. Accept the direct Verification: form only
+    // before a code span; otherwise it can still label a normal imperative.
+    let direct = re!(r"(?i)^(?:[-*+]\s+|\d+[.)]\s+)?[*_]*verification:[*_]*\s+")
+        .find(prefix)
+        .filter(|m| line[start..].trim_start()[m.end()..].starts_with('`'));
+    let Some(verb) = direct.or_else(|| {
+        re!(r"(?i)^(?:[-*+]\s+|\d+[.)]\s+)?[*_]*(?:[a-z]\w*(?: \w+)?:[*_]*\s+)?(?:(?:always|also|then),?\s+)?(?:run|use|execute|verify with|before you finish,\s+run)\s").find(prefix)
+    }) else {
         return false;
-    }
+    };
+    let rest = &prefix[verb.end()..];
     !re!(r"(?i)^\s*of\b").is_match(rest)
         && !re!(
             r"(?i)\b(?:do not|don['’]t|never|not|instead of|rather than|avoid|without|except)\b"

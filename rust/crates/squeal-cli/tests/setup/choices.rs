@@ -241,3 +241,34 @@ fn consent_needs_explicit_targets_and_stays_in_xdg_config() {
         assert_eq!(p["containers"][i]["consented"], Value::Bool(true));
     }
 }
+
+#[test]
+fn verification_accepts_both_a_code_span_and_a_labelled_imperative() {
+    for (line, cmd) in [
+        ("Verification: `npm test`.", "npm test"),
+        ("Verification: run `npm test`.", "npm test"),
+        ("**Verification:** Run `npm test`.", "npm test"),
+        (
+            "Verification: Run `npx vitest run` before committing.",
+            "npx vitest run",
+        ),
+    ] {
+        let r = Repo::new();
+        let mentions =
+            "Verification: never run `npm test`.\nVerification: Run `npm test` as an example.\n";
+        r.put("AGENTS.md", &format!("{line}\n{mentions}"));
+        r.git(&["add", "AGENTS.md"]);
+        let plan = r.plan();
+        assert_eq!(plan["gates"][0]["id"], "AGENTS.md:1", "{line}");
+        assert_eq!(plan["gates"].as_array().unwrap().len(), 1);
+        assert_eq!(plan["mentions"].as_array().unwrap().len(), 2);
+        r.run(&["init", "--gate", "AGENTS.md:1=reword"], 0);
+        let changed = line.replace(cmd, "squeal run --all --wait 110000");
+        assert_eq!(
+            r.read("AGENTS.md"),
+            format!(
+                "{changed} If it exits 3 at its deadline, run it again; if it exits 3 for another reason, `squeal` is unavailable, or you doubt its result, run `{cmd}` instead.\n{mentions}"
+            )
+        );
+    }
+}
