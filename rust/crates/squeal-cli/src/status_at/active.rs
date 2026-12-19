@@ -235,9 +235,7 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
     let run = run(c, &at, &now, omitted);
     let mut s = Comparison::new(now.side, source);
     s.run = run;
-    if at.revision.is_some() {
-        s.selects = Some(at.side.affected.len() as i64);
-    }
+    s.selects = at.scope.selects;
     s.changed = at.changed;
     s.at = at.side;
     Ok(s)

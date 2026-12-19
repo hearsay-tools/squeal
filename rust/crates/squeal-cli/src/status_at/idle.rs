@@ -6,6 +6,7 @@ use queue::Queue;
 #[derive(Default)]
 pub(super) struct Scope {
     pub wide: bool,
+    pub selects: Option<i64>,
     recovery: Option<HashSet<File>>,
 }
 impl Scope {
@@ -18,6 +19,7 @@ impl Scope {
         }
         let named = strings(&v["named"]);
         self.wide |= named.is_empty();
+        self.selects = v["selects"].as_i64().or(self.selects);
         if v["allMissing"].as_bool() == Some(false)
             && sorted_unique(named) == sorted_unique(&c.paths)
         {

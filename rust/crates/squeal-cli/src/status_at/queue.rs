@@ -213,7 +213,11 @@ impl Queue {
                 Some(object! {"project"=>&f.project,"path"=>&f.path,"state"=>s.clone()})
             })
             .collect();
-        object! {"phase"=>"queued","change"=>&c.changed,"named"=>&c.paths,"allMissing"=>c.args.all,"files"=>refs(&self.files),"asked"=>refs(&self.asked),"revision"=>self.revision,"pending"=>pending,"facts"=>self.facts.json()}
+        object! {
+            "phase"=>"queued","change"=>&c.changed,"named"=>&c.paths,"allMissing"=>c.args.all,
+            "files"=>refs(&self.files),"asked"=>refs(&self.asked),"selects"=>self.side.affected.len() as i64,
+            "revision"=>self.revision,"pending"=>pending,"facts"=>self.facts.json()
+        }
     }
     pub fn admission(&mut self, c: &Call, v: &Value) {
         for row in list(&v["pending"]) {

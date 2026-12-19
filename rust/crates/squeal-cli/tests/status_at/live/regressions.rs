@@ -99,6 +99,8 @@ fn dirty_after_wide_is_idle() {
     r.put("b.test.mjs", FAIL);
     until(|| at(&r, &["--wait=0"], 3)["files"][1]["now"]["state"] == "fail");
     assert_idle(&r);
+    let v = at(&r, &["b.test.mjs", "--wait=0"], 3);
+    assert!(v["scope"]["selects"].is_null(), "{v:?}");
 }
 #[test]
 fn narrow_then_wide_join_is_idle() {
