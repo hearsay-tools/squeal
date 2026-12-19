@@ -19,7 +19,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod proven;
 mod worker;
+pub(super) use proven::verify;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn fingerprint(c: &Call) -> String {
     let config = git(
@@ -256,10 +258,9 @@ pub(super) fn former(c: &Call) -> std::result::Result<Queue, String> {
     if !c.store.is_file() {
         return Ok(q);
     }
-    let tree = folder(c, &fingerprint(c))
-        .join("tree")
-        .to_string_lossy()
-        .into_owned();
+    let dir = folder(c, &fingerprint(c));
+    let keys = proven::read(&dir);
+    let tree = dir.join("tree").to_string_lossy().into_owned();
     let id = layout::worktree_id_of_real_path(&tree);
     let rows = squeal_store::read(&c.store, StoreKind::Main, |db| {
         squeal_store::repos::test_file_keys(db, &id)
@@ -276,7 +277,11 @@ pub(super) fn former(c: &Call) -> std::result::Result<Queue, String> {
         let f = row.test_file;
         q.side.pick(c, &f, &[]);
         let state = if let Some(key) = row.key {
-            object! {"state"=>"no result","key"=>key}
+            if keys.get(&f).and_then(Value::as_str) == Some(key.as_str()) {
+                object! {"state"=>"no result","key"=>key}
+            } else {
+                object! {"state"=>"not comparable","reason"=>"the former checkout did not verify this key"}
+            }
         } else {
             undetermined("its commit daemon could not key it")
         };

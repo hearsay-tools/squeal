@@ -113,6 +113,7 @@ impl Facts {
                 loads.entry(f.clone()).or_default().extend(closure.paths);
             }
         }
+        let mut extra = None;
         for f in &side.selected {
             let declared = cache::declared(&policy["inputs"], &f.path);
             if c.changed
@@ -121,7 +122,22 @@ impl Facts {
             {
                 side.affected.insert(f.clone());
             }
-            let Some(paths) = loads.get(f) else { continue };
+            let paths = loads.entry(f.clone()).or_default();
+            paths.push(f.path.clone());
+            paths.extend(cache::observed(&c.root, f).ok_or("cannot read observed inputs")?);
+            if !declared.is_empty() {
+                let other = extra.get_or_insert_with(|| {
+                    names(tree, &["ls-files", "--others", "--exclude-standard", "-z"])
+                });
+                paths.extend(
+                    other
+                        .as_ref()
+                        .map_err(Clone::clone)?
+                        .iter()
+                        .filter(|p| declared.iter().any(|m| m.matches(p)))
+                        .cloned(),
+                );
+            }
             if let Some(path) = inputs.needs(paths)? {
                 out.refused.insert(f.clone(), format!("needs {path}"));
             }

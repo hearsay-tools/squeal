@@ -134,9 +134,9 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
             (Queue::default(), object! {"kind"=>"unserved","why"=>why})
         }
     };
-    match checkout {
+    match &checkout {
         Ok(Some((id, first))) => {
-            if let Err(e) = commit(c, &mut at, &id, first, bound, end) {
+            if let Err(e) = commit(c, &mut at, id, *first, bound, end) {
                 at.problem = Some(e.to_string());
             }
         }
@@ -172,11 +172,17 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
             }
         }
     }
+    if let Ok(Some((id, _))) = &checkout
+        && let Err(e) = checkout::verify(c, id, &mut at)
+    {
+        at.problem = Some(e.to_string());
+        for state in at.side.states.values_mut() {
+            *state = object! {"state"=>"not comparable","reason"=>e.to_string()};
+        }
+    }
     let mut omitted = 0;
     for (f, v) in &mut at.side.states {
-        if let Some(why) = at.facts.refused.get(f)
-            && at.asked.contains(f)
-        {
+        if let Some(why) = at.facts.refused.get(f) {
             *v = object! {"state"=>"not comparable","reason"=>why};
             continue;
         }
