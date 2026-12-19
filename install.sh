@@ -850,8 +850,14 @@ function download(tmp,version,source) {
 const linux = process.platform === 'linux';
 function probe(pid, args) {
   const proc = '/proc/'+pid;
-  const node = args.match(/\/squeal\.mjs (daemon|store-process) (\/.*?)(?: --await-lock \d+| --store code)?$/);
-  const rust = args.match(/^(\S.*?\/squeal) (daemon|--serve-live(?:-inherited)?) (\/.*?)(?: --await-lock \d+)?$/);
+  let rust = args.match(/^(\S.*?\/squeal) (daemon|--serve-live(?:-inherited)?) (\/.*?)(?: --await-lock \d+)?$/);
+  // ps joins argv with spaces. Distinguish a native path containing spaces
+  // from a Node command whose script argument ends in /squeal.
+  if (rust && /\s/.test(rust[1])) {
+    const exe = linux ? text(proc+'/cmdline').split('\0')[0] : command('ps','-p',String(pid),'-o','comm=');
+    if (exe !== rust[1] && (linux || exe !== 'squeal')) rust = null;
+  }
+  const node = !rust && args.match(/\s(?:\S*\/)?(?:squeal|squeal\.mjs|dist\/cli\/index\.js) (daemon|store-process) (\/.*?)(?: --await-lock \d+| --store code)?$/);
   if (!node && !rust) return;
   if (!linux && command('ps','-ww','-p',String(pid),'-o','args=')!==args) return;
   const [,role,root] = node || rust.slice(1);
@@ -868,7 +874,7 @@ function probe(pid, args) {
   }
   if (linux) {
     const argv = text(proc+'/cmdline').split('\0');
-    const start = node ? argv.findIndex(a=>a.endsWith('/squeal.mjs')) : 0;
+    const start = node ? argv.findIndex((a,i)=>i>0 && /(?:^|\/)(?:squeal|squeal\.mjs|dist\/cli\/index\.js)$/.test(a)) : 0;
     if (start < 0 || argv[start+1] !== role || argv[start+2] !== root) return;
     // A plugin update can remove the script while its TS writers still
     // hold the exact Squeal locks checked below.

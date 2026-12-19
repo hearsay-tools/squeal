@@ -6,7 +6,10 @@ use squeal_daemon::{
     socket::{self, Request},
 };
 use squeal_presence::host::{home_dir, uid};
-use squeal_ps::{PsSource, model::reads::NODE_COMMS};
+use squeal_ps::{
+    PsSource,
+    model::{reads::NODE_COMMS, store_processes::is_script},
+};
 use squeal_store::layout;
 use std::{
     fs,
@@ -46,7 +49,7 @@ fn command(args: &[String]) -> Option<(Kind, PathBuf)> {
         "--serve-live" | "--serve-live-inherited" => (Kind::Native, 2),
         "daemon" if Path::new(&args[0]).ends_with("squeal") => (Kind::Native, 2),
         _ => args.windows(2).enumerate().skip(1).find_map(|(at, pair)| {
-            if !Path::new(&pair[0]).ends_with("squeal.mjs") {
+            if !is_script(&pair[0]) && !Path::new(&pair[0]).ends_with("dist/cli/index.js") {
                 return None;
             }
             let kind = match pair[1].as_str() {
@@ -260,5 +263,57 @@ impl Active {
         }
         self.roots.sort();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kind, command};
+
+    #[test]
+    fn node_script_roles_are_not_native_even_for_the_global_bin() {
+        for script in [
+            "squeal.mjs",
+            "/plugin/dist/cli/squeal.mjs",
+            "/repo/squeal/dist/cli/index.js",
+            "/checkout/dist/cli/index.js",
+            "dist/cli/index.js",
+            "/usr/bin/squeal",
+            "squeal",
+        ] {
+            for node in ["node", "/bin/node22"] {
+                for (role, kind, flag, value) in [
+                    ("daemon", Kind::Ts, "--await-lock", "10"),
+                    ("store-process", Kind::Store, "--store", "code"),
+                ] {
+                    let args = [node, script, role, "/work tree", flag, value];
+                    assert_eq!(
+                        command(&args.map(String::from)),
+                        Some((kind, "/work tree".into())),
+                        "{args:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn native_roles_and_unrelated_commands() {
+        let args = ["node22", "--no-warnings", "squeal", "daemon", "/repo"].map(String::from);
+        assert_eq!(command(&args), Some((Kind::Ts, "/repo".into())));
+        for role in ["daemon", "--serve-live", "--serve-live-inherited"] {
+            let args = ["/bin/squeal", role, "/repo/.git"].map(String::from);
+            assert_eq!(command(&args), Some((Kind::Native, "/repo/.git".into())));
+        }
+        for args in [
+            ["node", "other-squeal", "daemon", "/repo"],
+            ["node", "/other/cli/index.js", "daemon", "/repo"],
+            ["node", "/notdist/cli/index.js", "store-process", "/repo"],
+            ["node", "squeal.mjs", "status", "/repo"],
+            ["node", "squeal", "--serve-live", "/repo"],
+            ["squeal", "store-process", "/repo", "--store"],
+        ] {
+            assert_eq!(command(&args.map(String::from)), None, "{args:?}");
+        }
     }
 }
