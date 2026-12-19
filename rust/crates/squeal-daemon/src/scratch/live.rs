@@ -160,8 +160,12 @@ fn recheck_sidecar(
     mut stat: Metadata,
     mut lookup: impl FnMut(&Path) -> io::Result<Option<Metadata>>,
 ) -> io::Result<()> {
-    // SQLite can unlink successive rollback journals during lstat. Retry only
-    // detached, otherwise safe inodes. Never retry an unsafe replacement.
+    // SQLite can leave a just-unlinked rollback journal visible to lstat with
+    // nlink == 0 (same inode) or unlink successive journals during setup.
+    // Accept the same detached safe inode (as scratch/mod.rs), and bound
+    // rechecks across distinct detached replacements. Never accept an unsafe replacement.
+    let safe_detached =
+        |m: &Metadata| m.is_file() && m.nlink() == 0 && owner(m) && Namespace::Live.safe_mode(m);
     let mut remaining = 5;
     loop {
         check(
@@ -173,10 +177,13 @@ fn recheck_sidecar(
         }
         check(stat.nlink() == 0 && remaining > 0, path)?;
         remaining -= 1;
-        std::thread::yield_now();
+        std::thread::sleep(std::time::Duration::from_millis(1));
         let Some(now) = lookup(path)? else {
             return Ok(());
         };
+        if safe_detached(&now) && (stat.dev(), stat.ino()) == (now.dev(), now.ino()) {
+            return Ok(());
+        }
         stat = now;
     }
 }
@@ -225,16 +232,28 @@ fn symlinked_journal_is_refused_even_as_a_replacement() {
 fn consecutive_detached_journals_are_bounded_and_replacements_are_checked() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("store.sqlite-journal");
-    let held = create(&path).unwrap();
-    fs::remove_file(&path).unwrap();
-    let gone = held.metadata().unwrap();
+    let detached_inode = || {
+        let f = create(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        (f.metadata().unwrap(), f)
+    };
+    let (same, _hold_same) = detached_inode();
+    let mut same_reads = 0;
+    recheck_sidecar(&path, same.clone(), |_| {
+        same_reads += 1;
+        Ok(Some(same.clone()))
+    })
+    .unwrap();
+    assert_eq!(same_reads, 1);
+
+    let chain: Vec<_> = (0..6).map(|_| detached_inode()).collect();
     let replacement = create(&path).unwrap();
     let replay = |detached: usize| {
         let mut reads = 0;
-        let result = recheck_sidecar(&path, gone.clone(), |_| {
+        let result = recheck_sidecar(&path, chain[0].0.clone(), |_| {
             reads += 1;
             if reads <= detached {
-                Ok(Some(gone.clone()))
+                Ok(Some(chain[reads].0.clone()))
             } else {
                 replacement.metadata().map(Some)
             }
