@@ -32,6 +32,7 @@ fn rejects_conflicting_options_before_daemon_access() {
 }
 
 mod repo;
+mod repairs;
 use repo::Repo;
 use squeal_json::Value;
 use std::time::{Duration, Instant};

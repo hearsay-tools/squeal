@@ -90,7 +90,7 @@ impl Drain {
         let view = e.status_view();
         for f in view.files() {
             let key = (TestFileRef::new(f.project, f.path), f.key.to_owned());
-            let Some(indices) = pending.get(&key) else {
+            let Some(indices) = pending.remove(&key) else {
                 continue;
             };
             let others = indices
@@ -118,7 +118,7 @@ impl Drain {
                     let failed = k.states.iter().any(|s| s.outcome == Outcome::Fail);
                     end = object! {"outcome"=>if failed {"failed"}else{"passed"},"at"=>at,"worktreeId"=>&owner.id,"runId"=>&k.run.run_id};
                 }
-                for &i in indices {
+                for &i in &indices {
                     if let Value::Object(o) = &mut rows[i] {
                         o.insert("end", end.clone());
                         changed = true;
@@ -137,7 +137,7 @@ impl Drain {
                             < 600_000
                 });
             let mut claimed = true;
-            for &i in indices {
+            for &i in &indices {
                 let row = &mut rows[i];
                 if gated {
                     if row["gateClosedAt"].is_null()
@@ -158,6 +158,19 @@ impl Drain {
                 dispatch.push((key, run));
             }
         }
+        // Only absent or re-keyed pairs remain. The durable claim may
+        // predate this registration, so active alone cannot identify them.
+        for (departed, indices) in pending {
+            self.active.remove(&departed);
+            for i in indices {
+                if rows[i]["claim"]["worktreeId"] == owner.id.as_str()
+                    && let Value::Object(row) = &mut rows[i]
+                {
+                    row.insert("claim", Value::Null);
+                    changed = true;
+                }
+            }
+        }
         if changed {
             let next = squeal_json::to_string(&Value::Array(rows));
             self.write = Some(Request::new(Job::new(
@@ -170,6 +183,7 @@ impl Drain {
                     )
                 },
             )));
+            return Ok(()); // dispatch only from a fresh read after the CAS
         }
         if !dispatch.is_empty() {
             let files: Vec<_> = dispatch.iter().map(|((f, _), _)| f.clone()).collect();
