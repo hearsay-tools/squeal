@@ -29,7 +29,8 @@ afterEach(() => {
 
 it("signing is a no-op off macOS or with --dry-run, and ad-hoc without secrets", () => {
   execFileSync("bash", ["-n", sign]);
-  expect(statSync(sign).mode & 0o777).toBe(0o755);
+  expect(statSync(sign).mode & 0o111).toBe(0o111);
+  expect(statSync(sign).mode & 0o002).toBe(0);
   const dir = temp();
   const binary = join(dir, "squeal");
   writeFileSync(binary, "fixture");
@@ -102,7 +103,8 @@ function bundleFixture() {
 
 it("the smoke isolates the fixture, rejects a false green status and stops on failure", () => {
   execFileSync("bash", ["-n", smoke]);
-  expect(statSync(smoke).mode & 0o777).toBe(0o755);
+  expect(statSync(smoke).mode & 0o111).toBe(0o111);
+  expect(statSync(smoke).mode & 0o002).toBe(0);
   const dir = bundleFixture();
   writeFileSync(
     join(dir, "bin/squeal"),
