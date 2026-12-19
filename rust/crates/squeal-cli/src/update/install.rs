@@ -133,6 +133,13 @@ fn commit(changes: &[Change]) -> Result<()> {
 pub(super) fn quote(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
 }
+pub(super) fn launcher_status(path: &Path) -> Result<&'static str> {
+    match Node::read(path)? {
+        Missing => Ok("none"),
+        node if history::recognized(path, &node) => Ok("TypeScript"),
+        _ => Ok("unrecognized"),
+    }
+}
 impl Paths {
     pub fn launcher_script(&self) -> Node {
         let bin = quote(&self.native.join("current/bin/squeal"));

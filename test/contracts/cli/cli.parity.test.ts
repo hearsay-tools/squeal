@@ -43,6 +43,26 @@ async function held(
   return ran;
 }
 
+const NATIVE_UPDATE_HELP = `  squeal update [--yes] [--version <tag>] [--prerelease] [--check] [--rollback]
+                [--source <url-or-dir>]
+                                List and stop all Squeal daemons, then switch to a
+                                verified native bundle, or restore TypeScript.
+                                --check reports only; scripts must pass --yes.
+`;
+
+function expectNativeHelp(expected: Ran): Ran {
+  const text = expected.stdout.toString("utf8");
+  const start = text.indexOf("  squeal update ");
+  const end = text.indexOf("  squeal codex-runtime ensure ");
+  if (start < 0 || end <= start) {
+    throw new Error("expected TypeScript help to contain the squeal update stanza");
+  }
+  return {
+    ...expected,
+    stdout: Buffer.from(`${text.slice(0, start)}${NATIVE_UPDATE_HELP}${text.slice(end)}`, "utf8"),
+  };
+}
+
 describe.skipIf(BIN === undefined)("CLI parity with $SQUEAL_BIN (spec 032 D7)", () => {
   const bin = BIN as string;
   const binary = binaryOf();
@@ -63,9 +83,10 @@ describe.skipIf(BIN === undefined)("CLI parity with $SQUEAL_BIN (spec 032 D7)", 
       );
       if (expected.error !== null) throw new Error(`TypeScript's run: ${expected.error}`);
       fixture.verify?.(reference, expected);
+      const target = id === "cli/help" && binary === "rust" ? expectNativeHelp(expected) : expected;
       const failed =
         actual.error === null
-          ? differences(expected, actual, c.compareStderr)
+          ? differences(target, actual, c.compareStderr)
           : [`run: ${actual.error}`];
       const judged = judge(id, binary, failed, actual.error !== null);
       expect(judged.accepted, judged.message).toBe(true);

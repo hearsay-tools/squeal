@@ -12,7 +12,7 @@
 
 1. **TS -> Rust Zero-Rerun Legacy Result Witness Adoption (`rust/crates/squeal-daemon/src/{results/legacy.rs,results/mod.rs,results/NOTES.md,journal/mod.rs}`, `rust/crates/squeal-daemon/tests/results/{legacy.rs,cutover.rs}`):**
    - Strictly gated on absent `dev.ledger.<wt>.stamp` AND absent `dev.results.["<wt>",...` rows during `Journal::start` registration (so all existing `032-64`/`warm.rs` deleted/corrupted witness security invariants remain untouched).
-   - Verifies 1-to-1 correspondence across `test_file_keys`, `known_states` (`validity='current'`, non-unknown, no pending phase), `results` (single `run_id`/`worktree_id`/`revision`/`commit_sha`/`dirty`/`recorded_at`), `failure_texts`, and `runs` before sealing canonical `dev.results.*` witnesses and `failures:<wt>` metadata.
+   - Verifies 1-to-1 correspondence across `test_file_keys`, `known_states` (`validity='current'`, non-unknown, no pending phase), `results` (single `run_id`/`worktree_id`/`revision`/`commit_sha`/`dirty`/`recorded_at`), `failure_texts`, and `runs` before sealing canonical `dev.results.*` witnesses and `failure-keys:<wt>` / `failure-producers:<wt>` metadata.
    - Proven live on both Node `v26.13.0` and `v22.19.0`: TS `node:test` pass + fail -> stop -> Rust daemon start preserves execution counters `1/1 -> 1/1` with failure summary intact, and editing only the passing file runs only the passing file (`2/1`).
 
 2. **Row `032-346` — Rust `squeal update` (`rust/crates/squeal-cli/src/{main.rs,help/runtime.txt,update/**}`, `rust/crates/squeal-cli/tests/{cli.rs,update/**,remote/pools/help.rs}`):**

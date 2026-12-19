@@ -249,6 +249,11 @@ fn unrelated_launcher_is_refused_before_drain() {
     let tmp = temp();
     let home = tmp.path();
     fixture::release(home, "0.2.0");
+    let launcher = home.join("bin/squeal");
+    fs::write(&launcher, "#!/bin/sh\n# my own command\n").unwrap();
+    let report = ok(isolated(home, BIN).args(["update", "--check"]));
+    assert!(report.contains("Current: unrecognized"), "{report}");
+    assert!(!report.contains("Current: TypeScript"), "{report}");
     refused_before_drain(
         home,
         "#!/bin/sh\n# my own command\n",

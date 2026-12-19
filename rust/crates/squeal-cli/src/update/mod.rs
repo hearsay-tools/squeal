@@ -111,11 +111,7 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     let installed = match current.read_link() {
         Ok(path) => format!("native {}", path.display()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            if paths.launcher.try_exists()? {
-                "TypeScript".into()
-            } else {
-                "none".into()
-            }
+            install::launcher_status(&paths.launcher)?.into()
         }
         Err(e) => return Err(e.into()),
     };
