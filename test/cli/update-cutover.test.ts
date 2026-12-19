@@ -17,7 +17,6 @@ import { expect, it } from "vitest";
 const binary = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
 const cli = resolve("plugins/claude-code/dist/cli/squeal.mjs");
 const script = resolve("install.sh");
-const version = "0.2.0-beta.1";
 
 it.skipIf(!existsSync(binary))(
   "keeps a real node:test pass through both confirmed switches",
@@ -25,6 +24,7 @@ it.skipIf(!existsSync(binary))(
   () => {
     const home = realpathSync(mkdtempSync("/tmp/sq-"));
     const cwd = join(home, "work tree");
+    const sibling = join(home, "linked checkout");
     const env = {
       SQUEAL_RELEASE_SOURCE: join(home, "release"),
       HOME: home,
@@ -51,6 +51,9 @@ it.skipIf(!existsSync(binary))(
       const packed = join(home, "squeal");
       copyFileSync(realpathSync(binary), packed);
       if (process.platform === "linux") run("strip", packed);
+      // Unlike the tag/transport test, this starts a live JS runner. The
+      // runner-host protocol requires the binary's embedded release version.
+      const version = run(packed, "--version").trim();
       const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
       const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
       execFileSync(
@@ -79,6 +82,18 @@ it.skipIf(!existsSync(binary))(
         join(cwd, "a.test.mjs"),
         `import {test} from 'node:test'; import {appendFileSync} from 'node:fs'; test('one',()=>appendFileSync(${JSON.stringify(count)},'x'));`,
       );
+      run("git", "add", "a.test.mjs", "squeal.config.json");
+      run(
+        "git",
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.org",
+        "commit",
+        "-qm",
+        "fixture",
+      );
+      run("git", "worktree", "add", "-q", "--detach", sibling);
       const plugin = join(home, ".claude/plugins");
       mkdirSync(plugin, { recursive: true });
       writeFileSync(
@@ -97,14 +112,16 @@ it.skipIf(!existsSync(binary))(
       ts("start");
       ts("run", "tests", "a.test.mjs", "--wait", "10000");
       expect(readFileSync(count, "utf8")).toBe("x");
-      const args = ["--prerelease", "--version", version];
+      execFileSync(process.execPath, [cli, "start"], { cwd: sibling, env, timeout: 20000 });
+      const args = ["--native", "--version", version];
       const launch = (...args: string[]) =>
         spawnSync("sh", [script, ...args], { cwd, env, encoding: "utf8", timeout: 30000 });
       const decline = launch(...args);
       expect(decline.stderr).toContain(cwd);
       expect(decline.status).toBe(1);
       expect(decline.stderr).toContain("--yes");
-      expect(decline.stderr).toMatch(/TS daemon PID \d+/);
+      expect(decline.stderr).toContain(sibling);
+      expect(decline.stderr.match(/TS daemon PID \d+/g)).toHaveLength(2);
       expect(decline.stderr).toMatch(/TS store-process PID \d+/);
       expect(readFileSync(launcher)).toEqual(original);
       expect(JSON.parse(ts("status", "--json")).daemon.state).toBe("alive");
@@ -128,9 +145,13 @@ it.skipIf(!existsSync(binary))(
       expect(offline.stdout).toContain("Current (1):\n  1 pass: unit: a.test.mjs");
       expect(readFileSync(count, "utf8")).toBe("x");
       run(launcher, "start");
+      // Registration is separate from the saved verdict above. No named
+      // --wait here: that actively requests a run if the daemon lacks a key.
+      expect(readFileSync(count, "utf8")).toBe("x");
       const refused = launch("--rollback");
       expect(refused.stderr).toMatch(/Rust clone daemon PID \d+/);
       expect(refused.status).toBe(1);
+      for (const pid of pids(refused.stderr)) expect(() => process.kill(pid, 0)).not.toThrow();
       const rollback = launch("--rollback", "--yes");
       expect(rollback.status, rollback.stderr).toBe(0);
       expect(pids(rollback.stderr)).toEqual(pids(refused.stderr));
@@ -146,6 +167,8 @@ it.skipIf(!existsSync(binary))(
       expect(readFileSync(launcher)).toEqual(original);
       expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "versions"))).toBe(false);
     } finally {
+      if (existsSync(sibling))
+        spawnSync(process.execPath, [cli, "stop"], { cwd: sibling, env, timeout: 10000 });
       if (existsSync(native)) spawnSync(native, ["stop"], { cwd, env, timeout: 10000 });
       spawnSync(process.execPath, [cli, "stop"], { cwd, env, timeout: 10000 });
       rmSync(home, { recursive: true, force: true });

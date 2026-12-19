@@ -201,11 +201,12 @@ it("installs only verified tag assets across all five harnesses, then removes on
     }
     expect(requests.every((path) => path.startsWith(`/download/${tag}/`))).toBe(true);
     expect(existsSync(join(home, "calls"))).toBe(false);
+    writeFileSync(oc, JSON.stringify({ ...doc(oc), updatedByUser: true }));
     const user = join(data, "pi", version, "mine");
     writeFileSync(user, "keep");
     await install("--uninstall");
     expect(contents(user)).toBe("keep");
-    expect(doc(oc)).toEqual({ plugin: ["user"], theme: "custom" });
+    expect(doc(oc)).toEqual({ plugin: ["user"], theme: "custom", updatedByUser: true });
     for (const file of [
       owned,
       launcher,

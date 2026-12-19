@@ -35,7 +35,11 @@
 # launcher it creates is recorded in ${XDG_STATE_HOME:-~/.local/state}/squeal/installed,
 # and `sh -s -- --uninstall` removes only those, so one that was there before stays.
 #
-# Under a pipe stdin is this script, so nothing here reads stdin. Every step
+# Opt into a pinned native release, outside the marketplace:
+#   sh install.sh --prerelease --version 0.2.0-beta.1 [--yes]
+#   sh install.sh --rollback [--yes]
+# Only native switches ask for confirmation, and only from a terminal.
+# Under a pipe stdin is this script, so nothing here reads that stream. Every step
 # sits inside main, and the last line calls it with a completion argument after
 # the user's: a cut download defines functions, fails to parse, or calls main
 # without that argument, and runs nothing (research/wave-0-checks.md 4).
@@ -671,7 +675,14 @@ uninstall() {
 # validation and SQLite only. Neither the installed launcher nor hooks do.
 native() {
   check_node
-  export BIN_DIR OWNED
+  TS_ROOT=
+  for flag in "$@"; do
+    if [ "$flag" = --rollback ]; then
+      stable=$(installed any)
+      case "$stable" in "0.1."*) TS_ROOT=${stable#* } ;; esac
+    fi
+  done
+  export BIN_DIR OWNED TS_ROOT
   # fd 3 can be a terminal for sh install.sh, never consume a piped script.
   node --disable-warning=ExperimentalWarning - "$@" 3<&0 <<'NATIVE'
 const fs = require('node:fs');
@@ -695,7 +706,7 @@ const check = (ok, message) => { if (!ok) throw Error(message); };
 const command = (cmd, ...args) => execFileSync(cmd, args, {encoding:'utf8', maxBuffer:32<<20}).trimEnd();
 const quote = s => "'" + s.replaceAll("'", "'\\''") + "'";
 const available = name => env.PATH.split(':').some(dir => {
-  try { fs.accessSync(join(dir,name), fs.constants.X_OK); return true; }
+  try { fs.accessSync(isAbsolute(name) ? name : join(dir,name), fs.constants.X_OK); return true; }
   catch { return false; }
 });
 const targets = {
@@ -721,11 +732,13 @@ function inventory(bytes) {
     const size = parseInt(h.toString('latin1',124,135),8);
     const sum = h.reduce((n,b,i) => n + (i >= 148 && i < 156 ? 32 : b), 0);
     check(path.length < 100 && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*$/.test(path) &&
-      (!files.length || files.at(-1).path < path) && h[156] === 48 && h.subarray(157,257).every(b=>!b) &&
-      h.toString('latin1',257,265) === 'ustar\x0000' && h.subarray(265).every(b=>!b) &&
+      (!files.length || files.at(-1).path < path) && h.subarray(path.length,100).every(b=>!b) &&
+      h.toString('latin1',108,124) === '0000000\0'.repeat(2) && h.toString('latin1',136,148) === '00000000000\0' &&
+      h[156] === 48 && h.subarray(157,257).every(b=>!b) &&
+      h.toString('latin1',257,265) === 'ustar\0'+'00' && h.subarray(265).every(b=>!b) &&
       h.toString('latin1',100,108) === mode.toString(8).padStart(7,'0')+'\0' &&
       size > 0 && h.toString('latin1',124,136) === size.toString(8).padStart(11,'0')+'\0' &&
-      parseInt(h.toString('latin1',148,154),8) === sum, 'unsafe tar entry: '+path);
+      h.toString('latin1',148,156) === sum.toString(8).padStart(6,'0')+'\0 ', 'unsafe tar entry: '+path);
     at += 512;
     files.push({path, mode, size});
     at += Math.ceil(size/512)*512;
@@ -767,10 +780,10 @@ function download(tmp,version,source) {
   check(stat(descriptor).size <= 65536, 'oversize descriptor');
   const d = JSON.parse(text(descriptor));
   const identity = {schemaVersion:1,version,platform,target:targets[platform],commit:d.commit};
-  check(/^[0-9a-f]{40}$/.test(d.commit) && same(d, {...identity,tag,asset:stem+'.tar.gz',
+  check(typeof d.commit==='string' && /^[0-9a-f]{40}$/.test(d.commit) && same(d, {...identity,tag,asset:stem+'.tar.gz',
     sha256:d.sha256,size:d.size,binarySha256:d.binarySha256,binarySize:d.binarySize}), 'invalid release descriptor');
   const archive = fetch('.tar.gz');
-  check(d.size <= 256<<20 && stat(archive).size === d.size, 'archive size mismatch');
+  check(d.size <= (256<<20) && stat(archive).size === d.size, 'archive size mismatch');
   const digest = available('sha256sum') ? command('sha256sum',archive) : command('shasum','-a','256',archive);
   check(digest.split(/\s/)[0] === d.sha256, 'archive sha256 mismatch');
   const files = inventory(fs.readFileSync(archive));
@@ -791,12 +804,14 @@ function probe(pid, args) {
   const node = args.match(/\/squeal\.mjs (daemon|store-process) (\/.*?)(?: --await-lock \d+| --store code)?$/);
   const rust = args.match(/^(\S.*?\/squeal) (daemon|--serve-live(?:-inherited)?) (\/.*?)(?: --await-lock \d+)?$/);
   if (!node && !rust) return;
+  if (!linux && command('ps','-ww','-p',String(pid),'-o','args=')!==args) return;
   const [,role,root] = node || rust.slice(1);
   const kind = node ? 'TS '+role : 'Rust clone daemon';
   const variables = linux ? text(proc+'/environ').split('\0') : null;
   const line = linux ? '' : command('ps','eww','-p',String(pid),'-o','command=')+' ';
   const has = (key,value) => variables ? variables.includes(key+'='+value) : line.includes(' '+key+'='+value+' ');
   if (!has('HOME',HOME)) {
+    if (variables?.some(v=>v.startsWith('HOME='))) return;
     // Detached Rust clears HOME. Match its installed executable or an
     // isolated runtime namespace, never the uid alone.
     if (!rust || role === 'daemon' || !(rust[1].startsWith(home+'/versions/') ||
@@ -854,8 +869,8 @@ function confirm(processes,yes,action) {
   const n = fs.readSync(3,answer,0,answer.length,null);
   check(/^y(es)?$/i.test(answer.toString('utf8',0,n).trim()),'declined; nothing changed');
 }
-function stop(processes) {
-  const fresh = discover();
+function stop(processes,scan=discover) {
+  const fresh = scan();
   for (const item of fresh) check(processes.some(p=>same(p,item)), 'daemon list changed; retry');
   const alive = p => {
     try {
@@ -880,7 +895,7 @@ function stop(processes) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);
     }
   }
-  check(!discover().length, 'new Squeal daemon started; retry');
+  check(!scan().length, 'new Squeal daemon started; retry');
   for (const common of new Set(processes.map(p=>p.common))) {
     for (const name of ['store.sqlite','code.sqlite','lint.sqlite']) {
       const file = join(common,'squeal',name);
@@ -951,7 +966,11 @@ function tree(path,bundle,shim) {
   const old = records.get(path);
   const names = parts.map(f=>f.path);
   if (stat(path)) {
-    check(old && stat(path).isDirectory() && same(old.files,names), 'unowned directory: '+path);
+    check(old && stat(path).isDirectory() && path===fs.realpathSync(path) && same(old.files,names), 'unowned directory: '+path);
+    for (const f of names) {
+      const file = join(path,f);
+      check(stat(file)?.isFile() && fs.realpathSync(file)===join(path,f), 'untrusted installed file: '+file);
+    }
     if (!shim) verify(path,files,identity,desc);
     else for (const f of parts) {
       const p = join(path,f.path);
@@ -959,9 +978,13 @@ function tree(path,bundle,shim) {
     }
     return;
   }
+  let parent = dirname(path);
+  while (!stat(parent)) parent = dirname(parent);
+  check(parent===fs.realpathSync(parent),'refusing indirect installation: '+path);
   records.set(path,{path,files:names,bundle:!shim});
   changes.push(()=>{
     fs.mkdirSync(dirname(path),{recursive:true});
+    check(fs.realpathSync(dirname(path))===dirname(path), 'refusing indirect installation: '+path);
     const stage = fs.mkdtempSync(join(dirname(path),'.squeal-'));
     try {
       for (const f of parts) {
@@ -979,7 +1002,7 @@ function tree(path,bundle,shim) {
 }
 function removeTree({path,files}) {
   if (!stat(path)) return;
-  check(stat(path).isDirectory(), 'not an installed directory: '+path);
+  check(stat(path).isDirectory() && path===fs.realpathSync(path), 'not an installed directory: '+path);
   const dirs = new Set([path]);
   for (const name of files) {
     const file = join(path,name);
@@ -1067,8 +1090,8 @@ function hooks(name,version) {
       ...(claude ? ['PostToolBatch'] : ['PostToolUse','Interrupt'])];
   const declarations = {};
   for (const event of events) {
-    const verb = (claude ? event.replace('Subagent','Session') : event).replace(/[A-Z]/g,c=>'-'+c.toLowerCase()).slice(1);
-    const commands = [event==='SubagentStop' && claude ? 'stop' : verb];
+    const nativeEvent = claude ? ({SubagentStart:'SessionStart',SubagentStop:'Stop'}[event] || event) : event;
+    const commands = [nativeEvent.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()).slice(1)];
     if (event==='Stop') commands.push('stop-slow');
     if (claude && ['SessionStart','UserPromptSubmit','Stop'].includes(event)) commands.push('waiter');
     declarations[event] = commands.map(action=>{
@@ -1084,6 +1107,7 @@ function hooks(name,version) {
   if (agy) {
     const manifest = join(ANTIGRAVITY_PLUGIN,'plugin.json');
     const installed = stat(manifest) && JSON.parse(text(manifest)).name==='squeal';
+    check(!stat(manifest) || installed,'not a Squeal plugin: '+manifest);
     if (!installed || records.has(manifest)) manage(manifest,regular(json({name:'squeal',version,displayName:'Squeal'})));
     const path = join(ANTIGRAVITY_PLUGIN,'hooks.json');
     manage(path,regular(json({squeal:declarations})),installed && stat(path) && text(path).includes('./dist/session-start.mjs'));
@@ -1141,8 +1165,18 @@ function run() {
   }});
   check([HOME,home,launcher,OWNED,PI_HOME,OPENCODE_HOME].every(isAbsolute),'absolute installation paths required');
   const previous = records.get(launcher);
+  const active = records.has(current);
+  check(![...records.keys()].some(path=>path.endsWith('/current') && path!==current && path!==join(OPENCODE_HOME,'current')),
+    'installation paths have changed; use the original SQUEAL_NATIVE_HOME and XDG directories');
+  check(!(v.uninstall && v.rollback) && (!(v.uninstall || v.rollback) || !(v.version || v.prerelease || v.native)),
+    'choose just one of install, rollback or uninstall');
   if (v.rollback || v.uninstall) {
-    check(!v.rollback || previous?.original, 'no previous TypeScript launcher to restore');
+    if (v.rollback && previous && !previous.original && env.TS_ROOT &&
+        stat(join(env.TS_ROOT,'dist/cli/squeal.mjs'))?.isFile()) {
+      previous.original = regular(text(join(env.TS_ROOT,'bin/squeal-launcher')),0o755);
+      if (!stable.includes('launcher '+launcher)) stable.push('launcher '+launcher);
+    }
+    check(!v.rollback || previous?.original, 'no previous TypeScript installation to restore');
     for (const [path,r] of records) {
       if (r.files) continue;
       const actual = snapshot(path);
@@ -1159,10 +1193,12 @@ function run() {
       replace(path,actual,r.original);
       records.delete(path);
     }
-    if (previous) {
-      const processes = discover();
+    if (active) {
+      // Removing this installation must not stop unrelated TS installations.
+      const scan = v.uninstall ? () => discover().filter(p=>p.args.startsWith(home+'/versions/')) : discover;
+      const processes = scan();
       confirm(processes,v.yes || v.uninstall, v.rollback?'roll back to TypeScript':'uninstall native Squeal');
-      stop(processes);
+      stop(processes,scan);
     }
     for (const [path,r] of records) if (!v.rollback || !r.bundle) {
       changes.push(()=>removeTree(r)); records.delete(path);
@@ -1222,7 +1258,7 @@ main() {
   *)
     for flag in "$@"; do
       case $flag in
-        --prerelease|--native|--version|--rollback) native "$@"; return ;;
+        --prerelease|--native|--version|--rollback|--uninstall) native "$@"; return ;;
       esac
     done
     say "usage: install.sh [--uninstall | --pi | --opencode | --antigravity]" >&2
