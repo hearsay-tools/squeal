@@ -34,6 +34,9 @@ impl Repo {
             // A linked worktree must name its own admin directory and be named back.
             let admin = layout::git_dir_of(&root)?.ok_or("missing git directory")?;
             if !dot.symlink_metadata()?.is_file()
+                || !common.ends_with(".git")
+                || !admin.join("gitdir").symlink_metadata()?.is_file()
+                || !admin.join("commondir").symlink_metadata()?.is_file()
                 || admin.parent() != Some(&common.join("worktrees"))
                 || admin.canonicalize()? != admin
                 || Path::new(fs::read_to_string(admin.join("gitdir"))?.trim()) != dot

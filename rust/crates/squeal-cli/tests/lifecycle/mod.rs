@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod bounds;
 mod handoff;
 
 struct Repo {

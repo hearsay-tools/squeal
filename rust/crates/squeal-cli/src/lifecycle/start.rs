@@ -45,8 +45,10 @@ pub(super) fn run(repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
             .live_claim(now(io))
             .map(|c| c.split('@').next().unwrap_or(c).to_owned())
     };
+    let shutting_down =
+        exit || (registered.is_some() && registered.as_deref() == current.live_claim(now(io)));
     let mut target =
-        stopping || (exit && matches && ping.as_ref().is_some_and(|p| p.phase == "ready"));
+        stopping || (shutting_down && matches && ping.as_ref().is_some_and(|p| p.phase == "ready"));
     if from.is_none()
         && matches
         && let Some(p) = &ping
@@ -74,7 +76,7 @@ pub(super) fn run(repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
                 v["startedAt"] == p.at
                     && v["squealVersion"].as_str() == Some(&p.version)
                     && v["pid"] == p.pid
-                    && v["phase"].as_str() == Some(&p.phase)
+                    && (v["phase"].as_str() == Some(&p.phase) || v["phase"] == "stopping")
             })
             && target
             && repo.read()?.record.map(|r| r.from()) == before.record.as_ref().map(|r| r.from())
@@ -165,22 +167,24 @@ impl Handoff {
     fn deadline(&self) -> Instant {
         self.began + Duration::from_secs(90)
     }
-    fn claim(&self, repo: &Repo, at: i64) -> Result<bool> {
+    fn claim(&self, repo: &Repo, at: i64) -> Result<()> {
         if repo.db()?.is_none() {
-            return Ok(true);
+            return Ok(());
         }
         repo.change(|db| {
             let state = repo.state(db)?;
-            let Some(r) = &state.record else {
-                return Ok(state.live_claim(at).is_none());
-            };
-            let from = r.from();
-            if Some(&from) != self.old.as_ref() || state.live_claim(at) == Some(&from) {
-                return Ok(false);
+            if let Some(record) = state.record {
+                let from = record.from();
+                if Some(&from) == self.old.as_ref()
+                    && state.claim["boundAt"]
+                        .as_i64()
+                        .is_none_or(|bound| bound <= at)
+                {
+                    let claim = object! {"from"=>from,"at"=>at,"to"=>VERSION,"boundAt"=>at+130000};
+                    store::set(db, &repo.key("daemon-handoff"), &claim)?;
+                }
             }
-            let claim = object! {"from"=>from,"at"=>at,"to"=>VERSION,"boundAt"=>at+130000};
-            store::set(db, &repo.key("daemon-handoff"), &claim)?;
-            Ok(true)
+            Ok(())
         })
     }
     fn complete(&self, repo: &Repo) -> Result<()> {
@@ -226,7 +230,10 @@ impl Handoff {
         }
     }
     fn finish(&self, repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
-        self.claim(repo,now(io)).map_err(|e|format!("could not claim the handoff from the stopping daemon for {}: {e}; no daemon started: run `{} start` again",repo.root.display(),command(io)))?;
+        self.claim(repo, now(io)).map_err(|e|format!(
+            "could not claim the handoff from the stopping daemon for {}: {e}; no daemon started: run `{} start` again",
+            repo.root.display(),command(io)
+        ))?;
         loop {
             let state = repo.read()?;
             let listener = legacy::ping(repo, state.record.as_ref(), now(io))?;

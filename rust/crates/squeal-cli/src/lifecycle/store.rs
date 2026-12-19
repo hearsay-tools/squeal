@@ -63,7 +63,24 @@ impl Repo {
         self.state(&tx)
     }
     pub(super) fn state(&self, db: &Connection) -> Result<State> {
-        let mut record=db.query_row("SELECT daemon_socket,daemon_started_at,daemon_version,daemon_heartbeat_at,daemon_heartbeat_interval_ms FROM worktrees WHERE id=? AND root=? AND daemon_socket IS NOT NULL",(&self.id,self.root.to_string_lossy()),|r|Ok(Record{path:PathBuf::from(r.get::<_,String>(0)?),at:r.get(1)?,version:r.get(2)?,beat:r.get(3)?,interval:r.get(4)?,token:None})).optional()?;
+        let mut record = db
+            .query_row(
+                "SELECT daemon_socket, daemon_started_at, daemon_version,
+                    daemon_heartbeat_at, daemon_heartbeat_interval_ms
+             FROM worktrees WHERE id=? AND root=? AND daemon_socket IS NOT NULL",
+                (&self.id, self.root.to_string_lossy()),
+                |r| {
+                    Ok(Record {
+                        path: PathBuf::from(r.get::<_, String>(0)?),
+                        at: r.get(1)?,
+                        version: r.get(2)?,
+                        beat: r.get(3)?,
+                        interval: r.get(4)?,
+                        token: None,
+                    })
+                },
+            )
+            .optional()?;
         if let Some(old) = &mut record {
             let token = json(db, &self.key("daemon-token"))?;
             if token["startedAt"] == old.at && token["squealVersion"].as_str() == Some(&old.version)
@@ -150,6 +167,8 @@ impl Default for State {
 }
 impl State {
     pub fn live_claim(&self, now: i64) -> Option<&str> {
+        self.claim["to"].as_str()?;
+        self.claim["at"].as_i64()?;
         if self.claim["boundAt"].as_i64()? <= now {
             return None;
         }

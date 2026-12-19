@@ -2,7 +2,12 @@ use super::{Io, Repo, Result, SOCKET, command, now, stat, store};
 use squeal_daemon::{hook_presence, launch::ServerGuard, scratch::Scratch, writer::Writers};
 use squeal_json::{Value, object};
 use squeal_presence::host::{HarnessProcess, harness_gone, pid_namespace};
-use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, time::Instant};
+use std::{
+    fs,
+    io::Write,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    time::Instant,
+};
 
 pub(super) fn print(repo: &Repo) -> Option<String> {
     let s = Scratch::open_live(&repo.root).ok()?;
@@ -36,10 +41,16 @@ fn edit(repo: &Repo, new: Option<Value>) -> Result<bool> {
             .write(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(&path)?;
-        if !file.metadata()?.is_file() {
+        file.try_lock()?;
+        let named = path.symlink_metadata()?;
+        let opened = file.metadata()?;
+        if !named.is_file()
+            || named.nlink() != 1
+            || named.len() > 4096
+            || (named.dev(), named.ino()) != (opened.dev(), opened.ino())
+        {
             return Err("unsafe stop mark".into());
         }
-        file.try_lock()?;
         Some(file)
     } else {
         None
@@ -120,7 +131,21 @@ fn holds(repo: &Repo, at: i64) -> Result<Vec<String>> {
         let mut ended = vec![];
         let mut remote = vec![];
         let mut changed = false;
+        if row["v"] != 1 {
+            return Ok((false, kept, ended));
+        }
         for entry in row["entries"].as_array().into_iter().flatten() {
+            if entry["token"].as_str().is_none()
+                || entry["since"].as_i64().is_none()
+                || entry["until"].as_i64().is_none()
+                || !["child", "wrapper"].iter().all(|k| {
+                    entry.get(k).is_some_and(|p| {
+                        p.is_null() || squeal_ps::model::work::to_harness(p).is_some()
+                    })
+                })
+            {
+                continue;
+            }
             let Some(cmd) = entry["command"].as_str() else {
                 continue;
             };
