@@ -1014,23 +1014,22 @@ function tree(path,bundle,shim) {
     version:identity.version,type:'module',main:entry,...meta})});
   const old = records.get(path);
   const names = parts.map(f=>f.path);
+  const hashes = Object.fromEntries(parts.map(f=>[f.path,hash(f.data ?? fs.readFileSync(join(dir,f.path)))]));
+  const record = {path,files:names,hashes,bundle:!shim};
+  checkDirectory(path);
   if (stat(path)) {
-    check(old && stat(path).isDirectory() && path===fs.realpathSync(path) && same(old.files,names), 'unowned directory: '+path);
-    for (const f of names) {
-      const file = join(path,f);
-      check(stat(file)?.isFile() && fs.realpathSync(file)===join(path,f), 'untrusted installed file: '+file);
+    check(old && stat(path).isDirectory() && same(old.files,names), 'unowned directory: '+path);
+    // Older manifests knew only names. Adopt hashes only after comparison
+    // against the independently verified release, never from installed bytes.
+    check(!old.hashes || same(old.hashes,hashes),'modified release: '+path);
+    for (const f of parts) {
+      const file = join(path,f.path);
+      check(ownedFile(record,f.path) && (stat(file).mode & 0o7777)===f.mode,'modified installed file: '+file);
     }
-    if (!shim) verify(path,files,identity,desc);
-    else for (const f of parts) {
-      const p = join(path,f.path);
-      check(stat(p)?.isFile() && text(p)===(f.data ?? text(join(dir,f.path))), 'modified shim: '+p);
-    }
+    records.set(path,record);
     return;
   }
-  let parent = dirname(path);
-  while (!stat(parent)) parent = dirname(parent);
-  check(parent===fs.realpathSync(parent),'refusing indirect installation: '+path);
-  records.set(path,{path,files:names,bundle:!shim});
+  records.set(path,record);
   changes.push(()=>{
     fs.mkdirSync(dirname(path),{recursive:true});
     check(fs.realpathSync(dirname(path))===dirname(path), 'refusing indirect installation: '+path);
@@ -1049,31 +1048,61 @@ function tree(path,bundle,shim) {
     } catch (e) { fs.rmSync(stage,{recursive:true,force:true}); throw e; }
   });
 }
-function removeTree({path,files}) {
-  if (!stat(path)) return;
-  check(stat(path).isDirectory() && path===fs.realpathSync(path), 'not an installed directory: '+path);
+// Walk from the root down: lstat of the leaf alone follows intermediate
+// symlinks, including one that redirects back into the installation.
+function checkDirectory(file) {
+  check(isAbsolute(file) && resolve(file)===file,'unsafe installed path: '+file);
+  const parent = dirname(file);
+  if (parent===file) return;
+  checkDirectory(parent);
+  const info = stat(file);
+  if (info) check(info.isDirectory() && fs.realpathSync(file)===file,'refusing to follow '+file);
+}
+function ownedFile({path,hashes},name) {
+  const file = join(path,name);
+  check(file===path+'/'+name,'unsafe installed path: '+file);
+  checkDirectory(dirname(file));
+  const info = stat(file);
+  return info?.isFile() && info.nlink===1 && hashes?.[name]===hash(fs.readFileSync(file));
+}
+// Quarantine verified files on their own filesystem. A later write (even
+// the final ownership manifest) can fail: only discard backups after commit.
+const cleanup = [];
+function removeTree(record,matched) {
+  const {path} = record;
+  if (!matched.length) return;
+  checkDirectory(path);
+  const stage = fs.mkdtempSync(join(path,'.squeal-'));
+  undo.push(()=>fs.rmdirSync(stage));
   const dirs = new Set([path]);
-  for (const name of files) {
+  for (const [i,name] of matched.entries()) {
+    if (!ownedFile(record,name)) continue;
     const file = join(path,name);
-    check(file.startsWith(path+'/'),'unsafe installed path');
-    let dir = dirname(file);
-    while (dir!==path) {
-      check(!stat(dir)?.isSymbolicLink(), 'refusing to follow '+dir);
-      dirs.add(dir); dir=dirname(dir);
+    const saved = join(stage,String(i));
+    fs.renameSync(file,saved);
+    undo.push(()=>fs.renameSync(saved,file));
+    for (let dir=dirname(file); dir!==path; dir=dirname(dir)) dirs.add(dir);
+  }
+  cleanup.push(()=>{
+    fs.rmSync(stage,{recursive:true});
+    if (dirname(path)===join(home,'versions')) dirs.add(dirname(path));
+    for (const dir of [...dirs].sort((a,b)=>b.length-a.length)) {
+      try { fs.rmdirSync(dir); }
+      catch (e) { if (!['ENOENT','ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
     }
-    if (stat(file)?.isFile()) fs.unlinkSync(file);
-  }
-  if (dirname(path)===join(home,'versions')) dirs.add(dirname(path));
-  for (const dir of [...dirs].sort((a,b)=>b.length-a.length)) {
-    try { fs.rmdirSync(dir); }
-    catch (e) { if (!['ENOENT','ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
-  }
+  });
 }
 function commit() {
   const output = [...stable,...Array.from(records.values(),r=>'native '+JSON.stringify(r))];
   replace(OWNED,snapshot(OWNED),output.length ? regular(output.join('\n')+'\n',0o600) : null);
   try { for (const apply of changes) apply(); }
-  catch (e) { for (const restore of undo.reverse()) restore(); throw e; }
+  catch (e) {
+    for (const restore of undo.reverse()) {
+      try { restore(); } catch (error) { console.error('restore failed: '+error.message); }
+    }
+    throw e;
+  }
+  for (const finish of cleanup) finish();
 }
 
 // Config files belong to the user. Record just the array elements we
@@ -1242,15 +1271,19 @@ function run() {
       replace(path,actual,r.original);
       records.delete(path);
     }
+    for (const [path,r] of records) {
+      const matched = r.files.filter(name=>ownedFile(r,name));
+      if (!v.rollback || !r.bundle) {
+        changes.push(()=>removeTree(r,matched));
+        records.delete(path);
+      }
+    }
     if (active) {
       // Removing this installation must not stop unrelated TS installations.
       const scan = v.uninstall ? () => discover().filter(p=>p.args.startsWith(home+'/versions/')) : discover;
       const processes = scan();
       confirm(processes,v.yes || v.uninstall, v.rollback?'roll back to TypeScript':'uninstall native Squeal');
       stop(processes,scan);
-    }
-    for (const [path,r] of records) if (!v.rollback || !r.bundle) {
-      changes.push(()=>removeTree(r)); records.delete(path);
     }
     commit();
     return;

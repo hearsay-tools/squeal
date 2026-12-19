@@ -10,6 +10,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -194,6 +195,15 @@ it("installs only verified tag assets across all five harnesses, then removes on
       expect(contents(owned)).toBe(installed);
       expect(digest(readFileSync(exe))).toBe(before);
     };
+    // A symlink in the last shim tree must fail preflight before any earlier
+    // tree is pruned, even if it points to the same files.
+    const shims = join(data, "opencode", version, "shims");
+    renameSync(shims, `${shims}.saved`);
+    symlinkSync(`${shims}.saved`, shims);
+    await expect(install("--uninstall")).rejects.toThrow(/refusing to follow/);
+    rmSync(shims);
+    renameSync(`${shims}.saved`, shims);
+    intact();
     const original = readFileSync(archive);
     const desc = doc(descriptor);
     writeFileSync(descriptor, JSON.stringify({ ...desc, sha256: "0".repeat(64) }));
@@ -237,7 +247,14 @@ it("installs only verified tag assets across all five harnesses, then removes on
     writeFileSync(oc, JSON.stringify({ ...doc(oc), updatedByUser: true }));
     const user = join(data, "pi", version, "mine");
     writeFileSync(user, "keep");
+    const replacement = join(pi, "package.json");
+    writeFileSync(replacement, '{"name":"mine"}');
+    writeFileSync(archive, original);
+    writeFileSync(descriptor, JSON.stringify(desc));
+    await expect(install(...beta)).rejects.toThrow(/modified/);
+    intact();
     await install("--uninstall");
+    expect(contents(replacement)).toBe('{"name":"mine"}');
     expect(contents(user)).toBe("keep");
     expect(doc(oc)).toEqual({ plugin: ["user"], theme: "custom", updatedByUser: true });
     for (const file of [
@@ -246,7 +263,7 @@ it("installs only verified tag assets across all five harnesses, then removes on
       current,
       join(env.SQUEAL_NATIVE_HOME, "versions"),
       link,
-      join(pi, "package.json"),
+      join(pi, "shims"),
       join(home, ".codex/hooks.json"),
     ])
       expect(lstatSync(file, { throwIfNoEntry: false })).toBeUndefined();
