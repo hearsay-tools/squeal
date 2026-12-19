@@ -667,6 +667,393 @@ uninstall() {
   esac
 }
 
+# Native releases are opt-in. The bootstrap uses Node for JSON, bounded tar
+# validation and SQLite only. Neither the installed launcher nor hooks do.
+native() {
+  check_node
+  export BIN_DIR OWNED
+  # fd 3 can be a terminal for sh install.sh, never consume a piped script.
+  node --disable-warning=ExperimentalWarning - "$@" 3<&0 <<'NATIVE'
+const fs = require('node:fs');
+const {join, dirname, basename, resolve, isAbsolute} = require('node:path');
+const {execFileSync} = require('node:child_process');
+const {createHash} = require('node:crypto');
+const {DatabaseSync} = require('node:sqlite');
+const {gunzipSync} = require('node:zlib');
+const {parseArgs, isDeepStrictEqual: same} = require('node:util');
+const env = process.env;
+const {HOME, OWNED, BIN_DIR, PI_HOME, OPENCODE_HOME, ANTIGRAVITY_PLUGIN} = env;
+const home = env.SQUEAL_NATIVE_HOME || join(dirname(PI_HOME), 'native');
+const launcher = join(BIN_DIR, 'squeal');
+const current = join(home, 'current');
+const exe = join(current, 'bin/squeal');
+const stat = p => fs.lstatSync(p, {throwIfNoEntry:false});
+const text = p => fs.readFileSync(p, 'utf8');
+const hash = data => createHash('sha256').update(data).digest('hex');
+const json = data => JSON.stringify(data, null, 2) + '\n';
+const check = (ok, message) => { if (!ok) throw Error(message); };
+const command = (cmd, ...args) => execFileSync(cmd, args, {encoding:'utf8', maxBuffer:32<<20}).trimEnd();
+const quote = s => "'" + s.replaceAll("'", "'\\''") + "'";
+const available = name => env.PATH.split(':').some(dir => {
+  try { fs.accessSync(join(dir,name), fs.constants.X_OK); return true; }
+  catch { return false; }
+});
+const targets = {
+  'linux-x64':'x86_64-unknown-linux-musl', 'linux-arm64':'aarch64-unknown-linux-musl',
+  'darwin-x64':'x86_64-apple-darwin', 'darwin-arm64':'aarch64-apple-darwin'
+};
+function platformKey() {
+  const machine = command('uname','-m');
+  const arch = {x86_64:'x64',amd64:'x64',aarch64:'arm64',arm64:'arm64'}[machine];
+  return command('uname','-s').toLowerCase() + '-' + arch;
+}
+
+// Schema 1 uses only regular files in the packager's short-name ustar
+// subset. Inspect every header before allowing tar to write anything.
+function inventory(bytes) {
+  const tar = gunzipSync(bytes, {maxOutputLength:256<<20});
+  const files = [];
+  let at = 0;
+  while (tar[at]) {
+    const h = tar.subarray(at, at+512);
+    const path = h.toString('latin1',0,h.indexOf(0));
+    const mode = path === 'bin/squeal' ? 0o755 : 0o644;
+    const size = parseInt(h.toString('latin1',124,135),8);
+    const sum = h.reduce((n,b,i) => n + (i >= 148 && i < 156 ? 32 : b), 0);
+    check(path.length < 100 && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*$/.test(path) &&
+      (!files.length || files.at(-1).path < path) && h[156] === 48 && h.subarray(157,257).every(b=>!b) &&
+      h.toString('latin1',257,265) === 'ustar\x0000' && h.subarray(265).every(b=>!b) &&
+      h.toString('latin1',100,108) === mode.toString(8).padStart(7,'0')+'\0' &&
+      size > 0 && h.toString('latin1',124,136) === size.toString(8).padStart(11,'0')+'\0' &&
+      parseInt(h.toString('latin1',148,154),8) === sum, 'unsafe tar entry: '+path);
+    at += 512;
+    files.push({path, mode, size});
+    at += Math.ceil(size/512)*512;
+  }
+  check(at+1024 === tar.length && tar.subarray(at).every(b=>!b), 'unexpected tar content');
+  return files;
+}
+function verify(dir, files, identity, desc) {
+  const listed = [];
+  for (const {path,mode,size} of files) {
+    const file = join(dir,path);
+    const info = stat(file);
+    check(info?.isFile() && info.nlink === 1 && info.size === size && (info.mode & 0o7777) === mode,
+      'bad bundle file: '+path);
+    if (path !== 'bundle.json') listed.push({path,mode,size,sha256:hash(fs.readFileSync(file))});
+  }
+  const binary = listed.find(f=>f.path==='bin/squeal');
+  check(binary && binary.size === desc.binarySize && binary.sha256 === desc.binarySha256, 'binary mismatch');
+  for (const path of ['bundle.json','dist/cli/runner-host.mjs','shims/client/index.mjs','shims/pi/index.mjs','shims/opencode/index.mjs'])
+    check(files.some(f=>f.path===path),'missing '+path);
+  check(same(JSON.parse(text(join(dir,'bundle.json'))), {...identity,files:listed}), 'bundle.json metadata or file mismatch');
+  return listed;
+}
+function download(tmp,version,source) {
+  const platform = env.SQUEAL_TARGET_PLATFORM || platformKey();
+  check(Object.hasOwn(targets,platform), 'unsupported platform: '+platform);
+  const tag = 'squeal--v'+version;
+  const base = source || env.SQUEAL_RELEASE_SOURCE || env.SQUEAL_RELEASE_BASE_URL ||
+    'https://github.com/hearsay-tools/squeal/releases/download/'+tag;
+  const stem = 'squeal-'+platform;
+  const fetch = suffix => {
+    const file = join(tmp,stem+suffix);
+    const url = base.replace(/\/$/,'')+'/'+stem+suffix;
+    if (/^https?:\/\//.test(url)) command('curl','-q','-fsSL','--proto','=http,https','-o',file,'--',url);
+    else fs.copyFileSync(url.startsWith('file://') ? new URL(url) : url,file);
+    return file;
+  };
+  const descriptor = fetch('.sha256.json');
+  check(stat(descriptor).size <= 65536, 'oversize descriptor');
+  const d = JSON.parse(text(descriptor));
+  const identity = {schemaVersion:1,version,platform,target:targets[platform],commit:d.commit};
+  check(/^[0-9a-f]{40}$/.test(d.commit) && same(d, {...identity,tag,asset:stem+'.tar.gz',
+    sha256:d.sha256,size:d.size,binarySha256:d.binarySha256,binarySize:d.binarySize}), 'invalid release descriptor');
+  const archive = fetch('.tar.gz');
+  check(d.size <= 256<<20 && stat(archive).size === d.size, 'archive size mismatch');
+  const digest = available('sha256sum') ? command('sha256sum',archive) : command('shasum','-a','256',archive);
+  check(digest.split(/\s/)[0] === d.sha256, 'archive sha256 mismatch');
+  const files = inventory(fs.readFileSync(archive));
+  const dir = join(tmp,'bundle');
+  fs.mkdirSync(dir);
+  // Even a restrictive user umask must not change the recorded modes.
+  execFileSync('tar',['-xzpf',archive,'-C',dir],{env:{PATH:env.PATH}});
+  verify(dir, files, identity, d);
+  return {dir,files,identity,desc:d};
+}
+
+// ps is only a shortlist. A PID or an argv substring is never authority
+// to signal. Confirm the user's namespace and the actual open lock, then
+// repeat discovery just before signalling (also catches PID reuse).
+const linux = process.platform === 'linux';
+function probe(pid, args) {
+  const proc = '/proc/'+pid;
+  const node = args.match(/\/squeal\.mjs (daemon|store-process) (\/.*?)(?: --await-lock \d+| --store code)?$/);
+  const rust = args.match(/^(\S.*?\/squeal) (daemon|--serve-live(?:-inherited)?) (\/.*?)(?: --await-lock \d+)?$/);
+  if (!node && !rust) return;
+  const [,role,root] = node || rust.slice(1);
+  const kind = node ? 'TS '+role : 'Rust clone daemon';
+  const variables = linux ? text(proc+'/environ').split('\0') : null;
+  const line = linux ? '' : command('ps','eww','-p',String(pid),'-o','command=')+' ';
+  const has = (key,value) => variables ? variables.includes(key+'='+value) : line.includes(' '+key+'='+value+' ');
+  if (!has('HOME',HOME)) {
+    // Detached Rust clears HOME. Match its installed executable or an
+    // isolated runtime namespace, never the uid alone.
+    if (!rust || role === 'daemon' || !(rust[1].startsWith(home+'/versions/') ||
+      (env.XDG_RUNTIME_DIR && has('XDG_RUNTIME_DIR',env.XDG_RUNTIME_DIR) && root.startsWith(HOME+'/')))) return;
+  }
+  if (linux) {
+    const argv = text(proc+'/cmdline').split('\0');
+    const start = node ? argv.findIndex(a=>a.endsWith('/squeal.mjs')) : 0;
+    if (start < 0 || argv[start+1] !== role || argv[start+2] !== root) return;
+    const actual = fs.readlinkSync(proc+'/exe');
+    if (node ? !/^node(js)?$/.test(basename(actual)) : actual !== rust[1]) return;
+  }
+  const opened = linux ? fs.readdirSync(proc+'/fd').flatMap(fd=>{
+    try { return [fs.readlinkSync(proc+'/fd/'+fd)]; }
+    catch (e) { if(e.code !== 'ENOENT') throw e; return []; }
+  }) : command('/usr/sbin/lsof','-nP','-p',String(pid),'-Fn').split('\n').map(l=>l.slice(1));
+  const lock = rust ? '/squeal/daemon-lifetime.lock' : role === 'store-process' ?
+    '/squeal/locks/store-code.sqlite' : '/squeal/locks/'+hash(root).slice(0,16)+'.sqlite';
+  const held = opened.find(p=>p.endsWith(lock));
+  if (!held) return;
+  const common = held.slice(0,-lock.length);
+  if (role !== 'daemon' && root !== common) return;
+  const roots = [role === 'daemon' ? root : dirname(common)];
+  const linked = join(common,'worktrees');
+  if (rust && stat(linked)?.isDirectory()) for (const id of fs.readdirSync(linked)) {
+    const gitdir = join(linked,id,'gitdir');
+    if (!stat(gitdir)?.isFile()) continue;
+    const worktree = dirname(text(gitdir).trimEnd());
+    if (opened.includes(worktree) && !roots.includes(worktree)) roots.push(worktree);
+  }
+  return {pid,kind,roots,common,args};
+}
+function discover() {
+  const found = [];
+  const rows = command('ps','-ww','-U',String(process.getuid()),'-o','pid=,args=');
+  for (const row of rows.split('\n')) {
+    const match = row.match(/^\s*(\d+)\s+(.+)$/);
+    if (!match) continue;
+    try {
+      const daemon = probe(Number(match[1]),match[2]);
+      if (daemon) found.push(daemon);
+    } catch (e) {
+      if (!['ENOENT','ESRCH'].includes(e.code)) throw e;
+    }
+  }
+  return found;
+}
+function confirm(processes,yes,action) {
+  console.error(`Squeal: ${action}. Stop these daemons and flush their SQLite stores:`);
+  for (const p of processes) for (const root of p.roots) console.error(`${p.kind} PID ${p.pid}: ${root}`);
+  if (yes) return;
+  check(require('node:tty').isatty(3),'confirmation requires a terminal or --yes');
+  process.stderr.write('Continue? [y/N] ');
+  const answer = Buffer.alloc(32);
+  const n = fs.readSync(3,answer,0,answer.length,null);
+  check(/^y(es)?$/i.test(answer.toString('utf8',0,n).trim()),'declined; nothing changed');
+}
+function stop(processes) {
+  const fresh = discover();
+  for (const item of fresh) check(processes.some(p=>same(p,item)), 'daemon list changed; retry');
+  const alive = p => {
+    try {
+      if (linux) return text(`/proc/${p.pid}/cmdline`).length > 0;
+      process.kill(p.pid,0);
+      return true;
+    } catch(e) { if (['ENOENT','ESRCH'].includes(e.code)) return false; throw e; }
+  };
+  // Let the worktree writers finish before closing their shared code writer.
+  for (const stores of [false,true]) {
+    const group = fresh.filter(p=>(p.kind==='TS store-process')===stores);
+    for (const p of group) {
+      if (!alive(p)) continue;
+      try {
+        check(same(probe(p.pid,p.args),p),'daemon changed: '+p.pid);
+        process.kill(p.pid,'SIGTERM');
+      } catch(e) { if (alive(p)) throw e; }
+    }
+    const end = Date.now()+15000;
+    while (group.some(alive)) {
+      check(Date.now()<end,'timed out stopping '+group.filter(alive).map(p=>p.pid));
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);
+    }
+  }
+  check(!discover().length, 'new Squeal daemon started; retry');
+  for (const common of new Set(processes.map(p=>p.common))) {
+    for (const name of ['store.sqlite','code.sqlite','lint.sqlite']) {
+      const file = join(common,'squeal',name);
+      if (!stat(file)) continue;
+      check(stat(file).isFile() && stat(file).nlink===1 && fs.realpathSync(file)===file, 'unsafe store: '+file);
+      const db = new DatabaseSync(file);
+      try {
+        check(db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy===0,'busy store: '+file);
+      } finally { db.close(); }
+    }
+  }
+}
+
+// Each managed path has one ownership record. Keep the TS launcher's
+// original bytes and previous links across upgrades. Never recursively
+// delete an installed tree: a new file under it belongs to its user.
+const lines = stat(OWNED) ? text(OWNED).split('\n').filter(Boolean) : [];
+const stable = lines.filter(l=>!l.startsWith('native '));
+const records = new Map(lines.filter(l=>l.startsWith('native ')).map(l=>{
+  const r = JSON.parse(l.slice(7)); return [r.path,r];
+}));
+const changes = [];
+const undo = [];
+const symlink = target => ({target});
+const regular = (data,mode=0o644) => ({data,mode});
+function snapshot(path) {
+  const info = stat(path);
+  if (!info) return null;
+  if (info.isSymbolicLink()) return symlink(fs.readlinkSync(path));
+  check(info.isFile() && info.nlink===1, 'not a regular file: '+path);
+  return regular(text(path),info.mode & 0o777);
+}
+function write(path,value) {
+  if (!value) return fs.unlinkSync(path);
+  const parent = dirname(path);
+  fs.mkdirSync(parent,{recursive:true});
+  const dir = fs.mkdtempSync(join(parent,'.squeal-'));
+  try {
+    const temp = join(dir,'new');
+    if (value.target) fs.symlinkSync(value.target,temp);
+    else { fs.writeFileSync(temp,value.data); fs.chmodSync(temp,value.mode); }
+    fs.renameSync(temp,path);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+}
+function replace(path,before,next) {
+  if (same(before,next)) return;
+  changes.push(()=>{
+    check(same(snapshot(path),before), 'changed during install: '+path);
+    write(path,next);
+    undo.push(()=>write(path,before));
+  });
+}
+function manage(path,next,allow=false) {
+  const old = records.get(path);
+  const before = snapshot(path);
+  if (old) check(same(old.value,before), 'modified since install: '+path);
+  else check(!before || allow, 'refusing to overwrite '+path);
+  records.set(path,{path,original:old ? old.original : before,value:next});
+  replace(path,before,next);
+}
+function tree(path,bundle,shim) {
+  const {dir,files,identity,desc} = bundle;
+  const parts = files.filter(f=>!shim || f.path.startsWith('shims/client/') || f.path.startsWith(`shims/${shim}/`));
+  const entry = `./shims/${shim}/index.mjs`;
+  const meta = shim==='pi' ? {pi:{extensions:[entry]}} : {exports:{'./server':entry}};
+  if (shim) parts.push({path:'package.json',mode:0o644,data:json({name:'squeal-'+shim,
+    version:identity.version,type:'module',main:entry,...meta})});
+  const old = records.get(path);
+  const names = parts.map(f=>f.path);
+  if (stat(path)) {
+    check(old && stat(path).isDirectory() && same(old.files,names), 'unowned directory: '+path);
+    if (!shim) verify(path,files,identity,desc);
+    else for (const f of parts) {
+      const p = join(path,f.path);
+      check(stat(p)?.isFile() && text(p)===(f.data ?? text(join(dir,f.path))), 'modified shim: '+p);
+    }
+    return;
+  }
+  records.set(path,{path,files:names,bundle:!shim});
+  changes.push(()=>{
+    fs.mkdirSync(dirname(path),{recursive:true});
+    const stage = fs.mkdtempSync(join(dirname(path),'.squeal-'));
+    try {
+      for (const f of parts) {
+        const to = join(stage,f.path);
+        fs.mkdirSync(dirname(to),{recursive:true});
+        if (f.data) fs.writeFileSync(to,f.data);
+        else fs.copyFileSync(join(dir,f.path),to);
+        fs.chmodSync(to,f.mode);
+      }
+      if (!shim) verify(stage,files,identity,desc);
+      fs.renameSync(stage,path);
+      undo.push(()=>fs.rmSync(path,{recursive:true,force:true}));
+    } catch (e) { fs.rmSync(stage,{recursive:true,force:true}); throw e; }
+  });
+}
+function removeTree({path,files}) {
+  if (!stat(path)) return;
+  check(stat(path).isDirectory(), 'not an installed directory: '+path);
+  const dirs = new Set([path]);
+  for (const name of files) {
+    const file = join(path,name);
+    check(file.startsWith(path+'/'),'unsafe installed path');
+    let dir = dirname(file);
+    while (dir!==path) {
+      check(!stat(dir)?.isSymbolicLink(), 'refusing to follow '+dir);
+      dirs.add(dir); dir=dirname(dir);
+    }
+    if (stat(file)?.isFile()) fs.unlinkSync(file);
+  }
+  if (dirname(path)===join(home,'versions')) dirs.add(dirname(path));
+  for (const dir of [...dirs].sort((a,b)=>b.length-a.length)) {
+    try { fs.rmdirSync(dir); }
+    catch (e) { if (!['ENOENT','ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
+  }
+}
+function commit() {
+  const output = [...stable,...Array.from(records.values(),r=>'native '+JSON.stringify(r))];
+  replace(OWNED,snapshot(OWNED),output.length ? regular(output.join('\n')+'\n',0o600) : null);
+  try { for (const apply of changes) apply(); }
+  catch (e) { for (const restore of undo.reverse()) restore(); throw e; }
+}
+
+function run() {
+  const bool = {type:'boolean'};
+  const {values:v} = parseArgs({args:process.argv.slice(2,-1),options:{
+    native:bool,prerelease:bool,version:{type:'string'},'release-source':{type:'string'},
+    yes:{...bool,short:'y'},rollback:bool,uninstall:bool,
+    claude:bool,'claude-code':bool,codex:bool,antigravity:bool,pi:bool,opencode:bool
+  }});
+  check([HOME,home,launcher,OWNED,PI_HOME,OPENCODE_HOME].every(isAbsolute),'absolute installation paths required');
+  const previous = records.get(launcher);
+  if (v.rollback || v.uninstall) {
+    check(!v.rollback || previous?.original, 'no previous TypeScript launcher to restore');
+    for (const [path,r] of records) {
+      if (r.files) continue;
+      const actual = snapshot(path);
+      check(same(actual,r.value), 'modified since installation: '+path);
+      replace(path,actual,r.original);
+      records.delete(path);
+    }
+    if (previous) {
+      const processes = discover();
+      confirm(processes,v.yes || v.uninstall, v.rollback?'roll back to TypeScript':'uninstall native Squeal');
+      stop(processes);
+    }
+    for (const [path,r] of records) if (!v.rollback || !r.bundle) {
+      changes.push(()=>removeTree(r)); records.delete(path);
+    }
+    commit();
+    return;
+  }
+  const version = (v.version ?? '0.2.0-beta.1').replace(/^squeal--v/,'');
+  check(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/.test(version),'invalid release version');
+  const tmp = fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
+  try {
+    const bundle = download(tmp,version,v['release-source']);
+    tree(join(home,'versions',version),bundle);
+    const old = snapshot(launcher);
+    manage(launcher,regular(`#!/bin/sh\n# squeal-launcher format 11\nexec ${quote(exe)} "$@"\n`,0o755),
+      old?.data && /^# squeal-launcher format \d+$/m.test(old.data));
+    manage(current,symlink('versions/'+version));
+    const processes = discover();
+    confirm(processes,v.yes,'switch to native '+version);
+    stop(processes);
+    commit();
+    console.log('Installed native Squeal '+version+'. Restart open harness sessions.');
+  } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
+}
+try { run(); } catch (e) { console.error('squeal install: '+e.message); process.exitCode=1; }
+NATIVE
+}
+
 main() {
   case " $* " in
   *" $COMPLETE ") ;;
@@ -689,11 +1076,17 @@ main() {
   trap '[ -z "$TMP_DIR" ] || rm -rf "$TMP_DIR"; [ -z "$STAGE" ] || rm -rf "$STAGE"' EXIT
   case "$*" in
   "$COMPLETE") install ;;
-  "--uninstall $COMPLETE") uninstall ;;
+  "--uninstall $COMPLETE")
+    if [ -f "$OWNED" ] && grep -q '^native ' "$OWNED"; then native "$@"; else uninstall; fi ;;
   "--pi $COMPLETE") install_pi_only ;;
   "--opencode $COMPLETE") install_opencode_only ;;
   "--antigravity $COMPLETE") install_antigravity_only ;;
   *)
+    for flag in "$@"; do
+      case $flag in
+        --prerelease|--native|--version|--rollback) native "$@"; return ;;
+      esac
+    done
     say "usage: install.sh [--uninstall | --pi | --opencode | --antigravity]" >&2
     exit 2
     ;;
