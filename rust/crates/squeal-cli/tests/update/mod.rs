@@ -181,3 +181,32 @@ exec cat "$HOME/assets/${url##*/}"
         assert_eq!(urls, expected);
     }
 }
+
+#[test]
+fn prerelease_is_pinned_even_on_a_mirror() {
+    let tmp = temp();
+    let home = tmp.path();
+    fixture::write(home, b"native", "0.2.0-beta.2");
+    for flags in [&["--source", "assets"][..], &[]] {
+        let out = isolated(home, BIN)
+            .args(["update", "--prerelease", "--yes"])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("channel or version mismatch"));
+        assert!(!home.join("native").exists());
+    }
+    ok(isolated(home, BIN).args([
+        "update",
+        "--yes",
+        "--version",
+        "0.2.0-beta.2",
+        "--source",
+        "assets",
+    ]));
+    assert_eq!(
+        home.join("native/current").read_link().unwrap(),
+        Path::new("versions/0.2.0-beta.2")
+    );
+}

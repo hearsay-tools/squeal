@@ -33,7 +33,7 @@ impl Source {
         let version = o
             .version
             .clone()
-            .or_else(|| (o.prerelease && source.is_none()).then(|| BETA.into()));
+            .or_else(|| o.prerelease.then(|| BETA.into()));
         let base = source.unwrap_or_else(|| match &version {
             Some(v) => format!("{RELEASES}/download/squeal--v{v}"),
             None => format!("{RELEASES}/latest/download"),
