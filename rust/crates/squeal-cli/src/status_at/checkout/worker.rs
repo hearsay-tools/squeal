@@ -97,6 +97,8 @@ pub(super) fn owner(c: &mut Call) -> Result<()> {
     let _guard = if let Ok(mut live) = setup {
         let inbox = mailbox::inbox(&id);
         let waiter = fs::File::open(&inbox)?;
+        let mut checked = proven::begin(c, &id)?;
+        let mut pending = false;
         let activity = || fs::metadata(inbox.join("activity"))?.modified();
         let mut seen = activity()?;
         loop {
@@ -105,10 +107,12 @@ pub(super) fn owner(c: &mut Call) -> Result<()> {
 
             thread::sleep(Duration::from_millis(75));
             if stopping(&dir) {
+                proven::complete(c, &id, &mut checked)?;
                 return Ok(());
             }
             live.end = deadline(5);
             let Ok(snapshot) = queue::observe(&live, || live.snapshot(false, false)) else {
+                proven::complete(c, &id, &mut checked)?;
                 break lock(c)?;
             };
             let o = &snapshot["observation"];
@@ -117,6 +121,11 @@ pub(super) fn owner(c: &mut Call) -> Result<()> {
                 || seen != stamp
                 || o["pending"].as_bool() == Some(true)
                 || o["running"].as_bool() == Some(true);
+            // Read after observing activity, including the first idle cut.
+            if pending || busy {
+                proven::complete(c, &id, &mut checked)?;
+            }
+            pending = busy;
             seen = stamp;
             let waiting = || match waiter.try_lock() {
                 Ok(()) => waiter.unlock().map(|_| false),

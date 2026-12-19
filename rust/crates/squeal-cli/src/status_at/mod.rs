@@ -54,8 +54,8 @@ fn undetermined(why: &str) -> Value {
 }
 #[derive(Default)]
 struct Side {
-    // Private result identity; unlike a key it distinguishes successive runs.
-    records: HashMap<File, Value>,
+    // The scheduler may already consider an uncertified shared result settled.
+    unverified: HashSet<File>,
     states: HashMap<File, Value>,
     selected: HashSet<File>,
     affected: HashSet<File>,

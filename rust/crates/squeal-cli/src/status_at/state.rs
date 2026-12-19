@@ -8,6 +8,7 @@ impl Side {
             return Ok(());
         }
         squeal_store::read(&call.store, StoreKind::Main, |db| {
+            let mut proofs = checkout::Proofs::default();
             for (file, state) in &mut self.states {
                 let Some(key) = state["key"].as_str().filter(|k| !k.is_empty()) else {
                     continue;
@@ -18,10 +19,17 @@ impl Side {
                 let Some(newest) = records.iter().rev().max_by_key(|r| r.recorded_at) else {
                     continue;
                 };
-                self.records.insert(
-                    file.clone(),
-                    object! {"key"=>key,"run"=>&newest.run_id,"at"=>newest.recorded_at},
-                );
+                // A file's results are replaced together. Never combine proof
+                // of the newest run with another producer's test cases.
+                if records
+                    .iter()
+                    .any(|r| r.worktree_id != newest.worktree_id || r.run_id != newest.run_id)
+                    || !proofs.accepts(db, call, file, newest, state)?
+                {
+                    self.unverified.insert(file.clone());
+                    continue;
+                }
+                let key = &newest.key;
                 let id = &newest.worktree_id;
                 let kind = if tree == Some(id) {
                     "commit"

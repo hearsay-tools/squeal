@@ -178,6 +178,7 @@ impl Queue {
                 .map_err(|e| io::Error::other(e.message()))?;
         }
         let mut send = Vec::new();
+        let mut force = Vec::new();
         for f in &self.side.selected {
             if call.args.all
                 || self.side.affected.contains(f)
@@ -206,13 +207,22 @@ impl Queue {
                     // Report both admissions, but grant only one execution.
                     self.files.insert(f.clone());
                     if !shared && !pending(&self.side.states[f]) {
-                        send.push(f.clone());
+                        // A normal request joins the daemon's settled key,
+                        // including bytes the producing lease never verified.
+                        if self.side.unverified.contains(f) {
+                            force.push(f.clone());
+                        } else {
+                            send.push(f.clone());
+                        }
                     }
                 }
             }
         }
         send.sort_by(|x, y| compare_utf16(&x.path, &y.path));
         live.queue(send)?;
+        for chunk in force.chunks(1024) {
+            live.explicit(squeal_daemon::socket::Explicit::Force(chunk.to_vec()))?;
+        }
         for f in &self.files {
             if let Some(state) = self.side.states.get_mut(f)
                 && !pending(state)

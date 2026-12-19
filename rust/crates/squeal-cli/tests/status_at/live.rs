@@ -290,3 +290,4 @@ fn wait_after_stop_uses_only_the_former_keys() {
     assert_eq!(run(true), run(false));
 }
 mod regressions;
+mod provenance;

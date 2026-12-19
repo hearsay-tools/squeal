@@ -25,7 +25,7 @@ mod sweep;
 mod ttl;
 mod worker;
 pub(super) use mailbox::Ticket;
-pub(super) use proven::verify;
+pub(super) use proven::{Proofs, verify};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn fingerprint(c: &Call) -> String {
     let config = git(
@@ -248,19 +248,5 @@ pub(super) fn former(c: &Call) -> std::result::Result<Queue, String> {
         q.side.states.insert(f, state);
     }
     q.side.results(c, Some(&id))?;
-    proven::guard(&mut q.side, &tree, &keys, None);
     Ok(q)
-}
-
-pub(super) fn guard_stored(c: &Call, side: &mut Side) {
-    if side.records.is_empty() {
-        return;
-    }
-    let dir = folder(c, &fingerprint(c));
-    proven::guard(
-        side,
-        &dir.join("tree").to_string_lossy(),
-        &proven::read(&dir),
-        None,
-    );
 }

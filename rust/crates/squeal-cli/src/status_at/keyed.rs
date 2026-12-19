@@ -155,9 +155,6 @@ fn read(
         runner.close();
     }
     side.results(call, None)?;
-    if at {
-        checkout::guard_stored(call, &mut side);
-    }
     Ok(side)
 }
 pub(super) fn compare(call: &Call) -> Result<Comparison, String> {
