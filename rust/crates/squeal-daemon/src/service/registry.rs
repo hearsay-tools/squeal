@@ -347,6 +347,10 @@ impl Service {
         r.accepting(end)?;
         if replace {
             r.roots.insert(root.clone(), Slot::Starting);
+        } else if self.scratch.is_live() && r.roots.is_empty() {
+            // Public stop retires the last root and its clone atomically.
+            // A client-side Stats then Shutdown could stop a new sibling.
+            r.stop();
         }
         Ok(
             object! {"registration"=>h.handle.incarnation(),"failed"=>exit.failed,"cleanupFailed"=>exit.cleanup_failed},
