@@ -56,6 +56,23 @@ pub(super) fn lines(out: &mut Vec<String>, run: &Value, at: &str) {
             ));
         }
     }
+    let mut parts = Vec::new();
+    for (side, place) in [
+        ("commit", format!("at {at}")),
+        ("now", "in the working tree".into()),
+    ] {
+        let e = &run["estimate"][side];
+        if !e.is_null() {
+            parts.push(format!("{place}: {}", estimate(e)));
+        }
+    }
+    if !parts.is_empty() {
+        let mut line = format!("Still to run, {}", parts.join("; "));
+        if let Some(cmd) = run["narrow"].as_str() {
+            line.push_str(&format!("; name test files or folders to narrow it: {cmd}"));
+        }
+        out.push(line);
+    }
     let (there, here) = (count(a, "running"), count(b, "running"));
     if let Some(again) = run["again"].as_str()
         && (there + here > 0 || !a["setup"].is_null())
@@ -66,5 +83,38 @@ pub(super) fn lines(out: &mut Vec<String>, run: &Value, at: &str) {
             format!("{there} still running at {at} (its worktree)")
         };
         out.push(format!("{there}, {here} in the working tree; their runs go on in the daemons. {again} waits for them; squeal ps shows them."));
+    }
+}
+
+fn estimate(e: &Value) -> String {
+    let n = count(e, "files");
+    let files = format!("{n} test file{}", if n == 1 { "" } else { "s" });
+    let known = count(e, "known");
+    let Some(seconds) = e["seconds"].as_i64() else {
+        let why = if known == 0 {
+            "none has a stored duration".into()
+        } else {
+            format!("too few runs stored ({known} of them have a stored duration)")
+        };
+        return format!("{files}, time unknown: {why} and this call measured no rate");
+    };
+    let minutes = (seconds + 30) / 60;
+    let time = if seconds < 120 {
+        format!("{seconds} s")
+    } else if minutes < 120 {
+        format!("{minutes} min")
+    } else {
+        format!("{} h", ((minutes + 3) / 6) as f64 / 10.)
+    };
+    let text = format!(
+        "about {time} for {files}, up to {} at once",
+        count(e, "width")
+    );
+    if e["basis"] == "guess" {
+        format!(
+            "{text}; a guess: {known} of them have a stored duration, the others count at their median"
+        )
+    } else {
+        format!("{text}, from their stored durations")
     }
 }

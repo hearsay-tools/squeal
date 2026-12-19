@@ -94,7 +94,7 @@ impl Args {
     }
 }
 impl Call {
-    pub fn locate(args: Args, io: &Io<'_>) -> Result<Self, String> {
+    pub fn locate(args: Args, io: &Io<'_>, owner: bool) -> Result<Self, String> {
         let cwd = &io.cwd;
         let missing = || format!("{} is not in a git worktree", cwd.display());
         let root = layout::find_worktree_root(cwd).ok_or_else(missing)?;
@@ -115,7 +115,9 @@ impl Call {
         };
         let commit =
             resolve(&args.given).map_err(|_| format!("\"{}\" names no commit here", args.given))?;
-        if resolve("HEAD").as_ref() == Ok(&commit)
+        // The detached owner already has an admitted commit, even if HEAD moved.
+        if !owner
+            && resolve("HEAD").as_ref() == Ok(&commit)
             && git(
                 &root,
                 &[

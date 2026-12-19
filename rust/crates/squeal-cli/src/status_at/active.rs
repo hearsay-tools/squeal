@@ -32,11 +32,11 @@ fn commit(
 ) -> io::Result<()> {
     q.tree = Some(id.tree.clone());
     let request = loop {
+        if !checkout::alive(id) {
+            return Err(io::Error::other("commit daemon stopped"));
+        }
         if let Some(value) = checkout::receipt(id, first) {
             break value;
-        }
-        if !Path::new(&id.tree).exists() {
-            return Err(io::Error::other("commit daemon stopped"));
         }
         if Instant::now() >= until {
             q.setup = Some("install".into());
@@ -70,7 +70,7 @@ fn commit(
             return Ok(());
         }
         q.enqueue(c, None)?;
-        checkout::record(id, q)?;
+        checkout::record(c, id, q).map_err(|e| io::Error::other(e.to_string()))?;
     } else {
         q.join(&request);
     }
@@ -120,7 +120,7 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
     let end = bound.max(c.start + Duration::from_secs(10));
     let checkout = checkout::open(c);
     let mut at = Queue::default();
-    let (mut now, source) = match now(c, end) {
+    let (mut now, mut source) = match now(c, end) {
         Ok(q) => {
             let source = object! {"kind"=>"daemon","revision"=>q.revision};
             (q, source)
@@ -199,6 +199,9 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
                     .map_or("unchecked", String::as_str),
             );
         }
+    }
+    if let Some(rev) = now.revision {
+        set(&mut source, "revision", rev);
     }
     let run = run(c, &at, &now, omitted);
     let mut s = Comparison::new(now.side, source);

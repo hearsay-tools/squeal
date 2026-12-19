@@ -42,7 +42,7 @@ pub(super) fn prepare(
     call: &Call,
     tree: &Path,
     end: Instant,
-) -> Result<(Option<(String, &'static str)>, i64), String> {
+) -> Result<(Option<CheckoutChange>, i64), String> {
     let start = Instant::now();
     let before = changed(call, tree)?;
     let t = start.elapsed();

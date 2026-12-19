@@ -100,6 +100,11 @@ fn join_pending_does_not_repeat() {
             first["run"]["commit"]["tree"]
         );
         assert_eq!(pending["run"]["commit"]["running"], 1, "{pending:?}");
+        let text = r.output(ts, &["status", "--at=HEAD~1", "--wait=0"], 3);
+        let estimate = text
+            .lines()
+            .find(|line| line.starts_with("Still to run,"))
+            .expect(&text);
         fs::write(r.0.path().join("home/release"), "").unwrap();
         let join = r.json(ts, &["status", "--at=HEAD~1", "--wait", "a.test.mjs"], 0);
         assert_eq!(join["run"]["resolved"]["commit"][0], "a.test.mjs");
@@ -112,6 +117,7 @@ fn join_pending_does_not_repeat() {
         [
             active_json(&first),
             active_json(&pending),
+            estimate.to_owned(),
             active_json(&join),
         ]
     };

@@ -81,13 +81,14 @@ fn setup(c: &Call, id: &CommitIdentity) -> Result<(Queue, Value)> {
 pub(super) fn owner(c: &Call) -> Result<()> {
     Scratch::open_live(&c.root)?;
     let dir = folder(c, &fingerprint(c));
-    if !private(dir.parent().unwrap())
-        || !private(&dir.join(format!("run/native-{}", process::id())))
-    {
-        return Err("no matching lease".into());
-    }
     let id = {
+        // The parent still holds this lock while publishing our private directory.
         let _guard = lock(c)?;
+        if !private(dir.parent().unwrap())
+            || !private(&dir.join(format!("run/native-{}", process::id())))
+        {
+            return Err("no matching lease".into());
+        }
         identity(c, &dir)?
     };
     if id.marker.daemon.as_ref().map(|p| p.pid) != Some(f64::from(process::id())) {
@@ -96,10 +97,13 @@ pub(super) fn owner(c: &Call) -> Result<()> {
     let (queue, receipt) =
         setup(c, &id).unwrap_or_else(|e| (Queue::default(), object! {"problem"=>e.to_string()}));
     let run = dir.join("run");
-    if stopping(&dir) {
-        return Ok(());
-    }
-    let recorded = write(&run.join("initial"), &receipt);
+    let recorded = {
+        let _guard = lock(c)?;
+        if stopping(&dir) || identity(c, &dir)?.marker.daemon != id.marker.daemon {
+            return Ok(());
+        }
+        write(&run.join("initial"), &receipt)
+    };
     if recorded.is_ok()
         && let Some(mut live) = queue.live
     {

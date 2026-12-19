@@ -196,7 +196,31 @@ pub(super) fn open(c: &Call) -> Result<Option<(CommitIdentity, bool)>> {
 pub(super) fn serve(c: &Call) -> std::result::Result<(), String> {
     worker::owner(c).map_err(|e| e.to_string())
 }
-pub(super) fn record(id: &CommitIdentity, q: &Queue) -> io::Result<()> {
+// Do not wait forever for a dead or reused lease even for bare --wait.
+pub(super) fn alive(id: &CommitIdentity) -> bool {
+    let Some(p) = &id.marker.daemon else {
+        return false;
+    };
+    if !(1.0..=i32::MAX as f64).contains(&p.pid) || p.pid.fract() != 0. {
+        return false;
+    }
+    let run = Path::new(&id.folder).join(format!("run/native-{}", p.pid));
+    if !private(&run) || run.join("stop").exists() {
+        return false;
+    }
+    if let (Some(start), Some(namespace)) = (p.start_time, &p.pid_namespace) {
+        return host::pid_namespace().is_some_and(|ns| *namespace == ns.as_str())
+            && host::read_proc_stat(&p.pid.to_string()).is_ok_and(|s| {
+                s.is_some_and(|stat| stat.start_time == start && stat.state != "Z")
+            });
+    }
+    host::pid_runs(p.pid as i64)
+}
+pub(super) fn record(c: &Call, id: &CommitIdentity, q: &Queue) -> Result<()> {
+    let _guard = lock(c)?;
+    if identity(c, Path::new(&id.folder))?.marker.daemon != id.marker.daemon || !alive(id) {
+        return Err("checkout changed owner".into());
+    }
     let mut kept = Queue::default();
     if let Some(old) = receipt(id, false) {
         kept.facts.extend(&old["facts"]);
@@ -209,10 +233,11 @@ pub(super) fn record(id: &CommitIdentity, q: &Queue) -> io::Result<()> {
     kept.asked.extend(q.asked.iter().cloned());
     kept.facts.extend(&Value::Array(q.facts.json()));
     let mut v = q.receipt();
+    let merged = kept.receipt();
     for key in ["files", "asked", "facts"] {
-        set(&mut v, key, kept.receipt()[key].clone());
+        set(&mut v, key, merged[key].clone());
     }
-    write(&Path::new(&id.folder).join("run/latest"), &v)
+    Ok(write(&Path::new(&id.folder).join("run/latest"), &v)?)
 }
 pub(super) fn receipt(id: &CommitIdentity, first: bool) -> Option<Value> {
     let run = Path::new(&id.folder).join("run");

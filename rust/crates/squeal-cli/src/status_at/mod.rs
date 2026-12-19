@@ -72,6 +72,7 @@ impl Side {
         }
     }
 }
+type CheckoutChange = (String, &'static str);
 struct Comparison {
     at: Side,
     now: Side,
@@ -79,7 +80,7 @@ struct Comparison {
     checkout: Option<i64>,
     checked: Option<i64>,
     failure: Option<String>,
-    changed: Option<(String, &'static str)>,
+    changed: Option<CheckoutChange>,
     run: Value,
     selects: Option<i64>,
 }
@@ -138,7 +139,7 @@ pub(super) fn run(words: &[String], io: &mut Io<'_>) -> u8 {
             return 2;
         }
     };
-    match Call::locate(args, io).and_then(|call| call.execute(io)) {
+    match Call::locate(args, io, false).and_then(|call| call.execute(io)) {
         Ok(code) => code,
         Err(e) => {
             let _ = writeln!(io.stderr, "squeal status --at: {e}");
@@ -154,7 +155,7 @@ pub(super) fn owner(args: &[String], io: &Io<'_>) -> Option<u8> {
         return None;
     }
     let result = Args::parse(rest)
-        .and_then(|a| Call::locate(a, io))
+        .and_then(|a| Call::locate(a, io, true))
         .and_then(|c| checkout::serve(&c));
     Some(if result.is_ok() { 0 } else { 2 })
 }

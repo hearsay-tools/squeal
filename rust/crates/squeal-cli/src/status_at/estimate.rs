@@ -72,26 +72,60 @@ pub(super) fn side(c: &Call, q: &Queue) -> Value {
         .map_or(1, usize::from)
         .min(files.len());
     let count = files.len() as i64;
-    squeal_store::read(&c.store,StoreKind::Main,|db|{
-        let (known,time)=seconds(db,&files,width,true);
-        let mut v=if let Some(sec)=time {
-            object!{"files"=>count,"width"=>width as i64,"basis"=>if known*2<files.len(){"guess"}else{"durations"},"known"=>known as i64,"seconds"=>sec}
-        }else{object!{"files"=>count,"width"=>width as i64,"seconds"=>Value::Null,"basis"=>"unknown","known"=>known as i64}};
-        if !c.paths.is_empty(){
-            let id=id.as_ref().unwrap_or(&c.own);
-            let start=db.connection().query_row("SELECT daemon_started_at FROM worktrees WHERE id=?",[id],|r|r.get::<_,i64>(0)).unwrap_or_default();
-            for run in runs_in_flight(db,id,start)?.iter().rev(){
-                let batch:Vec<_>=run.test_files.iter().collect();
-                let named:Vec<_>=files.iter().filter(|f|batch.contains(f)).map(|f|f.json()).collect();
-                if named.is_empty(){continue;}
-                let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
-                let ran=((now-run.started_at).max(0)+500)/1000;
-                let (known,whole)=seconds(db,&batch,width,true);
-                let mut b=object!{"named"=>named,"files"=>batch.len() as i64,"startedAt"=>run.started_at,"ran"=>ran,"known"=>known as i64,"seconds"=>whole.map(|n|(n-ran).max(0))};
-                if batch.iter().all(|f|q.files.contains(*f)){set(&mut b,"alone",true);}
-                set(&mut v,"batch",b);break;
+    squeal_store::read(&c.store, StoreKind::Main, |db| {
+        let (known, time) = seconds(db, &files, width, true);
+        let basis = match time {
+            None => "unknown",
+            Some(_) if known * 2 < files.len() => "guess",
+            Some(_) => "durations",
+        };
+        let mut v = object! {"files"=>count,"width"=>width as i64};
+        if time.is_none() {
+            set(&mut v, "seconds", Value::Null);
+        }
+        set(&mut v, "basis", basis);
+        set(&mut v, "known", known as i64);
+        if let Some(seconds) = time {
+            set(&mut v, "seconds", seconds);
+        }
+        if !c.paths.is_empty() {
+            let id = id.as_ref().unwrap_or(&c.own);
+            let start = db
+                .connection()
+                .query_row(
+                    "SELECT daemon_started_at FROM worktrees WHERE id=?",
+                    [id],
+                    |r| r.get::<_, i64>(0),
+                )
+                .unwrap_or_default();
+            for run in runs_in_flight(db, id, start)?.iter().rev() {
+                let batch: Vec<_> = run.test_files.iter().collect();
+                let named: Vec<_> = files
+                    .iter()
+                    .filter(|f| batch.contains(f))
+                    .map(|f| f.json())
+                    .collect();
+                if named.is_empty() {
+                    continue;
+                }
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as i64;
+                let ran = ((now - run.started_at).max(0) + 500) / 1000;
+                let (known, whole) = seconds(db, &batch, width, true);
+                let mut b = object! {
+                    "named"=>named,"files"=>batch.len() as i64,"startedAt"=>run.started_at,
+                    "ran"=>ran,"known"=>known as i64,"seconds"=>whole.map(|n|(n-ran).max(0))
+                };
+                if batch.iter().all(|f| q.files.contains(*f)) {
+                    set(&mut b, "alone", true);
+                }
+                set(&mut v, "batch", b);
+                break;
             }
         }
         Ok(v)
-    }).unwrap_or(Value::Null)
+    })
+    .unwrap_or(Value::Null)
 }

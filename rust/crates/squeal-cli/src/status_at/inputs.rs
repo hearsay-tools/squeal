@@ -129,7 +129,13 @@ impl Facts {
         Ok(out)
     }
     pub fn json(&self) -> Vec<Value> {
-        self.completeness.keys().chain(self.refused.keys()).map(|f|object!{"project"=>&f.project,"path"=>&f.path,"closure"=>self.completeness.get(f).cloned(),"refused"=>self.refused.get(f).cloned()}).collect()
+        self.completeness.keys()
+            .chain(self.refused.keys().filter(|f| !self.completeness.contains_key(*f)))
+            .map(|f| object! {
+                "project"=>&f.project,"path"=>&f.path,
+                "closure"=>self.completeness.get(f).cloned(),"refused"=>self.refused.get(f).cloned()
+            })
+            .collect()
     }
     pub fn extend(&mut self, v: &Value) {
         for row in list(v) {

@@ -8,7 +8,7 @@ use std::io;
 pub(super) struct Queue {
     pub side: Side,
     pub facts: inputs::Facts,
-    pub changed: Option<(String, &'static str)>,
+    pub changed: Option<CheckoutChange>,
     pub files: HashSet<File>,
     pub began: HashSet<File>,
     pub problem: Option<String>,
@@ -37,22 +37,18 @@ impl Queue {
             if obs["running"].as_bool() == Some(true)
                 && self.revision == obs["revision"].as_i64()
                 && !self.files.is_empty()
+                && let Ok(cut) = live.snapshot(false, true)
+                && cut["observation"]["revision"] == obs["revision"]
             {
-                if let Ok(cut) = live.snapshot(false, true)
-                    && cut["observation"]["revision"] == obs["revision"]
-                {
-                    for row in list(&cut["files"]) {
-                        if let Some(state) = self.side.states.get_mut(&file(row))
-                            && !known(state)
-                            && matches!(row["phase"].as_str(), Some("running" | "queued"))
-                        {
-                            set(state, "pending", row["phase"].clone());
-                        }
+                for row in list(&cut["files"]) {
+                    if let Some(state) = self.side.states.get_mut(&file(row))
+                        && !known(state)
+                        && matches!(row["phase"].as_str(), Some("running" | "queued"))
+                    {
+                        set(state, "pending", row["phase"].clone());
                     }
                 }
             }
-            // Runner re-keying may withdraw the listing at the same revision.
-            // Keep admission keys only for a pending phase, never as results.
             if obs["running"].as_bool() == Some(true)
                 && self.revision == obs["revision"].as_i64()
                 && self.running()
