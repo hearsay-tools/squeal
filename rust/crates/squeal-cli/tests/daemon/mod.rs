@@ -167,10 +167,29 @@ impl Repo {
     fn hook(&self, h: &str, name: &str, event: &str) -> String {
         use std::{io::Write, process::Stdio};
         let payload = if h == "antigravity" {
-            format!(r#"{{"cwd":".","conversationId":"{h}","hookEventName":"{event}"}}"#)
+            format!(
+                concat!(
+                    "{{\n",
+                    "  \"cwd\": \".\",\n",
+                    "  \"conversationId\": \"{h}\",\n",
+                    "  \"hookEventName\": \"{event}\"\n",
+                    "}}"
+                ),
+                h = h,
+                event = event,
+            )
         } else {
             format!(
-                r#"{{"cwd":".","session_id":"{h}","hook_event_name":"{event}","source":"startup"}}"#
+                concat!(
+                    "{{\n",
+                    "  \"cwd\": \".\",\n",
+                    "  \"session_id\": \"{h}\",\n",
+                    "  \"hook_event_name\": \"{event}\",\n",
+                    "  \"source\": \"startup\"\n",
+                    "}}"
+                ),
+                h = h,
+                event = event,
             )
         };
         let mut child = self
