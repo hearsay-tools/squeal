@@ -156,6 +156,9 @@ impl Guards {
     }
 }
 fn checkpoint(dir: &Path, name: &str) -> Result<()> {
+    // SQLite NOFOLLOW also rejects system aliases such as macOS /var.
+    // Resolve only the directory, never a database or one of its sidecars.
+    let dir = dir.canonicalize()?;
     let path = dir.join(name);
     for suffix in ["", "-wal", "-shm", "-journal"] {
         match dir.join(format!("{name}{suffix}")).symlink_metadata() {
@@ -190,22 +193,30 @@ fn checkpoint(dir: &Path, name: &str) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn checkpoint_resolves_parent_but_not_store_links() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let alias = dir.join("alias");
+        symlink(&dir, &alias).unwrap();
+        let db = Connection::open(dir.join("store.sqlite")).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(n);")
+            .unwrap();
+        checkpoint(&alias, "store.sqlite").unwrap();
+        symlink("store.sqlite", dir.join("linked.sqlite")).unwrap();
+        assert!(checkpoint(&alias, "linked.sqlite").is_err());
+    }
+    #[test]
     fn refuses_busy_wal_then_truncates_without_losing_committed_rows() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("store.sqlite");
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let path = dir.join("store.sqlite");
         let db = Connection::open(path).unwrap();
         db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(n); INSERT INTO t VALUES(42); BEGIN IMMEDIATE; INSERT INTO t VALUES(0);").unwrap();
-        assert!(checkpoint(dir.path(), "store.sqlite").is_err());
+        assert!(checkpoint(&dir, "store.sqlite").is_err());
         db.execute_batch("ROLLBACK").unwrap();
-        checkpoint(dir.path(), "store.sqlite").unwrap();
-        assert_eq!(
-            dir.path()
-                .join("store.sqlite-wal")
-                .metadata()
-                .unwrap()
-                .len(),
-            0
-        );
+        checkpoint(&dir, "store.sqlite").unwrap();
+        assert_eq!(dir.join("store.sqlite-wal").metadata().unwrap().len(), 0);
         assert_eq!(
             db.query_row("SELECT n FROM t", [], |r| r.get::<_, i64>(0))
                 .unwrap(),

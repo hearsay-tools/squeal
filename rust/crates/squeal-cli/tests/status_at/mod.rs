@@ -126,9 +126,21 @@ fn usage_and_clean_head() {
         let rust = repo.cli(false, args);
         assert_eq!(rust.status.code(), Some(2));
         let ts = repo.cli(true, args);
+        // The native cutover has its own update stanza (032-346). Keep the
+        // surrounding help and every status error byte-identical to TS.
+        let expected = String::from_utf8(ts.stderr).unwrap().replace(
+            "  squeal update                 Update the plugin in every harness that has it, to one
+                                version, the fixed Codex plugin's runtime, and the
+                                launcher install.sh put on the PATH\n",
+            "  squeal update [--yes] [--version <tag>] [--prerelease] [--check] [--rollback]
+                [--source <url-or-dir>]
+                                List and stop all Squeal daemons, then switch to a
+                                verified native bundle, or restore TypeScript.
+                                --check reports only; scripts must pass --yes.\n",
+        );
         assert_eq!(
-            String::from_utf8_lossy(&rust.stderr),
-            String::from_utf8_lossy(&ts.stderr),
+            String::from_utf8(rust.stderr).unwrap(),
+            expected,
             "{args:?}"
         );
     }
