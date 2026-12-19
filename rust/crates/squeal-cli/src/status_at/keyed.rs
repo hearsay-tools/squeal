@@ -54,7 +54,13 @@ pub(super) fn prepare(
         .or_else(|| after.map(|s| (s, "install")));
     Ok((changed, (start.elapsed() + t).as_millis() as i64))
 }
-fn read(call: &Call, root: &Path, at: bool, end: Instant) -> Result<Side, Stop> {
+fn read(
+    call: &Call,
+    root: &Path,
+    at: bool,
+    end: Instant,
+    late: Option<&HashSet<File>>,
+) -> Result<Side, Stop> {
     let mut side = Side::default();
     let format = object_format(root)?;
     let mut tracked = None;
@@ -76,7 +82,11 @@ fn read(call: &Call, root: &Path, at: bool, end: Instant) -> Result<Side, Stop> 
             side.affected.extend(affected.transitive);
         }
         for file in files {
-            if !call.paths.is_empty()
+            if let Some(refs) = late {
+                if !refs.contains(&file) {
+                    continue;
+                }
+            } else if !call.paths.is_empty()
                 && filter
                 && !call.paths.iter().any(|p| selects(p, &file.path))
             {
@@ -152,7 +162,7 @@ pub(super) fn compare(call: &Call) -> Result<Comparison, String> {
     let mut sides = match active::now(call, crate::code_gate::deadline(5)) {
         Ok(q) => Comparison::new(q.side, object! {"kind"=>"daemon","revision"=>q.revision}),
         Err(_) => Comparison::new(
-            read(call, &call.root, false, end).map_err(Stop::message)?,
+            read(call, &call.root, false, end, None).map_err(Stop::message)?,
             object! {"kind"=>"stored"},
         ),
     };
@@ -194,10 +204,26 @@ pub(super) fn compare(call: &Call) -> Result<Comparison, String> {
         let (change, checked) = prepare(call, &tree, end)?;
         sides.changed = change;
         sides.checked = Some(checked);
-        sides.at = read(call, &tree, true, end).map_err(Stop::message)?;
+        sides.at = read(call, &tree, true, end, None).map_err(Stop::message)?;
         Ok(())
     };
     sides.failure = checkout().err();
     sides.checkout = Some(start.elapsed().as_millis() as i64);
+    // A deleted source has no readers here, but the commit may name a
+    // still-listed reader. Key only missing references, not the whole suite.
+    let late: HashSet<_> = sides
+        .at
+        .selected
+        .iter()
+        .filter(|f| !sides.now.states.contains_key(*f) && call.root.join(&f.path).exists())
+        .cloned()
+        .collect();
+    if !late.is_empty() {
+        let current = read(call, &call.root, false, end, Some(&late)).map_err(Stop::message)?;
+        sides.now.states.extend(current.states);
+        if sides.source["kind"] == "daemon" {
+            set(&mut sides.source, "late", late.len() as i64);
+        }
+    }
     Ok(sides)
 }
