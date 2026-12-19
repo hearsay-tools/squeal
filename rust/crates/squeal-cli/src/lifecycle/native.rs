@@ -99,16 +99,60 @@ fn yield_or_timeout(ops: &mut impl RetireOps, end: Instant) -> Result<bool> {
     Ok(false)
 }
 
+/// Verify a successor incarnation read-only: only `Absent` proves the target
+/// is retired; `Retiring` / non-Ready yields while recording `id` in `attempted`
+/// so a later retry never unregisters a replacement; `Active` fails closed.
+fn verify_successor_readonly(
+    ops: &mut impl RetireOps,
+    after: &Pong,
+    id: &str,
+    end: Instant,
+    attempted: &mut BTreeSet<String>,
+) -> Result<bool> {
+    attempted.insert(id.to_owned());
+    if after.lifecycle != Lifecycle::Ready {
+        return Ok(false);
+    }
+    match ops.stats(after, end) {
+        Ok(Ok(stats)) => match launch::registration_state(&stats, &after.incarnation, id)? {
+            Registration::Absent => Ok(true),
+            Registration::Retiring(_) => Ok(false),
+            Registration::Active(_) => {
+                Err("successor daemon holds an active registration for this checkout".into())
+            }
+        },
+        Ok(Err(Refusal::Unavailable)) => match ops.ping(end) {
+            Ok(now) if now.lifecycle != Lifecycle::Ready => Ok(false),
+            Err(e) if absent(&e) || disconnected(&e) => yield_or_timeout(ops, end),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut || Instant::now() >= end => {
+                Err(retire_timeout().into())
+            }
+            Err(e) => Err(e.into()),
+            Ok(_) => Err("daemon refused request: Unavailable".into()),
+        },
+        Ok(Err(why)) => Err(format!("daemon refused request: {why:?}").into()),
+        Err(e) if e.kind() == io::ErrorKind::TimedOut || Instant::now() >= end => {
+            Err(retire_timeout().into())
+        }
+        Err(e) if disconnected(&e) => yield_or_timeout(ops, end),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// Re-ping after `Refusal::Unavailable` to distinguish a daemon that entered
 /// `Stopping` (or exited) between `ping` and the greeting from a genuine
 /// refusal by a still-`Ready` daemon. Never replays any mutation.
 fn unavailable_stopping(
     ops: &mut impl RetireOps,
     owner: &Pong,
+    id: &str,
     end: Instant,
+    attempted: &mut BTreeSet<String>,
 ) -> Result<Option<bool>> {
     match ops.ping(end) {
-        Ok(after) if after.incarnation != owner.incarnation => Ok(Some(true)),
+        Ok(after) if after.incarnation != owner.incarnation => Ok(Some(verify_successor_readonly(
+            ops, &after, id, end, attempted,
+        )?)),
         Ok(after) if after.lifecycle != Lifecycle::Ready => Ok(Some(false)),
         Ok(_) => Ok(None),
         Err(e) if absent(&e) || disconnected(&e) => Ok(Some(yield_or_timeout(ops, end)?)),
@@ -124,6 +168,7 @@ fn check_stats_once(
     owner: &Pong,
     id: &str,
     end: Instant,
+    attempted: &mut BTreeSet<String>,
 ) -> Result<StatsStep> {
     match ops.stats(owner, end) {
         Ok(Ok(stats)) => Ok(StatsStep::State(launch::registration_state(
@@ -131,10 +176,12 @@ fn check_stats_once(
             &owner.incarnation,
             id,
         )?)),
-        Ok(Err(Refusal::Unavailable)) => match unavailable_stopping(ops, owner, end)? {
-            Some(done) => Ok(StatsStep::Resolved(done)),
-            None => Err("daemon refused request: Unavailable".into()),
-        },
+        Ok(Err(Refusal::Unavailable)) => {
+            match unavailable_stopping(ops, owner, id, end, attempted)? {
+                Some(done) => Ok(StatsStep::Resolved(done)),
+                None => Err("daemon refused request: Unavailable".into()),
+            }
+        }
         Ok(Err(why)) => Err(format!("daemon refused request: {why:?}").into()),
         Err(e) if e.kind() == io::ErrorKind::TimedOut || Instant::now() >= end => {
             Err(retire_timeout().into())
@@ -170,7 +217,7 @@ fn retire_nonblocking_with(
     if owner.lifecycle != Lifecycle::Ready {
         return Ok(false);
     }
-    let state = match check_stats_once(ops, &owner, id, end)? {
+    let state = match check_stats_once(ops, &owner, id, end, attempted)? {
         StatsStep::Resolved(done) => return Ok(done),
         StatsStep::State(state) => state,
     };
@@ -204,12 +251,12 @@ fn retire_nonblocking_with(
                 Err(e) => return Err(e.into()),
             };
             if after.incarnation != owner.incarnation {
-                return Ok(true);
+                return verify_successor_readonly(ops, &after, id, end, attempted);
             }
             if after.lifecycle != Lifecycle::Ready {
                 return Ok(false);
             }
-            match check_stats_once(ops, &after, id, end)? {
+            match check_stats_once(ops, &after, id, end, attempted)? {
                 StatsStep::Resolved(done) => Ok(done),
                 StatsStep::State(Registration::Absent) => Ok(true),
                 StatsStep::State(Registration::Retiring(_)) => Ok(false),
@@ -219,7 +266,7 @@ fn retire_nonblocking_with(
             }
         }
         Ok(Err(Refusal::Busy | Refusal::NotRegistered)) => {
-            match check_stats_once(ops, &owner, id, end)? {
+            match check_stats_once(ops, &owner, id, end, attempted)? {
                 StatsStep::Resolved(done) => Ok(done),
                 StatsStep::State(Registration::Absent) => Ok(true),
                 StatsStep::State(Registration::Retiring(_)) => Ok(false),
@@ -228,10 +275,12 @@ fn retire_nonblocking_with(
                 }
             }
         }
-        Ok(Err(Refusal::Unavailable)) => match unavailable_stopping(ops, &owner, end)? {
-            Some(done) => Ok(done),
-            None => Err("daemon refused request: Unavailable".into()),
-        },
+        Ok(Err(Refusal::Unavailable)) => {
+            match unavailable_stopping(ops, &owner, id, end, attempted)? {
+                Some(done) => Ok(done),
+                None => Err("daemon refused request: Unavailable".into()),
+            }
+        }
         Ok(Err(why)) => Err(format!("daemon refused request: {why:?}").into()),
         Err(e) if e.kind() == io::ErrorKind::TimedOut || Instant::now() >= end => {
             Err(retire_timeout().into())
@@ -922,5 +971,118 @@ mod retire_tests {
             )
             .unwrap()
         );
+    }
+
+    #[test]
+    fn successor_incarnation_verifies_readonly_and_fails_closed_if_active() {
+        const NEXT_SERVER: &str = "abcdef0123456789abcdef0123456789";
+        let successor = Pong {
+            version: "0.1.812".into(),
+            clone_id: "0123456789abcdef".into(),
+            incarnation: NEXT_SERVER.into(),
+            lifecycle: Lifecycle::Ready,
+        };
+        let next_active = object! {
+            "server" => NEXT_SERVER,
+            "roots" => Value::Array(vec![
+                object! { "worktree" => WT, "phase" => "active", "registration" => REG1 },
+            ]),
+        };
+        let next_absent = object! {
+            "server" => NEXT_SERVER,
+            "roots" => Value::Array(vec![
+                object! { "worktree" => OTHER, "phase" => "active", "registration" => REG2 },
+            ]),
+        };
+
+        // Unavailable re-ping hits successor with active target -> fail closed, 0 unregisters.
+        let mut ops = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
+        ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        ops.stats.push_back(Ok(Err(Refusal::Unavailable)));
+        ops.pings.push_back(Ok(successor.clone()));
+        ops.stats.push_back(Ok(Ok(next_active.clone())));
+        let err = retire_nonblocking_with(
+            &mut ops,
+            WT,
+            Instant::now() + Duration::from_secs(5),
+            &mut attempted,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("successor daemon"), "{err}");
+        assert_eq!(ops.unregister_calls, 0);
+
+        // Post-unregister re-ping hits successor with active target -> fail closed, 1 unregister.
+        let mut after_ok = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
+        after_ok.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        after_ok.stats.push_back(Ok(Ok(active_stats())));
+        after_ok.unregisters.push_back(Ok(Ok(object! {})));
+        after_ok.pings.push_back(Ok(successor.clone()));
+        after_ok.stats.push_back(Ok(Ok(next_active)));
+        let err = retire_nonblocking_with(
+            &mut after_ok,
+            WT,
+            Instant::now() + Duration::from_secs(5),
+            &mut attempted,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("successor daemon"), "{err}");
+        assert_eq!(after_ok.unregister_calls, 1);
+
+        // Successor starting on first re-ping, then Ready with active target on
+        // next iteration -> must yield first, then fail closed with 0 unregisters.
+        let mut starting = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
+        let successor_starting = Pong {
+            lifecycle: Lifecycle::Starting,
+            ..successor.clone()
+        };
+        starting.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        starting.stats.push_back(Ok(Err(Refusal::Unavailable)));
+        starting.pings.push_back(Ok(successor_starting));
+        assert!(
+            !retire_nonblocking_with(
+                &mut starting,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
+        );
+        starting.pings.push_back(Ok(successor.clone()));
+        starting.stats.push_back(Ok(Ok(object! {
+            "server" => NEXT_SERVER,
+            "roots" => Value::Array(vec![
+                object! { "worktree" => WT, "phase" => "active", "registration" => REG1 },
+            ]),
+        })));
+        let err = retire_nonblocking_with(
+            &mut starting,
+            WT,
+            Instant::now() + Duration::from_secs(5),
+            &mut attempted,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("uncertain unregister"), "{err}");
+        assert_eq!(starting.unregister_calls, 0);
+
+        // Successor with target absent proves retirement cleanly.
+        let mut clean = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
+        clean.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        clean.stats.push_back(Ok(Err(Refusal::Unavailable)));
+        clean.pings.push_back(Ok(successor));
+        clean.stats.push_back(Ok(Ok(next_absent)));
+        assert!(
+            retire_nonblocking_with(
+                &mut clean,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
+        );
+        assert_eq!(clean.unregister_calls, 0);
     }
 }
