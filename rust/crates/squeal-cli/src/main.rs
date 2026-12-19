@@ -15,6 +15,7 @@ pub mod outage_text;
 mod ps;
 mod remote;
 mod status;
+mod transfer;
 mod why;
 
 use std::io::{self, Write};
@@ -107,6 +108,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             status::status(rest, io, origin)
         }
         "ps" => ps::ps(rest, io),
+        "export" | "import" => transfer::run(first, rest, io),
         "impact" | "reach" => impact::run(first, rest, io),
         "checks" => checks::run(rest, io),
         "ci" => ci::run(rest, io),
