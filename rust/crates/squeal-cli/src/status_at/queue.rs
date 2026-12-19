@@ -7,6 +7,8 @@ use std::io;
 #[derive(Default)]
 pub(super) struct Queue {
     pub side: Side,
+    pub facts: inputs::Facts,
+    pub changed: Option<(String, &'static str)>,
     pub files: HashSet<File>,
     pub began: HashSet<File>,
     pub problem: Option<String>,
@@ -30,6 +32,25 @@ impl Queue {
         let mut v = live.inventory(refresh)?;
         while v["files"].as_array().is_none() {
             let obs = &v["observation"];
+            // A re-key may withdraw the projection while a runner is busy.
+            // Retain a phase only, never turn a withdrawn key into a pass.
+            if obs["running"].as_bool() == Some(true)
+                && self.revision == obs["revision"].as_i64()
+                && !self.files.is_empty()
+            {
+                if let Ok(cut) = live.snapshot(false, true)
+                    && cut["observation"]["revision"] == obs["revision"]
+                {
+                    for row in list(&cut["files"]) {
+                        if let Some(state) = self.side.states.get_mut(&file(row))
+                            && !known(state)
+                            && matches!(row["phase"].as_str(), Some("running" | "queued"))
+                        {
+                            set(state, "pending", row["phase"].clone());
+                        }
+                    }
+                }
+            }
             // Runner re-keying may withdraw the listing at the same revision.
             // Keep admission keys only for a pending phase, never as results.
             if obs["running"].as_bool() == Some(true)
@@ -56,7 +77,15 @@ impl Queue {
         let mut side = Side::default();
         for row in list(&v["files"]) {
             let f = file(row);
-            let mut s = object! {"state"=>"no result","key"=>row["key"].clone()};
+            let mut s = if row["key"].as_str().is_none() {
+                undetermined(if self.tree.is_some() {
+                    "its commit daemon could not key it"
+                } else {
+                    "no runner keyed it"
+                })
+            } else {
+                object! {"state"=>"no result","key"=>row["key"].clone()}
+            };
             if matches!(row["phase"].as_str(), Some("running" | "queued")) {
                 set(&mut s, "pending", row["phase"].clone());
             }
@@ -65,7 +94,15 @@ impl Queue {
         let id = self.tree.as_deref().map(layout::worktree_id_of_real_path);
         side.results(call, id.as_deref())
             .map_err(io::Error::other)?;
-        if self.revision == Some(rev) && self.side.states.len() == side.states.len() {
+        if self.revision == Some(rev)
+            && self.side.states.len() == side.states.len()
+            && side.states.keys().all(|f| {
+                self.side
+                    .states
+                    .get(f)
+                    .is_some_and(|s| s["key"] == side.states[f]["key"])
+            })
+        {
             side.selected = std::mem::take(&mut self.side.selected);
             side.affected = std::mem::take(&mut self.side.affected);
             side.readers = std::mem::take(&mut self.side.readers);
@@ -113,14 +150,20 @@ impl Queue {
         let Some(live) = &self.live else {
             return Ok(());
         };
+        if let Some(tree) = self.tree.as_deref() {
+            self.facts = inputs::Facts::read(call, Path::new(tree), &mut self.side, live.end)
+                .map_err(|e| io::Error::other(e.message()))?;
+        }
         for f in &self.side.selected {
             if call.args.all
                 || self.side.affected.contains(f)
                 || other.is_some_and(|q| q.asked.iter().any(|a| a.path == f.path))
-                || call.paths.contains(&f.path)
-                || !call.paths.is_empty() && !self.side.readers.is_empty()
+                || !call.paths.is_empty()
             {
                 self.asked.insert(f.clone());
+                if self.facts.refused.contains_key(f) {
+                    continue;
+                }
                 // A result at the identical key is shared. Do not race two
                 // executions of the same missing check in this clone.
                 let shared = other.is_some_and(|q| {
@@ -149,6 +192,13 @@ impl Queue {
             .collect();
         send.sort_by(|x, y| compare_utf16(&x.path, &y.path));
         live.queue(send)?;
+        for f in &self.files {
+            if let Some(state) = self.side.states.get_mut(f)
+                && !pending(state)
+            {
+                set(state, "pending", "queued");
+            }
+        }
         self.read(call, false)
     }
     pub fn receipt(&self) -> Value {
@@ -164,7 +214,7 @@ impl Queue {
                 Some(object! {"project"=>&f.project,"path"=>&f.path,"state"=>s.clone()})
             })
             .collect();
-        object! {"files"=>refs(&self.files),"asked"=>refs(&self.asked),"revision"=>self.revision,"pending"=>pending}
+        object! {"files"=>refs(&self.files),"asked"=>refs(&self.asked),"revision"=>self.revision,"pending"=>pending,"facts"=>self.facts.json()}
     }
     pub fn admission(&mut self, c: &Call, v: &Value) {
         for row in list(&v["pending"]) {
@@ -183,6 +233,7 @@ impl Queue {
         }
     }
     pub fn join(&mut self, v: &Value) {
+        self.facts.extend(&v["facts"]);
         self.asked.extend(list(&v["asked"]).iter().map(file));
         self.files.extend(
             list(&v["files"])

@@ -44,6 +44,17 @@ fn commit(
         }
         thread::sleep(Duration::from_millis(35));
     };
+    if let Some(p) = request["changed"].as_str() {
+        q.changed = Some((
+            p.into(),
+            if request["by"] == "git" {
+                "git"
+            } else {
+                "install"
+            },
+        ));
+        return Ok(());
+    }
     if let Some(e) = request["problem"].as_str() {
         return Err(io::Error::other(e.to_string()));
     }
@@ -55,9 +66,8 @@ fn commit(
     q.read(c, false)?;
     if !first && c.args.run {
         if let Some(p) = keyed::changed(c, root).map_err(io::Error::other)? {
-            return Err(io::Error::other(format!(
-                "a test of an earlier batch changed {p}"
-            )));
+            q.changed = Some((p, "run"));
+            return Ok(());
         }
         q.enqueue(c, None)?;
         checkout::record(id, q)?;
@@ -131,7 +141,7 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
             }
         }
         Err(e) => at.problem = Some(e.to_string()),
-        Ok(None) => (),
+        Ok(None) => at = checkout::former(c)?,
     }
     if c.args.run && now.live.is_none() {
         now.files.extend(
@@ -163,17 +173,31 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
     }
     let mut omitted = 0;
     for (f, v) in &mut at.side.states {
+        if let Some(why) = at.facts.refused.get(f)
+            && at.asked.contains(f)
+        {
+            *v = object! {"state"=>"not comparable","reason"=>why};
+            continue;
+        }
         if known(v) && c.changed.contains(&f.path) {
             set(v, "changedSince", true);
         }
-        if !at.asked.contains(f)
+        if at.live.is_some()
+            && !at.asked.contains(f)
             && at.side.selected.contains(f)
             && v["state"] == "no result"
             && v["pending"].is_null()
         {
             omitted += 1;
             set(v, "notSelected", true);
-            set(v, "closure", "complete");
+            set(
+                v,
+                "closure",
+                at.facts
+                    .completeness
+                    .get(f)
+                    .map_or("unchecked", String::as_str),
+            );
         }
     }
     let run = run(c, &at, &now, omitted);
@@ -182,6 +206,7 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
     if at.revision.is_some() {
         s.selects = Some(at.side.affected.len() as i64);
     }
+    s.changed = at.changed;
     s.at = at.side;
     Ok(s)
 }

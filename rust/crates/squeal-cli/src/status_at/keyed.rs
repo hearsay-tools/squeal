@@ -58,6 +58,9 @@ fn read(call: &Call, root: &Path, at: bool, end: Instant) -> Result<Side, Stop> 
     let mut side = Side::default();
     let format = object_format(root)?;
     let mut tracked = None;
+    let mut inputs = at
+        .then(|| inputs::Inputs::new(call, root, end))
+        .transpose()?;
     for mut runner in runner::open(root, &vars(), end, None)? {
         let files = runner.files.clone();
         let filter = call
@@ -110,6 +113,11 @@ fn read(call: &Call, root: &Path, at: bool, end: Instant) -> Result<Side, Stop> 
             loads.retain(|p| !p.split('/').any(|s| s == "node_modules"));
             let loads = sorted_unique(loads);
             side.pick(call, &file, &loads);
+            if let Some(check) = &mut inputs
+                && check.needs(&loads)?.is_some()
+            {
+                side.refused.insert(file.path.clone());
+            }
             if call.changed.contains(&file.path) || call.changed.iter().any(matches) {
                 side.affected.insert(file.clone());
             }

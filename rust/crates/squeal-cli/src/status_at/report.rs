@@ -7,7 +7,12 @@ impl Call {
         let missing: Vec<_> =
             s.at.selected
                 .iter()
-                .filter(|f| s.at.states[*f]["state"] == "no result")
+                .filter(|f| {
+                    s.at.states
+                        .get(*f)
+                        .is_some_and(|s| s["state"] == "no result")
+                        && !s.at.refused.contains(&f.path)
+                })
                 .collect();
         let all = missing.len();
         if all == 0 {
@@ -132,7 +137,13 @@ impl Call {
             }
             files.push(file);
         }
-        let code = if counts[3] > 0 || !unmatched.is_empty() || unread || s.failure.is_some() {
+        let code = if counts[3] > 0
+            || !unmatched.is_empty()
+            || unread
+            || s.failure.is_some()
+            || files.is_empty() && !s.run["commit"]["problem"].is_null()
+            || !s.run["commit"]["setup"].is_null()
+        {
             3
         } else {
             0

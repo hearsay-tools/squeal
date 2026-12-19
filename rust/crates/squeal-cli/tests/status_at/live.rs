@@ -37,7 +37,10 @@ fn queue_changed_then_fill_missing() {
 fn active_json(v: &Value) -> String {
     let mut json = normalized(v);
     if let Some(tree) = v["run"]["commit"]["tree"].as_str() {
-        json = json.replace(tree, "<tree>")
+        json = json.replace(tree, "<tree>").replace(
+            Path::new(tree).parent().unwrap().to_str().unwrap(),
+            "<folder>",
+        )
     }
     regex::Regex::new(r#""worktreeId": "[a-f0-9]+""#)
         .unwrap()
@@ -85,10 +88,11 @@ fn live_parity_and_stop() {
 #[test]
 fn join_pending_does_not_repeat() {
     let run = |ts| {
-        let slow = "import test from 'node:test';import {appendFileSync} from 'node:fs';test('works',async()=>{appendFileSync(process.env.HOME+'/executed','x');await new Promise(r=>setTimeout(r,4200))})";
+        let slow = "import test from 'node:test';import {appendFileSync,existsSync} from 'node:fs';test('works',async()=>{appendFileSync(process.env.HOME+'/executed','x');for(let i=0;i<200 && !existsSync(process.env.HOME+'/release');i++)await new Promise(r=>setTimeout(r,50));await new Promise(r=>setTimeout(r,900))})";
         let r = Repo::pair(slow, FAIL);
         let _stop = Cleanup(&r, ts);
         let first = r.json(ts, &["status", "--at=HEAD~1", "--run", "--wait=5000"], 3);
+        assert_eq!(first["run"]["commit"]["running"], 1, "{first:?}");
         let tree = Path::new(first["run"]["commit"]["tree"].as_str().unwrap());
         let pending = r.json(ts, &["status", "--at=HEAD~1", "--wait=0"], 3);
         assert_eq!(
@@ -96,6 +100,7 @@ fn join_pending_does_not_repeat() {
             first["run"]["commit"]["tree"]
         );
         assert_eq!(pending["run"]["commit"]["running"], 1, "{pending:?}");
+        fs::write(r.0.path().join("home/release"), "").unwrap();
         let join = r.json(ts, &["status", "--at=HEAD~1", "--wait", "a.test.mjs"], 0);
         assert_eq!(join["run"]["resolved"]["commit"][0], "a.test.mjs");
         assert_eq!(
@@ -165,4 +170,48 @@ fn stop_during_install_never_registers_late() {
     r.output(false, &["stop", "--at", "HEAD~1"], 0);
     assert!(start.elapsed() < std::time::Duration::from_secs(8));
     assert_eq!(initial, r.git(&["worktree", "list", "--porcelain"]));
+}
+#[test]
+fn modified_checkout_is_not_a_commit_result_and_is_reaped() {
+    let r = Repo::pair(PASS, FAIL);
+    r.put(
+        "package.json",
+        r#"{"scripts":{"postinstall":"echo changed > a.test.mjs"}}"#,
+    );
+    r.git(&["commit", "-qam", "installer"]);
+    r.put("a.test.mjs", PASS);
+    r.git(&["commit", "-qam", "fix"]);
+    let initial = r.git(&["worktree", "list", "--porcelain"]);
+    let _stop = Cleanup(&r, false);
+    let v = r.json(
+        false,
+        &["status", "--at=HEAD~1", "--run", "--wait", "a.test.mjs"],
+        3,
+    );
+    assert_eq!(v["files"][0]["at"]["state"], "not comparable", "{v:?}");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while r.git(&["worktree", "list", "--porcelain"]) != initial {
+        assert!(
+            std::time::Instant::now() < until,
+            "failed checkout was not reaped"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+#[test]
+fn wait_after_stop_uses_only_the_former_keys() {
+    let run = |ts| {
+        let r = Repo::pair(PASS, FAIL);
+        let _stop = Cleanup(&r, ts);
+        r.json(
+            ts,
+            &["status", "--at=HEAD~1", "--run", "--wait", "a.test.mjs"],
+            0,
+        );
+        r.output(ts, &["stop", "--at", "HEAD~1"], 0);
+        let v = r.json(ts, &["status", "--at=HEAD~1", "--wait", "a.test.mjs"], 0);
+        assert_eq!(v["counts"]["pass -> fail"], 1);
+        active_json(&v)
+    };
+    assert_eq!(run(true), run(false));
 }

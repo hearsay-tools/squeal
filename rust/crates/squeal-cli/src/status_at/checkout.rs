@@ -199,6 +199,7 @@ pub(super) fn serve(c: &Call) -> std::result::Result<(), String> {
 pub(super) fn record(id: &CommitIdentity, q: &Queue) -> io::Result<()> {
     let mut kept = Queue::default();
     if let Some(old) = receipt(id, false) {
+        kept.facts.extend(&old["facts"]);
         kept.files
             .extend(list(&old["files"]).iter().filter_map(File::from_json));
         kept.asked
@@ -206,7 +207,12 @@ pub(super) fn record(id: &CommitIdentity, q: &Queue) -> io::Result<()> {
     }
     kept.files.extend(q.files.iter().cloned());
     kept.asked.extend(q.asked.iter().cloned());
-    write(&Path::new(&id.folder).join("run/latest"), &kept.receipt())
+    kept.facts.extend(&Value::Array(q.facts.json()));
+    let mut v = q.receipt();
+    for key in ["files", "asked", "facts"] {
+        set(&mut v, key, kept.receipt()[key].clone());
+    }
+    write(&Path::new(&id.folder).join("run/latest"), &v)
 }
 pub(super) fn receipt(id: &CommitIdentity, first: bool) -> Option<Value> {
     let run = Path::new(&id.folder).join("run");
@@ -216,4 +222,41 @@ pub(super) fn receipt(id: &CommitIdentity, first: bool) -> Option<Value> {
         run.join("initial")
     };
     squeal_json::parse(&fs::read_to_string(p).ok()?).ok()
+}
+
+/// The private tree can go away while its published key rows remain. A
+/// join may read them, but must never re-create or re-register the tree.
+pub(super) fn former(c: &Call) -> std::result::Result<Queue, String> {
+    let mut q = Queue::default();
+    if !c.store.is_file() {
+        return Ok(q);
+    }
+    let tree = folder(c, &fingerprint(c))
+        .join("tree")
+        .to_string_lossy()
+        .into_owned();
+    let id = layout::worktree_id_of_real_path(&tree);
+    let rows = squeal_store::read(&c.store, StoreKind::Main, |db| {
+        squeal_store::repos::test_file_keys(db, &id)
+    })
+    .map_err(|e| e.to_string())?;
+    if !rows.is_empty() {
+        q.problem = Some(format!(
+            "Error: ENOENT: no such file or directory, lstat '{}'",
+            Path::new(&tree).parent().unwrap().display()
+        ));
+        q.tree = Some(tree);
+    }
+    for row in rows {
+        let f = row.test_file;
+        q.side.pick(c, &f, &[]);
+        let state = if let Some(key) = row.key {
+            object! {"state"=>"no result","key"=>key}
+        } else {
+            undetermined("its commit daemon could not key it")
+        };
+        q.side.states.insert(f, state);
+    }
+    q.side.results(c, Some(&id))?;
+    Ok(q)
 }

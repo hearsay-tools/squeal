@@ -3,6 +3,7 @@ mod active;
 mod args;
 mod checkout;
 mod estimate;
+mod inputs;
 mod keyed;
 mod preflight;
 mod progress;
@@ -55,6 +56,7 @@ struct Side {
     states: HashMap<File, Value>,
     selected: HashSet<File>,
     affected: HashSet<File>,
+    refused: HashSet<String>,
     readers: HashSet<String>,
 }
 impl Side {
