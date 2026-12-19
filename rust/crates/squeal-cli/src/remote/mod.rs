@@ -2,7 +2,7 @@
 mod list;
 mod prune;
 mod sleep;
-pub(crate) use sleep::ask;
+pub(crate) use sleep::{ask, ask_checked};
 pub mod tunnel;
 
 use crate::Io;

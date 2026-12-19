@@ -1,16 +1,11 @@
 //! D1 / 011 C9. A ping proves one socket inode, never a pathname. Even
 //! between connect and write a successor may have taken the name.
-use super::{Repo, Result, SOCKET, absent, stat, store::Record};
+use super::{Repo, Result, absent, stat, store::Record};
 use squeal_json::{Value, object};
 use std::{
-    fs,
-    io::{self, BufRead, BufReader, Write},
-    os::unix::{
-        fs::{FileTypeExt, MetadataExt},
-        net::UnixStream,
-    },
+    fs, io,
+    os::unix::fs::{FileTypeExt, MetadataExt},
     path::{Path, PathBuf},
-    time::Instant,
 };
 
 pub(super) fn path(id: &str) -> PathBuf {
@@ -34,44 +29,24 @@ fn endpoint(p: &Path) -> io::Result<Endpoint> {
     Ok(Endpoint(m.dev(), m.ino(), m.ctime(), m.ctime_nsec()))
 }
 fn exchange(p: &Path, pin: &Endpoint, body: &Value) -> Result<Value> {
-    if endpoint(p)? != *pin {
-        return Err("daemon socket changed".into());
-    }
-    let end = Instant::now() + SOCKET;
-    // A full Unix listen queue can block even connect. The connector never
-    // writes, so a late connect after timeout cannot dispatch a mutation.
-    let path = p.to_owned();
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    std::thread::Builder::new().spawn(move || {
-        let _ = tx.send(UnixStream::connect(path));
-    })?;
-    let mut stream = rx.recv_timeout(SOCKET)??;
-    if endpoint(p)? != *pin {
-        return Err("daemon socket changed".into());
-    }
-    let remaining = || {
-        end.checked_duration_since(Instant::now())
-            .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))
+    let verify = || {
+        if endpoint(p)? != *pin {
+            return Err(io::Error::other("daemon socket changed"));
+        }
+        Ok(())
     };
-    stream.set_write_timeout(Some(remaining()?))?;
-    writeln!(stream, "{}", squeal_json::to_string(body))?;
-    let mut reader = BufReader::new(stream);
-    let mut line = Vec::new();
-    loop {
-        reader.get_ref().set_read_timeout(Some(remaining()?))?;
-        let bytes = reader.fill_buf()?;
-        if bytes.is_empty() || line.len() + bytes.len() > 65536 {
-            return Err("invalid daemon reply".into());
-        }
-        if let Some(end) = bytes.iter().position(|b| *b == b'\n') {
-            line.extend_from_slice(&bytes[..end]);
-            break;
-        }
-        let n = bytes.len();
-        line.extend_from_slice(bytes);
-        reader.consume(n);
-    }
-    Ok(squeal_json::parse(std::str::from_utf8(&line)?).map_err(|_| "invalid daemon response")?)
+    verify()?;
+    crate::remote::ask_checked(p, body, 65536, verify)?.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::ConnectionRefused,
+            format!(
+                "{}: {} connect: daemon socket unavailable",
+                p.display(),
+                body["type"].as_str().unwrap_or("legacy")
+            ),
+        )
+        .into()
+    })
 }
 pub(super) struct Ping {
     path: PathBuf,

@@ -158,6 +158,17 @@ fn poll(stream: &UnixStream, events: i16, remaining: Duration) -> io::Result<boo
 // A full Unix accept queue can block even connect(). Only the calling
 // thread may send a request: a late connection is dropped unwritten.
 pub(crate) fn ask(path: &Path, request: &Value) -> Answer {
+    ask_checked(path, request, 1024 * 1024, || Ok(()))
+}
+
+/// The legacy lifecycle caller must revalidate its socket inode after
+/// connect and before sending even the first byte of a mutation.
+pub(crate) fn ask_checked(
+    path: &Path,
+    request: &Value,
+    limit: usize,
+    check: impl FnOnce() -> io::Result<()>,
+) -> Answer {
     let exchange = Exchange {
         path,
         operation: request["type"].as_str().unwrap_or("remote-sleep"),
@@ -186,6 +197,7 @@ pub(crate) fn ask(path: &Path, request: &Value) -> Answer {
         }
         Err(e) => return Err(exchange.error("connect", e)),
     };
+    check().map_err(|e| exchange.error("verify_socket", e))?;
     // On Darwin, setting a socket timeout after peer close can fail with EINVAL
     // before we read the already buffered reply. Wait for readiness instead.
     stream
@@ -202,8 +214,10 @@ pub(crate) fn ask(path: &Path, request: &Value) -> Answer {
     }
     let mut bytes = Vec::new();
     let mut buf = [0; 4096];
-    while bytes.len() < 1024 * 1024 {
-        let n = exchange.transfer(&mut stream, libc::POLLIN, |s| s.read(&mut buf))?;
+    while bytes.len() < limit {
+        let n = exchange.transfer(&mut stream, libc::POLLIN, |s| {
+            s.read(&mut buf[..(limit - bytes.len()).min(4096)])
+        })?;
         if n == 0 {
             return Err(format!(
                 "Error: {} closed without an answer {}",
