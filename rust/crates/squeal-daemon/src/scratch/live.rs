@@ -127,12 +127,7 @@ fn inspect(common: &Path, ensure: bool) -> io::Result<String> {
         for suffix in SIDECARS {
             let path = dir.join(format!("{}{suffix}", kind.file_name()));
             if let Some(stat) = optional(&path)? {
-                // A WAL may be unlinked between lookup and stat at SQLite close.
-                if stat.is_file() && stat.nlink() == 0 && owner(&stat) && optional(&path)?.is_none()
-                {
-                    continue;
-                }
-                check(regular(&stat) && ns.safe_mode(&stat), &path)?;
+                validate_sidecar(&path, &stat)?;
             }
         }
     }
@@ -154,4 +149,57 @@ fn inspect(common: &Path, ensure: bool) -> io::Result<String> {
         identity.push_str(&binding(stat));
     }
     Ok(identity)
+}
+
+fn validate_sidecar(path: &Path, stat: &Metadata) -> io::Result<()> {
+    let ns = Namespace::Live;
+    // SQLite can unlink a sidecar during lstat and recreate it before the
+    // next lookup. Retry only a detached, otherwise safe inode, exactly once.
+    if stat.is_file() && stat.nlink() == 0 && owner(stat) && ns.safe_mode(stat) {
+        let Some(now) = optional(path)? else {
+            return Ok(());
+        };
+        return check(regular(&now) && ns.safe_mode(&now), path);
+    }
+    check(regular(stat) && ns.safe_mode(stat), path)
+}
+
+#[test]
+fn unlinked_journal_may_disappear_or_be_recreated_before_recheck() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("lint.sqlite-journal");
+    // Pin the unlinked inode to reproduce a lookup racing SQLite's unlink.
+    let held = create(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    let gone = held.metadata().unwrap();
+    assert_eq!(gone.nlink(), 0);
+    validate_sidecar(&path, &gone).unwrap();
+    let replacement = create(&path).unwrap();
+    validate_sidecar(&path, &gone).unwrap();
+    replacement
+        .set_permissions(fs::Permissions::from_mode(0o602))
+        .unwrap();
+    assert!(validate_sidecar(&path, &gone).is_err());
+    fs::remove_file(&path).unwrap();
+    held.set_permissions(fs::Permissions::from_mode(0o602))
+        .unwrap();
+    assert!(validate_sidecar(&path, &held.metadata().unwrap()).is_err());
+}
+
+#[test]
+fn symlinked_journal_is_refused_even_as_a_replacement() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("lint.sqlite-journal");
+    let held = create(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    let target = tmp.path().join("target");
+    create(&target).unwrap();
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    assert!(validate_sidecar(&path, &fs::symlink_metadata(&path).unwrap()).is_err());
+    assert!(validate_sidecar(&path, &held.metadata().unwrap()).is_err());
+    fs::remove_file(&path).unwrap();
+    fs::hard_link(&target, &path).unwrap();
+    assert!(validate_sidecar(&path, &held.metadata().unwrap()).is_err());
 }
