@@ -251,14 +251,63 @@ fn unrelated_launcher_is_refused_before_drain() {
     fixture::release(home, "0.2.0");
     let launcher = home.join("bin/squeal");
     fs::write(&launcher, "#!/bin/sh\n# my own command\n").unwrap();
-    let report = ok(isolated(home, BIN).args(["update", "--check"]));
-    assert!(report.contains("Current: unrecognized"), "{report}");
-    assert!(!report.contains("Current: TypeScript"), "{report}");
-    refused_before_drain(
-        home,
-        "#!/bin/sh\n# my own command\n",
-        "unrecognized launcher",
+    unrecognized_before_drain(home);
+}
+
+#[test]
+fn unrelated_symlink_is_refused_before_drain() {
+    let tmp = temp();
+    let home = tmp.path();
+    fixture::release(home, "0.2.0");
+    let launcher = home.join("bin/squeal");
+    let target = home.join("myapp/bin/squeal");
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::write(&target, "#!/bin/sh\necho mine\n").unwrap();
+    std::os::unix::fs::symlink(&target, &launcher).unwrap();
+    unrecognized_before_drain(home);
+    assert_eq!(launcher.read_link().unwrap(), target);
+    assert_eq!(
+        fs::read_to_string(target).unwrap(),
+        "#!/bin/sh\necho mine\n"
     );
+}
+
+#[test]
+fn launcher_names_alone_do_not_establish_ownership() {
+    let tmp = temp();
+    let home = tmp.path();
+    let launcher = home.join("bin/squeal");
+    let check = || ok(isolated(home, BIN).args(["update", "--check"]));
+    for script in [
+        "exec /myapp/bin/squeal",
+        "node /myapp/squeal.mjs",
+        "node other.mjs dist/cli/squeal.mjs",
+        "node 'dist/cli/squeal.mjs'.other",
+    ] {
+        fs::write(&launcher, script).unwrap();
+        assert!(check().contains("Current: unrecognized"), "{script}");
+    }
+    fs::remove_file(&launcher).unwrap();
+    let target = home.join("squeal.mjs");
+    std::os::unix::fs::symlink(&target, &launcher).unwrap();
+    assert!(check().contains("Current: unrecognized"));
+    fs::write(&target, "#!/bin/sh\necho mine\n").unwrap();
+    assert!(check().contains("Current: unrecognized"));
+    fs::write(&target, "# squeal-launcher format 8\n").unwrap();
+    assert!(check().contains("Current: TypeScript"));
+    fs::File::options()
+        .write(true)
+        .open(&target)
+        .unwrap()
+        .set_len((1 << 20) + 1)
+        .unwrap();
+    assert!(check().contains("Current: unrecognized"));
+    fs::write(
+        &target,
+        "exec node './plugin dir/dist/cli/squeal.mjs' \"$@\"",
+    )
+    .unwrap();
+    assert!(check().contains("Current: TypeScript"));
 }
 
 #[test]
@@ -266,16 +315,24 @@ fn mismatched_binary_is_refused_before_drain() {
     let tmp = temp();
     let home = tmp.path();
     fixture::write(home, fixture::script("0.1.812", "").as_bytes(), "0.2.0");
-    refused_before_drain(
-        home,
+    fs::write(
+        home.join("bin/squeal"),
         "#!/bin/sh\n# squeal-launcher format 10\n",
-        "staged binary version mismatch",
-    );
+    )
+    .unwrap();
+    refused_before_drain(home, "staged binary version mismatch");
 }
 
-fn refused_before_drain(home: &Path, original: &str, reason: &str) {
+fn unrecognized_before_drain(home: &Path) {
+    let report = ok(isolated(home, BIN).args(["update", "--check"]));
+    assert!(report.contains("Current: unrecognized"), "{report}");
+    assert!(!report.contains("Current: TypeScript"), "{report}");
+    refused_before_drain(home, "unrecognized launcher");
+}
+
+fn refused_before_drain(home: &Path, reason: &str) {
     let launcher = home.join("bin/squeal");
-    fs::write(&launcher, original).unwrap();
+    let original = fs::read_to_string(&launcher).unwrap();
     let repo = Repo::new(home, "repo");
     let check = || {
         ok(repo

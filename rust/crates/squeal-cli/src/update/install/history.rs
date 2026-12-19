@@ -7,40 +7,44 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) fn recognized(path: &Path, node: &Node) -> bool {
-    let script = |bytes: &[u8]| {
-        let Ok(text) = std::str::from_utf8(bytes) else {
-            return false;
-        };
-        text.lines().any(|line| {
-            if let Some(v) = line.strip_prefix("# squeal-launcher format ") {
-                return !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit());
-            }
-            let command = line
-                .trim_start()
-                .strip_prefix("exec ")
-                .unwrap_or(line.trim_start());
-            let program = command
-                .split_whitespace()
-                .next()
-                .unwrap_or_default()
-                .trim_matches(['\'', '"']);
-            Path::new(program).ends_with("bin/squeal")
-                || (Path::new(program).ends_with("node")
-                    && command
-                        .split_whitespace()
-                        .any(|s| Path::new(s.trim_matches(['\'', '"'])).ends_with("squeal.mjs")))
-        })
+// Only recognize the legacy Node invocation, not an arbitrary command
+// with a Squeal path somewhere among its arguments.
+fn launcher_line(line: &str) -> bool {
+    if let Some(v) = line.strip_prefix("# squeal-launcher format ") {
+        return !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit());
+    }
+    let line = line.trim_start();
+    let command = line.strip_prefix("exec ").unwrap_or(line).trim_start();
+    let Some((program, args)) = command.split_once(char::is_whitespace) else {
+        return false;
     };
+    if !Path::new(program.trim_matches(['\'', '"'])).ends_with("node") {
+        return false;
+    }
+    let args = args.trim_start();
+    let args = args
+        .strip_prefix("--disable-warning=ExperimentalWarning ")
+        .unwrap_or(args)
+        .trim_start();
+    let script = match args.chars().next() {
+        Some(quote @ ('\'' | '"')) => args[1..]
+            .split_once(quote)
+            .filter(|(_, rest)| rest.is_empty() || rest.starts_with(char::is_whitespace))
+            .map(|(s, _)| s),
+        _ => args.split_whitespace().next(),
+    };
+    script.is_some_and(|s| !s.starts_with('-') && Path::new(s).ends_with("dist/cli/squeal.mjs"))
+}
+
+pub(super) fn recognized(path: &Path, node: &Node) -> bool {
+    let script =
+        |bytes: &[u8]| std::str::from_utf8(bytes).is_ok_and(|text| text.lines().any(launcher_line));
     match node {
         File(bytes, _) => script(bytes),
-        Link(target) => {
-            target.ends_with("bin/squeal")
-                || target.ends_with("squeal.mjs")
-                || path
-                    .metadata()
-                    .is_ok_and(|m| m.is_file() && m.len() <= 1 << 20)
-                    && fs::read(path).is_ok_and(|bytes| script(&bytes))
+        Link(_) => {
+            path.metadata()
+                .is_ok_and(|m| m.is_file() && m.len() <= 1 << 20)
+                && fs::read(path).is_ok_and(|bytes| script(&bytes))
         }
         Missing => false,
     }
