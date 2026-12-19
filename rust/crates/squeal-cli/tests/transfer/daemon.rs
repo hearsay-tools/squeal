@@ -24,6 +24,8 @@ fn serve(listener: UnixListener, replies: Vec<Value>) -> Vec<Value> {
                     Err(e) => panic!("waiting for daemon request: {e}"),
                 }
             };
+            // On BSD the accepted stream inherits O_NONBLOCK from the listener.
+            stream.set_nonblocking(false).unwrap();
             let mut line = String::new();
             stream
                 .set_read_timeout(Some(Duration::from_secs(3)))
