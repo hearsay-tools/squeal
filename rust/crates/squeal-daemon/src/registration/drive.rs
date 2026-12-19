@@ -54,6 +54,7 @@ impl Owner {
         j: &mut Journal,
         admission: &mut Admission,
         mut analysis: analysis::Analysis,
+        commit: bool,
     ) -> io::Result<()> {
         let mut driver = Driver::default();
         if self.pool.scratch.is_live() {
@@ -94,7 +95,9 @@ impl Owner {
             }
             #[cfg(test)]
             (self.pool.probe)(faults::Cut::BeforePoll, j);
-            analysis.before_poll(j.engine())?;
+            if !commit {
+                analysis.before_poll(j.engine())?;
+            }
             let inventory = matches!(
                 j.engine().pending(),
                 Some((_, squeal_engine::assembly::Write::Inventory(_)))
@@ -128,14 +131,16 @@ impl Owner {
                 break;
             }
             driver.counters.coverage = j.coverage_stats();
-            driver.counters.analysis = analysis.publish(j.engine())?;
-            analysis.report(&self.pool, j.engine_mut(), false)?;
+            if !commit {
+                driver.counters.analysis = analysis.publish(j.engine())?;
+                analysis.report(&self.pool, j.engine_mut(), false)?;
+            }
             self.mail.trace.observe(j.engine(), changed);
             changed = !j.engine().control().ready;
             if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {
                 wake = self.pool.now();
             }
-            if analysis.preparing() || driver.checkpoint.busy() {
+            if commit || analysis.preparing() || driver.checkpoint.busy() {
                 // Quiet discards the inventory needed to finish this comparison.
                 driver.active(j.engine_mut());
             } else {

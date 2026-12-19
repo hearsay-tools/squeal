@@ -3,6 +3,7 @@ mod analysis;
 pub(crate) mod coverage;
 pub use analysis::Progress as AnalysisProgress;
 pub use coverage::Stats as CoverageStats;
+mod checkout;
 mod drive;
 pub mod evidence;
 mod groups;
@@ -163,9 +164,10 @@ struct Owner {
     mail: Mailbox,
 }
 impl Owner {
-    fn start(&self, s: Settings) -> io::Result<Journal> {
+    fn start(&self, s: Settings, commit: bool) -> io::Result<Journal> {
         let env = s.worktree_env(&self.temp.path)?;
         let mut reg = Registration::new(env, s.bundle, self.temp.incarnation.clone());
+        reg.commit_tree = commit;
         reg.coverage_provider = coverage::provider(&reg.cli);
         Journal::start(
             &self.pool.scratch,
@@ -185,14 +187,16 @@ impl Owner {
         };
         let result = catch_unwind(AssertUnwindSafe(|| -> io::Result<bool> {
             let bundle = settings.bundle.clone();
-            let mut j = self.start(settings)?;
+            let commit = self.pool.scratch.is_live()
+                && checkout::verified(self.pool.scratch.common_dir(), &settings.root);
+            let mut j = self.start(settings, commit)?;
             j.first_result = self.mail.trace.result.clone();
             j.mapper.pid = self.mail.trace.mapper.clone();
             j.coverage_generation = self.pool.coverage_generation.clone();
             self.configure(j.engine_mut(), seat.admission.as_ref().unwrap())?;
             let analysis = analysis::Analysis::start(&self, bundle)?;
             let failed = self
-                .drive(&mut j, seat.admission.as_mut().unwrap(), analysis)
+                .drive(&mut j, seat.admission.as_mut().unwrap(), analysis, commit)
                 .is_err();
             self.mail.stop();
             j.retire()?;

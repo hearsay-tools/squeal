@@ -60,6 +60,8 @@ fn slot(n: usize) -> io::Result<u32> {
 
 pub struct Registration {
     pub env: WorktreeEnv,
+    /// A verified private commit lease, not an editable registration.
+    pub commit_tree: bool,
     pub cli: PathBuf,
     /// Explicit, trusted commands only. `requires.commands` is not execution permission.
     pub processes: Vec<ProcessProject>,
@@ -82,6 +84,7 @@ impl Registration {
     pub fn new(env: WorktreeEnv, cli: PathBuf, incarnation: String) -> Self {
         Self {
             env,
+            commit_tree: false,
             cli,
             processes: vec![],
             incarnation,
@@ -229,7 +232,12 @@ impl WorktreeEngine {
         }
         keying.seed_globs(&mut ledger, &seed.globs)?;
         let listing = Listing::new(env, reg.git_timeout)?;
-        let watch = Watch::start(env.root(), listing.watch_spec(&ledger)?, now)?;
+        let subscribe = if reg.commit_tree {
+            Watch::commit
+        } else {
+            Watch::start
+        };
+        let watch = subscribe(env.root(), listing.watch_spec(&ledger)?, now)?;
         let config = Config::read(&reg)?;
         let scheduler = config.scheduler()?;
         Ok(Self {

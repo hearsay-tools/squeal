@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 pub struct Watch {
     root: PathBuf,
-    native: Native,
+    native: Option<Native>,
     feed: Feed,
     pump: u64,
     rearm: bool,
@@ -24,9 +24,21 @@ impl Watch {
         let native = subscribe(&root, &feed.spec)?;
         Ok(Self {
             root,
-            native,
+            native: Some(native),
             feed,
             pump: now,
+            rearm: false,
+        })
+    }
+
+    /// A commit tree needs the initial and explicit full passes (including
+    /// completion fences), but has no edit stream or periodic scan.
+    pub fn commit(root: &Path, spec: WatchSpec, now: u64) -> io::Result<Self> {
+        Ok(Self {
+            root: root.canonicalize()?,
+            native: None,
+            feed: Feed::new(now, spec)?,
+            pump: u64::MAX,
             rearm: false,
         })
     }
@@ -42,7 +54,9 @@ impl Watch {
         let spec = Rules::new(spec).inspect_err(|_| self.request_reconcile())?;
         if self.rearm || self.feed.spec != spec {
             self.request_reconcile();
-            self.native = subscribe(&self.root, &spec)?;
+            if self.native.is_some() {
+                self.native = Some(subscribe(&self.root, &spec)?);
+            }
             self.rearm = false;
             self.feed.pending.clear();
             self.feed.temps.retain(|p, _| spec.includes(p));
@@ -58,8 +72,13 @@ impl Watch {
 
     pub fn drain(&mut self, now: u64) -> Option<Batch> {
         self.feed.now = self.feed.now.max(now);
+        let Some(native) = &mut self.native else {
+            let batch = self.feed.drain(now)?;
+            self.feed.full = u64::MAX;
+            return Some(batch);
+        };
         self.pump = self.feed.now.saturating_add(25);
-        if let Err(e) = self.native.pump(&mut self.feed) {
+        if let Err(e) = native.pump(&mut self.feed) {
             self.feed.report_loss(Loss::Watch(e));
         }
         let mut batch = self.feed.drain(now)?;
@@ -70,7 +89,7 @@ impl Watch {
             if parent.as_os_str().is_empty() {
                 return true;
             }
-            match self.native.root.directory(parent, false) {
+            match native.root.directory(parent, false) {
                 Ok(dir) => dir.is_some(),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => true,
                 Err(e) => {
