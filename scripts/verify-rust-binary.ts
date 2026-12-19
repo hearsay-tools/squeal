@@ -53,9 +53,7 @@ export function checkDarwin(output: string): void {
 }
 
 export function checkCargoTree(tree: string): void {
-  const denied = /^\s*(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper)\s/m.exec(
-    tree,
-  );
+  const denied = /^\s*(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper)\s/m.exec(tree);
   if (denied) throw new Error(`forbidden dependency: ${denied[1]}`);
   if (!/^squeal-cli v\d/.test(tree)) throw new Error("missing squeal-cli dependency tree");
 }
