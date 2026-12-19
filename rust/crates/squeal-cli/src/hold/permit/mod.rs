@@ -8,8 +8,8 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, params};
 use squeal_presence::host::{self, HostEnv};
 use std::{
     fs, io,
-    os::unix::fs::{DirBuilderExt, MetadataExt},
-    path::Path,
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    path::{Path, PathBuf},
     process, thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -99,22 +99,37 @@ pub(super) fn acquire(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, u8> {
     })
 }
 
-fn wait(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, String> {
-    let env = HostEnv::from_env(io.env, &host::home_dir);
-    let dir = host::slow_slot_dir(&env, host::uid());
-    let count = slots(&env);
-    let error = |e: io::Error| format!("could not take a host permit: {e}");
-    if let Err(e) = fs::DirBuilder::new()
+fn pool_dir(env: &HostEnv) -> io::Result<PathBuf> {
+    // SQLite NOFOLLOW checks the entire path. Resolve runtime aliases (e.g.
+    // macOS /var), never the pool name or any of its entries.
+    let pool = host::slow_slot_dir(env, host::uid());
+    let prefix = pool.parent().expect("absolute pool path");
+    fs::DirBuilder::new()
         .mode(0o700)
         .recursive(true)
-        .create(&dir)
+        .create(prefix)?;
+    let dir = prefix.canonicalize()?.join(pool.file_name().unwrap());
+    if let Err(e) = fs::DirBuilder::new().mode(0o700).create(&dir)
+        && e.kind() != io::ErrorKind::AlreadyExists
     {
-        return Err(error(e));
+        return Err(e);
     }
-    let meta = dir.symlink_metadata().map_err(error)?;
-    if !meta.is_dir() || meta.uid() != host::uid() || meta.mode() & 0o077 != 0 {
-        return Err("could not take a host permit: capacity pool directory is not private".into());
+    let meta = fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(&dir)?
+        .metadata()?;
+    if meta.uid() != host::uid() || meta.mode() & 0o077 != 0 {
+        return Err(io::Error::other("capacity pool directory is not private"));
     }
+    Ok(dir)
+}
+
+fn wait(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, String> {
+    let env = HostEnv::from_env(io.env, &host::home_dir);
+    let count = slots(&env);
+    let error = |e: io::Error| format!("could not take a host permit: {e}");
+    let dir = pool_dir(&env).map_err(error)?;
     let mut last = None;
     let start = Instant::now();
     let mark = Mark::new(&dir, s, now());

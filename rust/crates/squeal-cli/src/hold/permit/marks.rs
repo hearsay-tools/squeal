@@ -8,6 +8,7 @@ use squeal_ps::{
 use std::{
     fs,
     io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process,
     time::{Duration, Instant},
@@ -69,7 +70,11 @@ impl Mark {
             {
                 continue;
             }
-            let Some(v) = fs::read_to_string(entry.path())
+            let Some(v) = fs::File::options()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(entry.path())
+                .and_then(io::read_to_string)
                 .ok()
                 .and_then(|s| parse(&s).ok())
             else {
@@ -145,7 +150,7 @@ impl Peers {
         for i in 0..count {
             let name = format!("pool.{i}.lock");
             let path = dir.join(&name);
-            if !path.is_file()
+            if !path.symlink_metadata().is_ok_and(|m| m.is_file())
                 || self
                     .marks
                     .iter()

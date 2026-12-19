@@ -1,4 +1,7 @@
-use std::process::Command;
+use std::{
+    os::unix::fs::{DirBuilderExt, symlink},
+    process::Command,
+};
 
 fn binary(root: &std::path::Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_squeal"));
@@ -24,6 +27,53 @@ fn no_store_runs_the_child_and_keeps_its_status() {
         let err = String::from_utf8(out.stderr).unwrap();
         assert!(err.contains("nothing is on hold"));
         assert_eq!(err.contains("with host permit"), name == "exec");
+    }
+}
+
+#[test]
+fn runtime_alias_shares_the_private_permit_pool() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = dir.path().join("runtime");
+    fs::DirBuilder::new().mode(0o700).create(&runtime).unwrap();
+    let alias = dir.path().join("alias");
+    symlink(&runtime, &alias).unwrap();
+    for name in ["hold", "exec"] {
+        let out = binary(dir.path())
+            .env("XDG_RUNTIME_DIR", &alias)
+            .args([name, "--", "sh", "-c", "echo test; exit 7"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(7), "{out:?}");
+        assert_eq!(out.stdout, b"test\n");
+        assert!(runtime.join("squeal/pool.exec-gate.lock").is_file());
+        assert!(runtime.join("squeal/pool.0.lock").is_file());
+    }
+}
+
+#[test]
+fn permit_pool_and_lock_symlinks_refuse_launch() {
+    for leaf in ["squeal", "squeal/pool.exec-gate.lock", "squeal/pool.0.lock"] {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        if leaf == "squeal" {
+            fs::DirBuilder::new().mode(0o700).create(&target).unwrap();
+        } else {
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .create(dir.path().join("squeal"))
+                .unwrap();
+            fs::File::create(&target).unwrap();
+        }
+        symlink(&target, dir.path().join(leaf)).unwrap();
+        for name in ["hold", "exec"] {
+            let out = binary(dir.path())
+                .args([name, "--", "touch", "ran"])
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(125), "{leaf}: {out:?}");
+            assert!(String::from_utf8_lossy(&out.stderr).contains("could not take a host permit"));
+            assert!(!dir.path().join("ran").exists());
+        }
     }
 }
 
