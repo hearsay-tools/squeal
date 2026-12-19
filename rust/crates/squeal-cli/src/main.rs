@@ -171,7 +171,8 @@ mod tests {
             assert_eq!((code, out.as_str()), (2, ""), "{args:?}");
             assert!(err.contains("--version"), "{err}");
         }
-        for args in [&["code", "src"][..], &["code", "--base", "main"][..]] {
+        let args = &["code", "--base", "main"];
+        {
             let (code, out, err) = call(args);
             assert_eq!((code, out.as_str()), (2, ""), "{args:?}");
             assert!(err.contains("not in this build"), "{err}");

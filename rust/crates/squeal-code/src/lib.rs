@@ -1,4 +1,4 @@
-//! Pathless `squeal code` (spec 032 D10, Slice 1a): the report TypeScript's `readCodeReport`
+//! `squeal code` (spec 032 D10, Slice 1a): the report TypeScript's `readCodeReport`
 //! reads from `code.sqlite` and `store.sqlite` (`src/cli/code-report.ts`), its JSON
 //! ([`report_json`]) and its text ([`format_code_report`]), byte for byte.
 //!
@@ -9,6 +9,7 @@
 pub mod collate;
 pub mod coverage;
 mod json;
+mod named;
 pub mod report;
 pub mod since;
 pub mod store;

@@ -1,4 +1,4 @@
-//! `readCodeReport` without paths (`src/cli/code-report.ts`): every function over the threshold,
+//! `readCodeReport` (`src/cli/code-report.ts`): every function over the threshold,
 //! newest first by the revision it went over; with `--changed` those whose state changed since
 //! the registration `code_since` names, with `--told` those the consumers `told_to` names were
 //! told of in full; the files not judged; the coverage part.
@@ -28,12 +28,16 @@ pub struct ReportFunction {
     pub threshold: Option<f64>,
     /// Decision points by kind, as the count stores them.
     pub decisions: Value,
-    pub changed_at: i64,
+    pub changed_at: Option<i64>,
+    pub coverage: Option<Value>,
 }
 
-/// Why a file's functions are not judged (pathless, so never `pending`).
+/// Why a file's functions are not judged.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FileReason {
+    Pending {
+        revision: i64,
+    },
     TooBig,
     /// The functions in an error's range, `unknown`.
     ParseError {
@@ -54,9 +58,10 @@ pub struct ReportFile {
     pub reason: FileReason,
 }
 
-/// `squeal code --json` without paths.
+/// `squeal code --json`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CodeReport {
+    pub paths: Option<Vec<String>>,
     pub threshold: f64,
     pub max_file_bytes: f64,
     /// With `--changed`: the registration changes count from, `None` inside when none is.
@@ -168,7 +173,8 @@ fn from_state(
         complexity: s.value,
         threshold: s.threshold,
         decisions,
-        changed_at: s.changed_at,
+        changed_at: Some(s.changed_at),
+        coverage: None,
     })
 }
 
@@ -190,7 +196,34 @@ pub fn read_code_report(
     policy: &ComplexityPolicy,
     options: &ReportOptions<'_>,
 ) -> Result<CodeReport, StoreError> {
-    let files = code.files(worktree_id)?;
+    read_report(main, code, worktree_id, policy, options, None)
+}
+
+/// The extra inputs of a named report. The CLI owns filesystem and hash operations.
+pub struct Named<'a> {
+    pub paths: &'a [String],
+    pub disk: &'a dyn Fn(&CodeFile) -> Option<(String, i64)>,
+    pub command: &'a str,
+    pub policy: &'a squeal_json::Object,
+}
+
+pub fn read_report(
+    main: &Snapshot<'_>,
+    code: &CodeReads<'_, '_>,
+    worktree_id: &str,
+    policy: &ComplexityPolicy,
+    options: &ReportOptions<'_>,
+    named: Option<&Named<'_>>,
+) -> Result<CodeReport, StoreError> {
+    let keep = |path: &str| {
+        named.is_none_or(|n| {
+            n.paths
+                .iter()
+                .any(|p| p.is_empty() || std::path::Path::new(path).starts_with(p))
+        })
+    };
+    let mut files = code.files(worktree_id)?;
+    files.retain(|f| keep(&f.path));
     let all = code.states(worktree_id)?;
     let states: Vec<CodeState> = all
         .iter()
@@ -224,45 +257,67 @@ pub fn read_code_report(
                 .collect(),
         ),
     };
-    let mut counts = Counts {
-        code,
-        files: files.iter().map(|f| (f.path.clone(), f.clone())).collect(),
-        read: HashMap::new(),
-    };
-    let mut functions = Vec::new();
-    for s in &states {
-        let listed =
-            s.outcome == Outcome::Fail || (changed.is_some() && s.outcome == Outcome::Pass);
-        if listed {
-            functions.push(from_state(code, &mut counts, s)?);
+    let mut behind = HashMap::new();
+    let mut functions = if let Some(n) = named {
+        crate::named::functions(
+            code,
+            worktree_id,
+            n,
+            &files,
+            &all,
+            &uncountable,
+            &mut behind,
+        )?
+    } else {
+        let mut counts = Counts {
+            code,
+            files: files.iter().map(|f| (f.path.clone(), f.clone())).collect(),
+            read: HashMap::new(),
+        };
+        let mut functions = Vec::new();
+        for s in &states {
+            let listed =
+                s.outcome == Outcome::Fail || (changed.is_some() && s.outcome == Outcome::Pass);
+            if listed {
+                functions.push(from_state(code, &mut counts, s)?);
+            }
         }
-    }
+        functions
+    };
     functions.retain(|f| {
         changed.as_ref().is_none_or(|c| c.contains(&f.check))
             && told.as_ref().is_none_or(|t| t.contains(&f.check))
     });
     functions.sort_by(|a, b| {
-        b.changed_at
-            .cmp(&a.changed_at)
+        named
+            .is_none()
+            .then(|| b.changed_at.cmp(&a.changed_at))
+            .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| options.collation.compare(&a.check.path, &b.check.path))
             .then_with(|| {
                 let d = js_number(&a.line) - js_number(&b.line);
                 d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
             })
     });
-    let report_files = match &to {
-        None => not_judged(code, &files, &states, &uncountable)?,
+    let mut report_files = match &to {
+        None => not_judged(code, &files, &states, &uncountable, &behind)?,
         Some(to) => changed_files(main, code, worktree_id, to.as_ref())?,
     };
-    let coverage = coverage_part(
-        code,
-        worktree_id,
-        &all,
-        since.as_ref(),
-        to.as_ref(),
-        options.collation,
-    )?;
+    report_files.retain(|f| keep(&f.path));
+    let coverage = if named.is_some() {
+        None
+    } else {
+        coverage_part(
+            code,
+            worktree_id,
+            &all,
+            since.as_ref(),
+            to.as_ref(),
+            options.collation,
+        )?
+    };
     Ok(CodeReport {
+        paths: named.map(|n| n.paths.to_vec()),
         threshold: policy.threshold,
         max_file_bytes: policy.max_file_bytes,
         told: to.map(|t| t.map(|t| t.scope)),
@@ -290,12 +345,13 @@ fn changed_since(
     Ok(out)
 }
 
-/// `notJudged` without paths: too big, could not count, not counted yet, parse errors, by path.
+/// `notJudged`: too big, could not count, not counted yet, parse errors, by path.
 fn not_judged(
     code: &CodeReads<'_, '_>,
     files: &[CodeFile],
     states: &[CodeState],
     uncountable: &HashMap<String, Value>,
+    behind: &HashMap<String, ReportFile>,
 ) -> Result<Vec<ReportFile>, StoreError> {
     let mut unknown: HashMap<&str, i64> = HashMap::new();
     for s in states.iter().filter(|s| s.outcome == Outcome::Unknown) {
@@ -303,6 +359,10 @@ fn not_judged(
     }
     let mut out = Vec::new();
     for f in files {
+        if let Some(late) = behind.get(&f.path) {
+            out.push(late.clone());
+            continue;
+        }
         let reason = if f.too_big {
             FileReason::TooBig
         } else if let Some(spent) = uncountable.get(&f.path) {

@@ -28,6 +28,9 @@ fn function(f: &ReportFunction) -> Value {
     o.insert("threshold", opt(f.threshold));
     o.insert("decisions", f.decisions.clone());
     o.insert("changedAt", f.changed_at);
+    if let Some(c) = &f.coverage {
+        o.insert("coverage", c.clone());
+    }
     Value::Object(o)
 }
 
@@ -35,6 +38,7 @@ fn file(f: &ReportFile) -> Value {
     let mut o = Object::new();
     o.insert("path", f.path.as_str());
     let reason = match f.reason {
+        FileReason::Pending { .. } => "pending",
         FileReason::TooBig => "too-big",
         FileReason::ParseError { .. } => "parse-error",
         FileReason::NotCounted => "not-counted",
@@ -43,6 +47,7 @@ fn file(f: &ReportFile) -> Value {
     o.insert("reason", reason);
     o.insert("size", f.size);
     match &f.reason {
+        FileReason::Pending { revision } => o.insert("revision", *revision),
         FileReason::ParseError { unknown } => o.insert("unknown", *unknown),
         FileReason::CouldNotCount { error: Some(error) } => o.insert("error", error.clone()),
         _ => {}
@@ -90,7 +95,7 @@ pub fn report_json(r: &CodeReport) -> Value {
     o.insert("available", true);
     o.insert("threshold", r.threshold);
     o.insert("maxFileBytes", r.max_file_bytes);
-    o.insert("paths", Value::Null);
+    o.insert("paths", r.paths.as_ref());
     if let Some(since) = &r.changed_since {
         let value = since.as_ref().map_or(Value::Null, |s| {
             let scope = match s.scope {

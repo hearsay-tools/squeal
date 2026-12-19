@@ -1,4 +1,4 @@
-//! `formatCodeReport` without paths (`src/cli/code.ts`) and `coverageLines`
+//! `formatCodeReport` (`src/cli/code.ts`) and `coverageLines`
 //! (`src/cli/code-coverage.ts`).
 
 use std::cmp::Ordering;
@@ -54,6 +54,9 @@ fn kib(bytes: f64) -> String {
 fn file_line(f: &ReportFile, limit: f64) -> String {
     let path = &f.path;
     match &f.reason {
+        FileReason::Pending { revision } => {
+            format!("  {path}: pending: changed since revision {revision}, not counted yet")
+        }
         FileReason::TooBig => format!(
             "  {path}: {}, over the {} limit (complexity.maxFileBytes); its functions are not counted",
             kib(f.size as f64),
@@ -83,6 +86,13 @@ fn told_who(r: &CodeReport) -> &'static str {
 /// `whatListed`.
 fn what_listed(r: &CodeReport) -> String {
     let threshold = num(r.threshold);
+    if let Some(paths) = &r.paths {
+        let list = paths.join(", ");
+        return format!(
+            "in {}, threshold {threshold}",
+            if list.is_empty() { "." } else { &list }
+        );
+    }
     if r.changed_since.is_some() {
         "changed".to_owned()
     } else if r.told.is_none() {
@@ -114,7 +124,7 @@ fn scope_lines(r: &CodeReport) -> Vec<String> {
     }
 }
 
-/// `formatCodeReport(report)` with `paths` `null`.
+/// `formatCodeReport(report)`.
 pub fn format_code_report(r: &CodeReport, compare: &dyn Fn(&str, &str) -> Ordering) -> String {
     let mut lines = vec![format!(
         "Complexity: {} {}",
@@ -136,13 +146,14 @@ pub fn format_code_report(r: &CodeReport, compare: &dyn Fn(&str, &str) -> Orderi
             Some(c) => format!("CC {} ({decisions})", num(c)),
         };
         let state = match f.outcome {
-            Outcome::Fail => format!("over since revision {}", f.changed_at),
+            Outcome::Fail => format!("over since revision {}", f.changed_at.unwrap_or_default()),
             Outcome::Pass => "at or under".to_owned(),
             other => other.as_str().to_owned(),
         };
         lines.push(format!(
-            "  {place}  {}  {cc}, {state}",
-            function_name(&f.check)
+            "  {place}  {}  {cc}, {state}{}",
+            function_name(&f.check),
+            crate::named::words(f.coverage.as_ref())
         ));
     }
     let who = r.told.is_some().then(|| told_who(r));
@@ -160,7 +171,7 @@ pub fn format_code_report(r: &CodeReport, compare: &dyn Fn(&str, &str) -> Orderi
 }
 
 /// `score`: `not judged`, an integer as is, else one decimal.
-fn score(value: Option<f64>) -> String {
+pub(super) fn score(value: Option<f64>) -> String {
     match value {
         None => "not judged".to_owned(),
         Some(x) if x.is_finite() && x.fract() == 0.0 => num(x),

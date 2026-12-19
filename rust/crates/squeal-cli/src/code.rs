@@ -1,14 +1,14 @@
-//! `squeal code` without paths (spec 032 D10, Slice 1a), as `codeCommand` in `src/cli/code.ts`
+//! `squeal code` with or without paths (spec 032 D10, Slice 1a), as `codeCommand` in `src/cli/code.ts`
 //! answers it: exit 0 with a report, 1 when the stores cannot answer, 2 on a usage error.
 //!
 //! With no live daemon, the text report leads with the no-daemon notice
 //! (`squeal_status::notice`, row 032-22), as `status` does.
 //!
-//! Not in this build: paths (`code <path>`), the gate (`--base`) and `--help`.
+//! Not in this build: the gate (`--base`) and `--help`.
 
 use std::path::Path;
 
-use squeal_code::{CodeReads, CodeReport, Collation, ReportOptions, read_code_report};
+use squeal_code::{CodeReads, CodeReport, Collation, ReportOptions};
 use squeal_json::{JsString, Value};
 use squeal_status::open;
 use squeal_store::layout::{StorePaths, find_worktree_root, resolve_common_dir, worktree_id_for};
@@ -24,9 +24,9 @@ const OPTIONS: [&str; 3] = ["--json", "--changed", "--told"];
 /// What a read of the stores gives.
 enum Answer {
     /// The report, and whether a daemon validates the worktree (`live !== null`).
-    Report(Box<CodeReport>, bool),
+    Report(Box<CodeReport>, Option<String>),
     /// Why the code store gave no answer.
-    None(&'static str),
+    None(String),
     /// `StatusUnavailable`: the main store gave none.
     Unavailable {
         reason: &'static str,
@@ -62,9 +62,6 @@ pub fn code(args: &[String], io: &mut Io<'_>) -> u8 {
         );
         return 2;
     }
-    if args.iter().any(|a| !a.starts_with("--")) {
-        return unsupported(io, "squeal code <path>");
-    }
     let shell = wait_consumer(|name| (io.env)(name));
     let collation = Collation::from_env(|name| (io.env)(name));
     let options = ReportOptions {
@@ -74,11 +71,29 @@ pub fn code(args: &[String], io: &mut Io<'_>) -> u8 {
         collation: &collation,
     };
     let cwd = io.cwd.clone();
-    let answer = read(&cwd, io.now, &options);
+    let command = squeal_status::harness::status_command(io.env, &exe());
+    let read = || read(&cwd, io.now, &options, args, &command.to_string_lossy());
+    let mut answer = read();
+    if let Answer::Report(report, Some(socket)) = &answer
+        && pending(report)
+    {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(750);
+        sync(socket.clone(), deadline);
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            std::thread::sleep(left.min(std::time::Duration::from_millis(50)));
+            answer = read();
+            if !matches!(&answer,Answer::Report(r,_) if pending(r))
+                || std::time::Instant::now() >= deadline
+            {
+                break;
+            }
+        }
+        return print(answer, json, &collation, None, io);
+    }
     // Spec 026 D2.4: with no daemon, edits on disk the stores do not hold yet are named first.
     let notice = match &answer {
-        Answer::Report(_, false) if !json => {
-            let command = squeal_status::harness::status_command(io.env, &exe());
+        Answer::Report(_, None) if !json => {
             squeal_status::notice::no_daemon_notice(&cwd, io.now, &command)
         }
         _ => None,
@@ -94,86 +109,118 @@ fn unsupported(io: &mut Io<'_>, what: &str) -> u8 {
     2
 }
 
-fn unavailable(reason: &'static str, detail: String) -> Answer {
-    Answer::Unavailable {
-        reason,
-        message: format!("status unavailable, {detail}").into(),
-    }
+pub(crate) fn relative(root: &Path, cwd: &Path, arg: &str) -> String {
+    squeal_text::work::next_step_text::posix_relative(
+        &root.to_string_lossy().as_ref().into(),
+        &cwd.join(arg).to_string_lossy().as_ref().into(),
+    )
+    .to_string_lossy()
+    .into_owned()
+}
+pub(crate) fn selected(root: &Path, cwd: &Path, args: &[String]) -> Result<Vec<String>, String> {
+    args.iter()
+        .filter(|a| !a.starts_with("--"))
+        .map(|a| {
+            let p = relative(root, cwd, a);
+            if p.starts_with("..") {
+                Err(format!(
+                    "\"{p}\" is outside the worktree {}",
+                    root.display()
+                ))
+            } else {
+                Ok(p)
+            }
+        })
+        .collect()
 }
 
-/// `withStatusStore(cwd, ...)` around `answer`: the main store's read, and why it gave none.
-fn read(cwd: &Path, now: f64, options: &ReportOptions<'_>) -> Answer {
-    let common = find_worktree_root(cwd).and_then(|root| match resolve_common_dir(&root) {
-        Ok(Some(common)) => Some((root, common)),
-        _ => None,
-    });
-    let Some((root, common)) = common else {
-        return unavailable_answer(open::outside(cwd));
-    };
+/// Shared D8 read boundary. Never hold a transaction across a daemon wait.
+pub(crate) fn with_store<T>(
+    cwd: &Path,
+    mut f: impl FnMut(&Snapshot<'_>, &Path, &StorePaths, &str) -> Result<T, StoreError>,
+) -> Result<T, open::Unavailable> {
+    let root = find_worktree_root(cwd).ok_or_else(|| open::outside(cwd))?;
+    let common = resolve_common_dir(&root)
+        .ok()
+        .flatten()
+        .ok_or_else(|| open::outside(cwd))?;
     let paths = StorePaths::of(&common);
-    let read = squeal_store::read(&paths.store, StoreKind::Main, |main| {
-        answer(main, &root, &paths, now, options)
-    });
-    match read {
-        Ok(answer) => answer,
-        Err(error) => unavailable_answer(open::unavailable_of(&error, &paths)),
-    }
+    let id = worktree_id_for(&root).map_err(|e| open::Unavailable {
+        reason: "store-unreadable",
+        message: format!("status unavailable, store unreadable: {e}").into(),
+    })?;
+    squeal_store::read(&paths.store, StoreKind::Main, |main| {
+        f(main, &root, &paths, &id)
+    })
+    .map_err(|e| open::unavailable_of(&e, &paths))
 }
-
-fn unavailable_answer(why: open::Unavailable) -> Answer {
-    Answer::Unavailable {
-        reason: why.reason,
-        message: why.message,
-    }
-}
-
-/// One read inside the main store's transaction (`answer` in `src/cli/code.ts`).
-fn answer(
-    main: &Snapshot<'_>,
-    root: &Path,
-    paths: &StorePaths,
+fn read(
+    cwd: &Path,
     now: f64,
     options: &ReportOptions<'_>,
-) -> Result<Answer, StoreError> {
-    let id = match worktree_id_for(root) {
-        Ok(id) => id,
-        Err(error) => {
-            return Ok(unavailable(
-                "store-unreadable",
-                format!("store unreadable: {error}"),
-            ));
-        }
-    };
-    let policy = squeal_policy::read_policy(root);
-    if !policy.complexity.enabled {
-        return Ok(Answer::None(
-            "Complexity is off: complexity.enabled is false in squeal.config.json.",
-        ));
-    }
-    // TypeScript opens the code store with its busy timeout and no retry; any failure inside is
-    // "cannot be read" (`withCode`).
-    let report = squeal_store::read_with(&paths.code, StoreKind::Code, ReadOptions::ONCE, |code| {
-        read_code_report(
-            main,
-            &CodeReads::new(code),
-            &id,
-            &policy.complexity,
-            options,
-        )
-    });
-    let report = match report {
-        Ok(report) => report,
-        Err(StoreError::Missing { .. }) => {
+    args: &[String],
+    command: &str,
+) -> Answer {
+    with_store(cwd, |main, root, paths, id| {
+        let names = match selected(root, cwd, args) {
+            Ok(n) => n,
+            Err(message) => return Ok(Answer::None(message)),
+        };
+        let loaded = squeal_policy::load_policy(root);
+        let policy = loaded.typed();
+        if !policy.complexity.enabled {
             return Ok(Answer::None(
-                "Complexity: no file counted yet; the daemon counts once it runs.",
+                "Complexity is off: complexity.enabled is false in squeal.config.json.".into(),
             ));
         }
-        Err(_) => return Ok(Answer::None("The code store cannot be read.")),
-    };
-    // Whether a daemon validates: without one, the text leads with the no-daemon notice.
-    let record = worktree(main, &id)?;
-    let live = daemon_liveness(record.as_ref().and_then(|w| w.daemon.as_ref()), now, None);
-    Ok(Answer::Report(Box::new(report), live.is_alive()))
+        let disk = |file: &squeal_code::store::CodeFile| {
+            disk_blob(root, &file.path, &file.blob, false)
+                .ok()
+                .flatten()
+        };
+        let named = (!names.is_empty()).then_some(squeal_code::report::Named {
+            paths: &names,
+            disk: &disk,
+            command,
+            policy: &loaded.policy,
+        });
+        // TypeScript opens the code store with its busy timeout and no retry; any failure inside is
+        // "cannot be read" (`withCode`).
+        let report =
+            squeal_store::read_with(&paths.code, StoreKind::Code, ReadOptions::ONCE, |code| {
+                squeal_code::report::read_report(
+                    main,
+                    &CodeReads::new(code),
+                    id,
+                    &policy.complexity,
+                    options,
+                    named.as_ref(),
+                )
+            });
+        let report = match report {
+            Ok(report) => report,
+            Err(StoreError::Missing { .. }) => {
+                return Ok(Answer::None(
+                    "Complexity: no file counted yet; the daemon counts once it runs.".into(),
+                ));
+            }
+            Err(_) => return Ok(Answer::None("The code store cannot be read.".into())),
+        };
+        // Whether a daemon validates: without one, the text leads with the no-daemon notice.
+        let record = worktree(main, id)?;
+        let live = daemon_liveness(record.as_ref().and_then(|w| w.daemon.as_ref()), now, None);
+        Ok(Answer::Report(
+            Box::new(report),
+            record
+                .and_then(|r| r.daemon)
+                .filter(|_| live.is_alive())
+                .map(|d| d.socket_path),
+        ))
+    })
+    .unwrap_or_else(|why| Answer::Unavailable {
+        reason: why.reason,
+        message: why.message,
+    })
 }
 
 /// `print`: the report, or why there is none.
@@ -219,4 +266,75 @@ fn print(
 /// This binary, which the notice names where TypeScript names its bundle.
 fn exe() -> std::path::PathBuf {
     std::env::current_exe().unwrap_or_default()
+}
+
+fn pending(report: &CodeReport) -> bool {
+    report
+        .files
+        .iter()
+        .any(|f| matches!(f.reason, squeal_code::report::FileReason::Pending { .. }))
+}
+// Even connect can block on a full Unix accept queue. A late connection must not send.
+fn sync(socket: String, deadline: std::time::Instant) {
+    use std::{io::Write, os::unix::net::UnixStream};
+    let _ = std::thread::Builder::new().spawn(move || {
+        if let Ok(mut stream) = UnixStream::connect(socket)
+            && std::time::Instant::now() < deadline
+            && stream.set_nonblocking(true).is_ok()
+        {
+            let _ = stream.write_all(b"{\"type\":\"sync\"}\n");
+        }
+    });
+}
+
+/// Code compares regular files only; lint also hashes symlink text as git does.
+pub(crate) fn disk_blob(
+    root: &Path,
+    path: &str,
+    blob: &str,
+    links: bool,
+) -> std::io::Result<Option<(String, i64)>> {
+    use squeal_keys::files::{ObjectFormat, blob_hash};
+    use std::{fs::File, io::Read, os::unix::fs::OpenOptionsExt};
+    let mut file = root.to_owned();
+    for component in Path::new(path).components() {
+        match component {
+            std::path::Component::Normal(c) => file.push(c),
+            std::path::Component::CurDir => (),
+            _ => return Ok(None),
+        }
+    }
+    let mut bytes = Vec::new();
+    match File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(&file)
+    {
+        Ok(mut f) => {
+            if !f.metadata()?.is_file() {
+                return Ok(None);
+            }
+            f.read_to_end(&mut bytes)?;
+        }
+        Err(e) if links && e.raw_os_error() == Some(libc::ELOOP) => {
+            bytes = std::fs::read_link(file)?
+                .into_os_string()
+                .into_encoded_bytes()
+        }
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(e) => return Err(e),
+    }
+    let format = if blob.len() == 64 {
+        ObjectFormat::Sha256
+    } else {
+        ObjectFormat::Sha1
+    };
+    Ok(Some((blob_hash(&bytes, format), bytes.len() as i64)))
 }
