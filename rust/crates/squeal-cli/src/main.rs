@@ -29,6 +29,7 @@ mod status;
 mod status_at;
 mod status_wait;
 mod transfer;
+mod update;
 mod warmup;
 mod why;
 
@@ -120,6 +121,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "hook" if !rest.is_empty() => hook::run(rest, io),
         "daemon" => daemon::run(rest, io),
         "start" | "stop" | "remove" => lifecycle::run(first, rest, io),
+        "update" => update::run(rest, io),
         "hold" | "exec" => hold::run(first, rest, io),
         "--serve-live" | "--serve-live-inherited" => daemon::child(first, rest, io),
         "code" => code::code(rest, io),

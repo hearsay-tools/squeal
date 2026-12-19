@@ -1,0 +1,183 @@
+//! Confirmed hard cutover (032-346). No stop marks, migrations or warmup.
+mod active;
+mod bundle;
+mod install;
+mod release;
+mod stop;
+
+use crate::Io;
+use std::{
+    io::{self, IsTerminal},
+    path::PathBuf,
+};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const USAGE: &str = "usage: squeal update [--yes] [--version <tag>] [--prerelease] [--check] [--rollback] [--source <url-or-dir>]";
+
+pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+    let Some(options) = Options::parse(args) else {
+        let _ = writeln!(io.stderr, "{USAGE}");
+        return 2;
+    };
+    match execute(options, io) {
+        Ok(()) => 0,
+        Err(e) => {
+            let _ = writeln!(io.stderr, "squeal update: {e}");
+            1
+        }
+    }
+}
+
+#[derive(Default)]
+struct Options {
+    yes: bool,
+    check: bool,
+    rollback: bool,
+    prerelease: bool,
+    version: Option<String>,
+    source: Option<String>,
+}
+impl Options {
+    fn parse(args: &[String]) -> Option<Self> {
+        let mut o = Self::default();
+        let mut args = args.iter();
+        while let Some(flag) = args.next() {
+            match flag.as_str() {
+                "--yes" if !o.yes => o.yes = true,
+                "--check" if !o.check => o.check = true,
+                "--rollback" if !o.rollback => o.rollback = true,
+                "--prerelease" if !o.prerelease => o.prerelease = true,
+                "--version" if o.version.is_none() => {
+                    let raw = args.next()?;
+                    let version = raw.strip_prefix("squeal--v").unwrap_or(raw);
+                    if !release::valid(version) {
+                        return None;
+                    }
+                    o.version = Some(version.into());
+                }
+                "--source" if o.source.is_none() => o.source = Some(args.next()?.clone()),
+                _ => return None,
+            }
+        }
+        if o.source
+            .as_ref()
+            .is_some_and(|s| s.is_empty() || s.starts_with('-'))
+            || (o.rollback && (o.version.is_some() || o.prerelease || o.source.is_some()))
+        {
+            return None;
+        }
+        Some(o)
+    }
+}
+
+fn variable(io: &Io<'_>, key: &str) -> Option<String> {
+    (io.env)(key).filter(|s| !s.is_empty())
+}
+struct Paths {
+    home: PathBuf,
+    data: PathBuf,
+    native: PathBuf,
+    launcher: PathBuf,
+}
+impl Paths {
+    fn new(io: &Io<'_>) -> Result<Self> {
+        let home = PathBuf::from(variable(io, "HOME").ok_or("HOME is not set")?);
+        let path = |key, default: PathBuf| variable(io, key).map_or(default, PathBuf::from);
+        let data = path("XDG_DATA_HOME", home.join(".local/share")).join("squeal");
+        let native = path("SQUEAL_NATIVE_HOME", data.join("native"));
+        let launcher = path("SQUEAL_BIN_DIR", home.join(".local/bin")).join("squeal");
+        if [&home, &data, &native, &launcher]
+            .iter()
+            .any(|p| !p.is_absolute())
+        {
+            return Err("expected absolute installation paths".into());
+        }
+        Ok(Self {
+            home,
+            data,
+            native,
+            launcher,
+        })
+    }
+}
+
+fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
+    let paths = Paths::new(io)?;
+    let current = paths.native.join("current");
+    let installed = match current.read_link() {
+        Ok(path) => format!("native {}", path.display()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if paths.launcher.try_exists()? {
+                "TypeScript".into()
+            } else {
+                "none".into()
+            }
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let release = release::Source::new(&options, io)?;
+    let host = active::Host::new(io, &paths)?;
+    let list = host.discover()?;
+    let desc = if !options.rollback
+        && release.version.is_none()
+        && (options.check || options.yes || io::stdin().is_terminal())
+    {
+        Some(release.descriptor()?)
+    } else {
+        None
+    };
+    writeln!(
+        io.stdout,
+        "Current: {installed} ({}); target: {} ({})",
+        paths.launcher.display(),
+        if options.rollback {
+            "TypeScript 0.1.x"
+        } else {
+            desc.as_ref()
+                .and_then(|d| d["version"].as_str())
+                .unwrap_or_else(|| release.label())
+        },
+        release.platform
+    )?;
+    writeln!(
+        io.stdout,
+        "Switching stops all active Squeal daemons ({}) and flushes their stores:",
+        list.len()
+    )?;
+    for item in &list {
+        item.print(io)?;
+    }
+    if options.check {
+        return Ok(());
+    }
+    if !options.yes {
+        write!(
+            io.stderr,
+            "Stop all listed daemons and switch installations? [y/N] "
+        )?;
+        io.stderr.flush()?;
+        let mut line = String::new();
+        if io::stdin().is_terminal() {
+            io::stdin().read_line(&mut line)?;
+        }
+        if !matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+            return Err("declined; use --yes for non-interactive runs".into());
+        }
+    }
+    let bundle = if options.rollback {
+        None
+    } else {
+        let desc = match desc {
+            Some(d) => d,
+            None => release.descriptor()?,
+        };
+        Some(bundle::Bundle::fetch(&release, &desc)?)
+    };
+    paths.switch(bundle.as_ref(), install::Plan::new(), || host.stop(&list))?;
+    writeln!(
+        io.stdout,
+        "Activated {}",
+        bundle.as_ref().map_or("TypeScript", |b| b.version.as_str())
+    )?;
+    Ok(())
+}

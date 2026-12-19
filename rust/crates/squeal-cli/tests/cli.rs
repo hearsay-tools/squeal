@@ -14,4 +14,5 @@ mod status_at;
 mod status_wait;
 mod store_commands;
 mod transfer;
+mod update;
 mod version;

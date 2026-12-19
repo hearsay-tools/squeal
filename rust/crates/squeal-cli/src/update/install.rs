@@ -1,0 +1,261 @@
+//! Keep the original TS files across consecutive native upgrades. A saved
+//! path can only restore the exact wrapper we installed, never a later edit.
+use super::{
+    Paths, Result,
+    bundle::{Bundle, digest},
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use squeal_json::{Value, object, parse, to_string};
+use std::{
+    collections::BTreeMap,
+    fs, io,
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
+    path::{Path, PathBuf},
+};
+
+#[derive(PartialEq, Eq)]
+pub(super) enum Node {
+    Missing,
+    Link(PathBuf),
+    File(Vec<u8>, u32),
+}
+use Node::*;
+impl Node {
+    fn read(path: &Path) -> Result<Self> {
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Missing),
+            Err(e) => Err(e.into()),
+            Ok(m) if m.is_symlink() => Ok(Link(path.read_link()?)),
+            Ok(m) if m.is_file() && m.nlink() == 1 => Ok(File(fs::read(path)?, m.mode() & 0o777)),
+            _ => Err(format!("unsafe install target {}", path.display()).into()),
+        }
+    }
+    fn encode(&self) -> Value {
+        match self {
+            Missing => Value::Null,
+            Link(path) => object! {"link"=>path.to_string_lossy().as_ref()},
+            File(bytes, mode) => object! {"file"=>STANDARD.encode(bytes),"mode"=>i64::from(*mode)},
+        }
+    }
+    fn decode(value: &Value) -> Result<Self> {
+        if value.is_null() {
+            return Ok(Missing);
+        }
+        if let Some(link) = value["link"].as_str() {
+            return Ok(Link(link.into()));
+        }
+        let mode = value["mode"]
+            .as_i64()
+            .filter(|n| (0..=0o777).contains(n))
+            .ok_or("invalid rollback mode")?;
+        Ok(File(
+            STANDARD.decode(value["file"].as_str().ok_or("missing original file")?)?,
+            mode as u32,
+        ))
+    }
+    fn fingerprint(&self) -> String {
+        digest(to_string(&self.encode()).as_bytes())
+    }
+    fn replace(&self, path: &Path) -> Result<()> {
+        if *self == Missing {
+            fs::remove_file(path)?;
+            return Ok(());
+        }
+        let parent = path.parent().ok_or("missing install parent")?;
+        fs::create_dir_all(parent)?;
+        let temp = tempfile::tempdir_in(parent)?;
+        let file = temp.path().join("new");
+        match self {
+            Link(target) => symlink(target, &file)?,
+            File(bytes, mode) => {
+                fs::write(&file, bytes)?;
+                fs::set_permissions(&file, fs::Permissions::from_mode(*mode))?;
+            }
+            Missing => unreachable!(),
+        }
+        fs::rename(file, path)?;
+        Ok(())
+    }
+}
+
+pub(super) type Plan = BTreeMap<PathBuf, Node>;
+struct Change {
+    path: PathBuf,
+    before: Node,
+    after: Node,
+}
+impl Change {
+    fn apply(&self) -> Result<()> {
+        if Node::read(&self.path)? != self.before {
+            return Err(format!("{} changed during update", self.path.display()).into());
+        }
+        self.after.replace(&self.path)
+    }
+}
+fn commit(changes: &[Change]) -> Result<()> {
+    for (i, c) in changes.iter().enumerate() {
+        if let Err(e) = c.apply() {
+            let mut errors = format!("{}: {e}", c.path.display());
+            for undo in changes[..i].iter().rev() {
+                if let Err(e) = undo.before.replace(&undo.path) {
+                    errors.push_str(&format!("; restoring {}: {e}", undo.path.display()));
+                }
+            }
+            return Err(errors.into());
+        }
+    }
+    Ok(())
+}
+
+fn history(previous: &Node, active: bool) -> Result<Plan> {
+    if !active {
+        return Ok(Plan::new());
+    }
+    let File(bytes, _) = previous else {
+        return Err("no rollback state".into());
+    };
+    let record = parse(std::str::from_utf8(bytes)?)?;
+    if record["schemaVersion"] != 1 {
+        return Err("unknown rollback state".into());
+    }
+    let mut originals = Plan::new();
+    for entry in record["originals"]
+        .as_array()
+        .ok_or("invalid rollback record")?
+    {
+        let path = PathBuf::from(entry["path"].as_str().ok_or("invalid rollback path")?);
+        if !path.is_absolute() || entry["installed"] != Node::read(&path)?.fingerprint().as_str() {
+            return Err(format!(
+                "{} changed since installation; refusing overwrite",
+                path.display()
+            )
+            .into());
+        }
+        originals.insert(path, Node::decode(&entry["original"])?);
+    }
+    Ok(originals)
+}
+
+pub(super) fn quote(path: &Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
+}
+impl Paths {
+    pub fn launcher_script(&self) -> Node {
+        let bin = quote(&self.native.join("current/bin/squeal"));
+        File(
+            format!("#!/bin/sh\n# squeal-launcher format 11\nexec {bin} \"$@\"\n").into_bytes(),
+            0o755,
+        )
+    }
+    pub fn switch(
+        &self,
+        bundle: Option<&Bundle>,
+        mut plan: Plan,
+        stop: impl FnOnce() -> Result<super::stop::Guards>,
+    ) -> Result<()> {
+        fs::create_dir_all(&self.native)?;
+        let lock = fs::File::open(&self.native)?;
+        lock.try_lock().map_err(|_| "another update in progress")?;
+        let current = self.native.join("current");
+        let active = Node::read(&current)?;
+        if !matches!(active, Link(_) | Missing) {
+            return Err("expected a current symlink".into());
+        }
+        let state = self.native.join("previous.json");
+        let before = Node::read(&state)?;
+        let mut originals = history(&before, active != Missing)?;
+        let mut changes = vec![];
+        let mut publish = None;
+        let (after, target) = if let Some(bundle) = bundle {
+            let versions = self.native.join("versions");
+            fs::create_dir_all(&versions)?;
+            if !versions.symlink_metadata()?.is_dir() {
+                return Err("unsafe versions directory".into());
+            }
+            let dir = versions.join(&bundle.version);
+            let stage = tempfile::tempdir_in(&versions)?;
+            bundle.write(stage.path())?;
+            if dir.try_exists()? {
+                identical(stage.path(), &dir)?;
+            } else {
+                publish = Some((stage, dir));
+            }
+            plan.insert(self.launcher.clone(), self.launcher_script());
+            for (path, after) in plan {
+                let before = Node::read(&path)?;
+                originals.entry(path.clone()).or_insert(Node::read(&path)?);
+                if before != after {
+                    changes.push(Change {
+                        path,
+                        before,
+                        after,
+                    });
+                }
+            }
+            let mut records = vec![];
+            for (path, value) in originals {
+                let installed = match changes.iter().find(|c| c.path == path) {
+                    Some(c) => c.after.fingerprint(),
+                    None => Node::read(&path)?.fingerprint(),
+                };
+                records.push(object!{"path"=>path.to_string_lossy().as_ref(),"original"=>value.encode(),"installed"=>installed});
+            }
+            let record =
+                object! {"schemaVersion"=>1,"version"=>&bundle.version,"originals"=>records};
+            (
+                File(to_string(&record).into_bytes(), 0o600),
+                Link(Path::new("versions").join(&bundle.version)),
+            )
+        } else {
+            if active == Missing || !originals.contains_key(&self.launcher) {
+                return Err("no native installation to roll back".into());
+            }
+            for (path, after) in originals {
+                changes.push(Change {
+                    before: Node::read(&path)?,
+                    path,
+                    after,
+                });
+            }
+            (Missing, Missing)
+        };
+        changes.push(Change {
+            path: state,
+            before,
+            after,
+        });
+        changes.push(Change {
+            path: current,
+            before: active,
+            after: target,
+        });
+        let _guards = stop()?;
+        if let Some((stage, dir)) = &publish {
+            fs::rename(stage.path(), dir)?;
+        }
+        if let Err(e) = commit(&changes) {
+            if let Some((stage, dir)) = publish {
+                fs::rename(dir, stage.path())?;
+            }
+            return Err(e);
+        }
+        Ok(())
+    }
+}
+
+// A version is immutable. Reinstallation may reuse only identical bytes.
+fn identical(stage: &Path, dir: &Path) -> Result<()> {
+    if !dir.symlink_metadata()?.is_dir() || stage.read_dir()?.count() != dir.read_dir()?.count() {
+        return Err("existing version differs".into());
+    }
+    for item in stage.read_dir()? {
+        let entry = item?;
+        let other = dir.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            identical(&entry.path(), &other)?;
+        } else if Node::read(&entry.path())? != Node::read(&other)? {
+            return Err(format!("existing {} differs", other.display()).into());
+        }
+    }
+    Ok(())
+}

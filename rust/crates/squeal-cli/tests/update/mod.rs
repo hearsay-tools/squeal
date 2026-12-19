@@ -1,0 +1,124 @@
+use std::{fs, path::Path, process::Command};
+
+const BIN: &str = env!("CARGO_BIN_EXE_squeal");
+
+fn isolated(home: &Path, binary: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut cmd = Command::new(binary);
+    cmd.current_dir(home)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("HOME", home)
+        .env("GIT_NO_REPLACE_OBJECTS", "1");
+    for (name, dir) in [
+        ("TMPDIR", "tmp"),
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_STATE_HOME", "state"),
+        ("XDG_CACHE_HOME", "cache"),
+        ("XDG_RUNTIME_DIR", "run"),
+        ("CODEX_HOME", "codex"),
+        ("CLAUDE_CONFIG_DIR", "claude"),
+        ("SQUEAL_BIN_DIR", "bin"),
+        ("SQUEAL_NATIVE_HOME", "native"),
+        ("SQUEAL_RELEASE_SOURCE", "assets"),
+    ] {
+        cmd.env(name, home.join(dir));
+    }
+    cmd
+}
+
+#[test]
+fn options_and_read_only_check() {
+    let tmp = tempfile::tempdir().unwrap();
+    let run = |flags: &[&str]| {
+        isolated(tmp.path(), BIN)
+            .arg("update")
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    for flag in ["-h", "--help"] {
+        let out = run(&[flag]);
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("--rollback"),
+            "{out:?}"
+        );
+    }
+    for flag in ["--force", "--version", "--source"] {
+        let out = run(&[flag]);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("usage: squeal update"));
+    }
+    let out = run(&["--check", "--version", "0.2.0-beta.1"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("0.2.0-beta.1"));
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
+}
+
+fn ok(cmd: &mut Command) -> String {
+    let out = cmd.output().unwrap();
+    assert!(out.status.success(), "{cmd:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn temp() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir_in(fs::canonicalize("/tmp").unwrap()).unwrap();
+    for name in ["run", "tmp", "bin"] {
+        fs::create_dir(tmp.path().join(name)).unwrap();
+    }
+    tmp
+}
+
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .unwrap()
+}
+fn pack(home: &Path, binary: &Path, version: &str) {
+    let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => "x86_64-unknown-linux-musl",
+        ("linux", "aarch64") => "aarch64-unknown-linux-musl",
+        ("macos", "aarch64") => "aarch64-apple-darwin",
+        ("macos", "x86_64") => "x86_64-apple-darwin",
+        _ => panic!(),
+    };
+    ok(isolated(home, root().join("node_modules/.bin/tsx"))
+        .current_dir(root())
+        .args([
+            "scripts/package-rust-bundle.ts",
+            "--target",
+            target,
+            "--version",
+            version,
+            "--binary",
+        ])
+        .arg(binary)
+        .arg("--out")
+        .arg(home.join("assets")));
+}
+
+#[test]
+fn beta_install_and_restore() {
+    let tmp = temp();
+    let home = tmp.path();
+    let binary = home.join("squeal");
+    fs::write(&binary, "#!/bin/sh\necho beta\n").unwrap();
+    pack(home, &binary, "0.2.0-beta.1");
+    let launcher = home.join("bin/squeal");
+    fs::write(&launcher, "#!/bin/sh\necho old\n").unwrap();
+    ok(isolated(home, BIN).args([
+        "update",
+        "--version",
+        "squeal--v0.2.0-beta.1",
+        "--prerelease",
+        "--yes",
+    ]));
+    assert_eq!(ok(isolated(home, &launcher).env("PATH", "")), "beta\n");
+    assert!(home.join("native/previous.json").is_file());
+    ok(isolated(home, BIN).args(["update", "--rollback", "--yes"]));
+    assert_eq!(
+        fs::read_to_string(&launcher).unwrap(),
+        "#!/bin/sh\necho old\n"
+    );
+    assert!(!home.join("native/current").is_symlink());
+}

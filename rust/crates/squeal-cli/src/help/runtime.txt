@@ -1,9 +1,11 @@
   squeal remove [--config]      Take Squeal out of this repository: stop every worktree's
                                 daemon, delete the store and temp directories; --config
                                 also deletes squeal.config.json
-  squeal update                 Update the plugin in every harness that has it, to one
-                                version, the fixed Codex plugin's runtime, and the
-                                launcher install.sh put on the PATH
+  squeal update [--yes] [--version <tag>] [--prerelease] [--check] [--rollback]
+                [--source <url-or-dir>]
+                                List and stop all Squeal daemons, then switch to a
+                                verified native bundle, or restore TypeScript.
+                                --check reports only; scripts must pass --yes.
   squeal codex-runtime ensure --plugin-root <absolute> [--data <absolute>]
                                 Fixed Codex plugin: select a complete local runtime
                                 for new sessions, the current one or the plugin's
