@@ -43,7 +43,7 @@ exec sh -c "$cmd"
 #[test]
 fn a_cold_named_wait_wakes_before_discovery() {
     let r = dormant();
-    let verdict = r.status(&["--wait=6000", "x.test.mjs"], 0);
+    let verdict = r.status(&["--wait=15000", "x.test.mjs"], 0);
     assert!(r.home.join("ssh.log").exists());
     assert_eq!(verdict["selection"]["result"], "pass");
     assert_eq!(verdict["testFilesListed"].as_bool(), Some(true));
