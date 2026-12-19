@@ -11,7 +11,7 @@ use squeal_ps::model::{
     },
     containers::SignalRefusal,
 };
-use std::{fs, path::Path, thread};
+use std::{collections::BTreeSet, fs, path::Path, thread};
 
 pub(crate) fn checkout_reads<'a>(xdg: Option<&'a str>, ns: Option<&'a str>) -> CheckoutReads<'a> {
     CheckoutReads {
@@ -143,6 +143,7 @@ pub(crate) fn retire_dead(
     item: &CommitIdentity,
     host: &LeaseHost<'_>,
     end: Instant,
+    attempted: &mut BTreeSet<String>,
 ) -> Result<DeadRetire> {
     let repo = Repo::resolve(root.into())?;
     if Path::new(&item.folder).parent() != Some(&repo.dir.join("checkouts"))
@@ -153,7 +154,7 @@ pub(crate) fn retire_dead(
     verify_dead(item, host)?;
     let tree = Repo::resolve(item.tree.clone().into())?;
     let bound = end.min(Instant::now() + Duration::from_secs(30));
-    if !super::native::retire_nonblocking(&tree, bound)? {
+    if !super::native::retire_nonblocking(&tree, bound, attempted)? {
         return Ok(DeadRetire::Retiring);
     }
     remove_locked(&repo, item, host)?;

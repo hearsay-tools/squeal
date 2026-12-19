@@ -114,6 +114,7 @@ pub(in crate::status_at) fn open(c: &Call) -> Result<Option<Ticket>> {
     } else {
         end
     };
+    let mut attempted = std::collections::BTreeSet::new();
     loop {
         let guard = lock_until(&c.common.join("squeal/checkouts.lock"), admission)?;
         if !base.try_exists()? && c.args.run {
@@ -122,7 +123,7 @@ pub(in crate::status_at) fn open(c: &Call) -> Result<Option<Ticket>> {
         if !private(base) {
             return Err("unsafe checkouts directory".into());
         }
-        if c.args.run && sweep::sweep(c, base, admission)? {
+        if c.args.run && sweep::sweep(c, base, admission, &mut attempted)? {
             drop(guard);
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {

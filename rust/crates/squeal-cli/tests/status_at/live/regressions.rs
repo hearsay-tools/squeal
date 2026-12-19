@@ -304,18 +304,18 @@ fn cap_wait_times_out_cleanly_during_concurrent_retirement_overlap() {
         .spawn()
         .unwrap();
     // Hold main-store write lock for 180 ms spanning the waiter's 500 ms
-    // deadline while confirming checkouts.lock stays acquirable during retirement.
+    // deadline while confirming checkouts.lock (SQLite EXCLUSIVE) stays acquirable.
     let mut lock_free = false;
     let hold_until = std::time::Instant::now() + Duration::from_millis(180);
     while std::time::Instant::now() < hold_until {
-        if let Ok(file) = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&lock_path)
-            && file.try_lock().is_ok()
+        if let Ok(lock_db) = rusqlite::Connection::open(&lock_path)
+            && lock_db.busy_timeout(Duration::ZERO).is_ok()
+            && lock_db
+                .execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE")
+                .is_ok()
         {
+            let _ = lock_db.execute_batch("ROLLBACK");
             lock_free = true;
-            drop(file);
         }
         thread::sleep(Duration::from_millis(15));
     }
@@ -325,6 +325,99 @@ fn cap_wait_times_out_cleanly_during_concurrent_retirement_overlap() {
     let output = child.wait_with_output().unwrap();
     assert!(waiting, "waiter exited before overlap: {output:?}");
     assert!(lock_free, "checkouts.lock stayed held during retirement");
+    let result = squeal_json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
+    let problem = result["run"]["commit"]["problem"].as_str().unwrap_or("");
+    assert!(
+        !problem.contains("still holds its lock")
+            && !problem.contains("invalid data")
+            && !problem.contains("unexpected end of file"),
+        "unexpected non-timeout problem: {problem}"
+    );
+    match result["run"]["commit"]["reached"].as_bool() {
+        Some(false) => {
+            assert_eq!(output.status.code(), Some(3), "{output:?}");
+            assert_eq!(
+                result["run"]["commit"]["late"].as_bool(),
+                Some(true),
+                "{result:?}"
+            );
+            let trees = r.git(&["worktree", "list", "--porcelain"]);
+            assert_eq!(trees.matches("worktree ").count(), 1, "{trees}");
+        }
+        Some(true) => {
+            assert!(result["run"]["commit"]["problem"].is_null(), "{result:?}");
+        }
+        other => panic!("unexpected reached={other:?}: {result:?}"),
+    }
+}
+#[test]
+fn cap_wait_keeps_active_tree_when_socket_unreachable_and_lifetime_held() {
+    let cap = Cap::full(false);
+    let r = &cap.0;
+    let checkouts = r.0.path().join("repo/.git/squeal/checkouts");
+    let entry = fs::read_dir(&checkouts)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.is_dir())
+        .expect("commit checkout");
+    // Ask only the commit lease to exit while keeping the clone daemon alive
+    // with HEAD~1 registered. Then run a waiter in a distinct empty runtime
+    // dir so the socket is absent while daemon-lifetime.lock is still held.
+    let marker: Value =
+        squeal_json::parse(&fs::read_to_string(entry.join("marker.json")).unwrap()).unwrap();
+    let pid = marker["daemon"]["pid"].as_i64().expect("lease pid");
+    let stop_dir = entry.join(format!("run/native-{pid}/stop"));
+    fs::create_dir_all(&stop_dir).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while squeal_presence::host::pid_runs(pid) && std::time::Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!squeal_presence::host::pid_runs(pid), "lease still alive");
+
+    let other_runtime = r.0.path().join("other-runtime");
+    fs::create_dir(&other_runtime).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&other_runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let lock_path = r.0.path().join("repo/.git/squeal/checkouts.lock");
+    let mut child = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .env("XDG_RUNTIME_DIR", &other_runtime)
+        .args([
+            "status",
+            "--at=HEAD~2",
+            "--run",
+            "--wait=500",
+            "--json",
+            "a.test.mjs",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Confirm checkouts.lock (SQLite EXCLUSIVE) is acquirable while the waiter
+    // is actively yielding on the held lifetime lock before its deadline ends.
+    let mut lock_free = false;
+    let probe_end = std::time::Instant::now() + Duration::from_millis(400);
+    while std::time::Instant::now() < probe_end {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if let Ok(lock_db) = rusqlite::Connection::open(&lock_path)
+            && lock_db.busy_timeout(Duration::ZERO).is_ok()
+            && lock_db
+                .execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE")
+                .is_ok()
+        {
+            let _ = lock_db.execute_batch("ROLLBACK");
+            lock_free = true;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(lock_free, "checkouts.lock stayed held during yielded wait");
     assert_eq!(output.status.code(), Some(3), "{output:?}");
     let result = squeal_json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
     assert_eq!(
@@ -342,10 +435,12 @@ fn cap_wait_times_out_cleanly_during_concurrent_retirement_overlap() {
         !problem.contains("still holds its lock")
             && !problem.contains("invalid data")
             && !problem.contains("unexpected end of file"),
-        "unexpected non-timeout problem: {problem}"
+        "unexpected problem: {problem}"
     );
+    // Original HEAD~1 tree must NOT have been deleted while the daemon held its lock.
+    assert!(entry.join("tree").is_dir(), "active tree was deleted");
     let trees = r.git(&["worktree", "list", "--porcelain"]);
-    assert_eq!(trees.matches("worktree ").count(), 1, "{trees}");
+    assert_eq!(trees.matches("worktree ").count(), 2, "{trees}");
 }
 #[test]
 fn dead_lease_is_reacquired() {

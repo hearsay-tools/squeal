@@ -2,7 +2,14 @@
 use super::*;
 use squeal_ps::model::checkouts::marker::{lease_process_alive, owner_of};
 
-pub(super) fn sweep(c: &Call, base: &Path, end: Instant) -> Result<bool> {
+use std::collections::BTreeSet;
+
+pub(super) fn sweep(
+    c: &Call,
+    base: &Path,
+    end: Instant,
+    attempted: &mut BTreeSet<String>,
+) -> Result<bool> {
     let namespace = host::pid_namespace();
     let reads = crate::lifecycle::checkout_reads(None, namespace.as_deref());
     for entry in fs::read_dir(base)? {
@@ -21,7 +28,7 @@ pub(super) fn sweep(c: &Call, base: &Path, end: Instant) -> Result<bool> {
             && pid.pid.fract() == 0.
             && pid.start_time.is_some() == pid.pid_namespace.is_some()
             && lease_process_alive(pid, &reads.host) == Some(false)
-            && crate::lifecycle::retire_dead(&c.root, &id, &reads.host, end)?
+            && crate::lifecycle::retire_dead(&c.root, &id, &reads.host, end, attempted)?
                 == crate::lifecycle::DeadRetire::Retiring
         {
             return Ok(true);

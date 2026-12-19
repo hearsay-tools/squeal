@@ -7,7 +7,7 @@ use squeal_daemon::{
     socket::{self, Lifecycle, Pong, Refusal, Request},
 };
 use squeal_json::Value;
-use std::{fs, io, os::unix::fs::OpenOptionsExt, thread};
+use std::{collections::BTreeSet, fs, io, os::unix::fs::OpenOptionsExt, thread};
 
 pub(super) enum Started {
     Serving(&'static str),
@@ -84,23 +84,62 @@ fn disconnected(err: &io::Error) -> bool {
     )
 }
 
+enum StatsStep {
+    State(Registration),
+    Resolved(bool),
+}
+
+fn yield_or_timeout(ops: &mut impl RetireOps, end: Instant) -> Result<bool> {
+    if !ops.held()? {
+        return Ok(true);
+    }
+    if Instant::now() >= end {
+        return Err(retire_timeout().into());
+    }
+    Ok(false)
+}
+
+/// Re-ping after `Refusal::Unavailable` to distinguish a daemon that entered
+/// `Stopping` (or exited) between `ping` and the greeting from a genuine
+/// refusal by a still-`Ready` daemon. Never replays any mutation.
+fn unavailable_stopping(
+    ops: &mut impl RetireOps,
+    owner: &Pong,
+    end: Instant,
+) -> Result<Option<bool>> {
+    match ops.ping(end) {
+        Ok(after) if after.incarnation != owner.incarnation => Ok(Some(true)),
+        Ok(after) if after.lifecycle != Lifecycle::Ready => Ok(Some(false)),
+        Ok(_) => Ok(None),
+        Err(e) if absent(&e) || disconnected(&e) => Ok(Some(yield_or_timeout(ops, end)?)),
+        Err(e) if e.kind() == io::ErrorKind::TimedOut || Instant::now() >= end => {
+            Err(retire_timeout().into())
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
 fn check_stats_once(
     ops: &mut impl RetireOps,
     owner: &Pong,
     id: &str,
     end: Instant,
-) -> Result<Option<Registration>> {
+) -> Result<StatsStep> {
     match ops.stats(owner, end) {
-        Ok(Ok(stats)) => Ok(Some(launch::registration_state(
+        Ok(Ok(stats)) => Ok(StatsStep::State(launch::registration_state(
             &stats,
             &owner.incarnation,
             id,
         )?)),
+        Ok(Err(Refusal::Unavailable)) => match unavailable_stopping(ops, owner, end)? {
+            Some(done) => Ok(StatsStep::Resolved(done)),
+            None => Err("daemon refused request: Unavailable".into()),
+        },
         Ok(Err(why)) => Err(format!("daemon refused request: {why:?}").into()),
         Err(e) if e.kind() == io::ErrorKind::TimedOut || Instant::now() >= end => {
             Err(retire_timeout().into())
         }
-        Err(e) if disconnected(&e) => Ok(None),
+        Err(e) if disconnected(&e) => Ok(StatsStep::Resolved(yield_or_timeout(ops, end)?)),
         Err(e) => Err(e.into()),
     }
 }
@@ -111,30 +150,40 @@ fn check_stats_once(
 /// is in progress so the caller MUST drop `checkouts.lock` before waiting and
 /// re-observing, or a typed `io::ErrorKind::TimedOut` when `end` expires.
 /// Never sleeps under `checkouts.lock` and never replays an uncertain unregister.
-fn retire_nonblocking_with(ops: &mut impl RetireOps, id: &str, end: Instant) -> Result<bool> {
+fn retire_nonblocking_with(
+    ops: &mut impl RetireOps,
+    id: &str,
+    end: Instant,
+    attempted: &mut BTreeSet<String>,
+) -> Result<bool> {
     if Instant::now() >= end {
         return Err(retire_timeout().into());
     }
     let owner = match ops.ping(end) {
         Ok(owner) => owner,
-        Err(e) if absent(&e) => return Ok(true),
+        Err(e) if absent(&e) || disconnected(&e) => return yield_or_timeout(ops, end),
         Err(e) if e.kind() == io::ErrorKind::TimedOut || Instant::now() >= end => {
             return Err(retire_timeout().into());
         }
-        Err(e) if disconnected(&e) => return Ok(!ops.held()?),
         Err(e) => return Err(e.into()),
     };
     if owner.lifecycle != Lifecycle::Ready {
         return Ok(false);
     }
-    let Some(state) = check_stats_once(ops, &owner, id, end)? else {
-        return Ok(!ops.held()?);
+    let state = match check_stats_once(ops, &owner, id, end)? {
+        StatsStep::Resolved(done) => return Ok(done),
+        StatsStep::State(state) => state,
     };
     let registration = match state {
         Registration::Absent => return Ok(true),
         Registration::Retiring(_) => return Ok(false),
         Registration::Active(registration) => registration,
     };
+    // Never replay an unregister whose prior outcome was uncertain for this
+    // target worktree, and never switch it to a replacement registration.
+    if !attempted.insert(id.to_owned()) {
+        return Err("daemon registration remained active after an uncertain unregister".into());
+    }
     match ops.unregister(&owner, registration, end) {
         Ok(Ok(reply))
             if reply["failed"].as_bool() == Some(true)
@@ -148,11 +197,10 @@ fn retire_nonblocking_with(ops: &mut impl RetireOps, id: &str, end: Instant) -> 
             }
             let after = match ops.ping(end) {
                 Ok(after) => after,
-                Err(e) if absent(&e) => return Ok(true),
+                Err(e) if absent(&e) || disconnected(&e) => return yield_or_timeout(ops, end),
                 Err(e) if e.kind() == io::ErrorKind::TimedOut || Instant::now() >= end => {
                     return Err(retire_timeout().into());
                 }
-                Err(e) if disconnected(&e) => return Ok(!ops.held()?),
                 Err(e) => return Err(e.into()),
             };
             if after.incarnation != owner.incarnation {
@@ -161,35 +209,43 @@ fn retire_nonblocking_with(ops: &mut impl RetireOps, id: &str, end: Instant) -> 
             if after.lifecycle != Lifecycle::Ready {
                 return Ok(false);
             }
-            let Some(now) = check_stats_once(ops, &after, id, end)? else {
-                return Ok(!ops.held()?);
-            };
-            match now {
-                Registration::Absent => Ok(true),
-                Registration::Retiring(_) => Ok(false),
-                Registration::Active(_) => Err("daemon did not retire registration".into()),
+            match check_stats_once(ops, &after, id, end)? {
+                StatsStep::Resolved(done) => Ok(done),
+                StatsStep::State(Registration::Absent) => Ok(true),
+                StatsStep::State(Registration::Retiring(_)) => Ok(false),
+                StatsStep::State(Registration::Active(_)) => {
+                    Err("daemon did not retire registration".into())
+                }
             }
         }
         Ok(Err(Refusal::Busy | Refusal::NotRegistered)) => {
-            let Some(now) = check_stats_once(ops, &owner, id, end)? else {
-                return Ok(!ops.held()?);
-            };
-            match now {
-                Registration::Absent => Ok(true),
-                Registration::Retiring(_) => Ok(false),
-                Registration::Active(_) => Err("daemon refused request: Busy".into()),
+            match check_stats_once(ops, &owner, id, end)? {
+                StatsStep::Resolved(done) => Ok(done),
+                StatsStep::State(Registration::Absent) => Ok(true),
+                StatsStep::State(Registration::Retiring(_)) => Ok(false),
+                StatsStep::State(Registration::Active(_)) => {
+                    Err("daemon refused request: Busy".into())
+                }
             }
         }
+        Ok(Err(Refusal::Unavailable)) => match unavailable_stopping(ops, &owner, end)? {
+            Some(done) => Ok(done),
+            None => Err("daemon refused request: Unavailable".into()),
+        },
         Ok(Err(why)) => Err(format!("daemon refused request: {why:?}").into()),
         Err(e) if e.kind() == io::ErrorKind::TimedOut || Instant::now() >= end => {
             Err(retire_timeout().into())
         }
-        Err(e) if disconnected(&e) => Ok(!ops.held()?),
+        Err(e) if disconnected(&e) => yield_or_timeout(ops, end),
         Err(e) => Err(e.into()),
     }
 }
 
-pub(super) fn retire_nonblocking(repo: &Repo, end: Instant) -> Result<bool> {
+pub(super) fn retire_nonblocking(
+    repo: &Repo,
+    end: Instant,
+    attempted: &mut BTreeSet<String>,
+) -> Result<bool> {
     if stat(&repo.dir.join(LIFETIME))?.is_none() {
         return Ok(true);
     }
@@ -200,7 +256,7 @@ pub(super) fn retire_nonblocking(repo: &Repo, end: Instant) -> Result<bool> {
     };
     let scratch = Scratch::open_live(anchor)?;
     let mut ops = LiveRetireOps { repo, scratch };
-    retire_nonblocking_with(&mut ops, &repo.id, end)
+    retire_nonblocking_with(&mut ops, &repo.id, end, attempted)
 }
 fn transitioning(stats: &Value, id: &str) -> bool {
     stats["roots"].as_array().into_iter().flatten().any(|r| {
@@ -540,10 +596,16 @@ mod retire_tests {
     #[test]
     fn schedule_a_retiring_stats_returns_false_without_unregister() {
         let mut ops = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
         ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
         ops.stats.push_back(Ok(Ok(retiring_stats())));
-        let retired =
-            retire_nonblocking_with(&mut ops, WT, Instant::now() + Duration::from_secs(5)).unwrap();
+        let retired = retire_nonblocking_with(
+            &mut ops,
+            WT,
+            Instant::now() + Duration::from_secs(5),
+            &mut attempted,
+        )
+        .unwrap();
         assert!(!retired);
         assert_eq!(ops.unregister_calls, 0);
     }
@@ -551,12 +613,18 @@ mod retire_tests {
     #[test]
     fn schedule_b_busy_then_retiring_returns_false_without_retry() {
         let mut ops = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
         ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
         ops.stats.push_back(Ok(Ok(active_stats())));
         ops.unregisters.push_back(Ok(Err(Refusal::Busy)));
         ops.stats.push_back(Ok(Ok(retiring_stats())));
-        let retired =
-            retire_nonblocking_with(&mut ops, WT, Instant::now() + Duration::from_secs(5)).unwrap();
+        let retired = retire_nonblocking_with(
+            &mut ops,
+            WT,
+            Instant::now() + Duration::from_secs(5),
+            &mut attempted,
+        )
+        .unwrap();
         assert!(!retired);
         assert_eq!(ops.unregister_calls, 1);
     }
@@ -564,12 +632,18 @@ mod retire_tests {
     #[test]
     fn busy_then_still_active_errors_without_replaying_unregister() {
         let mut ops = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
         ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
         ops.stats.push_back(Ok(Ok(active_stats())));
         ops.unregisters.push_back(Ok(Err(Refusal::Busy)));
         ops.stats.push_back(Ok(Ok(active_stats())));
-        let err = retire_nonblocking_with(&mut ops, WT, Instant::now() + Duration::from_secs(5))
-            .unwrap_err();
+        let err = retire_nonblocking_with(
+            &mut ops,
+            WT,
+            Instant::now() + Duration::from_secs(5),
+            &mut attempted,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("Busy"), "{err}");
         assert_eq!(ops.unregister_calls, 1);
     }
@@ -577,12 +651,18 @@ mod retire_tests {
     #[test]
     fn not_registered_then_absent_returns_true() {
         let mut ops = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
         ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
         ops.stats.push_back(Ok(Ok(active_stats())));
         ops.unregisters.push_back(Ok(Err(Refusal::NotRegistered)));
         ops.stats.push_back(Ok(Ok(absent_stats())));
-        let retired =
-            retire_nonblocking_with(&mut ops, WT, Instant::now() + Duration::from_secs(5)).unwrap();
+        let retired = retire_nonblocking_with(
+            &mut ops,
+            WT,
+            Instant::now() + Duration::from_secs(5),
+            &mut attempted,
+        )
+        .unwrap();
         assert!(retired);
         assert_eq!(ops.unregister_calls, 1);
     }
@@ -590,36 +670,54 @@ mod retire_tests {
     #[test]
     fn unregister_ok_confirms_absent_or_yields_on_stopping() {
         let mut sibling = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
         sibling.pings.push_back(Ok(pong(Lifecycle::Ready)));
         sibling.stats.push_back(Ok(Ok(active_stats())));
         sibling.unregisters.push_back(Ok(Ok(object! {})));
         sibling.pings.push_back(Ok(pong(Lifecycle::Ready)));
         sibling.stats.push_back(Ok(Ok(absent_stats())));
         assert!(
-            retire_nonblocking_with(&mut sibling, WT, Instant::now() + Duration::from_secs(5))
-                .unwrap()
+            retire_nonblocking_with(
+                &mut sibling,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
         );
 
         let mut last = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
         last.pings.push_back(Ok(pong(Lifecycle::Ready)));
         last.stats.push_back(Ok(Ok(active_stats())));
         last.unregisters.push_back(Ok(Ok(object! {})));
         last.pings.push_back(Ok(pong(Lifecycle::Stopping)));
         assert!(
-            !retire_nonblocking_with(&mut last, WT, Instant::now() + Duration::from_secs(5))
-                .unwrap()
+            !retire_nonblocking_with(
+                &mut last,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
         );
     }
 
     #[test]
     fn deadline_expiry_returns_typed_timeout_never_lock_diagnostic() {
         let mut ops = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
         ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
         ops.stats.push_back(Ok(Ok(active_stats())));
         ops.unregisters
             .push_back(Err(io::Error::from(io::ErrorKind::TimedOut)));
-        let err = retire_nonblocking_with(&mut ops, WT, Instant::now() + Duration::from_secs(5))
-            .unwrap_err();
+        let err = retire_nonblocking_with(
+            &mut ops,
+            WT,
+            Instant::now() + Duration::from_secs(5),
+            &mut attempted,
+        )
+        .unwrap_err();
         let io_err = err
             .downcast_ref::<io::Error>()
             .expect("expected typed io::Error");
@@ -628,25 +726,201 @@ mod retire_tests {
     }
 
     #[test]
-    fn disconnect_before_deadline_yields_while_held_and_retires_when_released() {
-        let mut held = Scripted::new(true);
-        held.pings.push_back(Ok(pong(Lifecycle::Ready)));
-        held.stats.push_back(Ok(Ok(active_stats())));
-        held.unregisters
+    fn disconnect_before_deadline_yields_while_held_and_never_replays_same_active_registration() {
+        let mut ops = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
+        ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        ops.stats.push_back(Ok(Ok(active_stats())));
+        ops.unregisters
             .push_back(Err(io::Error::from(io::ErrorKind::UnexpectedEof)));
         assert!(
-            !retire_nonblocking_with(&mut held, WT, Instant::now() + Duration::from_secs(5))
-                .unwrap()
+            !retire_nonblocking_with(
+                &mut ops,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
         );
+        assert_eq!(ops.unregister_calls, 1);
+
+        // Next sweep iteration: if the target is still active (even under a
+        // replacement registration), error immediately without replaying.
+        ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        ops.stats.push_back(Ok(Ok(active_stats())));
+        let err = retire_nonblocking_with(
+            &mut ops,
+            WT,
+            Instant::now() + Duration::from_secs(5),
+            &mut attempted,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("uncertain unregister"), "{err}");
+        assert_eq!(ops.unregister_calls, 1);
+
+        let replacement = stats_with(vec![
+            object! { "worktree" => WT, "phase" => "active", "registration" => "33333333333333333333333333333333" },
+            object! { "worktree" => OTHER, "phase" => "active", "registration" => REG2 },
+        ]);
+        ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        ops.stats.push_back(Ok(Ok(replacement)));
+        let err = retire_nonblocking_with(
+            &mut ops,
+            WT,
+            Instant::now() + Duration::from_secs(5),
+            &mut attempted,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("uncertain unregister"), "{err}");
+        assert_eq!(ops.unregister_calls, 1);
+
+        // If instead the peer transitioned to retiring and then absent, observe
+        // completion cleanly without sending another unregister.
+        ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        ops.stats.push_back(Ok(Ok(retiring_stats())));
+        assert!(
+            !retire_nonblocking_with(
+                &mut ops,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
+        );
+        ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        ops.stats.push_back(Ok(Ok(absent_stats())));
+        assert!(
+            retire_nonblocking_with(
+                &mut ops,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
+        );
+        assert_eq!(ops.unregister_calls, 1);
 
         let mut free = Scripted::new(false);
+        let mut free_attempted = BTreeSet::new();
         free.pings.push_back(Ok(pong(Lifecycle::Ready)));
         free.stats.push_back(Ok(Ok(active_stats())));
         free.unregisters
             .push_back(Err(io::Error::from(io::ErrorKind::UnexpectedEof)));
         assert!(
-            retire_nonblocking_with(&mut free, WT, Instant::now() + Duration::from_secs(5))
-                .unwrap()
+            retire_nonblocking_with(
+                &mut free,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut free_attempted,
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn unavailable_from_stopping_greeting_yields_without_replay() {
+        // Busy recheck Stats sees Stopping greeting -> Refusal::Unavailable -> re-ping Stopping.
+        let mut recheck = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
+        recheck.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        recheck.stats.push_back(Ok(Ok(active_stats())));
+        recheck.unregisters.push_back(Ok(Err(Refusal::Busy)));
+        recheck.stats.push_back(Ok(Err(Refusal::Unavailable)));
+        recheck.pings.push_back(Ok(pong(Lifecycle::Stopping)));
+        assert!(
+            !retire_nonblocking_with(
+                &mut recheck,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
+        );
+        assert_eq!(recheck.unregister_calls, 1);
+
+        // Unregister sees Stopping greeting -> Refusal::Unavailable -> re-ping Stopping.
+        let mut unreg = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
+        unreg.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        unreg.stats.push_back(Ok(Ok(active_stats())));
+        unreg.unregisters.push_back(Ok(Err(Refusal::Unavailable)));
+        unreg.pings.push_back(Ok(pong(Lifecycle::Stopping)));
+        assert!(
+            !retire_nonblocking_with(
+                &mut unreg,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
+        );
+        assert_eq!(unreg.unregister_calls, 1);
+
+        // Initial Stats sees Stopping greeting -> Refusal::Unavailable -> re-ping Stopping.
+        let mut initial = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
+        initial.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        initial.stats.push_back(Ok(Err(Refusal::Unavailable)));
+        initial.pings.push_back(Ok(pong(Lifecycle::Stopping)));
+        assert!(
+            !retire_nonblocking_with(
+                &mut initial,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
+        );
+        assert_eq!(initial.unregister_calls, 0);
+    }
+
+    #[test]
+    fn genuine_ready_unavailable_errors_without_replay() {
+        let mut ops = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
+        ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        ops.stats.push_back(Ok(Ok(active_stats())));
+        ops.unregisters.push_back(Ok(Err(Refusal::Unavailable)));
+        ops.pings.push_back(Ok(pong(Lifecycle::Ready)));
+        let err = retire_nonblocking_with(
+            &mut ops,
+            WT,
+            Instant::now() + Duration::from_secs(5),
+            &mut attempted,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Unavailable"), "{err}");
+        assert_eq!(ops.unregister_calls, 1);
+    }
+
+    #[test]
+    fn absent_socket_while_lifetime_held_yields_and_only_retires_when_unlocked() {
+        let mut held = Scripted::new(true);
+        let mut attempted = BTreeSet::new();
+        held.pings
+            .push_back(Err(io::Error::from(io::ErrorKind::NotFound)));
+        assert!(
+            !retire_nonblocking_with(
+                &mut held,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
+        );
+
+        let mut unlocked = Scripted::new(false);
+        unlocked
+            .pings
+            .push_back(Err(io::Error::from(io::ErrorKind::ConnectionRefused)));
+        assert!(
+            retire_nonblocking_with(
+                &mut unlocked,
+                WT,
+                Instant::now() + Duration::from_secs(5),
+                &mut attempted,
+            )
+            .unwrap()
         );
     }
 }
