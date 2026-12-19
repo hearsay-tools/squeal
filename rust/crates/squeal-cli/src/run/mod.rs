@@ -165,7 +165,12 @@ impl Plan {
         } else {
             None
         };
-        self.report(io, &selection, verdict)
+        let sample = if !self.args.json && verdict.as_ref().is_some_and(|(_, code)| *code != 3) {
+            Some(live.checkpoint(None, false)?)
+        } else {
+            None
+        };
+        self.report(io, &selection, verdict, sample.as_ref(), &live)
     }
 }
 

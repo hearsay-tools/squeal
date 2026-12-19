@@ -133,3 +133,16 @@ fn one_path_beyond_projection_count() {
 fn one_path_beyond_projection_bytes() {
     large_inventory(&vec!["a".repeat(180); 4].join("/"), 1500);
 }
+
+#[test]
+fn live_report_does_not_suggest_starting_its_daemon() {
+    let r = Repo::new();
+    r.put("squeal.config.json", CONFIG);
+    r.put("x.test.mjs", FAIL);
+    r.put("z.test.mjs", FAIL);
+    let text = r.cli(&["run", "tests", "--wait", "10000"], 1);
+    assert!(
+        !text.contains("no daemon has validated") && !text.contains("squeal start"),
+        "{text}"
+    );
+}

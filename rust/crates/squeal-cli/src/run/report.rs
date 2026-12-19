@@ -116,6 +116,8 @@ impl Plan {
         io: &mut Io<'_>,
         s: &Selection,
         verdict: Option<(String, u8)>,
+        sample: Option<&Value>,
+        live: &Live,
     ) -> io::Result<u8> {
         let n = s.files.len();
         let queued = s.queued(self);
@@ -218,15 +220,57 @@ impl Plan {
                 },
             );
         } else {
+            let status = sample
+                .map(|sample| {
+                    confirmed_status(
+                        revision,
+                        sample,
+                        |s| crate::status_wait::warmup_text(io, s),
+                        || live.checkpoint(None, false),
+                    )
+                })
+                .transpose()?;
             if let Some(verdict) = verdict {
                 writeln!(io.stdout, "{verdict}")?;
             }
             writeln!(io.stdout, "{line}")?;
-            if self.args.wait.is_some() && !(narrow && n == 0) && code != 3 {
-                writeln!(io.stdout)?;
-                crate::status::status(&[], io, Instant::now());
+            if let Some(text) = status {
+                writeln!(io.stdout, "\n{text}")?;
             }
         }
         Ok(code)
     }
+}
+
+/// The registration that returned the verdict must still own the cut after
+/// reading SQL. Never fall back to the legacy pathless heartbeat here.
+fn confirmed_status(
+    revision: i64,
+    sample: &Value,
+    render: impl FnOnce(&Value) -> Option<String>,
+    confirm: impl FnOnce() -> io::Result<Value>,
+) -> io::Result<String> {
+    let changed =
+        || io::Error::other("the daemon could not confirm status at the requested revision");
+    if sample["revision"] != revision || sample["heartbeat"].as_i64().is_none() {
+        return Err(changed());
+    }
+    let text = render(sample).ok_or_else(changed)?;
+    let after = confirm()?;
+    if after["heartbeat"].as_i64().is_none() || !crate::status_wait::same_cut(sample, &after) {
+        return Err(changed());
+    }
+    Ok(text)
+}
+
+#[test]
+fn lost_registration_discards_the_buffered_live_report() {
+    let sample = object! {"revision"=>1, "heartbeat"=>100};
+    let result = confirmed_status(
+        1,
+        &sample,
+        |_| Some("alive".into()),
+        || Err(io::ErrorKind::NotFound.into()),
+    );
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
 }
