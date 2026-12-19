@@ -125,14 +125,24 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
 #[path = "../../tests/launch/entry.rs"]
 mod entry;
 
-/// Absence requires a well-formed inventory. A malformed peer might be us.
-pub fn registration(stats: &Value, server: &str, id: &str) -> io::Result<Option<String>> {
+/// Validated state of one worktree registration in a `Stats` inventory.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Registration {
+    Absent,
+    Active(String),
+    Retiring(String),
+}
+
+/// Complete inventory validation shared with `registration`, also surfacing
+/// an explicitly `retiring` target row (still requiring a valid registration
+/// id and rejecting duplicate roots/registrations or malformed rows).
+pub fn registration_state(stats: &Value, server: &str, id: &str) -> io::Result<Registration> {
     if stats["server"].as_str() != Some(server) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut roots = std::collections::HashSet::new();
     let mut engines = std::collections::HashSet::new();
-    let mut found = None;
+    let mut found = Registration::Absent;
     for row in stats["roots"]
         .as_array()
         .ok_or(io::ErrorKind::InvalidData)?
@@ -154,13 +164,23 @@ pub fn registration(stats: &Value, server: &str, id: &str) -> io::Result<Option<
             return Err(io::ErrorKind::InvalidData.into());
         }
         if worktree == id {
-            if phase != "active" {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            found = Some(engine.into());
+            found = match phase {
+                "active" => Registration::Active(engine.into()),
+                "retiring" => Registration::Retiring(engine.into()),
+                _ => return Err(io::ErrorKind::InvalidData.into()),
+            };
         }
     }
     Ok(found)
+}
+
+/// Absence requires a well-formed inventory. A malformed peer might be us.
+pub fn registration(stats: &Value, server: &str, id: &str) -> io::Result<Option<String>> {
+    match registration_state(stats, server, id)? {
+        Registration::Absent => Ok(None),
+        Registration::Active(engine) => Ok(Some(engine)),
+        Registration::Retiring(_) => Err(io::ErrorKind::InvalidData.into()),
+    }
 }
 
 /// Start the shipping executable under the same lifetime descriptor or join
@@ -216,4 +236,65 @@ pub fn ensure_live_report(scratch: &Scratch, deadline: Instant) -> io::Result<Li
             lifecycle: Lifecycle::Ready,
         },
     })
+}
+
+#[cfg(test)]
+mod inventory_tests {
+    use super::*;
+    use squeal_json::{Value, object};
+
+    const SERVER: &str = "0123456789abcdef0123456789abcdef";
+    const WT: &str = "0123456789abcdef";
+    const OTHER: &str = "fedcba9876543210";
+    const REG1: &str = "11111111111111111111111111111111";
+    const REG2: &str = "22222222222222222222222222222222";
+
+    fn stats(roots: Vec<Value>) -> Value {
+        object! { "server" => SERVER, "roots" => Value::Array(roots) }
+    }
+
+    #[test]
+    fn registration_state_accepts_valid_retiring_and_rejects_malformed_rows() {
+        let retiring = stats(vec![
+            object! { "worktree" => WT, "phase" => "retiring", "registration" => REG1 },
+            object! { "worktree" => OTHER, "phase" => "active", "registration" => REG2 },
+        ]);
+        assert_eq!(
+            registration_state(&retiring, SERVER, WT).unwrap(),
+            Registration::Retiring(REG1.into())
+        );
+        assert_eq!(
+            registration(&retiring, SERVER, WT).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let missing_reg = stats(vec![object! { "worktree" => WT, "phase" => "retiring" }]);
+        assert_eq!(
+            registration_state(&missing_reg, SERVER, WT)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let dup_after_retiring = stats(vec![
+            object! { "worktree" => WT, "phase" => "retiring", "registration" => REG1 },
+            object! { "worktree" => WT, "phase" => "active", "registration" => REG2 },
+        ]);
+        assert_eq!(
+            registration_state(&dup_after_retiring, SERVER, WT)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let quarantined = stats(vec![
+            object! { "worktree" => WT, "phase" => "quarantined", "registration" => REG1 },
+        ]);
+        assert_eq!(
+            registration_state(&quarantined, SERVER, WT)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
 }

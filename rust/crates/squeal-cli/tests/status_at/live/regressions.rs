@@ -274,6 +274,80 @@ fn cap_wait_survives_concurrent_retirement_overlap() {
     assert_eq!(result["files"][0]["change"], "unchanged", "{result:?}");
 }
 #[test]
+fn cap_wait_times_out_cleanly_during_concurrent_retirement_overlap() {
+    let cap = Cap::full(false);
+    let r = &cap.0;
+    let db = rusqlite::Connection::open(r.0.path().join("repo/.git/squeal/store.sqlite")).unwrap();
+    let lock_path = r.0.path().join("repo/.git/squeal/checkouts.lock");
+    let mut child = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .args([
+            "status",
+            "--at=HEAD~2",
+            "--run",
+            "--wait=500",
+            "--json",
+            "a.test.mjs",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    thread::sleep(Duration::from_millis(370));
+    let waiting = child.try_wait().unwrap().is_none();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let stop = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .args(["stop", "--at", "HEAD~1"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Hold main-store write lock for 180 ms spanning the waiter's 500 ms
+    // deadline while confirming checkouts.lock stays acquirable during retirement.
+    let mut lock_free = false;
+    let hold_until = std::time::Instant::now() + Duration::from_millis(180);
+    while std::time::Instant::now() < hold_until {
+        if let Ok(file) = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            && file.try_lock().is_ok()
+        {
+            lock_free = true;
+            drop(file);
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    db.execute_batch("ROLLBACK").unwrap();
+    let stop_out = stop.wait_with_output().unwrap();
+    assert!(stop_out.status.success(), "{stop_out:?}");
+    let output = child.wait_with_output().unwrap();
+    assert!(waiting, "waiter exited before overlap: {output:?}");
+    assert!(lock_free, "checkouts.lock stayed held during retirement");
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let result = squeal_json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
+    assert_eq!(
+        result["run"]["commit"]["reached"].as_bool(),
+        Some(false),
+        "{result:?}"
+    );
+    assert_eq!(
+        result["run"]["commit"]["late"].as_bool(),
+        Some(true),
+        "{result:?}"
+    );
+    let problem = result["run"]["commit"]["problem"].as_str().unwrap_or("");
+    assert!(
+        !problem.contains("still holds its lock")
+            && !problem.contains("invalid data")
+            && !problem.contains("unexpected end of file"),
+        "unexpected non-timeout problem: {problem}"
+    );
+    let trees = r.git(&["worktree", "list", "--porcelain"]);
+    assert_eq!(trees.matches("worktree ").count(), 1, "{trees}");
+}
+#[test]
 fn dead_lease_is_reacquired() {
     let r = Repo::pair(PASS, FAIL);
     let _stop = Cleanup(&r, false);

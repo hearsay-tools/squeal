@@ -5,7 +5,6 @@ use squeal_ps::model::checkouts::marker::{lease_process_alive, owner_of};
 pub(super) fn sweep(c: &Call, base: &Path, end: Instant) -> Result<bool> {
     let namespace = host::pid_namespace();
     let reads = crate::lifecycle::checkout_reads(None, namespace.as_deref());
-    let mut retiring = false;
     for entry in fs::read_dir(base)? {
         let dir = entry?.path();
         if !private(&dir) || !private(&dir.join("run")) {
@@ -25,8 +24,8 @@ pub(super) fn sweep(c: &Call, base: &Path, end: Instant) -> Result<bool> {
             && crate::lifecycle::retire_dead(&c.root, &id, &reads.host, end)?
                 == crate::lifecycle::DeadRetire::Retiring
         {
-            retiring = true;
+            return Ok(true);
         }
     }
-    Ok(retiring)
+    Ok(false)
 }

@@ -153,10 +153,9 @@ pub(crate) fn retire_dead(
     verify_dead(item, host)?;
     let tree = Repo::resolve(item.tree.clone().into())?;
     let bound = end.min(Instant::now() + Duration::from_secs(30));
-    if super::native::is_retiring(&tree, bound)? {
+    if !super::native::retire_nonblocking(&tree, bound)? {
         return Ok(DeadRetire::Retiring);
     }
-    super::native::stop(&tree, false, bound)?;
     remove_locked(&repo, item, host)?;
     Ok(DeadRetire::Retired)
 }
