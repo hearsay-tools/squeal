@@ -1271,18 +1271,35 @@ function config(path,group,fill) {
   records.set(path,{path,edits,newGroup,created:old?.created ?? !before,original,value});
   replace(path,before,value);
 }
+// JSONC is read-only. Match strings first so URLs and punctuation in specs survive.
+function opencode_jsonc_has(raw,entry,listed) {
+  const clean = raw
+    .replace(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, s=>s[0]==='"' ? s : ' ')
+    .replace(/"(?:\\.|[^"\\])*"|,(?=\s*[\]}])/g, s=>s===',' ? '' : s);
+  try { return listed(JSON.parse(clean)); }
+  catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    return raw.includes(JSON.stringify(entry));
+  }
+}
 function opencode_add(link) {
   const dir = join(env.XDG_CONFIG_HOME || join(HOME,'.config'),'opencode');
   const names = ['opencode.json','opencode.jsonc','config.json'].map(n=>join(dir,n));
   const entry = 'file:'+link;
+  const listed = doc => Array.isArray(doc?.plugin) && doc.plugin.some(x=>(Array.isArray(x)?x[0]:x)===entry);
   let file;
   for (const path of names) {
     if (!stat(path)) continue;
+    const raw = text(path);
     let doc;
-    try { doc = JSON.parse(text(path)); }
-    catch (e) { if (e instanceof SyntaxError) continue; throw e; }
+    try { doc = JSON.parse(raw); }
+    catch (e) {
+      if (!(e instanceof SyntaxError)) throw e;
+      if (opencode_jsonc_has(raw,entry,listed)) return;
+      continue;
+    }
     if (!doc || typeof doc!=='object' || Array.isArray(doc)) continue;
-    if (Array.isArray(doc.plugin) && doc.plugin.some(x=>(Array.isArray(x)?x[0]:x)===entry)) return;
+    if (listed(doc)) return;
     file ??= path;
   }
   // Leave commented JSONC intact and create the primary file if free.

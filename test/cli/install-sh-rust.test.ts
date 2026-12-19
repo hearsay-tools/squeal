@@ -197,6 +197,28 @@ it("switches harness-local launchers and restores their exact bytes on rollback"
   for (const path of launchers) expect(readFileSync(path)).toEqual(original);
 });
 
+it.each(["tuple", "escaped string", "unparseable"] as const)(
+  "does not duplicate an OpenCode registration in JSONC: %s",
+  { timeout: 30000 },
+  (kind) => {
+    const { env, pack, run } = fixture();
+    pack(version);
+    const dir = join(env.XDG_CONFIG_HOME, "opencode");
+    mkdirSync(dir, { recursive: true });
+    const entry = `file:${join(env.XDG_DATA_HOME, "squeal/opencode/current")}`;
+    const secondary = join(dir, "opencode.jsonc");
+    const saved = {
+      tuple: `// settings\n{"plugin":[["${entry}",{}]]}`,
+      "escaped string": `{"url":"https://example.org/*", /* settings */ "plugin":["${entry.replaceAll("/", "\\/")}",],}`,
+      unparseable: `{"plugin":["${entry}"]`,
+    }[kind];
+    writeFileSync(secondary, saved);
+    run("--native", "--opencode", "-y");
+    expect(contents(secondary)).toBe(saved);
+    expect(existsSync(join(dir, "opencode.json"))).toBe(false);
+  },
+);
+
 it.each(["comments", "tuple"])(
   "respects secondary OpenCode configuration: %s",
   { timeout: 30000 },
@@ -210,7 +232,7 @@ it.each(["comments", "tuple"])(
     const comments = kind === "comments";
     const secondary = join(dir, comments ? "opencode.jsonc" : "config.json");
     const saved = comments
-      ? '// comment\n{"theme":"other"}'
+      ? `// "${entry}"\n{"theme":"https://example.org",/* ignored */"plugin":["user",],}`
       : JSON.stringify({ plugin: [[entry, {}]] });
     writeFileSync(secondary, saved);
     if (!comments) writeFileSync(primary, '{"plugin":["user"]}');
