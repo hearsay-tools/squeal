@@ -18,14 +18,18 @@ fn fresh_install_then_reject_every_mismatch_before_publication() {
             .output()
             .unwrap()
     };
-    fixture::write(home, b"#!/bin/sh\necho original\n", "0.2.0");
+    fixture::write(
+        home,
+        fixture::script("0.2.0", "echo original").as_bytes(),
+        "0.2.0",
+    );
     let first = run();
     assert!(first.status.success(), "{first:?}");
     assert_eq!(launcher.metadata().unwrap().mode() & 0o777, 0o755);
     let link = current.symlink_metadata().unwrap().ino();
     let script = fs::read(&launcher).unwrap();
     let record = fs::read(&state).unwrap();
-    let (asset, metadata) = fixture::write(home, b"new", "0.2.1");
+    let (asset, metadata) = fixture::release(home, "0.2.1");
     let desc = parse(&fs::read_to_string(&metadata).unwrap()).unwrap();
     let archive = fs::read(&asset).unwrap();
     for case in [
@@ -110,8 +114,8 @@ fn native_upgrade_without_a_ts_backup_never_claims_to_restore_one() {
     let current = home.join("native/current");
     fs::create_dir_all(home.join("native/versions/0.1.9/bin")).unwrap();
     std::os::unix::fs::symlink("versions/0.1.9", &current).unwrap();
-    fs::write(&launcher, "existing native launcher").unwrap();
-    fixture::write(home, b"native", "0.2.0");
+    fs::write(&launcher, "#!/bin/sh\n# squeal-launcher format 11\n").unwrap();
+    fixture::release(home, "0.2.0");
     ok(isolated(home, BIN).args(["update", "--yes"]));
     assert_eq!(current.read_link().unwrap(), Path::new("versions/0.2.0"));
     let out = isolated(home, BIN)
@@ -127,8 +131,8 @@ fn an_unresponsive_writer_prevents_publication() {
     let tmp = temp();
     let home = tmp.path();
     let launcher = home.join("bin/squeal");
-    fs::write(&launcher, "old").unwrap();
-    fixture::write(home, b"native", "0.2.0");
+    fs::write(&launcher, "# squeal-launcher format 10\n").unwrap();
+    fixture::release(home, "0.2.0");
     let root = home.join("repo");
     fs::create_dir_all(root.join(".git")).unwrap();
     let script = home.join("squeal.mjs");
@@ -160,7 +164,10 @@ fn an_unresponsive_writer_prevents_publication() {
         String::from_utf8_lossy(&out.stdout).contains(&format!("TS daemon PID {}", child.id())),
         "{out:?}"
     );
-    assert_eq!(fs::read_to_string(launcher).unwrap(), "old");
+    assert_eq!(
+        fs::read_to_string(launcher).unwrap(),
+        "# squeal-launcher format 10\n"
+    );
     assert!(!home.join("native/current").is_symlink());
     assert_eq!(home.join("native/versions").read_dir().unwrap().count(), 0);
 }

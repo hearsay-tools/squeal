@@ -119,3 +119,62 @@ impl Bundle {
         Ok(())
     }
 }
+
+impl Bundle {
+    // Only execute the fully verified, privately staged tree. Bound both the
+    // probe and its stdout, including a pipe inherited by a stuck descendant.
+    pub fn check_version(&self, dir: &Path) -> Result<()> {
+        use std::{
+            io::Read,
+            process::{Command, Stdio},
+            sync::mpsc,
+            thread,
+            time::{Duration, Instant},
+        };
+        let end = Instant::now() + Duration::from_secs(5);
+        let mut child = Command::new(dir.join("bin/squeal"))
+            .arg("--version")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("staged binary --version: {e}"))?;
+        let pipe = child.stdout.take().expect("piped stdout");
+        let (send, receive) = mpsc::channel();
+        thread::spawn(move || {
+            let mut out = String::new();
+            let read = pipe.take(1025).read_to_string(&mut out);
+            let _ = send.send(read.map(|_| out));
+        });
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => break,
+                Ok(Some(status)) => {
+                    return Err(format!("staged binary --version failed: {status}").into());
+                }
+                Ok(None) if Instant::now() < end => thread::sleep(Duration::from_millis(5)),
+                result => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    result?;
+                    return Err("staged binary --version timed out".into());
+                }
+            }
+        }
+        let out = receive
+            .recv_timeout(end.saturating_duration_since(Instant::now()))
+            .map_err(|_| "staged binary --version timed out")??;
+        if out.len() > 1024 || out.trim() != self.version {
+            return Err(format!(
+                "staged binary version mismatch: expected {}, got {:?}",
+                self.version,
+                out.trim()
+            )
+            .into());
+        }
+        Ok(())
+    }
+}

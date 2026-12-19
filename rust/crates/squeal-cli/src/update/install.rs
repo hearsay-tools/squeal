@@ -192,9 +192,6 @@ impl Paths {
         // install.sh owns its own rollback records. A native install with
         // no previous.json can be upgraded but is not a TS backup.
         let mut originals = history(&before, active != Missing && before != Missing)?;
-        if active != Missing {
-            originals.entry(self.launcher.clone()).or_insert(Missing);
-        }
         let mut changes = vec![];
         let mut publish = None;
         let (after, target) = if let Some(bundle) = bundle {
@@ -206,6 +203,7 @@ impl Paths {
             let dir = versions.join(&bundle.version);
             let stage = tempfile::tempdir_in(&versions)?;
             bundle.write(stage.path())?;
+            bundle.check_version(stage.path())?;
             if dir.try_exists()? {
                 identical(stage.path(), &dir)?;
             } else {
@@ -214,6 +212,18 @@ impl Paths {
             plan.insert(self.launcher.clone(), self.launcher_script());
             for (path, after) in plan {
                 let before = Node::read(&path)?;
+                if path == self.launcher && !originals.contains_key(&path) {
+                    if before != Missing && !recognized(&path, &before) {
+                        return Err(format!(
+                            "refusing to overwrite unrecognized launcher at {}",
+                            path.display()
+                        )
+                        .into());
+                    }
+                    if active != Missing {
+                        originals.insert(path.clone(), Missing);
+                    }
+                }
                 originals
                     .entry(path.clone())
                     .or_insert_with(|| before.clone());
@@ -291,4 +301,43 @@ fn identical(stage: &Path, dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn recognized(path: &Path, node: &Node) -> bool {
+    let script = |bytes: &[u8]| {
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            return false;
+        };
+        text.lines().any(|line| {
+            if let Some(v) = line.strip_prefix("# squeal-launcher format ") {
+                return !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit());
+            }
+            let command = line
+                .trim_start()
+                .strip_prefix("exec ")
+                .unwrap_or(line.trim_start());
+            let program = command
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .trim_matches(['\'', '"']);
+            Path::new(program).ends_with("bin/squeal")
+                || (Path::new(program).ends_with("node")
+                    && command
+                        .split_whitespace()
+                        .any(|s| Path::new(s.trim_matches(['\'', '"'])).ends_with("squeal.mjs")))
+        })
+    };
+    match node {
+        File(bytes, _) => script(bytes),
+        Link(target) => {
+            target.ends_with("bin/squeal")
+                || target.ends_with("squeal.mjs")
+                || path
+                    .metadata()
+                    .is_ok_and(|m| m.is_file() && m.len() <= 1 << 20)
+                    && fs::read(path).is_ok_and(|bytes| script(&bytes))
+        }
+        Missing => false,
+    }
 }

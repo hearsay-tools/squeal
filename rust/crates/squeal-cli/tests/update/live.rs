@@ -243,3 +243,58 @@ fn one_execution_through_both_switches() {
     r.wal(ino);
     r.stored(r.cmd(&native));
 }
+
+#[test]
+fn unrelated_launcher_is_refused_before_drain() {
+    let tmp = temp();
+    let home = tmp.path();
+    fixture::release(home, "0.2.0");
+    refused_before_drain(
+        home,
+        "#!/bin/sh\n# my own command\n",
+        "unrecognized launcher",
+    );
+}
+
+#[test]
+fn mismatched_binary_is_refused_before_drain() {
+    let tmp = temp();
+    let home = tmp.path();
+    fixture::write(home, fixture::script("0.1.812", "").as_bytes(), "0.2.0");
+    refused_before_drain(
+        home,
+        "#!/bin/sh\n# squeal-launcher format 10\n",
+        "staged binary version mismatch",
+    );
+}
+
+fn refused_before_drain(home: &Path, original: &str, reason: &str) {
+    let launcher = home.join("bin/squeal");
+    fs::write(&launcher, original).unwrap();
+    let repo = Repo::new(home, "repo");
+    let check = || {
+        ok(repo
+            .cmd(BIN)
+            .args(["update", "--check", "--version", "0.2.0"]))
+    };
+    if has_packer() {
+        ok(repo.ts().arg("start"));
+        repo.pass(&mut repo.ts());
+    }
+    let before = check();
+    assert!(
+        !has_packer() || before.contains("TS daemon PID"),
+        "{before}"
+    );
+    let output = repo.cmd(BIN).args(["update", "--yes"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(reason),
+        "{output:?}"
+    );
+    assert_eq!(check(), before);
+    assert_eq!(fs::read_to_string(launcher).unwrap(), original);
+    assert!(!home.join("native/current").is_symlink());
+    assert!(!home.join("native/previous.json").exists());
+    assert!(!home.join("native/versions/0.2.0").exists());
+}

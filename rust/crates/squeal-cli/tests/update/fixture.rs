@@ -71,3 +71,11 @@ pub fn write(home: &Path, binary: &[u8], version: &str) -> (PathBuf, PathBuf) {
     fs::write(dir.join(&asset), archive).unwrap();
     (dir.join(asset), metadata)
 }
+
+pub fn script(version: &str, body: &str) -> String {
+    format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo '{version}'; exit 0; fi\n{body}\n")
+}
+
+pub fn release(home: &Path, version: &str) -> (PathBuf, PathBuf) {
+    write(home, script(version, "echo native").as_bytes(), version)
+}

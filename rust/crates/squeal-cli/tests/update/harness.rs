@@ -6,14 +6,14 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
     let tmp = temp();
     let home = tmp.path();
     let binary = home.join("squeal");
-    fs::write(&binary, "#!/bin/sh\necho native \"$@\"\n").unwrap();
+    fs::write(&binary, fixture::script("0.2.0", "echo native \"$@\"")).unwrap();
     pack(home, &binary, "0.2.0");
     let claude = home.join("claude/plugins/cache/hearsay/squeal/0.1.1");
     let codex = home.join("codex/plugins/cache/hearsay/squeal/1.0.4");
     let data = home.join("data/squeal");
     let pi = home.join(".pi/agent/settings.json");
     let open = home.join(".config/opencode/opencode.json");
-    fs::write(home.join("bin/squeal"), "old").unwrap();
+    fs::write(home.join("bin/squeal"), "# squeal-launcher format 10\n").unwrap();
     let originals = [
         (claude.join("bin/squeal-launcher"), "ts launcher"),
         (claude.join("hooks/run"), "ts run"),

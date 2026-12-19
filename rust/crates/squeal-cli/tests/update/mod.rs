@@ -110,10 +110,14 @@ fn beta_install_and_restore() {
     let tmp = temp();
     let home = tmp.path();
     let binary = home.join("squeal");
-    fs::write(&binary, "#!/bin/sh\necho beta\n").unwrap();
+    fs::write(&binary, fixture::script("0.2.0-beta.1", "echo beta")).unwrap();
     pack(home, &binary, "0.2.0-beta.1");
     let launcher = home.join("bin/squeal");
-    fs::write(&launcher, "#!/bin/sh\necho old\n").unwrap();
+    fs::write(
+        &launcher,
+        "#!/bin/sh\n# squeal-launcher format 10\necho old\n",
+    )
+    .unwrap();
     ok(isolated(home, BIN).args([
         "update",
         "--version",
@@ -126,7 +130,7 @@ fn beta_install_and_restore() {
     ok(isolated(home, BIN).args(["update", "--rollback", "--yes"]));
     assert_eq!(
         fs::read_to_string(&launcher).unwrap(),
-        "#!/bin/sh\necho old\n"
+        "#!/bin/sh\n# squeal-launcher format 10\necho old\n"
     );
     assert!(!home.join("native/current").is_symlink());
 }
@@ -144,7 +148,7 @@ fn prerelease_fetches_only_the_two_pinned_assets() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = temp();
     let home = tmp.path();
-    let (archive, descriptor) = fixture::write(home, b"native", "0.2.0-beta.1");
+    let (archive, descriptor) = fixture::release(home, "0.2.0-beta.1");
     let curl = home.join("bin/curl");
     fs::write(
         &curl,
@@ -186,7 +190,7 @@ exec cat "$HOME/assets/${url##*/}"
 fn prerelease_is_pinned_even_on_a_mirror() {
     let tmp = temp();
     let home = tmp.path();
-    fixture::write(home, b"native", "0.2.0-beta.2");
+    fixture::release(home, "0.2.0-beta.2");
     for flags in [&["--source", "assets"][..], &[]] {
         let out = isolated(home, BIN)
             .args(["update", "--prerelease", "--yes"])
