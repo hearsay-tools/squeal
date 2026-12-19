@@ -31,7 +31,7 @@ import {gunzipSync} from 'node:zlib';
 registerHooks({resolve(s,c,next){if(s==='vitest'&&c.parentURL.endsWith('cleanup.ts')) return {url:'data:text/javascript,export const afterEach=()=>{}',shortCircuit:true};return next(s,c)}});
 const {CI_CASES}=await import('./test/contracts/cli/ci-cases.ts');
 const {ciCommand}=await import('./src/cli/ci.ts');
-const c=CI_CASES[Number(process.argv[1])],cwd=c.recipe();let stdout='',stderr='';
+const c=CI_CASES.filter(c=>c.id.startsWith('ci-export-withheld'))[Number(process.argv[1])],made=c.recipe(),cwd=typeof made==='string'?made:made.cwd;let stdout='',stderr='';
 const status=await ciCommand(c.argv.slice(1),{cwd,now:()=>c.nowMs,stdout:s=>stdout+=s,stderr:s=>stderr+=s});
 const path=cwd+'/results.json.gz';let bundle=null;
 if(existsSync(path)){bundle=JSON.parse(gunzipSync(readFileSync(path)));unlinkSync(path)}
