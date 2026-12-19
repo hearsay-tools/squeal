@@ -180,6 +180,13 @@ it.skipIf(!existsSync(binary))(
       const versionedNode = join(home, `node${process.versions.node.split(".")[0]}`);
       copyFileSync(process.execPath, versionedNode);
       execFileSync(versionedNode, [cli, "start"], { cwd: sibling, env, timeout: 20000 });
+      // Wait for the lazily spawned TS code store-process to acquire its lock before census.
+      const storeLock = join(cwd, ".git/squeal/locks/store-code.sqlite");
+      const until = Date.now() + 5000;
+      while (!existsSync(storeLock) && Date.now() < until) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      }
+      expect(existsSync(storeLock)).toBe(true);
       const args = ["--native", "--version", version];
       const launch = (...args: string[]) =>
         spawnSync("sh", [script, ...args], { cwd, env, encoding: "utf8", timeout: 30000 });

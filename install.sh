@@ -904,7 +904,16 @@ function discover() {
       const daemon = probe(Number(match[1]),match[2]);
       if (daemon) found.push(daemon);
     } catch (e) {
-      if (!['ENOENT','ESRCH'].includes(e.code)) throw e;
+      if (['ENOENT','ESRCH'].includes(e.code)) continue;
+      if (linux && e.code==='EACCES') {
+        try {
+          const info = text('/proc/'+match[1]+'/stat');
+          if (/\)\s+[ZXx]\s/.test(info)) continue;
+        } catch (s) {
+          if (['ENOENT','ESRCH'].includes(s.code)) continue;
+        }
+      }
+      throw e;
     }
   }
   return found;
@@ -1133,16 +1142,18 @@ function tree(path,bundle,shim) {
   const old = records.get(path);
   const names = parts.map(f=>f.path);
   const hashes = Object.fromEntries(parts.map(f=>[f.path,hash(f.data ?? fs.readFileSync(join(dir,f.path)))]));
-  const record = {path,files:names,hashes,bundle:!shim};
+  const modes = Object.fromEntries(parts.map(f=>[f.path,f.mode]));
+  const record = {path,files:names,hashes,modes,bundle:!shim};
   checkDirectory(path);
   if (stat(path)) {
     check(old && stat(path).isDirectory() && same(old.files,names), 'unowned directory: '+path);
     // Older manifests knew only names. Adopt hashes only after comparison
     // against the independently verified release, never from installed bytes.
     check(!old.hashes || same(old.hashes,hashes),'modified release: '+path);
+    check(!old.modes || same(old.modes,modes),'modified release: '+path);
     for (const f of parts) {
       const file = join(path,f.path);
-      check(ownedFile(record,f.path) && (stat(file).mode & 0o7777)===f.mode,'modified installed file: '+file);
+      check(ownedFile(record,f.path),'modified installed file: '+file);
     }
     records.set(path,record);
     return;
@@ -1176,12 +1187,17 @@ function checkDirectory(file) {
   const info = stat(file);
   if (info) check(info.isDirectory() && fs.realpathSync(file)===file,'refusing to follow '+file);
 }
-function ownedFile({path,hashes},name) {
+function ownedFile({path,hashes,modes},name) {
   const file = join(path,name);
   check(file===path+'/'+name,'unsafe installed path: '+file);
   checkDirectory(dirname(file));
   const info = stat(file);
-  return info?.isFile() && info.nlink===1 && hashes?.[name]===hash(fs.readFileSync(file));
+  return (
+    info?.isFile() &&
+    info.nlink===1 &&
+    hashes?.[name]===hash(fs.readFileSync(file)) &&
+    (!modes || modes[name]===(info.mode & 0o7777))
+  );
 }
 // Quarantine verified files on their own filesystem. A later write (even
 // the final ownership manifest) can fail: only discard backups after commit.
