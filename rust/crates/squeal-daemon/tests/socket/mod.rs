@@ -48,6 +48,19 @@ impl Handler for Service {
                 assert_eq!(registration, "cd".repeat(16));
                 Ok(object! {"queued"=>1})
             }
+            Request::Explicit {
+                root,
+                registration,
+                action,
+            } => {
+                assert_eq!(root, PathBuf::from("/peer"));
+                assert_eq!(registration, "cd".repeat(16));
+                let Explicit::Force(files) = action else {
+                    panic!("expected forced files")
+                };
+                assert_eq!(files, vec![TestFileRef::new("app", "test.js")]);
+                Ok(object! {"forced"=>1})
+            }
             Request::Unregister { .. } => Err(Refusal::NotRegistered),
             Request::Stats => Ok(object! {"writer"=>object!{"commits"=>5}}),
             Request::Hook { .. }
@@ -139,6 +152,15 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
             })
             .unwrap()["files"][0],
             "test.js"
+        );
+        assert_eq!(
+            ask(Request::Explicit {
+                registration: "cd".repeat(16),
+                root: "/peer".into(),
+                action: Explicit::Force(vec![TestFileRef::new("app", "test.js")]),
+            })
+            .unwrap()["forced"],
+            1
         );
         assert_eq!(
             ask(Request::Run {
