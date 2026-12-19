@@ -54,6 +54,7 @@ struct Input {
     releases: Arc<Mutex<commit::Releases>>,
     groups: HashSet<String>,
     promoted: HashSet<String>,
+    named: HashMap<String, HashSet<String>>,
 }
 
 type Walks = HashMap<TestFileRef, (String, Arc<Vec<String>>)>;
@@ -174,7 +175,35 @@ impl Analysis {
     }
     // A group request is authority for observed blobs only. Never transfer it
     // to the next revision or a policy reloaded under the same name.
-    pub fn release(&mut self, e: &WorktreeEngine, names: &[String]) -> io::Result<()> {
+    pub fn release_lint(
+        &mut self,
+        e: &WorktreeEngine,
+        group: &str,
+        paths: &[String],
+    ) -> io::Result<()> {
+        if group != "lint"
+            && !e
+                .status_view()
+                .groups()
+                .iter()
+                .any(|g| g.name == group && g.select_kind() == "lint")
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if paths.is_empty() {
+            return self.release(e, &[group.to_owned()]);
+        }
+        let last = self.release_input(e)?;
+        Arc::make_mut(last)
+            .named
+            .entry(group.into())
+            .or_default()
+            .extend(paths.iter().cloned());
+        let input = last.clone();
+        self.lint.replace(Some(input));
+        Ok(())
+    }
+    fn release_input(&mut self, e: &WorktreeEngine) -> io::Result<&mut Arc<Input>> {
         let Some(last) = self.last.as_mut().filter(|input| {
             !self.dirty
                 && !self.held
@@ -183,8 +212,13 @@ impl Analysis {
         }) else {
             return Err(io::ErrorKind::WouldBlock.into());
         };
+        Ok(last)
+    }
+    pub fn release(&mut self, e: &WorktreeEngine, names: &[String]) -> io::Result<()> {
+        let last = self.release_input(e)?;
         Arc::make_mut(last).groups.extend(names.iter().cloned());
-        self.lint.replace(Some(last.clone()));
+        let input = last.clone();
+        self.lint.replace(Some(input));
         Ok(())
     }
     pub fn publish(&mut self, e: &WorktreeEngine) -> io::Result<[Progress; 2]> {
@@ -277,6 +311,7 @@ impl Analysis {
                     releases: self.releases.clone(),
                     groups: HashSet::new(),
                     promoted: HashSet::new(),
+                    named: HashMap::new(),
                 });
                 self.coverage.take();
                 self.code.replace(Some(input.clone()));

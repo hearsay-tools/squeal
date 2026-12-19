@@ -47,6 +47,7 @@ pub(super) enum Command {
     Confirm { pin_idle: bool },
     Refresh(bool),
     Run(Vec<TestFileRef>, u32),
+    Explicit(crate::socket::Explicit),
 }
 pub(super) struct Call {
     pub command: Command,
@@ -213,6 +214,13 @@ impl Handle {
     }
     pub fn projected_refresh(&self, files: bool, deadline: Instant) -> io::Result<Projected> {
         self.project(Command::Refresh(files), deadline)
+    }
+    pub(crate) fn explicit(
+        &self,
+        action: crate::socket::Explicit,
+        deadline: Instant,
+    ) -> io::Result<()> {
+        self.call(Command::Explicit(action), deadline).map(drop)
     }
     pub fn request(
         &self,

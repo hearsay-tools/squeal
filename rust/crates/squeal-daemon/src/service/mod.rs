@@ -231,6 +231,14 @@ impl Service {
                     h.projected_refresh(files, end).map_err(unavailable)?,
                 )
             }),
+            Request::Explicit {
+                root,
+                registration,
+                action,
+            } => self.pinned(&root, &registration, end, |h| {
+                h.explicit(action, end).map_err(unavailable)?;
+                Ok(object! {"registration"=>&registration})
+            }),
             Request::Run {
                 root,
                 registration,

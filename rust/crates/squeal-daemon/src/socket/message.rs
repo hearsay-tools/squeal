@@ -1,3 +1,4 @@
+mod explicit;
 mod response;
 mod settings;
 use super::{MAX_WAIT, Request, VERSION, invalid, selection, transport};
@@ -83,6 +84,7 @@ const HOOK_OPEN: u8 = 11;
 pub(super) const NATIVE: u8 = 12;
 const REMOTE: u8 = 13;
 const CHECKPOINT: u8 = 14;
+const EXPLICIT: u8 = 15;
 
 fn utf8(p: &Path) -> io::Result<&str> {
     p.to_str().filter(|s| s.len() <= 4096).ok_or_else(invalid)
@@ -172,6 +174,14 @@ impl Request {
                     ],
                 )
             }
+            Self::Explicit {
+                root,
+                registration,
+                action,
+            } => (
+                EXPLICIT,
+                array![utf8(root)?, registration, explicit::encode(action)?],
+            ),
             Self::Unregister { root, registration } => {
                 (UNREGISTER, array![utf8(root)?, registration])
             }
@@ -279,6 +289,11 @@ impl Request {
                         query,
                     }
                 }
+                (EXPLICIT, [root, reg, action]) => Self::Explicit {
+                    root: path(root)?,
+                    registration: registration(reg)?,
+                    action: explicit::decode(action)?,
+                },
                 (RUN, [root, reg, files, ms]) => {
                     let promote_ms =
                         u32::try_from(ms.as_i64().ok_or_else(invalid)?).map_err(|_| invalid())?;

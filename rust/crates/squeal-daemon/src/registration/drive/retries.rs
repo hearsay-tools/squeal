@@ -1,0 +1,184 @@
+//! Consume the shared v1 retry row. The CLI only records intent. Claim by
+//! compare-and-swap before admission; never infer completion from an old FAIL.
+use super::{Owner, WorktreeEngine, epoch};
+use crate::{
+    journal::queue::{Request, Step},
+    writer::{self, Job, Priority},
+};
+use rusqlite::OptionalExtension;
+use squeal_engine::outcomes::Outcome;
+use squeal_json::{Value, object};
+use squeal_scheduler::Phase;
+use squeal_store::{StoreKind, repos::TestFileRef};
+use std::{
+    collections::HashMap,
+    io,
+    time::{Duration, Instant},
+};
+
+#[derive(Default)]
+pub(super) struct Drain {
+    next: Option<Instant>,
+    write: Option<Request<usize>>,
+    // Run identity *before* each dispatch, including an inherited failure.
+    active: HashMap<(TestFileRef, String), Option<String>>,
+}
+
+impl Drain {
+    pub fn nudge(&mut self) {
+        self.next = None;
+    }
+    pub fn tick(&mut self, owner: &Owner, e: &mut WorktreeEngine) {
+        if !owner.pool.scratch.is_live() {
+            return;
+        }
+        if let Some(write) = self.write.take() {
+            match write.poll(&owner.pool.writer) {
+                Ok(Step::Pending(request)) => self.write = Some(request),
+                Ok(Step::Committed(_)) => self.nudge(), // reread, even on a lost CAS
+                Err(error) => eprintln!("retry record: {error}"),
+            }
+            return;
+        }
+        if self.next.is_some_and(|at| Instant::now() < at)
+            || !e.control().ready
+            || e.control().quiet
+        {
+            return;
+        }
+        self.next = Some(Instant::now() + Duration::from_secs(2));
+        if let Err(error) = self.check(owner, e) {
+            eprintln!("retry check: {error}");
+        }
+    }
+
+    fn check(&mut self, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<()> {
+        let pool = &owner.pool;
+        let raw: Option<String> = writer::snapshot(&pool.scratch, StoreKind::Main, |tx| {
+            tx.query_row(
+                "SELECT value FROM meta WHERE key='retries' AND length(value)<=8388608",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+        })?;
+        let Some(old) = raw else {
+            self.active.clear();
+            return Ok(());
+        };
+        let Ok(Value::Array(mut rows)) = squeal_json::parse(&old) else {
+            return Ok(());
+        };
+        let mut pending = HashMap::<_, Vec<_>>::new();
+        for (i, row) in rows.iter().enumerate() {
+            if row["end"].is_null()
+                && let Some(file) = TestFileRef::from_json(&row["testFile"])
+                && let Some(key) = row["key"].as_str().filter(|s| !s.is_empty())
+            {
+                pending.entry((file, key.to_owned())).or_default().push(i);
+            }
+        }
+        self.active.retain(|k, _| pending.contains_key(k));
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let at = epoch()?;
+        let load = squeal_presence::host::host_load();
+        let heavy = load.one_minute.is_some_and(|n| n >= load.cpus as f64);
+        let mut dispatch = Vec::new();
+        let mut changed = false;
+        let view = e.status_view();
+        for f in view.files() {
+            let key = (TestFileRef::new(f.project, f.path), f.key.to_owned());
+            let Some(indices) = pending.get(&key) else {
+                continue;
+            };
+            let others = indices
+                .iter()
+                .filter_map(|&i| rows[i]["claim"]["worktreeId"].as_str());
+            if others
+                .into_iter()
+                .any(|id| id != owner.id && pool.roots.lock().unwrap().contains_key(id))
+            {
+                continue;
+            }
+            let run = f.known.map(|k| k.run.run_id.clone());
+            if let Some(previous) = self.active.get(&key) {
+                if matches!(f.phase, Some(Phase::Queued | Phase::Running(_))) {
+                    continue;
+                }
+                let mut end = object! {"outcome"=>"unknown","at"=>at,"worktreeId"=>&owner.id};
+                if let Some(k) = f.known.filter(|k| {
+                    f.current
+                        && previous != &run
+                        && k.run.worktree == owner.id
+                        && !k.states.is_empty()
+                        && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
+                }) {
+                    let failed = k.states.iter().any(|s| s.outcome == Outcome::Fail);
+                    end = object! {"outcome"=>if failed {"failed"}else{"passed"},"at"=>at,"worktreeId"=>&owner.id,"runId"=>&k.run.run_id};
+                }
+                for &i in indices {
+                    if let Value::Object(o) = &mut rows[i] {
+                        o.insert("end", end.clone());
+                        changed = true;
+                    }
+                }
+                continue;
+            }
+            if e.control().hold_until.is_some() {
+                continue;
+            }
+            let gated = heavy
+                && indices.iter().all(|&i| {
+                    rows[i]["reason"] == "load"
+                        && rows[i]["noResult"].as_bool() != Some(true)
+                        && at.saturating_sub(rows[i]["gateClosedAt"].as_i64().unwrap_or(at))
+                            < 600_000
+                });
+            let mut claimed = true;
+            for &i in indices {
+                let row = &mut rows[i];
+                if gated {
+                    if row["gateClosedAt"].is_null()
+                        && let Value::Object(o) = row
+                    {
+                        o.insert("gateClosedAt", at);
+                        changed = true;
+                    }
+                } else if row["claim"]["worktreeId"] != owner.id.as_str()
+                    && let Value::Object(o) = row
+                {
+                    claimed = false;
+                    o.insert("claim", object! {"worktreeId"=>&owner.id,"at"=>at});
+                    changed = true;
+                }
+            }
+            if claimed && !gated {
+                dispatch.push((key, run));
+            }
+        }
+        if changed {
+            let next = squeal_json::to_string(&Value::Array(rows));
+            self.write = Some(Request::new(Job::new(
+                owner.id.clone(),
+                Priority::Ledger,
+                move |tx| {
+                    tx.execute(
+                        "UPDATE meta SET value=?1 WHERE key='retries' AND value=?2",
+                        [&next, &old],
+                    )
+                },
+            )));
+        }
+        if !dispatch.is_empty() {
+            let files: Vec<_> = dispatch.iter().map(|((f, _), _)| f.clone()).collect();
+            e.request_live_forced(&files)?;
+            self.active.extend(dispatch);
+        }
+        if !self.active.is_empty() {
+            self.next = Some(Instant::now() + Duration::from_millis(100));
+        }
+        Ok(())
+    }
+}

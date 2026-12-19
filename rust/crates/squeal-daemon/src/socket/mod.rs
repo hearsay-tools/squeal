@@ -94,6 +94,14 @@ pub struct Checkpoint {
     pub analysis: bool,
 }
 
+/// Explicit CLI actions that a benchmark checkpoint cannot express.
+#[derive(Clone)]
+pub enum Explicit {
+    Force(Vec<TestFileRef>),
+    Lint { group: String, paths: Vec<String> },
+    Retries,
+}
+
 /// One request per connection. `files` opts in to individual observations.
 pub enum Request {
     Register {
@@ -115,6 +123,11 @@ pub enum Request {
         registration: String,
         files: Vec<TestFileRef>,
         promote_ms: u32,
+    },
+    Explicit {
+        root: PathBuf,
+        registration: String,
+        action: Explicit,
     },
     Unregister {
         root: PathBuf,

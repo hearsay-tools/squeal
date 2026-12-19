@@ -2,8 +2,10 @@
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
 mod refresh;
+mod retries;
 use super::*;
 use crate::journal::Progress;
+use crate::socket::Explicit;
 use handle::{Call, Command, Counters, Response};
 use squeal_engine::assembly::WorktreeEngine;
 use std::sync::mpsc::RecvTimeoutError;
@@ -11,6 +13,7 @@ use std::sync::mpsc::RecvTimeoutError;
 #[derive(Default)]
 struct Driver {
     remote: remote::Desk,
+    retries: retries::Drain,
     counters: Counters,
     refresh: Option<Refresh>,
     settled: Option<Settled>,
@@ -74,6 +77,7 @@ impl Owner {
                 break;
             }
             driver.remote.tick(self, j.engine_mut())?;
+            driver.retries.tick(self, j.engine_mut());
             let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
             if self.mail.stopped() {
                 break;
@@ -280,6 +284,21 @@ impl Driver {
                 analysis.nudge();
                 Ok(Response::Queued(0))
             }
+            Command::Explicit(action) => match action {
+                Explicit::Force(files) => e.request_live_forced(files),
+                Explicit::Lint { group, paths } => analysis.release_lint(e, group, paths),
+                Explicit::Retries => {
+                    self.retries.nudge();
+                    if e.control().quiet {
+                        e.reconcile();
+                    }
+                    Ok(())
+                }
+            }
+            .map(|()| {
+                self.active(e);
+                self.snapshot(e, pool, &call)
+            }),
             Command::Run(files, ms) => e
                 .request(files, pool.now().saturating_add(u64::from(*ms)))
                 .map(|()| {

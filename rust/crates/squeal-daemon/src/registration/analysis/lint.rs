@@ -222,11 +222,15 @@ impl Consumer for Lint {
             if let Some(g) = policy.group_of(tool).filter(|g| g.at != LintMoment::Edit) {
                 let requested = input.groups.contains(&g.name);
 
-                if !requested && !input.promoted.is_empty() {
+                let named = input.named.get(&g.name);
+                if !requested && (!input.promoted.is_empty() || named.is_some()) {
                     let selected = source
                         .files
                         .iter()
-                        .filter(|(p, _)| input.promoted.contains(p))
+                        .filter(|(p, _)| {
+                            input.promoted.contains(p)
+                                || named.is_some_and(|paths| paths.contains(p))
+                        })
                         .cloned()
                         .collect::<Vec<_>>();
                     trigger::release(db, tool, &selected, false)?;
