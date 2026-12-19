@@ -44,12 +44,18 @@ fn parents(path: &Path) -> Result<()> {
 }
 impl Node {
     fn read(path: &Path) -> Result<Self> {
+        Self::read_with(path, |path| fs::read(path))
+    }
+    fn read_with(
+        path: &Path,
+        read_file: impl FnOnce(&Path) -> io::Result<Vec<u8>>,
+    ) -> Result<Self> {
         parents(path)?;
         match path.symlink_metadata() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Missing),
             Err(e) => Err(e.into()),
             Ok(m) if m.is_symlink() => Ok(Link(path.read_link()?)),
-            Ok(m) if m.is_file() && m.nlink() == 1 => Ok(File(fs::read(path)?, m.mode() & 0o777)),
+            Ok(m) if m.is_file() && m.nlink() == 1 => Ok(File(read_file(path)?, m.mode() & 0o777)),
             _ => Err(format!("unsafe install target {}", path.display()).into()),
         }
     }
@@ -134,7 +140,7 @@ pub(super) fn quote(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
 }
 pub(super) fn launcher_status(path: &Path) -> Result<&'static str> {
-    match Node::read(path)? {
+    match Node::read_with(path, history::prefix)? {
         Missing => Ok("none"),
         node if history::recognized(path, &node) => Ok("TypeScript"),
         _ => Ok("unrecognized"),

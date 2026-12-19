@@ -343,7 +343,8 @@ fn unrelated_launcher_is_refused_before_drain() {
     let tmp = temp();
     let home = tmp.path();
     fixture::release(home, "0.2.0");
-    let launcher = home.join("bin/squeal");
+    let launcher = home.join(".local/bin/squeal");
+    fs::create_dir_all(launcher.parent().unwrap()).unwrap();
     fs::write(&launcher, "#!/bin/sh\n# my own command\n").unwrap();
     unrecognized_before_drain(home);
 }
@@ -353,10 +354,12 @@ fn unrelated_symlink_is_refused_before_drain() {
     let tmp = temp();
     let home = tmp.path();
     fixture::release(home, "0.2.0");
-    let launcher = home.join("bin/squeal");
+    let launcher = home.join(".local/bin/squeal");
+    fs::create_dir_all(launcher.parent().unwrap()).unwrap();
     let target = home.join("myapp/bin/squeal");
     fs::create_dir_all(target.parent().unwrap()).unwrap();
     fs::write(&target, "#!/bin/sh\necho mine\n").unwrap();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
     std::os::unix::fs::symlink(&target, &launcher).unwrap();
     unrecognized_before_drain(home);
     assert_eq!(launcher.read_link().unwrap(), target);
@@ -409,8 +412,9 @@ fn mismatched_binary_is_refused_before_drain() {
     let tmp = temp();
     let home = tmp.path();
     fixture::write(home, fixture::script("0.1.812", "").as_bytes(), "0.2.0");
+    fs::create_dir_all(home.join(".local/bin")).unwrap();
     fs::write(
-        home.join("bin/squeal"),
+        home.join(".local/bin/squeal"),
         "#!/bin/sh\n# squeal-launcher format 10\n",
     )
     .unwrap();
@@ -418,20 +422,25 @@ fn mismatched_binary_is_refused_before_drain() {
 }
 
 fn unrecognized_before_drain(home: &Path) {
-    let report = ok(isolated(home, BIN).args(["update", "--check"]));
+    let report = ok(isolated(home, BIN)
+        .env_remove("SQUEAL_BIN_DIR")
+        .args(["update", "--check"]));
     assert!(report.contains("Current: unrecognized"), "{report}");
     assert!(!report.contains("Current: TypeScript"), "{report}");
     refused_before_drain(home, "unrecognized launcher");
 }
 
 fn refused_before_drain(home: &Path, reason: &str) {
-    let launcher = home.join("bin/squeal");
+    let launcher = home.join(".local/bin/squeal");
     let original = fs::read_to_string(&launcher).unwrap();
     let repo = Repo::new(home, "repo");
     let check = || {
-        ok(repo
-            .cmd(BIN)
-            .args(["update", "--check", "--version", "0.2.0"]))
+        ok(repo.cmd(BIN).env_remove("SQUEAL_BIN_DIR").args([
+            "update",
+            "--check",
+            "--version",
+            "0.2.0",
+        ]))
     };
     if has_packer() {
         ok(repo.ts().arg("start"));
@@ -442,7 +451,12 @@ fn refused_before_drain(home: &Path, reason: &str) {
         !has_packer() || before.contains("TS daemon PID"),
         "{before}"
     );
-    let output = repo.cmd(BIN).args(["update", "--yes"]).output().unwrap();
+    let output = repo
+        .cmd(BIN)
+        .env_remove("SQUEAL_BIN_DIR")
+        .args(["update", "--yes"])
+        .output()
+        .unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stderr).contains(reason),

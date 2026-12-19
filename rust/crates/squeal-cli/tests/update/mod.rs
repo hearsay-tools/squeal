@@ -1,4 +1,5 @@
 mod fixture;
+mod launchers;
 mod live;
 mod rollback;
 mod tamper;
