@@ -1,6 +1,7 @@
 //! Run the real CLI with no inherited harness paths or sessions.
 mod choices;
 mod codex;
+mod projects;
 use squeal_json::{Value, parse};
 use std::{fs, path::Path, process::Command};
 use tempfile::{TempDir, tempdir};

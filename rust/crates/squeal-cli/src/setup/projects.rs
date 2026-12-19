@@ -52,7 +52,7 @@ fn node(raw: &Value, policy: &Value, root: &Path) -> (Vec<Value>, Value) {
         .collect();
     (out, object! {"notes"=>notes,"templates"=>templates})
 }
-fn excluded(dir: &str) -> bool {
+pub(super) fn excluded(dir: &str) -> bool {
     dir.split('/').any(|p| {
         p.starts_with('.')
             || matches!(
@@ -202,94 +202,6 @@ fn pytest(
     out
 }
 
-fn jest(root: &Path, raw: &Value, policy: &Value, tracked: &[String]) -> (Vec<Value>, Vec<String>) {
-    let mut notes = vec![];
-    if raw["jest"].as_array().is_some() {
-        return (
-            list(&policy["jest"])
-                .iter()
-                .map(|p| {
-                    let file = s(&p["config"]);
-                    let mut v = object! {"name"=>s(&p["name"]),"config"=>file};
-                    if let Some(project) = p.get("project") {
-                        insert(&mut v, "project", project.clone());
-                    }
-                    insert(
-                        &mut v,
-                        "cwd",
-                        p["cwd"].as_str().unwrap_or_else(|| dir(file)),
-                    );
-                    insert(&mut v, "source", "config");
-                    insert(&mut v, "notes", array![]);
-                    v
-                })
-                .collect(),
-            notes,
-        );
-    }
-    let files = tracked
-        .iter()
-        .filter(|p| {
-            !excluded(dir(p))
-                && (re!(r"(?:^|/)jest\.config\.(?:[cm]?js|ts|json)$").is_match(p)
-                    || p.rsplit('/').next() == Some("package.json")
-                        && read_json(&root.join(p)).get("jest").is_some())
-        })
-        .collect::<Vec<_>>();
-    let mut taken = list(&policy["nodeTest"])
-        .iter()
-        .chain(list(&policy["pytest"]))
-        .map(|p| s(&p["name"]).to_owned())
-        .collect::<BTreeSet<_>>();
-    let mut projects = vec![];
-    for file in &files {
-        let cwd = dir(file);
-        let nested = files
-            .iter()
-            .filter(|p| dir(p) != cwd && Path::new(dir(p)).starts_with(cwd))
-            .map(|p| p.as_str())
-            .collect::<Vec<_>>();
-        if !nested.is_empty() {
-            notes.push(format!("skipped Jest config {file}: it lists no projects and sits above {}, whose tests it would run without their own config; Squeal seeds those instead",nested.join(", ")));
-            continue;
-        }
-        let path = root.join(file);
-        let lists = if file.ends_with("package.json") {
-            read_json(&path)["jest"].get("projects").is_some()
-        } else {
-            fs::read_to_string(&path).is_ok_and(|t| re!(r"\bprojects\b").is_match(&t))
-        };
-        let installed = path
-            .ancestors()
-            .skip(1)
-            .any(|p| p.join("node_modules/jest/package.json").exists());
-        if lists {
-            let why = if installed {
-                "this build could not expand its projects"
-            } else {
-                "jest is not installed yet, and the config may list projects only Jest can expand; install jest and run squeal setup again"
-            };
-            notes.push(format!("skipped Jest config {file}: {why}"));
-            continue;
-        }
-        let base = if cwd.is_empty() { "jest" } else { cwd };
-        let mut name = base.to_owned();
-        let mut n = 2;
-        while !taken.insert(name.clone()) {
-            name = format!("{base}-{n}");
-            n += 1;
-        }
-        let reason = if installed {
-            "its config was not read; its test file count is unknown"
-        } else {
-            "jest is not installed yet, so its config was not read; its checks stay unknown until jest 29 or 30 is installed"
-        };
-        let note = format!("jest project \"{name}\": {reason}");
-        projects.push(object!{"name"=>name,"config"=>file.as_str(),"cwd"=>cwd,"source"=>"seed","notes"=>vec![note]});
-    }
-    (projects, notes)
-}
-
 pub(super) fn files<'a>(tracked: &'a [String], p: &Value, exclude: bool) -> Vec<&'a str> {
     let compile = |k: &str| {
         strings(&p[k])
@@ -345,7 +257,12 @@ fn overlaps(tracked: &[String], projects: &[Value]) -> Vec<Value> {
     }
     out
 }
-pub(super) fn runners(f: &plan::Facts<'_>, tree: &WorktreeEnv, io: &Io<'_>) -> Value {
+pub(super) fn runners(
+    f: &plan::Facts<'_>,
+    tree: &WorktreeEnv,
+    io: &Io<'_>,
+    jest: &jest::Discovery,
+) -> Value {
     let detected = squeal_policy::status::vitest_detected(f.root);
     let below = f
         .manifests
@@ -362,6 +279,5 @@ pub(super) fn runners(f: &plan::Facts<'_>, tree: &WorktreeEnv, io: &Io<'_>) -> V
     let (node, left) = node(&f.raw, &f.policy, f.root);
     let py = pytest(&f.raw, &f.policy, &f.tracked, tree, io);
     let conflicts = overlaps(&f.tracked, &py);
-    let (jest, notes) = jest(f.root, &f.raw, &f.policy, &f.tracked);
-    object! {"vitest"=>detected,"vitestBelowRoot"=>below,"vitestProjects"=>f.listing.projects(),"nodeTest"=>node,"nodeTestLeftOut"=>left,"pytest"=>py,"pytestOverlaps"=>conflicts,"jest"=>jest,"jestNotes"=>notes}
+    object! {"vitest"=>detected,"vitestBelowRoot"=>below,"vitestProjects"=>f.listing.projects(),"nodeTest"=>node,"nodeTestLeftOut"=>left,"pytest"=>py,"pytestOverlaps"=>conflicts,"jest"=>&jest.projects,"jestNotes"=>&jest.notes}
 }

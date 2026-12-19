@@ -192,7 +192,7 @@ fn outdated(
     }
     lines
 }
-fn warmup(f: &Facts<'_>, r: &Value) -> (Value, Vec<String>) {
+fn warmup(f: &Facts<'_>, r: &Value, jest: &jest::Discovery) -> (Value, Vec<String>) {
     let l = &f.listing;
     let store = l.source == "store";
     let mut known = l.paths.iter().map(String::as_str).collect::<BTreeSet<_>>();
@@ -226,6 +226,15 @@ fn warmup(f: &Facts<'_>, r: &Value) -> (Value, Vec<String>) {
             }
             known.extend(own);
         }
+    }
+    known.extend(jest.paths.iter().map(String::as_str));
+    if !store {
+        paths.extend(jest.paths.iter().map(String::as_str));
+        runs += jest
+            .projects
+            .iter()
+            .filter_map(|p| p["testFiles"].as_i64())
+            .sum::<i64>() as usize;
     }
     let mut warm = object! {"source"=>l.source,"testFiles"=>runs as i64,"paths"=>paths.len() as i64,"withoutCurrentResult"=>runs.saturating_sub(l.current) as i64};
     if !absent.is_empty() {
@@ -278,7 +287,8 @@ pub(super) fn read(
         listing,
     };
     let tree = tree(root, io);
-    let runners = projects::runners(&f, &tree, io);
+    let jest = jest::read(&f);
+    let runners = projects::runners(&f, &tree, io, &jest);
     let slow = candidates::slow(&f, &runners);
     let config = config(&f, loaded.problems, &runners, &slow);
     let harnesses = harnesses::read(root, io, requested);
@@ -294,7 +304,7 @@ pub(super) fn read(
     insert(&mut trust, "command", "squeal init --harness codex --trust");
     let checks=list(&f.policy["checks"]).iter().map(|g|object!{"name"=>s(&g["name"]),"at"=>s(&g["at"]),"kind"=>if g.get("lint").is_some(){"lint"}else{"tests"}}).collect::<Vec<_>>();
     let (containers, path) = containers::read(&tree, &f.policy);
-    let (warmup, tests) = warmup(&f, &runners);
+    let (warmup, tests) = warmup(&f, &runners, &jest);
     let outdated = outdated(&config, &instructions, &f.policy, &tests, &runtime);
     let json = object! {
         "schemaVersion"=>1_i64,"root"=>root.display().to_string(),"harnesses"=>harnesses,"runners"=>runners,"config"=>config,

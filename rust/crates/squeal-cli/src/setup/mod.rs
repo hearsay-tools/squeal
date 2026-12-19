@@ -15,6 +15,7 @@ mod flow;
 mod format;
 mod gates;
 pub(crate) mod harnesses;
+mod jest;
 mod listing;
 mod outputs;
 mod plan;
