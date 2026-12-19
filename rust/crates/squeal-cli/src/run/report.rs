@@ -9,7 +9,12 @@ impl Plan {
         )
     }
     pub fn json(&self, io: &mut Io<'_>, fields: Value) {
-        let mut json = object! {"group"=>&self.args.name,"kind"=>if self.lint.is_some(){"lint"}else{"test"},"ref"=>self.args.base.as_deref(),"mergeBase"=>&self.args.merge,"changedPaths"=>self.args.paths.clone(),"wholeGroup"=>false};
+        let mut json = object! {
+            "group"=>&self.args.name,
+            "kind"=>if self.lint.is_some() {"lint"} else {"test"},
+            "ref"=>self.args.base.as_deref(), "mergeBase"=>&self.args.merge,
+            "changedPaths"=>self.args.paths.clone(), "wholeGroup"=>false
+        };
         if let (Value::Object(o), Value::Object(fields)) = (&mut json, fields) {
             for (k, v) in fields.iter() {
                 o.insert(k.clone(), v.clone());
@@ -155,7 +160,9 @@ impl Plan {
                 } else {
                     ""
                 };
-                let title = format!("Checkpoint {revision}{lane}");
+                // This id labels the CLI request, not the revision (several
+                // forced requests can run against the same snapshot).
+                let title = format!("Checkpoint {}{lane}", squeal_ci::parts::uuid()?);
                 let line = format!(
                     "{title} started at revision {revision}: {} to run, {} already current",
                     plural(queued, "test file"),
@@ -176,18 +183,40 @@ impl Plan {
             format!("{subject} {prefix}{why}")
         });
         if self.args.json {
-            let selected=s.files.iter().map(|f|{
-                let mut row=object!{"path"=>&f.file.path,"project"=>&f.file.project,"initialState"=>if f.initial{"current"}else{"queued"}};
-                if self.args.wait.is_some() && let Value::Object(o)=&mut row {
-                    o.insert("verdict",f.result);
-                    o.insert("from",matches!(f.result,"passed"|"failed").then_some(if f.initial{"store"}else{"run"}));
-                }
-                row
-            }).collect::<Vec<_>>();
+            let selected = s
+                .files
+                .iter()
+                .map(|f| {
+                    let initial = if f.initial { "current" } else { "queued" };
+                    let mut row = object! {
+                        "path"=>&f.file.path, "project"=>&f.file.project, "initialState"=>initial
+                    };
+                    if self.args.wait.is_some()
+                        && let Value::Object(o) = &mut row
+                    {
+                        let source = if f.initial { "store" } else { "run" };
+                        o.insert("verdict", f.result);
+                        o.insert(
+                            "from",
+                            matches!(f.result, "passed" | "failed").then_some(source),
+                        );
+                    }
+                    row
+                })
+                .collect::<Vec<_>>();
             let verdict = verdict
                 .filter(|_| n > 0)
                 .map(|line| object! {"line"=>line,"code"=>i64::from(code)});
-            self.json(io,object!{"revision"=>revision,"selected"=>selected,"initialCurrent"=>(n-queued) as i64,"queued"=>queued as i64,"omitted"=>s.omitted as i64,"others"=>s.others.clone(),"unmatched"=>s.unmatched.clone(),"verdict"=>verdict,"code"=>i64::from(code),"note"=>self.note(s)});
+            self.json(
+                io,
+                object! {
+                    "revision"=>revision, "selected"=>selected,
+                    "initialCurrent"=>(n-queued) as i64, "queued"=>queued as i64,
+                    "omitted"=>s.omitted as i64, "others"=>s.others.clone(),
+                    "unmatched"=>s.unmatched.clone(), "verdict"=>verdict,
+                    "code"=>i64::from(code), "note"=>self.note(s)
+                },
+            );
         } else {
             if let Some(verdict) = verdict {
                 writeln!(io.stdout, "{verdict}")?;

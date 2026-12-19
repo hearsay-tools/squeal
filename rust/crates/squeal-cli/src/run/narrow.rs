@@ -138,17 +138,20 @@ fn reduce(
         let (file, _, row) = &inventory[i];
         let key = row["key"].as_str().ok_or(io::ErrorKind::InvalidData)?;
         let direct = direct(&db, file, key, source)?;
-        if if named { own(i) } else { direct } {
+        let keep = if named { own(i) } else { direct };
+        if keep {
             primary.push(i);
             continue;
         }
-        let duration:Option<f64>=db.query_row("SELECT max(max(CASE WHEN c.kind='file' THEN r.duration_ms ELSE 0 END),
+        let duration: Option<f64> = db.query_row(
+            "SELECT max(max(CASE WHEN c.kind='file' THEN r.duration_ms ELSE 0 END),
               sum(CASE WHEN c.kind='file' THEN 0 ELSE r.duration_ms END))
             FROM results r JOIN checks c ON c.id=r.check_id
             WHERE c.project=?1 AND c.test_path=?2 AND r.key=(
               SELECT r2.key FROM results r2 JOIN checks c2 ON c2.id=r2.check_id
               WHERE c2.project=?1 AND c2.test_path=?2 ORDER BY r2.recorded_at DESC,r2.rowid DESC LIMIT 1)",
-            (&file.project,&file.path), |r|r.get(0)).map_err(io::Error::other)?;
+            (&file.project, &file.path), |r| r.get(0),
+        ).map_err(io::Error::other)?;
         ranked.push((!direct, duration.unwrap_or(f64::INFINITY), file, i));
     }
     ranked.sort_by(|a, b| {

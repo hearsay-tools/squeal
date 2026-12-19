@@ -139,6 +139,7 @@ impl Request<'_> {
                 ),
             ));
         }
+        let unbound = self.unbound(db)?;
         let joins = rows.iter().any(pending);
         if failure {
             if let Some(r) = rows.iter().rev().find(|r| {
@@ -162,6 +163,12 @@ impl Request<'_> {
                 ));
             }
         } else if joins {
+            if let Some(why) = unbound {
+                return Ok((
+                    0,
+                    format!("{path} has a run asked at its inputs already, not started: {why}."),
+                ));
+            }
             return Ok((
                 0,
                 format!(
@@ -171,8 +178,13 @@ impl Request<'_> {
             ));
         }
         let reason = self.options.reason.unwrap_or("environment");
-        let id: String = db.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?;
-        let mut row = object! {"id"=>id,"testFile"=>file.json(),"key"=>key,"session"=>self.session,"reason"=>reason,"askedAt"=>now,"askedIn"=>self.id,"claim"=>Value::Null,"end"=>Value::Null};
+        let id = squeal_ci::parts::uuid()
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let mut row = object! {
+            "id"=>id, "testFile"=>file.json(), "key"=>key, "session"=>self.session,
+            "reason"=>reason, "askedAt"=>now, "askedIn"=>self.id,
+            "claim"=>Value::Null, "end"=>Value::Null
+        };
         if !failure && let Value::Object(o) = &mut row {
             o.insert("noResult", true);
         }
@@ -184,6 +196,14 @@ impl Request<'_> {
             } else {
                 ""
             };
+            if let Some(why) = unbound {
+                return Ok((
+                    0,
+                    format!(
+                        "Retry queued (reason: {reason}): {path} is not started: {why}.{join} Its FAIL stays counted until a retry passes; squeal status lists the retry while it is pending."
+                    ),
+                ));
+            }
             Ok((
                 0,
                 format!(
@@ -192,10 +212,18 @@ impl Request<'_> {
                 ),
             ))
         } else {
+            if let Some(why) = unbound {
+                return Ok((
+                    0,
+                    format!(
+                        "Run queued: {path} has no result at its inputs, not started: {why}; that is its one run at these inputs, and it spends no retry of this session."
+                    ),
+                ));
+            }
             let state = if stale {
-                "stale: its last result is at other inputs"
+                "stale: its last result is at other inputs".to_owned()
             } else {
-                "unknown: no reason was kept"
+                self.unknown(db, file, key)?
             };
             let whatever = if self.options.reason.is_some() {
                 ", whatever the reason"

@@ -198,6 +198,7 @@ fn named_lint_respects_changed_paths() {
         0,
     );
     assert_eq!(answer["kind"], "lint");
+    assert_eq!(answer["queued"], 1);
     assert_eq!(
         answer["verdict"]["line"],
         "Group style completed: no lint findings in 1 file"
@@ -269,4 +270,37 @@ fn commit_group_cuts_reader_tier_per_source() {
     let files = answer["selected"].as_array().unwrap();
     assert_eq!(files.len(), 2);
     assert!(files.iter().any(|f| f["path"] == "source.test.mjs"));
+}
+
+#[test]
+fn no_result_runs_once_without_spending_a_failure_retry() {
+    let r = Repo::new();
+    r.put("squeal.config.json", CONFIG);
+    r.put("y.test.mjs", FAIL);
+    r.cli(&["run", "--fast", "--wait", "10000"], 0);
+    r.stop();
+    let ask = r.cli(&["retry", "y.test.mjs"], 0);
+    assert!(ask.contains("spends no retry"), "{ask}");
+    assert!(
+        r.cli(&["retry", "y.test.mjs"], 0)
+            .contains("already, pending")
+    );
+    let db = r.db();
+    let raw: String = db
+        .query_row("SELECT value FROM meta WHERE key='retries'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let records = squeal_json::parse(&raw).unwrap();
+    assert_eq!(records.as_array().unwrap().len(), 1);
+    assert_eq!(records[0]["noResult"].as_bool(), Some(true));
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    r.cli(&["retry", "--cancel", "y.test.mjs"], 0);
+    r.put("new.test.mjs", FAIL);
+    let answer = r.cli(&["retry", "new.test.mjs", "not-found"], 1);
+    assert!(answer.contains("not-found does not exist"));
 }

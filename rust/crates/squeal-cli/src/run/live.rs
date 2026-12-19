@@ -15,7 +15,7 @@ pub(crate) struct Live {
     registration: String,
     pub end: Instant,
 }
-const SOCKET: Duration = Duration::from_secs(2);
+const SOCKET: Duration = Duration::from_secs(30);
 fn budget(end: Instant) -> Instant {
     end.min(Instant::now() + SOCKET)
 }
@@ -153,7 +153,8 @@ impl Live {
                 files: path.into_iter().map(String::from).collect(),
                 selection: path.is_some(),
                 wait,
-                ..Default::default()
+                refresh: wait,
+                analysis: false,
             },
         })
     }

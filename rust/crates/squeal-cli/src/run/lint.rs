@@ -53,7 +53,12 @@ impl Lint {
         )
         .map_err(io::Error::other)?;
         let id = worktree_id_for(&p.root)?;
-        let mut q=db.prepare("SELECT c.path,c.tool,s.outcome,s.stale FROM states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=?").map_err(io::Error::other)?;
+        let mut q = db
+            .prepare(
+                "SELECT c.path,c.tool,s.outcome,s.stale FROM states s
+             JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=?",
+            )
+            .map_err(io::Error::other)?;
         let mut counts = Counts::default();
         let rows = q
             .query_map([id], |r| {
@@ -88,6 +93,23 @@ impl Lint {
         let revision = first["observation"]["revision"]
             .as_i64()
             .ok_or(io::ErrorKind::InvalidData)?;
+        // A cold registration can list tests before lint publishes its
+        // cursor. Count the requested checks only after that initial pass.
+        let mut observation = first["observation"].clone();
+        while self.enabled && observation["lint"]["revision"] != revision {
+            if observation["lint"]["problem"].as_bool() == Some(true)
+                || observation["held"].as_bool() == Some(true)
+            {
+                break;
+            }
+            live.pause()?;
+            observation = live.snapshot(false, false)?["observation"].clone();
+            if observation["revision"] != revision {
+                return Err(io::Error::other(
+                    "the revision changed during lint selection",
+                ));
+            }
+        }
         let queued = self.counts(p, live)?.pending;
         live.explicit(Explicit::Lint {
             group: name.clone(),
@@ -116,7 +138,13 @@ impl Lint {
         };
         if p.args.json {
             let verdict = verdict.map(|line| object! {"line"=>line,"code"=>i64::from(code)});
-            p.json(io,object!{"revision"=>revision,"queued"=>queued as i64,"line"=>line,"verdict"=>verdict,"code"=>i64::from(code),"note"=>p.lint_note()});
+            p.json(
+                io,
+                object! {
+                    "revision"=>revision, "queued"=>queued as i64, "line"=>line,
+                    "verdict"=>verdict, "code"=>i64::from(code), "note"=>p.lint_note()
+                },
+            );
         } else {
             if p.args.base.is_some() {
                 writeln!(

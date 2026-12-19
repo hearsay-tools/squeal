@@ -139,13 +139,26 @@ impl Plan {
             return lint.run(self, io, &live, &first);
         }
         let mut selection = selection::Selection::new(self, &live, &first)?;
-        let queue = selection
-            .files
-            .iter()
-            .filter(|f| !f.initial || self.args.force)
-            .map(|f| f.file.clone())
-            .collect();
-        live.queue(queue, self.args.force)?;
+        // The daemon owns the broad backlog. Never promote a full suite to
+        // the named-request lane just because a client is waiting on it.
+        if self.args.mode == Mode::All && !self.args.force {
+            let taken = live.checkpoint(None, true)?;
+            if taken["revision"] != selection.revision
+                || taken["total"] != selection.files.len() as i64
+            {
+                return Err(io::Error::other(
+                    "the inventory changed during the checkpoint",
+                ));
+            }
+        } else {
+            let queue = selection
+                .files
+                .iter()
+                .filter(|f| !f.initial || self.args.force)
+                .map(|f| f.file.clone())
+                .collect();
+            live.queue(queue, self.args.force)?;
+        }
         let verdict = if self.args.wait.is_some() {
             Some(selection.wait(self, &live))
         } else {

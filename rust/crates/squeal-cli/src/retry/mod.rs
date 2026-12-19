@@ -1,5 +1,6 @@
 //! A retry is durable intent at one (project, path, key), never a deletion
 //! of the failure it challenges. A daemon can pick it up after this CLI exits.
+mod evidence;
 mod records;
 use crate::{Io, run::live::Live};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
@@ -52,8 +53,28 @@ fn parse(args: &[String]) -> Result<Options<'_>, String> {
 // A v1 TS store need not have the additional lock files of a live Rust
 // layout. Validate the existing file and its sidecars without creating them.
 fn open(root: &Path) -> Option<Connection> {
-    let dir = layout::resolve_common_dir(root).ok()??.join("squeal");
+    let common = layout::resolve_common_dir(root).ok()??;
     let safe = |m: &std::fs::Metadata| m.uid() == squeal_presence::host::uid() && m.mode() & 2 == 0;
+    // A worktree pointer alone must not grant write access to another clone.
+    let dot = root.join(".git");
+    let m = dot.symlink_metadata().ok()?;
+    if !safe(&m) {
+        return None;
+    }
+    if m.is_file() {
+        let git = layout::git_dir_of(root).ok()??;
+        let back = git.join("gitdir");
+        if git.parent()? != common.join("worktrees")
+            || git.canonicalize().ok()? != git
+            || !back.symlink_metadata().ok()?.is_file()
+            || Path::new(std::fs::read_to_string(back).ok()?.trim_end()) != dot
+        {
+            return None;
+        }
+    } else if !m.is_dir() || common != dot {
+        return None;
+    }
+    let dir = common.join("squeal");
     let m = dir.symlink_metadata().ok()?;
     if !m.is_dir() || !safe(&m) {
         return None;
@@ -178,7 +199,14 @@ impl Request<'_> {
     fn apply(&self, db: &mut Connection) -> rusqlite::Result<Answer> {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let path = self.path;
-        let row=tx.query_row("SELECT project,key,pending IS NOT NULL FROM test_file_keys WHERE worktree_id=? AND path=? ORDER BY project LIMIT 1",(self.id,path),|r|Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?,r.get::<_,bool>(2)?))).optional()?;
+        let row: Option<(String, Option<String>, bool)> = tx
+            .query_row(
+                "SELECT project,key,pending IS NOT NULL FROM test_file_keys
+             WHERE worktree_id=? AND path=? ORDER BY project LIMIT 1",
+                (self.id, path),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
         let Some((project, Some(key), queued)) = row else {
             return self.not_keyed(&tx);
         };
@@ -189,7 +217,10 @@ impl Request<'_> {
         let mut stale = false;
         let mut unknown = false;
         if !self.options.cancel {
-            let mut query=tx.prepare("SELECT s.outcome,s.validity FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND c.project=? AND c.test_path=? AND c.kind!='setup'")?;
+            let mut query = tx.prepare(
+                "SELECT s.outcome,s.validity FROM known_states s JOIN checks c ON c.id=s.check_id
+                 WHERE s.worktree_id=? AND c.project=? AND c.test_path=? AND c.kind!='setup'",
+            )?;
             let mut rows = query.query((self.id, &file.project, path))?;
             while let Some(row) = rows.next()? {
                 match row.get::<_, String>(1)?.as_str() {
@@ -235,54 +266,5 @@ impl Request<'_> {
             "squeal status --wait 60000 {} waits for its result and moves it ahead in the queue.",
             self.path
         )
-    }
-    fn not_keyed(&self, db: &Connection) -> rusqlite::Result<Answer> {
-        let path = self.path;
-        let setup:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND c.test_path=? AND c.kind='setup' AND s.outcome='fail')",(self.id,path),|r|r.get(0))?;
-        if setup {
-            return Ok((
-                1,
-                format!(
-                    "Not retried: {path} is a global setup, which has no inputs to retry at; its FAIL clears when a run of its project starts, as the next edit or squeal run --all does."
-                ),
-            ));
-        }
-        let Ok(meta) = self.root.join(path).metadata() else {
-            return Ok((
-                1,
-                format!("Not retried: {path} does not exist in this worktree."),
-            ));
-        };
-        let test = path.contains(".test.")
-            || path.contains(".spec.")
-            || path.ends_with("_test.py")
-            || path
-                .rsplit('/')
-                .next()
-                .is_some_and(|p| p.starts_with("test_"));
-        if test && meta.is_file() {
-            let newest=db.query_row("SELECT number,created_at FROM revisions WHERE worktree_id=? ORDER BY number DESC LIMIT 1",[self.id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).optional()?;
-            let changed = meta.ctime() * 1000 + meta.ctime_nsec() / 1_000_000;
-            let why = match newest {
-                None => Some("the daemon has not listed this worktree's test files yet".into()),
-                Some((revision, at)) if changed > at => Some(format!(
-                    "it changed after revision {revision}, the newest the daemon listed"
-                )),
-                _ => None,
-            };
-            if let Some(why) = why {
-                return Ok((
-                    3,
-                    format!(
-                        "Not listed yet: {path} has no key because {why}, so it has nothing to retry; a new test file is queued once its revision is listed, without a retry. squeal status --wait 60000 {} waits for that listing and its result.",
-                        self.given
-                    ),
-                ));
-            }
-        }
-        Ok((
-            1,
-            format!("Not retried: {path} is not a test file Squeal has keyed in this worktree."),
-        ))
     }
 }
