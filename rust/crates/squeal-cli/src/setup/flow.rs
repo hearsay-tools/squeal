@@ -50,14 +50,8 @@ pub(super) fn run(root: &Path, plan: Plan, mut c: Choices, io: &mut Io<'_>) -> u
     );
     code
 }
-/// Wave 11a-3: replace only this function with live warmup and its ignored-read and slow
-/// candidate lines. No daemon is started yet; skipping is not a successful test verdict.
-fn warmup(_root: &Path, io: &mut Io<'_>) -> u8 {
-    let _ = writeln!(
-        io.stdout,
-        "\nsqueal setup: skipped warm-up: this build has no live daemon; run squeal warmup when available"
-    );
-    0
+fn warmup(root: &Path, io: &mut Io<'_>) -> u8 {
+    crate::warmup::setup(root, io)
 }
 fn normalize(
     root: &Path,

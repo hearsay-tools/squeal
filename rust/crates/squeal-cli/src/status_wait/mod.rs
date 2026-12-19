@@ -177,11 +177,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     .all(|f| p["revision"] == f.row.revision)
                 && store.unchanged(&selected)
         });
-        if let Some(p) = &proof {
+        if proof.is_some() {
             insert(
                 &mut status,
                 "daemon",
-                object! {"state"=>"alive","lastHeartbeatAt"=>p["heartbeat"].clone()},
+                object! {"state"=>"alive","lastHeartbeatAt"=>obs["atMs"].clone()},
             );
         }
         let failures = report::failures(&status);
@@ -269,4 +269,23 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             Duration::from_millis(60).min(end.saturating_duration_since(Instant::now())),
         );
     }
+}
+
+/// Render the checkpoint only against its own worktree revision.
+pub(crate) fn warmup_text(io: &Io<'_>, revision: i64, at: &Value) -> Option<String> {
+    let opts = Options::default();
+    let mut status = snapshot::read(io, &opts);
+    if !yes(&status["available"])
+        || status["revision"] != revision
+        || !yes(&status["testFilesListed"])
+        || yes(&status["runnerPartPending"])
+    {
+        return None;
+    }
+    insert(
+        &mut status,
+        "daemon",
+        object! {"state"=>"alive","lastHeartbeatAt"=>at.clone()},
+    );
+    Some(snapshot::render(io, &status, &opts, &"squeal".into()))
 }

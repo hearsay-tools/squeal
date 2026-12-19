@@ -187,3 +187,52 @@ fn usage_errors_are_not_json() {
     }
     assert!(!r.root.join(".git/squeal").exists());
 }
+
+#[test]
+fn warmup_starts_joins_and_returns_real_verdicts() {
+    let r = Repo::new();
+    r.run(&["warmup", "--json"], 2);
+    let first = r.run(&["warmup"], 0);
+    assert!(
+        first.contains("daemon spawned")
+            && first.contains("every test file is current with no known failure"),
+        "{first}"
+    );
+    let second = r.run(&["warmup"], 0);
+    assert!(
+        second.contains("already") && second.contains("1 test file"),
+        "{second}"
+    );
+    fs::write(
+        r.root.join("x.test.mjs"),
+        "import test from 'node:test'; test('broken',()=>{throw Error('warm failure')});",
+    )
+    .unwrap();
+    let fail = r.run(&["warmup"], 1);
+    assert!(
+        fail.contains("warm failure") && fail.contains("every test file has a result"),
+        "{fail}"
+    );
+    r.status(&["x.test.mjs"], 1);
+}
+
+#[test]
+fn setup_runs_live_warmup_and_does_not_invent_ignored_reads() {
+    let r = Repo::new();
+    let out = r.run(
+        &[
+            "setup",
+            "--yes",
+            "--harness",
+            "none",
+            "--block",
+            "none",
+            "--no-trust",
+            "--slow",
+            "x.test.mjs",
+        ],
+        0,
+    );
+    assert!(out.contains("every test file is current") && out.contains("squeal setup: no ignored read recorded for x.test.mjs: not observed by this warm-up"),"{out}");
+    r.status(&["x.test.mjs"], 0);
+}

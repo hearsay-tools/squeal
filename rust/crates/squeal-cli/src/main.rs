@@ -28,6 +28,7 @@ mod setup;
 mod status;
 mod status_wait;
 mod transfer;
+mod warmup;
 mod why;
 
 use std::io::{self, Write};
@@ -134,6 +135,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "impact" | "reach" => impact::run(first, rest, io),
         "init" => init::run(rest, io),
         "setup" => setup::run(rest, io),
+        "warmup" => warmup::run(rest, io),
         "codex-runtime" => init::codex::command(rest, io),
         "checks" => checks::run(rest, io),
         "run" => run::command(rest, io),
