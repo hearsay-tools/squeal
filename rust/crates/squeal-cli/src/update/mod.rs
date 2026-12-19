@@ -79,6 +79,7 @@ struct Paths {
     data: PathBuf,
     native: PathBuf,
     launcher: PathBuf,
+    owned: PathBuf,
 }
 impl Paths {
     fn new(io: &Io<'_>) -> Result<Self> {
@@ -87,7 +88,8 @@ impl Paths {
         let data = path("XDG_DATA_HOME", home.join(".local/share")).join("squeal");
         let native = path("SQUEAL_NATIVE_HOME", data.join("native"));
         let launcher = path("SQUEAL_BIN_DIR", home.join(".local/bin")).join("squeal");
-        if [&home, &data, &native, &launcher]
+        let owned = path("XDG_STATE_HOME", home.join(".local/state")).join("squeal/installed");
+        if [&home, &data, &native, &launcher, &owned]
             .iter()
             .any(|p| !p.is_absolute())
         {
@@ -98,6 +100,7 @@ impl Paths {
             data,
             native,
             launcher,
+            owned,
         })
     }
 }

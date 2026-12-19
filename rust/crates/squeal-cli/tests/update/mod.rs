@@ -1,5 +1,6 @@
 mod fixture;
 mod live;
+mod rollback;
 mod tamper;
 use std::{fs, path::Path, process::Command};
 

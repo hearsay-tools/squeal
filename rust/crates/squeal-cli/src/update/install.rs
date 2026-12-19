@@ -1,11 +1,12 @@
 //! Keep the original TS files across consecutive native upgrades. A saved
 //! path can only restore the exact wrapper we installed, never a later edit.
+mod history;
 use super::{
     Paths, Result,
     bundle::{Bundle, digest},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use squeal_json::{Value, object, parse, to_string};
+use squeal_json::{Value, object, to_string};
 use std::{
     collections::BTreeMap,
     fs, io,
@@ -129,35 +130,6 @@ fn commit(changes: &[Change]) -> Result<()> {
     Ok(())
 }
 
-fn history(previous: &Node, active: bool) -> Result<Plan> {
-    if !active {
-        return Ok(Plan::new());
-    }
-    let File(bytes, _) = previous else {
-        return Err("no rollback state".into());
-    };
-    let record = parse(std::str::from_utf8(bytes)?)?;
-    if record["schemaVersion"] != 1 {
-        return Err("unknown rollback state".into());
-    }
-    let mut originals = Plan::new();
-    for entry in record["originals"]
-        .as_array()
-        .ok_or("invalid rollback record")?
-    {
-        let path = PathBuf::from(entry["path"].as_str().ok_or("invalid rollback path")?);
-        if !path.is_absolute() || entry["installed"] != Node::read(&path)?.fingerprint().as_str() {
-            return Err(format!(
-                "{} changed since installation; refusing overwrite",
-                path.display()
-            )
-            .into());
-        }
-        originals.insert(path, Node::decode(&entry["original"])?);
-    }
-    Ok(originals)
-}
-
 pub(super) fn quote(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
 }
@@ -189,9 +161,8 @@ impl Paths {
         }
         let state = self.native.join("previous.json");
         let before = Node::read(&state)?;
-        // install.sh owns its own rollback records. A native install with
-        // no previous.json can be upgraded but is not a TS backup.
-        let mut originals = history(&before, active != Missing && before != Missing)?;
+        let owned = Node::read(&self.owned)?;
+        let mut originals = history::originals(&before, &owned, &current, active != Missing)?;
         let mut changes = vec![];
         let mut publish = None;
         let (after, target) = if let Some(bundle) = bundle {
@@ -213,7 +184,7 @@ impl Paths {
             for (path, after) in plan {
                 let before = Node::read(&path)?;
                 if path == self.launcher && !originals.contains_key(&path) {
-                    if before != Missing && !recognized(&path, &before) {
+                    if before != Missing && !history::recognized(&path, &before) {
                         return Err(format!(
                             "refusing to overwrite unrecognized launcher at {}",
                             path.display()
@@ -235,18 +206,8 @@ impl Paths {
                     });
                 }
             }
-            let mut records = vec![];
-            for (path, value) in originals {
-                let installed = match changes.iter().find(|c| c.path == path) {
-                    Some(c) => c.after.fingerprint(),
-                    None => Node::read(&path)?.fingerprint(),
-                };
-                records.push(object!{"path"=>path.to_string_lossy().as_ref(),"original"=>value.encode(),"installed"=>installed});
-            }
-            let record =
-                object! {"schemaVersion"=>1,"version"=>&bundle.version,"originals"=>records};
             (
-                File(to_string(&record).into_bytes(), 0o600),
+                history::record(originals, &changes, &bundle.version)?,
                 Link(Path::new("versions").join(&bundle.version)),
             )
         } else {
@@ -272,6 +233,15 @@ impl Paths {
             before: active,
             after: target,
         });
+        if let Some(after) = history::sync(&owned, &changes, bundle.is_none())? {
+            changes.push(Change {
+                path: self.owned.clone(),
+                before: owned,
+                after,
+            });
+        }
+        // A legacy rollback can have no previous.json to remove.
+        changes.retain(|c| c.before != c.after);
         let _guards = stop()?;
         if let Some((stage, dir)) = &publish {
             fs::rename(stage.path(), dir)?;
@@ -301,43 +271,4 @@ fn identical(stage: &Path, dir: &Path) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn recognized(path: &Path, node: &Node) -> bool {
-    let script = |bytes: &[u8]| {
-        let Ok(text) = std::str::from_utf8(bytes) else {
-            return false;
-        };
-        text.lines().any(|line| {
-            if let Some(v) = line.strip_prefix("# squeal-launcher format ") {
-                return !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit());
-            }
-            let command = line
-                .trim_start()
-                .strip_prefix("exec ")
-                .unwrap_or(line.trim_start());
-            let program = command
-                .split_whitespace()
-                .next()
-                .unwrap_or_default()
-                .trim_matches(['\'', '"']);
-            Path::new(program).ends_with("bin/squeal")
-                || (Path::new(program).ends_with("node")
-                    && command
-                        .split_whitespace()
-                        .any(|s| Path::new(s.trim_matches(['\'', '"'])).ends_with("squeal.mjs")))
-        })
-    };
-    match node {
-        File(bytes, _) => script(bytes),
-        Link(target) => {
-            target.ends_with("bin/squeal")
-                || target.ends_with("squeal.mjs")
-                || path
-                    .metadata()
-                    .is_ok_and(|m| m.is_file() && m.len() <= 1 << 20)
-                    && fs::read(path).is_ok_and(|bytes| script(&bytes))
-        }
-        Missing => false,
-    }
 }
