@@ -168,7 +168,7 @@ fn cap_timeout_no_second_tree() {
         v["run"]["commit"]["problem"]
             .as_str()
             .unwrap()
-            .contains("1/1")
+            .contains("1 of 1")
     );
     assert_eq!(before, r.git(&["worktree", "list", "--porcelain"]));
 }

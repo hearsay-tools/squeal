@@ -165,39 +165,8 @@ fn remove_tree(c: &Call, path: &str) -> Result<()> {
     )?;
     Ok(())
 }
-pub(super) fn open(c: &Call) -> Result<Option<Ticket>> {
-    let fp = fingerprint(c);
-    let dir = folder(c, &fp);
-    let base = dir.parent().unwrap();
-    if !c.args.run && !dir.try_exists()? {
-        return Ok(None);
-    }
-    let _guard = if c.args.run {
-        Scratch::ensure_live(&c.root)?;
-        let guard = lock(c)?;
-        if !base.try_exists()? {
-            fs::DirBuilder::new().mode(0o700).create(base)?;
-        }
-        guard
-    } else {
-        lock(c)?
-    };
-    if !private(base) {
-        return Err("unsafe checkouts directory".into());
-    }
-    if c.args.run {
-        sweep::sweep(c, base)?;
-    }
-    let fresh = !dir.try_exists()?;
-    if fresh && c.args.run {
-        create(c, &dir, &fp)?;
-    }
-    let id = identity(c, &dir)?;
-    if git(Path::new(&id.tree), &["rev-parse", "--verify", "HEAD"])? != c.commit {
-        return Err("commit checkout HEAD changed".into());
-    }
-    Ok(Some(mailbox::admit(c, id)?))
-}
+mod places;
+pub(super) use places::open;
 pub(super) fn serve(c: &mut Call) -> std::result::Result<(), String> {
     worker::owner(c).map_err(|e| e.to_string())
 }

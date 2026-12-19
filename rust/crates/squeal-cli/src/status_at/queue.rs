@@ -12,6 +12,7 @@ pub(super) struct Queue {
     pub changed: Option<CheckoutChange>,
     pub files: HashSet<File>,
     pub began: HashSet<File>,
+    pub late: bool,
     pub problem: Option<String>,
     pub revision: Option<i64>,
     pub live: Option<Live>,
@@ -268,7 +269,7 @@ impl Queue {
         let states = || self.files.iter().filter_map(|f| self.side.states.get(f));
         let running = states().filter(|s| pending(s)).count();
         let rest = self.side.states.values().filter(|s| pending(s)).count() - running;
-        let mut value = object! {"files"=>self.files.len() as i64,"reached"=>if at{self.tree.is_some()}else{self.live.is_some() && !self.files.is_empty()},"known"=>states().filter(|s|known(s)).count() as i64,"running"=>running as i64,"queued"=>states().filter(|s|s["pending"]=="queued").count() as i64,"setupFailed"=>Vec::<Value>::new(),"problem"=>self.problem.clone(),"late"=>false,"rest"=>rest as i64};
+        let mut value = object! {"files"=>self.files.len() as i64,"reached"=>if at{self.tree.is_some()}else{self.live.is_some() && !self.files.is_empty()},"known"=>states().filter(|s|known(s)).count() as i64,"running"=>running as i64,"queued"=>states().filter(|s|s["pending"]=="queued").count() as i64,"setupFailed"=>Vec::<Value>::new(),"problem"=>self.problem.clone(),"late"=>self.late,"rest"=>rest as i64};
         if at {
             set(&mut value, "tree", self.tree.clone());
             set(&mut value, "setup", self.setup.clone());

@@ -91,7 +91,11 @@ fn run(c: &Call, at: &Queue, now: &Queue, omitted: i64) -> Value {
             .wait
             .map(|_| format!("{} --wait 100000", c.args.command())),
     );
-    set(&mut v, "retry", Value::Null);
+    set(
+        &mut v,
+        "retry",
+        (at.late || now.late).then(|| format!("{} --run", c.args.command())),
+    );
     if !c.paths.is_empty() {
         set(&mut v, "paths", c.args.paths.clone());
     }
@@ -143,7 +147,12 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
                 at.problem = Some(e.to_string());
             }
         }
-        Err(e) => at.problem = Some(e.to_string()),
+        Err(e) => {
+            at.late = e
+                .downcast_ref::<io::Error>()
+                .is_some_and(|err| err.kind() == io::ErrorKind::TimedOut);
+            at.problem = Some(e.to_string());
+        }
         Ok(None) => at = checkout::former(c)?,
     }
     if c.args.run && now.live.is_none() {
