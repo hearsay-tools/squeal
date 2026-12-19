@@ -22,6 +22,8 @@ pub mod outage_text;
 mod proof;
 mod ps;
 mod remote;
+mod retry;
+mod run;
 mod setup;
 mod status;
 mod transfer;
@@ -133,6 +135,8 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "setup" => setup::run(rest, io),
         "codex-runtime" => init::codex::command(rest, io),
         "checks" => checks::run(rest, io),
+        "run" => run::command(rest, io),
+        "retry" => retry::command(rest, io),
         "ci" => ci::run(rest, io),
         "pools" | "remote" => remote::run(first, rest, io),
         "remote-tunnel" => remote::tunnel::run(rest, io),

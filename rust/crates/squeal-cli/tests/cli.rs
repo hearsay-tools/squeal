@@ -8,6 +8,7 @@ mod lifecycle;
 mod proof;
 mod ps;
 mod remote;
+mod run;
 mod setup;
 mod store_commands;
 mod transfer;
