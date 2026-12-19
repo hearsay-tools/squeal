@@ -38,6 +38,26 @@ impl WorktreeEngine {
         self.request_local(files, Some(until), true)
     }
 
+    /// Re-run settled inputs through normal live admission (including remote
+    /// placement, holds and claims). Unlike a named wait this never promotes
+    /// a retry. Join an existing flight instead of replacing its scheduler row.
+    pub fn request_live_forced(&mut self, files: &[TestFileRef]) -> io::Result<()> {
+        self.wake_remote(false).map_err(io::Error::other)?;
+        if self.tentative_inventory() || !self.control().ready {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let requested: Vec<_> = files
+            .iter()
+            .filter(|file| {
+                !self.inventory.id(&self.ledger, file).is_some_and(|id| {
+                    matches!(self.scheduler.state(id), Some((_, Phase::Running(_))))
+                })
+            })
+            .cloned()
+            .collect();
+        self.request_local(&requested, None, true)
+    }
+
     fn request_local(
         &mut self,
         files: &[TestFileRef],
