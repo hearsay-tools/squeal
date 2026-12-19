@@ -1,0 +1,164 @@
+//! 032-341: drive both shipped CLIs in a throwaway clone, never the source worktree.
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+use tempfile::TempDir;
+
+struct Repo(TempDir);
+impl Repo {
+    fn new() -> Self {
+        let repo = Self(
+            tempfile::Builder::new()
+                .prefix("at-")
+                .tempdir_in("/tmp")
+                .unwrap(),
+        );
+        for dir in ["repo", "home", "tmp", "run"] {
+            fs::create_dir(repo.0.path().join(dir)).unwrap();
+        }
+        repo.git(&["init", "-q"]);
+        repo.git(&["commit", "-qm", "initial", "--allow-empty"]);
+        repo
+    }
+    fn cmd(&self, name: &str) -> Command {
+        let mut cmd = Command::new(name);
+        let root = self.0.path();
+        cmd.env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", root.join("home"))
+            .env("TMPDIR", root.join("tmp"))
+            .env("XDG_RUNTIME_DIR", root.join("run"))
+            .env("GIT_NO_REPLACE_OBJECTS", "1")
+            .current_dir(root.join("repo"));
+        cmd
+    }
+    fn git(&self, args: &[&str]) -> String {
+        let out = self
+            .cmd("git")
+            .args([
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+    fn cli(&self, ts: bool, args: &[&str]) -> Output {
+        let mut c = if ts {
+            let mut cmd = self.cmd("node");
+            cmd.args(["--disable-warning=ExperimentalWarning"]).arg(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../../plugins/claude-code/dist/cli/squeal.mjs"),
+            );
+            cmd
+        } else {
+            self.cmd(env!("CARGO_BIN_EXE_squeal"))
+        };
+        c.args(args).output().unwrap()
+    }
+}
+#[test]
+fn usage_and_clean_head() {
+    let repo = Repo::new();
+    for args in [
+        &["status", "--at"][..],
+        &["status", "--at=HEAD", "--notes"],
+        &["status", "--at=HEAD", "--all-missing"],
+        &["status", "--at=HEAD", "--timeout=2"],
+        &["status", "--at=HEAD", "--wait=no"],
+        &["status", "--at", "not-a-commit"],
+        &["status", "--at", "HEAD"],
+    ] {
+        let rust = repo.cli(false, args);
+        assert_eq!(rust.status.code(), Some(2));
+        let ts = repo.cli(true, args);
+        assert_eq!(
+            String::from_utf8_lossy(&rust.stderr),
+            String::from_utf8_lossy(&ts.stderr),
+            "{args:?}"
+        );
+    }
+}
+
+use squeal_json::Value;
+const PASS: &str = "import test from 'node:test';test('works',()=>{})";
+const FAIL: &str = "import test from 'node:test';test('broken',()=>{throw Error('ouch')})";
+impl Repo {
+    fn put(&self, path: &str, data: &str) {
+        fs::write(self.0.path().join("repo").join(path), data).unwrap();
+    }
+    fn pair(before: &str, after: &str) -> Self {
+        let repo = Self::new();
+        repo.put("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}"#);
+        repo.put("package.json", "{}");
+        repo.put("a.test.mjs", before);
+        repo.put("b.test.mjs", PASS);
+        repo.put("unused.txt", "no test reads me");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-qm", "base"]);
+        repo.put("a.test.mjs", after);
+        repo.git(&["commit", "-qam", "change"]);
+        repo
+    }
+    fn output(&self, ts: bool, args: &[&str], code: i32) -> String {
+        let out = self.cli(ts, args);
+        assert_eq!(out.status.code(), Some(code), "ts={ts}, {args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+    fn json(&self, ts: bool, args: &[&str], code: i32) -> Value {
+        let mut args = args.to_vec();
+        args.push("--json");
+        squeal_json::parse(&self.output(ts, &args, code)).unwrap()
+    }
+}
+fn normalized(v: &Value) -> String {
+    let t = squeal_json::to_string_pretty(v);
+    regex::Regex::new(r#"("(?:usedMs|checkoutMs|inputCheckMs)": )\d+"#)
+        .unwrap()
+        .replace_all(&t, "${1}0")
+        .into_owned()
+}
+#[test]
+fn read_only_comparison_and_proof_hint() {
+    let r = Repo::pair(FAIL, PASS);
+    let initial = r.git(&["worktree", "list", "--porcelain"]);
+    let args = ["status", "--at=HEAD~1"];
+    let rust = r.json(false, &args, 3);
+    assert!(!r.0.path().join("repo/.git/squeal").exists());
+    assert_eq!(normalized(&rust), normalized(&r.json(true, &args, 3)));
+    r.put("new file.test.mjs", PASS);
+    let dirty = [
+        "status",
+        "--at",
+        "HEAD",
+        "new file.test.mjs",
+        "unused.txt",
+        "missing",
+    ];
+    assert_eq!(
+        normalized(&r.json(false, &dirty, 3)),
+        normalized(&r.json(true, &dirty, 3))
+    );
+    for flag in [vec![], vec!["--full"]] {
+        let mut args = args.to_vec();
+        args.extend(flag);
+        let text = |ts| {
+            regex::Regex::new(r"\d+\.\d s \(checked against the commit in \d+ ms\)")
+                .unwrap()
+                .replace_all(&r.output(ts, &args, 3), "<elapsed>")
+                .into_owned()
+        };
+        assert_eq!(text(false), text(true));
+    }
+    assert_eq!(initial, r.git(&["worktree", "list", "--porcelain"]));
+    assert_eq!(
+        r.git(&["status", "--porcelain"]),
+        "?? \"new file.test.mjs\"\n"
+    );
+}

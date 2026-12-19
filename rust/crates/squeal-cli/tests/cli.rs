@@ -10,6 +10,7 @@ mod ps;
 mod remote;
 mod run;
 mod setup;
+mod status_at;
 mod status_wait;
 mod store_commands;
 mod transfer;

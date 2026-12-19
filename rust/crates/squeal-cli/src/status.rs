@@ -4,7 +4,7 @@
 //! Exit 0 when the store answered and 1 when it did not. `timedStatus` wraps both: a call slower
 //! than 5 s leaves its timing record (`squeal_status::timing`).
 //!
-//! Interactive reads live in `status_wait`; `--at` remains reserved for 032-341.
+//! Interactive reads live in `status_wait`; commit comparisons in `status_at`.
 
 use squeal_worktree::{PinnedNode, WorktreeEnv};
 use std::collections::BTreeMap;
@@ -33,6 +33,9 @@ pub fn status(args: &[String], io: &mut Io<'_>, origin: Instant) -> u8 {
 /// The command itself; `None` where TypeScript would throw (the record's `exit` is `null`).
 fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
     let has = |flag: &str| args.iter().any(|a| a == flag);
+    if args.iter().any(|a| a == "--at" || a.starts_with("--at=")) {
+        return Some(crate::status_at::run(args, io));
+    }
     let known = ["--json", "--full", "--notes"];
     if args.iter().any(|a| !known.contains(&a.as_str())) {
         return Some(crate::status_wait::run(args, io));
