@@ -37,10 +37,12 @@ fn sound(d: &Value) -> bool {
         && d["ci"].as_bool().is_some()
 }
 pub(super) fn local(db: &Connection, worktree: &str) -> Result<Vec<Value>> {
-    let mut q = db.prepare(
+    if !db.table_exists(None, "worktree_environment_hashes")? {
+        return Ok(vec![]);
+    }
+    let mut q = db.prepare(if db.table_exists(None,"environments")? {
         "SELECT w.project,w.hash,e.descriptor FROM worktree_environment_hashes w
-        LEFT JOIN environments e ON e.hash=w.hash WHERE w.worktree_id=? ORDER BY w.project",
-    )?;
+        LEFT JOIN environments e ON e.hash=w.hash WHERE w.worktree_id=? ORDER BY w.project" } else {"SELECT project,hash,NULL FROM worktree_environment_hashes WHERE worktree_id=? ORDER BY project"})?;
     let rows = q.query_map([worktree], |r| {
         let project: String = r.get(0)?;
         let hash: String = r.get(1)?;

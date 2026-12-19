@@ -180,6 +180,13 @@ pub fn rekey_files(
     bundle: &Value,
     here: &Rekeying<'_>,
 ) -> Result<HashMap<TestFileRef, RekeyOutcome>> {
+    rekey_in(store.connection(), bundle, here)
+}
+pub(super) fn rekey_in(
+    db: &Connection,
+    bundle: &Value,
+    here: &Rekeying<'_>,
+) -> Result<HashMap<TestFileRef, RekeyOutcome>> {
     let files = items(&bundle["testFiles"]);
     let Some(blobs) = here.blobs else {
         return Ok(files
@@ -187,7 +194,6 @@ pub fn rekey_files(
             .map(|f| (id(f), RekeyOutcome::refused("commit")))
             .collect());
     };
-    let db = store.connection();
     let at = git_entry_at(blobs, git_entry_hash(here.root));
     let declared = lists::Declared::new(here)?;
     let mut shared = lists::Shared::default();

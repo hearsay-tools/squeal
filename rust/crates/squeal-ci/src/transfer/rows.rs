@@ -135,6 +135,7 @@ fn record_rekey(
 pub(super) fn record_files(
     db: &Connection,
     bundle: &Value,
+    files: &[Value],
     import: &str,
     here: Option<&Rekeying<'_>>,
     out: &mut Outcomes,
@@ -148,7 +149,7 @@ pub(super) fn record_files(
         ids.push(sha256_text(&format!("{import}\nidentity {i}"))[..16].to_owned());
     }
     let mut placed = HashMap::new();
-    for f in items(&bundle["testFiles"]) {
+    for f in files {
         let file = id(f);
         let paths = (!f["closure"].is_null()).then(|| strings(&f["closure"]["paths"]));
         let export = Placement::new(
@@ -207,6 +208,7 @@ pub(super) fn add_results(
     ids: &Identities,
     out: &Outcomes,
     counts: &mut ImportCounts,
+    clock: &dyn Fn() -> i64,
 ) -> Result<()> {
     let mut grouped = HashMap::<&str, Vec<(&Value, &str)>>::new();
     let mut order = vec![];
@@ -240,8 +242,19 @@ pub(super) fn add_results(
              worktree_id,revision,commit_sha,dirty,run_id,recorded_at,last_used_at)
         SELECT id,?,?,?,?,?,?,?,0,?,?,?,?,? FROM checks WHERE project=? AND test_path=? AND kind=? AND full_name=?")?;
     let h = &bundle["header"];
+    let mut pending = 0;
+    let mut tx = None;
+    let mut now = o.now;
     for key in order {
         let rows = &grouped[key];
+        // Keep all results at one key in the same transaction, even for a very large file.
+        if pending == 0 || pending + rows.len() > 2000 {
+            finish(tx)?;
+            tx = slice(db)?;
+            now = clock();
+            pending = 0;
+        }
+        pending += rows.len();
         if held.exists([key])? {
             counts.already_stored += rows.len();
             continue;
@@ -257,7 +270,7 @@ pub(super) fn add_results(
                 .map(|s| s.to_string_lossy())
                 .unwrap_or_default();
             let loc = &r["location"];
-            check.execute(params![project, path, kind, name, o.now])?;
+            check.execute(params![project, path, kind, name, now])?;
             counts.results += insert.execute(params![
                 key,
                 text(&r["outcome"]),
@@ -269,8 +282,8 @@ pub(super) fn add_results(
                 h["commit"].as_str(),
                 h["dirty"].as_bool(),
                 mark,
-                o.now,
-                o.now,
+                now,
+                now,
                 project,
                 path,
                 kind,
@@ -278,5 +291,5 @@ pub(super) fn add_results(
             ])?;
         }
     }
-    Ok(())
+    finish(tx)
 }

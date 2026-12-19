@@ -1,5 +1,6 @@
-//! Spec 018 D2, D3 and D11. No path-based writer before cutover: even the
-//! store used to exercise transfer is a private in-memory SQLite database.
+//! Spec 018 D2, D3 and D11. Shared transfer logic for scratch fixtures and the CLI.
+mod repository;
+pub use repository::{environments_at, export_at, export_header, import_at};
 mod environment;
 mod export;
 mod keys;
@@ -33,12 +34,7 @@ pub struct ScratchStore(Connection);
 impl ScratchStore {
     pub fn new() -> Result<Self> {
         let db = Connection::open_in_memory()?;
-        let schema = include_str!("../../../../../test/contracts/store/schema.sql")
-            .split("\n-- database: ")
-            .nth(1)
-            .and_then(|s| s.strip_prefix("store.sqlite\n"))
-            .ok_or("missing store.sqlite contract")?;
-        db.execute_batch(schema)?;
+        db.execute_batch(repository::schema())?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version != squeal_store::SCHEMA_VERSION {
             return Err("unsupported store.sqlite schema".into());
@@ -68,15 +64,14 @@ pub struct ImportCounts {
     pub rekeyed: usize,
 }
 
-/// As in `importSlices`, publish the record last. A private scratch store has
-/// no competing writer, so all stages can share the dry run's transaction.
-pub fn import_results(
-    store: &ScratchStore,
-    bundle: &Value,
-    options: ImportOptions<'_>,
-    here: Option<&Rekeying<'_>>,
-) -> Result<ImportCounts> {
-    parse_bundle(bundle.clone())?;
+/// Check before opening or creating a store, including the CI-only carry marker.
+pub fn validate_import(bundle: &Value) -> Result<()> {
+    if bundle["header"]
+        .get("carry")
+        .is_some_and(|v| v.as_bool() != Some(false))
+    {
+        return Err("it is a carry export (ci export --carry or --select), a pull request's partial results; squeal import takes no carry export, and has no option to".into());
+    }
     let format = &bundle["header"]["keyFormat"];
     if number(format) != Some(KEY_FORMAT_VERSION as f64) {
         return Err(format!(
@@ -85,34 +80,99 @@ pub fn import_results(
         )
         .into());
     }
-    let tx = store.0.unchecked_transaction()?;
+    Ok(())
+}
+
+pub fn import_results(
+    store: &ScratchStore,
+    bundle: &Value,
+    options: ImportOptions<'_>,
+    here: Option<&Rekeying<'_>>,
+) -> Result<ImportCounts> {
+    parse_bundle(bundle.clone())?;
+    validate_import(bundle)?;
+    import_slices(store.connection(), bundle, options, here, &|| options.now)
+}
+
+// A dry run owns one outer transaction. A real import releases the writer between slices.
+fn slice(db: &Connection) -> Result<Option<rusqlite::Transaction<'_>>> {
+    db.is_autocommit()
+        .then(|| repository::begin(db))
+        .transpose()
+}
+fn finish(tx: Option<rusqlite::Transaction<'_>>) -> Result<()> {
+    if let Some(tx) = tx {
+        tx.commit()?;
+    }
+    Ok(())
+}
+const FILES: usize = 500;
+fn import_slices(
+    db: &Connection,
+    bundle: &Value,
+    options: ImportOptions<'_>,
+    here: Option<&Rekeying<'_>>,
+    clock: &dyn Fn() -> i64,
+) -> Result<ImportCounts> {
+    let dry = options.dry_run.then(|| repository::begin(db)).transpose()?;
+    let tx = slice(db)?;
+    repository::ensure_tables(db)?;
+    finish(tx)?;
     let mut counts = ImportCounts::default();
-    lists::add_missing(&tx, bundle, options, &mut counts)?;
+    lists::add_missing(db, bundle, options, &mut counts)?;
     let mut outcomes = match here {
-        Some(local) => rekey_files(store, bundle, local)?,
+        Some(local) => {
+            let read = db
+                .is_autocommit()
+                .then(|| db.unchecked_transaction())
+                .transpose()?;
+            let outcomes = keys::rekey_in(db, bundle, local)?;
+            finish(read)?;
+            outcomes
+        }
         None => HashMap::new(),
     };
-    let ids = rows::record_files(&tx, bundle, options.import_id, here, &mut outcomes)?;
+    let mut ids = HashMap::new();
+    let marker = format!("importing:{}", options.import_id);
+    for (i, files) in items(&bundle["testFiles"]).chunks(FILES).enumerate() {
+        let tx = slice(db)?;
+        if i == 0 {
+            db.execute(
+                "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
+                params![marker, options.now.to_string()],
+            )?;
+        }
+        ids.extend(rows::record_files(
+            db,
+            bundle,
+            files,
+            options.import_id,
+            here,
+            &mut outcomes,
+        )?);
+        finish(tx)?;
+    }
     counts.rekeyed = outcomes
         .values()
         .filter(|o| matches!(o, RekeyOutcome::Rekeyed { .. }))
         .count();
-    rows::add_results(&tx, bundle, options, &ids, &outcomes, &mut counts)?;
-    environment::put(&tx, bundle, options.now)?;
+    rows::add_results(db, bundle, options, &ids, &outcomes, &mut counts, clock)?;
+    let tx = slice(db)?;
+    environment::put(db, bundle, options.now)?;
     let header = to_string(&bundle["header"]);
-    tx.execute(
+    db.execute(
         "INSERT OR IGNORE INTO imports(id,header,file_hash,imported_at) VALUES (?,?,?,?)",
         params![options.import_id, header, options.file_hash, options.now],
     )?;
-    tx.execute(
+    db.execute(
         "INSERT OR IGNORE INTO imports(id,header,file_hash,imported_at)
         SELECT id,?,?,? FROM import_identities WHERE import_id=?",
         params![header, options.file_hash, options.now, options.import_id],
     )?;
-    if options.dry_run {
+    db.execute("DELETE FROM meta WHERE key=?", [marker])?;
+    finish(tx)?;
+    if let Some(tx) = dry {
         tx.rollback()?;
-    } else {
-        tx.commit()?;
     }
     Ok(counts)
 }

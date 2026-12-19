@@ -60,7 +60,15 @@ pub fn export_results(
     worktree: &str,
     header: &Value,
 ) -> Result<ExportedResults> {
-    let db = store.0.unchecked_transaction()?;
+    from_connection(store.connection(), worktree, header)
+}
+
+pub(super) fn from_connection(
+    conn: &Connection,
+    worktree: &str,
+    header: &Value,
+) -> Result<ExportedResults> {
+    let db = conn.unchecked_transaction()?;
     let mut by_file = rows(&db, worktree)?;
     let mut q = db.prepare(
         "SELECT project,path,key,pending FROM test_file_keys

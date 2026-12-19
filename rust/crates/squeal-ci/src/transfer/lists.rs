@@ -59,19 +59,24 @@ pub(super) fn add_missing(
     counts: &mut ImportCounts,
 ) -> Result<()> {
     let mut groups = HashMap::<&str, Vec<&Value>>::new();
-    for f in items(&bundle["testFiles"]) {
-        let c = &f["closure"];
-        let project = text(&f["project"]);
-        groups.entry(project).or_default().push(f);
-        if c["method"] == METHOD {
-            counts.closures += db.execute(
+    for group in items(&bundle["testFiles"]).chunks(FILES) {
+        let tx = slice(db)?;
+        for f in group {
+            let c = &f["closure"];
+            let project = text(&f["project"]);
+            groups.entry(project).or_default().push(f);
+            if c["method"] == METHOD {
+                counts.closures += db.execute(
                 "INSERT OR IGNORE INTO test_files
                 (project,path,closure_paths,complete,method,updated_at,updated_by) VALUES(?,?,?,?,?,?,?)",
                 params![project,text(&f["path"]),to_string(&c["paths"]),c["complete"].as_bool(),METHOD,o.now,format!("import:{}",o.import_id)],
             )?;
+            }
         }
+        finish(tx)?;
     }
     for (project, files) in groups {
+        let tx = slice(db)?;
         for name in MAPS {
             let key = format!("{name}.{project}");
             let mut stored = read(db, &key)?;
@@ -95,7 +100,9 @@ pub(super) fn add_missing(
             }
             save(db, &key, obj.into())?;
         }
+        finish(tx)?;
     }
+    let tx = slice(db)?;
     for s in items(&bundle["observedStartup"]) {
         let project = text(&s["project"]);
         if startup(db, project)?.is_none() {
@@ -107,7 +114,7 @@ pub(super) fn add_missing(
             counts.startup += 1;
         }
     }
-    Ok(())
+    finish(tx)
 }
 pub(super) fn stored(db: &Connection, file: &TestFileRef) -> Result<Option<Value>> {
     let row = db
