@@ -1,5 +1,6 @@
-//! One explicit checkpoint per registration. The caller need not wait: the
-//! owner drives both writes, and the journal attributes the actual run.
+//! Only the owning checkpoint dispatches and receives run attribution. A
+//! covered fast lane has an independent durable lifetime, not a second queue.
+mod slot;
 mod store;
 use super::{Call, Command, Explicit, Owner, Response, WorktreeEngine, epoch};
 use crate::journal::queue::{Request, Step};
@@ -14,7 +15,13 @@ use std::{collections::HashMap, io, sync::mpsc::SyncSender};
 type Reply = SyncSender<io::Result<Response>>;
 
 #[derive(Default)]
-pub(super) enum Tracker {
+pub(super) struct Tracker {
+    owner: Slot,
+    child: Slot,
+}
+
+#[derive(Default)]
+enum Slot {
     #[default]
     Idle,
     Opening(Active, Request<()>, Reply),
@@ -121,15 +128,14 @@ impl Active {
 
 impl Tracker {
     pub fn busy(&self) -> bool {
-        !matches!(self, Self::Idle)
+        self.owner.busy() || self.child.busy()
     }
     pub fn opening(&self) -> bool {
-        matches!(self, Self::Opening(..))
+        self.owner.opening()
     }
     pub fn recheck(&mut self) {
-        if let Self::Running(active) = self {
-            active.dirty = true;
-        }
+        self.owner.recheck();
+        self.child.recheck();
     }
     pub fn start(&mut self, owner: &Owner, e: &WorktreeEngine, call: Call) {
         let reply = match self.admit(owner, e, &call) {
@@ -167,17 +173,24 @@ impl Tracker {
         if !c.ready || e.tentative_inventory() || view.omitted() != Some(0) {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        if let Self::Running(active) = self
-            && active.revision == revision
-            && active.withdrawals == withdrawals
-            && (!force || active.selected.values().all(|i| i.run.is_none()))
-            && active.fast == fast
-            && active.force == force
-        {
-            return Ok(Some(active.receipt()));
+        let mut covering = None;
+        for slot in [&self.owner, &self.child] {
+            if let Slot::Running(active) = slot
+                && active.revision == revision
+                && active.withdrawals == withdrawals
+            {
+                if active.fast == fast
+                    && active.force == force
+                    && (!force || active.selected.values().all(|i| i.run.is_none()))
+                {
+                    return Ok(Some(active.receipt()));
+                }
+                if fast && !active.fast && !self.child.busy() {
+                    covering = Some(active);
+                }
+            }
         }
-        // Do not attribute an older in-flight tier to a new forced request.
-        if self.busy() || (force && c.running) {
+        if covering.is_none() && (self.busy() || (force && c.running)) {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let mut active = Active {
@@ -197,6 +210,21 @@ impl Tracker {
             let f = row.file;
             let file = TestFileRef::new(f.project, f.path);
             let requested = force || !current(&f);
+            if let Some(full) = covering {
+                // A forced child needs a still-outstanding *forced* dispatch,
+                // never a cached pass or a run already credited to its parent.
+                let covered = full.selected.get(&file).is_some_and(|input| {
+                    input.key == f.key
+                        && (!requested
+                            || (input.requested
+                                && input.run.is_none()
+                                && (!force || full.force)
+                                && matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))))
+                });
+                if !covered {
+                    return Err(io::ErrorKind::WouldBlock.into());
+                }
+            }
             if requested {
                 active.queue.push(file.clone());
             }
@@ -210,74 +238,27 @@ impl Tracker {
             );
         }
         let write = store::open(owner, &active)?;
-        *self = Self::Opening(active, write, call.reply.clone());
+        let slot = if covering.is_some() {
+            &mut self.child
+        } else {
+            &mut self.owner
+        };
+        *slot = Slot::Opening(active, write, call.reply.clone());
         Ok(None)
     }
 
     pub fn tick(&mut self, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<()> {
-        let writer = &owner.pool.writer;
-        *self = match std::mem::take(self) {
-            Self::Idle => Self::Idle,
-            Self::Opening(active, write, reply) => match write.poll(writer) {
-                Ok(Step::Pending(write)) => Self::Opening(active, write, reply),
-                Ok(Step::Committed(())) => {
-                    let _ = reply.try_send(Ok(active.receipt()));
-                    if let Err(error) = active.dispatch(e) {
-                        eprintln!("checkpoint {}: {error}", active.id);
-                        Self::Closing(store::finish(owner, active.id, "abandoned")?)
-                    } else {
-                        Self::Running(active)
-                    }
-                }
-                Err(error) => {
-                    let _ = reply.try_send(Err(io::Error::other(error)));
-                    Self::Idle
-                }
-            },
-            Self::Running(mut active) => match active.terminal(e) {
-                Some(end) => Self::Closing(store::finish(owner, active.id, end)?),
-                None => Self::Running(active),
-            },
-            Self::Closing(write) => match write.poll(writer)? {
-                Step::Pending(write) => Self::Closing(write),
-                Step::Committed(()) => Self::Idle,
-            },
-        };
-        Ok(())
+        self.child.tick(owner, e, false)?;
+        self.owner.tick(owner, e, true)
     }
 
     pub fn capture(&mut self, e: &WorktreeEngine) -> Option<String> {
-        let Self::Running(active) = self else {
-            return None;
-        };
-        let batch = e.pending_run()?.batch;
-        if batch.run.revision != active.revision {
-            return None;
-        }
-        let mut matched = false;
-        for file in &batch.files {
-            if let Some(input) = active.selected.get_mut(&file.file)
-                && input.run.is_none()
-                && input.requested
-                && input.key == file.key
-            {
-                matched = true;
-                if file.decision == Decision::Accepted {
-                    input.run = Some(batch.run.run_id.clone());
-                }
-            }
-        }
-        matched.then(|| active.id.clone())
+        self.child.capture(e);
+        self.owner.capture(e)
     }
 
     pub fn stop(self, owner: &Owner) -> io::Result<()> {
-        let writer = &owner.pool.writer;
-        match self {
-            Self::Idle => Ok(()),
-            Self::Closing(write) => write.wait(writer),
-            Self::Opening(active, _, _) | Self::Running(active) => {
-                store::finish(owner, active.id, "abandoned")?.wait(writer)
-            }
-        }
+        self.child.stop(owner)?;
+        self.owner.stop(owner)
     }
 }

@@ -257,3 +257,122 @@ fn a_changed_input_abandons_the_stored_checkpoint_instead_of_proving_full() {
         .unwrap();
     assert_eq!(state, "abandoned");
 }
+
+fn gate(r: &Repo, name: &str) {
+    r.put(
+        &format!("{name}.test.mjs"),
+        &r#"import test from 'node:test'; import fs from 'node:fs';
+        test('gate', async () => {
+          fs.appendFileSync('../started-NAME', '1');
+          for (let i=0; i<400 && !fs.existsSync('../done-NAME'); i++)
+            await new Promise(resolve => setTimeout(resolve,50));
+        });"#
+            .replace("NAME", name),
+    );
+}
+
+#[test]
+fn covered_fast_force_finishes_before_slow() {
+    covered_fast(true);
+}
+#[test]
+fn covered_fast_cached_finishes_before_slow() {
+    covered_fast(false);
+}
+
+fn covered_fast(force: bool) {
+    use squeal_states::reads::{checkpoint_by_id, last_completed, last_completed_full};
+    use squeal_store::{StoreKind, read};
+    let r = Repo::new();
+    r.put("squeal.config.json", CONFIG);
+    gate(&r, "x");
+    gate(&r, "z");
+    if !force {
+        r.put("../done-x", "");
+    }
+    r.cli(&["start"], 0);
+    let text = r.cli(&["run", "--all", "--force"], 0);
+    let full = text.split_whitespace().nth(1).unwrap();
+    let db = r.db();
+    let count = |sql| {
+        db.query_row(sql, [full], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    let text = if force {
+        until(|| r.root.join("../started-x").exists());
+        let child = r
+            .cmd(env!("CARGO_BIN_EXE_squeal"))
+            .args(["run", "--fast", "--force", "--wait", "6000"])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        until(|| {
+            count(
+                "SELECT count(*) FROM checkpoints c
+                 JOIN meta m ON m.key='checkpoint-lanes.'||c.worktree_id, json_each(m.value) j
+                 WHERE j.key=c.id AND j.value='fast' AND c.id!=? AND end_state IS NULL",
+            ) == 1
+        });
+        r.put("../done-x", "");
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    } else {
+        until(|| r.root.join("../started-z").exists());
+        r.cli(&["run", "--fast", "--wait", "2000"], 0)
+    };
+    let fast = text.split_whitespace().nth(1).unwrap();
+    assert_ne!(full, fast);
+    until(|| r.root.join("../started-z").exists());
+    let check = |done: bool| {
+        assert_eq!(
+            fs::read_to_string(r.root.join("../started-x")).unwrap(),
+            "1"
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM runs WHERE checkpoint_id=? AND end_state='completed'"),
+            if done { 2 } else { 1 }
+        );
+        read(
+            &r.root.join(".git/squeal/store.sqlite"),
+            StoreKind::Main,
+            |s| {
+                let (record, owner) = checkpoint_by_id(s, fast)?.unwrap();
+                assert_eq!(record.lane.as_deref(), Some("fast"));
+                assert_eq!(
+                    last_completed(s, &owner)?.unwrap().id,
+                    if done { full } else { fast }
+                );
+                assert_eq!(
+                    last_completed_full(s, &owner)?.map(|c| c.id),
+                    done.then(|| full.to_owned())
+                );
+                Ok(())
+            },
+        )
+        .unwrap();
+    };
+    let queued: i64 = db.query_row(
+        "SELECT json_array_length(test_files) FROM checkpoints WHERE id=? AND end_state='completed'",
+        [fast], |r| r.get(0),
+    ).unwrap();
+    assert_eq!(queued, i64::from(force));
+    assert_eq!(
+        count("SELECT count(*) FROM checkpoints WHERE id=? AND end_state IS NULL"),
+        1
+    );
+    check(false);
+    r.put("../done-z", "");
+    until(|| count("SELECT count(*) FROM checkpoints WHERE id=? AND end_state='completed'") == 1);
+    check(true);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM runs", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        fs::read_to_string(r.root.join("../started-z")).unwrap(),
+        "1"
+    );
+}
