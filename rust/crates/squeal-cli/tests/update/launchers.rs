@@ -1,7 +1,8 @@
 use super::*;
 use std::os::unix::fs::symlink;
+use std::path::PathBuf;
 
-fn round_trip(entry: &str) {
+fn round_trip(entry: &str, relative: bool) {
     let tmp = temp();
     let home = tmp.path();
     let plugin = root().join("plugins/claude-code");
@@ -14,7 +15,11 @@ fn round_trip(entry: &str) {
         .arg(home.join("dist")));
     symlink("../dist", home.join(".local/dist")).unwrap();
     fs::copy(plugin.join("bin/squeal"), home.join("bin/squeal")).unwrap();
-    let target = home.join(entry);
+    let target = if relative {
+        PathBuf::from(format!("../../{entry}"))
+    } else {
+        home.join(entry)
+    };
     symlink(&target, &launcher).unwrap();
     fixture::release(home, "0.2.0");
     let update = |args: &[&str]| {
@@ -38,12 +43,17 @@ fn round_trip(entry: &str) {
 
 #[test]
 fn restores_shipped_plugin_wrapper_link() {
-    round_trip("bin/squeal");
+    round_trip("bin/squeal", false);
+}
+
+#[test]
+fn restores_shipped_plugin_wrapper_relative_link() {
+    round_trip("bin/squeal", true);
 }
 
 #[test]
 fn restores_shipped_cli_bundle_link() {
-    round_trip("dist/cli/squeal.mjs");
+    round_trip("dist/cli/squeal.mjs", false);
 }
 
 #[test]

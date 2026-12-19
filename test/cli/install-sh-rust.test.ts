@@ -260,7 +260,14 @@ it.skipIf(!existsSync(native))(
   },
 );
 
-it.each(["tuple", "escaped string", "unparseable", "unquoted keys", "comments only"] as const)(
+it.each([
+  "tuple",
+  "escaped string",
+  "unparseable",
+  "unquoted keys",
+  "comments only",
+  "comment plus malformed",
+] as const)(
   "registers OpenCode only when the JSONC has no active entry: %s",
   { timeout: 30000 },
   (kind) => {
@@ -276,12 +283,14 @@ it.each(["tuple", "escaped string", "unparseable", "unquoted keys", "comments on
       unparseable: `{"plugin":["${entry}"]`,
       "unquoted keys": `{ theme: 'dark', plugin: ["${entry}"] }`,
       "comments only": `// {"plugin":["${entry}"]}\n`,
+      "comment plus malformed": `// {"plugin":["${entry}"]}\n{ broken`,
     }[kind];
     writeFileSync(secondary, saved);
     run("--native", "--opencode", "-y");
     expect(contents(secondary)).toBe(saved);
     const primary = join(dir, "opencode.json");
-    if (kind === "comments only") expect(doc(primary)).toEqual({ plugin: [entry] });
+    if (kind === "comments only" || kind === "comment plus malformed")
+      expect(doc(primary)).toEqual({ plugin: [entry] });
     else expect(existsSync(primary)).toBe(false);
   },
 );

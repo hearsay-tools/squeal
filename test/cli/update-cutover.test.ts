@@ -257,13 +257,19 @@ it.skipIf(!existsSync(binary))(
       const versionedNode = join(home, `node${process.versions.node.split(".")[0]}`);
       copyFileSync(process.execPath, versionedNode);
       execFileSync(versionedNode, [cli, "start"], { cwd: sibling, env, timeout: 20000 });
-      // Wait for the lazily spawned TS code store-process to acquire its lock before census.
-      const storeLock = join(cwd, ".git/squeal/locks/store-code.sqlite");
+      // Wait for the lazily spawned TS code store-process to serve its socket and record its PID.
+      const codeReady = () =>
+        readdirSync(env.XDG_RUNTIME_DIR).some((f) => f.startsWith("squeal-code-"));
       const until = Date.now() + 5000;
-      while (!existsSync(storeLock) && Date.now() < until) {
+      while (!codeReady() && Date.now() < until) {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
       }
-      expect(existsSync(storeLock)).toBe(true);
+      expect(codeReady()).toBe(true);
+      const storeRow = run("ps", "-ww", "-U", String(process.getuid?.()), "-o", "pid=,args=")
+        .split("\n")
+        .find((line) => line.includes(` ${cli} store-process ${join(cwd, ".git")}`));
+      expect(storeRow).toBeDefined();
+      const storePid = Number(storeRow?.trim().split(/\s+/)[0]);
       const args = ["--native", "--version", version];
       const launch = (...args: string[]) =>
         spawnSync("sh", [script, ...args], { cwd, env, encoding: "utf8", timeout: 30000 });
@@ -273,7 +279,7 @@ it.skipIf(!existsSync(binary))(
       expect(decline.stderr).toContain("--yes");
       expect(decline.stderr).toContain(sibling);
       expect(decline.stderr.match(/TS daemon PID \d+/g)).toHaveLength(2);
-      expect(decline.stderr).toMatch(/TS store-process PID \d+/);
+      expect(decline.stderr).toContain(`TS store-process PID ${storePid}`);
       expect(readFileSync(launcher)).toEqual(original);
       expect(JSON.parse(ts("status", "--json")).daemon.state).toBe("alive");
       const install = launch(...args, "--yes");
