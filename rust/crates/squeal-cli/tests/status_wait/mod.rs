@@ -250,3 +250,43 @@ fn a_deadline_does_not_turn_the_previous_pass_into_a_verdict() {
     let fail = r.status(&["--wait=10000", "x.test.mjs"], 1);
     assert_eq!(fail["knownFailures"][0]["summary"], "deadline");
 }
+
+#[test]
+fn overlapping_paths_select_each_file_once_and_keep_stopped_readers() {
+    let r = Repo::new();
+    let dir = r.root.join("nested");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("lib.mjs"), "export const x = 1;").unwrap();
+    fs::write(
+        dir.join("y.test.mjs"),
+        "import test from 'node:test';import {x} from './lib.mjs';test('reads',()=>x);",
+    )
+    .unwrap();
+    r.run(&["warmup"], 0);
+    let files = r.status(&["nested/lib.mjs", "nested", "./x.test.mjs", "."], 0);
+    let sel = &files["selection"];
+    assert_eq!(sel["testFiles"].as_array().unwrap().len(), 2);
+    assert_eq!(sel["paths"][0]["kind"], "source");
+    assert_eq!(sel["paths"][1]["selects"], 1);
+    assert_eq!(sel["paths"][3]["selects"], 2);
+    fs::write(
+        r.root.join("x.test.mjs"),
+        "import test from 'node:test';test('unrelated',()=>{throw Error('not selected')});",
+    )
+    .unwrap();
+    r.status(&["--wait=10000", "x.test.mjs"], 1);
+    let out = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .current_dir(&dir)
+        .args(["status", "--json", "./lib.mjs"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    r.stop();
+    let saved = r.status(&["--wait=100", "nested/lib.mjs"], 3);
+    assert_eq!(
+        saved["selection"]["testFiles"][0]["path"],
+        "nested/y.test.mjs"
+    );
+    assert_eq!(saved["selection"]["complete"].as_bool(), Some(false));
+}

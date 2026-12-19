@@ -94,8 +94,6 @@ pub(super) fn named(
                     format_check(&check).to_string_lossy(),
                     s(&failure["summary"])
                 ));
-            }
-            if !opts.json && focused.is_none() {
                 let loc = &failure["location"];
                 let at = if loc.is_null() {
                     String::new()
@@ -123,6 +121,9 @@ pub(super) fn named(
         _ if counts[1] > 0 || a.outcome == "timeout" => Some("pending"),
         _ if counts[2] + counts[3] > 0 => Some("not-current"),
         _ if focused == Some(0) => Some("focused"),
+        _ if failed.is_empty() && sel.files.iter().any(|f| f.verdict == Some("fail")) => {
+            Some("unsynced")
+        }
         _ if failed.is_empty() && !sel.unmatched.is_empty() => Some("unmatched"),
         _ => None,
     };
@@ -133,7 +134,14 @@ pub(super) fn named(
     } else {
         (0, "pass")
     };
-    let mut payload = object! {"outcome"=>if snapshot{"snapshot"}else if focused.is_some() && a.outcome=="settled" {"focused"}else{a.outcome},"waitedMs"=>a.ms,"code"=>code,"result"=>result};
+    let outcome = if snapshot {
+        "snapshot"
+    } else if focused.is_some() && a.outcome == "settled" {
+        "focused"
+    } else {
+        a.outcome
+    };
+    let mut payload = object! {"outcome"=>outcome,"waitedMs"=>a.ms,"code"=>code,"result"=>result};
     if let Some(reason) = reason {
         insert(&mut payload, "reason", reason);
     }

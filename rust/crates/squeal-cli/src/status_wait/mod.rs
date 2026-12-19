@@ -33,6 +33,7 @@ mod named;
 mod report;
 mod selection;
 mod snapshot;
+mod walks;
 use live::Live;
 use selection::{Selection, Store};
 use squeal_daemon::socket::Checkpoint;
@@ -149,12 +150,15 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     .all(|f| p["revision"] == f.row.revision)
                 && store.unchanged(&selected)
         });
-        let failures = report::failures(&status);
-        let first = initial.get_or_insert_with(|| failures.clone());
-        let transitions = report::changes(first, &failures);
-        let down = live.is_none() && status["daemon"]["state"] != "alive";
+        let transitions = if opts.paths.is_empty() {
+            let failures = report::failures(&status);
+            let first = initial.get_or_insert_with(|| failures.clone());
+            report::changes(first, &failures)
+        } else {
+            0
+        };
+        let no_daemon = live.is_none() && status["daemon"]["state"] != "alive";
         let expired = Instant::now() >= end;
-        let no_daemon = down;
         if !opts.checks.is_empty()
             && !selected.files.iter().any(|f| f.named)
             && yes(&status["testFilesListed"])
@@ -176,6 +180,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     && !yes(&obs["running"])
                     && !yes(&status["runnerPartPending"])
                     && yes(&status["testFilesListed"])
+                    && n(&status["testFileCounts"]["pending"]) == 0
                 {
                     outcome = Some("quiet");
                 }
@@ -253,6 +258,8 @@ pub(crate) fn warmup_text(io: &Io<'_>, sample: &Value) -> Option<String> {
         || status["revision"] != sample["revision"]
         || !yes(&status["testFilesListed"])
         || yes(&status["runnerPartPending"])
+        || yes(&status["awaitingInstall"])
+        || (sample["result"] != "unknown" && status["testFileCounts"]["current"] != sample["total"])
     {
         return None;
     }

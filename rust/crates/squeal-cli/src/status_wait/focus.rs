@@ -49,7 +49,14 @@ pub(super) fn project(
     let mut entries = vec![];
     for f in named {
         let file = &f.row.test_file;
-        let mut entry = object! {"project"=>&file.project,"path"=>&file.path,"source"=>Value::Null,"reason"=>"the clone daemon runs whole files only","key"=>f.row.key.clone(),"revision"=>Value::Null,"texts"=>texts.clone(),"runId"=>Value::Null,"durationMs"=>Value::Null,"end"=>Value::Null,"startedAt"=>Value::Null,"matched"=>Value::Null,"collected"=>Value::Null,"checks"=>Value::Array(vec![]),"more"=>0,"count"=>Value::Null};
+        let mut entry = object! {
+            "project"=>&file.project, "path"=>&file.path, "source"=>Value::Null,
+            "reason"=>"the clone daemon runs whole files only", "key"=>f.row.key.clone(),
+            "revision"=>Value::Null, "texts"=>texts.clone(), "runId"=>Value::Null,
+            "durationMs"=>Value::Null, "end"=>Value::Null, "startedAt"=>Value::Null,
+            "matched"=>Value::Null, "collected"=>Value::Null, "checks"=>Value::Array(vec![]),
+            "more"=>0, "count"=>Value::Null
+        };
         if f.state == Validity::Current
             && let Some(key) = &f.row.key
         {
@@ -68,11 +75,13 @@ fn stored(
     texts: &[String],
     entry: &mut Value,
 ) -> Result<(), StoreError> {
-    let mut query=db.connection().prepare("SELECT c.kind,c.full_name,r.outcome,r.duration_ms,r.location_path,r.location_line,r.location_column,s.summary,r.run_id,r.revision
+    const CHECKS: &str = "SELECT c.kind,c.full_name,r.outcome,r.duration_ms,
+        r.location_path,r.location_line,r.location_column,s.summary,r.run_id,r.revision
         FROM results r JOIN checks c ON c.id=r.check_id JOIN known_states s ON s.check_id=c.id
         WHERE r.key=?1 AND c.project=?2 AND c.test_path=?3 AND s.worktree_id=?4
           AND s.validity='current' AND s.outcome=r.outcome AND s.fingerprint IS r.fingerprint
-        ORDER BY c.kind,c.full_name").map_err(|e|db.error(e))?;
+        ORDER BY c.kind,c.full_name";
+    let mut query = db.connection().prepare(CHECKS).map_err(|e| db.error(e))?;
     let mut rows = query
         .query(rusqlite::params![key, file.project, file.path, wt])
         .map_err(|e| db.error(e))?;
@@ -112,7 +121,12 @@ fn stored(
             }
             None => Value::Null,
         };
-        checks.push(object!{"check"=>check.json(),"name"=>printed(&check),"outcome"=>outcome,"durationMs"=>row.get::<_,f64>(3).map_err(|e|db.error(e))?,"summary"=>row.get::<_,Option<String>>(7).map_err(|e|db.error(e))?,"location"=>location});
+        let duration = row.get::<_, f64>(3).map_err(|e| db.error(e))?;
+        let summary = row.get::<_, Option<String>>(7).map_err(|e| db.error(e))?;
+        checks.push(object! {
+            "check"=>check.json(), "name"=>printed(&check), "outcome"=>outcome,
+            "durationMs"=>duration, "summary"=>summary, "location"=>location
+        });
     }
     if let Some((run, revision)) = origin {
         let total = checks.len() as i64;
