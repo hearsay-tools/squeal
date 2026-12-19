@@ -1,7 +1,7 @@
 //! Standalone committed proof (023 D5). Never run the green file unless red counts.
 mod args;
 mod checkout;
-mod command;
+pub(crate) mod command;
 mod conditions;
 mod held;
 mod report;

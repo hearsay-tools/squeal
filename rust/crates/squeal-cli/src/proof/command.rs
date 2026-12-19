@@ -30,7 +30,7 @@ pub(super) fn git(root: &Path, end: Instant, args: &[&str]) -> Result<String, St
     out.read_to_string(&mut text)?;
     Ok(text)
 }
-pub(super) const GIT_ENV: [&str; 5] = [
+pub(crate) const GIT_ENV: [&str; 5] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -44,7 +44,7 @@ pub(super) fn names(root: &Path, end: Instant, args: &[&str]) -> Result<Vec<Stri
         .collect())
 }
 
-pub(super) fn install(tree: &Path, vars: &Vars, end: Instant) -> Result<(), Stop> {
+pub(crate) fn install(tree: &Path, vars: &Vars, end: Instant) -> Result<(), Stop> {
     Stop::left(end)?;
     let path = tree.join("package.json");
     if !path.try_exists()? && !LOCKFILES.iter().any(|name| tree.join(name).exists()) {

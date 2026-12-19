@@ -1,5 +1,5 @@
 //! One-shot quality gate. The proof command shares the runner and key readers, never a daemon.
-mod cache;
+pub(crate) mod cache;
 mod coverage;
 mod estimate;
 mod evidence;

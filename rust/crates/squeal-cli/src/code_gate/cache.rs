@@ -56,7 +56,7 @@ pub fn observed(root: &Path, file: &TestFileRef) -> Option<Vec<String>> {
         Some(s) => Some(strings(&parse(&s).ok()?[&*file.path])),
     }
 }
-pub(super) fn environment(
+pub(crate) fn environment(
     r: &Runner,
     c: &Closure,
     for_key: bool,
