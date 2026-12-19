@@ -6,7 +6,7 @@ use squeal_store::{StoreKind, read, repos::TestFileRef};
 use std::collections::HashMap;
 
 #[derive(Default)]
-pub(super) struct History {
+pub(crate) struct History {
     pub seconds: HashMap<TestFileRef, f64>,
     pub direct: HashMap<String, Vec<TestFileRef>>,
     pub reads: HashMap<String, Vec<TestFileRef>>,

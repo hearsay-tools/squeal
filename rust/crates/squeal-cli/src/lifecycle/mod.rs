@@ -6,7 +6,7 @@ mod native;
 mod remove;
 mod start;
 mod stop;
-mod store;
+pub(crate) mod store;
 
 use crate::Io;
 use squeal_store::layout;

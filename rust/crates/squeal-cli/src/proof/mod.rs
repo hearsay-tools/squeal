@@ -3,7 +3,7 @@ mod args;
 mod checkout;
 pub(crate) mod command;
 mod conditions;
-mod held;
+pub(crate) mod held;
 mod report;
 mod sides;
 mod verdict;

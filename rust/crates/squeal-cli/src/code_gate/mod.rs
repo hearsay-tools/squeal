@@ -3,7 +3,7 @@ pub(crate) mod cache;
 mod coverage;
 mod estimate;
 mod evidence;
-mod history;
+pub(crate) mod history;
 mod logs;
 mod parts;
 pub(crate) mod runner;

@@ -12,7 +12,7 @@ enum Entry {
     Folder,
     Link(String),
 }
-pub(super) struct Held(HashMap<String, Entry>);
+pub(crate) struct Held(HashMap<String, Entry>);
 impl Held {
     pub fn read(root: &Path, tree: &str, end: Instant) -> Result<Self, Stop> {
         let mut entries = HashMap::new();
@@ -29,7 +29,7 @@ impl Held {
         }
         Ok(Self(entries))
     }
-    fn has(&self, root: &Path, path: &str, end: Instant) -> Result<bool, Stop> {
+    pub(crate) fn has(&self, root: &Path, path: &str, end: Instant) -> Result<bool, Stop> {
         if matches!(self.0.get(path), Some(Entry::Blob | Entry::Link(_))) {
             return Ok(true);
         }

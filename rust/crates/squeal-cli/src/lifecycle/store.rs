@@ -27,7 +27,7 @@ pub(super) fn open(path: &Path, create: bool, timeout: Duration) -> Result<Conne
     db.busy_timeout(timeout)?;
     Ok(db)
 }
-pub(super) fn lock(path: &Path, create: bool, wait: Duration) -> Result<Connection> {
+pub(crate) fn lock(path: &Path, create: bool, wait: Duration) -> Result<Connection> {
     let db = open(path, create, wait)?;
     db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE")?;
     Ok(db)
