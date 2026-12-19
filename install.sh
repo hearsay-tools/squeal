@@ -1271,7 +1271,7 @@ function config(path,group,fill) {
   records.set(path,{path,edits,newGroup,created:old?.created ?? !before,original,value});
   replace(path,before,value);
 }
-// JSONC is read-only. Match strings first so URLs and punctuation in specs survive.
+// Never rewrite JSONC. Match strings first so URLs and punctuation in specs survive.
 function opencode_jsonc_has(raw,entry,listed) {
   const clean = raw
     .replace(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, s=>s[0]==='"' ? s : ' ')
