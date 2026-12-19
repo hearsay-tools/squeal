@@ -177,6 +177,8 @@ impl Repo {
             .cli()
             .args(["hook", h, name])
             .env("SQUEAL_HOOK_DEBUG", "1")
+            .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
+            .env("SQUEAL_WAITER_TIMEOUT_MS", "50")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -215,11 +217,41 @@ fn native_hooks_share_detached_clone() {
             repo.hook(h, "post-tool-use", "PostToolUse");
         }
         repo.hook(h, "stop", "Stop");
+        repo.hook(h, "stop-slow", "Stop");
+        if h == "claude-code" {
+            repo.hook(h, "waiter", "SessionStart");
+        }
         if h != "antigravity" {
             repo.hook(h, "session-end", "SessionEnd");
         }
     }
     let (layout, owner) = repo.ready();
+    let linked = repo.runtime.join("sibling");
+    assert!(
+        repo.command("git")
+            .args(["worktree", "add", "--detach", "-q"])
+            .arg(&linked)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        repo.cli()
+            .arg("daemon")
+            .arg(&linked)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let sibling = Scratch::open_live_in(&linked, Some(repo.runtime.clone())).unwrap();
+    assert_eq!(socket::ping(&sibling, end()).unwrap(), owner);
+    assert_eq!(
+        call(&layout, &owner, Request::Stats)["roots"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
     assert_eq!(
         call(&layout, &owner, Request::Shutdown)["drained"].as_bool(),
         Some(true)

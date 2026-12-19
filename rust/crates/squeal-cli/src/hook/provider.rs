@@ -214,12 +214,13 @@ impl Provider for Client<'_> {
                     return Ok(None);
                 };
                 self.waiter = Some(lock);
-                Duration::from_millis(u64::from(*timeout_ms).min(10_000))
+                Duration::from_millis(u64::from(*timeout_ms))
             }
             Event::StopSlow { .. } => Duration::ZERO,
             _ => return Session::connect(layout, &request)?.prepare(request),
         };
-        let grace = request.by().min(Instant::now() + wait);
+        let until = request.by().min(Instant::now() + wait);
+        let grace = until.min(Instant::now() + Duration::from_secs(10));
         loop {
             if request.entry().cancelled.load(Ordering::Acquire) {
                 return Err(MISS);
@@ -233,6 +234,18 @@ impl Provider for Client<'_> {
                     .map(Some);
             }
             if Instant::now() >= grace {
+                // Only confirmed absence after registration grace permits
+                // removing the waiter marker. A timeout is not departure.
+                if grace < until
+                    && Instant::now() < until
+                    && plan::observed(&layout, call)?.is_none()
+                {
+                    self.waiter
+                        .take()
+                        .ok_or(MISS)?
+                        .release(true)
+                        .map_err(|_| MISS)?;
+                }
                 return Ok(None);
             }
             thread::sleep(

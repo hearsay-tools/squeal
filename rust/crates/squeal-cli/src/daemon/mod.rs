@@ -4,9 +4,10 @@ mod settings;
 use crate::Io;
 pub(super) use settings::settings;
 use squeal_daemon::{
+    launch,
     scratch::Scratch,
     service,
-    socket::{self, Lifecycle},
+    socket::{self, Lifecycle, Request, Settings},
 };
 use std::{
     io,
@@ -71,13 +72,7 @@ fn foreground(root: &Path, wait: Duration) -> io::Result<()> {
         match service::serve_live(&root, false, Some(settings.clone())) {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                 if Instant::now() >= end {
-                    let layout = Scratch::open_live(&root)?;
-                    let owner = socket::ping(&layout, Instant::now() + Duration::from_secs(2))?;
-                    return if owner.lifecycle == Lifecycle::Ready {
-                        Ok(())
-                    } else {
-                        Err(e)
-                    };
+                    return join(settings);
                 }
                 thread::sleep(
                     end.saturating_duration_since(Instant::now())
@@ -87,4 +82,28 @@ fn foreground(root: &Path, wait: Duration) -> io::Result<()> {
             result => return result,
         }
     }
+}
+
+// A ready owner of a sibling is not proof this worktree is served. Never
+// replace an active registration, even when the caller's environment differs.
+fn join(settings: Settings) -> io::Result<()> {
+    let layout = Scratch::open_live(&settings.root)?;
+    let end = Instant::now() + Duration::from_secs(2);
+    let owner = socket::ping(&layout, end)?;
+    if owner.lifecycle != Lifecycle::Ready {
+        return Err(io::ErrorKind::WouldBlock.into());
+    }
+    let call = |request| {
+        socket::call(&layout, &owner, &request, end)?
+            .map_err(|why| io::Error::other(format!("join clone: {why:?}")))
+    };
+    let id = squeal_store::layout::worktree_id_for(&settings.root)?;
+    let stats = call(Request::Stats)?;
+    if launch::registration(&stats, &owner.incarnation, &id)?.is_none() {
+        call(Request::Register {
+            settings,
+            replace: None,
+        })?;
+    }
+    Ok(())
 }
