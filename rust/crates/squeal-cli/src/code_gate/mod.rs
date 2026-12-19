@@ -1,8 +1,10 @@
 //! One-shot quality gate. The proof command shares the runner and key readers, never a daemon.
 mod cache;
 mod coverage;
+mod estimate;
 mod evidence;
 mod history;
+mod logs;
 mod parts;
 pub(crate) mod runner;
 mod scope;
@@ -95,6 +97,7 @@ mod evaluate;
 mod exceptions;
 mod inventory;
 mod report;
+mod runs;
 use args::Args;
 use squeal_json::object;
 fn number(v: &Value) -> f64 {
@@ -106,7 +109,7 @@ fn number(v: &Value) -> f64 {
 }
 pub fn run(words: &[String], io: &mut Io<'_>) -> u8 {
     let usage = |e: String| format!("{e}\n\nUsage: {}", args::USAGE);
-    let gate = || {
+    let mut gate = || {
         let mut a = Args::parse(words, &io.cwd).map_err(usage)?;
         let root = squeal_store::layout::find_worktree_root(&io.cwd)
             .ok_or_else(|| format!("{} is not inside a git worktree", io.cwd.display()))?;
@@ -142,6 +145,15 @@ pub fn run(words: &[String], io: &mut Io<'_>) -> u8 {
             ("pass", 0)
         };
         let runs = evidence.runs();
+        for run in &runs {
+            if let Some(log) = run["log"].as_str() {
+                let _ = writeln!(
+                    io.stderr,
+                    "squeal code: {} log of failed or unfinished test files: {log}",
+                    text(&run["runner"])
+                );
+            }
+        }
         let unused = exceptions.map(|entries| exceptions::unused(&entries, &inv.base, &rows));
         let mut v = object! {
             "format" => "squeal-code-gate/1",

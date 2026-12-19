@@ -70,6 +70,8 @@ fn measures_uncached_node_test_and_reports_missing_loader() {
         0,
     );
     assert_eq!(v["runs"][0]["completed"][0], "x.test.cjs");
+    assert_eq!(v["runs"][0]["estimate"]["files"], 1);
+    assert!(v["runs"][0].get("log").is_none());
     assert_eq!(v["functions"][0]["state"], "pass");
     assert_eq!(v["functions"][0]["coverage"]["share"], 1);
     let v = r.json(&["code", "--base=HEAD", "--timeout=1"], 3);
@@ -136,6 +138,7 @@ fn reuses_a_real_stored_node_result_and_its_coverage() {
     let out = r.command("node").arg(writer).args(args).output().unwrap();
     assert!(out.status.success(), "{out:?}");
     let v = r.json(&args[..3], 0);
+    assert!(v["runs"][0].get("estimate").is_none());
     assert_eq!(
         v["runs"][0]["from"]["x.test.cjs"],
         "store",
@@ -224,6 +227,7 @@ fn vitest_certifies_part_then_runs_after_source_changes() {
     r.put("part.json", &squeal_json::to_string(part));
     let args = ["code", "--base", "HEAD", "--parts", "part.json"];
     let v = r.json(&args, 0);
+    assert!(v["runs"][0].get("estimate").is_none());
     assert_eq!(
         v["runs"][0]["from"]["test/x.test.js"],
         "parts",
@@ -248,6 +252,7 @@ fn a_head_only_prepare_never_runs() {
     r.put("squeal.config.json",r#"{"nodeTest":[{"name":"node","include":["*.test.cjs"],"prepare":{"command":["node","-e","require('node:fs').writeFileSync('prepared','')"]}}]}"#);
     let args = ["code", "--base=HEAD", "--test=x.test.cjs"];
     let v = r.json(&args, 3);
+    assert_eq!(v["runs"][0]["estimate"]["files"], 1);
     assert_eq!(v["runs"][0]["prepare"][0]["outcome"], "not-at-base");
     assert!(!r.root().join("prepared").exists());
     r.commit();

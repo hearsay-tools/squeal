@@ -1,5 +1,5 @@
 use super::Repo;
-use std::path::Path;
+use std::{fs, path::Path};
 
 fn gate(direct: bool) -> Repo {
     let r = Repo::new();
@@ -67,4 +67,46 @@ fn shortest_other_direct_importer_beats_path_order() {
     assert_eq!(v["runs"][0]["selected"][0], "x.test.cjs");
     assert_eq!(v["runs"][0]["selected"][1], "z.test.cjs");
     assert_eq!(v["scope"]["narrowed"], 1);
+    let estimate = &v["runs"][0]["estimate"];
+    assert_eq!(estimate["files"], 2);
+    assert_eq!(estimate["known"], 2);
+    assert_eq!(estimate["width"], 1);
+    assert!(estimate["seconds"].as_i64().unwrap() >= 1);
+}
+#[test]
+fn keeps_failure_output_and_reports_estimate() {
+    let r = gate(true);
+    let v = r.json(ARGS, 3);
+    let run = &v["runs"][0];
+    assert_eq!(run["estimate"]["files"], 2);
+    assert_eq!(run["estimate"]["known"], 0);
+    assert_eq!(run["estimate"]["width"], 4);
+    assert!(run["estimate"]["seconds"].is_null());
+    let path = Path::new(run["log"].as_str().unwrap());
+    assert!(path.is_dir());
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    assert!(!r.root().join(".git/squeal/store.sqlite").exists());
+    assert!(
+        fs::read_dir(path.join("node-test/node"))
+            .unwrap()
+            .any(|entry| {
+                fs::read_to_string(entry.unwrap().path())
+                    .is_ok_and(|s| s.contains("failure marker"))
+            })
+    );
+}
+
+#[test]
+fn never_follows_a_linked_runs_directory() {
+    let r = gate(true);
+    let store = r.root().join(".git/squeal");
+    let other = r.root().join("../other");
+    fs::create_dir(&store).unwrap();
+    fs::create_dir(&other).unwrap();
+    std::os::unix::fs::symlink(&other, store.join("runs")).unwrap();
+    let v = r.json(ARGS, 3);
+    assert!(v["runs"][0].get("log").is_none());
+    assert_eq!(v["functions"][0]["gap"], "test-failed");
+    assert_eq!(fs::read_dir(other).unwrap().count(), 0);
 }

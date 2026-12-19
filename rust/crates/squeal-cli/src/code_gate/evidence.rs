@@ -13,6 +13,7 @@ pub struct Evidence {
     pub record: Option<CoverageRecord>,
     pub runs: i64,
     pub waiting: bool,
+    pub log: Option<std::path::PathBuf>,
 }
 impl Evidence {
     pub fn unknown(reason: impl Into<String>) -> Self {

@@ -211,6 +211,9 @@ impl Runner {
                 _ => (),
             }
         }
+        if collect && result.end != "pass" {
+            result.log = Some(logs);
+        }
         result
     }
     pub fn close(self) {
