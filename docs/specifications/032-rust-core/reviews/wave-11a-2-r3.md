@@ -1,0 +1,29 @@
+# Wave 11a-2 R3: PASS
+
+**0 blockers, 0 should-fix, 0 nits.** Narrow review of [R2](wave-11a-2-r2.md), row 032-342. B4 and S1 closed. The delta does not reopen B1, B2, B3, B5 or B6.
+
+## Verification
+
+- `export GIT_NO_REPLACE_OBJECTS=1; git rev-parse HEAD origin/cand/032w11a-2-r3` returned `883c3290b3a8142dc5dc7e98bf9f78dad0f54621` twice. `git diff --shortstat 6d6b7e2164..HEAD`: 3 files, +140/-5. Only `code_gate/logs.rs`, `tests/code_gate/repairs.rs` and the R2 review. `git diff --check 6d6b7e2164..HEAD` and `git status --short` before and after checks: empty.
+- `pnpm install --frozen-lockfile` (12.15.0), `pnpm run lint` (5526 files, no fixes, 3 warnings, 2 infos), `pnpm run typecheck`, `pnpm run build`: exit 0 each. `SQUEAL_BIN="$R" pnpm exec vitest run test/contracts/cli/*.test.ts --maxWorkers=2` (26.13.0): `5 passed (5)`, `315 passed (315)`. This needs the binary override. Squeal revision 0: `Tests not listed: remote dormant`. No live status call or remote wake requested. Affected result unverified. No full local suite or sandbox. No new store, daemon, hook or scheduler changes in R3. No 6c result supplied for the wider wave (`ace84ed8f3` vs `883c3290b3`, `@hooks` and `@contention`).
+- `gh run view <id> --json name,headSha,status,conclusion,attempt,jobs` and `gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/<job>/logs`: all three workflows on the exact SHA above. Private material `50488354631` passed on attempt 1.
+- Rust `50488354581` passed on attempt 2 (Ubuntu x64, Ubuntu ARM and macOS 26). Attempt 1: both new unit tests, the warm TS regression and linked-runs control passed on all three platforms. ARM passed overall. Ubuntu x64 job `155785301701` later failed in `squeal-dev`: `hook::engine::tests::absent_socket_does_not_prove_absent_owner` (`hook/engine/tests.rs:67`, `claim.try_lock()` returned `WouldBlock`). macOS job `155785301571` failed `squeal-engine` assembly `container::lifetime::cancelled_launch_outlives_shutdown_budget` (`lifetime.rs:227`, elapsed time not below 500 ms).
+- Rust parity `50488354662` passed on attempt 2 (all six jobs green after rerunning dev-first native hooks). Attempt 1: CLI parity and engine `155785301831` passed, including Node 22.19.0 CLI parity (`315 passed (315)`). Native hook processes (dev-first) job `155785301898`: `93 passed; 2 failed`. `history::arrival::lost_live_vote`: `hook already gone` at `arrival.rs:130`. `private_to_peer_to_engine`: `native=[]`, Ready at 2.759 s, no registered roots at `fixture.rs:176`. These engine and daemon tests are unchanged in R3. Cause unverified.
+
+## What fits (032 D8 and D15, 020 D3.5 and D7)
+
+**B4 closed (verified).** On Node 22.19.0 and 26.13.0, used disposable Git repositories, isolated `HOME`, `TMPDIR` and `XDG_RUNTIME_DIR`, `umask 0002`, the supplied candidate debug binary `R` and `T` = `node plugins/claude-code/dist/cli/squeal.mjs` (same bundle for `SQUEAL_RUNNER_HOST`). Both commands used `code --base HEAD --narrow --json`.
+
+- R2's `x.cjs` fixture with **two** direct `node:test` files asserting 2 and emitting distinct markers. Cold 1 → 3: R exited 3, `incomplete`, two failed files, no SQLite creation. Warm: T passed at 2, R read the hit, T failed at 4 so both TS-created ancestors existed at `0775` without a fixture chmod, then R failed at 3. Both `0775` modes and the earlier TS folder survived. In both R failures, `runs[0].log` pointed to `gate-*` with a separate `run-*` for the second file. After exit, both markers and summaries remained. All directories within and including each new gate were `0700`, files single-link regular `0600`. A 5 s test with `--timeout 2` also kept `failure.log` with `timeout` and named the unfinished file, cold and warm.
+- `strace -f` on warm R: 7 database opens on the hit (main and code), 5 on the miss (main only), all `O_RDONLY` per Node. No chmod of either ancestor. Inodes, mtimes and SHA-256 of both `.sqlite` files unchanged. This does not claim no WAL/SHM sidecars: SQLite opened those `O_RDWR|O_CREAT` (032 D8, Wave 1 ruling).
+- `logs.rs:35-52,63-73` checks real directory type and UID, rejects `0o002` on ancestors and `0o077` on a reused gate. Each ancestor separately as `0757` or a symlink: R still exited 3 with the failed test, warned `unsafe log directory`, omitted `log` and left the target empty. A standalone `rustc` probe of `logs.rs:63-114` with Linux flags and `getuid()` rejected a real foreign-owned directory (UID 0) and distinguished the two masks on `0700`, `0705`, `0750`, `0775`, `0777`. The foreign UID check was at helper level, not a privileged CLI fixture.
+
+**S1 closed (verified).** `src/runners/vitest/run.ts:305-319` writes the summary beside `vitest.log`. With one failing Vitest assertion, both T and R exited 3 and retained the console marker and root `report.json` after exit, cold and TS-warm on both Nodes. `report.completedFiles` named `test/x.test.js`; `fileDurations` and `startedProjects` were present. The R trace showed `O_RDONLY|O_NONBLOCK|O_NOFOLLOW` at source and exclusive no-follow creation at `0600`. The same helper probe copied a regular root report and `run.json`, skipped `other.json`, a nested `node-test/node/report.json`, and symlink, hard-link and FIFO reports. The depth check at `logs.rs:95-101` does not bypass the regular-file and link-count checks at `:103-109`.
+
+## Blockers, should-fix and nits
+
+None in scope. Verification covers existing directory entries, not concurrent ancestor replacement. `logs.rs:35-53` checks paths before reuse, not directory handles held across every operation.
+
+## Next wave
+
+No further repair for B4 or S1. Keep retention before runner teardown (`collect.rs:177`) and expose the retained path via `runs.rs:35-37`. Keep the 600 s default. Coordinate pruning with the store owner rather than introducing a second SQLite writer.
