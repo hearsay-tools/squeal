@@ -142,7 +142,7 @@ jobs:
           engine "$dev" "$FLOOR_NODE"
       - name: Lint the development daemon and process tests
         working-directory: rust
-        run: cargo clippy --locked -j 2 -p squeal-daemon --features daemon-allocator --all-targets -- -D warnings
+        run: cargo clippy --locked -j 2 -p squeal-daemon --features dev-harness --all-targets -- -D warnings
 
   kit:
     name: Rust kit
@@ -158,9 +158,7 @@ jobs:
       - *dev
       - *uv
       - *pythons
-      - name: Build the development daemon
-        working-directory: rust
-        run: cargo build --locked -j 2 -p squeal-daemon --features daemon-allocator --bin squeal-dev
+      - *cli
       - name: Rust kit K1-K10 (69 forms on both Node versions)
         working-directory: rust
         shell: bash
@@ -170,8 +168,8 @@ jobs:
           dev=$(command -v node)
           for runtime in "$FLOOR_NODE" "$dev"; do
             "$runtime" --version
-            SQUEAL_NODE="$runtime" PATH="${runtime%/*}:$PATH" \
-              cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator \
+            SQUEAL_BIN="$PWD/target/debug/squeal" SQUEAL_NODE="$runtime" PATH="${runtime%/*}:$PATH" \
+              cargo test --locked -j 2 -p squeal-daemon --features dev-harness \
               --test store_and_engine -- kit:: --ignored --test-threads=1
           done
 
@@ -214,7 +212,7 @@ jobs:
         run: |
           SQUEAL_BIN="$PWD/target/debug/squeal" \
             cargo test --locked -j 2 -p squeal-daemon \
-            --features daemon-allocator --lib --test store_and_engine --test hooks_and_settlement \
+            --features dev-harness --lib --test store_and_engine --test hooks_and_settlement \
             --test daemon_service --test hook_protocol -- --ignored --test-threads=1 \
             --skip launch::process::real_scope_ --skip dev_hook::pair::respond --skip kit::
 
@@ -239,5 +237,5 @@ jobs:
         timeout-minutes: 15
         run: |
           SQUEAL_BIN="$PWD/target/debug/squeal" \
-            cargo test --locked -j 2 -p squeal-daemon --features daemon-allocator \
+            cargo test --locked -j 2 -p squeal-daemon --features dev-harness \
             --test hook_process -- --ignored --test-threads=1

@@ -48,5 +48,19 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
       - run: cargo fmt --check
-      - run: cargo clippy --locked --features squeal-daemon/daemon-allocator --all-targets -- -D warnings
-      - run: cargo test --locked --features squeal-daemon/daemon-allocator
+      - name: Check shipping binaries and normal dependencies
+        shell: bash
+        run: |
+          # The target cache can contain an earlier test harness.
+          rm -f target/debug/squeal-dev
+          cargo build --locked -p squeal-cli
+          test -x target/debug/squeal
+          test ! -e target/debug/squeal-dev
+          cargo build --locked --features squeal-daemon/daemon-allocator
+          test ! -e target/debug/squeal-dev
+          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
+          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
+            exit 1
+          fi
+      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+      - run: cargo test --locked --features squeal-daemon/dev-harness

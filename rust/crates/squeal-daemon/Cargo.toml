@@ -11,6 +11,9 @@ build = "../squeal-cli/build.rs"
 # Build jemalloc only for the daemon executable and its control probe.
 daemon-allocator = ["dep:tikv-jemallocator", "dep:tikv-jemalloc-ctl", "dep:tikv-jemalloc-sys"]
 
+# Internal process fixtures only, never enabled by the shipping CLI.
+dev-harness = ["daemon-allocator"]
+
 [dependencies]
 # One engine and explicit worktree environment per registration.
 squeal-engine = { path = "../squeal-engine" }
@@ -62,4 +65,4 @@ workspace = true
 [[bin]]
 name = "squeal-dev"
 path = "src/bin/squeal-dev.rs"
-required-features = ["daemon-allocator"]
+required-features = ["daemon-allocator", "dev-harness"]
