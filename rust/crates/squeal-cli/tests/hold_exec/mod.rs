@@ -199,3 +199,32 @@ fn live_remote_tree_argv_exit_and_sweep_after_ssh_failure() {
         assert!(!repo.home.join("squeal/pool.0.lock").exists());
     }
 }
+
+#[test]
+fn a_stalled_signal_helper_cannot_keep_the_remote_command_or_hold_alive() {
+    let mut repo = Repo::new();
+    repo.remote("not-run");
+    repo.start();
+    fs::write(repo.home.join("stall"), "").unwrap();
+    let cli = repo
+        .cli()
+        .args(["exec", "--", "sleep", "10"])
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait(|| repo.home.join("started").exists());
+    let entry = &repo.entries()[0];
+    assert_eq!(entry["placement"], "remote");
+    assert_eq!(entry["remoteMachineId"], "fake");
+    assert!(repo.marks().is_empty());
+    term(cli.id());
+    let out = cli.wait_with_output().unwrap();
+    assert!(repo.home.join("forwarded").exists());
+    assert_eq!(out.status.code(), Some(143), "{out:?}");
+    assert!(
+        !String::from_utf8_lossy(&out.stderr).contains("not swept"),
+        "{out:?}"
+    );
+    assert!(repo.entries().is_empty());
+    assert_eq!(repo.observation().unwrap()["held"].as_bool(), Some(false));
+}

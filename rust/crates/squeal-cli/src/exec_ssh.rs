@@ -14,7 +14,7 @@ use std::{
         atomic::{AtomicU32, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub struct RemoteCommand<'a> {
@@ -148,7 +148,20 @@ fn fallback(child: &Child, signal: i32) {
     }
 }
 
-fn forward(program: &str, c: &RemoteCommand<'_>, child: &Child, pending: &mut Vec<(i32, Child)>) {
+// Do not let a second ssh to an unreachable control socket keep the
+// command or its cleanup alive. A timed-out delivery is a failed one.
+fn stop_helper(helper: &mut Child) {
+    if let Err(e) = helper.kill().and_then(|_| helper.wait()) {
+        eprintln!("squeal exec: stopping signal forwarder: {e}");
+    }
+}
+
+fn forward(
+    program: &str,
+    c: &RemoteCommand<'_>,
+    child: &Child,
+    pending: &mut Vec<(i32, Child, Instant)>,
+) {
     let bits = PENDING.swap(0, Ordering::Relaxed);
     for (sig, name) in SIGNALS {
         if bits & (1 << sig) == 0 {
@@ -161,12 +174,17 @@ fn forward(program: &str, c: &RemoteCommand<'_>, child: &Child, pending: &mut Ve
             .stderr(Stdio::null())
             .spawn()
         {
-            Ok(helper) => pending.push((sig, helper)),
+            Ok(helper) => pending.push((sig, helper, Instant::now())),
             Err(_) => fallback(child, sig),
         }
     }
-    pending.retain_mut(|(sig, helper)| match helper.try_wait() {
-        Ok(None) => true,
+    pending.retain_mut(|(sig, helper, started)| match helper.try_wait() {
+        Ok(None) if started.elapsed() < Duration::from_secs(2) => true,
+        Ok(None) => {
+            stop_helper(helper);
+            fallback(child, *sig);
+            false
+        }
         Ok(Some(status)) if status.success() => false,
         _ => {
             fallback(child, *sig);
@@ -256,10 +274,8 @@ impl Signals {
         let result = run_child(program, cmd, spawned, |child| {
             forward(program, c, child, &mut pending)
         });
-        for (_, mut helper) in pending {
-            if let Err(e) = helper.wait() {
-                eprintln!("squeal exec: waiting for signal forwarder: {e}");
-            }
+        for (_, mut helper, _) in pending {
+            stop_helper(&mut helper);
         }
         result
     }

@@ -141,7 +141,10 @@ set -eu
 for cmd; do :; done
 printf '%s\n' "$cmd" >> "$HOME/ssh.log"
 case "$cmd" in
-  'exec sh -c '*) if [ -f "$HOME/fail" ]; then exit 255; fi;;
+  *'kill -s TERM'*) touch "$HOME/forwarded"; exec sleep 15;;
+  'exec sh -c '*)
+    if [ -f "$HOME/fail" ]; then exit 255; fi
+    if [ -f "$HOME/stall" ]; then touch "$HOME/started"; exec sleep 10; fi;;
 esac
 HOME="$HOME/there"
 export HOME
