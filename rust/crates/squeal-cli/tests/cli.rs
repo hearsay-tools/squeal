@@ -1,5 +1,6 @@
 mod checks;
 mod ci;
+mod daemon;
 mod impact;
 mod ps;
 mod remote;

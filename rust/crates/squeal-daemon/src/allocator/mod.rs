@@ -1,4 +1,4 @@
-//! Opt-in for the development daemon binary, never the CLI or library users.
+//! Installed by each executable that can serve a clone.
 #![allow(unsafe_code)]
 
 use std::io;

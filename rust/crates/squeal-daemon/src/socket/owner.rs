@@ -47,7 +47,7 @@ impl<'a> Owner<'a> {
         // briefly: other threads may be creating private directories.
         let stage = scratch
             .socket()?
-            .with_file_name(crate::primitives::random_hex()?);
+            .with_file_name(&crate::primitives::random_hex()?[..24]);
         if stage.as_os_str().len() >= 104 {
             return Err(io::ErrorKind::InvalidInput.into());
         }

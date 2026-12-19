@@ -1366,6 +1366,8 @@ dependencies = [
  "sha2",
  "squeal-ci",
  "squeal-code",
+ "squeal-daemon",
+ "squeal-hooks",
  "squeal-hosts",
  "squeal-impact",
  "squeal-json",

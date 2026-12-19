@@ -1,4 +1,4 @@
-//! Development clone daemon (032 D12). No live-store writer.
+//! Clone daemon: isolated development stores and the shipping live layout.
 
 pub const VERSION: &str = env!("SQUEAL_VERSION");
 

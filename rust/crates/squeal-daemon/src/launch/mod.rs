@@ -1,4 +1,4 @@
-//! Single-flight startup of a development clone daemon. See NOTES.md.
+//! Single-flight startup of a clone daemon. See NOTES.md.
 mod guard;
 mod spawn;
 mod witness;

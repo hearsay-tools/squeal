@@ -91,6 +91,9 @@ impl Launch {
         }
         let mut cmd = Command::new(&self.program);
         cmd.env_clear().args(&self.args).stdin(lifetime);
+        if let Some(dir) = &self.runtime_dir {
+            cmd.env("XDG_RUNTIME_DIR", dir);
+        }
         Ok(Started {
             mode: Mode::Setsid,
             exit: run(cmd, deadline)?,

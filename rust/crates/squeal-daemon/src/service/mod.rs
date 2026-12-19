@@ -1,4 +1,4 @@
-//! Development-only clone service. No live-store path or shipping command.
+//! Clone service for an explicitly selected layout.
 pub(crate) mod hooks;
 pub use hooks::{History, HistoryAccess, HistoryRequest};
 mod inputs;
@@ -286,7 +286,31 @@ pub fn serve_with_quiet_after(
     inherited: bool,
     quiet_after: Duration,
 ) -> io::Result<()> {
-    let scratch = Scratch::open(anchor)?;
+    serve_layout(Scratch::open(anchor)?, anchor, inherited, quiet_after, None)
+}
+
+/// The detached entry has no worktree environment. A foreground daemon may
+/// supply its first registration, using the same validation as the socket.
+pub fn serve_live(
+    anchor: &Path,
+    inherited: bool,
+    initial: Option<crate::socket::Settings>,
+) -> io::Result<()> {
+    let scratch = if inherited {
+        Scratch::open_live(anchor)?
+    } else {
+        Scratch::ensure_live(anchor)?
+    };
+    serve_layout(scratch, anchor, inherited, QUIET_AFTER, initial)
+}
+
+fn serve_layout(
+    scratch: Scratch,
+    anchor: &Path,
+    inherited: bool,
+    quiet_after: Duration,
+    initial: Option<crate::socket::Settings>,
+) -> io::Result<()> {
     let guard = if inherited {
         ServerGuard::inherit(&scratch)?
     } else {
@@ -309,6 +333,11 @@ pub fn serve_with_quiet_after(
         quiet_after,
     )?;
     let service = desk.0.get_or_init(|| service);
+    if let Some(settings) = initial {
+        service
+            .register(settings, None, Instant::now() + Duration::from_secs(30))
+            .map_err(|why| io::Error::other(format!("initial registration: {why:?}")))?;
+    }
     server.ready();
     let mut last = [0; 3];
     let mut expiry = Instant::now() + CONSUMER_EXPIRY;

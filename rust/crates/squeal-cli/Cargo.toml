@@ -12,6 +12,9 @@ name = "squeal"
 path = "src/main.rs"
 
 [dependencies]
+# 032-337: native hooks and the clone service share this executable.
+squeal-daemon = { path = "../squeal-daemon", features = ["daemon-allocator"] }
+squeal-hooks = { path = "../squeal-hooks" }
 # 032-336 B3: strict artifact decoding and private, auto-cleaned staging (both already locked).
 base64 = "=0.22.1"
 tempfile = "3"
@@ -44,7 +47,7 @@ squeal-states = { path = "../squeal-states" }
 squeal-text = { path = "../squeal-text" }
 squeal-ps = { path = "../squeal-ps" }
 squeal-presence = { path = "../squeal-presence" }
-# Row 032-303: `squeal pools`/`remote`, `remote-tunnel`, `remote-outage-text`, and `exec-ssh` (no squeal-daemon dep).
+# Row 032-303: `squeal pools`/`remote`, `remote-tunnel`, `remote-outage-text`, and `exec-ssh`.
 squeal-remote = { path = "../squeal-remote" }
 # 032-336: share the Codex adapter selection lock with the JS hooks.
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }

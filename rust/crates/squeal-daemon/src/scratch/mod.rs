@@ -1,8 +1,10 @@
-//! Development only. Call a path accessor immediately before **each** open.
+//! Live and explicitly initialized development layouts. Call a path accessor immediately before **each** open.
 //! A returned path is not a capability against a concurrent same-user rename.
 //! See NOTES.md for the private-directory trust boundary.
 
 mod git;
+mod live;
+use live::Namespace;
 mod socket;
 
 use rustix::process::geteuid;
@@ -20,7 +22,9 @@ const SIDECARS: [&str; 3] = ["-wal", "-shm", "-journal"];
 
 #[derive(Clone, Debug)]
 pub struct Scratch {
+    ns: Namespace,
     common: PathBuf,
+    runtime: Option<PathBuf>,
     id: String,
     identity: String,
 }
@@ -28,7 +32,7 @@ pub struct Scratch {
 impl Scratch {
     /// Explicit opt-in only. Never adopt or repair an existing directory.
     pub fn initialize(root: &Path) -> io::Result<Self> {
-        let common = git::common(root)?;
+        let common = git::common(root, Namespace::Development)?;
         let dir = common.join(DIRECTORY);
         reject_live_aliases(&common)?;
         DirBuilder::new().mode(0o700).create(&dir)?;
@@ -45,7 +49,7 @@ impl Scratch {
 
     /// Check an already initialized clone. No database or lock creation here.
     pub fn open(root: &Path) -> io::Result<Self> {
-        let scratch = Self::inspect(git::common(root)?)?;
+        let scratch = Self::inspect(git::common(root, Namespace::Development)?)?;
         scratch.verify_marker()?;
         scratch.socket_path()?;
         Ok(scratch)
@@ -57,23 +61,29 @@ impl Scratch {
 
     /// Registration must also prove a genuine backlink from this very clone.
     pub fn validate_root(&self, root: &Path) -> io::Result<()> {
-        check(git::common(root)? == self.common, root)?;
+        check(git::common(root, self.ns)? == self.common, root)?;
         self.validate()
     }
 
     pub fn database(&self, kind: StoreKind) -> io::Result<PathBuf> {
         self.validate()?;
-        Ok(self.common.join(DIRECTORY).join(kind.file_name()))
+        Ok(self.common.join(self.ns.directory()).join(kind.file_name()))
     }
 
     pub fn launch_lock(&self) -> io::Result<PathBuf> {
         self.validate()?;
-        Ok(self.common.join(DIRECTORY).join(LAUNCH))
+        Ok(self
+            .common
+            .join(self.ns.directory())
+            .join(self.ns.lock(LAUNCH)))
     }
 
     pub fn lifetime_lock(&self) -> io::Result<PathBuf> {
         self.validate()?;
-        Ok(self.common.join(DIRECTORY).join(LIFETIME))
+        Ok(self
+            .common
+            .join(self.ns.directory())
+            .join(self.ns.lock(LIFETIME)))
     }
 
     pub fn socket(&self) -> io::Result<PathBuf> {
@@ -82,7 +92,10 @@ impl Scratch {
     }
 
     fn validate(&self) -> io::Result<()> {
-        git::validate(&self.common)?;
+        git::validate(&self.common, self.ns)?;
+        if self.ns == Namespace::Live {
+            return self.validate_live();
+        }
         let now = Self::inspect(self.common.clone())?;
         check(now.identity == self.identity, &self.common)?;
         self.verify_marker()
@@ -109,6 +122,8 @@ impl Scratch {
         }
         validate_entries(&dir)?;
         Ok(Self {
+            ns: Namespace::Development,
+            runtime: None,
             common,
             id,
             identity,
@@ -209,7 +224,7 @@ fn private(stat: &Metadata, mode: u32) -> bool {
 }
 
 fn private_dir(path: &Path) -> io::Result<Metadata> {
-    let stat = git::directory(path)?;
+    let stat = git::directory(path, Namespace::Development)?;
     check(private(&stat, 0o700), path)?;
     Ok(stat)
 }
@@ -243,7 +258,7 @@ fn check(ok: bool, path: &Path) -> io::Result<()> {
 fn invalid(path: &Path) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
-        format!("unsafe development layout: {}", path.display()),
+        format!("unsafe clone layout: {}", path.display()),
     )
 }
 

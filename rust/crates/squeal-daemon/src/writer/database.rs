@@ -1,4 +1,4 @@
-//! The only path to a SQLite handle. Never create, adopt or migrate a file.
+//! The only path to a SQLite handle. Live V1 writers complete lazy D5 objects.
 use crate::scratch::Scratch;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, ffi};
 use sha2::{Digest, Sha256};
@@ -23,7 +23,7 @@ fn section(kind: StoreKind) -> &'static str {
 }
 
 // Include automatic indexes and triggers, not just versioned table names.
-fn fingerprint(db: &Connection) -> rusqlite::Result<[u8; 32]> {
+fn fingerprint(db: &Connection, live: bool) -> rusqlite::Result<[u8; 32]> {
     let mut hash = Sha256::new();
     let mut stmt = db.prepare(
         "SELECT type, name, tbl_name, coalesce(sql,'') FROM sqlite_schema ORDER BY type, name",
@@ -32,6 +32,14 @@ fn fingerprint(db: &Connection) -> rusqlite::Result<[u8; 32]> {
     while let Some(row) = rows.next()? {
         for i in 0..4 {
             let bytes = row.get_ref(i)?.as_bytes()?;
+            // Older V1 releases added an unused nullable column to checks.
+            let normalized;
+            let bytes = if live && i == 3 && bytes.starts_with(b"CREATE TABLE checks (") {
+                normalized = String::from_utf8_lossy(bytes).replace(", runner TEXT,", ",");
+                normalized.as_bytes()
+            } else {
+                bytes
+            };
             hash.update(bytes.len().to_le_bytes());
             hash.update(bytes);
         }
@@ -56,9 +64,47 @@ fn expected(kind: StoreKind) -> rusqlite::Result<[u8; 32]> {
     }
     let reference = Connection::open_in_memory()?;
     reference.execute_batch(section(kind))?;
-    let sum = fingerprint(&reference)?;
+    let sum = fingerprint(&reference, false)?;
     *slot = Some(sum);
     Ok(sum)
+}
+
+fn complete_lazy(tx: &Transaction<'_>, kind: StoreKind) -> rusqlite::Result<()> {
+    // schema-dump.ts guarantees blank lines delimit statements, even triggers.
+    for statement in section(kind).split("\n\n").map(str::trim) {
+        let mut words = statement.split_whitespace();
+        let (Some("CREATE"), Some(object), Some(name)) = (words.next(), words.next(), words.next())
+        else {
+            continue;
+        };
+        let lazy = match kind {
+            StoreKind::Main => matches!(
+                name,
+                "environment_walks"
+                    | "environments"
+                    | "import_exported_files"
+                    | "import_files"
+                    | "import_identities"
+                    | "import_rekeys"
+                    | "imports"
+                    | "request_covered_files"
+                    | "state_born"
+                    | "test_file_closure_paths"
+                    | "test_file_imports"
+                    | "test_file_list_package_views"
+                    | "test_file_list_walks"
+                    | "test_file_own_walks"
+                    | "worktree_environment_hashes"
+                    | "worktree_listing_views"
+            ),
+            StoreKind::Code => name == "coverage_parts",
+            StoreKind::Lint => false,
+        };
+        if lazy || matches!(object, "INDEX" | "TRIGGER") {
+            tx.execute_batch(&statement.replacen(name, &format!("IF NOT EXISTS {name}"), 1))?;
+        }
+    }
+    Ok(())
 }
 
 impl Database {
@@ -100,6 +146,18 @@ impl Database {
                 .map_err(io::Error::other)?;
             self.validate(&tx)?;
             tx.commit().map_err(io::Error::other)?;
+        } else if initialize && self.scratch.is_live() {
+            let tx = db
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(io::Error::other)?;
+            // V1 TypeScript creates these on demand. Only execute embedded
+            // contract DDL, never pragmas or SQL obtained from the file. The
+            // complete fingerprint must match before any change commits.
+            if fingerprint(&tx, true).map_err(io::Error::other)? != self.expected {
+                complete_lazy(&tx, self.kind).map_err(io::Error::other)?;
+            }
+            self.validate(&tx)?;
+            tx.commit().map_err(io::Error::other)?;
         } else {
             let tx = db.transaction().map_err(io::Error::other)?;
             self.validate(&tx)?;
@@ -121,7 +179,9 @@ impl Database {
                 |r| r.get(0),
             )
             .map_err(io::Error::other)?;
-        if !valid || fingerprint(db).map_err(io::Error::other)? != self.expected {
+        if !valid
+            || fingerprint(db, self.scratch.is_live()).map_err(io::Error::other)? != self.expected
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!(

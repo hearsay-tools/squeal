@@ -6,6 +6,7 @@
 mod checks;
 mod ci;
 mod code;
+mod daemon;
 pub mod exec_ssh;
 mod failures;
 mod help;
@@ -49,6 +50,8 @@ pub struct Io<'a> {
     /// When the binary started: a slow status call's timing counts from it.
     pub origin: Instant,
 }
+
+squeal_daemon::install_daemon_allocator!();
 
 fn main() -> ExitCode {
     let origin = Instant::now();
@@ -103,6 +106,8 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         // The retired development hook has a fixed refusal, even for non-UTF-8 paths.
         "hook" if rest.first().is_some_and(|s| s == "--scratch") => unsupported(io.stderr),
         _ if help => help::command(first, io),
+        "daemon" => daemon::run(rest, io),
+        "--serve-live" | "--serve-live-inherited" => daemon::child(first, rest, io),
         "code" => code::code(rest, io),
         "failures" => failures::run(rest, io),
         "lint" => lint::run(rest, io),
