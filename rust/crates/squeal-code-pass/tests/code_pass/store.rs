@@ -145,7 +145,7 @@ fn read_back_with_slice_one() {
             assert_eq!(f.check, state.check);
             assert_eq!(f.complexity, state.value);
             assert_eq!(f.decisions, stored.functions[0]["decisions"]);
-            assert_eq!(f.changed_at, 7);
+            assert_eq!(f.changed_at, Some(7));
             Ok(())
         })
     })
