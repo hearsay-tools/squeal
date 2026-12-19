@@ -22,9 +22,9 @@
 # `sh -s -- --pi` updates only Pi, as squeal update runs it. With opencode on
 # the PATH it unpacks the OpenCode package of this release into
 # ${XDG_DATA_HOME:-~/.local/share}/squeal/opencode/<version>, points the link
-# current beside it there, and runs opencode plugin file:<...>/current -g
-# once, which makes every write under OpenCode's config (spec 008 D1); an
-# update repoints current, and removes older directories as for Pi.
+# current beside it there, and lists file:<...>/current in OpenCode's config
+# once (spec 008 D1); an update repoints current, and removes older
+# directories as for Pi.
 # `sh -s -- --opencode` updates only OpenCode. With the Antigravity CLI
 # (SQUEAL_ANTIGRAVITY_BIN, else agy, else antigravity on the PATH) it unpacks
 # the Antigravity plugin of this release into a staging directory and runs
@@ -238,6 +238,33 @@ process.exit(listed ? 0 : 1);
 ' "$1"
 }
 
+# Adds `file:$1` to OpenCode's global plugin list, in the first of
+# opencode.json, opencode.jsonc and config.json that parses, else a new
+# opencode.json; OpenCode's CLI takes only npm and Git package specifiers,
+# so the config entry opencode_has reads back is written directly.
+opencode_add() {
+  node -e '
+const { readFileSync, writeFileSync, mkdirSync } = require("node:fs");
+const { homedir } = require("node:os");
+const { join } = require("node:path");
+const dir = join(process.env.XDG_CONFIG_HOME || join(process.env.HOME || homedir(), ".config"), "opencode");
+const want = `file:${process.argv[1]}`;
+let name = "opencode.json";
+let doc = {};
+for (const n of ["opencode.json", "opencode.jsonc", "config.json"]) {
+  try {
+    doc = JSON.parse(readFileSync(join(dir, n), "utf8"));
+    name = n;
+    break;
+  } catch {}
+}
+const plugins = Array.isArray(doc.plugin) ? doc.plugin : (doc.plugin = []);
+if (!plugins.some((p) => (Array.isArray(p) ? p[0] : p) === want)) plugins.push(want);
+mkdirSync(dir, { recursive: true });
+writeFileSync(join(dir, name), JSON.stringify(doc, null, 2) + "\n");
+' "$1"
+}
+
 # The hub is private until a public release (spec 005 open question 11).
 hub_failed() {
   if [ "$MARKETPLACE" = "$HUB" ]; then
@@ -344,7 +371,7 @@ install_pi() {
 }
 
 # Installs this release in OpenCode: the directory, current pointed at it, and
-# opencode plugin on current only when OpenCode's config does not list it yet,
+# file:current in OpenCode's config only when the config does not list it yet,
 # since a second file: entry would load Squeal twice. Then removes each older
 # directory this script unpacked, as for Pi.
 install_opencode() {
@@ -361,7 +388,7 @@ install_opencode() {
   was=$(readlink "$link" 2>/dev/null) || was=
   [ "$was" = "$SQUEAL_VERSION" ] || run ln -sfn "$SQUEAL_VERSION" "$link"
   if ! opencode_has "$link"; then
-    run opencode plugin "file:$link" -g || fail "opencode plugin file:$link -g failed"
+    run opencode_add "$link" || fail "opencode_add $link failed"
     record opencode
   elif [ "$was" = "$SQUEAL_VERSION" ]; then
     say "OpenCode has Squeal $SQUEAL_VERSION from $dir"
@@ -577,8 +604,8 @@ uninstall_pi() {
 }
 
 # Removes the OpenCode directories this script unpacked, and current once it
-# names none. OpenCode has no command that removes a plugin and this script
-# never edits OpenCode's config, so the entry opencode plugin wrote stays, and
+# names none. OpenCode has no command that removes a plugin and uninstall
+# does not edit OpenCode's config, so the file: entry install wrote stays, and
 # is named; OpenCode starts normally with it (research/wave-0-checks.md 3).
 uninstall_opencode() {
   link="$OPENCODE_HOME/current"
@@ -601,7 +628,7 @@ uninstall_opencode() {
   if owns opencode; then
     if opencode_has "$link"; then
       config=${XDG_CONFIG_HOME:-$HOME/.config}/opencode
-      say "OpenCode's global config in $config still lists file:$link. OpenCode has no command that removes a plugin and install.sh does not edit its config, so delete that entry yourself; until then OpenCode starts as before, without Squeal"
+      say "OpenCode's global config in $config still lists file:$link. OpenCode has no command that removes a plugin and uninstall does not edit its config, so delete that entry yourself; until then OpenCode starts as before, without Squeal"
     fi
     forget opencode
   fi

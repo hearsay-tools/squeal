@@ -18,7 +18,7 @@ import { daemonPids, until } from "./support.js";
 
 /*
  * Spec 008 Testing, end to end (`opencode-fixture.ts`): the shipped OpenCode
- * package, installed with the real `opencode plugin file:<...>/current -g`,
+ * package, listed `file:<...>/current` in the run's config as install.sh does,
  * validating a fixture repository through the daemon its bridge spawns, or
  * the copy's daemon started first (`started`). With nothing standing in for
  * Squeal: the baseline, a `PASS -> FAIL` in the next model request (goals 1

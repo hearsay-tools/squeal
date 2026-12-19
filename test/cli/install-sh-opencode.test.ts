@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -28,10 +29,10 @@ import {
  * Spec 008 D1, `install.sh` with `opencode` on the PATH: the OpenCode package
  * of the script's release, unpacked from the tag's source archive into
  * ${XDG_DATA_HOME:-~/.local/share}/squeal/opencode/<version>, `current`
- * pointed at it, and `opencode plugin file:<...>/current -g` run once, which
- * writes OpenCode's global config itself (updates:
- * install-sh-opencode-update.test.ts). The stub `opencode` writes the config
- * as OpenCode 1.18.35 does.
+ * pointed at it, and `file:<...>/current` written to OpenCode's global config
+ * once, since OpenCode's CLI takes only npm and Git package specifiers
+ * (updates: install-sh-opencode-update.test.ts). The stub `opencode` fails a
+ * `plugin file:` call as the real 2.x CLI does.
  */
 
 function squeal(m: Machine) {
@@ -39,17 +40,15 @@ function squeal(m: Machine) {
   return { ...(JSON.parse(r.stdout) as { version: string; harness: string }), stderr: r.stderr };
 }
 
-const plugin = (m: Machine) => `opencode plugin file:${openCodeLinkOf(m)} -g`;
-
 // Each installer run spawns about ten processes; 1.9 s alone at a load of 77 on 24 cores.
 describe("install.sh with OpenCode", { timeout: 30_000 }, () => {
-  it("unpacks the release's package, links current to it and installs the link with opencode plugin, with OpenCode alone", () => {
+  it("unpacks the release's package, links current to it and writes the file: entry itself, with OpenCode alone", () => {
     const m = machine(["opencode"]);
     m.publish("0.1.176");
     const r = install(m);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(m.calls()).toEqual([plugin(m)]);
+    expect(m.calls()).toEqual([]);
     expect(r.stdout).toContain(`$ curl -fsSL -o ${openCodeHomeOf(m)}/.unpack.`);
     expect(r.stdout).toContain(`file://${m.hub}/archive/squeal--v0.1.176.tar.gz\n`);
     expect(r.stdout).toContain(`$ ln -sfn 0.1.176 ${openCodeLinkOf(m)}\n`);
@@ -60,7 +59,7 @@ describe("install.sh with OpenCode", { timeout: 30_000 }, () => {
     expect(JSON.parse(readFileSync(join(openCodeLinkOf(m), "package.json"), "utf8"))).toMatchObject(
       { name: "squeal-opencode", version: "0.1.176" },
     );
-    // OpenCode's own config, written by its own command, names the link, not the version.
+    // OpenCode's own config, written by install.sh, names the link, not the version.
     expect(openCodePluginsOf(m)).toEqual([`file:${openCodeLinkOf(m)}`]);
     expect(Object.keys(snapshot(join(m.home, ".config")))).toEqual(["opencode/opencode.json"]);
     expect(readFileSync(ownedOf(m), "utf8")).toBe(
@@ -87,7 +86,7 @@ describe("install.sh with OpenCode", { timeout: 30_000 }, () => {
     expect(snapshot(m.home)).toEqual(before);
   });
 
-  it("does not run opencode plugin when the config lists the link already, in opencode.jsonc too", () => {
+  it("does not write the config again when it lists the link already, in opencode.jsonc too", () => {
     const m = machine(["opencode"]);
     m.publish("0.1.176");
     mkdirSync(openCodeConfigOf(m), { recursive: true });
@@ -115,7 +114,6 @@ describe("install.sh with OpenCode", { timeout: 30_000 }, () => {
       `codex plugin marketplace add file://${m.hub}`,
       "codex plugin add squeal@hearsay",
       `pi install ${piDirOf(m)}`,
-      plugin(m),
     ]);
     expect(squeal(m)).toMatchObject({ version: "0.1.176", stderr: "" });
     m.clearLog();
@@ -143,10 +141,10 @@ describe("install.sh with OpenCode", { timeout: 30_000 }, () => {
     expect(r.stdout).toContain(`$ rm ${openCodeLinkOf(m)}\n`);
     expect(r.stdout).toContain(
       `OpenCode's global config in ${openCodeConfigOf(m)} still lists file:${openCodeLinkOf(m)}. ` +
-        "OpenCode has no command that removes a plugin and install.sh does not edit its config, " +
+        "OpenCode has no command that removes a plugin and uninstall does not edit its config, " +
         "so delete that entry yourself; until then OpenCode starts as before, without Squeal\n",
     );
-    // OpenCode's config is OpenCode's: left as its own command wrote it.
+    // OpenCode's config is OpenCode's: the entry install.sh wrote stays.
     expect(openCodePluginsOf(m)).toEqual([`file:${openCodeLinkOf(m)}`]);
     expect(existsSync(join(m.home, ".local", "share", "squeal"))).toBe(false);
     expect(existsSync(launcherOf(m))).toBe(false);
@@ -179,7 +177,7 @@ describe("install.sh with OpenCode", { timeout: 30_000 }, () => {
     m.env.XDG_CONFIG_HOME = join(m.root, "config");
     const link = join(m.root, "data", "squeal", "opencode", "current");
     expect(install(m).status).toBe(0);
-    expect(m.calls()).toEqual([`opencode plugin file:${link} -g`]);
+    expect(m.calls()).toEqual([]);
     expect(readFileSync(join(m.root, "config", "opencode", "opencode.json"), "utf8")).toContain(
       `"file:${link}"`,
     );
@@ -202,23 +200,26 @@ describe("install.sh with OpenCode", { timeout: 30_000 }, () => {
     expect(existsSync(ownedOf(m))).toBe(false);
   });
 
-  it("keeps the package and the link when opencode plugin fails, and installs on the retry without a download", () => {
+  it("keeps the package and the link when the config write fails, and installs on the retry without a download", () => {
     const m = machine(["opencode"]);
     m.publish("0.1.176");
-    m.env.STUB_FAIL = "opencode plugin";
+    // A file at the config directory's path fails the entry's write.
+    mkdirSync(join(openCodeConfigOf(m), ".."), { recursive: true });
+    writeFileSync(openCodeConfigOf(m), "");
     const failed = install(m);
     expect(failed.status).toBe(1);
-    expect(failed.stderr).toContain(`opencode plugin file:${openCodeLinkOf(m)} -g failed`);
+    expect(failed.stderr).toContain(`opencode_add ${openCodeLinkOf(m)} failed`);
     expect(readFileSync(ownedOf(m), "utf8")).toBe(`opencode ${openCodeDirOf(m)}\n`);
-    delete m.env.STUB_FAIL;
+    rmSync(openCodeConfigOf(m));
     m.clearLog();
     const r = install(m);
     expect(r.status).toBe(0);
     expect(r.stdout).not.toContain("curl");
-    expect(m.calls()).toEqual([plugin(m)]);
+    expect(m.calls()).toEqual([]);
+    expect(openCodePluginsOf(m)).toEqual([`file:${openCodeLinkOf(m)}`]);
   });
 
-  it("stops when current is not a link, before running opencode", () => {
+  it("stops when current is not a link, before writing the config", () => {
     const m = machine(["opencode"]);
     m.publish("0.1.176");
     mkdirSync(openCodeLinkOf(m), { recursive: true });
