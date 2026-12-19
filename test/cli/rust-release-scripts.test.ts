@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { parseYaml } from "../ci-action/workflow-yaml.js";
 
 const sign = "scripts/macos-sign-binary.sh";
 const scratch: string[] = [];
@@ -162,4 +163,65 @@ it.skipIf(!local)(
     expect(execFileSync(smoke, [dir], { encoding: "utf8" })).toContain("recorded pass: a.test.mjs");
   },
   90_000,
+);
+
+it("runs the verified bundle on each native runner, including ARM Linux with 64K pages", () => {
+  const workflow = parseYaml(readFileSync(".github/workflows/rust-release.yml", "utf8")) as {
+    permissions: Record<string, string>;
+    jobs: {
+      bundle: {
+        "runs-on": string;
+        strategy: { matrix: { include: Record<string, string>[] } };
+        steps: { if?: string; run?: string; uses?: string; with?: Record<string, string> }[];
+      };
+    };
+  };
+  expect(workflow.permissions).toEqual({ contents: "read" });
+  const job = workflow.jobs.bundle;
+  expect(job["runs-on"]).toMatch(/^\$\{\{ matrix\.os \}\}$/);
+  expect(job.strategy.matrix.include).toEqual([
+    { platform: "linux-x64", os: "ubuntu-24.04", target: "x86_64-unknown-linux-musl" },
+    { platform: "linux-arm64", os: "ubuntu-24.04-arm", target: "aarch64-unknown-linux-musl" },
+    { platform: "darwin-arm64", os: "macos-26", target: "aarch64-apple-darwin" },
+    { platform: "darwin-x64", os: "macos-26", target: "x86_64-apple-darwin" },
+  ]);
+  const find = (command: string) => {
+    const step = job.steps.find((s) => s.run?.includes(command));
+    expect(step, command).toBeDefined();
+    return step;
+  };
+  const linux = find("musl-tools");
+  expect(linux?.if).toBe("runner.os == 'Linux'");
+  expect(linux?.run).toMatch(/aarch64-unknown-linux-musl[\s\S]*JEMALLOC_SYS_WITH_LG_PAGE=16/);
+  for (const arch of ["aarch64", "x86_64"]) {
+    expect(linux?.run).toContain(`CC_${arch}_unknown_linux_musl=musl-gcc`);
+    expect(linux?.run).toContain(
+      `CARGO_TARGET_${arch.toUpperCase()}_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc`,
+    );
+  }
+  expect(linux?.run).toContain("RUSTFLAGS=-C target-feature=+crt-static");
+  expect(find("cargo build --locked --release --target")?.if).toBeUndefined();
+  expect(find(sign)?.if).toBe("runner.os == 'macOS'");
+  expect(find("scripts/verify-rust-binary.ts")?.run).toContain("--check-tree");
+  expect(find("scripts/package-rust-bundle.ts")?.run).toMatch(/--verify[\s\S]*--extract/);
+  const live = find(smoke);
+  expect(live?.if).toBeUndefined();
+  expect(live?.run).toMatch(/darwin-x64.*arch -x86_64/);
+  expect(job.steps.at(-1)?.uses).toBe("actions/upload-artifact@v4");
+  expect(job.steps.at(-1)?.with?.path).toMatch(/\.tar\.gz\n.*\.sha256\.json/);
+  expect(readFileSync("rust/Cargo.toml", "utf8")).toMatch(
+    /\[profile.release\]\s+strip = "symbols"/,
+  );
+});
+
+it.each(["bin/squeal-dev", "dist/cli/squeal.mjs"])(
+  "refuses an extra %s before starting",
+  (path) => {
+    const dir = bundleFixture();
+    writeFileSync(join(dir, "bin/squeal"), "#!/bin/sh\nexit 20\n", { mode: 0o755 });
+    writeFileSync(join(dir, path), "");
+    const result = spawnSync(smoke, [dir], { encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`unexpected ${path}`);
+  },
 );

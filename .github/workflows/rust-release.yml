@@ -1,0 +1,172 @@
+name: Rust release bundles
+
+# Spec 032, Wave 11b: verify the shipping assets without publishing a release.
+on:
+  push:
+    branches: [main, "cand/**"]
+    paths:
+      - "rust/**"
+      - "scripts/package-rust-bundle.ts"
+      - "scripts/verify-rust-binary.ts"
+      - "scripts/smoke-rust-bundle.sh"
+      - "scripts/macos-sign-binary.sh"
+      - "src/cli/runner-host*.ts"
+      - "rust/shims/**"
+      - ".github/workflows/rust-release.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "scripts/package-rust-bundle.ts"
+      - "scripts/verify-rust-binary.ts"
+      - "scripts/smoke-rust-bundle.sh"
+      - "scripts/macos-sign-binary.sh"
+      - "src/cli/runner-host*.ts"
+      - "rust/shims/**"
+      - ".github/workflows/rust-release.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Expected package version (defaults to package.json)
+        type: string
+        required: false
+      commit:
+        description: Expected full commit SHA (defaults to the selected ref's HEAD)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  bundle:
+    name: Bundle (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - platform: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - platform: darwin-arm64
+            os: macos-26
+            target: aarch64-apple-darwin
+          - platform: darwin-x64
+            os: macos-26
+            target: x86_64-apple-darwin
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+      CARGO_INCREMENTAL: "0"
+      TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+      BINARY: rust/target/${{ matrix.target }}/release/squeal
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install pinned toolchain and target
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-release-${{ matrix.target }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock', '.github/workflows/rust-release.yml') }}
+      - name: Use native musl for Rust and bundled C libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          {
+            echo 'RUSTFLAGS=-C target-feature=+crt-static'
+            case "$TARGET" in
+              x86_64-unknown-linux-musl)
+                echo 'CC_x86_64_unknown_linux_musl=musl-gcc'
+                echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc'
+                ;;
+              aarch64-unknown-linux-musl)
+                echo 'CC_aarch64_unknown_linux_musl=musl-gcc'
+                echo 'CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc'
+                echo 'JEMALLOC_SYS_WITH_LG_PAGE=16'
+                ;;
+              *) exit 1 ;;
+            esac
+          } >> "$GITHUB_ENV"
+      - name: Build only the shipping binary
+        working-directory: rust
+        run: |
+          cargo build --locked --release --target "$TARGET" -p squeal-cli
+          test -x "target/$TARGET/release/squeal"
+          test ! -e "target/$TARGET/release/squeal-dev"
+      - name: Sign on macOS (ad-hoc outside main or without credentials)
+        if: runner.os == 'macOS'
+        env:
+          APPLE_SIGNING_CERTIFICATE_P12: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_SIGNING_CERTIFICATE_P12 || '' }}
+          APPLE_SIGNING_CERTIFICATE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_SIGNING_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_NOTARY_KEY: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_NOTARY_KEY || '' }}
+          APPLE_NOTARY_KEY_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_NOTARY_KEY_ID || '' }}
+          APPLE_NOTARY_ISSUER_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
+        run: |
+          if [[ $PLATFORM == darwin-x64 ]]; then
+            lipo -info "$BINARY"
+            lipo "$BINARY" -verify_arch x86_64
+          fi
+          scripts/macos-sign-binary.sh "$BINARY"
+      - name: Check linkage, binary size and normal dependencies
+        run: |
+          node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/verify-rust-binary.ts \
+            --target "$TARGET" --binary "$BINARY" --check-tree
+      - name: Package, verify and extract the exact archive for smoke testing
+        env:
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          # Dispatch inputs may pin provenance but must never relabel a different binary.
+          version=$(node -p 'require("./package.json").version')
+          commit=$(git --no-replace-objects rev-parse HEAD)
+          if [[ ${VERSION:-$version} != "$version" || ${COMMIT:-$commit} != "$commit" ]]; then
+            echo "Expected inputs do not match checkout $commit, version $version" >&2
+            exit 1
+          fi
+          pack() { pnpm exec tsx scripts/package-rust-bundle.ts "$@"; }
+          pack --target "$TARGET" --binary "$BINARY" --out bundles --version "$version" --commit "$commit"
+          assets=(--archive "bundles/squeal-$PLATFORM.tar.gz" --descriptor "bundles/squeal-$PLATFORM.sha256.json")
+          pack --verify "${assets[@]}"
+          pack --extract "$RUNNER_TEMP/unpacked" "${assets[@]}"
+      - name: Run the unpacked CLI, daemon, node:test and hook
+        timeout-minutes: 5
+        run: |
+          if [[ $PLATFORM == darwin-x64 ]] && ! /usr/bin/arch -x86_64 /usr/bin/true; then
+            echo 'Rosetta unavailable; skipping only the Intel macOS smoke'
+          else
+            scripts/smoke-rust-bundle.sh "$RUNNER_TEMP/unpacked"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: squeal-${{ matrix.platform }}
+          path: |
+            bundles/squeal-${{ matrix.platform }}.tar.gz
+            bundles/squeal-${{ matrix.platform }}.sha256.json
+          if-no-files-found: error
