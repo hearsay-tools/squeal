@@ -171,6 +171,16 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
     {
         now.problem = Some(e.to_string());
     }
+    // A join may have waited through installation and several accepted asks.
+    // Re-read the pinned current side even when the receipt is already settled:
+    // a completed key can differ from the one visible before the barrier.
+    if !c.args.run && now.live.is_some() && Instant::now() < end {
+        match now.read(c, false) {
+            Ok(()) => now.join(c, &Value::Null),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => (),
+            Err(e) => now.problem = Some(e.to_string()),
+        }
+    }
     while (at.running() || now.running()) && Instant::now() < bound {
         thread::sleep(
             Duration::from_millis(60).min(bound.saturating_duration_since(Instant::now())),

@@ -26,12 +26,37 @@ fn pending(v: &Value) -> bool {
 fn file(v: &Value) -> File {
     File::new(text(&v["project"]), text(&v["path"]))
 }
+// Peers may close a socket without a reply under load. Retry only reads
+// on the same registration, never wake, refresh, registration or enqueue.
+pub(super) fn observe(
+    live: &Live,
+    mut read: impl FnMut() -> io::Result<Value>,
+) -> io::Result<Value> {
+    for _ in 0..2 {
+        match read() {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::WouldBlock
+                ) || e.to_string() == "the inventory changed during selection" =>
+            {
+                live.pause()?
+            }
+            result => return result,
+        }
+    }
+    read()
+}
 impl Queue {
     pub fn read(&mut self, call: &Call, refresh: bool) -> io::Result<()> {
         let Some(live) = &self.live else {
             return Ok(());
         };
-        let mut v = live.inventory(refresh)?;
+        let mut refresh = refresh;
+        let mut inventory = || observe(live, || live.inventory(std::mem::take(&mut refresh)));
+        let mut v = inventory()?;
         while v["files"].as_array().is_none() {
             let obs = &v["observation"];
             // A re-key may withdraw the projection while a runner is busy.
@@ -67,7 +92,7 @@ impl Queue {
                 )));
             }
             live.pause()?;
-            v = live.inventory(false)?;
+            v = inventory()?;
         }
         let rev = v["observation"]["revision"]
             .as_i64()
@@ -120,7 +145,7 @@ impl Queue {
                     }
                     continue;
                 }
-                let reply = live.checkpoint(Some(&path), false)?;
+                let reply = observe(live, || live.checkpoint(Some(&path), false))?;
                 if reply["revision"] != rev {
                     return Err(io::Error::other("revision changed during selection"));
                 }

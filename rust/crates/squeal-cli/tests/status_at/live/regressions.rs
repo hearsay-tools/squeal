@@ -73,6 +73,10 @@ fn accepts_both_zero_wait_asks_while_installing() {
     for path in ["a.test.mjs", "b.test.mjs"] {
         let v = at(&r, &[path, "--run", "--wait=0"], 3);
         assert_eq!(v["run"]["commit"]["setup"], "install");
+        assert_eq!(v["now"]["kind"], "daemon", "{v:?}");
+        assert!(v["run"]["now"]["problem"].is_null(), "{v:?}");
+        assert_eq!(v["run"]["now"]["files"], 1, "{v:?}");
+        assert_eq!(v["run"]["now"]["reached"].as_bool(), Some(true), "{v:?}");
     }
     let v = at(&r, &["b.test.mjs", "--wait=12000"], 0);
     assert_eq!(v["run"]["commit"]["files"], 1);

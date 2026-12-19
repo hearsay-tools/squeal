@@ -108,7 +108,7 @@ pub(super) fn owner(c: &mut Call) -> Result<()> {
                 return Ok(());
             }
             live.end = deadline(5);
-            let Ok(snapshot) = live.snapshot(false, false) else {
+            let Ok(snapshot) = queue::observe(&live, || live.snapshot(false, false)) else {
                 break lock(c)?;
             };
             let o = &snapshot["observation"];
