@@ -1,3 +1,4 @@
+mod live;
 use std::{fs, path::Path, process::Command};
 
 const BIN: &str = env!("CARGO_BIN_EXE_squeal");
@@ -56,7 +57,7 @@ fn options_and_read_only_check() {
 
 fn ok(cmd: &mut Command) -> String {
     let out = cmd.output().unwrap();
-    assert!(out.status.success(), "{cmd:?}: {out:?}");
+    assert!(out.status.success(), "{:?}: {out:?}", cmd.get_args());
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -99,6 +100,9 @@ fn pack(home: &Path, binary: &Path, version: &str) {
 
 #[test]
 fn beta_install_and_restore() {
+    if !has_packer() {
+        return;
+    }
     let tmp = temp();
     let home = tmp.path();
     let binary = home.join("squeal");
@@ -122,3 +126,11 @@ fn beta_install_and_restore() {
     );
     assert!(!home.join("native/current").is_symlink());
 }
+
+// Rust-only CI doesn't install the TypeScript build toolchain. The real
+// cross-runtime proofs require the repo's pnpm install and both runtimes.
+fn has_packer() -> bool {
+    root().join("node_modules/.bin/tsx").is_file()
+}
+
+mod harness;

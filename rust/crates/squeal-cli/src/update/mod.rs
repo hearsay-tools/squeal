@@ -1,6 +1,7 @@
 //! Confirmed hard cutover (032-346). No stop marks, migrations or warmup.
 mod active;
 mod bundle;
+mod harness;
 mod install;
 mod release;
 mod stop;
@@ -173,7 +174,11 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
         };
         Some(bundle::Bundle::fetch(&release, &desc)?)
     };
-    paths.switch(bundle.as_ref(), install::Plan::new(), || host.stop(&list))?;
+    let plan = match &bundle {
+        Some(b) => paths.harnesses(io, b)?,
+        None => install::Plan::new(),
+    };
+    paths.switch(bundle.as_ref(), plan, || host.stop(&list))?;
     writeln!(
         io.stdout,
         "Activated {}",

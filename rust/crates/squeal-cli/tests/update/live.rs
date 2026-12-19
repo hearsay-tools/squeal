@@ -1,0 +1,215 @@
+use super::*;
+use squeal_daemon::{
+    scratch::Scratch,
+    socket::{self, Request},
+};
+use std::{
+    io::Write,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::PathBuf,
+    process::Stdio,
+    time::{Duration, Instant},
+};
+
+struct Repo<'a> {
+    home: &'a Path,
+    root: PathBuf,
+}
+impl<'a> Repo<'a> {
+    fn new(home: &'a Path, name: &str) -> Self {
+        let root = home.join(name);
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(root.join("node_modules")).unwrap();
+        fs::write(
+            root.join("squeal.config.json"),
+            r#"{
+            "nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],
+            "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}
+        }"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("a.test.mjs"),
+            r#"import test from 'node:test';
+            import {appendFileSync} from 'node:fs';
+            test('cutover',()=>appendFileSync(new URL('../runs',import.meta.url),'1'));
+        "#,
+        )
+        .unwrap();
+        let repo = Self { home, root };
+        ok(repo.cmd("git").args(["init", "-q"]));
+        ok(repo
+            .cmd("git")
+            .args(["add", "a.test.mjs", "squeal.config.json"]));
+        ok(repo.cmd("git").args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "-qm",
+            "fixture",
+        ]));
+        repo
+    }
+    fn cmd(&self, bin: impl AsRef<std::ffi::OsStr>) -> Command {
+        let mut cmd = isolated(self.home, bin);
+        cmd.current_dir(&self.root);
+        cmd
+    }
+    fn ts(&self) -> Command {
+        let mut cmd = self.cmd("node");
+        cmd.arg("--disable-warning=ExperimentalWarning")
+            .arg(root().join("plugins/claude-code/dist/cli/squeal.mjs"));
+        cmd
+    }
+    fn pass(&self, cmd: &mut Command) {
+        let status = ok(cmd.args(["status", "--json", "--wait", "20000", "a.test.mjs"]));
+        assert_eq!(
+            squeal_json::parse(&status).unwrap()["selection"]["result"],
+            "pass",
+            "{status}"
+        );
+        assert_eq!(fs::read_to_string(self.home.join("runs")).unwrap(), "1");
+    }
+    fn stored(&self, mut cmd: Command) {
+        let out = cmd
+            .args(["status", "--json", "a.test.mjs"])
+            .output()
+            .unwrap();
+        let status = squeal_json::parse(std::str::from_utf8(&out.stdout).unwrap()).unwrap();
+        let selection = &status["selection"];
+        assert_eq!(out.status.code(), Some(3), "{out:?}");
+        assert_eq!(selection["reason"], "no-daemon");
+        assert_eq!(selection["testFiles"][0]["verdict"], "pass");
+        assert_eq!(selection["testFiles"][0]["state"], "current");
+        assert_eq!(fs::read_to_string(self.home.join("runs")).unwrap(), "1");
+    }
+    fn wal(&self, ino: u64) {
+        let dir = self.root.join(".git/squeal");
+        let store = dir.join("store.sqlite");
+        assert_eq!(store.metadata().unwrap().ino(), ino);
+        for db in ["store", "code", "lint"] {
+            let wal = dir.join(format!("{db}.sqlite-wal"));
+            assert!(
+                !wal.exists() || wal.metadata().unwrap().len() == 0,
+                "{wal:?}"
+            );
+        }
+        let conn = rusqlite::Connection::open_with_flags(
+            store,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        assert_eq!(
+            conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(conn.query_row("SELECT count(*) FROM results r JOIN checks c ON c.id=r.check_id WHERE c.test_path='a.test.mjs' AND c.kind='test' AND r.outcome='pass'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+    }
+}
+impl Drop for Repo<'_> {
+    fn drop(&mut self) {
+        let end = Instant::now() + Duration::from_secs(5);
+        if let Ok(s) = Scratch::open_live_in(&self.root, Some(self.home.join("run")))
+            && let Ok(owner) = socket::ping(&s, end)
+        {
+            let _ = socket::call(&s, &owner, &Request::Shutdown, end);
+        }
+        let _ = self.ts().arg("stop").output();
+    }
+}
+
+fn declined(cmd: &mut Command) {
+    let out = cmd.output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("--yes"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn one_execution_through_both_switches() {
+    if !has_packer() {
+        return;
+    }
+    let tmp = temp();
+    let home = tmp.path();
+    let r = Repo::new(home, "repo");
+    let launcher = home.join("bin/squeal");
+    let ts = format!(
+        "#!/bin/sh\nexec node --disable-warning=ExperimentalWarning '{}' \"$@\"\n",
+        root()
+            .join("plugins/claude-code/dist/cli/squeal.mjs")
+            .display()
+    );
+    fs::write(&launcher, &ts).unwrap();
+    fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
+    pack(home, Path::new(BIN), env!("SQUEAL_VERSION"));
+    ok(r.ts().arg("start"));
+
+    r.pass(&mut r.ts());
+    // A linked worktree shares this exact store but has its own engine.
+    let sibling = Repo {
+        home,
+        root: home.join("linked sibling"),
+    };
+    ok(r.cmd("git")
+        .args(["worktree", "add", "--detach", "-q"])
+        .arg(&sibling.root));
+    fs::remove_file(sibling.root.join("a.test.mjs")).unwrap();
+    fs::create_dir(sibling.root.join("node_modules")).unwrap();
+    ok(sibling.ts().arg("start"));
+    let ino = r
+        .root
+        .join(".git/squeal/store.sqlite")
+        .metadata()
+        .unwrap()
+        .ino();
+    let check = || ok(r.cmd(BIN).args(["update", "--check"]));
+    let report = check();
+    assert!(
+        report.matches("TS daemon PID").count() == 2
+            && report.contains(r.root.to_str().unwrap())
+            && report.contains(sibling.root.to_str().unwrap())
+            && report.contains("TS store process PID"),
+        "{report}"
+    );
+    declined(r.cmd(BIN).arg("update"));
+    let mut pipe = r
+        .cmd(BIN)
+        .arg("update")
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    pipe.stdin.take().unwrap().write_all(b"yes\n").unwrap();
+    assert_eq!(pipe.wait().unwrap().code(), Some(1));
+    assert_eq!(check(), report);
+    assert_eq!(fs::read_to_string(&launcher).unwrap(), ts);
+    assert!(!home.join("native").exists());
+    ok(r.cmd(BIN).args(["update", "--yes"]));
+    assert!(!check().contains("PID"));
+    r.wal(ino);
+    let native = home.join("native/current/bin/squeal");
+    r.stored(r.cmd(&native));
+    ok(sibling.cmd(&launcher).arg("start"));
+    let native_report = check();
+    assert!(
+        native_report.contains("native clone daemon PID")
+            && native_report.contains(sibling.root.to_str().unwrap()),
+        "{native_report}"
+    );
+    declined(r.cmd(&launcher).args(["update", "--rollback"]));
+    assert_eq!(check(), native_report);
+    ok(r.cmd(&launcher).args(["update", "--rollback", "--yes"]));
+    assert!(!check().contains("PID"));
+    r.wal(ino);
+    assert_eq!(fs::read_to_string(&launcher).unwrap(), ts);
+    r.stored(r.cmd(&launcher));
+    ok(r.cmd(&launcher).arg("start"));
+    r.pass(&mut r.cmd(launcher));
+}

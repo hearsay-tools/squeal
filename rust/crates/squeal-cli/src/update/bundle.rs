@@ -33,8 +33,11 @@ fn header(path: &str, size: usize) -> [u8; 512] {
     h[..path.len()].copy_from_slice(path.as_bytes());
     h[100..148].copy_from_slice(
         format!(
-            "{:07o}\x000000000\x000000000\0{size:011o}\x0000000000000\0",
-            mode(path)
+            "{:07o}\0{:07o}\0{:07o}\0{size:011o}\0{:011o}\0",
+            mode(path),
+            0,
+            0,
+            0
         )
         .as_bytes(),
     );
@@ -106,6 +109,17 @@ impl Bundle {
             version: version.into(),
             tar,
         })
+    }
+    pub fn shims(&self) -> Result<Vec<(&'static str, &[u8])>> {
+        let mut rest = self.tar.as_slice();
+        let mut shims = vec![];
+        for path in FILES.split_ascii_whitespace() {
+            let bytes = entry(&mut rest, path)?;
+            if path.starts_with("shims/") {
+                shims.push((path, bytes));
+            }
+        }
+        Ok(shims)
     }
     pub fn write(&self, dir: &Path) -> Result<()> {
         let mut rest = self.tar.as_slice();
