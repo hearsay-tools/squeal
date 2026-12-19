@@ -6,6 +6,47 @@ use std::{
 };
 use tempfile::TempDir;
 
+fn bundle() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/claude-code/dist/cli/squeal.mjs")
+}
+
+// The Cargo-only macOS job installs no node_modules. start-ready.ts waits
+// for a registered ping, not loop.watching(). The subsequent Darwin watch
+// imports @parcel/watcher (core/watcher/backend.ts) from the bundle or the
+// fixture. The empty fixture cannot provide it. Do not skip a broken install.
+fn live_ts() -> bool {
+    if !cfg!(target_os = "macos") {
+        return true;
+    }
+    let out = Command::new("node")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .current_dir(bundle().parent().unwrap())
+        .args([
+            "--input-type=module",
+            "-e",
+            r#"
+            try { import.meta.resolve('@parcel/watcher') }
+            catch (e) { if (e.code === 'ERR_MODULE_NOT_FOUND') process.exit(3); throw e }
+        "#,
+        ])
+        .output()
+        .unwrap();
+    if out.status.code() == Some(3) {
+        eprintln!("TS live comparison unavailable: macOS bundle lacks @parcel/watcher");
+        return false;
+    }
+    assert!(out.status.success(), "{out:?}");
+    true
+}
+
+fn compare_live<T: std::fmt::Debug + PartialEq>(mut run: impl FnMut(bool) -> T) {
+    let rust = run(false);
+    if live_ts() {
+        assert_eq!(rust, run(true));
+    }
+}
+
 struct Repo(TempDir);
 impl Repo {
     fn new() -> Self {
@@ -61,10 +102,8 @@ impl Repo {
             if sample.exists() {
                 cmd.arg("--import").arg(sample);
             }
-            cmd.args(["--disable-warning=ExperimentalWarning"]).arg(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../../plugins/claude-code/dist/cli/squeal.mjs"),
-            );
+            cmd.arg("--disable-warning=ExperimentalWarning")
+                .arg(bundle());
             cmd
         } else {
             self.cmd(env!("CARGO_BIN_EXE_squeal"))
@@ -117,6 +156,38 @@ impl Repo {
         repo.put("a.test.mjs", after);
         repo.git(&["commit", "-qam", "change"]);
         repo
+    }
+    fn start(&self, ts: bool) {
+        self.output(ts, &["start"], 0);
+        if !ts {
+            return;
+        }
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            let status = self.cli(true, &["status", "--json"]);
+            let v =
+                squeal_json::parse(&String::from_utf8_lossy(&status.stdout)).unwrap_or(Value::Null);
+            if v["daemon"]["state"] == "alive" && v["testFilesListed"].as_bool() == Some(true) {
+                return;
+            }
+            if std::time::Instant::now() >= until {
+                panic!("TS fixture did not register and list files: {status:?}");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    fn diagnostics(&self) {
+        eprintln!("TS status: {:?}", self.cli(true, &["status", "--json"]));
+        let dir = self.0.path().join("repo/.git/squeal/logs");
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with("daemon-") {
+                eprintln!(
+                    "{:?}: {:?}",
+                    entry.file_name(),
+                    fs::read_to_string(entry.path())
+                );
+            }
+        }
     }
     fn output(&self, ts: bool, args: &[&str], code: i32) -> String {
         let out = self.cli(ts, args);

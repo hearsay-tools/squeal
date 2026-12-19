@@ -11,10 +11,10 @@ fn until(mut ready: impl FnMut() -> bool) {
 
 #[test]
 fn background_completion_survives_stop_without_join() {
-    for ts in [false, true] {
+    compare_live(|ts| {
         let r = Repo::pair(PASS, FAIL);
         let _stop = Cleanup(&r, ts);
-        r.output(ts, &["start"], 0);
+        r.start(ts);
         let args = ["status", "--at=HEAD~1", "a.test.mjs"];
         let ask = r.json(ts, &[&args[..], &["--run", "--wait=0"]].concat(), 3);
         // Observe persistence without letting a comparison certify the result.
@@ -43,12 +43,12 @@ fn background_completion_survives_stop_without_join() {
                 r.output(ts, &["stop"], 0);
             }
             if flags.contains(&"--run") {
-                r.output(ts, &["start"], 0);
+                r.start(ts);
             }
             let v = r.json(ts, &[&args[..], flags].concat(), 0);
             assert_eq!(v["counts"]["pass -> fail"], 1, "{v:?}");
         }
-    }
+    });
 }
 
 #[test]

@@ -149,7 +149,7 @@ impl Cap {
         r.put("a.test.mjs", PASS);
         r.git(&["commit", "-qam", "limit"]);
         let cap = Self(r, ts);
-        cap.0.output(ts, &["start"], 0);
+        cap.0.start(ts);
         cap.0
             .json(ts, &["status", "--at=HEAD~1", "a.test.mjs", "--run"], 0);
         cap
@@ -188,7 +188,7 @@ fn cap_timeout_no_second_tree() {
         assert_eq!(v["run"]["commit"]["problem"], reason.as_str());
         row
     };
-    assert_eq!(timeout(true), timeout(false));
+    compare_live(timeout);
 }
 #[test]
 fn cap_wait_releases_lock() {

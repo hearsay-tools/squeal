@@ -11,6 +11,9 @@ fn wait_alone_never_creates_a_checkout() {
 struct Cleanup<'a>(&'a Repo, bool);
 impl Drop for Cleanup<'_> {
     fn drop(&mut self) {
+        if self.1 && std::thread::panicking() {
+            self.0.diagnostics();
+        }
         self.0.cli(self.1, &["stop", "--at", "HEAD~1"]);
         self.0.cli(self.1, &["stop"]);
     }
@@ -65,12 +68,13 @@ fn live_parity_and_stop() {
         let r = shared_key_fixture();
         let initial = r.git(&["worktree", "list", "--porcelain"]);
         let _stop = Cleanup(&r, ts);
-        r.output(ts, &["start"], 0);
+        r.start(ts);
         let first = r.json(
             ts,
             &["status", "--at", "HEAD~1", "--run", "--wait=15000"],
             3,
         );
+        assert_eq!(first["now"]["kind"], "daemon", "{first:?}");
         let tree = Path::new(first["run"]["commit"]["tree"].as_str().unwrap());
         assert!(tree.is_dir());
         let second = r.json(
@@ -78,6 +82,8 @@ fn live_parity_and_stop() {
             &["status", "--at=HEAD~1", "--all-missing", "--run", "--wait"],
             0,
         );
+        assert_eq!(second["counts"]["pass -> fail"], 1, "{second:?}");
+        assert_eq!(second["counts"]["unchanged"], 1, "{second:?}");
         let joined = r.json(ts, &["status", "--at=HEAD~1", "--wait"], 0);
         let text = r.output(ts, &["status", "--at=HEAD~1", "--wait", "--full"], 0);
         let stop = r.output(ts, &["stop", "--at", "HEAD~1"], 0);
@@ -94,20 +100,18 @@ fn live_parity_and_stop() {
             text,
         ]
     };
-    for (a, b) in run(false).iter().zip(run(true)) {
-        assert_eq!(a, &b);
-    }
+    compare_live(run);
 }
 #[test]
 fn join_pending_does_not_repeat() {
     // These are two real daemons and two separate multi-second waits. Replay
     // the same OS inputs, not an estimate from the other implementation.
     let mut samples = std::collections::VecDeque::new();
-    let mut run = |ts| {
+    let run = |ts| {
         let slow = "import test from 'node:test';import {appendFileSync,existsSync} from 'node:fs';test('works',async()=>{appendFileSync(process.env.HOME+'/executed','x');for(let i=0;i<400 && !existsSync(process.env.HOME+'/release');i++)await new Promise(r=>setTimeout(r,50));await new Promise(r=>setTimeout(r,900))})";
         let r = Repo::pair(slow, FAIL);
         let _stop = Cleanup(&r, ts);
-        r.output(ts, &["start"], 0);
+        r.start(ts);
         let mut compare = |args: &[&str]| {
             let sample = r.0.path().join("sample.mjs");
             if ts {
@@ -159,6 +163,7 @@ fn join_pending_does_not_repeat() {
         ]))
         .unwrap();
         assert_eq!(first["run"]["commit"]["running"], 1, "{first:?}");
+        assert_eq!(first["now"]["kind"], "daemon", "{first:?}");
         let tree = Path::new(first["run"]["commit"]["tree"].as_str().unwrap());
         let pending =
             squeal_json::parse(&compare(&["status", "--at=HEAD~1", "--wait=0", "--json"])).unwrap();
@@ -188,9 +193,7 @@ fn join_pending_does_not_repeat() {
             active_json(&join),
         ]
     };
-    for (a, b) in run(false).iter().zip(run(true)) {
-        assert_eq!(a, &b);
-    }
+    compare_live(run);
 }
 #[test]
 fn run_keeps_an_explicit_stop() {
@@ -276,7 +279,7 @@ fn wait_after_stop_uses_only_the_former_keys() {
     let run = |ts| {
         let r = Repo::pair(PASS, FAIL);
         let _stop = Cleanup(&r, ts);
-        r.output(ts, &["start"], 0);
+        r.start(ts);
         r.json(
             ts,
             &["status", "--at=HEAD~1", "--run", "--wait", "a.test.mjs"],
@@ -287,7 +290,7 @@ fn wait_after_stop_uses_only_the_former_keys() {
         assert_eq!(v["counts"]["pass -> fail"], 1);
         active_json(&v)
     };
-    assert_eq!(run(true), run(false));
+    compare_live(run);
 }
-mod regressions;
 mod provenance;
+mod regressions;

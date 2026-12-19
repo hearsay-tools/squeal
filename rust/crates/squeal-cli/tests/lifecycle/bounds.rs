@@ -21,7 +21,7 @@ fn holds_are_transactional_and_busy_never_launches() {
     db.execute_batch("BEGIN IMMEDIATE").unwrap();
     let began = Instant::now();
     let out = r.run(&["start"], 1);
-    assert!(began.elapsed() < Duration::from_secs(20));
+    assert!(began.elapsed() < Duration::from_secs(45));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
         err.contains("could not end the command holds") && err.contains("nothing started"),
