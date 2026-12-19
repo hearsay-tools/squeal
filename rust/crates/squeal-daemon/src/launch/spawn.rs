@@ -55,7 +55,8 @@ impl Launch {
         // own exit code. Only test availability with a harmless command.
         let mut check = self.scope();
         check.arg("/usr/bin/true").stdin(Stdio::null());
-        let status = run(check, deadline)?
+        let status = run(check, deadline, Mode::Scope)?
+            .exit
             .recv_timeout(remaining(deadline)?)
             .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "daemon scope probe timed out"))?;
         match status {
@@ -84,25 +85,20 @@ impl Launch {
         if self.mode(deadline)? == Mode::Scope {
             let mut cmd = self.scope();
             cmd.arg(&self.program).args(&self.args).stdin(lifetime);
-            return Ok(Started {
-                mode: Mode::Scope,
-                exit: run(cmd, deadline)?,
-            });
+            return run(cmd, deadline, Mode::Scope);
         }
         let mut cmd = Command::new(&self.program);
         cmd.env_clear().args(&self.args).stdin(lifetime);
         if let Some(dir) = &self.runtime_dir {
             cmd.env("XDG_RUNTIME_DIR", dir);
         }
-        Ok(Started {
-            mode: Mode::Setsid,
-            exit: run(cmd, deadline)?,
-        })
+        run(cmd, deadline, Mode::Setsid)
     }
 }
 
 pub(super) struct Started {
     pub mode: Mode,
+    pub pid: Receiver<u32>,
     exit: Receiver<io::Result<ExitStatus>>,
 }
 
@@ -122,7 +118,7 @@ impl Started {
 // The caller can be long-lived. Reap even after a successful or timed-out
 // handshake. Establish the reaper before the fork so thread failure is safe.
 #[allow(unsafe_code)]
-fn run(mut cmd: Command, deadline: Instant) -> io::Result<Receiver<io::Result<ExitStatus>>> {
+fn run(mut cmd: Command, deadline: Instant, mode: Mode) -> io::Result<Started> {
     cmd.current_dir("/")
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -130,13 +126,21 @@ fn run(mut cmd: Command, deadline: Instant) -> io::Result<Receiver<io::Result<Ex
     unsafe {
         cmd.pre_exec(|| rustix::process::setsid().map(|_| ()).map_err(Into::into));
     }
+    let (spawned, pid) = mpsc::sync_channel(1);
     let (tx, rx) = mpsc::sync_channel(1);
     thread::Builder::new()
         .name("daemon-reaper".into())
         .spawn(move || {
             let child = remaining(deadline).and_then(|_| cmd.spawn());
             drop(cmd); // Drop the parent's lifetime fd before waiting. Never unlock.
-            let _ = tx.send(child.and_then(|mut c| c.wait()));
+            let _ = tx.send(child.and_then(|mut c| {
+                let _ = spawned.send(c.id());
+                c.wait()
+            }));
         })?;
-    Ok(rx)
+    Ok(Started {
+        mode,
+        pid,
+        exit: rx,
+    })
 }

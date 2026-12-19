@@ -32,23 +32,32 @@ pub fn ensure(
     deadline: Instant,
     mut probe: impl FnMut(&Scratch, Instant) -> io::Result<Ping>,
 ) -> io::Result<Ready> {
+    ensure_inner(scratch, launch, deadline, &mut probe, &mut None)
+}
+
+fn ensure_inner(
+    scratch: &Scratch,
+    launch: &Launch,
+    deadline: Instant,
+    probe: &mut impl FnMut(&Scratch, Instant) -> io::Result<Ping>,
+    child: &mut Option<(spawn::Started, File)>,
+) -> io::Result<Ready> {
     let deadline = deadline.min(Instant::now() + Duration::from_secs(30));
-    let mut child: Option<(spawn::Started, File)> = None;
     loop {
-        let mut observed = observe(scratch, deadline, &mut probe)?;
+        let mut observed = observe(scratch, deadline, probe)?;
         if observed.is_none()
             && child.is_none()
             && let Some(claim) = available(guard::exclusive(&scratch.launch_lock()?))?
         {
             // Registration may have finished between the first observation
             // and the claim. A live socket beats any prior stopping ping.
-            observed = observe(scratch, deadline, &mut probe)?;
+            observed = observe(scratch, deadline, probe)?;
             if observed.is_none()
                 && let Some(lifetime) = available(guard::lifetime(scratch))?
             {
                 // Hold the launch claim through readiness. Only the lifetime
                 // descriptor crosses exec, so even launcher death is safe.
-                child = Some((launch.start(lifetime, deadline)?, claim));
+                *child = Some((launch.start(lifetime, deadline)?, claim));
             }
         }
         if let Some(Ping {
@@ -59,11 +68,11 @@ pub fn ensure(
         {
             return Ok(Ready {
                 incarnation,
-                launched: child.map(|(c, _)| c.mode),
+                launched: child.as_ref().map(|(c, _)| c.mode),
             });
         }
         if observed.is_none()
-            && let Some((started, _)) = &child
+            && let Some((started, _)) = child.as_ref()
         {
             started.check()?;
         }
@@ -157,6 +166,20 @@ pub fn registration(stats: &Value, server: &str, id: &str) -> io::Result<Option<
 /// Start the shipping executable under the same lifetime descriptor or join
 /// its existing owner. The child needs only the canonical clone, never a cwd.
 pub fn ensure_live(scratch: &Scratch, deadline: Instant) -> io::Result<Ping> {
+    match ensure_live_report(scratch, deadline)? {
+        LiveLaunch::Ready { owner, .. } => Ok(owner),
+        LiveLaunch::Starting { .. } => Err(ErrorKind::TimedOut.into()),
+    }
+}
+
+/// The public start command distinguishes its own still-starting process
+/// from a timed-out join. Only the reaper knows whether that child exited.
+pub enum LiveLaunch {
+    Ready { owner: Ping, launched: bool },
+    Starting { pid: u32 },
+}
+
+pub fn ensure_live_report(scratch: &Scratch, deadline: Instant) -> io::Result<LiveLaunch> {
     if !scratch.is_live() {
         return Err(ErrorKind::InvalidInput.into());
     }
@@ -164,11 +187,33 @@ pub fn ensure_live(scratch: &Scratch, deadline: Instant) -> io::Result<Ping> {
     launch.args = vec!["--serve-live-inherited".into(), scratch.common_dir().into()];
     launch.runtime_dir = std::env::var_os("XDG_RUNTIME_DIR");
     launch.bus_address = std::env::var_os("DBUS_SESSION_BUS_ADDRESS");
-    let ready = ensure(scratch, &launch, deadline, crate::socket::ping)?;
-    Ok(Ping {
-        version: VERSION.into(),
-        clone_id: scratch.clone_id().into(),
-        incarnation: ready.incarnation,
-        lifecycle: Lifecycle::Ready,
+    let mut child = None;
+    let deadline = deadline.min(Instant::now() + Duration::from_secs(30));
+    let ready = match ensure_inner(
+        scratch,
+        &launch,
+        deadline,
+        &mut crate::socket::ping,
+        &mut child,
+    ) {
+        Err(e) if e.kind() == ErrorKind::TimedOut && Instant::now() >= deadline => {
+            if let Some((started, _)) = child {
+                started.check()?;
+                if let Ok(pid) = started.pid.try_recv() {
+                    return Ok(LiveLaunch::Starting { pid });
+                }
+            }
+            return Err(e);
+        }
+        other => other?,
+    };
+    Ok(LiveLaunch::Ready {
+        launched: ready.launched.is_some(),
+        owner: Ping {
+            version: VERSION.into(),
+            clone_id: scratch.clone_id().into(),
+            incarnation: ready.incarnation,
+            lifecycle: Lifecycle::Ready,
+        },
     })
 }
