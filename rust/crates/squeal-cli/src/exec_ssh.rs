@@ -200,35 +200,105 @@ fn spawn_failure(program: &str, e: io::Error) -> NotRun {
     }
 }
 
-/// The hold owner records the child PID in `spawned` before waiting. A
-/// forwarding ssh never replaces the command's status, even on failure.
-pub fn run_remote(c: &RemoteCommand<'_>, spawned: impl FnOnce(&Child)) -> Result<u8, NotRun> {
-    let program = c.ssh.ssh.as_deref().unwrap_or("ssh");
-    let _owner = OWNER.lock().unwrap_or_else(|e| e.into_inner());
-    let failure = |e: io::Error| NotRun {
-        code: 126,
-        failed: format!("could not run {program}: {e}"),
-    };
-    let _handlers = Handlers::install().map_err(failure)?;
-    let mut child = Command::new(program)
-        .args(remote_args(c))
-        .spawn()
-        .map_err(|e| spawn_failure(program, e))?;
-    spawned(&child);
-    let mut pending = vec![];
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(failure)? {
-            break status;
-        }
-        forward(program, c, &child, &mut pending);
-        thread::sleep(Duration::from_millis(10));
-    };
-    for (_, mut helper) in pending {
-        if let Err(e) = helper.wait() {
-            eprintln!("squeal exec: waiting for signal forwarder: {e}");
-        }
+/// Keep the same handlers from admission through cleanup. A signal received
+/// between a grant and spawn must not be reset by installing new handlers.
+pub(crate) struct Signals {
+    _handlers: Handlers,
+    _owner: std::sync::MutexGuard<'static, ()>,
+}
+
+impl Signals {
+    pub(crate) fn install() -> io::Result<Self> {
+        let owner = OWNER.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(Self {
+            _owner: owner,
+            _handlers: Handlers::install()?,
+        })
     }
-    Ok(status
-        .code()
-        .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)) as u8)
+
+    pub(crate) fn pending(&self) -> Option<(u8, &'static str)> {
+        let bits = PENDING.load(Ordering::Relaxed);
+        SIGNALS
+            .into_iter()
+            .find(|(sig, _)| bits & (1 << sig) != 0)
+            .map(|(sig, name)| (128 + sig as u8, name))
+    }
+
+    pub(crate) fn run_local(
+        &self,
+        command: &[String],
+        cwd: &std::path::Path,
+        spawned: impl FnOnce(&Child),
+        mut tick: impl FnMut(),
+    ) -> Result<u8, NotRun> {
+        let mut cmd = Command::new(&command[0]);
+        cmd.args(&command[1..]).current_dir(cwd);
+        run_child(&command[0], cmd, spawned, |child| {
+            let bits = PENDING.swap(0, Ordering::Relaxed);
+            for (sig, _) in SIGNALS {
+                if bits & (1 << sig) != 0 {
+                    fallback(child, sig);
+                }
+            }
+            tick();
+        })
+    }
+
+    pub(crate) fn run_remote(
+        &self,
+        c: &RemoteCommand<'_>,
+        spawned: impl FnOnce(&Child),
+    ) -> Result<u8, NotRun> {
+        let program = c.ssh.ssh.as_deref().unwrap_or("ssh");
+        let mut cmd = Command::new(program);
+        cmd.args(remote_args(c));
+        let mut pending = vec![];
+        let result = run_child(program, cmd, spawned, |child| {
+            forward(program, c, child, &mut pending)
+        });
+        for (_, mut helper) in pending {
+            if let Err(e) = helper.wait() {
+                eprintln!("squeal exec: waiting for signal forwarder: {e}");
+            }
+        }
+        result
+    }
+}
+
+fn run_child(
+    program: &str,
+    mut cmd: Command,
+    spawned: impl FnOnce(&Child),
+    mut tick: impl FnMut(&Child),
+) -> Result<u8, NotRun> {
+    let mut child = cmd.spawn().map_err(|e| spawn_failure(program, e))?;
+    spawned(&child);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return Ok(status
+                    .code()
+                    .unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
+                    as u8);
+            }
+            Ok(None) => tick(&child),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                return Err(NotRun {
+                    code: 126,
+                    failed: format!("could not wait for {program}: {e}"),
+                });
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+pub fn run_remote(c: &RemoteCommand<'_>, spawned: impl FnOnce(&Child)) -> Result<u8, NotRun> {
+    Signals::install()
+        .map_err(|e| NotRun {
+            code: 126,
+            failed: format!("could not install signal handlers: {e}"),
+        })?
+        .run_remote(c, spawned)
 }

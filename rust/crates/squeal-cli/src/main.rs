@@ -8,9 +8,11 @@ mod ci;
 mod code;
 mod code_gate;
 mod daemon;
+mod exec;
 pub mod exec_ssh;
 mod failures;
 mod help;
+mod hold;
 mod hook;
 mod impact;
 mod init;
@@ -113,6 +115,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "hook" if !rest.is_empty() => hook::run(rest, io),
         "daemon" => daemon::run(rest, io),
         "start" | "stop" | "remove" => lifecycle::run(first, rest, io),
+        "hold" | "exec" => hold::run(first, rest, io),
         "--serve-live" | "--serve-live-inherited" => daemon::child(first, rest, io),
         "code" => code::code(rest, io),
         "proof" => proof::run(rest, io),

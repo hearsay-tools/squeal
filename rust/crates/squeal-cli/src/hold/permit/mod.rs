@@ -1,0 +1,184 @@
+//! Spec 030 D5: serialize check / take / publish with the TS gate. The open
+//! SQLite connection, not the mark, owns the permit until the child exits.
+mod marks;
+use super::Session;
+use crate::Io;
+use marks::{Mark, Peers, Tree};
+use rusqlite::{Connection, ErrorCode, OpenFlags, params};
+use squeal_presence::host::{self, HostEnv};
+use std::{
+    fs, io,
+    os::unix::fs::{DirBuilderExt, MetadataExt},
+    path::Path,
+    process, thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+fn slots(env: &HostEnv) -> i64 {
+    let cpus = host::host_load().cpus.max(1);
+    fs::read_to_string(host::user_config_path(env))
+        .ok()
+        .and_then(|s| squeal_json::parse(&s).ok())
+        .and_then(|v| v["capacity"]["hostSlots"].as_i64())
+        .filter(|n| *n > 0)
+        .unwrap_or(cpus - 1)
+        .clamp(1, cpus)
+}
+
+fn take(path: &Path, id: &str) -> rusqlite::Result<Option<Connection>> {
+    let db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    db.busy_timeout(Duration::ZERO)?;
+    if let Err(e) = db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE") {
+        return match e.sqlite_error_code() {
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => Ok(None),
+            _ => Err(e),
+        };
+    }
+    db.execute_batch("CREATE TABLE IF NOT EXISTS holder(pid INTEGER NOT NULL, worktree_id TEXT NOT NULL, since INTEGER NOT NULL); DELETE FROM holder")?;
+    db.execute(
+        "INSERT INTO holder(pid,worktree_id,since) VALUES (?,?,?)",
+        params![process::id(), id, now()],
+    )?;
+    db.execute_batch("COMMIT")?;
+    Ok(Some(db))
+}
+
+pub(super) struct Permit {
+    mark: Mark,
+    _db: Connection,
+    tree: Tree,
+    pub index: i64,
+    pub slots: i64,
+    cores: f64,
+    refreshed: Instant,
+}
+impl Permit {
+    pub fn refresh(&mut self) {
+        if self.refreshed.elapsed() < Duration::from_secs(10) {
+            return;
+        }
+        self.refreshed = Instant::now();
+        if let Some(cores) = self.tree.read() {
+            self.cores = cores;
+        }
+        if let Err(e) = self.mark.publish(Some(self.index), self.cores) {
+            eprintln!("squeal: exec permit mark not refreshed: {e}");
+        }
+    }
+}
+
+pub(super) fn acquire(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, u8> {
+    let result = wait(s, io);
+    if let Some((code, _)) = s.signals.pending() {
+        let _ = writeln!(
+            io.stderr,
+            "squeal {}: `{}` did not start: stopped while it waited for a host permit",
+            s.name, s.text
+        );
+        return Err(code);
+    }
+    result.map_err(|e| {
+        let _ = writeln!(
+            io.stderr,
+            "squeal {}: nothing is on hold and `{}` did not start: {e}",
+            s.name, s.text
+        );
+        125
+    })
+}
+
+fn wait(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, String> {
+    let env = HostEnv::from_env(io.env, &host::home_dir);
+    let dir = host::slow_slot_dir(&env, host::uid());
+    let count = slots(&env);
+    let error = |e: io::Error| format!("could not take a host permit: {e}");
+    if let Err(e) = fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(&dir)
+    {
+        return Err(error(e));
+    }
+    let meta = dir.symlink_metadata().map_err(error)?;
+    if !meta.is_dir() || meta.uid() != host::uid() || meta.mode() & 0o077 != 0 {
+        return Err("could not take a host permit: capacity pool directory is not private".into());
+    }
+    let mut last = None;
+    let start = Instant::now();
+    let mark = Mark::new(&dir, s, now());
+    let lock = |file: &str| take(&dir.join(file), &s.id).map_err(|e| error(io::Error::other(e)));
+    let mut peers = Peers::default();
+    while s.signals.pending().is_none() {
+        if start.elapsed() >= Duration::from_secs(120) {
+            return Err(format!(
+                "no host permit came free in 120 s ({} of {count} cores marked busy); held by {}",
+                peers.cores,
+                peers.blockers(&dir, count)
+            ));
+        }
+        let Some(gate) = lock("pool.exec-gate.lock")? else {
+            thread::sleep(Duration::from_millis(5));
+            continue;
+        };
+        peers = mark.peers(&dir).map_err(error)?;
+        if !peers.older && peers.cores < count as f64 {
+            for index in 0..count {
+                if let Some(db) = lock(&format!("pool.{index}.lock"))? {
+                    let cores = (count / 2).max(1) as f64;
+                    let mut tree = Tree::default();
+                    tree.read();
+                    mark.publish(Some(index), cores).map_err(error)?;
+                    return Ok(Permit {
+                        mark,
+                        _db: db,
+                        tree,
+                        index,
+                        slots: count,
+                        cores,
+                        refreshed: Instant::now(),
+                    });
+                }
+            }
+        }
+        mark.publish(None, 0.).map_err(error)?;
+        drop(gate);
+        if last.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(15)) {
+            let _ = writeln!(
+                io.stderr,
+                "squeal {}: waiting for a host permit: {} of {count} cores marked busy; waited {} s of 120 s; held by {}",
+                s.name,
+                peers.cores,
+                start.elapsed().as_secs_f64().round(),
+                peers.blockers(&dir, count)
+            );
+            last = Some(Instant::now());
+        }
+        let by = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < by && s.signals.pending().is_none() {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+    Err("stopped".into())
+}
+
+fn take_probe(path: &Path) -> rusqlite::Result<bool> {
+    let db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    db.busy_timeout(Duration::ZERO)?;
+    db.execute_batch("BEGIN EXCLUSIVE; ROLLBACK")?;
+    Ok(true)
+}

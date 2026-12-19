@@ -129,3 +129,10 @@ pub fn named_remote_lines(
 
 #[path = "remote/outage_store.rs"]
 pub mod store;
+
+/// The daemon refused placement or the stack forbids a local fallback (030 D2).
+pub(crate) fn exec_refusal(command: &str, why: &str) -> String {
+    format!(
+        "squeal exec: `{command}` did not start: {why}; run `squeal hold -- {command}` to run it here on hold"
+    )
+}

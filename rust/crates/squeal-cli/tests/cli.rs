@@ -2,6 +2,7 @@ mod checks;
 mod ci;
 mod code_gate;
 mod daemon;
+mod hold_exec;
 mod impact;
 mod lifecycle;
 mod proof;
