@@ -100,21 +100,74 @@ fn live_parity_and_stop() {
 }
 #[test]
 fn join_pending_does_not_repeat() {
-    let run = |ts| {
+    // These are two real daemons and two separate multi-second waits. Replay
+    // the same OS inputs, not an estimate from the other implementation.
+    let mut samples = std::collections::VecDeque::new();
+    let mut run = |ts| {
         let slow = "import test from 'node:test';import {appendFileSync,existsSync} from 'node:fs';test('works',async()=>{appendFileSync(process.env.HOME+'/executed','x');for(let i=0;i<400 && !existsSync(process.env.HOME+'/release');i++)await new Promise(r=>setTimeout(r,50));await new Promise(r=>setTimeout(r,900))})";
         let r = Repo::pair(slow, FAIL);
         let _stop = Cleanup(&r, ts);
         r.output(ts, &["start"], 0);
-        let first = r.json(ts, &["status", "--at=HEAD~1", "--run", "--wait=8000"], 3);
+        let mut compare = |args: &[&str]| {
+            let sample = r.0.path().join("sample.mjs");
+            if ts {
+                let (load, cpus) = samples.pop_front().unwrap();
+                fs::write(&sample,format!("import os from 'node:os';import {{syncBuiltinESMExports}} from 'node:module';os.loadavg=()=>[{load},0,0];os.availableParallelism=()=>{cpus};syncBuiltinESMExports();")).unwrap();
+                let result = r.output(ts, args, 3);
+                fs::remove_file(sample).unwrap();
+                return result;
+            }
+            // Sample through the wait. If the one-minute average ticks while
+            // the command runs, either real sample is possible at report time.
+            let mut observed = vec![];
+            let result = std::thread::scope(|scope| {
+                let cmd = scope.spawn(|| r.output(ts, args, 3));
+                loop {
+                    let host = squeal_presence::host::host_load();
+                    observed.push((host.one_minute.unwrap(), host.cpus));
+                    if cmd.is_finished() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                cmd.join().unwrap()
+            });
+            let printed = if args.contains(&"--json") {
+                let v = squeal_json::parse(&result).unwrap();
+                v["run"]["estimate"]["commit"]
+                    .get("load")
+                    .map(ToString::to_string)
+            } else {
+                result
+                    .split_once(", times ")
+                    .map(|(_, tail)| tail.split_whitespace().next().unwrap().to_string())
+            };
+            let matched = observed.iter().rev().find(|&&(load, cpus)| {
+                let f = (load / cpus as f64 * 100.).round() / 100.;
+                (f > 1.).then(|| f.to_string()) == printed
+            });
+            samples
+                .push_back(*matched.expect("estimate must report an observed host load per CPU"));
+            result
+        };
+        let first = squeal_json::parse(&compare(&[
+            "status",
+            "--at=HEAD~1",
+            "--run",
+            "--wait=8000",
+            "--json",
+        ]))
+        .unwrap();
         assert_eq!(first["run"]["commit"]["running"], 1, "{first:?}");
         let tree = Path::new(first["run"]["commit"]["tree"].as_str().unwrap());
-        let pending = r.json(ts, &["status", "--at=HEAD~1", "--wait=0"], 3);
+        let pending =
+            squeal_json::parse(&compare(&["status", "--at=HEAD~1", "--wait=0", "--json"])).unwrap();
         assert_eq!(
             pending["run"]["commit"]["tree"],
             first["run"]["commit"]["tree"]
         );
         assert_eq!(pending["run"]["commit"]["running"], 1, "{pending:?}");
-        let text = r.output(ts, &["status", "--at=HEAD~1", "--wait=0"], 3);
+        let text = compare(&["status", "--at=HEAD~1", "--wait=0"]);
         let estimate = text
             .lines()
             .find(|line| line.starts_with("Still to run,"))

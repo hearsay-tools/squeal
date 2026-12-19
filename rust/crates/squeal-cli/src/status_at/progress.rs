@@ -91,31 +91,76 @@ fn estimate(e: &Value) -> String {
     let n = count(e, "files");
     let files = format!("{n} test file{}", if n == 1 { "" } else { "s" });
     let known = count(e, "known");
+    if let Some(groups) = e["groups"].as_array() {
+        let head = e["seconds"].as_i64().map_or_else(
+            || format!("{files}, time unknown"),
+            |s| format!("about {} for {files}", time(s)),
+        );
+        let parts = groups
+            .iter()
+            .map(|g| format!("{}: {}", text(&g["group"]), estimate(g)))
+            .collect::<Vec<_>>();
+        return format!("{head}, by group: {}", parts.join("; "));
+    }
     let Some(seconds) = e["seconds"].as_i64() else {
         let why = if known == 0 {
             "none has a stored duration".into()
         } else {
             format!("too few runs stored ({known} of them have a stored duration)")
         };
-        return format!("{files}, time unknown: {why} and this call measured no rate");
+        let other = &e["elsewhere"];
+        let rate = if other.is_null() {
+            "this call measured no rate".into()
+        } else {
+            format!(
+                "this call measured no rate for the {} group ({} of its {} results there in {} s were that group's)",
+                text(&e["group"]),
+                other["own"],
+                other["done"],
+                other["seconds"]
+            )
+        };
+        return format!("{files}, time unknown: {why} and {rate}");
     };
+    let time = time(seconds);
+    if e["basis"] == "measured" {
+        let group = e["group"]
+            .as_str()
+            .map_or_else(|| "there".to_owned(), |g| format!("for the {g} group"));
+        return format!(
+            "about {time} for {files}, at this call's rate {group} ({} results in {} s)",
+            e["rate"]["done"], e["rate"]["seconds"]
+        );
+    }
+    let load = e
+        .get("load")
+        .map(|n| format!(", times {n} for the host's load per CPU"))
+        .unwrap_or_default();
+    let unknown = if e["limits"] == "unknown" {
+        " (its group limits not read)"
+    } else {
+        ""
+    };
+    let text = format!(
+        "about {time} for {files}, up to {} at once{unknown}",
+        count(e, "width")
+    );
+    if e["basis"] == "guess" {
+        format!(
+            "{text}{load}; a guess: {known} of them have a stored duration, the others count at their median"
+        )
+    } else {
+        format!("{text}, from their stored durations{load}")
+    }
+}
+
+fn time(seconds: i64) -> String {
     let minutes = (seconds + 30) / 60;
-    let time = if seconds < 120 {
+    if seconds < 120 {
         format!("{seconds} s")
     } else if minutes < 120 {
         format!("{minutes} min")
     } else {
         format!("{} h", ((minutes + 3) / 6) as f64 / 10.)
-    };
-    let text = format!(
-        "about {time} for {files}, up to {} at once",
-        count(e, "width")
-    );
-    if e["basis"] == "guess" {
-        format!(
-            "{text}; a guess: {known} of them have a stored duration, the others count at their median"
-        )
-    } else {
-        format!("{text}, from their stored durations")
     }
 }

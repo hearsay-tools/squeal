@@ -57,6 +57,10 @@ impl Repo {
     fn cli(&self, ts: bool, args: &[&str]) -> Output {
         let mut c = if ts {
             let mut cmd = self.cmd("node");
+            let sample = self.0.path().join("sample.mjs");
+            if sample.exists() {
+                cmd.arg("--import").arg(sample);
+            }
             cmd.args(["--disable-warning=ExperimentalWarning"]).arg(
                 Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join("../../../plugins/claude-code/dist/cli/squeal.mjs"),

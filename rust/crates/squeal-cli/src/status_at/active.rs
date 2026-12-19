@@ -77,6 +77,11 @@ fn commit(
 fn run(c: &Call, at: &Queue, now: &Queue, omitted: i64) -> Value {
     let mode = if c.args.run { "queue" } else { "join" };
     let mut v = object! {"mode"=>mode,"waitMs"=>c.args.wait.map(|m|m as i64),"usedMs"=>c.start.elapsed().as_millis() as i64,"commit"=>at.summary(true),"notSelected"=>omitted,"now"=>now.summary(false)};
+    if !c.args.run
+        && let Some(idle) = idle::report(c, at, now)
+    {
+        set(&mut v, "idle", idle);
+    }
     if !c.args.run {
         let resolved = at.resolved();
         let here = now.resolved();
@@ -99,13 +104,8 @@ fn run(c: &Call, at: &Queue, now: &Queue, omitted: i64) -> Value {
     if !c.paths.is_empty() {
         set(&mut v, "paths", c.args.paths.clone());
     }
-    if !c.args.run
-        && let Some(idle) = idle::report(c, at, now)
-    {
-        set(&mut v, "idle", idle);
-    }
     if at.running() || now.running() {
-        let estimates = object! {"commit"=>estimate::side(c,at),"now"=>estimate::side(c,now)};
+        let estimates = estimate::both(c, at, now, v["usedMs"].as_i64().unwrap_or_default());
         set(&mut v, "estimate", estimates);
         set(
             &mut v,
