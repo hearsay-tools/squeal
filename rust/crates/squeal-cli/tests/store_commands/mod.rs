@@ -61,3 +61,21 @@ fn paths_include_unjudged_counts_but_never_show_obsolete_functions() {
     assert!(run(root, &["code", ".."], 1).contains("outside the worktree"));
     assert!(run(root, &["code", "--base", "main"], 2).contains("not in this build"));
 }
+#[test]
+fn lint_compares_disk_after_reading_and_keeps_findings_as_provenance() {
+    let dir = fixture();
+    let root = dir.path();
+    let db = root.join(".git/squeal/lint.sqlite");
+    let before = fs::read(&db).unwrap();
+    assert!(run(root, &["lint", "src"], 0).contains("Bad spacing"));
+    let changed = json(root, &["lint", "--changed"], 0);
+    assert_eq!(changed["since"], "oldest");
+    assert_eq!(changed["entries"][0]["findings"], 1);
+    fs::write(root.join("src/a.ts"), "other").unwrap();
+    let report = json(root, &["lint", "src"], 0);
+    assert_eq!(report["pending"], 1);
+    assert_eq!(report["files"][0]["findings"][0]["rule"], "style");
+    assert!(run(root, &["lint", "--changed"], 0).contains("now pending: changed on disk"));
+    assert!(run(root, &["lint", "--bad"], 2).contains("Usage: squeal lint"));
+    assert_eq!(before, fs::read(db).unwrap());
+}
