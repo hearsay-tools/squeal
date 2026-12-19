@@ -214,8 +214,9 @@ impl Request<'_> {
 }
 fn when(reason: &str) -> String {
     let turn = "runs once more in its turn at its normal priority";
+    let start = "; it has not started; what holds it is not known";
     if reason != "load" {
-        return turn.into();
+        return format!("{turn}{start}");
     }
     let load = squeal_presence::host::host_load();
     let n = load.cpus;
@@ -231,6 +232,6 @@ fn when(reason: &str) -> String {
             "joins the queue when the one-minute load average falls below the CPU count, or after at most 10 min above it, then with a load note, and {turn}, at no set time ({text} now)"
         )
     } else {
-        format!("{turn}: the one-minute load average is below the CPU count ({text})")
+        format!("{turn}: the one-minute load average is below the CPU count ({text}){start}")
     }
 }

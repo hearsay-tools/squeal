@@ -31,94 +31,11 @@ fn rejects_conflicting_options_before_daemon_access() {
     }
 }
 
-use squeal_daemon::{
-    scratch::Scratch,
-    socket::{self, Request},
-};
+mod repo;
+use repo::Repo;
 use squeal_json::Value;
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
-struct Repo {
-    _temp: tempfile::TempDir,
-    home: PathBuf,
-    root: PathBuf,
-}
-impl Repo {
-    fn new() -> Self {
-        let temp = tempfile::tempdir_in("/tmp").unwrap();
-        let home = temp.path().canonicalize().unwrap();
-        fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
-        let root = home.join("repo");
-        fs::create_dir(&root).unwrap();
-        let repo = Self {
-            _temp: temp,
-            root,
-            home,
-        };
-        assert!(
-            repo.cmd("git")
-                .args(["init", "-q"])
-                .status()
-                .unwrap()
-                .success()
-        );
-        crate::daemon::seed(&repo.root, &repo.home);
-        repo
-    }
-    fn cmd(&self, name: &str) -> Command {
-        let mut cmd = Command::new(name);
-        cmd.env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
-            .env("HOME", &self.home)
-            .env("TMPDIR", &self.home)
-            .env("XDG_RUNTIME_DIR", &self.home)
-            .current_dir(&self.root);
-        cmd
-    }
-    fn put(&self, path: &str, data: &str) {
-        fs::write(self.root.join(path), data).unwrap();
-    }
-    fn cli(&self, args: &[&str], code: i32) -> String {
-        let out = self
-            .cmd(env!("CARGO_BIN_EXE_squeal"))
-            .args(args)
-            .output()
-            .unwrap();
-        let text = String::from_utf8(out.stdout).unwrap();
-        let err = String::from_utf8(out.stderr).unwrap();
-        assert_eq!(out.status.code(), Some(code), "{args:?}: {text} {err}");
-        if code == 2 {
-            return err;
-        }
-        assert!(err.is_empty(), "{err}");
-        text
-    }
-    fn json(&self, args: &[&str], code: i32) -> Value {
-        let text = self.cli(args, code);
-        squeal_json::parse(&text).unwrap()
-    }
-    fn db(&self) -> rusqlite::Connection {
-        rusqlite::Connection::open(self.root.join(".git/squeal/store.sqlite")).unwrap()
-    }
-    fn stop(&self) {
-        let end = Instant::now() + Duration::from_secs(8);
-        if let Ok(layout) = Scratch::open_live_in(&self.root, Some(self.home.clone()))
-            && let Ok(owner) = socket::ping(&layout, end)
-        {
-            let _ = socket::call(&layout, &owner, &Request::Shutdown, end);
-        }
-    }
-}
-impl Drop for Repo {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
 const CONFIG: &str = r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"checks":[{"name":"suite","runner":"nodeTest","tests":["**/y.test.mjs"],"at":"manual"}],"slow":{"include":["**/z.test.mjs"]},"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}"#;
 const FAIL: &str = "import test from 'node:test'; test('broken',()=>{throw Error('ouch')});";
 #[test]
@@ -307,4 +224,49 @@ fn source_closure_selects_just_the_reading_test() {
         r.cli(&["retry", "x.test.mjs", "--reason", "load"], 1)
             .contains("no known failure")
     );
+}
+
+#[test]
+fn commit_group_cuts_reader_tier_per_source() {
+    let r = Repo::new();
+    r.put(
+        "squeal.config.json",
+        r#"{
+        "nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],
+        "checks":[{"name":"ci","runner":"nodeTest","tests":["**/*.test.mjs"],"at":"commit"}],
+        "runner":{"tierSize":1},"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}
+    }"#,
+    );
+    r.put("source.mjs", "export const value = true;");
+    for name in ["source", "a", "x"] {
+        r.put(
+            &format!("{name}.test.mjs"),
+            "import './source.mjs'; import test from 'node:test'; test('ok',()=>{});",
+        );
+    }
+    assert!(r.cmd("git").args(["add", "."]).status().unwrap().success());
+    assert!(
+        r.cmd("git")
+            .args([
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.org",
+                "commit",
+                "-qm",
+                "base"
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+    r.put("source.mjs", "export const value = false;");
+    let answer = r.json(
+        &["run", "ci", "--base", "HEAD", "--json", "--wait", "10000"],
+        0,
+    );
+    assert_eq!(answer["omitted"], 1, "{answer:?}");
+    let files = answer["selected"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().any(|f| f["path"] == "source.test.mjs"));
 }

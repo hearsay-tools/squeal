@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 pub(super) struct File {
     pub file: TestFileRef,
@@ -62,58 +62,18 @@ impl Selection {
                 .to_string();
             inventory.push((file, group, row));
         }
-        let mut chosen = HashSet::new();
-        let mut other: Vec<(String, HashSet<usize>, Vec<String>)> = Vec::new();
-        for path in &plan.args.paths {
-            let direct = inventory.iter().any(|(f, _, _)| f.path == *path);
-            let mut reached = HashSet::new();
-            if direct {
-                reached.insert(path.to_owned());
-            } else {
-                let reply = live.checkpoint(Some(path), false)?;
-                if reply["revision"] != revision {
-                    return Err(io::Error::other("revision changed during selection"));
-                }
-                for name in reply["tests"]
-                    .as_array()
-                    .ok_or(io::ErrorKind::InvalidData)?
-                {
-                    reached.insert(name.as_str().ok_or(io::ErrorKind::InvalidData)?.to_owned());
-                }
-            }
-            if reached.is_empty() {
-                selection.unmatched.push(path.clone());
-            }
-            for (i, (f, group, _)) in inventory.iter().enumerate() {
-                if !reached.contains(&f.path) {
-                    continue;
-                }
-                if *group == plan.args.name {
-                    chosen.insert(i);
-                    continue;
-                }
-                let index = other
-                    .iter()
-                    .position(|(g, _, _)| g == group)
-                    .unwrap_or_else(|| {
-                        other.push((group.clone(), HashSet::new(), vec![]));
-                        other.len() - 1
-                    });
-                let (_, files, paths) = &mut other[index];
-                files.insert(i);
-                if !paths.contains(path) {
-                    paths.push(path.clone());
-                }
-            }
-        }
-        selection.others=other.into_iter().map(|(group,files,paths)|object!{"group"=>group,"files"=>files.len() as i64,"paths"=>paths}).collect();
+        let cut = narrow::Cut::new(plan, live, revision, &inventory)?;
+        selection.unmatched = cut.unmatched;
+        selection.others = cut.others;
+        selection.omitted = cut.omitted;
         for (i, (file, group, row)) in inventory.into_iter().enumerate() {
             let include = match plan.args.mode {
                 Mode::All => true,
                 Mode::Fast => group == "tests",
                 Mode::Slow => group == "slow",
                 Mode::Group => {
-                    group == plan.args.name && (plan.args.paths.is_empty() || chosen.contains(&i))
+                    group == plan.args.name
+                        && (plan.args.paths.is_empty() || cut.selected.contains(&i))
                 }
             };
             if include {

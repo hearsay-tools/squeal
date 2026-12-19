@@ -3,6 +3,7 @@
 mod args;
 mod lint;
 pub(crate) mod live;
+mod narrow;
 mod report;
 mod selection;
 use crate::Io;
@@ -32,6 +33,7 @@ struct Plan {
     args: Args,
     policy: PolicyFacts,
     after: Vec<String>,
+    tier: usize,
     lint: Option<lint::Lint>,
     command: String,
 }
@@ -108,6 +110,7 @@ impl Plan {
             root,
             policy,
             after,
+            tier: config["runner"]["tierSize"].as_i64().unwrap_or(4) as usize,
             lint,
             command,
         })
