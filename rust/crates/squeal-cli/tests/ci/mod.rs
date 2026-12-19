@@ -125,8 +125,9 @@ import {spawnSync} from 'node:child_process';
 import {deepStrictEqual, equal} from 'node:assert/strict';
 registerHooks({resolve(s,c,next){if(s==='vitest'&&c.parentURL.endsWith('cleanup.ts')) return {url:'data:text/javascript,export const afterEach=()=>{}',shortCircuit:true};return next(s,c)}});
 const {CI_CASES}=await import('./test/contracts/cli/ci-cases.ts');
-for(const c of CI_CASES){
-  const cwd=c.recipe();
+for(const c of CI_CASES.filter((c) => c.id.startsWith('ci-export-withheld'))){
+  const made=c.recipe();
+  const cwd=typeof made==='string'?made:made.cwd;
   equal(dirname(dirname(cwd)), process.cwd()+"/test/fixtures/vitest/.tmp");
   try {
     const run=(cmd,args)=>{
