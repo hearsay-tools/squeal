@@ -111,6 +111,13 @@ impl Live {
         })
         .map(|v| v["observation"].clone())
     }
+    pub(super) fn wake(&self, end: Instant, io: &mut crate::Io<'_>) {
+        if Instant::now() < end
+            && let Err(e) = self.explicit(Explicit::Wake, end)
+        {
+            let _ = writeln!(io.stderr, "squeal status: remote wake not confirmed: {e}");
+        }
+    }
     pub(super) fn explicit(&self, action: Explicit, end: Instant) -> io::Result<()> {
         self.call(end, |root, registration| Request::Explicit {
             root,

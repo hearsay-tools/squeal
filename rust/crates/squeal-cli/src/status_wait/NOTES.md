@@ -2,7 +2,10 @@
 
 `status.rs` still owns pathless snapshots and timing. `status_wait::live` pins
 one clone incarnation and registration. A read never launches or registers one.
-An initial `Refresh` reconciles edits; `Status` observes subsequent work. The
+A test-relevant named wait checks for dormancy and sends tag 15 `Wake`
+before `Refresh`, using the same registration and deadline. It also checks
+the first snapshot for a remote summary still being published at startup.
+A wake hint is not a selection. `Refresh` reconciles edits; `Status` observes subsequent work. The
 checkpoint before and after the status read, the revision and the store's state
 marker guard against a verdict across publications. `selection` uses exact
 project/path pairs, and `walks` reads the frozen closures and compressed walks

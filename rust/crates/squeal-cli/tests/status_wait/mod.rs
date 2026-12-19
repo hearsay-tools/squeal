@@ -1,4 +1,5 @@
 mod guard;
+mod remote;
 use std::process::Command;
 
 #[test]

@@ -35,6 +35,7 @@ mod records;
 mod report;
 mod selection;
 mod snapshot;
+mod wake;
 mod walks;
 use live::Live;
 use selection::{Selection, Store};
@@ -88,6 +89,15 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let live = Live::discover(&root, end.min(start + SETTLE));
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
+    let mut wake_pending = opts.wait.is_some() && !opts.paths.is_empty();
+    if wake_pending
+        && let Some(l) = &live
+        && wake::dormant(&store, end)
+        && wake::relevant(&root, &store, end)
+    {
+        l.wake(end, io);
+        wake_pending = false;
+    }
     let mut initial = if opts.paths.is_empty() {
         let first = snapshot::read(io, opts, None);
         yes(&first["available"]).then(|| report::failures(&first))
@@ -95,7 +105,14 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         None
     };
     loop {
-        let by = end.min(Instant::now() + Duration::from_secs(5));
+        // A registration still publishing its first remote summary gets a
+        // short first probe, so discovery cannot consume the wake budget.
+        let probe = if wake_pending && !refreshed {
+            SETTLE
+        } else {
+            Duration::from_secs(5)
+        };
+        let by = end.min(Instant::now() + probe);
         let observation = live.as_ref().and_then(|l| l.status(!refreshed, by).ok());
         refreshed |= observation.is_some();
         let obs = observation.as_ref().unwrap_or(&Value::Null);
@@ -132,6 +149,19 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 return report::unavailable(Value::Object(v.to_object()), opts, io);
             }
         };
+        // A dormant runner may never list until we wake it. Neither the old
+        // selection nor an acknowledgement is proof after catch-up.
+        if wake_pending
+            && status["remoteState"] == "dormant"
+            && let Some(l) = &live
+        {
+            wake_pending = false;
+            if !selected.files.is_empty() || wake::relevant(&root, &store, end) {
+                l.wake(end, io);
+                refreshed = false;
+                continue;
+            }
+        }
         let proof = live
             .as_ref()
             .filter(|_| {

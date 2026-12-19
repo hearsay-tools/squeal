@@ -45,7 +45,7 @@ impl Selection {
 pub(super) struct Store {
     pub paths: StorePaths,
     pub id: String,
-    names: Vec<(String, bool)>,
+    pub names: Vec<(String, bool)>,
     checks: Vec<String>,
 }
 impl Store {
