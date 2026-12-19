@@ -166,6 +166,7 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
         for q in [&mut at, &mut now] {
             if q.problem.is_none()
                 && let Err(e) = q.read(c, false)
+                && e.kind() != io::ErrorKind::TimedOut
             {
                 q.problem = Some(e.to_string());
             }

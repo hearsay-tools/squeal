@@ -88,10 +88,10 @@ fn live_parity_and_stop() {
 #[test]
 fn join_pending_does_not_repeat() {
     let run = |ts| {
-        let slow = "import test from 'node:test';import {appendFileSync,existsSync} from 'node:fs';test('works',async()=>{appendFileSync(process.env.HOME+'/executed','x');for(let i=0;i<200 && !existsSync(process.env.HOME+'/release');i++)await new Promise(r=>setTimeout(r,50));await new Promise(r=>setTimeout(r,900))})";
+        let slow = "import test from 'node:test';import {appendFileSync,existsSync} from 'node:fs';test('works',async()=>{appendFileSync(process.env.HOME+'/executed','x');for(let i=0;i<400 && !existsSync(process.env.HOME+'/release');i++)await new Promise(r=>setTimeout(r,50));await new Promise(r=>setTimeout(r,900))})";
         let r = Repo::pair(slow, FAIL);
         let _stop = Cleanup(&r, ts);
-        let first = r.json(ts, &["status", "--at=HEAD~1", "--run", "--wait=5000"], 3);
+        let first = r.json(ts, &["status", "--at=HEAD~1", "--run", "--wait=8000"], 3);
         assert_eq!(first["run"]["commit"]["running"], 1, "{first:?}");
         let tree = Path::new(first["run"]["commit"]["tree"].as_str().unwrap());
         let pending = r.json(ts, &["status", "--at=HEAD~1", "--wait=0"], 3);

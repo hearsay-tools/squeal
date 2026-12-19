@@ -195,7 +195,10 @@ impl Queue {
                 set(state, "pending", "queued");
             }
         }
-        self.read(call, false)
+        match self.read(call, false) {
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => Ok(()),
+            other => other,
+        }
     }
     pub fn receipt(&self) -> Value {
         let refs = |files: &HashSet<File>| files.iter().map(File::json).collect::<Vec<_>>();
