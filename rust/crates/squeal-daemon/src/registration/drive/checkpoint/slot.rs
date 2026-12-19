@@ -25,21 +25,26 @@ impl Slot {
             Self::Opening(active, write, reply) => match write.poll(writer) {
                 Ok(Step::Pending(write)) => Self::Opening(active, write, reply),
                 Ok(Step::Committed(())) => {
-                    let _ = reply.try_send(Ok(active.receipt()));
+                    if let Some(reply) = reply {
+                        let _ = reply.try_send(Ok(active.receipt()));
+                    }
                     if dispatch && let Err(error) = active.dispatch(e) {
                         eprintln!("checkpoint {}: {error}", active.id);
-                        Self::Closing(store::finish(owner, active.id, "abandoned")?)
+                        Self::Closing(store::finish(owner, active, "abandoned")?)
                     } else {
                         Self::Running(active)
                     }
                 }
                 Err(error) => {
+                    let Some(reply) = reply else {
+                        return Err(error);
+                    };
                     let _ = reply.try_send(Err(io::Error::other(error)));
                     Self::Idle
                 }
             },
             Self::Running(mut active) => match active.terminal(e) {
-                Some(end) => Self::Closing(store::finish(owner, active.id, end)?),
+                Some(end) => Self::Closing(store::finish(owner, active, end)?),
                 None => Self::Running(active),
             },
             Self::Closing(write) => match write.poll(writer)? {
@@ -75,14 +80,13 @@ impl Slot {
         matched.then(|| active.id.clone())
     }
 
-    pub(super) fn stop(self, owner: &Owner) -> io::Result<()> {
+    pub(super) fn drain(self, owner: &Owner) -> io::Result<Option<Active>> {
         let writer = &owner.pool.writer;
         match self {
-            Self::Idle => Ok(()),
-            Self::Closing(write) => write.wait(writer),
-            Self::Opening(active, _, _) | Self::Running(active) => {
-                store::finish(owner, active.id, "abandoned")?.wait(writer)
-            }
+            Self::Idle => Ok(None),
+            Self::Closing(write) => write.wait(writer).map(|_| None),
+            Self::Opening(active, write, _) => write.wait(writer).map(|_| Some(active)),
+            Self::Running(active) => Ok(Some(active)),
         }
     }
 }

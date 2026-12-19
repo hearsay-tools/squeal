@@ -50,17 +50,22 @@ pub(super) fn open(owner: &Owner, active: &Active) -> io::Result<Request<()>> {
     )))
 }
 
-pub(super) fn finish(owner: &Owner, id: String, end: &'static str) -> io::Result<Request<()>> {
+pub(super) fn finish(owner: &Owner, active: Active, end: &'static str) -> io::Result<Request<()>> {
     let at = epoch()?;
+    let mut ids = active.joined;
+    ids.push(active.id);
+    let wt = owner.id.clone();
     Ok(Request::new(Job::new(
-        owner.id.clone(),
+        wt.clone(),
         Priority::Ledger,
         move |tx| {
-            tx.execute(
+            let mut finish = tx.prepare(
                 "UPDATE checkpoints SET completed_at=?,end_state=?
-                 WHERE id=? AND end_state IS NULL",
-                (at, end, &id),
+                 WHERE id=? AND worktree_id=? AND end_state IS NULL",
             )?;
+            for id in &ids {
+                finish.execute((at, end, id, &wt))?;
+            }
             Ok(())
         },
     )))

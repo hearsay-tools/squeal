@@ -31,6 +31,7 @@ fn rejects_conflicting_options_before_daemon_access() {
     }
 }
 
+mod owed;
 mod repairs;
 mod repo;
 use repo::Repo;

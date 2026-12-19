@@ -1,5 +1,6 @@
 //! Only the owning checkpoint dispatches and receives run attribution. A
 //! covered fast lane has an independent durable lifetime, not a second queue.
+mod owed;
 mod slot;
 mod store;
 use super::{Call, Command, Explicit, Owner, Response, WorktreeEngine, epoch};
@@ -16,6 +17,7 @@ type Reply = SyncSender<io::Result<Response>>;
 
 #[derive(Default)]
 pub(super) struct Tracker {
+    debt: Option<owed::Debt>,
     owner: Slot,
     child: Slot,
 }
@@ -24,17 +26,19 @@ pub(super) struct Tracker {
 enum Slot {
     #[default]
     Idle,
-    Opening(Active, Request<()>, Reply),
+    Opening(Active, Request<()>, Option<Reply>),
     Running(Active),
     Closing(Request<()>),
 }
 
 pub(super) struct Active {
     id: String,
+    joined: Vec<String>,
     revision: i64,
     withdrawals: i64,
     fast: bool,
-    force: bool,
+    // A resumed request can span revisions; never issue its old ID as a new receipt.
+    force: Option<bool>,
     queue: Vec<TestFileRef>,
     selected: HashMap<TestFileRef, Input>,
     dirty: bool,
@@ -43,6 +47,7 @@ pub(super) struct Active {
 struct Input {
     key: String,
     requested: bool,
+    strict: bool,
     // Only the journal's own accepted run can satisfy --force.
     run: Option<String>,
 }
@@ -74,11 +79,16 @@ impl Active {
                 "inventory changed before checkpoint dispatch",
             ));
         }
-        for chunk in self.queue.chunks(1024) {
-            if self.force {
-                e.request_live_forced(chunk)?;
-            } else {
-                e.request_backlog(chunk)?;
+        for group in self
+            .queue
+            .chunk_by(|a, b| self.selected[a].strict == self.selected[b].strict)
+        {
+            for chunk in group.chunks(1024) {
+                if self.selected[&chunk[0]].strict {
+                    e.request_live_forced(chunk)?;
+                } else {
+                    e.request_backlog(chunk)?;
+                }
             }
         }
         Ok(())
@@ -109,7 +119,8 @@ impl Active {
             if matches!(f.phase, Some(Phase::Queued | Phase::Running(_))) {
                 return None;
             }
-            if !current(&f) || (self.force && input.run.as_ref() != f.known.map(|k| &k.run.run_id))
+            if !current(&f)
+                || (input.strict && input.run.as_ref() != f.known.map(|k| &k.run.run_id))
             {
                 return Some("abandoned");
             }
@@ -128,7 +139,7 @@ impl Active {
 
 impl Tracker {
     pub fn busy(&self) -> bool {
-        self.owner.busy() || self.child.busy()
+        self.debt.is_some() || self.owner.busy() || self.child.busy()
     }
     pub fn opening(&self) -> bool {
         self.owner.opening()
@@ -180,7 +191,7 @@ impl Tracker {
                 && active.withdrawals == withdrawals
             {
                 if active.fast == fast
-                    && active.force == force
+                    && active.force == Some(force)
                     && (!force || active.selected.values().all(|i| i.run.is_none()))
                 {
                     return Ok(Some(active.receipt()));
@@ -195,10 +206,11 @@ impl Tracker {
         }
         let mut active = Active {
             id: store::uuid()?,
+            joined: vec![],
             revision,
             withdrawals,
             fast,
-            force,
+            force: Some(force),
             queue: vec![],
             selected: HashMap::new(),
             dirty: true,
@@ -218,7 +230,7 @@ impl Tracker {
                         && (!requested
                             || (input.requested
                                 && input.run.is_none()
-                                && (!force || full.force)
+                                && (!force || input.strict)
                                 && matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))))
                 });
                 if !covered {
@@ -233,6 +245,7 @@ impl Tracker {
                 Input {
                     key: f.key.to_owned(),
                     requested,
+                    strict: force,
                     run: None,
                 },
             );
@@ -243,11 +256,12 @@ impl Tracker {
         } else {
             &mut self.owner
         };
-        *slot = Slot::Opening(active, write, call.reply.clone());
+        *slot = Slot::Opening(active, write, Some(call.reply.clone()));
         Ok(None)
     }
 
     pub fn tick(&mut self, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<()> {
+        self.resume(owner, e);
         self.child.tick(owner, e, false)?;
         self.owner.tick(owner, e, true)
     }
@@ -255,10 +269,5 @@ impl Tracker {
     pub fn capture(&mut self, e: &WorktreeEngine) -> Option<String> {
         self.child.capture(e);
         self.owner.capture(e)
-    }
-
-    pub fn stop(self, owner: &Owner) -> io::Result<()> {
-        self.child.stop(owner)?;
-        self.owner.stop(owner)
     }
 }

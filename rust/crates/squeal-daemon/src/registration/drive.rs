@@ -58,6 +58,7 @@ impl Owner {
         let mut driver = Driver::default();
         if self.pool.scratch.is_live() {
             j.engine_mut().require_claims();
+            driver.checkpoint.load(self)?;
         }
         driver.remote.exiting = j.engine().remote().cloned();
         let mut delay = Duration::ZERO;

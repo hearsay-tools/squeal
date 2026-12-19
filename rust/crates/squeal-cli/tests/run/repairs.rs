@@ -2,7 +2,7 @@ use super::*;
 use std::fs;
 
 #[track_caller]
-fn until(mut check: impl FnMut() -> bool) {
+pub(super) fn until(mut check: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(12);
     while !check() {
         assert!(Instant::now() < end, "condition never reached");
@@ -258,7 +258,7 @@ fn a_changed_input_abandons_the_stored_checkpoint_instead_of_proving_full() {
     assert_eq!(state, "abandoned");
 }
 
-fn gate(r: &Repo, name: &str) {
+pub(super) fn gate(r: &Repo, name: &str) {
     r.put(
         &format!("{name}.test.mjs"),
         &r#"import test from 'node:test'; import fs from 'node:fs';
