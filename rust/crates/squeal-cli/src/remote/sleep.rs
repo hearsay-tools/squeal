@@ -1,5 +1,10 @@
 //! D12.4. Only absence or an explicit non-owner lets the CLI call a provider.
 use crate::Io;
+use squeal_daemon::{
+    launch,
+    scratch::Scratch,
+    socket::{self, Request},
+};
 use squeal_json::{Value, object, parse, to_string};
 use squeal_remote::{
     lease::is_slot,
@@ -220,9 +225,73 @@ pub(crate) fn ask(path: &Path, request: &Value) -> Answer {
     Err(format!("Error: malformed answer from {}", path.display()))
 }
 
-fn daemon(root: &str, env: &WorktreeEnv, now: f64) -> Answer {
+// A connected clone owns the whole exchange. A missing root in a validated
+// inventory permits the legacy probe, but a lost poll never does.
+fn live(root: &str, id: &str) -> Answer {
+    let by = Instant::now() + TIMEOUT;
+    let (layout, owner) = match Scratch::open_live(Path::new(root))
+        .and_then(|layout| socket::ping(&layout, by).map(|p| (layout, p)))
+    {
+        Ok(pair) => pair,
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(e) => return Err(format!("Error: daemon of {root}: {e}")),
+    };
+    let call = |request, end| {
+        socket::call(&layout, &owner, &request, end)
+            .map_err(|e|format!("Error: daemon of {root}: {e}"))?
+            .map_err(|e|format!(
+                "the daemon of {root} cannot close its remote channel ({e:?}); run `squeal stop` there first"
+            ))
+    };
+    let stats = call(Request::Stats, by)?;
+    let Some(registration) = launch::registration(&stats, &owner.incarnation, id)
+        .map_err(|e| format!("Error: daemon of {root}: {e}"))?
+    else {
+        return Ok(None);
+    };
+    let remote = |payload| {
+        call(
+            Request::Remote {
+                root: root.into(),
+                registration: registration.clone(),
+                payload,
+            },
+            Instant::now() + TIMEOUT,
+        )
+        .map(Some)
+    };
     let start = Instant::now();
+    let answer = remote(object!("type"=>"remote-sleep"))?;
+    settle(
+        root,
+        &layout.socket().map_err(|e| e.to_string())?,
+        start,
+        answer,
+        remote,
+    )
+}
+
+fn daemon(root: &str, env: &WorktreeEnv, now: f64) -> Answer {
+    // worktreeIdFor hashes realpathSync(root). A removed worktree fails
+    // lookup: don't send a sleep to a guessed address or provider.
+    let real = Path::new(root)
+        .canonicalize()
+        .map_err(|e| format!("Error: realpath '{root}': {e}"))?;
+    let root = real
+        .to_str()
+        .ok_or_else(|| format!("Error: invalid real path for {root}"))?;
     let id = worktree_id_of_real_path(root);
+    if let Some(outcome) = live(root, &id)? {
+        return Ok(Some(outcome));
+    }
+    let start = Instant::now();
     let fallback = socket(env, &id);
     let mut path = recorded(root, &id, now).unwrap_or_else(|| fallback.clone());
     let request = object!("type"=>"remote-sleep");
@@ -231,6 +300,16 @@ fn daemon(root: &str, env: &WorktreeEnv, now: f64) -> Answer {
         path = fallback;
         answer = ask(&path, &request)?;
     }
+    settle(root, &path, start, answer, |payload| ask(&path, &payload))
+}
+
+fn settle(
+    root: &str,
+    path: &Path,
+    start: Instant,
+    answer: Option<Value>,
+    poll_status: impl Fn(Value) -> Answer,
+) -> Answer {
     let Some(mut answer) = answer else {
         return Ok(None);
     };
@@ -264,7 +343,7 @@ fn daemon(root: &str, env: &WorktreeEnv, now: f64) -> Answer {
         }
         thread::sleep(Duration::from_millis(100));
         let poll = object!("type"=>"remote-sleep-status","requestId"=>answer["requestId"].clone());
-        answer = ask(&path, &poll)?
+        answer = poll_status(poll)?
             .ok_or_else(|| format!("the daemon of {root} ended during the sleep"))?;
     }
     Err(format!("the daemon of {root} did not finish the sleep"))

@@ -1,4 +1,5 @@
 mod help;
+mod live;
 use squeal_json::{Value, object, parse, to_string};
 use std::{
     fs,
@@ -45,8 +46,9 @@ impl User {
         )
         .unwrap();
     }
-    fn run(&self, args: &[&str], code: i32) -> (String, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_squeal"))
+    fn command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_squeal"));
+        command
             .env_clear()
             .current_dir(self.home.join("work/src"))
             .env("PATH", "/bin:/usr/bin")
@@ -60,10 +62,11 @@ impl User {
                     "TMPDIR",
                 ]
                 .map(|key| (key, &self.home)),
-            )
-            .args(args)
-            .output()
-            .unwrap();
+            );
+        command
+    }
+    fn run(&self, args: &[&str], code: i32) -> (String, String) {
+        let output = self.command().args(args).output().unwrap();
         let err = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(code), "{err}");
         (String::from_utf8(output.stdout).unwrap(), err)

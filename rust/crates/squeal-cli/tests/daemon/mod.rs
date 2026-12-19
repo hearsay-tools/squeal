@@ -200,39 +200,7 @@ impl Repo {
 #[test]
 fn native_hooks_share_detached_clone() {
     let repo = Repo::new();
-    fs::write(
-        repo.root.join("squeal.config.json"),
-        r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}"#,
-    )
-    .unwrap();
-    fs::write(
-        repo.root.join("x.test.mjs"),
-        "import test from 'node:test'; test('pass',()=>{});",
-    )
-    .unwrap();
-    fs::create_dir(repo.root.join("node_modules")).unwrap();
-    assert!(
-        repo.command("git")
-            .args(["add", "."])
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(
-        repo.command("git")
-            .args([
-                "-c",
-                "user.name=T",
-                "-c",
-                "user.email=t@example.org",
-                "commit",
-                "-qm",
-                "init"
-            ])
-            .status()
-            .unwrap()
-            .success()
-    );
+    seed(&repo.root, &repo.runtime);
     let mut first = None;
     for h in ["claude-code", "codex", "antigravity"] {
         let start = repo.hook(h, "session-start", "SessionStart");
@@ -260,5 +228,42 @@ fn native_hooks_share_detached_clone() {
 impl Drop for Repo {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+pub(crate) fn seed(root: &std::path::Path, home: &std::path::Path) {
+    fs::write(
+        root.join("squeal.config.json"),
+        r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("x.test.mjs"),
+        "import test from 'node:test'; test('pass',()=>{});",
+    )
+    .unwrap();
+    fs::create_dir(root.join("node_modules")).unwrap();
+    for args in [
+        vec!["add", "."],
+        vec![
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.org",
+            "commit",
+            "-qm",
+            "init",
+        ],
+    ] {
+        assert!(
+            Command::new("git")
+                .env_clear()
+                .env("HOME", home)
+                .current_dir(root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
     }
 }
