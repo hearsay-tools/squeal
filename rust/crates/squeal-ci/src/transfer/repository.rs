@@ -2,7 +2,10 @@
 //! Keep the SQLite connection private. No git, socket or file waits in a transaction.
 use super::*;
 use rusqlite::{OpenFlags, Transaction, TransactionBehavior};
-use squeal_store::{SCHEMA_VERSION, read_only::open_read_only};
+use squeal_store::{
+    SCHEMA_VERSION,
+    read_only::{ReadOnlyRefusal, open_read_only},
+};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -45,12 +48,23 @@ pub fn export_at(path: &Path, worktree: &str, header: &Value) -> Result<Exported
     Ok(result)
 }
 
+fn open_failure(why: ReadOnlyRefusal) -> String {
+    match why {
+        ReadOnlyRefusal::Unreadable(message)
+            if message == "file is not a database"
+                || message == "database disk image is malformed" =>
+        {
+            "corrupt".into()
+        }
+        other => format!("cannot read store.sqlite: {other:?}"),
+    }
+}
+
 pub fn environments_at(path: &Path, worktree: &str) -> Result<Vec<Value>> {
     if !path.try_exists()? {
         return Ok(vec![]);
     }
-    let store =
-        open_read_only(path, 5000).map_err(|why| format!("cannot read store.sqlite: {why:?}"))?;
+    let store = open_read_only(path, 5000).map_err(open_failure)?;
     check(store.connection())?;
     let local = environment::local(store.connection(), worktree)?;
     if store.changed() {
@@ -63,8 +77,11 @@ pub fn environments_at(path: &Path, worktree: &str) -> Result<Vec<Value>> {
 pub(super) fn begin(db: &Connection) -> Result<Transaction<'_>> {
     let start = Instant::now();
     match Transaction::new_unchecked(db, TransactionBehavior::Immediate) {
-        Err(e) if e.sqlite_error_code()==Some(rusqlite::ErrorCode::DatabaseBusy) => Err(format!("store busy, waited {} ms: another process holds the store's lock; run the command again once it is released",start.elapsed().as_millis()).into()),
-        other=>Ok(other?),
+        Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {
+            let ms = start.elapsed().as_millis();
+            Err(format!("store busy, waited {ms} ms: another process holds the store's lock; run the command again once it is released").into())
+        }
+        other => Ok(other?),
     }
 }
 

@@ -67,10 +67,11 @@ pub(super) fn add_missing(
             groups.entry(project).or_default().push(f);
             if c["method"] == METHOD {
                 counts.closures += db.execute(
-                "INSERT OR IGNORE INTO test_files
-                (project,path,closure_paths,complete,method,updated_at,updated_by) VALUES(?,?,?,?,?,?,?)",
-                params![project,text(&f["path"]),to_string(&c["paths"]),c["complete"].as_bool(),METHOD,o.now,format!("import:{}",o.import_id)],
-            )?;
+                    "INSERT OR IGNORE INTO test_files
+                    (project,path,closure_paths,complete,method,updated_at,updated_by) VALUES(?,?,?,?,?,?,?)",
+                    params![project, text(&f["path"]), to_string(&c["paths"]), c["complete"].as_bool(),
+                        METHOD, o.now, format!("import:{}", o.import_id)],
+                )?;
             }
         }
         finish(tx)?;
@@ -102,8 +103,12 @@ pub(super) fn add_missing(
         }
         finish(tx)?;
     }
+    let startup_lists = items(&bundle["observedStartup"]);
+    if startup_lists.is_empty() {
+        return Ok(());
+    }
     let tx = slice(db)?;
-    for s in items(&bundle["observedStartup"]) {
+    for s in startup_lists {
         let project = text(&s["project"]);
         if startup(db, project)?.is_none() {
             save(

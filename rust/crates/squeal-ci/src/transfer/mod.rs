@@ -17,7 +17,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use squeal_json::{Object, Value, object, parse, to_string};
 use squeal_keys::{digest::sha256_text, environment::KEY_FORMAT_VERSION, js::sorted_unique};
 use squeal_store::repos::TestFileRef;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const MAPS: [&str; 3] = ["observed", "observedDirect", "observedModules"];
@@ -95,14 +98,28 @@ pub fn import_results(
 }
 
 // A dry run owns one outer transaction. A real import releases the writer between slices.
-fn slice(db: &Connection) -> Result<Option<rusqlite::Transaction<'_>>> {
-    db.is_autocommit()
-        .then(|| repository::begin(db))
-        .transpose()
+struct Slice<'a> {
+    tx: rusqlite::Transaction<'a>,
+    acquired: Instant,
 }
-fn finish(tx: Option<rusqlite::Transaction<'_>>) -> Result<()> {
-    if let Some(tx) = tx {
+fn slice(db: &Connection) -> Result<Option<Slice<'_>>> {
+    if !db.is_autocommit() {
+        return Ok(None);
+    }
+    Ok(Some(Slice {
+        tx: repository::begin(db)?,
+        acquired: Instant::now(),
+    }))
+}
+fn finish(slice: Option<Slice<'_>>) -> Result<()> {
+    if let Some(Slice { tx, acquired }) = slice {
+        let shared = tx.path().is_some_and(|p| !p.is_empty());
         tx.commit()?;
+        // Spec 021 D3: let another writer take its turn, with the lock free for at
+        // least as long as we held it. A scratch store has no competing writers.
+        if shared {
+            std::thread::sleep(acquired.elapsed().max(Duration::from_millis(10)));
+        }
     }
     Ok(())
 }
@@ -115,9 +132,6 @@ fn import_slices(
     clock: &dyn Fn() -> i64,
 ) -> Result<ImportCounts> {
     let dry = options.dry_run.then(|| repository::begin(db)).transpose()?;
-    let tx = slice(db)?;
-    repository::ensure_tables(db)?;
-    finish(tx)?;
     let mut counts = ImportCounts::default();
     lists::add_missing(db, bundle, options, &mut counts)?;
     let mut outcomes = match here {
@@ -127,7 +141,9 @@ fn import_slices(
                 .then(|| db.unchecked_transaction())
                 .transpose()?;
             let outcomes = keys::rekey_in(db, bundle, local)?;
-            finish(read)?;
+            if let Some(read) = read {
+                read.commit()?;
+            }
             outcomes
         }
         None => HashMap::new(),
@@ -137,6 +153,7 @@ fn import_slices(
     for (i, files) in items(&bundle["testFiles"]).chunks(FILES).enumerate() {
         let tx = slice(db)?;
         if i == 0 {
+            repository::ensure_tables(db)?;
             db.execute(
                 "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
                 params![marker, options.now.to_string()],
@@ -158,6 +175,9 @@ fn import_slices(
         .count();
     rows::add_results(db, bundle, options, &ids, &outcomes, &mut counts, clock)?;
     let tx = slice(db)?;
+    if ids.is_empty() {
+        repository::ensure_tables(db)?;
+    }
     environment::put(db, bundle, options.now)?;
     let header = to_string(&bundle["header"]);
     db.execute(
