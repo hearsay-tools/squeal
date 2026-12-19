@@ -59,6 +59,7 @@ impl Action {
 pub(super) struct Desk {
     pub(super) exiting: Option<Arc<DaemonRemote>>,
     actions: VecDeque<Action>,
+    checked_holds: bool,
     next_check: Option<Instant>,
     reconcile: Option<thread::JoinHandle<()>>,
     listing: Option<(i64, String)>,
@@ -96,8 +97,10 @@ impl Desk {
         }
         let store = Store::new(owner);
         let mut drain = None;
-        if name == "exec-begin" {
-            self.refresh(owner, e, &store)?;
+        // Reconcile is also the local wrapper's hold/resume notification. Do not
+        // place a remote command merely to refresh admission or drain a tier.
+        if matches!(name, "exec-begin" | "exec-reconcile") {
+            self.refresh(owner, e, &store, name == "exec-begin")?;
             if e.control().hold_until.is_some() && e.control().executing {
                 e.cancel()?;
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -136,8 +139,8 @@ impl Desk {
                 let _ = tx.send(());
             }
         }
-        if self.next_check.is_some_and(|t| t <= Instant::now()) {
-            self.refresh(owner, e, &Store::new(owner))?;
+        if !self.checked_holds || self.next_check.is_some_and(|t| t <= Instant::now()) {
+            self.refresh(owner, e, &Store::new(owner), true)?;
         }
         if let Some((text, reason)) = e.listing_failure() {
             let revision = e.control().revision;
@@ -153,7 +156,13 @@ impl Desk {
         }
         Ok(())
     }
-    fn refresh(&mut self, owner: &Owner, e: &mut WorktreeEngine, store: &Store) -> io::Result<()> {
+    fn refresh(
+        &mut self,
+        owner: &Owner,
+        e: &mut WorktreeEngine,
+        store: &Store,
+        background: bool,
+    ) -> io::Result<()> {
         let holds = store.holds()?;
         let now = epoch()?;
         let until = holds.values().max().map(|t| {
@@ -162,9 +171,11 @@ impl Desk {
                 .now()
                 .saturating_add(t.saturating_sub(now).max(0) as u64)
         });
+        let should_reconcile = background && (until.is_some() || self.checked_holds);
+        self.checked_holds = true;
         e.hold_until(until);
         self.next_check = until.map(|_| Instant::now() + Duration::from_secs(1));
-        if let Some(remote) = e.remote().cloned() {
+        if should_reconcile && let Some(remote) = e.remote().cloned() {
             if self.reconcile.as_ref().is_some_and(|t| !t.is_finished()) {
                 self.next_check = Some(Instant::now() + Duration::from_secs(1));
                 return Ok(());

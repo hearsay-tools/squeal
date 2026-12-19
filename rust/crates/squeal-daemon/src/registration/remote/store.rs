@@ -175,9 +175,39 @@ impl Store {
             Arc::new(move || once.swap(false, std::sync::atomic::Ordering::AcqRel));
     }
     pub fn holds(&self) -> io::Result<HashMap<JsString, i64>> {
-        let entries = entries(self.get(&format!("command-hold:{}", self.id))?);
+        let key = format!("command-hold:{}", self.id);
+        let mut rows = entries(self.get(&key)?);
+        if rows.is_empty() {
+            return Ok(HashMap::new());
+        }
         let now = epoch()?;
-        Ok(entries
+        let ns = squeal_presence::host::pid_namespace();
+        // Observe processes outside the writer. Compare the entire entry in
+        // the transaction: a wrapper may since have recorded its SSH child.
+        let stale: Vec<_> = rows
+            .iter()
+            .filter(|e| {
+                e["until"].as_i64().is_some_and(|t| t <= now) || holder_gone(e, ns.as_deref())
+            })
+            .cloned()
+            .collect();
+        if !stale.is_empty() {
+            rows = self.write(move |tx| {
+                let mut current = entries(read(tx, &key)?);
+                let n = current.len();
+                current.retain(|e| !stale.contains(e));
+                if current.len() != n {
+                    let value = if current.is_empty() {
+                        String::new()
+                    } else {
+                        to_string(&object! {"v"=>1, "entries"=>current.clone()})
+                    };
+                    set(tx, &key, &value)?;
+                }
+                Ok(current)
+            })?;
+        }
+        Ok(rows
             .iter()
             .filter_map(|e| {
                 let until = live_until(e, now)?;
@@ -247,4 +277,25 @@ impl Store {
             Ok(known)
         })
     }
+}
+
+fn holder_gone(entry: &Value, ns: Option<&str>) -> bool {
+    use squeal_presence::host::{HarnessProcess, harness_gone};
+    let mut recorded = false;
+    for key in ["wrapper", "child"] {
+        let record = &entry[key];
+        if let Some(pid) = record["pid"].as_i64() {
+            recorded = true;
+            if !harness_gone(
+                &HarnessProcess {
+                    pid,
+                    record: record.clone(),
+                },
+                ns,
+            ) {
+                return false;
+            }
+        }
+    }
+    recorded
 }
