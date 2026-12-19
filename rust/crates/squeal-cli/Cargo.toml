@@ -38,6 +38,8 @@ squeal-impact = { path = "../squeal-impact" }
 squeal-ci = { path = "../squeal-ci" }
 squeal-hosts = { path = "../squeal-hosts" }
 squeal-states = { path = "../squeal-states" }
+# Share environment differences and provenance labels with status (032-335).
+squeal-sections = { path = "../squeal-sections" }
 squeal-text = { path = "../squeal-text" }
 squeal-ps = { path = "../squeal-ps" }
 squeal-presence = { path = "../squeal-presence" }

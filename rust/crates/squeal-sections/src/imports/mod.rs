@@ -20,7 +20,9 @@ use crate::keys::TestFileKey;
 use here::Here;
 use tables::{ImportRecord, export_imports, identity_imports, listed_import_files};
 
+pub use descriptor::{describe_differences, import_differences, parse_descriptor};
 pub use mismatch::{KEY_FORMAT_VERSION, squeal_mismatch_of};
+pub use status::source_label;
 
 /// `blockingDifferences` over two descriptors as the `environments` table stores them (`null`,
 /// or text `parseDescriptor` does not accept, is no descriptor): what keeps an imported pass of
