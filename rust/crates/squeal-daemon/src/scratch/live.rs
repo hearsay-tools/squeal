@@ -152,16 +152,33 @@ fn inspect(common: &Path, ensure: bool) -> io::Result<String> {
 }
 
 fn validate_sidecar(path: &Path, stat: &Metadata) -> io::Result<()> {
-    let ns = Namespace::Live;
-    // SQLite can unlink a sidecar during lstat and recreate it before the
-    // next lookup. Retry only a detached, otherwise safe inode, exactly once.
-    if stat.is_file() && stat.nlink() == 0 && owner(stat) && ns.safe_mode(stat) {
-        let Some(now) = optional(path)? else {
+    recheck_sidecar(path, stat.clone(), optional)
+}
+
+fn recheck_sidecar(
+    path: &Path,
+    mut stat: Metadata,
+    mut lookup: impl FnMut(&Path) -> io::Result<Option<Metadata>>,
+) -> io::Result<()> {
+    // SQLite can unlink successive rollback journals during lstat. Retry only
+    // detached, otherwise safe inodes. Never retry an unsafe replacement.
+    let mut remaining = 5;
+    loop {
+        check(
+            stat.is_file() && owner(&stat) && Namespace::Live.safe_mode(&stat),
+            path,
+        )?;
+        if stat.nlink() == 1 {
+            return Ok(());
+        }
+        check(stat.nlink() == 0 && remaining > 0, path)?;
+        remaining -= 1;
+        std::thread::yield_now();
+        let Some(now) = lookup(path)? else {
             return Ok(());
         };
-        return check(regular(&now) && ns.safe_mode(&now), path);
+        stat = now;
     }
-    check(regular(stat) && ns.safe_mode(stat), path)
 }
 
 #[test]
@@ -202,4 +219,30 @@ fn symlinked_journal_is_refused_even_as_a_replacement() {
     fs::remove_file(&path).unwrap();
     fs::hard_link(&target, &path).unwrap();
     assert!(validate_sidecar(&path, &held.metadata().unwrap()).is_err());
+}
+
+#[test]
+fn consecutive_detached_journals_are_bounded_and_replacements_are_checked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("store.sqlite-journal");
+    let held = create(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    let gone = held.metadata().unwrap();
+    let replacement = create(&path).unwrap();
+    let replay = |detached: usize| {
+        let mut reads = 0;
+        let result = recheck_sidecar(&path, gone.clone(), |_| {
+            reads += 1;
+            if reads <= detached {
+                Ok(Some(gone.clone()))
+            } else {
+                replacement.metadata().map(Some)
+            }
+        });
+        (result.is_ok(), reads)
+    };
+    assert_eq!(replay(4), (true, 5));
+    assert_eq!(replay(5), (false, 5));
+    fs::hard_link(&path, tmp.path().join("link")).unwrap();
+    assert_eq!(replay(2), (false, 3));
 }
