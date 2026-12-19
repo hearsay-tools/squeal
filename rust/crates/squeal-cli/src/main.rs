@@ -14,6 +14,7 @@ pub mod outage_text;
 mod ps;
 mod remote;
 mod status;
+mod why;
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -108,6 +109,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "code" if !help => code::code(rest, io),
         "failures" if !help => failures::run(rest, io),
         "lint" if !help => lint::run(rest, io),
+        "why" if !help => why::run(rest, io),
         "status" => {
             let origin = io.origin;
             status::status(rest, io, origin)

@@ -120,3 +120,28 @@ fn failures_filters_count_before_limit_and_include_other_worktrees() {
     assert!(run(root, &["failures", ".."], 2).contains("outside"));
     assert!(run(root, &["failures", "--error", "unmatched"], 0).contains("No stored failures"));
 }
+#[test]
+fn why_selects_the_producer_and_its_console_only() {
+    let dir = fixture();
+    let root = dir.path();
+    let report = json(root, &["why", "adds", "--include-logs"], 0);
+    assert_eq!(report["results"].as_array().unwrap().len(), 2);
+    assert_eq!(report["history"][0]["kind"], "first-seen-fail");
+    assert_eq!(report["runLog"]["console"]["total"], 1);
+    let text = run(
+        root,
+        &["why", "test/a.ts > suite > adds", "--include-logs"],
+        0,
+    );
+    assert!(text.contains("[stderr] test/a.ts: hello"));
+    assert!(!text.contains("unrelated"));
+    assert_eq!(
+        json(root, &["why", "suite"], 1)["candidates"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(run(root, &["why", "none"], 1).contains("No check matches"));
+    assert!(run(root, &["why"], 2).contains("expected one check name"));
+}

@@ -18,7 +18,7 @@ pub fn location(row: &Row) -> Value {
     if path.is_null() {
         return Value::Null;
     }
-    object! {"path"=>path,"line"=>field(row,"location_line"),"column"=>field(row,"location_column")}
+    object! {"path" => path,"line" => field(row,"location_line"),"column" => field(row,"location_column")}
 }
 pub fn str_of(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
@@ -142,10 +142,25 @@ pub fn stored(s: &Snapshot<'_>, c: &CheckId, rowid: i64) -> Read<Value> {
     let row = &rows[0];
     let get = |k| field(row, k);
     let (summary, errors) = failure_text(s, &get("failure_id"))?;
-    let provenance = object! {"worktreeId"=>get("worktree_id"),"revision"=>get("revision"),"commit"=>get("commit_sha"),"dirty"=>get("dirty")==1,"runId"=>get("run_id"),"recordedAt"=>get("recorded_at")};
-    Ok(
-        object! {"check"=>c.json(),"key"=>get("key"),"outcome"=>get("outcome"),"durationMs"=>get("duration_ms"),"location"=>location(row),"fingerprint"=>get("fingerprint"),"summary"=>summary,"errors"=>array(&errors),"provenance"=>provenance},
-    )
+    let provenance = object! {
+        "worktreeId" => get("worktree_id"),
+        "revision" => get("revision"),
+        "commit" => get("commit_sha"),
+        "dirty" => get("dirty")==1,
+        "runId" => get("run_id"),
+        "recordedAt" => get("recorded_at")
+    };
+    Ok(object! {
+        "check" => c.json(),
+        "key" => get("key"),
+        "outcome" => get("outcome"),
+        "durationMs" => get("duration_ms"),
+        "location" => location(row),
+        "fingerprint" => get("fingerprint"),
+        "summary" => summary,
+        "errors" => array(&errors),
+        "provenance" => provenance
+    })
 }
 pub fn position(location: &Value, frame: &Value) -> String {
     let place = |v: &Value| {

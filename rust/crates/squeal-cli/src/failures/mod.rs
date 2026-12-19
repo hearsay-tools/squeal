@@ -221,11 +221,20 @@ fn read(s: &Snapshot<'_>, root: &Path, id: &str, o: &Options) -> Read<Value> {
         .take(limit as usize)
         .map(|h| entry(s, h, &roots, &loads))
         .collect::<Read<Vec<_>>>()?;
-    let selection =
-        object! {"paths"=>&o.paths,"checks"=>&o.checks,"errors"=>&o.errors,"perCheck"=>o.per};
-    Ok(
-        object! {"schemaVersion"=>1i64,"available"=>true,"worktreeId"=>id,"worktreeRoot"=>roots[id].as_str().unwrap_or(&root.to_string_lossy()),"allWorktrees"=>o.all,"since"=>o.since,"selection"=>selection,"failures"=>failures,"total"=>total,"replaced"=>replaced,"limit"=>limit},
-    )
+    let selection = object! {"paths" => &o.paths,"checks" => &o.checks,"errors" => &o.errors,"perCheck" => o.per};
+    Ok(object! {
+        "schemaVersion" => 1i64,
+        "available" => true,
+        "worktreeId" => id,
+        "worktreeRoot" => roots[id].as_str().unwrap_or(&root.to_string_lossy()),
+        "allWorktrees" => o.all,
+        "since" => o.since,
+        "selection" => selection,
+        "failures" => failures,
+        "total" => total,
+        "replaced" => replaced,
+        "limit" => limit
+    })
 }
 fn entry(s: &Snapshot<'_>, hit: Hit, roots: &Value, loads: &Value) -> Read<Value> {
     let c = hit.check;
