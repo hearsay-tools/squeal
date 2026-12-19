@@ -1,5 +1,7 @@
 //! `render.ts`: all the text comes from the same shape as `ps --json`.
 mod table;
+#[cfg(test)]
+mod tests;
 mod units;
 
 use crate::js::math_round;
