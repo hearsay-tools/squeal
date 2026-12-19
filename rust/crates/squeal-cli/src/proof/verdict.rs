@@ -61,7 +61,7 @@ fn classify(e: &Value, accept: &[String]) -> &'static str {
     } else {
         "error"
     };
-    if accept.iter().any(|a| text(&e["message"]).contains(a)) {
+    if kind != "assertion" && accept.iter().any(|a| text(&e["message"]).contains(a)) {
         "thrown"
     } else {
         kind

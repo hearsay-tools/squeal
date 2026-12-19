@@ -1,6 +1,6 @@
 //! One isolated protocol-1 session per adapter. Only completed files give evidence.
+pub use super::evidence::Evidence;
 use super::{cache, coverage, list};
-use squeal_code_pass::store::CoverageRecord;
 use squeal_json::{Value, object};
 use squeal_policy::{Kind, facts::PolicyFacts};
 use squeal_store::repos::TestFileRef;
@@ -29,77 +29,9 @@ pub struct Runner {
     pub node: PathBuf,
     pub cli: PathBuf,
     pub container: bool,
-}
-#[derive(Default)]
-pub struct Evidence {
-    pub end: &'static str,
-    pub why: Option<String>,
-    pub from: Option<&'static str>,
-    pub failures: Vec<Value>,
-    pub skipped: bool,
-    pub record: Option<CoverageRecord>,
-    pub runs: i64,
-}
-impl Evidence {
-    pub fn unknown(reason: impl Into<String>) -> Self {
-        Self {
-            end: "unknown",
-            why: Some(reason.into()),
-            ..Self::default()
-        }
-    }
-    pub fn done(&self) -> bool {
-        matches!(self.end, "pass" | "fail")
-    }
-    fn report(report: &Value, file: &TestFileRef) -> Self {
-        let mut out = Self {
-            from: Some("run"),
-            runs: 1,
-            ..Self::default()
-        };
-        if !list(&report["completedFiles"])
-            .iter()
-            .any(|r| TestFileRef::from_json(r).as_ref() == Some(file))
-        {
-            if report["end"] == "timed-out" {
-                out.end = "timeout"
-            } else {
-                out.end = "unknown";
-                out.why = Some(
-                    report["failure"]
-                        .as_str()
-                        .unwrap_or("the file did not finish")
-                        .into(),
-                )
-            }
-            return out;
-        }
-        for failure in list(&report["fileErrors"]) {
-            if TestFileRef::from_json(&failure["testFile"]).as_ref() == Some(file) {
-                out.failures.push(
-                    object! {"test"=>"(file-level error)","errors"=>failure["errors"].clone()},
-                );
-            }
-        }
-        for r in list(&report["results"]) {
-            let check = &r["check"];
-            if check["project"] != file.project.as_str() || check["testPath"] != file.path.as_str()
-            {
-                continue;
-            }
-            out.skipped |= r["outcome"] == "skip";
-            if r["outcome"] == "fail" {
-                out.failures
-                    .push(object! {"test"=>check["fullName"].clone(),"errors"=>r["errors"].clone()})
-            }
-        }
-        out.end = if out.failures.is_empty() {
-            "pass"
-        } else {
-            "fail"
-        };
-        out
-    }
+    pub target: Option<String>,
+    vars: Vars,
+    prepared: Option<bool>,
 }
 fn cli() -> Result<PathBuf, String> {
     if let Some(path) = env::var_os("SQUEAL_RUNNER_HOST") {
@@ -195,9 +127,8 @@ impl Runner {
         } else {
             let provider = cli
                 .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
+                .and_then(Path::parent)
+                .ok_or("invalid runner bundle")?
                 .join("coverage/provider.mjs");
             (
                 HostRunner::Vitest,
@@ -227,6 +158,9 @@ impl Runner {
             temp,
             node,
             cli,
+            prepared: None,
+            vars: vars.clone(),
+            target: entry.and_then(|p| p["container"].as_str().map(str::to_owned)),
             container: entry.is_some_and(|p| p["container"].as_str().is_some()),
         })
     }
@@ -289,6 +223,19 @@ impl Runner {
 }
 impl Runner {
     pub fn prepare(
+        &mut self,
+        project: &str,
+        policy: Option<&squeal_json::Object>,
+        reports: &mut Vec<Value>,
+    ) -> bool {
+        if let Some(ok) = self.prepared {
+            return ok;
+        }
+        let ok = self.prepare_once(project, policy, reports);
+        self.prepared = Some(ok);
+        ok
+    }
+    fn prepare_once(
         &self,
         project: &str,
         policy: Option<&squeal_json::Object>,
@@ -319,11 +266,14 @@ impl Runner {
         let until = prepare["timeoutSeconds"]
             .as_i64()
             .map_or(self.end, |s| self.end.min(super::deadline(s)));
+        let mut exit = None;
         let outcome = if declared.is_none() {
             "not-at-base"
         } else {
             let mut cmd = std::process::Command::new(&args[0]);
-            cmd.args(&args[1..])
+            cmd.env_clear()
+                .envs(&self.vars)
+                .args(&args[1..])
                 .current_dir(self.root.join(current["cwd"].as_str().unwrap_or(".")))
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null());
@@ -334,13 +284,16 @@ impl Runner {
                     }
                 }
             }
-            match super::bounded(&mut cmd, until) {
-                Ok(()) => "passed",
+            match super::bounded_exit(&mut cmd, until) {
+                Ok(code) => {
+                    exit = code;
+                    if code == Some(0) { "passed" } else { "failed" }
+                }
                 Err(_) if Instant::now() >= until => "timed-out",
                 Err(_) => "failed",
             }
         };
-        reports.push(object!{"project"=>project,"command"=>args,"outcome"=>outcome,"exit"=>(outcome=="passed").then_some(0i64),"durationMs"=>declared.is_some().then(||start.elapsed().as_millis() as i64),"notRun"=>Vec::<String>::new()});
+        reports.push(object!{"project"=>project,"command"=>args,"outcome"=>outcome,"exit"=>exit.map(i64::from),"durationMs"=>declared.is_some().then(||start.elapsed().as_millis() as i64),"notRun"=>Vec::<String>::new()});
         outcome == "passed"
     }
 }

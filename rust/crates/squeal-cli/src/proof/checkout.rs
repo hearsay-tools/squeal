@@ -96,9 +96,7 @@ impl Conditions {
                     "--home-keep {name}: only a visible path under HOME can be kept"
                 ));
             }
-            if c.home.join(&rel).starts_with(env::temp_dir())
-                && env::temp_dir().starts_with(c.home.join(&rel))
-            {
+            if rel.is_empty() || env::temp_dir().starts_with(c.home.join(&rel)) {
                 return Err("--home-keep cannot include the proof's temporary directory".into());
             }
             c.copy(Path::new(&rel), None, end)
@@ -193,6 +191,10 @@ pub struct Checkout {
     pub tree: PathBuf,
     pub vars: Vars,
     pub ms: i64,
+    pub expected: String,
+    pub absent: Vec<String>,
+    pub hidden: Vec<String>,
+    pub code: String,
 }
 impl Checkout {
     pub fn make(
@@ -244,16 +246,52 @@ impl Checkout {
                 )?;
             }
         }
-        install(&tree, end)?;
-        if !git(&tree, &["diff", "--name-only", "-z", "--"])?.is_empty() {
+        let expected = git(&tree, &["write-tree"])?;
+        let absent = if tests != code {
+            super::names(
+                root,
+                &[
+                    "diff",
+                    "--diff-filter=A",
+                    "--no-renames",
+                    "--name-only",
+                    "-z",
+                    code,
+                    tests,
+                    "--",
+                ],
+            )?
+            .into_iter()
+            .filter(|p| !args.test_side(p))
+            .collect()
+        } else {
+            Vec::new()
+        };
+        let mut vars: Vars = env::vars_os().collect();
+        // A caller can be a git hook. Its index must never become the checkout's.
+        for k in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_COMMON_DIR",
+            "GIT_OBJECT_DIRECTORY",
+        ] {
+            vars.remove(std::ffi::OsStr::new(k));
+        }
+        install(&tree, &vars, end.min(crate::code_gate::deadline(300)))?;
+        if !git(&tree, &["diff", "--name-only", "-z", &expected, "--"])?.is_empty() {
             return Err("frozen install changed tracked inputs".into());
         }
-        let mut vars = env::vars_os().collect();
+
         let mut checkout = Self {
             dir,
             tree,
             vars: Vars::new(),
             ms: 0,
+            expected,
+            absent,
+            code: code.into(),
+            hidden: conditions.map(|c| c.repo.clone()).unwrap_or_default(),
         };
         if let Some(c) = conditions {
             c.apply(args, &checkout, &mut vars, end)?
@@ -263,7 +301,7 @@ impl Checkout {
         Ok(checkout)
     }
 }
-fn install(tree: &Path, end: Instant) -> Result<(), String> {
+fn install(tree: &Path, vars: &Vars, end: Instant) -> Result<(), String> {
     for (lock, program, args) in [
         (
             "pnpm-lock.yaml",
@@ -276,6 +314,8 @@ fn install(tree: &Path, end: Instant) -> Result<(), String> {
         if tree.join(lock).is_file() {
             return bounded(
                 Command::new(program)
+                    .env_clear()
+                    .envs(vars)
                     .args(args)
                     .current_dir(tree)
                     .stdin(Stdio::null())

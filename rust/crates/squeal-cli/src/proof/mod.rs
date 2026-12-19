@@ -2,6 +2,7 @@
 mod args;
 mod checkout;
 mod report;
+mod sides;
 mod verdict;
 use crate::{
     Io,
@@ -55,101 +56,6 @@ struct Proof<'a> {
     changed: &'a [String],
     conditions: &'a Conditions,
     end: Instant,
-}
-impl Proof<'_> {
-    fn execute(&self, runner: &mut Runner, f: &TestFileRef, control: bool) -> Evidence {
-        let a = self.args;
-        let Some(c) = runner.closure(f) else {
-            return Evidence::unknown("not keyed");
-        };
-        if a.repeat == 1
-            && (control || !a.conditioned())
-            && let Some(r) = runner.stored(self.root, &c, false)
-        {
-            return r;
-        }
-        let mut runs = 0;
-        loop {
-            let mut r = runner.run(f, false);
-            runs += r.runs;
-            r.runs = runs;
-            if r.end != "pass" || runs >= a.repeat {
-                return r;
-            }
-        }
-    }
-    fn red(&self, kind: &str, refs: &[TestFileRef], control: bool) -> (Results, Option<i64>) {
-        if refs.is_empty() {
-            return (Results::new(), None);
-        }
-        let (tests, code) = if kind == "source" {
-            (self.head, self.base)
-        } else {
-            (self.base, self.head)
-        };
-        let mut results = Results::new();
-        let checkout = Checkout::make(
-            self.root,
-            code,
-            tests,
-            self.changed,
-            self.args,
-            (!control).then_some(self.conditions),
-            self.end,
-        );
-        let side = checkout
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|c| runner::open(&c.tree, &c.vars, self.end, None));
-        match side {
-            Err(e) => {
-                for file in refs {
-                    results.insert(file.clone(), Evidence::unknown(&e));
-                }
-            }
-            Ok(runners) => {
-                for mut r in runners {
-                    for f in refs
-                        .iter()
-                        .filter(|f| r.files.contains(f))
-                        .cloned()
-                        .collect::<Vec<_>>()
-                    {
-                        results.insert(f.clone(), self.execute(&mut r, &f, control));
-                    }
-                    r.close();
-                }
-            }
-        }
-        (results, checkout.ok().map(|c| c.ms))
-    }
-    fn default_case(&self, path: &str, loads: &[String]) -> Result<&'static str, String> {
-        let loaded = self
-            .changed
-            .iter()
-            .filter(|p| p.as_str() == path || loads.contains(p))
-            .collect::<Vec<_>>();
-        if loaded.iter().any(|p| !self.args.test_side(p)) {
-            Ok("source")
-        } else if !loaded.is_empty() {
-            Ok("test")
-        } else if self.args.source.iter().any(|p| self.changed.contains(p)) {
-            Ok("source")
-        } else if self
-            .args
-            .with
-            .iter()
-            .chain(&self.args.files)
-            .any(|p| self.changed.contains(p))
-        {
-            Ok("test")
-        } else {
-            Err(format!(
-                "{}..HEAD changes nothing {path} loads; give --case source or --case test",
-                &self.base[..9]
-            ))
-        }
-    }
 }
 fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), String> {
     let start = Instant::now();
@@ -282,8 +188,10 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
     let mut answers = Results::new();
     for mut runner in green.unwrap_or_default() {
         for f in &decided {
-            if runner.files.contains(f) {
-                answers.insert(f.clone(), proof.execute(&mut runner, f, false));
+            if runner.files.contains(f)
+                && let Ok(side) = &checkout
+            {
+                answers.insert(f.clone(), proof.execute(&mut runner, f, false, side));
             }
         }
         runner.close()

@@ -91,6 +91,9 @@ fn proves_commits_not_dirty_tree() {
     assert_eq!(v["counts"]["proven"].as_i64(), Some(1));
     assert_eq!(v["runs"].as_i64(), Some(2));
     assert_eq!(v["dirty"].as_array().unwrap()[0], "x.cjs");
+    let text = r.run(&["proof", "x.test.cjs", "--base=HEAD^"], 0);
+    assert!(text.contains("the new test fails on the old code"));
+    assert!(text.contains("not the uncommitted change to x.cjs"));
 }
 #[test]
 fn dependency_proof_hides_only_in_temporary_trees_and_runs_control() {
@@ -234,4 +237,39 @@ fn home_keep_copies_only_named_paths() {
             .contains("is a link")
         );
     }
+}
+
+#[test]
+fn a_mutated_checkout_or_missing_product_import_cannot_prove_red() {
+    let r = Repo::new();
+    r.commit();
+    r.put("added.cjs", "module.exports=2");
+    r.put(
+        "x.test.cjs",
+        "require('node:test')('new',()=>require('node:assert').equal(require('./added.cjs'),2))",
+    );
+    r.commit();
+    let args = ["proof", "x.test.cjs", "--base=HEAD^", "--case=source"];
+    let v = r.json(&args, 3);
+    assert_eq!(
+        v["files"][0]["verdict"],
+        "not comparable",
+        "{}",
+        squeal_json::to_string(&v)
+    );
+    assert!(
+        v["files"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("absent at")
+    );
+    r.put("added.cjs", "module.exports=3");
+    r.put("x.test.cjs","require('node:test')('new',()=>{require('node:fs').writeFileSync('added.cjs','');require('node:assert').fail()})");
+    r.commit();
+    let v = r.json(&args, 3);
+    assert_eq!(v["files"][0]["verdict"], "not comparable");
+    assert_eq!(
+        fs::read_to_string(r.root().join("added.cjs")).unwrap(),
+        "module.exports=3"
+    );
 }

@@ -71,9 +71,13 @@ fn measures_uncached_node_test_and_reports_missing_loader() {
     assert_eq!(v["runs"][0]["completed"][0], "x.test.cjs");
     assert_eq!(v["functions"][0]["state"], "pass");
     assert_eq!(v["functions"][0]["coverage"]["share"], 1);
+    let v = r.json(&["code", "--base=HEAD", "--timeout=1"], 3);
+    assert_eq!(v["budget"]["timedOut"].as_bool(), Some(true));
     r.put("other.js", "function missed() {return 1}");
     let v = r.json(&["code", "--base", "HEAD", "other.js"], 3);
     assert_eq!(v["functions"][0]["gap"], "no-loader");
+    let text = r.run(&["code", "--base=HEAD", "other.js"], 3);
+    assert!(text.contains("no test Squeal runs loads its file"));
 }
 #[test]
 fn validates_parts_exceptions_and_usage_before_collecting() {
@@ -138,6 +142,22 @@ fn reuses_a_real_stored_node_result_and_its_coverage() {
         squeal_json::to_string(&v)
     );
     assert_eq!(v["functions"][0]["coverage"]["share"], 1);
+    r.put("x.cjs", "exports.f=()=>3");
+    let out = r
+        .command("node")
+        .arg(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../plugins/claude-code/dist/cli/squeal.mjs"),
+        )
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3), "{out:?}");
+    let v = r.json(&["code", "--base=HEAD", "--rerun-stored-failures"], 3);
+    assert_eq!(
+        v["runs"][0]["storedRerun"]["x.test.cjs"]["outcome"],
+        "failed"
+    );
 }
 
 #[cfg(unix)]
@@ -212,5 +232,25 @@ fn vitest_certifies_part_then_runs_after_source_changes() {
     r.put("src/x.js", "export function f(){return 3}");
     let v = r.json(&args, 0);
     assert_ne!(v["runs"][0]["from"]["test/x.test.js"], "parts");
+    assert_eq!(
+        v["runs"][0]["refused"]["test/x.test.js"]["input"],
+        "src/x.js"
+    );
     assert_eq!(v["functions"][0]["coverage"]["share"], 1);
+}
+
+#[test]
+fn a_head_only_prepare_never_runs() {
+    let r = Repo::new();
+    r.put("x.test.cjs", "require('node:test')('test',()=>{})");
+    r.commit();
+    r.put("squeal.config.json",r#"{"nodeTest":[{"name":"node","include":["*.test.cjs"],"prepare":{"command":["node","-e","require('node:fs').writeFileSync('prepared','')"]}}]}"#);
+    let args = ["code", "--base=HEAD", "--test=x.test.cjs"];
+    let v = r.json(&args, 3);
+    assert_eq!(v["runs"][0]["prepare"][0]["outcome"], "not-at-base");
+    assert!(!r.root().join("prepared").exists());
+    r.commit();
+    let v = r.json(&args, 0);
+    assert_eq!(v["runs"][0]["prepare"][0]["outcome"], "passed");
+    assert!(r.root().join("prepared").exists());
 }
