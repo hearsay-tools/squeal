@@ -135,14 +135,19 @@ impl Tracker {
     }
 
     pub fn stop(self, owner: &Owner) -> io::Result<()> {
-        let child = self.child.drain(owner)?;
+        let mut children = Vec::with_capacity(self.children.len());
+        for child in self.children {
+            if let Some(active) = child.drain(owner)? {
+                children.push(active);
+            }
+        }
         let Some(mut active) = self.owner.drain(owner)? else {
-            if let Some(child) = child {
+            for child in children {
                 store::finish(owner, child, "abandoned")?.wait(&owner.pool.writer)?;
             }
             return Ok(());
         };
-        if let Some(child) = child {
+        for child in children {
             active.joined.push(child.id);
         }
         let wt = owner.id.clone();

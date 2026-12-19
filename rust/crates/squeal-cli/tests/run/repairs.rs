@@ -376,3 +376,85 @@ fn covered_fast(force: bool) {
         "1"
     );
 }
+
+#[test]
+fn plain_fast_child_does_not_block_covered_forced_fast_child() {
+    let r = Repo::new();
+    r.put("squeal.config.json", CONFIG);
+    gate(&r, "x");
+    gate(&r, "z");
+    r.cli(&["start"], 0);
+    let full_text = r.cli(&["run", "--all", "--force"], 0);
+    let full = full_text.split_whitespace().nth(1).unwrap().to_owned();
+    until(|| r.root.join("../started-x").exists());
+    let plain_text = r.cli(&["run", "--fast"], 0);
+    let plain = plain_text.split_whitespace().nth(1).unwrap().to_owned();
+    assert_ne!(full, plain);
+    let forced = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .args(["run", "--fast", "--force", "--wait", "6000"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let db = r.db();
+    let open_fast = || {
+        db.query_row(
+            "SELECT count(*) FROM checkpoints c
+             JOIN meta m ON m.key='checkpoint-lanes.'||c.worktree_id, json_each(m.value) j
+             WHERE j.key=c.id AND j.value='fast' AND c.id!=? AND end_state IS NULL",
+            [&full],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    until(|| open_fast() == 2);
+    r.put("../done-x", "");
+    let out = forced.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let forced_text = String::from_utf8(out.stdout).unwrap();
+    let forced_id = forced_text.split_whitespace().nth(1).unwrap().to_owned();
+    assert_ne!(forced_id, full);
+    assert_ne!(forced_id, plain);
+    until(|| {
+        db.query_row(
+            "SELECT count(*) FROM checkpoints WHERE id IN (?,?) AND end_state='completed'",
+            [&plain, &forced_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+            == 2
+    });
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM checkpoints WHERE id=? AND end_state IS NULL",
+            [&full],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap(),
+        1
+    );
+    r.put("../done-z", "");
+    until(|| {
+        db.query_row(
+            "SELECT count(*) FROM checkpoints WHERE id=? AND end_state='completed'",
+            [&full],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+            == 1
+    });
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM runs", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        fs::read_to_string(r.root.join("../started-x")).unwrap(),
+        "1"
+    );
+    assert_eq!(
+        fs::read_to_string(r.root.join("../started-z")).unwrap(),
+        "1"
+    );
+}

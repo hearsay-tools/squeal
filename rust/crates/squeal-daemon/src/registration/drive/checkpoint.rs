@@ -15,11 +15,13 @@ use std::{collections::HashMap, io, sync::mpsc::SyncSender};
 
 type Reply = SyncSender<io::Result<Response>>;
 
+const MAX_CHILDREN: usize = 64;
+
 #[derive(Default)]
 pub(super) struct Tracker {
     debt: Option<owed::Debt>,
     owner: Slot,
-    child: Slot,
+    children: Vec<Slot>,
 }
 
 #[derive(Default)]
@@ -139,14 +141,16 @@ impl Active {
 
 impl Tracker {
     pub fn busy(&self) -> bool {
-        self.debt.is_some() || self.owner.busy() || self.child.busy()
+        self.debt.is_some() || self.owner.busy() || self.children.iter().any(Slot::busy)
     }
     pub fn opening(&self) -> bool {
         self.owner.opening()
     }
     pub fn recheck(&mut self) {
         self.owner.recheck();
-        self.child.recheck();
+        for child in &mut self.children {
+            child.recheck();
+        }
     }
     pub fn start(&mut self, owner: &Owner, e: &WorktreeEngine, call: Call) {
         let reply = match self.admit(owner, e, &call) {
@@ -185,7 +189,7 @@ impl Tracker {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let mut covering = None;
-        for slot in [&self.owner, &self.child] {
+        for slot in std::iter::once(&self.owner).chain(&self.children) {
             if let Slot::Running(active) = slot
                 && active.revision == revision
                 && active.withdrawals == withdrawals
@@ -196,7 +200,7 @@ impl Tracker {
                 {
                     return Ok(Some(active.receipt()));
                 }
-                if fast && !active.fast && !self.child.busy() {
+                if fast && !active.fast && self.children.len() < MAX_CHILDREN {
                     covering = Some(active);
                 }
             }
@@ -251,23 +255,28 @@ impl Tracker {
             );
         }
         let write = store::open(owner, &active)?;
-        let slot = if covering.is_some() {
-            &mut self.child
+        let opening = Slot::Opening(active, write, Some(call.reply.clone()));
+        if covering.is_some() {
+            self.children.push(opening);
         } else {
-            &mut self.owner
-        };
-        *slot = Slot::Opening(active, write, Some(call.reply.clone()));
+            self.owner = opening;
+        }
         Ok(None)
     }
 
     pub fn tick(&mut self, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<()> {
         self.resume(owner, e);
-        self.child.tick(owner, e, false)?;
+        for child in &mut self.children {
+            child.tick(owner, e, false)?;
+        }
+        self.children.retain(Slot::busy);
         self.owner.tick(owner, e, true)
     }
 
     pub fn capture(&mut self, e: &WorktreeEngine) -> Option<String> {
-        self.child.capture(e);
+        for child in &mut self.children {
+            child.capture(e);
+        }
         self.owner.capture(e)
     }
 }
