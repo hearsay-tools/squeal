@@ -22,10 +22,10 @@ pub(super) struct Held {
     raw: String,
 }
 
-fn private(m: &Metadata, owner: u32) -> io::Result<()> {
+fn private(m: &Metadata, owner: u32, live: bool) -> io::Result<()> {
     if !m.is_file()
         || m.uid() != owner
-        || m.mode() & 0o7777 != 0o600
+        || !(m.mode() & 0o7777 == 0o600 || (live && m.mode() & 0o7777 == 0o644))
         || m.nlink() != 1
         || m.len() > 4096
     {
@@ -36,6 +36,12 @@ fn private(m: &Metadata, owner: u32) -> io::Result<()> {
 
 impl<'a> Slot<'a> {
     pub fn new(scratch: &'a Scratch, id: &str) -> Self {
+        if scratch.is_live() {
+            return Self {
+                scratch,
+                name: format!("{id}.sqlite.stopped"),
+            };
+        }
         let digest = sha256_hex(&[scratch.clone_id().as_bytes(), b"\0", id.as_bytes()]);
         Self {
             scratch,
@@ -43,6 +49,18 @@ impl<'a> Slot<'a> {
         }
     }
     fn path(&self) -> io::Result<PathBuf> {
+        if self.scratch.is_live() {
+            // Live hooks and the CLI must observe the same worktree stop,
+            // independently of the caller's XDG_RUNTIME_DIR.
+            self.scratch.database(squeal_store::StoreKind::Main)?;
+            let locks = self.scratch.common_dir().join("squeal/locks");
+            match locks.symlink_metadata() {
+                Ok(m) if m.is_dir() && m.uid() == geteuid().as_raw() && m.mode() & 0o002 == 0 => (),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                _ => return Err(io::Error::other("unsafe live locks directory")),
+            }
+            return Ok(locks.join(&self.name));
+        }
         Ok(self.scratch.socket()?.with_file_name(&self.name))
     }
     pub fn read(&self) -> io::Result<Option<Held>> {
@@ -51,14 +69,14 @@ impl<'a> Slot<'a> {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             m => m?,
         };
-        private(&named, geteuid().as_raw())?;
+        private(&named, geteuid().as_raw(), self.scratch.is_live())?;
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(path)?;
         let m = file.metadata()?;
-        private(&m, geteuid().as_raw())?;
+        private(&m, geteuid().as_raw(), self.scratch.is_live())?;
         if (m.dev(), m.ino()) != (named.dev(), named.ino()) {
             return Err(io::Error::other("stop replaced on open"));
         }
@@ -90,7 +108,11 @@ impl<'a> Slot<'a> {
             .write(true)
             .mode(0o600)
             .open(&temp)?;
-        private(&file.metadata()?, geteuid().as_raw())?;
+        private(
+            &file.metadata()?,
+            geteuid().as_raw(),
+            self.scratch.is_live(),
+        )?;
         file.write_all(raw.as_bytes())?;
         fs::rename(temp, path)
     }
@@ -113,7 +135,7 @@ mod tests {
         let f = tempfile::NamedTempFile::new().unwrap();
         let m = f.as_file().metadata().unwrap();
         let uid = super::geteuid().as_raw();
-        assert!(super::private(&m, uid).is_ok());
-        assert!(super::private(&m, uid ^ 1).is_err());
+        assert!(super::private(&m, uid, false).is_ok());
+        assert!(super::private(&m, uid ^ 1, false).is_err());
     }
 }
