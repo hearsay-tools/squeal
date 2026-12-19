@@ -15,7 +15,7 @@ path = "src/main.rs"
 # Row 032-334: reuse lint surface reads and git blob hashes for on-disk freshness.
 squeal-lint = { path = "../squeal-lint" }
 squeal-keys = { path = "../squeal-keys" }
-# Row 032-334: why shares runtime-file and import provenance with status.
+# Rows 032-334, 032-335: share runtime-file, import provenance, environment diff and label helpers with status.
 squeal-sections = { path = "../squeal-sections" }
 # Register the calling environment for bounded Node pin resolution (032-49).
 squeal-worktree = { path = "../squeal-worktree" }
@@ -38,8 +38,6 @@ squeal-impact = { path = "../squeal-impact" }
 squeal-ci = { path = "../squeal-ci" }
 squeal-hosts = { path = "../squeal-hosts" }
 squeal-states = { path = "../squeal-states" }
-# Share environment differences and provenance labels with status (032-335).
-squeal-sections = { path = "../squeal-sections" }
 squeal-text = { path = "../squeal-text" }
 squeal-ps = { path = "../squeal-ps" }
 squeal-presence = { path = "../squeal-presence" }
