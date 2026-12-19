@@ -87,33 +87,52 @@ pub(super) fn owner(c: &mut Call) -> Result<()> {
         return Err("not checkout owner".into());
     }
     let run = dir.join("run");
+    let mut ttl = ttl::Lifetime::new(c.start);
     let setup = setup(c, &id).unwrap_or_else(|e| Err(object! {"problem"=>e.to_string()}));
     let mut done = 0;
-    if let Ok(mut live) = setup {
-        let mut idle = Instant::now();
+    let _guard = if let Ok(mut live) = setup {
+        let inbox = mailbox::inbox(&id);
+        let waiter = fs::File::open(&inbox)?;
+        let activity = || fs::metadata(inbox.join("activity"))?.modified();
+        let mut seen = activity()?;
         loop {
             let previous = done;
             live = mailbox::drain(c, &id, live, &mut done)?;
-            if done != previous {
-                idle = Instant::now();
-            }
+
             thread::sleep(Duration::from_millis(75));
             if stopping(&dir) {
                 return Ok(());
             }
             live.end = deadline(5);
             let Ok(snapshot) = live.snapshot(false, false) else {
-                break;
+                break lock(c)?;
             };
             let o = &snapshot["observation"];
-            if o["pending"].as_bool() == Some(true) || o["running"].as_bool() == Some(true) {
-                idle = Instant::now();
-            }
-            if idle.elapsed() > Duration::from_secs(30) {
-                break;
+            let stamp = activity()?;
+            let busy = done != previous
+                || seen != stamp
+                || o["pending"].as_bool() == Some(true)
+                || o["running"].as_bool() == Some(true);
+            seen = stamp;
+            let waiting = || match waiter.try_lock() {
+                Ok(()) => waiter.unlock().map(|_| false),
+                Err(fs::TryLockError::WouldBlock) => Ok(true),
+                Err(fs::TryLockError::Error(e)) => Err(e),
+            };
+            if ttl.expired(Instant::now(), busy, waiting()?) {
+                // No admission between the final idle check and retirement.
+                let guard = lock(c)?;
+                if ttl.expired(
+                    Instant::now(),
+                    mailbox::accepted(&inbox)? > done || activity()? != seen,
+                    waiting()?,
+                ) {
+                    break guard;
+                }
             }
         }
-    } else if let Err(failure) = setup {
+    } else {
+        let failure = setup.err().unwrap();
         let guard = lock(c)?;
         if stopping(&dir) || identity(c, &dir)?.marker.daemon != id.marker.daemon {
             return Ok(());
@@ -121,8 +140,8 @@ pub(super) fn owner(c: &mut Call) -> Result<()> {
         write(&mailbox::inbox(&id).join("failed"), &failure)?;
         drop(guard);
         thread::sleep(Duration::from_secs(2));
-    }
-    let _guard = lock(c)?;
+        lock(c)?
+    };
     if stopping(&dir) {
         return Ok(());
     }

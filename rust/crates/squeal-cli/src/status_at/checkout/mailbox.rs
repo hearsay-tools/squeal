@@ -16,7 +16,7 @@ pub(super) fn inbox(id: &CommitIdentity) -> PathBuf {
         id.marker.daemon.as_ref().unwrap().pid
     ))
 }
-fn accepted(dir: &Path) -> Result<i64> {
+pub(super) fn accepted(dir: &Path) -> Result<i64> {
     let path = dir.join("accepted");
     if !path.try_exists()? {
         return Ok(0);
@@ -33,6 +33,7 @@ pub(super) fn admit(c: &Call, id: CommitIdentity) -> Result<Ticket> {
     let dir = inbox(&id);
     let waiter = fs::File::open(&dir)?;
     waiter.lock_shared()?;
+    write(&dir.join("activity"), &lease(process::id()))?;
     let mut number = accepted(&dir)?;
     if c.args.run {
         number += 1;

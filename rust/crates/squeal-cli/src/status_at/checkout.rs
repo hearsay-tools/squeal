@@ -22,6 +22,7 @@ use std::{
 mod mailbox;
 mod proven;
 mod sweep;
+mod ttl;
 mod worker;
 pub(super) use mailbox::Ticket;
 pub(super) use proven::verify;
