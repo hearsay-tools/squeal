@@ -7,6 +7,7 @@ mod checks;
 mod ci;
 mod code;
 pub mod exec_ssh;
+mod failures;
 mod impact;
 mod lint;
 pub mod outage_text;
@@ -105,6 +106,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             0
         }
         "code" if !help => code::code(rest, io),
+        "failures" if !help => failures::run(rest, io),
         "lint" if !help => lint::run(rest, io),
         "status" => {
             let origin = io.origin;

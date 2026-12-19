@@ -79,3 +79,44 @@ fn lint_compares_disk_after_reading_and_keeps_findings_as_provenance() {
     assert!(run(root, &["lint", "--bad"], 2).contains("Usage: squeal lint"));
     assert_eq!(before, fs::read(db).unwrap());
 }
+#[test]
+fn failures_filters_count_before_limit_and_include_other_worktrees() {
+    let dir = fixture();
+    let root = dir.path();
+    let result = json(
+        root,
+        &[
+            "failures",
+            "test",
+            "--check=no",
+            "--check",
+            "suite",
+            "--error",
+            "Bad",
+            "--per-check",
+            "--limit=1",
+        ],
+        0,
+    );
+    assert_eq!(result["total"], 2);
+    assert_eq!(result["failures"].as_array().unwrap().len(), 1);
+    assert_eq!(result["failures"][0]["recordedAt"], 4400);
+    let result = json(
+        root,
+        &[
+            "failures",
+            "--since",
+            "1s",
+            "--all-worktrees",
+            "--limit",
+            "all",
+        ],
+        0,
+    );
+    assert_eq!(result["limit"], 3);
+    assert_eq!(result["failures"][0]["worktreeId"], "other");
+    assert!(run(root, &["failures", "--limit", "0"], 2).contains("positive whole number"));
+    assert!(run(root, &["failures", "--since=30"], 2).contains("duration"));
+    assert!(run(root, &["failures", ".."], 2).contains("outside"));
+    assert!(run(root, &["failures", "--error", "unmatched"], 0).contains("No stored failures"));
+}
