@@ -231,13 +231,13 @@ pub(super) fn former(c: &Call) -> std::result::Result<Queue, String> {
             "Error: ENOENT: no such file or directory, lstat '{}'",
             Path::new(&tree).parent().unwrap().display()
         ));
-        q.tree = Some(tree);
+        q.tree = Some(tree.clone());
     }
     for row in rows {
         let f = row.test_file;
         q.side.pick(c, &f, &[]);
         let state = if let Some(key) = row.key {
-            if keys.get(&f).and_then(Value::as_str) == Some(key.as_str()) {
+            if keys.get(&f).and_then(|v| v["key"].as_str()) == Some(key.as_str()) {
                 object! {"state"=>"no result","key"=>key}
             } else {
                 object! {"state"=>"not comparable","reason"=>"the former checkout did not verify this key"}
@@ -248,5 +248,19 @@ pub(super) fn former(c: &Call) -> std::result::Result<Queue, String> {
         q.side.states.insert(f, state);
     }
     q.side.results(c, Some(&id))?;
+    proven::guard(&mut q.side, &tree, &keys, None);
     Ok(q)
+}
+
+pub(super) fn guard_stored(c: &Call, side: &mut Side) {
+    if side.records.is_empty() {
+        return;
+    }
+    let dir = folder(c, &fingerprint(c));
+    proven::guard(
+        side,
+        &dir.join("tree").to_string_lossy(),
+        &proven::read(&dir),
+        None,
+    );
 }

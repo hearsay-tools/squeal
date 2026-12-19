@@ -199,6 +199,10 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
     .unwrap_or_default();
     let mut omitted = 0;
     for (f, v) in &mut at.side.states {
+        if at.changed.is_some() {
+            *v = object! {"state"=>"not comparable"};
+            continue;
+        }
         if let Some(why) = at.facts.refused.get(f) {
             *v = object! {"state"=>"not comparable","reason"=>why};
             continue;

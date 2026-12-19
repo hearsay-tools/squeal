@@ -57,17 +57,18 @@ pub(in crate::status_at) fn verify(c: &Call, id: &CommitIdentity, q: &mut Queue)
         return Err("checkout changed owner".into());
     }
     let mut keys = read(folder);
+    guard(&mut q.side, &id.tree, &keys, Some(id.marker.created_at));
     for (f, v) in &q.side.states {
         if known(v) && !q.facts.refused.contains_key(f) && c.blobs.contains_key(&f.path) {
-            keys.insert(f.clone(), v["key"].clone());
+            keys.insert(f.clone(), q.side.records[f].clone());
         }
     }
     if !keys.is_empty() {
         let rows = keys
             .into_iter()
-            .map(|(f, key)| {
+            .map(|(f, record)| {
                 let mut row = f.json();
-                set(&mut row, "key", key);
+                set(&mut row, "record", record);
                 row
             })
             .collect();
@@ -90,6 +91,28 @@ pub(super) fn read(dir: &Path) -> HashMap<File, Value> {
         .unwrap_or(Value::Null);
     list(&v)
         .iter()
-        .filter_map(|row| Some((File::from_json(row)?, row["key"].clone())))
+        .filter_map(|row| Some((File::from_json(row)?, row["record"].clone())))
         .collect()
+}
+
+// Recreating this worktree reuses its id. A later clean installation must
+// not certify a result left by an earlier, possibly modified checkout.
+pub(super) fn guard(
+    side: &mut Side,
+    tree: &str,
+    proofs: &HashMap<File, Value>,
+    since: Option<f64>,
+) {
+    let id = layout::worktree_id_of_real_path(tree);
+    for (f, record) in &side.records {
+        let Some(v) = side.states.get_mut(f) else {
+            continue;
+        };
+        if v["origin"]["worktreeId"] == id.as_str()
+            && !since.is_some_and(|t| record["at"].as_i64().is_some_and(|n| n as f64 >= t))
+            && proofs.get(f) != Some(record)
+        {
+            *v = object! {"state"=>"not comparable","reason"=>"the former checkout did not verify this result"};
+        }
+    }
 }

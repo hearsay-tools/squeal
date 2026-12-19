@@ -18,6 +18,10 @@ impl Side {
                 let Some(newest) = records.iter().rev().max_by_key(|r| r.recorded_at) else {
                     continue;
                 };
+                self.records.insert(
+                    file.clone(),
+                    object! {"key"=>key,"run"=>&newest.run_id,"at"=>newest.recorded_at},
+                );
                 let id = &newest.worktree_id;
                 let kind = if tree == Some(id) {
                     "commit"

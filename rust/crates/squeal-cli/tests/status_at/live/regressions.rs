@@ -243,6 +243,11 @@ fn restored_checkout_does_not_hide_an_in_flight_write() {
     assert_eq!(v["files"][0]["at"]["state"], "not comparable", "{v:?}");
     let v = at(&r, &["a.test.mjs", "--wait=0"], 3);
     assert_eq!(v["files"][0]["at"]["state"], "not comparable", "{v:?}");
+    r.output(false, &["stop", "--at", "HEAD~1"], 0);
+    for flag in ["--wait", "--run"] {
+        let v = at(&r, &["a.test.mjs", flag], 3);
+        assert_eq!(v["files"][0]["at"]["state"], "not comparable", "{v:?}");
+    }
 }
 #[test]
 fn simultaneous_zero_wait_runs_serialize_admission() {

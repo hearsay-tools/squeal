@@ -54,6 +54,8 @@ fn undetermined(why: &str) -> Value {
 }
 #[derive(Default)]
 struct Side {
+    // Private result identity; unlike a key it distinguishes successive runs.
+    records: HashMap<File, Value>,
     states: HashMap<File, Value>,
     selected: HashSet<File>,
     affected: HashSet<File>,
