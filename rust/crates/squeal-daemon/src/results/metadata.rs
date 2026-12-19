@@ -95,6 +95,16 @@ impl Failures {
         })
     }
 
+    // TS has already recorded these bounded maps. A retained entry must
+    // agree with a legacy failure. Do not refresh its age or undo eviction.
+    pub fn agrees(&self, file: &TestFileRef, check: &Check, key: &str, run: &str, at: i64) -> bool {
+        let id = identity(file, check);
+        self.keys.get(&id).is_none_or(|v| v.as_str() == Some(key))
+            && self.producers.get(&id).is_none_or(|v| {
+                v["runId"].as_str() == Some(run) && v["recordedAt"].as_i64() == Some(at)
+            })
+    }
+
     pub fn applied(&mut self, file: &TestFileRef, states: &[State], key: &str, run: &str, at: i64) {
         for s in states {
             if s.outcome == Outcome::Unknown {

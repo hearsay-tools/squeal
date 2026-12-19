@@ -85,7 +85,9 @@ impl Journal {
             if tx.path().map(Path::new) != Some(expected.as_path()) {
                 return Err(rusqlite::Error::InvalidPath(expected.clone()));
             }
-            ledger::register(tx, &root, &common, main, at)
+            let id = ledger::register(tx, &root, &common, main, at)?;
+            results::adopt_legacy(tx, &id)?;
+            Ok(id)
         });
         let id = Request::new(register).wait(writer)?;
         let (mut seed, cursor, stamp) = main_snapshot(scratch, |tx| {

@@ -282,14 +282,18 @@ pub(super) const FILES: &str =
 
 // The comma following the quoted worktree is part of every canonical key.
 // Its byte successor '-' closes the range, even for escaped or non-ASCII ids.
+pub(super) fn witness_range(wt: &str) -> [String; 2] {
+    let prefix = format!("dev.results.[{}", squeal_json::quote(wt));
+    [format!("{prefix},"), format!("{prefix}-")]
+}
+
 fn witnesses(
     tx: &Transaction<'_>,
     wt: &str,
     mut visit: impl FnMut(&Row<'_>) -> Result<()>,
 ) -> Result<()> {
-    let prefix = format!("dev.results.[{}", squeal_json::quote(wt));
     let mut meta = tx.prepare("SELECT key,value FROM meta WHERE key>=? AND key<? ORDER BY key")?;
-    let mut rows = meta.query([format!("{prefix},"), format!("{prefix}-")])?;
+    let mut rows = meta.query(witness_range(wt))?;
     while let Some(row) = rows.next()? {
         visit(row)?;
     }

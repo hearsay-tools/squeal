@@ -2,6 +2,7 @@
 pub(crate) mod dormant;
 mod history;
 mod inventory;
+mod legacy;
 mod metadata;
 mod remote;
 mod write;
@@ -10,6 +11,7 @@ pub use history::load;
 pub(crate) use history::load_selected;
 pub use inventory::reclassify;
 pub(crate) use inventory::{Invalidation, invalidate, invalidate_files, reclassify_files};
+pub(crate) use legacy::adopt_legacy;
 use rusqlite::{Result, Transaction, params};
 use squeal_engine::{
     assembly::{PendingRun, WorktreeEngine, Write},

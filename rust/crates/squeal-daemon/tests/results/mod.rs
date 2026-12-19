@@ -279,11 +279,11 @@ fn unmade_key_and_project_runner_from_current_environment_only() {
     );
 }
 
-mod live;
-
-mod evidence;
-
 mod collision;
+mod cutover;
+mod evidence;
+mod legacy;
+mod live;
 
 fn meta(db: &Connection, key: &str) -> squeal_json::Value {
     let raw: String = db

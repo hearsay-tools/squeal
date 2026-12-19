@@ -69,7 +69,7 @@ From `rust/`, with `SQUEAL_NODE` and `SQUEAL_PEER_NODE` set to absolute
 22.19.0 and 26.13.0 executables, then reversed:
 
 ```sh
-~/.cargo/bin/cargo test --locked -j 1 -p squeal-daemon --test results -- --include-ignored
+~/.cargo/bin/cargo test --locked -j 1 -p squeal-daemon --test store_and_engine -- results:: --include-ignored
 ```
 
 Tests load the main section of `test/contracts/store/schema.sql` directly.
@@ -78,3 +78,21 @@ stops after B commits before ack, reopens via unmodified TS repositories
 and `classOf`, and restarts the engine with `Seed.known`. This is a crash
 cut, not process killing, full journal recovery or a shared-input race test.
 Those belong to 67 and 70. No TypeScript change or D15 exception.
+
+## First TypeScript cutover (032 D12)
+
+Only `Journal::start`'s registration transaction can bridge a TS store. The
+worktree must have neither a `dev.ledger.<id>.stamp` nor **any** key in its
+`dev.results.["<id>",` range, even a corrupt or orphan one. TS does not
+clear either family on rollback. A second cutover with either marker uses
+normal recovery, never a repair of missing witnesses.
+
+`legacy` compares the union of current states and keyed results for each
+file with the recorded run and its selection. A mismatch skips that file.
+As in `stateFromResult`, failures use the first error location when present;
+inherited observations use a local revision, not the producer's. TS already
+maintains `failure-keys:` and `failure-producers:`. Check retained references
+without changing their age or reviving evicted entries. `failed-run-remotes`
+can name a machine by run and file. Imported results are not adopted.
+TS stores no report order, so order the witness by kind and full name. The
+engine must still compute a matching key before using it.
