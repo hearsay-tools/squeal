@@ -53,7 +53,6 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             id,
             root,
             dir: &paths.dir,
-            logs,
             keys: repos::test_file_keys(s, id)?,
             confirmed: meta(s, &format!("failure-keys:{id}"))?,
             focused: meta(s, &format!("focused:{id}"))?,
@@ -61,6 +60,14 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             shell: &shell,
         };
         ctx.resolve(query)
+    })
+    .map(|(mut out, plan)| {
+        // Scanning a shared log to count all lines can take much longer than
+        // the store read. Drop the snapshot before even opening the index.
+        if let Some(plan) = plan {
+            plan.fill(&mut out, logs);
+        }
+        Value::Object(out)
     })
     .unwrap_or_else(|e| e.to_object().into());
     let out = if json {
@@ -71,12 +78,13 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     let _ = writeln!(io.stdout, "{out}");
     u8::from(report["found"].as_bool() != Some(true))
 }
+type Report = (Object, Option<log::Plan>);
+
 struct Context<'a, 'c> {
     s: &'a Snapshot<'c>,
     id: &'a str,
     root: &'a Path,
     dir: &'a Path,
-    logs: bool,
     keys: Vec<repos::TestFileKey>,
     confirmed: Value,
     focused: Value,
@@ -91,7 +99,7 @@ impl Context<'_, '_> {
             .key
             .as_deref()
     }
-    fn report(&self, c: &CheckId) -> Read<Value> {
+    fn report(&self, c: &CheckId) -> Read<Report> {
         let (s, id) = (self.s, self.id);
         let roots = roots(s)?;
         let latest = repos::latest_revision(s, id)?;
@@ -172,7 +180,7 @@ impl Context<'_, '_> {
         let replaced = at
             .filter(|_| shown.is_none() && state["validity"] == "current")
             .map(|i| &all[i]);
-        self.logs(&mut out, c, &state, shown.map(|i| &all[i]), replaced)?;
+        let logs = self.logs(&mut out, c, &state, shown.map(|i| &all[i]), replaced)?;
         if let Some(r) = replaced {
             out.insert(
                 "replacedAtKey",
@@ -237,6 +245,6 @@ impl Context<'_, '_> {
         }
         self.changes(&mut out, c, &state, revision)?;
         self.details(&mut out, c)?;
-        Ok(out.into())
+        Ok((out, Some(logs)))
     }
 }

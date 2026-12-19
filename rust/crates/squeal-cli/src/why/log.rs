@@ -92,12 +92,47 @@ impl Console {
         object! {"lines" => self.lines,"total" => self.total,"limit" => 200i64}
     }
 }
-impl Context<'_, '_> {
-    fn log(&self, c: &CheckId, run: &str, wt: &str, dir: &Value, producer: bool) -> Value {
-        let dir = dir
-            .as_str()
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| self.dir.join("runs").join(run));
+/// Only identities and paths leave the snapshot, never a borrowed store row.
+pub(super) struct Plan {
+    check: CheckId,
+    shown: Option<Source>,
+    unknown: Option<(Object, Option<Source>)>,
+}
+
+impl Plan {
+    pub(super) fn fill(self, out: &mut Object, logs: bool) {
+        if let Some(source) = self.shown {
+            out.insert("runLog", source.read(&self.check, logs));
+        }
+        if let Some((mut unknown, source)) = self.unknown {
+            if let Some(source) = source {
+                let log = source.read(&self.check, logs);
+                if log["state"] == "pruned" {
+                    unknown.insert("missing", "never-written")
+                } else {
+                    unknown.insert("log", log)
+                }
+            }
+            out.insert("unknownRun", unknown);
+        }
+    }
+}
+
+struct Source {
+    run: String,
+    wt: String,
+    dir: std::path::PathBuf,
+    producer: bool,
+}
+
+impl Source {
+    fn read(self, c: &CheckId, logs: bool) -> Value {
+        let Self {
+            run,
+            wt,
+            dir,
+            producer,
+        } = self;
         let node = project_dir(&dir, c);
         let mut out = Object::new();
         out.insert("runId", run);
@@ -112,7 +147,7 @@ impl Context<'_, '_> {
             if !stdout.exists() && !stderr.exists() {
                 "pruned"
             } else {
-                if self.logs {
+                if logs {
                     console.read(&stdout, Some("stdout"), &label);
                     console.read(&stderr, Some("stderr"), &label);
                 }
@@ -123,7 +158,7 @@ impl Context<'_, '_> {
             out.insert("path", path.to_string_lossy().as_ref());
             if !path.exists() && dir.exists() {
                 "not-vitest"
-            } else if !path.exists() || (self.logs && !console.read(&path, None, &label)) {
+            } else if !path.exists() || (logs && !console.read(&path, None, &label)) {
                 "pruned"
             } else {
                 "present"
@@ -132,13 +167,29 @@ impl Context<'_, '_> {
         out.insert("state", state);
         out.insert(
             "console",
-            (self.logs && state != "pruned").then(|| console.json()),
+            (logs && state != "pruned").then(|| console.json()),
         );
         if producer {
             out.insert("fromProducer", true)
         }
         out.into()
     }
+}
+
+impl Context<'_, '_> {
+    fn source(&self, run: &str, wt: &str, dir: &Value, producer: bool) -> Source {
+        let dir = dir
+            .as_str()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| self.dir.join("runs").join(run));
+        Source {
+            run: run.into(),
+            wt: wt.into(),
+            dir,
+            producer,
+        }
+    }
+
     pub(super) fn logs(
         &self,
         out: &mut Object,
@@ -146,38 +197,43 @@ impl Context<'_, '_> {
         state: &Value,
         shown: Option<&ResultRow>,
         replaced: Option<&ResultRow>,
-    ) -> Read<()> {
-        if let Some(r) = shown {
-            out.insert(
-                "runLog",
-                self.log(
-                    c,
-                    &r.run_id,
-                    &r.worktree_id,
-                    &directory(self.s, &r.run_id)?,
-                    false,
-                ),
-            )
+    ) -> Read<Plan> {
+        // Reserve both fields in JSON property order. Object::insert replaces in place.
+        out.insert("runLog", Value::Null);
+        let shown = if let Some(r) = shown {
+            Some(self.source(
+                &r.run_id,
+                &r.worktree_id,
+                &directory(self.s, &r.run_id)?,
+                false,
+            ))
         } else {
             match self.unshown(c, state, replaced)? {
-                Ok(log) => out.insert("runLog", log),
+                Ok(log) => Some(log),
                 Err(gap) => {
-                    out.insert("runLog", Value::Null);
-                    out.insert("runLogUnavailable", gap)
+                    out.insert("runLogUnavailable", gap);
+                    None
                 }
             }
-        }
-        if state["outcome"] == "unknown" {
-            out.insert("unknownRun", self.unknown(c, state)?)
-        }
-        Ok(())
+        };
+        let unknown = if state["outcome"] == "unknown" {
+            out.insert("unknownRun", Value::Null);
+            Some(self.unknown(c, state)?)
+        } else {
+            None
+        };
+        Ok(Plan {
+            check: c.clone(),
+            shown,
+            unknown,
+        })
     }
     fn unshown(
         &self,
         c: &CheckId,
         v: &Value,
         replaced: Option<&ResultRow>,
-    ) -> Read<Result<Value, &'static str>> {
+    ) -> Read<Result<Source, &'static str>> {
         if v.is_null() {
             return Ok(Err("no-state"));
         }
@@ -204,7 +260,7 @@ impl Context<'_, '_> {
             };
             let source = state::source(self.id, v);
             if field(row, "worktree_id") == source.as_str() {
-                return Ok(Ok(self.log(c, run, &source, &field(row, "log_dir"), true)));
+                return Ok(Ok(self.source(run, &source, &field(row, "log_dir"), true)));
             }
         }
         Ok(Err(if replaced.is_some() {
@@ -215,7 +271,7 @@ impl Context<'_, '_> {
             "unidentified"
         }))
     }
-    fn unknown(&self, c: &CheckId, state: &Value) -> Read<Value> {
+    fn unknown(&self, c: &CheckId, state: &Value) -> Read<(Object, Option<Source>)> {
         let records = meta(self.s, "unknown-runs")?;
         let record = array(&records).iter().find(|r| {
             r["worktreeId"] == self.id
@@ -246,14 +302,10 @@ impl Context<'_, '_> {
             (_, None, _) => out.insert("missing", "never-written"),
             (_, _, None) => out.insert("missing", "pruned"),
             (_, Some(run), Some(row)) => {
-                let log = self.log(c, run, str_of(&wt), &field(row, "log_dir"), false);
-                if log["state"] == "pruned" {
-                    out.insert("missing", "never-written")
-                } else {
-                    out.insert("log", log)
-                }
+                let source = self.source(run, str_of(&wt), &field(row, "log_dir"), false);
+                return Ok((out, Some(source)));
             }
         }
-        Ok(out.into())
+        Ok((out, None))
     }
 }

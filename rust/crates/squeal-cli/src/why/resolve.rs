@@ -102,7 +102,7 @@ impl Context<'_, '_> {
         out.extend(self.extra());
         Ok(out)
     }
-    pub(super) fn resolve(&self, query: &str) -> Read<Value> {
+    pub(super) fn resolve(&self, query: &str) -> Read<Report> {
         if let Some(c) = parse(query)
             && self.known(&c)?
         {
@@ -169,7 +169,7 @@ impl Context<'_, '_> {
         self.rank(&mut out, |f| {
             f.path == query || f.path.ends_with(&format!("/{query}"))
         })?;
-        Ok(out.into())
+        Ok((out, None))
     }
     pub(super) fn rank(
         &self,
