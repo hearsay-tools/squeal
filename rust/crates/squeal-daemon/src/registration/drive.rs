@@ -95,9 +95,8 @@ impl Owner {
             }
             #[cfg(test)]
             (self.pool.probe)(faults::Cut::BeforePoll, j);
-            if !commit {
-                analysis.before_poll(j.engine())?;
-            }
+            // Checkpoint selection still needs the acknowledged closure walks.
+            analysis.before_poll(j.engine())?;
             let inventory = matches!(
                 j.engine().pending(),
                 Some((_, squeal_engine::assembly::Write::Inventory(_)))
