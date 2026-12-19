@@ -1,0 +1,223 @@
+import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { expect, it } from "vitest";
+
+const version = "0.2.0-beta.1";
+const tag = `squeal--v${version}`;
+const script = resolve("install.sh");
+const stem = `squeal-${process.platform}-${process.arch}`;
+const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
+const target = `${process.arch === "x64" ? "x86_64" : "aarch64"}-${os}`;
+const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const contents = (path: string) => readFileSync(path, "utf8");
+const doc = (path: string) => JSON.parse(contents(path));
+const beta = ["--prerelease", "--version", version, "--yes"];
+
+// Keep the ordinary TS gate useful even on runners without a Rust build.
+// With SQUEAL_BIN the exact same HTTP path ships the real executable.
+it("installs only verified tag assets across all five harnesses, then removes only owned paths", {
+  timeout: 120_000,
+}, async () => {
+  const home = realpathSync(mkdtempSync("/tmp/sq-beta-"));
+  const tools = join(home, "tools");
+  const env = {
+    HOME: home,
+    XDG_DATA_HOME: join(home, "data"),
+    XDG_STATE_HOME: join(home, "state"),
+    XDG_CONFIG_HOME: join(home, "config"),
+    XDG_CACHE_HOME: join(home, "cache"),
+    XDG_RUNTIME_DIR: join(home, "run"),
+    TMPDIR: join(home, "tmp"),
+    SQUEAL_BIN_DIR: join(home, "bin"),
+    SQUEAL_NATIVE_HOME: join(home, "native 'beta"),
+    GIT_NO_REPLACE_OBJECTS: "1",
+    PATH: `${tools}:/usr/bin:/bin`,
+  };
+  const requests: string[] = [];
+  const assets = join(home, "assets");
+  const archive = join(assets, `${stem}.tar.gz`);
+  const descriptor = join(assets, `${stem}.sha256.json`);
+  const server = createServer((req, res) => {
+    const url = req.url ?? "";
+    requests.push(url);
+    for (const name of [`${stem}.sha256.json`, `${stem}.tar.gz`]) {
+      if (url === `/download/${tag}/${name}`) {
+        res.end(readFileSync(join(assets, name)));
+        return;
+      }
+    }
+    res.writeHead(404).end();
+  });
+  try {
+    for (const dir of [tools, env.TMPDIR, env.XDG_RUNTIME_DIR]) mkdirSync(dir, { mode: 0o700 });
+    symlinkSync(process.execPath, join(tools, "node"));
+    for (const cli of ["claude", "codex", "agy", "pi", "opencode"])
+      writeFileSync(join(tools, cli), '#!/bin/sh\necho "$0 $*" >> "$HOME/calls"\nexit 1\n', {
+        mode: 0o755,
+      });
+    const debug = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
+    const binary = join(home, "squeal");
+    if (existsSync(debug)) {
+      copyFileSync(realpathSync(debug), binary);
+      if (process.platform === "linux") execFileSync("strip", [binary], { env });
+    } else writeFileSync(binary, '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+    execFileSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "scripts/package-rust-bundle.ts",
+        "--binary",
+        binary,
+        "--target",
+        target,
+        "--version",
+        version,
+        "--out",
+        assets,
+      ],
+      { env },
+    );
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = server.address() as AddressInfo;
+    const url = `http://127.0.0.1:${port}/download/${tag}`;
+    const install = (...args: string[]) =>
+      promisify(execFile)("sh", [script, ...args], {
+        env: { ...env, SQUEAL_RELEASE_BASE_URL: url },
+        cwd: home,
+        timeout: 30000,
+      });
+    const data = join(env.XDG_DATA_HOME, "squeal");
+    const link = join(data, "opencode/current");
+    const pi = join(data, "pi", version);
+    const oc = join(env.XDG_CONFIG_HOME, "opencode/opencode.json");
+    mkdirSync(join(env.XDG_CONFIG_HOME, "opencode"), { recursive: true });
+    writeFileSync(oc, JSON.stringify({ plugin: ["user"], theme: "custom" }));
+    const owned = join(env.XDG_STATE_HOME, "squeal/installed");
+    const launcher = join(env.SQUEAL_BIN_DIR, "squeal");
+    const current = join(env.SQUEAL_NATIVE_HOME, "current");
+    const exe = join(current, "bin/squeal");
+    await install(...beta);
+    expect(requests).toEqual([
+      `/download/${tag}/${stem}.sha256.json`,
+      `/download/${tag}/${stem}.tar.gz`,
+    ]);
+    expect(readlinkSync(current)).toBe(`versions/${version}`);
+    expect(lstatSync(launcher).mode & 0o777).toBe(0o755);
+    const direct = (file: string) =>
+      execFileSync(file, ["--version"], {
+        env: { ...env, PATH: "/nonexistent" },
+        encoding: "utf8",
+      });
+    expect(direct(launcher)).toBe(direct(binary));
+    for (const harness of ["claude-code", "codex", "antigravity"]) {
+      const wrapper = join(env.SQUEAL_NATIVE_HOME, "hooks", harness);
+      expect(contents(owned)).toContain(wrapper);
+      expect(contents(wrapper)).toContain(`hook ${harness}`);
+      const output = execFileSync(wrapper, ["session-start"], {
+        cwd: home,
+        env: { ...env, PATH: "/nonexistent" },
+        input: "{}",
+        encoding: "utf8",
+      });
+      if (!existsSync(debug)) expect(output.trim()).toBe(`hook ${harness} session-start`);
+    }
+    expect(doc(join(home, ".claude/settings.json")).hooks.SessionStart).toHaveLength(2);
+    expect(doc(join(home, ".codex/hooks.json")).hooks.Interrupt).toHaveLength(1);
+    expect(
+      doc(join(home, ".gemini/config/plugins/squeal/hooks.json")).squeal.PreInvocation,
+    ).toHaveLength(1);
+    expect(doc(join(pi, "package.json")).pi.extensions).toEqual(["./shims/pi/index.mjs"]);
+    expect(doc(join(home, ".pi/agent/settings.json")).packages).toContain(pi);
+    expect(readlinkSync(link)).toBe(version);
+    expect(doc(oc)).toEqual({ plugin: ["user", `file:${link}`], theme: "custom" });
+    for (const [dir, shim] of [
+      [link, "opencode"],
+      [pi, "pi"],
+    ] as const)
+      for (const name of [shim, "client"]) {
+        const path = `shims/${name}/index.mjs`;
+        expect(contents(join(dir, path))).toBe(contents(join(current, path)));
+      }
+    await install("--version", tag, "--release-source", `file://${assets}`, "-y");
+    expect(doc(oc).plugin).toEqual(["user", `file:${link}`]);
+    const installed = contents(owned);
+    const before = digest(readFileSync(exe));
+    const intact = () => {
+      expect(readlinkSync(current)).toBe(`versions/${version}`);
+      expect(contents(owned)).toBe(installed);
+      expect(digest(readFileSync(exe))).toBe(before);
+    };
+    const original = readFileSync(archive);
+    const desc = doc(descriptor);
+    writeFileSync(descriptor, JSON.stringify({ ...desc, sha256: "0".repeat(64) }));
+    await expect(install(...beta)).rejects.toThrow(/archive sha256/);
+    intact();
+    writeFileSync(descriptor, JSON.stringify({ ...desc, size: desc.size + 1 }));
+    await expect(install(...beta)).rejects.toThrow(/archive size/);
+    intact();
+    // Re-sign just the outer digest: inner tamper must still fail. LICENSE is the first file.
+    for (const change of ["contents", "traversal", "symlink", "hardlink", "extra"]) {
+      let tar = gunzipSync(original);
+      if (change === "contents") tar[512] = 33;
+      else if (change === "extra") tar = Buffer.concat([tar, tar.subarray(0, 512)]);
+      else {
+        if (change === "traversal") {
+          tar.fill(0, 0, 100);
+          tar.write("../escaped");
+        } else tar[156] = change === "symlink" ? 50 : 49;
+        tar.fill(32, 148, 156);
+        const sum = tar.subarray(0, 512).reduce((a, b) => a + b, 0);
+        tar.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
+      }
+      const bytes = gzipSync(tar, { level: 1 });
+      writeFileSync(archive, bytes);
+      writeFileSync(
+        descriptor,
+        JSON.stringify({ ...desc, size: bytes.length, sha256: digest(bytes) }),
+      );
+      await expect(install(...beta)).rejects.toThrow(change === "contents" ? /bundle.json/ : /tar/);
+      intact();
+    }
+    expect(requests.every((path) => path.startsWith(`/download/${tag}/`))).toBe(true);
+    expect(existsSync(join(home, "calls"))).toBe(false);
+    const user = join(data, "pi", version, "mine");
+    writeFileSync(user, "keep");
+    await install("--uninstall");
+    expect(contents(user)).toBe("keep");
+    expect(doc(oc)).toEqual({ plugin: ["user"], theme: "custom" });
+    for (const file of [
+      owned,
+      launcher,
+      current,
+      join(env.SQUEAL_NATIVE_HOME, "versions"),
+      link,
+      join(pi, "package.json"),
+      join(home, ".codex/hooks.json"),
+    ])
+      expect(lstatSync(file, { throwIfNoEntry: false })).toBeUndefined();
+  } finally {
+    server.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

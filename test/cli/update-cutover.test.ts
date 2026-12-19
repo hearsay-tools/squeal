@@ -105,6 +105,7 @@ it.skipIf(!existsSync(binary))(
       expect(decline.status).toBe(1);
       expect(decline.stderr).toContain("--yes");
       expect(decline.stderr).toMatch(/TS daemon PID \d+/);
+      expect(decline.stderr).toMatch(/TS store-process PID \d+/);
       expect(readFileSync(launcher)).toEqual(original);
       expect(JSON.parse(ts("status", "--json")).daemon.state).toBe("alive");
       const install = launch(...args, "--yes");
@@ -113,6 +114,10 @@ it.skipIf(!existsSync(binary))(
       expect(pids(install.stderr)).toEqual(pids(decline.stderr));
       for (const pid of pids(install.stderr)) expect(() => process.kill(pid, 0)).toThrow();
       const store = join(cwd, ".git/squeal/store.sqlite");
+      for (const name of ["store", "code"]) {
+        const wal = join(cwd, `.git/squeal/${name}.sqlite-wal`);
+        expect(!existsSync(wal) || readFileSync(wal).length === 0).toBe(true);
+      }
       const db = new DatabaseSync(store, { readOnly: true });
       try {
         expect(db.prepare("pragma user_version").get()).toMatchObject({ user_version: 1 });

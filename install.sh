@@ -1004,6 +1004,134 @@ function commit() {
   catch (e) { for (const restore of undo.reverse()) restore(); throw e; }
 }
 
+// Config files belong to the user. Record just the array elements we
+// supplied (and the Pi sources we displaced), not a copy of their settings.
+function unregister(doc,record) {
+  for (const {group,key,added,removed,created} of record.edits) {
+    const parent = group ? doc[group] : doc;
+    if (!parent || !Array.isArray(parent[key])) continue;
+    const items = parent[key];
+    for (const item of added) {
+      const at = items.findIndex(x=>same(x,item));
+      if (at>=0) items.splice(at,1);
+    }
+    for (const [index,item] of removed) if (!items.some(x=>same(x,item))) items.splice(index,0,item);
+    if (created && !items.length) delete parent[key];
+    if (group && record.newGroup && !Object.keys(parent).length) delete doc[group];
+  }
+}
+function config(path,group,fill) {
+  const before = snapshot(path);
+  check(!before?.target, 'refusing to replace config symlink: '+path);
+  const doc = before ? JSON.parse(before.data) : {};
+  const old = records.get(path);
+  if (old) unregister(doc,old);
+  const edits = [];
+  const newGroup = group && !Object.hasOwn(doc,group);
+  if (newGroup) doc[group] = {};
+  const parent = group ? doc[group] : doc;
+  check(parent && typeof parent==='object' && !Array.isArray(parent),'invalid config: '+path);
+  fill((key,values,remove=()=>false,match=same)=>{
+    const created = !Object.hasOwn(parent,key);
+    const items = created ? [] : parent[key];
+    check(Array.isArray(items),'expected array '+key+' in '+path);
+    const removed = Array.from(items.entries()).filter(([,item])=>remove(item));
+    const added = values.filter(item=>!items.some(x=>match(x,item)));
+    if (!added.length && !removed.length) return;
+    parent[key] = [...items.filter(x=>!remove(x)),...added];
+    edits.push({group,key,created,removed,added});
+  });
+  if (!edits.length) return;
+  records.set(path,{path,edits,newGroup,created:old ? old.created : !before});
+  replace(path,before,regular(json(doc),before?.mode ?? 0o600));
+}
+function opencode_add(link) {
+  const dir = join(env.XDG_CONFIG_HOME || join(HOME,'.config'),'opencode');
+  const names = ['opencode.json','opencode.jsonc','config.json'].map(n=>join(dir,n));
+  const existing = names.filter(p=>stat(p));
+  const entry = 'file:'+link;
+  const file = existing.find(p=>{
+    try { JSON.parse(text(p)); return true; }
+    catch (e) { if (!(e instanceof SyntaxError)) throw e; return false; }
+  });
+  check(!existing.length || file,'no parseable OpenCode config in '+dir);
+  config(file || names[0],null,add=>add('plugin',[entry],undefined,(x,y)=>(Array.isArray(x)?x[0]:x)===y));
+}
+function hooks(name,version) {
+  const wrapper = join(home,'hooks',name);
+  manage(wrapper,regular(`#!/bin/sh\nexec ${quote(exe)} hook ${name} "$@"\n`,0o755));
+  const claude = name==='claude-code';
+  const agy = name==='antigravity';
+  const events = agy ? ['SessionStart','PreInvocation','PreToolUse','Stop'] :
+    ['SessionStart','UserPromptSubmit','SubagentStart','SubagentStop','PreToolUse','Stop','SessionEnd',
+      ...(claude ? ['PostToolBatch'] : ['PostToolUse','Interrupt'])];
+  const declarations = {};
+  for (const event of events) {
+    const verb = (claude ? event.replace('Subagent','Session') : event).replace(/[A-Z]/g,c=>'-'+c.toLowerCase()).slice(1);
+    const commands = [event==='SubagentStop' && claude ? 'stop' : verb];
+    if (event==='Stop') commands.push('stop-slow');
+    if (claude && ['SessionStart','UserPromptSubmit','Stop'].includes(event)) commands.push('waiter');
+    declarations[event] = commands.map(action=>{
+      const timeout = ['stop-slow','waiter'].includes(action) ? 3600 :
+        agy && event==='PreToolUse' ? 5 : !claude && ['Interrupt','SessionEnd'].includes(event) ? 3 : 2;
+      const handler = {command:quote(wrapper)+' '+action,timeout};
+      if (agy && event!=='PreToolUse') return handler;
+      if (!agy) handler.type='command';
+      if (action==='waiter') handler.asyncRewake=true;
+      return {hooks:[handler]};
+    });
+  }
+  if (agy) {
+    const manifest = join(ANTIGRAVITY_PLUGIN,'plugin.json');
+    const installed = stat(manifest) && JSON.parse(text(manifest)).name==='squeal';
+    if (!installed || records.has(manifest)) manage(manifest,regular(json({name:'squeal',version,displayName:'Squeal'})));
+    const path = join(ANTIGRAVITY_PLUGIN,'hooks.json');
+    manage(path,regular(json({squeal:declarations})),installed && stat(path) && text(path).includes('./dist/session-start.mjs'));
+    return;
+  }
+  const root = claude ? env.CLAUDE_CONFIG_DIR || join(HOME,'.claude') : env.CODEX_HOME || join(HOME,'.codex');
+  // An installed TS plugin must not register alongside the native hooks.
+  // Switch only Squeal's own declarations, restoring them on rollback.
+  const cache = join(root,'plugins/cache/hearsay/squeal');
+  let replaced = false;
+  for (const ver of stat(cache) ? fs.readdirSync(cache) : []) {
+    const path = join(cache,ver,'hooks/hooks.json');
+    if (!stat(path)) continue;
+    check(fs.realpathSync(path)===path && (records.has(path) || text(path).includes('/dist/session-start.mjs')),
+      'unrecognized Squeal plugin hooks: '+path);
+    manage(path,regular(json({hooks:declarations})),true);
+    replaced = true;
+  }
+  if (!replaced) config(join(root,claude?'settings.json':'hooks.json'),'hooks',add=>{
+    for (const [event,entries] of Object.entries(declarations)) add(event,entries);
+  });
+}
+function integrations(v,bundle) {
+  const version = bundle.identity.version;
+  const selected = v.claude || v['claude-code'] || v.codex || v.antigravity || v.pi || v.opencode;
+  const use = (name,...tools) => v[name] || (!selected && tools.some(available));
+  if (v.claude || use('claude-code','claude')) hooks('claude-code',version);
+  if (use('codex','codex')) hooks('codex',version);
+  if (use('antigravity',env.SQUEAL_ANTIGRAVITY_BIN || 'agy','antigravity')) hooks('antigravity',version);
+  if (use('pi','pi')) {
+    const path = join(PI_HOME,version);
+    tree(path,bundle,'pi');
+    const dir = (env.PI_CODING_AGENT_DIR || join(HOME,'.pi/agent')).replace(/^~(?=\/|$)/,()=>HOME);
+    config(join(dir,'settings.json'),null,add=>add('packages',[path],item=>{
+      const source = typeof item==='string'?item:item?.source;
+      if (typeof source!=='string') return false;
+      const old = resolve(dir,source);
+      return old!==path && dirname(old)===PI_HOME && stat(join(old,'dist/cli/squeal.mjs'))?.isFile();
+    }));
+  }
+  if (use('opencode','opencode')) {
+    const link = join(OPENCODE_HOME,'current');
+    tree(join(OPENCODE_HOME,version),bundle,'opencode');
+    manage(link,symlink(version),stat(link)?.isSymbolicLink());
+    opencode_add(link);
+  }
+}
+
 function run() {
   const bool = {type:'boolean'};
   const {values:v} = parseArgs({args:process.argv.slice(2,-1),options:{
@@ -1018,6 +1146,15 @@ function run() {
     for (const [path,r] of records) {
       if (r.files) continue;
       const actual = snapshot(path);
+      if (r.edits) {
+        if (actual) {
+          const doc = JSON.parse(actual.data);
+          unregister(doc,r);
+          replace(path,actual,r.created && !Object.keys(doc).length ? null : regular(json(doc),actual.mode));
+        }
+        records.delete(path);
+        continue;
+      }
       check(same(actual,r.value), 'modified since installation: '+path);
       replace(path,actual,r.original);
       records.delete(path);
@@ -1042,6 +1179,7 @@ function run() {
     const old = snapshot(launcher);
     manage(launcher,regular(`#!/bin/sh\n# squeal-launcher format 11\nexec ${quote(exe)} "$@"\n`,0o755),
       old?.data && /^# squeal-launcher format \d+$/m.test(old.data));
+    integrations(v,bundle);
     manage(current,symlink('versions/'+version));
     const processes = discover();
     confirm(processes,v.yes,'switch to native '+version);
