@@ -26,12 +26,7 @@ fn reserve(c: &Call, dir: &Path, fp: &str, end: Instant) -> Result<Option<(usize
     if !private(Path::new(&cache)) || !private(&places) {
         return Err("unsafe commit places directory".into());
     }
-    let _machine = store::lock(
-        &places.with_extension("lock"),
-        true,
-        end.saturating_duration_since(Instant::now())
-            .min(Duration::from_secs(5)),
-    )?;
+    let _machine = lock_until(&places.with_extension("lock"), end)?;
     let mut roots = cache_repository_dirs(&cache)?;
     roots.push(dir.parent().unwrap().to_string_lossy().into_owned());
     let mut live: HashSet<_> = list_checkouts(&roots, &reads)?
@@ -112,13 +107,7 @@ pub(in crate::status_at) fn open(c: &Call) -> Result<Option<Ticket>> {
         end
     };
     loop {
-        let guard = store::lock(
-            &c.common.join("squeal/checkouts.lock"),
-            true,
-            admission
-                .saturating_duration_since(Instant::now())
-                .min(Duration::from_secs(5)),
-        )?;
+        let guard = lock_until(&c.common.join("squeal/checkouts.lock"), admission)?;
         if !base.try_exists()? && c.args.run {
             fs::DirBuilder::new().mode(0o700).create(base)?;
         }

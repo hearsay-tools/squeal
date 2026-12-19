@@ -58,11 +58,32 @@ fn lease(pid: u32) -> Value {
     object! {"pid"=>i64::from(pid),"startTime"=>start,"pidNamespace"=>host::pid_namespace()}
 }
 fn lock(c: &Call) -> Result<rusqlite::Connection> {
-    store::lock(
-        &c.common.join("squeal/checkouts.lock"),
-        true,
-        Duration::from_secs(5),
-    )
+    lock_until(&c.common.join("squeal/checkouts.lock"), deadline(5))
+}
+// SQLite can keep a shared lock while BEGIN EXCLUSIVE waits for an
+// upgrade. Two simultaneous openers must not sleep holding those locks.
+// Retry only a refused acquisition, never the mutation it guards.
+fn lock_until(path: &Path, end: Instant) -> Result<rusqlite::Connection> {
+    loop {
+        match store::lock(path, true, Duration::ZERO) {
+            Err(e)
+                if e.downcast_ref::<rusqlite::Error>()
+                    .and_then(|e| e.sqlite_error_code())
+                    == Some(rusqlite::ErrorCode::DatabaseBusy) =>
+            {
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "the call's wait ended before the commit worktree lock was free",
+                    )
+                    .into());
+                }
+                thread::sleep(left.min(Duration::from_millis(10 + u64::from(process::id() % 13))));
+            }
+            result => return result,
+        }
+    }
 }
 fn write(path: &Path, v: &Value) -> io::Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
