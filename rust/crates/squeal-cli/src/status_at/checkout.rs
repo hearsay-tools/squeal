@@ -19,6 +19,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod worker;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn fingerprint(c: &Call) -> String {
     let config = git(
@@ -125,6 +126,9 @@ fn create(c: &Call, dir: &Path, fp: &str) -> Result<()> {
             cmd.arg("--all-missing");
         }
         let child = cmd.spawn()?;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(dir.join(format!("run/native-{}", child.id())))?;
         let marker = object! {"v"=>1,"owner"=>lease(process::id()),"daemon"=>lease(child.id()),"commit"=>&c.commit,"commonDir"=>c.common.to_string_lossy().as_ref(),"createdAt"=>SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64,"fingerprint"=>fp};
         write(&dir.join("marker.json"), &marker)?;
         identity(c, dir)?;
@@ -137,7 +141,7 @@ fn create(c: &Call, dir: &Path, fp: &str) -> Result<()> {
         if dir.join("marker.json").exists() {
             fs::remove_file(dir.join("marker.json"))?;
         }
-        fs::remove_dir(dir.join("run"))?;
+        fs::remove_dir_all(dir.join("run"))?;
         fs::remove_dir(dir)?;
         return Err(e);
     }
@@ -189,85 +193,8 @@ pub(super) fn open(c: &Call) -> Result<Option<(CommitIdentity, bool)>> {
     }
     Ok(Some((id, fresh)))
 }
-fn setup(c: &Call, id: &CommitIdentity) -> Result<(Queue, Value)> {
-    let tree = Path::new(&id.tree);
-    let end = deadline(600);
-    let (change, _) = keyed::prepare(c, tree, end)?;
-    if let Some((path, by)) = change {
-        return Ok((Queue::default(), object! {"changed"=>path,"by"=>by}));
-    }
-    let marker = tree.parent().unwrap().join("marker.json");
-    let mut m = squeal_json::parse(&fs::read_to_string(&marker)?)?;
-    set(&mut m, "installed", true);
-    write(&marker, &m)?;
-    let live = Live::connect(tree, end, true)?;
-    live.wake()?;
-    let mut q = Queue {
-        tree: Some(id.tree.clone()),
-        live: Some(live),
-        ..Queue::default()
-    };
-    q.read(c, true)?;
-    q.enqueue(c, None)?;
-    let receipt = q.receipt();
-    Ok((q, receipt))
-}
-fn owner(c: &Call) -> Result<()> {
-    let dir = folder(c, &fingerprint(c));
-    let id = {
-        let _guard = lock(c)?;
-        identity(c, &dir)?
-    };
-    if id.marker.daemon.as_ref().map(|p| p.pid) != Some(f64::from(process::id())) {
-        return Err("not checkout owner".into());
-    }
-    let (queue, receipt) =
-        setup(c, &id).unwrap_or_else(|e| (Queue::default(), object! {"problem"=>e.to_string()}));
-    let run = dir.join("run");
-    write(&run.join("initial"), &receipt)?;
-    if let Some(mut live) = queue.live {
-        let mut idle = Instant::now();
-        loop {
-            thread::sleep(Duration::from_millis(250));
-            live.end = deadline(5);
-            let Ok(snapshot) = live.snapshot(false, false) else {
-                break;
-            };
-            let o = &snapshot["observation"];
-            if o["pending"].as_bool() == Some(true) || o["running"].as_bool() == Some(true) {
-                idle = Instant::now();
-            }
-            if idle.elapsed() > Duration::from_secs(30) {
-                break;
-            }
-        }
-    } else {
-        thread::sleep(Duration::from_secs(2));
-    }
-    let _guard = lock(c)?;
-    let current = identity(c, &dir)?;
-    if current.marker.daemon != id.marker.daemon {
-        return Err("checkout changed owner".into());
-    }
-    // Stop only this registration. Never shut down the clone's other roots.
-    let stop = Command::new(env::current_exe()?)
-        .current_dir(&id.tree)
-        .arg("stop")
-        .status()?;
-    if !stop.success() {
-        return Err("checkout retirement failed".into());
-    }
-    if identity(c, &dir)? != current {
-        return Err("checkout changed during retirement".into());
-    }
-    remove_tree(c, &id.tree)?;
-    fs::remove_dir_all(run)?;
-    fs::remove_file(dir.join("marker.json"))?;
-    fs::remove_dir(dir)?;
-    Ok(())
-}
 pub(super) fn serve(c: &Call) -> std::result::Result<(), String> {
-    owner(c).map_err(|e| e.to_string())
+    worker::owner(c).map_err(|e| e.to_string())
 }
 pub(super) fn record(id: &CommitIdentity, q: &Queue) -> io::Result<()> {
     let mut kept = Queue::default();

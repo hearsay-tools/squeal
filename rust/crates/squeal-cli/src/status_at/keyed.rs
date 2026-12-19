@@ -141,8 +141,13 @@ fn read(call: &Call, root: &Path, at: bool, end: Instant) -> Result<Side, Stop> 
 }
 pub(super) fn compare(call: &Call) -> Result<Comparison, String> {
     let end = deadline(600);
-    let now = read(call, &call.root, false, end).map_err(Stop::message)?;
-    let mut sides = Comparison::new(now, object! {"kind"=>"stored"});
+    let mut sides = match active::now(call, crate::code_gate::deadline(5)) {
+        Ok(q) => Comparison::new(q.side, object! {"kind"=>"daemon","revision"=>q.revision}),
+        Err(_) => Comparison::new(
+            read(call, &call.root, false, end).map_err(Stop::message)?,
+            object! {"kind"=>"stored"},
+        ),
+    };
     if !call.paths.is_empty()
         && !call
             .blobs
@@ -167,7 +172,17 @@ pub(super) fn compare(call: &Call) -> Result<Comparison, String> {
                 tree.to_str().ok_or("invalid checkout")?,
             ],
         )?;
-        git(&tree, &["checkout", "--quiet", "--detach", &call.commit])?;
+        git(
+            &tree,
+            &[
+                "-c",
+                "core.hooksPath=/dev/null",
+                "checkout",
+                "--quiet",
+                "--detach",
+                &call.commit,
+            ],
+        )?;
         let (change, checked) = prepare(call, &tree, end)?;
         sides.changed = change;
         sides.checked = Some(checked);

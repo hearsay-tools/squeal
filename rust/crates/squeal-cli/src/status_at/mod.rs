@@ -4,6 +4,7 @@ mod args;
 mod checkout;
 mod estimate;
 mod keyed;
+mod preflight;
 mod progress;
 mod queue;
 mod render;

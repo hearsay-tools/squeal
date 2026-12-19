@@ -114,3 +114,55 @@ fn join_pending_does_not_repeat() {
         assert_eq!(a, &b);
     }
 }
+#[test]
+fn run_keeps_an_explicit_stop() {
+    let run = |ts| {
+        let r = Repo::pair(PASS, FAIL);
+        let _stop = Cleanup(&r, ts);
+        r.output(ts, &["stop", "--until-start"], 0);
+        let v = r.json(
+            ts,
+            &["status", "--at=HEAD~1", "--run", "--wait", "a.test.mjs"],
+            3,
+        );
+        assert_eq!(v["now"]["kind"], "unserved");
+        active_json(&v)
+    };
+    assert_eq!(run(true), run(false));
+}
+#[test]
+fn zero_wait_continues_setup_and_stops_pending_run() {
+    let r = Repo::pair(
+        "import test from 'node:test';test('works',async()=>{await new Promise(r=>setTimeout(r,7000))})",
+        FAIL,
+    );
+    let initial = r.git(&["worktree", "list", "--porcelain"]);
+    let _stop = Cleanup(&r, false);
+    let v = r.json(false, &["status", "--at=HEAD~1", "--run", "--wait=0"], 3);
+    let tree = Path::new(v["run"]["commit"]["tree"].as_str().unwrap());
+    assert!(tree.is_dir());
+    let v = r.json(false, &["status", "--at=HEAD~1", "--wait=4000"], 3);
+    assert_eq!(v["run"]["commit"]["running"], 1, "{v:?}");
+    r.output(false, &["stop", "--at", "HEAD~1"], 0);
+    assert!(!tree.exists());
+    assert_eq!(initial, r.git(&["worktree", "list", "--porcelain"]));
+}
+#[test]
+fn stop_during_install_never_registers_late() {
+    let r = Repo::pair(PASS, FAIL);
+    r.put(
+        "package.json",
+        r#"{"scripts":{"preinstall":"node -e \"setTimeout(()=>{},10000)\""}}"#,
+    );
+    r.git(&["commit", "-qam", "installer"]);
+    r.put("a.test.mjs", PASS);
+    r.git(&["commit", "-qam", "fix"]);
+    let initial = r.git(&["worktree", "list", "--porcelain"]);
+    let _stop = Cleanup(&r, false);
+    let v = r.json(false, &["status", "--at=HEAD~1", "--run", "--wait=0"], 3);
+    assert_eq!(v["run"]["commit"]["setup"], "install");
+    let start = std::time::Instant::now();
+    r.output(false, &["stop", "--at", "HEAD~1"], 0);
+    assert!(start.elapsed() < std::time::Duration::from_secs(8));
+    assert_eq!(initial, r.git(&["worktree", "list", "--porcelain"]));
+}

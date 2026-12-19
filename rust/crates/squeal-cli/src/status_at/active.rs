@@ -4,7 +4,10 @@ use crate::run::live::Live;
 use queue::Queue;
 use std::{io, thread};
 
-fn now(c: &Call, end: Instant) -> io::Result<Queue> {
+pub(super) fn now(c: &Call, end: Instant) -> io::Result<Queue> {
+    if c.args.run {
+        preflight::allowed(c, end)?;
+    }
     let live = Live::connect(&c.root, end, c.args.run)?;
     if c.args.run {
         live.wake()?;
@@ -129,6 +132,17 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
         }
         Err(e) => at.problem = Some(e.to_string()),
         Ok(None) => (),
+    }
+    if c.args.run && now.live.is_none() {
+        now.files.extend(
+            at.asked
+                .iter()
+                .filter(|f| c.root.join(&f.path).exists())
+                .cloned(),
+        );
+        if !now.files.is_empty() {
+            now.problem = source["why"].as_str().map(String::from);
+        }
     }
     if c.args.run
         && let Err(e) = now.enqueue(c, Some(&at))
