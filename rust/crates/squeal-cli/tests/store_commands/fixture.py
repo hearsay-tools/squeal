@@ -59,3 +59,32 @@ logs.mkdir(parents=True)
 (logs/'vitest.log').write_text('[stdout] test/b.ts: unrelated\n[stderr] test/a.ts: hello\n')
 main.execute("INSERT INTO runs VALUES('run',?,3,'[]',NULL,?,3000,4400,'completed')",(wt,str(logs)))
 main.commit()
+
+if sys.argv[2:] == ['history']:
+    # The current row was replaced. Only the producer still names the failing run.
+    check = dict(kind='test', project='', testPath='test/a.ts', fullName='suite > adds')
+    identity = 'test\0\0test/a.ts\0suite > adds'
+    provenance = dict(worktreeId=wt, revision=3, commit=None, dirty=False,
+                      runId='run', recordedAt=4500)
+    replaced = dict(check=check, key='pruned', provenance=provenance, durationMs=2.2,
+                    location=None, fingerprint='fp', summary='Old failure', failureId='id',
+                    loadPerCpu=0.1, replacedBy=dict(runId='pass', worktreeId='other', recordedAt=4600))
+    unknown = dict(worktreeId=wt, testFile=dict(path='test/a.ts', project=''), runId='run',
+                   reason='Bad answer', revision=3, at=4500)
+    for key, value in {
+        'replaced-failures': [replaced],
+        'failure-producers:' + wt: {identity: dict(runId='run', recordedAt=4200)},
+        'failure-keys:' + wt: {identity: 'key'},
+        'unknown-runs': [unknown],
+    }.items():
+        main.execute('INSERT INTO meta VALUES (?,?)', (key, json.dumps(value)))
+    change = dict(path='src/a.ts', oldHash='abc', newHash='def')
+    main.execute("INSERT INTO revisions VALUES(?,4,4900,'abcdef123456789',1,'watch',?)",
+                 (wt, json.dumps([change])))
+    main.execute("INSERT INTO test_file_keys VALUES(?,'','test/q.ts','new',4,'queued')", (wt,))
+    main.execute("UPDATE known_states SET outcome='unknown',origin_kind=NULL WHERE check_id=2")
+    main.execute("UPDATE results SET run_id='new',worktree_id='other' WHERE check_id=1 AND key='key'")
+    for i in range(20):
+        main.execute("INSERT INTO results VALUES(1,?,'pass',1,NULL,NULL,NULL,NULL,NULL,?,4,"
+                     "NULL,0,'pass',?,?)", (f'pass-{i}', wt, 4700+i, 4700+i))
+    main.commit()

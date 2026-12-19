@@ -26,12 +26,16 @@ fn json(root: &Path, args: &[&str], code: i32) -> squeal_json::Value {
     squeal_json::parse(&run(root, &args, code)).unwrap()
 }
 fn fixture() -> TempDir {
+    with_history(false)
+}
+fn with_history(history: bool) -> TempDir {
     let root = tempdir().unwrap();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let result = Command::new("python3")
         .arg("-I")
         .arg(dir.join("tests/store_commands/fixture.py"))
         .arg(dir.join("../../../test/contracts/store/schema.sql"))
+        .arg(if history { "history" } else { "basic" })
         .current_dir(root.path())
         .env("HOME", root.path())
         .output()
@@ -51,6 +55,17 @@ fn paths_include_unjudged_counts_but_never_show_obsolete_functions() {
     assert_eq!(functions[1]["outcome"], "pending");
     assert!(functions[1]["changedAt"].is_null());
     assert_eq!(report["files"][0]["reason"], "not-counted");
+    assert_eq!(
+        json(root, &["code", "src", "--changed"], 0)["changedSince"]["scope"],
+        "oldest"
+    );
+    assert!(
+        json(root, &["code", "src", "--told"], 0)["functions"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(run(root, &["code", "src", "--changed", "--told"], 2).contains("do not combine"));
     fs::write(root.join("src/a.ts"), "edit").unwrap();
     let report = json(root, &["code", "src/a.ts"], 0);
     assert!(report["functions"].as_array().unwrap().is_empty());
@@ -144,4 +159,81 @@ fn why_selects_the_producer_and_its_console_only() {
     );
     assert!(run(root, &["why", "none"], 1).contains("No check matches"));
     assert!(run(root, &["why"], 2).contains("expected one check name"));
+}
+
+#[test]
+fn why_separates_replaced_results_from_the_original_log_and_keeps_old_failures() {
+    let dir = with_history(true);
+    let root = dir.path();
+    let d = json(root, &["why", "adds", "--include-logs"], 0);
+    assert_eq!(d["runLog"]["runId"], "run");
+    assert_eq!(d["runLog"]["fromProducer"].as_bool(), Some(true));
+    assert_eq!(d["runLog"]["console"]["total"], 1);
+    assert_eq!(d["replacedAtKey"]["worktreeId"], "other");
+    assert_eq!(d["results"].as_array().unwrap().len(), 20);
+    assert_eq!(d["olderFailures"][0]["result"]["key"], "key");
+    assert_eq!(d["olderFailures"][1]["result"]["key"], "old");
+    assert_eq!(d["durations"]["results"], 22);
+    assert_eq!(d["changedSince"]["paths"][0]["path"], "src/a.ts");
+    assert_eq!(
+        d["replacedFailures"][0]["failure"]["summary"],
+        "Old failure"
+    );
+    assert!(run(root, &["why", "missing"], 1).contains("1 test file is queued"));
+    let d = json(root, &["why", "subtracts"], 0);
+    assert!(d["runLog"].is_null());
+    assert_eq!(d["unknownRun"]["log"]["runId"], "run");
+    let d = json(root, &["failures", "--per-check", "--limit=1"], 0);
+    assert_eq!(d["total"], 2);
+    assert_eq!(d["replaced"], 1);
+    assert_eq!(d["failures"][0]["replacedBy"]["runId"], "pass");
+}
+
+#[test]
+fn node_test_logs_use_file_index_and_cap_only_the_displayed_lines() {
+    let dir = fixture();
+    let root = dir.path();
+    let node = root.join(".git/squeal/runs/run/node-test");
+    fs::create_dir(&node).unwrap();
+    fs::write(
+        node.join("run.json"),
+        r#"{"files":[{"testFile":"test/b.ts"},{"testFile":"test/a.ts"}]}"#,
+    )
+    .unwrap();
+    fs::write(node.join("stdout-0.log"), "unrelated").unwrap();
+    fs::write(node.join("stdout-1.log"), "hello\n").unwrap();
+    fs::write(node.join("stderr-1.log"), "line\n".repeat(201)).unwrap();
+    let result = json(root, &["why", "adds", "--include-logs"], 0);
+    let log = &result["runLog"];
+    assert_eq!(log["state"], "node-test");
+    assert_eq!(log["console"]["total"], 202);
+    assert_eq!(log["console"]["lines"].as_array().unwrap().len(), 200);
+    assert_eq!(log["console"]["lines"][0], "[stdout] test/a.ts: hello");
+    assert_eq!(log["console"]["lines"][1], "[stderr] test/a.ts: line");
+    assert!(json(root, &["why", "adds"], 0)["runLog"]["console"].is_null());
+}
+
+#[test]
+fn missing_and_unreadable_stores_never_create_or_replace_a_store() {
+    let dir = fixture();
+    let root = dir.path();
+    let db = root.join(".git/squeal/lint.sqlite");
+    fs::rename(&db, db.with_extension("bak")).unwrap();
+    assert_eq!(json(root, &["lint", "src"], 0)["waiting"][0], "src");
+    assert!(!db.exists());
+    let damaged = "damaged ".repeat(60);
+    fs::write(&db, &damaged).unwrap();
+    assert!(run(root, &["lint"], 0).contains("damaged"));
+    assert_eq!(fs::read_to_string(&db).unwrap(), damaged);
+    let main = root.join(".git/squeal/store.sqlite");
+    fs::rename(&main, main.with_extension("bak")).unwrap();
+    for args in [
+        &["why", "adds"][..],
+        &["failures"],
+        &["lint"],
+        &["code", "src"],
+    ] {
+        assert_eq!(json(root, args, 1)["available"].as_bool(), Some(false));
+    }
+    assert!(!main.exists());
 }

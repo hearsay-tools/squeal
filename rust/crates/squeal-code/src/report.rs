@@ -289,10 +289,12 @@ pub fn read_report(
             && told.as_ref().is_none_or(|t| t.contains(&f.check))
     });
     functions.sort_by(|a, b| {
-        named
-            .is_none()
-            .then(|| b.changed_at.cmp(&a.changed_at))
-            .unwrap_or(std::cmp::Ordering::Equal)
+        let recency = if named.is_none() {
+            b.changed_at.cmp(&a.changed_at)
+        } else {
+            std::cmp::Ordering::Equal
+        };
+        recency
             .then_with(|| options.collation.compare(&a.check.path, &b.check.path))
             .then_with(|| {
                 let d = js_number(&a.line) - js_number(&b.line);
