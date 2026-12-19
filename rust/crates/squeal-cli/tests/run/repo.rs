@@ -87,3 +87,30 @@ impl Drop for Repo {
         self.stop();
     }
 }
+
+#[test]
+fn on_demand_remote_wakes_and_never_credits_an_unreachable_runner() {
+    use squeal_json::{array, object, to_string};
+    let repo = Repo::new();
+    let config = repo.home.join(".config/squeal");
+    fs::create_dir_all(&config).unwrap();
+    let remote = object! {
+        "target"=>"fake", "start"=>"on-demand", "runners"=>array!["node-test"],
+        "lanes"=>"all", "planning"=>"local", "whenLost"=>"not-run",
+        "diskCheck"=>object!{"enabled"=>false}
+    };
+    let settings = object! {"repositories"=>object!{repo.root.to_str().unwrap()=>remote}};
+    fs::write(config.join("pools.json"), to_string(&settings)).unwrap();
+    let ssh = repo.home.join("ssh");
+    fs::write(&ssh, "#!/bin/sh\n: > \"$HOME/entered\"\nexit 255\n").unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = squeal_worktree::path_first(&ssh, std::env::var_os("PATH").as_deref()).unwrap();
+    let output = repo
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .env("PATH", path)
+        .args(["run", "tests", "--wait", "5000"])
+        .output()
+        .unwrap();
+    assert!(repo.home.join("entered").exists(), "{output:?}");
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+}

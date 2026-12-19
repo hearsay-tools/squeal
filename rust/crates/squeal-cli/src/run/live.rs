@@ -87,6 +87,9 @@ impl Live {
         }
     }
     pub fn wake(&self) -> io::Result<()> {
+        // Reach-only callers must not activate a dormant pool. Explicit run
+        // opts in before asking for the same remembered reach result.
+        self.explicit(Explicit::Wake)?;
         let mut payload = object! {"type"=>"remote-reach-now"};
         loop {
             let reply = self.send(|root, registration| Request::Remote {
