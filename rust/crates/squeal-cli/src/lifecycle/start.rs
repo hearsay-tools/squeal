@@ -1,0 +1,266 @@
+//! 011 C9: read the incarnation *before* the decision ping, and compare it
+//! again under the write lock. A live handoff says nothing about who listens.
+use super::{
+    Duration, Instant, Io, POLL, Repo, Result, SOCKET, command, legacy, marks,
+    native::{self, Started},
+    now,
+    store::{self, State},
+};
+use crate::VERSION;
+use squeal_daemon::{
+    scratch::Scratch,
+    socket::{self, Lifecycle},
+};
+use squeal_json::object;
+use squeal_policy::status::is_newer_version;
+use std::thread;
+mod report;
+
+pub(super) fn run(repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
+    marks::clear(repo, io)?;
+    let first = repo.read()?;
+    let discover = legacy::ping(repo, first.record.as_ref(), now(io))?;
+    let before = repo.read()?;
+    let record = before.record.as_ref();
+    let ping = if discover.is_some() {
+        legacy::ping(repo, record, now(io))?
+    } else {
+        None
+    };
+    let current = repo.read()?;
+    let matches = ping
+        .as_ref()
+        .is_some_and(|p| record.is_some_and(|r| p.matches(r)));
+    let stopping = ping.as_ref().is_some_and(|p| p.phase == "stopping");
+    let registered = record.map(|r| r.from());
+    let exit = registered.is_some()
+        && registered == current.exit
+        && registered == current.record.as_ref().map(|r| r.from());
+    let mut from = if stopping {
+        ping.as_ref().map(|p| p.version.clone())
+    } else if exit {
+        record.map(|r| r.version.clone())
+    } else {
+        current
+            .live_claim(now(io))
+            .map(|c| c.split('@').next().unwrap_or(c).to_owned())
+    };
+    let mut target =
+        stopping || (exit && matches && ping.as_ref().is_some_and(|p| p.phase == "ready"));
+    if from.is_none()
+        && matches
+        && let Some(p) = &ping
+        && p.phase == "ready"
+        && is_newer_version(VERSION, &p.version)
+        && current.short["of"].as_str() == registered.as_deref()
+        && p.ask("step-down")
+            .is_ok_and(|v| v["steppingDown"].as_bool() == Some(true))
+    {
+        target = true;
+        from = Some(p.version.clone());
+    }
+    let began = Instant::now();
+    if let Some(version) = from {
+        let old = if stopping && !matches {
+            before.live_claim(now(io)).map(str::to_owned)
+        } else {
+            registered.or_else(|| before.live_claim(now(io)).map(str::to_owned))
+        };
+        // Reconfirm a target after the liveness read, but never redirect a
+        // stop to what replaced the pinned endpoint during that read.
+        if let Some(p) = &ping
+            && p.current()
+            && p.ask("ping").is_ok_and(|v| {
+                v["startedAt"] == p.at
+                    && v["squealVersion"].as_str() == Some(&p.version)
+                    && v["pid"] == p.pid
+                    && v["phase"].as_str() == Some(&p.phase)
+            })
+            && target
+            && repo.read()?.record.map(|r| r.from()) == before.record.as_ref().map(|r| r.from())
+        {
+            let _ = p.ask("stop");
+        }
+        let handoff = Handoff {
+            old,
+            version,
+            at: ping
+                .as_ref()
+                .filter(|_| target)
+                .map(|p| p.at)
+                .or_else(|| record.map(|r| r.at)),
+            began,
+        };
+        return handoff.finish(repo, io);
+    }
+    if let Some(p) = ping {
+        let _ = p.ask("resume");
+        return report::served(repo, io, "alive", Some(&p), false);
+    }
+    if let Ok(s) = Scratch::open_live(&repo.root)
+        && let Ok(owner) = socket::ping(&s, Instant::now() + SOCKET)
+        && owner.lifecycle == Lifecycle::Stopping
+    {
+        return Handoff {
+            old: None,
+            at: None,
+            version: owner.version,
+            began,
+        }
+        .finish(repo, io);
+    }
+    while !store::free(repo)? {
+        if let Some(p) = legacy::ping(repo, record, now(io))?
+            && p.phase == "ready"
+        {
+            return report::served(repo, io, "alive", Some(&p), false);
+        }
+        if began.elapsed() >= Duration::from_secs(30) {
+            return Err(format!(
+                "no daemon could be reached or started for {}",
+                repo.root.display()
+            )
+            .into());
+        }
+        thread::sleep(POLL);
+    }
+    serve_native(repo, io, None)
+}
+fn serve_native(repo: &Repo, io: &mut Io<'_>, handoff: Option<&Handoff>) -> Result<u8> {
+    let end = Instant::now() + Duration::from_secs(30);
+    let end = handoff.map_or(end, Handoff::deadline);
+    match native::start(repo, end) {
+        Ok(Started::Serving(word)) => {
+            if let Some(h) = handoff {
+                h.complete(repo)?;
+                h.report(repo, io, true)
+            } else {
+                report::served(repo, io, word, None, true)
+            }
+        }
+        Ok(Started::Starting(pid)) if handoff.is_none() => {
+            writeln!(
+                io.stderr,
+                "squeal: the daemon spawned for {} (pid {pid}) is still starting: it has not answered after 30 s; `{} status` says when it serves",
+                repo.root.display(),
+                command(io)
+            )?;
+            Ok(3)
+        }
+        Ok(Started::Starting(_)) => Err("the successor is still starting".into()),
+        Err(e) => Err(format!(
+            "no daemon could be reached or started for {}: {e}",
+            repo.root.display()
+        )
+        .into()),
+    }
+}
+struct Handoff {
+    old: Option<String>,
+    at: Option<i64>,
+    version: String,
+    began: Instant,
+}
+impl Handoff {
+    fn deadline(&self) -> Instant {
+        self.began + Duration::from_secs(90)
+    }
+    fn claim(&self, repo: &Repo, at: i64) -> Result<bool> {
+        if repo.db()?.is_none() {
+            return Ok(true);
+        }
+        repo.change(|db| {
+            let state = repo.state(db)?;
+            let Some(r) = &state.record else {
+                return Ok(state.live_claim(at).is_none());
+            };
+            let from = r.from();
+            if Some(&from) != self.old.as_ref() || state.live_claim(at) == Some(&from) {
+                return Ok(false);
+            }
+            let claim = object! {"from"=>from,"at"=>at,"to"=>VERSION,"boundAt"=>at+130000};
+            store::set(db, &repo.key("daemon-handoff"), &claim)?;
+            Ok(true)
+        })
+    }
+    fn complete(&self, repo: &Repo) -> Result<()> {
+        let state = repo.read()?;
+        if state.claim.is_null() && state.exit.is_none() {
+            return Ok(());
+        }
+        repo.change(|db| {
+            let current = repo.state(db)?;
+            if let Some(r) = &current.record
+                && Some(r.from()) != self.old
+            {
+                return Ok(());
+            }
+            if current.claim == state.claim
+                && self.old.is_some()
+                && current.claim["from"].as_str() == self.old.as_deref()
+            {
+                store::set(db, &repo.key("daemon-handoff"), &squeal_json::Value::Null)?;
+            }
+            if self.old.is_some() && current.exit == self.old {
+                store::set(db, &repo.key("daemon-exit"), &squeal_json::Value::Null)?;
+            }
+            Ok(())
+        })
+    }
+    fn follows(&self, p: &legacy::Ping, state: &State) -> bool {
+        if p.phase != "ready" || is_newer_version(VERSION, &p.version) {
+            return false;
+        }
+        let Some(record) = &state.record else {
+            return false;
+        };
+        if !p.matches(record) || !p.current() {
+            return false;
+        }
+        if self.at != Some(p.at) {
+            return true;
+        }
+        match &self.old {
+            Some(old) => record.from() != *old,
+            None => p.version != self.version,
+        }
+    }
+    fn finish(&self, repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
+        self.claim(repo,now(io)).map_err(|e|format!("could not claim the handoff from the stopping daemon for {}: {e}; no daemon started: run `{} start` again",repo.root.display(),command(io)))?;
+        loop {
+            let state = repo.read()?;
+            let listener = legacy::ping(repo, state.record.as_ref(), now(io))?;
+            if let Some(p) = listener {
+                if self.follows(&p, &repo.read()?) {
+                    return self.report(repo, io, false);
+                }
+            } else if store::free(repo)?
+                && (state.record.is_none() || state.record.as_ref().map(|r| r.from()) == self.old)
+            {
+                // No legacy lock waiter is ever spawned. The native launcher
+                // uses a single-flight lock even on the free-lock fallback.
+                return serve_native(repo, io, Some(self));
+            }
+            if Instant::now() >= self.deadline() {
+                return Err(format!(
+                    "the {} daemon for {} did not hand over to Squeal {} or later after 90 s",
+                    self.version,
+                    repo.root.display(),
+                    VERSION
+                )
+                .into());
+            }
+            thread::sleep(POLL);
+        }
+    }
+    fn report(&self, repo: &Repo, io: &mut Io<'_>, native: bool) -> Result<u8> {
+        let root = repo.root.display();
+        writeln!(
+            io.stdout,
+            "Squeal daemon started for {root}, after the {} daemon handed over in {:.1} s\n",
+            self.version,
+            self.began.elapsed().as_secs_f64()
+        )?;
+        report::served(repo, io, "", None, native)
+    }
+}

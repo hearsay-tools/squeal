@@ -3,6 +3,7 @@ mod ci;
 mod code_gate;
 mod daemon;
 mod impact;
+mod lifecycle;
 mod proof;
 mod ps;
 mod remote;

@@ -14,6 +14,7 @@ mod help;
 mod hook;
 mod impact;
 mod init;
+mod lifecycle;
 mod lint;
 pub mod outage_text;
 mod proof;
@@ -111,6 +112,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         _ if help => help::command(first, io),
         "hook" if !rest.is_empty() => hook::run(rest, io),
         "daemon" => daemon::run(rest, io),
+        "start" | "stop" | "remove" => lifecycle::run(first, rest, io),
         "--serve-live" | "--serve-live-inherited" => daemon::child(first, rest, io),
         "code" => code::code(rest, io),
         "proof" => proof::run(rest, io),

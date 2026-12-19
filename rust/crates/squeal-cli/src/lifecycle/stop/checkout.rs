@@ -1,0 +1,146 @@
+//! 023 D7.7. A matching commit alone is not authority to delete a tree.
+use super::{Duration, Instant, Io, POLL, Repo, Result, now, retire, store};
+use crate::lifecycle::{git, stat};
+use squeal_presence::host;
+use squeal_ps::model::{
+    checkouts::{
+        CheckoutReads, cache_checkouts_root,
+        identity::{CommitIdentity, commit_identity},
+        list_checkouts,
+        marker::{LeaseHost, ProcStat, lease_process_alive, owner_of},
+    },
+    containers::SignalRefusal,
+};
+use std::{fs, path::Path, thread};
+
+pub(in crate::lifecycle) fn at(repo: &Repo, revision: &str, io: &mut Io<'_>) -> Result<u8> {
+    let args = [
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        &format!("{revision}^{{commit}}"),
+    ];
+    let out = git(repo).args(args).output()?;
+    if !out.status.success() {
+        writeln!(
+            io.stderr,
+            "squeal stop --at: {revision} names no commit here: squeal: git {} exited {} in {}: {}",
+            args.join(" "),
+            out.status.code().unwrap_or(1),
+            repo.root.display(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        )?;
+        return Ok(2);
+    }
+    let hash = std::str::from_utf8(&out.stdout)?.trim();
+    let short = hash.get(..12).ok_or("invalid commit")?;
+    let ns = host::pid_namespace();
+    let xdg = (io.env)("XDG_CACHE_HOME");
+    let reads = CheckoutReads {
+        xdg_cache_home: xdg.as_deref(),
+        home_dir: &host::home_dir,
+        compare: &str::cmp,
+        host: LeaseHost {
+            namespace: ns.as_deref(),
+            stat: &|pid| {
+                Ok(host::read_proc_stat(&squeal_json::number(pid))
+                    .map_err(|_| ())?
+                    .map(|p| ProcStat {
+                        start_time: p.start_time,
+                        state: p.state.into(),
+                    }))
+            },
+            signal: &|pid| {
+                if host::pid_runs(pid.into()) {
+                    Ok(())
+                } else {
+                    Err(SignalRefusal::NoProcess)
+                }
+            },
+        },
+    };
+    let common = repo.common().to_string_lossy();
+    let cache = Path::new(&cache_checkouts_root("", &reads))
+        .join(squeal_store::layout::worktree_id_of_real_path(&common));
+    let dirs = [cache, repo.dir.join("checkouts")].map(|p| p.to_string_lossy().into_owned());
+    let mut found = false;
+    let mut code = 0;
+    for c in list_checkouts(&dirs, &reads)? {
+        let Some(m) = c.marker else { continue };
+        if m.fingerprint.is_none() || m.commit != hash || m.common_dir != common.as_ref() {
+            continue;
+        }
+        found = true;
+        let Some(item) = commit_identity(&c.tree).filter(|i| i.tree == c.tree && i.marker == m)
+        else {
+            writeln!(
+                io.stdout,
+                "The commit worktree at {short} is still there: {}",
+                c.tree
+            )?;
+            code = 1;
+            continue;
+        };
+        let stopped = retire(&Repo::resolve(c.tree.clone().into())?, now(io))?;
+        let end = Instant::now() + Duration::from_secs(30);
+        if let Some(daemon) = &m.daemon {
+            while lease_process_alive(daemon, &reads.host) == Some(true) {
+                if Instant::now() >= end {
+                    return Err(format!(
+                        "the commit daemon at {short}, pid {}, is still running after 30 s",
+                        daemon.pid
+                    )
+                    .into());
+                }
+                thread::sleep(POLL);
+            }
+        }
+        if stat(Path::new(&c.tree))?.is_some() {
+            remove(repo, &item, &reads.host)?;
+        }
+        let what = if stopped {
+            "Commit daemon stopped"
+        } else {
+            "No commit daemon ran"
+        };
+        writeln!(io.stdout, "{what} at {short}; removed {}", c.tree)?;
+    }
+    if !found {
+        writeln!(io.stdout, "No commit worktree at {short}")?;
+    }
+    Ok(code)
+}
+fn remove(repo: &Repo, item: &CommitIdentity, host: &LeaseHost<'_>) -> Result<()> {
+    fs::create_dir_all(&repo.dir)?;
+    let _guard = store::lock(
+        &repo.dir.join("checkouts.lock"),
+        true,
+        Duration::from_secs(5),
+    )?;
+    if commit_identity(&item.tree).as_ref() != Some(item)
+        || lease_process_alive(owner_of(&item.marker), host) != Some(false)
+    {
+        return Err(format!("kept {}: owner is live or changed", item.tree).into());
+    }
+    let folder = Path::new(&item.folder);
+    for entry in fs::read_dir(folder)? {
+        let e = entry?;
+        match e.file_name().to_str() {
+            Some("tree" | "run") if e.file_type()?.is_dir() => (),
+            Some("marker.json") if e.file_type()?.is_file() => (),
+            _ => return Err(format!("kept {}: unknown checkout contents", item.folder).into()),
+        }
+    }
+    let out = git(repo)
+        .args(["worktree", "remove", "--force", "--force", "--", &item.tree])
+        .output()?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned().into());
+    }
+    if stat(&folder.join("run"))?.is_some() {
+        fs::remove_dir_all(folder.join("run"))?;
+    }
+    fs::remove_file(folder.join("marker.json"))?;
+    fs::remove_dir(folder)?;
+    Ok(())
+}
