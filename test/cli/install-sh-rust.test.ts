@@ -32,6 +32,32 @@ const contents = (path: string) => readFileSync(path, "utf8");
 const doc = (path: string) => JSON.parse(contents(path));
 const beta = ["--prerelease", "--version", version, "--yes"];
 
+it("pins the same closed schema-1 inventory as squeal update", () => {
+  const inventory = contents("rust/crates/squeal-cli/src/update/inventory.txt");
+  expect(inventory.trimEnd().split("\n")).toHaveLength(47);
+  expect(contents(script).match(/const EXPECTED_FILES = `([^`]+)`/)?.[1]).toBe(inventory);
+});
+
+// Keep the ustar headers valid, including the size of bundle.json, by padding
+// its new, shorter JSON with whitespace. The outer descriptor is refreshed too.
+function omitDelivery(tar: Buffer) {
+  const name = "shims/pi/delivery.mjs";
+  for (let at = 0; tar[at]; ) {
+    const path = tar.toString("ascii", at, tar.indexOf(0, at));
+    const size = Number.parseInt(tar.toString("ascii", at + 124, at + 135), 8);
+    const start = at + 512;
+    const next = start + Math.ceil(size / 512) * 512;
+    if (path === "bundle.json") {
+      const metadata = JSON.parse(tar.toString("utf8", start, start + size));
+      metadata.files = metadata.files.filter((file: { path: string }) => file.path !== name);
+      tar.write(JSON.stringify(metadata).padEnd(size), start);
+    }
+    if (path === name) return Buffer.concat([tar.subarray(0, at), tar.subarray(next)]);
+    at = next;
+  }
+  throw Error(`Missing fixture: ${name}`);
+}
+
 // Keep the ordinary TS gate useful even on runners without a Rust build.
 // With SQUEAL_BIN the exact same HTTP path ships the real executable.
 it("installs only verified tag assets across all five harnesses, then removes only owned paths", {
@@ -177,9 +203,10 @@ it("installs only verified tag assets across all five harnesses, then removes on
     await expect(install(...beta)).rejects.toThrow(/archive size/);
     intact();
     // Re-sign just the outer digest: inner tamper must still fail. LICENSE is the first file.
-    for (const change of ["contents", "traversal", "symlink", "hardlink", "extra"]) {
+    for (const change of ["contents", "traversal", "symlink", "hardlink", "extra", "omitted"]) {
       let tar = gunzipSync(original);
       if (change === "contents") tar[512] = 33;
+      else if (change === "omitted") tar = omitDelivery(tar);
       else if (change === "extra") tar = Buffer.concat([tar, tar.subarray(0, 512)]);
       else {
         if (change === "traversal") {
@@ -196,7 +223,13 @@ it("installs only verified tag assets across all five harnesses, then removes on
         descriptor,
         JSON.stringify({ ...desc, size: bytes.length, sha256: digest(bytes) }),
       );
-      await expect(install(...beta)).rejects.toThrow(change === "contents" ? /bundle.json/ : /tar/);
+      const error =
+        change === "omitted"
+          ? /unexpected bundle inventory/
+          : change === "contents"
+            ? /bundle.json/
+            : /tar/;
+      await expect(install(...beta)).rejects.toThrow(error);
       intact();
     }
     expect(requests.every((path) => path.startsWith(`/download/${tag}/`))).toBe(true);

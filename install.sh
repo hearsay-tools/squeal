@@ -719,6 +719,56 @@ function platformKey() {
   return command('uname','-s').toLowerCase() + '-' + arch;
 }
 
+// Keep this bootstrap copy identical to squeal-cli/src/update/inventory.txt.
+const EXPECTED_FILES = `LICENSE
+THIRD_PARTY_NOTICES
+bin/squeal
+bundle.json
+dist/ci/attribution.cjs
+dist/ci/children.cjs
+dist/ci/clock.cjs
+dist/ci/coverage-drops.cjs
+dist/ci/coverage-stamps.cjs
+dist/ci/coverage-v8.cjs
+dist/ci/coverage.cjs
+dist/ci/descriptors.cjs
+dist/ci/evidence-hooks.cjs
+dist/ci/evidence.cjs
+dist/ci/hidden.cjs
+dist/ci/inspector.cjs
+dist/ci/map-client.cjs
+dist/ci/node-test-ci.cjs
+dist/ci/node-test-reporter.mjs
+dist/ci/own-fs.cjs
+dist/ci/own-map.cjs
+dist/ci/select-filter.cjs
+dist/ci/shared.cjs
+dist/ci/source-text.cjs
+dist/ci/vitest-ci.cjs
+dist/cli/coverage-map.mjs
+dist/cli/lint-worker.mjs
+dist/cli/runner-host.mjs
+dist/coverage/provider.mjs
+dist/jest/observe-runtime.cjs
+dist/jest/squeal-reporter.cjs
+dist/jest/warm-worker.cjs
+dist/node-test/recorder.cjs
+dist/node-test/reporter.mjs
+dist/observe/fs.cjs
+dist/observe/preloads.cjs
+dist/observe/recorder.cjs
+dist/observe/spawn.cjs
+shims/client/index.mjs
+shims/client/protocol.mjs
+shims/client/socket.mjs
+shims/opencode/index.mjs
+shims/opencode/session.mjs
+shims/opencode/turns.mjs
+shims/pi/delivery.mjs
+shims/pi/host.mjs
+shims/pi/index.mjs
+`.trimEnd().split('\n');
+
 // Schema 1 uses only regular files in the packager's short-name ustar
 // subset. Inspect every header before allowing tar to write anything.
 function inventory(bytes) {
@@ -744,6 +794,7 @@ function inventory(bytes) {
     at += Math.ceil(size/512)*512;
   }
   check(at+1024 === tar.length && tar.subarray(at).every(b=>!b), 'unexpected tar content');
+  check(same(files.map(f=>f.path), EXPECTED_FILES), 'unexpected bundle inventory');
   return files;
 }
 function verify(dir, files, identity, desc) {
@@ -757,8 +808,6 @@ function verify(dir, files, identity, desc) {
   }
   const binary = listed.find(f=>f.path==='bin/squeal');
   check(binary && binary.size === desc.binarySize && binary.sha256 === desc.binarySha256, 'binary mismatch');
-  for (const path of ['bundle.json','dist/cli/runner-host.mjs','shims/client/index.mjs','shims/pi/index.mjs','shims/opencode/index.mjs'])
-    check(files.some(f=>f.path===path),'missing '+path);
   check(same(JSON.parse(text(join(dir,'bundle.json'))), {...identity,files:listed}), 'bundle.json metadata or file mismatch');
   return listed;
 }
