@@ -45,6 +45,10 @@ squeal-ps = { path = "../squeal-ps" }
 squeal-presence = { path = "../squeal-presence" }
 # Row 032-303: `squeal pools`/`remote`, `remote-tunnel`, `remote-outage-text`, and `exec-ssh` (no squeal-daemon dep).
 squeal-remote = { path = "../squeal-remote" }
+# 032-336: share the Codex adapter selection lock with the JS hooks.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+# 032-336: recognize only approved gate sentences and static runner evidence.
+regex = "=1.13.2"
 sha2 = { version = "0.11.3", default-features = false }
 libc = "0.2.191"
 

@@ -1360,6 +1360,8 @@ name = "squeal-cli"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "regex",
+ "rusqlite",
  "sha2",
  "squeal-ci",
  "squeal-code",
