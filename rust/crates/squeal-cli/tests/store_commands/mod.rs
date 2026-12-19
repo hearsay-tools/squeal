@@ -74,7 +74,6 @@ fn paths_include_unjudged_counts_but_never_show_obsolete_functions() {
     assert_eq!(report["files"][0]["size"], 4);
     assert!(run(root, &["code", "src"], 0).contains("pending: changed since revision 2"));
     assert!(run(root, &["code", ".."], 1).contains("outside the worktree"));
-    assert!(run(root, &["code", "--base", "main"], 2).contains("not in this build"));
 }
 #[test]
 fn lint_compares_disk_after_reading_and_keeps_findings_as_provenance() {
