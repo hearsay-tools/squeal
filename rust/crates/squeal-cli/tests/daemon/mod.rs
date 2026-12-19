@@ -1,3 +1,5 @@
+mod sessions;
+
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
 struct Repo {
@@ -165,51 +167,7 @@ fn foreground_preserves_v1_results_and_completes_only_lazy_objects() {
 
 impl Repo {
     fn hook(&self, h: &str, name: &str, event: &str) -> String {
-        use std::{io::Write, process::Stdio};
-        let payload = if h == "antigravity" {
-            format!(
-                concat!(
-                    "{{\n",
-                    "  \"cwd\": \".\",\n",
-                    "  \"conversationId\": \"{h}\",\n",
-                    "  \"hookEventName\": \"{event}\"\n",
-                    "}}"
-                ),
-                h = h,
-                event = event,
-            )
-        } else {
-            format!(
-                concat!(
-                    "{{\n",
-                    "  \"cwd\": \".\",\n",
-                    "  \"session_id\": \"{h}\",\n",
-                    "  \"hook_event_name\": \"{event}\",\n",
-                    "  \"source\": \"startup\"\n",
-                    "}}"
-                ),
-                h = h,
-                event = event,
-            )
-        };
-        let mut child = self
-            .cli()
-            .args(["hook", h, name])
-            .env("SQUEAL_HOOK_DEBUG", "1")
-            .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
-            .env("SQUEAL_WAITER_TIMEOUT_MS", "50")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(payload.as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = self.hook_output(h, h, name, event, &[]);
         assert!(
             output.status.success() && output.stderr.is_empty(),
             "{h}/{name}: {output:?}"

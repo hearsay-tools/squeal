@@ -1,6 +1,9 @@
 use squeal_daemon::socket::Settings;
 use std::{
-    env, io,
+    collections::BTreeMap,
+    env,
+    ffi::{OsStr, OsString},
+    io,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
@@ -53,34 +56,80 @@ pub(crate) fn settings(root: &Path) -> io::Result<Settings> {
         .filter(|_| bundle.is_file())
         .unwrap_or_default();
     let home = squeal_presence::host::home_dir().into();
-    let env = env::vars_os()
-        .filter(|(k, _)| {
-            !matches!(
-                k.to_str(),
-                Some(
-                    "_" | "PWD"
-                        | "OLDPWD"
-                        | "SHLVL"
-                        | "TMPDIR"
-                        | "TEMP"
-                        | "TMP"
-                        | "SQUEAL_HOOK_DEBUG"
-                        | "SQUEAL_WAITER_TIMEOUT_MS"
-                        | "CLAUDE_PROJECT_DIR"
-                        | "CLAUDE_CODE_SESSION_ATTENDED"
-                        | "CLAUDE_CODE_ENTRYPOINT"
-                        | "CODEX_SESSION_ID"
-                        | "ANTIGRAVITY_CONVERSATION_ID"
-                )
-            )
-        })
-        .collect();
     Ok(Settings {
         root: root.into(),
         home,
         git,
         node,
         bundle,
-        env,
+        env: validation_env(root)?,
     })
+}
+
+// Hook routing, launcher version selection and notice scope belong to the
+// caller, not to the engine shared by every session in this worktree. Match
+// exact names: other variables, even with these prefixes, can affect tests.
+const LAUNCHER: &[&str] = &[
+    "SQUEAL_HOOK_DEBUG",
+    "SQUEAL_WAITER_TIMEOUT_MS",
+    "SQUEAL_ADAPTER_ROOT",
+    "PLUGIN_ROOT",
+    "PLUGIN_DATA",
+    "CLAUDE_PLUGIN_ROOT",
+    "CLAUDE_PLUGIN_DATA",
+    "CLAUDE_PROJECT_DIR",
+    "CLAUDE_PID",
+    "CLAUDECODE",
+    "CLAUDE_ENV_FILE",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CODEX_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "CODEX_MANAGED_BY_NPM",
+    "CODEX_MANAGED_PACKAGE_ROOT",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "OPENCODE",
+    "OPENCODE_PID",
+    "OPENCODE_SESSION_ID",
+    "OPENCODE_AGENT_ID",
+    "PI_SESSION_ID",
+];
+
+fn validation_env(root: &Path) -> io::Result<BTreeMap<OsString, OsString>> {
+    let mut vars: BTreeMap<_, _> = env::vars_os().collect();
+    for key in ["_", "PWD", "OLDPWD", "SHLVL", "TMPDIR", "TEMP", "TMP"] {
+        vars.remove(OsStr::new(key));
+    }
+    // Mirror src/core/env and the launcher preload. Unmarked settings are
+    // the user's, including a user-supplied Node compile cache.
+    for (marker, key) in [
+        ("SQUEAL_OWN_COMPILE_CACHE", "NODE_COMPILE_CACHE"),
+        ("SQUEAL_ARENA_CAP", "MALLOC_ARENA_MAX"),
+    ] {
+        if vars.get(OsStr::new(marker)).is_some_and(|v| v == "1") {
+            vars.remove(OsStr::new(marker));
+            vars.remove(OsStr::new(key));
+        }
+    }
+    if let Some(value) = vars.remove(OsStr::new("SQUEAL_CARRIED_NODE_USE_ENV_PROXY")) {
+        vars.insert("NODE_USE_ENV_PROXY".into(), value);
+    }
+    if LAUNCHER
+        .iter()
+        .any(|key| vars.contains_key(OsStr::new(key)))
+    {
+        // A project may explicitly key even a launcher variable. Keep those
+        // values for both key construction and the daemon's conflict check.
+        let policy = squeal_json::Value::Object(squeal_policy::load_bounded_policy(root)?.policy);
+        let keyed = policy["env"]["allowlist"]
+            .as_array()
+            .ok_or(io::ErrorKind::InvalidData)?;
+        for &key in LAUNCHER {
+            if !keyed.iter().any(|v| v.as_str() == Some(key)) {
+                vars.remove(OsStr::new(key));
+            }
+        }
+    }
+    Ok(vars)
 }
