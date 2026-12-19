@@ -2,8 +2,8 @@
 //! Preflight can permit launch. A failed operation never selects a fallback.
 use super::super::engine::{self, Selection};
 use super::{
-    Admission, Call, Event, Fault, Hook, Lifecycle, LifecycleReply, MISS, Prepared, Root,
-    StoreKind, active, consumers, key, lifecycle, writer,
+    Admission, Call, Fault, Hook, Lifecycle, LifecycleReply, MISS, Prepared, Root, active,
+    lifecycle,
 };
 use squeal_daemon::{
     lifecycle::{OpenPrior, OpenTarget},
@@ -12,69 +12,12 @@ use squeal_daemon::{
         native::{Operation, Prior, Stamp},
     },
 };
-use squeal_hooks::{Generation, Harness, Origin};
+use squeal_hooks::{Generation, Origin};
 
-enum Plan {
-    Direct(Prior),
-    Open(Origin, Option<OpenPrior>),
-    Leave(Stamp),
-    CheckLaunch,
-}
+use squeal_daemon::invocation::plan::{self, Plan};
 
 pub(super) fn observed(root: &Root, call: &Call) -> Result<Option<Stamp>, Fault> {
-    let key = key(call)?;
-    writer::snapshot(&root.scratch, StoreKind::Main, |tx| {
-        let local = key.resolve(tx)?;
-        consumers::preflight(tx, &key, local.as_ref(), call.harness)
-    })
-    .map_err(|_| MISS)
-}
-
-fn plan(root: &Root, request: &Admission<'_>, usable: bool) -> Result<Option<Plan>, Fault> {
-    use Event::*;
-    let call = request.call();
-    let local = || observed(root, call);
-    let original =
-        || OpenPrior::observe(&root.scratch, &root.settings, request.hook()).map_err(|_| MISS);
-    Ok(Some(match call.event {
-        Start { source } | SubagentStart { source } => Plan::Open(
-            Origin::Start {
-                source: source.clone(),
-            },
-            usable.then(original).transpose()?,
-        ),
-        Prompt { .. } | PreInvocation { first: true } => match original()? {
-            OpenPrior::Present(stamp) => Plan::Direct(Prior::Expected(stamp)),
-            OpenPrior::Absent(..) if matches!(call.event, Prompt { interactive: false }) => {
-                return Ok(None);
-            }
-            absent => Plan::Open(Origin::InTurn { primed: false }, Some(absent)),
-        },
-        SubagentStop { fork, .. } => {
-            let Some(stamp) = local()? else {
-                return Ok(None);
-            };
-            if *fork {
-                Plan::Direct(Prior::Expected(stamp))
-            } else {
-                Plan::Leave(stamp)
-            }
-        }
-        PostToolBatch { .. } | PostToolUse | PreInvocation { first: false } => Plan::CheckLaunch,
-        Stop { active, guarded }
-            if !guarded && (!active || call.harness == Harness::ClaudeCode) =>
-        {
-            Plan::CheckLaunch
-        }
-        Stop { .. } | Interrupt => {
-            let Some(stamp) = local()? else {
-                return Ok(None);
-            };
-            Plan::Direct(Prior::Expected(stamp))
-        }
-        Before { .. } => Plan::Direct(local()?.map_or(Prior::Missing, Prior::Expected)),
-        _ => return Err(MISS),
-    }))
+    plan::observed(&root.scratch, call)
 }
 
 fn prelude(
@@ -184,7 +127,7 @@ pub(super) fn prepare(
     usable: bool,
     request: Admission<'_>,
 ) -> Result<Option<Prepared>, Fault> {
-    let Some(plan) = plan(root, &request, usable)? else {
+    let Some(plan) = plan::plan(&root.scratch, &root.settings, &request, usable)? else {
         return Ok(None);
     };
     let mut selection = Selection::new(root, &provider.fixture.dev, request.by());

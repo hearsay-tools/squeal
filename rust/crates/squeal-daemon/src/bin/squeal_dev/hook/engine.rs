@@ -303,39 +303,8 @@ fn probe(path: &Path) -> io::Result<Option<File>> {
     }
 }
 
-/// Absence requires a well-formed inventory. A malformed peer might be us.
 fn registration(stats: &Value, server: &str, id: &str) -> Result<Option<String>, Fault> {
-    if stats["server"].as_str() != Some(server) {
-        return Err(MISS);
-    }
-    let mut roots = std::collections::HashSet::new();
-    let mut engines = std::collections::HashSet::new();
-    let mut found = None;
-    for row in stats["roots"].as_array().ok_or(MISS)? {
-        let worktree = row["worktree"].as_str().ok_or(MISS)?;
-        if !hex(worktree, 16) || !roots.insert(worktree) {
-            return Err(MISS);
-        }
-        let phase = row["phase"].as_str().ok_or(MISS)?;
-        let engine = row.get("registration").ok_or(MISS)?;
-        if phase == "starting" && engine.is_null() && worktree != id {
-            continue;
-        }
-        let engine = engine.as_str().ok_or(MISS)?;
-        if !matches!(phase, "active" | "retiring" | "quarantined")
-            || !hex(engine, 32)
-            || !engines.insert(engine)
-        {
-            return Err(MISS);
-        }
-        if worktree == id {
-            if phase != "active" {
-                return Err(MISS);
-            }
-            found = Some(engine.into());
-        }
-    }
-    Ok(found)
+    launch::registration(stats, server, id).map_err(|_| MISS)
 }
 
 #[cfg(test)]

@@ -208,11 +208,54 @@ impl Admission<'_> {
     /// even if the caller supplied it only in the Expected stamp.
     pub fn admit(
         self,
+        client: native::Client,
+        engine: Option<String>,
+        prior: Prior,
+        generation: Option<Generation>,
+        kept: bool,
+    ) -> Result<Prepared, Fault> {
+        self.admit_with(
+            client,
+            engine,
+            prior,
+            generation,
+            kept,
+            native::Client::admit,
+        )
+    }
+
+    /// Shipping hooks always address one pinned Ready daemon.
+    pub fn admit_ready(
+        self,
+        client: native::Client,
+        engine: Option<String>,
+        prior: Prior,
+        generation: Option<Generation>,
+        kept: bool,
+    ) -> Result<Prepared, Fault> {
+        self.admit_with(
+            client,
+            engine,
+            prior,
+            generation,
+            kept,
+            native::Client::admit_ready,
+        )
+    }
+    fn admit_with(
+        self,
         mut client: native::Client,
         engine: Option<String>,
         prior: Prior,
         mut generation: Option<Generation>,
         kept: bool,
+        admit: impl FnOnce(
+            native::Client,
+            Option<String>,
+            Prior,
+            Hook,
+            &std::sync::atomic::AtomicBool,
+        ) -> Result<native::Exchange, native::Error>,
     ) -> Result<Prepared, Fault> {
         self.check_client(&mut client)?;
         if let Prior::Expected(stamp) = &prior
@@ -222,9 +265,7 @@ impl Admission<'_> {
         }
         let cancelled = self.entry.cancelled;
         let hook = self.pinned(generation.clone(), kept);
-        let exchange = client
-            .admit(engine, prior, hook, cancelled)
-            .map_err(|_| MISS)?;
+        let exchange = admit(client, engine, prior, hook, cancelled).map_err(|_| MISS)?;
         Ok(Prepared {
             exchange,
             pin: generation,

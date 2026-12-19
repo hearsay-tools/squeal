@@ -1,6 +1,8 @@
 //! Private shell routes. Saved digests select, but never extend, the caller's allowlist.
 mod files;
 mod gate;
+mod live;
+pub use live::LiveRoots;
 mod paths;
 
 pub use gate::fast_gate;
@@ -52,7 +54,7 @@ impl Binding {
             root: text(root)?,
             common_dir: text(&common)?,
         };
-        let id = identity(&location)?;
+        let id = identity(&location, scratch)?;
         Ok(Self {
             location,
             scratch: scratch.clone(),
@@ -64,13 +66,13 @@ impl Binding {
         let root = Path::new(&self.location.root);
         paths::canonical(root)?;
         self.scratch.validate_root(root)?;
-        require(identity(&self.location)? == self.id)
+        require(identity(&self.location, &self.scratch)? == self.id)
     }
 }
 
 // Include the worktree and its git entry, not only the common dir. The same paths
 // may name a new checkout or a newly initialized scratch on the next invocation.
-fn identity(at: &Location) -> io::Result<Id> {
+fn identity(at: &Location, scratch: &Scratch) -> io::Result<Id> {
     let root = Path::new(&at.root);
     let common = Path::new(&at.common_dir);
     let mut hash = Sha256::new();
@@ -82,7 +84,11 @@ fn identity(at: &Location) -> io::Result<Id> {
         root.join(".git"),
         layout::git_dir_of(root)?.ok_or(io::ErrorKind::InvalidData)?,
         common.to_owned(),
-        common.join("squeal-dev/development-v1"),
+        if scratch.is_live() {
+            scratch.lifetime_lock()?
+        } else {
+            common.join("squeal-dev/development-v1")
+        },
     ] {
         let stat = path.symlink_metadata()?;
         require(!stat.is_symlink())?;

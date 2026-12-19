@@ -10,6 +10,7 @@ mod daemon;
 pub mod exec_ssh;
 mod failures;
 mod help;
+mod hook;
 mod impact;
 mod init;
 mod lint;
@@ -106,6 +107,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         // The retired development hook has a fixed refusal, even for non-UTF-8 paths.
         "hook" if rest.first().is_some_and(|s| s == "--scratch") => unsupported(io.stderr),
         _ if help => help::command(first, io),
+        "hook" if !rest.is_empty() => hook::run(rest, io),
         "daemon" => daemon::run(rest, io),
         "--serve-live" | "--serve-live-inherited" => daemon::child(first, rest, io),
         "code" => code::code(rest, io),

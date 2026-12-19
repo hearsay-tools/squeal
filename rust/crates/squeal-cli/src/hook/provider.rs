@@ -1,0 +1,274 @@
+//! A call pins the Ready daemon and its engine (or confirmed absence) across
+//! the stamped lifecycle and admission. No private child, rebind or replay.
+use crate::daemon::settings;
+use squeal_daemon::{
+    invocation::{
+        Admission, Entry, Prepared, Provider,
+        native::{self, Target},
+        plan::{self, Plan},
+    },
+    launch,
+    lifecycle::{self, OpenPrior, OpenTarget},
+    scratch::Scratch,
+    session_roots::LiveRoots,
+    socket::{
+        self, OpenCheck, Pong, Request, Settings,
+        native::{Operation, Prior, Stamp},
+    },
+    waiter_lock::{self, WaiterLock},
+};
+use squeal_hooks::{
+    Event, Generation, Hook, Lifecycle, LifecycleReply, Origin,
+    shell::{Fault, Input, Location},
+};
+use squeal_store::layout::worktree_id_of_real_path;
+use std::{
+    cell::RefCell,
+    path::Path,
+    sync::atomic::Ordering,
+    thread,
+    time::{Duration, Instant},
+};
+
+const MISS: Fault = Fault("hook unavailable");
+type Result<T> = std::result::Result<T, Fault>;
+
+pub(super) struct Client<'a> {
+    pub roots: &'a RefCell<LiveRoots>,
+    pub cwd: &'a Path,
+    pub waiter: Option<WaiterLock>,
+}
+
+struct Session {
+    scratch: Scratch,
+    owner: Pong,
+    settings: Settings,
+    engine: Option<String>,
+}
+
+impl Session {
+    fn connect(scratch: Scratch, request: &Admission<'_>) -> Result<Self> {
+        let at = request.call().at;
+        let settings = settings(Path::new(&at.root)).map_err(|_| MISS)?;
+        let end = request.by().min(Instant::now() + Duration::from_secs(2));
+        let owner = launch::ensure_live(&scratch, end).map_err(|_| MISS)?;
+        let stats = socket::call(&scratch, &owner, &Request::Stats, end)
+            .map_err(|_| MISS)?
+            .map_err(|_| MISS)?;
+        let engine = launch::registration(
+            &stats,
+            &owner.incarnation,
+            &worktree_id_of_real_path(&at.root),
+        )
+        .map_err(|_| MISS)?;
+        Ok(Self {
+            scratch,
+            owner,
+            settings,
+            engine,
+        })
+    }
+    fn client(&self, deadline: Instant) -> native::Client {
+        native::Client {
+            scratch: self.scratch.clone(),
+            settings: self.settings.clone(),
+            anchor: self.settings.root.clone(),
+            dev: Default::default(),
+            target: Target::Ready(self.owner.clone()),
+            deadline,
+        }
+    }
+    fn prelude(&self, request: &Admission<'_>, op: Operation) -> Result<(bool, Option<Stamp>)> {
+        self.client(request.by())
+            .prelude_ready(op, request.hook().clone(), request.entry().cancelled)
+            .map_err(|_| MISS)
+    }
+    fn preflight(&self, request: &Admission<'_>) -> Result<(bool, Option<Stamp>)> {
+        self.prelude(request, Operation::preflight(self.engine.clone()))
+    }
+    fn register(&mut self, by: Instant) -> Result<()> {
+        let request = Request::Register {
+            settings: self.settings.clone(),
+            replace: None,
+        };
+        let data = socket::call(&self.scratch, &self.owner, &request, by)
+            .map_err(|_| MISS)?
+            .map_err(|_| MISS)?;
+        let id = data["registration"]
+            .as_str()
+            .filter(|s| socket::lower_hex(s, 32))
+            .ok_or(MISS)?;
+        if self
+            .engine
+            .as_deref()
+            .is_some_and(|previous| previous != id)
+        {
+            return Err(MISS);
+        }
+        self.engine = Some(id.into());
+        Ok(())
+    }
+    fn open(
+        &self,
+        request: &Admission<'_>,
+        origin: Origin,
+        prior: OpenPrior,
+    ) -> Result<(Generation, bool)> {
+        let target = self
+            .engine
+            .as_deref()
+            .map_or(OpenTarget::Inactive { history: None }, OpenTarget::Engine);
+        let h = request.hook();
+        let hook = Hook {
+            harness: h.harness,
+            session: h.session.clone(),
+            agent: h.agent.clone(),
+            action: Lifecycle::Open {
+                process: request.entry().process.clone(),
+                origin,
+            },
+        };
+        let (_, reply) = lifecycle::open_seeded(
+            &self.scratch,
+            &self.settings,
+            Some(&self.owner),
+            OpenCheck::new(target, prior),
+            hook,
+            request.by(),
+        )
+        .map_err(|_| MISS)?;
+        match reply {
+            Ok(LifecycleReply::Opened(g)) => Ok((g, false)),
+            Ok(LifecycleReply::Kept(g)) => Ok((g, true)),
+            _ => Err(Fault("registration unavailable")),
+        }
+    }
+
+    fn prepare(mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
+        let mut paired = None;
+        let (eligible, prior) = match plan::plan(&self.scratch, &self.settings, &request, true)? {
+            None => return Ok(None),
+            Some(Plan::Open(origin, Some(prior))) => {
+                let (eligible, stamp) = self.preflight(&request)?;
+                let expected = match &prior {
+                    OpenPrior::Present(stamp) => Some(stamp),
+                    _ => None,
+                };
+                if stamp.as_ref() != expected {
+                    return Err(MISS);
+                }
+                paired = Some(self.open(&request, origin, prior)?);
+                (eligible, Prior::Paired)
+            }
+            Some(Plan::Open(_, None)) => return Err(MISS),
+            Some(Plan::Leave(expected)) => {
+                let (_, marked) = self.prelude(
+                    &request,
+                    Operation::Leave {
+                        engine: self.engine.clone(),
+                        expected: expected.clone(),
+                    },
+                )?;
+                let marked = marked.ok_or(MISS)?;
+                if marked.generation != expected.generation
+                    || marked.turn != expected.turn
+                    || marked.leave.is_none()
+                {
+                    return Err(MISS);
+                }
+                let (eligible, stamp) = self.preflight(&request)?;
+                if stamp != Some(expected) {
+                    return Err(MISS);
+                }
+                (eligible, Prior::Expected(marked))
+            }
+            Some(Plan::Direct(prior)) => (false, prior),
+            Some(Plan::CheckLaunch) => {
+                let (eligible, stamp) = self.preflight(&request)?;
+                (eligible, stamp.map_or(Prior::Missing, Prior::Expected))
+            }
+        };
+        // Preflight checks the worktree stop policy before starting validation.
+        if eligible {
+            self.register(request.by())?;
+        }
+        let (generation, kept) = paired.map_or((None, false), |(g, k)| (Some(g), k));
+        let client = self.client(request.by());
+        request
+            .admit_ready(client, self.engine, prior, generation, kept)
+            .map(Some)
+    }
+}
+
+impl Provider for Client<'_> {
+    fn entry_cwd(&self) -> Option<&Path> {
+        Some(self.cwd)
+    }
+    fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
+        let call = request.call();
+        let layout = self.roots.borrow_mut().lookup(call.at).map_err(|_| MISS)?;
+        let wait = match call.event {
+            Event::Wait { timeout_ms } => {
+                let key = plan::key(call)?;
+                let Some(lock) = waiter_lock::acquire(&layout, &key).map_err(|_| MISS)? else {
+                    return Ok(None);
+                };
+                self.waiter = Some(lock);
+                Duration::from_millis(u64::from(*timeout_ms).min(10_000))
+            }
+            Event::StopSlow { .. } => Duration::ZERO,
+            _ => return Session::connect(layout, &request)?.prepare(request),
+        };
+        let grace = request.by().min(Instant::now() + wait);
+        loop {
+            if request.entry().cancelled.load(Ordering::Acquire) {
+                return Err(MISS);
+            }
+            if let Some(stamp) = plan::observed(&layout, call)? {
+                let session = Session::connect(layout, &request)?;
+                let pin = (!wait.is_zero()).then(|| stamp.generation.clone());
+                let client = session.client(request.by());
+                return request
+                    .admit_ready(client, session.engine, Prior::Expected(stamp), pin, false)
+                    .map(Some);
+            }
+            if Instant::now() >= grace {
+                return Ok(None);
+            }
+            thread::sleep(
+                grace
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(100)),
+            );
+        }
+    }
+    fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {
+        if input.agent.is_some() {
+            return Err(MISS);
+        }
+        for at in locations {
+            let layout = self.roots.borrow_mut().lookup(at).map_err(|_| MISS)?;
+            let owner = socket::ping(&layout, entry.deadline).map_err(|_| MISS)?;
+            let hook = Hook {
+                harness: entry.options.harness,
+                session: input.session.clone(),
+                agent: "main".into(),
+                action: Lifecycle::EndSession { generation: None },
+            };
+            let request = Request::HookLifecycle {
+                root: at.root.clone().into(),
+                hook,
+            };
+            let result = socket::call(&layout, &owner, &request, entry.deadline)
+                .map_err(|_| MISS)?
+                .map_err(|_| MISS)?;
+            if !matches!(
+                LifecycleReply::decode(&result),
+                Ok(LifecycleReply::Ended(1) | LifecycleReply::Miss)
+            ) {
+                return Err(MISS);
+            }
+        }
+        Ok(())
+    }
+}

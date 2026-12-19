@@ -62,6 +62,19 @@ impl Scratch {
         )
     }
 
+    pub(crate) fn opted_in(root: &Path) -> io::Result<bool> {
+        let ns = Namespace::Live;
+        let dir = git::common(root, ns)?.join(ns.directory());
+        if optional(&root.join("squeal.config.json"))?.is_some_and(|m| m.is_file()) {
+            return Ok(true);
+        }
+        if optional(&dir)?.is_none() {
+            return Ok(false);
+        }
+        git::directory(&dir, ns)?;
+        Ok(optional(&dir.join("store.sqlite"))?.is_some_and(|m| regular(&m)))
+    }
+
     pub fn is_live(&self) -> bool {
         self.ns == Namespace::Live
     }

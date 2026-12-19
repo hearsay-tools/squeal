@@ -9,7 +9,8 @@ pub use spawn::{Launch, Mode};
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use witness::Witness;
 
-use crate::{VERSION, scratch::Scratch};
+use crate::{VERSION, scratch::Scratch, socket::lower_hex as hex};
+use squeal_json::Value;
 use std::fs::File;
 use std::io::{self, ErrorKind};
 use std::thread;
@@ -114,3 +115,60 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
 #[cfg(all(test, feature = "daemon-allocator"))]
 #[path = "../../tests/launch/entry.rs"]
 mod entry;
+
+/// Absence requires a well-formed inventory. A malformed peer might be us.
+pub fn registration(stats: &Value, server: &str, id: &str) -> io::Result<Option<String>> {
+    if stats["server"].as_str() != Some(server) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut roots = std::collections::HashSet::new();
+    let mut engines = std::collections::HashSet::new();
+    let mut found = None;
+    for row in stats["roots"]
+        .as_array()
+        .ok_or(io::ErrorKind::InvalidData)?
+    {
+        let worktree = row["worktree"].as_str().ok_or(io::ErrorKind::InvalidData)?;
+        if !hex(worktree, 16) || !roots.insert(worktree) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let phase = row["phase"].as_str().ok_or(io::ErrorKind::InvalidData)?;
+        let engine = row.get("registration").ok_or(io::ErrorKind::InvalidData)?;
+        if phase == "starting" && engine.is_null() && worktree != id {
+            continue;
+        }
+        let engine = engine.as_str().ok_or(io::ErrorKind::InvalidData)?;
+        if !matches!(phase, "active" | "retiring" | "quarantined")
+            || !hex(engine, 32)
+            || !engines.insert(engine)
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        if worktree == id {
+            if phase != "active" {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            found = Some(engine.into());
+        }
+    }
+    Ok(found)
+}
+
+/// Start the shipping executable under the same lifetime descriptor or join
+/// its existing owner. The child needs only the canonical clone, never a cwd.
+pub fn ensure_live(scratch: &Scratch, deadline: Instant) -> io::Result<Ping> {
+    if !scratch.is_live() {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let mut launch = Launch::new(&std::env::current_exe()?);
+    launch.args = vec!["--serve-live-inherited".into(), scratch.common_dir().into()];
+    launch.runtime_dir = std::env::var_os("XDG_RUNTIME_DIR");
+    launch.bus_address = std::env::var_os("DBUS_SESSION_BUS_ADDRESS");
+    let ready = ensure(scratch, &launch, deadline, crate::socket::ping)?;
+    Ok(Ping {
+        version: VERSION.into(),
+        clone_id: scratch.clone_id().into(),
+        incarnation: ready.incarnation,
+        lifecycle: Lifecycle::Ready,
+    })
+}

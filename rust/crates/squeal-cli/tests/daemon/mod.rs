@@ -8,7 +8,7 @@ struct Repo {
 
 impl Repo {
     fn new() -> Self {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir_in("/tmp").unwrap();
         let runtime = temp.path().canonicalize().unwrap();
         fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
         let root = runtime.join("repo");
@@ -70,6 +70,13 @@ fn end() -> Instant {
 }
 
 impl Repo {
+    fn shutdown(&self) {
+        if let Ok(layout) = Scratch::open_live_in(&self.root, Some(self.runtime.clone()))
+            && let Ok(owner) = socket::ping(&layout, end())
+        {
+            let _ = socket::call(&layout, &owner, &Request::Shutdown, end());
+        }
+    }
     fn ready(&self) -> (Scratch, Pong) {
         let by = end();
         loop {
@@ -154,4 +161,104 @@ fn foreground_preserves_v1_results_and_completes_only_lazy_objects() {
         "pass"
     );
     db.prepare("SELECT * FROM import_files").unwrap();
+}
+
+impl Repo {
+    fn hook(&self, h: &str, name: &str, event: &str) -> String {
+        use std::{io::Write, process::Stdio};
+        let payload = if h == "antigravity" {
+            format!(r#"{{"cwd":".","conversationId":"{h}","hookEventName":"{event}"}}"#)
+        } else {
+            format!(
+                r#"{{"cwd":".","session_id":"{h}","hook_event_name":"{event}","source":"startup"}}"#
+            )
+        };
+        let mut child = self
+            .cli()
+            .args(["hook", h, name])
+            .env("SQUEAL_HOOK_DEBUG", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(payload.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{h}/{name}: {output:?}"
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+}
+
+#[test]
+fn native_hooks_share_detached_clone() {
+    let repo = Repo::new();
+    fs::write(
+        repo.root.join("squeal.config.json"),
+        r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}"#,
+    )
+    .unwrap();
+    fs::write(
+        repo.root.join("x.test.mjs"),
+        "import test from 'node:test'; test('pass',()=>{});",
+    )
+    .unwrap();
+    fs::create_dir(repo.root.join("node_modules")).unwrap();
+    assert!(
+        repo.command("git")
+            .args(["add", "."])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        repo.command("git")
+            .args([
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.org",
+                "commit",
+                "-qm",
+                "init"
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut first = None;
+    for h in ["claude-code", "codex", "antigravity"] {
+        let start = repo.hook(h, "session-start", "SessionStart");
+        let (layout, owner) = repo.ready();
+        assert_eq!(first.get_or_insert_with(|| owner.clone()), &owner);
+        assert!(start.contains("SQUEAL"), "{h} {start:?}");
+        let stats = call(&layout, &owner, Request::Stats);
+        assert_eq!(stats["roots"].as_array().unwrap().len(), 1, "{stats:?}");
+        if h == "antigravity" {
+            repo.hook(h, "pre-invocation", "PreInvocation");
+        } else {
+            repo.hook(h, "post-tool-use", "PostToolUse");
+        }
+        repo.hook(h, "stop", "Stop");
+        if h != "antigravity" {
+            repo.hook(h, "session-end", "SessionEnd");
+        }
+    }
+    let (layout, owner) = repo.ready();
+    assert_eq!(
+        call(&layout, &owner, Request::Shutdown)["drained"].as_bool(),
+        Some(true)
+    );
+}
+impl Drop for Repo {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
 }

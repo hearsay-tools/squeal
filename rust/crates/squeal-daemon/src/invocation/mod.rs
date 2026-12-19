@@ -2,6 +2,7 @@
 //! watchdog can exit the entire hook process. See NOTES.md.
 mod exchange;
 pub mod native;
+pub mod plan;
 mod streams;
 mod watchdog;
 

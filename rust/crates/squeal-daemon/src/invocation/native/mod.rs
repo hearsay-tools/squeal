@@ -93,10 +93,32 @@ impl Client {
     /// Preflight, Leave or RecordWait. A stamp compares a committed observation;
     /// neither it nor eligibility is authority to launch or mutate.
     pub fn prelude(
+        self,
+        op: Operation,
+        hook: Hook,
+        cancelled: &AtomicBool,
+    ) -> Result<(bool, Option<Stamp>)> {
+        self.prelude_with(op, hook, cancelled, Self::start)
+    }
+    pub fn prelude_ready(
+        self,
+        op: Operation,
+        hook: Hook,
+        cancelled: &AtomicBool,
+    ) -> Result<(bool, Option<Stamp>)> {
+        self.prelude_with(op, hook, cancelled, Self::start_ready)
+    }
+    fn prelude_with(
         mut self,
         mut op: Operation,
         hook: Hook,
         cancelled: &AtomicBool,
+        start: impl FnOnce(
+            &mut Self,
+            &mut Operation,
+            &Hook,
+            &AtomicBool,
+        ) -> Result<(Reply, Option<Private>)>,
     ) -> Result<(bool, Option<Stamp>)> {
         if !matches!(
             op,
@@ -107,7 +129,8 @@ impl Client {
         ) {
             return Err(Error::Invalid);
         }
-        let (Reply::Prelude { eligible, stamp }, None) = self.start(&mut op, &hook, cancelled)?
+        let (Reply::Prelude { eligible, stamp }, None) =
+            start(&mut self, &mut op, &hook, cancelled)?
         else {
             return Err(Error::Invalid);
         };
@@ -118,14 +141,41 @@ impl Client {
     /// Supply the normalized Prepare (or paired PrepareKept) once. A missing
     /// engine targets a history book on Ready, an inherited pair on Absent.
     pub fn admit(
-        mut self,
+        self,
         engine: Option<String>,
         prior: Prior,
         hook: Hook,
         cancelled: &AtomicBool,
     ) -> Result<Exchange> {
+        self.admit_with(engine, prior, hook, cancelled, Self::start)
+    }
+
+    // Separate entry so the shipping CLI never links the development child launcher.
+    pub(super) fn admit_ready(
+        self,
+        engine: Option<String>,
+        prior: Prior,
+        hook: Hook,
+        cancelled: &AtomicBool,
+    ) -> Result<Exchange> {
+        self.admit_with(engine, prior, hook, cancelled, Self::start_ready)
+    }
+
+    fn admit_with(
+        mut self,
+        engine: Option<String>,
+        prior: Prior,
+        hook: Hook,
+        cancelled: &AtomicBool,
+        start: impl FnOnce(
+            &mut Self,
+            &mut Operation,
+            &Hook,
+            &AtomicBool,
+        ) -> Result<(Reply, Option<Private>)>,
+    ) -> Result<Exchange> {
         let mut op = Operation::Admit { engine, prior };
-        let (first, private) = self.start(&mut op, &hook, cancelled)?;
+        let (first, private) = start(&mut self, &mut op, &hook, cancelled)?;
         let Reply::Hook { route, reply } = first else {
             return Err(Error::Invalid);
         };
@@ -151,6 +201,22 @@ impl Client {
         Ok(end)
     }
 
+    fn start_ready(
+        &mut self,
+        op: &mut Operation,
+        hook: &Hook,
+        cancelled: &AtomicBool,
+    ) -> Result<(Reply, Option<Private>)> {
+        let end = self.check(hook, cancelled)?;
+        let Target::Ready(owner) = &self.target else {
+            return Err(Error::Invalid);
+        };
+        if owner.lifecycle != socket::Lifecycle::Ready {
+            return Err(Error::Invalid);
+        }
+        Ok((self.live(owner, op, hook, end)?, None))
+    }
+
     fn start(
         &mut self,
         op: &mut Operation,
@@ -169,15 +235,10 @@ impl Client {
         hook: &Hook,
         cancelled: &AtomicBool,
     ) -> Result<idle::First> {
-        let end = self.check(hook, cancelled)?;
         match &self.target {
-            Target::Ready(owner) => {
-                if owner.lifecycle != socket::Lifecycle::Ready {
-                    return Err(Error::Invalid);
-                }
-                Ok(Break((self.live(owner, op, hook, end)?, None)))
-            }
+            Target::Ready(_) => self.start_ready(op, hook, cancelled).map(Break),
             Target::Absent => {
+                let end = self.check(hook, cancelled)?;
                 let nonce = crate::primitives::random_hex()?;
                 let request = self.request(op, hook);
                 let packet = native::encode_request(&self.scratch, &nonce, &request, end)?;

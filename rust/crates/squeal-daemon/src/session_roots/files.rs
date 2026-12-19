@@ -84,6 +84,9 @@ fn open_directory(path: &Path) -> io::Result<File> {
 }
 
 impl Directory {
+    pub(super) fn same_path(&self, path: &Path) -> bool {
+        self.path == path
+    }
     pub fn new(path: &Path) -> io::Result<Self> {
         let meta = open_directory(path)?.metadata()?;
         Ok(Self {

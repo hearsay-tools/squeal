@@ -21,7 +21,7 @@ use squeal_hooks::{
     Event, Hook, Lifecycle, LifecycleReply,
     shell::{Call, Fault, Input, Location},
 };
-use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
+use squeal_store::StoreKind;
 use std::{cell::RefCell, path::Path, sync::atomic::Ordering, time::Instant};
 
 pub(super) struct Client<'a> {
@@ -42,18 +42,7 @@ fn active(entry: &Entry, by: Instant) -> Result<(), Fault> {
         .ok_or(MISS)
 }
 
-fn key(call: &Call) -> Result<Key, Fault> {
-    let agent = match &call.input.agent {
-        Some(a) => a.as_str().ok_or(MISS)?,
-        None => "main",
-    };
-    Key::new(
-        &worktree_id_of_real_path(&call.at.root),
-        call.input.session.as_str().ok_or(MISS)?,
-        agent,
-    )
-    .map_err(|_| MISS)
-}
+use squeal_daemon::invocation::plan::key;
 
 impl<'a> Client<'a> {
     fn prepare_native(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
