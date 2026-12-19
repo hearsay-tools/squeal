@@ -22,6 +22,7 @@ mod js;
 pub mod model;
 mod proc;
 mod proc_parse;
+mod render;
 mod run;
 pub mod snapshot;
 mod table;

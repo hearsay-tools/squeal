@@ -1,9 +1,6 @@
 //! `psCommand` (`src/cli/ps.ts`; spec 014 D1, spec 021 D5): `squeal ps [--repo] [--full]
 //! [--json] [--locks]` with every input injected, so the golden and the binary call the same
 //! entry. It exits 0 without a flag, 1 with any, 2 on a usage error and 3 with no verdict.
-//!
-//! The text form of the snapshot (`render.ts`) is not in this build: `squeal ps` without
-//! `--json` and without `--locks` exits 2 after the checks TypeScript makes first.
 
 use crate::snapshot::installed::NodeVersion;
 use std::io::Write;
@@ -97,13 +94,6 @@ pub fn ps_command(args: &[String], io: &mut PsIo<'_>, options: PsCommandOptions<
     if parsed.locks {
         return locks_command(&parsed, io, platform, source, &places, &cwd);
     }
-    if !parsed.json {
-        let _ = writeln!(
-            io.stderr,
-            "squeal ps: the text form is not in this build; use --json (spec 032 D10)"
-        );
-        return 2;
-    }
     let now = io.now;
     let snapshot = take_snapshot(SnapshotOptions {
         source,
@@ -125,7 +115,11 @@ pub fn ps_command(args: &[String], io: &mut PsIo<'_>, options: PsCommandOptions<
             3
         }
         Ok(shape) => {
-            let _ = writeln!(io.stdout, "{}", snapshot_json(&shape));
+            if parsed.json {
+                let _ = writeln!(io.stdout, "{}", snapshot_json(&shape));
+            } else {
+                let _ = write!(io.stdout, "{}", crate::render::render(&shape, parsed.full));
+            }
             if shape.flags == 0.0 { 0 } else { 1 }
         }
     }

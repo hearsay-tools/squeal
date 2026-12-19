@@ -1,4 +1,4 @@
-//! `squeal ps --json`, `squeal ps --repo --json` and `squeal ps --locks [--repo] [--json]`
+//! `squeal ps [--full] [--json]`, `squeal ps --repo --json` and `squeal ps --locks [--repo] [--json]`
 //! (spec 014 D1, spec 021 D5; spec 032 Wave 3c, row 032-23): `squeal_ps::command::ps_command`
 //! with the host's sources, as `psCommand` (`src/cli/ps.ts`) takes them from Node:
 //!
@@ -11,7 +11,6 @@
 //! - what `readCheckouts` reads: `XDG_CACHE_HOME`, `readProcStat` and the PID namespace (from
 //!   `squeal-presence`, which `squeal-ps` cannot depend on), signal 0 and ICU's collation.
 //!
-//! The text form of the snapshot (`render.ts`) is not in this build.
 
 use std::cmp::Ordering;
 use std::time::{Duration, Instant};

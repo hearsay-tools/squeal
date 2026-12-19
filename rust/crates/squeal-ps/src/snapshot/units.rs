@@ -1,5 +1,5 @@
 //! The words of `render-units.ts` the flags' reasons use: `sentenceDuration`, `dateOf` and
-//! `NO_BOOT`. The column words are the text form's, out of scope (row 032-23).
+//! `NO_BOOT`. Column words are in `render::units`.
 
 use squeal_json::number;
 

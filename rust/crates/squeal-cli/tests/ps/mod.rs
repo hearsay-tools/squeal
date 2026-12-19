@@ -390,3 +390,28 @@ fn a_docker_that_exits_0_on_sigterm_at_the_deadline_is_listed() {
         "took {elapsed:?}"
     );
 }
+
+#[test]
+fn text_snapshot_and_usage_are_distinct() {
+    let scratch = tempfile::tempdir().unwrap();
+    let dir = scratch.path();
+    fs::create_dir(dir.join(".git")).unwrap();
+    let ps = |args: &[&str]| {
+        run(Command::new(env!("CARGO_BIN_EXE_squeal"))
+            .current_dir(dir)
+            .env("HOME", dir)
+            .arg("ps")
+            .args(args))
+    };
+    let text = ps(&["--repo", "--full"]);
+    assert!(matches!(text.status.code(), Some(0 | 1)), "{text:?}");
+    let out = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        out.starts_with("squeal ps · 0 daemons, 0 test processes · "),
+        "{out}"
+    );
+    assert!(out.contains("\nHost    load ") && out.contains("\nSqueal  CPU "));
+    assert!(out.contains("\nNo Squeal daemon runs.\n"));
+    assert!(out.contains("\nFiles that never get a flag: "));
+    assert_eq!(ps(&["--full", "--locks"]).status.code(), Some(2));
+}
