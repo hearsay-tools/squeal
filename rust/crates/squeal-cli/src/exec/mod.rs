@@ -61,7 +61,7 @@ pub(crate) fn plan(root: Option<&Path>, io: &Io<'_>) -> Plan {
 
 pub(crate) fn place(s: &Session<'_>, policy: WhenLost, io: &mut Io<'_>) -> u8 {
     let lost = |why: &str, io: &mut Io<'_>| match policy {
-        WhenLost::Local => s.here(&format!("not on the remote: {why}"), io),
+        WhenLost::Local => s.fallback(&format!("not on the remote: {why}"), io),
         WhenLost::NotRun => refuse(
             s,
             &format!("{why}, and the remote stack's whenLost is \"not-run\""),
@@ -101,7 +101,7 @@ pub(crate) fn place(s: &Session<'_>, policy: WhenLost, io: &mut Io<'_>) -> u8 {
     };
     // socket::call validates the closed placement union before returning it.
     match outcome["placement"].as_str() {
-        Some("local") => s.here(outcome["reason"].as_str().unwrap(), io),
+        Some("local") => s.fallback(outcome["reason"].as_str().unwrap(), io),
         Some("refused") => {
             sweep(s, io);
             refuse(s, outcome["reason"].as_str().unwrap(), false, io)

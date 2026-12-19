@@ -233,9 +233,8 @@ impl<'a> Session<'a> {
             e.code
         })
     }
-    pub fn here(&self, why: &str, io: &mut Io<'_>) -> u8 {
+    pub fn fallback(&self, why: &str, io: &mut Io<'_>) -> u8 {
         if let Some(store) = &self.store
-            && self.name == "exec"
             && let Err(e) = store.update(&self.token, None)
         {
             let _ = writeln!(
@@ -243,6 +242,9 @@ impl<'a> Session<'a> {
                 "squeal exec: could not record where the command runs: {e}"
             );
         }
+        self.here(why, io)
+    }
+    fn here(&self, why: &str, io: &mut Io<'_>) -> u8 {
         let mut permit = match permit::acquire(self, io) {
             Ok(p) => p,
             Err(code) => return code,

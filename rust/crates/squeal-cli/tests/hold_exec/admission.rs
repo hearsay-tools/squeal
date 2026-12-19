@@ -116,3 +116,52 @@ fn daemon_starts_held_and_prunes_a_dead_wrapper_only_once_its_child_exits() {
                 .is_some_and(|o| o["held"].as_bool() == Some(false))
     });
 }
+
+#[test]
+fn a_stuck_start_gate_reports_the_wait_and_a_signal_does_not_run_the_command() {
+    let repo = Repo::seeded();
+    let db = rusqlite::Connection::open(repo.home.join("squeal/pool.exec-gate.lock")).unwrap();
+    db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let cmd = repo
+        .cli()
+        .args(["hold", "touch", "ran"])
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait(|| repo.marks().iter().any(|m| m["grant"] == 0));
+    term(cmd.id());
+    let out = cmd.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(143));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("waiting for a host permit"),
+        "{out:?}"
+    );
+    assert!(!repo.root.join("ran").exists());
+    assert!(repo.entries().is_empty() && repo.marks().is_empty());
+}
+
+#[test]
+fn refusal_shows_recorded_outage_and_does_not_retry_over_ssh() {
+    let repo = Repo::seeded();
+    repo.remote("not-run");
+    let wt = squeal_store::layout::worktree_id_for(&repo.root).unwrap();
+    let db = repo.db();
+    db.execute(
+        "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
+        [
+            format!("remote-summary:{wt}"),
+            "command cmd:fake: unreachable (the host ended); planning remote".into(),
+        ],
+    )
+    .unwrap();
+    db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",[format!("notes.{wt}"),r#"[{"topic":"remote-lane:1","at":1,"revision":1,"text":"remote cmd:fake unreachable since ISO (the host ended); 3 files not run"}]"#.into()]).unwrap();
+    let out = repo.cli().args(["exec", "true"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(125));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains(
+            "Last recorded outage: remote cmd:fake unreachable since ISO (the host ended)"
+        ),
+        "{out:?}"
+    );
+    assert!(!repo.home.join("ssh.log").exists());
+}

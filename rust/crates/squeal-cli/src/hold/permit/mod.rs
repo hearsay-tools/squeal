@@ -120,20 +120,30 @@ fn wait(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, String> {
     let mark = Mark::new(&dir, s, now());
     let lock = |file: &str| take(&dir.join(file), &s.id).map_err(|e| error(io::Error::other(e)));
     let mut peers = Peers::default();
+    let deadline = start + Duration::from_secs(120);
     while s.signals.pending().is_none() {
-        if start.elapsed() >= Duration::from_secs(120) {
+        if Instant::now() >= deadline {
             return Err(format!(
                 "no host permit came free in 120 s ({} of {count} cores marked busy); held by {}",
                 peers.cores,
                 peers.blockers(&dir, count)
             ));
         }
-        let Some(gate) = lock("pool.exec-gate.lock")? else {
+        // A contended start gate is itself a wait. Publish a waiter and
+        // report it even when the previous starter is suspended in the gate.
+        let by = deadline.min(Instant::now() + Duration::from_secs(1));
+        let gate = loop {
+            let gate = lock("pool.exec-gate.lock")?;
+            if gate.is_some() || Instant::now() >= by || s.signals.pending().is_some() {
+                break gate;
+            }
             thread::sleep(Duration::from_millis(5));
-            continue;
         };
+        if s.signals.pending().is_some() || Instant::now() >= deadline {
+            continue;
+        }
         peers = mark.peers(&dir).map_err(error)?;
-        if !peers.older && peers.cores < count as f64 {
+        if gate.is_some() && !peers.older && peers.cores < count as f64 {
             for index in 0..count {
                 if let Some(db) = lock(&format!("pool.{index}.lock"))? {
                     let cores = (count / 2).max(1) as f64;
@@ -165,7 +175,7 @@ fn wait(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, String> {
             );
             last = Some(Instant::now());
         }
-        let by = Instant::now() + Duration::from_secs(2);
+        let by = deadline.min(Instant::now() + Duration::from_secs(2));
         while Instant::now() < by && s.signals.pending().is_none() {
             thread::sleep(Duration::from_millis(20));
         }
