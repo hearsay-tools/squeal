@@ -1,4 +1,6 @@
+mod fixture;
 mod live;
+mod tamper;
 use std::{fs, path::Path, process::Command};
 
 const BIN: &str = env!("CARGO_BIN_EXE_squeal");
@@ -13,6 +15,7 @@ fn isolated(home: &Path, binary: impl AsRef<std::ffi::OsStr>) -> Command {
     for (name, dir) in [
         ("TMPDIR", "tmp"),
         ("XDG_DATA_HOME", "data"),
+        ("XDG_CONFIG_HOME", ".config"),
         ("XDG_STATE_HOME", "state"),
         ("XDG_CACHE_HOME", "cache"),
         ("XDG_RUNTIME_DIR", "run"),
@@ -76,6 +79,10 @@ fn root() -> &'static Path {
         .unwrap()
 }
 fn pack(home: &Path, binary: &Path, version: &str) {
+    if !has_packer() {
+        fixture::write(home, &fs::read(binary).unwrap(), version);
+        return;
+    }
     let target = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => "x86_64-unknown-linux-musl",
         ("linux", "aarch64") => "aarch64-unknown-linux-musl",
@@ -100,9 +107,6 @@ fn pack(home: &Path, binary: &Path, version: &str) {
 
 #[test]
 fn beta_install_and_restore() {
-    if !has_packer() {
-        return;
-    }
     let tmp = temp();
     let home = tmp.path();
     let binary = home.join("squeal");
@@ -134,3 +138,46 @@ fn has_packer() -> bool {
 }
 
 mod harness;
+
+#[test]
+fn prerelease_fetches_only_the_two_pinned_assets() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = temp();
+    let home = tmp.path();
+    let (archive, descriptor) = fixture::write(home, b"native", "0.2.0-beta.1");
+    let curl = home.join("bin/curl");
+    fs::write(
+        &curl,
+        r#"#!/bin/sh
+for url do :; done
+printf '%s\n' "$url" >> "$HOME/urls"
+exec cat "$HOME/assets/${url##*/}"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(curl, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(home.join("bin"))
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    for args in [
+        vec!["--prerelease"],
+        vec!["--version", "0.2.0-beta.1"],
+        vec!["--version", "squeal--v0.2.0-beta.1", "--prerelease"],
+    ] {
+        fs::write(home.join("urls"), "").unwrap();
+        ok(isolated(home, BIN)
+            .env_remove("SQUEAL_RELEASE_SOURCE")
+            .env("PATH", &path)
+            .args(["update", "--yes"])
+            .args(args));
+        let urls = fs::read_to_string(home.join("urls")).unwrap();
+        let prefix =
+            "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.1";
+        let expected = [&descriptor, &archive]
+            .map(|p| format!("{prefix}/{}\n", p.file_name().unwrap().to_str().unwrap()))
+            .concat();
+        assert_eq!(urls, expected);
+    }
+}

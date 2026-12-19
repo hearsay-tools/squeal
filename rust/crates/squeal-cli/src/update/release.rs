@@ -162,3 +162,51 @@ fn download(url: &str, limit: usize) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinned_sources_never_resolve_latest() {
+        let io = Io {
+            env: &|_| None,
+            stdout: &mut std::io::sink(),
+            stderr: &mut std::io::sink(),
+            cwd: Default::default(),
+            now: 0.,
+            origin: std::time::Instant::now(),
+        };
+        for (args, tag) in [
+            (vec!["--prerelease"], "squeal--v0.2.0-beta.1"),
+            (vec!["--version", "0.1.811"], "squeal--v0.1.811"),
+            (
+                vec!["--version", "squeal--v0.2.0-rc.3", "--prerelease"],
+                "squeal--v0.2.0-rc.3",
+            ),
+        ] {
+            let options =
+                Options::parse(&args.into_iter().map(String::from).collect::<Vec<_>>()).unwrap();
+            let source = Source::new(&options, &io).unwrap();
+            assert_eq!(
+                source.base,
+                format!("https://github.com/hearsay-tools/squeal/releases/download/{tag}")
+            );
+        }
+    }
+
+    #[test]
+    fn tags_are_not_paths_or_channel_names() {
+        for version in [
+            "../escape",
+            "latest",
+            "0.2.0/other",
+            "0.2.0?",
+            "squeal--v",
+            "squeal--v0.2.0-",
+            "--yes",
+        ] {
+            assert!(Options::parse(&["--version".into(), version.into()]).is_none());
+        }
+    }
+}

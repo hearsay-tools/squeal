@@ -3,9 +3,6 @@ use std::os::unix::fs::symlink;
 
 #[test]
 fn switches_installed_wrappers_then_restores_original_bytes() {
-    if !has_packer() {
-        return;
-    }
     let tmp = temp();
     let home = tmp.path();
     let binary = home.join("squeal");
@@ -16,6 +13,7 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
     let data = home.join("data/squeal");
     let pi = home.join(".pi/agent/settings.json");
     let open = home.join(".config/opencode/opencode.json");
+    fs::write(home.join("bin/squeal"), "old").unwrap();
     let originals = [
         (claude.join("bin/squeal-launcher"), "ts launcher"),
         (claude.join("hooks/run"), "ts run"),

@@ -119,11 +119,16 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     let release = release::Source::new(&options, io)?;
     let host = active::Host::new(io, &paths)?;
     let list = host.discover()?;
-    let desc = if !options.rollback
-        && release.version.is_none()
-        && (options.check || options.yes || io::stdin().is_terminal())
-    {
-        Some(release.descriptor()?)
+    // A decline never needs network access. A read-only check can still
+    // report the installation and active worktrees while offline.
+    let desc = if options.check && !options.rollback && release.version.is_none() {
+        match release.descriptor() {
+            Ok(desc) => Some(desc),
+            Err(e) => {
+                writeln!(io.stderr, "Target version unavailable: {e}")?;
+                None
+            }
+        }
     } else {
         None
     };
@@ -168,11 +173,7 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     let bundle = if options.rollback {
         None
     } else {
-        let desc = match desc {
-            Some(d) => d,
-            None => release.descriptor()?,
-        };
-        Some(bundle::Bundle::fetch(&release, &desc)?)
+        Some(bundle::Bundle::fetch(&release, &release.descriptor()?)?)
     };
     let plan = match &bundle {
         Some(b) => paths.harnesses(io, b)?,

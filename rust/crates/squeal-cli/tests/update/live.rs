@@ -121,6 +121,29 @@ impl Drop for Repo<'_> {
     }
 }
 
+// A pipe containing "yes" is deliberately not equivalent to a terminal.
+fn interactive(repo: &Repo<'_>, reply: &str, code: i32) {
+    let out = repo
+        .cmd("python3")
+        .args([
+            "-c",
+            r#"
+import os, pty, subprocess, sys
+master, slave = pty.openpty()
+child = subprocess.Popen([sys.argv[1], 'update'],stdin=slave)
+os.close(slave)
+os.write(master,(sys.argv[2]+'\n').encode())
+sys.exit(child.wait(timeout=90))
+"#,
+            BIN,
+            reply,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(code), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("[y/N]"));
+}
+
 fn declined(cmd: &mut Command) {
     let out = cmd.output().unwrap();
     assert_eq!(out.status.code(), Some(1), "{out:?}");
@@ -178,6 +201,7 @@ fn one_execution_through_both_switches() {
         "{report}"
     );
     declined(r.cmd(BIN).arg("update"));
+    interactive(&r, "n", 1);
     let mut pipe = r
         .cmd(BIN)
         .arg("update")
@@ -212,4 +236,7 @@ fn one_execution_through_both_switches() {
     r.stored(r.cmd(&launcher));
     ok(r.cmd(&launcher).arg("start"));
     r.pass(&mut r.cmd(launcher));
+    interactive(&r, "y", 0);
+    r.wal(ino);
+    r.stored(r.cmd(&native));
 }

@@ -13,15 +13,37 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Node {
     Missing,
     Link(PathBuf),
     File(Vec<u8>, u32),
 }
 use Node::*;
+// Do not let a plugin's bin/, dist/ or a version directory redirect writes.
+fn parents(path: &Path) -> Result<()> {
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err(format!("unsafe install path {}", path.display()).into());
+    }
+    for dir in path.ancestors().skip(1) {
+        match dir.symlink_metadata() {
+            Ok(m) if m.is_dir() => (),
+            #[cfg(target_os = "macos")]
+            Ok(_) if dir == Path::new("/tmp") || dir == Path::new("/var") => (),
+            Ok(_) => return Err(format!("unsafe install directory {}", dir.display()).into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
 impl Node {
     fn read(path: &Path) -> Result<Self> {
+        parents(path)?;
         match path.symlink_metadata() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Missing),
             Err(e) => Err(e.into()),
@@ -153,17 +175,26 @@ impl Paths {
         mut plan: Plan,
         stop: impl FnOnce() -> Result<super::stop::Guards>,
     ) -> Result<()> {
+        let current = self.native.join("current");
+        parents(&current)?;
+        if bundle.is_none() && !current.is_symlink() {
+            return Err("no native installation to roll back".into());
+        }
         fs::create_dir_all(&self.native)?;
         let lock = fs::File::open(&self.native)?;
         lock.try_lock().map_err(|_| "another update in progress")?;
-        let current = self.native.join("current");
         let active = Node::read(&current)?;
         if !matches!(active, Link(_) | Missing) {
             return Err("expected a current symlink".into());
         }
         let state = self.native.join("previous.json");
         let before = Node::read(&state)?;
-        let mut originals = history(&before, active != Missing)?;
+        // install.sh owns its own rollback records. A native install with
+        // no previous.json can be upgraded but is not a TS backup.
+        let mut originals = history(&before, active != Missing && before != Missing)?;
+        if active != Missing {
+            originals.entry(self.launcher.clone()).or_insert(Missing);
+        }
         let mut changes = vec![];
         let mut publish = None;
         let (after, target) = if let Some(bundle) = bundle {
@@ -183,7 +214,9 @@ impl Paths {
             plan.insert(self.launcher.clone(), self.launcher_script());
             for (path, after) in plan {
                 let before = Node::read(&path)?;
-                originals.entry(path.clone()).or_insert(Node::read(&path)?);
+                originals
+                    .entry(path.clone())
+                    .or_insert_with(|| before.clone());
                 if before != after {
                     changes.push(Change {
                         path,
@@ -207,8 +240,8 @@ impl Paths {
                 Link(Path::new("versions").join(&bundle.version)),
             )
         } else {
-            if active == Missing || !originals.contains_key(&self.launcher) {
-                return Err("no native installation to roll back".into());
+            if matches!(originals.get(&self.launcher), None | Some(Missing)) {
+                return Err("no TypeScript launcher backup to restore".into());
             }
             for (path, after) in originals {
                 changes.push(Change {

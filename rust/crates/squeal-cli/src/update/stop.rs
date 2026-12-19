@@ -185,3 +185,31 @@ fn checkpoint(dir: &Path, name: &str) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn refuses_busy_wal_then_truncates_without_losing_committed_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.sqlite");
+        let db = Connection::open(path).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(n); INSERT INTO t VALUES(42); BEGIN IMMEDIATE; INSERT INTO t VALUES(0);").unwrap();
+        assert!(checkpoint(dir.path(), "store.sqlite").is_err());
+        db.execute_batch("ROLLBACK").unwrap();
+        checkpoint(dir.path(), "store.sqlite").unwrap();
+        assert_eq!(
+            dir.path()
+                .join("store.sqlite-wal")
+                .metadata()
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(
+            db.query_row("SELECT n FROM t", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            42
+        );
+    }
+}
