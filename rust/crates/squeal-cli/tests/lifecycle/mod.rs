@@ -185,7 +185,12 @@ fn commit_stop_only_removes_the_verified_checkout() {
         "squeal",
         tree.to_str().unwrap(),
     ]);
-    r.run(&["stop", "--at", "HEAD"], 0);
+    r.run(&["start", tree.to_str().unwrap()], 0);
+    let sock = r.layout().unwrap().socket().unwrap();
+    assert!(sock.exists());
+    let stop = r.run(&["stop", "--at", "HEAD"], 0);
+    assert!(String::from_utf8_lossy(&stop.stdout).starts_with("Commit daemon stopped at "));
+    assert!(!sock.exists());
     assert!(!folder.exists());
     assert!(r.root.join("squeal.config.json").exists());
 }

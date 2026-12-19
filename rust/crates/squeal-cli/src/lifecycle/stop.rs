@@ -9,14 +9,19 @@ use squeal_store::layout;
 
 pub(super) fn run(repo: &Repo, until: bool, io: &mut Io<'_>) -> Result<u8> {
     let tree = marks::print(repo);
-    let stopped = retire(repo, now(io))?;
+    // Install the mark once the socket closes, before waiting for a legacy
+    // lock or children. A hook during that wait must not restart this root.
+    let mut mark = None;
+    let stopped = retire(repo, now(io), || {
+        mark = Some(marks::leave(repo, tree, until, now(io)));
+    })?;
     let root = repo.root.display();
     let line = if stopped {
         format!("Squeal daemon stopped for {root}")
     } else {
         format!("No daemon running for {root}")
     };
-    let held = match marks::leave(repo, tree, until, now(io)) {
+    let held = match mark.ok_or("stop not confirmed")? {
         Ok(held) => held,
         Err(e) if until => {
             writeln!(
@@ -43,15 +48,17 @@ pub(super) fn run(repo: &Repo, until: bool, io: &mut Io<'_>) -> Result<u8> {
     writeln!(io.stdout, "{line}; {clause}")?;
     Ok(0)
 }
-fn retire(repo: &Repo, at: i64) -> Result<bool> {
+fn retire(repo: &Repo, at: i64, closed: impl FnOnce()) -> Result<bool> {
     let state = repo.read()?;
     let ping = legacy::ping(repo, state.record.as_ref(), at)?;
     if let Some(p) = ping {
-        stop_legacy(repo, &p, state.record.as_ref(), false)?;
+        stop_legacy(repo, &p, state.record.as_ref(), false, closed)?;
         return Ok(true);
     }
     wait_lock(repo, None)?;
-    native::stop(repo, false, Instant::now() + Duration::from_secs(60))
+    let stopped = native::stop(repo, false, Instant::now() + Duration::from_secs(60))?;
+    closed();
+    Ok(stopped)
 }
 fn wait_lock(repo: &Repo, marks: Option<&process::Marks>) -> Result<()> {
     let end = Instant::now() + Duration::from_secs(30);
@@ -75,12 +82,19 @@ fn stop_legacy(
     p: &legacy::Ping,
     record: Option<&store::Record>,
     gone: bool,
+    closed: impl FnOnce(),
 ) -> Result<bool> {
     let marks = process::Marks::capture(p, record);
     p.ask("stop")?;
     let end = Instant::now() + Duration::from_secs(60);
     let root = repo.root.display();
-    while p.current() && p.ask("ping").is_ok() {
+    while p.current() {
+        if let Err(e) = p.ask("ping")
+            && e.downcast_ref::<std::io::Error>()
+                .is_some_and(super::absent)
+        {
+            break;
+        }
         if Instant::now() >= end {
             return Err(format!(
                 "Stop requested; the daemon for {root} (pid {}) still serves after 60 s",
@@ -90,6 +104,7 @@ fn stop_legacy(
         }
         thread::sleep(POLL);
     }
+    closed();
     if gone {
         let end = Instant::now() + Duration::from_secs(30);
         while marks.runs() {
@@ -155,7 +170,7 @@ pub(super) fn removed(path: &Path, io: &mut Io<'_>) -> Result<u8> {
     let record = if known { repo.read()?.record } else { None };
     let root = repo.root.display();
     if let Some(p) = legacy::ping(&repo, record.as_ref(), now(io))? {
-        let traced = stop_legacy(&repo, &p, record.as_ref(), true)?;
+        let traced = stop_legacy(&repo, &p, record.as_ref(), true, || {})?;
         if !traced {
             writeln!(
                 io.stdout,

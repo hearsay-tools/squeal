@@ -151,3 +151,60 @@ fn stopping_clone_greeting_waits_for_lifetime_and_real_registration() {
     );
     r.run(&["stop"], 0);
 }
+
+#[test]
+fn legacy_socket_closes_before_lock_release_and_the_hold_survives() {
+    use std::io::{BufRead, BufReader};
+    let r = Repo::new();
+    r.run(&["stop", "--until-start"], 0);
+    fs::remove_file(r.mark()).unwrap();
+    let lock = Connection::open(r.dir.join(format!("locks/{}.sqlite", r.id))).unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let path = r
+        .root
+        .parent()
+        .unwrap()
+        .join(format!("squeal-{}.sock", r.id));
+    let listener = UnixListener::bind(&path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut child = r
+        .cli()
+        .args(["stop", "--until-start"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    let mut asked = false;
+    while Instant::now() < end {
+        if let Ok((mut stream, _)) = listener.accept() {
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            let request = squeal_json::parse(&line).unwrap();
+            if request["type"] == "stop" {
+                fs::remove_file(&path).unwrap();
+                writeln!(stream, "{{\"ok\":true,\"type\":\"stop\"}}").unwrap();
+                asked = true;
+                break;
+            }
+            assert_eq!(request["type"], "ping");
+            let pong = object! {"type"=>"ping","ok"=>true,"root"=>r.root.to_str(),"worktreeId"=>&r.id,"pid"=>i32::MAX as i64,"phase"=>"ready","startedAt"=>100,"squealVersion"=>env!("SQUEAL_VERSION")};
+            writeln!(stream, "{}", to_string(&pong)).unwrap();
+        } else {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    while !r.mark().exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let held = r.mark().exists() && child.try_wait().unwrap().is_none();
+    drop(lock);
+    let out = child.wait_with_output().unwrap();
+    assert!(asked && held && out.status.success(), "{out:?}");
+    let mark = squeal_json::parse(&fs::read_to_string(r.mark()).unwrap()).unwrap();
+    assert_eq!(mark["untilStart"].as_bool(), Some(true));
+}

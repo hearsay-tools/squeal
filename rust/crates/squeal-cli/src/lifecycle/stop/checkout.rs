@@ -81,7 +81,7 @@ pub(in crate::lifecycle) fn at(repo: &Repo, revision: &str, io: &mut Io<'_>) -> 
             code = 1;
             continue;
         };
-        let stopped = retire(&Repo::resolve(c.tree.clone().into())?, now(io))?;
+        let stopped = retire(&Repo::resolve(c.tree.clone().into())?, now(io), || {})?;
         let end = Instant::now() + Duration::from_secs(30);
         if let Some(daemon) = &m.daemon {
             while lease_process_alive(daemon, &reads.host) == Some(true) {

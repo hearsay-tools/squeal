@@ -30,9 +30,15 @@ fn transitioning(stats: &Value, id: &str) -> bool {
 
 pub(super) fn start(repo: &Repo, end: Instant) -> Result<Started> {
     let s = Scratch::ensure_live(&repo.root)?;
-    let (owner, launched) = match launch::ensure_live_report(&s, end)? {
-        LiveLaunch::Starting { pid } => return Ok(Started::Starting(pid)),
-        LiveLaunch::Ready { owner, launched } => (owner, launched),
+    // A handoff can outlast the launcher's 30 s bound. A timed-out
+    // *join* holds no lifetime lock. Re-observe within the 90 s budget.
+    let (owner, launched) = loop {
+        match launch::ensure_live_report(&s, end) {
+            Ok(LiveLaunch::Starting { pid }) => return Ok(Started::Starting(pid)),
+            Ok(LiveLaunch::Ready { owner, launched }) => break (owner, launched),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut && Instant::now() < end => continue,
+            Err(e) => return Err(e.into()),
+        }
     };
     // Register only after a validated inventory proves absence. A competing
     // registration may win in between. Join it, never replace its settings.
@@ -168,25 +174,28 @@ pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
                         );
                     }
                 }
-                if all {
-                    call(&s, &owner, Request::Shutdown, end)?;
+                let op = if all {
+                    Request::Shutdown
                 } else if let Some(registration) = reg {
-                    let reply = call(
-                        &s,
-                        &owner,
-                        Request::Unregister {
-                            root: repo.root.clone(),
-                            registration,
-                        },
-                        end,
-                    )?;
-                    if reply["failed"].as_bool() == Some(true)
-                        || reply["cleanupFailed"].as_bool() == Some(true)
-                    {
-                        return Err("daemon cleanup failed".into());
+                    Request::Unregister {
+                        root: repo.root.clone(),
+                        registration,
                     }
                 } else {
                     return Ok(false);
+                };
+                // A timeout after sending the command has an unknown outcome.
+                // Do not resend. Inspect the lifetime lock and the captured pids.
+                match call(&s, &owner, op, end) {
+                    Ok(reply)
+                        if reply["failed"].as_bool() == Some(true)
+                            || reply["cleanupFailed"].as_bool() == Some(true) =>
+                    {
+                        return Err("daemon cleanup failed".into());
+                    }
+                    Ok(_) => (),
+                    Err(_) if Instant::now() >= end => break,
+                    Err(e) => return Err(e),
                 }
                 stopped = true;
                 stopping = Some(owner.incarnation);
@@ -201,21 +210,25 @@ pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
             return Ok(stopped);
         }
         if Instant::now() >= end {
-            let which = pid.map_or_else(
-                || super::stop::process::holders(&repo.dir.join(LIFETIME)),
-                |p| format!(" (pid {p})"),
-            );
-            let left = pids
-                .iter()
-                .filter(|p| squeal_presence::host::pid_runs(**p))
-                .map(|p| format!("; pid {p} still runs"))
-                .collect::<String>();
-            return Err(format!(
-                "the daemon for {}{which} still holds its lock{left}",
-                repo.root.display()
-            )
-            .into());
+            break;
         }
         thread::sleep(POLL);
     }
+    if !held(repo)? {
+        return Ok(true);
+    }
+    let which = pid.map_or_else(
+        || super::stop::process::holders(&repo.dir.join(LIFETIME)),
+        |p| format!(" (pid {p})"),
+    );
+    let left = pids
+        .iter()
+        .filter(|p| squeal_presence::host::pid_runs(**p))
+        .map(|p| format!("; pid {p} still runs"))
+        .collect::<String>();
+    Err(format!(
+        "the daemon for {}{which} still holds its lock{left}",
+        repo.root.display()
+    )
+    .into())
 }
