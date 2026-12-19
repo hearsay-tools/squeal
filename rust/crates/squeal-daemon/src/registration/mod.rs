@@ -207,6 +207,9 @@ impl Owner {
                 true
             }
         };
+        if self.pool.scratch.is_live() {
+            drive::claims::clear(&self.pool, &self.id)?;
+        }
         // The journal fenced Main, including the unwind path. Sidecars and
         // analysis jobs share the same root FIFO, even for abandoned tickets.
         journal::fence(&self.pool.code, &self.id)?;

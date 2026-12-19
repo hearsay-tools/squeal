@@ -111,6 +111,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
         files.insert(
             TestFileRef::new("app", test),
             File {
+                pending: None,
                 key: Some(sha256_hex(&[paths.as_bytes()])),
                 paths,
                 walk: Some(walk),

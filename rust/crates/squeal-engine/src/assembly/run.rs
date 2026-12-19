@@ -19,6 +19,7 @@ pub struct PendingRun<'a> {
     pub log_dir: &'a Path,
 }
 
+mod claims;
 mod flight;
 mod launch;
 mod poll;

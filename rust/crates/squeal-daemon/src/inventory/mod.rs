@@ -30,6 +30,7 @@ struct Project {
 }
 
 struct File {
+    pending: Option<&'static str>,
     key: Option<String>,
     paths: String,
     walk: Option<Walk>,
@@ -127,7 +128,7 @@ impl Inventory {
                 removed.push(TestFileRef::new(project, path));
                 continue;
             };
-            if row.get_ref(4)? != rusqlite::types::ValueRef::Null
+            if row.get_ref(4)?.as_str_or_null()? != entry.pending
                 || row.get_ref(2)?.as_str_or_null()? != entry.key.as_deref()
             {
                 dirty.push(file.clone());
@@ -148,8 +149,8 @@ impl Inventory {
         }
         let mut upsert = tx.prepare(
             "INSERT INTO test_file_keys(worktree_id,project,path,key,revision,pending)
-            VALUES (?,?,?,?,?,NULL) ON CONFLICT(worktree_id,project,path) DO UPDATE SET
-            key=excluded.key,revision=excluded.revision,pending=NULL",
+            VALUES (?,?,?,?,?,?) ON CONFLICT(worktree_id,project,path) DO UPDATE SET
+            key=excluded.key,revision=excluded.revision,pending=excluded.pending",
         )?;
         changed.extend(next.inspect(|(file, _)| dirty.push((*file).clone())));
         for (file, row) in changed {
@@ -158,7 +159,8 @@ impl Inventory {
                 file.project,
                 file.path,
                 row.key,
-                self.revision
+                self.revision,
+                row.pending
             ])?;
         }
         Ok(removed)

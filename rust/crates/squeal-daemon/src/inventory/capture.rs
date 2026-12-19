@@ -100,12 +100,22 @@ impl Inventory {
             files.insert(
                 file,
                 File {
+                    pending: None,
                     key: usable.then(|| key.key.clone()),
                     paths: to_string(&Value::from(key.closure_paths(ledger)?)),
                     walk,
                     has_view: key.view.is_some(),
                 },
             );
+        }
+        // A relist may overlap an active flight. Never transfer its claim
+        // to the replacement key or to a file withdrawn from that flight.
+        for (file, key) in engine.live_claims() {
+            if let Some(row) = files.get_mut(file)
+                && row.key.as_deref() == Some(key)
+            {
+                row.pending = Some("running");
+            }
         }
         Ok(Self {
             tentative: engine.tentative_inventory(),

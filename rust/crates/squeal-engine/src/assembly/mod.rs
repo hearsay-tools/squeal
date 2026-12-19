@@ -135,6 +135,7 @@ enum State {
 }
 
 pub struct WorktreeEngine {
+    claim_before_send: bool,
     kit: Option<Box<kit::KitTrace>>,
     remote: remote::Remote,
     reg: Registration,
@@ -232,6 +233,7 @@ impl WorktreeEngine {
         let config = Config::read(&reg)?;
         let scheduler = config.scheduler()?;
         Ok(Self {
+            claim_before_send: false,
             kit: None,
             remote: remote::Remote::default(),
             reg,

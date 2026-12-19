@@ -10,7 +10,7 @@ impl WorktreeEngine {
             .flight
             .iter_mut()
             .chain(&mut self.sibling)
-            .filter(|f| f.active())
+            .filter(|f| f.active() && f.unsent.is_none())
         {
             if f.environment.is_none() && f.recheck.is_none() {
                 let run = f.run.clone();

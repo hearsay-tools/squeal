@@ -1,5 +1,6 @@
 use super::*;
 pub(in crate::assembly) struct Flight {
+    pub unsent: Option<(Value, Duration)>,
     pub started_at: Option<i64>,
     pub tier_load: Option<f64>,
     pub tier: Tier,
@@ -114,7 +115,8 @@ impl Flight {
             .map(|cut| cut.cause)
     }
     pub fn active(&self) -> bool {
-        self.draining
+        self.unsent.is_some()
+            || self.draining
             || self.environment.is_some()
             || self.recheck.is_some()
             || self.call.is_some()
@@ -127,6 +129,10 @@ impl Flight {
         budget: Duration,
         cause: CancelCause,
     ) -> io::Result<bool> {
+        if self.unsent.is_some() {
+            self.bar_all = true;
+            return Ok(true);
+        }
         let Some(call) = &self.call else {
             return Ok(false);
         };
@@ -222,6 +228,7 @@ impl Flight {
         self.draining = false;
         self.environment = None;
         self.recheck = None;
+        self.unsent = None;
         self.lost = true;
     }
     pub fn lost_or_not_started(&self) -> bool {

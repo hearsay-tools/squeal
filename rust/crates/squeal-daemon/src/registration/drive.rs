@@ -1,4 +1,5 @@
 mod checkpoint;
+pub(super) mod claims;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
@@ -16,6 +17,7 @@ struct Driver {
     remote: remote::Desk,
     retries: retries::Drain,
     checkpoint: checkpoint::Tracker,
+    claims: claims::Claims,
     counters: Counters,
     refresh: Option<Refresh>,
     settled: Option<Settled>,
@@ -54,6 +56,9 @@ impl Owner {
         mut analysis: analysis::Analysis,
     ) -> io::Result<()> {
         let mut driver = Driver::default();
+        if self.pool.scratch.is_live() {
+            j.engine_mut().require_claims();
+        }
         driver.remote.exiting = j.engine().remote().cloned();
         let mut delay = Duration::ZERO;
         let mut changed = true;
@@ -81,6 +86,7 @@ impl Owner {
             driver.remote.tick(self, j.engine_mut())?;
             driver.retries.tick(self, j.engine_mut());
             driver.checkpoint.tick(self, j.engine_mut())?;
+            driver.claims.tick(&self.pool, j.engine_mut())?;
             let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
             if self.mail.stopped() {
                 break;

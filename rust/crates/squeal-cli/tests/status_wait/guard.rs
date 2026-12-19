@@ -1,6 +1,6 @@
 use super::*;
 
-fn lookup_only() -> Repo {
+fn configure_lookup() -> Repo {
     let r = Repo::new();
     fs::write(
         r.root.join("squeal.config.json"),
@@ -8,6 +8,11 @@ fn lookup_only() -> Repo {
             "coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"}}"#,
     )
     .unwrap();
+    r
+}
+
+fn lookup_only() -> Repo {
+    let r = configure_lookup();
     r.run(&["start"], 0);
     let until = Instant::now() + Duration::from_secs(10);
     loop {
@@ -158,4 +163,80 @@ fn a_failed_batch_does_not_publish_facts_or_report_an_ask() {
         )
         .unwrap();
     assert_eq!(count, 0);
+}
+
+#[test]
+fn a_linked_native_claim_prevents_a_second_start_and_an_ask() {
+    let r = configure_lookup();
+    fs::write(
+        r.root.join("x.test.mjs"),
+        r#"import test from 'node:test'; import fs from 'node:fs'; import path from 'node:path';
+        test('gate', async () => {
+          fs.writeFileSync('../started-'+path.basename(process.cwd()), '');
+          for (let i=0; i<200 && !fs.existsSync('../done'); i++)
+            await new Promise(resolve => setTimeout(resolve,50));
+        });"#,
+    )
+    .unwrap();
+    for args in [
+        &[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.org",
+            "commit",
+            "-qam",
+            "gate",
+        ][..],
+        &["worktree", "add", "-q", "--detach", "../b"],
+    ] {
+        assert!(r.cmd("git").args(args).status().unwrap().success());
+    }
+    let b = r.home.join("b");
+    fs::create_dir(b.join("node_modules")).unwrap();
+    let in_b = |args: &[&str]| {
+        r.cmd(env!("CARGO_BIN_EXE_squeal"))
+            .current_dir(&b)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(in_b(&["start"]).status.success());
+    r.run(&["start"], 0);
+    let db = db(&r);
+    let count = |sql| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+    let until = |check: &dyn Fn() -> bool| {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !check() {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    };
+    until(&|| count("SELECT count(key) FROM test_file_keys") == 2);
+    assert_eq!(count("SELECT count(DISTINCT key) FROM test_file_keys"), 1);
+    r.run(&["run", "tests"], 0);
+    until(&|| r.home.join("started-repo").exists());
+    std::thread::sleep(Duration::from_millis(350));
+    assert_eq!(
+        count("SELECT count(*) FROM test_file_keys WHERE pending='running'"),
+        1
+    );
+    let out = in_b(&["status", "--wait", "1200", "--json", "x.test.mjs"]);
+    assert_eq!(out.status.code(), Some(3), "{out:?}");
+    let snapshot = parse(std::str::from_utf8(&out.stdout).unwrap()).unwrap();
+    assert!(snapshot["selection"]["asked"].is_null(), "{snapshot:?}");
+    assert_eq!(
+        count("SELECT count(*) FROM meta WHERE key IN ('retries','retries-asked')"),
+        0
+    );
+    assert!(!r.home.join("started-b").exists());
+    fs::write(r.home.join("done"), "").unwrap();
+    until(&|| count("SELECT count(*) FROM runs WHERE end_state='completed'") > 0);
+    assert_eq!(
+        count("SELECT count(*) FROM test_file_keys WHERE pending IS NOT NULL"),
+        0
+    );
+    assert!(in_b(&["stop"]).status.success());
+    assert_eq!(count("SELECT count(*) FROM runs"), 1);
+    assert!(!r.home.join("started-b").exists());
 }

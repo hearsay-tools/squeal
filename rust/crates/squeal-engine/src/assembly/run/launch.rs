@@ -87,7 +87,7 @@ impl WorktreeEngine {
         } else {
             None
         };
-        let mut owned = if (lane.is_some() || (routed && tier.kind == Kind::Batch))
+        let owned = if (lane.is_some() || (routed && tier.kind == Kind::Batch))
             && matches!(
                 self.config.hosts[part],
                 Spec::Js(squeal_wire::HostRunner::Vitest, _)
@@ -165,13 +165,6 @@ impl WorktreeEngine {
         if let Some(kit) = &mut self.kit {
             kit.run = None;
         }
-        let call = owned
-            .as_mut()
-            .unwrap_or(&mut self.hosts[part])
-            .run(&files, options, budget);
-        if beside && let Some(h) = &self.remote.handoff {
-            h.beside(&tier);
-        }
         let slot = if let Some(other) = &mut self.flight {
             other.paired_batch = paired_batch;
             &mut self.sibling
@@ -180,6 +173,7 @@ impl WorktreeEngine {
         };
         *slot = Some(Flight {
             owned,
+            unsent: Some((options, budget)),
             coverage: vec![],
             draining: false,
             recheck: None,
@@ -201,7 +195,7 @@ impl WorktreeEngine {
             call: None,
             cut: None,
             timed_out: false,
-            not_started: call.is_err(),
+            not_started: false,
             remote,
             routed,
             machines: HashMap::new(),
@@ -212,24 +206,8 @@ impl WorktreeEngine {
             barred: HashSet::new(),
             bar_all: false,
         });
-        match call {
-            Ok(call) => slot.as_mut().unwrap().call = Some(call),
-            Err(e) if paired_batch => {
-                // Registration already owns this turn and its charge. Stage
-                // NotStarted first; only its exact ack can release either.
-                std::mem::swap(&mut self.flight, &mut self.sibling);
-                let run = &self.flight.as_ref().unwrap().run;
-                self.last_loss = Some(format!("{run}: run launch: {e}"));
-                self.reconcile();
-                if !beside {
-                    // The failed warm send was on the listing session. It
-                    // must not fail the next drain; the survivor owns its pass.
-                    if let Err(e) = self.retire_hosts() {
-                        self.last_loss = Some(format!("retiring launch: {e}"));
-                    }
-                }
-            }
-            Err(e) => return Err(io::Error::other(e)),
+        if !self.claim_before_send {
+            self.send_prepared(seq, true)?;
         }
         Ok(())
     }

@@ -41,6 +41,7 @@ fn view(worktree: &str, key: &str, target: &str) -> Inventory {
         files: HashMap::from([(
             file(),
             File {
+                pending: None,
                 key: Some(key.into()),
                 paths: r#"["a","b","t"]"#.into(),
                 walk: Some(walk),

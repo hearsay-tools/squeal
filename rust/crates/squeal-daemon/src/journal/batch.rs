@@ -132,7 +132,13 @@ impl Journal {
                     ))
                 })
             }
-            Write::Results(_) => {
+            Write::Results(batch) => {
+                let claims: Vec<_> = batch
+                    .files
+                    .iter()
+                    .filter(|_| self.scratch.is_live())
+                    .map(|f| (f.file.clone(), f.key.clone()))
+                    .collect();
                 let mut results = results::capture(engine)?;
                 results.checkpoint_id = checkpoint(engine);
                 let delta = inventory::Delta::capture(engine)?;
@@ -146,11 +152,33 @@ impl Journal {
                 };
                 let stamp = self.stamp;
                 Job::journal(id.clone(), priority, move |tx, _| {
+                    let mut dirty = results.touched();
+                    if !claims.is_empty() {
+                        let mut clear = tx.prepare(
+                            "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=?
+                        AND project=? AND path=? AND key=? AND pending='running'",
+                        )?;
+                        let mut cleared = vec![];
+                        for (f, key) in &claims {
+                            if clear.execute((&id, &f.project, &f.path, key))? != 0 {
+                                cleared.push(f.clone());
+                            }
+                        }
+                        // A cancelled or lost selection can have no replacement
+                        // states. Restore its prior classification as well.
+
+                        let touched: std::collections::HashSet<_> = dirty.iter().collect();
+                        cleared.retain(|f| !touched.contains(f));
+                        if !cleared.is_empty() {
+                            results::reclassify_files(tx, &id, &[], &cleared)?;
+                            dirty.extend(cleared);
+                        }
+                    }
                     let notifications = results::apply(tx, &results)?;
                     let growth = shared::publish(tx, &id, &delta, None)?;
                     let effect = if growth.before == stamp && growth.before == growth.after {
                         Effect::Files {
-                            dirty: results.touched(),
+                            dirty,
                             inventory: None,
                         }
                     } else {
