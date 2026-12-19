@@ -3,6 +3,7 @@ mod active;
 mod args;
 mod checkout;
 mod estimate;
+mod idle;
 mod inputs;
 mod keyed;
 mod preflight;

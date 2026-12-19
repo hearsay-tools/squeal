@@ -78,7 +78,7 @@ fn execute(c: &mut Call, id: &CommitIdentity, live: Live, ask: &Value) -> Result
         }
         q.read(c, false)?;
         q.enqueue(c, None)?;
-        Ok(q.receipt())
+        Ok(q.receipt(c))
     })()
     .unwrap_or_else(|e| object! {"problem"=>e.to_string()});
     Ok((q.live.take().unwrap(), result))

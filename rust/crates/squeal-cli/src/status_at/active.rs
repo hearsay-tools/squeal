@@ -18,7 +18,7 @@ pub(super) fn now(c: &Call, end: Instant) -> io::Result<Queue> {
     };
     q.read(c, c.args.run)?;
     if !c.args.run {
-        q.join(&Value::Null);
+        q.join(c, &Value::Null);
     }
     Ok(q)
 }
@@ -67,11 +67,11 @@ fn commit(
     if !c.args.run {
         for n in 1..ticket.number {
             if let Some(earlier) = ticket.receipt(n) {
-                q.join(&earlier);
+                q.join(c, &earlier);
             }
         }
     }
-    q.join(&request);
+    q.join(c, &request);
     Ok(())
 }
 fn run(c: &Call, at: &Queue, now: &Queue, omitted: i64) -> Value {
@@ -94,6 +94,11 @@ fn run(c: &Call, at: &Queue, now: &Queue, omitted: i64) -> Value {
     set(&mut v, "retry", Value::Null);
     if !c.paths.is_empty() {
         set(&mut v, "paths", c.args.paths.clone());
+    }
+    if !c.args.run
+        && let Some(idle) = idle::report(c, at, now)
+    {
+        set(&mut v, "idle", idle);
     }
     if at.running() || now.running() {
         let estimates = object! {"commit"=>estimate::side(c,at),"now"=>estimate::side(c,now)};
@@ -178,16 +183,22 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
             *state = object! {"state"=>"not comparable","reason"=>e.to_string()};
         }
     }
+    let differs = names(
+        &c.root,
+        &["diff", "--name-only", "--no-renames", "-z", &c.commit, "--"],
+    )
+    .unwrap_or_default();
     let mut omitted = 0;
     for (f, v) in &mut at.side.states {
         if let Some(why) = at.facts.refused.get(f) {
             *v = object! {"state"=>"not comparable","reason"=>why};
             continue;
         }
-        if known(v) && c.changed.contains(&f.path) {
+        if known(v) && differs.contains(&f.path) {
             set(v, "changedSince", true);
         }
         if at.live.is_some()
+            && (c.args.run || at.scope.wide)
             && !at.asked.contains(f)
             && at.side.selected.contains(f)
             && v["state"] == "no result"

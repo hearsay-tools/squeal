@@ -7,6 +7,7 @@ use std::io;
 #[derive(Default)]
 pub(super) struct Queue {
     pub side: Side,
+    pub scope: idle::Scope,
     pub facts: inputs::Facts,
     pub changed: Option<CheckoutChange>,
     pub files: HashSet<File>,
@@ -200,7 +201,7 @@ impl Queue {
             other => other,
         }
     }
-    pub fn receipt(&self) -> Value {
+    pub fn receipt(&self, c: &Call) -> Value {
         let refs = |files: &HashSet<File>| files.iter().map(File::json).collect::<Vec<_>>();
         let pending: Vec<_> = self
             .side
@@ -213,7 +214,7 @@ impl Queue {
                 Some(object! {"project"=>&f.project,"path"=>&f.path,"state"=>s.clone()})
             })
             .collect();
-        object! {"files"=>refs(&self.files),"asked"=>refs(&self.asked),"revision"=>self.revision,"pending"=>pending,"facts"=>self.facts.json()}
+        object! {"phase"=>"queued","change"=>&c.changed,"named"=>&c.paths,"allMissing"=>c.args.all,"files"=>refs(&self.files),"asked"=>refs(&self.asked),"revision"=>self.revision,"pending"=>pending,"facts"=>self.facts.json()}
     }
     pub fn admission(&mut self, c: &Call, v: &Value) {
         for row in list(&v["pending"]) {
@@ -231,7 +232,8 @@ impl Queue {
             self.revision = v["revision"].as_i64();
         }
     }
-    pub fn join(&mut self, v: &Value) {
+    pub fn join(&mut self, c: &Call, v: &Value) {
+        self.scope.remember(c, v);
         self.facts.extend(&v["facts"]);
         self.asked.extend(list(&v["asked"]).iter().map(file));
         self.files.extend(

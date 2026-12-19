@@ -56,6 +56,7 @@ pub(super) fn lines(out: &mut Vec<String>, run: &Value, at: &str) {
             ));
         }
     }
+    idle::lines(out, &run["idle"], at);
     let mut parts = Vec::new();
     for (side, place) in [
         ("commit", format!("at {at}")),
