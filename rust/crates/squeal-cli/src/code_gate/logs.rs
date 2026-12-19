@@ -38,11 +38,11 @@ impl Logs {
             {
                 return Err(e);
             }
-            check_dir(p)?;
+            check_dir(p, 0o002)?;
         }
         let existing = self.0.get(name);
         if let Some(path) = existing {
-            check_dir(path)?;
+            check_dir(path, 0o077)?;
         }
         // One private folder per runner, then one per additional failed file,
         // so the host's fixed output names can never overwrite another run.
@@ -60,9 +60,10 @@ impl Logs {
         Ok(())
     }
 }
-fn check_dir(path: &Path) -> io::Result<()> {
+fn check_dir(path: &Path, forbidden: u32) -> io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
-    if !meta.is_dir() || meta.uid() != squeal_presence::host::uid() || meta.mode() & 0o022 != 0 {
+    if !meta.is_dir() || meta.uid() != squeal_presence::host::uid() || meta.mode() & forbidden != 0
+    {
         return Err(io::Error::other(format!(
             "unsafe log directory {}",
             path.display()
@@ -95,7 +96,8 @@ fn copy_logs(src: &Path, dest: &Path, depth: u8) -> io::Result<()> {
             && (matches!(
                 target.extension().and_then(|e| e.to_str()),
                 Some("log" | "ndjson")
-            ) || child.file_name() == "run.json")
+            ) || child.file_name() == "run.json"
+                || (depth == 0 && child.file_name() == "report.json"))
             && child.file_name() != "failure.log"
         {
             let mut input = fs::OpenOptions::new()
@@ -109,4 +111,45 @@ fn copy_logs(src: &Path, dest: &Path, depth: u8) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_root_report_json_but_skips_arbitrary_json() {
+        let src = tempfile::tempdir().unwrap();
+        let dest = tempfile::tempdir().unwrap();
+        fs::write(src.path().join("report.json"), r#"{"completedFiles":[]}"#).unwrap();
+        fs::write(src.path().join("run.json"), r#"{"ok":false}"#).unwrap();
+        fs::write(src.path().join("vitest.log"), "marker\n").unwrap();
+        fs::write(src.path().join("other.json"), r#"{"ignored":true}"#).unwrap();
+        copy_logs(src.path(), dest.path(), 0).unwrap();
+        assert_eq!(
+            fs::read_to_string(dest.path().join("report.json")).unwrap(),
+            r#"{"completedFiles":[]}"#
+        );
+        assert!(dest.path().join("run.json").is_file());
+        assert!(dest.path().join("vitest.log").is_file());
+        assert!(!dest.path().join("other.json").exists());
+        assert_eq!(
+            fs::metadata(dest.path().join("report.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+
+    #[test]
+    fn ancestor_check_allows_owned_0775_but_refuses_world_writable() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o775)).unwrap();
+        check_dir(dir.path(), 0o002).unwrap();
+        assert!(check_dir(dir.path(), 0o077).is_err());
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(check_dir(dir.path(), 0o002).is_err());
+    }
 }

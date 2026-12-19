@@ -110,3 +110,52 @@ fn never_follows_a_linked_runs_directory() {
     assert_eq!(v["functions"][0]["gap"], "test-failed");
     assert_eq!(fs::read_dir(other).unwrap().count(), 0);
 }
+
+#[test]
+fn keeps_failure_output_in_existing_0775_ts_store_and_runs_without_mutating_sqlite() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = Repo::new();
+    r.put("x.cjs", "module.exports=()=>1");
+    r.put(
+        "x.test.cjs",
+        "require('node:test')('ok',()=>{console.error('warm failure marker');require('node:assert').equal(require('./x.cjs')(),2)})",
+    );
+    r.commit();
+    r.put("x.cjs", "module.exports=()=>2");
+    let writer = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../plugins/claude-code/dist/cli/squeal.mjs");
+    let seed = r
+        .command("node")
+        .arg(writer)
+        .args(["code", "--base", "HEAD", "--narrow", "--json"])
+        .output()
+        .unwrap();
+    assert!(seed.status.success(), "{seed:?}");
+    let store = r.root().join(".git/squeal");
+    let runs = store.join("runs");
+    fs::create_dir_all(&runs).unwrap();
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o775)).unwrap();
+    fs::set_permissions(&runs, fs::Permissions::from_mode(0o775)).unwrap();
+    let main_before = fs::read(store.join("store.sqlite")).unwrap();
+    let code_before = fs::read(store.join("code.sqlite")).unwrap();
+    r.put("x.cjs", "module.exports=()=>3");
+    let v = r.json(ARGS, 3);
+    let path = Path::new(v["runs"][0]["log"].as_str().unwrap());
+    assert!(path.is_dir());
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    assert_eq!(
+        store.metadata().unwrap().permissions().mode() & 0o777,
+        0o775
+    );
+    assert_eq!(runs.metadata().unwrap().permissions().mode() & 0o777, 0o775);
+    assert!(
+        fs::read_dir(path.join("node-test/node"))
+            .unwrap()
+            .any(|entry| {
+                fs::read_to_string(entry.unwrap().path())
+                    .is_ok_and(|s| s.contains("warm failure marker"))
+            })
+    );
+    assert_eq!(fs::read(store.join("store.sqlite")).unwrap(), main_before);
+    assert_eq!(fs::read(store.join("code.sqlite")).unwrap(), code_before);
+}
