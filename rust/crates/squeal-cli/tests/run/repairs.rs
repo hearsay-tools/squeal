@@ -146,3 +146,114 @@ fn live_report_does_not_suggest_starting_its_daemon() {
         "{text}"
     );
 }
+
+#[test]
+fn checkpoint_id_links_forced_runs_and_distinguishes_full_from_fast() {
+    use squeal_states::reads::{checkpoint_by_id, last_completed, last_completed_full};
+    use squeal_store::{StoreKind, layout::worktree_id_for, read};
+    let r = Repo::new();
+    r.put("squeal.config.json", CONFIG);
+    let worktree = worktree_id_for(&r.root).unwrap();
+    let store = r.root.join(".git/squeal/store.sqlite");
+    let mut full = None;
+    // The full suite and the fast lane have identical counts here.
+    for (mode, force) in [
+        ("--fast", true),
+        ("--all", true),
+        ("--fast", false),
+        ("--fast", true),
+    ] {
+        let mut args = vec!["run", mode, "--wait", "10000"];
+        if force {
+            args.push("--force");
+        }
+        let text = r.cli(&args, 0);
+        assert!(!text.contains("no daemon has validated"), "{text}");
+        let id = text.split_whitespace().nth(1).unwrap();
+        if mode == "--all" {
+            full = Some(id.to_owned());
+        }
+        let (kind, files, runs): (String, i64, i64) = r
+            .db()
+            .query_row(
+                "SELECT kind,json_array_length(test_files),
+              (SELECT count(*) FROM runs WHERE checkpoint_id=c.id AND worktree_id=c.worktree_id)
+             FROM checkpoints c WHERE id=? AND end_state='completed' AND completed_at>=started_at",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(kind, "run-all");
+        assert_eq!(
+            (files, runs),
+            (i64::from(force), i64::from(force)),
+            "{text}"
+        );
+        read(&store, StoreKind::Main, |s| {
+            let (record, owner) = checkpoint_by_id(s, id)?.unwrap();
+            assert_eq!(worktree, owner);
+            assert_eq!(record.lane.as_deref(), (mode == "--fast").then_some("fast"));
+            assert_eq!(last_completed(s, &owner)?.unwrap().id, id);
+            assert_eq!(last_completed_full(s, &owner)?.map(|c| c.id), full);
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn checkpoint_is_durable_before_dispatch_and_finishes_without_a_waiter() {
+    let r = Repo::new();
+    r.put("squeal.config.json", CONFIG);
+    r.put(
+        "x.test.mjs",
+        r#"import test from 'node:test'; import fs from 'node:fs';
+        test('delayed', async () => {
+          fs.writeFileSync('../started', '');
+          for (let i=0; i<200 && !fs.existsSync('../done'); i++)
+            await new Promise(resolve => setTimeout(resolve,50));
+        });"#,
+    );
+    let text = r.cli(&["run", "--all", "--force"], 0);
+    let id = text.split_whitespace().nth(1).unwrap();
+    until(|| r.root.join("../started").exists());
+    let state = || {
+        r.db()
+            .query_row("SELECT end_state FROM checkpoints WHERE id=?", [id], |r| {
+                r.get::<_, Option<String>>(0)
+            })
+            .unwrap()
+    };
+    assert!(state().is_none());
+    let joined = r.cli(&["run", "--all", "--force"], 0);
+    assert_eq!(joined.split_whitespace().nth(1), Some(id));
+    r.put("../done", "");
+    until(|| state().as_deref() == Some("completed"));
+    let linked: i64 = r
+        .db()
+        .query_row(
+            "SELECT count(*) FROM runs WHERE checkpoint_id=?",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(linked, 1);
+}
+
+#[test]
+fn a_changed_input_abandons_the_stored_checkpoint_instead_of_proving_full() {
+    let r = Repo::new();
+    r.put("squeal.config.json", CONFIG);
+    r.put("x.test.mjs", r#"import test from 'node:test'; import fs from 'node:fs';
+        test('move', () => fs.writeFileSync('x.test.mjs', "import test from 'node:test'; test('changed',()=>{});"));"#);
+    let text = r.cli(&["run", "--all", "--force", "--wait", "10000"], 3);
+    assert!(text.contains("abandoned"), "{text}");
+    let id = text.split_whitespace().nth(1).unwrap();
+    let state: String = r
+        .db()
+        .query_row("SELECT end_state FROM checkpoints WHERE id=?", [id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(state, "abandoned");
+}

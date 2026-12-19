@@ -148,22 +148,36 @@ impl Journal {
 
     /// Advance one submission or reply. Keep polling while the engine is pending.
     pub fn poll(&mut self, at: i64) -> io::Result<Progress> {
+        self.poll_attributed(at, |_| None)
+    }
+
+    /// Attribute at capture, once per result token. A rollback retries the
+    /// same captured batch, even if its checkpoint has since been abandoned.
+    pub(crate) fn poll_attributed(
+        &mut self,
+        at: i64,
+        checkpoint: impl FnOnce(&WorktreeEngine) -> Option<String>,
+    ) -> io::Result<Progress> {
         if self.failed {
             return Err(io::Error::other("journal needs recovery"));
         }
         self.poll_local();
-        let result = self.advance(at);
+        let result = self.advance(at, checkpoint);
         self.failed = result.is_err();
         result
     }
 
-    fn advance(&mut self, at: i64) -> io::Result<Progress> {
+    fn advance(
+        &mut self,
+        at: i64,
+        checkpoint: impl FnOnce(&WorktreeEngine) -> Option<String>,
+    ) -> io::Result<Progress> {
         if let Some(saving) = self.code.take() {
             return self.save_coverage(saving);
         }
         let pending = match (self.pending.take(), self.engine.pending()) {
             (None, None) => return Ok(Progress::Idle),
-            (None, Some((token, write))) => self.capture(token, write, at)?,
+            (None, Some((token, write))) => self.capture(token, write, at, checkpoint)?,
             (Some(p), Some((token, _)))
                 if p.incarnation == self.incarnation && p.token == token =>
             {

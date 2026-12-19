@@ -1,4 +1,5 @@
 //! Pin all reads and mutations to one clone incarnation and registration.
+mod checkpoint;
 use super::*;
 use squeal_daemon::{
     launch,
@@ -116,7 +117,7 @@ impl Live {
         })
         .map(drop)
     }
-    pub fn queue(&self, files: Vec<TestFileRef>, force: bool) -> io::Result<()> {
+    pub fn queue(&self, files: Vec<TestFileRef>) -> io::Result<()> {
         let mut pending = files.as_slice();
         while !pending.is_empty() {
             // Count the escaped names too. Leave room for root, pins and framing.
@@ -138,16 +139,12 @@ impl Live {
             }
             let (chunk, rest) = pending.split_at(count);
             pending = rest;
-            if force {
-                self.explicit(Explicit::Force(chunk.to_vec()))?;
-            } else {
-                self.send(|root, registration| Request::Run {
-                    root,
-                    registration,
-                    files: chunk.to_vec(),
-                    promote_ms: 60_000,
-                })?;
-            }
+            self.send(|root, registration| Request::Run {
+                root,
+                registration,
+                files: chunk.to_vec(),
+                promote_ms: 60_000,
+            })?;
         }
         Ok(())
     }

@@ -1,3 +1,4 @@
+mod checkpoint;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
@@ -14,6 +15,7 @@ use std::sync::mpsc::RecvTimeoutError;
 struct Driver {
     remote: remote::Desk,
     retries: retries::Drain,
+    checkpoint: checkpoint::Tracker,
     counters: Counters,
     refresh: Option<Refresh>,
     settled: Option<Settled>,
@@ -78,6 +80,7 @@ impl Owner {
             }
             driver.remote.tick(self, j.engine_mut())?;
             driver.retries.tick(self, j.engine_mut());
+            driver.checkpoint.tick(self, j.engine_mut())?;
             let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
             if self.mail.stopped() {
                 break;
@@ -89,7 +92,7 @@ impl Owner {
                 j.engine().pending(),
                 Some((_, squeal_engine::assembly::Write::Inventory(_)))
             );
-            match j.poll(epoch()?)? {
+            match j.poll_attributed(epoch()?, |e| driver.checkpoint.capture(e))? {
                 Progress::Idle => (),
                 Progress::Pending => {
                     #[cfg(test)]
@@ -98,6 +101,7 @@ impl Owner {
                 }
                 Progress::Committed(news) => {
                     changed = true;
+                    driver.checkpoint.recheck();
                     if inventory && !j.engine().tentative_inventory() {
                         self.mail.trace.inventory_ack();
                     }
@@ -124,7 +128,7 @@ impl Owner {
             if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {
                 wake = self.pool.now();
             }
-            if analysis.preparing() {
+            if analysis.preparing() || driver.checkpoint.busy() {
                 // Quiet discards the inventory needed to finish this comparison.
                 driver.active(j.engine_mut());
             } else {
@@ -141,7 +145,7 @@ impl Owner {
             }
             delay = driver.delay(self.pool.now(), wake);
         }
-        Ok(())
+        driver.checkpoint.stop(self)
     }
 }
 
@@ -179,7 +183,15 @@ impl Driver {
         let stepped = e.step_collect_coverage(
             now,
             at,
-            |ask| turn.offer(ask),
+            // Poll existing work and watches while the durable row is in flight,
+            // but never start a new tier before that write is acknowledged.
+            |ask| {
+                if self.checkpoint.opening() {
+                    None
+                } else {
+                    turn.offer(ask)
+                }
+            },
             || {
                 let load = squeal_presence::host::host_load();
                 load.one_minute.map(|one| one / load.cpus.max(1) as f64)
@@ -235,11 +247,13 @@ impl Driver {
                     && view.control().running)
                     .then(|| view.withdrawals());
                 let c = view.control();
+                // A second explicit run needs a compact refresh before it
+                // can join. Do not force rediscovery behind its own flight.
+                let join = matches!(&call.command, Command::Checkpoint(q) if q.wait && q.refresh)
+                    || (self.checkpoint.busy() && matches!(call.command, Command::Refresh(false)));
                 let try_confirm = c.ready
                     && !c.quiet
-                    && (!c.running
-                        || (matches!(&call.command, Command::Checkpoint(q) if q.wait && q.refresh)
-                            && e.can_join_checkpoint()))
+                    && (!c.running || (join && e.can_join_checkpoint()))
                     && !c.pending
                     && e.can_confirm_refresh()
                     && (matches!(call.command, Command::Fresh | Command::Refresh(_))
@@ -284,6 +298,11 @@ impl Driver {
                 analysis.nudge();
                 Ok(Response::Queued(0))
             }
+            Command::Explicit(Explicit::Checkpoint { .. }) => {
+                self.active(e);
+                self.checkpoint.start(owner, e, call);
+                return;
+            }
             Command::Explicit(Explicit::Page { revision, offset }) => {
                 let view = e.status_view();
                 let c = view.control();
@@ -299,7 +318,7 @@ impl Driver {
                 }
             }
             Command::Explicit(action) => match action {
-                Explicit::Page { .. } => unreachable!(),
+                Explicit::Page { .. } | Explicit::Checkpoint { .. } => unreachable!(),
                 Explicit::Wake if e.remote().is_some_and(|r| r.dormant()) => e
                     .wake_remote(false)
                     .map_err(io::Error::other)

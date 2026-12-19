@@ -162,9 +162,8 @@ impl Plan {
                 } else {
                     ""
                 };
-                // This id labels the CLI request, not the revision (several
-                // forced requests can run against the same snapshot).
-                let title = format!("Checkpoint {}{lane}", squeal_ci::parts::uuid()?);
+                let id = &s.checkpoint.as_ref().ok_or(io::ErrorKind::InvalidData)?.id;
+                let title = format!("Checkpoint {id}{lane}");
                 let line = format!(
                     "{title} started at revision {revision}: {} to run, {} already current",
                     plural(queued, "test file"),

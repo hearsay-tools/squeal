@@ -5,6 +5,12 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
     Ok(match action {
         Explicit::Wake => array!["wake"],
         Explicit::Page { revision, offset } => array!["page", *revision, i64::from(*offset)],
+        Explicit::Checkpoint {
+            revision,
+            withdrawals,
+            fast,
+            force,
+        } => array!["checkpoint", *revision, *withdrawals, *fast, *force],
         Explicit::Retries => array!["retries"],
         Explicit::Force(files) => {
             if !selection::valid(files, 1) {
@@ -31,6 +37,15 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
                 .as_i64()
                 .and_then(|n| n.try_into().ok())
                 .ok_or_else(invalid)?,
+        }),
+        [op, rev, withdrawals, fast, force] if *op == "checkpoint" => Ok(Explicit::Checkpoint {
+            revision: rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?,
+            withdrawals: withdrawals
+                .as_i64()
+                .filter(|n| *n >= 0)
+                .ok_or_else(invalid)?,
+            fast: super::flag(fast)?,
+            force: super::flag(force)?,
         }),
         [op] if *op == "retries" => Ok(Explicit::Retries),
         [op, files] if *op == "force" => Ok(Explicit::Force(run_files(files, 1)?)),

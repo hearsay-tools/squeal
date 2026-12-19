@@ -230,8 +230,12 @@ impl Handle {
         &self,
         action: crate::socket::Explicit,
         deadline: Instant,
-    ) -> io::Result<()> {
-        self.call(Command::Explicit(action), deadline).map(drop)
+    ) -> io::Result<squeal_json::Value> {
+        match self.send(Command::Explicit(action), deadline, false)? {
+            Response::Full(_) => Ok(squeal_json::object! {}),
+            Response::Checkpoint(row) => Ok(row),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
     }
     pub fn request(
         &self,

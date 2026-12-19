@@ -23,7 +23,13 @@ pub(super) struct Commit {
 }
 
 impl Journal {
-    pub(super) fn capture(&self, token: u64, write: Write<'_>, at: i64) -> io::Result<Pending> {
+    pub(super) fn capture(
+        &self,
+        token: u64,
+        write: Write<'_>,
+        at: i64,
+        checkpoint: impl FnOnce(&super::WorktreeEngine) -> Option<String>,
+    ) -> io::Result<Pending> {
         let engine = &self.engine;
         let id = engine.worktree().to_owned();
         let job = match write {
@@ -127,7 +133,8 @@ impl Journal {
                 })
             }
             Write::Results(_) => {
-                let results = results::capture(engine)?;
+                let mut results = results::capture(engine)?;
+                results.checkpoint_id = checkpoint(engine);
                 let delta = inventory::Delta::capture(engine)?;
                 let priority = if engine
                     .active_tier()

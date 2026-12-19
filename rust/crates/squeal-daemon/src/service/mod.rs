@@ -249,8 +249,11 @@ impl Service {
                     }
                     return Ok(reply);
                 }
-                h.explicit(action, end).map_err(unavailable)?;
-                Ok(object! {"registration"=>&registration})
+                let mut reply = h.explicit(action, end).map_err(unavailable)?;
+                if let Value::Object(o) = &mut reply {
+                    o.insert("registration", &registration);
+                }
+                Ok(reply)
             }),
             Request::Run {
                 root,

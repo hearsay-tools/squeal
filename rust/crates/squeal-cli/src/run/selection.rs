@@ -9,8 +9,13 @@ pub(super) struct File {
     key: String,
     prior: Value,
 }
+pub(super) struct Receipt {
+    pub id: String,
+    pub queued: usize,
+}
 pub(super) struct Selection {
     pub revision: i64,
+    pub checkpoint: Option<Receipt>,
     pub files: Vec<File>,
     pub unmatched: Vec<String>,
     pub others: Vec<Value>,
@@ -47,6 +52,7 @@ impl Selection {
         let revision = revision(first)?;
         let mut selection = Self {
             revision,
+            checkpoint: None,
             files: vec![],
             unmatched: vec![],
             others: vec![],
@@ -93,6 +99,9 @@ impl Selection {
         Ok(selection)
     }
     pub fn queued(&self, plan: &Plan) -> usize {
+        if let Some(receipt) = &self.checkpoint {
+            return receipt.queued;
+        }
         self.files
             .iter()
             .filter(|f| plan.args.force || !f.initial)
@@ -140,6 +149,14 @@ impl Selection {
             );
         }
         let mut confirm = false;
+        if let Some(receipt) = &self.checkpoint {
+            if let Err(e) =
+                live.wait_checkpoint(&receipt.id, self.revision, plan.args.mode == Mode::Fast)
+            {
+                return (e.to_string(), 3);
+            }
+            confirm = true;
+        }
         loop {
             let reply = match live.inventory(confirm) {
                 Ok(v) => v,

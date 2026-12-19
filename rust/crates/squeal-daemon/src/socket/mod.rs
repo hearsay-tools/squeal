@@ -104,6 +104,13 @@ pub enum Explicit {
         revision: i64,
         offset: u32,
     },
+    /// Durable run-all request. `fast` is an explicit lane, never inferred from its size.
+    Checkpoint {
+        revision: i64,
+        withdrawals: i64,
+        fast: bool,
+        force: bool,
+    },
     Force(Vec<TestFileRef>),
     Lint {
         group: String,

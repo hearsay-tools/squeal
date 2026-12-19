@@ -24,6 +24,7 @@ use std::{collections::HashMap, io};
 #[derive(Clone, Debug)]
 pub struct Captured {
     run: Provenance,
+    pub(crate) checkpoint_id: Option<String>,
     revision: i64,
     at: i64,
     started_at: i64,
@@ -108,6 +109,7 @@ impl TryFrom<PendingRun<'_>> for Captured {
         }
         Ok(Self {
             run: b.run.clone(),
+            checkpoint_id: None,
             revision: b.revision,
             at: b.at,
             started_at: pending.started_at,
@@ -137,9 +139,9 @@ pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>
         End::Crashed | End::Invalid | End::Lost | End::NotStarted => "crashed",
     };
     tx.execute(
-        "INSERT INTO runs (id,worktree_id,revision,test_files,log_dir,started_at,ended_at,end_state)
-         VALUES (?,?,?,?,?,?,?,?)",
-        params![run.run_id, run.worktree, run.revision, batch.selection, batch.log_dir,
+        "INSERT INTO runs (id,worktree_id,revision,test_files,checkpoint_id,log_dir,started_at,ended_at,end_state)
+         VALUES (?,?,?,?,?,?,?,?,?)",
+        params![run.run_id, run.worktree, run.revision, batch.selection, batch.checkpoint_id, batch.log_dir,
             batch.started_at, batch.at, end],
     )?;
     let mut notes = vec![];
