@@ -25,17 +25,17 @@ pub(super) fn now(c: &Call, end: Instant) -> io::Result<Queue> {
 fn commit(
     c: &Call,
     q: &mut Queue,
-    id: &squeal_ps::model::checkouts::identity::CommitIdentity,
-    first: bool,
+    ticket: &checkout::Ticket,
     until: Instant,
     end: Instant,
 ) -> io::Result<()> {
+    let id = &ticket.id;
     q.tree = Some(id.tree.clone());
     let request = loop {
         if !checkout::alive(id) {
             return Err(io::Error::other("commit daemon stopped"));
         }
-        if let Some(value) = checkout::receipt(id, first) {
+        if let Some(value) = ticket.receipt(ticket.number) {
             break value;
         }
         if Instant::now() >= until {
@@ -47,7 +47,9 @@ fn commit(
     if let Some(p) = request["changed"].as_str() {
         q.changed = Some((
             p.into(),
-            if request["by"] == "git" {
+            if request["by"] == "run" {
+                "run"
+            } else if request["by"] == "git" {
                 "git"
             } else {
                 "install"
@@ -60,20 +62,16 @@ fn commit(
     }
     let root = Path::new(&id.tree);
     q.live = Some(Live::connect(root, end, false)?);
-    if first || !c.args.run {
-        q.admission(c, &request);
-    }
+    q.admission(c, &request);
     q.read(c, false)?;
-    if !first && c.args.run {
-        if let Some(p) = keyed::changed(c, root).map_err(io::Error::other)? {
-            q.changed = Some((p, "run"));
-            return Ok(());
+    if !c.args.run {
+        for n in 1..ticket.number {
+            if let Some(earlier) = ticket.receipt(n) {
+                q.join(&earlier);
+            }
         }
-        q.enqueue(c, None)?;
-        checkout::record(c, id, q).map_err(|e| io::Error::other(e.to_string()))?;
-    } else {
-        q.join(&request);
     }
+    q.join(&request);
     Ok(())
 }
 fn run(c: &Call, at: &Queue, now: &Queue, omitted: i64) -> Value {
@@ -135,8 +133,8 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
         }
     };
     match &checkout {
-        Ok(Some((id, first))) => {
-            if let Err(e) = commit(c, &mut at, id, *first, bound, end) {
+        Ok(Some(ticket)) => {
+            if let Err(e) = commit(c, &mut at, ticket, bound, end) {
                 at.problem = Some(e.to_string());
             }
         }
@@ -172,8 +170,8 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
             }
         }
     }
-    if let Ok(Some((id, _))) = &checkout
-        && let Err(e) = checkout::verify(c, id, &mut at)
+    if let Ok(Some(ticket)) = &checkout
+        && let Err(e) = checkout::verify(c, &ticket.id, &mut at)
     {
         at.problem = Some(e.to_string());
         for state in at.side.states.values_mut() {

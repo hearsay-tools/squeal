@@ -43,7 +43,7 @@ fn install(tree: &Path, dir: &Path) -> Result<()> {
         thread::sleep(Duration::from_millis(25));
     }
 }
-fn setup(c: &Call, id: &CommitIdentity) -> Result<(Queue, Value)> {
+fn setup(c: &Call, id: &CommitIdentity) -> Result<std::result::Result<Live, Value>> {
     let tree = Path::new(&id.tree);
     let dir = Path::new(&id.folder);
     let before = keyed::changed(c, tree)?;
@@ -53,7 +53,7 @@ fn setup(c: &Call, id: &CommitIdentity) -> Result<(Queue, Value)> {
         .map(|s| (s, "git"))
         .or_else(|| after.map(|s| (s, "install")));
     if let Some((path, by)) = change {
-        return Ok((Queue::default(), object! {"changed"=>path,"by"=>by}));
+        return Ok(Err(object! {"changed"=>path,"by"=>by}));
     }
     // Serialize the transition from setup to a registration with stop's
     // lease request. It must see either the installer or a live root.
@@ -68,17 +68,9 @@ fn setup(c: &Call, id: &CommitIdentity) -> Result<(Queue, Value)> {
     let live = Live::connect(tree, deadline(10), true)?;
     drop(guard);
     live.wake()?;
-    let mut q = Queue {
-        tree: Some(id.tree.clone()),
-        live: Some(live),
-        ..Queue::default()
-    };
-    q.read(c, true)?;
-    q.enqueue(c, None)?;
-    let receipt = q.receipt();
-    Ok((q, receipt))
+    Ok(Ok(live))
 }
-pub(super) fn owner(c: &Call) -> Result<()> {
+pub(super) fn owner(c: &mut Call) -> Result<()> {
     Scratch::open_live(&c.root)?;
     let dir = folder(c, &fingerprint(c));
     let id = {
@@ -94,22 +86,18 @@ pub(super) fn owner(c: &Call) -> Result<()> {
     if id.marker.daemon.as_ref().map(|p| p.pid) != Some(f64::from(process::id())) {
         return Err("not checkout owner".into());
     }
-    let (queue, receipt) =
-        setup(c, &id).unwrap_or_else(|e| (Queue::default(), object! {"problem"=>e.to_string()}));
     let run = dir.join("run");
-    let recorded = {
-        let _guard = lock(c)?;
-        if stopping(&dir) || identity(c, &dir)?.marker.daemon != id.marker.daemon {
-            return Ok(());
-        }
-        write(&run.join("initial"), &receipt)
-    };
-    if recorded.is_ok()
-        && let Some(mut live) = queue.live
-    {
+    let setup = setup(c, &id).unwrap_or_else(|e| Err(object! {"problem"=>e.to_string()}));
+    let mut done = 0;
+    if let Ok(mut live) = setup {
         let mut idle = Instant::now();
         loop {
-            thread::sleep(Duration::from_millis(250));
+            let previous = done;
+            live = mailbox::drain(c, &id, live, &mut done)?;
+            if done != previous {
+                idle = Instant::now();
+            }
+            thread::sleep(Duration::from_millis(75));
             if stopping(&dir) {
                 return Ok(());
             }
@@ -125,7 +113,13 @@ pub(super) fn owner(c: &Call) -> Result<()> {
                 break;
             }
         }
-    } else {
+    } else if let Err(failure) = setup {
+        let guard = lock(c)?;
+        if stopping(&dir) || identity(c, &dir)?.marker.daemon != id.marker.daemon {
+            return Ok(());
+        }
+        write(&mailbox::inbox(&id).join("failed"), &failure)?;
+        drop(guard);
         thread::sleep(Duration::from_secs(2));
     }
     let _guard = lock(c)?;
@@ -151,5 +145,5 @@ pub(super) fn owner(c: &Call) -> Result<()> {
     fs::remove_dir_all(run)?;
     fs::remove_file(dir.join("marker.json"))?;
     fs::remove_dir(dir)?;
-    Ok(recorded?)
+    Ok(())
 }

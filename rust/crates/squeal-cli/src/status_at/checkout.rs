@@ -19,8 +19,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod mailbox;
 mod proven;
 mod worker;
+pub(super) use mailbox::Ticket;
 pub(super) use proven::verify;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn fingerprint(c: &Call) -> String {
@@ -119,14 +121,10 @@ fn create(c: &Call, dir: &Path, fp: &str) -> Result<()> {
             .envs(keyed::vars())
             .current_dir(&c.root)
             .args(["status", "--commit-lease", "--at", &c.commit, "--run"])
-            .args(&c.paths)
             .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        if c.args.all {
-            cmd.arg("--all-missing");
-        }
         let child = cmd.spawn()?;
         fs::DirBuilder::new()
             .mode(0o700)
@@ -165,7 +163,7 @@ fn remove_tree(c: &Call, path: &str) -> Result<()> {
     )?;
     Ok(())
 }
-pub(super) fn open(c: &Call) -> Result<Option<(CommitIdentity, bool)>> {
+pub(super) fn open(c: &Call) -> Result<Option<Ticket>> {
     let fp = fingerprint(c);
     let dir = folder(c, &fp);
     let base = dir.parent().unwrap();
@@ -178,9 +176,9 @@ pub(super) fn open(c: &Call) -> Result<Option<(CommitIdentity, bool)>> {
         if !base.try_exists()? {
             fs::DirBuilder::new().mode(0o700).create(base)?;
         }
-        Some(guard)
+        guard
     } else {
-        None
+        lock(c)?
     };
     if !private(base) {
         return Err("unsafe checkouts directory".into());
@@ -193,9 +191,9 @@ pub(super) fn open(c: &Call) -> Result<Option<(CommitIdentity, bool)>> {
     if git(Path::new(&id.tree), &["rev-parse", "--verify", "HEAD"])? != c.commit {
         return Err("commit checkout HEAD changed".into());
     }
-    Ok(Some((id, fresh)))
+    Ok(Some(mailbox::admit(c, id)?))
 }
-pub(super) fn serve(c: &Call) -> std::result::Result<(), String> {
+pub(super) fn serve(c: &mut Call) -> std::result::Result<(), String> {
     worker::owner(c).map_err(|e| e.to_string())
 }
 // Do not wait forever for a dead or reused lease even for bare --wait.
@@ -218,39 +216,6 @@ pub(super) fn alive(id: &CommitIdentity) -> bool {
     }
     host::pid_runs(p.pid as i64)
 }
-pub(super) fn record(c: &Call, id: &CommitIdentity, q: &Queue) -> Result<()> {
-    let _guard = lock(c)?;
-    if identity(c, Path::new(&id.folder))?.marker.daemon != id.marker.daemon || !alive(id) {
-        return Err("checkout changed owner".into());
-    }
-    let mut kept = Queue::default();
-    if let Some(old) = receipt(id, false) {
-        kept.facts.extend(&old["facts"]);
-        kept.files
-            .extend(list(&old["files"]).iter().filter_map(File::from_json));
-        kept.asked
-            .extend(list(&old["asked"]).iter().filter_map(File::from_json));
-    }
-    kept.files.extend(q.files.iter().cloned());
-    kept.asked.extend(q.asked.iter().cloned());
-    kept.facts.extend(&Value::Array(q.facts.json()));
-    let mut v = q.receipt();
-    let merged = kept.receipt();
-    for key in ["files", "asked", "facts"] {
-        set(&mut v, key, merged[key].clone());
-    }
-    Ok(write(&Path::new(&id.folder).join("run/latest"), &v)?)
-}
-pub(super) fn receipt(id: &CommitIdentity, first: bool) -> Option<Value> {
-    let run = Path::new(&id.folder).join("run");
-    let p = if !first && run.join("latest").exists() {
-        run.join("latest")
-    } else {
-        run.join("initial")
-    };
-    squeal_json::parse(&fs::read_to_string(p).ok()?).ok()
-}
-
 /// The private tree can go away while its published key rows remain. A
 /// join may read them, but must never re-create or re-register the tree.
 pub(super) fn former(c: &Call) -> std::result::Result<Queue, String> {

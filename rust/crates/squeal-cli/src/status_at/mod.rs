@@ -156,6 +156,6 @@ pub(super) fn owner(args: &[String], io: &Io<'_>) -> Option<u8> {
     }
     let result = Args::parse(rest)
         .and_then(|a| Call::locate(a, io, true))
-        .and_then(|c| checkout::serve(&c));
+        .and_then(|mut c| checkout::serve(&mut c));
     Some(if result.is_ok() { 0 } else { 2 })
 }
