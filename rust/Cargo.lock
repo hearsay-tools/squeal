@@ -1366,6 +1366,8 @@ dependencies = [
  "squeal-hosts",
  "squeal-impact",
  "squeal-json",
+ "squeal-keys",
+ "squeal-lint",
  "squeal-policy",
  "squeal-presence",
  "squeal-ps",
