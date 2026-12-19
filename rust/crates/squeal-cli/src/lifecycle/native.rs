@@ -21,6 +21,46 @@ fn inventory(s: &Scratch, p: &Pong, id: &str, end: Instant) -> Result<(Value, Op
     let registration = launch::registration(&stats, &p.incarnation, id)?;
     Ok((stats, registration))
 }
+fn target_retiring(stats: &Value, server: &str, id: &str) -> io::Result<bool> {
+    if stats["server"].as_str() != Some(server) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let rows = stats["roots"]
+        .as_array()
+        .ok_or(io::ErrorKind::InvalidData)?;
+    for row in rows {
+        let worktree = row["worktree"].as_str().ok_or(io::ErrorKind::InvalidData)?;
+        let phase = row["phase"].as_str().ok_or(io::ErrorKind::InvalidData)?;
+        if worktree == id && phase == "retiring" {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+pub(super) fn is_retiring(repo: &Repo, end: Instant) -> Result<bool> {
+    if stat(&repo.dir.join(LIFETIME))?.is_none() {
+        return Ok(false);
+    }
+    let anchor = if repo.root.try_exists()? {
+        &repo.root
+    } else {
+        repo.common().parent().ok_or("missing clone root")?
+    };
+    let s = Scratch::open_live(anchor)?;
+    let owner = match socket::ping(&s, end.min(Instant::now() + SOCKET)) {
+        Ok(owner) => owner,
+        Err(e) if absent(&e) => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    if owner.lifecycle == Lifecycle::Stopping {
+        return Ok(true);
+    }
+    if owner.lifecycle != Lifecycle::Ready {
+        return Ok(false);
+    }
+    let stats = call(&s, &owner, Request::Stats, end)?;
+    Ok(target_retiring(&stats, &owner.incarnation, &repo.id)?)
+}
 fn transitioning(stats: &Value, id: &str) -> bool {
     stats["roots"].as_array().into_iter().flatten().any(|r| {
         r["worktree"].as_str() == Some(id)
@@ -161,44 +201,69 @@ pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
                 stopping = Some(owner.incarnation);
                 stopped = true;
             } else if owner.lifecycle == Lifecycle::Ready && stopping.is_none() {
-                let (stats, reg) = inventory(&s, &owner, &repo.id, end)?;
-                pid = stats["pid"].as_i64();
-                for r in stats["roots"].as_array().into_iter().flatten() {
-                    if all || r["worktree"].as_str() == Some(&repo.id) {
-                        pids.extend(
-                            r["hostPids"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .filter_map(Value::as_i64),
-                        );
-                    }
-                }
-                let op = if all {
-                    Request::Shutdown
-                } else if let Some(registration) = reg {
-                    Request::Unregister {
-                        root: repo.root.clone(),
-                        registration,
-                    }
+                let stats = call(&s, &owner, Request::Stats, end)?;
+                if !all && target_retiring(&stats, &owner.incarnation, &repo.id)? {
+                    stopped = true;
+                    stopping = Some(owner.incarnation);
                 } else {
-                    return Ok(false);
-                };
-                // A timeout after sending the command has an unknown outcome.
-                // Do not resend. Inspect the lifetime lock and the captured pids.
-                match call(&s, &owner, op, end) {
-                    Ok(reply)
-                        if reply["failed"].as_bool() == Some(true)
-                            || reply["cleanupFailed"].as_bool() == Some(true) =>
-                    {
-                        return Err("daemon cleanup failed".into());
+                    let reg = launch::registration(&stats, &owner.incarnation, &repo.id)?;
+                    pid = stats["pid"].as_i64();
+                    for r in stats["roots"].as_array().into_iter().flatten() {
+                        if all || r["worktree"].as_str() == Some(&repo.id) {
+                            pids.extend(
+                                r["hostPids"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(Value::as_i64),
+                            );
+                        }
                     }
-                    Ok(_) => (),
-                    Err(_) if Instant::now() >= end => break,
-                    Err(e) => return Err(e),
+                    let op = if all {
+                        Request::Shutdown
+                    } else if let Some(registration) = reg {
+                        Request::Unregister {
+                            root: repo.root.clone(),
+                            registration,
+                        }
+                    } else {
+                        return Ok(false);
+                    };
+                    // A timeout after sending the command has an unknown outcome.
+                    // Do not resend. Inspect the lifetime lock and the captured pids.
+                    match socket::call(&s, &owner, &op, end) {
+                        Ok(Ok(reply))
+                            if reply["failed"].as_bool() == Some(true)
+                                || reply["cleanupFailed"].as_bool() == Some(true) =>
+                        {
+                            return Err("daemon cleanup failed".into());
+                        }
+                        Ok(Ok(_)) => {
+                            stopped = true;
+                            stopping = Some(owner.incarnation);
+                        }
+                        Ok(Err(Refusal::Busy | Refusal::NotRegistered)) if !all => {
+                            // A concurrent stop or dead-lease sweep may already be retiring
+                            // this registration between Stats and Unregister. Re-observe.
+                            let now = call(&s, &owner, Request::Stats, end)?;
+                            if target_retiring(&now, &owner.incarnation, &repo.id)? {
+                                stopped = true;
+                                stopping = Some(owner.incarnation);
+                            } else if launch::registration(&now, &owner.incarnation, &repo.id)?
+                                .is_none()
+                            {
+                                return Ok(stopped);
+                            } else {
+                                return Err("daemon refused request: Busy".into());
+                            }
+                        }
+                        Ok(Err(why)) => {
+                            return Err(format!("daemon refused request: {why:?}").into());
+                        }
+                        Err(_) if Instant::now() >= end => break,
+                        Err(e) => return Err(e.into()),
+                    }
                 }
-                stopped = true;
-                stopping = Some(owner.incarnation);
             } else if owner.lifecycle == Lifecycle::Ready
                 && !all
                 && let Ok((stats, None)) = inventory(&s, &owner, &repo.id, end)

@@ -122,8 +122,18 @@ pub(in crate::status_at) fn open(c: &Call) -> Result<Option<Ticket>> {
         if !private(base) {
             return Err("unsafe checkouts directory".into());
         }
-        if c.args.run {
-            sweep::sweep(c, base)?;
+        if c.args.run && sweep::sweep(c, base, admission)? {
+            drop(guard);
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "the call's wait ended while a stopped commit worktree was retiring",
+                )
+                .into());
+            }
+            thread::sleep(left.min(Duration::from_millis(50)));
+            continue;
         }
         if !dir.try_exists()? {
             if !c.args.run {

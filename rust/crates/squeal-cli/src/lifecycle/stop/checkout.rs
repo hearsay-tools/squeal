@@ -130,9 +130,20 @@ fn remove(repo: &Repo, item: &CommitIdentity, host: &LeaseHost<'_>) -> Result<()
     remove_locked(repo, item, host)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum DeadRetire {
+    Retired,
+    Retiring,
+}
+
 /// Only for native registrations under the caller's checkouts.lock. Never
 /// stop the clone process or a replacement for the dead checkout.
-pub(crate) fn retire_dead(root: &Path, item: &CommitIdentity, host: &LeaseHost<'_>) -> Result<()> {
+pub(crate) fn retire_dead(
+    root: &Path,
+    item: &CommitIdentity,
+    host: &LeaseHost<'_>,
+    end: Instant,
+) -> Result<DeadRetire> {
     let repo = Repo::resolve(root.into())?;
     if Path::new(&item.folder).parent() != Some(&repo.dir.join("checkouts"))
         || item.marker.common_dir != repo.common().to_string_lossy().as_ref()
@@ -141,8 +152,13 @@ pub(crate) fn retire_dead(root: &Path, item: &CommitIdentity, host: &LeaseHost<'
     }
     verify_dead(item, host)?;
     let tree = Repo::resolve(item.tree.clone().into())?;
-    super::native::stop(&tree, false, Instant::now() + Duration::from_secs(30))?;
-    remove_locked(&repo, item, host)
+    let bound = end.min(Instant::now() + Duration::from_secs(30));
+    if super::native::is_retiring(&tree, bound)? {
+        return Ok(DeadRetire::Retiring);
+    }
+    super::native::stop(&tree, false, bound)?;
+    remove_locked(&repo, item, host)?;
+    Ok(DeadRetire::Retired)
 }
 fn remove_locked(repo: &Repo, item: &CommitIdentity, host: &LeaseHost<'_>) -> Result<()> {
     verify_dead(item, host)?;

@@ -226,6 +226,54 @@ fn cap_wait_releases_lock() {
     assert_eq!(trees.matches("worktree ").count(), 2, "{trees}");
 }
 #[test]
+fn cap_wait_survives_concurrent_retirement_overlap() {
+    let cap = Cap::full(false);
+    let r = &cap.0;
+    let mut child = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .args([
+            "status",
+            "--at=HEAD~2",
+            "--run",
+            "--wait=15000",
+            "--json",
+            "a.test.mjs",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    thread::sleep(Duration::from_millis(750));
+    let waiting = child.try_wait().unwrap().is_none();
+    let db = rusqlite::Connection::open(r.0.path().join("repo/.git/squeal/store.sqlite")).unwrap();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let stop = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .args(["stop", "--at", "HEAD~1"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Hold main-store write lock briefly across stop so HEAD~1's registration
+    // stays in phase == "retiring" while the waiter sweeps under checkouts.lock.
+    thread::sleep(Duration::from_millis(100));
+    db.execute_batch("ROLLBACK").unwrap();
+    let stop_out = stop.wait_with_output().unwrap();
+    assert!(stop_out.status.success(), "{stop_out:?}");
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        waiting && output.status.success(),
+        "waiting={waiting}: {output:?}"
+    );
+    let result = squeal_json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
+    assert_eq!(
+        result["run"]["commit"]["reached"].as_bool(),
+        Some(true),
+        "{output:?}"
+    );
+    assert_eq!(result["files"][0]["change"], "unchanged", "{result:?}");
+}
+#[test]
 fn dead_lease_is_reacquired() {
     let r = Repo::pair(PASS, FAIL);
     let _stop = Cleanup(&r, false);

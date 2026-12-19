@@ -3,7 +3,7 @@ use super::{
 };
 use std::{path::Path, thread};
 mod checkout;
-pub(crate) use checkout::{checkout_reads, retire_dead};
+pub(crate) use checkout::{DeadRetire, checkout_reads, retire_dead};
 pub(super) mod process;
 pub(super) use checkout::at;
 use squeal_store::layout;
