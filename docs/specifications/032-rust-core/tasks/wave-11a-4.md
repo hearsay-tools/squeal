@@ -9,7 +9,7 @@ Coordinator: `615185f1` (`@6161`).
 1. **Zero `unsafe`**, keep `unsafe_code = "deny"` and pure-Rust `rustls` (zero `openssl-sys`, `native-tls`, `aws-lc-rs`, `tokio`, `reqwest`, `hyper`). No new third-party crates in `Cargo.lock` without explicit coordinator approval.
 2. **Frozen formats (ADR 0006 D5, Spec 032 D3):** ZERO changes to SQLite schemas (`store.sqlite`, `code.sqlite`, `lint.sqlite`), `KEY_FORMAT_VERSION`, or JS runner-host wire protocol. Existing TypeScript `src/` and `plugins/*/dist/` stay untouched (zero `src/` edits, zero version bump).
 3. **Never touch live user stores or harnesses** (`~/.claude`, `~/.codex`, `~/.pi`, `~/.gemini`, `~/.local/bin`, `~/.local/share/squeal`, `~/.local/state/squeal`). Every test uses isolated `HOME`, `TMPDIR`, `XDG_RUNTIME_DIR`, and `GIT_NO_REPLACE_OBJECTS=1`.
-4. **Never write absolute host home paths or `"cwd"` + `"session_id"` on the same line** (`pnpm run check:private`).
+4. **Never write absolute host home paths or recorded agent session log lines** (avoid putting those two transcript keys on the same line; `pnpm run check:private`).
 5. **Dual-Node verification:** Run targeted tests on BOTH Node `26.13.0` (`PATH=$HOME/.nvm/versions/node/v26.13.0/bin:$PATH`) and Node `22.19.0` (`PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH`). Do NOT run full Vitest suites locally (`AGENTS.md`); do NOT use `boat.dev`.
 6. **File ownership is strictly disjoint.** Ask the coordinator via `hsq message request` before touching any file outside your row's listed ownership.
 7. **Apply D15 pragmatic calibration:** match TypeScript behavior, exit codes, JSON shapes, safety invariants, and live comparison semantics without bloating code on synthetic JS-only prose edge cases.
