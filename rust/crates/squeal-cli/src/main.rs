@@ -68,8 +68,8 @@ fn main() -> ExitCode {
     };
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
     let mut io = Io {
-        stdout: &mut io::stdout().lock(),
-        stderr: &mut io::stderr().lock(),
+        stdout: &mut io::stdout(),
+        stderr: &mut io::stderr(),
         cwd: std::env::current_dir().unwrap_or_default(),
         env: &env,
         now: clock(&env),
