@@ -104,11 +104,19 @@ pub(in crate::status_at) fn open(c: &Call) -> Result<Option<Ticket>> {
         .wait
         .and_then(|m| c.start.checked_add(Duration::from_millis(m)))
         .unwrap_or_else(|| deadline(i64::MAX));
+    // A zero wait is still an ask. Serialize publication with the creator
+    // (and other askers) without extending the wait for a free place.
+    let admission = if c.args.wait == Some(0) && c.args.run {
+        c.start + Duration::from_secs(10)
+    } else {
+        end
+    };
     loop {
         let guard = store::lock(
             &c.common.join("squeal/checkouts.lock"),
             true,
-            end.saturating_duration_since(Instant::now())
+            admission
+                .saturating_duration_since(Instant::now())
                 .min(Duration::from_secs(5)),
         )?;
         if !base.try_exists()? && c.args.run {
@@ -124,7 +132,7 @@ pub(in crate::status_at) fn open(c: &Call) -> Result<Option<Ticket>> {
             if !c.args.run {
                 return Ok(None);
             }
-            if let Some((n, limit)) = reserve(c, &dir, &fp, end)? {
+            if let Some((n, limit)) = reserve(c, &dir, &fp, admission)? {
                 drop(guard);
                 let left = end.saturating_duration_since(Instant::now());
                 if left.is_zero() {

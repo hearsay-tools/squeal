@@ -59,21 +59,21 @@ impl Ticket {
         read(&p).ok()
     }
 }
-fn execute(c: &mut Call, id: &CommitIdentity, live: Live, ask: &Value) -> Result<(Live, Value)> {
+fn execute(c: &mut Call, id: &CommitIdentity, live: Live, ask: &Value) -> (Live, Value) {
     c.paths = strings(&ask["named"]);
     c.changed = strings(&ask["changed"]);
     c.args.all = ask["allMissing"].as_bool() == Some(true);
     let root = PathBuf::from(text(&ask["root"]));
-    if layout::resolve_common_dir(&root)?.as_ref() != Some(&c.common) {
-        return Err("request is not from this clone".into());
-    }
-    c.root = root;
+    let original = std::mem::replace(&mut c.root, root);
     let mut q = Queue {
         tree: Some(id.tree.clone()),
         live: Some(live),
         ..Queue::default()
     };
     let result = (|| -> Result<Value> {
+        if layout::resolve_common_dir(&c.root)?.as_ref() != Some(&c.common) {
+            return Err("request is not from this clone".into());
+        }
         if let Some(p) = keyed::changed(c, Path::new(&id.tree))? {
             return Ok(object! {"changed"=>p,"by"=>"run"});
         }
@@ -83,7 +83,8 @@ fn execute(c: &mut Call, id: &CommitIdentity, live: Live, ask: &Value) -> Result
         Ok(q.receipt(c))
     })()
     .unwrap_or_else(|e| object! {"problem"=>e.to_string()});
-    Ok((q.live.take().unwrap(), result))
+    c.root = original;
+    (q.live.take().unwrap(), result)
 }
 pub(super) fn drain(
     c: &mut Call,
@@ -92,11 +93,13 @@ pub(super) fn drain(
     done: &mut i64,
 ) -> Result<Live> {
     let dir = inbox(id);
-    while *done < accepted(&dir)? && alive(id) {
+    // A finite cut lets the owner observe stop and TTL even under load.
+    let through = accepted(&dir)?;
+    while *done < through && alive(id) {
         let next = *done + 1;
         let ask = read(&dir.join(format!("ask-{next}")))?;
         live.end = deadline(30);
-        let (owner, reply) = execute(c, id, live, &ask)?;
+        let (owner, reply) = execute(c, id, live, &ask);
         live = owner;
         let _guard = lock(c)?;
         if !alive(id) || identity(c, Path::new(&id.folder))?.marker.daemon != id.marker.daemon {

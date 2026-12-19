@@ -209,7 +209,7 @@ fn dead_lease_is_reacquired() {
     let old = pid();
     let ps = r
         .cmd("ps")
-        .args(["-p", &old, "-o", "command="])
+        .args(["-ww", "-p", &old, "-o", "command="])
         .output()
         .unwrap();
     let argv = String::from_utf8(ps.stdout).unwrap();
@@ -243,4 +243,27 @@ fn restored_checkout_does_not_hide_an_in_flight_write() {
     assert_eq!(v["files"][0]["at"]["state"], "not comparable", "{v:?}");
     let v = at(&r, &["a.test.mjs", "--wait=0"], 3);
     assert_eq!(v["files"][0]["at"]["state"], "not comparable", "{v:?}");
+}
+#[test]
+fn simultaneous_zero_wait_runs_serialize_admission() {
+    let r = Repo::pair(PASS, FAIL);
+    let _stop = Cleanup(&r, false);
+    r.put("b.test.mjs", FAIL);
+    r.output(false, &["start"], 0);
+    let gate = std::sync::Barrier::new(2);
+    thread::scope(|s| {
+        let ask = |path| {
+            gate.wait();
+            at(&r, &[path, "--run", "--wait=0"], 3)
+        };
+        let a = s.spawn(move || ask("a.test.mjs"));
+        let b = ask("b.test.mjs");
+        let a = a.join().unwrap();
+        for v in [&a, &b] {
+            assert!(v["run"]["commit"]["problem"].is_null(), "{v:?}");
+        }
+        assert_eq!(tree(&a), tree(&b));
+    });
+    let v = at(&r, &["--wait=12000"], 0);
+    assert_eq!(v["counts"]["pass -> fail"], 2);
 }
