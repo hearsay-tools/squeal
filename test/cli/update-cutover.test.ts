@@ -1,13 +1,16 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -18,6 +21,79 @@ const binary = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
 const cli = resolve("plugins/claude-code/dist/cli/squeal.mjs");
 const script = resolve("install.sh");
 
+function isolated(home: string) {
+  return {
+    SQUEAL_RELEASE_SOURCE: join(home, "release"),
+    HOME: home,
+    XDG_DATA_HOME: join(home, "data"),
+    XDG_STATE_HOME: join(home, "state"),
+    XDG_CONFIG_HOME: join(home, "config"),
+    XDG_CACHE_HOME: join(home, "cache"),
+    XDG_RUNTIME_DIR: join(home, "run"),
+    TMPDIR: join(home, "tmp"),
+    SQUEAL_BIN_DIR: join(home, "bin"),
+    SQUEAL_NATIVE_HOME: join(home, "native"),
+    GIT_NO_REPLACE_OBJECTS: "1",
+    PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+  };
+}
+
+const fingerprint = (value: unknown) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const fileNode = (path: string) => ({
+  file: readFileSync(path).toString("base64"),
+  mode: lstatSync(path).mode & 0o777,
+});
+
+it("uses Rust-only history, refusing a missing backup or changed file before restoring any path", () => {
+  const home = realpathSync(mkdtempSync("/tmp/sq-history-"));
+  try {
+    const env = isolated(home);
+    for (const dir of [env.TMPDIR, env.SQUEAL_BIN_DIR, env.SQUEAL_NATIVE_HOME, env.XDG_RUNTIME_DIR])
+      mkdirSync(dir, { mode: 0o700 });
+    const launcher = join(env.SQUEAL_BIN_DIR, "squeal");
+    const hook = join(env.SQUEAL_NATIVE_HOME, "hook");
+    const current = join(env.SQUEAL_NATIVE_HOME, "current");
+    const history = join(env.SQUEAL_NATIVE_HOME, "previous.json");
+    const version = "0.2.0-beta.2";
+    symlinkSync(`versions/${version}`, current);
+    writeFileSync(launcher, "native", { mode: 0o755 });
+    writeFileSync(hook, "hook");
+    const original = Buffer.from("#!/bin/sh\n# squeal-launcher format 8\nexit 0\n");
+    const save = (backup: unknown) =>
+      writeFileSync(
+        history,
+        JSON.stringify({
+          schemaVersion: 1,
+          version,
+          originals: [
+            { path: launcher, original: backup, installed: fingerprint(fileNode(launcher)) },
+            { path: hook, original: { link: "previous" }, installed: fingerprint(fileNode(hook)) },
+          ],
+        }),
+        { mode: 0o600 },
+      );
+    const rollback = () =>
+      spawnSync("sh", [script, "--rollback", "--yes"], { env, cwd: home, encoding: "utf8" });
+    save(null);
+    expect(rollback().stderr).toContain("no previous TypeScript");
+    save({ file: original.toString("base64"), mode: 0o751 });
+    writeFileSync(hook, "mine");
+    expect(rollback().stderr).toMatch(/modified since installation/);
+    expect(readFileSync(launcher, "utf8")).toBe("native");
+    writeFileSync(hook, "hook");
+    const result = rollback();
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(launcher)).toEqual(original);
+    expect(lstatSync(launcher).mode & 0o777).toBe(0o751);
+    expect(lstatSync(hook).isSymbolicLink()).toBe(true);
+    expect(lstatSync(current, { throwIfNoEntry: false })).toBeUndefined();
+    expect(existsSync(history)).toBe(false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 it.skipIf(!existsSync(binary))(
   "keeps a real node:test pass through both confirmed switches",
   { timeout: 90000 },
@@ -25,20 +101,7 @@ it.skipIf(!existsSync(binary))(
     const home = realpathSync(mkdtempSync("/tmp/sq-"));
     const cwd = join(home, "work tree");
     const sibling = join(home, "linked checkout");
-    const env = {
-      SQUEAL_RELEASE_SOURCE: join(home, "release"),
-      HOME: home,
-      XDG_DATA_HOME: join(home, "data"),
-      XDG_STATE_HOME: join(home, "state"),
-      XDG_CONFIG_HOME: join(home, "config"),
-      XDG_CACHE_HOME: join(home, "cache"),
-      XDG_RUNTIME_DIR: join(home, "run"),
-      TMPDIR: join(home, "tmp"),
-      SQUEAL_BIN_DIR: join(home, "bin"),
-      SQUEAL_NATIVE_HOME: join(home, "native"),
-      GIT_NO_REPLACE_OBJECTS: "1",
-      PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
-    };
+    const env = isolated(home);
     for (const dir of [cwd, env.XDG_RUNTIME_DIR, env.TMPDIR, env.SQUEAL_BIN_DIR])
       mkdirSync(dir, { mode: 0o700 });
     const run = (cmd: string, ...args: string[]) =>
@@ -131,6 +194,19 @@ it.skipIf(!existsSync(binary))(
       expect(JSON.parse(ts("status", "--json")).daemon.state).toBe("alive");
       const install = launch(...args, "--yes");
       expect(install.status, install.stderr).toBe(0);
+      const history = join(env.SQUEAL_NATIVE_HOME, "previous.json");
+      expect(lstatSync(history).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(readFileSync(history, "utf8"))).toMatchObject({
+        schemaVersion: 1,
+        version,
+        originals: expect.arrayContaining([
+          {
+            path: launcher,
+            original: { file: original.toString("base64"), mode: 0o755 },
+            installed: fingerprint(fileNode(launcher)),
+          },
+        ]),
+      });
       const pids = (log: string) => Array.from(log.matchAll(/PID (\d+)/g), (m) => Number(m[1]));
       expect(pids(install.stderr)).toEqual(pids(decline.stderr));
       for (const pid of pids(install.stderr)) expect(() => process.kill(pid, 0)).toThrow();
@@ -168,6 +244,13 @@ it.skipIf(!existsSync(binary))(
       );
       expect(readFileSync(count, "utf8")).toBe("x");
       ts("stop");
+      expect(existsSync(history)).toBe(false);
+      // A second switch exercises the real Rust decoder on the shell's state.
+      const again = launch(...args, "--yes");
+      expect(again.status, again.stderr).toBe(0);
+      run(launcher, "update", "--rollback", "--yes");
+      expect(readFileSync(launcher)).toEqual(original);
+      expect(existsSync(history)).toBe(false);
       expect(launch("--uninstall").status).toBe(0);
       expect(readFileSync(launcher)).toEqual(original);
       expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "versions"))).toBe(false);

@@ -675,14 +675,7 @@ uninstall() {
 # validation and SQLite only. Neither the installed launcher nor hooks do.
 native() {
   check_node
-  TS_ROOT=
-  for flag in "$@"; do
-    if [ "$flag" = --rollback ]; then
-      stable=$(installed any)
-      case "$stable" in "0.1."*) TS_ROOT=${stable#* } ;; esac
-    fi
-  done
-  export BIN_DIR OWNED TS_ROOT
+  export BIN_DIR OWNED
   # fd 3 can be a terminal for sh install.sh, never consume a piped script.
   node --disable-warning=ExperimentalWarning - "$@" 3<&0 <<'NATIVE'
 const fs = require('node:fs');
@@ -697,6 +690,8 @@ const {HOME, OWNED, BIN_DIR, PI_HOME, OPENCODE_HOME, ANTIGRAVITY_PLUGIN} = env;
 const home = env.SQUEAL_NATIVE_HOME || join(dirname(PI_HOME), 'native');
 const launcher = join(BIN_DIR, 'squeal');
 const current = join(home, 'current');
+const history = join(home, 'previous.json');
+const validVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/;
 const exe = join(current, 'bin/squeal');
 const stat = p => fs.lstatSync(p, {throwIfNoEntry:false});
 const text = p => fs.readFileSync(p, 'utf8');
@@ -968,21 +963,33 @@ function stop(processes,scan=discover) {
 // Each managed path has one ownership record. Keep the TS launcher's
 // original bytes and previous links across upgrades. Never recursively
 // delete an installed tree: a new file under it belongs to its user.
+// Use the same lossless node representation and key order as Rust's
+// Node::encode. The fingerprint includes the file mode or link target.
+const symlink = link => ({link});
+const regular = (data,mode=0o644) => ({file:Buffer.from(data).toString('base64'),mode});
+const content = node => Buffer.from(node.file,'base64').toString('utf8');
+const fingerprint = node => hash(JSON.stringify(node));
 const lines = stat(OWNED) ? text(OWNED).split('\n').filter(Boolean) : [];
 const stable = lines.filter(l=>!l.startsWith('native '));
 const records = new Map(lines.filter(l=>l.startsWith('native ')).map(l=>{
-  const r = JSON.parse(l.slice(7)); return [r.path,r];
+  const r = JSON.parse(l.slice(7));
+  // Before the shared history, native lines held UTF-8 data and targets.
+  for (const key of ['original','value']) {
+    const node = r[key];
+    if (node?.target) r[key] = symlink(node.target);
+    if (typeof node?.data==='string') r[key] = regular(node.data,node.mode);
+  }
+  return [r.path,r];
 }));
 const changes = [];
 const undo = [];
-const symlink = target => ({target});
-const regular = (data,mode=0o644) => ({data,mode});
 function snapshot(path) {
+  checkDirectory(dirname(path));
   const info = stat(path);
   if (!info) return null;
   if (info.isSymbolicLink()) return symlink(fs.readlinkSync(path));
   check(info.isFile() && info.nlink===1, 'not a regular file: '+path);
-  return regular(text(path),info.mode & 0o777);
+  return regular(fs.readFileSync(path),info.mode & 0o777);
 }
 function write(path,value) {
   if (!value) return fs.unlinkSync(path);
@@ -991,8 +998,8 @@ function write(path,value) {
   const dir = fs.mkdtempSync(join(parent,'.squeal-'));
   try {
     const temp = join(dir,'new');
-    if (value.target) fs.symlinkSync(value.target,temp);
-    else { fs.writeFileSync(temp,value.data); fs.chmodSync(temp,value.mode); }
+    if (value.link) fs.symlinkSync(value.link,temp);
+    else { fs.writeFileSync(temp,value.file,'base64'); fs.chmodSync(temp,value.mode); }
     fs.renameSync(temp,path);
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
@@ -1003,6 +1010,51 @@ function replace(path,before,next) {
     write(path,next);
     undo.push(()=>write(path,before));
   });
+}
+function validOriginal(node) {
+  if (node===null) return true;
+  if (typeof node?.link==='string') return node.link && same(node,symlink(node.link));
+  return typeof node?.file==='string' && Number.isInteger(node.mode) && node.mode>=0 && node.mode<=0o777 &&
+    same(node,regular(Buffer.from(node.file,'base64'),node.mode));
+}
+function loadHistory(before,uninstall) {
+  const active = snapshot(current);
+  if (!before) {
+    // Rust rollback restores the files and removes both shared markers.
+    // Only the shell's immutable trees remain to be cleaned up.
+    if (!active && records.has(current) && same(snapshot(launcher),records.get(launcher)?.original)) {
+      for (const [path,r] of records) if (!r.files) records.delete(path);
+    }
+    return;
+  }
+  check(!before.link,'invalid rollback state');
+  const state = JSON.parse(content(before));
+  check(state.schemaVersion===1 && Array.isArray(state.originals) && validVersion.test(state.version),
+    'invalid rollback state');
+  check(same(active,symlink('versions/'+state.version)),'current does not match rollback state');
+  const seen = new Set();
+  for (const {path,original,installed} of state.originals) {
+    const old = records.get(path);
+    check(isAbsolute(path) && resolve(path)===path && ![current,history,OWNED].includes(path) &&
+      !seen.has(path) && !old?.files && validOriginal(original),'invalid rollback record: '+path);
+    seen.add(path);
+    const value = snapshot(path);
+    // Uninstall can subtract just our own settings even after a user edit.
+    // Never use a whole-file backup to overwrite such edits.
+    if (uninstall && old?.edits && fingerprint(value)!==installed) continue;
+    check(fingerprint(value)===installed,'modified since installation: '+path);
+    records.set(path,{...old,path,original,value});
+  }
+  check(seen.has(launcher),'missing launcher in rollback state');
+  records.set(current,{path:current,original:null,value:active});
+}
+function saveHistory(before,version) {
+  const originals = [];
+  for (const [path,r] of records) {
+    if (path===current || r.files || !Object.hasOwn(r,'value')) continue;
+    originals.push({path,original:r.original,installed:fingerprint(r.value)});
+  }
+  replace(history,before,regular(JSON.stringify({schemaVersion:1,version,originals}),0o600));
 }
 function manage(path,next,allow=false) {
   const old = records.get(path);
@@ -1160,7 +1212,11 @@ function removeTree(record,matched) {
   });
 }
 function commit() {
-  const output = [...stable,...Array.from(records.values(),r=>'native '+JSON.stringify(r))];
+  const output = [...stable,...Array.from(records.values(),r=>{
+    // Whole-config backups belong only to the shared, mode-0600 history.
+    const owned = r.edits ? {...r,value:undefined,original:undefined} : r;
+    return 'native '+JSON.stringify(owned);
+  })];
   replace(OWNED,snapshot(OWNED),output.length ? regular(output.join('\n')+'\n',0o600) : null);
   try { for (const apply of changes) apply(); }
   catch (e) {
@@ -1190,10 +1246,10 @@ function unregister(doc,record) {
 }
 function config(path,group,fill) {
   const before = snapshot(path);
-  check(!before?.target, 'refusing to replace config symlink: '+path);
-  const doc = before ? JSON.parse(before.data) : {};
+  check(!before?.link, 'refusing to replace config symlink: '+path);
+  const doc = before ? JSON.parse(content(before)) : {};
   const old = records.get(path);
-  if (old) unregister(doc,old);
+  if (old?.edits) unregister(doc,old);
   const edits = [];
   const newGroup = group && !Object.hasOwn(doc,group);
   if (newGroup) doc[group] = {};
@@ -1210,8 +1266,10 @@ function config(path,group,fill) {
     edits.push({group,key,created,removed,added});
   });
   if (!edits.length) return;
-  records.set(path,{path,edits,newGroup,created:old ? old.created : !before});
-  replace(path,before,regular(json(doc),before?.mode ?? 0o600));
+  const value = regular(json(doc),before?.mode ?? 0o600);
+  const original = old && Object.hasOwn(old,'original') ? old.original : before;
+  records.set(path,{path,edits,newGroup,created:old?.created ?? !before,original,value});
+  replace(path,before,value);
 }
 function opencode_add(link) {
   const dir = join(env.XDG_CONFIG_HOME || join(HOME,'.config'),'opencode');
@@ -1315,25 +1373,23 @@ function run() {
     claude:bool,'claude-code':bool,codex:bool,antigravity:bool,pi:bool,opencode:bool
   }});
   check([HOME,home,launcher,OWNED,PI_HOME,OPENCODE_HOME].every(isAbsolute),'absolute installation paths required');
-  const previous = records.get(launcher);
-  const active = records.has(current);
-  check(![...records.keys()].some(path=>path.endsWith('/current') && path!==current && path!==join(OPENCODE_HOME,'current')),
+
+  check(![...records.keys()].some(path=>path.endsWith('/current') && path!==current && path!==join(OPENCODE_HOME,'current') && path!==join(PI_HOME,'current')),
     'installation paths have changed; use the original SQUEAL_NATIVE_HOME and XDG directories');
   check(!(v.uninstall && v.rollback) && (!(v.uninstall || v.rollback) || !(v.version || v.prerelease || v.native)),
     'choose just one of install, rollback or uninstall');
+  const before = snapshot(history);
+  loadHistory(before,v.uninstall);
+  const previous = records.get(launcher);
+  const active = records.has(current);
   if (v.rollback || v.uninstall) {
-    if (v.rollback && previous && !previous.original && env.TS_ROOT &&
-        stat(join(env.TS_ROOT,'dist/cli/squeal.mjs'))?.isFile()) {
-      previous.original = regular(text(join(env.TS_ROOT,'bin/squeal-launcher')),0o755);
-      if (!stable.includes('launcher '+launcher)) stable.push('launcher '+launcher);
-    }
     check(!v.rollback || previous?.original, 'no previous TypeScript installation to restore');
     for (const [path,r] of records) {
       if (r.files) continue;
       const actual = snapshot(path);
-      if (r.edits) {
+      if (r.edits && !Object.hasOwn(r,'value')) {
         if (actual) {
-          const doc = JSON.parse(actual.data);
+          const doc = JSON.parse(content(actual));
           unregister(doc,r);
           replace(path,actual,r.created && !Object.keys(doc).length ? null : regular(json(doc),actual.mode));
         }
@@ -1344,6 +1400,7 @@ function run() {
       replace(path,actual,r.original);
       records.delete(path);
     }
+    replace(history,before,null);
     for (const [path,r] of records) {
       const matched = r.files.filter(name=>ownedFile(r,name));
       if (!v.rollback || !r.bundle) {
@@ -1362,15 +1419,16 @@ function run() {
     return;
   }
   const version = (v.version ?? '0.2.0-beta.1').replace(/^squeal--v/,'');
-  check(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/.test(version),'invalid release version');
+  check(validVersion.test(version),'invalid release version');
   const tmp = fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
   try {
     const bundle = download(tmp,version,v['release-source']);
     tree(join(home,'versions',version),bundle);
     const old = snapshot(launcher);
     manage(launcher,regular(`#!/bin/sh\n# squeal-launcher format 11\nexec ${quote(exe)} "$@"\n`,0o755),
-      old?.data && /^# squeal-launcher format \d+$/m.test(old.data));
+      old?.file && /^# squeal-launcher format \d+$/m.test(content(old)));
     integrations(v,bundle);
+    saveHistory(before,version);
     manage(current,symlink('versions/'+version));
     const processes = discover();
     confirm(processes,v.yes,'switch to native '+version);
@@ -1406,7 +1464,8 @@ main() {
   case "$*" in
   "$COMPLETE") install ;;
   "--uninstall $COMPLETE")
-    if [ -f "$OWNED" ] && grep -q '^native ' "$OWNED"; then native "$@"; else uninstall; fi ;;
+    if [ -f "${SQUEAL_NATIVE_HOME:-${PI_HOME%/*}/native}/previous.json" ] ||
+       { [ -f "$OWNED" ] && grep -q '^native ' "$OWNED"; }; then native "$@"; else uninstall; fi ;;
   "--pi $COMPLETE") install_pi_only ;;
   "--opencode $COMPLETE") install_opencode_only ;;
   "--antigravity $COMPLETE") install_antigravity_only ;;

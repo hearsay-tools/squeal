@@ -115,6 +115,49 @@ if [ "$1" = --version ]; then echo ${reported}; else echo "$@"; fi
   return { home, env, tools, pack, assets, binary, run };
 }
 
+it("keeps Rust's launcher backup across a shell upgrade and a later Rust pointer change", {
+  timeout: 30000,
+}, () => {
+  const { env, pack, run } = fixture();
+  pack(version);
+  mkdirSync(env.SQUEAL_BIN_DIR);
+  mkdirSync(env.SQUEAL_NATIVE_HOME);
+  const launcher = join(env.SQUEAL_BIN_DIR, "squeal");
+  const current = join(env.SQUEAL_NATIVE_HOME, "current");
+  const history = join(env.SQUEAL_NATIVE_HOME, "previous.json");
+  const original = readFileSync("plugins/codex/bin/squeal-launcher");
+  writeFileSync(launcher, "native", { mode: 0o755 });
+  symlinkSync("versions/0.2.0-beta.0", current);
+  const backup = { file: original.toString("base64"), mode: 0o755 };
+  const installed = digest(
+    Buffer.from(JSON.stringify({ file: Buffer.from("native").toString("base64"), mode: 0o755 })),
+  );
+  writeFileSync(
+    history,
+    JSON.stringify({
+      schemaVersion: 1,
+      version: "0.2.0-beta.0",
+      originals: [{ path: launcher, original: backup, installed }],
+    }),
+    { mode: 0o600 },
+  );
+  run(...beta, "--pi");
+  expect(doc(history)).toMatchObject({
+    version,
+    originals: expect.arrayContaining([
+      expect.objectContaining({ path: launcher, original: backup }),
+    ]),
+  });
+  // Rust advances current and previous.json, not the shell ownership file.
+  rmSync(current);
+  symlinkSync("versions/0.2.0-beta.2", current);
+  writeFileSync(history, JSON.stringify({ ...doc(history), version: "0.2.0-beta.2" }));
+  run("--rollback", "--yes");
+  expect(readFileSync(launcher)).toEqual(original);
+  expect(existsSync(history)).toBe(false);
+  expect(lstatSync(current, { throwIfNoEntry: false })).toBeUndefined();
+});
+
 it.each(["comments", "tuple"])(
   "respects secondary OpenCode configuration: %s",
   { timeout: 30000 },
@@ -190,6 +233,17 @@ it("installs only verified tag assets across all five harnesses, then removes on
       `/download/${tag}/${stem}.sha256.json`,
       `/download/${tag}/${stem}.tar.gz`,
     ]);
+    const history = join(env.SQUEAL_NATIVE_HOME, "previous.json");
+    expect(doc(history).originals).toContainEqual({
+      path: launcher,
+      original: null,
+      installed: digest(
+        Buffer.from(
+          JSON.stringify({ file: readFileSync(launcher).toString("base64"), mode: 0o755 }),
+        ),
+      ),
+    });
+    await expect(install("--rollback", "--yes")).rejects.toThrow(/no previous TypeScript/);
     expect(readlinkSync(current)).toBe(`versions/${version}`);
     expect(lstatSync(launcher).mode & 0o777).toBe(0o755);
     const direct = (file: string) =>
@@ -205,7 +259,6 @@ it("installs only verified tag assets across all five harnesses, then removes on
       const output = execFileSync(wrapper, ["session-start"], {
         cwd: home,
         env: { ...env, PATH: "/nonexistent" },
-        input: "{}",
         encoding: "utf8",
       });
       expect(output.trim()).toBe(`hook ${harness} session-start`);
@@ -347,6 +400,7 @@ it("installs only verified tag assets across all five harnesses, then removes on
     expect(doc(oc)).toEqual({ plugin: ["user"], theme: "custom", updatedByUser: true });
     for (const file of [
       owned,
+      history,
       launcher,
       current,
       join(env.SQUEAL_NATIVE_HOME, "versions"),
