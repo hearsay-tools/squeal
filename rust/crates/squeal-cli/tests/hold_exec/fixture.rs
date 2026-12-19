@@ -30,6 +30,11 @@ pub struct Repo {
 }
 impl Drop for Repo {
     fn drop(&mut self) {
+        self.stop();
+    }
+}
+impl Repo {
+    pub fn stop(&mut self) {
         if let Some(mut daemon) = self.daemon.take() {
             if let Some((layout, owner)) = self.live() {
                 let _ = socket::call(
@@ -39,14 +44,23 @@ impl Drop for Repo {
                     Instant::now() + Duration::from_secs(10),
                 );
             }
-            if daemon.try_wait().ok().flatten().is_none() {
-                let _ = daemon.kill();
+            let by = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < by {
+                if daemon.try_wait().ok().flatten().is_some() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
             }
+            let _ = daemon.kill();
             let _ = daemon.wait();
         }
     }
-}
-impl Repo {
+    pub fn seeded() -> Self {
+        let mut repo = Self::new();
+        repo.start();
+        repo.stop();
+        repo
+    }
     pub fn new() -> Self {
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let home = dir.path().canonicalize().unwrap();

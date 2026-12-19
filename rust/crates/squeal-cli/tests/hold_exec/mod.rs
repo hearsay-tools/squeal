@@ -54,7 +54,9 @@ fn usage_before_delimiter_and_argv_after_it() {
     }
 }
 
+mod admission;
 mod fixture;
+mod protocol;
 use fixture::{Repo, wait};
 use std::{fs, process::Stdio};
 
@@ -169,7 +171,7 @@ fn live_remote_tree_argv_exit_and_sweep_after_ssh_failure() {
                 "--",
                 "sh",
                 "-c",
-                "pwd; printf '%s' \"$1\"; exit 7",
+                "pwd; touch generated; printf '%s' \"$1\"; exit 7",
                 "script",
                 "a b'$c",
             ])
@@ -184,6 +186,10 @@ fn live_remote_tree_argv_exit_and_sweep_after_ssh_failure() {
             "{err}"
         );
         if !fail {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let root = std::path::Path::new(stdout.lines().next().unwrap());
+            assert!(root.starts_with(repo.home.join("there")));
+            assert!(!root.join("generated").exists(), "exec-end did not sweep");
             assert!(
                 String::from_utf8_lossy(&out.stdout).ends_with("/root\na b'$c"),
                 "{out:?}"
