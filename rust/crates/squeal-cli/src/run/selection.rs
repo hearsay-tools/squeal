@@ -238,7 +238,8 @@ impl Selection {
                 "completed at revision {rev}: {outcome}; {}, {counts}{nothing}",
                 plural(n, "test file")
             ),
-            u8::from(failures > 0),
+            // A slow-only wait reports news, not a pass/fail verdict (005 D1).
+            u8::from(plan.args.mode != Mode::Slow && failures > 0),
         )
     }
     pub fn unmatched_text(&self) -> String {

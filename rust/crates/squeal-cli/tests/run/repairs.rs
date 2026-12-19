@@ -93,3 +93,15 @@ fn departed_claim_goes_back_to_the_worktree_still_at_the_old_key() {
         .unwrap();
     assert_ne!(current, key);
 }
+
+#[test]
+fn slow_wait_returns_news_not_a_failure_verdict() {
+    let r = Repo::new();
+    r.put("squeal.config.json", CONFIG);
+    r.put("z.test.mjs", FAIL);
+    let slow = r.cli(&["run", "--slow", "--wait", "10000"], 0);
+    assert!(slow.contains("1 known failure"), "{slow}");
+    let ordinary = r.cli(&["run", "slow", "--wait", "10000"], 1);
+    assert!(ordinary.contains("1 known failure"), "{ordinary}");
+    r.cli(&["run", "--slow", "--wait=0"], 3);
+}
