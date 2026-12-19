@@ -260,8 +260,8 @@ it.skipIf(!existsSync(native))(
   },
 );
 
-it.each(["tuple", "escaped string", "unparseable"] as const)(
-  "does not duplicate an OpenCode registration in JSONC: %s",
+it.each(["tuple", "escaped string", "unparseable", "unquoted keys", "comments only"] as const)(
+  "registers OpenCode only when the JSONC has no active entry: %s",
   { timeout: 30000 },
   (kind) => {
     const { env, pack, run } = fixture();
@@ -274,11 +274,15 @@ it.each(["tuple", "escaped string", "unparseable"] as const)(
       tuple: `// settings\n{"plugin":[["${entry}",{}]]}`,
       "escaped string": `{"url":"https://example.org/*", /* settings */ "plugin":["${entry.replaceAll("/", "\\/")}",],}`,
       unparseable: `{"plugin":["${entry}"]`,
+      "unquoted keys": `{ theme: 'dark', plugin: ["${entry}"] }`,
+      "comments only": `// {"plugin":["${entry}"]}\n`,
     }[kind];
     writeFileSync(secondary, saved);
     run("--native", "--opencode", "-y");
     expect(contents(secondary)).toBe(saved);
-    expect(existsSync(join(dir, "opencode.json"))).toBe(false);
+    const primary = join(dir, "opencode.json");
+    if (kind === "comments only") expect(doc(primary)).toEqual({ plugin: [entry] });
+    else expect(existsSync(primary)).toBe(false);
   },
 );
 

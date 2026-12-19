@@ -1294,7 +1294,7 @@ function opencode_jsonc_has(raw,entry,listed) {
   try { return listed(JSON.parse(clean)); }
   catch (e) {
     if (!(e instanceof SyntaxError)) throw e;
-    return raw.includes(JSON.stringify(entry));
+    return clean.includes(JSON.stringify(entry));
   }
 }
 function opencode_add(link) {
