@@ -1,0 +1,13 @@
+2026-12-18T22:28:31.288Z [35611] store process: serving /home/user/results-pair-hj6jCf/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-hj6jCf/leg/run/squeal-code-6c6e1e8d96022710.sock
+2026-12-18T22:29:31.289Z [35611] store process: last minute: edit: 152 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 523 ms; record: 87 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 667 ms
+2026-12-18T22:30:31.288Z [35611] store process: last minute: record: 85 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 351 ms
+2026-12-18T22:31:31.289Z [35611] store process: last minute: record: 82 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 342 ms
+2026-12-18T22:32:31.290Z [35611] store process: last minute: edit: 5 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 16 ms; record: 24 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 82 ms
+2026-12-18T22:33:31.290Z [35611] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 47 ms; record: 50 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 201 ms
+2026-12-18T22:34:31.290Z [35611] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 131 ms; record: 76 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 286 ms
+2026-12-18T22:35:31.290Z [35611] store process: last minute: edit: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 101 ms; record: 41 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 90 ms
+2026-12-18T22:36:31.290Z [35611] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 30 ms; record: 41 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 197 ms
+2026-12-18T22:37:31.290Z [35611] store process: last minute: record: 72 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 380 ms
+2026-12-18T22:38:31.290Z [35611] store process: last minute: record: 51 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 536 ms
+2026-12-18T22:38:35.946Z [35611] store process: stopping (stopped): record: 19 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 79 ms
+2026-12-18T22:38:35.965Z [35611] store process: ended (stopped)

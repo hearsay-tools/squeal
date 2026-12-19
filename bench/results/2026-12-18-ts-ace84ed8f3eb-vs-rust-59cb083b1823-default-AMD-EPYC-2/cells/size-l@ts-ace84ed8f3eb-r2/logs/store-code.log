@@ -1,0 +1,13 @@
+2026-12-18T23:08:51.164Z [222418] store process: serving /home/user/results-pair-hj6jCf/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-hj6jCf/leg/run/squeal-code-6c6e1e8d96022710.sock
+2026-12-18T23:09:51.165Z [222418] store process: last minute: edit: 152 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 818 ms; record: 66 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 693 ms
+2026-12-18T23:10:51.167Z [222418] store process: last minute: record: 86 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 497 ms
+2026-12-18T23:11:51.167Z [222418] store process: last minute: record: 106 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 625 ms
+2026-12-18T23:12:51.167Z [222418] store process: last minute: edit: 5 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 22 ms; record: 64 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 386 ms
+2026-12-18T23:13:51.168Z [222418] store process: last minute: edit: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 24 ms; record: 5 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 14 ms
+2026-12-18T23:14:51.168Z [222418] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 105 ms; record: 79 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 433 ms
+2026-12-18T23:15:51.167Z [222418] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 84 ms; record: 66 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 277 ms
+2026-12-18T23:16:51.167Z [222418] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 75 ms; record: 34 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 96 ms
+2026-12-18T23:17:51.167Z [222418] store process: last minute: record: 58 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 321 ms
+2026-12-18T23:18:51.168Z [222418] store process: last minute: record: 79 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 438 ms
+2026-12-18T23:19:47.444Z [222418] store process: stopping (stopped): record: 61 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 393 ms
+2026-12-18T23:19:47.464Z [222418] store process: ended (stopped)
