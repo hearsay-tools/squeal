@@ -94,10 +94,12 @@ impl Paths {
                     plan.insert(dir.join(file), File(bytes.to_vec(), 0o644));
                 }
             }
+            let entry = entry(name, &self.native.join("current/bin/squeal"), &dir)?;
+            plan.insert(dir.join("entry.mjs"), File(entry.into_bytes(), 0o644));
             let package = if name == "pi" {
-                object! {"name"=>"squeal-pi","type"=>"module","version"=>&bundle.version,"pi"=>object!{"extensions"=>vec!["./shims/pi/index.mjs"]}}
+                object! {"name"=>"squeal-pi","type"=>"module","version"=>&bundle.version,"main"=>"./entry.mjs","pi"=>object!{"extensions"=>vec!["./entry.mjs"]}}
             } else {
-                object! {"name"=>"squeal-opencode","type"=>"module","version"=>&bundle.version,"exports"=>object!{"./server"=>"./shims/opencode/index.mjs"}}
+                object! {"name"=>"squeal-opencode","type"=>"module","version"=>&bundle.version,"main"=>"./entry.mjs","exports"=>object!{"./server"=>"./entry.mjs"}}
             };
             plan.insert(
                 dir.join("package.json"),
@@ -242,4 +244,67 @@ fn register(plan: &mut Plan, path: &Path, base: &Path, pi: bool) -> Result<()> {
         );
     }
     Ok(())
+}
+
+// Keep the verified bundle's factories untouched. Only the installed package
+// knows the trusted executable and the bin directory exposed to the host.
+fn entry(name: &str, bin: &Path, dir: &Path) -> Result<String> {
+    let quote = |p: &Path| -> Result<_> {
+        Ok(to_string(&Value::from(
+            p.to_str().ok_or("invalid shim path")?,
+        )))
+    };
+    let mut code = format!(
+        r#"import {{ execFile }} from "node:child_process";
+import {{ promisify }} from "node:util";
+const run = promisify(execFile);
+const bin = {};
+"#,
+        quote(bin)?
+    );
+    if name == "pi" {
+        code.push_str(
+            r#"import { squealExtension } from "./shims/pi/index.mjs";
+export default squealExtension(async ({ cwd, by, signal }) => {
+  const timeout = Math.max(100, Math.min(2000, by - Date.now()));
+  try {
+    const { stdout } = await run(bin, ["hook", "bind", "pi", cwd], {
+      timeout, signal, encoding: "utf8",
+    });
+    const facts = JSON.parse(stdout);
+    return facts ? { ...facts, process: [process.pid] } : null;
+  } catch {
+    return null;
+  }
+});
+"#,
+        );
+    } else {
+        code.push_str(&format!("const binDir = {};\n", quote(&dir.join("bin"))?));
+        code.push_str(
+            r#"import { squealPlugin } from "./shims/opencode/index.mjs";
+export default {
+  id: "squeal",
+  async server(input) {
+    const target = input?.directory || input?.worktree;
+    if (!target) return {};
+    try {
+      const { stdout } = await run(bin, ["hook", "bind", "opencode", target], {
+        timeout: 2000, encoding: "utf8",
+      });
+      const binding = JSON.parse(stdout);
+      if (!binding) return {};
+      return await squealPlugin({
+        directory: input.directory, worktree: input.worktree, bin: binDir,
+        binding: { ...binding, process: [process.pid] }, path: process.env.PATH ?? "",
+      })(input);
+    } catch {
+      return {};
+    }
+  },
+};
+"#,
+        );
+    }
+    Ok(code)
 }

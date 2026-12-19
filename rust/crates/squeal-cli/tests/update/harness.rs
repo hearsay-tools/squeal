@@ -77,3 +77,77 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
         Path::new("0.1.1")
     );
 }
+
+#[test]
+fn bind_outside_opted_in_repos_is_silent() {
+    let tmp = temp();
+    let home = tmp.path();
+    ok(isolated(home, "git").args(["init", "-q"]));
+    for h in ["pi", "opencode"] {
+        let output = isolated(home, BIN)
+            .args(["hook", "bind", h])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        assert_eq!(output.stdout, b"null\n");
+    }
+    assert!(!home.join(".git/squeal").exists());
+}
+
+#[test]
+fn installed_entries_deliver_live_pi_and_opencode_messages() {
+    if !has_packer() {
+        return;
+    }
+    let tmp = temp();
+    let home = tmp.path();
+    let repo = live::Repo::new(home, "live repo");
+    for harness in ["pi", "opencode"] {
+        fs::create_dir_all(home.join("data/squeal").join(harness)).unwrap();
+    }
+    pack(home, Path::new(BIN), env!("SQUEAL_VERSION"));
+    ok(isolated(home, BIN).args(["update", "--yes"]));
+    ok(repo.cmd("node").args([
+        "--input-type=module",
+        "-e",
+        r#"
+import assert from 'node:assert/strict';
+import { readFileSync, statSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const cwd = process.cwd();
+async function load(harness) {
+  const dir = `${process.env.XDG_DATA_HOME}/squeal/${harness}/current`;
+  const pkg = JSON.parse(readFileSync(`${dir}/package.json`, 'utf8'));
+  const entry = harness === 'pi' ? pkg.pi.extensions[0] : pkg.exports['./server'];
+  assert.equal(entry, './entry.mjs');
+  assert.equal(pkg.main, entry);
+  assert.equal(statSync(`${dir}/${entry}`).mode & 0o777, 0o644);
+  return (await import(pathToFileURL(`${dir}/${entry}`))).default;
+}
+const pi = await load('pi');
+const handlers = {}, messages = [];
+pi({ on: (n, f) => handlers[n] = f, sendMessage: m => messages.push(m) });
+const ctx = { cwd, mode: 'rpc', sessionManager: { getSessionId: () => 'pi-live-1' } };
+await handlers.session_start({reason: 'startup'}, ctx);
+assert.equal(messages[0]?.customType, 'squeal');
+assert.match(messages[0].content, /SQUEAL/i);
+await handlers.session_shutdown({reason: 'quit'}, ctx);
+const plugin = await load('opencode');
+assert.equal(plugin.id, 'squeal');
+const client = { session: { get: async ({path: {id}}) => ({data: {id}}) } };
+const server = directory => plugin.server({directory, worktree: directory, client});
+assert.deepEqual(await server(process.env.HOME), {});
+const hooks = await server(cwd);
+const sessionID = 'oc-live-1';
+const parts = [];
+await hooks['chat.message']({sessionID}, {message: {id: 'msg_1', sessionID}, parts});
+assert.equal(parts[0]?.synthetic, true);
+assert.equal(parts[0].type, 'text');
+assert.match(parts[0].text, /SQUEAL/i);
+await hooks.dispose();
+"#,
+    ]));
+}

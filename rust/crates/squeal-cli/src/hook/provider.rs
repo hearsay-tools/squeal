@@ -39,6 +39,14 @@ pub(super) struct Client<'a> {
     pub waiter: Option<WaiterLock>,
 }
 
+pub(super) fn bind(scratch: Scratch, root: &str, end: Instant) -> Result<(Pong, String)> {
+    let mut session = Session::connect_at(scratch, root, end)?;
+    if session.engine.is_none() {
+        session.register(end)?;
+    }
+    Ok((session.owner, session.engine.ok_or(MISS)?))
+}
+
 struct Session {
     scratch: Scratch,
     owner: Pong,
@@ -48,19 +56,18 @@ struct Session {
 
 impl Session {
     fn connect(scratch: Scratch, request: &Admission<'_>) -> Result<Self> {
-        let at = request.call().at;
-        let settings = settings(Path::new(&at.root)).map_err(|_| MISS)?;
         let end = request.by().min(Instant::now() + Duration::from_secs(2));
+        Self::connect_at(scratch, &request.call().at.root, end)
+    }
+    fn connect_at(scratch: Scratch, root: &str, end: Instant) -> Result<Self> {
+        let settings = settings(Path::new(root)).map_err(|_| MISS)?;
         let owner = launch::ensure_live(&scratch, end).map_err(|_| MISS)?;
         let stats = socket::call(&scratch, &owner, &Request::Stats, end)
             .map_err(|_| MISS)?
             .map_err(|_| MISS)?;
-        let engine = launch::registration(
-            &stats,
-            &owner.incarnation,
-            &worktree_id_of_real_path(&at.root),
-        )
-        .map_err(|_| MISS)?;
+        let engine =
+            launch::registration(&stats, &owner.incarnation, &worktree_id_of_real_path(root))
+                .map_err(|_| MISS)?;
         Ok(Self {
             scratch,
             owner,

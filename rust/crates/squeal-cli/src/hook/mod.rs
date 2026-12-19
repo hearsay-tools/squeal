@@ -1,5 +1,6 @@
 //! The shipping shell entry. Use the same input guards, deadline watchdog,
 //! host rendering and output receipts as the dedicated native driver.
+mod bind;
 mod provider;
 use crate::Io;
 use squeal_daemon::{
@@ -19,6 +20,12 @@ use std::{
 };
 
 pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+    if let [op, name, cwd @ ..] = args
+        && op == "bind"
+        && cwd.len() <= 1
+    {
+        return bind::run(name, cwd.first(), io);
+    }
     let [h, event] = args else { return 2 };
     let Some(harness) = [Harness::ClaudeCode, Harness::Codex, Harness::Antigravity]
         .into_iter()
@@ -52,15 +59,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     let mut options = Options::new(harness, command, |k| {
         env.get(std::ffi::OsStr::new(k))?.to_str()
     });
-    if harness.traits().skill {
-        options.skill = exe
-            .parent()
-            .into_iter()
-            .flat_map(|p| p.ancestors().take(2))
-            .map(|p| p.join("skills/squeal/SKILL.md"))
-            .find(|path| path.is_file())
-            .and_then(|p| p.to_str().map(Into::into));
-    }
+    options.skill = skill(harness, &exe);
     let entry = Entry {
         name,
         options: &options,
@@ -97,4 +96,16 @@ impl Roots for Routes<'_> {
     fn forget(&mut self, key: &JsString) {
         self.0.borrow_mut().forget(key)
     }
+}
+
+fn skill(harness: Harness, exe: &std::path::Path) -> Option<JsString> {
+    if !harness.traits().skill {
+        return None;
+    }
+    exe.parent()
+        .into_iter()
+        .flat_map(|p| p.ancestors().take(2))
+        .map(|p| p.join("skills/squeal/SKILL.md"))
+        .find(|path| path.is_file())
+        .and_then(|p| p.to_str().map(Into::into))
 }

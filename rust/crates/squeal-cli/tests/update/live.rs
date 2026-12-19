@@ -11,12 +11,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-struct Repo<'a> {
+pub(super) struct Repo<'a> {
     home: &'a Path,
     root: PathBuf,
 }
 impl<'a> Repo<'a> {
-    fn new(home: &'a Path, name: &str) -> Self {
+    pub(super) fn new(home: &'a Path, name: &str) -> Self {
         let root = home.join(name);
         fs::create_dir(&root).unwrap();
         fs::create_dir(root.join("node_modules")).unwrap();
@@ -52,7 +52,7 @@ impl<'a> Repo<'a> {
         ]));
         repo
     }
-    fn cmd(&self, bin: impl AsRef<std::ffi::OsStr>) -> Command {
+    pub(super) fn cmd(&self, bin: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut cmd = isolated(self.home, bin);
         cmd.current_dir(&self.root);
         cmd
