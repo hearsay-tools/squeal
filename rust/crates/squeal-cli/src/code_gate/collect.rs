@@ -86,26 +86,27 @@ impl Collection {
             refused: Object::default(),
         };
         for mut r in runners {
-            let (all, keep) = affected(&mut r, inv, &scope, a.narrow)?;
+            let narrow = a.narrow && !r.container;
+            let history = super::history::History::load(&r, narrow);
+            let (all, keep) = affected(&mut r, inv, &scope, narrow, &history)?;
             let mut selected = vec![];
             let inputs = inv.loaded.policy.get("inputs").unwrap();
             for f in &r.files {
                 let explicit = a.tests.contains(&f.path);
                 let named = explicit || inv.changed.contains(&f.path);
                 let group = scope.group(f);
-                let observed = cache::observed(root, f).unwrap_or_default();
                 let declared = cache::declared(inputs, &f.path);
                 let chosen = named
                     || all.contains(f)
                     || inv
                         .changed
                         .iter()
-                        .any(|p| observed.contains(p) || declared.iter().any(|m| m.matches(p)));
+                        .any(|p| declared.iter().any(|m| m.matches(p)));
                 let mut left = !scope.admit(&group, chosen, explicit);
                 if !chosen {
                     continue;
                 }
-                if !left && a.narrow && !named && !keep.contains(f) {
+                if !left && narrow && !named && !keep.contains(f) {
                     left = true;
                     scope.narrowed += 1
                 }

@@ -1,5 +1,5 @@
 //! Group ownership and narrowed file selection come from the committed policy.
-use super::{Args, inventory::Inventory, runner::Runner, set, strings};
+use super::{Args, history::History, inventory::Inventory, runner::Runner, set, strings};
 use squeal_json::{Value, object};
 use squeal_policy::facts::PolicyFacts;
 use squeal_store::repos::TestFileRef;
@@ -112,63 +112,115 @@ impl Scope {
         scope
     }
 }
-fn stem(p: &str) -> &str {
-    let name = Path::new(p)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default();
-    name.strip_suffix(".test")
-        .or_else(|| name.strip_suffix(".spec"))
-        .unwrap_or(name)
+
+// 011 C4: marked sibling, __tests__, mirrored src tree, else a unique name.
+fn namesakes<'a>(source: &str, listed: &'a [TestFileRef]) -> HashSet<&'a str> {
+    fn script(path: &str) -> Option<&str> {
+        let (stem, ext) = path.rsplit('/').next()?.rsplit_once('.')?;
+        matches!(
+            ext,
+            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs"
+        )
+        .then_some(stem)
+    }
+    let Some(stem) = script(source).filter(|s| *s != "index") else {
+        return HashSet::new();
+    };
+    let dir = Path::new(source).parent().unwrap();
+    let mut dirs = vec![dir.to_owned(), dir.join("__tests__")];
+    if let Some(src) = dir.ancestors().filter(|p| p.ends_with("src")).last() {
+        for tree in ["test", "tests"] {
+            dirs.push(
+                src.with_file_name(tree)
+                    .join(dir.strip_prefix(src).unwrap()),
+            );
+        }
+    }
+    let mut own = listed
+        .iter()
+        .filter_map(|f| {
+            let name = script(&f.path)?;
+            let tested = name
+                .strip_suffix(".test")
+                .or_else(|| name.strip_suffix(".spec"))
+                .or_else(|| (f.path.rsplit('/').nth(1) == Some("__tests__")).then_some(name));
+            (tested == Some(stem)).then_some(f.path.as_str())
+        })
+        .collect::<HashSet<_>>();
+    if own.len() > 1 {
+        own.retain(|p| dirs.iter().any(|d| Path::new(p).parent() == Some(d)));
+    }
+    own
 }
+
+type Files = HashSet<TestFileRef>;
 pub(super) fn affected(
     r: &mut Runner,
     inv: &Inventory,
     scope: &Scope,
     narrow: bool,
-) -> Result<(HashSet<TestFileRef>, HashSet<TestFileRef>), String> {
-    let mut all = HashSet::new();
-    let mut keep = HashSet::new();
-    let tier = r.policy["runner"]["tierSize"].as_i64().unwrap_or(1) as usize;
+    history: &History,
+) -> Result<(Files, Files), String> {
+    let mut all = Files::new();
+    let mut keep = Files::new();
     if inv.changed.is_empty() {
         return Ok((all, keep));
     }
-    let batches = if narrow {
-        inv.changed.chunks(1)
-    } else {
-        inv.changed.chunks(inv.changed.len())
-    };
-    for batch in batches {
-        let reached = r
-            .host
-            .affected(batch, r.end.saturating_duration_since(Instant::now()))
+    let mut affected = |paths: &[String]| {
+        r.host
+            .affected(paths, r.end.saturating_duration_since(Instant::now()))
             .and_then(|p| p.wait())
-            .map_err(|e| e.to_string())?;
-        let mut direct = reached.direct;
-        let transitive = reached.transitive;
-        all.extend(direct.iter().chain(&transitive).cloned());
-        if !narrow || r.files.iter().any(|f| f.path == batch[0]) {
+            .map_err(|e| e.to_string())
+    };
+    let selected = affected(&inv.changed)?;
+    all.extend(selected.direct);
+    all.extend(selected.transitive);
+    if !narrow {
+        return Ok((all, keep));
+    }
+    let tier = r.policy["runner"]["tierSize"].as_i64().unwrap_or(1) as usize;
+    for source in &inv.changed {
+        if r.files.iter().any(|f| f.path == *source) {
             continue;
         }
-        let mut per_group = HashMap::<String, usize>::new();
-        let namesakes = direct
-            .iter()
-            .chain(&transitive)
-            .filter(|f| stem(&f.path) == stem(&batch[0]))
-            .cloned()
-            .collect::<Vec<_>>();
-        if namesakes.is_empty() {
-            keep.extend(direct);
-            continue;
+        let reached = affected(std::slice::from_ref(source))?;
+        let direct = reached.direct.into_iter().collect::<Files>();
+        let mut importers = direct.clone();
+        importers.extend(history.direct.get(source).into_iter().flatten().cloned());
+        let mut readers = reached.transitive.into_iter().collect::<Files>();
+        readers.extend(history.reads.get(source).into_iter().flatten().cloned());
+        let own = namesakes(source, &r.files);
+        let mut groups = HashMap::<_, Vec<_>>::new();
+        for f in importers.union(&readers) {
+            all.insert(f.clone());
+            groups.entry(scope.group(f)).or_default().push(f);
         }
-        keep.extend(namesakes);
-        direct.sort_by(|x, y| x.path.cmp(&y.path));
-        for f in direct {
-            let n = per_group.entry(scope.group(&f)).or_default();
-            if !keep.contains(&f) && *n < tier {
-                keep.insert(f);
-                *n += 1
-            }
+        // Each source and group receives its own tier, even if another source
+        // already kept one of these files. The fallback spends no tier slots.
+        for mut files in groups.into_values() {
+            let namesake = files.iter().any(|f| own.contains(f.path.as_str()));
+            files.retain(|&f| {
+                let primary = if namesake {
+                    own.contains(f.path.as_str())
+                } else {
+                    direct.contains(f)
+                };
+                if primary {
+                    keep.insert(f.clone());
+                }
+                !primary
+            });
+            let seconds =
+                |f: &TestFileRef| history.seconds.get(f).copied().unwrap_or(f64::INFINITY);
+            files.sort_by(|a, b| {
+                importers
+                    .contains(*b)
+                    .cmp(&importers.contains(*a))
+                    .then_with(|| seconds(a).total_cmp(&seconds(b)))
+                    .then_with(|| squeal_keys::js::compare_utf16(&a.project, &b.project))
+                    .then_with(|| squeal_keys::js::compare_utf16(&a.path, &b.path))
+            });
+            keep.extend(files.into_iter().take(tier).cloned());
         }
     }
     Ok((all, keep))

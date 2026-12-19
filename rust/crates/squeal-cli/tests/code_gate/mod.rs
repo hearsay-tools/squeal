@@ -1,3 +1,4 @@
+mod repairs;
 use super::proof::Repo;
 
 #[test]

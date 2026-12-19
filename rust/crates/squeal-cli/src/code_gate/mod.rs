@@ -2,6 +2,7 @@
 mod cache;
 mod coverage;
 mod evidence;
+mod history;
 mod parts;
 pub(crate) mod runner;
 mod scope;

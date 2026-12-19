@@ -39,7 +39,7 @@ pub fn declared(inputs: &Value, file: &str) -> Vec<InputMatcher> {
         matcher(inputs).into_iter().collect()
     }
 }
-fn paths(root: &Path) -> Option<StorePaths> {
+pub(super) fn paths(root: &Path) -> Option<StorePaths> {
     Some(StorePaths::of(&resolve_common_dir(root).ok()??))
 }
 pub fn observed(root: &Path, file: &TestFileRef) -> Option<Vec<String>> {
