@@ -4,7 +4,6 @@
 //! With no live daemon, the text report leads with the no-daemon notice
 //! (`squeal_status::notice`, row 032-22), as `status` does.
 //!
-//! Not in this build: the gate (`--base`) and `--help`.
 
 use std::path::Path;
 
@@ -41,7 +40,7 @@ pub fn code(args: &[String], io: &mut Io<'_>) -> u8 {
         .iter()
         .any(|a| a == "--base" || a.starts_with("--base="))
     {
-        return unsupported(io, "squeal code --base");
+        return crate::code_gate::run(args, io);
     }
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let (json, changed, told) = (has("--json"), has("--changed"), has("--told"));
@@ -99,14 +98,6 @@ pub fn code(args: &[String], io: &mut Io<'_>) -> u8 {
         _ => None,
     };
     print(answer, json, &collation, notice, io)
-}
-
-fn unsupported(io: &mut Io<'_>, what: &str) -> u8 {
-    let _ = writeln!(
-        io.stderr,
-        "{what}: not in this build (spec 032 D10, Slice 1a)"
-    );
-    2
 }
 
 pub(crate) fn relative(root: &Path, cwd: &Path, arg: &str) -> String {

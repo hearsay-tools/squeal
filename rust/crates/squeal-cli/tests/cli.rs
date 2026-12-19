@@ -1,7 +1,9 @@
 mod checks;
 mod ci;
+mod code_gate;
 mod daemon;
 mod impact;
+mod proof;
 mod ps;
 mod remote;
 mod setup;

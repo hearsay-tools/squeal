@@ -6,6 +6,7 @@
 mod checks;
 mod ci;
 mod code;
+mod code_gate;
 mod daemon;
 pub mod exec_ssh;
 mod failures;
@@ -15,6 +16,7 @@ mod impact;
 mod init;
 mod lint;
 pub mod outage_text;
+mod proof;
 mod ps;
 mod remote;
 mod setup;
@@ -111,6 +113,7 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         "daemon" => daemon::run(rest, io),
         "--serve-live" | "--serve-live-inherited" => daemon::child(first, rest, io),
         "code" => code::code(rest, io),
+        "proof" => proof::run(rest, io),
         "failures" => failures::run(rest, io),
         "lint" => lint::run(rest, io),
         "why" => why::run(rest, io),
@@ -182,12 +185,6 @@ mod tests {
         let (code, out, err) = call(&["hook"]);
         assert_eq!((code, out.as_str()), (2, ""));
         assert!(err.starts_with("squeal: unknown command \"hook\""), "{err}");
-        let args = &["code", "--base", "main"];
-        {
-            let (code, out, err) = call(args);
-            assert_eq!((code, out.as_str()), (2, ""), "{args:?}");
-            assert!(err.contains("not in this build"), "{err}");
-        }
     }
 
     #[test]
