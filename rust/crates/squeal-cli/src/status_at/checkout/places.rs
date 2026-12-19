@@ -13,7 +13,7 @@ fn ceiling(configured: Option<i64>, live: usize, free: impl FnOnce() -> f64) -> 
     }
     (live + (free() / 2147483648.) as usize).max(1)
 }
-fn reserve(c: &Call, dir: &Path, fp: &str, end: Instant) -> Result<Option<(usize, usize)>> {
+fn reserve(c: &Call, dir: &Path, fp: &str, end: Instant) -> Result<Option<String>> {
     let xdg = env::var("XDG_CACHE_HOME").ok();
     let ns = host::pid_namespace();
     let reads = crate::lifecycle::checkout_reads(xdg.as_deref(), ns.as_deref());
@@ -29,13 +29,13 @@ fn reserve(c: &Call, dir: &Path, fp: &str, end: Instant) -> Result<Option<(usize
     let _machine = lock_until(&places.with_extension("lock"), end)?;
     let mut roots = cache_repository_dirs(&cache)?;
     roots.push(dir.parent().unwrap().to_string_lossy().into_owned());
-    let mut live: HashSet<_> = list_checkouts(&roots, &reads)?
+    let mut live: std::collections::BTreeMap<_, _> = list_checkouts(&roots, &reads)?
         .into_iter()
         .filter(|l| {
             l.marker.as_ref().is_some_and(|m| m.fingerprint.is_some())
                 && l.owner != OwnerState::Dead
         })
-        .map(|l| l.folder)
+        .filter_map(|l| Some((l.folder, l.marker?.commit)))
         .collect();
     for entry in fs::read_dir(&places)? {
         let entry = entry?;
@@ -54,7 +54,7 @@ fn reserve(c: &Call, dir: &Path, fp: &str, end: Instant) -> Result<Option<(usize
         };
         if let Some(id) = commit_identity(&format!("{folder}/tree")) {
             if owner_state(&id.marker, &reads.host) != OwnerState::Dead {
-                live.insert(id.folder);
+                live.insert(id.folder, id.marker.commit);
             }
         } else if !Path::new(folder).try_exists()?
             && path
@@ -75,7 +75,15 @@ fn reserve(c: &Call, dir: &Path, fp: &str, end: Instant) -> Result<Option<(usize
         },
     );
     if live.len() >= limit {
-        return Ok(Some((live.len(), limit)));
+        let commits = live
+            .values()
+            .map(|sha| sha.to_string().chars().take(12).collect::<String>())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Ok(Some(format!(
+            "waiting for a place: {} of {limit} commit worktrees live ({commits})",
+            live.len()
+        )));
     }
     let folder = dir.to_str().ok_or("invalid checkout path")?;
     let record = places.join(format!("{}.json", &sha256_text(folder)[..16]));
@@ -121,11 +129,15 @@ pub(in crate::status_at) fn open(c: &Call) -> Result<Option<Ticket>> {
             if !c.args.run {
                 return Ok(None);
             }
-            if let Some((n, limit)) = reserve(c, &dir, &fp, admission)? {
+            if let Some(wait) = reserve(c, &dir, &fp, admission)? {
                 drop(guard);
                 let left = end.saturating_duration_since(Instant::now());
                 if left.is_zero() {
-                    return Err(io::Error::new(io::ErrorKind::TimedOut,format!("the call's wait ended before a commit worktree was free (waiting for a place: {n} of {limit} commit worktrees live)")).into());
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!("the call's wait ended before a commit worktree was free ({wait})"),
+                    )
+                    .into());
                 }
                 thread::sleep(left.min(Duration::from_millis(100)));
                 continue;

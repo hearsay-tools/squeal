@@ -141,46 +141,58 @@ fn deleted_source_reads_both_stored_results() {
     r.output(false, &["stop"], 0);
     assert_eq!(at(&r, &["dep.mjs"], 0)["counts"]["pass -> fail"], 1);
 }
-struct Cap(Repo);
+struct Cap(Repo, bool);
 impl Cap {
-    fn full() -> Self {
+    fn full(ts: bool) -> Self {
         let r = Repo::pair(PASS, FAIL);
         r.put("squeal.config.json",r#"{"daemon":{"maxCommitDaemons":1},"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}"#);
         r.put("a.test.mjs", PASS);
         r.git(&["commit", "-qam", "limit"]);
-        let cap = Self(r);
-        at(&cap.0, &["a.test.mjs", "--run"], 0);
+        let cap = Self(r, ts);
+        cap.0.output(ts, &["start"], 0);
+        cap.0
+            .json(ts, &["status", "--at=HEAD~1", "a.test.mjs", "--run"], 0);
         cap
     }
 }
 impl Drop for Cap {
     fn drop(&mut self) {
-        self.0.cli(false, &["stop", "--at", "HEAD~2"]);
-        drop(Cleanup(&self.0, false));
+        self.0.cli(self.1, &["stop", "--at", "HEAD~2"]);
+        drop(Cleanup(&self.0, self.1));
     }
 }
 #[test]
 fn cap_timeout_no_second_tree() {
-    let cap = Cap::full();
-    let r = &cap.0;
-    let before = r.git(&["worktree", "list", "--porcelain"]);
-    let v = r.json(
-        false,
-        &["status", "--at=HEAD~2", "--run", "--wait=500", "a.test.mjs"],
-        3,
-    );
-    assert_eq!(v["run"]["commit"]["late"].as_bool(), Some(true), "{v:?}");
-    assert!(
-        v["run"]["commit"]["problem"]
-            .as_str()
-            .unwrap()
-            .contains("1 of 1")
-    );
-    assert_eq!(before, r.git(&["worktree", "list", "--porcelain"]));
+    let timeout = |ts| {
+        let cap = Cap::full(ts);
+        let r = &cap.0;
+        let before = r.git(&["worktree", "list", "--porcelain"]);
+        let v = r.json(
+            ts,
+            &["status", "--at=HEAD~2", "--run", "--wait=650", "a.test.mjs"],
+            3,
+        );
+        assert_eq!(v["run"]["commit"]["late"].as_bool(), Some(true), "{v:?}");
+        assert_eq!(before, r.git(&["worktree", "list", "--porcelain"]));
+        let commit = r.git(&["rev-parse", "HEAD~1"]);
+        let reason = format!(
+            "the call's wait ended before a commit worktree was free (waiting for a place: 1 of 1 commit worktrees live ({}))",
+            &commit[..12]
+        );
+        let row = v["files"][0]["at"].clone();
+        assert_eq!(
+            row,
+            squeal_json::object! {"state"=>"not determined", "reason"=>&reason},
+            "ts={ts}, {v:?}"
+        );
+        assert_eq!(v["run"]["commit"]["problem"], reason.as_str());
+        row
+    };
+    assert_eq!(timeout(true), timeout(false));
 }
 #[test]
 fn cap_wait_releases_lock() {
-    let cap = Cap::full();
+    let cap = Cap::full(false);
     let r = &cap.0;
     let mut child = r
         .cmd(env!("CARGO_BIN_EXE_squeal"))
@@ -188,16 +200,29 @@ fn cap_wait_releases_lock() {
             "status",
             "--at=HEAD~2",
             "--run",
-            "--wait=12000",
+            "--wait=15000",
+            "--json",
             "a.test.mjs",
         ])
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     thread::sleep(Duration::from_millis(750));
+    let waiting = child.try_wait().unwrap().is_none();
     let trees = r.git(&["worktree", "list", "--porcelain"]);
     r.output(false, &["stop", "--at", "HEAD~1"], 0);
-    assert!(child.wait().unwrap().success());
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        waiting && output.status.success(),
+        "waiting={waiting}: {output:?}"
+    );
+    let result = squeal_json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
+    assert_eq!(
+        result["run"]["commit"]["reached"].as_bool(),
+        Some(true),
+        "{output:?}"
+    );
     assert_eq!(trees.matches("worktree ").count(), 2, "{trees}");
 }
 #[test]

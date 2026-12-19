@@ -48,6 +48,9 @@ impl Call {
         if self.args.active {
             let side = &s.run["commit"];
             if let Some(problem) = side["problem"].as_str() {
+                if side["tree"].is_null() {
+                    return undetermined(problem);
+                }
                 return object! {"state"=>"not run","reason"=>"setup","setup"=>problem};
             }
             if !side["setup"].is_null() {
