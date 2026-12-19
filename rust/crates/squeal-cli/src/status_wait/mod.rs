@@ -67,6 +67,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
 }
 
 mod details;
+mod focus;
 pub(crate) mod live;
 mod named;
 mod report;
@@ -140,6 +141,16 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // a result without advancing the workspace revision.
         let selection = store.read(&readers);
         let mut status = snapshot::read(io, opts);
+        // The socket may answer ping while registration still creates the schema.
+        if (!yes(&status["available"]) || selection.is_err())
+            && Instant::now() < end
+            && start.elapsed() < SETTLE
+        {
+            std::thread::sleep(
+                Duration::from_millis(40).min(end.saturating_duration_since(Instant::now())),
+            );
+            continue;
+        }
         if !yes(&status["available"]) {
             return report::unavailable(status, opts, io);
         }

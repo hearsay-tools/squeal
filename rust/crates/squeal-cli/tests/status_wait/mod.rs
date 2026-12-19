@@ -125,3 +125,65 @@ fn named_wait_then_snapshot_and_stopped_store() {
     assert_eq!(old["selection"]["reason"], "no-daemon");
     assert_eq!(old["selection"]["testFiles"][0]["verdict"], "pass");
 }
+
+#[test]
+fn fresh_edit_and_focused_answers_are_not_file_verdicts() {
+    let r = Repo::new();
+    fs::write(r.root.join("lib.mjs"), "export const x = 1;").unwrap();
+    fs::write(r.root.join("x.test.mjs"),"import test from 'node:test';import {x} from './lib.mjs'; test('good',()=>{});test('bad',()=>{if(x)throw Error('fresh failure')})").unwrap();
+    let mut child = r.start();
+    let fail = r.status(
+        &[
+            "--wait=10000",
+            "x.test.mjs",
+            "--check",
+            "[app] x.test.mjs > bad",
+            "--check=other",
+        ],
+        1,
+    );
+    let focus = &fail["selection"]["focused"];
+    assert_eq!(focus["texts"][0], "bad");
+    assert_eq!(focus["testFiles"][0]["source"], "stored");
+    assert_eq!(focus["testFiles"][0]["count"]["failed"], 1);
+    assert_eq!(
+        focus["testFiles"][0]["checks"][0]["summary"],
+        "fresh failure"
+    );
+    let pass = r.status(&["--wait=5000", "x.test.mjs", "--check=good"], 3);
+    assert_eq!(pass["selection"]["reason"], "focused");
+    assert_eq!(pass["selection"]["focused"]["testFiles"][0]["matched"], 1);
+    let source = r.status(&["lib.mjs"], 1);
+    assert_eq!(source["selection"]["paths"][0]["kind"], "source");
+    let text = r.run(&["status", "--full", "lib.mjs"], 1);
+    assert!(
+        text.contains("Known failures: 1")
+            && text.contains("Selected: x.test.mjs")
+            && text.contains("fresh failure"),
+        "{text}"
+    );
+    assert_eq!(r.run(&["status", "--check", "bad", "lib.mjs"], 2), "");
+    fs::write(r.root.join("lib.mjs"), "export const x = 0;").unwrap();
+    let fixed = r.status(&["x.test.mjs", "--wait=10000"], 0);
+    assert_eq!(fixed["selection"]["testFiles"][0]["verdict"], "pass");
+    let quiet = r.status(&["--wait=5000"], 0);
+    assert_eq!(quiet["wait"]["outcome"], "quiet");
+    r.stop();
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn usage_errors_are_not_json() {
+    let r = Repo::new();
+    for args in [
+        vec!["--check=bad"],
+        vec!["--check="],
+        vec!["--wait"],
+        vec!["--wait=-1"],
+        vec!["--at", "HEAD"],
+        vec!["--wait=20", "--wait=30"],
+    ] {
+        assert_eq!(r.run(&[&["status", "--json"][..], &args].concat(), 2), "");
+    }
+    assert!(!r.root.join(".git/squeal").exists());
+}

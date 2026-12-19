@@ -71,6 +71,7 @@ pub(super) fn named(
         }
     }
     let asked = details::asked(a, cmd, &mut lines);
+    let focused = sel.focus.as_ref().map(|v| focus::lines(v, &mut lines));
     let mut failed = vec![];
     let mut setups = vec![];
     for failure in list(&a.status["knownFailures"]) {
@@ -87,14 +88,14 @@ pub(super) fn named(
             if c["kind"] == "setup" {
                 setups.push(object!{"project"=>c["project"].clone(),"path"=>c["testPath"].clone(),"summary"=>failure["summary"].clone(),"observedAt"=>failure["observedAt"].clone()});
             }
-            if !opts.json {
+            if !opts.json && focused.is_none() {
                 lines.push(format!(
                     "  FAIL  {}\n        {}",
                     format_check(&check).to_string_lossy(),
                     s(&failure["summary"])
                 ));
             }
-            if !opts.json {
+            if !opts.json && focused.is_none() {
                 let loc = &failure["location"];
                 let at = if loc.is_null() {
                     String::new()
@@ -121,17 +122,18 @@ pub(super) fn named(
         _ if total == 0 => Some("unmatched"),
         _ if counts[1] > 0 || a.outcome == "timeout" => Some("pending"),
         _ if counts[2] + counts[3] > 0 => Some("not-current"),
+        _ if focused == Some(0) => Some("focused"),
         _ if failed.is_empty() && !sel.unmatched.is_empty() => Some("unmatched"),
         _ => None,
     };
     let (code, result) = if reason.is_some() {
         (3i64, "none")
-    } else if !failed.is_empty() {
+    } else if focused.is_some() || !failed.is_empty() {
         (1, "fail")
     } else {
         (0, "pass")
     };
-    let mut payload = object! {"outcome"=>if snapshot{"snapshot"}else{a.outcome},"waitedMs"=>a.ms,"code"=>code,"result"=>result};
+    let mut payload = object! {"outcome"=>if snapshot{"snapshot"}else if focused.is_some() && a.outcome=="settled" {"focused"}else{a.outcome},"waitedMs"=>a.ms,"code"=>code,"result"=>result};
     if let Some(reason) = reason {
         insert(&mut payload, "reason", reason);
     }
@@ -156,6 +158,9 @@ pub(super) fn named(
     if !setups.is_empty() {
         insert(&mut payload, "setups", setups);
     }
+    if let Some(v) = &sel.focus {
+        insert(&mut payload, "focused", v.clone());
+    }
     if !asked.is_empty() {
         insert(&mut payload, "asked", asked);
     }
@@ -179,6 +184,9 @@ pub(super) fn named(
     );
     let paths = format!("no test file's closure holds {}", sel.unmatched.join(", "));
     let mut line = match reason {
+        None | Some("focused") if focused.is_some() => {
+            "Focused: selected checks only; no file verdict requested".into()
+        }
         None => format!("Named test files at revision {rev}: {counted}"),
         Some("no-daemon") => {
             let at = if snapshot {

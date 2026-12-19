@@ -20,6 +20,7 @@ pub(super) struct File {
 }
 pub(super) struct Selection {
     pub files: Vec<File>,
+    pub focus: Option<Value>,
     pub paths: Vec<Value>,
     pub unmatched: Vec<String>,
     pub marker: Option<String>,
@@ -112,6 +113,7 @@ pub(super) struct Store {
     pub paths: StorePaths,
     pub id: String,
     names: Vec<(String, bool)>,
+    checks: Vec<String>,
 }
 impl Store {
     pub fn new(root: &Path, cwd: &Path, opts: &Options) -> Option<Self> {
@@ -129,7 +131,12 @@ impl Store {
                 }
             })
             .collect();
-        Some(Self { paths, id, names })
+        Some(Self {
+            paths,
+            id,
+            names,
+            checks: opts.checks.clone(),
+        })
     }
     fn marker(&self, db: &Snapshot<'_>) -> Result<Option<String>, StoreError> {
         db.meta(&format!("states-marker.{}", self.id))
@@ -243,6 +250,7 @@ impl Store {
             paths.push(object! {"path"=>path,"kind"=>kind,"selects"=>count as i64});
         }
         Ok(Selection {
+            focus: focus::project(db, &self.id, &files, &self.checks)?,
             files,
             paths,
             unmatched,
