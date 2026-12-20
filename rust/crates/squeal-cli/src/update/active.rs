@@ -53,11 +53,9 @@ fn command(args: &[String]) -> Option<(Kind, usize)> {
         let launcher = Path::new(&pair[0]);
         let script = || is_script(&pair[0]) || launcher.ends_with("dist/cli/index.js");
         let kind = match pair[1].as_str() {
-            "daemon" | "--serve-live" | "--serve-live-inherited"
-                if launcher.ends_with("squeal") =>
-            {
-                Kind::Native
-            }
+            // Live children use current_exe(), even when the binary was renamed.
+            "--serve-live" | "--serve-live-inherited" => Kind::Native,
+            "daemon" if launcher.ends_with("squeal") => Kind::Native,
             "daemon" if script() => Kind::Ts,
             "store-process" if script() => Kind::Store,
             _ => return None,
@@ -157,13 +155,13 @@ impl Host {
         &self,
         row: &ProcessRow,
         path: &Path,
-        split: Option<&[String]>,
+        prefix: Option<&[String]>,
     ) -> Result<Option<Active>> {
         let common = if path.ends_with(".git") {
             path.to_owned()
         } else if let Some(common) = layout::resolve_common_dir(path)? {
             common
-        } else if split.is_some() {
+        } else if prefix.is_some() {
             return Ok(None);
         } else {
             return Err("missing clone".into());
@@ -176,7 +174,7 @@ impl Host {
         // A socket alone may belong to a different PID in this clone. Keep
         // the inspected inventory only on a match, and never probe twice.
         let inspection = item.endpoint.exists().then(|| item.inspect());
-        if let Some(prefix) = split
+        if let Some(prefix) = prefix
             && item.incarnation.is_none()
         {
             // Before bind there is no Stats reply. Require executable or
@@ -210,24 +208,30 @@ impl Host {
                 .iter()
                 .position(|v| matches!(v.as_str(), "--store" | "--await-lock"))
                 .unwrap_or(words.len());
-            let mut path = PathBuf::from(words[..end].join(" "));
-            if !path.is_absolute() {
+            let live = kind == Kind::Native && args[at] != "daemon";
+            let path = PathBuf::from(words[..end].join(" "));
+            let path = if path.is_absolute() {
+                path
+            } else if live {
+                // The live child only accepts an absolute common directory.
+                continue;
+            } else {
                 #[cfg(target_os = "linux")]
                 {
-                    path = fs::read_link(format!("/proc/{}/cwd", row.pid))?
+                    fs::read_link(format!("/proc/{}/cwd", row.pid))?
                         .join(path)
-                        .canonicalize()?;
+                        .canonicalize()?
                 }
                 #[cfg(not(target_os = "linux"))]
                 return Err(format!("cannot resolve daemon root for pid {}", row.pid).into());
-            }
+            };
             if kind == Kind::Native {
-                let split = (at > 1 && args[at] == "daemon").then_some(&args[..at]);
-                if let Some(item) = self.native(row, &path, split)? {
+                let prefix = (at > 1 || live).then_some(&args[..at]);
+                if let Some(item) = self.native(row, &path, prefix)? {
                     list.push(item);
                     continue;
                 }
-                if split.is_none() {
+                if live || prefix.is_none() {
                     continue;
                 }
                 kind = Kind::Ts;
@@ -376,36 +380,48 @@ mod tests {
         tmp
     }
 
-    fn native(role: &str) {
+    fn native(launcher: &str, role: &str, target: &str) {
         let tmp = repo();
         let home = tmp.path();
-        let bin = home.join("My App/squeal");
+        let bin = home.join("My App").join(launcher);
         fs::create_dir(bin.parent().unwrap()).unwrap();
         symlink(std::env::current_exe().unwrap(), &bin).unwrap();
-        let line = format!("{} {role} {}/work tree", bin.display(), home.display());
-        let host = host(home, "My", &line.split(' ').collect::<Vec<_>>(), None);
-        let items = host.discover().unwrap();
-        let common = home.join("work tree/.git");
-        assert_eq!(items.len(), 1, "{line}");
-        assert_eq!(items[0].kind, Kind::Native);
-        assert_eq!(items[0].root, common);
-        assert_eq!(items[0].common, common);
-        assert_eq!(items[0].endpoint, host.endpoint(Kind::Native, &common));
+        let root = home.join("work tree");
+        let common = root.join(".git");
+        let target = home.join(target);
+        let args = vec![bin.to_str().unwrap(), role, target.to_str().unwrap()];
+        let line = args.join(" ");
+        for (comm, argv) in [("My", line.split(' ').collect()), (launcher, args)] {
+            let host = host(home, comm, &argv, None);
+            let items = host.discover().unwrap();
+            assert_eq!(items.len(), 1, "{argv:?}");
+            assert_eq!(items[0].kind, Kind::Native);
+            assert_eq!(items[0].root, common);
+            assert_eq!(items[0].common, common);
+            assert_eq!(items[0].endpoint, host.endpoint(Kind::Native, &common));
+        }
     }
 
     #[test]
     fn split_daemon() {
-        native("daemon");
+        native("squeal", "daemon", "work tree");
     }
 
     #[test]
     fn split_serve_live() {
-        native("--serve-live");
+        native("squeal", "--serve-live", "work tree");
     }
 
     #[test]
     fn split_serve_live_inherited() {
-        native("--serve-live-inherited");
+        native("squeal", "--serve-live-inherited", "work tree");
+    }
+
+    #[test]
+    fn renamed_native_live_launchers() {
+        for role in ["--serve-live", "--serve-live-inherited"] {
+            native("squeal-beta", role, "work tree/.git");
+        }
     }
 
     #[test]
@@ -540,17 +556,15 @@ mod tests {
                 ("store-process", Kind::Store, "--store"),
             ] {
                 let args = ["node", script, role, path, flag, "code"];
-                let items = host(home, "node", &args, None).discover().unwrap();
+                let items = host(home, args[0], &args, None).discover().unwrap();
                 assert_eq!(items.len(), 1, "{args:?}");
                 assert_eq!(items[0].kind, kind);
                 assert_eq!(items[0].root, root);
             }
         }
-        for role in ["daemon", "--serve-live", "--serve-live-inherited"] {
-            let args = ["/bin/squeal", role, path];
-            let items = host(home, "squeal", &args, None).discover().unwrap();
-            assert_eq!(items[0].kind, Kind::Native);
-        }
+        let args = ["/bin/squeal", "daemon", path];
+        let items = host(home, "squeal", &args, None).discover().unwrap();
+        assert_eq!(items[0].kind, Kind::Native);
         for args in [
             ["node", "other-squeal", "daemon", path],
             ["node", "/other/cli/index.js", "daemon", path],
@@ -558,9 +572,12 @@ mod tests {
             ["node", "squeal.mjs", "status", path],
             ["node", "squeal.mjs", "--serve-live", path],
             ["other", "--serve-live", path, "--store"],
+            ["other", "--serve-live", "relative", "--store"],
+            ["node", "squeal", "--serve-live", path],
+            ["node", "squeal", "--serve-live-inherited", path],
         ] {
             assert!(
-                host(home, "node", &args, None)
+                host(home, args[0], &args, None)
                     .discover()
                     .unwrap()
                     .is_empty(),
@@ -569,16 +586,46 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_spaced_shebang_script_is_not_a_native_writer() {
+    fn ignored_script(role: &str) {
         let tmp = repo();
         let home = tmp.path();
         let bin = home.join("My App/squeal");
         fs::create_dir(bin.parent().unwrap()).unwrap();
         fs::write(&bin, "#!/usr/bin/env node\n").unwrap();
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
-        let line = format!("{} daemon {}/work tree", bin.display(), home.display());
-        let host = host(home, "My", &line.split(' ').collect::<Vec<_>>(), None);
-        assert!(host.discover().unwrap().is_empty());
+        for root in [home.join("work tree"), home.join("plain")] {
+            fs::create_dir_all(&root).unwrap();
+            let script = [bin.to_str().unwrap(), role, root.to_str().unwrap()];
+            let line = script.join(" ");
+            let ignored = |comm, args: &[&str]| {
+                let items = host(home, comm, args, None).discover().unwrap();
+                assert!(items.is_empty(), "{args:?}: {items:?}");
+            };
+            for node in ["node", "node22"] {
+                let mut args = vec![node];
+                args.extend(script);
+                ignored(node, &args);
+                ignored(node, &args.join(" ").split(' ').collect::<Vec<_>>());
+            }
+            ignored("My", &line.split(' ').collect::<Vec<_>>());
+            if role != "daemon" {
+                ignored("squeal", &script);
+            }
+        }
+    }
+
+    #[test]
+    fn ignored_script_daemon() {
+        ignored_script("daemon");
+    }
+
+    #[test]
+    fn ignored_script_serve_live() {
+        ignored_script("--serve-live");
+    }
+
+    #[test]
+    fn ignored_script_serve_live_inherited() {
+        ignored_script("--serve-live-inherited");
     }
 }
