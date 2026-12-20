@@ -96,3 +96,10 @@ current on each side. The generated trend marks the schedule failed because
 we stopped before the remaining 16 legs, not because of a wrong verdict.
 One repetition with uneven CPU steal supports no timing comparison. This
 run does not exercise the subsequent queue-only repair or managed remotes.
+
+The R3 envelope mismatch did not recur in a separate sandbox: 60 isolated
+runs, 72 floor-first and 71 dev-first single-CPU runs, and three floor-first
+ignored library runs passed. Diagnostic logging showed normal deltas of
+32,640 or 16,642 units before trimming to 10,000. The original 42,476-unit
+text was not captured. Delays before offers or votes produced request errors,
+not the CI assertion. Cause unresolved; no readiness or assertion change.
