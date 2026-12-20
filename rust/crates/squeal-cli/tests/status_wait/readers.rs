@@ -7,6 +7,10 @@ use std::fs;
 // The edit cut needs a runner that answers `affected`: Vitest, as in the
 // engine's `discovery/edit.rs`. node:test reaches every reader uncut.
 fn readers(r: &Repo, direct: usize, through: usize) {
+    readers_with(r, direct, through, r#"{"coverage":{"enabled":false}}"#);
+}
+
+fn readers_with(r: &Repo, direct: usize, through: usize, config: &str) {
     fs::remove_file(r.root.join("x.test.mjs")).unwrap();
     fs::write(r.root.join(".gitignore"), "node_modules/\n").unwrap();
     std::os::unix::fs::symlink(
@@ -15,11 +19,7 @@ fn readers(r: &Repo, direct: usize, through: usize) {
     )
     .unwrap();
     fs::write(r.root.join("package.json"), r#"{"type":"module"}"#).unwrap();
-    fs::write(
-        r.root.join("squeal.config.json"),
-        r#"{"coverage":{"enabled":false}}"#,
-    )
-    .unwrap();
+    fs::write(r.root.join("squeal.config.json"), config).unwrap();
     fs::write(
         r.root.join("vitest.config.mjs"),
         "export default {test:{cache:false,isolate:false,include:['*.test.mjs']}};",
@@ -84,4 +84,70 @@ fn a_broad_source_wait_releases_catch_up_past_the_promotion_cap() {
     fs::write(r.root.join("lib.mjs"), "export const x = 1; // edited\n").unwrap();
     let v = r.status(&["--wait=90000", "lib.mjs"], 0);
     assert_all_current(&v, 62);
+}
+
+// Review of R3 (spec 032 D15, 011 C15, 019 D6): a source wait only moves up
+// fast readers already queued. A reader queued for a `manual` group is
+// neither run nor held: the wait leaves it not current, never a pass.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_source_wait_neither_runs_nor_holds_a_manual_group_reader() {
+    let r = Repo::new();
+    let config = r#"{"coverage":{"enabled":false},"nodeTest":[{"name":"app","include":["*.node.mjs"]}],"checks":[{"name":"suite","runner":"nodeTest","at":"manual"}]}"#;
+    // The marker sits outside the worktree: writing it is no edit.
+    fs::write(
+        r.root.join("m.node.mjs"),
+        "import test from 'node:test';import {appendFileSync} from 'node:fs';import {x} from './lib.mjs';\
+         test('m',()=>{appendFileSync(new URL('../manual-ran.log',import.meta.url),'ran\\n');if(x!==1)throw Error('x')});\n",
+    )
+    .unwrap();
+    readers_with(&r, 8, 0, config);
+    // Warmup runs every group once.
+    let marker = r.home.join("manual-ran.log");
+    assert!(marker.exists());
+    fs::remove_file(&marker).unwrap();
+    fs::write(r.root.join("lib.mjs"), "export const x = 1; // edited\n").unwrap();
+    // Baseline: once the daemon has taken the edit (a wait on the namesake
+    // alone), the manual reader is left for its group's run, not run.
+    let own = r.status(&["--wait=60000", "lib.test.mjs"], 0);
+    assert_eq!(own["selection"]["result"], "pass", "{own}");
+    let plain = r.status(&["lib.mjs"], 3);
+    let manual = |v: &Value| {
+        v["selection"]["testFiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["path"] == "m.node.mjs")
+            .cloned()
+            .unwrap()
+    };
+    assert_ne!(manual(&plain)["state"], "current", "{plain}");
+    assert!(!marker.exists(), "the edit alone ran the manual reader");
+    let started = std::time::Instant::now();
+    let out = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .args(["status", "--json", "--wait=60000", "lib.mjs"])
+        .output()
+        .unwrap();
+    let took = started.elapsed();
+    let v = squeal_json::parse(&String::from_utf8(out.stdout).unwrap()).unwrap();
+    let sel = &v["selection"];
+    assert!(!marker.exists(), "the wait ran the manual reader: {sel}");
+    assert_ne!(sel["result"], "pass", "{sel}");
+    assert_ne!(out.status.code(), Some(0), "{sel}");
+    assert_eq!(sel["outcome"], "settled", "{sel}");
+    assert!(
+        took.as_secs() < 45,
+        "held {took:?} for the manual reader: {sel}"
+    );
+    let files = sel["testFiles"].as_array().unwrap();
+    assert_eq!(files.len(), 10, "{sel}");
+    for f in files {
+        if f["path"] == "m.node.mjs" {
+            assert_ne!(f["state"], "current", "{f}");
+        } else {
+            assert_eq!(f["state"], "current", "{f}");
+            assert_eq!(f["verdict"], "pass", "{f}");
+        }
+    }
 }

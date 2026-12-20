@@ -171,6 +171,8 @@ pub struct FileView<'a> {
     pub current: bool,
     pub known: Option<&'a Known>,
     pub phase: Option<Phase>,
+    /// Queued for a group's moment that no request opened (`awaits_moment`).
+    pub awaits_moment: bool,
 }
 
 /// Borrowed scheduling and key details. Ownership is unavailable during reload.
@@ -287,6 +289,7 @@ impl<'a> StatusView<'a> {
                     current,
                     known,
                     phase,
+                    awaits_moment: e.scheduler.awaits_moment(id),
                 },
             )
         })

@@ -12,6 +12,10 @@ use std::{collections::HashMap, io};
 pub(super) enum Phase {
     Queued,
     Running,
+    /// Queued for a group's moment no request opened (manual, commit, pause
+    /// or stop): only that moment or its group's run starts it. It never
+    /// holds a wait, as TS `pauseOnlyIds` leaves it (019 D6).
+    Awaits,
 }
 
 /// Queued and running files at one revision, keyed by project and path.
@@ -66,6 +70,7 @@ pub(super) fn collect(
         }
         for row in rows {
             let phase = match s(&row["phase"]) {
+                "queued" if row["awaitsMoment"].as_bool() == Some(true) => Phase::Awaits,
                 "queued" => Phase::Queued,
                 "running" => Phase::Running,
                 _ => continue,
@@ -143,6 +148,12 @@ mod tests {
         assert_eq!(phases.of(&at(0)), Some(Phase::Queued));
         assert_eq!(phases.of(&at(2905)), Some(Phase::Running));
         assert_eq!(phases.of(&at(2)), None);
+        let mut waits = row("m.mjs", Some("queued"));
+        if let Value::Object(o) = &mut waits {
+            o.insert("awaitsMoment", true);
+        }
+        let one = collect(7, 1, |_| Ok(reply(7, 1, 2, vec![waits.clone()]))).unwrap();
+        assert_eq!(one.of(&key("m.mjs", "k-m.mjs", 7)), Some(Phase::Awaits));
         // Another key or another revision is not this phase.
         assert_eq!(phases.of(&key("t0000.test.mjs", "old", 7)), None);
         assert_eq!(

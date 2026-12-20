@@ -81,8 +81,9 @@ impl Wait {
                 continue;
             }
             // The clone keeps its queue in memory: a stored row shows no queued phase.
+            // An own file awaiting its group's moment is asked as before (`Run`).
             let queued = f.row.pending == Some(PendingPhase::Queued)
-                || f.live == Some(phases::Phase::Queued);
+                || matches!(f.live, Some(phases::Phase::Queued | phases::Phase::Awaits));
             if focused || queued {
                 promote.push(f.row.test_file.clone());
             } else if matches!(f.state, Validity::Stale | Validity::Unknown) {
@@ -129,22 +130,18 @@ impl Wait {
                 reread = true;
             }
         }
-        for chunk in promote::chunks(&readers.promote) {
-            if Instant::now() >= end {
-                break;
-            }
-            reread |= live.promote(chunk.to_vec(), end).is_ok();
-        }
-        // Past the cap the rest leave catch-up's quiet wait in queue order.
-        for chunk in promote::chunks(&readers.backlog) {
-            if Instant::now() >= end {
-                break;
-            }
-            match live.explicit(Explicit::Backlog(chunk.to_vec()), end) {
+        // One queue-only move at the observed revision and keys: no run is
+        // asked and no group opened for a reader (spec 032 D15).
+        if !readers.is_empty() && Instant::now() < end {
+            let action = Explicit::MoveUp {
+                revision: readers.revision,
+                files: readers.promote,
+                release: readers.release,
+            };
+            match live.explicit(action, end) {
                 Ok(()) => reread = true,
                 Err(e) => {
-                    let _ = writeln!(io.stderr, "squeal status: catch-up not released: {e}");
-                    break;
+                    let _ = writeln!(io.stderr, "squeal status: readers not moved up: {e}");
                 }
             }
         }

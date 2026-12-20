@@ -26,6 +26,41 @@ impl WorktreeEngine {
         Ok(())
     }
 
+    /// A named wait's source readers (spec 032 D15, 011 C15, 024 D1): at
+    /// the wait's pinned revision, move up fast work already queued at the
+    /// key the wait read; with `release`, end catch-up's quiet wait. Never
+    /// enqueues, records a request or opens a group's moment, so a manual,
+    /// commit or paused group's reader stays for its own moment or run.
+    /// A moved revision moves and releases nothing. Returns the count moved.
+    pub fn move_up(
+        &mut self,
+        revision: i64,
+        files: &[(TestFileRef, String)],
+        release: bool,
+    ) -> io::Result<usize> {
+        let control = self.control();
+        if !control.ready || control.quiet {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        if control.revision != revision {
+            return Ok(0);
+        }
+        let ids: Vec<_> = files
+            .iter()
+            .filter_map(|(file, key)| {
+                let id = self.inventory.id(&self.ledger, file)?;
+                (self.inventory.key(&self.ledger, file) == key.as_str())
+                    .then_some((id, key.as_str()))
+            })
+            .collect();
+        let moved = self.scheduler.move_up(&ids);
+        if release {
+            self.scheduler.release_catch_up(None);
+        }
+        self.nudge_pending();
+        Ok(moved)
+    }
+
     /// Request a fresh dispatch even for settled keys. For isolated local
     /// kit plays only: never replace an active flight or wake a remote.
     /// `until` is the promotion deadline, not a bypass of holds or claims.

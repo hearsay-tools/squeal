@@ -270,3 +270,5 @@ fn lint_groups_keep_their_indices_but_never_run_as_tests() {
 
 #[path = "groups/batch.rs"]
 mod batch;
+#[path = "groups/moved.rs"]
+mod moved;

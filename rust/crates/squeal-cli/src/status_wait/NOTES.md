@@ -45,15 +45,25 @@ kept: `named` for a snapshot, `wait` for a wait.
   pending. A queued or running phase at the row's own key and revision
   holds the file as pending (`phases.rs`). It never makes a file current.
   A cut that moves between pages is no proof. All-current waits never page.
-  As TS `promotedWaitFiles`, the first decision also promotes the readers a
-  source path selects: all of them up to 50 selected files, else at most 50
-  direct importers (stored walk's own entry) while `Explicit::Backlog` takes
-  the rest off catch-up's 120 s quiet wait (`promote.rs`). A folder
-  promotes nothing. Plain snapshots (no `--wait`) do not page.
+  As TS `promotedWaitFiles`, the first decision also moves up the readers
+  a source path selects: all of them up to 50 selected files, else at most
+  50 direct importers (stored walk's own entry) and the release of
+  catch-up's 120 s quiet wait for the rest (`promote.rs`). Both go through
+  one queue-only `Explicit::MoveUp` at the observed revision and the keys
+  the wait read. The daemon moves only fast work still queued at that
+  revision and key: it never enqueues, records a request or retry, or opens
+  a group's moment, so a reader asks no run a plain edit would not make.
+  A page row marks a file queued for a manual, commit, pause or stop
+  group's moment that no request opened (`awaitsMoment`, phase `Awaits`):
+  such a file is never held, never current, and so never a pass (TS
+  `pauseOnlyIds`, 019 D6). The TS wait names it with its group's run; this
+  one only reports it not current. A folder promotes nothing. Plain
+  snapshots (no `--wait`) do not page.
 - The named wait handles core file verdicts. The specialized TypeScript
   promotion, paused group, per-path lint, remote outage and pending discovery
-  explanations are not reproduced here. `Run` promotes queued files or requests
-  the focused fallback. Ordinary named misses use the v1 one-shot guard in
+  explanations are not reproduced here. `Run` promotes queued own files (and asks
+  one awaiting its group's moment, as before) or requests the focused
+  fallback. Ordinary named misses use the v1 one-shot guard in
   `ask.rs`. The private retry writer's retention rules are mirrored in
   `records.rs`; change both together. Only committed IDs appear in `asked`.
   The daemon can publish a result before closing its retry record. The wait

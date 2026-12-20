@@ -112,9 +112,15 @@ pub enum Explicit {
         force: bool,
     },
     Force(Vec<TestFileRef>),
-    /// A named wait past the promotion cap: request these misses on the
-    /// backlog and end catch-up's quiet wait, without promoting them.
-    Backlog(Vec<TestFileRef>),
+    /// A named wait's source readers (011 C15, 024 D1): move up fast work
+    /// already queued at this revision and key; `release` also ends
+    /// catch-up's quiet wait. Never enqueues, asks a run or opens a group's
+    /// moment, so it grants no authority a queued file lacked.
+    MoveUp {
+        revision: i64,
+        files: Vec<(TestFileRef, String)>,
+        release: bool,
+    },
     Lint {
         group: String,
         paths: Vec<String>,

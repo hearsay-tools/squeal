@@ -1,7 +1,10 @@
 //! Row 024-01 and 011-446, as TS `promotedWaitFiles`: the readers a named
-//! source path selects. Under the cap the wait promotes them with its own
-//! files. Past it, it promotes at most as many direct importers and asks the
-//! clone to take the rest off catch-up's quiet wait in queue order.
+//! source path selects. Under the cap the wait moves them up with its own
+//! files. Past it, it moves up at most as many direct importers and ends
+//! catch-up's quiet wait for the rest. Both go through one daemon-side
+//! queue-only `Explicit::MoveUp` at the wait's revision and keys: a source
+//! wait only reorders fast work already queued (spec 032 D15, 011 C15). It
+//! never enqueues, asks a run or opens a group's moment.
 use super::*;
 use selection::File;
 use squeal_store::{
@@ -14,8 +17,19 @@ pub(super) const CAP: usize = 50;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(super) struct Readers {
-    pub promote: Vec<TestFileRef>,
-    pub backlog: Vec<TestFileRef>,
+    /// Queued readers to move up, each at the key the wait read.
+    pub promote: Vec<(TestFileRef, String)>,
+    /// Past the cap: end catch-up's quiet wait for the readers left queued.
+    pub release: bool,
+    /// The revision the readers were read at. A wait decides only on a
+    /// synced cut, where every selected row carries the observed revision.
+    pub revision: i64,
+}
+
+impl Readers {
+    pub fn is_empty(&self) -> bool {
+        self.promote.is_empty() && !self.release
+    }
 }
 
 /// Selected files a source path reads, not named by their own path or a folder.
@@ -27,9 +41,9 @@ fn from_sources(selected: &Selection) -> Vec<&File> {
         .collect()
 }
 
-/// Readers the clone already queued (live or stored), not current. Rust's
-/// `request` enqueues new work even for an unknown, lookup-only or non-edit
-/// miss, so a merely stale reader is never moved up or released here.
+/// Readers the clone already queued on the fast lanes (live or stored), not
+/// current. A merely stale reader or one awaiting its group's moment is never
+/// moved up here; the daemon checks the same again when it moves them.
 fn queued<'a>(from: &[&'a File]) -> Vec<&'a squeal_states::model::KeyRow> {
     from.iter()
         .filter(|f| {
@@ -42,18 +56,26 @@ fn queued<'a>(from: &[&'a File]) -> Vec<&'a squeal_states::model::KeyRow> {
         .collect()
 }
 
+fn keyed<'a>(
+    rows: impl Iterator<Item = &'a squeal_states::model::KeyRow>,
+) -> Vec<(TestFileRef, String)> {
+    rows.filter_map(|r| Some((r.test_file.clone(), r.key.clone()?)))
+        .collect()
+}
+
 pub(super) fn readers(store: &Store, selected: &Selection) -> Result<Readers, StoreError> {
     let from = from_sources(selected);
     let own = selected.files.iter().filter(|f| f.named).count();
     let waiting = queued(&from);
-    if waiting.is_empty() {
+    let Some(revision) = waiting.first().map(|r| r.revision) else {
         return Ok(Readers::default());
-    }
+    };
     // TS measures the whole selection, current files included.
     if own + from.len() <= CAP {
         return Ok(Readers {
-            promote: waiting.iter().map(|r| r.test_file.clone()).collect(),
-            backlog: vec![],
+            promote: keyed(waiting.iter().copied()),
+            release: false,
+            revision,
         });
     }
     let sources = selected
@@ -68,19 +90,20 @@ pub(super) fn readers(store: &Store, selected: &Selection) -> Result<Readers, St
             .map(|row| walks::direct(db, row, &sources))
             .collect::<Result<Vec<_>, _>>()
     })?;
-    Ok(split(&sources, &waiting, &imports))
+    let taken = split(&sources, waiting.len(), &imports);
+    Ok(Readers {
+        promote: keyed(taken.iter().map(|&i| waiting[i])),
+        release: true,
+        revision,
+    })
 }
 
 /// One source at a time in turn, each file once, at most `CAP` in all.
-fn split(
-    sources: &[&str],
-    waiting: &[&squeal_states::model::KeyRow],
-    imports: &[Vec<String>],
-) -> Readers {
+fn split(sources: &[&str], waiting: usize, imports: &[Vec<String>]) -> Vec<usize> {
     let lists = sources
         .iter()
         .map(|s| {
-            (0..waiting.len())
+            (0..waiting)
                 .filter(|&i| imports[i].iter().any(|p| p == s))
                 .collect::<Vec<_>>()
         })
@@ -99,16 +122,7 @@ fn split(
             taken.push(at);
         }
     }
-    Readers {
-        promote: taken
-            .iter()
-            .map(|&i| waiting[i].test_file.clone())
-            .collect(),
-        backlog: (0..waiting.len())
-            .filter(|i| !taken.contains(i))
-            .map(|i| waiting[i].test_file.clone())
-            .collect(),
-    }
+    taken
 }
 
 /// Chunks the socket admits: at most 1024 files and bounded name bytes.
@@ -148,9 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn past_the_cap_takes_direct_importers_in_turn_and_backlogs_the_rest() {
-        let rows = (0..120).map(row).collect::<Vec<_>>();
-        let waiting = rows.iter().collect::<Vec<_>>();
+    fn past_the_cap_takes_direct_importers_in_turn_and_leaves_the_rest() {
         // Files 0..80 import a.mjs directly, 60..70 also b.mjs; the rest only reach them.
         let imports = (0..120)
             .map(|i| {
@@ -164,14 +176,17 @@ mod tests {
                 v
             })
             .collect::<Vec<_>>();
-        let r = split(&["a.mjs", "b.mjs"], &waiting, &imports);
-        assert_eq!(r.promote.len(), CAP);
-        assert_eq!(r.backlog.len(), 120 - CAP);
+        let taken = split(&["a.mjs", "b.mjs"], 120, &imports);
+        assert_eq!(taken.len(), CAP);
         // b.mjs keeps some of its importers beside a.mjs's many.
-        assert_eq!(r.promote[0].path, "t0.test.mjs");
-        assert_eq!(r.promote[1].path, "t60.test.mjs");
-        assert!(r.backlog.iter().all(|f| !r.promote.contains(f)));
-        assert!(r.backlog.iter().any(|f| f.path == "t100.test.mjs"));
+        assert_eq!(taken[..2], [0, 60]);
+        assert!(!taken.contains(&100));
+        let rows = (0..3).map(row).collect::<Vec<_>>();
+        let keyed = keyed([&rows[2], &rows[0]].into_iter());
+        assert_eq!(
+            keyed[0],
+            (TestFileRef::new("", "t2.test.mjs"), "k2".to_owned())
+        );
     }
 
     fn file(
@@ -199,7 +214,7 @@ mod tests {
     #[test]
     fn only_queued_source_readers_are_moved_up() {
         use Validity::{Current, Pending, Stale, Unknown};
-        use phases::Phase::{Queued, Running};
+        use phases::Phase::{Awaits, Queued, Running};
         let mut files = vec![
             file(0, Pending, Some(Queued), None),
             file(1, Pending, None, Some(PendingPhase::Queued)),
@@ -211,6 +226,8 @@ mod tests {
             file(7, Pending, Some(Queued), None),
             // A row withdrawn from the live queue is not taken from its stored phase.
             file(8, Pending, Some(Running), Some(PendingPhase::Queued)),
+            // A reader awaiting its group's moment is never moved up.
+            file(10, Stale, Some(Awaits), None),
         ];
         files[6].named = true;
         files[7].folder = true;

@@ -131,6 +131,20 @@ impl Scheduler {
         }
     }
 
+    /// Queued in a group whose moment is not an edit's, with no request or
+    /// commit ask open: only that moment or its group's run starts it, so a
+    /// named wait cannot hold for it (TS `pauseOnlyIds`, 019 D6).
+    pub fn awaits_moment(&self, id: FileId) -> bool {
+        self.files.get(&id).is_some_and(|e| {
+            e.phase == Phase::Queued
+                && !e.requested
+                && !e.commit_asked
+                && e.work
+                    .group
+                    .is_some_and(|g| !matches!(self.groups[&g].policy.moment, Moment::Edit { .. }))
+        })
+    }
+
     pub fn commit_asked(&self, id: FileId, key: &str) -> bool {
         self.files.get(&id).is_some_and(|e| {
             e.commit_asked

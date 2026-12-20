@@ -100,6 +100,25 @@ impl Scheduler {
         }
     }
 
+    /// A named wait's source readers (011 C15): fast work already queued at
+    /// its key joins one batch. Unlike `promote` this never remembers an
+    /// unseen file and never touches a group's entry, so it only reorders.
+    pub fn move_up(&mut self, files: &[(FileId, &str)]) -> usize {
+        let rank = self.sequence();
+        let mut moved = 0;
+        for &(id, key) in files {
+            if let Some(e) = self.files.get_mut(&id)
+                && e.phase == Phase::Queued
+                && e.work.group.is_none()
+                && e.work.key == key
+            {
+                e.batch.get_or_insert(rank);
+                moved += 1;
+            }
+        }
+        moved
+    }
+
     /// A HEAD move releases even the delayed runner part of that revision.
     /// A named wait uses None: release current waits but do not set a watermark.
     pub fn release_catch_up(&mut self, through: Option<u64>) {

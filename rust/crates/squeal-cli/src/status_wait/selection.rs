@@ -51,14 +51,16 @@ impl Selection {
             .iter()
             .any(|f| !matches!(f.state, Validity::Current | Validity::Pending))
     }
-    /// Hold a queued or running file. Never touches a current file or its verdict.
+    /// Hold a queued or running file. Never touches a current file or its
+    /// verdict. A file awaiting its group's moment keeps its stale or
+    /// unknown class: the wait neither holds it nor reports it current.
     pub fn overlay(&mut self, phases: &phases::Phases) {
         for f in &mut self.files {
             if f.state == Validity::Current {
                 continue;
             }
             f.live = phases.of(&f.row);
-            if f.live.is_some() {
+            if matches!(f.live, Some(phases::Phase::Queued | phases::Phase::Running)) {
                 f.state = Validity::Pending;
                 f.verdict = None;
             }
