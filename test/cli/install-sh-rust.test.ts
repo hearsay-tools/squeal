@@ -307,25 +307,140 @@ function directLaunch() {
   return { ...files, app, bin, root, env: { ...env, PATH: `${bin}:${env.PATH}` }, shell, install };
 }
 
-async function expectDrain(
+async function withWriter(
   child: ChildProcess,
-  root: string,
-  action: () => Promise<{ stderr: string }>,
+  lock: string,
+  check: (pid: number) => Promise<void>,
 ) {
   const exited = once(child, "exit");
   try {
-    const { pid } = child;
-    if (!pid) throw Error(`Failed to spawn ${child.spawnfile}`);
-    const lock = join(root, "squeal/daemon-lifetime.lock");
+    if (!child.pid) throw Error(`Failed to spawn ${child.spawnfile}`);
     await vi.waitFor(() => expect(existsSync(lock)).toBe(true), { timeout: 5000 });
-    const { stderr } = await action();
-    expect(stderr).toContain(`Rust clone daemon PID ${pid}:`);
-    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/));
+    await check(child.pid);
   } finally {
     child.kill("SIGKILL");
     await exited;
   }
 }
+
+async function expectDrain(
+  child: ChildProcess,
+  root: string,
+  action: () => Promise<{ stderr: string }>,
+  worktree = dirname(root),
+  kind = "Rust clone daemon",
+) {
+  const lock =
+    kind === "TS daemon"
+      ? `locks/${digest(Buffer.from(worktree)).slice(0, 16)}.sqlite`
+      : "daemon-lifetime.lock";
+  await withWriter(child, join(root, "squeal", lock), async (pid) => {
+    const { stderr } = await action();
+    expect(stderr).toContain(`${kind} PID ${pid}: ${worktree}`);
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/));
+  });
+}
+
+it.skipIf(!existsSync(native)).each([".", "./work tree"])(
+  "drains a foreground native daemon with relative root %s via a PATH alias",
+  { timeout: 30000 },
+  async (arg) => {
+    const { home, bin, root, env, install } = directLaunch();
+    copyFileSync(native, join(bin, "squeal-beta"));
+    symlinkSync("squeal-beta", join(bin, "squeal"));
+    const cwd = arg === "." ? dirname(root) : home;
+    await expectDrain(spawn("squeal", ["daemon", arg], { cwd, env }), root, install);
+  },
+);
+
+it.each(["main", "linked"])(
+  "drains a foreground TS daemon with relative root . in a %s worktree",
+  { timeout: 30000 },
+  async (tree) => {
+    const { home, root, env, install } = directLaunch();
+    const cli = resolve("plugins/claude-code/dist/cli/squeal.mjs");
+    const cwd = tree === "main" ? dirname(root) : join(home, "linked tree");
+    if (tree === "linked") {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: dirname(root), env });
+      git(
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.org",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "init",
+      );
+      git("worktree", "add", "--detach", "-q", cwd);
+    }
+    writeFileSync(join(cwd, "squeal.config.json"), "{}");
+    const child = spawn("node", [cli, "daemon", "."], { cwd, env });
+    await expectDrain(child, root, install, cwd, "TS daemon");
+  },
+);
+
+it
+  .skipIf(process.platform !== "linux" || !existsSync(native))
+  .each(["repointed alias", "same-name alias", "deleted executable", "missing relative root"])(
+  "refuses cutover without signalling a live native writer: %s",
+  { timeout: 30000 },
+  async (change) => {
+    const { home, bin, root, env, install } = directLaunch();
+    const binary =
+      change === "same-name alias" ? join(home, "squeal-link") : join(bin, "squeal-beta");
+    copyFileSync(native, binary);
+    const relative = change === "missing relative root";
+    const command = relative ? "squeal" : "squeal-link";
+    const alias = join(bin, command);
+    symlinkSync(binary, alias);
+    const link = join(home, "tree");
+    symlinkSync(dirname(root), link);
+    const args = relative ? ["daemon", "./tree"] : ["--serve-live", root];
+    const child = spawn(command, args, { cwd: home, env });
+    await withWriter(child, join(root, "squeal/daemon-lifetime.lock"), async (pid) => {
+      if (relative) rmSync(link);
+      else if (change === "deleted executable") rmSync(binary);
+      else {
+        symlinkSync(process.execPath, join(bin, "next"));
+        rmSync(alias);
+        symlinkSync("next", alias);
+      }
+      await expect(install()).rejects.toThrow(`PID ${pid}`);
+      expect(process.kill(pid, 0)).toBe(true);
+      expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+    });
+  },
+);
+
+it.skipIf(!existsSync(native))(
+  "refuses cutover if a confirmed daemon is missing from the second scan but still alive",
+  { timeout: 30000 },
+  async () => {
+    const { bin, root, env, tools, install } = directLaunch();
+    copyFileSync(native, join(bin, "squeal"));
+    const child = spawn("squeal", ["--serve-live", root], { cwd: dirname(root), env });
+    await withWriter(child, join(root, "squeal/daemon-lifetime.lock"), async (pid) => {
+      writeFileSync(
+        join(tools, "ps"),
+        `#!/bin/sh
+if [ "$2" = -U ]; then
+  if [ -f "$HOME/scanned" ]; then
+    /bin/ps "$@" | awk '$1 != ${pid}'
+    exit
+  fi
+  touch "$HOME/scanned"
+fi
+exec /bin/ps "$@"
+`,
+        { mode: 0o755 },
+      );
+      await expect(install()).rejects.toThrow("daemon list changed; retry");
+      expect(process.kill(pid, 0)).toBe(true);
+      expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+    });
+  },
+);
 
 it.skipIf(!existsSync(native)).each(["squeal-beta", "./bin/squeal-beta", "squeal-link", "squeal"])(
   "drains a native daemon launched directly as %s",
@@ -363,25 +478,32 @@ it.skipIf(process.platform !== "linux" || !existsSync(native))(
   },
 );
 
-it("ignores a Node script named squeal with native daemon arguments", {
-  timeout: 30000,
-}, async () => {
-  const { app, root, env, install } = directLaunch();
-  const file = join(app, "squeal");
-  writeFileSync(file, 'setInterval(() => {}, 1000); console.log("ready");');
-  const child = spawn("node", [file, "--serve-live", root], { cwd: app, env });
-  const exited = once(child, "exit");
-  try {
-    if (!child.pid) throw Error("Failed to spawn node");
-    await once(child.stdout, "data");
-    const { stderr } = await install();
-    expect(stderr).not.toContain(`PID ${child.pid}:`);
-    expect(process.kill(child.pid, 0)).toBe(true);
-  } finally {
-    child.kill("SIGKILL");
-    await exited;
-  }
-});
+it.each([
+  ["squeal", "--serve-live", "absolute"],
+  ["squeal.mjs", "daemon", "."],
+  ["squeal.mjs", "daemon", "./missing"],
+  ["unrelated.mjs", "daemon", "."],
+])(
+  "ignores a Node script without a lock: %s %s %s",
+  { timeout: 30000 },
+  async (name, role, arg) => {
+    const { app, root, env, install } = directLaunch();
+    const file = join(app, name);
+    writeFileSync(file, 'setInterval(() => {}, 1000); console.log("ready");');
+    const child = spawn("node", [file, role, arg === "absolute" ? root : arg], { cwd: app, env });
+    const exited = once(child, "exit");
+    try {
+      if (!child.pid) throw Error("Failed to spawn node");
+      await once(child.stdout, "data");
+      const { stderr } = await install();
+      expect(stderr).not.toContain(`PID ${child.pid}:`);
+      expect(process.kill(child.pid, 0)).toBe(true);
+    } finally {
+      child.kill("SIGKILL");
+      await exited;
+    }
+  },
+);
 
 it("refuses a truncated plugin wrapper but upgrades the complete one", { timeout: 30000 }, () => {
   const { env, pack, run } = fixture();

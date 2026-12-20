@@ -850,7 +850,7 @@ function download(tmp,version,source) {
 const linux = process.platform === 'linux';
 function probe(pid, args) {
   const proc = '/proc/'+pid;
-  let rust = args.match(/^((?:\S.*?\/)?squeal) (daemon) (\/.*?)(?: --await-lock \d+)?$/) ||
+  let rust = args.match(/^((?:\S.*?\/)?squeal) (daemon) (\S.*?)(?: --await-lock \d+)?$/) ||
     args.match(/^(\S.*?) (--serve-live(?:-inherited)?) (\/.*?)(?: --await-lock \d+)?$/);
   // ps joins argv with spaces. Distinguish a native path containing spaces
   // from a Node command whose script argument ends in /squeal.
@@ -858,35 +858,86 @@ function probe(pid, args) {
     const exe = linux ? text(proc+'/cmdline').split('\0')[0] : command('ps','-p',String(pid),'-o','comm=');
     if (exe !== rust[1] && (linux || exe !== rust[1].split('/').at(-1))) rust = null;
   }
-  const node = !rust && args.match(/\s(?:\S*\/)?(?:squeal|squeal\.mjs|dist\/cli\/index\.js) (daemon|store-process) (\/.*?)(?: --await-lock \d+| --store code)?$/);
+  const node = !rust && args.match(/\s(?:\S*\/)?(?:squeal|squeal\.mjs|dist\/cli\/index\.js) (daemon|store-process) (\S.*?)(?: --await-lock \d+| --store code)?$/);
   if (!node && !rust) return;
   if (!linux && command('ps','-ww','-p',String(pid),'-o','args=')!==args) return;
-  const [,role,root] = node || rust.slice(1);
+  const [,role,rawRoot] = node || rust.slice(1);
   const kind = node ? 'TS '+role : 'Rust clone daemon';
   const variables = linux ? text(proc+'/environ').split('\0') : null;
   const line = linux ? '' : command('ps','eww','-p',String(pid),'-o','command=')+' ';
   const has = (key,value) => variables ? variables.includes(key+'='+value) : line.includes(' '+key+'='+value+' ');
   const detached = !has('HOME',HOME);
   if (detached && (!rust || role === 'daemon' || variables?.some(v=>v.startsWith('HOME=')))) return;
-  let exeForHome = rust?.[1];
   if (linux) {
     const argv = text(proc+'/cmdline').split('\0');
     const start = node ? argv.findIndex((a,i)=>i>0 && /(?:^|\/)(?:squeal|squeal\.mjs|dist\/cli\/index\.js)$/.test(a)) : 0;
-    if (start < 0 || argv[start+1] !== role || argv[start+2] !== root) return;
-    // A plugin update can remove the script while its TS writers still
-    // hold the exact Squeal locks checked below.
-    if (rust) {
-      const name = argv[0];
-      if (name !== rust[1]) return;
+    if (start < 0 || argv[start+1] !== role || argv[start+2] !== rawRoot) return;
+    if (rust && argv[0] !== rust[1]) return;
+  }
+  // A plugin update can remove the script while its TS writers still
+  // hold the exact Squeal locks checked below.
+  const opened = linux ? fs.readdirSync(proc+'/fd').flatMap(fd=>{
+    try { return [fs.readlinkSync(proc+'/fd/'+fd)]; }
+    catch (e) { if(e.code !== 'ENOENT') throw e; return []; }
+  }) : command('/usr/sbin/lsof','-nP','-p',String(pid),'-Fn').split('\n').map(l=>l.slice(1));
+  function* linkedWorktrees(common) {
+    const linked = join(common,'worktrees');
+    if (!stat(linked)?.isDirectory()) return;
+    for (const id of fs.readdirSync(linked)) {
+      const gitdir = join(linked,id,'gitdir');
+      if (stat(gitdir)?.isFile()) yield dirname(text(gitdir).trimEnd());
+    }
+  }
+  const lifetime = '/squeal/daemon-lifetime.lock';
+  const daemonLock = path => '/squeal/locks/'+hash(path).slice(0,16)+'.sqlite';
+  let root = rawRoot;
+  if (!isAbsolute(rawRoot)) {
+    if (!opened.some(p=>rust ? p.endsWith(lifetime) : /\/squeal\/locks\/[^/]+\.sqlite$/.test(p))) return;
+    try {
+      const cwd = linux ? fs.readlinkSync(proc+'/cwd') :
+        command('/usr/sbin/lsof','-nP','-a','-p',String(pid),'-d','cwd','-Fn')
+          .split('\n').find(line=>line.startsWith('n/'))?.slice(1);
+      // The TS daemon moves between <common>/squeal and the worktree.
+      // Recover its root only when the open lock proves the worktree hash.
+      if (node && role === 'daemon' && cwd.endsWith('/squeal') && opened.some(p=>p.startsWith(cwd+'/locks/'))) {
+        const common = dirname(cwd);
+        const candidates = [dirname(common), ...linkedWorktrees(common)];
+        const match = candidates.find(path=>opened.includes(common+daemonLock(path)));
+        check(match && fs.realpathSync(match) === match, 'no matching worktree');
+        root = match;
+      } else {
+        root = fs.realpathSync(resolve(cwd,rawRoot));
+      }
+    } catch {
+      throw Error('cannot resolve daemon root for PID '+pid);
+    }
+  }
+  const lock = rust ? lifetime : role === 'store-process' ? '/squeal/locks/store-code.sqlite' : daemonLock(root);
+  const held = opened.find(p=>p.endsWith(lock));
+  if (!held) return;
+  const common = held.slice(0,-lock.length);
+  if (role !== 'daemon' && root !== common) return;
+  let exeForHome = rust?.[1];
+  // Detached Rust clears HOME. Match its installed executable or an
+  // isolated runtime namespace, never the uid alone.
+  const inNamespace = () => !detached || exeForHome.startsWith(home+'/versions/') ||
+    (env.XDG_RUNTIME_DIR && has('XDG_RUNTIME_DIR',env.XDG_RUNTIME_DIR) && root.startsWith(HOME+'/'));
+  if (linux && rust) {
+    // A changed launch path cannot authorize a signal or erase a live writer.
+    const changed = 'daemon executable changed for PID '+pid;
+    const name = rust[1];
+    try {
       const realExe = fs.readlinkSync(proc+'/exe');
+      exeForHome = realExe;
+      if (!inNamespace()) return;
       const file = stat(realExe);
       const running = fs.statSync(proc+'/exe');
-      if (!file?.isFile() || !(file.mode & 0o111) || file.dev !== running.dev || file.ino !== running.ino) return;
+      check(file?.isFile() && (file.mode & 0o111) && file.dev === running.dev && file.ino === running.ino, changed);
       // Resolve aliases in the daemon's launch context, not the installer's.
       if (name.includes('/')) {
         const path = isAbsolute(name) ? name : resolve(fs.readlinkSync(proc+'/cwd'),name);
-        if (path !== realExe && (!stat(path) || fs.realpathSync(path) !== realExe)) return;
-      } else if (!realExe.endsWith('/'+name)) {
+        check(path === realExe || fs.realpathSync(path) === realExe, changed);
+      } else {
         const dirs = variables.find(v=>v.startsWith('PATH='))?.slice(5).split(':') || [];
         const cwd = fs.readlinkSync(proc+'/cwd');
         const path = dirs.map(dir=>resolve(cwd,dir,name)).find(candidate=>{
@@ -898,31 +949,16 @@ function probe(pid, args) {
             throw e;
           }
         });
-        if (!path || fs.realpathSync(path) !== realExe) return;
+        check(path && fs.realpathSync(path) === realExe, changed);
       }
-      exeForHome = realExe;
+    } catch (e) {
+      // A missing alias is not a vanished process (discover skips ENOENT).
+      if (e.code) throw Error(changed+': '+e.message);
+      throw e;
     }
-  }
-  // Detached Rust clears HOME. Match its installed executable or an
-  // isolated runtime namespace, never the uid alone.
-  if (detached && !exeForHome.startsWith(home+'/versions/') &&
-    !(env.XDG_RUNTIME_DIR && has('XDG_RUNTIME_DIR',env.XDG_RUNTIME_DIR) && root.startsWith(HOME+'/'))) return;
-  const opened = linux ? fs.readdirSync(proc+'/fd').flatMap(fd=>{
-    try { return [fs.readlinkSync(proc+'/fd/'+fd)]; }
-    catch (e) { if(e.code !== 'ENOENT') throw e; return []; }
-  }) : command('/usr/sbin/lsof','-nP','-p',String(pid),'-Fn').split('\n').map(l=>l.slice(1));
-  const lock = rust ? '/squeal/daemon-lifetime.lock' : role === 'store-process' ?
-    '/squeal/locks/store-code.sqlite' : '/squeal/locks/'+hash(root).slice(0,16)+'.sqlite';
-  const held = opened.find(p=>p.endsWith(lock));
-  if (!held) return;
-  const common = held.slice(0,-lock.length);
-  if (role !== 'daemon' && root !== common) return;
+  } else if (!inNamespace()) return;
   const roots = [role === 'daemon' ? root : dirname(common)];
-  const linked = join(common,'worktrees');
-  if (rust && stat(linked)?.isDirectory()) for (const id of fs.readdirSync(linked)) {
-    const gitdir = join(linked,id,'gitdir');
-    if (!stat(gitdir)?.isFile()) continue;
-    const worktree = dirname(text(gitdir).trimEnd());
+  if (rust) for (const worktree of linkedWorktrees(common)) {
     if (opened.includes(worktree) && !roots.includes(worktree)) roots.push(worktree);
   }
   return {pid,kind,roots,common,args,exe:exeForHome};
@@ -971,6 +1007,7 @@ function stop(processes,scan=discover) {
       return true;
     } catch(e) { if (['ENOENT','ESRCH'].includes(e.code)) return false; throw e; }
   };
+  for (const p of processes) check(fresh.some(item=>same(p,item)) || !alive(p), 'daemon list changed; retry');
   // Let the worktree writers finish before closing their shared code writer.
   for (const stores of [false,true]) {
     const group = fresh.filter(p=>(p.kind==='TS store-process')===stores);
