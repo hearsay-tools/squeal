@@ -336,7 +336,7 @@ async function expectDrain(
       : "daemon-lifetime.lock";
   await withWriter(child, join(root, "squeal", lock), async (pid) => {
     const { stderr } = await action();
-    expect(stderr).toContain(`${kind} PID ${pid}: ${worktree}`);
+    expect(stderr.split("\n")).toContain(`${kind} PID ${pid}: ${worktree}`);
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/));
   });
 }
@@ -352,6 +352,83 @@ it.skipIf(!existsSync(native)).each([".", "./work tree"])(
     await expectDrain(spawn("squeal", ["daemon", arg], { cwd, env }), root, install);
   },
 );
+
+it.skipIf(!existsSync(native)).each(["relative", "absolute"])(
+  "lists and drains the canonical worktree for %s symlink/.. daemon root",
+  { timeout: 30000 },
+  async (form) => {
+    const { home, bin, root, env, install } = directLaunch();
+    copyFileSync(native, join(bin, "squeal"));
+    const modules = join(dirname(root), "node_modules");
+    mkdirSync(modules);
+    symlinkSync(modules, join(home, "tree"));
+    const arg = form === "relative" ? "tree/.." : `${home}/tree/..`;
+    await expectDrain(spawn("squeal", ["daemon", arg], { cwd: home, env }), root, install);
+  },
+);
+
+it.skipIf(!existsSync(native)).each(["before discovery", "after confirmation"])(
+  "refuses a native daemon root retargeted %s without signalling or publishing",
+  { timeout: 30000 },
+  async (when) => {
+    const { home, bin, root, env, tools, install } = directLaunch();
+    copyFileSync(native, join(bin, "squeal"));
+    const link = join(home, "tree");
+    symlinkSync(dirname(root), link);
+    const child = spawn("squeal", ["daemon", "./tree"], { cwd: home, env });
+    await withWriter(child, join(root, "squeal/daemon-lifetime.lock"), async (pid) => {
+      if (when === "before discovery") {
+        execFileSync("git", ["init", "-q", "other"], { cwd: home, env });
+        rmSync(link);
+        symlinkSync(join(home, "other"), link);
+      } else {
+        writeFileSync(
+          join(tools, "ps"),
+          `#!/bin/sh
+if [ "$2" = -U ]; then
+  if [ -f "$HOME/scanned" ]; then ln -sfn "$HOME" "$HOME/tree"; fi
+  touch "$HOME/scanned"
+fi
+exec /bin/ps "$@"
+`,
+          { mode: 0o755 },
+        );
+      }
+      await expect(install()).rejects.toThrow(`cannot verify daemon root for PID ${pid}`);
+      expect(process.kill(pid, 0)).toBe(true);
+      expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+    });
+  },
+);
+
+it("refuses a retargeted relative TS daemon root with a mismatched lock", {
+  timeout: 30000,
+}, async () => {
+  const { home, root, env, install } = directLaunch();
+  const cli = join(home, "squeal.mjs");
+  const lock = join(
+    root,
+    "squeal/locks",
+    `${digest(Buffer.from(dirname(root))).slice(0, 16)}.sqlite`,
+  );
+  mkdirSync(dirname(lock), { recursive: true });
+  const link = join(home, "tree");
+  symlinkSync(dirname(root), link);
+  writeFileSync(
+    cli,
+    `import { openSync } from 'node:fs';
+openSync(${JSON.stringify(lock)}, 'w');
+setInterval(() => {}, 1000);`,
+  );
+  const child = spawn("node", [cli, "daemon", "./tree"], { cwd: home, env });
+  await withWriter(child, lock, async (pid) => {
+    rmSync(link);
+    symlinkSync(home, link);
+    await expect(install()).rejects.toThrow(`cannot verify daemon root for PID ${pid}`);
+    expect(process.kill(pid, 0)).toBe(true);
+    expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+  });
+});
 
 it.each(["main", "linked"])(
   "drains a foreground TS daemon with relative root . in a %s worktree",
@@ -439,6 +516,22 @@ exec /bin/ps "$@"
       expect(process.kill(pid, 0)).toBe(true);
       expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
     });
+  },
+);
+
+it.skipIf(!existsSync(native)).each(["link/../squeal-beta", "squeal-beta"])(
+  "drains a native daemon launched through symlink/.. in argv or PATH: %s",
+  { timeout: 30000 },
+  async (command) => {
+    const { home, bin, root, env, install } = directLaunch();
+    copyFileSync(native, join(bin, "squeal-beta"));
+    mkdirSync(join(bin, "nested"));
+    symlinkSync(join(bin, "nested"), join(home, "link"));
+    const child = spawn(command, ["--serve-live", root], {
+      cwd: home,
+      env: { ...env, PATH: "link/..:/usr/bin:/bin" },
+    });
+    await expectDrain(child, root, install);
   },
 );
 

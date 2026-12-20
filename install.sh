@@ -890,13 +890,16 @@ function probe(pid, args) {
   }
   const lifetime = '/squeal/daemon-lifetime.lock';
   const daemonLock = path => '/squeal/locks/'+hash(path).slice(0,16)+'.sqlite';
+  const relative = !isAbsolute(rawRoot);
+  const unverified = 'cannot verify daemon root for PID '+pid;
   let root = rawRoot;
-  if (!isAbsolute(rawRoot)) {
+  if (relative) {
     if (!opened.some(p=>rust ? p.endsWith(lifetime) : /\/squeal\/locks\/[^/]+\.sqlite$/.test(p))) return;
     try {
       const cwd = linux ? fs.readlinkSync(proc+'/cwd') :
         command('/usr/sbin/lsof','-nP','-a','-p',String(pid),'-d','cwd','-Fn')
           .split('\n').find(line=>line.startsWith('n/'))?.slice(1);
+      check(isAbsolute(cwd), 'no daemon cwd');
       // The TS daemon moves between <common>/squeal and the worktree.
       // Recover its root only when the open lock proves the worktree hash.
       if (node && role === 'daemon' && cwd.endsWith('/squeal') && opened.some(p=>p.startsWith(cwd+'/locks/'))) {
@@ -906,7 +909,8 @@ function probe(pid, args) {
         check(match && fs.realpathSync(match) === match, 'no matching worktree');
         root = match;
       } else {
-        root = fs.realpathSync(resolve(cwd,rawRoot));
+        // Let the OS follow symlinks before interpreting subsequent '..'.
+        root = fs.realpathSync.native(cwd+'/'+rawRoot);
       }
     } catch {
       throw Error('cannot resolve daemon root for PID '+pid);
@@ -914,8 +918,15 @@ function probe(pid, args) {
   }
   const lock = rust ? lifetime : role === 'store-process' ? '/squeal/locks/store-code.sqlite' : daemonLock(root);
   const held = opened.find(p=>p.endsWith(lock));
+  // A relative TS writer passed the open-lock filter above. A different
+  // worktree hash is ambiguous, not evidence that the writer disappeared.
+  if (relative && node && role === 'daemon') check(held, unverified);
   if (!held) return;
   const common = held.slice(0,-lock.length);
+  if (!relative && rust && role === 'daemon') {
+    try { root = fs.realpathSync.native(rawRoot); }
+    catch { throw Error('cannot resolve daemon root for PID '+pid); }
+  }
   if (role !== 'daemon' && root !== common) return;
   let exeForHome = rust?.[1];
   // Detached Rust clears HOME. Match its installed executable or an
@@ -935,12 +946,12 @@ function probe(pid, args) {
       check(file?.isFile() && (file.mode & 0o111) && file.dev === running.dev && file.ino === running.ino, changed);
       // Resolve aliases in the daemon's launch context, not the installer's.
       if (name.includes('/')) {
-        const path = isAbsolute(name) ? name : resolve(fs.readlinkSync(proc+'/cwd'),name);
-        check(path === realExe || fs.realpathSync(path) === realExe, changed);
+        const path = isAbsolute(name) ? name : fs.readlinkSync(proc+'/cwd')+'/'+name;
+        check(path === realExe || fs.realpathSync.native(path) === realExe, changed);
       } else {
         const dirs = variables.find(v=>v.startsWith('PATH='))?.slice(5).split(':') || [];
         const cwd = fs.readlinkSync(proc+'/cwd');
-        const path = dirs.map(dir=>resolve(cwd,dir,name)).find(candidate=>{
+        const path = dirs.map(dir=>(isAbsolute(dir) ? dir : cwd+'/'+dir)+'/'+name).find(candidate=>{
           try {
             fs.accessSync(candidate,fs.constants.X_OK);
             return fs.statSync(candidate).isFile();
@@ -949,7 +960,7 @@ function probe(pid, args) {
             throw e;
           }
         });
-        check(path && fs.realpathSync(path) === realExe, changed);
+        check(path && fs.realpathSync.native(path) === realExe, changed);
       }
     } catch (e) {
       // A missing alias is not a vanished process (discover skips ENOENT).
@@ -958,8 +969,19 @@ function probe(pid, args) {
     }
   } else if (!inNamespace()) return;
   const roots = [role === 'daemon' ? root : dirname(common)];
-  if (rust) for (const worktree of linkedWorktrees(common)) {
-    if (opened.includes(worktree) && !roots.includes(worktree)) roots.push(worktree);
+  if (rust) {
+    const linked = [...linkedWorktrees(common)];
+    if (role === 'daemon') {
+      // A lifetime lock identifies the clone, not the current target of an argv symlink.
+      const cloneRoots = [dirname(common), ...linked].map(path=>{
+        try { return fs.realpathSync.native(path); }
+        catch { return path; } // A stale linked worktree may no longer exist.
+      });
+      check(cloneRoots.includes(root), unverified);
+    }
+    for (const worktree of linked) {
+      if (opened.includes(worktree) && !roots.includes(worktree)) roots.push(worktree);
+    }
   }
   return {pid,kind,roots,common,args,exe:exeForHome};
 }
