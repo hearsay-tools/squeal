@@ -12,11 +12,20 @@ use std::time::{Duration, Instant};
 use crate::common::git;
 
 fn fixture() -> (tempfile::TempDir, Scratch, ServerGuard) {
+    fixture_in(false)
+}
+
+fn fixture_in(live: bool) -> (tempfile::TempDir, Scratch, ServerGuard) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
     git(&root, &["init", "-q"]);
-    let scratch = Scratch::initialize(&root).unwrap();
+    let scratch = if live {
+        Scratch::ensure_live(&root)
+    } else {
+        Scratch::initialize(&root)
+    }
+    .unwrap();
     let guard = ServerGuard::acquire(&scratch).unwrap();
     (tmp, scratch, guard)
 }
@@ -101,6 +110,7 @@ fn state(tx: &Transaction<'_>, id: i64, outcome: &str) -> Result<()> {
     Ok(())
 }
 
+mod legacy;
 mod lifecycle;
 
 mod expiry;

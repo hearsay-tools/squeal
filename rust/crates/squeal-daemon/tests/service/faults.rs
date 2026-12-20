@@ -25,6 +25,10 @@ impl Fixture {
         let root = tmp.path().join("repo").canonicalize().unwrap();
         let scratch = Scratch::initialize(&root).unwrap();
         let guard = ServerGuard::acquire(&scratch).unwrap();
+        Self::start(tmp, scratch, guard)
+    }
+    fn start(tmp: tempfile::TempDir, scratch: Scratch, guard: ServerGuard) -> Self {
+        let root = tmp.path().join("repo").canonicalize().unwrap();
         use std::os::unix::fs::DirBuilderExt;
         let temp = root.parent().unwrap().join("owners");
         fs::DirBuilder::new().mode(0o700).create(&temp).unwrap();

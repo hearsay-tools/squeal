@@ -10,7 +10,7 @@ use squeal_store::repos::registered_meta_key;
 
 pub(super) const EXPIRY: i64 = 12 * 60 * 60 * 1000;
 const PARKED: &str = "revision-registered-left:";
-const REGISTERED: &str = "revision-registered:";
+pub(super) const REGISTERED: &str = "revision-registered:";
 
 pub(super) fn revision(tx: &Transaction<'_>, key: &Key) -> Result<i64> {
     tx.query_row(

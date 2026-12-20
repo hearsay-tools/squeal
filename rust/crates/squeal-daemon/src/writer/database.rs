@@ -202,6 +202,9 @@ impl Database {
                 complete_lazy(&tx, self.kind).map_err(io::Error::other)?;
             }
             self.validate(&tx)?;
+            if self.kind == StoreKind::Main {
+                crate::consumers::retire_legacy_consumers(&tx).map_err(io::Error::other)?;
+            }
             tx.commit().map_err(io::Error::other)?;
         } else {
             let tx = db.transaction().map_err(io::Error::other)?;

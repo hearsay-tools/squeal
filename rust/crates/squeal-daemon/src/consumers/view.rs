@@ -6,7 +6,7 @@ use squeal_engine::outcomes::Outcome;
 use squeal_json::{Value, object};
 use std::collections::{BTreeMap, HashSet};
 
-const MARK: &str = "view-mark:";
+pub(super) const MARK: &str = "view-mark:";
 
 fn high(tx: &Transaction<'_>) -> Result<Option<i64>> {
     let armed: bool = tx.query_row(

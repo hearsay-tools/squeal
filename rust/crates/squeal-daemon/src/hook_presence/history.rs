@@ -81,7 +81,7 @@ impl Reading {
     }
 
     fn validate(&self, scratch: &Scratch, root: &Path, at: i64) -> io::Result<()> {
-        if self.state.unsupported || self.state.beat.is_some_and(|t| !(0..=at).contains(&t)) {
+        if self.state.beat.is_some_and(|t| !(0..=at).contains(&t)) {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let Some(row) = &self.state.row else {
@@ -104,8 +104,11 @@ impl Reading {
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        // This is heartbeat evidence, not an endpoint to connect to. TS stored
+        // a per-worktree path; only the current clone socket is probed.
         if let Some(socket) = &row.socket
-            && (scratch.socket()?.to_str() != Some(socket)
+            && (socket.is_empty()
+                || socket.contains('\0')
                 || row.started.is_none()
                 || row.interval.is_none_or(|ms| ms > MAX_SAFE_INTEGER))
         {

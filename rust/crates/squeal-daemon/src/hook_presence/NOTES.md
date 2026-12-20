@@ -136,8 +136,9 @@ its own pinned presence. Do not call either down mapper on `Fresh`.
   for 10 seconds while raw presence says stopped. The registration test checks
   both at the boundary. Grace is neither a running Start nor a launch result.
 - No private process, death, rest, exit, handoff or confirmed per-root launch
-  outcome producer here. Reject unsupported metadata and incomplete registered
-  beats instead of approximating TS live probes. Tests cover a partial row
-  before file mutation, a silent endpoint, lost peer admission and replaced
-  marks. These are private restrictions, not a D15 parity waiver. Never use
-  a failure here to announce death or current validation.
+  outcome producer here. Ignore historical TS notices and outage notes, but
+  reject incomplete registered beats. A stored socket may name the old TS
+  worktree endpoint. A fresh beat still prevents launch regardless of path.
+  Tests cover a partial row before file mutation, a silent endpoint, lost
+  peer admission and replaced marks. These are private restrictions, not a D15
+  parity waiver. Never use a failure here to announce death or current validation.

@@ -316,3 +316,26 @@ mod history;
 
 #[path = "prelude.rs"]
 mod prelude;
+
+#[test]
+fn legacy_session_no_longer_blocks_expiry_or_resume() {
+    let tmp = repo();
+    let root = tmp.path().join("repo").canonicalize().unwrap();
+    let scratch = Scratch::ensure_live(&root).unwrap();
+    let guard = ServerGuard::acquire(&scratch).unwrap();
+    {
+        Writers::open(&scratch).unwrap().close().unwrap();
+        let db = rusqlite::Connection::open(scratch.database(StoreKind::Main).unwrap()).unwrap();
+        db.execute(
+            "INSERT INTO consumers VALUES (?, 's', 'main', 1, 2, NULL)",
+            [squeal_keys::files::worktree_id(root.to_str().unwrap())],
+        )
+        .unwrap();
+    }
+    let f = Fixture::start(tmp, scratch, guard);
+    f.register();
+    let s = &f.service;
+    s.expire_consumers(hooks::now().unwrap(), end()).unwrap();
+    open(s, &f.settings);
+    s.expire_consumers(hooks::now().unwrap(), end()).unwrap();
+}

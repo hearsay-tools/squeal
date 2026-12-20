@@ -2,12 +2,12 @@
 //! parked consumer's original index by value while repacking shared snapshots.
 use super::{
     Key, Pin,
-    slots::{all, put},
+    slots::{all, put, without},
 };
 use rusqlite::{Error, Result, Transaction};
 use squeal_json::{JsString, Object, Value, object, parse, quote};
 use squeal_store::repos::{registered_meta_key, test_file_id};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 const KEYS: &str = "registered-keys:";
 
@@ -78,6 +78,31 @@ pub(super) fn forget(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     pack(tx, key, None, |s| s != target)
 }
 
+pub(super) fn forget_legacy(
+    tx: &Transaction<'_>,
+    key: &Key,
+    legacy: &HashSet<String>,
+) -> Result<()> {
+    let name = key.meta(KEYS);
+    let mut row = all(tx, &name)?;
+    let Some(previous) = row.get("slots").and_then(Value::as_object) else {
+        return Ok(());
+    };
+    let kept = without(previous, legacy);
+    if kept.len() == previous.len() {
+        return Ok(());
+    }
+    // Repack only when every remaining reference can be preserved by value.
+    if kept
+        .iter()
+        .any(|(k, i)| k.as_str().is_none() || snapshot(&row, i).is_none())
+    {
+        row.insert("slots", kept);
+        return put(tx, &name, row.into());
+    }
+    put(tx, &name, packed(&row, None, |s| !legacy.contains(s)))
+}
+
 fn pack(
     tx: &Transaction<'_>,
     key: &Key,
@@ -86,6 +111,11 @@ fn pack(
 ) -> Result<()> {
     let name = key.meta(KEYS);
     let row = all(tx, &name)?;
+    let next = packed(&row, fresh.map(|v| (key.slot(), v)), keep);
+    put(tx, &name, next)
+}
+
+fn packed(row: &Object, fresh: Option<(String, Value)>, keep: impl Fn(&str) -> bool) -> Value {
     let mut snapshots = Vec::new();
     let mut slots = Object::new();
     let mut add = |s: &str, v: &Value| {
@@ -102,16 +132,16 @@ fn pack(
         for (k, i) in previous.iter() {
             if let Some(s) = k.as_str()
                 && keep(s)
-                && let Some(v) = snapshot(&row, i)
+                && let Some(v) = snapshot(row, i)
             {
                 add(s, v);
             }
         }
     }
-    if let Some(v) = fresh {
-        add(&key.slot(), &v);
+    if let Some((s, v)) = fresh {
+        add(&s, &v);
     }
-    put(tx, &name, object! {"snapshots"=>snapshots,"slots"=>slots})
+    object! {"snapshots"=>snapshots,"slots"=>slots}
 }
 
 fn same(a: &Value, b: &Value) -> bool {

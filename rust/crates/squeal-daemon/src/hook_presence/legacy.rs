@@ -19,7 +19,6 @@ pub(super) struct Row {
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct State {
     pub row: Option<Row>,
-    pub unsupported: bool,
     pub fresh: bool,
     pub beat: Option<i64>,
     pub digest: Option<[u8; 32]>,
@@ -63,15 +62,6 @@ fn state(tx: &Transaction<'_>, root: &str, id: &str, at: i64) -> Result<(State, 
         }
         state.row = Some(record);
     }
-    // These can override down/late/start. This owner has no producer or
-    // private equivalent of the TS process/lock probes to resolve them.
-    state.unsupported = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM meta WHERE key IN
-         ('daemon-exit:'||?1,'daemon-rest:'||?1,'daemon-handoff:'||?1,
-          'daemon-handoff-short:'||?1,'feed-delivered:'||?1,'notes.'||?1))",
-        [id],
-        |r| r.get(0),
-    )?;
     let raw: Option<String> = tx.query_row(
         "SELECT CASE WHEN length(CAST(value AS BLOB)) <= 4096 THEN value END FROM meta WHERE key=?",
         [format!("daemon-stopped:{id}")],

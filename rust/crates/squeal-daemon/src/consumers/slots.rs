@@ -58,6 +58,14 @@ pub(super) fn all(tx: &Transaction<'_>, name: &str) -> Result<Object> {
         _ => Err(Error::InvalidQuery),
     }
 }
+/// Unlike normal registration writes, keep every unrelated slot, even if parked.
+pub(super) fn without(row: &Object, removed: &HashSet<String>) -> Object {
+    row.iter()
+        .filter(|(k, _)| !k.as_str().is_some_and(|s| removed.contains(s)))
+        .map(|(k, v)| (k, v.clone()))
+        .collect()
+}
+
 pub(super) fn put(tx: &Transaction<'_>, name: &str, value: Value) -> Result<()> {
     tx.execute(
         "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",

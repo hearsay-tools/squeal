@@ -157,12 +157,7 @@ fn register(
         }
     }
     let consumer = replace(tx, key, facts.at)?;
-    slots::write(
-        tx,
-        key,
-        "dev.consumer-harness:",
-        Some(facts.harness.name().into()),
-    )?;
+    slots::write(tx, key, super::HARNESS, Some(facts.harness.name().into()))?;
     Slot::RegistrationOwed.write(tx, key, primer.map(|p| object! {"primer"=>p}))?;
     Slot::StopWait.write(tx, key, None)?;
     Slot::Leaving.write(tx, key, None)?;
@@ -203,7 +198,7 @@ fn replace(tx: &Transaction<'_>, key: &Key, at: i64) -> Result<Pin> {
         params![w, s, a, at],
     )?;
     let id: String = tx.query_row("SELECT 'g'||lower(hex(randomblob(16)))", [], |r| r.get(0))?;
-    slots::write(tx, key, "dev.consumer-generation:", Some(Value::from(&id)))?;
+    slots::write(tx, key, super::GENERATION, Some(Value::from(&id)))?;
     super::epoch::seed(tx, key, &id)?;
     super::absence::replaced(tx, key, &id)?;
     Ok(Pin {

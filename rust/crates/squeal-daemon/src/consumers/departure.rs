@@ -1,7 +1,8 @@
 //! Main-store removal. Return pins for post-commit side-store and lock cleanup.
 use super::{Key, Pin, ProcessId, Slot, evidence, slots, snapshots, view};
-use rusqlite::{Result, Transaction};
+use rusqlite::{Error, Result, Transaction};
 use squeal_hooks::Generation;
+use std::collections::HashSet;
 
 fn remove(tx: &Transaction<'_>, key: &Key, at: i64, expire: bool) -> Result<()> {
     if expire {
@@ -9,6 +10,19 @@ fn remove(tx: &Transaction<'_>, key: &Key, at: i64, expire: bool) -> Result<()> 
     } else {
         evidence::park(tx, key, at)?;
     }
+    delete_rows(tx, key)?;
+    for &slot in Slot::ALL {
+        slot.write(tx, key, None)?;
+    }
+    view::forget(tx, key)?;
+    slots::write(tx, key, super::GENERATION, None)?;
+    super::epoch::forget(tx, key)?;
+    slots::write(tx, key, super::HARNESS, None)?;
+    evidence::prune(tx, key)?;
+    slots::put(tx, &key.meta("departed:"), at.into())
+}
+
+fn delete_rows(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     tx.execute(
         "DELETE FROM consumer_views WHERE worktree_id=? AND session_id=? AND agent_id=?",
         key.args(),
@@ -17,15 +31,67 @@ fn remove(tx: &Transaction<'_>, key: &Key, at: i64, expire: bool) -> Result<()> 
         "DELETE FROM consumers WHERE worktree_id=? AND session_id=? AND agent_id=?",
         key.args(),
     )?;
-    for &slot in Slot::ALL {
-        slot.write(tx, key, None)?;
+    Ok(())
+}
+
+/// Live Main startup only. TS registrations have no private provenance and
+/// cannot be restored. Never treat a partial or unreadable Rust pin as TS.
+pub(crate) fn retire_legacy_consumers(tx: &Transaction<'_>) -> Result<()> {
+    let keys = tx
+        .prepare("SELECT worktree_id,session_id,agent_id FROM consumers ORDER BY worktree_id")?
+        .query_map([], |r| {
+            Key::new(
+                r.get_ref(0)?.as_str()?,
+                r.get_ref(1)?.as_str()?,
+                r.get_ref(2)?.as_str()?,
+            )
+        })?
+        .collect::<Result<Vec<_>>>()?;
+    for group in keys.chunk_by(|a, b| a.root() == b.root()) {
+        retire_worktree(tx, group)?;
     }
-    view::forget(tx, key)?;
-    slots::write(tx, key, "dev.consumer-generation:", None)?;
-    super::epoch::forget(tx, key)?;
-    slots::write(tx, key, "dev.consumer-harness:", None)?;
-    evidence::prune(tx, key)?;
-    slots::put(tx, &key.meta("departed:"), at.into())
+    Ok(())
+}
+
+fn retire_worktree(tx: &Transaction<'_>, keys: &[Key]) -> Result<()> {
+    let first = &keys[0];
+    let mut legacy: HashSet<_> = keys.iter().map(Key::slot).collect();
+    for prefix in [super::GENERATION, super::epoch::PREFIX, super::HARNESS] {
+        let private = match slots::all(tx, &first.meta(prefix)) {
+            Ok(row) => row,
+            Err(Error::InvalidQuery) => return Ok(()), // Not a JSON object. Preserve this worktree.
+            Err(e) => return Err(e),
+        };
+        for (slot, _) in private.iter() {
+            if let Some(slot) = slot.as_str() {
+                legacy.remove(slot);
+            }
+        }
+        if legacy.is_empty() {
+            return Ok(());
+        }
+    }
+
+    // Unlike ordinary departure, do not park registrations, prune unrelated
+    // slots or touch private evidence. Rewrite each shared map at most once.
+    for key in keys {
+        if legacy.contains(&key.slot()) {
+            delete_rows(tx, key)?;
+        }
+    }
+    for prefix in Slot::ALL
+        .iter()
+        .map(|s| s.prefix())
+        .chain([view::MARK, evidence::REGISTERED])
+    {
+        let name = first.meta(prefix);
+        let row = slots::all(tx, &name)?;
+        let kept = slots::without(&row, &legacy);
+        if kept.len() != row.len() {
+            slots::put(tx, &name, kept.into())?;
+        }
+    }
+    snapshots::forget_legacy(tx, first, &legacy)
 }
 
 pub fn end_session(

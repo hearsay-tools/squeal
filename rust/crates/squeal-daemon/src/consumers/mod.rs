@@ -17,6 +17,7 @@ mod view;
 
 pub use absence::Absence;
 pub use comparison::{compare_prior, preflight};
+pub(crate) use departure::retire_legacy_consumers;
 pub use departure::{Candidate, Cleanup, candidates, end_session};
 pub use epoch::TurnStamp;
 pub use handoff::HandoffStamp;
@@ -30,6 +31,9 @@ use rusqlite::{Error, OptionalExtension, Result, Transaction, params};
 use squeal_hooks::{Generation, Harness};
 use squeal_json::Value;
 use squeal_store::repos::{Consumer, slot};
+
+const GENERATION: &str = "dev.consumer-generation:";
+const HARNESS: &str = "dev.consumer-harness:";
 
 /// Validated identity. Never collapse two hook IDs into one SQLite spelling or slot.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -76,7 +80,7 @@ impl Key {
         let Some(registered_at) = registered_at else {
             return Ok(None);
         };
-        let row = slots::all(tx, &self.meta("dev.consumer-generation:"))?;
+        let row = slots::all(tx, &self.meta(GENERATION))?;
         let id = row
             .get(&self.slot())
             .and_then(Value::as_str)
@@ -133,7 +137,7 @@ impl Pin {
         if !self.current(tx)? {
             return Err(Error::QueryReturnedNoRows);
         }
-        let row = slots::all(tx, &self.key.meta("dev.consumer-harness:"))?;
+        let row = slots::all(tx, &self.key.meta(HARNESS))?;
         let name = row.get(&self.key.slot()).and_then(Value::as_str);
         [ClaudeCode, Codex, Antigravity, Pi, OpenCode]
             .into_iter()

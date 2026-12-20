@@ -4,7 +4,7 @@ use crate::socket::native::Stamp;
 use rusqlite::{Error, Result, Transaction};
 use squeal_json::Value;
 
-const PREFIX: &str = "dev.consumer-turn:";
+pub(super) const PREFIX: &str = "dev.consumer-turn:";
 
 /// Immutable pre-admission evidence. Not a wait token, a receipt or a way to
 /// restore a live pin. Compare alongside the other decision inputs in Main.
