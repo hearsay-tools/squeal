@@ -1749,11 +1749,21 @@ function hooks(name,version) {
   let replaced = false;
   for (const dir of cache) {
     const path = join(dir,'hooks/hooks.json');
-    if (!stat(path)) continue;
-    check(fs.realpathSync(path)===path && ((claude && records.has(path)) || text(path).includes('/dist/session-start.mjs')),
-      'unrecognized Squeal plugin hooks: '+path);
-    // Codex trusts the literal commands in hooks.json. Change only the
-    // adapters those commands call, never the trusted declarations.
+    const r = records.get(path);
+    if (!claude && r) {
+      // beta.1 and beta.2 replaced the literal commands Codex trusts. Restore
+      // them in the same transaction as the adapters, then leave them unowned.
+      const actual = snapshot(path);
+      check(same(actual,r.value), 'modified since install: '+path);
+      check(actual?.file && fs.realpathSync(path)===path && r.original?.file && validOriginal(r.original) &&
+        content(r.original).includes('/dist/session-start.mjs'), 'unrecognized Squeal plugin hooks: '+path);
+      replace(path,actual,r.original);
+      records.delete(path);
+    } else {
+      if (!stat(path)) continue;
+      check(fs.realpathSync(path)===path && (r || text(path).includes('/dist/session-start.mjs')),
+        'unrecognized Squeal plugin hooks: '+path);
+    }
     if (claude) manage(path,regular(json({hooks:declarations})),true);
     else for (const action of actions) codexForwarder(dir,action);
     replaced = true;

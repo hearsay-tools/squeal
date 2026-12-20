@@ -235,46 +235,118 @@ function rustForwarder(current: string, event: string) {
   );
 }
 
-it("preserves trusted Codex commands through native install, upgrade and rollback", () => {
-  const { home, env, assets, pack, run } = fixture();
+// beta.2 wrote the same wrapper declarations into the plugin manifest that a
+// cache-free install writes into the user config. Recreate both ownership records
+// without requiring release tags in a shallow checkout.
+const beta2 = "0.2.0-beta.2";
+function beta2Codex({ home, env, pack, run, assets }: ReturnType<typeof fixture>) {
+  const config = join(home, ".codex/hooks.json");
+  mkdirSync(dirname(config));
+  writeFileSync(config, "{}");
+  chmodSync(config, 0o644);
+  pack(beta2, beta2);
+  run("--prerelease", "--version", beta2, "--yes", "--codex");
+  rmSync(assets, { recursive: true });
   const { hooks, dist } = codexCache(home);
-  mkdirSync(env.SQUEAL_BIN_DIR);
-  copyFileSync("plugins/codex/bin/squeal-launcher", join(env.SQUEAL_BIN_DIR, "squeal"));
-  const trusted = readFileSync(hooks);
-  const adapters = readdirSync("plugins/codex/dist").map((file) => {
-    const path = join(dist, file);
-    const original = readFileSync(join("plugins/codex/dist", file));
-    writeFileSync(path, original);
-    return { path, original, event: file.replace(/\.mjs$/, "") };
-  });
-  expect(adapters).toHaveLength(10);
-  const current = join(env.SQUEAL_NATIVE_HOME, "current");
-  for (const release of [version, "0.2.0-beta.4"]) {
-    if (release !== version) rmSync(assets, { recursive: true });
-    pack(release, release);
-    run("--native", "--version", release, "--yes", "--codex");
-    expect(readlinkSync(current)).toBe(`versions/${release}`);
-    expect(readFileSync(hooks)).toEqual(trusted);
-    expect(existsSync(join(home, ".codex/hooks.json"))).toBe(false);
-    const { originals } = doc(join(env.SQUEAL_NATIVE_HOME, "previous.json"));
-    expect(originals).not.toContainEqual(expect.objectContaining({ path: hooks }));
-    for (const { path, event, original } of adapters) {
-      expect(contents(path)).toBe(rustForwarder(current, event));
-      expect(originals).toContainEqual(
-        expect.objectContaining({
-          path,
-          original: expect.objectContaining({ file: original.toString("base64") }),
-        }),
-      );
+  const original = { file: readFileSync(hooks).toString("base64"), mode: 0o644 };
+  renameSync(config, hooks);
+  const value = { file: readFileSync(hooks).toString("base64"), mode: 0o644 };
+  const history = join(env.SQUEAL_NATIVE_HOME, "previous.json");
+  const state = doc(history);
+  const entry = state.originals.find((r: { path: string }) => r.path === config);
+  Object.assign(entry, { path: hooks, original });
+  writeFileSync(history, JSON.stringify(state));
+  const owned = join(env.XDG_STATE_HOME, "squeal/installed");
+  const record = `native ${JSON.stringify({ path: hooks, original, value })}`;
+  const lines = contents(owned)
+    .split("\n")
+    .map((line) => (line.includes(config) ? record : line));
+  writeFileSync(owned, lines.join("\n"));
+  return { hooks, dist };
+}
+
+it.each(["fresh", "beta.2"])(
+  "keeps trusted Codex commands through %s install, upgrade and rollback",
+  { timeout: 30000 },
+  (from) => {
+    const files = fixture();
+    const { home, env, assets, pack, run } = files;
+    mkdirSync(env.SQUEAL_BIN_DIR);
+    copyFileSync("plugins/codex/bin/squeal-launcher", join(env.SQUEAL_BIN_DIR, "squeal"));
+    const trusted = readFileSync("plugins/codex/hooks/hooks.json");
+    const { hooks, dist } = from === "fresh" ? codexCache(home) : beta2Codex(files);
+    const adapters = readdirSync("plugins/codex/dist").map((file) => {
+      const path = join(dist, file);
+      const original = readFileSync(join("plugins/codex/dist", file));
+      writeFileSync(path, original);
+      return { path, original, event: file.replace(/\.mjs$/, "") };
+    });
+    expect(adapters).toHaveLength(10);
+    const current = join(env.SQUEAL_NATIVE_HOME, "current");
+    const releases = from === "fresh" ? [version, "0.2.0-beta.4"] : [version];
+    for (const release of releases) {
+      if (release !== version) rmSync(assets, { recursive: true });
+      pack(release, release);
+      if (release === version) run("--prerelease", "--yes", "--codex");
+      else run("--native", "--version", release, "--yes", "--codex");
+      expect(readlinkSync(current)).toBe(`versions/${release}`);
+      expect(readFileSync(hooks)).toEqual(trusted);
+      expect(existsSync(join(home, ".codex/hooks.json"))).toBe(false);
+      const { originals } = doc(join(env.SQUEAL_NATIVE_HOME, "previous.json"));
+      expect(originals).not.toContainEqual(expect.objectContaining({ path: hooks }));
+      expect(contents(join(env.XDG_STATE_HOME, "squeal/installed"))).not.toContain(hooks);
+      expect(
+        execFileSync(join(current, "bin/squeal"), ["--version"], { env, encoding: "utf8" }).trim(),
+      ).toBe(release);
+      for (const { path, event, original } of adapters) {
+        expect(contents(path)).toBe(rustForwarder(current, event));
+        expect(originals).toContainEqual(
+          expect.objectContaining({
+            path,
+            original: expect.objectContaining({ file: original.toString("base64") }),
+          }),
+        );
+        expect(execFileSync(process.execPath, [path], { env, encoding: "utf8" })).toBe(
+          `hook codex ${event}\n`,
+        );
+      }
     }
-    const start = join(dist, "session-start.mjs");
-    expect(execFileSync(process.execPath, [start], { env, encoding: "utf8" })).toBe(
-      "hook codex session-start\n",
+    run("--rollback", "--yes");
+    expect(readFileSync(hooks)).toEqual(trusted);
+    for (const { path, original } of adapters) expect(readFileSync(path)).toEqual(original);
+  },
+);
+
+it("refuses edited beta.2 Codex files before stopping writers or restoring the manifest", {
+  timeout: 30000,
+}, async () => {
+  const files = directLaunch();
+  const { home, root, env, pack, shell } = files;
+  const { hooks, dist } = beta2Codex(files);
+  const wrapped = contents(hooks);
+  const edited = `${wrapped} \n`;
+  writeFileSync(hooks, edited);
+  pack(version);
+  const { cli, lock } = tsWriter(home, root, dirname(root));
+  const child = spawn("node", [cli, "daemon", "."], { cwd: dirname(root), env });
+  await withWriter(child, lock, async (pid) => {
+    await expect(shell("--prerelease", "--yes", "--codex")).rejects.toThrow(
+      /modified since install(?:ation)?: .*hooks\/hooks\.json/,
     );
-  }
-  run("--rollback", "--yes");
-  expect(readFileSync(hooks)).toEqual(trusted);
-  for (const { path, original } of adapters) expect(readFileSync(path)).toEqual(original);
+    expect(process.kill(pid, 0)).toBe(true);
+    expect(contents(hooks)).toBe(edited);
+
+    // A later refusal must not commit the already planned manifest restore.
+    writeFileSync(hooks, wrapped);
+    const stop = join(dist, "stop.mjs");
+    writeFileSync(stop, "edited");
+    await expect(shell("--prerelease", "--yes", "--codex")).rejects.toThrow(
+      `refusing to overwrite ${stop}`,
+    );
+    expect(process.kill(pid, 0)).toBe(true);
+    expect(contents(hooks)).toBe(wrapped);
+    expect(readlinkSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(`versions/${beta2}`);
+  });
 });
 
 it("accepts a Rust Codex forwarder without filling in missing adapters", () => {
