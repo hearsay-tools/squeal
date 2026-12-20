@@ -123,6 +123,18 @@ jobs:
             PATH="${runtime%/*}:$PATH" SQUEAL_BIN="$GITHUB_WORKSPACE/rust/target/debug/squeal" pnpm exec vitest run test/bench/
             "$runtime" --test --test-concurrency=1 rust/shims/{client,pi,opencode}/*.test.mjs
           done
+      # These CLI tests exercise Vitest's affected-file edit tiers. They need
+      # the pnpm install above, which the Rust-only workflow does not have.
+      - name: Named source waits beyond the edit tier on both Node versions
+        working-directory: rust
+        timeout-minutes: 5
+        run: |
+          dev=$(command -v node)
+          for runtime in "$FLOOR_NODE" "$dev"; do
+            "$runtime" --version
+            PATH="${runtime%/*}:$PATH" cargo test --locked -j 2 -p squeal-cli \
+              --test cli -- status_wait::readers:: --ignored --test-threads=1
+          done
       - &uv
         uses: astral-sh/setup-uv@v10.3.0
         with:
