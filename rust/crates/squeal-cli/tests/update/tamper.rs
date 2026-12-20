@@ -134,10 +134,24 @@ fn an_unresponsive_writer_prevents_publication() {
     fs::write(&launcher, "# squeal-launcher format 10\n").unwrap();
     fixture::release(home, "0.2.0");
     let root = home.join("repo");
-    fs::create_dir_all(root.join(".git")).unwrap();
+    let locks = root.join(".git/squeal/locks");
+    fs::create_dir_all(&locks).unwrap();
+    let id = squeal_store::layout::worktree_id_of_real_path(&root.to_string_lossy());
+    let lock = locks.join(format!("{id}.sqlite"));
+    let sock = home.join(format!("run/squeal-{id}.sock"));
     let script = home.join("squeal.mjs");
-    fs::write(&script, "console.log('ready'); setInterval(()=>{},1000);").unwrap();
+    fs::write(
+        &script,
+        "import fs from 'node:fs'; import net from 'node:net';\n\
+         const fd = fs.openSync(process.env.LOCK, 'w');\n\
+         const server = net.createServer((c) => c.end());\n\
+         server.listen(process.env.SOCK, () => console.log('ready'));\n\
+         setInterval(() => void fd, 1000);\n",
+    )
+    .unwrap();
     let mut child = isolated(home, "node")
+        .env("LOCK", &lock)
+        .env("SOCK", &sock)
         .arg(script)
         .arg("daemon")
         .arg(&root)
