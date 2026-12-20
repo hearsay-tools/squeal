@@ -97,7 +97,10 @@ fn darwin_native_ssh_hosts_include_nice_and_count_only_host_memory() {
     let (linux, places) = fixture(tmp.path());
     let ssh = "ssh -T -o BatchMode=yes -o ControlMaster=auto";
     let base = "node --disable-warning=ExperimentalWarning '/cli path/main.mjs' runner-host '/work tree' --runner jest --tree";
-    let key = "ssh -T -o BatchMode=yes -i /tmp/Native - Home/id_rsa -o IdentitiesOnly=yes";
+    let identity = |path: &str| format!("ssh -T -o BatchMode=yes -i {path} -o IdentitiesOnly=yes");
+    let key = identity("/tmp/Native - Home/id_rsa");
+    let exec_key = identity("/tmp/my exec key");
+    let if_key = identity("/tmp/my if key");
     let direct = format!("{ssh} test-host exec {base}");
     let nice = format!(
         "if command -v nice >/dev/null 2>&1; then exec nice -n 7 {base} --nice 7; else exec {base} --nice 7; fi"
@@ -112,14 +115,23 @@ fn darwin_native_ssh_hosts_include_nice_and_count_only_host_memory() {
             &format!("{ssh} nice-host {nice}"),
             &format!("{key} dev@box exec {base}"),
             &format!("{key} dev@box {nice}"),
+            &format!("{exec_key} dev@box exec {base}"),
+            &format!("{exec_key} dev@box {nice}"),
+            &format!("{if_key} dev@box exec {base}"),
+            &format!("{if_key} dev@box {nice}"),
             &format!(
-                "ssh -T -o BatchMode=yes -o UserKnownHostsFile=my hosts -i my key -o IdentitiesOnly=yes proxmox exec {base}"
+                "ssh -T -o BatchMode=yes -o UserKnownHostsFile=my exec hosts -i my key -o IdentitiesOnly=yes proxmox exec {base}"
             ),
             &control,
             &format!("{key} other echo exec {base}"),
             &format!("{key} other echo {nice}"),
             &format!("ssh -T -o BatchMode=yes -i key other echo exec {base}"),
+            &format!("ssh -T -o BatchMode=yes -i key other echo -p 123 hello exec {base}"),
             &format!("ssh -T -o BatchMode=yes -i key other echo -n hello exec {base}"),
+            &format!(
+                "ssh -T -o BatchMode=yes -i key other echo -o ControlMaster=auto hello exec {base}"
+            ),
+            &format!("ssh -T -o BatchMode=yes -F config other echo -p 123 hello exec {base}"),
             &format!("{key} other echo runner-host --runner jest --tree"),
             &format!("{ssh} other echo exec {base}"),
             "ssh -T -o BatchMode=yes other exec node --version",
@@ -128,17 +140,28 @@ fn darwin_native_ssh_hosts_include_nice_and_count_only_host_memory() {
     let snap = snapshot(&source, &places);
     let row = &snap.repositories[0].daemons[0];
     let hosts = row.hosts.as_ref().expect("SSH hosts");
-    assert_eq!(hosts.len(), 5);
-    for (host, target) in
+    assert_eq!(
         hosts
             .iter()
-            .zip(["test-host", "nice-host", "dev@box", "dev@box", "proxmox"])
-    {
+            .map(|h| (h.pid, h.target.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            (43., Some("test-host")),
+            (44., Some("nice-host")),
+            (45., Some("dev@box")),
+            (46., Some("dev@box")),
+            (47., Some("dev@box")),
+            (48., Some("dev@box")),
+            (49., Some("dev@box")),
+            (50., Some("dev@box")),
+            (51., Some("proxmox")),
+        ]
+    );
+    for host in hosts {
         assert_eq!(host.runner.as_deref(), Some("jest"));
-        assert_eq!(host.target.as_deref(), Some(target));
         assert_eq!(host.cost.private_bytes, Some(512. * 1024.));
     }
-    assert_eq!(snap.squeal.private_bytes, Some(3584. * 1024.));
+    assert_eq!(snap.squeal.private_bytes, Some((1024. + 9. * 512.) * 1024.));
     process(
         tmp.path(),
         43,

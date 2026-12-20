@@ -168,22 +168,24 @@ fn darwin_ssh(args: &[String]) -> Option<(String, String)> {
     Some((runner.to_owned(), target.clone()))
 }
 
-// Providers follow a key path with -o IdentitiesOnly=yes. A bare dash
-// can be part of the path, and `-n` can belong to a remote `echo`.
-// Without a provider delimiter consume just one word.
+// Darwin loses path boundaries. Only scan for provider suffixes: `exec` and
+// `if` can be path words, and `-p 123` can belong to a remote command.
 fn after_path_option(args: &[String]) -> Option<&[String]> {
     let [flag, _, rest @ ..] = args else {
         return None;
     };
     for (i, pair) in rest.windows(2).enumerate() {
-        if matches!(pair[0].as_str(), "exec" | "if") {
-            break;
-        }
-        let delimiter = match (pair[0].as_str(), pair[1].as_str()) {
-            ("-o", "IdentitiesOnly=yes" | "ControlMaster=auto") => true,
-            ("-p", port) => port.parse::<u16>().is_ok(),
-            ("-o", "ServerAliveInterval=15" | "LogLevel=ERROR") | ("-i", _) => flag != "-i",
-            _ => false,
+        let suffix = (pair[0].as_str(), pair[1].as_str());
+        let delimiter = if flag == "-i" {
+            suffix == ("-o", "IdentitiesOnly=yes")
+        } else {
+            matches!(
+                suffix,
+                (
+                    "-o",
+                    "ServerAliveInterval=15" | "LogLevel=ERROR" | "ControlMaster=auto"
+                ) | ("-i", _)
+            )
         };
         if delimiter {
             return Some(&rest[i..]);
