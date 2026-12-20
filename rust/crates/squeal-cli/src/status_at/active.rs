@@ -143,6 +143,13 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
     };
     match &checkout {
         Ok(Some(ticket)) => {
+            // The lease installs independently. Start changed worktree tests
+            // before waiting for its receipt, on the same admission snapshot.
+            if c.args.run
+                && let Err(e) = now.enqueue_changed(c)
+            {
+                now.problem = Some(e.to_string());
+            }
             if let Err(e) = commit(c, &mut at, ticket, bound, end) {
                 at.problem = Some(e.to_string());
             }
@@ -167,6 +174,7 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
         }
     }
     if c.args.run
+        && now.problem.is_none()
         && let Err(e) = now.enqueue(c, Some(&at))
     {
         now.problem = Some(e.to_string());

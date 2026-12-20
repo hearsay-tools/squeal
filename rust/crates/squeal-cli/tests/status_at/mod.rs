@@ -154,12 +154,12 @@ impl Repo {
         fs::write(self.0.path().join("repo").join(path), data).unwrap();
     }
     fn pair(before: &str, after: &str) -> Self {
-        Self::with_b(before, after, PASS)
+        Self::fixture(before, after, PASS, "{}")
     }
-    fn with_b(before: &str, after: &str, b: &str) -> Self {
+    fn fixture(before: &str, after: &str, b: &str, manifest: &str) -> Self {
         let repo = Self::new();
         repo.put("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}"#);
-        repo.put("package.json", "{}");
+        repo.put("package.json", manifest);
         repo.put("a.test.mjs", before);
         repo.put("b.test.mjs", b);
         repo.put("unused.txt", "no test reads me");
@@ -171,19 +171,20 @@ impl Repo {
     }
     fn start(&self, ts: bool) {
         self.output(ts, &["start"], 0);
-        if !ts {
-            return;
-        }
         let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
         loop {
-            let status = self.cli(true, &["status", "--json"]);
+            let status = self.cli(ts, &["status", "--json"]);
             let v =
                 squeal_json::parse(&String::from_utf8_lossy(&status.stdout)).unwrap_or(Value::Null);
-            if v["daemon"]["state"] == "alive" && v["testFilesListed"].as_bool() == Some(true) {
+            // Native start already confirmed the registration. Give both
+            // implementations a listed inventory before timing the call.
+            if (!ts || v["daemon"]["state"] == "alive")
+                && v["testFilesListed"].as_bool() == Some(true)
+            {
                 return;
             }
             if std::time::Instant::now() >= until {
-                panic!("TS fixture did not register and list files: {status:?}");
+                panic!("ts={ts} fixture did not register and list files: {status:?}");
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }

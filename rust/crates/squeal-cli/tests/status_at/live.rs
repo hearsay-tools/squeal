@@ -56,10 +56,11 @@ fn active_json(v: &Value) -> String {
 // Both sides must observe the missing key at admission. A trivial b may
 // finish on one daemon before the other even takes its first snapshot.
 fn shared_key_fixture() -> Repo {
-    Repo::with_b(
+    Repo::fixture(
         PASS,
         FAIL,
         "import test from 'node:test';test('works',()=>new Promise(r=>setTimeout(r,1500)))",
+        "{}",
     )
 }
 #[test]
@@ -108,8 +109,27 @@ fn join_pending_does_not_repeat() {
     // the same OS inputs, not an estimate from the other implementation.
     let mut samples = std::collections::VecDeque::new();
     let run = |ts| {
-        let slow = "import test from 'node:test';import {appendFileSync,existsSync} from 'node:fs';test('works',async()=>{appendFileSync(process.env.HOME+'/executed','x');for(let i=0;i<400 && !existsSync(process.env.HOME+'/release');i++)await new Promise(r=>setTimeout(r,50));await new Promise(r=>setTimeout(r,900))})";
-        let r = Repo::pair(slow, FAIL);
+        let slow = r#"import test from 'node:test';
+            import {appendFileSync, existsSync} from 'node:fs';
+            test('works', async () => {
+                appendFileSync(process.env.HOME+'/executed', 'x');
+                for (let i=0; i<400 && !existsSync(process.env.HOME+'/release'); i++)
+                    await new Promise(r=>setTimeout(r,50));
+                await new Promise(r=>setTimeout(r,900));
+            })"#;
+        // The changed test must run before the commit daemon finishes setup.
+        // Otherwise setup can consume the whole wait before `now` is asked.
+        let preinstall = r#"node -e "
+            const fs = require('fs');
+            setInterval(() => { if (fs.existsSync(process.env.HOME+'/now')) process.exit(0) }, 50);
+            setTimeout(() => process.exit(1), 20000);
+        ""#;
+        let manifest =
+            squeal_json::object! {"scripts"=>squeal_json::object! {"preinstall"=>preinstall}};
+        let now = format!(
+            "import {{appendFileSync}} from 'node:fs';appendFileSync(process.env.HOME+'/now','x');{FAIL}"
+        );
+        let r = Repo::fixture(slow, &now, PASS, &squeal_json::to_string(&manifest));
         let _stop = Cleanup(&r, ts);
         r.start(ts);
         let mut compare = |args: &[&str]| {
@@ -162,8 +182,14 @@ fn join_pending_does_not_repeat() {
             "--json",
         ]))
         .unwrap();
+        assert_eq!(first["run"]["now"]["known"], 1, "{first:?}");
+        assert_eq!(first["files"][0]["now"]["state"], "fail", "{first:?}");
         assert_eq!(first["run"]["commit"]["running"], 1, "{first:?}");
         assert_eq!(first["now"]["kind"], "daemon", "{first:?}");
+        // The TS daemon automatically retries a new failure. Joining must
+        // add no execution to the ones that produced the first answer.
+        let executions = || fs::read_to_string(r.0.path().join("home/now")).unwrap();
+        let initial = executions();
         let tree = Path::new(first["run"]["commit"]["tree"].as_str().unwrap());
         let pending =
             squeal_json::parse(&compare(&["status", "--at=HEAD~1", "--wait=0", "--json"])).unwrap();
@@ -184,6 +210,7 @@ fn join_pending_does_not_repeat() {
             fs::read_to_string(r.0.path().join("home/executed")).unwrap(),
             "x"
         );
+        assert_eq!(executions(), initial);
         r.output(ts, &["stop", "--at", "HEAD~1"], 0);
         assert!(!tree.exists());
         [

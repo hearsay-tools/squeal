@@ -169,6 +169,24 @@ impl Queue {
         self.revision = Some(rev);
         Ok(())
     }
+    // A changed test can run during install. Defer possible shared keys to
+    // the receipt: `changed` includes mode changes and edits reverted on disk.
+    pub fn enqueue_changed(&mut self, call: &Call) -> io::Result<()> {
+        use squeal_ci::endpoints::{here, object_format};
+        let format = std::cell::LazyCell::new(|| object_format(&call.root).ok());
+        self.submit(None, |f, side| {
+            if !side.affected.contains(f)
+                || side.states[f]["state"] != "no result"
+                || !call.changed.contains(&f.path)
+            {
+                return false;
+            }
+            format.is_some_and(|fmt| {
+                matches!(here(&call.root, &f.path, fmt), Ok((Some(blob), Some(_)))
+                    if call.blobs.get(&f.path) != Some(&blob))
+            })
+        })
+    }
     pub fn enqueue(&mut self, call: &Call, other: Option<&Queue>) -> io::Result<()> {
         let Some(live) = &self.live else {
             return Ok(());
@@ -177,15 +195,29 @@ impl Queue {
             self.facts = inputs::Facts::read(call, Path::new(tree), &mut self.side, live.end)
                 .map_err(|e| io::Error::other(e.message()))?;
         }
+        self.submit(other, |f, side| {
+            call.args.all
+                || side.affected.contains(f)
+                || other.is_some_and(|q| q.asked.iter().any(|a| a.path == f.path))
+                || !call.paths.is_empty()
+        })?;
+        match self.read(call, false) {
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => Ok(()),
+            other => other,
+        }
+    }
+    fn submit(
+        &mut self,
+        other: Option<&Queue>,
+        select: impl Fn(&File, &Side) -> bool,
+    ) -> io::Result<()> {
+        let Some(live) = &self.live else {
+            return Ok(());
+        };
         let mut send = Vec::new();
         let mut force = Vec::new();
         for f in &self.side.selected {
-            if call.args.all
-                || self.side.affected.contains(f)
-                || other.is_some_and(|q| q.asked.iter().any(|a| a.path == f.path))
-                || !call.paths.is_empty()
-            {
-                self.asked.insert(f.clone());
+            if select(f, &self.side) && self.asked.insert(f.clone()) {
                 if self.facts.refused.contains_key(f) {
                     continue;
                 }
@@ -230,10 +262,7 @@ impl Queue {
                 set(state, "pending", "queued");
             }
         }
-        match self.read(call, false) {
-            Err(e) if e.kind() == io::ErrorKind::TimedOut => Ok(()),
-            other => other,
-        }
+        Ok(())
     }
     pub fn receipt(&self, c: &Call) -> Value {
         let refs = |files: &HashSet<File>| files.iter().map(File::json).collect::<Vec<_>>();
