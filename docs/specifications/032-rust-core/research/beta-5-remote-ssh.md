@@ -7,8 +7,8 @@ plus the `command` provider. No product change. Managed providers are in
 ## Verdict
 
 On this setup the native Linux x64 bundle ran every remote step correctly
-over a real OpenSSH connection, for both `ssh` and `command`, with 9 and 62
-readers. Every result came from the remote identity, and no runner process
+over a real OpenSSH connection: `ssh` with 9 and 62 readers and `command`
+with 9 readers. Every result came from the remote identity, and no runner process
 started locally. Each run recorded a cold automatic failure before any wait
 or run request. Hooks registered and delivered it under a task variable
 added after `squeal start`. A source wait returned `current` `fail` (exit 1)

@@ -103,3 +103,21 @@ ignored library runs passed. Diagnostic logging showed normal deltas of
 32,640 or 16,642 units before trimming to 10,000. The original 42,476-unit
 text was not captured. Delays before offers or votes produced request errors,
 not the CI assertion. Cause unresolved; no readiness or assertion change.
+
+## R4: reviewed native candidate, not an update to beta.5
+
+[Independent review](../reviews/beta-5-fixes-r4.md) passed on
+`6f326fb8652b40d28c030305910078032ebabfff`. The same SHA passed CI
+`50690513845` (all six Node 22 shards, Node 24 and 26, export and publish),
+Rust `50690513626`, parity `50690513434`, bundles `50690513555` and private
+material `50690513657`. The unrelated earlier main nightly failure on
+Node 26.15 is tracked as `ci-50607748560` on the repository board.
+
+The Linux x64 build from that bundle run passed automatic failure delivery,
+current source waits and recovery over [OpenSSH and command](beta-5-remote-ssh.md)
+and [Proxmox LXC and Agent37 EU VM](beta-5-remote-managed.md). The SSH
+transport was real but on loopback. Managed guests ran on the providers.
+Agent37 required two automatic retries after tunnel HTTP 502s. The first
+verdict took 140.5 seconds. Cleanup was confirmed, including the two failed
+acquisitions. These are isolated Vitest cases, not guarantees about every
+runner, network or installation. They do not change the published package.
