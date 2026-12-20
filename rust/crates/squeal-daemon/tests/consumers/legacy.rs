@@ -27,13 +27,12 @@ fn seed(tx: &Transaction<'_>) -> Result<()> {
     )
 }
 
+fn raw_meta(tx: &Transaction<'_>, name: &str) -> Result<String> {
+    tx.query_one("SELECT value FROM meta WHERE key=?", [name], |r| r.get(0))
+}
+
 fn meta(tx: &Transaction<'_>, name: &str) -> Result<Value> {
-    let raw: String = tx.query_one(
-        "SELECT value FROM meta WHERE key=?",
-        [format!("{name}:root")],
-        |r| r.get(0),
-    )?;
-    Ok(parse(&raw).unwrap())
+    Ok(parse(&raw_meta(tx, &format!("{name}:root"))?).unwrap())
 }
 
 fn assert_untouched(tx: &Transaction<'_>) -> Result<()> {
@@ -189,12 +188,108 @@ fn legacy_cleanup_is_scoped_by_root_and_preserves_ambiguous_snapshot_references(
             meta(tx, "registered-keys")?,
             parse(r#"{"snapshots":[{"ts":"a"}],"slots":{"damaged\nmain":7}}"#).unwrap()
         );
-        let raw: String =
-            tx.query_one("SELECT value FROM meta WHERE key='turn:root'", [], |r| {
-                r.get(0)
-            })?;
-        assert_eq!(raw, r#"{ "unrelated\nmain": {} }"#);
+        assert_eq!(raw_meta(tx, "turn:root")?, r#"{ "unrelated\nmain": {} }"#);
         Ok(())
     })
     .unwrap();
+}
+
+fn restart_mixed(
+    extra: impl Fn(&Transaction<'_>) -> Result<()> + Send + 'static,
+    check: impl FnOnce(&Transaction<'_>) -> Result<()>,
+) {
+    let (_tmp, scratch, _guard) = fixture_in(true);
+    let w = Writers::open(&scratch).unwrap();
+    let native = write(&w, move |tx| {
+        let native = open(tx, &peer(), &Origin::InTurn { primed: true }, &facts(20))?.consumer;
+        seed(tx)?;
+        tx.execute_batch(
+            r#"
+            INSERT INTO consumers VALUES ('linked','session','main',10,11,12);
+            INSERT INTO consumer_views VALUES ('linked','session','main',1,'fail','F',11);
+            INSERT INTO meta VALUES
+              ('liveness-told:linked','{"session\nmain":{"startingSince":1}}'),
+              ('edits-late:linked','{"session\nmain":true}');"#,
+        )?;
+        extra(tx)?;
+        Ok(native)
+    });
+    w.close().unwrap();
+    Writers::open(&scratch).unwrap().close().unwrap();
+    snapshot(&scratch, StoreKind::Main, |tx| {
+        assert!(native.current(tx)?);
+        assert!(main_key().resolve(tx)?.is_none());
+        assert!(
+            Key::new("linked", "session", "main")?
+                .resolve(tx)?
+                .is_none()
+        );
+        assert!(
+            !tx.prepare("SELECT 1 FROM consumer_views WHERE session_id='session'")?
+                .exists([])?
+        );
+        for name in ["liveness-told:linked", "edits-late:linked"] {
+            assert_eq!(raw_meta(tx, name)?, "{}", "{name}");
+        }
+        check(tx)
+    })
+    .unwrap();
+}
+
+#[test]
+fn mixed_restart_preserves_unreadable_public_maps() {
+    for (name, raw) in [
+        ("edits:linked", "["),
+        ("view-mark:linked", "null"),
+        ("revision-registered:linked", "["),
+        ("registered:linked", "["),
+        ("registered-keys:linked", "["),
+    ] {
+        restart_mixed(
+            move |tx| {
+                tx.execute("INSERT INTO meta VALUES (?,?)", [name, raw])?;
+                Ok(())
+            },
+            |tx| {
+                assert_eq!(raw_meta(tx, name)?, raw, "{name}");
+                Ok(())
+            },
+        );
+    }
+}
+
+#[test]
+fn mixed_restart_preserves_unrepresentable_identities() {
+    for session in ["line\nbreak", "nul\0byte", ""] {
+        let slot = format!("{session}\nmain");
+        let original = to_string(&object! {slot.as_str()=>"0.1.812"});
+        let version = original.clone();
+        restart_mixed(
+            move |tx| {
+                tx.execute(
+                    "INSERT INTO consumers VALUES ('linked',?,'main',10,11,12)",
+                    [session],
+                )?;
+                tx.execute(
+                    "INSERT INTO consumer_views VALUES ('linked',?,'main',1,'fail','F',11)",
+                    [session],
+                )?;
+                tx.execute(
+                    "INSERT INTO meta VALUES ('consumer-version:linked',?)",
+                    [&version],
+                )?;
+                Ok(())
+            },
+            |tx| {
+                let mut preserved = tx.prepare(
+                    "SELECT 1 FROM consumers JOIN consumer_views USING(worktree_id,session_id,agent_id)
+                     WHERE worktree_id='linked' AND session_id=? AND agent_id='main'
+                       AND last_delivered_at=12 AND told_at=11",
+                )?;
+                assert!(preserved.exists([session])?);
+                assert_eq!(raw_meta(tx, "consumer-version:linked")?, original);
+                Ok(())
+            },
+        );
+    }
 }

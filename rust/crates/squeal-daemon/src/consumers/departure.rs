@@ -37,16 +37,23 @@ fn delete_rows(tx: &Transaction<'_>, key: &Key) -> Result<()> {
 /// Live Main startup only. TS registrations have no private provenance and
 /// cannot be restored. Never treat a partial or unreadable Rust pin as TS.
 pub(crate) fn retire_legacy_consumers(tx: &Transaction<'_>) -> Result<()> {
-    let keys = tx
-        .prepare("SELECT worktree_id,session_id,agent_id FROM consumers ORDER BY worktree_id")?
-        .query_map([], |r| {
-            Key::new(
-                r.get_ref(0)?.as_str()?,
-                r.get_ref(1)?.as_str()?,
-                r.get_ref(2)?.as_str()?,
-            )
-        })?
-        .collect::<Result<Vec<_>>>()?;
+    let mut keys = Vec::new();
+    let mut query =
+        tx.prepare("SELECT worktree_id,session_id,agent_id FROM consumers ORDER BY worktree_id")?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        match Key::new(
+            row.get_ref(0)?.as_str()?,
+            row.get_ref(1)?.as_str()?,
+            row.get_ref(2)?.as_str()?,
+        ) {
+            Ok(key) => keys.push(key),
+            // Preserve unrepresentable TS identities. Within a root, valid
+            // slots have exactly one newline between two nonempty, NUL-free IDs.
+            Err(Error::InvalidQuery) => continue,
+            Err(e) => return Err(e),
+        }
+    }
     for group in keys.chunk_by(|a, b| a.root() == b.root()) {
         retire_worktree(tx, group)?;
     }
@@ -85,7 +92,12 @@ fn retire_worktree(tx: &Transaction<'_>, keys: &[Key]) -> Result<()> {
         .chain([view::MARK, evidence::REGISTERED])
     {
         let name = first.meta(prefix);
-        let row = slots::all(tx, &name)?;
+        let row = match slots::all(tx, &name) {
+            Ok(row) => row,
+            // An unreadable public map fences only its own bytes, not sibling maps.
+            Err(Error::InvalidQuery) => continue,
+            Err(e) => return Err(e),
+        };
         let kept = slots::without(&row, &legacy);
         if kept.len() != row.len() {
             slots::put(tx, &name, kept.into())?;

@@ -84,7 +84,11 @@ pub(super) fn forget_legacy(
     legacy: &HashSet<String>,
 ) -> Result<()> {
     let name = key.meta(KEYS);
-    let mut row = all(tx, &name)?;
+    let mut row = match all(tx, &name) {
+        Ok(row) => row,
+        Err(Error::InvalidQuery) => return Ok(()), // Preserve unreadable snapshot evidence.
+        Err(e) => return Err(e),
+    };
     let Some(previous) = row.get("slots").and_then(Value::as_object) else {
         return Ok(());
     };
