@@ -415,3 +415,5 @@ fn text_snapshot_and_usage_are_distinct() {
     assert!(out.contains("\nFiles that never get a flag: "));
     assert_eq!(ps(&["--full", "--locks"]).status.code(), Some(2));
 }
+
+mod native;

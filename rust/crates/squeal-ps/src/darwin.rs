@@ -1,7 +1,7 @@
 //! `createDarwinSource({ run, os, now })` (`src/core/ps/darwin.ts`): the macOS source, from
 //! `ps`, `vm_stat`, `sysctl` and the `node:os` reads. Each process table is one `ps`; a
 //! process's arguments and RSS are those of the last one, so no read spawns per process. It
-//! reads no marks, fds, locks or listening sockets.
+//! reads no marks or global locks. Only native candidates need a descriptor probe.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -235,6 +235,23 @@ impl PsSource for DarwinSource {
 
     fn fds(&self, _pid: f64) -> Option<Vec<String>> {
         None
+    }
+
+    fn lifetime_lock_held(&self, pid: f64, path: &Path) -> Option<bool> {
+        // Darwin has no /proc/locks. Match both the lifetime descriptor and the clone's
+        // bound socket in the same process, without connecting to it.
+        let common = path.parent()?.parent()?.to_str()?;
+        let id = squeal_store::layout::clone_id_of(common);
+        let socket = format!("/squeal-{id}.sock");
+        let run = self.injected.as_deref().unwrap_or(&run_command);
+        let files = run(
+            "/usr/sbin/lsof",
+            &["-nP", "-p", &squeal_json::number(pid), "-Fn"],
+        )?;
+        let mut names = files.lines().filter_map(|line| line.strip_prefix('n'));
+        (names.clone().any(|name| Path::new(name) == path)
+            && names.any(|name| name.ends_with(&socket)))
+        .then_some(true)
     }
 
     fn locks(&self) -> Option<Vec<LockEntry>> {

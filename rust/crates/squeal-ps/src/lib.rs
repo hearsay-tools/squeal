@@ -73,6 +73,11 @@ pub trait PsSource {
     fn memory(&self, pid: f64) -> Option<ProcessMemory>;
     /// The targets of its open file descriptors, by descriptor number; `None` when unreadable.
     fn fds(&self, pid: f64) -> Option<Vec<String>>;
+    /// A clone lifetime lock held through this process's descriptor, including a lock
+    /// inherited from a launcher whose PID may still appear in the system lock table.
+    fn lifetime_lock_held(&self, _pid: f64, _path: &Path) -> Option<bool> {
+        None
+    }
     /// Every lock of `/proc/locks`; `None` without it.
     fn locks(&self) -> Option<Vec<LockEntry>>;
     /// The key `locks` names `path` by; `None` when it is missing or the platform has no locks.

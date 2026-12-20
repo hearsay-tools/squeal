@@ -1,6 +1,9 @@
 //! `discover.ts` (spec 014 D2): every live daemon of the user, without a registry and without a
 //! socket request, the store processes found by the same reads, and the socket files.
 
+#[path = "discover_native.rs"]
+mod native;
+
 use std::fs;
 use std::path::Path;
 
@@ -74,21 +77,27 @@ pub fn discover(
     let mut daemons = Vec::new();
     let mut stores = Vec::new();
     for row in table.iter() {
-        if !NODE_COMMS.iter().any(|c| row.comm == *c) {
-            continue;
-        }
         if row.uid.is_some_and(|uid| uid != places.uid) {
             continue;
         }
-        let args = source.cmdline(row.pid);
-        let at = args.as_deref().and_then(daemon_verb_at);
-        if let Some(args) = &args
-            && at.is_none()
-            && let Some(store) = store_process_of(row.pid, args)
-        {
-            stores.push(store);
+        let node = NODE_COMMS.iter().any(|c| row.comm == *c);
+        // The native executable is identified by argv[0], not the mutable thread name.
+        if !node && row.uid.is_none() {
+            continue;
         }
-        let (Some(args), Some(at)) = (args, at) else {
+        let Some(args) = source.cmdline(row.pid) else {
+            continue;
+        };
+        if !node {
+            if let Some(daemon) = native::found(source, row, &args, locks) {
+                daemons.push(daemon);
+            }
+            continue;
+        }
+        let Some(at) = daemon_verb_at(&args) else {
+            if let Some(store) = store_process_of(row.pid, &args) {
+                stores.push(store);
+            }
             continue;
         };
         let daemon = found(source, row, &args, at, locks);
@@ -336,8 +345,12 @@ fn holds(
     lock_path: Option<&str>,
     locks: Option<&[LockEntry]>,
 ) -> Option<bool> {
-    let (locks, lock_path) = (locks?, lock_path?);
-    let file = source.file_key(Path::new(lock_path));
+    let path = Path::new(lock_path?);
+    if path.ends_with("daemon-lifetime.lock") {
+        return native::holds_lifetime(source, pid, path, locks);
+    }
+    let locks = locks?;
+    let file = source.file_key(path);
     Some(locks.iter().any(|l| {
         l.pid == Some(pid)
             && Some(&l.file) == file.as_ref()

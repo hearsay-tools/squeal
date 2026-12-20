@@ -47,18 +47,24 @@ pub fn attribute(
     }
     let hosts = runner_hosts(source, table, &owner, &marks);
     let host_pids: PidSet = hosts.iter().map(|h| h.pid).collect();
+    let native_tests = native_tests(source, table, &owner, &hosts);
     let is_head = |pid: f64| -> bool {
         if owner.contains(pid) || host_pids.contains(pid) {
             return false;
         }
         let parent = table.get(pid).map(|r| r.ppid);
+        if native_tests.contains(pid) {
+            return true;
+        }
         if !source.reads_marks() {
-            return parent.is_some_and(|p| owner.contains(p));
+            return parent.is_some_and(|p| owner.get(p).is_some_and(|o| !o.native));
         }
         if !marks.contains(pid) {
             return false;
         }
-        let above = nearest(table, parent, &|p| owner.contains(p) || marks.contains(p));
+        let above = nearest(table, parent, &|p| {
+            owner.contains(p) || marks.contains(p) || native_tests.contains(p)
+        });
         above.is_none_or(|a| owner.contains(a))
     };
     let mut pids: Vec<f64> = table.iter().map(|r| r.pid).collect();
@@ -86,7 +92,7 @@ pub fn attribute(
             by_token.push((token, o));
         }
     }
-    let tokens_known = owners.iter().all(|o| o.token.is_some());
+    let tokens_known = owners.iter().all(|o| o.native || o.token.is_some());
 
     let mut processes = Vec::new();
     let mut unowned = Vec::new();
@@ -138,67 +144,10 @@ pub fn attribute(
     }
 }
 
-/// `runnerHosts`: the daemons' unmarked children whose command line is a runner host's.
-fn runner_hosts(
-    source: &dyn PsSource,
-    table: &ProcessTable,
-    owner: &PidMap<&ProcessOwner>,
-    marks: &PidMap<String>,
-) -> Vec<RunnerHostModel> {
-    let mut hosts = Vec::new();
-    if !source.reads_marks() {
-        return hosts;
-    }
-    for row in table.iter() {
-        let pid = row.pid;
-        if !owner.contains(row.ppid) || owner.contains(pid) || marks.contains(pid) {
-            continue;
-        }
-        if let Some((runner, target)) = source.cmdline(pid).as_deref().and_then(host_of) {
-            hosts.push(RunnerHostModel {
-                pid,
-                daemon_pid: row.ppid,
-                runner,
-                target,
-            });
-        }
-    }
-    hosts
-}
-
-/// `/(^|\/)ssh$/`.
-fn is_ssh(arg: &str) -> bool {
-    arg == "ssh" || arg.ends_with("/ssh")
-}
-
-/// `hostOf`: a runner host's runner and SSH target (`None` for a local one); `None` when the
-/// arguments are neither a local host's nor an `ssh` running one.
-pub fn host_of(args: &[String]) -> Option<(Option<String>, Option<String>)> {
-    let first = args.first().map_or("", String::as_str);
-    let at = args.iter().position(|a| a == "runner-host");
-    if let Some(at) = at.filter(|&at| at > 0)
-        && !is_ssh(first)
-    {
-        let flag = args[at..]
-            .iter()
-            .position(|a| a == "--runner")
-            .map(|i| i + at);
-        let runner = flag.and_then(|f| args.get(f + 1)).cloned();
-        return Some((runner, None));
-    }
-    let command = args.last().map_or("", String::as_str);
-    if !is_ssh(first) || !command.contains(" runner-host ") {
-        return None;
-    }
-    let runner = pattern(r"--runner ([^{S}]+)")
-        .captures(command)
-        .ok()
-        .flatten()
-        .and_then(|c| c.get(1))
-        .map(|m| m.as_str().to_owned());
-    let target = args.len().checked_sub(2).map(|i| args[i].clone());
-    Some((runner, target))
-}
+#[path = "process_hosts.rs"]
+mod hosts;
+pub use hosts::host_of;
+use hosts::{native_tests, runner_hosts};
 
 /// `nearest`: the first of `pid` and its ancestors that `is`; `None` when none is.
 fn nearest(table: &ProcessTable, pid: Option<f64>, is: &dyn Fn(f64) -> bool) -> Option<f64> {

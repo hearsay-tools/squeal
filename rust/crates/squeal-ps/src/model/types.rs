@@ -69,6 +69,8 @@ pub struct Mark {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcessOwner {
     pub pid: f64,
+    /// A clone server's workers need not carry the legacy environment mark.
+    pub native: bool,
     /// `None` when unread: then only ancestry ties a process to it. A JavaScript string, which
     /// a mark's token (decoded from bytes) never equals when it holds a lone surrogate.
     pub token: Option<squeal_json::JsString>,

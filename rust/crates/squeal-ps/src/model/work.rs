@@ -115,6 +115,14 @@ pub fn phase_on(source: &dyn PsSource) -> impl Fn(&FoundDaemon, Option<&DaemonWo
         if daemon.holds_lock == Some(false) {
             return Phase::Waiting;
         }
+        // The lifetime flock belongs to the clone, not to any one worktree's heartbeat.
+        if daemon.is_native() {
+            return if daemon.holds_lock == Some(true) {
+                Phase::Serving
+            } else {
+                Phase::Unknown
+            };
+        }
         let Some(work) = work else {
             return Phase::Unknown;
         };
@@ -258,7 +266,8 @@ fn by_store(daemons: &[FoundDaemon]) -> Vec<(String, Vec<&FoundDaemon>)> {
     let mut stores: Vec<(String, Vec<&FoundDaemon>)> = Vec::new();
     for d in daemons {
         let Some(path) = &d.store_path else { continue };
-        if d.worktree_id.is_none() || d.holds_lock == Some(false) {
+        // A clone id is not a worktrees.id. Never borrow a legacy owner's records.
+        if d.is_native() || d.worktree_id.is_none() || d.holds_lock == Some(false) {
             continue;
         }
         match stores.iter_mut().find(|(p, _)| p == path) {

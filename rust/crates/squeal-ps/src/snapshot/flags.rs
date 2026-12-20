@@ -188,7 +188,7 @@ fn daemon_flags(
         }
     }
     let bundle = bundle_of(&d.script);
-    if !exists(bundle) {
+    if (!d.is_native() || std::path::Path::new(bundle).is_absolute()) && !exists(bundle) {
         add(
             "install-gone",
             format!("its bundle {bundle} is missing"),

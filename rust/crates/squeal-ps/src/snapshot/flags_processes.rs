@@ -166,7 +166,7 @@ fn orphan_test_processes(c: &FlagContext<'_, '_>) -> Vec<(f64, String)> {
     if !model.source.reads_marks() {
         return Vec::new();
     }
-    for d in &model.discovery.daemons {
+    for d in model.discovery.daemons.iter().filter(|d| !d.is_native()) {
         let pid = d.row.pid;
         let unread = [&model.first, &model.second]
             .iter()

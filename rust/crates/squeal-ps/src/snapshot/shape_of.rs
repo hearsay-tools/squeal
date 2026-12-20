@@ -194,11 +194,12 @@ pub fn shape_of(r: &WindowRead<'_>, findings: &FlagFindings, o: ShapeOptions) ->
     shape
 }
 
-/// `worktreeIdsOf(commonDir)`: one lock file each.
+/// Worktree locks name legacy sockets. The native socket is keyed by the clone.
 fn worktree_ids_of(common_dir: &str) -> Vec<String> {
     names(&join(&[common_dir, "squeal", "locks"]))
         .iter()
         .filter_map(|n| lock_file_worktree_id(n).map(str::to_owned))
+        .chain([squeal_store::layout::clone_id_of(common_dir)])
         .collect()
 }
 

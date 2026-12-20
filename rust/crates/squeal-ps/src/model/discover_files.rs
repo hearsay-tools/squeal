@@ -84,7 +84,8 @@ pub(super) fn stat_of(path: &str) -> Option<(f64, f64)> {
     ))
 }
 
-/// `socketFiles`: the `squeal-<id>.sock` files of the runtime dir and of `/tmp/squeal-<uid>`.
+/// Legacy sockets live directly under XDG_RUNTIME_DIR, native ones in its `squeal`
+/// subdirectory. Both can fall back to `/tmp/squeal-<uid>`.
 pub(super) fn socket_files(
     source: &dyn PsSource,
     places: &PsPlaces,
@@ -92,7 +93,11 @@ pub(super) fn socket_files(
 ) -> Vec<SocketFile> {
     let listeners = source.unix_listeners();
     let mut dirs: Vec<String> = Vec::new();
-    for dir in [places.runtime_dir.clone(), Some(user_dir(places))]
+    let native = places
+        .runtime_dir
+        .as_deref()
+        .map(|dir| join(&[dir, "squeal"]));
+    for dir in [places.runtime_dir.clone(), Some(user_dir(places)), native]
         .into_iter()
         .flatten()
     {

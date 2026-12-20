@@ -239,7 +239,9 @@ fn daemon_of(d: &PsDaemon, all: &mut Named) {
         );
     }
     if d.work.pending.is_none() {
-        let why = if d.phase == "waiting" {
+        let why = if d.harness.as_deref() == Some("native") {
+            "a clone daemon has no single worktree record"
+        } else if d.phase == "waiting" {
             "it waits for its lock, and its worktree's row is the holder's"
         } else {
             "its store cannot be found"

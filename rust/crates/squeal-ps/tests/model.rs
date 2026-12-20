@@ -182,6 +182,7 @@ fn host_case(line: &Value) -> Value {
             let own = work.work.get(d.row.pid);
             ProcessOwner {
                 pid: d.row.pid,
+                native: d.is_native(),
                 token: own.and_then(|w| w.token.clone()),
                 tiers: own.map(|w| w.tiers.clone()).unwrap_or_default(),
             }

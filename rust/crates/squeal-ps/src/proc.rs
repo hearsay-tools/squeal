@@ -184,6 +184,36 @@ impl PsSource for ProcSource {
         )
     }
 
+    fn lifetime_lock_held(&self, pid: f64, path: &Path) -> Option<bool> {
+        let key = self.file_key(path)?;
+        let pid = number_text(pid);
+        let mut held = Some(false);
+        for name in self.proc.names(&format!("{pid}/fd"))? {
+            let Some(fd) = pid_of(&name) else { continue };
+            if self.proc.link(&format!("{pid}/fd/{fd}")).as_deref() != path.to_str() {
+                continue;
+            }
+            // An open file alone is not proof: a contender can open the same inode.
+            let Some(info) = self.proc.text(&format!("{pid}/fdinfo/{fd}")) else {
+                held = None;
+                continue;
+            };
+            if info
+                .lines()
+                .filter_map(|line| lock_line(line.strip_prefix("lock:")?))
+                .any(|l| {
+                    l.file == key
+                        && l.kind == "FLOCK"
+                        && !l.blocked
+                        && l.access == crate::Access::Write
+                })
+            {
+                return Some(true);
+            }
+        }
+        held
+    }
+
     fn locks(&self) -> Option<Vec<LockEntry>> {
         let text = self.proc.text("locks")?;
         Some(text.split('\n').filter_map(lock_line).collect())
