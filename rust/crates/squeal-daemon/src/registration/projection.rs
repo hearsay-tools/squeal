@@ -8,8 +8,19 @@ use squeal_engine::{
 };
 use squeal_scheduler::Phase;
 
-pub(super) fn budget(files: usize, hosts: usize) -> Result<usize, Refusal> {
-    if files > 2048 || hosts > 2048 {
+const HOSTS: usize = 2048;
+
+// Internal hook evidence is not serialized. Do not apply the socket's page
+// limit to a proof that must include every file or fail closed.
+pub(super) fn hook_inventory(files: usize, hosts: usize) -> std::io::Result<()> {
+    if files > crate::test_news::FILES || hosts > HOSTS {
+        return Err(std::io::ErrorKind::FileTooLarge.into());
+    }
+    Ok(())
+}
+
+fn budget(files: usize, hosts: usize) -> Result<usize, Refusal> {
+    if files > 2048 || hosts > HOSTS {
         return Err(Refusal::TooLarge);
     }
     Ok(1024 * 1024)

@@ -11,7 +11,7 @@ use crate::{
     paths::PathId,
     revision::{Content, Ledger},
 };
-pub use identity::{Identity, Producer};
+pub use identity::{Identity, Producer, ci_mode};
 pub use index::{FileKey, Impact, Imports, Index, ProjectKey};
 pub use observed::GlobListings;
 use observed::Observed;

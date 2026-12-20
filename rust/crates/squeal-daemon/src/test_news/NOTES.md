@@ -50,7 +50,7 @@ receipt, side-store read or writes here. No consumer means no plan.
   damaged recorded witness or ambiguous TEXT identity/fingerprint refuses the
   read. Display summaries and location paths can use the original JS units
   restored by `results::load`. This reads all admitted files, not a selection.
-- 2,048 inventory members, 16,384 current rows and 16,384 stored view entries,
+- 8,192 inventory members, 16,384 current rows and 16,384 stored view entries,
   131,072 charged rows and 8 MiB cumulative charged text including repeated
   lookups and key copies. These are admission limits, not a bound on SQLite's
   own work or an exchange cap. The newest 50 results per failing check are

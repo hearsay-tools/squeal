@@ -69,7 +69,7 @@ impl<'a> Source<'a> {
         omitted: Option<usize>,
         end: Instant,
     ) -> Option<Selection<'a>> {
-        if Instant::now() >= end || files.len() > 2048 {
+        if Instant::now() >= end || files.len() > crate::test_news::FILES {
             return None;
         }
         let mut budget: usize = 1024 * 1024;

@@ -41,7 +41,7 @@ enum Call {
     #[default]
     Begin,
     Native(host::Reply<host::Discovery>),
-    Routed(host::Reply<remote::Discovered>),
+    Routed(remote::Discovery),
     Invalidate(Pending<Invalidation>),
     Recheck(Pending<Invalidation>),
     Affected(Pending<Affected>),
@@ -70,7 +70,7 @@ impl Scan {
         changes: &[InvalidatedPath],
         mut edit: Option<&mut kit::KitEdit>,
         config: &Config,
-        remote: &remote::Remote,
+        remote: &mut remote::Remote,
         budget: Duration,
     ) -> Result<Poll, ClientError> {
         let mut progress = Poll::Waiting;
@@ -89,11 +89,19 @@ impl Scan {
             if let Host::Routed(h) = host {
                 match &self.call {
                     Call::Begin => {
-                        self.call =
-                            Call::Routed(remote::Discovered::submit(h, changes, remote, budget)?)
+                        remote.listing = None;
+                        self.call = Call::Routed(
+                            remote::Discovery::submit(h, changes, remote, budget)
+                                .inspect_err(|e| remote.listing = Some((e.to_string(), None)))?,
+                        )
                     }
                     Call::Routed(reply) => {
-                        take!(reply).accept(self, config, self.part)?;
+                        let Some(result) = reply.try_take(remote) else {
+                            return Ok(progress);
+                        };
+                        result?
+                            .accept(self, config, self.part)
+                            .inspect_err(|e| remote.listing = Some((e.to_string(), None)))?;
                         self.part += 1;
                         self.call = Call::Begin;
                     }

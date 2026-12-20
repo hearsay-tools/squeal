@@ -18,6 +18,15 @@ fn with_capacity(
     peer: Value,
     seat: Option<&squeal_scheduler::capacity::Admission>,
 ) -> WorktreeEngine {
+    configured(t, entry, peer, seat, t.reg())
+}
+fn configured(
+    t: &Scratch,
+    entry: Value,
+    peer: Value,
+    seat: Option<&squeal_scheduler::capacity::Admission>,
+    mut reg: Registration,
+) -> WorktreeEngine {
     let home = &t.0;
     let config = home.join(".config/squeal");
     fs::create_dir_all(&config).unwrap();
@@ -43,11 +52,11 @@ fn with_capacity(
         r#"cd "$HOME" || exit 1
 for cmd; do :; done
 case "$cmd" in
- *' runner-host '*) exec node peer.cjs;;
+ *' runner-host '*)
+   if [ -x ./delay ]; then ./delay | node peer.cjs; else exec node peer.cjs; fi;;
  *) PATH="$PATH:/bin:/usr/bin" exec sh -c "$cmd";;
 esac"#,
     );
-    let mut reg = t.reg();
     let probe = home.join("probe");
     let env = &reg.env;
     script(
@@ -246,6 +255,8 @@ fn jest_remote_needs_no_local_install() {
     assert!(!t.0.join("local").exists());
     e.shutdown().unwrap();
 }
+#[path = "routing/discovery.rs"]
+mod discovery;
 #[path = "routing/proof.rs"]
 mod proof;
 #[path = "routing/pytest.rs"]

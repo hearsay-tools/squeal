@@ -45,6 +45,16 @@ use squeal_states::model::Validity;
 use std::{path::Path, time::Instant};
 
 const SETTLE: Duration = Duration::from_millis(750);
+
+/// One bounded, read-only probe. Plain status must not wait for registration,
+/// reconcile edits or wake a dormant pool just to report presence.
+pub(super) fn heartbeat(cwd: &Path) -> Option<i64> {
+    let end = Instant::now() + SETTLE;
+    let root = squeal_store::layout::find_worktree_root(cwd)?;
+    let (live, _) = Live::connect(&root, false, end).ok()?;
+    live.checkpoint(Checkpoint::default(), end).ok()?["heartbeat"].as_i64()
+}
+
 fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
@@ -89,14 +99,18 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let live = Live::discover(&root, end.min(start + SETTLE));
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
-    let mut wake_pending = opts.wait.is_some() && !opts.paths.is_empty();
-    if wake_pending
-        && let Some(l) = &live
-        && wake::dormant(&store, end)
-        && wake::relevant(&root, &store, end)
-    {
-        l.wake(end, io);
-        wake_pending = false;
+    let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
+    let mut wake_pending = named_wait;
+    let mut short_probe = false;
+    if named_wait && let Some(l) = &live {
+        match wake::dormant(&store, end) {
+            Some(true) if wake::relevant(&root, &store, end) => {
+                l.wake(end, io);
+                wake_pending = false;
+            }
+            Some(false) => (),
+            _ => short_probe = true,
+        }
     }
     let mut initial = if opts.paths.is_empty() {
         let first = snapshot::read(io, opts, None);
@@ -105,14 +119,16 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         None
     };
     loop {
-        // A registration still publishing its first remote summary gets a
-        // short first probe, so discovery cannot consume the wake budget.
-        let probe = if wake_pending && !refreshed {
-            SETTLE
+        // Reserve time to recheck dormancy once at startup. A routed Refresh
+        // starts discovery over, so repeating the short probe (or the normal
+        // poll cap) can prevent even a healthy listing from ever finishing.
+        let by = if std::mem::take(&mut short_probe) {
+            end.min(Instant::now() + SETTLE)
+        } else if named_wait && !refreshed {
+            end
         } else {
-            Duration::from_secs(5)
+            end.min(Instant::now() + Duration::from_secs(5))
         };
-        let by = end.min(Instant::now() + probe);
         let observation = live.as_ref().and_then(|l| l.status(!refreshed, by).ok());
         refreshed |= observation.is_some();
         let obs = observation.as_ref().unwrap_or(&Value::Null);

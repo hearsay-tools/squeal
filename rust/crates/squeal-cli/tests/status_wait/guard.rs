@@ -1,6 +1,6 @@
 use super::*;
 
-fn configure_lookup() -> Repo {
+pub(super) fn configure_lookup() -> Repo {
     let r = Repo::new();
     fs::write(
         r.root.join("squeal.config.json"),

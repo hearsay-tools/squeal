@@ -172,7 +172,7 @@ fn unverified_matcher_and_deadline_do_not_supply_answers() {
     assert!(src.select(&files, None, end()).is_none());
     assert!(src.select(&files, Some(1), end()).is_none());
     assert!(
-        src.select(&vec![files[0].clone(); 2049], Some(0), end())
+        src.select(&vec![files[0].clone(); 8193], Some(0), end())
             .is_none()
     );
     let plain = event(".", "vitest run");

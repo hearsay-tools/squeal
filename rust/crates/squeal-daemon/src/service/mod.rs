@@ -165,14 +165,25 @@ impl Service {
                 settings,
                 hook,
                 check,
-            } => self.lifecycle_with(
-                &settings.root,
-                Some(&settings),
-                &hook,
-                Some((check.target(), &check.prior)),
-                end,
-            ),
-            Request::Native { settings, op, hook } => self.native(&settings, &op, &hook, end),
+            } => {
+                let target = check.target();
+                let engine = match target {
+                    crate::lifecycle::OpenTarget::Engine(id) => Some(id),
+                    crate::lifecycle::OpenTarget::Inactive { .. } => None,
+                };
+                let settings = self.hook_inputs(settings, engine, end)?;
+                self.lifecycle_with(
+                    &settings.root,
+                    Some(&settings),
+                    &hook,
+                    Some((target, &check.prior)),
+                    end,
+                )
+            }
+            Request::Native { settings, op, hook } => {
+                let settings = self.hook_inputs(settings, op.engine(), end)?;
+                self.native(&settings, &op, &hook, end)
+            }
             Request::Remote {
                 root,
                 registration,

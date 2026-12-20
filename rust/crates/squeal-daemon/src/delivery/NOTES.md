@@ -122,7 +122,7 @@ transaction or registry lock over a wait, engine call or side read.
   before immediate writes. The guard covers the Main test evidence, not the
   live engine, clock, files or independent side stores. Keep `Settled.pin`
   (an idle takeover rotates it), check Code and Lint results independently.
-- 102's 2,048 files, 16,384 checks/view entries and 8 MiB charged read,
+- 102's 8,192 files, 16,384 checks/view entries and 8 MiB charged read,
   105's retained seed and 103's 2 MiB held admission limits still apply.
   Loader paths have an additional 8 MiB budget including per-path charge.
   Unknown/unkeyed closures do not prove zero loaders. Inputs must be bounded

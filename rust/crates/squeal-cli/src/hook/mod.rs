@@ -48,6 +48,12 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         (Harness::Antigravity, "pre-tool-use") => 5,
         _ => 2,
     };
+    // Stop's outer 2 s includes the launcher and process teardown too.
+    let budget = if name == "stop" {
+        Duration::from_millis(1800)
+    } else {
+        Duration::from_secs(seconds)
+    };
     let Ok(started) = SystemTime::now().duration_since(UNIX_EPOCH) else {
         return 0;
     };
@@ -65,7 +71,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         options: &options,
         process: squeal_daemon::harness_process(),
         started_ms: started.as_millis() as i64,
-        deadline: io.origin + Duration::from_secs(seconds),
+        deadline: io.origin + budget,
         cancelled: &AtomicBool::new(false),
     };
     let roots = RefCell::new(LiveRoots::new(

@@ -1,14 +1,8 @@
 //! The dev driver supplies its initialized clone's checked path accessor and
 //! pinned owner heartbeat. No fallback to a normal store or presence probe.
 use super::*;
-use squeal_presence::DaemonView;
 use squeal_store::{StoreKind, layout::StorePaths};
 use std::{io, path::PathBuf};
-
-pub(crate) struct Checked {
-    pub paths: StorePaths,
-    pub view: DaemonView,
-}
 
 /// The two renderings share one read. No harness or no-daemon notice: both
 /// would rediscover the shipping layout independently of the pinned owner.
@@ -38,16 +32,8 @@ pub fn status(
             return Err(io::ErrorKind::InvalidInput.into());
         }
     }
-    let dev = Checked {
-        paths,
-        view: DaemonView::Alive {
-            last_heartbeat_at,
-            stopping: None,
-            short: None,
-            late: None,
-        },
-    };
-    let (result, available) = read_from(request, ImportsDetail::Newest, Some(&dev));
+    let source = Source::Scratch(&paths, last_heartbeat_at);
+    let (result, available) = read_from(request, ImportsDetail::Newest, source);
     let body = text
         .map(|t| {
             render_text(request, t, &result, available, false)

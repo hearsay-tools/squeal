@@ -180,20 +180,15 @@ impl Routed {
     }
     pub(in crate::assembly) fn submit<T: Send + 'static>(
         &self,
-        budget: Duration,
         call: impl FnOnce(&Runner, Arc<AtomicBool>) -> io::Result<T> + Send + 'static,
-    ) -> std::result::Result<Reply<T>, ClientError> {
+    ) -> std::result::Result<mpsc::Receiver<io::Result<T>>, ClientError> {
         let (tx, rx) = mpsc::channel();
         self.tx
             .send(Box::new(move |runner, stop| {
                 let _ = tx.send(call(runner, stop));
             }))
             .map_err(|_| ClientError::Closed)?;
-        Ok(Reply {
-            rx,
-            started: Instant::now(),
-            budget,
-        })
+        Ok(rx)
     }
     pub(in crate::assembly) fn pass_owned(&self, tier: RemoteTier) -> bool {
         self.pass.is_some() && matches!(tier, RemoteTier::Group | RemoteTier::Slow)
@@ -229,7 +224,7 @@ impl Routed {
         let owned = self.owned;
         let inputs = self.inputs.clone();
         let env = self.env.clone();
-        let reply = self.submit(budget, move |r, stop| {
+        let rx = self.submit(move |r, stop| {
             run.shutdown = stop;
             let answer = if owned {
                 let id = run.options["lane"].as_str().unwrap_or("batch");
@@ -266,6 +261,11 @@ impl Routed {
                 run.options["runId"].as_js_str().unwrap(),
             )
         })?;
+        let reply = Reply {
+            rx,
+            started: Instant::now(),
+            budget,
+        };
         Ok(Run::Native(reply, cancel))
     }
 }

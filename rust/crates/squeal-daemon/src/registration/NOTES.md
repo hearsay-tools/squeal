@@ -183,8 +183,8 @@ D15 exception or resolution of the D14 patch exception.
    store evidence at submission too. This is not a reservation or atomic disk
    snapshot. No socket, receipt, consumer, denial or delivery is bound here.
 
-Excess returns `FileTooLarge`, not a prefix. Same 2,048 file/host counts as
-service detail, 65,536 checks, 1 MiB combined variable fields including
+Excess returns `FileTooLarge`, not a prefix. Internal evidence, unlike socket
+detail, admits 8,192 files, 2,048 hosts, 65,536 checks and 8 MiB combined variable fields including
 registration, owner, closure, history and names before copies. Ill-formed
 names charge UTF-16 bytes. No diagnostics. Policy shares an immutable Arc.
 

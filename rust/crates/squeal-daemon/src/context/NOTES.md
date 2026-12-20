@@ -95,7 +95,7 @@ and explicit zone for rendering.
   failures. Reject live-only phase changes even if the totals still agree.
   Reconciliation, a new consumer's shared marker or a time-dependent header
   can prevent a match despite identical test outcomes. No filesystem lock.
-  The 102 reader's caps apply (2,048 files, 16,384 checks, 8 MiB charged),
+  The 102 reader's caps apply (8,192 files, 16,384 checks, 8 MiB charged),
   plus 4 MiB for closure, metadata and slot inputs. Two headers leave less
   room for failure details under 1 MiB. Refuse oversize, never save a prefix.
 
@@ -228,7 +228,7 @@ and fence the vote even if the numbered revision has not changed.
 The deadline is cooperative around filesystem and process operations, not a
 syscall interrupt. Scratch requires a private stable clone. Limits include
 8 KiB refs, 4 MiB packed refs, 1 MiB config and command row, 256 command
-holders, 2,048 proof files or existence probes, 4,096 revisions and 4 MiB of
+holders, 8,192 proof files, 2,048 existence probes, 4,096 revisions and 4 MiB of
 change JSON per range. Reject invalid or oversized evidence, not partial lists.
 Slot permits are not probed in SQL; the shared reader retains published facts.
 

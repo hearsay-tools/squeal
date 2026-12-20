@@ -65,7 +65,7 @@ executable and host. This detects mismatch, not malicious same-user replacement.
 
 - Event cwd and command: 4,096 and 131,072 UTF-16 units. Regular UTF-8 config,
   manifest and PDM reads: at most 1 MiB each. Invalid policy cannot prove a spend.
-- At most 2,048 configured projects and 2,048 listed files. At most 65,536
+- At most 2,048 configured projects and 8,192 listed files. At most 65,536
   JS filter/file pairs, 16,384 matcher lookups and 1 MiB per pipe direction.
   Child budget is the earlier of two seconds and the original deadline. Kill
   on exchange failure and reap off the caller. No stalled filesystem guarantee.

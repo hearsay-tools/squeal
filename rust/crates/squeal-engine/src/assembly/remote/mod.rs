@@ -2,7 +2,7 @@
 mod coverage;
 mod discover;
 mod dormant;
-pub(super) use discover::Discovered;
+pub(super) use discover::Discovery;
 mod proof;
 mod wake;
 type ListingFailure = (String, Option<Value>);
@@ -29,7 +29,7 @@ pub(super) struct Remote {
     resume: Arc<AtomicBool>,
     pub retry: HashSet<TestFileRef>,
     pub owed: Vec<(Vec<TestFileRef>, u64)>,
-    pub listing: Arc<Mutex<Option<ListingFailure>>>,
+    pub listing: Option<ListingFailure>,
     checked: Option<u64>,
     initial: bool,
     pub python: bool,
@@ -165,7 +165,7 @@ impl WorktreeEngine {
         self.remote.handoff = Some(handoff);
     }
     pub fn listing_failure(&self) -> Option<(String, Option<Value>)> {
-        self.remote.listing.lock().unwrap().clone()
+        self.remote.listing.clone()
     }
     pub fn retry_outages(&mut self, files: impl IntoIterator<Item = TestFileRef>) {
         self.remote.retry.extend(files);

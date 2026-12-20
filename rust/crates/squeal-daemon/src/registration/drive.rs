@@ -254,10 +254,15 @@ impl Driver {
             | Command::Fresh
             | Command::Confirm { .. } => {
                 let view = e.status_view();
-                let flight_withdrawals = (matches!(call.command, Command::Fresh)
-                    && view.control().running)
-                    .then(|| view.withdrawals());
                 let c = view.control();
+                // A hook must not restart a remote walk or wait for a dormant
+                // pool to wake. Compare the publication under the same ledger,
+                // producer and disk fences as a flight. No ready cut means
+                // WouldBlock, never a verdict from the last stored result.
+                let compare_remote = e.remote().is_some_and(|r| !c.quiet || r.dormant());
+                let flight_withdrawals = (matches!(call.command, Command::Fresh)
+                    && (c.running || compare_remote))
+                    .then(|| view.withdrawals());
                 // A second explicit run needs a compact refresh before it
                 // can join. Do not force rediscovery behind its own flight.
                 let join = matches!(&call.command, Command::Checkpoint(q) if q.wait && q.refresh)

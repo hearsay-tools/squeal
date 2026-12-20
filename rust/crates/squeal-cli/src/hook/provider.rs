@@ -88,7 +88,12 @@ impl Session {
     fn prelude(&self, request: &Admission<'_>, op: Operation) -> Result<(bool, Option<Stamp>)> {
         self.client(request.by())
             .prelude_ready(op, request.hook().clone(), request.entry().cancelled)
-            .map_err(|_| MISS)
+            .map_err(|error| match error {
+                native::Error::Refused(socket::Refusal::Conflict) => {
+                    Fault("hook unavailable: registration or validation settings conflict")
+                }
+                _ => MISS,
+            })
     }
     fn preflight(&self, request: &Admission<'_>) -> Result<(bool, Option<Stamp>)> {
         self.prelude(request, Operation::preflight(self.engine.clone()))

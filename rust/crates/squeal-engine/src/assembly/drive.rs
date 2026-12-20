@@ -238,7 +238,7 @@ impl WorktreeEngine {
                             &self.invalidations,
                             self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
                             &self.config,
-                            &self.remote,
+                            &mut self.remote,
                             self.reg.call_timeout,
                         )
                         .map_err(io::Error::other)?
@@ -249,7 +249,7 @@ impl WorktreeEngine {
                             if !self.edit_cuts().map_err(io::Error::other)? {
                                 return Ok(wake.min(soon));
                             }
-                            self.remote.listing.lock().unwrap().take();
+                            self.remote.listing = None;
                             self.invalidations.clear();
                             self.state = State::Fence;
                         }

@@ -5,6 +5,9 @@ one clone incarnation and registration. A read never launches or registers one.
 A test-relevant named wait checks for dormancy and sends tag 15 `Wake`
 before `Refresh`, using the same registration and deadline. It also checks
 the first snapshot for a remote summary still being published at startup.
+Only that startup probe can shorten a named wait's refresh. An awake remote
+gets the remaining wait budget (within the socket limit): another refresh
+would restart discovery, not continue it.
 A wake hint is not a selection. `Refresh` reconciles edits; `Status` observes subsequent work. The
 checkpoint before and after the status read, the revision and the store's state
 marker guard against a verdict across publications. `selection` uses exact
@@ -25,9 +28,10 @@ kept: `named` for a snapshot, `wait` for a wait.
 - The clone does not publish the TypeScript daemon's rekey-move window. The
   edit wait uses the all-work fallback (news from changes in current failures,
   quiet when nothing is pending), not a guessed `wait.edit`. The legacy daemon
-  row is also absent. The pinned checkpoint supplies the heartbeat for these
-  commands, so its status omits the synthetic no-daemon standing. Plain
-  pathless status is unchanged. Checkpoint history and revision provenance can
+  row is also absent. A pinned checkpoint supplies the heartbeat before
+  snapshot assembly. Plain pathless status probes once without refreshing,
+  waking or registering; absent a checkpoint it uses the legacy presence
+  view. Checkpoint history and revision provenance can
   differ from the TypeScript daemon's even on identical files.
 - The named wait handles core file verdicts. The specialized TypeScript
   promotion, paused group, per-path lint, remote outage and pending discovery

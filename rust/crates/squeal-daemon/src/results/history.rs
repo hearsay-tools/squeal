@@ -428,7 +428,7 @@ pub(crate) fn load_selected(
     wt: &str,
     files: &[TestFileRef],
 ) -> Result<Option<Vec<Known>>> {
-    if files.len() > 2048 {
+    if files.len() > crate::test_news::FILES {
         return Err(Error::InvalidQuery);
     }
     let mut evidence = Evidence::new(tx)?;

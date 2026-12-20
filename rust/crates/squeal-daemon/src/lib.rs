@@ -60,44 +60,5 @@ mod test_settings;
 #[cfg(all(test, feature = "daemon-allocator"))]
 use crate as daemon;
 
-/// Harness identity (`src/harness/shared/harness-process.ts`). Without procfs
-/// or a reliable ancestor leave expiry to the existing session timeout.
-pub fn harness_process() -> Option<squeal_hooks::Process> {
-    let ns = squeal_presence::host::pid_namespace()?;
-    let mut pid = rustix::process::getppid()?.as_raw_pid() as u32;
-    for _ in 0..4 {
-        if pid <= 1 {
-            return None;
-        }
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        let (_, tail) = stat.split_once('(')?;
-        let (comm, rest) = tail.rsplit_once(')')?;
-        let mut fields = rest.split_ascii_whitespace();
-        if fields.next()? == "Z" || comm == "systemd" {
-            return None;
-        }
-        let parent = fields.next()?.parse().ok()?;
-        if !matches!(
-            comm,
-            "run"
-                | "sh"
-                | "dash"
-                | "bash"
-                | "zsh"
-                | "ksh"
-                | "mksh"
-                | "fish"
-                | "env"
-                | "nohup"
-                | "timeout"
-        ) {
-            return Some(squeal_hooks::Process::Identified {
-                pid,
-                start_time: fields.nth(17)?.parse().ok()?,
-                pid_namespace: ns,
-            });
-        }
-        pid = parent;
-    }
-    None
-}
+mod harness_process;
+pub use harness_process::harness_process;

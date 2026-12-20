@@ -158,11 +158,11 @@ fn torn_identity_or_inventory_overflow_refuses_the_whole_read() {
     r.sql(FAIL);
     let lease = r.book.reserve(&p, by()).unwrap();
     r.sql(
-        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2048)
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<8192)
            INSERT INTO test_file_keys SELECT '@wt','other',cast(i AS TEXT),NULL,1,NULL FROM n",
     );
     assert!(r.read().is_err());
-    r.sql("DELETE FROM test_file_keys WHERE project='other' AND path='2048'");
+    r.sql("DELETE FROM test_file_keys WHERE project='other' AND path='8192'");
     assert!(r.read().unwrap().prepared.vote);
     r.sql("DELETE FROM checks WHERE id=1");
     assert!(r.read().is_err());

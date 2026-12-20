@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+mod codex_forwarder;
+pub(crate) mod remote;
 mod sessions;
 
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};

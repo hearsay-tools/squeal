@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use squeal_status::timing;
-use squeal_status::{ImportsDetail, Request, TextRequest, status_json, status_text};
+use squeal_status::{
+    ImportsDetail, Request, TextRequest, status_json_with_heartbeat, status_text_with_heartbeat,
+};
 
 use crate::{Io, VERSION};
 
@@ -46,6 +48,7 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
     let all_notes = has("--notes");
     let full = all_notes || has("--full");
     let cwd = io.cwd.clone();
+    let heartbeat = crate::status_wait::heartbeat(&cwd);
     let request = Request {
         cwd: &cwd,
         now: io.now,
@@ -62,7 +65,7 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
         } else {
             ImportsDetail::Newest
         };
-        let (json, available) = status_json(&request, imports);
+        let (json, available) = status_json_with_heartbeat(&request, imports, heartbeat);
         let text = format!("{}\n", squeal_json::to_string_pretty(&json));
         let _ = io.stdout.write_all(text.as_bytes());
         return Some(if available { 0 } else { 1 });
@@ -73,7 +76,7 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
         all_notes,
         exe: &exe,
     };
-    match status_text(&request, &t) {
+    match status_text_with_heartbeat(&request, &t, heartbeat) {
         Ok((text, available)) => {
             let _ = io.stdout.write_all(text.as_bytes());
             Some(if available { 0 } else { 1 })

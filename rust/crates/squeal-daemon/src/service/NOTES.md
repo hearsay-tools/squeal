@@ -188,7 +188,11 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
 
 * `HookOpen` supplies the exact session settings and opens under 114, even
   without an engine. The temporary environment in that case lasts through
-  registration only. No engine admission. `HookLifecycle` open needs an
+  registration only. With a pinned engine, `HookOpen` and native operations
+  observe that registration's settings. Literal tool paths, home, root,
+  implicit CI mode and `env.allowlist` must match. Ambient task variables
+  may differ; they neither replace the engine environment nor affect runs.
+  No engine admission. `HookLifecycle` open needs an
   existing engine. End needs neither engine nor settings. Check the `Pong`
   incarnation separately. No-launch lookup: `Stats.roots[]` with `phase`
   `active`, exact `worktree_id_of_real_path(root)` in `worktree`, and exact

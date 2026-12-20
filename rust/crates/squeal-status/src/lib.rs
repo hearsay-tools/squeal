@@ -66,19 +66,27 @@ pub enum Thrown {
 /// `statusSnapshotJson(readStatus(cwd, ...))` and whether it is available (the exit code: 0
 /// available, 1 not). `imports`: `importsDetail(full, false)`, which only `--full` moves.
 pub fn status_json(request: &Request<'_>, imports: ImportsDetail) -> (Value, bool) {
-    let (result, available) = read(request, imports);
+    status_json_with_heartbeat(request, imports, None)
+}
+
+/// A pinned clone checkpoint can supply presence even without a legacy daemon row.
+pub fn status_json_with_heartbeat(
+    request: &Request<'_>,
+    imports: ImportsDetail,
+    heartbeat: Option<i64>,
+) -> (Value, bool) {
+    let (result, available) = read_from(request, imports, Source::Live(heartbeat));
     (Value::Object(status_snapshot_json(&result)), available)
 }
 
-/// `readStatus(cwd, { now, busyRetryMs: CLI_READ_RETRY_MS, shell, imports })`.
-fn read(request: &Request<'_>, imports: ImportsDetail) -> (Object, bool) {
-    read_from(request, imports, None)
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Live(Option<i64>),
+    Scratch(&'a squeal_store::layout::StorePaths, i64),
 }
-fn read_from(
-    request: &Request<'_>,
-    imports: ImportsDetail,
-    scratch: Option<&scratch::Checked>,
-) -> (Object, bool) {
+
+/// `readStatus(cwd, { now, busyRetryMs: CLI_READ_RETRY_MS, shell, imports })`.
+fn read_from(request: &Request<'_>, imports: ImportsDetail, source: Source<'_>) -> (Object, bool) {
     let shell = wait_consumer(|name| (request.env)(name));
     let collation = Collation::from_env(|name| (request.env)(name));
     let policies = Policies::default();
@@ -93,7 +101,7 @@ fn read_from(
         version: request.version,
         imports,
     };
-    let result = open::read_from(request, &owned, scratch);
+    let result = open::read_from(request, &owned, source);
     let available = result.get("available").and_then(Value::as_bool) == Some(true);
     (result, available)
 }
@@ -115,12 +123,21 @@ pub fn status_text(
     request: &Request<'_>,
     t: &TextRequest<'_>,
 ) -> Result<(String, bool), text::FormatError> {
+    status_text_with_heartbeat(request, t, None)
+}
+
+/// Use the same presence evidence for the snapshot, notice and full daemon line.
+pub fn status_text_with_heartbeat(
+    request: &Request<'_>,
+    t: &TextRequest<'_>,
+    heartbeat: Option<i64>,
+) -> Result<(String, bool), text::FormatError> {
     let imports = if t.full {
         ImportsDetail::All
     } else {
         ImportsDetail::Newest
     };
-    let (result, available) = read(request, imports);
+    let (result, available) = read_from(request, imports, Source::Live(heartbeat));
     let body = render_text(request, t, &result, available, true)?;
     Ok((body, available))
 }
