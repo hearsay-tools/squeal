@@ -844,14 +844,39 @@ function download(tmp,version,source) {
   return {dir,files,identity,desc:d};
 }
 
+// Match scratch/git.rs and Namespace::Live, including the runtime directory.
+function validLiveDir(dir) {
+  if (typeof dir !== 'string' || !isAbsolute(dir)) return false;
+  try {
+    const s = stat(dir);
+    return s?.isDirectory() && s.uid===process.getuid() && !(s.mode & 0o002) &&
+      fs.realpathSync.native(dir)===dir;
+  } catch (e) {
+    if (['ENOENT','ENOTDIR','ELOOP','EACCES'].includes(e.code)) return false;
+    throw e;
+  }
+}
+function gitLine(path) {
+  const file = stat(path);
+  if (!file?.isFile() || file.uid!==process.getuid() || file.nlink!==1 ||
+      (file.mode & 0o002) || file.size>8192) return;
+  const fd = fs.openSync(path,fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    const bytes = Buffer.alloc(file.size+1);
+    if (fs.readSync(fd,bytes)!==file.size) return;
+    const value = bytes.subarray(0,file.size);
+    if (!require('node:buffer').isUtf8(value)) return;
+    const line = value.toString().replace(/\n$/,'');
+    if (line && !/[\n\r\0]/.test(line)) return line;
+  } finally { fs.closeSync(fd); }
+}
+
 // A stale gitdir can point into an unrelated repository. Require both
 // directions of the link before using a path for either kind of daemon.
 function cloneWorktrees(common) {
-  const real = fs.realpathSync.native;
-  const roots = new Set();
   const main = dirname(common);
   const linked = join(common,'worktrees');
-  const physical = (base,path) => isAbsolute(path) ? path : base+'/'+path;
+  const roots = new Set();
   function candidate(add) {
     try { add(); }
     catch (e) {
@@ -861,19 +886,24 @@ function cloneWorktrees(common) {
     }
   }
   candidate(()=>{
-    if (real(join(main,'.git')) === real(common)) roots.add(real(main));
+    if (!validLiveDir(main) || common!==join(main,'.git') || !validLiveDir(common) ||
+        stat(join(common,'commondir')) || !validLiveDir(join(common,'objects')) ||
+        !validLiveDir(join(common,'refs'))) return;
+    const head = gitLine(join(common,'HEAD'));
+    if (head && (/^ref: refs\//.test(head) || /^(?:[\da-f]{40}|[\da-f]{64})$/i.test(head))) roots.add(main);
   });
-  if (stat(linked)?.isDirectory()) {
+  if (roots.size && validLiveDir(linked)) {
     let entries = [];
     candidate(()=>{ entries = fs.readdirSync(linked); });
     for (const id of entries) candidate(()=>{
       const entry = join(linked,id);
-      const gitdir = join(entry,'gitdir');
-      if (!stat(entry)?.isDirectory() || !stat(gitdir)?.isFile()) return;
-      const git = physical(entry,text(gitdir).trimEnd());
-      if (!git.endsWith('/.git') || !stat(git)?.isFile()) return;
-      const target = text(git).trim().match(/^gitdir:\s*(.+)$/)?.[1];
-      if (target && real(physical(dirname(git),target)) === real(entry)) roots.add(real(dirname(git)));
+      if (!validLiveDir(entry) || gitLine(join(entry,'commondir'))!=='../..') return;
+      const dot = gitLine(join(entry,'gitdir'));
+      if (!dot?.endsWith('/.git') || !isAbsolute(dot)) return;
+      const root = dirname(dot);
+      // Both paths are canonical, so exact equality also rejects aliases.
+      if (validLiveDir(root) && dot===join(root,'.git') && gitLine(dot)==='gitdir: '+entry &&
+          gitLine(join(entry,'HEAD'))) roots.add(root);
     });
   }
   return [...roots];
@@ -901,49 +931,77 @@ async function readFrame(chunks,limit,unverified) {
   return frame;
 }
 
+function alive(pid) {
+  try {
+    if (linux) {
+      const status = text(`/proc/${pid}/stat`);
+      return !/^[ZXx]$/.test(status[status.lastIndexOf(')')+2]);
+    }
+    process.kill(pid,0);
+    return true;
+  } catch(e) { if (['ENOENT','ESRCH'].includes(e.code)) return false; throw e; }
+}
+
+async function queryStats(path,pid,cloneId,deadline,unverified) {
+  const socket = require('node:net').createConnection(path);
+  const timer = setTimeout(()=>socket.destroy(Error(unverified+': Stats timeout')),deadline-Date.now());
+  try {
+    const chunks = socket[Symbol.asyncIterator]();
+    const hello = await readFrame(chunks,512,unverified);
+    check(Date.now()<deadline,unverified+': Stats timeout');
+    const [protocol,version,id,incarnation,lifecycle] = hello;
+    check(hello.length===5 && protocol===1 && typeof version==='string' && id===cloneId &&
+      typeof incarnation==='string' && incarnation.length>0,unverified);
+    if (lifecycle === 'ready') {
+      const body = Buffer.from(JSON.stringify([1,version,cloneId,incarnation,deadline,null]));
+      const header = Buffer.alloc(5);
+      header.writeUInt32BE(1+body.length);
+      header[4] = 7; // Request::Stats
+      socket.write(Buffer.concat([header,body]));
+      const reply = await readFrame(chunks,2<<20,unverified);
+      check(Date.now()<deadline,unverified+': Stats timeout');
+      const [v,inc,ok,data] = reply;
+      check(reply.length===4 && v===1 && inc===incarnation && ok===true && data &&
+        typeof data==='object' && !Array.isArray(data),unverified);
+      check(data.pid===pid,'daemon changed: '+pid);
+      check(data.server===incarnation && Array.isArray(data.roots),unverified);
+      return {incarnation,rows:data.roots};
+    }
+    check(lifecycle==='starting' || lifecycle==='stopping',unverified);
+  } finally {
+    clearTimeout(timer);
+    socket.destroy();
+  }
+}
+
 async function nativeStats(pid,common,runtime,unverified) {
   const cloneId = hash(common).slice(0,16);
   const name = 'squeal-'+cloneId+'.sock';
+  const fallback = `/tmp/squeal-${process.getuid()}/${name}`;
   const local = runtime && isAbsolute(runtime) && join(runtime,'squeal',name);
-  const path = local && Buffer.byteLength(local)<104 ? local : `/tmp/squeal-${process.getuid()}/${name}`;
-  const file = stat(path);
-  if (!file) return null;
-  check(file.isSocket(),unverified);
+  // The runtime directory may have become usable or invalid since launch.
+  const paths = [fallback];
+  if (local && local!==fallback && Buffer.byteLength(local)<104) {
+    if (validLiveDir(runtime)) paths.unshift(local);
+    else paths.push(local);
+  }
   const deadline = Date.now()+2000;
-  for (let attempt=0; ; attempt++) {
-    check(Date.now()<deadline,unverified+': Stats timeout');
-    const socket = require('node:net').createConnection(path);
-    const timer = setTimeout(()=>socket.destroy(Error(unverified+': Stats timeout')),deadline-Date.now());
-    try {
-      const chunks = socket[Symbol.asyncIterator]();
-      const hello = await readFrame(chunks,512,unverified);
-      check(Date.now()<deadline,unverified+': Stats timeout');
-      const [protocol,version,id,incarnation,lifecycle] = hello;
-      check(hello.length===5 && protocol===1 && typeof version==='string' && id===cloneId &&
-        typeof incarnation==='string' && incarnation.length>0,unverified);
-      if (lifecycle === 'ready') {
-        const body = Buffer.from(JSON.stringify([1,version,cloneId,incarnation,deadline,null]));
-        const header = Buffer.alloc(5);
-        header.writeUInt32BE(1+body.length);
-        header[4] = 7; // Request::Stats
-        socket.write(Buffer.concat([header,body]));
-        const reply = await readFrame(chunks,2<<20,unverified);
-        check(Date.now()<deadline,unverified+': Stats timeout');
-        const [v,inc,ok,data] = reply;
-        check(reply.length===4 && v===1 && inc===incarnation && ok===true && data &&
-          typeof data==='object' && !Array.isArray(data),unverified);
-        check(data.pid===pid,'daemon changed: '+pid);
-        check(Array.isArray(data.roots),unverified);
-        return {incarnation,rows:data.roots};
+  for (;;) {
+    if (!alive(pid)) throw Object.assign(Error('process exited'),{code:'ESRCH'});
+    check(Date.now()<deadline,unverified);
+    for (const path of paths) {
+      let file;
+      try { file = stat(path); }
+      catch (e) { if (['ENOENT','ENOTDIR','ELOOP','EACCES'].includes(e.code)) continue; throw e; }
+      if (!file) continue;
+      check(file.isSocket(),unverified);
+      try {
+        const stats = await queryStats(path,pid,cloneId,deadline,unverified);
+        if (stats) return stats;
+        break; // Starting or stopping. Wait for this daemon, not a second one.
+      } catch (e) {
+        if (!['ENOENT','ECONNREFUSED'].includes(e.code)) throw e;
       }
-      check(lifecycle==='starting' || lifecycle==='stopping',unverified);
-      if (lifecycle==='stopping' || attempt===6) return null;
-    } catch (e) {
-      if (['ENOENT','ECONNREFUSED'].includes(e.code)) return null;
-      throw e;
-    } finally {
-      clearTimeout(timer);
-      socket.destroy();
     }
     await new Promise(resolve=>setTimeout(resolve,Math.min(50,deadline-Date.now())));
   }
@@ -1077,13 +1135,14 @@ async function probe(pid, args) {
   const cloneRoots = cloneWorktrees(common);
   const openRoots = cloneRoots.filter(path=>opened.includes(path));
   const registrations = new Map();
-  if (stats) {
-    const byId = Object.groupBy(cloneRoots,path=>hash(path).slice(0,16));
-    for (const row of stats.rows) {
-      const matches = typeof row?.worktree==='string' && byId[row.worktree];
-      check(matches?.length===1 && !registrations.has(matches[0]),unverified);
-      registrations.set(matches[0],row.registration);
-    }
+  check(cloneRoots.length,unverified);
+  const byId = Object.groupBy(cloneRoots,path=>hash(path).slice(0,16));
+  for (const row of stats.rows) {
+    const matches = typeof row?.worktree==='string' && byId[row.worktree];
+    check(matches?.length===1 && !registrations.has(matches[0]),unverified);
+    check(row.phase==='starting' ? row.registration===null :
+      typeof row.registration==='string' && row.registration.length>0,unverified);
+    registrations.set(matches[0],row.registration);
   }
   if (role === 'daemon') {
     // The lifetime lock proves only the clone, not the current argv target.
@@ -1091,10 +1150,10 @@ async function probe(pid, args) {
     else check(cloneRoots.includes(root) && (!openRoots.length || openRoots.includes(root)),unverified);
   }
   const roots = new Set([...registrations.keys(),...openRoots]);
-  if (!stats || !roots.size) roots.add(claimed);
+  if (!roots.size) roots.add(claimed);
   // Pin the claim and individual registration tokens too: either can
   // change without changing the union shown at confirmation.
-  return {...record,roots:[...roots].sort(),claimed,registrations,incarnation:stats?.incarnation ?? null};
+  return {...record,roots:[...roots].sort(),claimed,registrations,incarnation:stats.incarnation};
 }
 async function discover() {
   const found = [];
@@ -1108,14 +1167,10 @@ async function discover() {
     } catch (e) {
       if (['ENOENT','ESRCH'].includes(e.code)) continue;
       if (linux && e.code==='EACCES') {
-        const dying = () => {
-          try { return /\)\s+[ZXx]\s/.test(text('/proc/'+match[1]+'/stat')); }
-          catch (s) { if (['ENOENT','ESRCH'].includes(s.code)) return true; throw s; }
-        };
-        if (dying()) continue;
+        if (!alive(Number(match[1]))) continue;
         // During Linux do_exit(), exit_mm() makes /proc/<pid>/environ EACCES briefly before stat turns Z.
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,25);
-        if (dying()) continue;
+        if (!alive(Number(match[1]))) continue;
       }
       throw e;
     }
@@ -1135,27 +1190,21 @@ function confirm(processes,yes,action) {
 async function stop(processes,scan=discover) {
   const fresh = await scan();
   for (const item of fresh) check(processes.some(p=>same(p,item)), 'daemon list changed; retry');
-  const alive = p => {
-    try {
-      if (linux) return text(`/proc/${p.pid}/cmdline`).length > 0;
-      process.kill(p.pid,0);
-      return true;
-    } catch(e) { if (['ENOENT','ESRCH'].includes(e.code)) return false; throw e; }
-  };
-  for (const p of processes) check(fresh.some(item=>same(p,item)) || !alive(p), 'daemon list changed; retry');
+  const running = p => alive(p.pid);
+  for (const p of processes) check(fresh.some(item=>same(p,item)) || !running(p), 'daemon list changed; retry');
   // Let the worktree writers finish before closing their shared code writer.
   for (const stores of [false,true]) {
     const group = fresh.filter(p=>(p.kind==='TS store-process')===stores);
     for (const p of group) {
-      if (!alive(p)) continue;
+      if (!running(p)) continue;
       try {
         check(same(await probe(p.pid,p.args),p),'daemon changed: '+p.pid);
         process.kill(p.pid,'SIGTERM');
-      } catch(e) { if (alive(p)) throw e; }
+      } catch(e) { if (running(p)) throw e; }
     }
     const end = Date.now()+15000;
-    while (group.some(alive)) {
-      check(Date.now()<end,'timed out stopping '+group.filter(alive).map(p=>p.pid));
+    while (group.some(running)) {
+      check(Date.now()<end,'timed out stopping '+group.filter(running).map(p=>p.pid));
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);
     }
   }

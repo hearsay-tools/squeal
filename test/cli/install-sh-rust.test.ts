@@ -2,6 +2,7 @@ import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_pro
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   lstatSync,
@@ -382,21 +383,30 @@ function addWorktree(root: string, cwd: string, env: NodeJS.ProcessEnv) {
   git("worktree", "add", "--detach", "-q", cwd);
 }
 
-function linkedLaunch() {
+type Runtime = "valid" | "missing" | "world-writable" | "symlink";
+
+function linkedLaunch(runtime: Runtime = "valid") {
   const files = directLaunch();
   const { home, bin, root } = files;
   const env = {
     ...files.env,
-    XDG_RUNTIME_DIR: files.env.TMPDIR, // The daemon, not the installer, owns the socket path.
+    XDG_RUNTIME_DIR: join(home, "daemon-run"), // The installer keeps its own $HOME/run.
     SQUEAL_RUNNER_HOST: resolve("plugins/claude-code/dist/cli/squeal.mjs"),
   };
+  if (runtime === "symlink") symlinkSync(files.env.TMPDIR, env.XDG_RUNTIME_DIR);
+  if (runtime === "valid" || runtime === "world-writable") mkdirSync(env.XDG_RUNTIME_DIR);
+  if (runtime === "world-writable") chmodSync(env.XDG_RUNTIME_DIR, 0o777);
   const main = dirname(root);
   const other = join(home, "other");
   copyFileSync(native, join(bin, "squeal"));
   addWorktree(root, other, env);
   for (const dir of [main, other]) writeFileSync(join(dir, "squeal.config.json"), "{}");
   const clone = digest(Buffer.from(root)).slice(0, 16);
-  const endpoint = join(env.XDG_RUNTIME_DIR, "squeal", `squeal-${clone}.sock`);
+  const sockets =
+    runtime === "valid" ? join(env.XDG_RUNTIME_DIR, "squeal") : `/tmp/squeal-${process.getuid?.()}`;
+  const endpoint = join(sockets, `squeal-${clone}.sock`);
+  // SIGKILL in withWriter can leave the fixture socket outside HOME.
+  if (runtime !== "valid") onTestFinished(() => rmSync(endpoint, { force: true }));
   const withDaemon = (args: string[], check: (pid: number) => Promise<void>) => {
     const child = spawn("squeal", args, { cwd: home, env });
     return withWriter(child, join(root, "squeal/daemon-lifetime.lock"), async (pid) => {
@@ -444,30 +454,63 @@ it.skipIf(!existsSync(native)).each(["unregistered sibling", "stale gitdir"])(
   },
 );
 
-it.skipIf(!existsSync(native))(
-  "refuses a registered linked worktree whose .git no longer points back to the clone",
+it.skipIf(!existsSync(native)).each([
+  ["valid", "wrong target"],
+  ["valid", "missing gitdir space"],
+  ["valid", "redirected commondir"],
+  ["missing", "wrong target"],
+  ["moved", "healthy"],
+  ["moved", "wrong target"],
+] as const)(
+  "refuses unverified linked registration before signalling or publishing: %s runtime, %s",
   { timeout: 30000 },
-  async () => {
-    const { env, root, other, register, withDaemon, install } = linkedLaunch();
+  async (runtime, change) => {
+    const { home, env, root, other, register, withDaemon, install } = linkedLaunch(
+      runtime === "moved" ? "valid" : runtime,
+    );
     await withDaemon(["--serve-live", root], async (pid) => {
       register(other);
-      writeFileSync(join(other, ".git"), `gitdir: ${root}\n`);
+      const entry = join(root, "worktrees/other");
+      if (runtime === "moved") {
+        renameSync(join(env.XDG_RUNTIME_DIR, "squeal"), join(env.XDG_RUNTIME_DIR, "old-socket"));
+      }
+      if (change === "wrong target") writeFileSync(join(other, ".git"), `gitdir: ${root}\n`);
+      if (change === "missing gitdir space")
+        writeFileSync(join(other, ".git"), `gitdir:${entry}\n`);
+      if (change === "redirected commondir") {
+        execFileSync("git", ["init", "-q", "third"], { cwd: home, env });
+        writeFileSync(join(entry, "commondir"), `${home}/third/.git\n`);
+      }
       await expect(install()).rejects.toThrow(`cannot verify daemon root for PID ${pid}`);
       expect(process.kill(pid, 0)).toBe(true);
-      expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+      expect(
+        lstatSync(join(env.SQUEAL_NATIVE_HOME, "current"), { throwIfNoEntry: false }),
+      ).toBeUndefined();
     });
   },
 );
 
-it.skipIf(!existsSync(native)).each(["both", "linked only"])(
-  "lists and drains exactly the registered linked worktree set: %s",
+it.skipIf(!existsSync(native)).each([
+  ["both", "valid"],
+  ["linked only", "valid"],
+  ["linked only", "missing"],
+  ["linked only", "world-writable"],
+  ["linked only", "symlink"],
+  ["linked only", "created later"],
+  ["linked only", "unsafe later"],
+] as const)(
+  "lists and drains exactly the registered linked worktree set: %s, %s runtime",
   { timeout: 30000 },
-  async (which) => {
-    const { root, main, other, register, withDaemon, install } = linkedLaunch();
+  async (which, runtime) => {
+    const { env, root, main, other, register, withDaemon, install } = linkedLaunch(
+      runtime === "created later" ? "missing" : runtime === "unsafe later" ? "valid" : runtime,
+    );
     const args = which === "both" ? ["daemon", "./other"] : ["--serve-live", root];
     await withDaemon(args, async (pid) => {
       const roots = which === "both" ? [other, main] : [other];
       register(which === "both" ? main : other);
+      if (runtime === "created later") mkdirSync(env.XDG_RUNTIME_DIR);
+      if (runtime === "unsafe later") chmodSync(env.XDG_RUNTIME_DIR, 0o777);
       const { stderr } = await install();
       const prefix = `Rust clone daemon PID ${pid}: `;
       expect(stderr.split("\n").filter((line) => line.startsWith(prefix))).toEqual(
