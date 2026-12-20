@@ -171,7 +171,14 @@ impl Service {
                     crate::lifecycle::OpenTarget::Engine(id) => Some(id),
                     crate::lifecycle::OpenTarget::Inactive { .. } => None,
                 };
-                let settings = self.hook_inputs(settings, engine, end)?;
+                // A checked Open compares a preflight pin. Losing that engine
+                // here is the same conflict as losing it under the lifecycle fence.
+                let settings = self
+                    .hook_inputs(settings, engine, end)
+                    .map_err(|e| match e {
+                        Refusal::NotRegistered => Refusal::Conflict,
+                        other => other,
+                    })?;
                 self.lifecycle_with(
                     &settings.root,
                     Some(&settings),
