@@ -1294,13 +1294,21 @@ function config(path,group,fill) {
 }
 // Never rewrite JSONC. Match strings first so URLs and punctuation in specs survive.
 function opencode_jsonc_has(raw,entry,listed) {
+  const double = JSON.stringify(entry);
+  const single = "'" + entry.replace(/['\\]/g,"\\$&") + "'";
+  let quotedEntry = false;
   const clean = raw
-    .replace(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, s=>s[0]==='"' ? s : ' ')
-    .replace(/"(?:\\.|[^"\\])*"|,(?=\s*[\]}])/g, s=>s===',' ? '' : s);
+    .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, s=>{
+      if (s[0]==='/') return ' ';
+      // For malformed or JSON5-style configs, count whole strings, not examples inside them.
+      if (s===double || s===single) quotedEntry = true;
+      return s;
+    })
+    .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|,(?=\s*[\]}])/g, s=>s===',' ? '' : s);
   try { return listed(JSON.parse(clean)); }
   catch (e) {
     if (!(e instanceof SyntaxError)) throw e;
-    return clean.includes(JSON.stringify(entry));
+    return quotedEntry;
   }
 }
 function opencode_add(link) {
@@ -1331,8 +1339,12 @@ const launcherScript = regular(`#!/bin/sh\n# squeal-launcher format 11\nexec ${q
 function manageLauncher(path) {
   const old = snapshot(path);
   const script = old?.file && content(old);
+  const lines = script && script.replace(/\r?\n$/,'').split(/\r?\n/);
   const recognized = script && (/^# squeal-launcher format \d+$/m.test(script) ||
-    (script.includes('cli=squeal') && script.includes('/dist/cli/$cli.mjs')));
+    (lines[0]==='#!/bin/sh' && lines.includes('cli=squeal') &&
+      lines.includes('[ "${1-}" = ps ] && cli=ps') &&
+      lines.includes('set -- node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@"') &&
+      lines.at(-1)==='exec "$@"'));
   manage(path,launcherScript,recognized);
 }
 function pluginLaunchers(dir) {

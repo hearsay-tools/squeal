@@ -260,38 +260,58 @@ it.skipIf(!existsSync(native))(
   },
 );
 
+it("refuses a truncated plugin wrapper but upgrades the complete one", { timeout: 30000 }, () => {
+  const { env, pack, run } = fixture();
+  pack(version);
+  mkdirSync(env.SQUEAL_BIN_DIR);
+  const launcher = join(env.SQUEAL_BIN_DIR, "squeal");
+  const wrapper = contents("plugins/claude-code/bin/squeal");
+  const truncated = `${wrapper.split("\n").slice(0, 11).join("\n")}\n`;
+  writeFileSync(launcher, truncated, { mode: 0o755 });
+  expect(() => run(...beta, "--pi")).toThrow(`refusing to overwrite ${launcher}`);
+  expect(contents(launcher)).toBe(truncated);
+  writeFileSync(launcher, wrapper);
+  run(...beta, "--pi");
+  expect(contents(launcher)).toContain("# squeal-launcher format 11");
+  run("--rollback", "--yes");
+  expect(contents(launcher)).toBe(wrapper);
+});
+
 it.each([
-  "tuple",
-  "escaped string",
-  "unparseable",
-  "unquoted keys",
-  "comments only",
-  "comment plus malformed",
+  ["tuple", `// settings\n{"plugin":[["$entry",{}]]}`, true],
+  [
+    "escaped string",
+    `{"url":"https://example.org/*", /* settings */ "plugin":["$escaped",],}`,
+    true,
+  ],
+  ["unparseable", `{"plugin":["$entry"]`, true],
+  ["single-quoted URL", `{ url: 'https://example.org', plugin: ["$entry"] }`, true],
+  ["single-quoted entry", `{ url: 'it\\'s /* a string */', plugin: ['$entry'] }`, true],
+  ["apostrophe before entry", `// don't edit\n{"plugin":["$entry"]}`, true],
+  ["comments only", `// don't edit {"plugin":["$entry"]}\n`, false],
+  ["two line comments", `// don't edit\n// {"plugin":["$entry"]}`, false],
+  ["comment plus malformed", `// {"plugin":["$entry"]}\n{ broken`, false],
+  ["quoted example", `{ example: 'plugin: ["$entry"]' }`, false],
+  ["block comment", `{ theme: 'dark' /* plugin: ['$entry'] */ }`, false],
 ] as const)(
   "registers OpenCode only when the JSONC has no active entry: %s",
   { timeout: 30000 },
-  (kind) => {
+  (_, template, active) => {
     const { env, pack, run } = fixture();
     pack(version);
     const dir = join(env.XDG_CONFIG_HOME, "opencode");
     mkdirSync(dir, { recursive: true });
     const entry = `file:${join(env.XDG_DATA_HOME, "squeal/opencode/current")}`;
     const secondary = join(dir, "opencode.jsonc");
-    const saved = {
-      tuple: `// settings\n{"plugin":[["${entry}",{}]]}`,
-      "escaped string": `{"url":"https://example.org/*", /* settings */ "plugin":["${entry.replaceAll("/", "\\/")}",],}`,
-      unparseable: `{"plugin":["${entry}"]`,
-      "unquoted keys": `{ theme: 'dark', plugin: ["${entry}"] }`,
-      "comments only": `// {"plugin":["${entry}"]}\n`,
-      "comment plus malformed": `// {"plugin":["${entry}"]}\n{ broken`,
-    }[kind];
+    const saved = template
+      .replace("$entry", entry)
+      .replace("$escaped", entry.replaceAll("/", "\\/"));
     writeFileSync(secondary, saved);
     run("--native", "--opencode", "-y");
     expect(contents(secondary)).toBe(saved);
     const primary = join(dir, "opencode.json");
-    if (kind === "comments only" || kind === "comment plus malformed")
-      expect(doc(primary)).toEqual({ plugin: [entry] });
-    else expect(existsSync(primary)).toBe(false);
+    if (active) expect(existsSync(primary)).toBe(false);
+    else expect(doc(primary)).toEqual({ plugin: [entry] });
   },
 );
 
