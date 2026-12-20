@@ -97,9 +97,10 @@ fn darwin_native_ssh_hosts_include_nice_and_count_only_host_memory() {
     let (linux, places) = fixture(tmp.path());
     let ssh = "ssh -T -o BatchMode=yes -o ControlMaster=auto";
     let base = "node --disable-warning=ExperimentalWarning '/cli path/main.mjs' runner-host '/work tree' --runner jest --tree";
+    let key = "ssh -T -o BatchMode=yes -i my key -o IdentitiesOnly=yes";
     let direct = format!("{ssh} test-host exec {base}");
     let nice = format!(
-        "{ssh} nice-host if command -v nice >/dev/null 2>&1; then exec nice -n 7 {base} --nice 7; else exec {base} --nice 7; fi"
+        "if command -v nice >/dev/null 2>&1; then exec nice -n 7 {base} --nice 7; else exec {base} --nice 7; fi"
     );
     let control = format!("{ssh} other echo {base}");
     let source = common::darwin::native_with_children(
@@ -108,8 +109,17 @@ fn darwin_native_ssh_hosts_include_nice_and_count_only_host_memory() {
         None,
         &[
             &direct,
-            &nice,
+            &format!("{ssh} nice-host {nice}"),
+            &format!("{key} dev@box exec {base}"),
+            &format!("{key} dev@box {nice}"),
+            &format!(
+                "ssh -T -o BatchMode=yes -o UserKnownHostsFile=my hosts -i my key -o IdentitiesOnly=yes proxmox exec {base}"
+            ),
             &control,
+            &format!("{key} other echo exec {base}"),
+            &format!("{key} other echo {nice}"),
+            &format!("ssh -T -o BatchMode=yes -i key other echo exec {base}"),
+            &format!("{key} other echo runner-host --runner jest --tree"),
             &format!("{ssh} other echo exec {base}"),
             "ssh -T -o BatchMode=yes other exec node --version",
         ],
@@ -117,13 +127,17 @@ fn darwin_native_ssh_hosts_include_nice_and_count_only_host_memory() {
     let snap = snapshot(&source, &places);
     let row = &snap.repositories[0].daemons[0];
     let hosts = row.hosts.as_ref().expect("SSH hosts");
-    assert_eq!(hosts.len(), 2);
-    for (host, target) in hosts.iter().zip(["test-host", "nice-host"]) {
+    assert_eq!(hosts.len(), 5);
+    for (host, target) in
+        hosts
+            .iter()
+            .zip(["test-host", "nice-host", "dev@box", "dev@box", "proxmox"])
+    {
         assert_eq!(host.runner.as_deref(), Some("jest"));
         assert_eq!(host.target.as_deref(), Some(target));
         assert_eq!(host.cost.private_bytes, Some(512. * 1024.));
     }
-    assert_eq!(snap.squeal.private_bytes, Some(2048. * 1024.));
+    assert_eq!(snap.squeal.private_bytes, Some(3584. * 1024.));
     process(
         tmp.path(),
         43,

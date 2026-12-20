@@ -129,7 +129,9 @@ fn darwin_ssh(args: &[String]) -> Option<(String, String)> {
             "-o" if tail.first()?.starts_with("ProxyCommand=") => {
                 &tail[tail.iter().position(|a| a == "-o")?..]
             }
-            "-o" | "-i" | "-p" | "-J" | "-F" | "-l" | "-S" => tail.get(1..)?,
+            "-i" | "-F" | "-S" => after_path_option(tail)?,
+            "-o" if tail.first()?.starts_with("UserKnownHostsFile=") => after_path_option(tail)?,
+            "-o" | "-p" | "-J" | "-l" => tail.get(1..)?,
             _ => tail,
         };
     }
@@ -164,4 +166,20 @@ fn darwin_ssh(args: &[String]) -> Option<(String, String)> {
         return None;
     }
     Some((runner.to_owned(), target.clone()))
+}
+
+// A provider's identity or known-hosts path can span words. The next SSH
+// option (e.g. -o IdentitiesOnly=yes) delimits it. Without that evidence,
+// don't swallow a destination and a remote command such as `echo exec ...`.
+fn after_path_option(words: &[String]) -> Option<&[String]> {
+    let (_, rest) = words.split_first()?;
+    for (i, word) in rest.iter().enumerate() {
+        if matches!(word.as_str(), "exec" | "if") {
+            break;
+        }
+        if word.starts_with('-') {
+            return Some(&rest[i..]);
+        }
+    }
+    Some(rest)
 }
