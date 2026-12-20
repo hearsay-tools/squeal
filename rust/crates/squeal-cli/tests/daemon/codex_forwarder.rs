@@ -21,7 +21,10 @@ fn codex_forwarder_exit_does_not_expire_the_session() {
         fs::write(&script, code).unwrap();
         let input = repo.runtime.join("input.json");
         let payload = object! {
-            "cwd" => ".", "session_id" => "session", "hook_event_name" => event, "source" => "startup"
+            "cwd" => ".",
+            "session_id" => "session",
+            "hook_event_name" => event,
+            "source" => "startup"
         };
         fs::write(&input, to_string(&payload)).unwrap();
         let out = repo
