@@ -129,8 +129,8 @@ fn darwin_ssh(args: &[String]) -> Option<(String, String)> {
             "-o" if tail.first()?.starts_with("ProxyCommand=") => {
                 &tail[tail.iter().position(|a| a == "-o")?..]
             }
-            "-i" | "-F" | "-S" => after_path_option(tail)?,
-            "-o" if tail.first()?.starts_with("UserKnownHostsFile=") => after_path_option(tail)?,
+            "-i" | "-F" | "-S" => after_path_option(args)?,
+            "-o" if tail.first()?.starts_with("UserKnownHostsFile=") => after_path_option(args)?,
             "-o" | "-p" | "-J" | "-l" => tail.get(1..)?,
             _ => tail,
         };
@@ -168,16 +168,24 @@ fn darwin_ssh(args: &[String]) -> Option<(String, String)> {
     Some((runner.to_owned(), target.clone()))
 }
 
-// A provider's identity or known-hosts path can span words. The next SSH
-// option (e.g. -o IdentitiesOnly=yes) delimits it. Without that evidence,
-// don't swallow a destination and a remote command such as `echo exec ...`.
-fn after_path_option(words: &[String]) -> Option<&[String]> {
-    let (_, rest) = words.split_first()?;
-    for (i, word) in rest.iter().enumerate() {
-        if matches!(word.as_str(), "exec" | "if") {
+// Providers follow a key path with -o IdentitiesOnly=yes. A bare dash
+// can be part of the path, and `-n` can belong to a remote `echo`.
+// Without a provider delimiter consume just one word.
+fn after_path_option(args: &[String]) -> Option<&[String]> {
+    let [flag, _, rest @ ..] = args else {
+        return None;
+    };
+    for (i, pair) in rest.windows(2).enumerate() {
+        if matches!(pair[0].as_str(), "exec" | "if") {
             break;
         }
-        if word.starts_with('-') {
+        let delimiter = match (pair[0].as_str(), pair[1].as_str()) {
+            ("-o", "IdentitiesOnly=yes" | "ControlMaster=auto") => true,
+            ("-p", port) => port.parse::<u16>().is_ok(),
+            ("-o", "ServerAliveInterval=15" | "LogLevel=ERROR") | ("-i", _) => flag != "-i",
+            _ => false,
+        };
+        if delimiter {
             return Some(&rest[i..]);
         }
     }

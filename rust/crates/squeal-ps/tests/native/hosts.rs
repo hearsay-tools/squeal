@@ -97,7 +97,7 @@ fn darwin_native_ssh_hosts_include_nice_and_count_only_host_memory() {
     let (linux, places) = fixture(tmp.path());
     let ssh = "ssh -T -o BatchMode=yes -o ControlMaster=auto";
     let base = "node --disable-warning=ExperimentalWarning '/cli path/main.mjs' runner-host '/work tree' --runner jest --tree";
-    let key = "ssh -T -o BatchMode=yes -i my key -o IdentitiesOnly=yes";
+    let key = "ssh -T -o BatchMode=yes -i /tmp/Native - Home/id_rsa -o IdentitiesOnly=yes";
     let direct = format!("{ssh} test-host exec {base}");
     let nice = format!(
         "if command -v nice >/dev/null 2>&1; then exec nice -n 7 {base} --nice 7; else exec {base} --nice 7; fi"
@@ -119,6 +119,7 @@ fn darwin_native_ssh_hosts_include_nice_and_count_only_host_memory() {
             &format!("{key} other echo exec {base}"),
             &format!("{key} other echo {nice}"),
             &format!("ssh -T -o BatchMode=yes -i key other echo exec {base}"),
+            &format!("ssh -T -o BatchMode=yes -i key other echo -n hello exec {base}"),
             &format!("{key} other echo runner-host --runner jest --tree"),
             &format!("{ssh} other echo exec {base}"),
             "ssh -T -o BatchMode=yes other exec node --version",

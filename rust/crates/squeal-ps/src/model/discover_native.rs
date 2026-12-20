@@ -55,8 +55,7 @@ fn command(args: &[String], platform: PsPlatform, at: usize) -> Option<Command> 
         PsPlatform::Darwin => {
             // Only join an absolute executable. A second absolute path is a
             // wrapper's operand, but a hyphen can be part of the install dir.
-            if !Path::new(dir).is_absolute()
-                || (!rest.is_empty() && !Path::new(first).is_absolute())
+            if (!rest.is_empty() && !Path::new(first).is_absolute())
                 || rest.iter().any(|s| s.starts_with('/'))
                 || more
                     .iter()
@@ -86,9 +85,12 @@ fn common_dir(source: &dyn PsSource, pid: f64, cmd: &Command) -> Option<String> 
         }
         let lock = source.lifetime_lock_path(pid)?;
         let common = lock.parent()?.parent()?;
-        // A flattened foreground operand must agree with the lock, not
+        // A flattened absolute operand must agree with the lock, not
         // borrow another clone's proof when the root cannot be resolved.
-        if source.platform() == PsPlatform::Darwin && common != dir.join(".git") {
+        if dir.is_absolute()
+            && source.platform() == PsPlatform::Darwin
+            && common != dir.join(".git")
+        {
             return None;
         }
         return Some(common.to_str()?.to_owned());
@@ -134,7 +136,16 @@ fn identify(
         .parent()
         .filter(|_| Path::new(&common).ends_with(".git"))?;
     let lock = join(&[&common, "squeal", "daemon-lifetime.lock"]);
-    let holds_lock = holds_lifetime(source, row.pid, Path::new(&lock), locks);
+    let holds_lock = if Path::new(&cmd.dir).is_relative() {
+        // Only a foreground root can be relative. Its sole link to this
+        // clone is the descriptor, so require proof on that descriptor.
+        if source.lifetime_lock_held(row.pid, Path::new(&lock)) != Some(true) {
+            return None;
+        }
+        Some(true)
+    } else {
+        holds_lifetime(source, row.pid, Path::new(&lock), locks)
+    };
     let exe = Path::new(&cmd.exe);
     // A renamed binary needs the exact clone's lock. Never inspect a
     // relative path in the observer's cwd to establish executable identity.
