@@ -177,7 +177,7 @@ fn after_path_option(args: &[String]) -> Option<&[String]> {
     for (i, pair) in rest.windows(2).enumerate() {
         let suffix = (pair[0].as_str(), pair[1].as_str());
         let delimiter = if flag == "-i" {
-            suffix == ("-o", "IdentitiesOnly=yes")
+            suffix == ("-o", "IdentitiesOnly=yes") && is_identity_tail(&rest[i + 2..])
         } else {
             matches!(
                 suffix,
@@ -191,16 +191,44 @@ fn after_path_option(args: &[String]) -> Option<&[String]> {
     Some(rest)
 }
 
-// Match squeal-remote's `multiplexed` options together. A lone ControlMaster
-// pair can be part of the remote command, not the end of a path.
+fn is_destination_command(dest: &str, cmd_head: &str) -> bool {
+    !dest.is_empty() && !dest.starts_with('-') && matches!(cmd_head, "exec" | "if")
+}
+
+// After IdentitiesOnly, Proxmox can add one jump before the shared SSH suffix.
+fn is_identity_tail(tail: &[String]) -> bool {
+    let tail = match tail {
+        [flag, jump, rest @ ..] if flag == "-J" && !jump.is_empty() && !jump.starts_with('-') => {
+            rest
+        }
+        _ => tail,
+    };
+    is_multiplexed_suffix(tail)
+        || matches!(tail, [dest, cmd_head, ..] if is_destination_command(dest, cmd_head))
+}
+
+// `multiplexed` adds the final options. Even a complete block followed by
+// another option can be remote text, not the end of a path.
 fn is_multiplexed_suffix(slice: &[String]) -> bool {
-    let [first, master, second, path, third, persist, ..] = slice else {
+    let [
+        first,
+        master,
+        second,
+        path,
+        third,
+        persist,
+        dest,
+        cmd_head,
+        ..,
+    ] = slice
+    else {
         return false;
     };
     if first != "-o" || master != "ControlMaster=auto" || second != "-o" || third != "-o" {
         return false;
     }
-    path.starts_with("ControlPath=/")
+    is_destination_command(dest, cmd_head)
+        && path.starts_with("ControlPath=/")
         && path
             .rsplit_once('/')
             .and_then(|(_, name)| name.strip_prefix("squeal-ssh-"))

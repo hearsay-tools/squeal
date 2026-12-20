@@ -191,22 +191,27 @@ fn darwin_multiplexed_ssh_hosts_keep_spaced_paths_and_memory() {
     let nice = format!(
         "if command -v nice >/dev/null 2>&1; then exec nice -n 7 {base} --nice 7; else exec {base} --nice 7; fi"
     );
-    for options in [
-        "-i /tmp/my_key",
-        "-i /tmp/my key",
-        "-i /tmp/my key -o IdentitiesOnly=yes",
-        "-i /tmp/my exec key",
-        "-F /tmp/my config",
-    ] {
-        let ssh = format!("ssh -T -o BatchMode=yes {options} {multiplex} dev@box");
+    let sample = |middle: &str| {
+        let ssh = format!("ssh -T -o BatchMode=yes {middle}");
         let source = common::darwin::native_with_children(
             places.uid,
             "squeal --serve-live /repo/.git",
             None,
             &[&format!("{ssh} exec {base}"), &format!("{ssh} {nice}")],
         );
-        let snap = snapshot(&source, &places);
-        assert_eq!(snap.squeal.private_bytes, Some(2_097_152.), "{options}");
+        snapshot(&source, &places)
+    };
+    for middle in [
+        format!("-i /tmp/my_key {multiplex} dev@box"),
+        format!("-i /tmp/my key {multiplex} dev@box"),
+        format!("-i /tmp/my key -o IdentitiesOnly=yes {multiplex} dev@box"),
+        format!("-i /tmp/my key -o IdentitiesOnly=yes -J jump {multiplex} dev@box"),
+        "-i /tmp/my key -o IdentitiesOnly=yes -J jump dev@box".to_owned(),
+        format!("-i /tmp/my exec key {multiplex} dev@box"),
+        format!("-F /tmp/my config {multiplex} dev@box"),
+    ] {
+        let snap = sample(&middle);
+        assert_eq!(snap.squeal.private_bytes, Some(2_097_152.), "{middle}");
         let hosts = snap.repositories[0].daemons[0].hosts.as_ref().unwrap();
         assert_eq!(hosts.iter().map(|h| h.pid).collect::<Vec<_>>(), [43., 44.]);
         for host in hosts {
@@ -214,6 +219,17 @@ fn darwin_multiplexed_ssh_hosts_keep_spaced_paths_and_memory() {
             assert_eq!(host.target.as_deref(), Some("dev@box"));
             assert_eq!(host.cost.private_bytes, Some(512. * 1024.));
         }
+    }
+    for middle in [
+        format!("-i key other echo {multiplex} -p 123 hello"),
+        format!("-F config other echo {multiplex} -p 123 hello"),
+        "-i key other echo -o IdentitiesOnly=yes -p 123 hello".to_owned(),
+        "-i key other echo -o IdentitiesOnly=yes -J -p hello".to_owned(),
+    ] {
+        let snap = sample(&middle);
+        let hosts = &snap.repositories[0].daemons[0].hosts;
+        assert!(hosts.is_none(), "{middle}: {hosts:?}");
+        assert_eq!(snap.squeal.private_bytes, Some(1_048_576.), "{middle}");
     }
 }
 
