@@ -39,16 +39,21 @@ fn an_awake_remote_gets_time_to_confirm_a_stored_result() {
     assert_eq!(pass["selection"]["result"], "pass");
     assert!(pass["revision"].as_i64().unwrap() > fail["revision"].as_i64().unwrap());
 
-    // Every routed refresh lists again. The old 750 ms probe kept restarting
-    // this one-second listing even after the corrected pass was in the store.
+    // A compact read compares the saved publication with disk. It should
+    // not need another full routed walk, even with a long deadline.
     let listings = r.home.join("listings");
     let before = fs::metadata(&listings).unwrap().len();
     let text = r.run(&["status", "--wait=10000", "--full", "x.test.mjs"], 0);
-    assert!(fs::metadata(listings).unwrap().len() > before);
+    assert_eq!(fs::metadata(listings).unwrap().len(), before);
     assert!(text.contains("each with a current result"), "{text}");
     assert!(!text.contains("no verdict"), "{text}");
 
     // The stored pass alone is still insufficient if the real deadline wins.
+    fs::write(
+        &file,
+        "import test from 'node:test'; test('new',()=>{throw Error('new')});",
+    )
+    .unwrap();
     let short = r.status(&["--wait=250", "x.test.mjs"], 3);
     assert_eq!(short["selection"]["outcome"], "timeout");
     assert_eq!(short["selection"]["result"], "none");

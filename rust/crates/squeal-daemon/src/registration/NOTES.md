@@ -65,8 +65,11 @@ alone cannot protect against replacement within one daemon.
   forward raw diagnostics, settings or error strings. Last observations may
   lag disk. `ready` is requestable inventory, not a pass. `current` can
   include failures. A quiet inventory makes no current claims.
-- `refresh(files, deadline)` has the same result type. It calls `reconcile`
-  once and waits for ready, nonquiet control. After copying requested detail,
+- `refresh(files, deadline)` has the same result type. It waits for ready,
+  nonquiet control. Compact status on live routed JS hosts can join discovery
+  and compare the publication against disk instead of restarting the walk.
+  A changed route or inputs still require reconciliation. A tentative dormant
+  listing never qualifies. After copying requested detail,
   force a shared snapshot and recheck readiness immediately before reply.
   Growth revokes readiness and drives another reconciliation. This is as of
   the check, not an atomic filesystem snapshot or a wait for passing tests.
@@ -255,9 +258,9 @@ No new D15 exception or change to D14's replacement-patch limitation.
 For `hook_read`'s `Mode::Fresh` use `owner.fresh(self.end)?` with the original
 deadline. Only a live owner can create a `Cut<'_>`.
 Keep Pending on inspection. The owner chooses at dispatch, never from a
-prior inspection. Without a flight it still requests full reconciliation.
-With a flight it uses the 125 confirmation path after the normal step and
-poll. No discovery behind the busy host or new inventory on stable inputs.
+prior inspection. With a flight or a nonquiet remote it uses the 125
+confirmation path after the normal step and poll. A dormant remote is not
+woken by Fresh: refuse if no suitable publication is ready. No discovery behind the busy host or new inventory on stable inputs.
 Competing refresh, incomplete, quiet, refining or changed state can refuse.
 Never fall back to inspection for current claims.
 

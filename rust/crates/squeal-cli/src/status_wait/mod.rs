@@ -96,7 +96,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     };
     // A listener can be up before its writer has initialized the v1 stores.
     // Give that registration time to finish before opening any read transaction.
-    let live = Live::discover(&root, end.min(start + SETTLE));
+    let live = Live::discover(&root, end);
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();

@@ -267,13 +267,19 @@ impl Driver {
                 // can join. Do not force rediscovery behind its own flight.
                 let join = matches!(&call.command, Command::Checkpoint(q) if q.wait && q.refresh)
                     || (self.checkpoint.busy() && matches!(call.command, Command::Refresh(false)));
-                let try_confirm = c.ready
+                let routed_status = matches!(call.command, Command::Refresh(false))
                     && !c.quiet
-                    && (!c.running || (join && e.can_join_checkpoint()))
-                    && !c.pending
-                    && e.can_confirm_refresh()
-                    && (matches!(call.command, Command::Fresh | Command::Refresh(_))
-                        || matches!(&call.command, Command::Checkpoint(q) if q.refresh));
+                    && !c.conflict
+                    && c.problem.is_none()
+                    && e.can_compare_routed_status();
+                let try_confirm = routed_status
+                    || c.ready
+                        && !c.quiet
+                        && (!c.running || (join && e.can_join_checkpoint()))
+                        && !c.pending
+                        && e.can_confirm_refresh()
+                        && (matches!(call.command, Command::Fresh | Command::Refresh(_))
+                            || matches!(&call.command, Command::Checkpoint(q) if q.refresh));
                 let refresh = Refresh {
                     try_confirm,
                     call,

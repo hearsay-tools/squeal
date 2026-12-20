@@ -19,6 +19,22 @@ impl WorktreeEngine {
                 .all(|h| matches!(h, Host::Js(_)) && h.omitted() == 0)
     }
 
+    /// Compact status may wait for routed JS discovery and compare its
+    /// publication with disk. This does not grant incremental scan reuse,
+    /// confirm native graphs or let a tentative dormant listing certify a pass.
+    pub fn can_compare_routed_status(&self) -> bool {
+        !self.tentative_inventory()
+            && self
+                .remote()
+                .is_some_and(|r| !r.dormant() && r.why().is_none())
+            && self.hosts.len() == self.config.hosts.len()
+            && self.hosts.iter().all(|h| {
+                matches!(h, Host::Routed(r) if r.native.is_none())
+                    && h.healthy()
+                    && h.omitted() == 0
+            })
+    }
+
     /// Synchronous convenience for callers without an owner loop.
     pub fn confirm_inputs(&mut self, at: i64) -> io::Result<bool> {
         let end = Instant::now() + self.reg.call_timeout;

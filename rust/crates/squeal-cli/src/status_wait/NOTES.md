@@ -2,12 +2,16 @@
 
 `status.rs` still owns pathless snapshots and timing. `status_wait::live` pins
 one clone incarnation and registration. A read never launches or registers one.
+A `starting` greeting extends discovery beyond the 750 ms snapshot window
+only within the requested wait. Missing and stopped daemons do not.
 A test-relevant named wait checks for dormancy and sends tag 15 `Wake`
 before `Refresh`, using the same registration and deadline. It also checks
 the first snapshot for a remote summary still being published at startup.
 Only that startup probe can shorten a named wait's refresh. An awake remote
 gets the remaining wait budget (within the socket limit): another refresh
-would restart discovery, not continue it.
+can otherwise restart discovery. A compact refresh on a live routed JS
+inventory waits for publication and confirms inputs against disk rather than
+relisting unchanged tests. Changed inputs still require reconciliation.
 A wake hint is not a selection. `Refresh` reconciles edits; `Status` observes subsequent work. The
 checkpoint before and after the status read, the revision and the store's state
 marker guard against a verdict across publications. `selection` uses exact
