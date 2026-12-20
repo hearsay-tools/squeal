@@ -26,6 +26,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
 const version = "0.2.0-beta.5";
+const futureVersion = "0.2.0-beta.999";
 const tag = `squeal--v${version}`;
 const script = resolve("install.sh");
 const stem = `squeal-${process.platform}-${process.arch}`;
@@ -163,8 +164,8 @@ it("keeps Rust's launcher backup across a shell upgrade and a later Rust pointer
   });
   // Rust advances current and previous.json, not the shell ownership file.
   rmSync(current);
-  symlinkSync("versions/0.2.0-beta.5", current);
-  writeFileSync(history, JSON.stringify({ ...doc(history), version: "0.2.0-beta.5" }));
+  symlinkSync(`versions/${futureVersion}`, current);
+  writeFileSync(history, JSON.stringify({ ...doc(history), version: futureVersion }));
   run("--rollback", "--yes");
   expect(readFileSync(launcher)).toEqual(original);
   expect(existsSync(history)).toBe(false);
@@ -283,7 +284,7 @@ it.each(["fresh", "beta.2"])(
     });
     expect(adapters).toHaveLength(10);
     const current = join(env.SQUEAL_NATIVE_HOME, "current");
-    const releases = from === "fresh" ? [version, "0.2.0-beta.5"] : [version];
+    const releases = from === "fresh" ? [version, futureVersion] : [version];
     for (const release of releases) {
       if (release !== version) rmSync(assets, { recursive: true });
       pack(release, release);
@@ -1142,8 +1143,8 @@ it.each(["cache", "PATH"])(
   },
 );
 
-it.each([undefined, "0.2.0-beta.5"])(
-  "defaults --prerelease to beta.4 or the installer prerelease stamp (%s)",
+it.each([undefined, futureVersion])(
+  "defaults --prerelease to the pinned beta or the installer prerelease stamp (%s)",
   { timeout: 30000 },
   (stamp) => {
     const { env, pack, run } = fixture(stamp);

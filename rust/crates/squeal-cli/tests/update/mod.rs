@@ -192,7 +192,7 @@ exec cat "$HOME/assets/${url##*/}"
 fn prerelease_is_pinned_even_on_a_mirror() {
     let tmp = temp();
     let home = tmp.path();
-    fixture::release(home, "0.2.0-beta.5");
+    fixture::release(home, "0.2.0-beta.999");
     for flags in [&["--source", "assets"][..], &[]] {
         let out = isolated(home, BIN)
             .args(["update", "--prerelease", "--yes"])
@@ -207,12 +207,12 @@ fn prerelease_is_pinned_even_on_a_mirror() {
         "update",
         "--yes",
         "--version",
-        "0.2.0-beta.5",
+        "0.2.0-beta.999",
         "--source",
         "assets",
     ]));
     assert_eq!(
         home.join("native/current").read_link().unwrap(),
-        Path::new("versions/0.2.0-beta.5")
+        Path::new("versions/0.2.0-beta.999")
     );
 }
