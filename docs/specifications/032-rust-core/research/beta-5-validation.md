@@ -57,3 +57,35 @@ logs show the CLI output; the Rust daemon logs do not survive cell teardown.
   The three checked-open tests passed, as did `daemon_service` (154 passed,
   12 ignored), daemon Clippy with warnings denied and `cargo fmt --check`.
   These checks do not validate the multi-file wait or change the shipped tag.
+
+## Why R3 is not a release candidate
+
+The native engine can keep readers in its in-memory edit catch-up queue
+without writing `queued` in the store. A source wait saw stale rows, nothing
+to wait for, and returned exit 3. Adding just the Vitest reproducer to
+`82d2b842e8` left 8 of 9 and 8 of 62 readers current. R3 (`5b05b619bff4`)
+checked live phases against the stored keys and revision. Both cases passed.
+
+But [R3 review](../reviews/beta-5-fixes-r3.md) found that moving readers
+through a run request could start work outside its group's moment. In a
+sandbox, after an edit, plain status left a manual node:test reader alone.
+The R3 source wait wrote the reader's execution marker and passed in 309 ms.
+That regression was in **unreleased R3**, not the published beta.5.
+
+`04bcab9734` replaces both source-reader requests with one queue operation.
+At the observed revision the scheduler can reorder fast work still queued
+at the observed key. It cannot request a run. A reader left for its group's
+moment does not hold a wait or count as a pass. The mixed test now returns
+exit 3 without the marker. In isolation the three reader tests and 18 engine
+group tests passed on both Node 22.19 and 26.13. The scheduler, engine and
+daemon suites, CLI unit and status-wait tests, Rustfmt and Clippy passed.
+A moved revision cancels the reorder, so the wait can still time out.
+
+R3 Rust `50686788036`, bundles `50686788001` and private material `50686787990`
+passed. Parity `50686787991` passed the new reader checks but failed the
+floor-first combined hook envelope assertion (42,476 vs 10,000 UTF-16 units).
+Node CI `50686788065` passed Node 24 and 26 and four of six Node 22 shards.
+`test/code/pass/staged.test.ts:157` and `test/watcher/change-feed.test.ts:242`
+hit 5 s timeouts. Neither `src/` nor `test/` changed from green R2; both
+files had current passing Squeal results at revision 37. That does not
+establish why CI timed out or substitute for passing exact-candidate CI.
