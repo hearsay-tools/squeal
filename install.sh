@@ -850,8 +850,8 @@ function download(tmp,version,source) {
 const linux = process.platform === 'linux';
 function probe(pid, args) {
   const proc = '/proc/'+pid;
-  let rust = args.match(/^(\S.*?\/squeal) (daemon) (\/.*?)(?: --await-lock \d+)?$/) ||
-    args.match(/^(\/\S.*?) (--serve-live(?:-inherited)?) (\/.*?)(?: --await-lock \d+)?$/);
+  let rust = args.match(/^((?:\S.*?\/)?squeal) (daemon) (\/.*?)(?: --await-lock \d+)?$/) ||
+    args.match(/^(\S.*?) (--serve-live(?:-inherited)?) (\/.*?)(?: --await-lock \d+)?$/);
   // ps joins argv with spaces. Distinguish a native path containing spaces
   // from a Node command whose script argument ends in /squeal.
   if (rust && /\s/.test(rust[1])) {
@@ -866,21 +866,47 @@ function probe(pid, args) {
   const variables = linux ? text(proc+'/environ').split('\0') : null;
   const line = linux ? '' : command('ps','eww','-p',String(pid),'-o','command=')+' ';
   const has = (key,value) => variables ? variables.includes(key+'='+value) : line.includes(' '+key+'='+value+' ');
-  if (!has('HOME',HOME)) {
-    if (variables?.some(v=>v.startsWith('HOME='))) return;
-    // Detached Rust clears HOME. Match its installed executable or an
-    // isolated runtime namespace, never the uid alone.
-    if (!rust || role === 'daemon' || !(rust[1].startsWith(home+'/versions/') ||
-      (env.XDG_RUNTIME_DIR && has('XDG_RUNTIME_DIR',env.XDG_RUNTIME_DIR) && root.startsWith(HOME+'/')))) return;
-  }
+  const detached = !has('HOME',HOME);
+  if (detached && (!rust || role === 'daemon' || variables?.some(v=>v.startsWith('HOME=')))) return;
+  let exeForHome = rust?.[1];
   if (linux) {
     const argv = text(proc+'/cmdline').split('\0');
     const start = node ? argv.findIndex((a,i)=>i>0 && /(?:^|\/)(?:squeal|squeal\.mjs|dist\/cli\/index\.js)$/.test(a)) : 0;
     if (start < 0 || argv[start+1] !== role || argv[start+2] !== root) return;
     // A plugin update can remove the script while its TS writers still
     // hold the exact Squeal locks checked below.
-    if (rust && fs.readlinkSync(proc+'/exe') !== rust[1]) return;
+    if (rust) {
+      const name = argv[0];
+      if (name !== rust[1]) return;
+      const realExe = fs.readlinkSync(proc+'/exe');
+      const file = stat(realExe);
+      const running = fs.statSync(proc+'/exe');
+      if (!file?.isFile() || !(file.mode & 0o111) || file.dev !== running.dev || file.ino !== running.ino) return;
+      // Resolve aliases in the daemon's launch context, not the installer's.
+      if (name.includes('/')) {
+        const path = isAbsolute(name) ? name : resolve(fs.readlinkSync(proc+'/cwd'),name);
+        if (path !== realExe && (!stat(path) || fs.realpathSync(path) !== realExe)) return;
+      } else if (!realExe.endsWith('/'+name)) {
+        const dirs = variables.find(v=>v.startsWith('PATH='))?.slice(5).split(':') || [];
+        const cwd = fs.readlinkSync(proc+'/cwd');
+        const path = dirs.map(dir=>resolve(cwd,dir,name)).find(candidate=>{
+          try {
+            fs.accessSync(candidate,fs.constants.X_OK);
+            return fs.statSync(candidate).isFile();
+          } catch (e) {
+            if (['ENOENT','ENOTDIR','EACCES','ELOOP'].includes(e.code)) return false;
+            throw e;
+          }
+        });
+        if (!path || fs.realpathSync(path) !== realExe) return;
+      }
+      exeForHome = realExe;
+    }
   }
+  // Detached Rust clears HOME. Match its installed executable or an
+  // isolated runtime namespace, never the uid alone.
+  if (detached && !exeForHome.startsWith(home+'/versions/') &&
+    !(env.XDG_RUNTIME_DIR && has('XDG_RUNTIME_DIR',env.XDG_RUNTIME_DIR) && root.startsWith(HOME+'/'))) return;
   const opened = linux ? fs.readdirSync(proc+'/fd').flatMap(fd=>{
     try { return [fs.readlinkSync(proc+'/fd/'+fd)]; }
     catch (e) { if(e.code !== 'ENOENT') throw e; return []; }
@@ -899,7 +925,7 @@ function probe(pid, args) {
     const worktree = dirname(text(gitdir).trimEnd());
     if (opened.includes(worktree) && !roots.includes(worktree)) roots.push(worktree);
   }
-  return {pid,kind,roots,common,args};
+  return {pid,kind,roots,common,args,exe:exeForHome};
 }
 function discover() {
   const found = [];
@@ -1521,7 +1547,7 @@ function run() {
     }
     if (active) {
       // Removing this installation must not stop unrelated TS installations.
-      const scan = v.uninstall ? () => discover().filter(p=>p.args.startsWith(home+'/versions/')) : discover;
+      const scan = v.uninstall ? () => discover().filter(p=>(p.exe || p.args).startsWith(home+'/versions/')) : discover;
       const processes = scan();
       confirm(processes,v.yes || v.uninstall, v.rollback?'roll back to TypeScript':'uninstall native Squeal');
       stop(processes,scan);

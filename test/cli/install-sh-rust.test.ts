@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process";
+import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -20,7 +20,7 @@ import type { AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
 const version = "0.2.0-beta.1";
@@ -284,6 +284,104 @@ it.skipIf(!existsSync(native))(
     }
   },
 );
+
+function directLaunch() {
+  const files = fixture();
+  const { env, home, assets } = files;
+  const app = join(home, "My App");
+  const bin = join(app, "bin");
+  const root = join(home, "work tree/.git");
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(dirname(root));
+  execFileSync("git", ["init", "-q"], { cwd: dirname(root), env });
+  const shell = (...args: string[]) =>
+    promisify(execFile)("sh", [script, ...args], {
+      cwd: home,
+      env: { ...env, SQUEAL_RELEASE_SOURCE: assets },
+      timeout: 20000,
+    });
+  const install = () => {
+    files.pack(version);
+    return shell("--native", "--version", version, "--pi", "--yes");
+  };
+  return { ...files, app, bin, root, env: { ...env, PATH: `${bin}:${env.PATH}` }, shell, install };
+}
+
+async function expectDrain(
+  child: ChildProcess,
+  root: string,
+  action: () => Promise<{ stderr: string }>,
+) {
+  const exited = once(child, "exit");
+  try {
+    const { pid } = child;
+    if (!pid) throw Error(`Failed to spawn ${child.spawnfile}`);
+    const lock = join(root, "squeal/daemon-lifetime.lock");
+    await vi.waitFor(() => expect(existsSync(lock)).toBe(true), { timeout: 5000 });
+    const { stderr } = await action();
+    expect(stderr).toContain(`Rust clone daemon PID ${pid}:`);
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/));
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+  }
+}
+
+it.skipIf(!existsSync(native)).each(["squeal-beta", "./bin/squeal-beta", "squeal-link", "squeal"])(
+  "drains a native daemon launched directly as %s",
+  { timeout: 30000 },
+  async (command) => {
+    const { app, bin, root, env, install } = directLaunch();
+    copyFileSync(native, join(bin, "squeal-beta"));
+    symlinkSync("squeal-beta", join(bin, "squeal-link"));
+    symlinkSync("squeal-beta", join(bin, "squeal"));
+    const role = command === "squeal" ? "daemon" : "--serve-live";
+    const child = spawn(command, [role, role === "daemon" ? dirname(root) : root], {
+      cwd: app,
+      env,
+    });
+    await expectDrain(child, root, install);
+  },
+);
+
+it.skipIf(process.platform !== "linux" || !existsSync(native))(
+  "uninstall drains a HOME-less daemon launched by a PATH alias to the installed binary",
+  { timeout: 90000 },
+  async () => {
+    const { app, bin, root, env, binary, packBinary, shell } = directLaunch();
+    const actual = execFileSync(native, ["--version"], { cwd: app, env, encoding: "utf8" }).trim();
+    copyFileSync(native, binary);
+    execFileSync("strip", [binary], { env });
+    packBinary(actual);
+    await shell("--native", "--version", actual, "--pi", "--yes");
+    symlinkSync(join(env.SQUEAL_NATIVE_HOME, "current/bin/squeal"), join(bin, "squeal-beta"));
+    const child = spawn("squeal-beta", ["--serve-live", root], {
+      cwd: app,
+      env: { ...env, HOME: undefined, XDG_RUNTIME_DIR: env.TMPDIR },
+    });
+    await expectDrain(child, root, () => shell("--uninstall"));
+  },
+);
+
+it("ignores a Node script named squeal with native daemon arguments", {
+  timeout: 30000,
+}, async () => {
+  const { app, root, env, install } = directLaunch();
+  const file = join(app, "squeal");
+  writeFileSync(file, 'setInterval(() => {}, 1000); console.log("ready");');
+  const child = spawn("node", [file, "--serve-live", root], { cwd: app, env });
+  const exited = once(child, "exit");
+  try {
+    if (!child.pid) throw Error("Failed to spawn node");
+    await once(child.stdout, "data");
+    const { stderr } = await install();
+    expect(stderr).not.toContain(`PID ${child.pid}:`);
+    expect(process.kill(child.pid, 0)).toBe(true);
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+  }
+});
 
 it("refuses a truncated plugin wrapper but upgrades the complete one", { timeout: 30000 }, () => {
   const { env, pack, run } = fixture();
