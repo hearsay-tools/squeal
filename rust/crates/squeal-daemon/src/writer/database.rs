@@ -60,11 +60,25 @@ fn fingerprint(db: &Connection, kind: StoreKind, live: bool) -> rusqlite::Result
                 {
                     continue;
                 }
-                // Older V1 releases added an unused nullable column to checks.
+                // Older V1 releases appended a nullable runner to either or both tables.
                 (StoreKind::Main, b"table", b"checks", b"checks")
                     if sql.starts_with(b"CREATE TABLE checks (") =>
                 {
-                    normalized = String::from_utf8_lossy(sql).replace(", runner TEXT,", ",");
+                    normalized = String::from_utf8_lossy(sql).replacen(
+                        "first_seen_at INTEGER NOT NULL, runner TEXT,\n",
+                        "first_seen_at INTEGER NOT NULL,\n",
+                        1,
+                    );
+                    sql = normalized.as_bytes();
+                }
+                (StoreKind::Main, b"table", b"results", b"results")
+                    if sql.starts_with(b"CREATE TABLE results (") =>
+                {
+                    normalized = String::from_utf8_lossy(sql).replacen(
+                        "last_used_at INTEGER NOT NULL, runner TEXT,\n",
+                        "last_used_at INTEGER NOT NULL,\n",
+                        1,
+                    );
                     sql = normalized.as_bytes();
                 }
                 _ => {}

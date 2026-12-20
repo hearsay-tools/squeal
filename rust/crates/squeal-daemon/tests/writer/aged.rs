@@ -11,6 +11,8 @@ const MODULES: &str = "CREATE TABLE loaded_modules (
   PRIMARY KEY (project, path, key)
 ) STRICT, WITHOUT ROWID";
 const BY_BLOB: &str = "CREATE INDEX states_by_blob ON states (blob)";
+const CHECKS_RUNNER: &str = "ALTER TABLE checks ADD COLUMN runner TEXT";
+const RESULTS_RUNNER: &str = "ALTER TABLE results ADD COLUMN runner TEXT";
 
 fn fixture(kind: StoreKind, live: bool, sql: &str) -> (tempfile::TempDir, Database) {
     let tmp = tempfile::tempdir().unwrap();
@@ -26,6 +28,34 @@ fn fixture(kind: StoreKind, live: bool, sql: &str) -> (tempfile::TempDir, Databa
     let store = Database::new(&scratch, kind).unwrap();
     store.writer(true).unwrap().execute_batch(sql).unwrap();
     (tmp, store)
+}
+
+// Exercise the same result writer as the integration tests, from inside the crate.
+mod result_fixture {
+    use crate as squeal_daemon;
+    include!("../results/fixture.rs");
+}
+
+#[test]
+fn live_main_writes_and_reads_with_both_legacy_runner_columns() {
+    let (_tmp, store) = fixture(
+        StoreKind::Main,
+        true,
+        &format!("{CHECKS_RUNNER}; {RESULTS_RUNNER}"),
+    );
+    let mut db = store.writer(true).unwrap();
+    result_fixture::inventory(&mut db, "wt", Some("key"));
+    result_fixture::run(&mut db, "wt", "key", "run", &[("case", "pass")]);
+    let outcome: String = snapshot(&store.scratch, store.kind, |tx| {
+        tx.query_one(
+            "SELECT r.outcome FROM checks c JOIN results r ON r.check_id=c.id
+             WHERE c.full_name='case' AND r.key='key' AND c.runner IS NULL AND r.runner IS NULL",
+            [],
+            |row| row.get(0),
+        )
+    })
+    .unwrap();
+    assert_eq!(outcome, "pass");
 }
 
 #[test]
@@ -102,6 +132,10 @@ fn retired_exceptions_require_live_store_exact_kind_and_exact_schema() {
     use StoreKind::{Code, Main};
     for (kind, live, sql) in [
         (Main, false, MODULES.to_owned()),
+        (Main, false, CHECKS_RUNNER.to_owned()),
+        (Main, false, RESULTS_RUNNER.to_owned()),
+        (StoreKind::Lint, true, RESULTS_RUNNER.to_owned()),
+        (Main, true, RESULTS_RUNNER.replace("TEXT", "BLOB")),
         (Code, false, BY_BLOB.to_owned()),
         (Code, true, MODULES.to_owned()),
         (Main, true, format!("CREATE TABLE states(blob); {BY_BLOB}")),
@@ -126,11 +160,7 @@ fn retired_exceptions_require_live_store_exact_kind_and_exact_schema() {
                 "{MODULES}; CREATE TRIGGER extra AFTER DELETE ON loaded_modules BEGIN SELECT 1; END"
             ),
         ),
-        (
-            Code,
-            true,
-            format!("{BY_BLOB}; ALTER TABLE checks ADD COLUMN runner TEXT"),
-        ),
+        (Code, true, format!("{BY_BLOB}; {CHECKS_RUNNER}")),
     ] {
         let (_tmp, store) = fixture(kind, live, &sql);
         let err = store.writer(true).unwrap_err();
