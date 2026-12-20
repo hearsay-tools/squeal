@@ -22,24 +22,55 @@ fn section(kind: StoreKind) -> &'static str {
         .1
 }
 
+// TS v1 stopped creating these objects but left them in existing stores.
+// Exclude only the exact rows from the live fingerprint; preserve them on
+// disk for rollback.
+const RETIRED_LOADED_MODULES_SQL: &[u8] = b"CREATE TABLE loaded_modules (
+  project TEXT NOT NULL,
+  path TEXT NOT NULL,
+  key TEXT NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  modules TEXT NOT NULL,
+  PRIMARY KEY (project, path, key)
+) STRICT, WITHOUT ROWID";
+const RETIRED_STATES_BY_BLOB_SQL: &[u8] = b"CREATE INDEX states_by_blob ON states (blob)";
+
 // Include automatic indexes and triggers, not just versioned table names.
-fn fingerprint(db: &Connection, live: bool) -> rusqlite::Result<[u8; 32]> {
+fn fingerprint(db: &Connection, kind: StoreKind, live: bool) -> rusqlite::Result<[u8; 32]> {
     let mut hash = Sha256::new();
     let mut stmt = db.prepare(
         "SELECT type, name, tbl_name, coalesce(sql,'') FROM sqlite_schema ORDER BY type, name",
     )?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
-        for i in 0..4 {
-            let bytes = row.get_ref(i)?.as_bytes()?;
-            // Older V1 releases added an unused nullable column to checks.
-            let normalized;
-            let bytes = if live && i == 3 && bytes.starts_with(b"CREATE TABLE checks (") {
-                normalized = String::from_utf8_lossy(bytes).replace(", runner TEXT,", ",");
-                normalized.as_bytes()
-            } else {
-                bytes
-            };
+        let object = row.get_ref(0)?.as_bytes()?;
+        let name = row.get_ref(1)?.as_bytes()?;
+        let table = row.get_ref(2)?.as_bytes()?;
+        let mut sql = row.get_ref(3)?.as_bytes()?;
+        let normalized;
+        if live {
+            match (kind, object, name, table) {
+                (StoreKind::Main, b"table", b"loaded_modules", b"loaded_modules")
+                    if sql == RETIRED_LOADED_MODULES_SQL =>
+                {
+                    continue;
+                }
+                (StoreKind::Code, b"index", b"states_by_blob", b"states")
+                    if sql == RETIRED_STATES_BY_BLOB_SQL =>
+                {
+                    continue;
+                }
+                // Older V1 releases added an unused nullable column to checks.
+                (StoreKind::Main, b"table", b"checks", b"checks")
+                    if sql.starts_with(b"CREATE TABLE checks (") =>
+                {
+                    normalized = String::from_utf8_lossy(sql).replace(", runner TEXT,", ",");
+                    sql = normalized.as_bytes();
+                }
+                _ => {}
+            }
+        }
+        for bytes in [object, name, table, sql] {
             hash.update(bytes.len().to_le_bytes());
             hash.update(bytes);
         }
@@ -64,7 +95,7 @@ fn expected(kind: StoreKind) -> rusqlite::Result<[u8; 32]> {
     }
     let reference = Connection::open_in_memory()?;
     reference.execute_batch(section(kind))?;
-    let sum = fingerprint(&reference, false)?;
+    let sum = fingerprint(&reference, kind, false)?;
     *slot = Some(sum);
     Ok(sum)
 }
@@ -153,7 +184,7 @@ impl Database {
             // V1 TypeScript creates these on demand. Only execute embedded
             // contract DDL, never pragmas or SQL obtained from the file. The
             // complete fingerprint must match before any change commits.
-            if fingerprint(&tx, true).map_err(io::Error::other)? != self.expected {
+            if fingerprint(&tx, self.kind, true).map_err(io::Error::other)? != self.expected {
                 complete_lazy(&tx, self.kind).map_err(io::Error::other)?;
             }
             self.validate(&tx)?;
@@ -180,7 +211,8 @@ impl Database {
             )
             .map_err(io::Error::other)?;
         if !valid
-            || fingerprint(db, self.scratch.is_live()).map_err(io::Error::other)? != self.expected
+            || fingerprint(db, self.kind, self.scratch.is_live()).map_err(io::Error::other)?
+                != self.expected
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -302,3 +334,7 @@ fn busy_recovery(error: &io::Error) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/writer/aged.rs"]
+mod aged;
