@@ -6,7 +6,7 @@ The coordinator keeps this file (`docs/board.md`, Layout); workers do not edit i
 
 Spec folder `specifications/032-rust-core/` (stage: approved 2026-12-11; ADR `decisions/0006-rust-core-rewrite.md`). Research: `research/frozen-store-and-keys.md`, `research/wire-and-cli-contracts.md`, `research/toolchain-and-platform.md`. Waves 0 through 7, Wave 7q (Slices 7q-a `6bc604c9dc`, 7q-b `dd3e5622da`), Wave 8 (8a `2929ac3b65`, 8b `fc680ea63a`), Wave 9a (import graphs and `squeal impact` `ba2b358e8d`), Wave 9b (native `tree-sitter` complexity, bounded keeper listings `032-27`, and `lint` `351cb4eacd`), Wave 9c (`squeal checks` `032-56`/`032-256`, `squeal-ci` `032-24..26`, folded `018-75`, and removal of all 5 Wave 9 `KNOWN` gaps `a985551d8a`), Wave 9.5 (Native Rust remote execution: 9.5a `5802963739`, 9.5b `01f7e27a84`, 9.5c `127ef8c7e0`, 9.5d `b7c6869eb3`, coordinator `023ea3a6`), and Wave 10 (Correctness Gate: 10a `a48cc621e5`, 10b `33bdbe535e`, 10c-1 `2c43164ea9`, 10c-2 harness `1ef4927412`, Perf v1-v5 `96a60ba412`, paired boat.dev scorecards & closeout, coordinator `a6e23fe7`) landed on `main`. Stopped cleanly after Wave 10 (2026-12-18); Waves 11 and 12 await the final release coordinator after human review. `rust-parity` rows (spec D3, D13) go under their own heading below as TypeScript fixes arrive.
 
-No active Wave 0 through Wave 10d rows remain (`032-304` through `032-333` archived, plus `032-323` archived in pre-Wave 11 and `032-57` archived in Wave 11a-3); zero `rust-parity` rows remain open.
+No active Wave 0 through Wave 11 rows remain (`032-304` through `032-347` archived, plus `032-323` archived in pre-Wave 11 and `032-57` archived in Wave 11a-3); zero `rust-parity` rows remain open. Wave 11 is complete on `main`; beta release publication (`squeal--v0.2.0-beta.1`) and Wave 12 (TS core deletion & stable cutover) await the human.
 
 ### Carried after Wave 10 (coordinator `a6e23fe7`)
 
@@ -64,12 +64,9 @@ See `quality/2026-12.md`, `quality/2026-12-2.md` and `quality/2026-12-3.md`. D14
 - Known divergences recorded in NOTES: `ps-source`'s `tree.ts` drops a BOM; `ps-model` deep JSON and a lone-surrogate escape in store values. Text `ps` (without `--json` or `--locks`) exits 2 in this build.
 - TypeScript wording bug: `src/core/ps/work.ts` prints "its record, token and last use are has a format this release does not know"; a maintenance fix regenerates six lines of `test/contracts/ps-snapshot/`.
 
-### Wave 11: Shipping, Complete CLI, Static Release Targets, Cutover UX & Opt-In Beta Pre-Release (`tasks/wave-11*.md`)
+### Wave 11: Complete (`032-334` through `032-347` and `032-57` archived)
 
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 032-346 Confirmed hard cutover in Rust `squeal update`, launcher, and beta/rollback support | review | `rust/crates/squeal-cli/src/update/**`, `rust/crates/squeal-cli/tests/{update,remote/pools/help.rs}`, `rust/crates/squeal-daemon/src/{results/legacy.rs,journal/mod.rs}`, `rust/crates/squeal-daemon/tests/results/{legacy,cutover}.rs`; `tasks/wave-11c.md` | `squeal update` detects active TS/Node daemons & store processes across worktrees, warns and asks for confirmation (`--yes`; decline preserves TS), stops them with WAL flushed, verifies `sha256`, atomically swaps bundle/launcher/shims, supports `--version <tag>` / `--prerelease` beta and TS rollback, and first Rust registration adopts verified TS results with zero re-runs |
-| 032-347 `install.sh` confirmed cutover, opt-in beta pre-release install, rollback, and end-to-end isolated proofs | review | `install.sh`, `test/cli/install-sh-rust.test.ts`, `test/cli/update-cutover.test.ts`, `test/version-sensitive.txt`, `docs/specifications/032-rust-core/status.md`; `tasks/wave-11c.md` | `install.sh` supports Rust platform bundles + `sha256` verification, confirmed TS->Rust cutover (`--yes` / decline), tag-pinned `--prerelease` beta install across all 5 harnesses without touching `/releases/latest` or `hearsay-tools/marketplace`, rollback to TS `0.1.x` on frozen stores with zero re-runs, `--uninstall` ownership cleanup, and PR #367 OpenCode overlap documented |
+All Wave 11 rows have landed on `main` (Waves 11a-1 `a8d26a0f1d`, 11a-2 `48ad46188b`, 11a-3 `4a5da459c4`, 11a-4 `65d9c42bdc`, 11b `7f8905587d`, 11c `2866f637a4`). No active Wave 11 rows remain; see `specifications/032-rust-core/status.md` for exact landing SHAs, 4-target release bundle measurements, non-blocking follow-ups (`wave-11c-r11.md` S1 Darwin per-PID `ps`/`lsof` `!alive(pid)` guard, `install.sh:1140` registration-row validation, PR #367 OpenCode overlap), and the human release sequence for `squeal--v0.2.0-beta.1`.
 
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
