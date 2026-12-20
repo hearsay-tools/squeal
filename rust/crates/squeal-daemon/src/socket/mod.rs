@@ -112,6 +112,9 @@ pub enum Explicit {
         force: bool,
     },
     Force(Vec<TestFileRef>),
+    /// A named wait past the promotion cap: request these misses on the
+    /// backlog and end catch-up's quiet wait, without promoting them.
+    Backlog(Vec<TestFileRef>),
     Lint {
         group: String,
         paths: Vec<String>,

@@ -37,6 +37,19 @@ kept: `named` for a snapshot, `wait` for a wait.
   waking or registering; absent a checkpoint it uses the legacy presence
   view. Checkpoint history and revision provenance can
   differ from the TypeScript daemon's even on identical files.
+- The clone queues edit work in memory. Its stored rows show `running`
+  only while claimed, never `queued`, so a reader the edit cut sent to
+  catch-up reads as stale. A named wait therefore pages the live phases
+  (`Explicit::Page`, at most 1024 rows a page, so any inventory size) at the
+  observed revision when a selected file is neither current nor stored as
+  pending. A queued or running phase at the row's own key and revision
+  holds the file as pending (`phases.rs`). It never makes a file current.
+  A cut that moves between pages is no proof. All-current waits never page.
+  As TS `promotedWaitFiles`, the first decision also promotes the readers a
+  source path selects: all of them up to 50 selected files, else at most 50
+  direct importers (stored walk's own entry) while `Explicit::Backlog` takes
+  the rest off catch-up's 120 s quiet wait (`promote.rs`). A folder
+  promotes nothing. Plain snapshots (no `--wait`) do not page.
 - The named wait handles core file verdicts. The specialized TypeScript
   promotion, paused group, per-path lint, remote outage and pending discovery
   explanations are not reproduced here. `Run` promotes queued files or requests

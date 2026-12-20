@@ -24,6 +24,18 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
                     .collect::<Vec<_>>()
             ]
         }
+        Explicit::Backlog(files) => {
+            if !selection::valid(files, 1) {
+                return Err(invalid());
+            }
+            array![
+                "backlog",
+                files
+                    .iter()
+                    .map(|f| array![&f.project, &f.path])
+                    .collect::<Vec<_>>()
+            ]
+        }
         Explicit::Lint { group, paths } => array!["lint", group, paths.clone()],
     })
 }
@@ -49,6 +61,7 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
         }),
         [op] if *op == "retries" => Ok(Explicit::Retries),
         [op, files] if *op == "force" => Ok(Explicit::Force(run_files(files, 1)?)),
+        [op, files] if *op == "backlog" => Ok(Explicit::Backlog(run_files(files, 1)?)),
         [op, group, files] if *op == "lint" => {
             let group = text(group)?;
             if group.is_empty() || group.len() > 4096 {

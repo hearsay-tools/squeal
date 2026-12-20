@@ -347,6 +347,7 @@ impl Driver {
                     .map(|()| e.reconcile()),
                 Explicit::Wake => Ok(()),
                 Explicit::Force(files) => e.request_live_forced(files),
+                Explicit::Backlog(files) => e.request_backlog(files),
                 Explicit::Lint { group, paths } => analysis.release_lint(e, group, paths),
                 Explicit::Retries => {
                     self.retries.nudge();

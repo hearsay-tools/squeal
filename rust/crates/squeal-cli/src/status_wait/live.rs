@@ -148,6 +148,29 @@ impl Live {
         }
         Ok(stats)
     }
+    /// Live phases at the observed revision, through bounded detail pages.
+    /// A full `files` projection cannot carry a large inventory.
+    pub(super) fn phases(&self, obs: &Value, end: Instant) -> io::Result<super::phases::Phases> {
+        let revision = obs["revision"].as_i64().ok_or(io::ErrorKind::InvalidData)?;
+        let total = obs["fileCount"]
+            .as_i64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or(io::ErrorKind::InvalidData)?;
+        super::phases::collect(revision, total, |offset| {
+            if Instant::now() >= end {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            let page = self.call(end, |root, registration| Request::Explicit {
+                root,
+                registration,
+                action: Explicit::Page { revision, offset },
+            })?;
+            if page["registration"] != self.registration.as_str() {
+                return Err(io::ErrorKind::NotConnected.into());
+            }
+            Ok(page)
+        })
+    }
     pub(super) fn promote(&self, files: Vec<TestFileRef>, end: Instant) -> io::Result<()> {
         let promote_ms = end
             .saturating_duration_since(Instant::now())

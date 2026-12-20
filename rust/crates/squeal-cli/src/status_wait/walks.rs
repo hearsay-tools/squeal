@@ -94,3 +94,44 @@ fn inflate(db: &Snapshot<'_>, bytes: &[u8]) -> Result<Value, StoreError> {
     })?;
     db.json("stored walk", &String::from_utf8_lossy(&data))
 }
+
+/// Row 011-446: which of `sources` this file's own walk entry imports at its
+/// key, statically or dynamically. No walk at the key means none.
+pub(super) fn direct(
+    db: &Snapshot<'_>,
+    key: &KeyRow,
+    sources: &[&str],
+) -> Result<Vec<String>, StoreError> {
+    let f = &key.test_file;
+    let Some(k) = &key.key else {
+        return Ok(vec![]);
+    };
+    if !db.has_table("test_file_imports")? {
+        return Ok(vec![]);
+    }
+    let walk = db
+        .connection()
+        .query_row(
+            "SELECT imports FROM test_file_imports WHERE project=? AND path=? AND key=?",
+            params![f.project, f.path, k],
+            |r| r.get::<_, Vec<u8>>(0),
+        )
+        .optional()
+        .map_err(|e| db.error(e))?;
+    let Some(bytes) = walk else {
+        return Ok(vec![]);
+    };
+    let edges = inflate(db, &bytes)?;
+    let Some(own) = list(&edges).iter().find(|e| e[0] == f.path.as_str()) else {
+        return Ok(vec![]);
+    };
+    let imports = list(&own[1])
+        .iter()
+        .chain(list(&own[2]))
+        .collect::<Vec<_>>();
+    Ok(sources
+        .iter()
+        .filter(|s| imports.iter().any(|v| v.as_str() == Some(**s)))
+        .map(|s| (*s).to_owned())
+        .collect())
+}

@@ -309,3 +309,24 @@ fn kept_requires_a_main_compact_or_reload_open() {
         assert_eq!(expected.validate(&kept).is_ok(), valid);
     }
 }
+
+#[test]
+fn backlog_action_round_trips_and_is_bounded_like_force() {
+    use crate::socket::Explicit;
+    let files = vec![
+        TestFileRef::new("app", "a.test.mjs"),
+        TestFileRef::new("", "b.test.mjs"),
+    ];
+    let encoded = explicit::encode(&Explicit::Backlog(files.clone())).unwrap();
+    let Explicit::Backlog(back) = explicit::decode(&encoded).unwrap() else {
+        panic!("expected a backlog request")
+    };
+    assert_eq!(back, files);
+    for bad in [vec![], vec![TestFileRef::new("", "../x.test.mjs")]] {
+        assert!(explicit::encode(&Explicit::Backlog(bad)).is_err());
+    }
+    let over = (0..1025)
+        .map(|i| TestFileRef::new("", format!("t{i}.test.mjs")))
+        .collect::<Vec<_>>();
+    assert!(explicit::encode(&Explicit::Backlog(over)).is_err());
+}

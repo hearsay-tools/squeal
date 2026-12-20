@@ -31,6 +31,8 @@ mod details;
 mod focus;
 pub(crate) mod live;
 mod named;
+mod phases;
+mod promote;
 mod records;
 mod report;
 mod selection;
@@ -139,7 +141,28 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .unwrap_or_default();
         // Bracket status with the inventory/state marker: publication can change
         // a result without advancing the workspace revision.
-        let selection = store.read(&readers, &mut asks);
+        let mut selection = store.read(&readers, &mut asks);
+        // Queued work lives in the clone's memory, not the stored row. Page
+        // the live phases only when a selected file is neither current nor
+        // stored as pending. A refused cut is no proof either way.
+        let mut pages = 0;
+        let mut phase_gap = false;
+        if named_wait
+            && refreshed
+            && yes(&obs["ready"])
+            && !yes(&obs["quiet"])
+            && !yes(&obs["conflict"])
+            && let (Ok(sel), Some(l)) = (&mut selection, &live)
+            && sel.needs_phases()
+        {
+            match l.phases(obs, by) {
+                Ok(p) => {
+                    pages = ((n(&obs["fileCount"]).max(1) + 1023) / 1024) as u32;
+                    sel.overlay(&p);
+                }
+                Err(_) => phase_gap = true,
+            }
+        }
         let before = live
             .as_ref()
             .filter(|_| observation.is_some())
@@ -186,6 +209,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .and_then(|l| l.checkpoint(Checkpoint::default(), by).ok());
         let synced = proof.as_ref().is_some_and(|p| {
             before.as_ref().is_some_and(|b| same_cut(b, p))
+                && !phase_gap
                 && !yes(&obs["problem"])
                 && !yes(&obs["unsatisfiable"])
                 && p["revision"] == status["revision"]
@@ -258,9 +282,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let expired = Instant::now() >= end;
         // Preserve the last confirmed pending cut at the deadline. Starting a
         // new RPC with zero budget would replace it with an unsynced snapshot.
-        let last_poll = outcome.is_none()
-            && synced
-            && end.saturating_duration_since(Instant::now()) <= Duration::from_millis(60);
+        // Each phase page costs the owner a projection: poll in proportion,
+        // and keep the confirmed cut when the next poll would pass the deadline.
+        let poll = Duration::from_millis(60 * u64::from(pages.max(1)));
+        let last_poll =
+            outcome.is_none() && synced && end.saturating_duration_since(Instant::now()) <= poll;
         if last_poll {
             std::thread::sleep(end.saturating_duration_since(Instant::now()));
         }
@@ -279,9 +305,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 io,
             );
         }
-        std::thread::sleep(
-            Duration::from_millis(60).min(end.saturating_duration_since(Instant::now())),
-        );
+        std::thread::sleep(poll.min(end.saturating_duration_since(Instant::now())));
     }
 }
 
