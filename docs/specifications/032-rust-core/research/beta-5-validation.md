@@ -31,6 +31,13 @@ passed. Rust delivered notifications but returned 10 incomplete verdicts in
 This was not a false pass. Neither `wt-3` nor `stress` ran; no speed conclusion
 is justified. The release page warns users to keep testing isolated.
 
+The [pre-change control](../../../../bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5ccbbc7cc169-default-AMD-EPYC/scorecard.md)
+ran both arms at `5ccbbc7cc169` on another CPU class. Rust failed the same
+steps (3, 4, 5, 7, 10, 12, 15, 18, 19, 23). The TypeScript leg completed
+without incorrect verdicts. The scorecard marks the pair incomplete because
+the Rust leg failed. The defect thus predates the beta.5 changes. The session
+logs show the CLI output; the Rust daemon logs do not survive cell teardown.
+
 ## CI and repair boundary
 
 - Release CI `50681158177` failed. It checked the still-stable marketplace
