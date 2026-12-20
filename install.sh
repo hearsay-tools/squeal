@@ -1670,6 +1670,26 @@ function children(path) {
   checkDirectory(path);
   return fs.readdirSync(path,{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>join(path,d.name));
 }
+// All ten Codex adapters share a bundle body. Pin both shipped bodies
+// (1.0.0, 1.0.1+) and the exact per-event trailer, not just a marker.
+function codexAdapter(source,event) {
+  const trailer = `// squeal-adapter-hook:${event}\nawait runAdapterHook("${event}");\n`;
+  if (!source.endsWith(trailer)) return false;
+  const body = hash(source.slice(0,-trailer.length));
+  return body==='29fdee917e90164b2503c34bb18d455893902d3744ff8b598167628cf4a2a7ff' ||
+    body==='066ca69e00b2ab1a9701fcac40794fedd61ee9531b48558cb90f240f413c05c1';
+}
+function codexForwarder(dir,event) {
+  const path = join(dir,'dist',event+'.mjs');
+  const before = snapshot(path);
+  if (!before) return;
+  // Match update/harness.rs, including its JSON-quoted executable path.
+  const code = `import { spawnSync } from 'node:child_process';
+process.exitCode = spawnSync(${JSON.stringify(exe)}, ['hook','codex','${event}'], {stdio:'inherit'}).status ?? 1;
+`;
+  const source = before.file && content(before);
+  manage(path,regular(code),source && (source===code || codexAdapter(source,event)),before);
+}
 function hooks(name,version) {
   const wrapper = join(home,'hooks',name);
   manage(wrapper,regular(`#!/bin/sh\nexec ${quote(exe)} hook ${name} "$@"\n`,0o755));
@@ -1679,17 +1699,23 @@ function hooks(name,version) {
     ['SessionStart','UserPromptSubmit','SubagentStart','SubagentStop','PreToolUse','Stop','SessionEnd',
       ...(claude ? ['PostToolBatch'] : ['PostToolUse','Interrupt'])];
   const declarations = {};
+  const actions = [];
   for (const event of events) {
     const nativeEvent = claude ? ({SubagentStart:'SessionStart',SubagentStop:'Stop'}[event] || event) : event;
     const commands = [nativeEvent.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()).slice(1)];
     if (event==='Stop') commands.push('stop-slow');
     if (claude && ['SessionStart','UserPromptSubmit','Stop'].includes(event)) commands.push('waiter');
+    actions.push(...commands);
     declarations[event] = commands.map(action=>{
       const timeout = ['stop-slow','waiter'].includes(action) ? 3600 :
         agy && event==='PreToolUse' ? 5 : !claude && ['Interrupt','SessionEnd'].includes(event) ? 3 : 2;
       const handler = {command:quote(wrapper)+' '+action,timeout};
-      if (agy && event!=='PreToolUse') return handler;
-      if (!agy) handler.type='command';
+      if (agy) {
+        if (event!=='PreToolUse') return handler;
+        const matcher = 'write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|run_command';
+        return {matcher,hooks:[handler]};
+      }
+      handler.type='command';
       if (action==='waiter') handler.asyncRewake=true;
       return {hooks:[handler]};
     });
@@ -1724,9 +1750,12 @@ function hooks(name,version) {
   for (const dir of cache) {
     const path = join(dir,'hooks/hooks.json');
     if (!stat(path)) continue;
-    check(fs.realpathSync(path)===path && (records.has(path) || text(path).includes('/dist/session-start.mjs')),
+    check(fs.realpathSync(path)===path && ((claude && records.has(path)) || text(path).includes('/dist/session-start.mjs')),
       'unrecognized Squeal plugin hooks: '+path);
-    manage(path,regular(json({hooks:declarations})),true);
+    // Codex trusts the literal commands in hooks.json. Change only the
+    // adapters those commands call, never the trusted declarations.
+    if (claude) manage(path,regular(json({hooks:declarations})),true);
+    else for (const action of actions) codexForwarder(dir,action);
     replaced = true;
   }
   if (!replaced) config(join(root,claude?'settings.json':'hooks.json'),'hooks',add=>{

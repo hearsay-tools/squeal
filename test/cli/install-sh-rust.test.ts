@@ -8,6 +8,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -214,6 +215,103 @@ it("switches harness-local launchers and restores their exact bytes on rollback"
   run("--native", "--antigravity", "--yes");
   run("--uninstall");
   for (const path of launchers) expect(readFileSync(path)).toEqual(original);
+});
+
+function codexCache(home: string) {
+  const plugin = join(home, ".codex/plugins/cache/hearsay/squeal/1.0.4");
+  const hooks = join(plugin, "hooks/hooks.json");
+  const dist = join(plugin, "dist");
+  mkdirSync(dirname(hooks), { recursive: true });
+  mkdirSync(dist);
+  copyFileSync("plugins/codex/hooks/hooks.json", hooks);
+  return { hooks, dist };
+}
+
+function rustForwarder(current: string, event: string) {
+  const exe = JSON.stringify(join(current, "bin/squeal"));
+  return (
+    "import { spawnSync } from 'node:child_process';\n" +
+    `process.exitCode = spawnSync(${exe}, ['hook','codex','${event}'], {stdio:'inherit'}).status ?? 1;\n`
+  );
+}
+
+it("preserves trusted Codex commands through native install, upgrade and rollback", () => {
+  const { home, env, assets, pack, run } = fixture();
+  const { hooks, dist } = codexCache(home);
+  mkdirSync(env.SQUEAL_BIN_DIR);
+  copyFileSync("plugins/codex/bin/squeal-launcher", join(env.SQUEAL_BIN_DIR, "squeal"));
+  const trusted = readFileSync(hooks);
+  const adapters = readdirSync("plugins/codex/dist").map((file) => {
+    const path = join(dist, file);
+    const original = readFileSync(join("plugins/codex/dist", file));
+    writeFileSync(path, original);
+    return { path, original, event: file.replace(/\.mjs$/, "") };
+  });
+  expect(adapters).toHaveLength(10);
+  const current = join(env.SQUEAL_NATIVE_HOME, "current");
+  for (const release of [version, "0.2.0-beta.4"]) {
+    if (release !== version) rmSync(assets, { recursive: true });
+    pack(release, release);
+    run("--native", "--version", release, "--yes", "--codex");
+    expect(readlinkSync(current)).toBe(`versions/${release}`);
+    expect(readFileSync(hooks)).toEqual(trusted);
+    expect(existsSync(join(home, ".codex/hooks.json"))).toBe(false);
+    const { originals } = doc(join(env.SQUEAL_NATIVE_HOME, "previous.json"));
+    expect(originals).not.toContainEqual(expect.objectContaining({ path: hooks }));
+    for (const { path, event, original } of adapters) {
+      expect(contents(path)).toBe(rustForwarder(current, event));
+      expect(originals).toContainEqual(
+        expect.objectContaining({
+          path,
+          original: expect.objectContaining({ file: original.toString("base64") }),
+        }),
+      );
+    }
+    const start = join(dist, "session-start.mjs");
+    expect(execFileSync(process.execPath, [start], { env, encoding: "utf8" })).toBe(
+      "hook codex session-start\n",
+    );
+  }
+  run("--rollback", "--yes");
+  expect(readFileSync(hooks)).toEqual(trusted);
+  for (const { path, original } of adapters) expect(readFileSync(path)).toEqual(original);
+});
+
+it("accepts a Rust Codex forwarder without filling in missing adapters", () => {
+  const { home, env, pack, run } = fixture();
+  const { dist } = codexCache(home);
+  const stop = join(dist, "stop.mjs");
+  const forwarder = rustForwarder(join(env.SQUEAL_NATIVE_HOME, "current"), "stop");
+  writeFileSync(stop, forwarder);
+  pack(version);
+  run(...beta, "--codex");
+  expect(contents(stop)).toBe(forwarder);
+  expect(readdirSync(dist)).toEqual(["stop.mjs"]);
+  expect(existsSync(join(home, ".codex/hooks.json"))).toBe(false);
+});
+
+it("refuses an edited Codex adapter even with the original event marker", () => {
+  const { home, env, pack, run } = fixture();
+  const { hooks, dist } = codexCache(home);
+  const stop = join(dist, "stop.mjs");
+  const edited = contents("plugins/codex/dist/stop.mjs").replace("node:fs", "other");
+  writeFileSync(stop, edited);
+  pack(version);
+  expect(() => run(...beta, "--codex")).toThrow(/refusing to overwrite .*stop\.mjs/);
+  expect(contents(stop)).toBe(edited);
+  expect(contents(hooks)).toBe(contents("plugins/codex/hooks/hooks.json"));
+  expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+});
+
+it("keeps Antigravity's PreToolUse matcher on native install", () => {
+  const { home, pack, run } = fixture();
+  pack(version);
+  run(...beta, "--antigravity");
+  const hooks = doc(join(home, ".gemini/config/plugins/squeal/hooks.json")).squeal;
+  const { matcher } = doc("plugins/antigravity/hooks.json").squeal.PreToolUse[0];
+  expect(hooks.PreToolUse).toEqual([
+    { matcher, hooks: [{ command: expect.stringMatching(/ pre-tool-use$/), timeout: 5 }] },
+  ]);
 });
 
 it.skipIf(!existsSync(native))(
