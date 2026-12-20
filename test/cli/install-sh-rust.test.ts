@@ -24,7 +24,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { expect, it, onTestFinished, vi } from "vitest";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
-const version = "0.2.0-beta.1";
+const version = "0.2.0-beta.2";
 const tag = `squeal--v${version}`;
 const script = resolve("install.sh");
 const stem = `squeal-${process.platform}-${process.arch}`;
@@ -61,8 +61,14 @@ function omitDelivery(tar: Buffer) {
   throw Error(`Missing fixture: ${name}`);
 }
 
-function fixture() {
+function fixture(stamp?: string) {
   const home = realpathSync(mkdtempSync("/tmp/sq-beta-"));
+  const installer = stamp ? join(home, "install.sh") : script;
+  if (stamp)
+    writeFileSync(
+      installer,
+      contents(script).replace(/^SQUEAL_VERSION=.*$/m, `SQUEAL_VERSION=${stamp}`),
+    );
   const tools = join(home, "tools");
   const env = {
     HOME: home,
@@ -101,7 +107,7 @@ function fixture() {
       { env },
     );
   };
-  const pack = (reported: string) => {
+  const pack = (reported: string, release = version) => {
     writeFileSync(
       binary,
       `#!/bin/sh
@@ -109,10 +115,10 @@ if [ "$1" = --version ]; then echo ${reported}; else echo "$@"; fi
 `,
       { mode: 0o755 },
     );
-    packBinary(version);
+    packBinary(release);
   };
   const run = (...args: string[]) =>
-    execFileSync("sh", [script, ...args], {
+    execFileSync("sh", [installer, ...args], {
       env: { ...env, SQUEAL_RELEASE_SOURCE: assets },
       cwd: home,
       encoding: "utf8",
@@ -156,8 +162,8 @@ it("keeps Rust's launcher backup across a shell upgrade and a later Rust pointer
   });
   // Rust advances current and previous.json, not the shell ownership file.
   rmSync(current);
-  symlinkSync("versions/0.2.0-beta.2", current);
-  writeFileSync(history, JSON.stringify({ ...doc(history), version: "0.2.0-beta.2" }));
+  symlinkSync("versions/0.2.0-beta.3", current);
+  writeFileSync(history, JSON.stringify({ ...doc(history), version: "0.2.0-beta.3" }));
   run("--rollback", "--yes");
   expect(readFileSync(launcher)).toEqual(original);
   expect(existsSync(history)).toBe(false);
@@ -881,22 +887,80 @@ it.each([
   },
 );
 
-it("refuses a truncated plugin wrapper but upgrades the complete one", { timeout: 30000 }, () => {
-  const { env, pack, run } = fixture();
-  pack(version);
-  mkdirSync(env.SQUEAL_BIN_DIR);
-  const launcher = join(env.SQUEAL_BIN_DIR, "squeal");
-  const wrapper = contents("plugins/claude-code/bin/squeal");
-  const truncated = `${wrapper.split("\n").slice(0, 11).join("\n")}\n`;
-  writeFileSync(launcher, truncated, { mode: 0o755 });
-  expect(() => run(...beta, "--pi")).toThrow(`refusing to overwrite ${launcher}`);
-  expect(contents(launcher)).toBe(truncated);
-  writeFileSync(launcher, wrapper);
-  run(...beta, "--pi");
-  expect(contents(launcher)).toContain("# squeal-launcher format 11");
+// The plugin wrappers from 632a15ed0a and ff3fd56e63 (0.1.261).
+const direct = `#!/bin/sh
+# The Squeal CLI on the Bash tool's PATH (spec 001 D9): the bundle beside this plugin.
+exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/squeal.mjs" "$@"
+`;
+const splitCli = `#!/bin/sh
+# The Squeal CLI on the Bash tool's PATH (spec 001 D9): the bundle beside this plugin. \`ps\` runs
+# its own bundle, which loads only its code (spec 014 goal 6).
+cli=squeal
+[ "\${1-}" = ps ] && cli=ps
+exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@"
+`;
+
+it("switches all three generations of cached Claude wrappers and rolls back byte for byte", {
+  timeout: 30000,
+}, () => {
+  const { home, env, pack, run } = fixture();
+  pack("0.2.0-beta.1", "0.2.0-beta.1");
+  const cache = join(home, ".claude/plugins/cache/hearsay/squeal");
+  const originals = new Map([
+    [join(env.SQUEAL_BIN_DIR, "squeal"), contents("plugins/claude-code/bin/squeal-launcher")],
+    [join(cache, "0.1.260/bin/squeal"), direct],
+    [join(cache, "0.1.261/bin/squeal"), splitCli],
+    [join(cache, "0.1.580/bin/squeal"), contents("plugins/claude-code/bin/squeal")],
+  ]);
+  for (const [path, original] of originals) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, original, { mode: 0o755 });
+  }
+  run("--prerelease", "--version", "0.2.0-beta.1", "--yes", "--claude");
+  for (const path of originals.keys())
+    expect(contents(path)).toContain("# squeal-launcher format 11");
   run("--rollback", "--yes");
-  expect(contents(launcher)).toBe(wrapper);
+  for (const [path, original] of originals)
+    expect(readFileSync(path)).toEqual(Buffer.from(original));
 });
+
+it("refuses modified cached wrappers before stopping a TS daemon", { timeout: 30000 }, async () => {
+  const { home, root, env, pack, shell } = directLaunch();
+  pack(version);
+  const launcher = join(home, ".claude/plugins/cache/hearsay/squeal/0.1.261/bin/squeal");
+  mkdirSync(dirname(launcher), { recursive: true });
+  const wrapper = contents("plugins/claude-code/bin/squeal");
+  const { cli, lock } = tsWriter(home, root, dirname(root));
+  const child = spawn("node", [cli, "daemon", "."], { cwd: dirname(root), env });
+  await withWriter(child, lock, async (pid) => {
+    for (const custom of [
+      direct.replace("exec node", "echo mine\nexec node"),
+      splitCli.replace("exec node", "echo mine\nexec node"),
+      `${splitCli}echo mine\n`,
+      splitCli.replace("&& cli=ps", "&& cli=other"),
+      wrapper.split("\n").slice(0, 11).join("\n"),
+      wrapper.replace('exec "$@"', 'echo mine\nexec "$@"'),
+    ]) {
+      writeFileSync(launcher, custom, { mode: 0o755 });
+      await expect(shell(...beta, "--claude")).rejects.toThrow(`refusing to overwrite ${launcher}`);
+      expect(contents(launcher)).toBe(custom);
+      expect(process.kill(pid, 0)).toBe(true);
+      expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+    }
+  });
+});
+
+it.each([undefined, "0.2.0-beta.3"])(
+  "defaults --prerelease to beta.2 or the installer prerelease stamp (%s)",
+  { timeout: 30000 },
+  (stamp) => {
+    const { env, pack, run } = fixture(stamp);
+    const expected = stamp ?? version;
+    pack(expected, expected);
+    run("--prerelease", "--yes", "--pi");
+    expect(readlinkSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(`versions/${expected}`);
+  },
+);
 
 it.each([
   ["tuple", `// settings\n{"plugin":[["$entry",{}]]}`, true],

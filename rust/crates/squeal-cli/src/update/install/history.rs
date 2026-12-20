@@ -8,38 +8,67 @@ use std::{
     path::{Path, PathBuf},
 };
 
-// Only recognize the legacy Node invocation, not an arbitrary command
-// with a Squeal path somewhere among its arguments.
+// Older user-bin launchers name a literal path, sometimes with spaces.
+// Never search a larger script for this command or ignore trailing arguments.
+fn literal(word: &str) -> Option<&Path> {
+    let path = match word.chars().next()? {
+        q @ ('\'' | '"') => word[1..].strip_suffix(q)?,
+        _ if !word.contains(char::is_whitespace) => word,
+        _ => return None,
+    };
+    (!path.starts_with('-')
+        && path
+            .chars()
+            .all(|c| c.is_alphanumeric() || " ./_-+".contains(c)))
+    .then(|| Path::new(path))
+}
+
 fn launcher_line(line: &str) -> bool {
-    if let Some(v) = line.strip_prefix("# squeal-launcher format ") {
-        return !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit());
-    }
-    let line = line.trim_start();
-    let command = line.strip_prefix("exec ").unwrap_or(line).trim_start();
-    let Some((program, args)) = command.split_once(char::is_whitespace) else {
+    let command = line.strip_prefix("exec ").unwrap_or(line);
+    let Some((program, args)) = command.split_once(' ') else {
         return false;
     };
-    if !Path::new(program.trim_matches(['\'', '"'])).ends_with("node") {
-        return false;
-    }
-    let args = args.trim_start();
-    let args = args
+    let args = args.strip_suffix(r#" "$@""#).unwrap_or(args);
+    let path = args
         .strip_prefix("--disable-warning=ExperimentalWarning ")
-        .unwrap_or(args)
-        .trim_start();
-    let script = match args.chars().next() {
-        Some(quote @ ('\'' | '"')) => args[1..]
-            .split_once(quote)
-            .filter(|(_, rest)| rest.is_empty() || rest.starts_with(char::is_whitespace))
-            .map(|(s, _)| s),
-        _ => args.split_whitespace().next(),
+        .unwrap_or(args);
+    literal(program).is_some_and(|p| p.ends_with("node"))
+        && literal(path).is_some_and(|p| p.ends_with("dist/cli/squeal.mjs"))
+}
+
+const DIRECT: &str = r#"exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/squeal.mjs" "$@""#;
+const SPLIT: &str = r#"exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@""#;
+// Spec 025 (9a8504f0a4): pin every command, excluding plugin-specific comments.
+const SPEC_025: &str = "e7b31a80ea1ea0a6a58f601b222f75dc631665368494c8e0bba08b6f73fa700d";
+
+fn wrapper(text: &str) -> bool {
+    let mut lines = text.lines();
+    let Some(first) = lines.next() else {
+        return false;
     };
-    script.is_some_and(|s| !s.starts_with('-') && Path::new(s).ends_with("dist/cli/squeal.mjs"))
+    if first != "#!/bin/sh" {
+        return lines.next().is_none() && launcher_line(first);
+    }
+    let commands: Vec<_> = lines
+        .filter(|line| {
+            let line = line.trim_start_matches([' ', '\t']);
+            !line.is_empty() && !line.starts_with('#')
+        })
+        .collect();
+    if commands.last().copied() != text.lines().next_back() {
+        return false;
+    }
+    match commands.as_slice() {
+        [line] => *line == DIRECT || launcher_line(line),
+        ["cli=squeal", r#"[ "${1-}" = ps ] && cli=ps"#, rest @ ..] => {
+            rest == [SPLIT] || super::digest(commands.join("\n").as_bytes()) == SPEC_025
+        }
+        _ => false,
+    }
 }
 
 const HEAD: usize = 16 * 1024;
 const TAIL: usize = 4 * 1024;
-const PLUGIN_COMMAND: &str = r#"set -- node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@""#;
 const BUNDLE: &str = r#"#!/usr/bin/env node
 import { createRequire as __squealCreateRequire } from "node:module";
 const require = __squealCreateRequire(import.meta.url);
@@ -94,14 +123,10 @@ fn script(bytes: &[u8]) -> bool {
         // ps.mjs shares the preamble. Only the CLI ends in the main invocation.
         return bytes.len() > HEAD && cli_entrypoint(tail);
     }
-    let mut lines = text.lines();
-    text.lines().any(launcher_line)
-        || (bytes.len() <= 8 * 1024
-            && lines.next() == Some("#!/bin/sh")
-            && lines.any(|line| line == "cli=squeal")
-            && lines.any(|line| line == r#"[ "${1-}" = ps ] && cli=ps"#)
-            && lines.any(|line| line == PLUGIN_COMMAND)
-            && lines.next_back() == Some(r#"exec "$@""#))
+    text.lines().any(|line| {
+        line.strip_prefix("# squeal-launcher format ")
+            .is_some_and(|v| !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit()))
+    }) || (bytes.len() <= 8 * 1024 && wrapper(text))
 }
 
 pub(super) fn recognized(path: &Path, node: &Node) -> bool {

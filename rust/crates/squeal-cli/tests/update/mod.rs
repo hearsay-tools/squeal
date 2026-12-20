@@ -150,7 +150,7 @@ fn prerelease_fetches_only_the_two_pinned_assets() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = temp();
     let home = tmp.path();
-    let (archive, descriptor) = fixture::release(home, "0.2.0-beta.1");
+    let (archive, descriptor) = fixture::release(home, "0.2.0-beta.2");
     let curl = home.join("bin/curl");
     fs::write(
         &curl,
@@ -169,8 +169,8 @@ exec cat "$HOME/assets/${url##*/}"
     .unwrap();
     for args in [
         vec!["--prerelease"],
-        vec!["--version", "0.2.0-beta.1"],
-        vec!["--version", "squeal--v0.2.0-beta.1", "--prerelease"],
+        vec!["--version", "0.2.0-beta.2"],
+        vec!["--version", "squeal--v0.2.0-beta.2", "--prerelease"],
     ] {
         fs::write(home.join("urls"), "").unwrap();
         ok(isolated(home, BIN)
@@ -180,7 +180,7 @@ exec cat "$HOME/assets/${url##*/}"
             .args(args));
         let urls = fs::read_to_string(home.join("urls")).unwrap();
         let prefix =
-            "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.1";
+            "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.2";
         let expected = [&descriptor, &archive]
             .map(|p| format!("{prefix}/{}\n", p.file_name().unwrap().to_str().unwrap()))
             .concat();
@@ -192,7 +192,7 @@ exec cat "$HOME/assets/${url##*/}"
 fn prerelease_is_pinned_even_on_a_mirror() {
     let tmp = temp();
     let home = tmp.path();
-    fixture::release(home, "0.2.0-beta.2");
+    fixture::release(home, "0.2.0-beta.3");
     for flags in [&["--source", "assets"][..], &[]] {
         let out = isolated(home, BIN)
             .args(["update", "--prerelease", "--yes"])
@@ -207,12 +207,12 @@ fn prerelease_is_pinned_even_on_a_mirror() {
         "update",
         "--yes",
         "--version",
-        "0.2.0-beta.2",
+        "0.2.0-beta.3",
         "--source",
         "assets",
     ]));
     assert_eq!(
         home.join("native/current").read_link().unwrap(),
-        Path::new("versions/0.2.0-beta.2")
+        Path::new("versions/0.2.0-beta.3")
     );
 }

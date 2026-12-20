@@ -157,12 +157,31 @@ fn regular_launchers_and_links_require_complete_signatures_in_bounded_windows() 
     let target = home.join("squeal.mjs");
     let check = || ok(isolated(home, BIN).args(["update", "--check"]));
     let wrapper = fs::read_to_string(root().join("plugins/claude-code/bin/squeal")).unwrap();
+    let direct = r#"#!/bin/sh
+# Pre-Spec 014
+exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/squeal.mjs" "$@"
+"#;
+    let split = r#"#!/bin/sh
+# Spec 014
+cli=squeal
+[ "${1-}" = ps ] && cli=ps
+exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@"
+"#;
     for path in [&launcher, &target] {
         if path == &target {
             fs::remove_file(&launcher).unwrap();
             symlink(&target, &launcher).unwrap();
         }
         for script in [
+            "#!/bin/sh\necho mine\nexec node /dist/cli/squeal.mjs \"$@\"".to_owned(),
+            "exec node /dist/cli/squeal.mjs ; echo mine".to_owned(),
+            direct.replace("exec node", "echo mine\nexec node"),
+            direct.replace("#!/bin/sh", "#!/bin/bash"),
+            direct.replace("squeal.mjs", "other.mjs"),
+            split.replace("&& cli=ps", "&& cli=other"),
+            split.replace("cli=squeal", "cli=squeal\necho mine"),
+            format!("{split}echo mine\n"),
+            wrapper.replace(r#"exec "$@""#, "echo mine\nexec \"$@\""),
             wrapper.replace("cli=squeal", "cli=ps"),
             wrapper.replace("#!/bin/sh", "#!/bin/bash"),
             wrapper.replace("$cli.mjs", "other.mjs"),
@@ -171,8 +190,12 @@ fn regular_launchers_and_links_require_complete_signatures_in_bounded_windows() 
             format!("# squeal-launcher format 10\n{}\0", " ".repeat(20 * 1024)),
             format!("{}\n# squeal-launcher format 10\n", " ".repeat(16 * 1024)),
         ] {
+            fs::write(path, &script).unwrap();
+            assert!(check().contains("Current: unrecognized"), "{script:?}");
+        }
+        for script in [direct, split] {
             fs::write(path, script).unwrap();
-            assert!(check().contains("Current: unrecognized"));
+            assert!(check().contains("Current: TypeScript"), "{script}");
         }
         for entry in ["bin/squeal", "dist/cli/squeal.mjs"] {
             fs::copy(root().join("plugins/claude-code").join(entry), path).unwrap();

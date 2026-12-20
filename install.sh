@@ -36,7 +36,7 @@
 # and `sh -s -- --uninstall` removes only those, so one that was there before stays.
 #
 # Opt into a pinned native release, outside the marketplace:
-#   sh install.sh --prerelease --version 0.2.0-beta.1 [--yes]
+#   sh install.sh --prerelease --version 0.2.0-beta.2 [--yes]
 #   sh install.sh --rollback [--yes]
 # Only native switches ask for confirmation, and only from a terminal.
 # Under a pipe stdin is this script, so nothing here reads that stream. Every step
@@ -675,7 +675,7 @@ uninstall() {
 # validation and SQLite only. Neither the installed launcher nor hooks do.
 native() {
   check_node
-  export BIN_DIR OWNED
+  export BIN_DIR OWNED SQUEAL_VERSION
   # fd 3 can be a terminal for sh install.sh, never consume a piped script.
   node --disable-warning=ExperimentalWarning - "$@" 3<&0 <<'NATIVE'
 const fs = require('node:fs');
@@ -1631,16 +1631,25 @@ function opencode_add(link) {
   config(file || names[0],null,add=>add('plugin',[entry]));
 }
 const launcherScript = regular(`#!/bin/sh\n# squeal-launcher format 11\nexec ${quote(exe)} "$@"\n`,0o755);
+function recognizedLauncher(script) {
+  if (script.includes('\0')) return false;
+  const lines = script.replace(/\r?\n$/,'').split(/\r?\n/);
+  if (lines.some(line=>/^# squeal-launcher format \d+$/.test(line))) return true;
+  if (lines.shift()!=='#!/bin/sh' || script.length>8192) return false;
+  const commands = lines.filter(line=>!/^[ \t]*(?:#|$)/.test(line));
+  if (!commands.length || commands.at(-1)!==lines.at(-1)) return false;
+  if (commands.length===1)
+    return commands[0]==='exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/squeal.mjs" "$@"';
+  if (commands[0]!=='cli=squeal' || commands[1]!=='[ "${1-}" = ps ] && cli=ps') return false;
+  if (commands.length===3)
+    return commands[2]==='exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@"';
+  // Spec 025 (9a8504f0a4): the plugins differ only in comments. Pin all
+  // commands, including the proxy and compile-cache blocks, not just the exec.
+  return hash(commands.join('\n'))==='e7b31a80ea1ea0a6a58f601b222f75dc631665368494c8e0bba08b6f73fa700d';
+}
 function manageLauncher(path) {
   const old = snapshot(path);
-  const script = old?.file && content(old);
-  const lines = script && script.replace(/\r?\n$/,'').split(/\r?\n/);
-  const recognized = script && (/^# squeal-launcher format \d+$/m.test(script) ||
-    (lines[0]==='#!/bin/sh' && lines.includes('cli=squeal') &&
-      lines.includes('[ "${1-}" = ps ] && cli=ps') &&
-      lines.includes('set -- node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@"') &&
-      lines.at(-1)==='exec "$@"'));
-  manage(path,launcherScript,recognized);
+  manage(path,launcherScript,old?.file && recognizedLauncher(content(old)));
 }
 function pluginLaunchers(dir) {
   for (const name of ['squeal','squeal-launcher']) {
@@ -1796,7 +1805,9 @@ async function run() {
     commit();
     return;
   }
-  const version = (v.version ?? '0.2.0-beta.1').replace(/^squeal--v/,'');
+  const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
+    ? env.SQUEAL_VERSION : '0.2.0-beta.2';
+  const version = (v.version ?? pinned).replace(/^squeal--v/,'');
   check(validVersion.test(version),'invalid release version');
   const tmp = fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
   try {
