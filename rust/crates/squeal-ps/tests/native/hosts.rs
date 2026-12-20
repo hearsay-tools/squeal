@@ -132,6 +132,9 @@ fn darwin_native_ssh_hosts_include_nice_and_count_only_host_memory() {
                 "ssh -T -o BatchMode=yes -i key other echo -o ControlMaster=auto hello exec {base}"
             ),
             &format!("ssh -T -o BatchMode=yes -F config other echo -p 123 hello exec {base}"),
+            &format!(
+                "ssh -T -o BatchMode=yes -F config other echo -o ControlMaster=auto hello exec {base}"
+            ),
             &format!("{key} other echo runner-host --runner jest --tree"),
             &format!("{ssh} other echo exec {base}"),
             "ssh -T -o BatchMode=yes other exec node --version",
@@ -177,4 +180,67 @@ fn darwin_native_ssh_hosts_include_nice_and_count_only_host_memory() {
         tiers: vec![],
     };
     assert!(attribute(&linux, &table, &[owner]).hosts.is_none());
+}
+
+#[test]
+fn darwin_multiplexed_ssh_hosts_keep_spaced_paths_and_memory() {
+    let tmp = TempDir::new("multiplexed");
+    let (_, places) = fixture(tmp.path());
+    let multiplex = "-o ControlMaster=auto -o ControlPath=/tmp/squeal-ssh-0123456789abcdef -o ControlPersist=600";
+    let base = "node --disable-warning=ExperimentalWarning cli.mjs runner-host /work/root --runner jest --tree";
+    let nice = format!(
+        "if command -v nice >/dev/null 2>&1; then exec nice -n 7 {base} --nice 7; else exec {base} --nice 7; fi"
+    );
+    for options in [
+        "-i /tmp/my_key",
+        "-i /tmp/my key",
+        "-i /tmp/my key -o IdentitiesOnly=yes",
+        "-i /tmp/my exec key",
+        "-F /tmp/my config",
+    ] {
+        let ssh = format!("ssh -T -o BatchMode=yes {options} {multiplex} dev@box");
+        let source = common::darwin::native_with_children(
+            places.uid,
+            "squeal --serve-live /repo/.git",
+            None,
+            &[&format!("{ssh} exec {base}"), &format!("{ssh} {nice}")],
+        );
+        let snap = snapshot(&source, &places);
+        assert_eq!(snap.squeal.private_bytes, Some(2_097_152.), "{options}");
+        let hosts = snap.repositories[0].daemons[0].hosts.as_ref().unwrap();
+        assert_eq!(hosts.iter().map(|h| h.pid).collect::<Vec<_>>(), [43., 44.]);
+        for host in hosts {
+            assert_eq!(host.runner.as_deref(), Some("jest"));
+            assert_eq!(host.target.as_deref(), Some("dev@box"));
+            assert_eq!(host.cost.private_bytes, Some(512. * 1024.));
+        }
+    }
+}
+
+#[test]
+fn darwin_ssh_ignores_lookalike_multiplexing_options_in_remote_text() {
+    let tmp = TempDir::new("multiplex-lookalikes");
+    let (_, places) = fixture(tmp.path());
+    let ssh = "ssh -T -o BatchMode=yes -i key other echo -o ControlMaster=auto";
+    let base = "node --disable-warning=ExperimentalWarning cli.mjs runner-host /work/root --runner jest --tree";
+    for (path, persist) in [
+        ("tmp/squeal-ssh-0123456789abcdef", "600"),
+        ("/tmp/not-squeal-ssh-0123456789abcdef", "600"),
+        ("/tmp/squeal-ssh-0123456789abcde", "600"),
+        ("/tmp/squeal-ssh-0123456789abcdeF", "600"),
+        ("/tmp/squeal-ssh-0123456789abcdef", ""),
+        ("/tmp/squeal-ssh-0123456789abcdef", "600s"),
+    ] {
+        let command =
+            format!("{ssh} -o ControlPath={path} -o ControlPersist={persist} hello exec {base}");
+        let source = common::darwin::native_with_children(
+            places.uid,
+            "squeal --serve-live /repo/.git",
+            None,
+            &[&command],
+        );
+        let snap = snapshot(&source, &places);
+        assert!(snap.repositories[0].daemons[0].hosts.is_none(), "{command}");
+        assert_eq!(snap.squeal.private_bytes, Some(1_048_576.));
+    }
 }

@@ -181,15 +181,33 @@ fn after_path_option(args: &[String]) -> Option<&[String]> {
         } else {
             matches!(
                 suffix,
-                (
-                    "-o",
-                    "ServerAliveInterval=15" | "LogLevel=ERROR" | "ControlMaster=auto"
-                ) | ("-i", _)
+                ("-o", "ServerAliveInterval=15" | "LogLevel=ERROR") | ("-i", _)
             )
         };
-        if delimiter {
+        if delimiter || is_multiplexed_suffix(&rest[i..]) {
             return Some(&rest[i..]);
         }
     }
     Some(rest)
+}
+
+// Match squeal-remote's `multiplexed` options together. A lone ControlMaster
+// pair can be part of the remote command, not the end of a path.
+fn is_multiplexed_suffix(slice: &[String]) -> bool {
+    let [first, master, second, path, third, persist, ..] = slice else {
+        return false;
+    };
+    if first != "-o" || master != "ControlMaster=auto" || second != "-o" || third != "-o" {
+        return false;
+    }
+    path.starts_with("ControlPath=/")
+        && path
+            .rsplit_once('/')
+            .and_then(|(_, name)| name.strip_prefix("squeal-ssh-"))
+            .is_some_and(|id| {
+                id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            })
+        && persist
+            .strip_prefix("ControlPersist=")
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
 }
