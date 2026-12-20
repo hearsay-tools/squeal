@@ -260,6 +260,31 @@ it.skipIf(!existsSync(native))(
   },
 );
 
+it.skipIf(!existsSync(native))(
+  "lists a detached native daemon from a renamed executable before confirming cutover",
+  { timeout: 30000 },
+  () => {
+    const { env, home, pack, run } = fixture();
+    pack(version);
+    const cwd = join(home, "repo");
+    const renamed = join(home, "My App/bin/squeal-beta");
+    mkdirSync(dirname(renamed), { recursive: true });
+    copyFileSync(native, renamed);
+    mkdirSync(cwd);
+    execFileSync("git", ["init", "-q"], { cwd, env });
+    writeFileSync(join(cwd, "squeal.config.json"), "{}");
+    try {
+      execFileSync(renamed, ["start"], {
+        cwd,
+        env: { ...env, SQUEAL_RUNNER_HOST: resolve("plugins/claude-code/dist/cli/squeal.mjs") },
+      });
+      expect(() => run("--native", "--pi")).toThrow(/Rust clone daemon PID \d+:/);
+    } finally {
+      execFileSync(renamed, ["stop"], { cwd, env });
+    }
+  },
+);
+
 it("refuses a truncated plugin wrapper but upgrades the complete one", { timeout: 30000 }, () => {
   const { env, pack, run } = fixture();
   pack(version);
@@ -287,6 +312,16 @@ it.each([
   ["unparseable", `{"plugin":["$entry"]`, true],
   ["single-quoted URL", `{ url: 'https://example.org', plugin: ["$entry"] }`, true],
   ["single-quoted entry", `{ url: 'it\\'s /* a string */', plugin: ['$entry'] }`, true],
+  ["single-quoted tuple", `{ url: 'https://example.org', plugin: [['$entry', {}]] }`, true],
+  ["truncated tuple", `{'plugin': [null, /* don't edit */ ['$escaped'`, true],
+  ["escaped direct entry", `{plausible: {}, "pl\\u0075gin": ["other", "$escaped"]}`, true],
+  ["disabled single-quoted entry", `{ disabled: ['$entry'], plugin: [] }`, false],
+  ["disabled double-quoted entry", `{ disabled: ["$entry"], plugin: [] }`, false],
+  ["truncated disabled array property", `{ disabled: ["$entry"]`, false],
+  ["nested plugin", `{ nested: { plugin: ['$entry'] } }`, false],
+  ["array root", `[{ plugin: ['$entry'] }]`, false],
+  ["tuple tail", `{ plugin: [['other', '$entry']] }`, false],
+  ["tuple options", `{ plugin: [['other', {example: '$entry'}]] }`, false],
   ["apostrophe before entry", `// don't edit\n{"plugin":["$entry"]}`, true],
   ["comments only", `// don't edit {"plugin":["$entry"]}\n`, false],
   ["two line comments", `// don't edit\n// {"plugin":["$entry"]}`, false],

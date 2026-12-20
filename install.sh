@@ -850,12 +850,13 @@ function download(tmp,version,source) {
 const linux = process.platform === 'linux';
 function probe(pid, args) {
   const proc = '/proc/'+pid;
-  let rust = args.match(/^(\S.*?\/squeal) (daemon|--serve-live(?:-inherited)?) (\/.*?)(?: --await-lock \d+)?$/);
+  let rust = args.match(/^(\S.*?\/squeal) (daemon) (\/.*?)(?: --await-lock \d+)?$/) ||
+    args.match(/^(\/\S.*?) (--serve-live(?:-inherited)?) (\/.*?)(?: --await-lock \d+)?$/);
   // ps joins argv with spaces. Distinguish a native path containing spaces
   // from a Node command whose script argument ends in /squeal.
   if (rust && /\s/.test(rust[1])) {
     const exe = linux ? text(proc+'/cmdline').split('\0')[0] : command('ps','-p',String(pid),'-o','comm=');
-    if (exe !== rust[1] && (linux || exe !== 'squeal')) rust = null;
+    if (exe !== rust[1] && (linux || exe !== rust[1].split('/').at(-1))) rust = null;
   }
   const node = !rust && args.match(/\s(?:\S*\/)?(?:squeal|squeal\.mjs|dist\/cli\/index\.js) (daemon|store-process) (\/.*?)(?: --await-lock \d+| --store code)?$/);
   if (!node && !rust) return;
@@ -1294,22 +1295,49 @@ function config(path,group,fill) {
 }
 // Never rewrite JSONC. Match strings first so URLs and punctuation in specs survive.
 function opencode_jsonc_has(raw,entry,listed) {
-  const double = JSON.stringify(entry);
-  const single = "'" + entry.replace(/['\\]/g,"\\$&") + "'";
-  let quotedEntry = false;
+  const literal = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
   const clean = raw
-    .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, s=>{
-      if (s[0]==='/') return ' ';
-      // For malformed or JSON5-style configs, count whole strings, not examples inside them.
-      if (s===double || s===single) quotedEntry = true;
-      return s;
-    })
+    .replace(literal, s=>s[0]==='/' ? ' ' : s)
     .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|,(?=\s*[\]}])/g, s=>s===',' ? '' : s);
   try { return listed(JSON.parse(clean)); }
   catch (e) {
     if (!(e instanceof SyntaxError)) throw e;
-    return quotedEntry;
   }
+  // Even a truncated file can have complete entries. Inspect only root plugin
+  // elements, looking one token into a tuple before skipping its contents.
+  const tokens = (raw.match(new RegExp(literal.source + String.raw`|[\w$]+|\S`, 'g')) || [])
+    .filter(t=>!t.startsWith('//') && !t.startsWith('/*'));
+  function decoded(t) {
+    if (t?.[0]!=="'" && t?.[0]!=='"') return;
+    // Translate quote escapes in pairs so an escaped backslash stays escaped.
+    if (t[0]==="'" || t.includes("\\'")) {
+      const body = t.slice(1,-1).replace(/\\[\s\S]|"/g, s=>s==="\\'" ? "'" : s==='"' ? '\\"' : s);
+      t = '"'+body+'"';
+    }
+    try { return JSON.parse(t); }
+    catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+  }
+  if (tokens[0]!=='{') return false;
+  const stack = ['{'];
+  let plugin = false;
+  for (let i=1; i<tokens.length && stack.length; i++) {
+    const t = tokens[i], prev = tokens[i-1];
+    if (t==='"' || t==="'") break; // Unterminated string.
+    if (stack.length===1 && t==='[') {
+      const key = tokens[i-2];
+      plugin = (tokens[i-3]==='{' || tokens[i-3]===',') && prev===':' &&
+        (key==='plugin' || decoded(key)==='plugin');
+    }
+    if (plugin && stack.length===2 && (prev==='[' || prev===',')) {
+      if (decoded(t==='[' ? tokens[i+1] : t)===entry) return true;
+    }
+    if (t==='{' || t==='[') stack.push(t);
+    if (t==='}' || t===']') {
+      if (stack.pop()!==(t==='}' ? '{' : '[')) break;
+      if (stack.length===1) plugin = false;
+    }
+  }
+  return false;
 }
 function opencode_add(link) {
   const dir = join(env.XDG_CONFIG_HOME || join(HOME,'.config'),'opencode');
