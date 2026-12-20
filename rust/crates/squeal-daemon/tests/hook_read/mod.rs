@@ -139,3 +139,44 @@ mod live_reads;
 mod history;
 
 mod first;
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn large_walks_keep_news_and_guard_but_not_optional_coverage() {
+    let repo = Repo::live("import test from 'node:test';test('pass',()=>{});", true);
+    let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let s = settings(&repo.root);
+    let pin = consumer(&repo);
+    let h = pool.start(s.clone()).unwrap();
+    let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
+    wait(|| {
+        h.last()
+            .is_ok_and(|o| o.ready && o.files == 1 && !o.pending && !o.running)
+    });
+    let cut = owner.fresh(end()).unwrap();
+    write(&repo, |tx, id| {
+        let walk = format!("[{}\"tail\"]", "\"src/deep/module.ts\",".repeat(250_000));
+        assert_eq!(
+            tx.execute(
+                "UPDATE test_files SET closure_paths=? WHERE updated_by=?",
+                (&walk, id)
+            )?,
+            1
+        );
+        Ok(())
+    });
+    let (_, guard) = cut
+        .project(&pin, 200, None, live(), |_, i| {
+            assert_eq!(i.closures, &[None]);
+            Ok(())
+        })
+        .unwrap();
+    write(&repo, move |tx, id| {
+        assert!(guard.revalidate(tx)?);
+        tx.execute("UPDATE test_files SET closure_paths=replace(closure_paths,'tail','edit') WHERE updated_by=?", [id])?;
+        assert!(!guard.revalidate(tx)?);
+        Ok(())
+    });
+    h.retire(end()).unwrap();
+}

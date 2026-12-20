@@ -97,8 +97,10 @@ winner can emit `d.reason`. Never replay an ambiguous write.
   only for this publisher or a peer with the same non-null key. Unknown is
   `None`. No live overrun producer, so no overrun claim.
 - 101/102/105/106 bounds still apply. In addition, at most 1 MiB repeated
-  check project/path text per reader, 4 MiB total extra SQL text and 65,536
-  closure paths. No truncated proof. Synchronous host I/O is cooperative,
+  check project/path text per reader, 4 MiB extra metadata and 64 MiB of
+  streamed closure JSON. Above 4 MiB or 65,536 decoded paths, omit optional
+  walk facts (no uncovered warning, loader counts or command denial), but
+  still hash and revalidate the entire walk. No truncated proof. Synchronous host I/O is cooperative,
   not interruptible. The focused real-owner tests supply explicit presence;
   no service, socket, host acceptance, full Stop or launcher test here.
   No D15 exception. Launcher comparisons wait for Wave 10.

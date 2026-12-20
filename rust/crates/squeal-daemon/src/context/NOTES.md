@@ -96,8 +96,8 @@ and explicit zone for rendering.
   Reconciliation, a new consumer's shared marker or a time-dependent header
   can prevent a match despite identical test outcomes. No filesystem lock.
   The 102 reader's caps apply (8,192 files, 16,384 checks, 8 MiB charged),
-  plus 4 MiB for closure, metadata and slot inputs. Two headers leave less
-  room for failure details under 1 MiB. Refuse oversize, never save a prefix.
+  plus 4 MiB for metadata and slots and 64 MiB for hashing borrowed
+  closure JSON. Two headers leave less room for failure details under 1 MiB. Refuse oversize, never save a prefix.
 
 **D15 comparison.** 0.1.811 (`981fd1f5`) `slow-told.ts` on Node 22.19.0
 and 26.13.0, using the actual registration and tell functions with a 5,000

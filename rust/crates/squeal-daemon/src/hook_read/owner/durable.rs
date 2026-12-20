@@ -1,5 +1,6 @@
 //! Additional SQL facts not covered by the test-news guard.
 use super::{Evidence, Walks};
+use crate::sql_budget::{WALK_HASH_BYTES, hash_text};
 use rusqlite::{Error, Result, Transaction};
 use sha2::{Digest, Sha256};
 use squeal_json::{JsString, Value, parse};
@@ -36,12 +37,7 @@ fn scan(
 ) -> Result<Mark> {
     let mut digest = Sha256::new();
     let mut left = 4 * 1024 * 1024usize;
-    let mut charge = |text: &str| -> Result<()> {
-        left = left.checked_sub(text.len()).ok_or(Error::InvalidQuery)?;
-        digest.update((text.len() as u64).to_le_bytes());
-        digest.update(text);
-        Ok(())
-    };
+    let mut charge = |text: &str| hash_text(&mut digest, &mut left, Some(text));
     tx.query_row("SELECT root FROM worktrees WHERE id=?", [wt], |r| {
         charge(r.get_ref(0)?.as_str()?)
     })?;
@@ -67,6 +63,8 @@ fn scan(
         WHERE k.worktree_id=? ORDER BY k.project,k.path",
     )?;
     let mut rows = q.query([wt])?;
+    let mut walk_bytes = WALK_HASH_BYTES;
+    let mut decode_bytes = 4 << 20;
     let mut paths = 65536usize;
     for f in &e.files {
         let row = rows.next()?.ok_or(Error::InvalidQuery)?;
@@ -80,24 +78,39 @@ fn scan(
         let owner = row.get_ref(4)?.as_str_or_null()?;
         let peer = row.get_ref(5)?.as_str_or_null()?;
         if !f.keyed || (owner != Some(wt) && peer != Some(&f.key)) {
-            charge("")?;
+            hash_text(&mut digest, &mut walk_bytes, Some(""))?;
             if let Some(out) = &mut closures {
                 out.push(None);
             }
             continue;
         }
         let raw = row.get_ref(3)?.as_str()?;
-        charge(raw)?;
+        hash_text(&mut digest, &mut walk_bytes, Some(raw))?;
         // The guard compares exact bytes. Only the initial projection needs
         // to materialize the captured walk.
         let Some(out) = &mut closures else { continue };
+        // Missing walks suppress coverage hints and command denials. Never
+        // use a prefix as a complete walk or drop test news for their sake.
+        if raw.len() > decode_bytes || paths == 0 {
+            out.clear();
+            out.resize_with(e.files.len(), || None);
+            closures = None;
+            continue;
+        }
+        decode_bytes -= raw.len();
         let Value::Array(values) = parse(raw).map_err(|_| Error::InvalidQuery)? else {
             return Err(Error::InvalidQuery);
         };
         if values.is_empty() {
             return Err(Error::InvalidQuery);
         }
-        paths = paths.checked_sub(values.len()).ok_or(Error::InvalidQuery)?;
+        if values.len() > paths {
+            out.clear();
+            out.resize_with(e.files.len(), || None);
+            closures = None;
+            continue;
+        }
+        paths -= values.len();
         let list = values
             .into_iter()
             .map(|v| match v {
