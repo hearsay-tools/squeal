@@ -140,7 +140,7 @@ pub(super) fn quote(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
 }
 pub(super) fn launcher_status(path: &Path) -> Result<&'static str> {
-    match Node::read_with(path, history::prefix)? {
+    match Node::read_with(path, history::sample)? {
         Missing => Ok("none"),
         node if history::recognized(path, &node) => Ok("TypeScript"),
         _ => Ok("unrecognized"),

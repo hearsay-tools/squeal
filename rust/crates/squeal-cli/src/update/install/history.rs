@@ -4,7 +4,7 @@ use super::{Change, Node, Node::*, Plan, Result};
 use squeal_json::{Value, object, parse, to_string};
 use std::{
     fs,
-    io::{self, Read},
+    io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 
@@ -37,56 +37,77 @@ fn launcher_line(line: &str) -> bool {
     script.is_some_and(|s| !s.starts_with('-') && Path::new(s).ends_with("dist/cli/squeal.mjs"))
 }
 
-const PREFIX: usize = 16 * 1024;
+const HEAD: usize = 16 * 1024;
+const TAIL: usize = 4 * 1024;
 const PLUGIN_COMMAND: &str = r#"set -- node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@""#;
 const BUNDLE: &str = r#"#!/usr/bin/env node
 import { createRequire as __squealCreateRequire } from "node:module";
 const require = __squealCreateRequire(import.meta.url);
 "#;
 
-pub(super) fn prefix(path: &Path) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(PREFIX as u64)
-        .read_to_end(&mut bytes)?;
+// A status check and a symlink target need only the two recognition windows.
+// A regular file being replaced is instead sampled from its rollback snapshot.
+pub(super) fn sample(path: &Path) -> io::Result<Vec<u8>> {
+    let mut file = fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    let mut bytes = vec![0; len.min(HEAD as u64) as usize];
+    file.read_exact(&mut bytes)?;
+    if len > HEAD as u64 {
+        file.seek(SeekFrom::End(-(TAIL as i64)))?;
+        bytes.resize(HEAD + TAIL, 0);
+        file.read_exact(&mut bytes[HEAD..])?;
+    }
     Ok(bytes)
 }
 
-fn script(bytes: &[u8], link: Option<&Path>) -> bool {
-    let mut bytes = &bytes[..bytes.len().min(PREFIX)];
-    if bytes.contains(&0) {
+fn cli_entrypoint(tail: &[u8]) -> bool {
+    // The window can start mid-line, even mid-codepoint. Never match a suffix.
+    let Some(start) = tail.iter().position(|&b| b == b'\n') else {
+        return false;
+    };
+    let Ok(text) = std::str::from_utf8(&tail[start + 1..]) else {
+        return false;
+    };
+    let mut lines = text.lines();
+    lines.any(|line| line == "// src/cli/index.ts")
+        && lines.any(|line| line == "process.exitCode = await main(process.argv.slice(2), {")
+        && lines.next_back() == Some("});")
+}
+
+fn script(bytes: &[u8]) -> bool {
+    let mut head = &bytes[..bytes.len().min(HEAD)];
+    let tail = &bytes[bytes.len().saturating_sub(TAIL)..];
+    if head.contains(&0) || tail.contains(&0) {
         return false;
     }
     // Ignore a partial final line (possibly cut inside a UTF-8 character).
-    if bytes.len() == PREFIX {
-        let Some(end) = bytes.iter().rposition(|&b| b == b'\n') else {
+    if bytes.len() > HEAD {
+        let Some(end) = head.iter().rposition(|&b| b == b'\n') else {
             return false;
         };
-        bytes = &bytes[..=end];
+        head = &head[..=end];
     }
-    let Ok(text) = std::str::from_utf8(bytes) else {
+    let Ok(text) = std::str::from_utf8(head) else {
         return false;
     };
     if text.starts_with(BUNDLE) {
-        // ps.mjs shares the preamble. For a copied file the source name is
-        // lost, so check the CLI's version function instead.
-        return match link {
-            Some(path) => path.canonicalize().is_ok_and(|p| p.ends_with("squeal.mjs")),
-            None => text
-                .lines()
-                .any(|line| line == "function squealVersion() {"),
-        };
+        // ps.mjs shares the preamble. Only the CLI ends in the main invocation.
+        return bytes.len() > HEAD && cli_entrypoint(tail);
     }
+    let mut lines = text.lines();
     text.lines().any(launcher_line)
-        || (text.lines().next() == Some("#!/bin/sh")
-            && text.lines().any(|line| line == "cli=squeal")
-            && text.lines().any(|line| line == PLUGIN_COMMAND))
+        || (bytes.len() <= 8 * 1024
+            && lines.next() == Some("#!/bin/sh")
+            && lines.any(|line| line == "cli=squeal")
+            && lines.any(|line| line == r#"[ "${1-}" = ps ] && cli=ps"#)
+            && lines.any(|line| line == PLUGIN_COMMAND)
+            && lines.next_back() == Some(r#"exec "$@""#))
 }
 
 pub(super) fn recognized(path: &Path, node: &Node) -> bool {
     match node {
-        File(bytes, _) => script(bytes, None),
-        Link(_) => path.is_file() && prefix(path).is_ok_and(|bytes| script(&bytes, Some(path))),
+        File(bytes, _) => script(bytes),
+        Link(_) => path.is_file() && sample(path).is_ok_and(|bytes| script(&bytes)),
         Missing => false,
     }
 }

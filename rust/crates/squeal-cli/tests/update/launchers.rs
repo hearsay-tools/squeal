@@ -57,21 +57,100 @@ fn restores_shipped_cli_bundle_link() {
 }
 
 #[test]
-fn another_shipped_node_entry_is_not_the_cli() {
-    let tmp = temp();
-    let home = tmp.path();
-    let ps = root().join("plugins/claude-code/dist/cli/ps.mjs");
-    let launcher = home.join("bin/squeal");
-    let check = || ok(isolated(home, BIN).args(["update", "--check"]));
-    fs::copy(&ps, &launcher).unwrap();
-    assert!(check().contains("Current: unrecognized"));
-    fs::remove_file(&launcher).unwrap();
-    symlink(ps, &launcher).unwrap();
-    assert!(check().contains("Current: unrecognized"));
+fn shipped_cli_bundles_round_trip_as_copies_and_renamed_links() {
+    for plugin in ["claude-code", "codex/seed"] {
+        let source = root()
+            .join("plugins")
+            .join(plugin)
+            .join("dist/cli/squeal.mjs");
+        let original = fs::read(&source).unwrap();
+        for linked in [false, true] {
+            let tmp = temp();
+            let home = tmp.path();
+            let launcher = home.join("bin/squeal");
+            let target = home.join("renamed.mjs");
+            if linked {
+                fs::copy(&source, &target).unwrap();
+                symlink(&target, &launcher).unwrap();
+            } else {
+                fs::copy(&source, &launcher).unwrap();
+            }
+            fixture::release(home, "0.2.0");
+            let update = |args: &[&str]| ok(isolated(home, BIN).arg("update").args(args));
+            let check = update(&["--check"]);
+            assert!(
+                check.contains("Current: TypeScript"),
+                "{plugin} {linked}: {check}"
+            );
+            update(&["--yes"]);
+            assert_eq!(ok(isolated(home, &launcher).arg("--version")), "0.2.0\n");
+            update(&["--rollback", "--yes"]);
+            assert_eq!(launcher.is_symlink(), linked);
+            if linked {
+                assert_eq!(launcher.read_link().unwrap(), target);
+            }
+            assert!(fs::read(&launcher).unwrap() == original);
+        }
+    }
+}
+
+pub(super) fn impostors() -> [(&'static str, String); 4] {
+    let plugin = root().join("plugins/claude-code");
+    let cli = plugin.join("dist/cli");
+    let bundle = fs::read_to_string(cli.join("squeal.mjs")).unwrap();
+    let header: String = bundle.split_inclusive('\n').take(3).collect();
+    let wrapper = fs::read_to_string(plugin.join("bin/squeal")).unwrap();
+    [
+        (
+            "version stub",
+            format!("{header}function squealVersion() {{\n  return \"mine\";\n}}\n"),
+        ),
+        ("bundle header", header),
+        (
+            "renamed ps",
+            fs::read_to_string(cli.join("ps.mjs")).unwrap(),
+        ),
+        (
+            "wrapper prefix",
+            wrapper.split_inclusive('\n').take(11).collect(),
+        ),
+    ]
+}
+
+pub(super) fn put_launcher(home: &Path, script: &str, linked: bool) -> PathBuf {
+    let launcher = home.join(".local/bin/squeal");
+    fs::create_dir_all(launcher.parent().unwrap()).unwrap();
+    let target = home.join("squeal.mjs");
+    fs::write(&target, script).unwrap();
+    if linked {
+        symlink(target, &launcher).unwrap();
+    } else {
+        fs::copy(target, &launcher).unwrap();
+    }
+    launcher
 }
 
 #[test]
-fn regular_launchers_and_links_require_complete_signatures_inside_the_prefix() {
+fn launcher_impostors_are_not_the_cli() {
+    let mut accepted = Vec::new();
+    for (name, script) in impostors() {
+        for linked in [false, true] {
+            let tmp = temp();
+            let home = tmp.path();
+            put_launcher(home, &script, linked);
+            let report = ok(isolated(home, BIN)
+                .env_remove("SQUEAL_BIN_DIR")
+                .args(["update", "--check"]));
+            if !report.contains("Current: unrecognized") {
+                accepted.push((name, linked, report));
+            }
+        }
+    }
+    assert!(accepted.is_empty(), "{accepted:?}");
+}
+
+#[test]
+fn regular_launchers_and_links_require_complete_signatures_in_bounded_windows() {
     let tmp = temp();
     let home = tmp.path();
     let launcher = home.join("bin/squeal");
@@ -87,6 +166,9 @@ fn regular_launchers_and_links_require_complete_signatures_inside_the_prefix() {
             wrapper.replace("cli=squeal", "cli=ps"),
             wrapper.replace("#!/bin/sh", "#!/bin/bash"),
             wrapper.replace("$cli.mjs", "other.mjs"),
+            wrapper.replace("&& cli=ps", "&& cli=other"),
+            format!("{wrapper}echo mine\n"),
+            format!("# squeal-launcher format 10\n{}\0", " ".repeat(20 * 1024)),
             format!("{}\n# squeal-launcher format 10\n", " ".repeat(16 * 1024)),
         ] {
             fs::write(path, script).unwrap();
@@ -96,5 +178,34 @@ fn regular_launchers_and_links_require_complete_signatures_inside_the_prefix() {
             fs::copy(root().join("plugins/claude-code").join(entry), path).unwrap();
             assert!(check().contains("Current: TypeScript"), "{path:?}: {entry}");
         }
+    }
+}
+
+#[test]
+fn a_bundle_needs_both_exact_entrypoint_lines_in_its_tail() {
+    let tmp = temp();
+    let home = tmp.path();
+    let launcher = home.join("bin/squeal");
+    let cli = fs::read_to_string(root().join("plugins/claude-code/dist/cli/squeal.mjs")).unwrap();
+    let start = cli.rfind("// src/cli/index.ts\n").unwrap();
+    let tail = &cli[start..];
+    // Cut the head and tail inside UTF-8 characters.
+    let mut head = cli.split_inclusive('\n').take(3).collect::<String>();
+    head.push_str(&" ".repeat(16 * 1024 - 1 - head.len()));
+    head.push_str("é\n");
+    let prefix = format!("{head}é{}\n", " ".repeat(4 * 1024 - 2 - tail.len()));
+    let check = |script: &str| {
+        fs::write(&launcher, script).unwrap();
+        ok(isolated(home, BIN).args(["update", "--check"]))
+    };
+    assert!(check(&format!("{prefix}{tail}")).contains("Current: TypeScript"));
+    for script in [
+        format!("{prefix}x{tail}"),
+        format!("{prefix}{}", tail.trim_end_matches("});\n")),
+        format!("{prefix}{}", tail.replace("await main", "await other")),
+        format!("{prefix}{}", tail.replace("cwd:", "\0cwd:")),
+        format!("{prefix}{tail}{}", " ".repeat(4096)),
+    ] {
+        assert!(check(&script).contains("Current: unrecognized"));
     }
 }

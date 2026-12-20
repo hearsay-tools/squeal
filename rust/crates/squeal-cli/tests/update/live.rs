@@ -72,6 +72,19 @@ impl<'a> Repo<'a> {
         );
         assert_eq!(fs::read_to_string(self.home.join("runs")).unwrap(), "1");
     }
+    fn wait_for_store(&self) {
+        // The first result can be written locally before the shared writer is ready.
+        let id = squeal_store::layout::worktree_id_for(&self.root.join(".git")).unwrap();
+        let socket = self.home.join(format!("run/squeal-code-{id}.sock"));
+        let end = Instant::now() + Duration::from_secs(10);
+        while !socket.exists() {
+            assert!(
+                Instant::now() < end,
+                "store process did not bind {socket:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
     fn stored(&self, mut cmd: Command) {
         let out = cmd
             .args(["status", "--json", "a.test.mjs"])
@@ -287,17 +300,7 @@ fn stopped_after_plugin_removal(installer: bool) {
     fixture::release(home, if installer { "0.2.0-beta.1" } else { "0.2.0" });
     ok(ts().arg("start"));
     repo.pass(&mut ts());
-    // The first result can be written locally before the shared writer is ready.
-    let id = squeal_store::layout::worktree_id_for(&repo.root.join(".git")).unwrap();
-    let socket = home.join(format!("run/squeal-code-{id}.sock"));
-    let end = Instant::now() + Duration::from_secs(10);
-    while !socket.exists() {
-        assert!(
-            Instant::now() < end,
-            "store process did not bind {socket:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    repo.wait_for_store();
     fs::rename(&dist, home.join("dist.old")).unwrap();
     let check = || ok(repo.cmd(BIN).args(["update", "--check"]));
     let report = check();
@@ -370,6 +373,26 @@ fn unrelated_symlink_is_refused_before_drain() {
 }
 
 #[test]
+fn launcher_impostors_are_refused_before_drain() {
+    let tmp = temp();
+    let home = tmp.path();
+    fixture::release(home, "0.2.0");
+    // All eight refusals must leave the same pair of writers running.
+    let repo = start_writers(home);
+    for (_, script) in launchers::impostors() {
+        for linked in [false, true] {
+            let launcher = launchers::put_launcher(home, &script, linked);
+            refused_before_drain(&repo, "unrecognized launcher");
+            assert_eq!(launcher.is_symlink(), linked);
+            if linked {
+                assert_eq!(launcher.read_link().unwrap(), home.join("squeal.mjs"));
+            }
+            fs::remove_file(launcher).unwrap();
+        }
+    }
+}
+
+#[test]
 fn launcher_names_alone_do_not_establish_ownership() {
     let tmp = temp();
     let home = tmp.path();
@@ -418,7 +441,7 @@ fn mismatched_binary_is_refused_before_drain() {
         "#!/bin/sh\n# squeal-launcher format 10\n",
     )
     .unwrap();
-    refused_before_drain(home, "staged binary version mismatch");
+    refused_before_drain(&start_writers(home), "staged binary version mismatch");
 }
 
 fn unrecognized_before_drain(home: &Path) {
@@ -427,13 +450,23 @@ fn unrecognized_before_drain(home: &Path) {
         .args(["update", "--check"]));
     assert!(report.contains("Current: unrecognized"), "{report}");
     assert!(!report.contains("Current: TypeScript"), "{report}");
-    refused_before_drain(home, "unrecognized launcher");
+    refused_before_drain(&start_writers(home), "unrecognized launcher");
 }
 
-fn refused_before_drain(home: &Path, reason: &str) {
+fn start_writers(home: &Path) -> Repo<'_> {
+    let repo = Repo::new(home, "repo");
+    if has_packer() {
+        ok(repo.ts().arg("start"));
+        repo.pass(&mut repo.ts());
+        repo.wait_for_store();
+    }
+    repo
+}
+
+fn refused_before_drain(repo: &Repo<'_>, reason: &str) {
+    let home = repo.home;
     let launcher = home.join(".local/bin/squeal");
     let original = fs::read_to_string(&launcher).unwrap();
-    let repo = Repo::new(home, "repo");
     let check = || {
         ok(repo.cmd(BIN).env_remove("SQUEAL_BIN_DIR").args([
             "update",
@@ -442,13 +475,10 @@ fn refused_before_drain(home: &Path, reason: &str) {
             "0.2.0",
         ]))
     };
-    if has_packer() {
-        ok(repo.ts().arg("start"));
-        repo.pass(&mut repo.ts());
-    }
     let before = check();
     assert!(
-        !has_packer() || before.contains("TS daemon PID"),
+        !has_packer()
+            || (before.contains("TS daemon PID") && before.contains("TS store process PID")),
         "{before}"
     );
     let output = repo
