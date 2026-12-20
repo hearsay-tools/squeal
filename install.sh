@@ -36,7 +36,7 @@
 # and `sh -s -- --uninstall` removes only those, so one that was there before stays.
 #
 # Opt into a pinned native release, outside the marketplace:
-#   sh install.sh --prerelease --version 0.2.0-beta.2 [--yes]
+#   sh install.sh --prerelease --version 0.2.0-beta.3 [--yes]
 #   sh install.sh --rollback [--yes]
 # Only native switches ask for confirmation, and only from a terminal.
 # Under a pipe stdin is this script, so nothing here reads that stream. Every step
@@ -1814,7 +1814,7 @@ async function run() {
     return;
   }
   const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
-    ? env.SQUEAL_VERSION : '0.2.0-beta.2';
+    ? env.SQUEAL_VERSION : '0.2.0-beta.3';
   const version = (v.version ?? pinned).replace(/^squeal--v/,'');
   check(validVersion.test(version),'invalid release version');
   const tmp = fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
