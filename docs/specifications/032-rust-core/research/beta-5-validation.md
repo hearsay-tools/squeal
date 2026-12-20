@@ -89,3 +89,10 @@ Node CI `50686788065` passed Node 24 and 26 and four of six Node 22 shards.
 hit 5 s timeouts. Neither `src/` nor `test/` changed from green R2; both
 files had current passing Squeal results at revision 37. That does not
 establish why CI timed out or substitute for passing exact-candidate CI.
+
+The superseded [R3 first pair](../../../../bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/SUPERSEDED.md)
+matched all break, fix and benign verdicts. The broad edit reached 500/500
+current on each side. The generated trend marks the schedule failed because
+we stopped before the remaining 16 legs, not because of a wrong verdict.
+One repetition with uneven CPU steal supports no timing comparison. This
+run does not exercise the subsequent queue-only repair or managed remotes.
