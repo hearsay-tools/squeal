@@ -1,0 +1,78 @@
+{
+  "startedAt": "2026-12-20T21:47:50.905Z",
+  "format": "squeal-pair/1",
+  "profile": "default",
+  "steps": 24,
+  "squealVersion": "ts-5ccbbc7cc169 vs rust-5ccbbc7cc169",
+  "plugins": [
+    {
+      "version": "0.1.812",
+      "label": "ts-5ccbbc7cc169",
+      "backend": "ts",
+      "sha": "5ccbbc7cc1693f03f2c2b8980ee80a8a6ae0c5ef",
+      "bundleSha256": "a5922d525ecf968eb4dae2c34046779412aaec7badf22dfe9eab51bc83dadbb5",
+      "launcherSha256": "629b746b9cf1c984ac00b83aa1df65629a0b9e725cb6ec84ed00ec8aaeae0e7d"
+    },
+    {
+      "version": "0.1.812",
+      "backend": "rust",
+      "label": "rust-5ccbbc7cc169",
+      "sha": "5ccbbc7cc1693f03f2c2b8980ee80a8a6ae0c5ef",
+      "target": "x86_64-unknown-linux-gnu",
+      "allocator": "jemalloc",
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "archiveSha256": "43c6151e643fc5e31a162e6f1ee62c6ec7cf7d7dc79497177af5a60b32cf39f3",
+      "binSha256": "e11187a45f0e8f51b8e877f8d29e2925cb665c2be8093cc2112a08a9edad78b6"
+    }
+  ],
+  "repeat": 1,
+  "node": "v26.13.0",
+  "cpuModel": "AMD EPYC",
+  "vcpus": 4,
+  "memGiB": 7.7,
+  "freeMemGiB": 6.7,
+  "sha256MiBPerS": [
+    2040,
+    2017.6666666666667,
+    2039
+  ],
+  "loadavgAtStart": "1.87 1.36 0.61 1/394 18628",
+  "cells": [
+    {
+      "name": "ref@ts-5ccbbc7cc169",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "profile": "default",
+      "backend": "ts",
+      "base": "ref",
+      "plugin": "ts-5ccbbc7cc169",
+      "rep": 1,
+      "postStop": false,
+      "exit": 0
+    },
+    {
+      "name": "ref@rust-5ccbbc7cc169",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "profile": "default",
+      "backend": "rust",
+      "base": "ref",
+      "plugin": "rust-5ccbbc7cc169",
+      "rep": 1,
+      "postStop": false,
+      "exit": 1
+    }
+  ],
+  "deps": {
+    "p500": {
+      "vitest": "5.0.3",
+      "vite": "8.4.0",
+      "@vitest/coverage-v8": "5.0.3"
+    }
+  },
+  "partial": "failed ref@rust-5ccbbc7cc169 exit 1",
+  "endedAt": "2026-12-20T22:00:58.610Z"
+}

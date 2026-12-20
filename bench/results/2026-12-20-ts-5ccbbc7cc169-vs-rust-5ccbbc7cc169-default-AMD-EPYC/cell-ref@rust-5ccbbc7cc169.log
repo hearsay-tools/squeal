@@ -1,0 +1,20 @@
+file:///home/user/bench/paired-cell.mjs:226
+  if (cell.errors.length) throw Error(cell.errors.join("; "));
+                                ^
+
+Error: wt0: wrong or late break 3; wt0: wrong or late fix 4; wt0: wrong or late benign 5; wt0: wrong or late benign 7; wt0: wrong or late benign 10; wt0: wrong or late benign 12; wt0: wrong or late benign 15; wt0: wrong or late break 18; wt0: wrong or late fix 19; wt0: wrong or late broad 23; stale or missing result 2324578bf1ea3a18/m0 revision 19; Error: stale or missing result 2324578bf1ea3a18/m0 revision 19
+    at testProof (file:///home/user/bench/evidence.mjs:155:13)
+    at file:///home/user/bench/evidence.mjs:96:44
+    at read (file:///home/user/bench/evidence.mjs:17:12)
+    at evidence (file:///home/user/bench/evidence.mjs:96:17)
+    at file:///home/user/bench/paired-start.mjs:88:19
+    at Array.map (<anonymous>)
+    at verified (file:///home/user/bench/paired-start.mjs:87:16)
+    at offlineImpact (file:///home/user/bench/paired-cell.mjs:90:16)
+    at measure (file:///home/user/bench/paired-cell.mjs:164:9)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at pairedCell (file:///home/user/bench/paired-cell.mjs:226:33)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async file:///home/user/bench/run-cell.mjs:150:3
+
+Node.js v26.13.0
