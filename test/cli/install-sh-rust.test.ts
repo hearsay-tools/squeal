@@ -25,7 +25,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { expect, it, onTestFinished, vi } from "vitest";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
-const version = "0.2.0-beta.4";
+const version = "0.2.0-beta.5";
 const tag = `squeal--v${version}`;
 const script = resolve("install.sh");
 const stem = `squeal-${process.platform}-${process.arch}`;

@@ -1853,7 +1853,7 @@ async function run() {
     return;
   }
   const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
-    ? env.SQUEAL_VERSION : '0.2.0-beta.4';
+    ? env.SQUEAL_VERSION : '0.2.0-beta.5';
   const version = (v.version ?? pinned).replace(/^squeal--v/,'');
   check(validVersion.test(version),'invalid release version');
   const tmp = fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
