@@ -34,6 +34,16 @@ fn delete_rows(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     Ok(())
 }
 
+// TS could persist IDs that cannot form a native slot. Leave those rows
+// untouched. Only key construction can opt out, never a read or pin check.
+fn persisted_key(worktree: &str, session: &str, agent: &str) -> Result<Option<Key>> {
+    match Key::new(worktree, session, agent) {
+        Ok(key) => Ok(Some(key)),
+        Err(Error::InvalidQuery) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Live Main startup only. TS registrations have no private provenance and
 /// cannot be restored. Never treat a partial or unreadable Rust pin as TS.
 pub(crate) fn retire_legacy_consumers(tx: &Transaction<'_>) -> Result<()> {
@@ -42,16 +52,12 @@ pub(crate) fn retire_legacy_consumers(tx: &Transaction<'_>) -> Result<()> {
         tx.prepare("SELECT worktree_id,session_id,agent_id FROM consumers ORDER BY worktree_id")?;
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
-        match Key::new(
+        if let Some(key) = persisted_key(
             row.get_ref(0)?.as_str()?,
             row.get_ref(1)?.as_str()?,
             row.get_ref(2)?.as_str()?,
-        ) {
-            Ok(key) => keys.push(key),
-            // Preserve unrepresentable TS identities. Within a root, valid
-            // slots have exactly one newline between two nonempty, NUL-free IDs.
-            Err(Error::InvalidQuery) => continue,
-            Err(e) => return Err(e),
+        )? {
+            keys.push(key);
         }
     }
     for group in keys.chunk_by(|a, b| a.root() == b.root()) {
@@ -130,12 +136,13 @@ impl Key {
          WHERE session_id=? ORDER BY worktree_id,agent_id",
         )?;
         q.query_map([&self.0.session_id], |r| {
-            Key::new(
+            persisted_key(
                 r.get_ref(0)?.as_str()?,
                 &self.0.session_id,
                 r.get_ref(1)?.as_str()?,
             )
         })?
+        .filter_map(Result::transpose)
         .collect()
     }
 }
@@ -216,12 +223,17 @@ pub fn candidates(tx: &Transaction<'_>, worktree: &str) -> Result<Vec<Candidate>
         "SELECT session_id,agent_id,last_seen_at,last_delivered_at FROM consumers
         WHERE worktree_id=? ORDER BY session_id,agent_id",
     )?;
-    q.query_map([worktree], |row| {
-        let key = Key::new(
+    let mut rows = q.query([worktree])?;
+    let mut candidates = Vec::new();
+    while let Some(row) = rows.next()? {
+        let Some(key) = persisted_key(
             worktree,
             row.get_ref(0)?.as_str()?,
             row.get_ref(1)?.as_str()?,
-        )?;
+        )?
+        else {
+            continue;
+        };
         let pin = key
             .resolve(tx)?
             .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
@@ -233,13 +245,13 @@ pub fn candidates(tx: &Transaction<'_>, worktree: &str) -> Result<Vec<Candidate>
             })
         });
         let leaving_at = pin.leave_stamp(tx)?.map(|mark| mark.at());
-        Ok(Candidate {
+        candidates.push(Candidate {
             pin,
             process,
             last_seen_at: row.get(2)?,
             last_delivered_at: row.get(3)?,
             leaving_at,
-        })
-    })?
-    .collect()
+        });
+    }
+    Ok(candidates)
 }

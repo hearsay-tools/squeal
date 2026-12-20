@@ -293,3 +293,52 @@ fn mixed_restart_preserves_unrepresentable_identities() {
         );
     }
 }
+
+#[test]
+fn expiry_skips_unrepresentable_sessions_but_not_damaged_native_pins() {
+    let (_tmp, scratch, _guard) = fixture_in(true);
+    let w = Writers::open(&scratch).unwrap();
+    let native = write(&w, |tx| {
+        let native = open(tx, &peer(), &start("startup"), &facts(20))?.consumer;
+        tx.execute(
+            "INSERT INTO consumers VALUES ('root',?,'main',10,11,12)",
+            ["line\nbreak"],
+        )?;
+        tx.execute(
+            "INSERT INTO consumer_views VALUES ('root',?,'main',1,'fail','F',11)",
+            ["line\nbreak"],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO meta VALUES ('edits:root',?)",
+            [r#"{"line\nbreak\nmain":{"since":1}}"#],
+        )?;
+        Ok(native)
+    });
+    w.close().unwrap();
+    let w = Writers::open(&scratch).unwrap();
+    write(&w, move |tx| {
+        let live = candidates(tx, "root").unwrap();
+        assert_eq!(live.len(), 1);
+        assert!(live[0].pin == native);
+        let mut rows = tx.prepare(
+            "SELECT 1 FROM consumers JOIN consumer_views USING(worktree_id,session_id,agent_id)
+             WHERE worktree_id='root' AND session_id=? AND agent_id='main'
+               AND last_delivered_at=12 AND told_at=11",
+        )?;
+        assert!(rows.exists(["line\nbreak"])?);
+        assert_eq!(
+            raw_meta(tx, "edits:root")?,
+            r#"{"line\nbreak\nmain":{"since":1}}"#
+        );
+        tx.execute(
+            "DELETE FROM meta WHERE key='dev.consumer-generation:root'",
+            [],
+        )?;
+        assert!(matches!(
+            candidates(tx, "root"),
+            Err(rusqlite::Error::InvalidQuery)
+        ));
+        Ok(())
+    });
+    w.close().unwrap();
+}

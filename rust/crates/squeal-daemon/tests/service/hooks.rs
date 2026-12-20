@@ -29,9 +29,13 @@ fn checked_request(s: &Service, settings: &Settings, hook: Hook<Lifecycle>) -> R
 }
 
 fn open(s: &Service, settings: &Settings) -> squeal_hooks::Generation {
+    resume(s, settings, Harness::ClaudeCode, "s")
+}
+
+fn resume(s: &Service, settings: &Settings, harness: Harness, session: &str) -> Generation {
     let hook = Hook {
-        harness: Harness::ClaudeCode,
-        session: "s".into(),
+        harness,
+        session: session.into(),
         agent: "main".into(),
         action: Lifecycle::Open {
             process: None,
@@ -323,19 +327,67 @@ fn legacy_session_no_longer_blocks_expiry_or_resume() {
     let root = tmp.path().join("repo").canonicalize().unwrap();
     let scratch = Scratch::ensure_live(&root).unwrap();
     let guard = ServerGuard::acquire(&scratch).unwrap();
+    let wt = squeal_keys::files::worktree_id(root.to_str().unwrap());
+    let main = crate::consumers::Key::new(&wt, "same", "main").unwrap();
+    let evidence = r#"{"same\nline\nbreak":"0.1.812"}"#;
     {
         Writers::open(&scratch).unwrap().close().unwrap();
         let db = rusqlite::Connection::open(scratch.database(StoreKind::Main).unwrap()).unwrap();
         db.execute(
-            "INSERT INTO consumers VALUES (?, 's', 'main', 1, 2, NULL)",
-            [squeal_keys::files::worktree_id(root.to_str().unwrap())],
+            "INSERT INTO consumers VALUES (?, 'same', 'main', 1, 2, NULL),
+                                          ('linked', 'same', ?, 10, 11, 12)",
+            [wt.as_str(), "line\nbreak"],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO consumer_views VALUES ('linked','same',?,1,'fail','F',11)",
+            ["line\nbreak"],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO meta VALUES ('consumer-version:linked',?)",
+            [evidence],
         )
         .unwrap();
     }
     let f = Fixture::start(tmp, scratch, guard);
-    f.register();
     let s = &f.service;
+    let preserved = |tx: &rusqlite::Transaction<'_>| {
+        assert!(main.resolve(tx)?.is_none());
+        let mut rows = tx.prepare(
+            "SELECT 1 FROM consumers JOIN consumer_views USING(worktree_id,session_id,agent_id)
+             WHERE worktree_id='linked' AND session_id='same' AND agent_id=?
+               AND last_delivered_at=12 AND told_at=11",
+        )?;
+        assert!(rows.exists(["line\nbreak"])?);
+        let raw: String = tx.query_one(
+            "SELECT value FROM meta WHERE key='consumer-version:linked'",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(raw, evidence);
+        assert!(main.session_keys(tx)?.is_empty());
+        Ok(())
+    };
+    writer::snapshot(&s.scratch, StoreKind::Main, preserved).unwrap();
+    f.register();
     s.expire_consumers(hooks::now().unwrap(), end()).unwrap();
-    open(s, &f.settings);
+    let generation = resume(s, &f.settings, Harness::Codex, "same");
+    writer::snapshot(&s.scratch, StoreKind::Main, |tx| {
+        assert!(main.resolve(tx)?.unwrap().generation() == &generation);
+        Ok(())
+    })
+    .unwrap();
     s.expire_consumers(hooks::now().unwrap(), end()).unwrap();
+    let hook = Hook {
+        harness: Harness::Codex,
+        session: "same".into(),
+        agent: "main".into(),
+        action: Lifecycle::EndSession {
+            generation: Some(generation),
+        },
+    };
+    s.dispatch(Request::HookLifecycle { root, hook }, end())
+        .unwrap();
+    writer::snapshot(&s.scratch, StoreKind::Main, preserved).unwrap();
 }
