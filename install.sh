@@ -975,12 +975,14 @@ function discover() {
     } catch (e) {
       if (['ENOENT','ESRCH'].includes(e.code)) continue;
       if (linux && e.code==='EACCES') {
-        try {
-          const info = text('/proc/'+match[1]+'/stat');
-          if (/\)\s+[ZXx]\s/.test(info)) continue;
-        } catch (s) {
-          if (['ENOENT','ESRCH'].includes(s.code)) continue;
-        }
+        const dying = () => {
+          try { return /\)\s+[ZXx]\s/.test(text('/proc/'+match[1]+'/stat')); }
+          catch (s) { if (['ENOENT','ESRCH'].includes(s.code)) return true; throw s; }
+        };
+        if (dying()) continue;
+        // During Linux do_exit(), exit_mm() makes /proc/<pid>/environ EACCES briefly before stat turns Z.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,25);
+        if (dying()) continue;
       }
       throw e;
     }
