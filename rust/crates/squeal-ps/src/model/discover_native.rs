@@ -21,17 +21,7 @@ struct Command {
     foreground_wait: Option<u64>,
 }
 
-fn command(args: &[String], platform: PsPlatform) -> Option<Command> {
-    // /proc preserves NUL boundaries. Only Darwin's `ps` flattens both paths.
-    let at = match platform {
-        PsPlatform::Linux => 1,
-        PsPlatform::Darwin => args.iter().position(|a| {
-            matches!(
-                a.as_str(),
-                "--serve-live" | "--serve-live-inherited" | "daemon"
-            )
-        })?,
-    };
+fn command(args: &[String], platform: PsPlatform, at: usize) -> Option<Command> {
     let verb = args.get(at)?;
     let prefix = &args[..at];
     let operands = &args[at + 1..];
@@ -63,10 +53,11 @@ fn command(args: &[String], platform: PsPlatform) -> Option<Command> {
         PsPlatform::Linux if more.is_empty() => (first.clone(), dir.clone()),
         PsPlatform::Linux => return None,
         PsPlatform::Darwin => {
-            // A wrapper and an absolute script, or a shell and its options, are
-            // not fragments of the same executable. Preserve repeated spaces.
-            if (!Path::new(first).is_absolute() && !(first == "squeal" && rest.is_empty()))
-                || rest.iter().any(|s| s.starts_with(['/', '-']))
+            // Only join an absolute executable. A second absolute path is a
+            // wrapper's operand, but a hyphen can be part of the install dir.
+            if !Path::new(dir).is_absolute()
+                || (!rest.is_empty() && !Path::new(first).is_absolute())
+                || rest.iter().any(|s| s.starts_with('/'))
                 || more
                     .iter()
                     .any(|s| s.starts_with('/') || s == "--await-lock")
@@ -94,7 +85,13 @@ fn common_dir(source: &dyn PsSource, pid: f64, cmd: &Command) -> Option<String> 
             return Some(common.to_str()?.to_owned());
         }
         let lock = source.lifetime_lock_path(pid)?;
-        return Some(lock.parent()?.parent()?.to_str()?.to_owned());
+        let common = lock.parent()?.parent()?;
+        // A flattened foreground operand must agree with the lock, not
+        // borrow another clone's proof when the root cannot be resolved.
+        if source.platform() == PsPlatform::Darwin && common != dir.join(".git") {
+            return None;
+        }
+        return Some(common.to_str()?.to_owned());
     }
     if !dir.is_absolute() || !dir.ends_with(".git") {
         return None;
@@ -113,7 +110,25 @@ pub(super) fn found(
     args: &[String],
     locks: Option<&[LockEntry]>,
 ) -> Option<FoundDaemon> {
-    let cmd = command(args, source.platform())?;
+    // /proc preserves NUL boundaries. Darwin's `ps` flattens both paths,
+    // so a role word in the executable is not necessarily the actual verb.
+    let platform = source.platform();
+    let mut positions = match platform {
+        PsPlatform::Linux => 1..2,
+        PsPlatform::Darwin => 1..args.len(),
+    };
+    positions.find_map(|at| {
+        let cmd = command(args, platform, at)?;
+        identify(source, row, cmd, locks)
+    })
+}
+
+fn identify(
+    source: &dyn PsSource,
+    row: &ProcessRow,
+    cmd: Command,
+    locks: Option<&[LockEntry]>,
+) -> Option<FoundDaemon> {
     let common = common_dir(source, row.pid, &cmd)?;
     let root = Path::new(&common)
         .parent()
@@ -121,18 +136,20 @@ pub(super) fn found(
     let lock = join(&[&common, "squeal", "daemon-lifetime.lock"]);
     let holds_lock = holds_lifetime(source, row.pid, Path::new(&lock), locks);
     let exe = Path::new(&cmd.exe);
-    // current_exe() may have been renamed. Its name alone cannot identify it.
-    if holds_lock != Some(true) {
-        if !exe.ends_with("squeal") {
+    // A renamed binary needs the exact clone's lock. Never inspect a
+    // relative path in the observer's cwd to establish executable identity.
+    if holds_lock != Some(true) && !exe.ends_with("squeal") {
+        return None;
+    }
+    if source.platform() == PsPlatform::Darwin {
+        if !exe.is_absolute() && cmd.exe != "squeal" && holds_lock != Some(true) {
             return None;
         }
-        // A flattened `/usr/bin/env relative/bin/squeal` also looks like an
-        // absolute path. Require the whole split prefix to name an executable.
-        if source.platform() == PsPlatform::Darwin
-            && cmd.exe.contains(' ')
-            && !exe
-                .metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        // A split prefix must name one executable, or have lock proof and
+        // no separate launcher (e.g. /usr/bin/env followed by a script).
+        if let Some((first, _)) = cmd.exe.split_once(' ')
+            && !executable(exe)
+            && (holds_lock != Some(true) || executable(Path::new(first)))
         {
             return None;
         }
@@ -155,6 +172,11 @@ pub(super) fn found(
         store_path: Some(store_path_of(&common)),
         common_dir: Some(common),
     })
+}
+
+fn executable(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 pub(super) fn holds_lifetime(

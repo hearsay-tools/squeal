@@ -56,6 +56,22 @@ fn darwin_staged_listener_needs_the_lock_and_a_published_sibling() {
     let found = discover(&ps, &table, &places, None);
     assert_eq!(found.sockets[0].daemon_pid, Some(42.));
     assert_eq!(found.daemons[0].holds_lock, Some(true));
+    // Even the same PID's evidence cannot turn a wrapper or another
+    // clone's operand into the native command.
+    for cmd in [
+        format!("/usr/bin/env squeal --serve-live {}", common.display()),
+        format!("/bin/sh -c squeal --serve-live {}", common.display()),
+        format!("bin/My squeal --serve-live {}", common.display()),
+        "bin/squeal-beta --serve-live /another/.git".to_owned(),
+        "bin/squeal-beta daemon /another".to_owned(),
+    ] {
+        let source = common::darwin::native(places.uid, &cmd, Some(files(&stage)));
+        let table = source.process_table(None, None).unwrap();
+        assert!(
+            discover(&source, &table, &places, None).daemons.is_empty(),
+            "{cmd}"
+        );
+    }
     lock.unlock().unwrap();
     assert_eq!(held(Some(files(&stage))), Some(false));
     assert!(discover(&ps, &table, &places, None).daemons.is_empty());

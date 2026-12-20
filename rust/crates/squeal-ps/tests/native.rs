@@ -186,35 +186,44 @@ fn darwin_spaced_paths_keep_the_live_clone_socket() {
         common.display(),
         socket.display()
     );
-    let exe = base.join("Native Home/versions/0.2.0-beta.3/bin/squeal");
-    for (verb, arg, wait) in [
-        ("--serve-live", common.display().to_string(), 30_000.),
-        (
-            "--serve-live-inherited",
-            common.display().to_string(),
-            30_000.,
-        ),
-        (
-            "daemon",
-            format!("{} --await-lock 123", root.display()),
-            123.,
-        ),
+    for exe in [
+        "/tmp/Native Home/versions/0.2.0-beta.3/bin/squeal",
+        "/tmp/Native - Home/versions/0.2.0-beta.3/bin/squeal",
+        "/tmp/My daemon bundle/versions/0.2.0-beta.3/bin/squeal",
+        "/tmp/My --serve-live -foo bundle/versions/0.2.0-beta.3/bin/squeal",
+        "./bin/squeal",
+        "bin/squeal-beta",
     ] {
-        let cmd = format!("{} {verb} {arg}", exe.display());
-        let source = common::darwin::native(places.uid, &cmd, Some(files.clone()));
-        let table = source.process_table(None, None).unwrap();
-        let found = discover(&source, &table, &places, None);
-        assert_eq!(found.sockets[0].daemon_pid, Some(42.), "{cmd}");
-        let daemon = &found.daemons[0];
-        assert!(daemon.is_native());
-        let snapshot = snapshot(&source, &places);
-        assert!(snapshot.files.is_empty(), "{:?}", snapshot.files);
-        assert_eq!(daemon.script, exe.to_str().unwrap());
-        assert_eq!(daemon.worktree_id, None);
-        assert_eq!(daemon.common_dir.as_deref(), common.to_str());
-        assert_eq!(daemon.version.as_deref(), Some("0.2.0-beta.3"));
-        assert_eq!(daemon.lock_wait_ms, wait);
-        assert_eq!(phase_on(&source)(daemon, None, 0.), Phase::Serving);
+        let version = exe.starts_with('/').then_some("0.2.0-beta.3");
+        for (verb, arg, wait) in [
+            ("--serve-live", common.display().to_string(), 30_000.),
+            (
+                "--serve-live-inherited",
+                common.display().to_string(),
+                30_000.,
+            ),
+            (
+                "daemon",
+                format!("{} --await-lock 123", root.display()),
+                123.,
+            ),
+        ] {
+            let cmd = format!("{exe} {verb} {arg}");
+            let source = common::darwin::native(places.uid, &cmd, Some(files.clone()));
+            let table = source.process_table(None, None).unwrap();
+            let found = discover(&source, &table, &places, None);
+            assert_eq!(found.sockets[0].daemon_pid, Some(42.), "{cmd}");
+            let daemon = &found.daemons[0];
+            assert!(daemon.is_native());
+            let snapshot = snapshot(&source, &places);
+            assert!(snapshot.files.is_empty(), "{:?}", snapshot.files);
+            assert_eq!(daemon.script, exe);
+            assert_eq!(daemon.worktree_id, None);
+            assert_eq!(daemon.common_dir.as_deref(), common.to_str());
+            assert_eq!(daemon.version.as_deref(), version);
+            assert_eq!(daemon.lock_wait_ms, wait);
+            assert_eq!(phase_on(&source)(daemon, None, 0.), Phase::Serving);
+        }
     }
 }
 
@@ -259,6 +268,15 @@ fn reject_wrappers_and_malformed_commands_on_both_sources() {
     fs::create_dir(base.join(".git")).unwrap();
     for args in [
         vec!["node", "/tmp/bin/squeal", "--serve-live", "/repo/.git"],
+        vec![
+            "/usr/bin/node",
+            "-e",
+            "/tmp/bin/squeal",
+            "--serve-live",
+            "/repo/.git",
+        ],
+        vec!["/usr/bin/env", "squeal", "--serve-live", "/repo/.git"],
+        vec!["bin/squeal-beta", "--serve-live-inherited", "/repo/.git"],
         vec!["sh", "-c", "/tmp/bin/squeal --serve-live /repo/.git"],
         vec!["/bin/sh", "-c", "/tmp/bin/squeal --serve-live /repo/.git"],
         vec![
