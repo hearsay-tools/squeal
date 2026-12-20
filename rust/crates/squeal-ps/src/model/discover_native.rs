@@ -115,14 +115,34 @@ pub(super) fn found(
     // /proc preserves NUL boundaries. Darwin's `ps` flattens both paths,
     // so a role word in the executable is not necessarily the actual verb.
     let platform = source.platform();
-    let mut positions = match platform {
+    let positions = match platform {
         PsPlatform::Linux => 1..2,
         PsPlatform::Darwin => 1..args.len(),
     };
-    positions.find_map(|at| {
+    let candidates = positions.filter_map(|at| {
         let cmd = command(args, platform, at)?;
         identify(source, row, cmd, locks)
+    });
+    // A held descriptor proves the clone, not where the executable ends.
+    // Prefer a real executable, then bundle evidence for a deleted install.
+    // Keep the first tie: a later role word can belong to the root.
+    candidates.reduce(|first, next| {
+        if evidence(&next) > evidence(&first) {
+            next
+        } else {
+            first
+        }
     })
+}
+
+fn evidence(daemon: &FoundDaemon) -> (bool, bool, bool) {
+    let exe = Path::new(&daemon.script);
+    let name = exe.file_name().and_then(|s| s.to_str()).unwrap_or_default();
+    (
+        exe.is_absolute() && executable(exe),
+        daemon.version.is_some(),
+        name == "squeal" || name.starts_with("squeal-"),
+    )
 }
 
 fn identify(

@@ -168,47 +168,51 @@ mod hosts;
 
 #[test]
 fn darwin_spaced_paths_keep_the_live_clone_socket() {
-    let tmp = TempDir::new("darwin");
+    let tmp = TempDir::new_in(Path::new("/tmp"), "darwin");
     let base = tmp.path();
-    let (_, places) = fixture(base);
+    let (_, mut places) = fixture(base);
+    // Keep the clone outside the simulated temp dir (the not-installed rule).
+    places.temp_dir = base.join("tmp").to_str().unwrap().to_owned();
     let root = base.join("My  Repo");
     let common = root.join(".git");
     fs::create_dir_all(&common).unwrap();
     let id = squeal_store::layout::clone_id_of(common.to_str().unwrap());
     fs::create_dir(base.join("squeal")).unwrap();
     let socket = base.join(format!("squeal/squeal-{id}.sock"));
-    fs::File::create(&socket).unwrap();
+    let stage = base.join("squeal/abcdef0123456789abcdef01");
+    let _listener = std::os::unix::net::UnixListener::bind(&stage).unwrap();
+    fs::rename(&stage, &socket).unwrap();
     fs::create_dir(common.join("squeal")).unwrap();
     let lock = fs::File::create(common.join("squeal/daemon-lifetime.lock")).unwrap();
     lock.try_lock().unwrap();
     let files = format!(
         "p42\nf4\ntREG\nn{}/squeal/daemon-lifetime.lock\nf5\ntunix\nn{}\n",
         common.display(),
-        socket.display()
+        stage.display()
     );
-    for exe in [
-        "/tmp/Native Home/versions/0.2.0-beta.3/bin/squeal",
-        "/tmp/Native - Home/versions/0.2.0-beta.3/bin/squeal",
-        "/tmp/My daemon bundle/versions/0.2.0-beta.3/bin/squeal",
-        "/tmp/My --serve-live -foo bundle/versions/0.2.0-beta.3/bin/squeal",
-        "./bin/squeal",
-        "bin/squeal-beta",
+    let installed = |bundle: &str| base.join(bundle).join("versions/0.2.0-beta.3/bin/squeal");
+    for path in [
+        installed("My daemon bundle"),
+        installed("My --serve-live bundle"),
+        installed("My --serve-live-inherited bundle"),
+        installed("Native Home"),
+        installed("Native - Home"),
+        installed("My --serve-live -foo bundle"),
+        installed(""),
+        installed("squeal daemon bundle").with_file_name("custom"),
+        base.join("squeal daemon bundle/renamed"),
+        base.join("My daemon bundle/squeal-beta"),
+        "./bin/squeal".into(),
+        "bin/squeal-beta".into(),
     ] {
-        let version = exe.starts_with('/').then_some("0.2.0-beta.3");
-        for (verb, arg, wait) in [
-            ("--serve-live", common.display().to_string(), 30_000.),
-            (
-                "--serve-live-inherited",
-                common.display().to_string(),
-                30_000.,
-            ),
-            (
-                "daemon",
-                format!("{} --await-lock 123", root.display()),
-                123.,
-            ),
-        ] {
-            let cmd = format!("{exe} {verb} {arg}");
+        let exe = path.to_str().unwrap();
+        let version = exe.contains("/versions/").then_some("0.2.0-beta.3");
+        if path.is_absolute() {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            symlink(std::env::current_exe().unwrap(), &path).unwrap();
+        }
+        let check = |args: &str, wait: f64, gone: bool| {
+            let cmd = format!("{exe} {args}");
             let source = common::darwin::native(places.uid, &cmd, Some(files.clone()));
             let table = source.process_table(None, None).unwrap();
             let found = discover(&source, &table, &places, None);
@@ -217,12 +221,44 @@ fn darwin_spaced_paths_keep_the_live_clone_socket() {
             assert!(daemon.is_native());
             let snapshot = snapshot(&source, &places);
             assert!(snapshot.files.is_empty(), "{:?}", snapshot.files);
-            assert_eq!(daemon.script, exe);
+            assert_eq!(daemon.script, exe, "{cmd}");
             assert_eq!(daemon.worktree_id, None);
             assert_eq!(daemon.common_dir.as_deref(), common.to_str());
             assert_eq!(daemon.version.as_deref(), version);
             assert_eq!(daemon.lock_wait_ms, wait);
             assert_eq!(phase_on(&source)(daemon, None, 0.), Phase::Serving);
+            let row = &snapshot.repositories[0].daemons[0];
+            assert_eq!(row.state, "serving", "{cmd}");
+            assert_eq!(row.version.as_deref(), version, "{cmd}");
+            if gone {
+                assert_eq!(row.flags.len(), 1, "{cmd}");
+                assert_eq!(row.flags[0].flag, "install-gone");
+            } else {
+                assert!(row.flags.is_empty(), "{cmd}: {:?}", row.flags);
+            }
+        };
+        for arg in [".", "my repo", "my daemon repo", root.to_str().unwrap()] {
+            check(&format!("daemon {arg}"), 0., false);
+            check(&format!("daemon {arg} --await-lock 123"), 123., false);
+        }
+        for verb in ["--serve-live", "--serve-live-inherited"] {
+            check(&format!("{verb} {}", common.display()), 30_000., false);
+        }
+        for wrapper in ["/usr/bin/env", "/bin/sh -c"] {
+            let cmd = format!("{wrapper} {exe} daemon .");
+            let source = common::darwin::native(places.uid, &cmd, Some(files.clone()));
+            let table = source.process_table(None, None).unwrap();
+            assert!(
+                discover(&source, &table, &places, None).daemons.is_empty(),
+                "{cmd}"
+            );
+        }
+        // After unlink, only the install layout or a known basename remains.
+        if path.is_absolute() && !path.ends_with("renamed") {
+            fs::remove_file(&path).unwrap();
+            check("daemon .", 0., true);
+            check("daemon my daemon repo", 0., true);
+            check(&format!("--serve-live {}", common.display()), 30_000., true);
         }
     }
 }
