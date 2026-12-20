@@ -61,7 +61,13 @@ After PASS, follow **Landing** in `docs/agent-messages.md` for the queue, migrat
 
 ## 8. Review and triage
 
-Every product landing gets one `/reviewer`, pinned to its candidate's SHA, before main (human, 2026-10-15); a docs-only change lands without one. On return, file nothing by hand: the reviewer committed its file. Triage: a blocker is a proven break and becomes a fix wave `N.5` before the next wave; plausible and should-fix items fold into the next wave's briefs; a finding that widens a row becomes a new row, not a repair. Every accepted deviation becomes a dated line in `status.md` and an edit to the spec section it changes. Follow the repair budget in `docs/process.md` step 6. Record the mechanism and count with each correction. Start required paired measurements alongside review, follow them to completion and apply step 6c to late results.
+Every product landing gets one independent `/reviewer`, pinned to its candidate's SHA, before main (human, 2026-10-15); a docs-only change lands without one. Start required paired measurements alongside review, follow them to completion and apply step 6c to late results.
+
+**Repair during review** (human, 2026-12-19). Start as soon as the reviewer reports a proven blocker or you diagnose a CI failure on the exact candidate SHA. Follow the repair budget in `docs/process.md` step 6. Record the mechanism and count with each correction. Branch repair workers from the candidate SHA on disjoint files. For a tiny bounded fix, work inline. If another blocker touches files a live repair worker owns, steer that worker with `task_send`.
+
+**Hold the next push.** Stage and verify repairs locally or in repair worktrees. While the reviewer runs, do not push `cand/...-r(N+1)` or start another CI or review round. Once the reviewer finishes and commits `reviews/wave-N.md`, fold in the remaining findings and cherry-pick the review commit. Only then push the complete next candidate for independent re-review and exact-SHA CI.
+
+Triage: blockers form a fix wave `N.5` before the next wave; plausible and should-fix items fold into the next wave's briefs; a finding that widens a row becomes a new row, not a repair. Every accepted deviation becomes a dated line in `status.md` and an edit to the spec section it changes.
 
 ## 9. Handoff
 

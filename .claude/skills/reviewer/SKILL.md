@@ -17,9 +17,17 @@ For Rust parity, apply spec 032 D15. Check the named difference against actual c
 
 For changes to public commands, flags, settings or defaults, compare the affected `reference/` entries and generated examples to the actual parser and loaders (005 D6). Check scope, prerequisites, consent and what a successful result proves. A green coverage test checks names, not the meaning of the prose.
 
-## 3. Label
+## 3. Label and send blockers
 
 Every finding is **proven**, **plausible** or **unverified**, with file and line, the spec quote or the failure scenario, and a fix sized for one worker. Blocking is only a proven break of a spec goal or a row's done-when. Plausible is never blocking: a plausible race, a lint reach, a hardening idea is a note. Pre-existing code outside the range, and the spec folder's own review and lessons files, are outside the review. Board or status drift is a finding to report, not a thing to repair.
+
+On review or re-review, send each proven blocker to the coordinator the moment you confirm it (human, 2026-12-19):
+
+```sh
+hsq message progress <parent> 'file:line, spec goal or done-when broken, concrete failure scenario or repro, bounded fix' --id "$(uuidgen)"
+```
+
+Never stream hunches, plausible or unverified findings, or non-blocking notes. Finish the full pass in scope on the pinned SHA. Include every blocker in the findings file even if repairs have started.
 
 ## Re-review
 
@@ -27,7 +35,7 @@ A brief that names a prior findings file is bounded by it: read it first, verify
 
 ## 4. File
 
-Write `docs/specifications/NNN-*/reviews/wave-N.md`: verdict with counts, verification output, blockers, should-fix, nits, what fits (so the next wave does not re-check it), inputs for the next wave (what its rows must call, in what order, with what budgets, and what is still missing). Commit that file alone. Done when a stranger could dispatch the fix wave from the file.
+Write `docs/specifications/NNN-*/reviews/wave-N.md`: verdict with counts, verification output, blockers, should-fix, nits, what fits (so the next wave does not re-check it), inputs for the next wave (what its rows must call, in what order, with what budgets, and what is still missing). Commit that file alone in your own worktree. Done when a stranger could dispatch the fix wave from the file.
 
 ## 5. Report
 
