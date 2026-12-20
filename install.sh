@@ -939,7 +939,17 @@ function alive(pid) {
     }
     process.kill(pid,0);
     return true;
-  } catch(e) { if (['ENOENT','ESRCH'].includes(e.code)) return false; throw e; }
+  } catch(e) { if (e.code==='ESRCH' || (linux && e.code==='ENOENT')) return false; throw e; }
+}
+
+// A Darwin process may exit after the shortlist. A missing tool or a failed
+// probe is not proof: only kill(pid,0) can establish that the PID is gone.
+function darwinProbe(pid,cmd,...args) {
+  try { return command(cmd,...args); }
+  catch (e) {
+    if (!alive(pid)) throw Object.assign(Error('process exited'),{code:'ESRCH'});
+    throw Error('cannot probe PID '+pid+': '+e.message);
+  }
 }
 
 async function queryStats(path,pid,cloneId,deadline,unverified) {
@@ -1018,16 +1028,16 @@ async function probe(pid, args) {
   // ps joins argv with spaces. Distinguish a native path containing spaces
   // from a Node command whose script argument ends in /squeal.
   if (rust && /\s/.test(rust[1])) {
-    const exe = linux ? text(proc+'/cmdline').split('\0')[0] : command('ps','-p',String(pid),'-o','comm=');
+    const exe = linux ? text(proc+'/cmdline').split('\0')[0] : darwinProbe(pid,'ps','-p',String(pid),'-o','comm=');
     if (exe !== rust[1] && (linux || exe !== rust[1].split('/').at(-1))) rust = null;
   }
   const node = !rust && args.match(/\s(?:\S*\/)?(?:squeal|squeal\.mjs|dist\/cli\/index\.js) (daemon|store-process) (\S.*?)(?: --await-lock \d+| --store code)?$/);
   if (!node && !rust) return;
-  if (!linux && command('ps','-ww','-p',String(pid),'-o','args=')!==args) return;
+  if (!linux && darwinProbe(pid,'ps','-ww','-p',String(pid),'-o','args=')!==args) return;
   const [,role,rawRoot] = node || rust.slice(1);
   const kind = node ? 'TS '+role : 'Rust clone daemon';
   const variables = linux ? text(proc+'/environ').split('\0') : null;
-  const line = linux ? '' : command('ps','eww','-p',String(pid),'-o','command=')+' ';
+  const line = linux ? '' : darwinProbe(pid,'ps','eww','-p',String(pid),'-o','command=')+' ';
   const has = (key,value) => variables ? variables.includes(key+'='+value) : line.includes(' '+key+'='+value+' ');
   const detached = !has('HOME',HOME);
   if (detached && (!rust || role === 'daemon' || variables?.some(v=>v.startsWith('HOME=')))) return;
@@ -1042,7 +1052,7 @@ async function probe(pid, args) {
   const opened = linux ? fs.readdirSync(proc+'/fd').flatMap(fd=>{
     try { return [fs.readlinkSync(proc+'/fd/'+fd)]; }
     catch (e) { if(e.code !== 'ENOENT') throw e; return []; }
-  }) : command('/usr/sbin/lsof','-nP','-p',String(pid),'-Fn').split('\n').map(l=>l.slice(1));
+  }) : darwinProbe(pid,'/usr/sbin/lsof','-nP','-p',String(pid),'-Fn').split('\n').map(l=>l.slice(1));
   const lifetime = '/squeal/daemon-lifetime.lock';
   const daemonLock = path => '/squeal/locks/'+hash(path).slice(0,16)+'.sqlite';
   const relative = !isAbsolute(rawRoot);
@@ -1052,7 +1062,7 @@ async function probe(pid, args) {
     if (!opened.some(p=>rust ? p.endsWith(lifetime) : /\/squeal\/locks\/[^/]+\.sqlite$/.test(p))) return;
     try {
       const cwd = linux ? fs.readlinkSync(proc+'/cwd') :
-        command('/usr/sbin/lsof','-nP','-a','-p',String(pid),'-d','cwd','-Fn')
+        darwinProbe(pid,'/usr/sbin/lsof','-nP','-a','-p',String(pid),'-d','cwd','-Fn')
           .split('\n').find(line=>line.startsWith('n/'))?.slice(1);
       check(isAbsolute(cwd), 'no daemon cwd');
       // The TS daemon moves between <common>/squeal and the worktree.
@@ -1067,8 +1077,9 @@ async function probe(pid, args) {
         // Let the OS follow symlinks before interpreting subsequent '..'.
         root = fs.realpathSync.native(cwd+'/'+rawRoot);
       }
-    } catch {
-      throw Error('cannot resolve daemon root for PID '+pid);
+    } catch (e) {
+      if (!linux && e.code==='ESRCH') throw e;
+      throw Error('cannot resolve daemon root for PID '+pid+': '+e.message);
     }
   }
   const lock = rust ? lifetime : role === 'store-process' ? '/squeal/locks/store-code.sqlite' : daemonLock(root);
@@ -1165,7 +1176,7 @@ async function discover() {
       const daemon = await probe(Number(match[1]),match[2]);
       if (daemon) found.push(daemon);
     } catch (e) {
-      if (['ENOENT','ESRCH'].includes(e.code)) continue;
+      if (e.code==='ESRCH' || (linux && e.code==='ENOENT')) continue;
       if (linux && e.code==='EACCES') {
         if (!alive(Number(match[1]))) continue;
         // During Linux do_exit(), exit_mm() makes /proc/<pid>/environ EACCES briefly before stat turns Z.

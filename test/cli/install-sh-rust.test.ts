@@ -383,6 +383,68 @@ function addWorktree(root: string, cwd: string, env: NodeJS.ProcessEnv) {
   git("worktree", "add", "--detach", "-q", cwd);
 }
 
+// Exercise the Darwin census even on Linux, without signalling a real process.
+function darwinLaunch() {
+  const { home, root, env, assets, pack } = directLaunch();
+  pack(version);
+  const preload = join(home, "darwin.cjs");
+  writeFileSync(
+    preload,
+    `Object.defineProperty(process, 'platform', {value:'darwin'});
+const {HOME, FAIL, KILL_ERROR} = process.env;
+const exe = HOME+'/My App/bin/squeal';
+const args = exe+' daemon ./work tree';
+const cp = require('node:child_process');
+const exec = cp.execFileSync;
+cp.execFileSync = (cmd, argv, options) => {
+  if (cmd==='ps' && argv.includes('-U')) return '4242 '+args;
+  if (cmd!=='ps' && cmd!=='/usr/sbin/lsof') return exec(cmd, argv, options);
+  const field = argv.includes('cwd') ? 'cwd' : argv.at(-1);
+  if (field===FAIL) throw Object.assign(Error('failed '+field), {code:process.env.PROBE_ERROR});
+  return {'comm=':exe, 'args=':args, 'command=':args+' HOME='+HOME,
+    '-Fn':'n'+HOME+'/work tree/.git/squeal/daemon-lifetime.lock', cwd:'n'+HOME}[field];
+};
+process.kill = (pid, signal) => {
+  if (pid!==4242 || signal!==0) throw Error('unexpected signal');
+  if (KILL_ERROR) throw Object.assign(Error('kill '+KILL_ERROR), {code:KILL_ERROR});
+  return true;
+};`,
+  );
+  const install = (extra: NodeJS.ProcessEnv, ...args: string[]) =>
+    promisify(execFile)("sh", [script, "--native", "--pi", ...args], {
+      cwd: home,
+      env: {
+        ...env,
+        SQUEAL_RELEASE_SOURCE: assets,
+        NODE_OPTIONS: `--require=${preload}`,
+        ...extra,
+      },
+    });
+  return { home, root, env, install, current: join(env.SQUEAL_NATIVE_HOME, "current") };
+}
+
+it.each(["comm=", "args=", "command=", "-Fn", "cwd"])(
+  "skips a failed Darwin %s probe only for a confirmed exit",
+  { timeout: 30000 },
+  async (field) => {
+    const { install, current } = darwinLaunch();
+    const code = field === "-Fn" ? "ENOENT" : field === "cwd" ? "ESRCH" : "";
+    const probe = { FAIL: field, PROBE_ERROR: code };
+    await expect(install(probe, "--yes")).rejects.toThrow(`failed ${field}`);
+    expect(lstatSync(current, { throwIfNoEntry: false })).toBeUndefined();
+    await install({ ...probe, KILL_ERROR: "ESRCH" }, "--yes");
+    expect(readlinkSync(current)).toBe(`versions/${version}`);
+  },
+);
+
+it("refuses cutover if Darwin cannot establish liveness after a probe error", async () => {
+  const { install, current } = darwinLaunch();
+  for (const code of ["EPERM", "ENOENT"]) {
+    await expect(install({ FAIL: "args=", KILL_ERROR: code }, "--yes")).rejects.toThrow();
+    expect(lstatSync(current, { throwIfNoEntry: false })).toBeUndefined();
+  }
+});
+
 type Runtime = "valid" | "missing" | "world-writable" | "symlink";
 
 function linkedLaunch(runtime: Runtime = "valid") {
