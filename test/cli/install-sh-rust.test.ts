@@ -900,6 +900,10 @@ cli=squeal
 exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@"
 `;
 
+function paddedDirect(size: number) {
+  return direct.replace("# The", `#${" ".repeat(size - Buffer.byteLength(direct))} The`);
+}
+
 it("switches all three generations of cached Claude wrappers and rolls back byte for byte", {
   timeout: 30000,
 }, () => {
@@ -908,9 +912,10 @@ it("switches all three generations of cached Claude wrappers and rolls back byte
   const cache = join(home, ".claude/plugins/cache/hearsay/squeal");
   const originals = new Map([
     [join(env.SQUEAL_BIN_DIR, "squeal"), contents("plugins/claude-code/bin/squeal-launcher")],
-    [join(cache, "0.1.260/bin/squeal"), direct],
+    [join(cache, "0.1.249/bin/squeal"), paddedDirect(8192)],
+    [join(cache, "0.1.250/bin/squeal"), direct],
     [join(cache, "0.1.261/bin/squeal"), splitCli],
-    [join(cache, "0.1.580/bin/squeal"), contents("plugins/claude-code/bin/squeal")],
+    [join(cache, "0.1.630/bin/squeal"), contents("plugins/claude-code/bin/squeal")],
   ]);
   for (const [path, original] of originals) {
     mkdirSync(dirname(path), { recursive: true });
@@ -924,31 +929,48 @@ it("switches all three generations of cached Claude wrappers and rolls back byte
     expect(readFileSync(path)).toEqual(Buffer.from(original));
 });
 
-it("refuses modified cached wrappers before stopping a TS daemon", { timeout: 30000 }, async () => {
-  const { home, root, env, pack, shell } = directLaunch();
-  pack(version);
-  const launcher = join(home, ".claude/plugins/cache/hearsay/squeal/0.1.261/bin/squeal");
-  mkdirSync(dirname(launcher), { recursive: true });
-  const wrapper = contents("plugins/claude-code/bin/squeal");
-  const { cli, lock } = tsWriter(home, root, dirname(root));
-  const child = spawn("node", [cli, "daemon", "."], { cwd: dirname(root), env });
-  await withWriter(child, lock, async (pid) => {
-    for (const custom of [
-      direct.replace("exec node", "echo mine\nexec node"),
-      splitCli.replace("exec node", "echo mine\nexec node"),
-      `${splitCli}echo mine\n`,
-      splitCli.replace("&& cli=ps", "&& cli=other"),
-      wrapper.split("\n").slice(0, 11).join("\n"),
-      wrapper.replace('exec "$@"', 'echo mine\nexec "$@"'),
-    ]) {
-      writeFileSync(launcher, custom, { mode: 0o755 });
-      await expect(shell(...beta, "--claude")).rejects.toThrow(`refusing to overwrite ${launcher}`);
-      expect(contents(launcher)).toBe(custom);
-      expect(process.kill(pid, 0)).toBe(true);
-      expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
-    }
-  });
-});
+it.each(["cache", "PATH"])(
+  "refuses modified %s wrappers before stopping a TS daemon",
+  { timeout: 30000 },
+  async (where) => {
+    const { home, root, env, pack, shell } = directLaunch();
+    pack(version);
+    const launcher =
+      where === "cache"
+        ? join(home, ".claude/plugins/cache/hearsay/squeal/0.1.261/bin/squeal")
+        : join(env.SQUEAL_BIN_DIR, "squeal");
+    const invalid = Buffer.from(direct);
+    invalid[invalid.indexOf("The")] = 0xff;
+    mkdirSync(dirname(launcher), { recursive: true });
+    const wrapper = contents("plugins/claude-code/bin/squeal");
+    const { cli, lock } = tsWriter(home, root, dirname(root));
+    const child = spawn("node", [cli, "daemon", "."], { cwd: dirname(root), env });
+    await withWriter(child, lock, async (pid) => {
+      for (const custom of [
+        `${splitCli}echo mine\n# squeal-launcher format 10\n`,
+        direct.replace("# The", `# ${"é".repeat(4100)}`),
+        paddedDirect(8193),
+        invalid,
+        direct.replace("# The", "# \0"),
+        "#!/bin/bash\n# squeal-launcher format 10\necho mine\n",
+        direct.replace("exec node", "echo mine\nexec node"),
+        splitCli.replace("exec node", "echo mine\nexec node"),
+        `${splitCli}echo mine\n`,
+        splitCli.replace("&& cli=ps", "&& cli=other"),
+        wrapper.split("\n").slice(0, 11).join("\n"),
+        wrapper.replace('exec "$@"', 'echo mine\nexec "$@"'),
+      ]) {
+        writeFileSync(launcher, custom, { mode: 0o755 });
+        await expect(shell(...beta, "--claude")).rejects.toThrow(
+          `refusing to overwrite ${launcher}`,
+        );
+        expect(readFileSync(launcher)).toEqual(Buffer.from(custom));
+        expect(process.kill(pid, 0)).toBe(true);
+        expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+      }
+    });
+  },
+);
 
 it.each([undefined, "0.2.0-beta.3"])(
   "defaults --prerelease to beta.2 or the installer prerelease stamp (%s)",

@@ -1,3 +1,5 @@
+mod cached;
+
 use super::*;
 use squeal_daemon::{
     scratch::Scratch,

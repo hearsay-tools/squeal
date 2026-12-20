@@ -16,12 +16,15 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
     let open = home.join(".config/opencode/opencode.json");
     fs::write(home.join("bin/squeal"), "# squeal-launcher format 10\n").unwrap();
     let originals = [
-        (claude.join("bin/squeal-launcher"), "ts launcher"),
+        (
+            claude.join("bin/squeal-launcher"),
+            include_str!("../../../../../plugins/claude-code/bin/squeal-launcher"),
+        ),
         (claude.join("hooks/run"), "ts run"),
         (codex.join("dist/stop.mjs"), "ts stop"),
         (
             home.join("codex/plugins/data/squeal-hearsay/bin/squeal"),
-            "ts bin",
+            launchers::SPLIT,
         ),
         (
             pi.clone(),

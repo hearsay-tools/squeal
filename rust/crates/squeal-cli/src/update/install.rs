@@ -107,7 +107,11 @@ impl Node {
     }
 }
 
-pub(super) type Plan = BTreeMap<PathBuf, Node>;
+pub(super) enum Target {
+    Launcher,
+    Write(Node),
+}
+pub(super) type Plan = BTreeMap<PathBuf, Target>;
 struct Change {
     path: PathBuf,
     before: Node,
@@ -147,7 +151,7 @@ pub(super) fn launcher_status(path: &Path) -> Result<&'static str> {
     }
 }
 impl Paths {
-    pub fn launcher_script(&self) -> Node {
+    fn launcher_script(&self) -> Node {
         let bin = quote(&self.native.join("current/bin/squeal"));
         File(
             format!("#!/bin/sh\n# squeal-launcher format 11\nexec {bin} \"$@\"\n").into_bytes(),
@@ -193,10 +197,10 @@ impl Paths {
             } else {
                 publish = Some((stage, dir));
             }
-            plan.insert(self.launcher.clone(), self.launcher_script());
-            for (path, after) in plan {
+            plan.insert(self.launcher.clone(), Target::Launcher);
+            for (path, target) in plan {
                 let before = Node::read(&path)?;
-                if path == self.launcher && !originals.contains_key(&path) {
+                if matches!(target, Target::Launcher) && !originals.contains_key(&path) {
                     if before != Missing && !history::recognized(&path, &before) {
                         return Err(format!(
                             "refusing to overwrite unrecognized launcher at {}",
@@ -204,10 +208,16 @@ impl Paths {
                         )
                         .into());
                     }
-                    if active != Missing {
+                    // A native-only PATH launcher is not a TS backup. Newly
+                    // discovered harness launchers still need their originals.
+                    if path == self.launcher && active != Missing {
                         originals.insert(path.clone(), Missing);
                     }
                 }
+                let after = match target {
+                    Target::Launcher => self.launcher_script(),
+                    Target::Write(node) => node,
+                };
                 originals
                     .entry(path.clone())
                     .or_insert_with(|| before.clone());

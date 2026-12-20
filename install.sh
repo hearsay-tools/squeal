@@ -1338,9 +1338,8 @@ function saveHistory(before,version) {
   }
   replace(history,before,regular(JSON.stringify({schemaVersion:1,version,originals}),0o600));
 }
-function manage(path,next,allow=false) {
+function manage(path,next,allow=false,before=snapshot(path)) {
   const old = records.get(path);
-  const before = snapshot(path);
   if (old) check(same(old.value,before), 'modified since install: '+path);
   else check(!before || allow, 'refusing to overwrite '+path);
   records.set(path,{path,original:old ? old.original : before,value:next});
@@ -1631,11 +1630,20 @@ function opencode_add(link) {
   config(file || names[0],null,add=>add('plugin',[entry]));
 }
 const launcherScript = regular(`#!/bin/sh\n# squeal-launcher format 11\nexec ${quote(exe)} "$@"\n`,0o755);
-function recognizedLauncher(script) {
-  if (script.includes('\0')) return false;
+function recognizedLauncher(bytes) {
+  if (bytes.includes(0)) return false;
+  // Match history.rs: marked launchers can exceed 8 KiB. Decode only
+  // complete lines in the 16 KiB head, preserving a BOM as data.
+  let head = bytes.subarray(0,16*1024);
+  if (head.length<bytes.length) head = head.subarray(0,head.lastIndexOf(10)+1);
+  let script;
+  try { script = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(head); }
+  catch { return false; }
   const lines = script.replace(/\r?\n$/,'').split(/\r?\n/);
-  if (lines.some(line=>/^# squeal-launcher format \d+$/.test(line))) return true;
-  if (lines.shift()!=='#!/bin/sh' || script.length>8192) return false;
+  const shebang = lines[0]==='#!/bin/sh';
+  if (/^# squeal-launcher format \d+$/.test(lines[shebang ? 1 : 0])) return true;
+  if (!shebang || bytes.length>8192) return false;
+  lines.shift();
   const commands = lines.filter(line=>!/^[ \t]*(?:#|$)/.test(line));
   if (!commands.length || commands.at(-1)!==lines.at(-1)) return false;
   if (commands.length===1)
@@ -1649,7 +1657,7 @@ function recognizedLauncher(script) {
 }
 function manageLauncher(path) {
   const old = snapshot(path);
-  manage(path,launcherScript,old?.file && recognizedLauncher(content(old)));
+  manage(path,launcherScript,old?.file && recognizedLauncher(Buffer.from(old.file,'base64')),old);
 }
 function pluginLaunchers(dir) {
   for (const name of ['squeal','squeal-launcher']) {

@@ -2,6 +2,18 @@ use super::*;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
+pub(super) const DIRECT: &str = r#"#!/bin/sh
+# The Squeal CLI on the Bash tool's PATH (spec 001 D9): the bundle beside this plugin.
+exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/squeal.mjs" "$@"
+"#;
+pub(super) const SPLIT: &str = r#"#!/bin/sh
+# The Squeal CLI on the Bash tool's PATH (spec 001 D9): the bundle beside this plugin. `ps` runs
+# its own bundle, which loads only its code (spec 014 goal 6).
+cli=squeal
+[ "${1-}" = ps ] && cli=ps
+exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@"
+"#;
+
 fn round_trip(entry: &str, relative: bool) {
     let tmp = temp();
     let home = tmp.path();
@@ -157,16 +169,7 @@ fn regular_launchers_and_links_require_complete_signatures_in_bounded_windows() 
     let target = home.join("squeal.mjs");
     let check = || ok(isolated(home, BIN).args(["update", "--check"]));
     let wrapper = fs::read_to_string(root().join("plugins/claude-code/bin/squeal")).unwrap();
-    let direct = r#"#!/bin/sh
-# Pre-Spec 014
-exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/squeal.mjs" "$@"
-"#;
-    let split = r#"#!/bin/sh
-# Spec 014
-cli=squeal
-[ "${1-}" = ps ] && cli=ps
-exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@"
-"#;
+    let (direct, split) = (DIRECT, SPLIT);
     for path in [&launcher, &target] {
         if path == &target {
             fs::remove_file(&launcher).unwrap();

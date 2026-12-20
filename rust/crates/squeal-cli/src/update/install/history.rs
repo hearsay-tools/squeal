@@ -1,8 +1,9 @@
 //! previous.json stores byte-exact originals and fingerprints. The shell's
 //! installed file also tracks trees, config edits and non-native installs.
-use super::{Change, Node, Node::*, Plan, Result};
+use super::{Change, Node, Node::*, Result};
 use squeal_json::{Value, object, parse, to_string};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -123,7 +124,12 @@ fn script(bytes: &[u8]) -> bool {
         // ps.mjs shares the preamble. Only the CLI ends in the main invocation.
         return bytes.len() > HEAD && cli_entrypoint(tail);
     }
-    text.lines().any(|line| {
+    let mut lines = text.lines();
+    let marker = match lines.next() {
+        Some("#!/bin/sh") => lines.next(),
+        first => first,
+    };
+    marker.is_some_and(|line| {
         line.strip_prefix("# squeal-launcher format ")
             .is_some_and(|v| !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit()))
     }) || (bytes.len() <= 8 * 1024 && wrapper(text))
@@ -137,7 +143,9 @@ pub(super) fn recognized(path: &Path, node: &Node) -> bool {
     }
 }
 
-pub(super) fn record(originals: Plan, changes: &[Change], version: &str) -> Result<Node> {
+type Originals = BTreeMap<PathBuf, Node>;
+
+pub(super) fn record(originals: Originals, changes: &[Change], version: &str) -> Result<Node> {
     let mut records = vec![];
     for (path, value) in originals {
         let installed = match changes.iter().find(|c| c.path == path) {
@@ -194,8 +202,8 @@ pub(super) fn originals(
     owned: &Node,
     current: &Path,
     active: bool,
-) -> Result<Plan> {
-    let mut originals = Plan::new();
+) -> Result<Originals> {
+    let mut originals = Originals::new();
     if !active {
         return Ok(originals);
     }

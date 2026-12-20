@@ -5,7 +5,9 @@ use super::{
     bundle::Bundle,
     install::{
         Node::{File, Link},
-        Plan, quote,
+        Plan,
+        Target::{Launcher, Write},
+        quote,
     },
     variable,
 };
@@ -93,11 +95,14 @@ impl Paths {
             for (file, bytes) in bundle.shims()? {
                 if file.starts_with("shims/client/") || file.starts_with(&format!("shims/{name}/"))
                 {
-                    plan.insert(dir.join(file), File(bytes.to_vec(), 0o644));
+                    plan.insert(dir.join(file), Write(File(bytes.to_vec(), 0o644)));
                 }
             }
             let entry = entry(name, &self.native.join("current/bin/squeal"), &dir)?;
-            plan.insert(dir.join("entry.mjs"), File(entry.into_bytes(), 0o644));
+            plan.insert(
+                dir.join("entry.mjs"),
+                Write(File(entry.into_bytes(), 0o644)),
+            );
             let package = if name == "pi" {
                 object! {"name"=>"squeal-pi","type"=>"module","version"=>&bundle.version,"main"=>"./entry.mjs","pi"=>object!{"extensions"=>vec!["./entry.mjs"]}}
             } else {
@@ -105,10 +110,13 @@ impl Paths {
             };
             plan.insert(
                 dir.join("package.json"),
-                File(to_string_pretty(&package).into_bytes(), 0o644),
+                Write(File(to_string_pretty(&package).into_bytes(), 0o644)),
             );
-            plan.insert(dir.join("bin/squeal"), self.launcher_script());
-            plan.insert(base.join("current"), Link(bundle.version.clone().into()));
+            plan.insert(dir.join("bin/squeal"), Launcher);
+            plan.insert(
+                base.join("current"),
+                Write(Link(bundle.version.clone().into())),
+            );
             if name == "pi" {
                 let agent = config(io, "PI_CODING_AGENT_DIR", &self.home, ".pi/agent")?;
                 register(&mut plan, &agent.join("settings.json"), &base, true)?;
@@ -124,7 +132,7 @@ impl Paths {
         for name in ["bin/squeal", "bin/squeal-launcher"] {
             let file = dir.join(name);
             if file.try_exists()? {
-                plan.insert(file, self.launcher_script());
+                plan.insert(file, Launcher);
             }
         }
         let binary = self.native.join("current/bin/squeal");
@@ -148,7 +156,7 @@ esac
 "#,
                 quote(&binary)
             );
-            plan.insert(run, File(script.into_bytes(), 0o755));
+            plan.insert(run, Write(File(script.into_bytes(), 0o755)));
         }
         if harness == "codex" {
             // Codex trusts the literal Node commands in hooks.json. Keep
@@ -171,7 +179,7 @@ esac
                     let code = format!(
                         "import {{ spawnSync }} from 'node:child_process';\nprocess.exitCode = spawnSync({exe}, ['hook','codex','{event}'], {{stdio:'inherit'}}).status ?? 1;\n"
                     );
-                    plan.insert(file, File(code.into_bytes(), 0o644));
+                    plan.insert(file, Write(File(code.into_bytes(), 0o644)));
                 }
             }
         }
@@ -239,10 +247,10 @@ fn register(plan: &mut Plan, path: &Path, base: &Path, pi: bool) -> Result<()> {
         obj.insert(field, next);
         plan.insert(
             path.to_owned(),
-            File(
+            Write(File(
                 format!("{}\n", to_string_pretty(&Value::Object(obj))).into_bytes(),
                 0o600,
-            ),
+            )),
         );
     }
     Ok(())
