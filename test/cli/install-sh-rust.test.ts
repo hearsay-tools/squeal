@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { type AddressInfo, createConnection } from "node:net";
+import { type AddressInfo, createConnection, createServer as createSocketServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -443,6 +443,68 @@ it("refuses cutover if Darwin cannot establish liveness after a probe error", as
     await expect(install({ FAIL: "args=", KILL_ERROR: code }, "--yes")).rejects.toThrow();
     expect(lstatSync(current, { throwIfNoEntry: false })).toBeUndefined();
   }
+});
+
+it("validates the complete registration inventory before confirming cutover", {
+  timeout: 30000,
+}, async () => {
+  const { home, root, env, install, current } = darwinLaunch();
+  const main = dirname(root);
+  const other = join(home, "other");
+  addWorktree(root, other, env);
+  const id = (path: string) => digest(Buffer.from(path)).slice(0, 16);
+  const sockets = join(env.XDG_RUNTIME_DIR, "squeal");
+  mkdirSync(sockets);
+  const frame = (value: unknown) => {
+    const body = Buffer.from(JSON.stringify(value));
+    const header = Buffer.alloc(4);
+    header.writeUInt32BE(body.length);
+    return Buffer.concat([header, body]);
+  };
+  let rows: unknown[];
+  const server = createSocketServer((socket) => {
+    socket.write(frame([1, version, id(root), "server", "ready"]));
+    socket.once("data", () => {
+      socket.end(frame([1, "server", true, { pid: 4242, server: "server", roots: rows }]));
+    });
+  });
+  server.listen(join(sockets, `squeal-${id(root)}.sock`));
+  onTestFinished(() => {
+    server.close();
+  });
+  await once(server, "listening");
+
+  const active = { worktree: id(main), phase: "active", registration: "a".repeat(32) };
+  const peer = { worktree: id(other), phase: "retiring", registration: "b".repeat(32) };
+  const starting = { worktree: id(other), phase: "starting", registration: null };
+  for (const invalid of [
+    { ...peer, phase: "unknown" },
+    { ...peer, worktree: [peer.worktree] },
+    { ...peer, worktree: "0".repeat(16) },
+    { ...peer, worktree: active.worktree },
+    { ...peer, registration: active.registration },
+    { ...peer, registration: null },
+    { ...peer, registration: [peer.registration] },
+    { ...peer, registration: "A".repeat(32) },
+    { ...peer, registration: "g".repeat(32) },
+    { ...peer, registration: "a".repeat(31) },
+    { ...peer, registration: "a".repeat(33) },
+    { ...starting, registration: peer.registration },
+    { ...starting, registration: undefined },
+  ]) {
+    rows = [active, invalid];
+    await expect(install({}), JSON.stringify(invalid)).rejects.toThrow(
+      "cannot verify daemon root for PID 4242",
+    );
+  }
+  // Valid rows reach the non-interactive confirmation prompt with both roots.
+  for (const valid of [peer, starting, { ...peer, phase: "quarantined" }]) {
+    rows = [active, valid];
+    await expect(install({})).rejects.toThrow(
+      `Rust clone daemon PID 4242: ${other}\nRust clone daemon PID 4242: ${main}`,
+    );
+  }
+  expect(lstatSync(current, { throwIfNoEntry: false })).toBeUndefined();
 });
 
 type Runtime = "valid" | "missing" | "world-writable" | "symlink";

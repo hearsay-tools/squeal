@@ -1148,12 +1148,21 @@ async function probe(pid, args) {
   const registrations = new Map();
   check(cloneRoots.length,unverified);
   const byId = Object.groupBy(cloneRoots,path=>hash(path).slice(0,16));
+  // Match launch::registration_state for the entire inventory, not just the claimed root.
+  const tokens = new Set();
   for (const row of stats.rows) {
-    const matches = typeof row?.worktree==='string' && byId[row.worktree];
+    check(typeof row?.worktree==='string' && /^[0-9a-f]{16}$/.test(row.worktree),unverified);
+    const matches = byId[row.worktree];
     check(matches?.length===1 && !registrations.has(matches[0]),unverified);
-    check(row.phase==='starting' ? row.registration===null :
-      typeof row.registration==='string' && row.registration.length>0,unverified);
-    registrations.set(matches[0],row.registration);
+    const {phase,registration} = row;
+    if (phase==='starting') check(registration===null,unverified);
+    else {
+      check(['active','retiring','quarantined'].includes(phase) &&
+        typeof registration==='string' && /^[0-9a-f]{32}$/.test(registration) &&
+        !tokens.has(registration),unverified);
+      tokens.add(registration);
+    }
+    registrations.set(matches[0],registration);
   }
   if (role === 'daemon') {
     // The lifetime lock proves only the clone, not the current argv target.
