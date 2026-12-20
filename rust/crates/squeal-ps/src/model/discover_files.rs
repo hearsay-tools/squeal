@@ -129,11 +129,16 @@ pub(super) fn socket_files(
     sockets
 }
 
-/// `holderOf`: the live daemon of `worktree_id` that holds its lock; where locks cannot be read,
-/// any daemon of it.
-pub(super) fn holder_of(daemons: &[FoundDaemon], worktree_id: &str) -> Option<f64> {
+/// A lock holder for this socket key, or a possible holder when locks cannot be read.
+pub(super) fn holder_of(daemons: &[FoundDaemon], socket_id: &str) -> Option<f64> {
     daemons
         .iter()
-        .find(|d| d.worktree_id.as_deref() == Some(worktree_id) && d.holds_lock.unwrap_or(true))
+        .find(|d| {
+            d.clone_id
+                .as_ref()
+                .or(d.worktree_id.as_ref())
+                .is_some_and(|id| id == socket_id)
+                && d.holds_lock.unwrap_or(true)
+        })
         .map(|d| d.row.pid)
 }

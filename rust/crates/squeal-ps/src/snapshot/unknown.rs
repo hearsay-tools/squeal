@@ -224,10 +224,12 @@ pub fn unknown_of(shape: &PsSnapshot, named: &[PsUnknown], costs: &[Entry<'_>]) 
 fn daemon_of(d: &PsDaemon, all: &mut Named) {
     let of = format!("daemon {}", squeal_json::number(d.pid));
     if d.worktree_id.is_none() {
-        all.name(
-            format!("{of} worktreeId"),
-            "its lock file is not open and its root cannot be read",
-        );
+        let why = if d.harness.as_deref() == Some("native") {
+            "a native clone daemon can serve multiple worktrees"
+        } else {
+            "its lock file is not open and its root cannot be read"
+        };
+        all.name(format!("{of} worktreeId"), why);
     }
     if d.root.is_none() {
         all.name(format!("{of} root"), "its arguments name a relative root");

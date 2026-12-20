@@ -73,6 +73,14 @@ pub trait PsSource {
     fn memory(&self, pid: f64) -> Option<ProcessMemory>;
     /// The targets of its open file descriptors, by descriptor number; `None` when unreadable.
     fn fds(&self, pid: f64) -> Option<Vec<String>>;
+    /// A foreground native daemon may have started with a relative worktree path.
+    /// Its open descriptor identifies the clone, but does not prove ownership.
+    fn lifetime_lock_path(&self, pid: f64) -> Option<std::path::PathBuf> {
+        self.fds(pid)?
+            .into_iter()
+            .map(std::path::PathBuf::from)
+            .find(|p| p.is_absolute() && p.ends_with(".git/squeal/daemon-lifetime.lock"))
+    }
     /// A clone lifetime lock held through this process's descriptor, including a lock
     /// inherited from a launcher whose PID may still appear in the system lock table.
     fn lifetime_lock_held(&self, _pid: f64, _path: &Path) -> Option<bool> {

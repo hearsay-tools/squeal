@@ -34,13 +34,17 @@ pub struct TempDir(PathBuf);
 
 impl TempDir {
     pub fn new(label: &str) -> Self {
+        Self::new_in(&std::env::temp_dir(), label)
+    }
+
+    pub fn new_in(dir: &Path, label: &str) -> Self {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let name = format!(
             "squeal-ps-{label}-{}-{}",
             std::process::id(),
             COUNT.fetch_add(1, Ordering::Relaxed)
         );
-        let path = std::env::temp_dir().join(name);
+        let path = dir.join(name);
         remove_tree(&path);
         fs::create_dir_all(&path).unwrap();
         Self(fs::canonicalize(&path).unwrap())

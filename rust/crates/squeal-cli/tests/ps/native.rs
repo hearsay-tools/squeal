@@ -106,7 +106,9 @@ fn daemon_row<'a>(snapshot: &'a Value, common: &Path, daemon: &Daemon) -> &'a Va
 
 fn fixture() -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir_in(fs::canonicalize("/tmp").unwrap()).unwrap();
-    let bin = tmp.path().join("versions/0.2.0-beta.3/bin/squeal");
+    let bin = tmp
+        .path()
+        .join("Native Home/versions/0.2.0-beta.3/bin/squeal");
     fs::create_dir_all(bin.parent().unwrap()).unwrap();
     symlink(env!("CARGO_BIN_EXE_squeal"), &bin).unwrap();
     fs::create_dir(tmp.path().join("run")).unwrap();
@@ -123,7 +125,12 @@ fn snapshot(home: &Path, bin: &Path) -> Value {
 fn native_clone_servers() {
     let (tmp, bin) = fixture();
     let home = tmp.path();
-    let servers = ["--serve-live", "--serve-live-inherited"].map(|flag| native(home, &bin, flag));
+    let renamed = bin.with_file_name("squeal-beta");
+    symlink(&bin, &renamed).unwrap();
+    let servers = [
+        native(home, &bin, "--serve-live"),
+        native(home, &renamed, "--serve-live-inherited"),
+    ];
     // A genuinely stale neighbor proves the nested runtime directory was inspected.
     let stale = home.join("run/squeal/squeal-0000000000000000.sock");
     drop(UnixListener::bind(&stale).unwrap());
@@ -138,7 +145,11 @@ fn native_clone_servers() {
         let row = daemon_row(&snapshot, scratch.common_dir(), daemon);
         assert_eq!(row["version"], "0.2.0-beta.3");
         assert_eq!(row["harness"], "native");
-        assert_eq!(row["worktreeId"], scratch.clone_id());
+        assert_eq!(row["worktreeId"], Value::Null);
+        let what = format!("daemon {} worktreeId", daemon.0.id());
+        assert!(snapshot["unknown"].as_array().unwrap().iter().any(|entry| {
+            entry["what"] == what.as_str() && entry["why"].as_str().unwrap().contains("clone")
+        }));
         assert!(number(&row["cpuPct"]) >= 0.0);
         assert!(number(&row["privateBytes"]) > 0.0);
         assert!(number(&row["startedAt"]) > 0.0);
@@ -150,6 +161,7 @@ fn native_clone_servers() {
     let out = run(command(home, root, &bin).args(["ps", "--repo"]));
     assert!(out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
+    assert!(!text.contains(&servers[1].1.clone_id()[..8]));
     assert!(text.contains(&format!("{} (this repository) · 1 daemon", root.display())));
     assert!(
         text.lines()
@@ -210,4 +222,31 @@ fn native_test_tree_alongside_a_legacy_daemon() {
             && p["runner"] == "node-test"
             && number(&p["descendants"]["count"]) >= 1.0
     }));
+}
+
+#[test]
+fn foreground_clone_server_without_listener_table() {
+    let (tmp, bin) = fixture();
+    let home = tmp.path();
+    let root = repo(home, "foreground repo");
+    Scratch::ensure_live(&root).unwrap();
+    let scratch = Scratch::open_live_in(&root, Some(home.join("run"))).unwrap();
+    let socket = scratch.socket().unwrap();
+    let mut daemon = Daemon(start(command(home, &root, &bin).arg("daemon").arg(&root)));
+    wait_for(&mut daemon, &socket);
+    let mut ps = command(home, home, &bin);
+    // Darwin needs env and ps on PATH, but has no listener table to begin with.
+    #[cfg(target_os = "linux")]
+    ps.env("PATH", "/nonexistent");
+    let out = run(ps.args(["ps", "--json"]));
+    let snapshot = squeal_json::parse(std::str::from_utf8(&out.stdout).unwrap()).unwrap();
+    let files = snapshot["files"].as_array().unwrap();
+    assert!(
+        files.iter().all(|f| f["path"] != socket.to_str().unwrap()),
+        "{files:?}"
+    );
+    let row = daemon_row(&snapshot, scratch.common_dir(), &daemon);
+    assert_eq!(row["version"], "0.2.0-beta.3");
+    assert_eq!(row["harness"], "native");
+    assert_eq!(row["worktreeId"], Value::Null);
 }

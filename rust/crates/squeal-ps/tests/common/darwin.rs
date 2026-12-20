@@ -172,3 +172,72 @@ pub fn recorded_zone(zone: &Value) -> Box<dyn Zone> {
             .collect(),
     })
 }
+
+/// One native process, as printed by ps and (when available) lsof.
+pub fn native(uid: f64, command: &str, files: Option<String>) -> DarwinSource {
+    native_with_children(uid, command, files, &[])
+}
+
+pub fn native_with_children(
+    uid: f64,
+    command: &str,
+    files: Option<String>,
+    children: &[&str],
+) -> DarwinSource {
+    let mut line = format!("42 1 42 {uid} 0 0:00.01 1024 Tue Oct 20 10:23:45 2026 {command}\n");
+    for (i, child) in children.iter().enumerate() {
+        let pid = i + 43;
+        line.push_str(&format!(
+            "{pid} 42 42 {uid} 0 0:00.01 512 Tue Oct 20 10:23:46 2026 {child}\n"
+        ));
+    }
+    let os = GoldenOs {
+        os: squeal_json::parse(
+            r#"{"loadavg":[0,0,0],"totalmem":10000000,"availableParallelism":1,"uptime":1000}"#,
+        )
+        .unwrap(),
+        cpus: Rc::default(),
+    };
+    DarwinSource::new(
+        move |cmd, _| match cmd {
+            "env" => Some(line.clone()),
+            "/usr/sbin/lsof" => files.clone(),
+            _ => None,
+        },
+        os,
+        1_792_500_000_000.,
+        squeal_ps::LocalZone,
+    )
+}
+
+pub fn snapshot(
+    source: &dyn squeal_ps::PsSource,
+    places: &squeal_ps::model::types::PsPlaces,
+) -> squeal_ps::snapshot::shape::PsSnapshot {
+    use squeal_ps::model::checkouts::{CheckoutReads, marker::LeaseHost};
+    use squeal_ps::snapshot::{SnapshotOptions, take_snapshot};
+    let clock = std::cell::Cell::new(0.);
+    take_snapshot(SnapshotOptions {
+        source,
+        places,
+        full: false,
+        repo: false,
+        sample_ms: 2000.,
+        now: &|| 1_792_500_000_000.,
+        mono: &|| clock.get(),
+        wait: &|ms| clock.set(ms),
+        containers: None,
+        node: &|| None,
+        checkouts: &CheckoutReads {
+            xdg_cache_home: None,
+            home_dir: &String::new,
+            compare: &str::cmp,
+            host: LeaseHost {
+                namespace: None,
+                stat: &|_| Ok(None),
+                signal: &|_| unreachable!(),
+            },
+        },
+    })
+    .unwrap()
+}

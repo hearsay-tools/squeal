@@ -3,6 +3,9 @@
 //! process's arguments and RSS are those of the last one, so no read spawns per process. It
 //! reads no marks or global locks. Only native candidates need a descriptor probe.
 
+#[path = "darwin_lifetime.rs"]
+mod lifetime;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write;
@@ -160,6 +163,14 @@ impl DarwinSource {
         (local_day == day && local_month == month).then_some(epoch)
     }
 
+    fn open_files(&self, pid: f64) -> Option<String> {
+        let run = self.injected.as_deref().unwrap_or(&run_command);
+        run(
+            "/usr/sbin/lsof",
+            &["-nP", "-p", &squeal_json::number(pid), "-Fftn"],
+        )
+    }
+
     fn last_line<T>(&self, pid: f64, read: impl FnOnce(&PsLine) -> T) -> Option<T> {
         self.last
             .borrow()
@@ -237,21 +248,12 @@ impl PsSource for DarwinSource {
         None
     }
 
+    fn lifetime_lock_path(&self, pid: f64) -> Option<std::path::PathBuf> {
+        lifetime::lock_path(&self.open_files(pid)?)
+    }
+
     fn lifetime_lock_held(&self, pid: f64, path: &Path) -> Option<bool> {
-        // Darwin has no /proc/locks. Match both the lifetime descriptor and the clone's
-        // bound socket in the same process, without connecting to it.
-        let common = path.parent()?.parent()?.to_str()?;
-        let id = squeal_store::layout::clone_id_of(common);
-        let socket = format!("/squeal-{id}.sock");
-        let run = self.injected.as_deref().unwrap_or(&run_command);
-        let files = run(
-            "/usr/sbin/lsof",
-            &["-nP", "-p", &squeal_json::number(pid), "-Fn"],
-        )?;
-        let mut names = files.lines().filter_map(|line| line.strip_prefix('n'));
-        (names.clone().any(|name| Path::new(name) == path)
-            && names.any(|name| name.ends_with(&socket)))
-        .then_some(true)
+        lifetime::held(&self.open_files(pid)?, path)
     }
 
     fn locks(&self) -> Option<Vec<LockEntry>> {

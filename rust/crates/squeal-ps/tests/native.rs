@@ -1,12 +1,12 @@
-//! Native discovery and attribution through an isolated proc tree.
+//! Native discovery and attribution through an isolated proc tree and Darwin ps samples.
 #![cfg(unix)]
 
 mod common;
 
 use common::TempDir;
+use common::darwin::snapshot;
 use squeal_ps::model::discover::{discover, locked_again};
-use squeal_ps::model::processes::attribute;
-use squeal_ps::model::types::{ProcessOwner, PsPlaces};
+use squeal_ps::model::types::PsPlaces;
 use squeal_ps::model::work::{Phase, phase_on};
 use squeal_ps::{ProcSource, PsSource};
 use std::fs;
@@ -79,11 +79,12 @@ fn only_the_native_entry_and_absolute_operand_of_this_user() {
 
 #[test]
 fn bundle_version_when_the_executable_path_does_not_name_one() {
-    let tmp = TempDir::new("bundle");
+    let tmp = TempDir::new("Native Home");
     let base = tmp.path();
     let (source, places) = fixture(base);
     let exe = base.join("bin/squeal");
     fs::create_dir(base.join("bin")).unwrap();
+    symlink(std::env::current_exe().unwrap(), &exe).unwrap();
     process(
         base,
         1,
@@ -103,6 +104,16 @@ fn bundle_version_when_the_executable_path_does_not_name_one() {
     assert_eq!(version(), None);
     fs::write(base.join("bundle.json"), r#"{"version":"0.2.0-beta.3"}"#).unwrap();
     assert_eq!(version().as_deref(), Some("0.2.0-beta.3"));
+    let cmd = format!("{} --serve-live /repo/.git", exe.display());
+    let darwin = common::darwin::native(places.uid, &cmd, None);
+    let table = darwin.process_table(None, None).unwrap();
+    let found = discover(&darwin, &table, &places, None);
+    assert_eq!(found.daemons[0].version, version());
+    assert_eq!(found.daemons[0].holds_lock, None);
+    // These words are *not* a single executable in /proc.
+    process(base, 1, 0, "squeal", &cmd.split(' ').collect::<Vec<_>>());
+    let table = source.process_table(None, None).unwrap();
+    assert!(discover(&source, &table, &places, None).daemons.is_empty());
 }
 
 #[test]
@@ -149,90 +160,140 @@ fn open_is_not_held_and_a_second_sample_can_prove_the_inherited_flock() {
     );
 }
 
+#[path = "native/locks.rs"]
+mod locks;
+
+#[path = "native/hosts.rs"]
+mod hosts;
+
 #[test]
-fn local_and_ssh_hosts_and_workers_belong_only_to_their_native_parent() {
-    let tmp = TempDir::new("children");
+fn darwin_spaced_paths_keep_the_live_clone_socket() {
+    let tmp = TempDir::new("darwin");
     let base = tmp.path();
-    let (source, _) = fixture(base);
+    let (_, places) = fixture(base);
+    let root = base.join("My  Repo");
+    let common = root.join(".git");
+    fs::create_dir_all(&common).unwrap();
+    let id = squeal_store::layout::clone_id_of(common.to_str().unwrap());
+    fs::create_dir(base.join("squeal")).unwrap();
+    let socket = base.join(format!("squeal/squeal-{id}.sock"));
+    fs::File::create(&socket).unwrap();
+    fs::create_dir(common.join("squeal")).unwrap();
+    let lock = fs::File::create(common.join("squeal/daemon-lifetime.lock")).unwrap();
+    lock.try_lock().unwrap();
+    let files = format!(
+        "p42\nf4\ntREG\nn{}/squeal/daemon-lifetime.lock\nf5\ntunix\nn{}\n",
+        common.display(),
+        socket.display()
+    );
+    let exe = base.join("Native Home/versions/0.2.0-beta.3/bin/squeal");
+    for (verb, arg, wait) in [
+        ("--serve-live", common.display().to_string(), 30_000.),
+        (
+            "--serve-live-inherited",
+            common.display().to_string(),
+            30_000.,
+        ),
+        (
+            "daemon",
+            format!("{} --await-lock 123", root.display()),
+            123.,
+        ),
+    ] {
+        let cmd = format!("{} {verb} {arg}", exe.display());
+        let source = common::darwin::native(places.uid, &cmd, Some(files.clone()));
+        let table = source.process_table(None, None).unwrap();
+        let found = discover(&source, &table, &places, None);
+        assert_eq!(found.sockets[0].daemon_pid, Some(42.), "{cmd}");
+        let daemon = &found.daemons[0];
+        assert!(daemon.is_native());
+        let snapshot = snapshot(&source, &places);
+        assert!(snapshot.files.is_empty(), "{:?}", snapshot.files);
+        assert_eq!(daemon.script, exe.to_str().unwrap());
+        assert_eq!(daemon.worktree_id, None);
+        assert_eq!(daemon.common_dir.as_deref(), common.to_str());
+        assert_eq!(daemon.version.as_deref(), Some("0.2.0-beta.3"));
+        assert_eq!(daemon.lock_wait_ms, wait);
+        assert_eq!(phase_on(&source)(daemon, None, 0.), Phase::Serving);
+    }
+}
+
+#[test]
+fn foreground_resolves_the_clone_and_wait_from_proc() {
+    let tmp = TempDir::new("foreground");
+    let base = tmp.path();
+    let (source, places) = fixture(base);
+    let root = base.join("My Repo");
+    let common = base.join("clone/.git");
+    let linked = common.join("worktrees/linked");
+    fs::create_dir_all(&linked).unwrap();
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join(".git"), format!("gitdir: {}\n", linked.display())).unwrap();
+    fs::write(linked.join("commondir"), "../..\n").unwrap();
     process(
         base,
         1,
         0,
         "squeal",
-        &["squeal", "--serve-live", "/repo/.git"],
-    );
-    process(
-        base,
-        2,
-        1,
-        "node",
-        &["node", "/dist/cli/runner-host.mjs", "--runner", "vitest"],
-    );
-    process(
-        base,
-        3,
-        1,
-        "ssh",
         &[
-            "ssh",
-            "test-host",
-            "node cli.mjs runner-host /work --runner jest --tree",
+            "squeal",
+            "daemon",
+            root.to_str().unwrap(),
+            "--await-lock",
+            "456",
         ],
     );
-    process(
-        base,
-        4,
-        2,
-        "node",
-        &["node", "/vitest/dist/workers/forks.js"],
-    );
-    process(base, 5, 4, "worker", &["worker"]);
-    process(
-        base,
-        6,
-        1,
-        "pytest",
-        &["pytest", "--basetemp=/tmp/t", "test.py"],
-    );
-    process(base, 7, 1, "git", &["git", "status"]);
-    process(base, 8, 0, "node", &["node", "--test", "unrelated.js"]);
-    process(
-        base,
-        9,
-        0,
-        "node",
-        &["node", "squeal.mjs", "daemon", "/other"],
-    );
-    process(base, 10, 9, "node", &["node", "--test", "unmarked.js"]);
     let table = source.process_table(None, None).unwrap();
-    let owners = [(1., true), (9., false)].map(|(pid, native)| ProcessOwner {
-        pid,
-        native,
-        token: None,
-        tiers: vec![],
-    });
-    let result = attribute(&source, &table, &owners);
-    let hosts = result.hosts.unwrap();
-    assert_eq!(hosts.len(), 2);
-    assert!(hosts.iter().all(|h| h.daemon_pid == 1.));
-    assert!(
-        hosts
-            .iter()
-            .any(|h| h.pid == 2. && h.runner.as_deref() == Some("vitest") && h.target.is_none())
-    );
-    assert!(hosts.iter().any(|h| h.pid == 3.
-        && h.target.as_deref() == Some("test-host")
-        && h.runner.as_deref() == Some("jest")));
-    let [vitest, pytest] = result.processes.as_slice() else {
-        panic!("{:?}", result.processes)
-    };
-    assert_eq!(
-        (vitest.pid, vitest.daemon_pid, vitest.runner.as_deref()),
-        (4., 1., Some("vitest"))
-    );
-    assert_eq!(vitest.descendants, [5.]);
-    assert_eq!(
-        (pytest.pid, pytest.daemon_pid, pytest.runner.as_deref()),
-        (6., 1., Some("pytest"))
-    );
+    let found = discover(&source, &table, &places, None);
+    assert_eq!(found.daemons.len(), 1);
+    assert_eq!(found.daemons[0].common_dir.as_deref(), common.to_str());
+    assert_eq!(found.daemons[0].lock_wait_ms, 456.);
+}
+
+#[test]
+fn reject_wrappers_and_malformed_commands_on_both_sources() {
+    let tmp = TempDir::new("reject");
+    let base = tmp.path();
+    let (source, places) = fixture(base);
+    let root = base.to_str().unwrap();
+    fs::create_dir(base.join(".git")).unwrap();
+    for args in [
+        vec!["node", "/tmp/bin/squeal", "--serve-live", "/repo/.git"],
+        vec!["sh", "-c", "/tmp/bin/squeal --serve-live /repo/.git"],
+        vec!["/bin/sh", "-c", "/tmp/bin/squeal --serve-live /repo/.git"],
+        vec![
+            "/usr/bin/env",
+            "/tmp/bin/squeal",
+            "--serve-live",
+            "/repo/.git",
+        ],
+        vec![
+            "/usr/bin/env",
+            "relative/bin/squeal",
+            "--serve-live",
+            "/repo/.git",
+        ],
+        vec!["squeal", "--serve-live", "relative/.git"],
+        vec!["squeal", "--serve-live", "/repo/.git", "extra"],
+        vec!["squeal", "--serve-live", "/repo/.git", "/other/.git"],
+        vec!["squeal", "--serve-live-extra", "/repo/.git"],
+        vec!["/bin/other-squeal", "--serve-live", "/repo/.git"],
+        vec!["node", "/tmp/bin/squeal", "daemon", root],
+        vec!["squeal", "daemon", root, "--await-lock", "3600001"],
+        vec!["squeal", "daemon", root, "--await-lock", "x"],
+        vec!["squeal", "daemon", root, "extra"],
+    ] {
+        process(base, 1, 0, "squeal", &args);
+        let darwin = common::darwin::native(places.uid, &args.join(" "), None);
+        for ps in [&source as &dyn PsSource, &darwin] {
+            let table = ps.process_table(None, None).unwrap();
+            assert_eq!(table.len(), 1);
+            let found = discover(ps, &table, &places, None);
+            assert!(
+                !found.daemons.iter().any(|d| d.is_native()),
+                "{:?} {args:?}",
+                ps.platform()
+            );
+        }
+    }
 }

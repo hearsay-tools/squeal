@@ -36,6 +36,8 @@ pub struct FoundDaemon {
     pub plugins: Option<String>,
     pub marketplace: Option<String>,
     pub worktree_id: Option<String>,
+    /// A native daemon owns the clone socket, not a particular worktree.
+    pub clone_id: Option<String>,
     pub lock_path: Option<String>,
     pub common_dir: Option<String>,
     pub store_path: Option<String>,
@@ -46,6 +48,7 @@ pub struct FoundDaemon {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SocketFile {
     pub path: String,
+    /// Socket filename key: legacy worktree id or native clone id.
     pub worktree_id: String,
     pub mtime_ms: f64,
     pub daemon_pid: Option<f64>,
@@ -251,6 +254,7 @@ fn found(
         harness: install.harness,
         plugins: install.plugins,
         marketplace: install.marketplace,
+        clone_id: None,
         worktree_id: lock.as_ref().map(|l| l.worktree_id.clone()),
         store_path: common_dir.as_deref().map(store_path_of),
         holds_lock: holds(source, row.pid, lock_path.as_deref(), locks),

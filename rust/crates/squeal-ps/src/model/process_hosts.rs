@@ -1,5 +1,6 @@
 //! Runner hosts and unmarked native workers. A host is not itself a test head.
 use super::*;
+use crate::PsPlatform;
 
 /// The Rust hosts launch tests without SQUEAL_DAEMON_CHILD. Count recognized test
 /// commands immediately below the server or its runner host, not helpers such as git.
@@ -49,11 +50,15 @@ pub(super) fn runner_hosts(
         {
             continue;
         }
-        if let Some((runner, target)) = source
-            .cmdline(pid)
-            .as_deref()
-            .and_then(|args| parse_host(args, parent.native))
-        {
+        if let Some((runner, target)) = source.cmdline(pid).as_deref().and_then(|args| {
+            if parent.native
+                && source.platform() == PsPlatform::Darwin
+                && args.first().is_some_and(|a| is_ssh(a))
+            {
+                return darwin_ssh(args).map(|(runner, target)| (Some(runner), Some(target)));
+            }
+            parse_host(args, parent.native)
+        }) {
             hosts.push(RunnerHostModel {
                 pid,
                 daemon_pid: row.ppid,
@@ -103,4 +108,60 @@ fn parse_host(args: &[String], native: bool) -> Option<(Option<String>, Option<S
         .map(|m| m.as_str().to_owned());
     let target = args.len().checked_sub(2).map(|i| args[i].clone());
     Some((runner, target))
+}
+
+/// `ssh_args` and `host_command` in squeal-remote. Only Darwin has lost
+/// the boundary between the destination and the one remote command.
+fn darwin_ssh(args: &[String]) -> Option<(String, String)> {
+    let [_, tty, option, batch, rest @ ..] = args else {
+        return None;
+    };
+    if tty != "-T" || option != "-o" || batch != "BatchMode=yes" {
+        return None;
+    }
+    // Consume the provider options, not arbitrary words up to an `exec` in
+    // another remote command. Agent37's ProxyCommand precedes more -o pairs.
+    let mut args = rest;
+    while let [flag, tail @ ..] = args
+        && flag.starts_with('-')
+    {
+        args = match flag.as_str() {
+            "-o" if tail.first()?.starts_with("ProxyCommand=") => {
+                &tail[tail.iter().position(|a| a == "-o")?..]
+            }
+            "-o" | "-i" | "-p" | "-J" | "-F" | "-l" | "-S" => tail.get(1..)?,
+            _ => tail,
+        };
+    }
+    let (target, words) = args.split_first()?;
+    if target.is_empty() {
+        return None;
+    }
+    let command = words.join(" ");
+    let base = if let Some(base) = command.strip_prefix("exec ") {
+        base
+    } else {
+        // Both branches run the same host, with or without the remote nice utility.
+        let branches = command
+            .strip_prefix("if command -v nice >/dev/null 2>&1; then exec nice -n ")?
+            .strip_suffix("; fi")?;
+        let (nice, branches) = branches.split_once(' ')?;
+        let (first, fallback) = branches.split_once("; else exec ")?;
+        if nice.parse::<u8>().is_err() || first != fallback {
+            return None;
+        }
+        first.strip_suffix(&format!(" --nice {nice}"))?
+    };
+    let (launch, runner) = base.strip_suffix(" --tree")?.rsplit_once(" --runner ")?;
+    let (program, root) = launch.rsplit_once(" runner-host ")?;
+    let (node, cli) = program.split_once(" --disable-warning=ExperimentalWarning ")?;
+    if node.is_empty()
+        || cli.is_empty()
+        || root.is_empty()
+        || runner.is_empty()
+        || runner.contains(' ')
+    {
+        return None;
+    }
+    Some((runner.to_owned(), target.clone()))
 }

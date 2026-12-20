@@ -126,10 +126,18 @@ pub fn shape_of(r: &WindowRead<'_>, findings: &FlagFindings, o: ShapeOptions) ->
     }
     let pids = pids.to_vec();
     let total: CostSum = sum_costs(&costs_of(costs, &pids));
+    // The clone id is a socket key only, never a held command’s worktree.
+    let clone_id = current
+        .filter(|_| o.repo)
+        .map(squeal_store::layout::clone_id_of);
     let files: Vec<_> = findings
         .files
         .iter()
-        .filter(|f| ids.is_none() || has_id(socket_worktree_id(basename(&f.path)).unwrap_or("")))
+        .filter(|f| {
+            ids.is_none()
+                || socket_worktree_id(basename(&f.path))
+                    .is_some_and(|id| has_id(id) || Some(id) == clone_id.as_deref())
+        })
         .cloned()
         .collect();
     let orphans = if o.repo {
@@ -199,7 +207,6 @@ fn worktree_ids_of(common_dir: &str) -> Vec<String> {
     names(&join(&[common_dir, "squeal", "locks"]))
         .iter()
         .filter_map(|n| lock_file_worktree_id(n).map(str::to_owned))
-        .chain([squeal_store::layout::clone_id_of(common_dir)])
         .collect()
 }
 
