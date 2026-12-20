@@ -844,11 +844,116 @@ function download(tmp,version,source) {
   return {dir,files,identity,desc:d};
 }
 
+// A stale gitdir can point into an unrelated repository. Require both
+// directions of the link before using a path for either kind of daemon.
+function cloneWorktrees(common) {
+  const real = fs.realpathSync.native;
+  const roots = new Set();
+  const main = dirname(common);
+  const linked = join(common,'worktrees');
+  const physical = (base,path) => isAbsolute(path) ? path : base+'/'+path;
+  function candidate(add) {
+    try { add(); }
+    catch (e) {
+      // A removed or broken worktree is not a candidate. If registered,
+      // its absence from this set will fail verification below.
+      if (!['ENOENT','ENOTDIR','ELOOP'].includes(e.code)) throw e;
+    }
+  }
+  candidate(()=>{
+    if (real(join(main,'.git')) === real(common)) roots.add(real(main));
+  });
+  if (stat(linked)?.isDirectory()) {
+    let entries = [];
+    candidate(()=>{ entries = fs.readdirSync(linked); });
+    for (const id of entries) candidate(()=>{
+      const entry = join(linked,id);
+      const gitdir = join(entry,'gitdir');
+      if (!stat(entry)?.isDirectory() || !stat(gitdir)?.isFile()) return;
+      const git = physical(entry,text(gitdir).trimEnd());
+      if (!git.endsWith('/.git') || !stat(git)?.isFile()) return;
+      const target = text(git).trim().match(/^gitdir:\s*(.+)$/)?.[1];
+      if (target && real(physical(dirname(git),target)) === real(entry)) roots.add(real(dirname(git)));
+    });
+  }
+  return [...roots];
+}
+
+// socket/transport.rs: one bounded, length-prefixed JSON frame per turn.
+async function readFrame(chunks,limit,unverified) {
+  const parts = [];
+  let size = 0, total;
+  while (!total || size < total) {
+    const {value,done} = await chunks.next();
+    check(!done,unverified);
+    parts.push(value);
+    size += value.length;
+    if (!total && size >= 4) {
+      const length = Buffer.concat(parts,4).readUInt32BE();
+      check(length > 0 && length <= limit,unverified);
+      total = 4+length;
+    }
+  }
+  check(size === total,unverified);
+  const body = Buffer.concat(parts).subarray(4);
+  const frame = JSON.parse(body.toString('utf8'));
+  check(Array.isArray(frame) && body.equals(Buffer.from(JSON.stringify(frame))),unverified);
+  return frame;
+}
+
+async function nativeStats(pid,common,runtime,unverified) {
+  const cloneId = hash(common).slice(0,16);
+  const name = 'squeal-'+cloneId+'.sock';
+  const local = runtime && isAbsolute(runtime) && join(runtime,'squeal',name);
+  const path = local && Buffer.byteLength(local)<104 ? local : `/tmp/squeal-${process.getuid()}/${name}`;
+  const file = stat(path);
+  if (!file) return null;
+  check(file.isSocket(),unverified);
+  const deadline = Date.now()+2000;
+  for (let attempt=0; ; attempt++) {
+    check(Date.now()<deadline,unverified+': Stats timeout');
+    const socket = require('node:net').createConnection(path);
+    const timer = setTimeout(()=>socket.destroy(Error(unverified+': Stats timeout')),deadline-Date.now());
+    try {
+      const chunks = socket[Symbol.asyncIterator]();
+      const hello = await readFrame(chunks,512,unverified);
+      check(Date.now()<deadline,unverified+': Stats timeout');
+      const [protocol,version,id,incarnation,lifecycle] = hello;
+      check(hello.length===5 && protocol===1 && typeof version==='string' && id===cloneId &&
+        typeof incarnation==='string' && incarnation.length>0,unverified);
+      if (lifecycle === 'ready') {
+        const body = Buffer.from(JSON.stringify([1,version,cloneId,incarnation,deadline,null]));
+        const header = Buffer.alloc(5);
+        header.writeUInt32BE(1+body.length);
+        header[4] = 7; // Request::Stats
+        socket.write(Buffer.concat([header,body]));
+        const reply = await readFrame(chunks,2<<20,unverified);
+        check(Date.now()<deadline,unverified+': Stats timeout');
+        const [v,inc,ok,data] = reply;
+        check(reply.length===4 && v===1 && inc===incarnation && ok===true && data &&
+          typeof data==='object' && !Array.isArray(data),unverified);
+        check(data.pid===pid,'daemon changed: '+pid);
+        check(Array.isArray(data.roots),unverified);
+        return {incarnation,rows:data.roots};
+      }
+      check(lifecycle==='starting' || lifecycle==='stopping',unverified);
+      if (lifecycle==='stopping' || attempt===6) return null;
+    } catch (e) {
+      if (['ENOENT','ECONNREFUSED'].includes(e.code)) return null;
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      socket.destroy();
+    }
+    await new Promise(resolve=>setTimeout(resolve,Math.min(50,deadline-Date.now())));
+  }
+}
+
 // ps is only a shortlist. A PID or an argv substring is never authority
 // to signal. Confirm the user's namespace and the actual open lock, then
 // repeat discovery just before signalling (also catches PID reuse).
 const linux = process.platform === 'linux';
-function probe(pid, args) {
+async function probe(pid, args) {
   const proc = '/proc/'+pid;
   let rust = args.match(/^((?:\S.*?\/)?squeal) (daemon) (\S.*?)(?: --await-lock \d+)?$/) ||
     args.match(/^(\S.*?) (--serve-live(?:-inherited)?) (\/.*?)(?: --await-lock \d+)?$/);
@@ -880,14 +985,6 @@ function probe(pid, args) {
     try { return [fs.readlinkSync(proc+'/fd/'+fd)]; }
     catch (e) { if(e.code !== 'ENOENT') throw e; return []; }
   }) : command('/usr/sbin/lsof','-nP','-p',String(pid),'-Fn').split('\n').map(l=>l.slice(1));
-  function* linkedWorktrees(common) {
-    const linked = join(common,'worktrees');
-    if (!stat(linked)?.isDirectory()) return;
-    for (const id of fs.readdirSync(linked)) {
-      const gitdir = join(linked,id,'gitdir');
-      if (stat(gitdir)?.isFile()) yield dirname(text(gitdir).trimEnd());
-    }
-  }
   const lifetime = '/squeal/daemon-lifetime.lock';
   const daemonLock = path => '/squeal/locks/'+hash(path).slice(0,16)+'.sqlite';
   const relative = !isAbsolute(rawRoot);
@@ -904,7 +1001,7 @@ function probe(pid, args) {
       // Recover its root only when the open lock proves the worktree hash.
       if (node && role === 'daemon' && cwd.endsWith('/squeal') && opened.some(p=>p.startsWith(cwd+'/locks/'))) {
         const common = dirname(cwd);
-        const candidates = [dirname(common), ...linkedWorktrees(common)];
+        const candidates = cloneWorktrees(common);
         const match = candidates.find(path=>opened.includes(common+daemonLock(path)));
         check(match && fs.realpathSync(match) === match, 'no matching worktree');
         root = match;
@@ -968,31 +1065,45 @@ function probe(pid, args) {
       throw e;
     }
   } else if (!inNamespace()) return;
-  const roots = [role === 'daemon' ? root : dirname(common)];
-  if (rust) {
-    const linked = [...linkedWorktrees(common)];
-    if (role === 'daemon') {
-      // A lifetime lock identifies the clone, not the current target of an argv symlink.
-      const cloneRoots = [dirname(common), ...linked].map(path=>{
-        try { return fs.realpathSync.native(path); }
-        catch { return path; } // A stale linked worktree may no longer exist.
-      });
-      check(cloneRoots.includes(root), unverified);
-    }
-    for (const worktree of linked) {
-      if (opened.includes(worktree) && !roots.includes(worktree)) roots.push(worktree);
+  const claimed = role === 'daemon' ? root : dirname(common);
+  const record = {pid,kind,roots:[claimed],common,args,exe:exeForHome,incarnation:null};
+  if (!rust) return record;
+
+  const key = 'XDG_RUNTIME_DIR=';
+  const runtime = variables
+    ? variables.find(v=>v.startsWith(key))?.slice(key.length)
+    : (line.match(/ XDG_RUNTIME_DIR=(.*?)(?= [A-Za-z_]\w*=| $)/)?.[1] ?? env.XDG_RUNTIME_DIR);
+  const stats = await nativeStats(pid,common,runtime,unverified);
+  const cloneRoots = cloneWorktrees(common);
+  const openRoots = cloneRoots.filter(path=>opened.includes(path));
+  const registrations = new Map();
+  if (stats) {
+    const byId = Object.groupBy(cloneRoots,path=>hash(path).slice(0,16));
+    for (const row of stats.rows) {
+      const matches = typeof row?.worktree==='string' && byId[row.worktree];
+      check(matches?.length===1 && !registrations.has(matches[0]),unverified);
+      registrations.set(matches[0],row.registration);
     }
   }
-  return {pid,kind,roots,common,args,exe:exeForHome};
+  if (role === 'daemon') {
+    // The lifetime lock proves only the clone, not the current argv target.
+    if (registrations.size) check(registrations.has(root),unverified);
+    else check(cloneRoots.includes(root) && (!openRoots.length || openRoots.includes(root)),unverified);
+  }
+  const roots = new Set([...registrations.keys(),...openRoots]);
+  if (!stats || !roots.size) roots.add(claimed);
+  // Pin the claim and individual registration tokens too: either can
+  // change without changing the union shown at confirmation.
+  return {...record,roots:[...roots].sort(),claimed,registrations,incarnation:stats?.incarnation ?? null};
 }
-function discover() {
+async function discover() {
   const found = [];
   const rows = command('ps','-ww','-U',String(process.getuid()),'-o','pid=,args=');
   for (const row of rows.split('\n')) {
     const match = row.match(/^\s*(\d+)\s+(.+)$/);
     if (!match) continue;
     try {
-      const daemon = probe(Number(match[1]),match[2]);
+      const daemon = await probe(Number(match[1]),match[2]);
       if (daemon) found.push(daemon);
     } catch (e) {
       if (['ENOENT','ESRCH'].includes(e.code)) continue;
@@ -1021,8 +1132,8 @@ function confirm(processes,yes,action) {
   const n = fs.readSync(3,answer,0,answer.length,null);
   check(/^y(es)?$/i.test(answer.toString('utf8',0,n).trim()),'declined; nothing changed');
 }
-function stop(processes,scan=discover) {
-  const fresh = scan();
+async function stop(processes,scan=discover) {
+  const fresh = await scan();
   for (const item of fresh) check(processes.some(p=>same(p,item)), 'daemon list changed; retry');
   const alive = p => {
     try {
@@ -1038,7 +1149,7 @@ function stop(processes,scan=discover) {
     for (const p of group) {
       if (!alive(p)) continue;
       try {
-        check(same(probe(p.pid,p.args),p),'daemon changed: '+p.pid);
+        check(same(await probe(p.pid,p.args),p),'daemon changed: '+p.pid);
         process.kill(p.pid,'SIGTERM');
       } catch(e) { if (alive(p)) throw e; }
     }
@@ -1048,7 +1159,7 @@ function stop(processes,scan=discover) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);
     }
   }
-  check(!scan().length, 'new Squeal daemon started; retry');
+  check(!(await scan()).length, 'new Squeal daemon started; retry');
   for (const common of new Set(processes.map(p=>p.common))) {
     for (const name of ['store.sqlite','code.sqlite','lint.sqlite']) {
       const file = join(common,'squeal',name);
@@ -1562,7 +1673,7 @@ function integrations(v,bundle) {
   }
 }
 
-function run() {
+async function run() {
   const bool = {type:'boolean'};
   const {values:v} = parseArgs({args:process.argv.slice(2,-1),options:{
     native:bool,prerelease:bool,version:{type:'string'},'release-source':{type:'string'},
@@ -1608,10 +1719,10 @@ function run() {
     }
     if (active) {
       // Removing this installation must not stop unrelated TS installations.
-      const scan = v.uninstall ? () => discover().filter(p=>(p.exe || p.args).startsWith(home+'/versions/')) : discover;
-      const processes = scan();
+      const scan = v.uninstall ? async () => (await discover()).filter(p=>(p.exe || p.args).startsWith(home+'/versions/')) : discover;
+      const processes = await scan();
       confirm(processes,v.yes || v.uninstall, v.rollback?'roll back to TypeScript':'uninstall native Squeal');
-      stop(processes,scan);
+      await stop(processes,scan);
     }
     commit();
     return;
@@ -1626,14 +1737,14 @@ function run() {
     integrations(v,bundle);
     saveHistory(before,version);
     manage(current,symlink('versions/'+version));
-    const processes = discover();
+    const processes = await discover();
     confirm(processes,v.yes,'switch to native '+version);
-    stop(processes);
+    await stop(processes);
     commit();
     console.log('Installed native Squeal '+version+'. Restart open harness sessions.');
   } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
 }
-try { run(); } catch (e) { console.error('squeal install: '+e.message); process.exitCode=1; }
+run().catch(e=>{ console.error('squeal install: '+e.message); process.exitCode=1; });
 NATIVE
 }
 

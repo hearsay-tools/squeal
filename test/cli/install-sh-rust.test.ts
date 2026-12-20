@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createConnection } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -367,6 +367,117 @@ it.skipIf(!existsSync(native)).each(["relative", "absolute"])(
   },
 );
 
+function addWorktree(root: string, cwd: string, env: NodeJS.ProcessEnv) {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dirname(root), env });
+  git(
+    "-c",
+    "user.name=test",
+    "-c",
+    "user.email=test@example.org",
+    "commit",
+    "--allow-empty",
+    "-qm",
+    "init",
+  );
+  git("worktree", "add", "--detach", "-q", cwd);
+}
+
+function linkedLaunch() {
+  const files = directLaunch();
+  const { home, bin, root } = files;
+  const env = {
+    ...files.env,
+    XDG_RUNTIME_DIR: files.env.TMPDIR, // The daemon, not the installer, owns the socket path.
+    SQUEAL_RUNNER_HOST: resolve("plugins/claude-code/dist/cli/squeal.mjs"),
+  };
+  const main = dirname(root);
+  const other = join(home, "other");
+  copyFileSync(native, join(bin, "squeal"));
+  addWorktree(root, other, env);
+  for (const dir of [main, other]) writeFileSync(join(dir, "squeal.config.json"), "{}");
+  const clone = digest(Buffer.from(root)).slice(0, 16);
+  const endpoint = join(env.XDG_RUNTIME_DIR, "squeal", `squeal-${clone}.sock`);
+  const withDaemon = (args: string[], check: (pid: number) => Promise<void>) => {
+    const child = spawn("squeal", args, { cwd: home, env });
+    return withWriter(child, join(root, "squeal/daemon-lifetime.lock"), async (pid) => {
+      // The lock predates SQLite initialization. Ready follows both that and
+      // the initial registration for a foreground daemon.
+      await vi.waitFor(
+        async () => {
+          const socket = createConnection(endpoint);
+          try {
+            const [hello] = await once(socket, "data", { signal: AbortSignal.timeout(1000) });
+            expect(JSON.parse(hello.toString("utf8", 4))[4]).toBe("ready");
+          } finally {
+            socket.destroy();
+          }
+        },
+        { timeout: 5000 },
+      );
+      await check(pid);
+    });
+  };
+  const register = (cwd: string) => execFileSync("squeal", ["start"], { cwd, env });
+  return { ...files, env, main, other, register, withDaemon };
+}
+
+it.skipIf(!existsSync(native)).each(["unregistered sibling", "stale gitdir"])(
+  "refuses a linked worktree retarget (%s) before signalling or publishing",
+  { timeout: 30000 },
+  async (change) => {
+    const { home, env, main, other, withDaemon, install } = linkedLaunch();
+    const link = join(home, "tree");
+    symlinkSync(main, link);
+    await withDaemon(["daemon", "./tree"], async (pid) => {
+      if (change === "stale gitdir") {
+        renameSync(other, join(home, "moved"));
+        execFileSync("git", ["init", "-q", other], { cwd: home, env });
+      }
+      symlinkSync(other, `${link}.next`);
+      renameSync(`${link}.next`, link);
+      await expect(install()).rejects.toThrow(`cannot verify daemon root for PID ${pid}`);
+      expect(process.kill(pid, 0)).toBe(true);
+      expect(
+        lstatSync(join(env.SQUEAL_NATIVE_HOME, "current"), { throwIfNoEntry: false }),
+      ).toBeUndefined();
+    });
+  },
+);
+
+it.skipIf(!existsSync(native))(
+  "refuses a registered linked worktree whose .git no longer points back to the clone",
+  { timeout: 30000 },
+  async () => {
+    const { env, root, other, register, withDaemon, install } = linkedLaunch();
+    await withDaemon(["--serve-live", root], async (pid) => {
+      register(other);
+      writeFileSync(join(other, ".git"), `gitdir: ${root}\n`);
+      await expect(install()).rejects.toThrow(`cannot verify daemon root for PID ${pid}`);
+      expect(process.kill(pid, 0)).toBe(true);
+      expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+    });
+  },
+);
+
+it.skipIf(!existsSync(native)).each(["both", "linked only"])(
+  "lists and drains exactly the registered linked worktree set: %s",
+  { timeout: 30000 },
+  async (which) => {
+    const { root, main, other, register, withDaemon, install } = linkedLaunch();
+    const args = which === "both" ? ["daemon", "./other"] : ["--serve-live", root];
+    await withDaemon(args, async (pid) => {
+      const roots = which === "both" ? [other, main] : [other];
+      register(which === "both" ? main : other);
+      const { stderr } = await install();
+      const prefix = `Rust clone daemon PID ${pid}: `;
+      expect(stderr.split("\n").filter((line) => line.startsWith(prefix))).toEqual(
+        roots.map((dir) => prefix + dir),
+      );
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/));
+    });
+  },
+);
+
 it.skipIf(!existsSync(native)).each(["before discovery", "after confirmation"])(
   "refuses a native daemon root retargeted %s without signalling or publishing",
   { timeout: 30000 },
@@ -401,30 +512,48 @@ exec /bin/ps "$@"
   },
 );
 
-it("refuses a retargeted relative TS daemon root with a mismatched lock", {
-  timeout: 30000,
-}, async () => {
-  const { home, root, env, install } = directLaunch();
+function tsWriter(home: string, root: string, worktree: string) {
   const cli = join(home, "squeal.mjs");
-  const lock = join(
-    root,
-    "squeal/locks",
-    `${digest(Buffer.from(dirname(root))).slice(0, 16)}.sqlite`,
-  );
+  const lock = join(root, "squeal/locks", `${digest(Buffer.from(worktree)).slice(0, 16)}.sqlite`);
   mkdirSync(dirname(lock), { recursive: true });
-  const link = join(home, "tree");
-  symlinkSync(dirname(root), link);
   writeFileSync(
     cli,
     `import { openSync } from 'node:fs';
 openSync(${JSON.stringify(lock)}, 'w');
 setInterval(() => {}, 1000);`,
   );
+  return { cli, lock };
+}
+
+it("refuses a retargeted relative TS daemon root with a mismatched lock", {
+  timeout: 30000,
+}, async () => {
+  const { home, root, env, install } = directLaunch();
+  const { cli, lock } = tsWriter(home, root, dirname(root));
+  const link = join(home, "tree");
+  symlinkSync(dirname(root), link);
   const child = spawn("node", [cli, "daemon", "./tree"], { cwd: home, env });
   await withWriter(child, lock, async (pid) => {
     rmSync(link);
     symlinkSync(home, link);
     await expect(install()).rejects.toThrow(`cannot verify daemon root for PID ${pid}`);
+    expect(process.kill(pid, 0)).toBe(true);
+    expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+  });
+});
+
+it("does not recover a TS lock from a stale linked worktree gitdir", {
+  timeout: 30000,
+}, async () => {
+  const { home, root, env, install } = directLaunch();
+  const other = join(home, "other");
+  addWorktree(root, other, env);
+  renameSync(other, join(home, "moved"));
+  execFileSync("git", ["init", "-q", other], { cwd: home, env });
+  const { cli, lock } = tsWriter(home, root, other);
+  const child = spawn("node", [cli, "daemon", "."], { cwd: join(root, "squeal"), env });
+  await withWriter(child, lock, async (pid) => {
+    await expect(install()).rejects.toThrow(`cannot resolve daemon root for PID ${pid}`);
     expect(process.kill(pid, 0)).toBe(true);
     expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
   });
@@ -437,20 +566,7 @@ it.each(["main", "linked"])(
     const { home, root, env, install } = directLaunch();
     const cli = resolve("plugins/claude-code/dist/cli/squeal.mjs");
     const cwd = tree === "main" ? dirname(root) : join(home, "linked tree");
-    if (tree === "linked") {
-      const git = (...args: string[]) => execFileSync("git", args, { cwd: dirname(root), env });
-      git(
-        "-c",
-        "user.name=test",
-        "-c",
-        "user.email=test@example.org",
-        "commit",
-        "--allow-empty",
-        "-qm",
-        "init",
-      );
-      git("worktree", "add", "--detach", "-q", cwd);
-    }
+    if (tree === "linked") addWorktree(root, cwd, env);
     writeFileSync(join(cwd, "squeal.config.json"), "{}");
     const child = spawn("node", [cli, "daemon", "."], { cwd, env });
     await expectDrain(child, root, install, cwd, "TS daemon");
