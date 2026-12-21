@@ -89,5 +89,5 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-356 | running | Hand off first registration after a late daemon start. | Validate the first edit without a prompt and deliver the failure once. Preserve stop policy and hook limits. |
 | 032-357 | review (report `051c803713`) | Local execution-host admission design for 355. | Map 0.1.812 lock, mark and fairness contracts to Rust owners and discriminating tests. |
 | 032-358 | running | Remote bypass and local fallback for 355. | Trace the actual permit lifecycle for mixed routes, promotion and failure, with reproducible saturation cases. |
-| 032-359 | planned | [Execution-host policy](../../specifications/032-rust-core/tasks/beta-5-r6-host.md), pure admission. | Match 0.1.812 shares, CPU sources, exceptions, floor and rotation. |
-| 032-360 | planned | Execution-host permits and marks. | Prove two-way TS interoperation, ownership, release and crash safety. |
+| 032-359 | running | [Execution-host policy](../../specifications/032-rust-core/tasks/beta-5-r6-host.md), pure admission. | Match 0.1.812 shares, CPU sources, exceptions, floor and rotation. |
+| 032-360 | running | Execution-host permits and marks. | Prove two-way TS interoperation, ownership, release and crash safety. |
