@@ -64,3 +64,19 @@ owner, and whether a bounded repair fits the approved architecture. Report
 any proven correctness cause immediately. Read-only diagnosis, no new
 measurement or code changes. Commit only `research/beta-5-r4-stress.md`
 locally (exception to the instructions above). No push.
+
+## Topic: R5 final confirmation, 2026-12-21
+
+Use /researcher. No repair authorized. Investigate macOS Rust CI
+`50722575118`, job `156517989007`, `status_wait/pace.rs:102`: R5
+`ac1358675531` returned exit 3, unsynced at 2,503 ms with a current
+pass. Read 011 C6/C15, 032 D15, `reviews/beta-5-r5-early.md` W2 and
+`rust/crates/squeal-cli/src/status_wait/{mod,pace}.rs`. Can the new
+pacing miss a verdict demonstrably published in time? Distinguish a late
+fixture from insufficient proof time. Use disposable Boat only for a
+bounded Linux reproduction with temporary timing probes, compare with
+R4 under the same conditions, and explicitly separate this from what
+macOS logs prove. Identify the smallest discriminating test, likely owner,
+cost and choices for the human. Do not change any product, test, limit,
+benchmark or gate. No CI reruns. Cap the experiment at 30 minutes. Clean
+up. Commit only `research/beta-5-r5-confirmation.md` locally, no push.
