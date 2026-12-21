@@ -504,3 +504,16 @@ file may retain queue intent at NULL, never a current key, a running claim
 or an inherited promotion. Recheck eligibility and trusted hits at the new
 key. Preserve a genuine miss through publication. This does not by itself
 save the idle waiter or survive every crash. See 401 before joining.
+
+### 398 continuation constraints
+
+At a confirmed Pending boundary, check the route before sending another
+Poll. Proven retirement before sending is not a lost reply. EOF after a
+send followed by replacement does not prove a Trim or Seen did not commit.
+No retry on ambiguous loss. Keep the same generation and deadline when a
+new prompt overtakes the old waiter. Release any still-live checkout with
+an exact cancellation before a new admission. Preserve the final 2 s for
+Seen. Quiet hints alone must never launch a process. A real decision needs
+guarded admission. Do not wait for all files to have a key: one permanently
+unkeyed file could hide unrelated news. See 401. The new CLI and native
+Wait modules may use an additive Wait-only seam in `invocation/exchange.rs`.

@@ -814,3 +814,27 @@ production daemon. Squeal gave no Rust verdict. The join keeps both
   Distinguish both from the no-stop control (wake in 4.8 s). Node 26.13.0
   only. [395](../reviews/beta-5-r6-handover-early.md) gives joined controls;
   it is source analysis, not a verdict.
+
+### 032-393: registration ends the startup notice
+
+Decision 22294. The private serving timestamp is written in the engine's
+registration transaction. A rollback restores the old value. A failure
+just after commit keeps the new one. It does not publish a heartbeat or
+change the stop decision, public JSON, freshness or the guard comparison.
+
+On disposable Boat, both Node 22.19.0 and 26.13.0, shipping Claude Code
+hooks with no intervening hook between SessionStart and stop:
+
+- Before: 0/3. The next prompt was silent after ordinary and held stops,
+  or said a daemon was starting beside an owed failure.
+- At worker `c17ee9567e`: 3/3. The first prompt named the stop, carried
+  the failure when owed, and did not repeat it. The next prompt was quiet.
+  The registration time followed the told start by 30–46 ms across the
+  worker's 12 observations. The first prompt was 227–1,009 ms after the
+  told start. History controls 4/4, journal 3/3, restart module 10/10.
+- Follow-up `f017317036`: a STRICT SQLite TEXT row can contain invalid
+  UTF-8. A malformed private value caused a read error instead of preserving
+  grace. Five invalid encodings now count as no witness; real SQL errors
+  still propagate. Ledger unit tests 4/4, fmt and strict Clippy passed on
+  Boat. The shipping checks above predate this byte-reader fix and the join
+  with 383. No Pi or OpenCode grace claim.
