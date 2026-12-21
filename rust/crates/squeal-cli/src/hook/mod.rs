@@ -48,8 +48,9 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         (Harness::Antigravity, "pre-tool-use") => 5,
         _ => 2,
     };
-    // Stop's outer 2 s includes the launcher and process teardown too.
-    let budget = if name == "stop" {
+    // The host's outer 2 s for Stop and PostToolBatch includes the launcher
+    // and process teardown too: the watchdog leaves them 200 ms.
+    let budget = if matches!(name, "stop" | "post-tool-batch") {
         Duration::from_millis(1800)
     } else {
         Duration::from_secs(seconds)
