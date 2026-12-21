@@ -1536,3 +1536,14 @@ steps and repetitions on the new SHA. Split the five cells into `ref,stress`
 and `size-l,wt-3,load-50` so Rust runs first in stress without changing the
 harness. Each cell runs once per schedule, both legs on the same machine.
 Keep both reports even if incomplete. No retry or timeout changes.
+
+### 460 first repair and 463 handoff
+
+`cdeaf1621f` joined as `7ab1a664d3`. With the original recheck, changing
+the shared consumer-generation row while preserving the waiter's own pin
+caused Poll Unavailable on both Node orders. All 53 daemon idle cases
+passed per order after repair, including six movement tests. The debug
+CLI woke once in each of four armed first and prior controls. Separate
+debug runs `tr4` and `p22green` stayed in-turn until the next batch.
+They do not prove an installed regression or a successful Stop. `fb83b165`
+owns the installed check, including the Fast response.
