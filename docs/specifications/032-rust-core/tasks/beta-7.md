@@ -1466,3 +1466,73 @@ and 5/5 on 26.13.0. The case took 2,341 and 2,475 ms respectively. Do
 not change the timeout or treat these runs as a waiver. Require a green
 full CI run on the next candidate. If it recurs, trace recount and close
 ordering before proposing a correction.
+
+### Candidate 3 disposition
+
+[FAIL](../reviews/beta-7-r3.md) on `529546820ab91b362ce43aed4ea965ea0bfafab0`.
+Review `6a9db21e09` is in the repair branch. Do not publish this commit.
+B1 needs real macOS confirmation of 459. B2 needs both 460 and 461.
+The staged recount CI failure (462) is independent.
+
+For 461 a real first Admit was Busy while Fast End held a same-turn
+write. That reproduces a failure, not necessarily the exact untraced
+8 ms exit. Use the parked Slow precedent (156) for an inert token only
+on a stamped live Claude main Wait with matching generation. Preserve
+the original durable epoch and compare again before first use. Never
+project, trim or claim during a write. Only a still-parked token may
+rotate on Busy. Preserve one owner, original budget, prompt and engine
+fences through encoding. Cancel any unexposed token at failure. The
+client sleeps, never the server. Test a quiescent immediate wake, both
+writer orders, cancellation, expiry, advance and uncertain writes.
+
+Installed 433: with a previously connected guest down, three wakes of
+the same target at about 30, 91 and 123 seconds replaced the previous
+317 wakes. SSH returned at 75 seconds. Vitest and node:test resumed
+without a command or lease change. With the first connection already
+down, the daemon released that guest immediately, waited 60.014 seconds
+and took a spare. Both cases delivered the failure before a named wait,
+then the repair once. The absent-root rollback released both guests.
+New stable inputs ran remotely, failed and then passed.
+
+### First paired run, 435
+
+[The run on f5d84456cf](../../../../bench/results/2026-12-21-ts-f5d84456cfeb-vs-rust-f5d84456cfeb-default-AMD-EPYC/INCOMPLETE.md)
+failed at 21:57 UTC. All 24 non-stress legs passed. In the first TS
+stress leg all six broad edits timed out after 300 seconds. Five daemons
+exited on idle before measurement. No wrong verdict was seen. Rust stress
+never started. This repeats a stable TS failure, not a Rust pass or a
+waiver. The largest Rust hook took 1.43 seconds in `size-l`. Record
+pending results against their actual commits.
+
+## 463. Silent Stop leaves no idle record
+
+Use /researcher. The linked local 458 fixture twice observed a different
+failure: Stop and StopSlow silent, waiter still pending, durable turn still
+in-turn without title at release and afterwards. Cases `tr4` on instrumented
+candidate 3 and `p22green` with 460. Inspect Fast End and competing Slow or
+Idle calls. Verify the driver really dispatched a valid Stop, with the
+right registration, key, work still running and owner. Capture the Fast
+reply and commit outcome separately. Compare the exact package with
+stable on disposable Boat. Report a counterexample promptly, including
+whether 460 or 461 addresses it. Do not count unarmed trials as a pass.
+No product changes. Commit only `research/beta-7-silent-end.md`.
+
+## Candidate 4 checks
+
+432: use /reviewer. Check the exact SHA against all three verdicts, including
+459 on macOS and the two 458 schedules separately. Challenge durable
+prior, pin, deadline and cancellation on the joined implementation. Exercise
+first and prior failure on both Node versions with an installed package,
+including overlapping Stop hooks. Require a saved turn and exactly one wake.
+Check 463 separately. Commit `reviews/beta-7-r4.md` only.
+
+433: use /worker. Repeat the installed SSH matrix, including admission
+before End, a first and prior failure, guest loss on both sides of binding,
+and fresh remote verdicts after rollback. Commit `research/beta-7-package-r4.md`.
+434: use /worker. Only on separate explicit dispatch under 44164.
+
+435: use /worker. The daemon changed. Use the same paired inputs, profile,
+steps and repetitions on the new SHA. Split the five cells into `ref,stress`
+and `size-l,wt-3,load-50` so Rust runs first in stress without changing the
+harness. Each cell runs once per schedule, both legs on the same machine.
+Keep both reports even if incomplete. No retry or timeout changes.
