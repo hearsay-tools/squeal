@@ -1455,6 +1455,45 @@ function loadedEntry(args) {
     if ((!at || /[\s'"]/.test(args[at-1])) && /^(?:$|[\s'"])/.test(args.slice(at+launcher.length))) consider(at,launcher);
   return first?.path;
 }
+// The arguments that can name code a process runs: a Node preload, -e code
+// or script, a shell script or -c code. Anything after them is data for that
+// code. An option this cannot place makes the whole command line count.
+const nodeValues = ['-r','--require','--import','--loader','--experimental-loader','-e','--eval','-p','--print',
+  '-C','--conditions','--title','--input-type','--disable-warning','--env-file','--env-file-if-exists'];
+function codeArgs(node,argv) {
+  const out = [];
+  for (let i=1; i<argv.length; i++) {
+    const a = argv[i];
+    if (a==='--' || !a.startsWith('-') || a==='-') return [...out,a==='--' ? argv[i+1] : a];
+    const eq = a.indexOf('=');
+    if (node && a.startsWith('--') && eq>0) { out.push(a.slice(eq+1)); continue; }
+    if (node ? !nodeValues.includes(a) : !/^[-+][a-zA-Z]+$/.test(a) || a.includes('o')) return;
+    if (node || a.includes('c')) {
+      out.push(argv[++i]);
+      if (!node || ['-e','--eval','-p','--print'].includes(a)) return out;
+    }
+  }
+  return out;
+}
+// The interpreter is the executable, not argv[0], which a title replaces and
+// a path with spaces splits. One this cannot inspect counts as one.
+function interpreter(pid) {
+  let exe;
+  try { exe = linux ? fs.readlinkSync(`/proc/${pid}/exe`) : command('ps','-p',String(pid),'-o','comm='); }
+  catch { return 'unknown'; }
+  const name = exe.replace(/ \(deleted\)$/,'').split('/').at(-1);
+  return /^node(?:js)?[\d.]*$/.test(name) ? 'node' : /^(?:ba|da|z|k|mk|a)?sh$|^busybox$/.test(name) ? 'sh' : null;
+}
+// Exact argv on Linux. Darwin ps joins it with spaces, and a TS daemon's
+// title is a single string: every word counts there.
+function argvOf(pid) {
+  if (!linux) return;
+  try {
+    const argv = text(`/proc/${pid}/cmdline`).split('\0');
+    if (argv.at(-1)==='') argv.pop();
+    if (argv.length>1 || !argv[0]?.includes(' ')) return argv;
+  } catch {}
+}
 // Before the confirmed stop, the stop census owns its daemons and their
 // children (runner hosts, workers), all of them stable code.
 function loaded(census=[]) {
@@ -1474,10 +1513,12 @@ function loaded(census=[]) {
   };
   const found = [];
   for (const [pid,{args}] of table) {
-    // A TS daemon retitles itself `squeal <name> daemon ...`.
-    if (callers.has(pid) || covered(pid) ||
-        !/^(?:node(?:js)?|squeal|(?:ba|da|z|k|mk|a)?sh|busybox)$/.test(args.split(' ')[0].split('/').at(-1))) continue;
-    const entry = loadedEntry(args);
+    if (callers.has(pid) || covered(pid) || !loadedEntry(args)) continue;
+    const kind = interpreter(pid);
+    if (!kind) continue;
+    const argv = kind!=='unknown' && argvOf(pid);
+    const code = argv && codeArgs(kind==='node',argv);
+    const entry = code ? code.map(a=>a && loadedEntry(a)).find(Boolean) : loadedEntry(args);
     if (!entry || settled.has(entry)) continue;
     let where = '';
     if (linux) try { where = ' in '+fs.readlinkSync(`/proc/${pid}/cwd`); } catch {}
