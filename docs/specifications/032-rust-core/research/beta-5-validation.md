@@ -430,3 +430,24 @@ reconciliation or lost host can keep a prior place until the next planned
 turn or original expiry. A ready error-retry step can still withdraw
 without planning. Checkpoint-opening refusal lacks a live-owner test.
 This addresses timer overtaking, not per-host CPU policy or total throughput.
+
+### 032-354: edits during local Vitest backlog
+
+[Busy runs and controls](beta-5-r6-busy.md). Listing on another instance
+was insufficient. After re-keying, the running backlog must yield to the
+edit. The measured build through `bb645a98f1` reduced median edit-to-failure
+from 16.5 to 5.3 s (three runs per build), and hook delivery from 17.7–18.1
+to 6.9–7.3 s (two). Median broad completion took 18.4 s longer, including
+backlog quiet. Peak PSS rose 43 MiB. CPU rose 2 s within a 10 s spread.
+`5560e51b2b` separately prevents a completed run still proving its inputs
+from starting a 20 s quiet period without sending a cut. That regression
+failed without the guard and passed with it. Boat: 35 focused engine cases,
+10 busy cases after test formatting, scheduler tests, 20 wire tests, fmt and
+workspace Clippy passed. These are not integrated benchmark results.
+
+### 032-362: restart policy
+
+[Ordinary stop](beta-5-r6-stop.md) is separate from missed registration.
+Both implementations saw the changes. With a saved worktree snapshot,
+0.1.812 ran none of four cases and R6 ran all four and told each failure
+once. Decision 16784 keeps the latter, not a general run of uncached tests.

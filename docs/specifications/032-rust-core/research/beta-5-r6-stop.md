@@ -11,6 +11,8 @@ Node 24.22.1, release build of `squeal-cli` at `33725b546b`). It ran for
 under a fresh `/tmp` directory per run, with `HOME`, `TMPDIR` and
 `XDG_RUNTIME_DIR` pointed there. Nothing touched a live host.
 
+**Decision after the experiments (2026-12-21, 16784).** The human chose (b). The contract described in the findings below is the one before the amendment to 011 C4 and 032 D15. The released TypeScript behaviour has not changed.
+
 **Verdict.** On `squeal--v0.1.812`, the first edit after an ordinary `squeal
 stop` does not run and is not told under the default `lookup-only` baseline.
 This holds with zero results, with a prior pass for the same file, and after

@@ -189,3 +189,19 @@ starting. Do not hold the map lock over I/O. Test the competing registration,
 stop and expiry between permission and effect. Check legacy migration.
 Bound the entire retained intent payload including the hook, not just paths
 and environment. Test a combined payload over the aggregate limit.
+
+### 032-366. Changes while stopped (decision 16784)
+
+Use /worker. Tests only. Read 011 C4/C9, 032 D15/D16 and
+[032-362](../research/beta-5-r6-stop.md). Own `squeal-cli/tests/daemon/restart.rs`
+and its module declaration. Start with `daemon/mod.rs`'s isolated Repo and
+seed. Use the shipping CLI, default lookup-only and a healthy registration.
+After an ordinary stop change an input, then use hooks, never a named wait,
+retry or explicit run to trigger the result. Prove the affected failure is
+stored and delivered once, with zero previous results and with a prior pass.
+An unrelated uncached test must stay idle. Keep a first-scan negative,
+`stop --until-start` negative and `lookup-then-run-missing` positive control.
+Verify actual persisted state, not just a successful hook. No late-Ready
+fixture, sleeps in place of readiness, or edits to 356. Show a discriminating
+negative control, both Node orders, fmt, Clippy and cleanup. Report a product
+mismatch before changing scope. No stable implementation change.

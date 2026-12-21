@@ -169,3 +169,13 @@ and a blocked agent cannot stall the owner. Count expensive requests under
 25 ms polling. Include the analysis and quiet-demand interface; flag missing
 caller inputs before widening. Send API and lifetime plan before coding.
 Production wiring and end-to-end saturation checks follow separately.
+
+### 363 interface disposition
+
+An explicit cancellation of the last pending request may withdraw that
+wait in `capacity/host/tiers.rs`, with focused policy tests. Do not lose
+partial-service seniority, quiet demand, leases, edit accounting or a
+sibling's request. Keep the 30 s forget rule otherwise. Distinguish a
+configuration conflict on a shared root from temporary contention.
+365 owns the in-memory claim versus expiry decision. The driver must not
+expire a stage on its own while the claim is in transit.
