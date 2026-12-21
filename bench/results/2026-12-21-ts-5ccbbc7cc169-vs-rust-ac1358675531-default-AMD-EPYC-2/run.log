@@ -1,0 +1,484 @@
+node-v26.13.0-linux-x64.tar.xz: OK
+info: syncing channel updates for 1.100.1-x86_64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 3 components
+
+  1.100.1-x86_64-unknown-linux-gnu installed - rustc 1.100.1 (20ddd0171 2026-11-25)
+
+info: syncing channel updates for 1.100.1-x86_64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading component clippy
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded bit-set v0.8.0
+  Downloaded adler2 v2.0.1
+  Downloaded bit-vec v0.8.0
+  Downloaded bitflags v2.13.2
+  Downloaded allocator-api2 v0.2.21
+  Downloaded autocfg v1.5.2
+  Downloaded oxc_data_structures v0.163.0
+  Downloaded aho-corasick v1.1.5
+  Downloaded base64 v0.22.1
+  Downloaded nodejs-built-in-modules v1.0.0
+  Downloaded serde_core v1.0.230
+  Downloaded rustls-webpki v0.103.17
+  Downloaded icu_normalizer v2.4.0
+  Downloaded rustls-pemfile v2.2.0
+  Downloaded rustls-pki-types v1.16.0
+  Downloaded rustversion v1.0.23
+  Downloaded litemap v0.8.3
+  Downloaded json-strip-comments v3.1.3
+  Downloaded pkg-config v0.3.34
+  Downloaded rusqlite v0.44.0
+  Downloaded rustc-hash v2.1.4
+  Downloaded rustix v1.1.6
+  Downloaded rustls v0.23.49
+  Downloaded regex v1.13.2
+  Downloaded self_cell v1.3.0
+  Downloaded simdutf8 v0.1.5
+  Downloaded unicode-segmentation v1.14.0
+  Downloaded sha2 v0.11.3
+  Downloaded typenum v1.20.1
+  Downloaded seq-macro v0.3.6
+  Downloaded value-trait v0.12.3
+  Downloaded thiserror-impl v2.0.21
+  Downloaded unicode-ident v1.0.27
+  Downloaded zmij v1.0.23
+  Downloaded streaming-iterator v0.1.9
+  Downloaded tikv-jemallocator v0.8.0
+  Downloaded utf_types v1.0.0
+  Downloaded tracing-attributes v0.1.32
+  Downloaded phf_macros v0.14.0
+  Downloaded cow-utils v0.1.3
+  Downloaded errno v0.3.15
+  Downloaded form_urlencoded v1.2.3
+  Downloaded subtle v2.6.1
+  Downloaded tree-sitter-language v0.1.9
+  Downloaded yoke-derive v0.8.4
+  Downloaded zerofrom-derive v0.1.8
+  Downloaded siphasher v1.0.5
+  Downloaded scopeguard v1.2.0
+  Downloaded percent-encoding v2.3.2
+  Downloaded cfg-if v1.0.5
+  Downloaded utf16_iter v1.1.0
+  Downloaded utf8_iter v1.1.0
+  Downloaded write16 v1.0.0
+  Downloaded static_assertions v1.1.0
+  Downloaded synstructure v0.14.0
+  Downloaded yoke v0.8.4
+  Downloaded untrusted v0.9.0
+  Downloaded writeable v0.6.4
+  Downloaded zerofrom v0.1.8
+  Downloaded zerovec-derive v0.11.7
+  Downloaded sha1 v0.11.0
+  Downloaded smawk v0.3.3
+  Downloaded stable_deref_trait v1.2.1
+  Downloaded textwrap v0.16.4
+  Downloaded thiserror v2.0.21
+  Downloaded tinystr v0.8.5
+  Downloaded zeroize v1.9.2
+  Downloaded zmij_ecma v1.0.23
+  Downloaded shlex v2.0.1
+  Downloaded tikv-jemalloc-ctl v0.8.0
+  Downloaded phf_shared v0.14.0
+  Downloaded quote v1.0.47
+  Downloaded smallvec v1.16.6
+  Downloaded tempfile v3.27.0
+  Downloaded hashbrown v0.16.1
+  Downloaded hybrid-array v0.4.16
+  Downloaded ryu v1.0.23
+  Downloaded unicode-id-start v1.5.0
+  Downloaded block-buffer v0.12.2
+  Downloaded fallible-streaming-iterator v0.1.9
+  Downloaded icu_locale_fallback_data v2.4.0
+  Downloaded nonmax v0.5.5
+  Downloaded serde_derive v1.0.230
+  Downloaded tracing v0.1.45
+  Downloaded tracing-core v0.1.37
+  Downloaded url v2.5.9
+  Downloaded castaway v0.2.4
+  Downloaded equivalent v1.0.3
+  Downloaded float-cmp v0.10.0
+  Downloaded serde v1.0.230
+  Downloaded simd-json v0.19.0
+  Downloaded tree-sitter v0.25.10
+  Downloaded zerotrie v0.2.5
+  Downloaded zerovec v0.11.9
+  Downloaded idna_adapter v1.2.2
+  Downloaded itoa v1.0.19
+  Downloaded potential_utf v0.1.6
+  Downloaded tree-sitter-python v0.25.0
+  Downloaded crypto-common v0.2.2
+  Downloaded fastrand v2.5.0
+  Downloaded find-msvc-tools v0.1.18
+  Downloaded oxc_index v5.0.1
+  Downloaded phf_generator v0.14.0
+  Downloaded getrandom v0.2.17
+  Downloaded serde_json v1.0.157
+  Downloaded oxc_ast_macros v0.163.0
+  Downloaded bytecount v0.6.9
+  Downloaded foldhash v0.2.0
+  Downloaded icu_locale_fallback v2.4.0
+  Downloaded oxc_span v0.163.0
+  Downloaded vcpkg v0.2.15
+  Downloaded webpki-roots v1.0.12
+  Downloaded dashmap v6.2.1
+  Downloaded unicode-width v0.2.3
+  Downloaded syn v2.0.119
+  Downloaded fallible-iterator v0.3.0
+  Downloaded oxc_estree v0.163.0
+  Downloaded oxc_syntax v0.163.0
+  Downloaded pin-project-lite v0.2.19
+  Downloaded oxc_diagnostics v0.163.0
+  Downloaded oxc_str v0.163.0
+  Downloaded cpufeatures v0.3.2
+  Downloaded httparse v1.10.1
+  Downloaded lock_api v0.4.14
+  Downloaded num-integer v0.1.47
+  Downloaded syn v3.0.10
+  Downloaded crossbeam-utils v0.8.23
+  Downloaded parking_lot_core v0.9.12
+  Downloaded phf v0.14.0
+  Downloaded digest v0.11.3
+  Downloaded displaydoc v0.2.7
+  Downloaded getrandom v0.4.4
+  Downloaded halfbrown v0.4.0
+  Downloaded num-traits v0.2.19
+  Downloaded once_cell v1.21.4
+  Downloaded proc-macro2 v1.0.107
+  Downloaded icu_provider v2.4.0
+  Downloaded miniz_oxide v0.8.9
+  Downloaded oxc_ecmascript v0.163.0
+  Downloaded icu_normalizer_data v2.4.0
+  Downloaded oxc_ast_visit v0.163.0
+  Downloaded oxc_regular_expression v0.163.0
+  Downloaded tree-sitter-typescript v0.23.2
+  Downloaded icu_locale_core v2.4.0
+  Downloaded icu_collections v2.4.0
+  Downloaded memchr v2.8.4
+  Downloaded tikv-jemalloc-sys v0.8.0+5.4.0-1-g27ab18cd0c6e61b78bd38b900d106509f257fd72
+  Downloaded compact_str v0.10.0
+  Downloaded indexmap v2.15.0
+  Downloaded num-bigint v0.5.1
+  Downloaded cc v1.14.0
+  Downloaded oxc_allocator v0.163.0
+  Downloaded oxc_resolver v11.25.0
+  Downloaded hashbrown v0.14.5
+  Downloaded idna v1.1.0
+  Downloaded icu_properties v2.4.0
+  Downloaded icu_properties_data v2.4.0
+  Downloaded hashbrown v0.17.2
+  Downloaded oxc_ast v0.163.0
+  Downloaded oxc_parser v0.163.0
+  Downloaded fancy-regex v0.21.0
+  Downloaded regex-syntax v0.8.12
+  Downloaded icu_collator_data v2.4.0
+  Downloaded regex-automata v0.4.19
+  Downloaded libc v0.2.191
+  Downloaded icu_collator v2.4.1
+  Downloaded ring v0.17.14
+  Downloaded libsqlite3-sys v0.41.0
+  Downloaded linux-raw-sys v0.12.1
+  Downloaded icu_segmenter_data v2.4.0
+  Downloaded icu_segmenter v2.4.0
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.18
+   Compiling cc v1.14.0
+   Compiling syn v3.0.10
+   Compiling serde_core v1.0.230
+   Compiling cfg-if v1.0.5
+   Compiling serde v1.0.230
+   Compiling synstructure v0.14.0
+   Compiling memchr v2.8.4
+   Compiling serde_derive v1.0.230
+   Compiling zerofrom-derive v0.1.8
+   Compiling zerofrom v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling stable_deref_trait v1.2.1
+   Compiling yoke v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling smallvec v1.16.6
+   Compiling displaydoc v0.2.7
+   Compiling zerovec v0.11.9
+   Compiling bitflags v2.13.2
+   Compiling libc v0.2.191
+   Compiling writeable v0.6.4
+   Compiling tinystr v0.8.5
+   Compiling utf_types v1.0.0
+   Compiling litemap v0.8.3
+   Compiling icu_locale_core v2.4.0
+   Compiling potential_utf v0.1.6
+   Compiling zerotrie v0.2.5
+   Compiling typenum v1.20.1
+   Compiling hybrid-array v0.4.16
+   Compiling icu_provider v2.4.0
+   Compiling utf8_iter v1.1.0
+   Compiling icu_collections v2.4.0
+   Compiling aho-corasick v1.1.5
+   Compiling regex-syntax v0.8.12
+   Compiling cpufeatures v0.3.2
+   Compiling regex-automata v0.4.19
+   Compiling block-buffer v0.12.2
+   Compiling crypto-common v0.2.2
+   Compiling digest v0.11.3
+   Compiling bit-vec v0.8.0
+   Compiling bit-set v0.8.0
+   Compiling zmij v1.0.23
+   Compiling squeal-json v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-json)
+   Compiling rustix v1.1.6
+   Compiling fancy-regex v0.21.0
+   Compiling sha2 v0.11.3
+   Compiling sha1 v0.11.0
+   Compiling icu_locale_fallback_data v2.4.0
+   Compiling linux-raw-sys v0.12.1
+   Compiling squeal-keys v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-keys)
+   Compiling vcpkg v0.2.15
+   Compiling allocator-api2 v0.2.21
+   Compiling pkg-config v0.3.34
+   Compiling libsqlite3-sys v0.41.0
+   Compiling icu_locale_fallback v2.4.0
+   Compiling siphasher v1.0.5
+   Compiling fallible-iterator v0.3.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling adler2 v2.0.1
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling icu_properties_data v2.4.0
+   Compiling miniz_oxide v0.8.9
+   Compiling phf_shared v0.14.0
+   Compiling hashbrown v0.17.2
+   Compiling squeal-policy v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-policy)
+   Compiling utf16_iter v1.1.0
+   Compiling itoa v1.0.19
+   Compiling write16 v1.0.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling percent-encoding v2.3.2
+   Compiling rustversion v1.0.23
+   Compiling rustc-hash v2.1.4
+   Compiling autocfg v1.5.2
+   Compiling num-traits v0.2.19
+   Compiling phf v0.14.0
+   Compiling oxc_data_structures v0.163.0
+   Compiling serde_json v1.0.157
+   Compiling tree-sitter-language v0.1.9
+   Compiling icu_segmenter_data v2.4.0
+   Compiling oxc_allocator v0.163.0
+   Compiling oxc_ast_macros v0.163.0
+   Compiling castaway v0.2.4
+   Compiling icu_collator_data v2.4.0
+   Compiling fastrand v2.5.0
+   Compiling oxc_estree v0.163.0
+   Compiling static_assertions v1.1.0
+   Compiling compact_str v0.10.0
+   Compiling oxc_span v0.163.0
+   Compiling phf_generator v0.14.0
+   Compiling syn v2.0.119
+   Compiling squeal-zone v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-zone)
+   Compiling phf_macros v0.14.0
+   Compiling icu_segmenter v2.4.0
+   Compiling unicode-width v0.2.3
+   Compiling equivalent v1.0.3
+   Compiling cow-utils v0.1.3
+   Compiling zmij_ecma v1.0.23
+   Compiling smawk v0.3.3
+   Compiling once_cell v1.21.4
+   Compiling indexmap v2.15.0
+   Compiling textwrap v0.16.4
+   Compiling icu_collator v2.4.1
+   Compiling oxc_str v0.163.0
+   Compiling squeal-wire v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-wire)
+   Compiling squeal-worktree v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-worktree)
+   Compiling squeal-exec v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-exec)
+   Compiling ring v0.17.14
+   Compiling zeroize v1.9.2
+   Compiling unicode-id-start v1.5.0
+   Compiling bytecount v0.6.9
+   Compiling nonmax v0.5.5
+   Compiling foldhash v0.2.0
+   Compiling unicode-segmentation v1.14.0
+   Compiling oxc_diagnostics v0.163.0
+   Compiling oxc_index v5.0.1
+   Compiling rustls-pki-types v1.16.0
+   Compiling rusqlite v0.44.0
+   Compiling oxc_syntax v0.163.0
+   Compiling squeal-store v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-store)
+   Compiling squeal-code v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-code)
+   Compiling squeal-presence v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-presence)
+   Compiling tree-sitter v0.25.10
+   Compiling oxc_regular_expression v0.163.0
+   Compiling hashbrown v0.16.1
+   Compiling squeal-text v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-text)
+   Compiling getrandom v0.2.17
+   Compiling tikv-jemalloc-sys v0.8.0+5.4.0-1-g27ab18cd0c6e61b78bd38b900d106509f257fd72
+   Compiling tree-sitter-python v0.25.0
+   Compiling untrusted v0.9.0
+   Compiling parking_lot_core v0.9.12
+   Compiling getrandom v0.4.4
+   Compiling crossbeam-utils v0.8.23
+   Compiling halfbrown v0.4.0
+   Compiling oxc_ast v0.163.0
+   Compiling num-integer v0.1.47
+   Compiling float-cmp v0.10.0
+   Compiling idna_adapter v1.2.2
+   Compiling regex v1.13.2
+   Compiling streaming-iterator v0.1.9
+   Compiling scopeguard v1.2.0
+   Compiling httparse v1.10.1
+   Compiling rustls v0.23.49
+   Compiling thiserror v2.0.21
+   Compiling simdutf8 v0.1.5
+   Compiling ryu v1.0.23
+   Compiling value-trait v0.12.3
+   Compiling lock_api v0.4.14
+   Compiling idna v1.1.0
+   Compiling num-bigint v0.5.1
+   Compiling oxc_ast_visit v0.163.0
+   Compiling rustls-webpki v0.103.17
+   Compiling squeal-hosts v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-hosts)
+   Compiling form_urlencoded v1.2.3
+   Compiling tracing-attributes v0.1.32
+   Compiling thiserror-impl v2.0.21
+   Compiling tree-sitter-typescript v0.23.2
+   Compiling pin-project-lite v0.2.19
+   Compiling hashbrown v0.14.5
+   Compiling subtle v2.6.1
+   Compiling tracing-core v0.1.37
+   Compiling tracing v0.1.45
+   Compiling dashmap v6.2.1
+   Compiling tempfile v3.27.0
+   Compiling url v2.5.9
+   Compiling oxc_ecmascript v0.163.0
+   Compiling simd-json v0.19.0
+   Compiling squeal-states v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-states)
+   Compiling squeal-sections v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-sections)
+   Compiling rustls-pemfile v2.2.0
+   Compiling webpki-roots v1.0.12
+   Compiling json-strip-comments v3.1.3
+   Compiling base64 v0.22.1
+   Compiling nodejs-built-in-modules v1.0.0
+   Compiling self_cell v1.3.0
+   Compiling seq-macro v0.3.6
+   Compiling oxc_parser v0.163.0
+   Compiling squeal-remote v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-remote)
+   Compiling oxc_resolver v11.25.0
+   Compiling squeal-status v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-status)
+   Compiling squeal-daemon v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-daemon)
+   Compiling squeal-watch v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-watch)
+   Compiling squeal-scheduler v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-scheduler)
+   Compiling squeal-engine v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-engine)
+   Compiling squeal-code-pass v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-code-pass)
+   Compiling squeal-graph v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-graph)
+   Compiling tikv-jemalloc-ctl v0.8.0
+   Compiling tikv-jemallocator v0.8.0
+   Compiling squeal-lint v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-lint)
+   Compiling squeal-hooks v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-hooks)
+   Compiling squeal-cli v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-cli)
+   Compiling squeal-impact v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-impact)
+   Compiling squeal-ci v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-ci)
+   Compiling squeal-ps v0.0.0 (/home/user/results-source-l3UvnW/rust/crates/squeal-ps)
+    Finished `release` profile [optimized] target(s) in 5m 03s
+[2026-12-21T05:53:41.862Z] machine AMD EPYC x4, sha256 2019/2021/2016 MiB/s
+[2026-12-21T05:53:41.863Z] template p500
+[2026-12-21T05:53:43.400Z] cell ref@ts-5ccbbc7cc169: 500 files, 1 worktrees, 0% load
+[2026-12-21T05:59:56.354Z] cell ref@ts-5ccbbc7cc169 exit 0 in 6.1 min, SHA-256 2017→1897 MiB/s, steal 0.1%
+[2026-12-21T05:59:56.355Z] cell ref@rust-ac1358675531: 500 files, 1 worktrees, 0% load
+[2026-12-21T06:06:10.239Z] cell ref@rust-ac1358675531 exit 0 in 6.1 min, SHA-256 1899→2049 MiB/s, steal 0.3%
+[2026-12-21T06:06:10.239Z] cell stress@rust-ac1358675531: 500 files, 6 worktrees, 100% load
+[2026-12-21T06:20:34.236Z] cell stress@rust-ac1358675531 exit 1 in 14.3 min, SHA-256 2051→1948 MiB/s, steal 0.1%
+# Squeal paired benchmark (squeal-pair/1)
+
+ts-5ccbbc7cc169 vs rust-ac1358675531 · default · Node v26.13.0 · AMD EPYC
+Calibration SHA-256 (MiB/s): 2019/2021/2016. Installed: {"p500":{"vitest":"5.0.3","vite":"8.4.0","@vitest/coverage-v8":"5.0.3"}}
+
+**Correctness: FAILED**
+failed stress@rust-ac1358675531 exit 1
+- ref@ts-5ccbbc7cc169 outside healthy limits: hook.preToolUse.p95 93 ms (healthy ≤ 80 ms); hook.postToolBatch.p95 112 ms (healthy ≤ 80 ms); store.longWrites 1 (healthy ≤ 0)
+- ref@rust-ac1358675531 outside healthy limits: hook.preToolUse.p95 105 ms (healthy ≤ 80 ms); hook.postToolBatch.p95 327 ms (healthy ≤ 80 ms)
+- stress@rust-ac1358675531: wt0: wrong or late broad 23; wt1: wrong or late broad 23; wt2: wrong or late broad 23; wt3: wrong or late broad 23; wt4: wrong or late broad 23; wt5: wrong or late broad 23; wrong or late broad 23; wrong or late broad 23; wrong or late broad 23; wrong or late broad 23; wrong or late broad 23; wrong or late broad 23; wrong backend, shape or exit; missing leg or unmatched clone, keys, work or edits
+- stress@ts-5ccbbc7cc169: ENOENT: no such file or directory, open '/home/user/results/cells/stress@ts-5ccbbc7cc169/cell.json'; missing leg or unmatched clone, keys, work or edits
+
+## Matched repetitions
+
+| Cell | Metric | ts-5ccbbc7cc169 | rust-ac1358675531 | Δ% |
+|---|---|---:|---:|---:|
+| ref | hook.preToolUse.p50 | 55 | 92 | +67% |
+| ref | hook.preToolUse.p95 | 93 | 105 | +14% |
+| ref | hook.preToolUse.p99 | 109 | 115 | +5% |
+| ref | hook.preToolUse.max | 113 | 117 | +3% |
+| ref | hook.postToolBatch.p50 | 80 | 248 | +209% |
+| ref | hook.postToolBatch.p95 | 112 | 327 | +192% |
+| ref | hook.postToolBatch.p99 | 132 | 386 | +193% |
+| ref | hook.postToolBatch.max | 139 | 405 | +192% |
+| ref | hook.sessionStart.max | 104 | 140 | +35% |
+| ref | hook.stop.max | 135 | 80 | -41% |
+| ref | hook.overTimeout | 0 | 0 |  |
+| ref | cmd.status.p95 | 169 | 48 | -72% |
+| ref | cmd.statusJson.p95 | 166 | 48 | -71% |
+| ref | cmd.start.main | 379 | 86 | -77% |
+| ref | cmd.start.others.max | unknown | unknown |  |
+| ref | cmd.runAll.overhead | 1.3 | 1.2 | -5% |
+| ref | cmd.runAll | 43 | 45 | +6% |
+| ref | cold.analysisSettle ms | 1245 | 1090 | -12% |
+| ref | session.pushFail.p50 | 1173 | 1376 | +17% |
+| ref | session.pushFail.missed | 0 | 0 |  |
+| ref | session.pushRecovery.missed | 0 | 0 |  |
+| ref | session.verdict.p50 | 1506 | 1924 | +28% |
+| ref | session.verdict.p95 | 4125 | 4145 | +0% |
+| ref | session.verdict.within60s | 100 | 100 | +0% |
+| ref | session.verdict.wrong | 0 | 0 |  |
+| ref | session.broad.verdict | 46 | 38 | -16% |
+| ref | notice.falseAlarm | 0 | 0 |  |
+| ref | notice.unnamed | 0 | 0 |  |
+| ref | notice.wrongTest | 0 | 0 |  |
+| ref | notice.wrongSession | 0 | 0 |  |
+| ref | cold.ready ms | 379 | 86 | -77% |
+| ref | cold.returned ms | 379 | 86 | -77% |
+| ref | cold.publication ms | 2604 | 2213 | -15% |
+| ref | cold.firstResult ms | 19230 | 19935 | +4% |
+| ref | cold.settled ms | 44177 | 46154 | +4% |
+| ref | cold.quiet ms | 46177 | 48159 | +4% |
+| ref | peak.rss MiB | 952 | 608 | -36% |
+| ref | peak.pss MiB | 626 | 383 | -39% |
+| ref | peak.rssPerRoot MiB | 952 | 608 | -36% |
+| ref | peak.pssPerRoot MiB | 626 | 383 | -39% |
+| ref | idle.rss MiB | 513 | 239 | -53% |
+| ref | idle.pss MiB | 371 | 199 | -46% |
+| ref | idle.rssPerRoot MiB | 513 | 239 | -53% |
+| ref | idle.pssPerRoot MiB | 371 | 199 | -46% |
+| ref | foreground peak.rss MiB | 132 | 27 | -80% |
+| ref | foreground peak.pss MiB | 85 | 19 | -77% |
+| ref | foreground peak.rssPerRoot MiB | 132 | 27 | -80% |
+| ref | foreground peak.pssPerRoot MiB | 85 | 19 | -77% |
+| ref | Stop +0s.rss MiB | 602 | 289 | -52% |
+| ref | Stop +0s.pss MiB | 460 | 250 | -46% |
+| ref | Stop +0s.rssPerRoot MiB | 602 | 289 | -52% |
+| ref | Stop +0s.pssPerRoot MiB | 460 | 250 | -46% |
+| ref | Stop +0s.observed children | 1 | 1 | +0% |
+| ref | Stop +0s.boundary PSS MiB | 460 | 250 | -46% |
+| ref | Stop +0s.boundary RSS MiB | 602 | 289 | -52% |
+| ref | Stop +0s.store bytes | 6406144 | 7639040 | +19% |
+| ref | Stop +0s.store WAL bytes | 6085272 | 2290752 | -62% |
+| ref | Stop +0s.code bytes | 6893568 | 7380992 | +7% |
+| ref | Stop +0s.code WAL bytes | 14181072 | 2459672 | -83% |
+| ref | Stop +0s.lint bytes | unknown | 49152 |  |
+| ref | Stop +0s.lint WAL bytes | unknown | 0 |  |
+| ref | wait.p95 ms | 8611 | 7320 | -15% |
+| ref | session.pushRecovery.p50 ms | 1171 | 1372 | +17% |
+| ref | clone.idle CPU % | 0.5 | 0.7 | +47% |
+| ref | clone.session CPU s | 200 | 176 | -12% |
+| ref | clone.session CPU s/root | 200 | 176 | -12% |
+| ref | res.cpuPerEdit | 11 | 9.3 | -12% |
+| ref | cmd.impact.s | 0.3 | 0.0 | -90% |
+| ref | res.impact.rss | 146 | unknown |  |
+| ref | store.longWrites | 1 | 0 | -100% |
+| ref | store.longWrite.maxMs | 316 | 0 | -100% |
+| ref | score | 85 | 93 | +9% |
+
+## Diagnostics (not compared)
+
+- ref@ts-5ccbbc7cc169: {"lockFailures":0,"storeExecutionMs":1151,"hookWriteWait":{"seen":true,"taken":50,"p95MaxMs":10,"maxMs":10,"longWaitsMs":[]},"sqliteBusyUs":null}
+- ref@rust-ac1358675531: {"windows":{"stop+0":{"main":{"commits":247,"committedChanges":528507,"busyAttempts":0,"busyUs":0,"waitUs":22271,"checkpointBusy":1,"holdsOver250ms":0,"writeHoldsOver250ms":0},"code":{"commits":283,"committedChanges":36344,"busyAttempts":0,"busyUs":0,"waitUs":42266,"checkpointBusy":1,"holdsOver250ms":0,"writeHoldsOver250ms":0},"lint":{"commits":0,"committedChanges":0,"busyAttempts":0,"busyUs":0,"waitUs":0,"checkpointBusy":0,"holdsOver250ms":0,"writeHoldsOver250ms":0}},"preStop":{"main":{"commits":0,"committedChanges":0,"busyAttempts":0,"busyUs":0,"waitUs":0,"checkpointBusy":0,"holdsOver250ms":0,"writeHoldsOver250ms":0},"code":{"commits":0,"committedChanges":0,"busyAttempts":0,"busyUs":0,"waitUs":0,"checkpointBusy":0,"holdsOver250ms":0,"writeHoldsOver250ms":0},"lint":{"commits":0,"committedChanges":0,"busyAttempts":0,"busyUs":0,"waitUs":0,"checkpointBusy":0,"holdsOver250ms":0,"writeHoldsOver250ms":0}}},"sqliteBusyUs":0,"busyAttempts":0,"checkpointBusy":2,"committedChanges":658402,"waitUs":93372,"holdsOver250ms":0,"recentHolds":{"main":[],"code":[],"lint":[]},"maxHoldUs":52005}
+
