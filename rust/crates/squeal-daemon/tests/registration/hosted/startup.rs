@@ -7,17 +7,6 @@ use crate::daemon::host_pool::thread::Health;
 use crate::engine::{Repo, wait};
 use std::io::ErrorKind;
 
-/// Nothing of `root` reached the store or the host.
-#[track_caller]
-fn untouched(h: &Hosted, root: &Path) {
-    assert_eq!(serving(&h.repo, root), None, "no serving witness");
-    assert_eq!(ledger_rows(&h.repo, root), 0, "no ledger rows");
-    assert!(
-        h.dir.mark_path(&id(root)).metadata().is_err(),
-        "no host mark"
-    );
-}
-
 #[test]
 fn slow_resolution_holds_only_its_root_and_submits_before_serving() {
     let repo = Repo::new();
