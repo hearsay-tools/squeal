@@ -31,6 +31,7 @@ impl Started {
     }
 
     /// This process's own tree and host, as in production.
+    #[cfg(target_os = "linux")]
     pub fn current(limit: usize) -> Self {
         Self::new(limit, Platform::current().cpu)
     }
@@ -105,6 +106,7 @@ impl ProcRoot {
         self.0.0.clone()
     }
 
+    #[cfg(target_os = "linux")]
     pub fn proc(&self) -> PathBuf {
         self.0.0.join("proc")
     }

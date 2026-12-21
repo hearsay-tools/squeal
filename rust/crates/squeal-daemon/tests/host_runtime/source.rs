@@ -2,14 +2,19 @@
 //! Linux, a tree without a host, none at all; and a source still opening is
 //! not an absent one.
 
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 use squeal_daemon::host_pool::runtime::{CpuSource, Source};
-use squeal_daemon::host_pool::thread::{Health, Submitted};
+use squeal_daemon::host_pool::thread::Health;
+#[cfg(target_os = "linux")]
+use squeal_daemon::host_pool::thread::Submitted;
 use squeal_scheduler::{Allocation, Kind};
 
 use crate::common::Runtime;
-use crate::rig::{ack, ask, config, offer};
+#[cfg(target_os = "linux")]
+use crate::rig::offer;
+use crate::rig::{ack, ask, config};
 use crate::started::{ProcRoot, Started, cores};
 
 #[cfg(target_os = "linux")]
