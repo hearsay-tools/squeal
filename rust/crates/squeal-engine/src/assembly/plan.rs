@@ -245,17 +245,13 @@ impl WorktreeEngine {
                 .and_then(|i| i.get(&self.ledger, &file))
                 .is_none_or(|before| before.key != key.key);
             let work = self.work(&next, id, &file);
-            // Handed over at any key, once: a miss still runs (011 C4, 011-33).
-            let owed = self.owed.contains_key(&file) && self.scheduler.state(id).is_none();
-            let known = self.outcomes.known(&self.ledger, &file);
-            if next.incomplete(id).is_none()
-                && (self.tentative_inventory()
-                    || key.unmade.is_empty()
-                    || known.is_some_and(|k| k.remote.is_some()))
-                && known.is_some_and(|k| next.trusted(id, k, &key.key))
-            {
+            if self.hit(&next, id, &file, key) {
                 self.scheduler.cached(work);
-            } else if !self.tentative_inventory()
+                continue;
+            }
+            // Handed over by a predecessor: a proven miss runs once (011 C4, 011-33).
+            let owed = self.owed_miss(&next, id, &file, key);
+            if !self.tentative_inventory()
                 && (baseline || moved || changed_selection || owed || self.reschedule.contains(&id))
             {
                 // The scheduler otherwise coalesces a miss at a settled key.
@@ -268,10 +264,8 @@ impl WorktreeEngine {
                 if baseline && !warm && !edited && !owed {
                     continue;
                 }
-                // Consumed by its first proven miss: the queue intent now
-                // stays `queued` at this key until dispatch, never at the old.
                 if owed {
-                    self.owed.insert(file.clone(), Some(key.key.clone()));
+                    owed::consume(&mut self.owed, &mut self.scheduler, id, &file, &key.key);
                 }
                 if !baseline && moved && !self.changed.is_empty() && work.group.is_none() {
                     edits.push((file, work));

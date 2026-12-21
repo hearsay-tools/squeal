@@ -13,7 +13,7 @@ pub mod kit;
 mod learn;
 mod logs;
 mod owed;
-pub use owed::Handover;
+pub use owed::{Claimed, Handover};
 mod plan;
 mod quiet;
 mod remote;
@@ -159,8 +159,8 @@ pub struct WorktreeEngine {
     keying: Keying,
     outcomes: Outcomes,
     seeded: Vec<(String, PathId)>,
-    /// Inherited `queued` rows by stored key (032-394, `owed.rs`).
-    owed: HashMap<TestFileRef, Option<String>>,
+    /// Unfinished work owed across a restart (032-394, `owed.rs`).
+    owed: HashMap<TestFileRef, owed::Debt>,
     scheduler: Scheduler,
     planner_wake: Option<u64>,
     inventory: Inventory,
