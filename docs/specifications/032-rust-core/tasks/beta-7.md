@@ -1714,3 +1714,28 @@ both be explained by failed adoption of an old hit. The final state does
 not prove the provisional list was acknowledged before binding. Compare
 the two orders in 467. Also control the separate `remote_gate` clear on
 a clean return to HEAD: evidence for planning is not a request to wake.
+
+### 466 and 467 repair scope after reproduction
+
+466 reproduced the lock loss in the shipping CLI on each Node order.
+The old waiter still held the lock for turn 0 while the new Stop waiter
+exited. The failure was held at the exact saved key on turn 1.
+A blind retry could speak twice after rejected output. A request file
+checked only at release can miss the gap between that check and unlock.
+Test a single notice under the original lock, only for a confirmed
+Conflict on a pending poll. No grant on ordinary process exit, uncertain
+reply or vote. Keep the marker empty. The private lock helper may manage
+notice identity, one-use consumption and cleanup. The caller owns pins,
+the entry clock and cancellation. Only the adjacent turn on the same
+live registration may qualify. Every new holder must invalidate any old
+notice before admission. No wire change or service-side wait.
+
+467 reproduced both loss sites in [465](../research/beta-7-stopped-edit.md).
+On both orders a dirty source ran when binding came first. Binding during
+or after a tentative acknowledgement lost it. A clean revert against a
+saved ledger could be lost even without listing. Keep `changed` until
+real publication. Allow `assembly/writer.rs` and `assembly/remote/mod.rs`
+to track a separate wake hint for new paths until the remote gate checks
+it. A stored path required by the planner must not start another walk on
+a quiet reconciliation. Keep the existing initial Git check, waiting and
+routing policy. No changes to baseline selection or test expectations.
