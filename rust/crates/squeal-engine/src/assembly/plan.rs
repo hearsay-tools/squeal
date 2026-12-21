@@ -93,6 +93,9 @@ impl Inventory {
         };
         self.entries.contains_key(&id).then_some(id)
     }
+    pub fn contains(&self, id: FileId) -> bool {
+        self.entries.contains_key(&id)
+    }
     // A refreshed index can have a different traversal order. Borrow its identities
     // (also the outcome lookup keys), retaining the inventory's stable FileId order.
     pub fn rows(
@@ -242,6 +245,8 @@ impl WorktreeEngine {
                 .and_then(|i| i.get(&self.ledger, &file))
                 .is_none_or(|before| before.key != key.key);
             let work = self.work(&next, id, &file);
+            // Handed over at any key, once: a miss still runs (011 C4, 011-33).
+            let owed = self.owed.contains_key(&file) && self.scheduler.state(id).is_none();
             let known = self.outcomes.known(&self.ledger, &file);
             if next.incomplete(id).is_none()
                 && (self.tentative_inventory()
@@ -251,7 +256,7 @@ impl WorktreeEngine {
             {
                 self.scheduler.cached(work);
             } else if !self.tentative_inventory()
-                && (baseline || moved || changed_selection || self.reschedule.contains(&id))
+                && (baseline || moved || changed_selection || owed || self.reschedule.contains(&id))
             {
                 // The scheduler otherwise coalesces a miss at a settled key.
                 if changed_selection
@@ -260,8 +265,13 @@ impl WorktreeEngine {
                     self.scheduler.forget(id);
                 }
                 let edited = key.inputs.iter().any(|p| self.changed.contains(p));
-                if baseline && !warm && !edited {
+                if baseline && !warm && !edited && !owed {
                     continue;
+                }
+                // Consumed by its first proven miss: the queue intent now
+                // stays `queued` at this key until dispatch, never at the old.
+                if owed {
+                    self.owed.insert(file.clone(), Some(key.key.clone()));
                 }
                 if !baseline && moved && !self.changed.is_empty() && work.group.is_none() {
                     edits.push((file, work));
@@ -276,6 +286,9 @@ impl WorktreeEngine {
             }
         }
         self.enqueue_edits(&mut next, edits);
+        if !self.tentative_inventory() {
+            self.settle_owed(&next);
+        }
         self.planner_wake = None;
         self.inventory = next;
         self.reschedule.clear();

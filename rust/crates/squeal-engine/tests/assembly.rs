@@ -258,6 +258,8 @@ mod groups;
 mod ignored_seed;
 #[path = "assembly/lost_root.rs"]
 mod lost_root;
+#[path = "assembly/owed.rs"]
+mod owed;
 #[path = "assembly/policy.rs"]
 mod policy;
 #[path = "assembly/project_node.rs"]
