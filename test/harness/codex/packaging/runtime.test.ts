@@ -18,6 +18,7 @@ import {
   CODEX_RUNTIME_DIST,
   CODEX_SKILL,
   CODEX_SKILL_NOTE,
+  codexRuntimeVersion,
   runtimeNodeFloor,
   SKILL_SOURCE,
 } from "../../../../src/harness/codex/build.js";
@@ -231,11 +232,15 @@ describe("committed Codex runtime", () => {
     expectSameFiles(join(CODEX_RUNTIME_DIR, CODEX_SKILL), expectedSkill());
   });
 
-  it("is a complete runtime of the root version, its manifest as the build writes it", () => {
-    const manifest = validateRuntimeTree(CODEX_RUNTIME_DIR, { expectedVersion: rootVersion() });
+  // 032-440: the root version on a plain release; the stable one on a native prerelease,
+  // which runtime-version.test.ts anchors apart from the tree.
+  it("is a complete runtime of the build's version, its manifest as the build writes it", () => {
+    const version = codexRuntimeVersion();
+    if (!rootVersion().includes("-")) expect(version).toBe(rootVersion());
+    const manifest = validateRuntimeTree(CODEX_RUNTIME_DIR, { expectedVersion: version });
     const again = createRuntimeManifest({
       root: CODEX_RUNTIME_DIR,
-      version: rootVersion(),
+      version,
       nodeFloor: runtimeNodeFloor(),
     });
     expect(serializeRuntimeManifest(again)).toBe(serializeRuntimeManifest(manifest));
