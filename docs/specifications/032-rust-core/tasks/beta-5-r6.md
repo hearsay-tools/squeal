@@ -680,6 +680,28 @@ not just a timestamp. No early wake, stale claim, wildcard, retry after
 uncertain effects or deadline change. Use deterministic cuts, both Nodes,
 fmt and strict Clippy. Parent compares `@hooks` and `@scheduler`.
 
+### 415 evidence and hold (2026-12-21)
+
+`1422226416` and `61701ad2c1` on `a168dab6ca` are separate from the
+integration branch. Five live cases failed without the hook change. The
+metadata-only conflict test also failed without revalidation. Both Node
+orders passed all 12 live idle tests on disposable Boat. Hooks passed 132,
+focused daemon tests 116 with 28 ignored. Rustfmt and strict Clippy passed.
+
+Do not treat this as proof of the 397 join. Two cases set `pending` to
+`queued` by hand. Replace those writes with assertions on real durable
+work, including an old result during withdrawal. The test hold also
+pauses polls that could produce Results. Exercise a narrow withdrawal
+beside another current file, History after stop and crash, and stable
+registration changes and one-shot writes. Store and hook tests alone do
+not prove these live paths. A prior key can retain scope, never wake.
+
+At 20,000 files on Linux Boat the median full withdrawal rose from 75 to
+183 ms. Clearing added 15 ms. Reading the evidence took 21 ms twice per
+observation in the gap and about 0.2 ms outside it. The records used
+2.39 MB. Check end-to-end costs and a harmless publication during a
+pending observation before accepting the guard. No activation or release.
+
 ## 032-416. Recover only recorded unfinished edits (after 397)
 
 Use /worker. Repair [407](../research/beta-5-r6-unplanned.md) under

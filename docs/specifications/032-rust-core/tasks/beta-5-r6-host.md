@@ -607,3 +607,18 @@ prior-hold cases. Both Nodes on disposable Boat: hosted registration,
 `hold_exec::` and `status_at::` plus the corresponding unit tests, fmt
 and strict Clippy with `dev-harness`. Report the exact tree, failed runs
 and limits. No benchmark for tests alone. Service activation is separate.
+
+### 420 checkpoint (2026-12-21)
+
+`checkpoint/032-r6-02` (`662076ccf4359a1f669cfbc4c3c92521572618f3`)
+adds tests only. Outside docs it matches the tested `6ce1ba950d` on
+`788bd3d476` exactly. Hosted registration is not enabled. The public
+refusal and stop issues in 419 remain open.
+
+On disposable Linux Boat, Node 26.13.0 and 22.19.0 each passed hosted
+registration 14/14, host settings 17/17 including ignored comparisons,
+policy user 29/29, CLI hold and status integration 53/53 and unit 11/11.
+Four contention and refusal tests passed five repeats per Node. The CLI
+has no lib target. Its unit run used `--bins` after `--lib` failed.
+Rustfmt and strict Clippy with `dev-harness` passed. A sandbox mutation
+that defaulted on refusal failed two hosted tests. No macOS claim.

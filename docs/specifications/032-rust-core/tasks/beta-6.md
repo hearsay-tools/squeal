@@ -99,17 +99,19 @@ point to `6378196b5242b0ba42ef7d002fd2c4943b010198`. Verified the release
 is a non-draft prerelease, latest is still 0.1.812 and main and `v0` did
 not move. No hub update. Docs drift `50823254535` passed.
 
-Additional CI observations at 14:36 UTC:
+Final CI observations (2026-12-21, 14:41 UTC):
 
 - In `50820244195`, Node 22 shard 1 failed the bundle comparison, 2 passed,
   3 had version mismatches, and 4 and 5 had plugin mismatches. The container
   lifecycle test also listed no file. It uses the stable plugin with the
   prerelease root version. The cause of that failure is not established.
-  Shard 6 was still running.
+  Shard 6 failed the `cli/squeal.mjs` build comparison.
 - Both native hook jobs in `50820255631` timed out at 15 minutes after
-  repeated failures. The logs do not establish the cause. The two clone
-  daemon jobs were still running. Neither the installed smoke tests nor
-  the source review turn this into a passing parity run. See 032-424.
+  repeated failures. The logs do not establish the cause. Both clone daemon jobs also
+  timed out at 20 minutes. The logs show fixture barrier timeouts,
+  Unavailable and TimedOut. Recheck with the matching runner host before
+  assigning a cause. Neither the installed smoke tests nor the source
+  review turn this into a passing parity run. See 032-424.
 
 The tagged `install.sh` matched the checkout byte for byte and passed
 `sh -n`. SHA-256: `e2e809ebf1dc76ac53aaaa26b59af98adf573f101898e2538d8e729de3af5abf`.
