@@ -367,3 +367,20 @@ new session, sibling, idle respawn, same-generation recovery, conflicting
 generation, lost connection, refused output and end. Check stopped header,
 owed failure once after acceptance, durable cleanup, no validation or
 stale vote. Arrange joint test base with parent before integration.
+
+### 369 and 383–385 dispositions
+
+- 369: keep the original owner while waiting on Starting or a pending
+  intent, not just after Unregister. Never target a replacement clone.
+  A panicking intake must also settle the remaining queued ids.
+- Apply [the early challenge](../reviews/beta-5-r6-stop-early.md), not a
+  verdict. 383: close the last idle history under registry exclusion after
+  its fence. Keep in-flight use and pending starts safe. Prior tests which
+  rebind after expiry need a live sibling. Preserve their assertions.
+- 384/385: phase-aware private bind, Ready preflight and reservation,
+  history epoch from the existing authority. No environment export. Use
+  separate private JS history calls for prepare and open, no fallback on
+  stale engine pins. End by exact generation, no validation launch. Resolve
+  again on safe boundaries even if the previous server is alive. Never
+  retry a vote or an ambiguously sent request. Verify turn closure and
+  owed reports, without speculative long waits keeping history alive.

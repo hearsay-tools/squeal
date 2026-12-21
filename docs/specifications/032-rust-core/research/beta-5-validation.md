@@ -651,3 +651,24 @@ compares its literal expected path to the resolved executable. The 365
 52/56 run used a symlink to Node 24, not either required version. No
 product change or weaker assertion. Use a canonical `SQUEAL_NODE` and put
 that directory first on `PATH` when checking the integrated branch.
+
+### 032-371: routed widths and one snapshot per destination ask
+
+Integrated through `a7d94a212a`. On Boat the initial routed-width controls
+failed 5/9 without the change. The local adapter's start and Values table
+now feeds the planner and remote asks. A deterministic writer produced
+want 1, least 2 with per-call reads. The snapshot gives 1/1 then 2/2 on
+the next ask. On Node 26.13.0 and 22.19.0, `routing::width` passed 9/9,
+`remote::` 50/50 and `cancel::routed` 1/1 after installing dependencies,
+uv and Python 3.13 in the sandbox. Engine routed units 12/12, remote sizing
+3/3 and lane 37/37. Fmt and strict Clippy passed (Clippy before a final
+test line wrap). These are not measurements of actual process counts.
+386 checks 376 with this engine and the remaining plan-to-dispatch gap.
+
+### Stopped hooks: decision 20370
+
+History only, one 60 s idle period. No delivery waiver. The [early source
+review](../reviews/beta-5-r6-stop-early.md) found that ledger registration
+can precede a startup failure and `stop` writes a mark even on absence.
+Neither timestamp proves the engine published. Keep real start precedence.
+383–385 cover lifetime and the stopped JS route, 387 the evidence design.

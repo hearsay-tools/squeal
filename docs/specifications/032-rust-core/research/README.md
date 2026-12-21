@@ -128,3 +128,22 @@ Use /researcher. Reproduce and trace [374 Q6](beta-5-r6-stop-cost.md), the first
 ## Topic: R6 coverage barriers (032-380)
 
 Use /researcher. Four `squeal-daemon` registration coverage controls timed out at `tests/registration/coverage.rs:105` with and without 365. Reproduce `cargo test --locked -p squeal-daemon --test store_and_engine -- --ignored --test-threads=1 registration::coverage` using Node 26.13 and 22.19, `SQUEAL_NODE` canonical executable, the committed `plugins/claude-code/dist` and `pnpm install --frozen-lockfile` inside one disposable default Boat. Trace the first failure. Distinguish setup (especially `EXPECTED_NODE`), baseline and an R6 regression with an appropriate control. No tracked product or test changes. No CI, benchmark, live settings or provider access. Isolate all state, limit sandbox to 30 minutes and clean up. Report early, identify safe owner and discriminating check. Commit only `research/beta-5-r6-coverage.md` locally, exception to rules above. No push.
+
+## Topic: R6 told-start evidence (032-387)
+
+Use /researcher. Source only. [379](beta-5-r6-stop-warning.md) found a
+real held-stop warning masked for ten seconds. Read 011 C9, 0.1.357 B1,
+032 D3/D15 and [the challenge](../reviews/beta-5-r6-stop-early.md).
+Do not repeat the reproduction. Trace the narrowest durable fact that can
+end told-start grace only after actual observation. Can an existing owner
+advance the told state safely on observed liveness without another output?
+Compare a private fact at retirement, an authenticated stop-side fact and
+the TS heartbeat columns. Identify exact writers, readers, persistence,
+version constraints, mixed TS impact and a failure schedule for each.
+Check no intervening hook, failed start, receipt still in flight, competing
+stop, sibling, stale epoch, tied clocks, replacement, settings and crash.
+No change to eligibility, false freshness, grace, acknowledgement or D3.
+Recommend the smallest safe design, owners, tests and needed decisions.
+Send constraints early. No build, product, test, settings, CI, provider
+or live operations. Commit only `research/beta-5-r6-start-evidence.md`
+locally, exception to rules above. No push.

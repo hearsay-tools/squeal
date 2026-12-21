@@ -404,3 +404,31 @@ integrating 371 and 376. Keep the cold no-table case distinct.
   before routing rather than filtering on a cached placement. Never take
   local permits for a remote run. Cover release and deadline changes made
   by the step that observed the wait.
+
+### 378 registration review
+
+Registration at `35477e74a6` checks the pool directory twice. A second
+failure can leave no retry and no CPU reader. Let the driver return the
+unconsumed worktree on refusal and share one registration path. A repeated
+registration for the same bridge Root must not change its limits while
+leaving the driver unchanged. Cover both cases before integration.
+
+## 032-386. Hosted engine width proof
+
+Use /worker, tests only. Read 371, 376, D16 decision 19219 and
+[W7](../reviews/beta-5-r6-width-early.md). Own engine tests in
+`tests/assembly/remote/routing/hosted.rs`, a module line and narrow
+`remote/peer.cjs` instrumentation. Start at `routing/{width,capacity}.rs`.
+Drive real `Capacity::with_host`, exchange, host policy and routed engine
+with fake SSH. No product edits or new dependencies. Agree design first.
+
+Prove four-file Vitest floor and ceiling two, known permanent host or
+project cap one: direct Local(1), destination ask 2/2, leased return one,
+all four files once, no cancellation, unknown or split. Contrast temporary
+one of two free, lazy cold and pre-Limits. Check release after ack, cancel,
+partial remote completion without replay and repeated return. Distinguish
+real worker option from process count. Try a Values change between planning
+and dispatch. Compare stable behavior before proposing a correction.
+Report any red separately. Run focused controls on both Node versions
+with committed dist, canonical Node and matching PATH. Parent owns paired
+`@scheduler` and `@hooks`.
