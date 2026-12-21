@@ -46,7 +46,7 @@
 set -eu
 
 # The release this script belongs to; the Pi package comes from its tag.
-SQUEAL_VERSION=0.1.812
+SQUEAL_VERSION=0.2.0-beta.6
 # Squeal's Node floor, engines.node in package.json (011-86).
 NODE_FLOOR=22.19
 PLUGIN=squeal@hearsay
@@ -1853,7 +1853,7 @@ async function run() {
     return;
   }
   const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
-    ? env.SQUEAL_VERSION : '0.2.0-beta.5';
+    ? env.SQUEAL_VERSION : '0.2.0-beta.6';
   const version = (v.version ?? pinned).replace(/^squeal--v/,'');
   check(validVersion.test(version),'invalid release version');
   const tmp = fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
