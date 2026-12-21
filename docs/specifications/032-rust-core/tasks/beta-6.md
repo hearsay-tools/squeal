@@ -72,3 +72,15 @@ ran the focused checks on disposable Boat with frozen dependencies.
   showed the same refusal in the kit and withheld-shard export. CLI parity
   was 313/315: the second mismatch was displayed load 2.16 vs 2.27 on four
   CPUs, not a different retry decision. No check was disabled or waived.
+- Node 24 and 26 in `50820244195` each failed three tests in
+  `test/e2e/shipped-plugin.test.ts` (1,035 passed and 14 skipped). The
+  bundled Claude CLI reported 0.1.812, Codex looked for a nonexistent
+  beta.6 TypeScript runtime, and its passing baseline timed out. These
+  jobs check the marketplace plugins, not the native archive.
+- [Installed package verification](../research/beta-6-package.md): the
+  Linux x64 package installed over a live stable daemon, notified through
+  the installed wrappers, settled all 9 and 62 readers over SSH both
+  ways and exported the node:test recording with its own runner host.
+  Both rollback paths restored the stable launcher and plugin files. An
+  inactive native bundle remained. Stable then ran locally despite the
+  SSH setting in one fixture; the reason is unknown.
