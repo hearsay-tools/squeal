@@ -78,7 +78,7 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 
 | Task | Status | Scope | Done when |
 | --- | --- | --- | --- |
-| 032-348 | planned | Bounded fourth wait repair. | Prove delayed Status and deadline boundaries with fresh evidence and bounded work. |
-| 032-349 | planned | Native hook budgets and cold registration. | Separate watchdog and registration causes. Prove timely calls without lost notifications. |
-| 032-350 | planned | Concurrent status at a commit. | Account for the unknown after joining two requests and fix any demonstrated admission defect. |
-| 032-351 | planned | Investigate native broad edit throughput and busy discovery. | Bound queue, discovery and execution costs and identify a measured repair with CPU and memory evidence. |
+| 032-348 | running | Bounded fourth wait repair. | Prove delayed Status and deadline boundaries with fresh evidence and bounded work. |
+| 032-349 | running | Native hook budgets and cold registration. | Separate watchdog and registration causes. Prove timely calls without lost notifications. |
+| 032-350 | running | Concurrent status at a commit. | Account for the unknown after joining two requests and fix any demonstrated admission defect. |
+| 032-351 | running | Investigate native broad edit throughput and busy discovery. | Bound queue, discovery and execution costs and identify a measured repair with CPU and memory evidence. |
