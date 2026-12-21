@@ -483,3 +483,17 @@ On **each** of Node 22.19.0 and 26.13.0:
   **failed** in `shipped-plugin.test.ts` setup for Codex current. The
   manifest rejected the prerelease version. Both runs exited nonzero for
   that same reason. Do not waive it or use this stamp. Recheck with 440.
+
+### Stable Codex checkpoint (2026-12-21)
+
+Keep `8a0bf832d8` and `c8d52d838f` on the release branch only. Rebuild
+the runtime from source at its committed plain version on the native
+beta line. The adapter still rejects prereleases. Independently compare
+both Codex trees to the 0.1.812 tag and require the native host to match
+beta.7. Neither a fixed adapter rebuild nor a Codex asset belongs to this
+release. The installer pin is specific to beta.7, not a future beta.
+
+The disposable stamped build had zero drift. On each Node, the 13 focused
+files reported 143 passes and three existing skips. The current and seed
+plugin cases passed. The stub verified the stable tag, refusal, seed and
+retry. Real Codex provisioning and later-runtime tests were not run there.
