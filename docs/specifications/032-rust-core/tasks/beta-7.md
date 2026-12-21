@@ -972,3 +972,24 @@ At `3ad5d7ca3a` the real `agy` validator ran in both the end-to-end
 and schema checks. All 16 cases passed on each of Node 22.19.0 and
 26.13.0. Frozen install, lint and typecheck passed. The two-line assertion
 change is the only difference from the combined check at `e0a975a869`.
+
+## 453. Resume a killed daemon's running claim
+
+Use /worker. 451 found a second failure, independent of the waiter.
+After SIGKILL during an actual test, stable ran it again on explicit
+start. Native reported a lookup-only baseline miss in both runs. Orderly
+stop and restart worked. Recover this one proven case under 011 C4 and
+032 D15. First repair here. Do not join the whole held queue change.
+
+Start from staged `3ad5d7ca3a`. Adapt 397 S2 (`d0ef04afb5`) in
+`squeal-daemon/src/journal/owed.rs`, its journal claim tests and only
+S5's matching live killed-claim test (`7b91d43258`) under CLI restart.
+Check independence from S1, registration fencing, malformed or unreadable
+legacy liveness, sibling and still-live writers. Stop and report if this
+needs a wider change. No new eligibility, wait, planner, schema, hooks
+or 416 work. Leave cancellation and unclaimed edits separate.
+
+Require red then green: actual running claim, daemon killed, explicit
+start, failure once at the same key, pending cleared, no second run on
+restart, unrelated files idle. Check orderly handover too, both Nodes,
+fmt and strict Clippy. Parent compares `@hooks` and `@scheduler`.
