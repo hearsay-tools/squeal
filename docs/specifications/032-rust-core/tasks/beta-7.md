@@ -1124,3 +1124,34 @@ failure has been waived.
 even immediately after SessionStart. The installer refused the switch
 without changing the hooks or version. Tell users to close all interactive
 stable sessions before upgrading, not merely to finish the current turn.
+
+### 455 scope after tracing the failure
+
+In both CI logs the socket existed before the hook deadline and answered
+Starting after it. Neither run showed an active root at Ready. The nonce
+and quiet assertions never ran. The shipping client already has D16's
+bounded intent for this cut. The development hook lacks it.
+
+Allow the development binary's `hook/{engine.rs,provider/native.rs}` to use
+the existing D16 request, and the fixture's `hook_process.rs` entry point.
+No change to the shipping client or daemon. Only a pristine empty start
+can use this alternative proof: a timely acknowledged handoff to the
+same server, no consumer or vote, eventual active registration and actual
+first edit. Retain the normal join and completion proof, and reject
+watchdog, uncertain submission, replacement and expired calls. Exercise
+both the held launch before bind and a delayed Ready after bind.
+
+## 456. Released-daemon cleanup
+
+Use /researcher. CI `50888608467` at `112085c2a8` failed only Node 22
+shard 1 (job `157078702468`) and the resulting summary. The released
+0.1.32 daemon, current hook, then 0.1.31 hook test at
+`test/daemon/handover.test.ts:66` reported a ten-second `afterEach`
+timeout at `step-down-helpers.ts:43`. Distinguish a failed handover,
+stop request, delayed exit, reaping and an unclear timeout. Compare the
+stable sources. Reproduce the exact test on isolated Boat with both real
+historical commits present on both Nodes. Do not count skips. Check
+actual process identity and exit. Send the first distinction promptly.
+No product, test, settings, timeout, workflow or benchmark changes.
+Recommend a narrow repair only if demonstrated. Commit only sanitized
+`research/beta-7-handover.md`. A passing repeat is not a CI waiver.
