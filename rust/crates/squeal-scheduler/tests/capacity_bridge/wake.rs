@@ -131,11 +131,13 @@ fn an_untimed_wait_sleeps_until_a_kick() {
     let (capacity, mut ex) = hosted(4);
     let _a = capacity.register().unwrap();
     let wake = ex.wake();
+    let (tx, rx) = std::sync::mpsc::channel();
+    // Detached: a regression that never wakes fails below, never hangs.
+    std::thread::spawn(move || tx.send(ex.wait(Duration::MAX)));
+    let quiet = rx.recv_timeout(Duration::from_millis(150));
+    assert!(quiet.is_err(), "no timer ended the untimed wait");
     let started = Instant::now();
-    let agent = std::thread::spawn(move || ex.wait(Duration::MAX));
-    std::thread::sleep(Duration::from_millis(150));
-    assert!(!agent.is_finished(), "no timer ended the untimed wait");
     wake.kick();
-    assert!(agent.join().unwrap());
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true));
+    assert!(started.elapsed() < Duration::from_secs(1));
 }
