@@ -104,12 +104,16 @@ fn commit(repo: &Repo, path: &str) {
     );
 }
 
-/// The remote state a `squeal status` snapshot reports; a snapshot is not a wake (026 D14.5).
-fn remote_state(repo: &Repo) -> squeal_json::Value {
+/// A `squeal status --json` snapshot; a snapshot is not a wake (026 D14.5).
+fn snapshot(repo: &Repo) -> squeal_json::Value {
     let out = repo.cli().args(["status", "--json"]).output().unwrap();
-    let status = squeal_json::parse(std::str::from_utf8(&out.stdout).unwrap())
-        .unwrap_or_else(|e| panic!("{e:?}: {out:?}"));
-    status["remoteState"].clone()
+    squeal_json::parse(std::str::from_utf8(&out.stdout).unwrap())
+        .unwrap_or_else(|e| panic!("{e:?}: {out:?}"))
+}
+
+/// The remote state a snapshot reports: `remoteState` is present only as `"dormant"`.
+fn remote_state(repo: &Repo) -> squeal_json::Value {
+    snapshot(repo)["remoteState"].clone()
 }
 
 /// Polls the fake SSH log until `deadline`; returns when it first appeared, if it did.
@@ -146,6 +150,15 @@ fn fast_stop_does_not_wait_for_a_dormant_remote() {
         None,
         "woke after Stop"
     );
+    let dormant = snapshot(&repo);
+    assert_eq!(dormant["remoteState"], "dormant", "{dormant:?}");
+    assert!(dormant["remote"].as_str().is_some(), "{dormant:?}");
+    let after = Instant::now() + Duration::from_secs(1);
+    assert_eq!(
+        first_ssh(&repo, after),
+        None,
+        "the snapshot woke the remote"
+    );
     // A test-relevant edit is still a wake (026 D14.5).
     fs::write(
         repo.root.join("x.test.mjs"),
@@ -166,10 +179,30 @@ fn fast_stop_does_not_wait_for_a_dormant_remote() {
 #[test]
 fn dirty_runner_config_at_start_wakes_the_remote_unprompted() {
     let repo = start(Config::Dirty);
-    let woke = first_ssh(&repo, Instant::now() + Duration::from_secs(15));
+    let started = Instant::now();
+    let woke = first_ssh(&repo, started + Duration::from_secs(15));
     assert!(
         woke.is_some(),
         "a dirty runner config at start did not wake the remote"
+    );
+    // The status line leaves dormancy: a remote line is present and not the dormant form.
+    let until = started + Duration::from_secs(15);
+    let line = loop {
+        let status = snapshot(&repo);
+        let line = status["remote"].as_str().map(str::to_owned);
+        if status["remoteState"].is_null() && line.as_deref().is_some_and(|l| !l.is_empty()) {
+            break line.unwrap();
+        }
+        assert!(
+            Instant::now() < until,
+            "still dormant or no remote line: {status:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(!line.contains(" dormant"), "{line}");
+    eprintln!(
+        "dirty: wake {:?} after start, remote {line:?}",
+        woke.map(|at| at - started)
     );
 }
 
