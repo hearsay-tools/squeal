@@ -266,6 +266,8 @@ mod pytest;
 mod abort;
 #[path = "routing/capacity.rs"]
 mod capacity;
+#[path = "routing/hosted.rs"]
+mod hosted;
 #[path = "routing/passes.rs"]
 mod passes;
 #[path = "routing/width.rs"]

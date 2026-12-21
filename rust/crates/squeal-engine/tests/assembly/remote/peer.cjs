@@ -55,7 +55,8 @@ function admit(ask, reply, log) {
   // A connection lost after the run gave its local permits back.
   if (fs.existsSync("lose-admit")) process.exit(1);
   // `most`: the destination's permanent maximum (032-371 s4).
-  if (!fs.existsSync("wait-admission")) return reply({ grant: Math.min(ask.want, config.most ?? ask.want) });
+  if (!fs.existsSync("wait-admission"))
+    return reply({ grant: Math.min(ask.want, config.most ?? ask.want) });
   log("waiting");
   return reply({ grant: 0 });
 }
@@ -83,21 +84,34 @@ function cancel(args, reply, log) {
 function run(a, reply, log, id) {
   const [files, opts] = a;
   log(`run ${opts.lane ?? "fast"} workers=${opts.workers ?? "-"}`);
+  // 032-386: which side ran which files at which `workers` option.
+  if (config.trace) {
+    const paths = files.map((f) => f.path).sort();
+    log(`ran ${side} ${opts.lane ?? "fast"} workers=${opts.workers ?? "-"} ${paths.join(",")}`);
+  }
   if (config.error)
     return process.stdout.write(
       `${marker}${JSON.stringify({ id, e: { message: "forced pass error" } })}\n`,
     );
-  if (config.cancel && opts.admitted && !fs.existsSync("cancelled")) {
+  // `holdHere`: the local launch holds its run until cancelled (032-386).
+  const held = config.cancel ? opts.admitted : config.holdHere && side === "here";
+  if (held && !fs.existsSync("cancelled")) {
     fs.writeFileSync("cancelled", "");
     log("held");
     pending = { id, stopped: false, finish: (r) => reply({ ...r, proof: opts.expected }) };
     return;
   }
+  // `notRepo`: these files fail on the destination as outside Git (032-386).
+  const notGit = "fatal: not a git repository (or any of the parent directories): .git";
+  const outside = (path) => side === "there" && (config.notRepo ?? []).includes(path);
   const results = files.map(({ path }) => ({
     check: { kind: "test", project, testPath: path, fullName: "works" },
-    outcome: runner === "pytest" && installedDependencies === "different" ? "fail" : "pass",
+    outcome:
+      outside(path) || (runner === "pytest" && installedDependencies === "different")
+        ? "fail"
+        : "pass",
     durationMs: 1,
-    errors: [],
+    errors: outside(path) ? [{ message: notGit }] : [],
     location: null,
   }));
   const proof = { ...opts.expected };
