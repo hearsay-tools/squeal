@@ -676,3 +676,24 @@ from stable on the repair branch. Preserve the stable build and checks
 without changing the version grammar or the native installer. The plain
 TS installer path needs the matching source tag. `prepare-version.ts` is
 for a plain next patch and is unchanged. Check drift again at the join.
+
+## 448. Mixed-runner list after adding a test
+
+Use /worker. Repair the installed 433 failure, first attempt. On exact
+`f5d84456cf`, no SSH loss, one linked worktree breaks the empty title,
+adds a new Vitest file and a lint violation, and cannot finish listing
+for 240 seconds. `failures` shows a remote run but the waiter and batches
+stay silent. Named waits return 3 before and after repair. A sibling with
+a source-only edit works. 433 owns the installed controls and report.
+
+Start at `squeal-states/src/header.rs` and trace the listing verdict back
+to the published inventory, engine scan and remote listing attempt. Find
+the first wrong transition. Separate worktree and guest reuse, stored vs
+current failure and missing vs unpublished list. Reduce to a repeatable
+red test on disposable Boat. Require automatic list, both runners, actual
+current failure and independent pass, one notification, source wait 1
+then 0, without manual run or local fallback. Preserve revision fences,
+partial-list semantics and deadlines. Own new dedicated regression tests;
+send evidence and proposed production paths before product edits. No
+changes to 442's hook history, 443's fault test, installer or provider
+policy. No live access. Compare both Nodes and report residual limits.
