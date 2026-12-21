@@ -629,3 +629,21 @@ Test deterministic retirement, projection movement, late effects, competing
 waits, generation and policy, malformed and legacy frames and cancellation.
 Both Nodes, focused daemon and codec checks, fmt, strict Clippy. Parent
 owns client join and `@hooks`. No activation from the CLI in this row.
+
+### 406 and 413: two distinct losses
+
+- 415: [406](../research/beta-5-r6-idle-cut.md) demonstrated loss of an
+  owed wake with a valid configuration. Do not waive this as next-prompt
+  delivery. The immediate re-arm is a probe, not the installed OpenCode
+  client's 1 s re-arm. F2 explicitly identifies both base Node pairings
+  and Node 26 primary for the 404 overlay. History rows were injected.
+  Preserve controls for keys that actually move and for untold news with
+  no pending mark. No change to eligibility, status, claims or freshness.
+- 416: [407](../research/beta-5-r6-unplanned.md) proved a stop after a
+  Revision commit loses the edit. Do not infer demand from a private
+  scalar watermark. [413](../reviews/beta-5-r6-planned-early.md) shows
+  why TS registration and refinement alone do not prove execution. No
+  replay of TS-only changes. Keep `test_file_keys.revision` at the
+  published inventory revision. Do not relax Fresh. Queue persistence
+  comes first: an Inventory captured before planning cannot alone prove
+  the plan durable. No new private encoding approved yet.
