@@ -116,6 +116,11 @@ pub trait Adapter: Send + Sync {
 pub trait Permits: Send + Sync {
     fn away(&self);
     fn back(&self, run: &RunRequest) -> Option<usize>;
+    /// Whether this run's remote grant sizes the next remote backlog tier,
+    /// with background runs (TS `lane.ts`: leased named batches, not edits).
+    fn sizes_remote_grant(&self) -> bool {
+        true
+    }
 }
 #[derive(Clone)]
 pub struct RunRequest {

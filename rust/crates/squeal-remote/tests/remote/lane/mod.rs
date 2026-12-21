@@ -87,6 +87,7 @@ fn cancellation_returns_only_the_matching_late_grant() {
 }
 mod concurrent;
 mod daemon;
+mod grant;
 mod lifecycle;
 mod peer;
 mod real;

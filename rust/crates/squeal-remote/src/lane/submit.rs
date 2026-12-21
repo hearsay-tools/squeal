@@ -87,7 +87,8 @@ impl Lane {
                 run.abort_before_launch();
                 return Ok(None);
             };
-            if background || run.permits.is_some() {
+            let sizes = run.permits.as_ref().is_some_and(|p| p.sizes_remote_grant());
+            if background || sizes {
                 self.state.lock().unwrap().grant = Some(grant.width as usize)
             }
             let _git = self.o.share.as_ref().map(|m| m.git_lease());

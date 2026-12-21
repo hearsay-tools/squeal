@@ -1,6 +1,7 @@
 //! A routed dispatch's local permits (032-361). The entitlement is typed and
 //! staged by run id at launch; it never travels in run options.
 use squeal_remote::lane::{Permits, RunRequest};
+use squeal_scheduler::Kind;
 use squeal_scheduler::capacity::{Back, Entitlement, Permit};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -41,5 +42,11 @@ impl Permits for ReturnPermit {
         }
         self.0.cancel();
         None
+    }
+    /// TS `lane.ts`: background runs and leased named batches size the
+    /// next remote backlog tier; ordinary edits do not.
+    fn sizes_remote_grant(&self) -> bool {
+        let entitlement = self.0.entitlement();
+        entitlement.kind() == Kind::Batch && entitlement.leased()
     }
 }

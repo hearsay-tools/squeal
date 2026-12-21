@@ -140,7 +140,11 @@ impl WorktreeEngine {
         };
         if let Value::Object(o) = &mut options {
             if routed {
-                o.insert("background", !promoted);
+                // Slow and group runs ask the remote as checkpoint work (0.1.812).
+                o.insert(
+                    "background",
+                    matches!(tier.kind, Kind::Backlog | Kind::Turn),
+                );
             }
             if let Some(lane) = lane
                 && (routed || owned.is_some())
