@@ -199,7 +199,8 @@ confirmed cut. Those probes did not measure repeated polling.
 
 The [independent review](../reviews/beta-5-fixes-r5.md) passed the code
 and test changes from R4. All 44 targeted tests passed on Linux. That is
-not a passing candidate. Bundles `50722575084` and private material
+not a passing candidate. CI `50722575083` passed all six Node 22 shards,
+Node 24 and 26, export and publish. Bundles `50722575084` and private material
 `50722575153` passed, but two required workflows failed:
 
 - Rust `50722575118`: both Linux jobs passed. On macOS, the new deadline
