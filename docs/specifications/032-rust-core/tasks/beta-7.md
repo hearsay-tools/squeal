@@ -414,3 +414,37 @@ stable build drift and no stamped drift after the coordinator excludes
 `plugins/codex-runtime` from the generated patch. Verify the Codex runtime
 and shipped-plugin tests on both Nodes, plus relevant version checks,
 lint and typecheck. Do not publish. No change to marketplace releases.
+
+### Remote walk checkpoint (2026-12-21)
+
+`3260527c85` joins 431. With `whenFull: wait`, the owner starts the walk
+and reads its state once. The run request waits off the owner. During a
+held walk, the owner now answered in 1–2 ms. Both clients exited 3 near
+1.5 s with an explicit deadline, not EOF. A slow success and a single
+run after 12 short clients passed. The CLI cases passed 7/7 on each Node,
+engine remote 61/61 on both pairings. A pending wake is admission, not a
+lease: the routing tests now wait off the owner and require a bound pool.
+
+Eight parked jobs can fill the remote desk until connection or exit.
+Stop did not cancel the provider step (120 s SSH budget). Once released,
+stop finished in about a second with no late dispatch. Keep 437 separate.
+Neither result proves why an unattended list stalled. Two tests failed
+on base and fix without dependencies: the gated Vitest placement test
+and the forced checkpoint below. Recheck with the install present.
+
+## 441. Forced run at orderly stop
+
+Use /worker. Classify `squeal-cli/tests/run/owed.rs:22`, red 2/2 on
+`a451091685` and 431. With an existing hit, the forced run is interrupted
+by `stop`. Its checkpoint and `pending IS NULL` count was 0, expected 1.
+Read 339, 394 and the [handover rules](beta-5-r6.md#withdrawal-before-inventory-394-398-401).
+Reproduce with dependencies, trace the durable key, pending, old result,
+checkpoint, restart and second restart. Compare pre-394. Send proof of
+whether it is a contract change or lost work before editing.
+
+Own only `tests/run/owed.rs`. If the durable state is intentionally
+stronger, propose the exact replacement assertion with evidence of a
+single forced rerun, not a looser check. No production, 397 join, drift
+in other tests or version changes. If product repair is needed, stop
+and send evidence. Run both owed cases and the focused handover checks
+on both Nodes. Do not mask missing dependencies.
