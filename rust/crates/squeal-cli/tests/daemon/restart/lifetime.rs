@@ -98,15 +98,7 @@ fn roots(repo: &Repo) -> Option<Vec<String>> {
 /// A hook whose host never reads its output: the write fails, so any
 /// offer it held is refused, not accepted. Its exit status is not asserted.
 fn unread(repo: &Repo, name: &str, event: &str, extra: Value) {
-    let mut payload = object! {
-        "cwd" => ".", "session_id" => "s366", "hook_event_name" => event,
-        "source" => "startup", "prompt" => "edit x"
-    };
-    if let (Value::Object(p), Value::Object(e)) = (&mut payload, extra) {
-        for (k, v) in e.iter() {
-            p.insert(k.clone(), v.clone());
-        }
-    }
+    let payload = claude_payload(event, extra);
     let mut child = repo
         .cli()
         .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
@@ -118,7 +110,7 @@ fn unread(repo: &Repo, name: &str, event: &str, extra: Value) {
         .unwrap();
     drop(child.stdout.take());
     let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(to_string(&payload).as_bytes()).unwrap();
+    stdin.write_all(payload.as_bytes()).unwrap();
     drop(stdin);
     child.wait().unwrap();
 }

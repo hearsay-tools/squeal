@@ -36,8 +36,7 @@ const FAILING: &str =
     "import test from 'node:test'; test('edit',()=>{throw Error('intentional')});";
 const PASSING: &str = "import test from 'node:test'; test('pass again',()=>{});";
 
-/// One Claude Code hook through the shipping CLI, as an interactive session.
-fn claude(repo: &Repo, name: &str, event: &str, extra: Value) -> Output {
+fn claude_payload(event: &str, extra: Value) -> String {
     let mut payload = object! {
         "cwd" => ".",
         "session_id" => "s366",
@@ -49,6 +48,12 @@ fn claude(repo: &Repo, name: &str, event: &str, extra: Value) -> Output {
             p.insert(k.clone(), v.clone());
         }
     }
+    to_string(&payload)
+}
+
+/// One Claude Code hook through the shipping CLI, as an interactive session.
+fn claude(repo: &Repo, name: &str, event: &str, extra: Value) -> Output {
+    let payload = claude_payload(event, extra);
     let mut child = repo
         .cli()
         .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
@@ -59,7 +64,7 @@ fn claude(repo: &Repo, name: &str, event: &str, extra: Value) -> Output {
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(to_string(&payload).as_bytes()).unwrap();
+    stdin.write_all(payload.as_bytes()).unwrap();
     drop(stdin);
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "{name}: {output:?}");
