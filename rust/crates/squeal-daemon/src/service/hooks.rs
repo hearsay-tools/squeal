@@ -233,6 +233,17 @@ impl Service {
         driver: impl FnOnce(&mut Live<'_>) -> Reply,
     ) -> Reply {
         let engine = self.registry.lock().unwrap().active(root, id, end)?;
+        self.engine_event(engine, supplied, hook, end, driver)
+    }
+
+    fn engine_event(
+        &self,
+        engine: Arc<Engine>,
+        supplied: Option<&Settings>,
+        hook: &Hook,
+        end: Instant,
+        driver: impl FnOnce(&mut Live<'_>) -> Reply,
+    ) -> Reply {
         if let Some(settings) = supplied {
             if settings != &engine.settings {
                 return Err(Refusal::Conflict);

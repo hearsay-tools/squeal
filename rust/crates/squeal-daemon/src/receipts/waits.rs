@@ -14,6 +14,7 @@ pub(super) struct Wait<P> {
     id: WaitId,
     kind: WaitKind,
     deadline: Instant,
+    alongside: bool,
     // None during a projection. Keep the token cancellable but not reusable.
     state: Option<P>,
 }
@@ -42,7 +43,7 @@ impl<E, P> Authority<E, P> {
         deadline: Instant,
         state: P,
     ) -> Result<WaitId, Error> {
-        self.park(pin, kind, bounded(deadline), state)
+        self.park(pin, kind, bounded(deadline), state, kind == WaitKind::Slow)
     }
 
     /// Private driver only: allow setup around the slow group budget or a
@@ -62,7 +63,31 @@ impl<E, P> Authority<E, P> {
         {
             return Err(Error::Stale);
         }
-        self.park(pin, kind, deadline.min(limit), state)
+        self.park(
+            pin,
+            kind,
+            deadline.min(limit),
+            state,
+            kind == WaitKind::Slow,
+        )
+    }
+
+    /// Only the direct, stamped Claude entry can leave an inert Idle token
+    /// alongside a writer. It still competes for the one ordinary Idle slot.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn wait_stamped_idle(
+        &self,
+        pin: &Pin,
+        deadline: Instant,
+        state: P,
+    ) -> Result<WaitId, Error> {
+        if pin.identity().harness != squeal_hooks::Harness::ClaudeCode
+            || pin.identity().agent != "main"
+        {
+            return Err(Error::Stale);
+        }
+        let limit = Instant::now() + std::time::Duration::from_secs(3600);
+        self.park(pin, WaitKind::Idle, deadline.min(limit), state, true)
     }
 
     fn park(
@@ -71,13 +96,13 @@ impl<E, P> Authority<E, P> {
         kind: WaitKind,
         deadline: Instant,
         state: P,
+        alongside: bool,
     ) -> Result<WaitId, Error> {
         let id = WaitId(token('w')?);
         self.access(pin, |slot| {
-            // Slow records its presence before parking. Fast can already be
-            // writing End. Parking grants no access to the state: checkout
-            // still excludes the writer, and a turn advance clears the wait.
-            if slot.writing && kind != WaitKind::Slow {
+            // Slow and stamped Idle can meet a Fast End. Checkout still
+            // excludes the writer, and a turn advance clears the wait.
+            if slot.writing && !alongside {
                 return Err(Error::Busy);
             }
             timely(deadline)?;
@@ -89,6 +114,7 @@ impl<E, P> Authority<E, P> {
             slot.waits.push(Wait {
                 id: id.clone(),
                 kind,
+                alongside,
                 deadline,
                 state: Some(state),
             });
@@ -109,17 +135,17 @@ impl<E, P> Authority<E, P> {
         })
     }
 
-    /// After a Busy checkout, rotate only a still-parked Slow token. The
+    /// After a Busy checkout, rotate only a still-parked alongside token. The
     /// writer may have finished since poll: a release keeps the same slot,
     /// an advance or revocation fails the pin. An ambiguous writer stays
     /// quarantined. No state leaves the gate and no deadline changes.
     #[cfg(feature = "daemon-allocator")]
-    pub(crate) fn defer_parked_slow(&self, pin: &Pin, id: &WaitId) -> Result<WaitId, Error> {
+    pub(crate) fn defer_parked(&self, pin: &Pin, id: &WaitId) -> Result<WaitId, Error> {
         let next = WaitId(token('w')?);
         self.access(pin, |slot| {
             let index = slot.wait_index(id)?;
             let wait = &mut slot.waits[index];
-            if wait.kind != WaitKind::Slow {
+            if !wait.alongside {
                 return Err(Error::Busy);
             }
             if wait.state.is_none() {
@@ -135,9 +161,8 @@ impl<E, P> Authority<E, P> {
         let next = WaitId(token('w')?);
         self.access(&poll.pin, |slot| {
             let index = slot.wait_index(&poll.id)?;
-            // Slow can return its machine under the same restriction as
-            // first park. Other kinds still end on Busy, as claim does.
-            if slot.writing && slot.waits[index].kind != WaitKind::Slow {
+            // Returning only the machine has the same gate as first park.
+            if slot.writing && !slot.waits[index].alongside {
                 slot.waits.swap_remove(index);
                 return Err(Error::Busy);
             }

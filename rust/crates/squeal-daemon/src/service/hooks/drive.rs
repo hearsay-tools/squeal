@@ -55,7 +55,7 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
         | Action::PrepareKept(_) => {
             let step = match Step::take(ctx, hook) {
                 Err(Refusal::Busy) if let Action::Poll(id) = &hook.action => {
-                    let wait = ctx.book.defer_parked_slow(pin(ctx)?, id).map_err(refusal)?;
+                    let wait = ctx.book.defer_parked(pin(ctx)?, id).map_err(refusal)?;
                     return Ok(Reply::Pending {
                         wait,
                         retry_ms: 250,
@@ -63,6 +63,9 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
                 }
                 result => result?,
             };
+            if let Some(DirectIdle::Tentative { epoch }) = step.entry().direct_idle {
+                return ctx.confirm_idle(step, epoch);
+            }
             match step.prepare().event {
                 Event::Before { .. } => before::run(ctx, step),
                 Event::Stop { guarded: false, .. } | Event::SubagentStop { .. } | Event::Settle => {

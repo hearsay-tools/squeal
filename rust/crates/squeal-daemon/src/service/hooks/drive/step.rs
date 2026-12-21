@@ -3,6 +3,13 @@ use crate::consumers::HandoffStamp;
 use receipts::{Pin, Poll, WaitKind};
 use squeal_hooks::{MAX_POLL_MS, WaitId};
 
+/// Only for stamped live Claude Wait. The generation stays in Prepare.
+#[derive(Clone, Copy)]
+pub(in crate::service::hooks) enum DirectIdle {
+    Tentative { epoch: u64 },
+    Confirmed,
+}
+
 pub(in crate::service) struct Entry {
     pub harness: Harness,
     prepare: Box<Prepare>,
@@ -11,6 +18,7 @@ pub(in crate::service) struct Entry {
     pub clock: Clock,
     deadline: Instant,
     clean_head: Option<Option<String>>,
+    pub(in crate::service::hooks) direct_idle: Option<DirectIdle>,
     pub policy_digest: Option<[u8; 32]>,
 }
 
@@ -89,6 +97,7 @@ impl<'a> Step<'a> {
             deadline,
             clean_head: None,
             policy_digest: None,
+            direct_idle: None,
         };
         Self::new(ctx, entry, None)
     }
@@ -131,6 +140,9 @@ impl<'a> Step<'a> {
 
     pub(in crate::service) fn entry(&self) -> &Entry {
         &self.entry
+    }
+    pub(in crate::service::hooks) fn set_direct_idle(&mut self, state: DirectIdle) {
+        self.entry.direct_idle = Some(state);
     }
     pub(in crate::service) fn bind_policy(&mut self, digest: [u8; 32]) {
         self.entry.policy_digest = Some(digest);
@@ -242,7 +254,9 @@ impl<'a> Step<'a> {
         };
         let kind = parked.state.kind(&parked.entry.prepare.event)?;
         let wait = if self.won {
-            if kind == WaitKind::Slow
+            if kind == WaitKind::Idle && parked.entry.direct_idle.is_some() {
+                ctx.book.wait_stamped_idle(p, deadline, Some(parked))
+            } else if kind == WaitKind::Slow
                 || (kind == WaitKind::Idle && parked.entry.harness == Harness::ClaudeCode)
             {
                 ctx.book.wait_until(p, kind, deadline, Some(parked))
