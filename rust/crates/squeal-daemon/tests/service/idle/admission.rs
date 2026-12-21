@@ -239,3 +239,40 @@ fn busy_delays_observe_the_same_news_cutoff_and_touch_grace() {
         })
     ));
 }
+
+#[test]
+fn confirmed_wait_checked_out_just_before_end_can_defer_but_not_beat_cancel() {
+    let f = Fixture::new();
+    let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
+    for cancel in [false, true] {
+        let first = pending(admit(&s).unwrap());
+        let result = f.service.event(
+            &f.settings.root,
+            &s.registration,
+            &s.hook(Action::Poll(first.clone())),
+            end(),
+            |ctx, hook| {
+                let step = hooks::drive::Step::take(ctx, hook)?;
+                // No owed scope. End starts after checkout, before re-parking.
+                assert!(s.idle().is_none_or(|idle| idle.owed.is_empty()));
+                during(&s, silent(), |_| {
+                    assert!(matches!(
+                        s.call(Action::Poll(first.clone())),
+                        Err(Refusal::Conflict)
+                    ));
+                    if cancel {
+                        s.call(Action::Cancel(first))?;
+                    }
+                    step.defer(ctx, 250)
+                })
+            },
+        );
+        if cancel {
+            assert!(matches!(result, Err(Refusal::Conflict)));
+        } else {
+            let id = pending(Reply::decode(&result.unwrap()).unwrap());
+            let next = pending(s.call(Action::Poll(id)).unwrap());
+            s.call(Action::Cancel(next)).unwrap();
+        }
+    }
+}
