@@ -118,6 +118,15 @@ impl WorktreeEngine {
         {
             return Err(io::Error::other("unproven beside Vitest instance"));
         }
+        // 032-361: the dispatch's local entitlement, typed, for its exact run.
+        if routed && let Host::Routed(host) = owned.as_ref().unwrap_or(&self.hosts[part]) {
+            let works = tier
+                .files
+                .iter()
+                .filter_map(|&id| self.scheduler.selected(tier.id, id))
+                .collect::<Vec<_>>();
+            host.stage(&run, &tier, &works);
+        }
         let logs = logs::RunLogs::dispatch(
             self.reg.env.temp(),
             matches!(self.hosts[part], Host::Js(_) | Host::Routed(_)),

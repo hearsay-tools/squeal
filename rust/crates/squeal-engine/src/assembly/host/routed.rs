@@ -4,7 +4,7 @@ use crate::assembly::remote::Remote;
 use squeal_remote::{
     connect::{Error, Result},
     daemon_lane::{LaneSpec, Runner},
-    lane::{Adapter, Permits, RunRequest},
+    lane::{Adapter, RunRequest},
     settings::{REMOTE_RUNNERS, RemoteTier},
 };
 use squeal_wire::{Client, Event, Launch, Method, Notice};
@@ -13,26 +13,10 @@ use std::time::Instant;
 
 mod local;
 mod native;
+mod permit;
 use local::{DispatchEvidence, Local};
 pub(in crate::assembly) use native::{Native, PeerInstall};
-
-struct ReturnPermit(squeal_scheduler::capacity::Permit);
-impl Permits for ReturnPermit {
-    fn away(&self) {
-        self.0.away()
-    }
-    fn back(&self, run: &RunRequest) -> Option<usize> {
-        let want = run.options["workers"].as_i64()? as usize;
-        while !run.cancelled() && !run.stopping() {
-            let n = self.0.back(want)?;
-            if n > 0 {
-                return Some(n);
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        None
-    }
-}
+use permit::{ReturnPermit, Staged};
 
 type Pass = Arc<dyn Fn(&Remote, &str) -> io::Result<Host> + Send + Sync>;
 type Task = Box<dyn FnOnce(&Runner, Arc<AtomicBool>) + Send>;
@@ -52,6 +36,7 @@ pub(in crate::assembly) struct Routed {
     pass: Option<Pass>,
     owned: bool,
     handoff: Option<squeal_scheduler::capacity::Handoff>,
+    staged: Staged,
 }
 impl Routed {
     pub(in crate::assembly) fn start(
@@ -176,6 +161,7 @@ impl Routed {
             inputs: remote.inputs.clone(),
             env: remote.environment.clone().unwrap(),
             handoff: remote.handoff.clone(),
+            staged: Staged::default(),
         })
     }
     pub(in crate::assembly) fn submit<T: Send + 'static>(
@@ -196,6 +182,18 @@ impl Routed {
     pub(in crate::assembly) fn instance(&self, remote: &Remote, id: &str) -> io::Result<Host> {
         self.pass.as_ref().unwrap()(remote, id)
     }
+    /// The launch's typed local entitlement for its exact run id.
+    pub(in crate::assembly) fn stage(
+        &self,
+        run: &str,
+        tier: &squeal_scheduler::Tier,
+        works: &[&squeal_scheduler::Work],
+    ) {
+        if self.handoff.is_some() {
+            let entitlement = squeal_scheduler::capacity::Entitlement::of(tier, works);
+            self.staged.put(run, entitlement);
+        }
+    }
     pub(in crate::assembly) fn retire(&self) -> Option<Value> {
         self.evidence.lock().unwrap().retire()
     }
@@ -208,6 +206,15 @@ impl Routed {
         options: Value,
         budget: Duration,
     ) -> std::result::Result<Run, ClientError> {
+        let entitlement = self.staged.take(options["runId"].as_str());
+        let permit = match (&self.handoff, entitlement) {
+            (None, _) => None,
+            (Some(h), Some(entitlement)) => Some(ReturnPermit(h.flight(entitlement))),
+            (Some(_), None) => {
+                let e = "routed dispatch without its local entitlement".to_owned();
+                return Err(ClientError::Invalid(e));
+            }
+        };
         let evidence = self.evidence.clone();
         *evidence.lock().unwrap() = DispatchEvidence::start();
         let files = files.iter().map(TestFileRef::json).collect::<Vec<_>>();
@@ -217,8 +224,8 @@ impl Routed {
         run.delivered = Some(Arc::new(move |delivered| {
             receipts.lock().unwrap().record_delivery(delivered);
         }));
-        if let Some(h) = &self.handoff {
-            run.permits = Some(Arc::new(ReturnPermit(h.flight())));
+        if let Some(permit) = permit {
+            run.permits = Some(Arc::new(permit));
         }
         let cancel = run.stop.clone();
         let owned = self.owned;
