@@ -158,6 +158,7 @@ describe("the action's setup", () => {
     expect(statSync(wrapper).mode & 0o111).toBe(0o111);
     const run = spawnSync(wrapper, ["--version"], { encoding: "utf8", env: { PATH: NODE_PATH } });
     expect(run.status).toBe(0);
-    expect(run.stdout).toMatch(/^\d+\.\d+\.\d+\n$/);
+    const { version } = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8"));
+    expect(run.stdout).toBe(`${version}\n`);
   });
 });
