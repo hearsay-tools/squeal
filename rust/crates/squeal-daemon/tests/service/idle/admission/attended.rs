@@ -67,12 +67,13 @@ fn waiter(l: &Live) -> (invocation::Outcome, String) {
         cancelled: &Default::default(),
     };
     let (input, mut send) = pipe().unwrap();
-    write!(
-        send,
-        r#"{{"session_id":"s","cwd":"{}","hook_event_name":"Stop"}}"#,
-        root.display()
-    )
-    .unwrap();
+    let payload = squeal_json::object! {
+        "session_id" => "s",
+        "cwd" => root.to_str().unwrap(),
+        "hook_event_name" => "Stop"
+    };
+    send.write_all(squeal_json::to_string(&payload).as_bytes())
+        .unwrap();
     drop(send);
     let (mut output, out) = pipe().unwrap();
     let (mut error, err) = pipe().unwrap();
