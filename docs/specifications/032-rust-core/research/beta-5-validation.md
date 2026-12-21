@@ -740,3 +740,26 @@ These runs predate `09d20f86d6`: combining with 369, both the last-History
 exit and ordinary empty expiry must spare an intent taken at Ready before
 its slot exists. Added an injected-clock test and gated the `/proc` test on
 Linux. Integrated verification pending.
+
+### 032-386: hosted routed widths
+
+Through `8103585c8a`. The real bridge and host policy with a fake agent and
+SSH peer measure permits and `workers` options, **not** Vitest processes.
+With a permanent host or project cap of one, all four files ran together at
+one locally or on return. Remote admission asked for two of two without a
+local charge. One temporarily free slot of two waited for two. Partial
+remote completion returned only the remaining files. Cancellation released
+the charge at acknowledgement. Before registration a tier may wait silently:
+production must supply limits before planning (389).
+
+W7: when the local table changed from 2/2 to 3/3 after launch, the destination
+asked 3/3, a return kept the staged two, and a waiting direct tier received
+the new table only in response to its run. As in stable, the Vitest floor
+can exceed the charge. Separately, Rust sets unleased edit workers to file
+count where stable omits the option. The adapter caps both at its ceiling.
+
+Disposable Boat on both Node 26.13.0 and 22.19.0: 11/11 three times each,
+`remote::` 61/61 and `cancel::routed` 1/1. The pytest stop fixture needed
+Python 3.13 installed. Reverting 376 failed 5/8 original cases, reverting
+371 failed 6/8. Fmt and Clippy clean. No Rust verdict from Squeal. These
+checks do not replace the live host and remote proofs or the benchmarks.
