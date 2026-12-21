@@ -16,14 +16,14 @@ TS 0.1.812 keeps the ceiling, and on the same machine it is far slower than Rust
 | Question | Answer | Tag |
 |---|---|---|
 | Why 204 or 404 of 500 | Results arrive per finished tier: a 4-file edit tier, then 200 + 200 + 96 backlog files. Every root got 1 or 2 of its 3 backlog tiers within 300 s. | verified by experiment |
-| Work not started vs runner | In run 2, wt4 waited 229 s for its first tier, then ran for 84 s. Tiers took 23–27 s (200 files) and 11–13 s (96 files). | verified by experiment |
+| Work not started vs runner | In run 2, wt4 waited 229 s for its first tier, then took 84 s to settle, including another 24 s in the queue. Tiers took 23–27 s (200 files) and 11–13 s (96 files). | verified by experiment |
 | Held queues | There was no catch-up hold: the named wait releases it. Roots lost their pool place, and that reordered the queue. Interest never expired after 250 ms. | verified by experiment |
 | Discovery | 0.3–0.4 s per broad edit, done before any tier. No busy-adapter deferral during any broad wait. | verified by experiment |
 | Publication | 0.1 s from tier end to ack. | verified by experiment |
 | Wait cost | Rust 4.6–9.7 CPU-s per 300 s wait (0.12–0.13 core for six). TS 1.2–1.6 CPU-s per wait. Not the dominant cost. | verified by experiment |
 | Delivery | Not involved in the broad step. An edit during a Backlog tier waits for that tier to end. | verified by experiment (Backlog); read in source (Edit, Turn) |
 | Concurrent discovery | Would help delivery for edits during tiers. It would not help the broad timeouts. Its CPU and memory cost was not measured. | partly inferred |
-| Dominant cost and fix | Runner CPU within Squeal's share, about 1.76 of 4 cores here. Fixing the pool order changes which roots miss, not the capacity. No fix that keeps D18 passes this cell. | verified (cost), inferred (fix effect) |
+| Dominant cost and fix | Runner CPU within Squeal's share, about 1.76 of 4 cores here. Fixing the pool order changes which roots miss, not the capacity. Fair order alone cannot close the estimated capacity gap on the R5 machine. | verified (cost), inferred (fix effect) |
 
 ## Method
 
@@ -124,15 +124,15 @@ Keep the gate, the ceiling and fair order. The smallest steps:
 1. **Fair order (Rust defect, D15).** Executable regression in `squeal-scheduler/tests/capacity`:
    - Owners A, B and C, limit 3, each with a backlog ask of `want=200, least=1`.
    - A is granted. B and C are denied, in that order.
-   - C has one turn with no offer, then `finish(None)`.
+   - B, the head waiter, has one turn with no offer, then `finish(None)`. B reoffers before expiry.
    - When A releases, B must be granted, then C, before A's new ask.
-   - Today C goes to the tail.
+   - Today B goes to the tail. Using C here would not distinguish the defect: C is already last.
 
    A daemon-level twin: a waiting Ready root receives the timer-only reconcile batch and keeps its place.
 
    Smallest fix: a turn that made no ask keeps an existing waiter, neither renewing nor withdrawing it. The 250 ms expiry still bounds a stalled owner. Withdraw only on a grant, a launch, or a turn that reached the planner with no demand. Owner: 032 scheduler/daemon row. Effect: deterministic order. It does not add capacity.
 2. **Host ceiling and fair share (D15 divergence; human decision on scope).** First add a parity check: with a synthetic host reading above 0.75 × CPUs, a Backlog offer is refused, while an Edit, a named-wait Batch and a checkpoint are not. With no background tier running, the oldest waiter gets one permit. Then port D18 and the C10 share into `Capacity::offer`. Per-clone vs per-host accounting (TS uses per-user lock files) is a separate, larger port. Effect: Rust's broad stress steps would slow toward TS's numbers. This is the policy working as intended (D18: "sold as protection for foreground work ... not as faster background results").
-3. **The stress broad step.** With D18 in place, neither backend can finish 6 × 500 files in 300 s under 100% ambient load on 4 vCPUs. TS 0.1.812 failed it in R4 and here, and 0.1.810 and 0.1.811 timed out all six in each repetition checked on the older harness (`2026-12-13-…-EPYC-3`, which did not gate lateness). Recording this as a capacity limit of the cell, rather than a correctness failure, needs the human. I propose no gate change.
+3. **The stress broad step.** At the measured rates, neither backend is expected to finish 6 × 500 files in the staggered 300 s windows under 100% ambient load on this machine with D18 enforced. TS 0.1.812 failed it in R4 and here, and 0.1.810 and 0.1.811 timed out all six in each repetition checked on the older harness (`2026-12-13-…-EPYC-3`, which did not gate lateness). Recording this as a capacity limit of the cell, rather than a correctness failure, needs the human. I propose no gate change.
 4. **Delivery during a busy adapter (separate row).** Regression: Vitest root, a 200-file Backlog tier running, edit a leaf, and expect the leaf's failure before the tier ends, as TS 0.1.812 delivers it in 1.4 s. Fix candidate: give unowned Vitest flights the listing path that `Batch` has (`drive.rs:181-196`) when an edit arrives. Before landing, measure its CPU and RSS against delivery latency on Boat.
 
 ## Open questions

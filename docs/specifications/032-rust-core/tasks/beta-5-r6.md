@@ -37,3 +37,19 @@ Use /reviewer for non-verdict analysis of 348 through 350. Check counterexamples
 ## 032-352. Cold registration after deadline
 
 Use /researcher. Follow `research/README.md`, topic R6 cold registration. Own only `research/beta-5-r6-start.md`. Separate from scheduler research and 032-349. No product edits or changes to the hook budget.
+
+## Load follow-ups, 2026-12-21
+
+Read `research/beta-5-r6-load.md` and the common instructions above. Two first repairs on separate mechanisms. Neither makes a promise about 3,000 files in five minutes. Parent owns 032-355 and the unchanged paired gates. No new behavior on other runners, public settings, pool widths, protocol, wait or hook deadlines. Verify with affected tests, fmt and Clippy on disposable Boat. Commit locally only. Request ownership changes first.
+
+### 032-353. Fair order
+
+Use /worker. Own `squeal-scheduler/src/capacity/`, its capacity tests and `squeal-daemon/src/registration/drive.rs` and dedicated registration tests if necessary. Read `capacity/NOTES.md`, `research/wave-6-fairness.md` and 011 C10. Prove a **head** waiter loses its place: A holds, B then C denied, B alone sees a no-ask turn, B reoffers before expiry, A releases. B must win before C and A. Distinguish timer-only reconciliation from actual withdrawal. Exercise the real timer path deterministically. Keep bounds: no renewal without demand, no spurious wakes, priority change rejoins, stale owners expire, drop retires, and no release before ack. Test cancellation, no remaining work, repeated turns and grant accounting. Do not copy the report's example using C: C was already last. No engine edits or new host policy. Report red/green and any cost.
+
+### 032-354. Busy Vitest delivery
+
+Use /worker. Own `squeal-engine/src/assembly/drive.rs`, its `run/` implementation, engine `tests/assembly/discovery*` and `tests/assembly/groups/batch*`, `squeal-daemon/tests/service/boundary/post_edit.rs`, and `research/beta-5-r6-busy.md`. Read 011 C4/C15, 013 V7 and `research/beta-5-r5-post-edit.md`. Prove the Backlog delay first. Use existing Vitest listing isolation where safe on edits, not timer-only traffic. Distinguish discovery, a yield allowed by policy, running a test and actual hook delivery. Do not invent a parallel run or cancel an ineligible tier. Keep Batch, owned, remote and non-Vitest semantics. Cover Edit and Turn behavior, repeated changes, stale keys, cuts, cancellation, hold, errors, shutdown, no leak and exactly-once owed news. Check the original flight retains its own session through ack. Compare same-host before/after latency, daemon and children CPU, peak RSS/PSS and instance counts on Boat with a real Vitest backlog and a leaf edit, plus quiet and repeated controls. No benchmark. If a separate scheduler change is required, send evidence before widening. No unmeasured extra process.
+
+### Early challenge: load
+
+Use /reviewer, non-verdict only. Own `reviews/beta-5-r6-load-early.md`. Challenge the 353 and 354 plans against 032 D15. Check for an inactive head stalling real peers, stale receipt or result after re-key, invalidation of the wrong host, yield versus cancellation, overlapping demand and unaccounted instances. Send the smallest actionable counterexamples and tests early. Read only, no experiments. Final review remains independent.
