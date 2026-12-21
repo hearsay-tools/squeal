@@ -2,6 +2,7 @@
 pub(crate) mod hooks;
 pub use hooks::{History, HistoryAccess, HistoryRequest};
 mod inputs;
+mod intake;
 mod output;
 pub(crate) mod preflight;
 pub(crate) mod private;
@@ -217,6 +218,8 @@ impl Service {
                 Ok(value)
             }),
             Request::Stats => Ok(self.stats()),
+            // The desk answers intent itself, only while Starting.
+            Request::Intend { .. } => Err(Refusal::Invalid),
             Request::Register { settings, replace } => self.register(settings, replace, end),
             Request::Unregister { root, registration } => {
                 self.unregister(&root, &registration, end)
@@ -328,7 +331,14 @@ pub fn serve_with_quiet_after(
     inherited: bool,
     quiet_after: Duration,
 ) -> io::Result<()> {
-    serve_layout(Scratch::open(anchor)?, anchor, inherited, quiet_after, None)
+    serve_layout(
+        Scratch::open(anchor)?,
+        anchor,
+        inherited,
+        quiet_after,
+        None,
+        &|| {},
+    )
 }
 
 /// The detached entry has no worktree environment. A foreground daemon may
@@ -343,7 +353,20 @@ pub fn serve_live(
     } else {
         Scratch::ensure_live(anchor)?
     };
-    serve_layout(scratch, anchor, inherited, QUIET_AFTER, initial)
+    serve_layout(scratch, anchor, inherited, QUIET_AFTER, initial, &|| {})
+}
+
+/// Test fixture only (feature `dev-harness`, never the shipping CLI): a
+/// foreground live daemon in the caller's process whose startup holds after
+/// bind, before the writers, until `after_bind` returns (032 D16 tests).
+#[cfg(feature = "dev-harness")]
+pub fn serve_live_held(
+    anchor: &Path,
+    runtime: Option<PathBuf>,
+    after_bind: &dyn Fn(),
+) -> io::Result<()> {
+    let scratch = Scratch::open_live_in(anchor, runtime)?;
+    serve_layout(scratch, anchor, false, QUIET_AFTER, None, after_bind)
 }
 
 fn serve_layout(
@@ -352,6 +375,7 @@ fn serve_layout(
     inherited: bool,
     quiet_after: Duration,
     initial: Option<crate::socket::Settings>,
+    after_bind: &dyn Fn(),
 ) -> io::Result<()> {
     let guard = if inherited {
         ServerGuard::inherit(&scratch)?
@@ -364,6 +388,7 @@ fn serve_layout(
     }
     let desk = Arc::new(Desk::default());
     let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
+    after_bind();
     let temp = temp::prepare(&scratch, anchor)?;
     let writers = Writers::open(&scratch)?;
     let service = Service::new(
@@ -380,7 +405,8 @@ fn serve_layout(
             .register(settings, None, Instant::now() + Duration::from_secs(30))
             .map_err(|why| io::Error::other(format!("initial registration: {why:?}")))?;
     }
-    server.ready();
+    // Ready is never delayed: intents taken at the flip start afterwards.
+    let intents = intake::spawn(&desk, server.ready_taking())?;
     let mut last = [0; 3];
     let mut expiry = Instant::now() + CONSUMER_EXPIRY;
     loop {
@@ -404,6 +430,14 @@ fn serve_layout(
     while !service.registry.lock().unwrap().drained() {
         thread::sleep(TICK);
         service.tick(Instant::now());
+    }
+    // Stopping refuses its Register; join before the writers close.
+    if let Some(intents) = intents {
+        let _ = intents.join();
+        while !service.registry.lock().unwrap().drained() {
+            thread::sleep(TICK);
+            service.tick(Instant::now());
+        }
     }
     let closed = writers.close();
     let _ = desk

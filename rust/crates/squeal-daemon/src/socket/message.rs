@@ -85,6 +85,7 @@ pub(super) const NATIVE: u8 = 12;
 const REMOTE: u8 = 13;
 const CHECKPOINT: u8 = 14;
 const EXPLICIT: u8 = 15;
+const INTEND: u8 = 16;
 
 fn utf8(p: &Path) -> io::Result<&str> {
     p.to_str().filter(|s| s.len() <= 4096).ok_or_else(invalid)
@@ -134,6 +135,10 @@ impl Request {
                 settings.params(replace.as_deref().map(Value::from).unwrap_or(Value::Null))?,
             ),
             Self::Native { settings, op, hook } => (NATIVE, settings.params(op.encode(hook)?)?),
+            Self::Intend { settings, hook } => (
+                INTEND,
+                settings.params(hook.encode().map_err(|_| invalid())?)?,
+            ),
             Self::HookOpen {
                 settings,
                 hook,
@@ -255,7 +260,9 @@ impl Request {
             (STATS, Value::Null) => Self::Stats,
             (SHUTDOWN, Value::Null) => Self::Shutdown,
             _ => match (tag, args(params)?) {
-                (REGISTER | HOOK_OPEN | NATIVE, fields) => settings::request(tag, fields, private)?,
+                (REGISTER | HOOK_OPEN | NATIVE | INTEND, fields) => {
+                    settings::request(tag, fields, private)?
+                }
                 (STATUS | FILES, [root, reg]) => Self::Status {
                     root: path(root)?,
                     registration: registration(reg)?,

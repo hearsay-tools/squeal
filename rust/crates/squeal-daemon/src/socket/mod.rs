@@ -2,6 +2,7 @@
 
 mod client;
 mod desk;
+mod intake;
 mod message;
 pub mod native;
 mod open;
@@ -15,7 +16,8 @@ mod transport;
 
 pub use crate::primitives::lower_hex;
 use crate::{VERSION, launch::ServerGuard, scratch::Scratch};
-pub use client::{call, ping};
+pub use client::{Intended, call, intend, ping};
+pub use intake::{Intent, LIFETIME as INTENT_LIFETIME, MAX_BYTES as MAX_INTENT_BYTES, MAX_INTENTS};
 use squeal_hooks::LifecycleReply;
 use squeal_json::{Value, array};
 use squeal_store::repos::TestFileRef;
@@ -193,13 +195,21 @@ pub enum Request {
     },
     Stats,
     Shutdown,
+    /// 032 D16: SessionStart's validation-only intent, accepted only while
+    /// Starting. The hook is the original Prepare, for the existing Preflight.
+    Intend {
+        settings: Settings,
+        hook: squeal_hooks::Hook,
+    },
 }
 
 impl Request {
     pub(crate) fn hook_root(&self) -> Option<&std::path::Path> {
         match self {
             Self::Hook { root, .. } | Self::HookLifecycle { root, .. } => Some(root),
-            Self::HookOpen { settings, .. } | Self::Native { settings, .. } => Some(&settings.root),
+            Self::HookOpen { settings, .. }
+            | Self::Native { settings, .. }
+            | Self::Intend { settings, .. } => Some(&settings.root),
             _ => None,
         }
     }
@@ -297,6 +307,7 @@ fn greeting(clone_id: &str, incarnation: &str, state: u8) -> Value {
 pub struct Server<'a> {
     owner: owner::Owner<'a>,
     state: Arc<AtomicU8>,
+    intake: Arc<intake::Intake>,
     stop: Option<UnixStream>,
     thread: Option<JoinHandle<io::Result<()>>>,
     incarnation: String,
@@ -314,7 +325,14 @@ impl<'a> Server<'a> {
         let state = Arc::new(AtomicU8::new(Lifecycle::Starting as u8));
         let (stop, wake) = UnixStream::pair()?;
         let (owner, listener) = owner::Owner::bind(scratch, lifetime)?;
-        let desk = desk::Desk::new(state.clone(), scratch, &incarnation, handler);
+        let intake = Arc::new(intake::Intake::new(state.clone()));
+        let desk = desk::Desk::new(
+            state.clone(),
+            intake.clone(),
+            scratch,
+            &incarnation,
+            handler,
+        );
         let thread = thread::Builder::new()
             .name("clone-desk".into())
             .spawn(move || desk.serve(listener, wake))
@@ -324,6 +342,7 @@ impl<'a> Server<'a> {
         Ok(Self {
             owner,
             state,
+            intake,
             stop: Some(stop),
             thread: Some(thread),
             incarnation,
@@ -333,15 +352,15 @@ impl<'a> Server<'a> {
         &self.incarnation
     }
     pub fn ready(&self) {
-        let _ = self.state.compare_exchange(
-            Lifecycle::Starting as u8,
-            Lifecycle::Ready as u8,
-            SeqCst,
-            SeqCst,
-        );
+        drop(self.ready_taking());
+    }
+    /// Advance once and take every intent accepted while Starting. A frame
+    /// that crosses the flip is refused as `ready`, never left behind.
+    pub fn ready_taking(&self) -> Vec<Intent> {
+        self.intake.ready()
     }
     pub fn stopping(&self) {
-        self.state.store(Lifecycle::Stopping as u8, SeqCst);
+        self.intake.stopping();
     }
     pub fn lifecycle(&self) -> Lifecycle {
         Lifecycle::load(&self.state)

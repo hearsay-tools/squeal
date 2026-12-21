@@ -136,6 +136,22 @@ impl Service {
         Ok(Launch(entry, Source::Peer(binding, evidence)))
     }
 
+    /// 032 D16 fence after an intent's Register: the stop evidence now. No
+    /// legacy migration here (that needs a hook's Preflight): fail closed.
+    pub(super) fn stopped_now(&self, settings: &Settings, end: Instant) -> Result<bool> {
+        registry::check(end)?;
+        let git = Git {
+            scratch: &self.scratch,
+            settings,
+        };
+        let plan = git.strict_preflight(now()?, end).map_err(unavailable)?;
+        let evidence = plan
+            .finish(true, |_| Err(io::Error::other("legacy stop needs a hook")))
+            .map_err(unavailable)?;
+        registry::check(end)?;
+        Ok(matches!(evidence.decision(), Decision::Stopped { .. }))
+    }
+
     fn change_legacy(
         &self,
         binding: &Binding,

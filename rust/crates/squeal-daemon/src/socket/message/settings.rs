@@ -1,6 +1,8 @@
 //! Register and native operations share six literal fields. Only the last slot differs.
 use super::super::OpenCheck;
-use super::{REGISTER, Request, Value, args, invalid, path, registration, text, transport, utf8};
+use super::{
+    INTEND, REGISTER, Request, Value, args, invalid, path, registration, text, transport, utf8,
+};
 use crate::socket::{Settings, native};
 use squeal_json::array;
 use std::collections::BTreeMap;
@@ -104,6 +106,19 @@ pub(super) fn request(tag: u8, fields: &[Value], private: bool) -> io::Result<Re
     if tag == super::NATIVE {
         let (op, hook) = native::Operation::decode(last, private)?;
         return Ok(Request::Native { settings, op, hook });
+    }
+    if tag == INTEND {
+        // Only SessionStart's original, unpinned Prepare (032 D16).
+        let hook = squeal_hooks::Hook::decode(last).map_err(|_| invalid())?;
+        let squeal_hooks::Action::Prepare(prepare) = &hook.action else {
+            return Err(invalid());
+        };
+        if prepare.generation.is_some()
+            || !matches!(prepare.event, squeal_hooks::Event::Start { .. })
+        {
+            return Err(invalid());
+        }
+        return Ok(Request::Intend { settings, hook });
     }
     if tag == REGISTER {
         let replace = match last {

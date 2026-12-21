@@ -1,3 +1,4 @@
+use super::intake::Intake;
 use super::transport::frame;
 use super::{
     Handler, Lifecycle, Refusal, Scratch, check, greeting, invalid, message, sys, transport,
@@ -45,6 +46,7 @@ impl Peer {
 pub(super) struct Desk {
     handler: Arc<dyn Handler>,
     state: Arc<AtomicU8>,
+    intake: Arc<Intake>,
     scratch: Scratch,
     token: String,
 }
@@ -52,6 +54,7 @@ pub(super) struct Desk {
 impl Desk {
     pub fn new(
         state: Arc<AtomicU8>,
+        intake: Arc<Intake>,
         scratch: &Scratch,
         token: &str,
         handler: Arc<dyn Handler>,
@@ -59,6 +62,7 @@ impl Desk {
         Arc::new(Self {
             handler,
             state,
+            intake,
             scratch: scratch.clone(),
             token: token.into(),
         })
@@ -193,7 +197,10 @@ impl Desk {
             self.scratch.validate_root(root)?;
         }
         check(end)?;
-        let reply = if Lifecycle::load(&self.state) != Lifecycle::Ready {
+        // Only a validation intent is answered outside Ready (032 D16).
+        let reply = if let super::Request::Intend { settings, hook } = request {
+            self.intake.admit(settings, hook, Instant::now())
+        } else if Lifecycle::load(&self.state) != Lifecycle::Ready {
             Err(Refusal::Unavailable)
         } else {
             self.handler.handle(request, end).and_then(|value| {

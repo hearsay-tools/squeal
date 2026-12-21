@@ -32,16 +32,25 @@ pub fn ensure(
     deadline: Instant,
     mut probe: impl FnMut(&Scratch, Instant) -> io::Result<Ping>,
 ) -> io::Result<Ready> {
-    ensure_inner(scratch, launch, deadline, &mut probe, &mut None)
+    match ensure_inner(scratch, launch, deadline, None, &mut probe, &mut None)? {
+        Observed::Ready(ready) => Ok(ready),
+        Observed::Starting(_) => Err(ErrorKind::TimedOut.into()),
+    }
+}
+
+enum Observed {
+    Ready(Ready),
+    Starting(Ping),
 }
 
 fn ensure_inner(
     scratch: &Scratch,
     launch: &Launch,
     deadline: Instant,
+    handoff: Option<Instant>,
     probe: &mut impl FnMut(&Scratch, Instant) -> io::Result<Ping>,
     child: &mut Option<(spawn::Started, File)>,
-) -> io::Result<Ready> {
+) -> io::Result<Observed> {
     let deadline = deadline.min(Instant::now() + Duration::from_secs(30));
     loop {
         let mut observed = observe(scratch, deadline, probe)?;
@@ -66,10 +75,18 @@ fn ensure_inner(
             ..
         }) = observed
         {
-            return Ok(Ready {
+            return Ok(Observed::Ready(Ready {
                 incarnation,
                 launched: child.as_ref().map(|(c, _)| c.mode),
-            });
+            }));
+        }
+        // Only past the caller's handoff point, and only a bound endpoint
+        // still Starting. Earlier, the normal launch or join keeps waiting.
+        if let Some(ping) = observed.as_ref()
+            && ping.lifecycle == Lifecycle::Starting
+            && handoff.is_some_and(|at| Instant::now() >= at)
+        {
+            return Ok(Observed::Starting(ping.clone()));
         }
         if observed.is_none()
             && let Some((started, _)) = child.as_ref()
@@ -200,6 +217,43 @@ pub enum LiveLaunch {
 }
 
 pub fn ensure_live_report(scratch: &Scratch, deadline: Instant) -> io::Result<LiveLaunch> {
+    match live(scratch, deadline, None)? {
+        Live::Ready { owner, launched } => Ok(LiveLaunch::Ready { owner, launched }),
+        Live::Starting { pid: Some(pid), .. } => Ok(LiveLaunch::Starting { pid }),
+        Live::Starting { .. } => Err(ErrorKind::TimedOut.into()),
+    }
+}
+
+/// 032 D16, SessionStart only: the same launch or join as `ensure_live`
+/// until `handoff`. From then, a bound endpoint still Starting is returned
+/// so the caller can hand off inside its unchanged deadline. Before that,
+/// and for any healthy launch, nothing changes.
+pub fn ensure_live_or_starting(
+    scratch: &Scratch,
+    deadline: Instant,
+    handoff: Instant,
+) -> io::Result<Result<Ping, Ping>> {
+    match live(scratch, deadline, Some(handoff))? {
+        Live::Ready { owner, .. } => Ok(Ok(owner)),
+        Live::Starting {
+            owner: Some(owner), ..
+        } => Ok(Err(owner)),
+        Live::Starting { .. } => Err(ErrorKind::TimedOut.into()),
+    }
+}
+
+enum Live {
+    Ready {
+        owner: Ping,
+        launched: bool,
+    },
+    Starting {
+        owner: Option<Ping>,
+        pid: Option<u32>,
+    },
+}
+
+fn live(scratch: &Scratch, deadline: Instant, handoff: Option<Instant>) -> io::Result<Live> {
     if !scratch.is_live() {
         return Err(ErrorKind::InvalidInput.into());
     }
@@ -209,25 +263,30 @@ pub fn ensure_live_report(scratch: &Scratch, deadline: Instant) -> io::Result<Li
     launch.bus_address = std::env::var_os("DBUS_SESSION_BUS_ADDRESS");
     let mut child = None;
     let deadline = deadline.min(Instant::now() + Duration::from_secs(30));
-    let ready = match ensure_inner(
-        scratch,
-        &launch,
-        deadline,
-        &mut crate::socket::ping,
-        &mut child,
-    ) {
+    let probe = &mut crate::socket::ping;
+    let ready = match ensure_inner(scratch, &launch, deadline, handoff, probe, &mut child) {
         Err(e) if e.kind() == ErrorKind::TimedOut && Instant::now() >= deadline => {
             if let Some((started, _)) = child {
                 started.check()?;
                 if let Ok(pid) = started.pid.try_recv() {
-                    return Ok(LiveLaunch::Starting { pid });
+                    return Ok(Live::Starting {
+                        owner: None,
+                        pid: Some(pid),
+                    });
                 }
             }
             return Err(e);
         }
-        other => other?,
+        Ok(Observed::Starting(owner)) => {
+            return Ok(Live::Starting {
+                owner: Some(owner),
+                pid: None,
+            });
+        }
+        Ok(Observed::Ready(ready)) => ready,
+        Err(e) => return Err(e),
     };
-    Ok(LiveLaunch::Ready {
+    Ok(Live::Ready {
         launched: ready.launched.is_some(),
         owner: Ping {
             version: VERSION.into(),

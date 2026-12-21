@@ -73,6 +73,57 @@ pub fn call(
     )
 }
 
+/// 032 D16: what a Starting daemon answered SessionStart's intent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Intended {
+    /// Bounded intent kept by this incarnation. Not a registration, watch,
+    /// consumer or delivery.
+    Accepted,
+    /// Confirmed nonacceptance: this same incarnation is already Ready.
+    Ready,
+}
+
+/// One intent to the exact incarnation `owner` names. A Ready greeting of
+/// that incarnation confirms nonacceptance without sending. A loss after
+/// sending has an unknown outcome: never resend or rebind.
+pub fn intend(
+    scratch: &Scratch,
+    owner: &Pong,
+    request: &Request,
+    deadline: Instant,
+) -> io::Result<Result<Intended, Refusal>> {
+    check(deadline)?;
+    if !matches!(request, Request::Intend { .. }) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let data = request.packet(scratch.clone_id(), &owner.incarnation, deadline)?;
+    let (stream, current) = open(scratch, deadline)?;
+    if current.incarnation != owner.incarnation
+        || current.version != owner.version
+        || current.clone_id != owner.clone_id
+    {
+        return Err(invalid());
+    }
+    match current.lifecycle {
+        Lifecycle::Ready => return Ok(Ok(Intended::Ready)),
+        Lifecycle::Stopping => return Ok(Err(Refusal::Unavailable)),
+        Lifecycle::Starting => (),
+    }
+    let reply = exchange(
+        stream,
+        &current.incarnation,
+        &data,
+        Expected::Service,
+        deadline,
+    )?;
+    Ok(match reply {
+        Ok(v) if v == squeal_json::object! {"intent" => "accepted"} => Ok(Intended::Accepted),
+        Ok(v) if v == squeal_json::object! {"intent" => "ready"} => Ok(Intended::Ready),
+        Ok(_) => return Err(invalid()),
+        Err(why) => Err(why),
+    })
+}
+
 pub(super) fn checked_exchange(
     scratch: &Scratch,
     owner: &Pong,
