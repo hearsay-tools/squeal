@@ -5895,6 +5895,10 @@ for f in .bashrc .profile; do
 done
 if [ -x "$D/bin/corepack" ]; then "$D/bin/corepack" enable --install-directory "$HOME/.local/bin" >&2 || true; fi
 printf '%s\\n' "$D/bin/node"`;
+enableOnlyYarn();
+function enableOnlyYarn() {
+  NODE_SCRIPT = NODE_SCRIPT.replace('--install-directory "$HOME/.local/bin"', "$& yarn");
+}
 function scriptCommand(script, args) {
   return ["sh", "-c", script, "sh", ...args].map(shellQuote).join(" ");
 }
