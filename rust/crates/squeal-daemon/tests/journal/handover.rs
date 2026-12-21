@@ -140,6 +140,35 @@ fn a_committed_result_whose_ack_is_lost_is_not_marked_again() {
     j.retire().unwrap();
 }
 
+/// The same lost ack, but the witness cannot prove the run: damaged (no
+/// verified witness) or past the 1 MiB history budget (an error). Unproven
+/// is owed, never a failed handover; the next start, which cannot trust the
+/// withheld result either, runs it once.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_unprovable_committed_result_stays_owed_and_runs_once() {
+    for (name, damage) in [
+        ("broken", "'broken'".to_owned()),
+        ("budget", "printf('%.*c', 1100000, 'x')".to_owned()),
+    ] {
+        let (repo, _) = repo();
+        let mut j = repo.start("alpha");
+        let wt = j.engine().worktree().to_owned();
+        published(&mut j);
+        j.engine_mut().request_forced(&[x()], u64::MAX).unwrap();
+        result(&mut j);
+        assert!(matches!(j.poll(1000).unwrap(), Progress::Pending));
+        fence(&repo.writer, &wt).unwrap();
+        let sql = format!("UPDATE meta SET value={damage} WHERE key LIKE 'dev.results.%'");
+        assert_eq!(repo.fault_db().execute(&sql, []).unwrap(), 1, "{name}");
+        let (key, _) = row(&repo, &wt);
+        j.retire().unwrap();
+        assert_eq!(row(&repo, &wt), (key, Some("queued".into())), "{name}");
+        let j = next(&repo, "beta", 1, true);
+        j.retire().unwrap();
+    }
+}
+
 /// Control: the same cut before the commit hands the file over, and it runs once.
 #[test]
 #[ignore = "requires paired Node executables"]

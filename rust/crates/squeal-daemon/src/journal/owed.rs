@@ -34,9 +34,14 @@ pub(super) fn load(tx: &Transaction<'_>, root: &str) -> rusqlite::Result<Vec<Tes
 /// This run's own result at this key is committed in this worktree, even if
 /// its ack was lost: its verified witness names the run and the accepted
 /// key. A peer's or sibling's result, an older run, a cancelled run without
-/// states and an unknown observation (no key) are not acceptance.
+/// states and an unknown observation (no key) are not acceptance. Neither
+/// is a witness the history budget or verification cannot read: unproven,
+/// the file stays owed, and one file never fails the whole handover.
 fn accepted(tx: &Transaction<'_>, root: &str, c: &Claimed) -> rusqlite::Result<bool> {
-    let known = results::load_selected(tx, root, std::slice::from_ref(&c.file))?;
+    let known = match results::load_selected(tx, root, std::slice::from_ref(&c.file)) {
+        Err(rusqlite::Error::InvalidQuery) => return Ok(false),
+        known => known?,
+    };
     Ok(known
         .into_iter()
         .flatten()
