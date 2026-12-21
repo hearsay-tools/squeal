@@ -187,9 +187,8 @@ impl Service {
             // last use (or at shutdown). When that empties the map, exit now,
             // under the lock that admits, instead of a second `EMPTY` in
             // `candidates`. Any other slot (a sibling, a start, a drain)
-            // keeps the clone. 032-369: once joined, also require no pending
-            // startup intents here.
-            None if r.roots.is_empty() && !r.changing => r.stop(),
+            // keeps the clone. A startup intent can precede its slot (032-369).
+            None if r.roots.is_empty() && r.intents.is_empty() && !r.changing => r.stop(),
             None => (),
         }
         Ok(())

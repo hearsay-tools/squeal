@@ -94,6 +94,24 @@ fn only_the_last_of_several_histories_ends_the_clone() {
     assert_eq!((histories(s), stopping(s)), (0, true));
 }
 
+/// At Ready the clone owns the intent before it reserves a slot (032-369).
+#[test]
+fn a_pending_start_outlives_both_history_and_empty_expiry() {
+    let f = Fixture::new();
+    let s = &f.service;
+    let linked = peer(&f, "linked");
+    let last = used(s, &linked);
+    let root = f.settings.root.as_os_str();
+    s.registry.lock().unwrap().publish_intents([root]);
+    s.tick(last + IDLE);
+    assert_eq!((histories(s), stopping(s)), (0, false));
+    s.tick(last + IDLE + IDLE);
+    assert!(!stopping(s));
+    f.register();
+    s.registry.lock().unwrap().settle_intent(root);
+    assert!(!stopping(s));
+}
+
 /// A live sibling engine keeps the clone. Its later retirement is not a
 /// history expiry: it gets the ordinary `EMPTY` window, not an immediate exit.
 #[test]

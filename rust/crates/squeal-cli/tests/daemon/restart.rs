@@ -13,6 +13,7 @@
 //! Run on Linux, from `rust/`:
 //! `cargo test --locked -p squeal-cli --test cli -- daemon::restart --nocapture`
 mod advice;
+#[cfg(target_os = "linux")]
 mod lifetime;
 
 use super::{Repo, seed};
