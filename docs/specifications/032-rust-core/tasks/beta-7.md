@@ -1435,3 +1435,34 @@ Claude waiter may take this path. Recheck the original policy, pins and
 budget. Abandon the reservation before deferring the same wait. No replay
 on I/O error, refused admission or uncertain submission. Keep the 461
 first-request case separate.
+
+### Candidate 3 checks at cutoff
+
+Rust parity `50903736397` passed all six jobs. Each Node order passed 97
+hook processes, including both formerly red cases, both delayed Ready
+controls and both expiry controls. Both routing backoff tests ran and
+passed in each 197-case engine run. The first benchmark pair on the
+same SHA completed 24 steps each, all four break and repair pairs, and
+500/500 current on the broad check. These are not final measurements.
+[458](../research/beta-7-idle-first.md) confirmed the same-owner miss.
+
+## 462. Staged recount timeout
+
+Coordinator. Root CI `50903939519` failed on Node 22 shard 4, job
+`157131236788`, and consequently its summary. The other five shards
+passed, including all seven handover tests on shard 1 (456). Node 24 and
+26 passed. `test/code/pass/staged.test.ts:157` timed out at 5,022 ms
+against 5,000 ms, with no reported state comparison failure. A transaction
+in `countMissing` also saw a closed database. The test runs an asynchronous
+recount while another reader inspects the states. `test/code/helpers.ts`
+closes both stores after each case. Cleanup racing an unfinished pass
+would explain the second error, but the log does not prove that order.
+
+No change since stable to `test/code`, `src/core/code`, `src/core/store`,
+Vitest configuration or the lockfile. On disposable Boat with the exact
+candidate sources and frozen install, `pnpm exec vitest run
+test/code/pass/staged.test.ts --reporter=verbose` passed 5/5 on 22.19.0
+and 5/5 on 26.13.0. The case took 2,341 and 2,475 ms respectively. Do
+not change the timeout or treat these runs as a waiver. Require a green
+full CI run on the next candidate. If it recurs, trace recount and close
+ordering before proposing a correction.
