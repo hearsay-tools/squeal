@@ -92,3 +92,13 @@ in the regression, but fix the eligible SessionStart path instead. A
 bootstraps asynchronously. Require a real edit and resulting run. Keep
 registration data out of launch arguments and the daemon environment
 (`launch/NOTES.md`). Request a decision before widening the design.
+
+Prompt-only recovery does not cover the demonstrated loss. Stable
+`src/harness/shared/prompt.ts` does nothing for an unregistered,
+noninteractive prompt. Do not start a root from that event. A first
+observation is stronger than registration, but check whether a write can
+still be folded into initial inventory. Keep the positive regression
+on the worker branch until green, not ignored or inverted. Record
+controls and alternatives in `research/beta-5-r6-start-repair.md`.
+A continuation beyond SessionStart needs a design decision. No new
+process, persisted settings, launch handoff or protocol change approved.
