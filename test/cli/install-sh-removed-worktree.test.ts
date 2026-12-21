@@ -4,15 +4,20 @@
 // only with its whole clone, and refuses with the PID, clone and worktree,
 // naming no path to stop, when no safe read names it. Disposable HOME and
 // real registrations; the store-read proofs use the emulated Darwin census.
+// 032-449 adds real rollbacks past a checkout deleted while Git still lists
+// it; its census cases are in install-sh-unpruned-worktree.test.ts.
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -24,11 +29,14 @@ import { base, census, id, version } from "./removed-worktree-fixture.js";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
 const REMOVED = " (removed from Git)";
+const MISSING = " (checkout missing)";
 const CONFIG = `{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}`;
 // The TypeScript build a rollback restores: this checkout's, stamped or not.
 const checkoutVersion = JSON.parse(readFileSync("package.json", "utf8")).version;
 
-function fixture() {
+// "prune": `git worktree remove` deletes the sibling's checkout and its Git
+// entry (032-427). "keep": the test deletes what it needs to (032-449).
+function fixture(remove: "prune" | "keep" = "prune") {
   const { home, env, tools, launcher, run, cleanups } = base();
   // The daemons run a copy of the native build from this HOME.
   const squeal = join(tools, "squeal");
@@ -62,14 +70,16 @@ function fixture() {
     }
   });
   for (const dir of [main, live, gone]) at(dir, squeal, "start");
-  git("worktree", "remove", "--force", gone);
-  expect(existsSync(gone)).toBe(false);
+  if (remove === "prune") {
+    git("worktree", "remove", "--force", gone);
+    expect(existsSync(gone)).toBe(false);
+  }
   const store = join(main, ".git/squeal");
   const names = () => readdirSync(store).sort();
   // The listing of a non-interactive run, which stops at the confirmation.
-  const listed = () => {
+  const listed = (...args: string[]) => {
     try {
-      run("--native", "--version", version, "--pi");
+      run(...(args.length ? args : ["--native", "--version", version, "--pi"]));
     } catch (e) {
       const stderr = String((e as { stderr?: string }).stderr);
       expect(stderr).toContain("confirmation requires a terminal or --yes");
@@ -77,7 +87,22 @@ function fixture() {
     }
     throw Error("installed without confirmation");
   };
-  return { home, env, tools, squeal, launcher, main, live, gone, store, names, listed, run, at };
+  return {
+    home,
+    env,
+    tools,
+    squeal,
+    launcher,
+    main,
+    live,
+    gone,
+    store,
+    names,
+    listed,
+    run,
+    at,
+    git,
+  };
 }
 
 // Every file under `dir`, with its bytes.
@@ -117,15 +142,90 @@ it.skipIf(!existsSync(native))(
       expect(!existsSync(wal) || statSync(wal).size === 0, wal).toBe(true);
     }
     f.run("--rollback", "--yes");
-    expect(
-      lstatSync(join(f.env.SQUEAL_NATIVE_HOME, "current"), { throwIfNoEntry: false }),
-    ).toBeUndefined();
-    expect(f.at(f.main, f.launcher, "--version").trimEnd()).toBe(checkoutVersion);
-    f.at(f.main, f.launcher, "start");
-    const status = JSON.parse(
-      f.at(f.main, f.launcher, "status", "--json", "--wait", "30000", "a.test.mjs"),
+    restored(f);
+  },
+);
+
+// The checkout's TypeScript build is back and validates.
+function restored(f: ReturnType<typeof fixture>) {
+  expect(
+    lstatSync(join(f.env.SQUEAL_NATIVE_HOME, "current"), { throwIfNoEntry: false }),
+  ).toBeUndefined();
+  expect(f.at(f.main, f.launcher, "--version").trimEnd()).toBe(checkoutVersion);
+  f.at(f.main, f.launcher, "start");
+  const status = JSON.parse(
+    f.at(f.main, f.launcher, "status", "--json", "--wait", "30000", "a.test.mjs"),
+  );
+  expect(status.selection.result).toBe("pass");
+}
+
+// 032-449: after the native install, the clone daemon serves all three and
+// the sibling's checkout is deleted while Git still lists it (no prune).
+function deletedAfterInstall(sibling: boolean) {
+  const f = fixture("keep");
+  f.run("--native", "--version", version, "--pi", "--yes");
+  for (const dir of [f.main, f.live, f.gone]) f.at(dir, f.squeal, "start");
+  rmSync(f.gone, { recursive: true });
+  if (!sibling) f.at(f.live, f.squeal, "stop");
+  const entry = join(f.main, ".git/worktrees/removed-sibling");
+  expect(readFileSync(join(entry, "gitdir"), "utf8")).toBe(`${f.gone}/.git\n`);
+  const lines = f.listed("--rollback");
+  const pid = Number(lines[0]?.match(/PID (\d+):/)?.[1]);
+  expect(lines.every((l) => l.startsWith(`Rust clone daemon PID ${pid}: `))).toBe(true);
+  expect(lines.map((l) => l.replace(/^.*?: /, "")).sort()).toEqual(
+    [f.gone + MISSING, f.main, ...(sibling ? [f.live] : [])].sort(),
+  );
+  return { ...f, entry, pid };
+}
+
+for (const sibling of [true, false])
+  it.skipIf(!existsSync(native))(
+    `rolls back past a deleted checkout Git still lists, ${sibling ? "beside" : "without"} a live sibling`,
+    { timeout: 90000 },
+    () => {
+      const f = deletedAfterInstall(sibling);
+      f.run("--rollback", "--yes");
+      expect(() => process.kill(f.pid, 0)).toThrow(/ESRCH/);
+      // Nothing pruned: Git still lists the deleted checkout.
+      expect(existsSync(join(f.entry, "gitdir"))).toBe(true);
+      expect(existsSync(f.gone)).toBe(false);
+      restored(f);
+    },
+  );
+
+it.skipIf(!existsSync(native))(
+  "refuses a reappeared path or a duplicate Git record without a change, then rolls back",
+  { timeout: 90000 },
+  () => {
+    const f = deletedAfterInstall(true);
+    const current = join(f.env.SQUEAL_NATIVE_HOME, "current");
+    const before = readlinkSync(current);
+    const unchanged = () => {
+      expect(readlinkSync(current)).toBe(before);
+      expect(() => process.kill(f.pid, 0)).not.toThrow();
+    };
+    const lists = `its clone ${f.main} lists worktree ${id(f.gone)}, but `;
+    mkdirSync(f.gone);
+    expect(() => f.run("--rollback", "--yes")).toThrow(
+      `${lists}${f.gone} exists and is not its checkout; retry once ${f.gone} is free or holds that checkout again`,
     );
-    expect(status.selection.result).toBe("pass");
+    unchanged();
+    rmdirSync(f.gone);
+    cpSync(f.entry, `${f.entry}-copy`, { recursive: true });
+    expect(() => f.run("--rollback", "--yes")).toThrow(
+      `${lists}Git lists it 2 times; retry once \`git worktree list\` in ${f.main} shows it once`,
+    );
+    unchanged();
+    rmSync(`${f.entry}-copy`, { recursive: true });
+    // A prune now makes it 032-427's case, named from the store row.
+    f.git("worktree", "prune");
+    expect(f.listed("--rollback").filter((l) => l.endsWith(`: ${f.gone}${REMOVED}`))).toHaveLength(
+      1,
+    );
+    unchanged();
+    f.run("--rollback", "--yes");
+    expect(() => process.kill(f.pid, 0)).toThrow(/ESRCH/);
+    restored(f);
   },
 );
 
