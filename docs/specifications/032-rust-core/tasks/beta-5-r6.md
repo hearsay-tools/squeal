@@ -584,3 +584,20 @@ old clients, JS and owner-side exclusion. Which can cover 398's three races
 without relaxing the refusal rule? Give seams and discriminating tests.
 Commit only `reviews/beta-5-r6-wait-proof-early.md`. Send actionable cases
 early. No experiments, installs, product edits, live access or verdict.
+
+## 032-413. Challenge the durable plan boundary
+
+Use /reviewer. Early source challenge only. Read [407](../research/beta-5-r6-unplanned.md),
+395, 401, 404, 394 worker `077334821d` and 011 C4, 032 D3/D15. Stable
+commits queue intent with each edit. Rust can lose a recorded edit before
+planning, even after 404. Challenge 407's proposed private planned-through
+revision plus atomic inventory and queue writes. Start with Rust, then TS
+without pending work, then Rust again. Can a stale marker cause unrelated
+work or suppress a real edit? Compare a root-scoped outstanding edit record
+written only by Rust and consumed with the plan. Check same revision, peer,
+pruning, changed-back paths, dormant or tentative publish, no first baseline,
+late ack, catch-up priority and newly discovered reach. Keep the Fresh
+revision guard. Identify smallest safe ownership boundaries for 397 and
+pre-planning recovery, test cuts and decisions still needed. Commit only
+`reviews/beta-5-r6-planned-early.md`. No experiments, product edits, installs,
+live access or verdict. Send actionable cases early.

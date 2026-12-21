@@ -299,6 +299,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-21, the human (task `8e974372`, decision 22294, At registration): D15 authorizes a private per-worktree timestamp at serving registration, not first publication, solely to end the hook header's startup grace as in 0.1.812. No new public heartbeat or eligibility change. See 032-379, 387 and 393.
 
+- 2026-12-21, the human (task `8e974372`, decision 25924, Honor it): D16 preserves valid personal settings beyond the proposed byte and depth limits. Refuse affected work with an explanation on a Rust safety refusal or a pipe or device. No change to project policy. See 032-399, 403 and 412.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).

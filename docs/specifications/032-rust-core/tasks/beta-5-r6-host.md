@@ -549,3 +549,41 @@ Prove first-turn limits with real permits under contention, a surviving
 sibling, slow resolution, startup failure, stop and replacement, bounded
 teardown and no leak. Run focused registration and joined runtime tests on
 both Nodes. Parent owns `@hooks`, `@scheduler`, policy and activation.
+
+## 032-403. Honor valid personal settings
+
+Use /worker. Repair 372 per decision 25924, D16 and [399](../research/beta-5-r6-capacity-inputs.md).
+Own `squeal-policy/src/user.rs` and its modules, daemon `host_pool/settings.rs`,
+its NOTES and host settings tests. Send design and exact files before product
+edits, especially any additive `squeal-json` seam. Keep existing parser limits
+elsewhere, project policy, dependencies and 402 unchanged. Return
+`io::Result<UserConfig>` from `load_user_config(path, cpus)` and
+`io::Result<HostSettings>` from `resolve(&Inputs)`. Send the interface commit
+early for 412. Parent joins 410's test wrapper. No service activation.
+
+Read one regular descriptor, nonblocking at open. Honor large, deep and
+aliased inputs, field order, duplicate keys and valid siblings. Avoid
+recursive parse, error handling or drop on arbitrary depth, quadratic
+projects and unbounded amplification. No larger arbitrary cutoff as a fix.
+Give an actionable error on a safety refusal or pipe/device. Preserve stable
+notes and defaults for ordinary errors. Test red then green: both Nodes vs
+stable, large, deep, numbers, invalid and truncated JSON, huge projects,
+symlinks, FIFO without writer, device. Report resource bounds and gaps.
+
+## 032-412. Local permits and estimates
+
+Use /worker. Read 403 and 399. Own `squeal-cli/src/hold/permit/mod.rs`,
+`status_at/estimate{.rs,/pool.rs}` and focused tests only. No `status_wait`,
+queueing, promotion, admission, sidecar or wire changes. Start with red tests
+on this base. Use 403's typed reader for both commands, 402's repository
+identity for estimates, and stable's actual local permit rules. No project
+cap added to host-only exec. Send design first, including refusal behavior.
+No work or mark on setup refusal. Never report invented width. Do not
+change missing or malformed settings or command output on normal paths.
+
+Test `2`, `2.0`, `2e0`, invalid and huge inputs, normalized duplicate project
+keys, linked layout, large and deep settings and special file refusal on
+both Nodes. Hold both permitted slots using real stable locks. A third
+local command must wait, run only after release and leak nothing. Use 403's
+commits as a temporary overlay for joined Boat checks, not in your commits.
+Send the exact base and overlay. Parent integrates in dependency order.
