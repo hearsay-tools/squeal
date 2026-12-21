@@ -31,7 +31,9 @@ fn scenario(name: &str, script: &str) {
         fs::create_dir_all(home.join("data/squeal").join(harness)).unwrap();
     }
     pack(home, Path::new(BIN), env!("SQUEAL_VERSION"));
-    ok(isolated(home, BIN).args(["update", "--yes"]));
+    ok(isolated(home, BIN)
+        .args(["update", "--yes"])
+        .args(channel::opt_in()));
     let out = repo
         .cmd("node")
         .env("SQUEAL_TEST_BIN", BIN)
