@@ -791,3 +791,23 @@ Can a valid hook decision erase debt or wake early? Find the smallest
 counterexample and discriminating control. Distinguish actual source from
 proposals, classify under 032, send actionable cases early. Source only,
 no experiments or edits elsewhere. Final review remains independent.
+
+### 397 source checkpoint (2026-12-21)
+
+`checkpoint/032-397-s5` (`7b91d43258`, base `e69d74f455`) is held separately
+from beta.7's remote recovery work. S1 and S2 preserve missed peer hits and
+dead claims. S3 prepares the plan at submission, S4 writes the finish decision
+at the claimed key and S5 kills the live daemon in CLI tests. There is no
+change to the stable source or release branch. The queue change is not a
+repair for a listing that never published.
+
+Worker evidence on disposable Boat, both Node pairings: journal handover
+23/23, CLI restart 26/26, scheduler, fmt and strict Clippy passed. Without
+the product changes two kill cases lost the edit. The named-wait control
+also passed on base. The broader store/engine test binary had 23 failures
+and the status-wait set passed 30/33; the same cases failed on base. Not
+a clean wide run. The journal fixture covers death between commit and ack;
+the live kill checks do not precisely hit that instant. The withdrawal
+control injects the NULL row. Demand added only by a request is durable
+from claim, not request. Require joined tests, review and measurements
+before integration; 416 and 417 remain separate.
