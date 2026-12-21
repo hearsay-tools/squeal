@@ -46,7 +46,15 @@ fn walk(tier: &str) {
             if start == "on-demand" {
                 assert!(e.remote().unwrap().dormant());
                 assert_eq!(slots(&t), 0);
-                e.wake_remote(true).unwrap();
+                // 032-431: admission only; the walk settles off the owner.
+                if let Err(why) = e.wake_remote(true) {
+                    let why = why.to_string();
+                    assert!(why.contains("once a lease is claimed"), "{why}");
+                }
+                assert_eq!(
+                    e.remote().unwrap().settled_cut(),
+                    Some(squeal_remote::pool_router::WalkCut::Bound)
+                );
             } else {
                 e.remote().unwrap().settled();
             }
