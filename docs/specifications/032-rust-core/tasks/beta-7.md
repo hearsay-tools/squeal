@@ -903,3 +903,22 @@ result write. It did not recur in nine other runs and remains unexplained.
 The separate Codex startup failure did not recur in ten floor-first runs.
 Rust fmt and strict Clippy passed. Repeat the combined checks with 448 and
 keep the installed attended-session proof separate.
+
+## 451. Pending waiter through explicit stop
+
+Use /researcher. Classify 433's attended r12 against 012 CC3, 011 C9,
+032 D15 and stable 0.1.812. In r11 a silent Stop recorded a gated test
+as pending. Releasing it woke the waiter once. In r12 `squeal stop`
+ended the waiter silently. After restart the failure reached the consumer
+only at the next batch. Unlike 442's launch tests the waiter was already
+running before stop. Is this specific to an explicit worktree stop? Is it
+a regression in normal operation or recovery from a crash?
+
+Start at `src/harness/shared/waiter.ts` and native waiter dispatch.
+Reproduce with one gated test on an isolated local fixture, before adding
+remote complexity. Compare stable and exact staged native. Distinguish
+registration, matching key, timeout, lost acceptance, ordinary stop,
+owner replacement and actual consumer departure. Use disposable Boat
+only. No real account, guest or provider. Report the first discriminating
+result immediately. Propose the smallest check and correction if needed.
+No code changes. Commit only sanitized `research/beta-7-waiter.md`.
