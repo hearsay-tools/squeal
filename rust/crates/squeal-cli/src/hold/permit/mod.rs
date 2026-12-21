@@ -28,13 +28,13 @@ fn now() -> i64 {
 /// error: nothing may start on a guessed width (032 D16).
 fn slots(env: &HostEnv) -> io::Result<i64> {
     let cpus = host::host_load().cpus.max(1) as usize;
-    let user = load_user_config(&host::user_config_path(env), cpus).map_err(|e| {
-        io::Error::new(
-            e.kind(),
-            format!("could not read the host capacity settings: {e}"),
-        )
-    })?;
-    Ok(user.host_slots as i64)
+    Ok(load_user_config(&host::user_config_path(env), cpus)?.host_slots as i64)
+}
+
+/// Why no permit was taken: the settings, read before any pool state, or the pool itself.
+enum NotTaken {
+    Settings(io::Error),
+    Pool(String),
 }
 
 fn take(path: &Path, id: &str) -> rusqlite::Result<Option<Connection>> {
@@ -70,7 +70,12 @@ impl Permit {
 }
 
 pub(super) fn acquire(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, u8> {
-    let result = wait(s, io);
+    let env = HostEnv::from_env(io.env, &host::home_dir);
+    // Before the pool directory, a mark, the gate or a lock: a refusal leaves none of them.
+    let result = match slots(&env) {
+        Ok(count) => wait(s, io, &env, count).map_err(NotTaken::Pool),
+        Err(e) => Err(NotTaken::Settings(e)),
+    };
     if let Some((code, _)) = s.signals.pending() {
         let _ = writeln!(
             io.stderr,
@@ -80,11 +85,19 @@ pub(super) fn acquire(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, u8> {
         return Err(code);
     }
     result.map_err(|e| {
-        let _ = writeln!(
-            io.stderr,
-            "squeal {}: nothing is on hold and `{}` did not start: {e}",
-            s.name, s.text
-        );
+        let _ = match e {
+            // Another command's hold may be live: say only what happened to this one.
+            NotTaken::Settings(e) => writeln!(
+                io.stderr,
+                "squeal {}: `{}` did not start: {e}",
+                s.name, s.text
+            ),
+            NotTaken::Pool(e) => writeln!(
+                io.stderr,
+                "squeal {}: nothing is on hold and `{}` did not start: {e}",
+                s.name, s.text
+            ),
+        };
         125
     })
 }
@@ -115,12 +128,9 @@ fn pool_dir(env: &HostEnv) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-fn wait(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, String> {
-    let env = HostEnv::from_env(io.env, &host::home_dir);
-    // Before the pool directory, a mark, the gate or a lock: a refusal leaves none of them.
-    let count = slots(&env).map_err(|e| e.to_string())?;
+fn wait(s: &Session<'_>, io: &mut Io<'_>, env: &HostEnv, count: i64) -> Result<Permit, String> {
     let error = |e: io::Error| format!("could not take a host permit: {e}");
-    let dir = pool_dir(&env).map_err(error)?;
+    let dir = pool_dir(env).map_err(error)?;
     let mut last = None;
     let start = Instant::now();
     let mark = Mark::new(&dir, s, now());

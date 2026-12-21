@@ -180,10 +180,13 @@ fn special_settings_start_nothing_and_leave_no_mark_or_lock() {
                 .unwrap_or_else(|| panic!("{kind} {name}: still waiting on the settings"));
             assert_eq!(out.status.code(), Some(125), "{kind} {name}: {out:?}");
             let err = String::from_utf8_lossy(&out.stderr);
+            // The command is named as given (argv joined), never through a shell.
+            let refused = format!(
+                "squeal {name}: `touch ran` did not start: personal settings file {} is ",
+                home.config().display()
+            );
             assert!(
-                err.contains("did not start")
-                    && err.contains("host capacity settings")
-                    && err.contains(home.config().to_str().unwrap()),
+                err.lines().last().unwrap().starts_with(&refused),
                 "{kind} {name}: {err}"
             );
             assert!(!home.path().join("ran").exists(), "{kind} {name}");
@@ -370,6 +373,15 @@ fn refusal_keeps_the_prior_hold_and_adds_none() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(125), "{out:?}");
+    // Only this command's fate: the other command's hold stays, as the checks below show.
+    let err = String::from_utf8_lossy(&out.stderr);
+    let refused = format!(
+        "squeal exec: `touch ran` did not start: personal settings file {} is a character device",
+        config.display()
+    );
+    assert!(err.lines().any(|l| l.starts_with(&refused)), "{err}");
+    assert!(!err.contains("nothing is on hold"), "{err}");
+    eprintln!("refusal beside a prior hold: {err}");
     assert!(!repo.root.join("ran").exists());
     assert_eq!((repo.entries(), repo.marks()), before);
     assert_eq!(repo.observation().unwrap()["held"].as_bool(), Some(true));
