@@ -146,8 +146,25 @@ so no later boundary delivers it either. Stable reran it. The coordinator
 places this under 397: a running claim at crash, before retirement. It is
 not 416, an edit recorded but never scheduled, because here the edit was
 scheduled and running. 397 is held and not integrated in `f5d84456cf`. This
-is not the waiter. The probe records `test_file_keys.pending` and stable's
-open `runs` row for title before and after the restart.
+is not the waiter.
+
+Each kill case sent SIGKILL to exactly one PID: the daemon process holding
+`store.sqlite`. Native: `squeal --serve-live-inherited`. Stable:
+`squeal main daemon`. The probe never signalled runner children or hooks,
+and it did not record whether runners died with the daemon. The title row of
+`test_file_keys` (key `b0da25fd…`, revision 1) gives the claim at each step:
+
+| Step | Native stop (n-stop-4) | Native kill (n-kill-3) | Stable kill (s-kill-4) |
+|---|---|---|---|
+| After the Stop hook | `pending=running` | `running` | `running`, one open `runs` row |
+| After the daemon ends | `queued` | `running` | `running`, the row still open |
+| After `squeal start` | `running` | NULL, no run | `running`, a second open run |
+| 45 s after release | NULL, FAIL current | NULL, no result | NULL, FAIL current, waiter exit 2 |
+
+An orderly stop hands `running` to `queued`. After a crash both builds hold
+the same `running` mark. Stable's start reruns it. Native's start clears it
+without queueing. Stable also leaves the killed daemon's `runs` row open
+(`end_state` NULL) to the end of the case.
 
 Smallest check for each correction, on the installed package:
 
