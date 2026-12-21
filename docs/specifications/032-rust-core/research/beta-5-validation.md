@@ -983,3 +983,34 @@ separate: moving submission after journal start failed four tests, and
 clearing claims unconditionally failed three. No macOS claim. Join the
 403 fallible reader in the test resolver. The service still needs to
 surface refusal reasons, persist the settings note and own teardown.
+
+### 032-394: handing work over on normal stop
+
+`224acb55f7` through `a168dab6ca`, including the two 404 test changes.
+Before, normal and held stops left no result and no pending work for the
+interrupted test. After, the restart looks up the file under its newly
+proven inputs. It runs the eligible miss once and leaves an unrelated
+miss idle. The real writer's temporary audit triggers show `(NULL,queued)`
+then `(K,queued)` before the run, replacing the sampled window check. A
+late old pass remains history: the TS reader sees pending while work is
+owed, stale at the changed key after removing demand, never current.
+
+Boat on Node 26.13.0 and 22.19.0, `239ce914dc` over `ebc7d96aeb`:
+engine assembly 239 passed including 6 owed cases, journal 40, daemon lib
+371 with 138 ignored, history 34 and CLI restart 15. Fmt and strict Clippy
+passed. On that tree with 404 and the two assertion changes, journal 40,
+KEYS 8 and restart 15 passed on each Node. These were not the integrated
+CLI module list. The original revision test also passed at base on both.
+
+A verified result committed before a lost acknowledgement did not run
+again. The handover re-marked one beyond its 1 MiB read budget, but the
+next lookup verified it and avoided a run. A damaged witness led to one
+run. Inferred, **not tested**: a sibling's older result cannot settle the
+claim. Unknown with a lost acknowledgement can run again, unlike an
+acknowledged Unknown. Require distinct cancellation and Unknown controls.
+
+A tentative peer hit can still remove the durable queue mark before the
+writer rejects that hit. A kill before claim can then lose work. This is
+a source finding for 397, not covered by normal retirement. Keep the
+current inventory revision for Fresh. Original ordering, abrupt exit and
+pre-planning recovery remain with 397 and 416. This is not a wake proof.

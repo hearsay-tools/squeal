@@ -697,3 +697,23 @@ work. Prove trusted hits, ordinary pending work, stable-only edits and
 unrelated misses stay distinct. Keep stop eligibility and Fresh unchanged.
 Both Nodes, focused daemon and engine checks, fmt and strict Clippy.
 Parent compares `@hooks` and `@scheduler`.
+
+## 032-397. Persist planned work before execution
+
+Use /worker. Read 394's [evidence](../research/beta-5-validation.md),
+395 R1–4, 413 F4–5, 011 C4 and 032 D3/D15. Own the planned side, not 416's
+record of an unplanned edit. Start at `journal/batch.rs` Inventory,
+`inventory/capture.rs`, `assembly/{owed,plan,writer}.rs` and claims.
+Send the commit boundary, file ownership and proposed splits before
+product edits. Leave 415's withdrawal and membership, launch, waiters,
+receipts and hooks alone. No second planner or change to Fresh.
+
+Prove a rejected peer candidate cannot erase inherited work. Test death
+between commit and acknowledgement, before claim or send, repeated
+restart, mid-life cancellation, surviving running rows and late results.
+Distinguish accepted Unknown from cancelled work, lost acknowledgements,
+sibling and one-shot results. Preserve eligibility and ordering, not expired
+promotions. Include tentative or dormant starts and trusted-hit controls.
+Agree the handoff to 416 before both touch a file. Show red then green
+at deterministic boundaries, real executions and durable rows, both Nodes,
+fmt and strict Clippy. Parent compares `@scheduler` and `@hooks`.
