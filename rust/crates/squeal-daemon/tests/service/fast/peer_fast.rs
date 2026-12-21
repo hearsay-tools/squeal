@@ -239,9 +239,38 @@ fn retired_epoch_and_arriving_engine_cannot_resume_fast() {
     let original_turn = turn(&f, &h);
     let mut stale = h.clone();
     let other = delayed(&f, &mut stale);
-    f.service.tick(Instant::now() + Duration::from_secs(120));
+    // 032-383: the clone exits with its last History. A sibling History used
+    // after this root's last use keeps it, with no engine or background
+    // write to disturb the submission counts; expire this root alone.
+    let last = Instant::now();
+    thread::sleep(Duration::from_millis(50));
+    let mut sibling = f.settings.clone();
+    crate::service::faults::repo::git(
+        &sibling.root,
+        &["worktree", "add", "-q", "--detach", "../sibling"],
+    );
+    sibling.root = sibling.root.parent().unwrap().join("sibling");
+    let mut first = h.clone();
+    if let Action::Prepare(p) = &mut first.action {
+        p.generation = None;
+    }
+    HistoryAccess(&f.service)
+        .admit(
+            &sibling,
+            &first,
+            HistoryRequest::Prepare(None),
+            end(),
+            |_| Ok(squeal_json::Value::Null),
+        )
+        .unwrap();
+    f.service.tick(last + Duration::from_secs(60));
+    assert!(!f.service.registry.lock().unwrap().stopping);
     reject(&f, &stale, Input::Resume(other), Refusal::Conflict);
-    assert!(f.service.registry.lock().unwrap().bindings().is_empty());
+    let bindings = f.service.registry.lock().unwrap().bindings();
+    assert!(bindings.iter().all(|b| !matches!(
+        b,
+        crate::service::hooks::Active::History(h) if h.settings.root == f.settings.root
+    )));
     let mut next = h.clone();
     let fresh = delayed(&f, &mut next);
     reject(&f, &h, Input::Resume(state), Refusal::Conflict);

@@ -87,6 +87,8 @@ fn a_registered_peer_does_not_lend_an_engine_and_a_retired_epoch_cannot_convert(
     let result = history(s, &linked, &hook, |h| {
         assert_history(h.call()?);
         s.tick(Instant::now() + Duration::from_secs(61));
+        // 032-383: the main root's engine keeps the clone.
+        assert!(!s.registry.lock().unwrap().stopping);
         assert!(matches!(h.call(), Err(Refusal::Conflict)));
         Ok(object! {})
     });

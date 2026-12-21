@@ -122,7 +122,13 @@ fn bounded_history_does_not_consume_engine_capacity_and_expires() {
     let id = f.register();
     assert_eq!(s.stats()["roots"].as_array().unwrap().len(), 1);
     s.unregister(&f.settings.root, &id, end()).unwrap();
+    // 032-383: a live sibling keeps the clone past the last History's idle
+    // exit, so the expired slots can be bound again.
+    let sibling = peer(&f, "sibling");
+    s.register(sibling, None, end()).unwrap();
     s.tick(Instant::now() + Duration::from_secs(61));
+    assert!(!s.registry.lock().unwrap().stopping);
+    assert!(idle::histories(s) == 0);
     history(s, &f.settings, &hook, epoch).unwrap();
 }
 
@@ -173,9 +179,13 @@ fn a_bound_vote_requires_the_exact_epoch_settings_and_live_token() {
     assert_eq!(attempt(&f.settings, "wrong"), Err(Refusal::Conflict));
     assert_eq!(attempt(&f.settings, original), Ok(id.clone()));
     assert_eq!(attempt(&f.settings, original), Err(Refusal::Conflict));
+    // 032-383: a live sibling keeps the clone past the idle exit.
+    s.register(peer(&f, "sibling"), None, end()).unwrap();
     s.tick(Instant::now() + Duration::from_secs(61));
+    assert!(!s.registry.lock().unwrap().stopping);
     assert_eq!(attempt(&f.settings, original), Err(Refusal::Conflict));
-    assert!(s.registry.lock().unwrap().bindings().is_empty());
+    // The sibling's engine is the only binding left.
+    assert_eq!(idle::histories(s), 0);
     assert_ne!(history(s, &f.settings, &hook, epoch).unwrap(), id);
     assert_eq!(attempt(&f.settings, original), Err(Refusal::Conflict));
 }
@@ -260,6 +270,9 @@ fn failed_history_fence_quarantines_even_before_engine_start() {
 
 #[path = "history_races.rs"]
 mod races;
+
+#[path = "history_idle.rs"]
+mod idle;
 
 #[test]
 fn kept_history_requires_the_exact_paired_generation() {

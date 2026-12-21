@@ -151,11 +151,14 @@ fn paused_offer_cannot_publish_to_the_successor_book() {
     let f = Fixture::new();
     let s = &f.service;
     let hook = prepare("main", Some(open(s, &f.settings)));
+    // 032-383: a live sibling keeps the clone past the idle exit.
+    s.register(super::peer(&f, "sibling"), None, end()).unwrap();
     let reply = history(s, &f.settings, &hook, |ctx| {
         let (c, pin) = ctx.pins.as_ref().unwrap();
         let lease = ctx.book.reserve(pin, end()).unwrap();
         let bundle = settlement::Bundle::new(c);
         s.tick(Instant::now() + Duration::from_secs(61));
+        assert!(!s.registry.lock().unwrap().stopping);
         let next = history(s, &f.settings, &hook, epoch)?;
         assert_ne!(next["epoch"], ctx.epoch());
         assert!(matches!(
