@@ -1185,3 +1185,15 @@ existing `serve_layout` after-bind hold to the inherited scratch server,
 use a private FIFO in `squeal-dev`, and expose `ensure_inner` with its
 handoff point rather than simulating a probe result. Keep the wrappers
 behind `dev-harness`. Do not change the shipping launch or service logic.
+
+### 456 disposition
+
+[The cleanup investigation](../research/beta-7-handover.md) documents
+nine executions per Node: five alone, three beside nine other files and
+one constrained to two CPUs. All 18 passed. The report's initial count of
+28 did not match its table. The CI timeout was in teardown, with no
+handover assertion failure reported. The helper discards stop errors and
+checks for PID existence, so the timing does not establish a cause. The
+9.16 s exit was in a different case. No test or timeout change for this
+candidate. Require a green exact run. If it recurs, capture the stop reply,
+process identity and exit separately before deciding on a repair.

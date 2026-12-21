@@ -6,18 +6,18 @@ Node 22 shard 1 (job `157078702468`), failed one test:
 hook: a current daemon serves", `Error: Hook timed out in 10000ms` at
 `stepDownKit test/daemon/step-down-helpers.ts:43:3`.
 
-**Verdict: not reproduced, 28 of 28 runs green. The test body passed in CI: the handover
-worked. The cleanup hook ran past Vitest's 10 s default limit. Nothing in CI says why the
-current daemon was still alive about 8.5 s after the stop request. A passing repeat is not a
-CI waiver.**
+**Not reproduced.** All 18 documented runs of this case passed (5 + 3 + 1
+on each Node). CI reported a cleanup timeout, not a failed handover assertion.
+The log does not show whether the successor received the stop or exited.
+The passing repeats do not waive the failed CI check.
 
 ## Questions answered
 
 | Question | Answer | Tag |
 |---|---|---|
-| Did the handover fail? | No. Only the hook timeout was reported, no assertion error. 14,159 ms = about 4.2 s body + 10 s hook. | read in CI log; read in source code (`112085c2a8`) |
+| Did the handover fail? | No assertion failure reported. The whole case took 14,159 ms, including the 10 s cleanup timeout. | read in CI log; read in source code (`112085c2a8`) |
 | Was the stop request delivered? | Not known for CI. `stopDetached` drops a failed or timed-out stop (`.catch(() => null)`), so an undelivered stop and a slow exit look the same. In every Boat run it was delivered (`ok:true`, 0 to 3 ms). | read in source code; verified by experiment |
-| Delayed exit? | The likeliest reading, but not seen in this test. At least 8.5 s of the 10 s went to waiting for the pid to go. The daemon's own shutdown limits allow more than 8.5 s (below). Seen once in a sibling test: 9.2 s (below). | inferred; verified by experiment (sibling only) |
+| Delayed exit? | The likeliest reading, but not seen in this test. If the two socket deadlines fired on time, about 8.5 s remained for the exit check. The daemon's own shutdown limits allow more than 8.5 s (below). Seen once in a sibling test: 9.2 s (below). | inferred; verified by experiment (sibling only) |
 | Reaping? | Not seen. The successor is a detached child of the Vitest worker. On Boat it was a zombie for about 25 ms before it went. | verified by experiment |
 | An unclear timeout? | Yes. The hook has Vitest's 10 s default. The wait inside it allows 60 s. | read in source code |
 | Change since stable? | The TypeScript daemon, harness, store and test paths are the same in `v0.1.812` and `112085c2a8`. Packaging, version and build do differ (`package.json` 0.2.0-beta.7, a new `src/cli/runner-host-index.ts`, plugin build files), and these runs did not test those differences. The staged changes from `3ad5d7ca3a` are Rust only (453). | read in source code |
@@ -28,8 +28,8 @@ CI waiver.**
 runs `stopDetached(repo.socketPath)` in three steps. It pings (up to 500 ms) and sends
 `stop` (up to 1,000 ms; a failure is dropped). It then polls `kill(pid, 0)` for up to 60 s and
 sends SIGKILL after that. The old 0.1.32 daemon had already exited with code 0 (asserted in
-the body), so `stopProcess(old)` returns at once. That leaves at least 8.5 s spent waiting for
-the current successor's pid to go. The hook has no timeout argument. Vitest's default is
+the body), so `stopProcess(old)` returns at once. That would leave about 8.5 s for the exit check if the
+socket calls took their full budgets and timers fired promptly. CI did not time these steps. The hook has no timeout argument. Vitest's default is
 10 s, and `vitest.config.ts` sets no `hookTimeout`.
 
 **Limits shown in the source (not observed in CI).** A stop calls
@@ -37,7 +37,7 @@ the current successor's pid to go. The hook has no timeout argument. Vitest's de
 its steps in order. Bounded waits in that path include a cancel grace of 2,000 ms, the
 shutdown mark and record writes (`within(SHUTDOWN_WRITE_MS)`, 5,000 ms each), the coverage
 writer drain (`SHUTDOWN_DRAIN_MS`, 10,000 ms), relay, runner and child-process closes, and
-removal of the temp folder. Any one of these alone can pass 8.5 s. The sibling test
+removal of the temp folder. The coverage drain alone can exceed 8.5 s. The sibling test
 `step-down.test.ts` allows 15 s for a daemon with a tier running. The comment above
 `daemonSuite`'s own `afterEach` (`helpers.ts:497`) reads: "Each stop waits for a daemon's
 shutdown, SIGKILL only after 60 s: past the 10 s hook default under a loaded full suite (task
@@ -60,9 +60,9 @@ failing test may have had the same or another cause. Nothing proves either.
 
 1. When this hook times out, the hooks after it do not run for that test. Vitest 5 runs
    `afterEach` hooks one by one in `stack` order and stops at the first throw
-   (`callSuiteHook`). `stepDownKit` registers its hook after `daemonSuite`, so in `stack` order it runs first (inferred). So `daemonSuite`'s
-   `afterEach` (stop, `stopStrays`, fixture removal) was skipped and its `roots`
-   carried over to the next test's hook. The next test passed in 7.6 s.
+   (`callSuiteHook`). `stepDownKit` registers its hook after `daemonSuite`, so in `stack` order it runs first (inferred). That would skip `daemonSuite`'s
+   `afterEach` (stop, `stopStrays`, fixture removal) and carry its `roots`
+   over to the next test's hook. The next test passed in 7.6 s.
 2. The timed-out `stopDetached` keeps running in the background. It can send SIGKILL up
    to 60 s later while later tests run, by pid only, with no identity check after the wait.
    This is safe only if the pid has not been reused.
@@ -107,7 +107,7 @@ exact job still needs a green rerun or a decided repair.
 
 ## Open questions
 
-- What held the CI successor for 8.5 s or more: an undelivered stop, a shutdown step, or a
+- What delayed CI cleanup: an undelivered stop, a shutdown step, or a
   child started after the stop. No CI evidence exists.
 - The role of the child process started after the stop in the sibling test.
 - Whether GitHub's runner class is slow enough to show this often. Two 4-vCPU legs and one
