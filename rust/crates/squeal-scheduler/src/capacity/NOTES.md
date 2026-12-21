@@ -70,9 +70,43 @@ the registration removes all its accounting. This does not stop children.
 - `least > limit`, `least > want` or zero minimum: refuse, report the first
   such `Ask` in `unsatisfiable`, do not queue it or add a retry wake. A later
   lane can still run. Keep stepping on normal inputs and engine deadlines.
-  Bound memory by one slot and at most one waiter per registration, no file
+  Bound memory by one slot and at most two waiters (planner, one return) per registration, no file
   lists or history. Pool work is at most linear in that registration bound
   per offer or observation. The engine owns its lane count and I/O deadlines.
+
+## Remote dispatch and local return (032-361)
+
+Remote work costs no local permit here, slow and group tiers included (032
+D16). Each routed dispatch gets one `Handoff::flight(Entitlement::of(tier,
+selected works))`; a newer flight retires the old one and its wait. The
+entitlement is fixed at dispatch: kind, what it holds (the tier's
+`Local(n)` lease, its unleased charge, or nothing for `Remote`), and the
+local width and minimum (`n` and `least.min(n)` for a lease; the files'
+runner width and floor, as `width.rs` asks, for `Remote`).
+
+- `back()` on a dispatch that still holds its lease or charge answers it
+  and touches nothing, before or after its turn settles (TS
+  `TierPermits.back` with `#gaveBack === null`).
+- An unleased dispatch returns unleased at once, never waiting on slots.
+- A leased return asks for the last grant it gave back (the entitlement
+  at first), never below `least.min(want)`, and only as the head of the
+  clone queue in its class (Edit and Batch first). `Busy` is a wait; a
+  minimum above the clone limit is `Unsatisfiable`, permanent, holding no
+  place, and is not clamped. A future host pool must answer a failure
+  separately from `Busy`.
+- `away()` gives back only what is held, idempotently, and remembers that
+  grant. `cancel()` ends a wait or returns what `back` took before the run
+  started; a dispatch's own lease stays the tier's. Charges otherwise end
+  only at settlement with no active tier or `acknowledged` retirement.
+- A return's wait is its own queue entry keyed by generation. Planner
+  turns and their withdrawal do not end it. It ages by `WAIT_INTEREST_MS`
+  on the latest engine `now` any turn reported (the clone's one origin):
+  a return that stops looking loses its place while its `Permit` lives,
+  and a planner head that stops offering expires while the return's own
+  engine keeps stepping. Engine steps move that clock; they renew no one.
+  Expiry needs some registration to keep stepping. A return's owner
+  always does while its flight is active (the daemon's 25 ms cap).
+- A registration holds at most two waiters: its planner and one return.
 
 ## Evidence at the engine boundary
 

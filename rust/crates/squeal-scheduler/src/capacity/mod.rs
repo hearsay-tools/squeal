@@ -6,7 +6,7 @@ mod handoff;
 pub mod host;
 use super::{Allocation, Ask, Grant, Kind, Tier};
 pub use analysis::AnalysisPermit;
-pub use handoff::{Handoff, Permit};
+pub use handoff::{Back, Entitlement, Handoff, Permit};
 use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
@@ -34,7 +34,10 @@ pub struct Usage {
 struct State {
     analysis: Usage,
     sequence: u64,
-    transfers: BTreeMap<u64, (u64, bool)>,
+    /// The latest engine `now` any turn reported. Returns poll without a
+    /// clock of their own; their interest ages on this one origin.
+    clock: u64,
+    transfers: BTreeMap<u64, handoff::Transfer>,
     slots: BTreeMap<u64, Usage>,
     beside: BTreeMap<u64, (super::RunId, usize)>,
     waiting: VecDeque<Waiter>,
@@ -42,6 +45,8 @@ struct State {
 
 struct Waiter {
     owner: u64,
+    /// 0 for the planner's offers, else the returning dispatch's generation.
+    flight: u64,
     urgent: bool,
     expires: u64,
 }
@@ -65,21 +70,29 @@ impl State {
         (limit - used.local - used.reserved).saturating_sub(used.unleased)
     }
 
+    /// The planner's interest only. A return's wait outlives engine turns.
     fn withdraw(&mut self, owner: u64) {
-        self.waiting.retain(|w| w.owner != owner);
+        self.waiting.retain(|w| w.owner != owner || w.flight != 0);
+    }
+
+    fn observe(&mut self, now: u64) {
+        self.clock = self.clock.max(now);
     }
 
     // FIFO within each priority. Don't let a stream of small asks starve a
     // wider head. A waiter stalled outside the scheduler loses only its place.
-    fn first(&mut self, owner: u64, urgent: bool, now: u64) -> bool {
+    // A registration has at most two entries: its planner and one return.
+    fn first(&mut self, owner: u64, flight: u64, urgent: bool, now: u64) -> bool {
+        let me = |w: &Waiter| w.owner == owner && w.flight == flight;
         self.waiting
-            .retain(|w| w.expires > now && (w.owner != owner || w.urgent == urgent));
+            .retain(|w| w.expires > now && (!me(w) || w.urgent == urgent));
         let expires = now.saturating_add(WAIT_INTEREST_MS);
-        if let Some(w) = self.waiting.iter_mut().find(|w| w.owner == owner) {
+        if let Some(w) = self.waiting.iter_mut().find(|w| me(w)) {
             w.expires = expires;
         } else {
             self.waiting.push_back(Waiter {
                 owner,
+                flight,
                 urgent,
                 expires,
             });
@@ -88,7 +101,7 @@ impl State {
             .iter()
             .find(|w| w.urgent)
             .or_else(|| self.waiting.front())
-            .is_some_and(|w| w.owner == owner)
+            .is_some_and(me)
     }
 }
 
@@ -130,7 +143,7 @@ pub struct Admission {
 impl Drop for Admission {
     fn drop(&mut self) {
         let mut state = self.pool.state.lock().unwrap();
-        state.withdraw(self.owner);
+        state.waiting.retain(|w| w.owner != self.owner);
         state.slots.remove(&self.owner);
         state.beside.remove(&self.owner);
         state.transfers.remove(&self.owner);
@@ -189,13 +202,14 @@ impl Turn<'_> {
             return None;
         }
         let mut state = pool.state.lock().unwrap();
+        state.observe(self.now);
         let slot = state.slots[owner];
         if slot.local != 0 || slot.unleased != 0 {
             return None; // A previous flight still owns this engine.
         }
         let urgent = matches!(ask.kind, Kind::Edit | Kind::Batch);
         let mut available = slot.reserved;
-        if available < want && state.first(*owner, urgent, self.now) {
+        if available < want && state.first(*owner, 0, urgent, self.now) {
             available += state.free(pool.limit);
         }
         if available < least {
@@ -238,6 +252,7 @@ impl Turn<'_> {
         }
         let Admission { pool, owner } = &*self.admission;
         let mut state = pool.state.lock().unwrap();
+        state.observe(self.now);
         // A surviving local beside tier remains in its own unleased charge
         // through ack. It is not a second charge or a primary-slot owner.
         let active = active.filter(|tier| {
@@ -248,12 +263,8 @@ impl Turn<'_> {
         });
         if active.is_none() {
             actual = Usage::default();
-            state.transfers.remove(owner);
-        } else if state
-            .transfers
-            .get(owner)
-            .is_some_and(|(_, changed)| *changed)
-        {
+            state.retire_flight(*owner);
+        } else if state.transfers.get(owner).is_some_and(|t| t.changed) {
             actual = state.slots[owner];
         }
         let slot = state.slots.get_mut(owner).unwrap();
