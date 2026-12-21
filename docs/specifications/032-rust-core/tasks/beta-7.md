@@ -784,3 +784,22 @@ disposable control, removing only the marker restored a failing wait in
 committed inventory, not on admission or startup. Require pending work to
 stay pending on failed publication and verify the upgraded install without
 store edits. This change and 442 affect separate journal transactions.
+
+### Unpruned checkout result (449)
+
+The shell installer can now name an absent checkout from a single valid
+Git entry matching the registered worktree ID. It labels the path
+`(checkout missing)` and checks that classification again before stopping
+the clone. The label cannot establish the daemon's claimed root. A reused
+path, broken link, ambiguous entry or changed classification refuses the
+switch. No Git prune, path deletion or updater change.
+
+The staged installer failed all three new real-native cases. With the
+repair through `ef361241fa`, both Nodes passed 21 tests each on Boat,
+including rollback with and without the linked sibling running and
+validation using the restored checkout TS build. Lint and typecheck
+passed. Added the unpruned cases to the version-sensitive list in
+`a8f6d6a58d`. The list check passed 7/7. This is not yet a rollback from
+the repaired release archive to the published stable plugin. Repeat 433
+with that exact pair. The native updater still reports a Git-listed path
+without the shell's missing-checkout label.
