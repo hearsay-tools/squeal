@@ -3,7 +3,10 @@ use crate::{
     inventory, ledger, results,
     writer::{Effect, Job, Priority},
 };
-use squeal_engine::{assembly::Write, outcomes::Known};
+use squeal_engine::{
+    assembly::Write,
+    outcomes::{Decision, Known},
+};
 use squeal_scheduler::Kind;
 use squeal_store::repos::TestFileRef;
 use std::{io, sync::Arc};
@@ -142,6 +145,20 @@ impl Journal {
                     .filter(|_| self.scratch.is_live())
                     .map(|f| (f.file.clone(), f.key.clone()))
                     .collect();
+                // 032-442: without claims (a Development scratch) no writer
+                // marks this run `running`, so nothing else ends 394's
+                // `queued` mark. Only a file this batch accepts settles it,
+                // at that exact key, in this transaction. Live claims as before.
+                let settled: Vec<_> = batch
+                    .files
+                    .iter()
+                    .filter(|f| {
+                        !self.scratch.is_live()
+                            && f.decision == Decision::Accepted
+                            && !f.key.is_empty()
+                    })
+                    .map(|f| (f.file.clone(), f.key.clone()))
+                    .collect();
                 let mut results = results::capture(engine)?;
                 results.checkpoint_id = checkpoint(engine);
                 let delta = inventory::Delta::capture(engine)?;
@@ -178,6 +195,18 @@ impl Journal {
                         }
                     }
                     let notifications = results::apply(tx, &results)?;
+                    // After `apply`, which classifies a result accepted at the
+                    // row's own key `current` with or without the mark. The
+                    // mark stays `queued` up to this run's own commit.
+                    if !settled.is_empty() {
+                        let mut owed = tx.prepare(
+                            "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=?
+                        AND project=? AND path=? AND key=? AND pending='queued'",
+                        )?;
+                        for (f, key) in &settled {
+                            owed.execute((&id, &f.project, &f.path, key))?;
+                        }
+                    }
                     let growth = shared::publish(tx, &id, &delta, None)?;
                     let effect = if growth.before == stamp && growth.before == growth.after {
                         Effect::Files {

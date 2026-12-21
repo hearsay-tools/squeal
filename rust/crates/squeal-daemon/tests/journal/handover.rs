@@ -216,11 +216,48 @@ fn a_rolled_back_result_is_handed_over_and_runs_once() {
     j.retire().unwrap();
     assert_eq!(row(&repo, &wt), (key.clone(), Some("queued".into())));
     let j = next(&repo, "beta", 0, true);
+    // 442: no claim here (only the live journal claims), so the accepted
+    // rerun's own result write settles the mark at that key, before retiring.
+    assert_eq!(row(&repo, &wt), (key.clone(), None));
     j.retire().unwrap();
-    // Only the live journal claims (`require_claims`), so here no claim
-    // clears the mark at the result. The next start's hit settles it, unrun.
+    assert_eq!(row(&repo, &wt), (key.clone(), None));
     let j = next(&repo, "gamma", 1, false);
     assert_eq!(row(&repo, &wt), (key, None));
+    j.retire().unwrap();
+}
+
+/// Negative control for the case above: the owed rerun times out. Its
+/// unknown answer is no acceptance, so its result write leaves the mark.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_unaccepted_rerun_does_not_settle_the_mark() {
+    let (repo, hold) = repo();
+    let config = repo.root.join("squeal.config.json");
+    let policy = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        policy.replacen('{', r#"{"runner":{"timeoutMs":1500},"#, 1),
+    )
+    .unwrap();
+    let mut j = repo.start("alpha");
+    let wt = j.engine().worktree().to_owned();
+    published(&mut j);
+    j.engine_mut().request_forced(&[x()], u64::MAX).unwrap();
+    result(&mut j);
+    repo.rollback(&mut j);
+    let (key, _) = row(&repo, &wt);
+    j.retire().unwrap();
+    assert_eq!(row(&repo, &wt), (key.clone(), Some("queued".into())));
+    fs::write(&hold, "").unwrap();
+    let mut j = repo.start("beta");
+    published(&mut j);
+    drive(&mut j, |j| {
+        !j.engine().control().running && runs(&repo) == 1
+    });
+    let end: String = repo.read(|tx| tx.query_row("SELECT end_state FROM runs", [], |r| r.get(0)));
+    assert_eq!(end, "timed-out");
+    assert_eq!(row(&repo, &wt), (key, Some("queued".into())));
+    fs::remove_file(&hold).unwrap();
     j.retire().unwrap();
 }
 
