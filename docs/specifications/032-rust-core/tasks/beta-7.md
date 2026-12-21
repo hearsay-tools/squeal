@@ -1996,3 +1996,22 @@ product edit. If you need a diagnostic benchmark, propose it first. No
 live daemon or provider access. Report the first proven failure, what the
 artifacts cannot show, the smallest regression check and ownership before
 proposing any change. Commit only `research/beta-7-stats.md`.
+
+## 473. Busy during serial stop
+
+Use /researcher. On candidate 3 `529546820a`, the first Rust `wt-3`
+leg finished all three sessions but failed the middle `squeal stop`.
+The three serial calls took 359, 74 and 265 ms and returned 0, 1 (Busy)
+and 0. The clone process was still present 52 seconds later. The harness
+did not reach its closed-store checks. This is a local workload, not the
+remote outage in 433. No retry or waiver. Hold publication.
+
+Read 435, `bench/paired-cell.mjs` and `bench/bridge.mjs`. Trace the CLI
+and service paths at that SHA and at `23e138a1d6`. Distinguish a refused
+read, unregister or shutdown, incomplete retirement and a legitimate
+busy owner. Separate the recorded observations from inference. Reproduce
+with focused shipping CLI or fixture tests on an isolated Boat. No live
+projects, provider, benchmark rerun, harness or product edits. Never
+repeat a mutation whose effect is unknown. Report evidence, regression
+check and proposed ownership before extending scope. Commit only sanitized
+`research/beta-7-serial-stop.md`.
