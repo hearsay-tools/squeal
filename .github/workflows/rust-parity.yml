@@ -137,7 +137,7 @@ jobs:
             SQUEAL_NODE="$runtime" cargo test --locked -j 2 -p squeal-ps \
               --test capacity -- --ignored typescript
             SQUEAL_NODE="$runtime" cargo test --locked -j 2 -p squeal-daemon \
-              --test host_pool -- --ignored ts::
+              --test host_pool --test host_settings -- --ignored ts::
           done
       # These CLI tests exercise Vitest's affected-file edit tiers. They need
       # the pnpm install above, which the Rust-only workflow does not have.

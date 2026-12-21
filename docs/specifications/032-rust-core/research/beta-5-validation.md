@@ -580,3 +580,21 @@ no working history-only route today. Suppressing their binding alone would
 lose news. OpenCode also needs recovery after the daemon changes. Neither
 issue is a waiver of D15. The actual held-stop validation bypass from 366
 is separate and must be fixed.
+
+### 032-372: registration settings
+
+Local through `f4ec831714`, no production caller. On Boat, eight policy
+loader tests, three layout tests and the policy and store library checks
+passed. `host_settings` passed 10/10 on Node 26.13 and 22.19 including
+comparison to stable. A wrong diagnostic and a missing real-path lookup
+both failed the checks. Fmt and strict policy and store Clippy passed.
+Standalone strict daemon Clippy failed on existing unused `Explicit`,
+`page` and `explicit` in `registration/handle.rs`. Recheck the integrated
+workspace with CI's `squeal-daemon/dev-harness` and warnings denied.
+
+[Wiring inputs and limits](../../../../rust/crates/squeal-daemon/src/host_pool/settings/NOTES.md):
+use the registered real root, its environment and stored id, and the last
+policy note for that path. The remote lane's parser is unchanged. The new
+reader treats special files and files above 1 MiB as unreadable. Stable can
+block on a FIFO or read a larger file. A valid large file could therefore
+lose a host or project cap. Resolve that before enabling the caller.
