@@ -85,10 +85,7 @@ export function sessions(host, owner, connect = createClient) {
     return c.client;
   }
   // One call, then once more only if it was proven unsent. Never after a write.
-  // A stopped root has no validation, so no new news: no speculative wait
-  // holds a history-only owner open. Settle, Stop and endTurn still ask.
   async function call(c, phase, limit, send) {
-    if (phase === "wait" && owner.current()?.history) return null;
     let client = bound(c);
     if (!client && phase !== "wait") client = bound(c, await owner.resolve(phase, limit));
     if (!client) return null;
@@ -122,6 +119,8 @@ export function sessions(host, owner, connect = createClient) {
         if (!active.has(key)) {
           const c = { session: root, agent, generation: null, registered: false };
           c.call = (phase, limit, send) => call(c, phase, limit, send);
+          // The owner answers a history wait at once (news or null): no re-arm.
+          c.historic = () => !!c.client?.history;
           active.set(key, c);
         }
         return active.get(key);
@@ -150,7 +149,7 @@ export function sessions(host, owner, connect = createClient) {
     if (generation === null) return;
     const send = (client) => client.end(target, { generation, by: limit.by });
     let client = bound(c);
-    let result = client ? await send(client) : { kind: "unsent" };
+    const result = client ? await send(client) : { kind: "unsent" };
     if (result.kind !== "unsent" || limit.left() <= 0) return;
     const facts = await owner.resolve("end", limit);
     if (!facts || limit.left() <= 0) return;

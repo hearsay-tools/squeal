@@ -48,7 +48,8 @@ function arm(pi, state, ctx, wake, retries = 3) {
     pi.sendMessage(message(text), { triggerTurn: true, deliverAs: "followUp" });
   };
   void state.ask(id, ["wait", WAIT_MS], deliver, wake.signal).then(() => {
-    if (received || wake.signal.aborted || retries === 0) return;
+    // A history binding answers at once with its idle news or null: no re-arm.
+    if (received || wake.signal.aborted || retries === 0 || state.historic()) return;
     if (performance.now() - since >= WAIT_MS || Date.now() >= until) return;
     const timer = setTimeout(() => arm(pi, state, ctx, wake, retries - 1), 1000);
     timer.unref();

@@ -60,6 +60,19 @@ install(pi); // one instance; install again on the replacement Pi API
   background. Resolvers must honor cancellation and avoid keeping Pi alive.
   JS cannot preempt synchronous host work, filesystem stalls or late timers.
 
+## Rebinding and history (032-385)
+
+The installed entry passes `phase` to `squeal hook bind --phase`. `end`
+never starts validation. The first binding fixes root and clone. Only a
+proven `unsent` first send of open, prepare or end resolves once more and
+sends again in the original budget; a sent call that misses, a vote, a
+poll and a wait are never resent. On a history binding (stopped:
+`registration: null`, `history` epoch) every event works as usual without
+an engine, including settle and endTurn. Its one idle wait keeps the usual
+value and the owner answers it at once; the extension does not re-arm it
+(`state.historic()`). After `squeal start` the next event resolves the
+engine and later idles wait as before.
+
 ## Proof and limits
 
 `node --test rust/shims/pi/*.test.mjs` on 22.19.0 and 26.13.0. Tests use the

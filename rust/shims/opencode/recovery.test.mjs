@@ -281,7 +281,11 @@ test("dispose and deletion after replacement end the opened generation, resolved
 });
 
 test("deleting a session with no opened generation ends nothing", async (t) => {
-  const d = await daemon(t, (call) => call.event[0] === "open" && (call.refuse(1), true));
+  const d = await daemon(t, (call) => {
+    if (call.event[0] !== "open") return false;
+    call.refuse(1);
+    return true;
+  });
   const h = await load(d);
   assert.deepEqual(await h.chat(), []);
   await h.hooks.event({
@@ -305,9 +309,14 @@ test("an unavailable resolve keeps the cached binding for non-message events", a
   void other;
 });
 
-test("history binding: pinned open, no engine, no wait; a start re-arms waits; end by generation", async (t) => {
+test("history binding: pinned open, no engine, one prompt wait, no re-arm; a start parks again; end by generation", async (t) => {
   const epoch = `h${"7".repeat(32)}`;
   const d = await daemon(t, (call) => {
+    if (call.event[0] === "wait" && call.pin === epoch) {
+      assert.deepEqual(call.event, ["wait", 3540000]); // the original value
+      call.answer(["text", null]); // the owner answers a history wait at once
+      return true;
+    }
     if (call.event[0] !== "register") return false;
     call.answer(["register", true, "stopped", null, null], true);
     return true;
@@ -318,12 +327,12 @@ test("history binding: pinned open, no engine, no wait; a start re-arms waits; e
     h.hooks.event({ event: { type: "session.idle", properties: { sessionID: "root" } } });
   assert.deepEqual(await h.chat(), ["stopped"]);
   await idle();
-  await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(d.events(), ["open", "register", "verdict", "stop"]);
+  await new Promise((r) => setTimeout(r, 1200)); // past the first re-arm pause
+  assert.deepEqual(d.events(), ["open", "register", "verdict", "stop", "wait"]);
   d.rebind(pins("c")); // squeal start registered an engine
   assert.deepEqual(await h.chat(), []);
   await idle();
-  for (let i = 0; i < 100 && !d.events().includes("wait"); i++)
+  for (let i = 0; i < 100 && d.events().filter((e) => e === "wait").length < 2; i++)
     await new Promise((r) => setTimeout(r, 10));
   await h.hooks.dispose();
   assert.deepEqual(
@@ -333,6 +342,7 @@ test("history binding: pinned open, no engine, no wait; a start re-arms waits; e
       ["register", epoch, generation],
       ["verdict", epoch, null],
       ["stop", epoch, generation],
+      ["wait", epoch, generation],
       ["prompt", pins("c"), generation],
       ["stop", pins("c"), generation],
       ["wait", pins("c"), generation],

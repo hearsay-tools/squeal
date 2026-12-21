@@ -121,8 +121,8 @@ export async function stats(pins) {
 // binding: the target is the engine registration or the history epoch.
 function packet({ clone, version, server, root, registration, history }, expires, tag, hook) {
   if (Buffer.byteLength(JSON.stringify(hook)) > 192 * 1024) return null;
-  const pin =
-    tag === 9 ? registration : tag === 18 ? history : tag === 19 ? (history ?? registration) : undefined;
+  const pins = { 9: registration, 18: history, 19: history ?? registration };
+  const pin = pins[tag];
   const params = tag === STATS ? null : pin === undefined ? [root, hook] : [root, pin, hook];
   const json = JSON.stringify([1, version, clone, server, expires, params]);
   const length = Buffer.byteLength(json) + 1;
@@ -192,7 +192,8 @@ export function exchange(pins, tag, hook, budget) {
         }
       });
       signal?.addEventListener("abort", fail, { once: true });
-      timer = setTimeout(fail, Math.ceil(remaining()));
+      // A spent deadline is a miss: no time is left to send anything again.
+      timer = setTimeout(() => finish(null), Math.ceil(remaining()));
       socket.connect(pins.endpoint);
       if (background) {
         timer.unref();

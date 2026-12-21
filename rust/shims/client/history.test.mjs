@@ -36,7 +36,14 @@ test("history pins: open on 19, prepare, poll and vote on 18, end on 10", async 
     requests.map((r) => [r[0], r[6]]),
     [
       [19, [facts.root, epoch, pi(["open", [42], ["start", "resume"]])]],
-      [18, [facts.root, epoch, pi(["prepare", generation, opts.startedMs, [42], "squeal", null, ["settle"]])]],
+      [
+        18,
+        [
+          facts.root,
+          epoch,
+          pi(["prepare", generation, opts.startedMs, [42], "squeal", null, ["settle"]]),
+        ],
+      ],
       [18, [facts.root, epoch, pi(["poll", wait])]],
       [18, [facts.root, epoch, pi(["verdict", report, true])]],
       [10, [facts.root, pi(["endSession", generation])]],

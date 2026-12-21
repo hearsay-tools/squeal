@@ -75,10 +75,13 @@ The first binding fixes root and clone; a resolution elsewhere is ignored.
   original budget stay across a rebind; only the client changes.
 - End resolves with phase `end` only when its cached binding is gone or
   unsent. Those facts serve that cleanup only and never start validation.
-- On a history binding (stopped) the plugin still asks register, prompt,
-  after, Stop and endTurn, but arms no 59-minute wait: a stopped root
-  produces no news, and a parked wait would hold the history-only owner
-  past its idle exit. The first idle on a live engine arms waits again.
+- On a history binding (stopped) the plugin asks register, prompt, after,
+  Stop and endTurn as usual, and one idle wait with the usual 59-minute
+  value. The owner answers it at once with real idle news or null; the
+  plugin never re-arms it (`turns.mjs`), so nothing holds the history-only
+  owner past its idle exit. The first idle on a live engine waits as
+  before. A wake for a file that finishes only after `squeal start` while
+  the session stays idle is not covered here (open, 032-385 P2).
 
 ## Timing and receipt boundary
 
