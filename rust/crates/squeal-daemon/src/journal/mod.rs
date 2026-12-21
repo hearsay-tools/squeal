@@ -85,9 +85,10 @@ impl Journal {
             if tx.path().map(Path::new) != Some(expected.as_path()) {
                 return Err(rusqlite::Error::InvalidPath(expected.clone()));
             }
+            // 032-393: the serving registration's own time. Written first, so
+            // any later failure in this job rolls it back with the rest.
+            ledger::serving(tx, &squeal_keys::files::worktree_id(&root))?;
             let id = ledger::register(tx, &root, &common, main, at)?;
-            // 032-393: the serving registration's own time, in this transaction.
-            ledger::serving(tx, &id)?;
             results::adopt_legacy(tx, &id)?;
             Ok(id)
         });

@@ -88,31 +88,46 @@ fn each_root_records_its_own_registration_time_inside_the_transaction() {
     assert_eq!(rows, 2);
 }
 
-/// `adopt_legacy` fails after the row was written in the same transaction.
+/// The job writes the time, then `register` meets a conflicting identity:
+/// the whole transaction rolls back, the new time with it.
 #[test]
 fn a_rollback_after_the_write_keeps_the_prior_registration_time() {
     let repo = Repo::new();
     let a = repo.start("a");
     let first = at(&repo, &repo.root);
     a.retire().unwrap();
-    let registered = || -> i64 {
-        repo.read(|tx| tx.query_row("SELECT registered_at FROM worktrees", [], |r| r.get(0)))
+    let row = || -> (String, i64) {
+        repo.read(|tx| {
+            tx.query_row("SELECT common_dir, registered_at FROM worktrees", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+        })
     };
+    let (common, _) = row();
     let db = repo.fault_db();
-    db.execute_batch(
-        "UPDATE worktrees SET registered_at=7;
-         ALTER TABLE test_file_keys RENAME TO hidden_test_file_keys;",
+    db.execute(
+        "UPDATE worktrees SET common_dir='/conflict', registered_at=7",
+        [],
     )
     .unwrap();
     tick(first);
-    let err = start(&repo, "rolled-back")
-        .err()
-        .expect("adopt_legacy fails");
-    assert!(err.to_string().contains("test_file_keys"), "{err}");
-    db.execute_batch("ALTER TABLE hidden_test_file_keys RENAME TO test_file_keys")
-        .unwrap();
-    assert_eq!(registered(), 7, "the registration rolled back too");
+    let err = start(&repo, "rolled-back").err().expect("register fails");
+    assert!(
+        err.to_string().contains("conflicting registration"),
+        "{err}"
+    );
+    assert_eq!(
+        row(),
+        ("/conflict".into(), 7),
+        "nothing in the job committed"
+    );
     assert_eq!(at(&repo, &repo.root), first, "the write rolled back");
+    // The conflict was the only obstacle: restored, a start writes again.
+    db.execute("UPDATE worktrees SET common_dir=?", [&common])
+        .unwrap();
+    let b = repo.start("b");
+    assert!(at(&repo, &repo.root) > first);
+    b.retire().unwrap();
 }
 
 /// The snapshot load fails after the registration committed.

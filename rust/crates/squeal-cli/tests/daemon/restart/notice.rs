@@ -130,7 +130,7 @@ fn an_owed_failure_inside_the_grace_comes_with_the_held_stop() {
     let out = case(&repo, &["--until-start"], true);
     assert!(out.contains("intentional"), "{out}");
     assert!(
-        out.contains("The daemon is stopped until `squeal start`; no edit or Git operation"),
+        out.contains("The daemon is stopped until `squeal start` (`squeal stop --until-start`); no edit or Git operation starts one"),
         "{out}"
     );
     assert_eq!(out.matches("intentional").count(), 1, "{out}");
