@@ -248,3 +248,27 @@ existing cuts. Contrast a stop mark before the last check with one written
 after the intent starts following an Absent observation (011 C9, 011-20).
 Do not issue a second blind stop: that can retire a successor. No edit to
 `stop.rs`. Keep checkout retirement strict.
+
+### 032-373. Stale advice after stop (decision 18549)
+
+Use /worker. Read 011 C9, 032 D15, [368 D4](../research/beta-5-r6-stop-authority.md)
+and [366](../research/beta-5-r6-stop-launch.md). Own `squeal-status/src/notice.rs`,
+its directory and focused status tests. For the shipping CLI regression own
+only a `mod advice;` line in `squeal-cli/tests/daemon/restart.rs` and new
+`restart/advice.rs`. Extract the held-status case with live sibling from
+`git show 58c2270ad9:rust/crates/squeal-cli/tests/daemon/restart/launch.rs`.
+Separate the synthetic session and cwd fields onto different lines. Do not
+include the two spawn cases. Confirm red before repair.
+
+Keep the description of changes. For a held stop name only explicit start,
+for ordinary stop require a hook observing an edit or explicit start.
+Check starting precedence, no mark, legacy and unavailable reads, a live
+sibling, custom command, status, code and lint. Do not change JSON, exit
+status, hook or launch behavior. Keep the existing read budget and release
+the snapshot before Git. Report other necessary ownership or parity gate
+conflicts first. Both Nodes, affected Rust tests, fmt and Clippy on Boat.
+
+### 032-374. Stopped process cost
+
+Use /researcher. Follow `research/README.md` topic R6 stopped process cost.
+Do not change stop policy or implement a repair.

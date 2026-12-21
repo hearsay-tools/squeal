@@ -291,6 +291,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-21, the human (task `8e974372`, decision 16784): D15 and D16, 011 C4. Keep validation of affected tests for changes proven against a prior worktree snapshot on restart. No general run of baseline misses. See [032-362](research/beta-5-r6-stop.md).
 
+- 2026-12-21, the human (task `8e974372`, decision 18549, Advice): D15. Correct stale-results advice to match 011 C9 even where stable suggests an ineffective hook. The stopped-process question remains separate.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).
