@@ -1,9 +1,10 @@
 # Host agent rounds (row 032-378)
 
 `Agent` joins the clone's one scheduler `Exchange` (032-365) to `HostPools`
-(032-363) on the calling thread. No thread, timer, settings resolution, CPU
-sampler or production wiring exists yet: the future agent thread calls
-`round`, then `wait` until `Round::next` or an owner's wake.
+(032-363) on the calling thread. No thread, timer, settings resolution or
+production wiring exists yet: the future agent thread calls `round`, then
+`wait` until `Round::next` or an owner's wake. `Agent::with_cpu` adds the
+clone's one CPU split (032-375; see "CPU accounting" below).
 
 ## Clocks
 
@@ -84,7 +85,7 @@ retirement then removes everything. Demands of a root the daemon has not
 registered yet wait unanswered until their interest lapses or the root
 retires.
 
-## Executing weights (for 032-375)
+## Executing weights (032-375, used by 032-388)
 
 `weights()` per resolved pool: claimed leases' permits plus the root's
 unleased workers. Unclaimed stages never count. A claim counts from the
@@ -92,9 +93,60 @@ round that reports it, before its turn settles: a turn that then launches
 nothing releases it one round later. The bridge has no settlement signal
 that would close that window.
 
+## CPU accounting (row 032-388)
+
+`Agent::with_cpu(exchange, pools, mono, split)` takes the clone's one
+`CloneSplit`. The split owns a non-`Send` source, so the agent is not
+`Send` with either constructor: build it on the thread that runs it.
+`Agent::new` keeps caller-supplied readers and does no CPU work.
+
+- **Readers from registration.** `register` gives the worktree a new
+  share's readers, replacing any it carried. A refused worktree keeps them
+  for its retries (`Reg::Waiting` holds the share), so a retry makes no new
+  share. Once served, the share is kept per (resolved directory, worktree
+  id) only if the driver kept its readers: a joining same-key incarnation's
+  readers are dropped by the driver, its share is dead and the live pool's
+  share stays. Dead shares are forgotten at the next weigh.
+- **Weights.** `weights()` drives `CloneSplit::weigh`, only on change and
+  with 0 for a pool with no executing work: after the round's notices,
+  after the looks and retries, after `register`, and before every driver
+  `retire`. The last one makes a final retirement weigh 0 before its pool
+  drops the readers, so the survivors are not charged its part
+  (`a_dropped_root_weighs_zero_before_it_retires_so_the_survivor_is_not_overcharged`).
+  `weighed()` shows what the split was last told.
+- **Sampling.** `CloneSplit::sample` once at the start of each round, before
+  any driver call, while any pool holds a live share; and in `register`
+  before the new share's readers are made, because the driver may activate
+  the pool (and read) inside `register` when the root's unleased work is
+  already known. Without that sample, a registration after a long quiet gap
+  read the host over the whole gap: two idle minutes then 2 s of 10 busy
+  cores read 0.26 and granted 10, not 2
+  (`a_long_idle_gap_before_a_registration_is_not_read_as_an_idle_host`).
+  The split's 500 ms gap bounds reads; no deadline or wake is added: four
+  roots refused while offering every 25 ms for 4 s gave 23 rounds, 9 looks
+  and 7 source reads (bound: one a round, 9 in 4 s)
+  (`one_sample_a_round_however_many_roots_and_25ms_offers`).
+- **Evidence.** `tests/agent_cpu.rs` over the real exchange, driver and
+  permit files: two roots measuring 4 cores weighed 2 and 2 publish 2 and 2
+  and grant 8 (12 less 4); a split per root grants 4 (12 less 8). Without
+  the per-round sample 6 of 16 tests fail; without the weigh before retire
+  the survivor reads 2.05 instead of 2.02.
+
+### Gaps between claim, settlement and execution
+
+- A claim weighs from the round that reports it, before its turn settles:
+  a turn that unwinds or launches nothing is weighed back one round later
+  (`a_provisional_claim_weighs_until_its_turn_unwinds`).
+- A settled `Local(n)` weighs `n` from the round that applies the shrink;
+  the claim's full width counts until then.
+- The bridge has no start or end signal per worker: a leased tier weighs its
+  permits from claim to release, including waits before its processes start
+  and after they end, until the exact ack. A tier that went `away` weighs 0
+  until `back` is claimed again.
+- Unleased work weighs from the `Running` notice, as stated by the owner.
+
 ## Not here
 
 The thread and its cadence; mapping `Admission::root()` at registration;
-settings (372); CPU sampling and the share split (375); remote return
-policy (361); tail shrink per ended file; the lint permit and D18 pool-wait
-publication.
+settings (372); remote return policy (361); tail shrink per ended file; the
+lint permit and D18 pool-wait publication.

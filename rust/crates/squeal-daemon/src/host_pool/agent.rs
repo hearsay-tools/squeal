@@ -2,10 +2,12 @@
 //! `Exchange` (032-365) joined to `HostPools` (032-363) on the calling
 //! thread. A round polls the bridge, settles releases, withdrawals, claims,
 //! shrinks, CPU and quiet demand, then looks, then keeps the marks fresh,
-//! and names the next monotonic deadline. No thread, timer, settings, CPU
-//! sampler or production wiring here. See `agent/NOTES.md`.
+//! and names the next monotonic deadline. With [`Agent::with_cpu`] it also
+//! drives the clone's one CPU split (row 032-388). No thread, timer,
+//! settings or production wiring here. See `agent/NOTES.md`.
 
 mod cadence;
+mod cpu;
 mod looks;
 mod notices;
 mod register;
@@ -17,6 +19,7 @@ use std::time::Duration;
 use squeal_scheduler::capacity::host::{Ask, MARK_REFRESH_MS, QUIET_DEMAND_WRITE_MS};
 use squeal_scheduler::capacity::{Exchange, Root, Stats};
 
+use super::cpu::{CloneSplit, Share};
 use super::{Edit, HostPools, Incarnation, Io, Lease, Worktree};
 
 pub use cadence::Weight;
@@ -92,9 +95,10 @@ struct Wait {
 enum Reg {
     Unregistered,
     Live(Incarnation),
-    /// Kept to register again; its CPU sources survive.
+    /// Kept to register again; its CPU sources survive, with their share.
     Waiting {
         worktree: Box<Worktree>,
+        share: Option<Share>,
         retry: u64,
     },
 }
@@ -145,7 +149,9 @@ struct Token {
     claimed: bool,
 }
 
-/// The host agent: the clone's one `Exchange` and its `HostPools`.
+/// The host agent: the clone's one `Exchange` and its `HostPools`, and
+/// with [`Agent::with_cpu`] the clone's one CPU split. The split is not
+/// `Send`, so neither is the agent: build it on the thread that runs it.
 pub struct Agent {
     exchange: Exchange,
     pools: HostPools,
@@ -158,6 +164,7 @@ pub struct Agent {
     /// Directories where capacity grew during the last round's looks.
     prompted: BTreeSet<PathBuf>,
     counts: Counts,
+    cpu: Option<cpu::Cpu>,
 }
 
 impl Agent {
@@ -174,17 +181,36 @@ impl Agent {
             refresh_at: None,
             prompted: BTreeSet::new(),
             counts: Counts::default(),
+            cpu: None,
         }
+    }
+
+    /// As [`Agent::new`], with the clone's one CPU split, made on the agent
+    /// thread. The agent then gives every registered worktree its readers,
+    /// keeps one share per resolved pool, weighs it with the pool's
+    /// executing workers and samples once per round before any driver call.
+    pub fn with_cpu(
+        exchange: Exchange,
+        pools: HostPools,
+        mono: Box<dyn Fn() -> u64 + Send>,
+        split: CloneSplit,
+    ) -> Self {
+        let mut agent = Self::new(exchange, pools, mono);
+        agent.cpu = Some(cpu::Cpu::new(split));
+        agent
     }
 
     /// One synchronous round. See `agent/NOTES.md` for its order.
     pub fn round(&mut self) -> Round {
         self.counts.rounds += 1;
         let now = (self.mono)();
+        self.sample();
         let mut grew = std::mem::take(&mut self.prompted);
         self.settle(now, &mut grew);
+        self.reweigh();
         self.retry(now);
         self.look_all(&grew);
+        self.reweigh();
         let now_after = (self.mono)().max(now);
         self.keep_fresh(now_after);
         Round {
@@ -214,6 +240,11 @@ impl Agent {
 
     pub fn pools(&self) -> &HostPools {
         &self.pools
+    }
+
+    /// How many times the CPU split read its source; `None` without one.
+    pub fn cpu_samples(&self) -> Option<u64> {
+        self.cpu.as_ref().map(|c| c.split.samples())
     }
 
     pub fn counts(&self) -> Counts {

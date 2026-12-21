@@ -172,6 +172,10 @@ impl Agent {
             self.pools.release(t.lease);
         }
         if let Some(inc) = served.inc() {
+            // The last incarnation's pool drops its readers: weigh it first,
+            // so its share stops counting now and the survivors are not
+            // charged its part.
+            self.reweigh();
             self.pools.retire(inc);
         }
         grew.extend(dir);

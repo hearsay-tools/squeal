@@ -5,6 +5,7 @@ use squeal_scheduler::capacity::host::{Config, Pool, backlog_share_slots};
 use squeal_scheduler::capacity::{Limits, Root};
 
 use super::super::Failed;
+use super::super::cpu::Share;
 use super::{Agent, Incarnation, RECHECK_MS, Reg, Standing, Worktree};
 
 /// A root's permanent widths from its settings: `Pool::most()`, and the
@@ -24,7 +25,9 @@ impl Agent {
     /// dropped and nothing is kept. A second call for a root already
     /// registered (served or waiting to register again) changes nothing:
     /// not its settings, limits, retry or standing; it answers the standing.
-    pub fn register(&mut self, root: Root, worktree: Worktree) -> Option<Standing> {
+    /// With a CPU split the agent gives the worktree its readers, replacing
+    /// any it carried; a refused worktree keeps them for its retries.
+    pub fn register(&mut self, root: Root, mut worktree: Worktree) -> Option<Standing> {
         if let Some(served) = self.served.get(&root)
             && !matches!(served.reg, Reg::Unregistered)
         {
@@ -33,8 +36,17 @@ impl Agent {
         if !self.exchange.limits(root, limits_of(&worktree.config)) {
             return None;
         }
+        // The driver may activate the pool, and read, inside this call: the
+        // new readers start from a current sample, never one taken before a
+        // long quiet gap.
+        let share = (self.cpu.as_mut()).map(|cpu| {
+            cpu.split.sample();
+            cpu.supply(&mut worktree)
+        });
         let now = (self.mono)();
-        Some(self.attempt(root, worktree, now))
+        let standing = self.attempt(root, worktree, share, now);
+        self.reweigh();
+        Some(standing)
     }
 
     /// Registers again each waiting root that is due.
@@ -45,21 +57,32 @@ impl Agent {
             .collect();
         for root in due {
             let served = self.served.get_mut(&root).expect("listed above");
-            let Reg::Waiting { worktree, .. } =
-                std::mem::replace(&mut served.reg, Reg::Unregistered)
+            let Reg::Waiting {
+                worktree, share, ..
+            } = std::mem::replace(&mut served.reg, Reg::Unregistered)
             else {
                 continue;
             };
-            self.attempt(root, *worktree, now);
+            self.attempt(root, *worktree, share, now);
         }
     }
 
     /// One driver registration. A refused worktree comes back with its CPU
     /// sources and waits `RECHECK_MS` to register again.
-    fn attempt(&mut self, root: Root, worktree: Worktree, now: u64) -> Standing {
+    fn attempt(
+        &mut self,
+        root: Root,
+        worktree: Worktree,
+        share: Option<Share>,
+        now: u64,
+    ) -> Standing {
         self.counts.registrations += 1;
         let (worktree, failed) = match self.pools.enter(worktree) {
             Ok(inc) => {
+                let key = self.pools.incarnations.get(&inc).cloned();
+                if let (Some(cpu), Some(key), Some(share)) = (self.cpu.as_mut(), key, share) {
+                    cpu.adopt(key, share);
+                }
                 self.serve(root, inc, now);
                 return Standing::Served;
             }
@@ -72,7 +95,11 @@ impl Agent {
         };
         let served = self.served_mut(root);
         let retry = now.saturating_add(RECHECK_MS);
-        served.reg = Reg::Waiting { worktree, retry };
+        served.reg = Reg::Waiting {
+            worktree,
+            share,
+            retry,
+        };
         served.standing = standing.clone();
         for wait in served.unanswered.values_mut() {
             wait.due = retry;
