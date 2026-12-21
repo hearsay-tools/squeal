@@ -74,13 +74,29 @@ kept: `named` for a snapshot, `wait` for a wait.
   read, and a later wake keeps the last cut to the deadline. The wait ends
   with less than 60 ms left, however many phase pages it reads. A blocking
   refresh does not size the reserve.
-- Pacing measurements. Shared host (this VM, 16 vCPUs, load 1 to 3 from
-  other work; isolated HOME and daemon, not a quiet host): one 20 s named
-  wait over 200 pending node:test files took 2.55 client CPU-s and 281
-  store reads before pacing, 0.21 CPU-s and 22 reads after; the daemon's
-  own CPU over the wait was 0.83 and 0.30 s. Boat (quiet, isolated): see
-  the R5 report; record it here when it lands. Each pass still reads a full
-  status snapshot (C6 says a poll reads only what decides): unchanged here.
+- Pacing measurements (beta.5 R5). Each is one 20 s named wait on `.`
+  over 200 pending node:test files (4 running, the rest queued in memory,
+  so every pass pages the live phases); old loop at 150d0d479c, new at
+  e4d2feb992, release builds.
+  - Boat, quiet and isolated (one fresh `default` sandbox, 4 vCPU,
+    BogoMIPS 7099.99, Node 24.22, load1 0.1 to 0.4; base and new
+    alternated, n=3): client CPU 2.21 to 2.33 s before, 0.17 to 0.18 s
+    after; store reads 287 to 289 before, 21 after; the daemon's own CPU
+    over the wait 0.55 to 0.62 s before, 0.23 to 0.32 s after (that also
+    includes running the tests). All six timed out at 20.00 s, as the
+    files were held: no early exit.
+  - Shared host (this VM, 16 vCPUs, load 1 to 3 from other work, isolated
+    HOME and daemon; a lib.mjs edit, not a new-files wait): 2.55 to
+    0.21 client CPU-s, 281 to 22 store reads, daemon 0.83 to 0.30 s. Not a
+    quiet-host number.
+  - On that Boat machine, a wait after a `lib.mjs` edit, or after
+    rewriting all 200 files, stayed in its first refresh for the whole
+    wait in both builds ("the daemon has not stored its pass over the
+    latest edits", 4 running, 2 store reads): the daemon did not answer
+    while the 4 running files were held. Not investigated (daemon side,
+    outside this row); the same probe on the shared host did sync.
+  Each pass still reads a full status snapshot (C6 says a poll reads only
+  what decides): unchanged here.
 - The named wait handles core file verdicts. The specialized TypeScript
   promotion, paused group, per-path lint, remote outage and pending discovery
   explanations are not reproduced here. `Run` promotes queued own files (and asks
