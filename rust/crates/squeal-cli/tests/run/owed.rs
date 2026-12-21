@@ -11,6 +11,16 @@ fn orderly_stop_owes_a_forced_run_even_with_a_lookup_hit() {
     gate(&r, "x");
     r.put("../done-x", "");
     r.cli(&["run", "tests", "--wait", "10000"], 0);
+    // The lookup hit's key. 032-394: stop hands the interrupted forced claim
+    // back as `queued` at this same key; only the checkpoint owes the rerun.
+    let hit: String = r
+        .db()
+        .query_row(
+            "SELECT key FROM test_file_keys WHERE path='x.test.mjs' AND pending IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     fs::remove_file(r.root.join("../done-x")).unwrap();
     let text = r.cli(&["run", "--all", "--force"], 0);
     let id = text.split_whitespace().nth(1).unwrap();
@@ -19,13 +29,15 @@ fn orderly_stop_owes_a_forced_run_even_with_a_lookup_hit() {
     r.cli(&["stop"], 0);
     let db = r.db();
     let count = |sql| db.query_row(sql, [id], |r| r.get::<_, i64>(0)).unwrap();
-    assert_eq!(
-        count(
+    let at_hit = |pending: &str, end: &str| {
+        let sql = format!(
             "SELECT count(*) FROM checkpoints c JOIN test_file_keys k USING(worktree_id)
-        WHERE c.id=? AND k.pending IS NULL AND c.end_state IS NULL"
-        ),
-        1
-    );
+            WHERE c.id=?1 AND k.key=?2 AND k.pending {pending} AND c.end_state {end}"
+        );
+        db.query_row(&sql, [id, hit.as_str()], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    assert_eq!(at_hit("='queued'", "IS NULL"), 1);
     let progress: String = db
         .query_row(
             "SELECT m.value FROM checkpoints c JOIN meta m
@@ -46,6 +58,7 @@ fn orderly_stop_owes_a_forced_run_even_with_a_lookup_hit() {
         count("SELECT count(*) FROM runs WHERE checkpoint_id=? AND end_state='completed'"),
         1
     );
+    assert_eq!(at_hit("IS NULL", "='completed'"), 1);
     r.cli(&["stop"], 0);
     r.cli(&["start"], 0);
     r.cli(&["status", "--wait", "5000", "x.test.mjs"], 0);
