@@ -314,3 +314,29 @@ from per-worktree daemons to one per clone to reduce memory and lock waits.
 Matching the schema and runner protocol did not test these interactions.
 Neither implementation reliably met the six-worktree stress deadline.
 That shared symptom does not establish a shared cause.
+
+## R6 local repairs (2026-12-21, not a release)
+
+### 032-348: bounded fourth wait repair
+
+The operator approved one more wait repair. With 70 ms added to plain
+`Status` only, the [relay test](../../../../rust/crates/squeal-cli/tests/status_wait/boundary.rs)
+reproduced the timeout on R5. The observer saw the pass in the store by
+2,044 ms of a 2,500 ms wait. The two checkpoints disagreed. R5 rejected
+that read correctly, then left insufficient time to confirm a new one.
+A separate 600 ms refresh in a 900 ms wait reproduced the same problem.
+
+`c77d15af04` keeps ordinary one-second polling. It allows one fresh check
+after the state moves during a read, not consecutive fast retries. It
+budgets for the replacement status call and measures one earlier if the
+only estimate is the initial refresh. No deadline or proof rule changed.
+Both regressions passed. Continuous movement yielded no verdict. Results
+published during a final read still need consistent checkpoints.
+
+The worker reported 18 unit and 33 CLI status-wait tests passing, including
+9 and 62 readers and the manual group. The test-only follow-up `b8c9bb5e64`
+logs replies before forwarding and makes an incomplete checkpoint fail
+the test. On Boat, `cargo fmt --check`, Clippy with warnings denied and
+18 unit tests passed. Three CLI rounds each passed 30 tests and skipped
+the three reader cases requiring installed dependencies. These Linux
+results do not establish macOS behavior or resolve the stress timeouts.
