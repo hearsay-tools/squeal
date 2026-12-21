@@ -150,16 +150,39 @@ pub enum Registration {
     Retiring(String),
 }
 
+/// A stop's view of its own worktree. `Starting` is the target's own row
+/// still being registered (phase `starting`, no registration id yet): not
+/// absent, and nothing to unregister yet (032-369).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Target {
+    Starting,
+    Settled(Registration),
+}
+
 /// Complete inventory validation shared with `registration`, also surfacing
 /// an explicitly `retiring` target row (still requiring a valid registration
-/// id and rejecting duplicate roots/registrations or malformed rows).
+/// id and rejecting duplicate roots/registrations or malformed rows). The
+/// target's own `starting` row is malformed here, as before: only a stop
+/// reads it, through `target_state`.
 pub fn registration_state(stats: &Value, server: &str, id: &str) -> io::Result<Registration> {
+    match target_state(stats, server, id)? {
+        Target::Starting => Err(io::ErrorKind::InvalidData.into()),
+        Target::Settled(state) => Ok(state),
+    }
+}
+
+/// The same whole-inventory validation as `registration_state`, except that
+/// the target's own `starting` row (registration null) is `Starting`. Every
+/// other row is still validated: a sibling's `starting` row is skipped as
+/// before, and a duplicate worktree or registration, or a `starting` row
+/// carrying a registration, is malformed wherever it appears.
+pub fn target_state(stats: &Value, server: &str, id: &str) -> io::Result<Target> {
     if stats["server"].as_str() != Some(server) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut roots = std::collections::HashSet::new();
     let mut engines = std::collections::HashSet::new();
-    let mut found = Registration::Absent;
+    let mut found = Target::Settled(Registration::Absent);
     for row in stats["roots"]
         .as_array()
         .ok_or(io::ErrorKind::InvalidData)?
@@ -170,7 +193,10 @@ pub fn registration_state(stats: &Value, server: &str, id: &str) -> io::Result<R
         }
         let phase = row["phase"].as_str().ok_or(io::ErrorKind::InvalidData)?;
         let engine = row.get("registration").ok_or(io::ErrorKind::InvalidData)?;
-        if phase == "starting" && engine.is_null() && worktree != id {
+        if phase == "starting" && engine.is_null() {
+            if worktree == id {
+                found = Target::Starting;
+            }
             continue;
         }
         let engine = engine.as_str().ok_or(io::ErrorKind::InvalidData)?;
@@ -181,11 +207,11 @@ pub fn registration_state(stats: &Value, server: &str, id: &str) -> io::Result<R
             return Err(io::ErrorKind::InvalidData.into());
         }
         if worktree == id {
-            found = match phase {
+            found = Target::Settled(match phase {
                 "active" => Registration::Active(engine.into()),
                 "retiring" => Registration::Retiring(engine.into()),
                 _ => return Err(io::ErrorKind::InvalidData.into()),
-            };
+            });
         }
     }
     Ok(found)
@@ -351,6 +377,89 @@ mod inventory_tests {
         ]);
         assert_eq!(
             registration_state(&quarantined, SERVER, WT)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    /// 032-369: the target's own `starting` row is `Starting` for a stop
+    /// only. Strict callers keep refusing it, and every other row is still
+    /// validated in full.
+    #[test]
+    fn target_state_distinguishes_own_starting_and_keeps_validation() {
+        let starting = |wt: &str| object! { "worktree" => wt, "phase" => "starting", "registration" => Value::Null };
+        let own = stats(vec![
+            starting(WT),
+            object! { "worktree" => OTHER, "phase" => "active", "registration" => REG2 },
+        ]);
+        assert_eq!(target_state(&own, SERVER, WT).unwrap(), Target::Starting);
+        for strict in [
+            registration_state(&own, SERVER, WT).unwrap_err(),
+            registration(&own, SERVER, WT).unwrap_err(),
+        ] {
+            assert_eq!(strict.kind(), io::ErrorKind::InvalidData);
+        }
+
+        // A sibling's starting row is not the target: absent, as before.
+        let sibling = stats(vec![starting(OTHER)]);
+        assert_eq!(
+            target_state(&sibling, SERVER, WT).unwrap(),
+            Target::Settled(Registration::Absent)
+        );
+        assert_eq!(registration(&sibling, SERVER, WT).unwrap(), None);
+        let active = stats(vec![
+            object! { "worktree" => WT, "phase" => "active", "registration" => REG1 },
+            starting(OTHER),
+        ]);
+        assert_eq!(
+            target_state(&active, SERVER, WT).unwrap(),
+            Target::Settled(Registration::Active(REG1.into()))
+        );
+
+        // Malformed anywhere stays malformed, before or after the target.
+        let malformed = [
+            // Own row twice: starting then active, and the reverse.
+            stats(vec![
+                starting(WT),
+                object! { "worktree" => WT, "phase" => "active", "registration" => REG1 },
+            ]),
+            stats(vec![
+                object! { "worktree" => WT, "phase" => "active", "registration" => REG1 },
+                starting(WT),
+            ]),
+            stats(vec![starting(WT), starting(WT)]),
+            // A starting row that already carries a registration.
+            stats(vec![
+                object! { "worktree" => WT, "phase" => "starting", "registration" => REG1 },
+            ]),
+            // A missing registration key, even on a starting row.
+            stats(vec![object! { "worktree" => WT, "phase" => "starting" }]),
+            // Later rows: a bad worktree id, a duplicate registration.
+            stats(vec![
+                starting(WT),
+                object! { "worktree" => "nothex", "phase" => "active", "registration" => REG2 },
+            ]),
+            stats(vec![
+                starting(WT),
+                object! { "worktree" => OTHER, "phase" => "active", "registration" => REG2 },
+                object! { "worktree" => "00000000000000ff", "phase" => "active", "registration" => REG2 },
+            ]),
+            stats(vec![
+                starting(WT),
+                object! { "worktree" => OTHER, "phase" => "bogus", "registration" => REG2 },
+            ]),
+        ];
+        for bad in &malformed {
+            assert_eq!(
+                target_state(bad, SERVER, WT).unwrap_err().kind(),
+                io::ErrorKind::InvalidData,
+                "{bad:?}"
+            );
+        }
+        // Another incarnation's inventory proves nothing.
+        assert_eq!(
+            target_state(&own, "ffffffffffffffffffffffffffffffff", WT)
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::InvalidData

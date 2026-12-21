@@ -2,7 +2,7 @@
 //! worktree action by its registration. Only remove asks the clone to exit.
 use super::{Instant, POLL, Repo, Result, SOCKET, absent, stat};
 use squeal_daemon::{
-    launch::{self, LiveLaunch, Registration},
+    launch::{self, LiveLaunch, Registration, Target},
     scratch::Scratch,
     socket::{self, Lifecycle, Pong, Refusal, Request},
 };
@@ -15,11 +15,6 @@ pub(super) enum Started {
 }
 fn call(s: &Scratch, p: &Pong, op: Request, end: Instant) -> Result<Value> {
     Ok(socket::call(s, p, &op, end)?.map_err(|why| format!("daemon refused request: {why:?}"))?)
-}
-fn inventory(s: &Scratch, p: &Pong, id: &str, end: Instant) -> Result<(Value, Option<String>)> {
-    let stats = call(s, p, Request::Stats, end)?;
-    let registration = launch::registration(&stats, &p.incarnation, id)?;
-    Ok((stats, registration))
 }
 fn retire_timeout() -> io::Error {
     io::Error::new(
@@ -39,6 +34,11 @@ trait RetireOps {
         &mut self,
         owner: &Pong,
         registration: String,
+        end: Instant,
+    ) -> io::Result<std::result::Result<Value, Refusal>>;
+    fn shutdown(
+        &mut self,
+        owner: &Pong,
         end: Instant,
     ) -> io::Result<std::result::Result<Value, Refusal>>;
     fn held(&mut self) -> Result<bool>;
@@ -71,6 +71,13 @@ impl RetireOps for LiveRetireOps<'_> {
             registration,
         };
         socket::call(&self.scratch, owner, &op, end)
+    }
+    fn shutdown(
+        &mut self,
+        owner: &Pong,
+        end: Instant,
+    ) -> io::Result<std::result::Result<Value, Refusal>> {
+        socket::call(&self.scratch, owner, &Request::Shutdown, end)
     }
     fn held(&mut self) -> Result<bool> {
         held(self.repo)
@@ -407,6 +414,16 @@ pub(super) fn held(repo: &Repo) -> Result<bool> {
     }
 }
 
+/// Where `stop_with`'s loop ended without an answer: its wait ran out.
+#[derive(Debug)]
+struct Lingering {
+    pid: Option<i64>,
+    pids: Vec<i64>,
+    /// The last observation before acting was the target's own `starting`
+    /// row: nothing was asked to stop.
+    starting: bool,
+}
+
 pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
     if stat(&repo.dir.join(LIFETIME))?.is_none() {
         return Ok(false);
@@ -416,13 +433,63 @@ pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
     } else {
         repo.common().parent().ok_or("missing clone root")?
     };
-    let s = Scratch::open_live(anchor)?;
+    let scratch = Scratch::open_live(anchor)?;
+    let mut ops = LiveRetireOps { repo, scratch };
+    let Lingering {
+        pid,
+        pids,
+        starting,
+    } = match stop_with(&mut ops, &repo.id, all, end)? {
+        Ok(stopped) => return Ok(stopped),
+        Err(lingering) => lingering,
+    };
+    if !held(repo)? {
+        return Ok(true);
+    }
+    if starting {
+        return Err(format!(
+            "the daemon for {} was still registering it when the stop's wait ended; nothing was stopped",
+            repo.root.display()
+        )
+        .into());
+    }
+    let which = pid.map_or_else(
+        || super::stop::process::holders(&repo.dir.join(LIFETIME)),
+        |p| format!(" (pid {p})"),
+    );
+    let left = pids
+        .iter()
+        .filter(|p| squeal_presence::host::pid_runs(**p))
+        .map(|p| format!("; pid {p} still runs"))
+        .collect::<String>();
+    Err(format!(
+        "the daemon for {}{which} still holds its lock{left}",
+        repo.root.display()
+    )
+    .into())
+}
+
+fn stats_of(ops: &mut impl RetireOps, owner: &Pong, end: Instant) -> Result<Value> {
+    Ok(ops
+        .stats(owner, end)?
+        .map_err(|why| format!("daemon refused request: {why:?}"))?)
+}
+
+/// The stop protocol against one clone: `Ok(Ok(stopped))` is an answer,
+/// `Ok(Err(_))` means the wait ran out while the lifetime lock may be held.
+fn stop_with(
+    ops: &mut impl RetireOps,
+    id: &str,
+    all: bool,
+    end: Instant,
+) -> Result<std::result::Result<bool, Lingering>> {
     let mut stopping = None;
     let mut pid = None;
     let mut pids = vec![];
     let mut stopped = false;
+    let mut starting = false;
     loop {
-        let owner = match socket::ping(&s, end.min(Instant::now() + SOCKET)) {
+        let owner = match ops.ping(end) {
             Ok(owner) => Some(owner),
             Err(e)
                 if absent(&e)
@@ -441,17 +508,28 @@ pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
             if let Some(old) = &stopping
                 && *old != owner.incarnation
             {
-                return Ok(stopped);
+                return Ok(Ok(stopped));
             }
             if owner.lifecycle == Lifecycle::Stopping {
                 stopping = Some(owner.incarnation);
                 stopped = true;
             } else if owner.lifecycle == Lifecycle::Ready && stopping.is_none() {
-                let stats = call(&s, &owner, Request::Stats, end)?;
+                let stats = stats_of(ops, &owner, end)?;
                 let state = if all {
-                    Registration::Absent
+                    Target::Settled(Registration::Absent)
                 } else {
-                    launch::registration_state(&stats, &owner.incarnation, &repo.id)?
+                    launch::target_state(&stats, &owner.incarnation, id)?
+                };
+                // 032-369: the target's own row is still being registered
+                // (a Register or a startup intent holds it). Not absent and
+                // nothing to unregister yet: observe again, same deadline.
+                starting = state == Target::Starting;
+                let Target::Settled(state) = state else {
+                    if Instant::now() >= end {
+                        break;
+                    }
+                    thread::sleep(POLL);
+                    continue;
                 };
                 if !all && matches!(state, Registration::Retiring(_)) {
                     stopped = true;
@@ -463,7 +541,7 @@ pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
                     };
                     pid = stats["pid"].as_i64();
                     for r in stats["roots"].as_array().into_iter().flatten() {
-                        if all || r["worktree"].as_str() == Some(&repo.id) {
+                        if all || r["worktree"].as_str() == Some(id) {
                             pids.extend(
                                 r["hostPids"]
                                     .as_array()
@@ -473,19 +551,16 @@ pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
                             );
                         }
                     }
-                    let op = if all {
-                        Request::Shutdown
+                    let reply = if all {
+                        ops.shutdown(&owner, end)
                     } else if let Some(registration) = reg {
-                        Request::Unregister {
-                            root: repo.root.clone(),
-                            registration,
-                        }
+                        ops.unregister(&owner, registration, end)
                     } else {
-                        return Ok(false);
+                        return Ok(Ok(false));
                     };
                     // A timeout after sending the command has an unknown outcome.
                     // Do not resend. Inspect the lifetime lock and the captured pids.
-                    match socket::call(&s, &owner, &op, end) {
+                    match reply {
                         Ok(Ok(reply))
                             if reply["failed"].as_bool() == Some(true)
                                 || reply["cleanupFailed"].as_bool() == Some(true) =>
@@ -499,15 +574,21 @@ pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
                         Ok(Err(Refusal::Busy | Refusal::NotRegistered)) if !all => {
                             // A concurrent stop or dead-lease sweep may already be retiring
                             // this registration between Stats and Unregister. Re-observe.
-                            let now = call(&s, &owner, Request::Stats, end)?;
-                            match launch::registration_state(&now, &owner.incarnation, &repo.id)? {
-                                Registration::Retiring(_) => {
+                            let now = stats_of(ops, &owner, end)?;
+                            match launch::target_state(&now, &owner.incarnation, id)? {
+                                Target::Settled(Registration::Retiring(_)) => {
                                     stopped = true;
                                     stopping = Some(owner.incarnation);
                                 }
-                                Registration::Absent => return Ok(stopped),
-                                Registration::Active(_) => {
+                                Target::Settled(Registration::Absent) => return Ok(Ok(stopped)),
+                                Target::Settled(Registration::Active(_)) => {
                                     return Err("daemon refused request: Busy".into());
+                                }
+                                // Our target is gone and a successor is being
+                                // registered. Never adopt it, never report it
+                                // absent (that would record a stop it ignores).
+                                Target::Starting => {
+                                    return Err("daemon refused request: Busy; a new registration for this checkout is starting".into());
                                 }
                             }
                         }
@@ -520,37 +601,30 @@ pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
                 }
             } else if owner.lifecycle == Lifecycle::Ready
                 && !all
-                && let Ok((stats, None)) = inventory(&s, &owner, &repo.id, end)
+                && let Ok(stats) = stats_of(ops, &owner, end)
+                && let Ok(None) = launch::registration(&stats, &owner.incarnation, id)
                 && !stats["roots"].as_array().is_none_or(Vec::is_empty)
             {
-                return Ok(true);
+                return Ok(Ok(true));
             }
-        } else if !held(repo)? {
-            return Ok(stopped);
+        } else if !ops.held()? {
+            return Ok(Ok(stopped));
         }
         if Instant::now() >= end {
             break;
         }
         thread::sleep(POLL);
     }
-    if !held(repo)? {
-        return Ok(true);
-    }
-    let which = pid.map_or_else(
-        || super::stop::process::holders(&repo.dir.join(LIFETIME)),
-        |p| format!(" (pid {p})"),
-    );
-    let left = pids
-        .iter()
-        .filter(|p| squeal_presence::host::pid_runs(**p))
-        .map(|p| format!("; pid {p} still runs"))
-        .collect::<String>();
-    Err(format!(
-        "the daemon for {}{which} still holds its lock{left}",
-        repo.root.display()
-    )
-    .into())
+    Ok(Err(Lingering {
+        pid,
+        pids,
+        starting,
+    }))
 }
+
+#[cfg(test)]
+#[path = "native_stop_tests.rs"]
+mod stop_tests;
 
 #[cfg(test)]
 mod retire_tests {
@@ -636,6 +710,13 @@ mod retire_tests {
         ) -> io::Result<std::result::Result<Value, Refusal>> {
             self.unregister_calls += 1;
             self.unregisters.pop_front().expect("unexpected unregister")
+        }
+        fn shutdown(
+            &mut self,
+            _: &Pong,
+            _: Instant,
+        ) -> io::Result<std::result::Result<Value, Refusal>> {
+            panic!("unexpected shutdown")
         }
         fn held(&mut self) -> Result<bool> {
             Ok(self.held)
