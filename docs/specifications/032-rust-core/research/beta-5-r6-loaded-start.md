@@ -79,11 +79,11 @@ committed `dist`. (verified by experiment, read in source code)
 - The test asserts that all SessionStarts of one case finish within 2 s
   wall (`tests/startup/first_edit.rs:307`). The headroom left for exec,
   teardown and the test threads is 275 to 340 ms. A 2.6 to 3.5 s overrun
-  needs 0.9 to 1.8 s of delay. The hook cannot cause that inside its own
-  run, because the watchdog ends it at 1.8 s from entry. The delay would
-  have to come before entry (exec), after exit (reaping and pipes) or in
-  the test process. That is overload outside hook control.
-  (verified by experiment for the margins; inferred for the 356 overrun)
+  needs 0.9 to 1.8 s of delay. The 1.8 s watchdog runs on a thread. If
+  scheduled promptly, it limits time inside the hook, not time before
+  entry (exec), after exit (reaping and pipes) or in the test process.
+  The missing trace cannot exclude a late watchdog wake under load.
+  (verified by experiment for the margins; possible delays inferred)
 
 ## Finding 3: how a loaded host would turn into a missed headless edit
 
@@ -126,9 +126,8 @@ Registered, or the first `ready=true` publication after the write.
 - The 7-thread suite took 28 s. The (setup-broken) 4-thread run took 54 s.
 
 This class with this fixture does not load the host enough to approach
-any limit. The 356 overrun needed a much busier host, perhaps a concurrent
-build or clippy job, or the slower 5100.0 class. Which one is not
-recorded. No load was added here on purpose (standing rule).
+any limit. A concurrent build or clippy job, or the different 5100.0
+class, could explain the 356 overrun. None is established as the cause. No load was added here on purpose (standing rule).
 
 ## Owner and regression
 

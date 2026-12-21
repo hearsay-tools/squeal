@@ -214,8 +214,8 @@ Preserve explicit group caps. No changes to permits, scheduler, remote,
 Own fake SSH `tests/assembly/remote/peer.cjs`, `routing.rs` registration
 and `routing/width.rs` plus focused width tests. Prove 367 s1–3, s5–6,
 project selection, updates, reset and no-table defaults. Test both Node
-versions. Report s4 separately. Integration waits for permanent minimum
-handling. Send the interface plan before coding.
+versions. Prove s4: ask 2/2 and accept a permanent destination grant of
+one without splitting. Integrate with 376. Send the interface plan before coding.
 
 ## 032-372. Settings for the local host agent
 
@@ -265,7 +265,7 @@ Changing remote selection is not part of this row.
 a verdict. Preserve the 026-33 pool clamp and the distinction between
 permanent capacity and temporary contention. Keep the existing foreground
 exceptions. A permanent shortfall must not silently become cancellation.
-Ask the human before changing how Vitest batches run. A split must not
+Decision 19219 keeps the batch intact under the 026-33 clamp. Do not
 repeat a completed file or discard its proof. A failed token return is not
 an acknowledgement. Keep cold remote planning lazy: like stable, no local
 width table is available for the first cold return. Do not promise every
@@ -300,3 +300,25 @@ including a busy host, two roots, edits, shrink, reset, missing reads,
 the three CPU source cases and mixed foreign marks. Bound sample count
 across simultaneous looks and refreshes. Do not lose one root's history
 on another's activation. Request any extra seam after a failing control.
+
+## 032-376. Keep the batch at a permanent cap
+
+Use /worker after 365. Read D16 decision 19219, [367](../research/beta-5-r6-width.md),
+[W1–W7](../reviews/beta-5-r6-width-early.md) and `test/capacity/least-floor.test.ts`.
+Start at scheduler `capacity/turn.rs` and `capacity/handoff.rs`. For leased
+Vitest work with a known minimum, agree on the effective minimum before
+reserving, staging, claiming or returning. Keep the actual remote ask:
+only the execution host knows its permanent limit. Do not turn a valid
+narrow grant into cancellation, an unknown result or singleton retries.
+
+Own scheduler capacity, width planning and matching tests. Request any
+engine metadata seam first. Leave 359 policy, clone-only behavior, generic
+impossible requests, group multipliers, foreground exceptions, 371's
+local tables and the remote protocol alone. Send the proposed distinction
+between a runner floor and other minima before coding.
+
+Test direct and away/back, host and project caps of one, temporary one
+free of two, smaller background and fair budgets, exact charges through
+acknowledgement, cancellation and repeated trips. Keep completed remote
+files exactly once. With 371 prove a four-file floor-two tier at a permanent
+one returns and completes intact. No unconditional process bound.

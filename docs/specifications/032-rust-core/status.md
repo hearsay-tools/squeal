@@ -293,6 +293,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-21, the human (task `8e974372`, decision 18549, Advice): D15. Correct stale-results advice to match 011 C9 even where stable suggests an ineffective hook. The stopped-process question remains separate.
 
+- 2026-12-21, the human (task `8e974372`, decision 19219): D16 confirms stable 026-33 for a known Vitest minimum above the permanent host or project cap. Keep the batch intact. This is parity, not a D15 exception. See [the width experiment](research/beta-5-r6-width.md).
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).

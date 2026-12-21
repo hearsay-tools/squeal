@@ -530,3 +530,27 @@ shortfall on fallback would currently be reported as cancellation and park
 the files as unknown. Temporary contention, permanent capacity and a cold
 remote-only start with no local table are different cases. Group width
 above capacity can also leave a tier waiting indefinitely.
+
+Decision 19219 retains 026-33. With a known Vitest minimum above the
+permanent host or project cap, take the achievable grant and run the
+batch intact. Do not split or wait forever. With temporary pressure wait
+for the minimum. This is the contract for 376, not a passing result.
+
+### 032-370: loaded startup rerun
+
+[Eleven seven-thread runs](beta-5-r6-loaded-start.md) passed on 8 vCPUs
+with the committed JS bundle, Node 24 and a debug CLI. All 64 traced
+handoffs were accepted. SessionStart took 1.66 to 1.73 s wall time, leaving
+136 to 150 ms of the internal budget at handoff. The prior loss remains
+unattributed. This is a different machine class. Retain the deadlines and
+capture per-hook timings and registration state on any recurrence.
+
+### 032-373: stop advice
+
+Reversing the fix on Node 26 failed eight of nine new unit checks and the
+live-sibling CLI case. With `f448102f81` on Linux, Node 22.19 and 26.13:
+35 status tests plus one other, seven restart tests and 71 targeted CLI
+tests passed on each (three ignored). Fmt and Clippy passed. This covers
+`status` and the shared notice, not CLI invocations of `code` and `lint`.
+The parent removed a test import used only on Linux. No macOS verdict yet.
+The two process cases and bind bypass from 366 are still open.
