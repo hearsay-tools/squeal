@@ -43,14 +43,35 @@ impl Attempt {
         messages
     }
 
+    /// The strict cold start: this hook joined and completed in time.
     pub fn registered(
         self,
         pair: &Pair<'_>,
         n: usize,
         root: usize,
     ) -> Result<(Live, String), String> {
+        self.settle(pair, n, root, false)
+    }
+
+    /// Pristine `empty_start` only (032-455): either the strict start, or a
+    /// SessionStart that handed its one intent to this exact launch while it
+    /// was still Starting and completed silently in time. Then that same
+    /// owner registers this worktree. The hook's own evidence selects the
+    /// check; the intent never stands in for a join, a watchdog exit or a vote.
+    pub fn started(self, pair: &Pair<'_>, n: usize, root: usize) -> Result<(Live, String), String> {
+        self.settle(pair, n, root, true)
+    }
+
+    fn settle(
+        self,
+        pair: &Pair<'_>,
+        n: usize,
+        root: usize,
+        intent: bool,
+    ) -> Result<(Live, String), String> {
         let launches = pair.launcher.launches();
         let native = self.evidence();
+        let intent = intent && native.first().is_some_and(|m| m.starts_with("intended "));
         let end = deadline();
         let first = socket::ping(pair.scratch, end);
         // Last launch logged, test hold, socket bound, first answer: the
@@ -68,6 +89,7 @@ impl Attempt {
             self.began.elapsed()
         );
         let fail = |e: String| format!("{context}; {e} after {:?}", self.began.elapsed());
+        let late = late(&first);
         if launches.len() != n || n == 0 {
             return Err(fail(format!("expected {n} launches")));
         }
@@ -109,17 +131,27 @@ impl Attempt {
                 {
                     std::thread::sleep(Duration::from_millis(5))
                 }
+                // The intent starts only after Ready, on its own thread.
+                Some([]) if intent && Instant::now() < end => {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
                 _ => {
                     return Err(fail(format!(
-                        "Ready at {ready_at:?}, expected active {worktree}, roots={:?}",
+                        "{late}Ready at {ready_at:?}, expected active {worktree}, roots={:?}",
                         stats["roots"]
                     )));
                 }
             }
         };
-        if !completed(&native, &owner.incarnation, &registration) {
+        let matched = if intent {
+            late_ready::handed(&native, &owner.incarnation)
+        } else {
+            completed(&native, &owner.incarnation, &registration)
+        };
+        if !matched {
+            let path = if intent { "intent" } else { "native success" };
             return Err(fail(format!(
-                "Ready at {ready_at:?}, active {registration:?} without matching native success"
+                "Ready at {ready_at:?}, active {registration:?} without matching {path}"
             )));
         }
         let server = Server {
@@ -134,6 +166,18 @@ impl Attempt {
             },
             registration,
         ))
+    }
+}
+
+// Every caller finishes the hook before `settle` (NOTES), so a first
+// greeting still Starting proves Ready came after the hook exited. Name that
+// setup timing apart from a registration defect.
+fn late(first: &io::Result<Pong>) -> &'static str {
+    match first {
+        Ok(p) if p.lifecycle == Lifecycle::Starting => {
+            "late Ready (Starting after the hook exited): "
+        }
+        _ => "",
     }
 }
 
@@ -295,6 +339,9 @@ fn expired_after_prepare_cannot_claim_an_active_registration() {
         pair.shutdown(live);
     });
 }
+
+#[path = "late_ready.rs"]
+mod late_ready;
 
 fn launched(pair: &Pair<'_>) -> Live {
     let owner = socket::ping(pair.scratch, deadline()).unwrap();

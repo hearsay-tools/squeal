@@ -41,6 +41,15 @@ private paths, no concurrent changes to the layout. Not a sandbox.
   `Capture` gives exit, stdout and stderr. `Disconnect` keeps the only stdout
   reader until `call.disconnect()`. `Broken` starts without a reader. Both
   loss modes return `out: None`, not an assertion of empty output.
+- 032-455: the dev SessionStart has the shipping 032 D16 handoff. Past
+  deadline minus 150 ms, a launch still Starting after bind gets one intent
+  and the hook ends silently (probe `intended`, completion `<server> intent`).
+  Only `empty_start` (`pair.connect_started`) accepts that evidence, then
+  requires the same owner's one active registration. Every other start uses
+  the strict `pair.connect`. `pair.launcher.release_held()` admits a launch
+  that holds after bind, before the writers, until `pair.launcher.bound()`
+  (bounded: the daemon exits 30 s after bind). Both sides are in
+  `history/late_ready.rs`; a hold before exec has no endpoint at all.
 - `lost_start` checks revision 1 debt **while the launch wrapper holds the
   inherited lifetime lock, before daemon exec**. It closes the reader there,
   then admits the real daemon. The PID in the append-only launch count must

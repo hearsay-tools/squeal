@@ -166,14 +166,23 @@ impl Pair<'_> {
         Ok(squeal_hooks::Reply::decode(&value).unwrap())
     }
     pub fn connect(&mut self, n: usize, root: usize) -> Live {
+        self.connect_with(root, |attempt, pair| attempt.registered(pair, n, root))
+    }
+    /// Pristine `empty_start` only: also a SessionStart intent (032-455).
+    pub fn connect_started(&mut self, n: usize, root: usize) -> Live {
+        self.connect_with(root, |attempt, pair| attempt.started(pair, n, root))
+    }
+    fn connect_with(
+        &mut self,
+        root: usize,
+        settle: impl FnOnce(start::Attempt, &Self) -> Result<(Live, String), String>,
+    ) -> Live {
         let attempt = self.starts[root]
             .lock()
             .unwrap()
             .take()
             .expect("no start attempt");
-        let (live, registration) = attempt
-            .registered(self, n, root)
-            .unwrap_or_else(|e| panic!("{e}"));
+        let (live, registration) = settle(attempt, self).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(
             ServerGuard::acquire(self.scratch).unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
