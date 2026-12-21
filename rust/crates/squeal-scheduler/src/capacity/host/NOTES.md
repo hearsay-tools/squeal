@@ -26,6 +26,10 @@ access. 032-360 owns permit files and marks; the daemon agent (slice 3 of
    mark file action. Write errors after that are the caller's to swallow,
    as TS swallows them; the next `refresh` writes the mark again.
 6. While `ticking()`, call `refresh(now)` every `MARK_REFRESH_MS`.
+7. `withdraw(now)` only when the caller's last waiting demand was
+   explicitly cancelled (032-363). Not on a polling gap, a partial or full
+   grant, an interrupted turn or an obsolete generation: those keep TS's
+   30 s forget.
 
 Every `now` is wall-clock epoch ms: `since`, the 30 s forget, the 5 s quiet
 rewrite, the 1 s host window and the ceiling episodes, as TS uses
@@ -66,6 +70,17 @@ A tier whose `least` exceeds it runs at `most()`. A `Share` refusal below
 - TS sums marks' cores in `readdir` order. Order changes only the last bit
   of a float sum. The vectors use dyadic cores so the order cannot matter.
 - Ids compare by bytes, JS strings by UTF-16 units: equal for hex ids.
+
+## Additive seam: `withdraw` (032-363)
+
+TS has no withdrawal: a cancelled waiter stops looking and its mark states
+the wait until the 30 s forget, so peers reserve permits for it meanwhile.
+`withdraw` drops the pending want at once. With no lease it also ends the
+wait (`since`, slow lane, least). A held lease keeps `since`, because a
+partly served lease waits too and the pool cannot tell whose wait it is.
+Edit CPU and quiet demand stay. Nothing calls it in the TS vectors, so
+`expected.json` and the oracle are unchanged
+(`tests/capacity_host/withdraw.rs`).
 
 ## TypeScript oracle
 

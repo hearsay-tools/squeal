@@ -13,3 +13,5 @@ mod replay;
 mod steps;
 #[path = "capacity_host/typescript.rs"]
 mod typescript;
+#[path = "capacity_host/withdraw.rs"]
+mod withdraw;

@@ -1,5 +1,5 @@
 //! A pool's tiers between looks: edits, shrink, release, refresh, quiet
-//! demand and close (TS `LockFilePool`, 0.1.812).
+//! demand, withdrawal and close (TS `LockFilePool`, 0.1.812).
 
 use super::pool::{EditId, LeaseId, Pool};
 use super::{QUIET_DEMAND_WRITE_MS, Update};
@@ -105,6 +105,28 @@ impl Pool {
             self.publish(self.demand() + self.pending + self.quiet.0, self.in_use())
         } else {
             self.clear()
+        })
+    }
+
+    /// The caller's last waiting tier was cancelled (032-363 seam, no TS
+    /// counterpart: TS forgets it 30 s after its last look). The pending
+    /// want goes; with no lease held the wait goes too, while a held lease
+    /// keeps `since`, which may state its own partial service. Edits and
+    /// quiet demand stay. `None` when nothing waits or once closed.
+    pub fn withdraw(&mut self, now: i64) -> Option<Update> {
+        if self.closed || (self.since.is_none() && self.pending == 0) {
+            return None;
+        }
+        self.pending = 0;
+        if self.leases.is_empty() {
+            self.since = None;
+            self.slow_waiting = false;
+            self.least = 1;
+        }
+        Some(if self.active() {
+            self.republish(now)
+        } else {
+            self.deactivate(now)
         })
     }
 
