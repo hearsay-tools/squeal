@@ -59,7 +59,47 @@ impl Wake {
     }
 }
 
+/// A catch-up wait states its held files this long before it ends (TS
+/// `QUIET_DEMAND_LEAD_MS`, row 011-424). The 20 s wait after a cancel is
+/// shorter, so it states nothing.
+pub const QUIET_DEMAND_LEAD_MS: u64 = 30_000;
+/// The most files a wait for quiet states (TS `QUIET_DEMAND_FILES`).
+pub const QUIET_DEMAND_FILES: usize = 64;
+
 impl Scheduler {
+    /// The queued fast catch-up files of the lanes whose catch-up wait ends
+    /// within `QUIET_DEMAND_LEAD_MS` of `now`, at most `QUIET_DEMAND_FILES`
+    /// (TS `quietDemand`, 011 C4 step 5 and C10), and when that count next
+    /// changes with no new event: a wait's entry into its lead, or its end.
+    /// None without a catch-up wait. Like stable, this is demand, not
+    /// admission: a background route (possibly stale until `refresh_routes`)
+    /// or a dormant remote does not remove a file still queued under a live
+    /// wait. Reads only: the queue is walked only while a lane is in its lead.
+    pub fn quiet_demand(&self, now: u64) -> (usize, Option<u64>) {
+        let mut soon = BTreeSet::new();
+        let mut wake = Wake::default();
+        for (&lane, &end) in self.quiet.catch_up.iter().filter(|(_, end)| **end > now) {
+            let lead = end.saturating_sub(QUIET_DEMAND_LEAD_MS);
+            if lead > now {
+                wake.at(lead);
+            } else {
+                soon.insert(lane);
+                wake.at(end);
+            }
+        }
+        if soon.is_empty() {
+            return (0, wake.0);
+        }
+        let files = self
+            .pending()
+            .filter(|e| {
+                e.work.group.is_none() && e.origin == Origin::CatchUp && soon.contains(&e.work.lane)
+            })
+            .take(QUIET_DEMAND_FILES)
+            .count();
+        (files, wake.0)
+    }
+
     /// Suppress new starts and edit cancellations, but not host deadlines.
     pub fn hold_until(&mut self, until: Option<u64>) {
         self.hold = until;
