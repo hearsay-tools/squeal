@@ -909,6 +909,81 @@ function cloneWorktrees(common) {
   return [...roots];
 }
 
+// Every root Git still names for this clone, verified or not. A row for one
+// of these must pass cloneWorktrees; only an ID Git no longer lists at all
+// may be named by its store row instead (032-427).
+function gitKnown(common) {
+  const known = [dirname(common)];
+  let entries = [];
+  try { entries = fs.readdirSync(join(common,'worktrees')); }
+  catch (e) { if (!['ENOENT','ENOTDIR'].includes(e.code)) throw e; }
+  for (const id of entries) {
+    try {
+      const dot = fs.readFileSync(join(common,'worktrees',id,'gitdir'),'utf8').trimEnd();
+      known.push(dirname(dot));
+    } catch (e) { if (!['ENOENT','ENOTDIR','EISDIR','ELOOP'].includes(e.code)) throw e; }
+  }
+  return new Set(known.map(path=>hash(path).slice(0,16)));
+}
+
+// 032-427: the former root of a registration Git no longer lists, from its
+// clone's store row, proven by the worktree ID (a hash of that exact path).
+// A label only: it grants no access, and retirement stays the whole clone.
+// No read creates a file: immutable first, then a plain read-only one only
+// beside a live WAL, refused if any store file changed meanwhile.
+function formerRoot(common,id) {
+  const dir = join(common,'squeal');
+  const d = stat(dir);
+  check(d,'no store');
+  check(d.isDirectory() && d.uid===process.getuid(),'unsafe store directory');
+  const store = join(dir,'store.sqlite');
+  const files = () => ['','-wal','-shm','-journal'].map(suffix=>{
+    const s = fs.lstatSync(store+suffix,{throwIfNoEntry:false,bigint:true});
+    if (!s) return null;
+    check(s.isFile() && s.nlink===1n && Number(s.uid)===process.getuid(),'unsafe store file '+store+suffix);
+    return {dev:s.dev,ino:s.ino,size:s.size,mtime:s.mtimeNs,ctime:s.ctimeNs};
+  });
+  const before = files();
+  check(before[0],'no store');
+  check(!before[3]?.size,'store has a rollback journal');
+  const read = immutable => {
+    let target = store;
+    if (immutable) {
+      const url = require('node:url').pathToFileURL(store);
+      url.search = '?immutable=1';
+      target = url;
+    }
+    const db = new DatabaseSync(target,{readOnly:true});
+    try {
+      const version = db.prepare('PRAGMA user_version').get().user_version;
+      if (immutable && version!==1) return;
+      check(version===1,'store schema '+version);
+      return db.prepare('SELECT root FROM worktrees WHERE id = ?').get(id)?.root;
+    } finally { db.close(); }
+  };
+  const live = before[1]?.size > 0n && before[2];
+  // A fresh store can hold even its schema only in the WAL: an immutable
+  // miss or failure there is no answer, so read beside the live WAL.
+  let root;
+  try { root = read(true); }
+  catch (e) { if (!live) throw e; }
+  if (root === undefined && live) {
+    root = read(false);
+    // Never accept a read whose sidecars SQLite may have recreated.
+    check(same(files().slice(0,3),before.slice(0,3)),'store sidecars changed during the read');
+  } else if (root === undefined) {
+    check(!(before[1]?.size > 0n),'store WAL has no shared memory file');
+    // A miss proves nothing unless the file stayed put. A row read during
+    // a checkpoint is still proven by its hash below.
+    check(same(files()[0],before[0]),'store changed during the read');
+  }
+  check(root !== undefined,'no store record');
+  check(typeof root==='string' && isAbsolute(root) && root.length>1 && !root.endsWith('/') &&
+    require('node:path').normalize(root)===root && !/[\x00-\x1f\x7f]/.test(root) &&
+    hash(root).slice(0,16)===id,'store record does not match the worktree');
+  return root;
+}
+
 // socket/transport.rs: one bounded, length-prefixed JSON frame per turn.
 async function readFrame(chunks,limit,unverified) {
   const parts = [];
@@ -1148,12 +1223,17 @@ async function probe(pid, args) {
   const registrations = new Map();
   check(cloneRoots.length,unverified);
   const byId = Object.groupBy(cloneRoots,path=>hash(path).slice(0,16));
+  const known = gitKnown(common);
+  // Registrations Git no longer lists, by former root. Kept apart from
+  // registrations, so the claimed-root proof below never accepts one.
+  const retired = new Map();
   // Match launch::registration_state for the entire inventory, not just the claimed root.
   const tokens = new Set();
+  const ids = new Set();
   for (const row of stats.rows) {
-    check(typeof row?.worktree==='string' && /^[0-9a-f]{16}$/.test(row.worktree),unverified);
-    const matches = byId[row.worktree];
-    check(matches?.length===1 && !registrations.has(matches[0]),unverified);
+    check(typeof row?.worktree==='string' && /^[0-9a-f]{16}$/.test(row.worktree) &&
+      !ids.has(row.worktree),unverified);
+    ids.add(row.worktree);
     const {phase,registration} = row;
     if (phase==='starting') check(registration===null,unverified);
     else {
@@ -1162,7 +1242,19 @@ async function probe(pid, args) {
         !tokens.has(registration),unverified);
       tokens.add(registration);
     }
-    registrations.set(matches[0],registration);
+    if (!known.has(row.worktree)) {
+      let root;
+      try { root = formerRoot(common,row.worktree); }
+      catch (e) {
+        throw Error(`${unverified}: its clone ${dirname(common)} holds worktree ${row.worktree}, `+
+          `which Git no longer lists (${e.message}); run \`squeal stop <its former path>\` inside ${dirname(common)}, then retry`);
+      }
+      retired.set(root,{phase,registration});
+      continue;
+    }
+    const matches = byId[row.worktree];
+    check(matches?.length===1 && !registrations.has(matches[0]),unverified);
+    registrations.set(matches[0],{phase,registration});
   }
   if (role === 'daemon') {
     // The lifetime lock proves only the clone, not the current argv target.
@@ -1171,9 +1263,10 @@ async function probe(pid, args) {
   }
   const roots = new Set([...registrations.keys(),...openRoots]);
   if (!roots.size) roots.add(claimed);
-  // Pin the claim and individual registration tokens too: either can
-  // change without changing the union shown at confirmation.
-  return {...record,roots:[...roots].sort(),claimed,registrations,incarnation:stats.incarnation};
+  const labels = [...retired.keys()].map(root=>root+' (removed from Git)');
+  // Pin the claim, each registration's phase and token, and which roots Git
+  // no longer lists: any can change without changing the lines confirmed.
+  return {...record,roots:[...roots,...labels].sort(),claimed,registrations,retired,incarnation:stats.incarnation};
 }
 async function discover() {
   const found = [];
