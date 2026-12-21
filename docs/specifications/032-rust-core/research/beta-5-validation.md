@@ -1014,3 +1014,22 @@ writer rejects that hit. A kill before claim can then lose work. This is
 a source finding for 397, not covered by normal retirement. Keep the
 current inventory revision for Fresh. Original ordering, abrupt exit and
 pre-planning recovery remain with 397 and 416. This is not a wake proof.
+
+### 032-412: local permits and estimates, before the final settings join
+
+On the old reader a third command ran on permit 2 of 7 while two stable
+0.1.812 commands held permits 0 and 1 under `hostSlots: 2.0`. On Boat
+(8 vCPUs), `d386b6abf2` with 403 through `14147c4637` and 412 through
+`5a75aadfa6`, the 2 MiB file limited Rust to two. The third command waited
+at zero grants for 2 s and started after release. No locks, marks or child
+processes remained. Both Node 26.13.0 and 22.19.0: CLI hold/exec and
+status-at 52/52, unit tests 11/11, host settings 14 passed, 3 ignored.
+Fmt and strict Clippy passed. Not yet the final loader or the service.
+
+A settings refusal exits 125 without starting the command or removing an
+existing hold. The status estimate is null, with a diagnostic in text mode
+only. One prior-hold test failure on Node 22 did not recur in 37 reruns.
+The suspected race was reading before child registration. After waiting for
+the child pid on Linux, six group repeats passed on each Node. This does
+not establish the original cause. Stable holders use a normal release: the
+worker observed a child surviving SIGTERM of its wrapper.

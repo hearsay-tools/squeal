@@ -285,3 +285,21 @@ ambiguous transport loss and original deadlines. No retry on uncertainty,
 lock delay, timeout extension or contract change. Send counterexamples
 and discriminating tests. No experiments, installs or live reads. Commit
 only `research/beta-5-r6-poll-refusal.md` locally, exception to rules above.
+
+## Topic: R6 admission and refusal at service startup (032-419)
+
+Use /researcher. Source only. Before activating 355, trace how an
+asynchronous owner failure reaches the initiating user. Read 032 D14–16,
+25924, 369, 393, 410 and `registration/NOTES.md`. Treat 403's typed
+`io::Result<HostSettings>` as given. Follow explicit start, hook handoff,
+implicit ensure, remote and history-only entry through `service/registry`,
+registration, stop intent, serving evidence and each client outcome. At
+what point can the client infer success today? Can a rejected setup lift
+a stop, discard a history binding, leak work, or trigger another launch?
+How can we report the actual path, reason and remedy for the right attempt
+without another read, holding a shared lock, losing the original deadline
+or exposing private settings? Separate a refusal from deduplication of
+ordinary notes. Identify the smallest safe change, exact owners, tests,
+old-client limits and any real policy choice. Compare stable 0.1.812.
+Send actionable cases early. No tests, installs or live reads. Commit only
+`research/beta-5-r6-host-start.md` locally, exception to rules above.
