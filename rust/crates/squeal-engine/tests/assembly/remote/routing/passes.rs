@@ -1,7 +1,7 @@
 use super::*;
 use squeal_scheduler::{Kind, capacity::Capacity};
 
-fn project(t: &Scratch, tier: &str, local: bool) {
+pub(super) fn project(t: &Scratch, tier: &str, local: bool) {
     let mut config = object! {"coverage"=>object!{"enabled"=>false},"baseline"=>object!{"onStart"=>"lookup-then-run-missing"}};
     let Value::Object(ref mut obj) = config else {
         unreachable!()

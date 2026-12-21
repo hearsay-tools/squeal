@@ -50,6 +50,9 @@ require("node:readline")
     reply(null);
   });
 function admit(ask, reply, log) {
+  log(`admit ${ask.kind ?? "background"}`);
+  // A connection lost after the run gave its local permits back.
+  if (fs.existsSync("lose-admit")) process.exit(1);
   if (!fs.existsSync("wait-admission")) return reply({ grant: ask.want });
   log("waiting");
   return reply({ grant: 0 });
