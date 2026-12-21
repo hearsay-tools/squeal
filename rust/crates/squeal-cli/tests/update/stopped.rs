@@ -9,6 +9,10 @@
 //! Needs the TypeScript packer (`has_packer`) and 384's phased bind. Run on
 //! Boat on both Nodes, from `rust/`, with canonical `SQUEAL_NODE` and PATH:
 //! `cargo test --locked -p squeal-cli --test cli -- update::stopped --nocapture`
+mod cleanup;
+mod loss;
+mod owed;
+
 use super::*;
 
 const PRELUDE: &str = include_str!("stopped.mjs");
@@ -131,7 +135,9 @@ await a.shutdown("p1");
 }
 
 /// Within ten seconds of a SessionStart that started the daemon, a stop is
-/// still named, not hidden behind starting grace.
+/// still named, not hidden behind starting grace. It logs whether that
+/// start was actually told (`startingSince` stored); if not, this case is
+/// only prompt timing and says so.
 #[test]
 fn a_stop_inside_starting_grace_is_named() {
     scenario(
@@ -140,6 +146,8 @@ fn a_stop_inside_starting_grace_is_named() {
 const t0 = Date.now();
 const a = pi();
 await a.start("p1");
+const since = toldStart("p1");
+console.error(`385 grace: startingSince ${since} (${since == null ? "prompt timing only" : "told start"})`);
 sq("stop");
 const text = (await a.prompt("p1")) ?? "";
 const at = Date.now() - t0;
@@ -161,6 +169,8 @@ fn a_stop_after_starting_grace_is_named() {
 const t0 = Date.now();
 const a = pi();
 await a.start("p1");
+const since = toldStart("p1");
+console.error(`385 post-grace: startingSince ${since}`);
 await sleep(Math.max(0, 10500 - (Date.now() - t0)));
 sq("stop");
 const text = (await a.prompt("p1")) ?? "";
@@ -191,32 +201,33 @@ await a.shutdown("p1");
     );
 }
 
-/// The history-only owner exits after one idle period with no sibling; the
-/// same session's next event and its end work again, still without
-/// validation, and the hold survives.
+/// The history-only owner exits with no sibling; the same Pi session's next
+/// event respawns a new server, still without validation, and the hold
+/// survives. A failed Stats read alone is not an exit: the server must
+/// change. 383 owns the idle timing.
 #[test]
 fn history_owner_exits_idle_and_the_same_session_respawns_it() {
     scenario(
         "idle respawn",
         r#"
-const pins = JSON.parse(sq("hook", "bind", "pi", cwd));
-const { stats } = await import(
-  pathToFileURL(`${process.env.XDG_DATA_HOME}/squeal/pi/current/shims/client/socket.mjs`)
-);
-const live = () => stats({ clone: pins.clone, runtime: process.env.XDG_RUNTIME_DIR, version: pins.version })
-  .then(() => true, () => false);
 sq("stop", "--until-start");
 const a = pi();
 await a.start("p1");
 assert.match(a.messages.join("\n"), HELD);
+const before = await server();
+assert.ok(before, "a history owner serves");
+const pins = consumers("p1").map((r) => r.registered_at);
 const t0 = Date.now();
-await until("history owner idle exit", async () => !(await live()), 150000);
-console.error(`385 idle exit after ${Date.now() - t0} ms`);
+await until("history owner exit", async () => (await server()) === null, 180000);
+console.error(`385 idle exit observed after ${Date.now() - t0} ms`);
 await a.prompt("p1");
-assert.ok(await live(), "the next event respawns the history owner");
+const after = await server();
+assert.ok(after && after !== before, `a new server: ${before} -> ${after}`);
+assert.deepEqual(consumers("p1").map((r) => r.registered_at), pins, "same consumer");
 await quiet("respawned");
 assert.ok(held());
 await a.shutdown("p1");
+await until("Pi consumer ended", () => consumers("p1").length === 0, 10000);
 "#,
     );
 }
