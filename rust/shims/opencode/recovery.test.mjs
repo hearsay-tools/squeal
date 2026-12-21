@@ -351,3 +351,50 @@ test("history binding: pinned open, no engine, one prompt wait, no re-arm; a sta
     ].filter(([e]) => e !== "cancel" || d.events().includes("cancel")),
   );
 });
+
+// Stop news the SDK refused is the plugin's own held copy (as stable's
+// `turns.ts` holds it): accepted from the daemon, so never asked again.
+async function refusedAtIdle(t, resolve) {
+  const d = await daemon(t, (call) => {
+    if (call.event[0] !== "stop") return false;
+    call.answer(["report", "held news"], true);
+    return true;
+  });
+  const refused = [];
+  const session = {
+    get: async ({ path: { id } }) => ({ data: { id } }),
+    messages: async () => ({ data: [] }),
+    promptAsync: async ({ body }) => {
+      refused.push(body.parts[0].text);
+      return { error: { name: "refused" } };
+    },
+  };
+  const h = await load(d, { session, ...(resolve ? { resolve: resolve(d) } : {}) });
+  assert.deepEqual(await h.chat(), ["header"]);
+  await h.hooks.event({ event: { type: "session.idle", properties: { sessionID: "root" } } });
+  assert.deepEqual(refused, ["held news"]);
+  const votes = d.calls.filter((c) => c.event[0] === "verdict").map((c) => c.action[2]);
+  assert.deepEqual(votes, [true], "the plugin took the report before the SDK refused");
+  return { d, h };
+}
+
+test("held stop news survives a re-resolution on the next chat, same generation, told once", async (t) => {
+  const { d, h } = await refusedAtIdle(t);
+  d.rebind(pins("c")); // the next chat resolves a new binding for the same consumer
+  assert.deepEqual(await h.chat(), ["held news"]);
+  const prompt = d.calls.find((c) => c.event[0] === "prompt");
+  assert.deepEqual([prompt.pin, prompt.action[1]], [pins("c"), generation]);
+  assert.deepEqual(await h.chat(), [], "told once");
+  assert.equal(d.events().filter((e) => e === "stop").length, 1, "never asked again");
+});
+
+test("held stop news is not lost when the next chat cannot resolve", async (t) => {
+  let available = true;
+  const { h } = await refusedAtIdle(t, (d) => async () => (available ? d.binding() : null));
+  available = false;
+  const first = await h.chat();
+  available = true;
+  const second = await h.chat();
+  console.error(`385 held across unavailable resolve: ${JSON.stringify([first, second])}`);
+  assert.deepEqual([...first, ...second], ["held news"], "told exactly once");
+});

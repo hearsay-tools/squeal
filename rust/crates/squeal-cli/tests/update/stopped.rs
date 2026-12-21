@@ -10,6 +10,7 @@
 //! Boat on both Nodes, from `rust/`, with canonical `SQUEAL_NODE` and PATH:
 //! `cargo test --locked -p squeal-cli --test cli -- update::stopped --nocapture`
 mod cleanup;
+mod header;
 mod loss;
 mod owed;
 
