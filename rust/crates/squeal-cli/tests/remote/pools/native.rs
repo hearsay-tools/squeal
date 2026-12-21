@@ -26,6 +26,9 @@ fn native_registrations_hold_their_leases_until_the_owner_departs() {
         slot(&sibling, 1, FRESH),
         guest(&main, "cmd:main", FRESH),
         guest(&sibling, "cmd:sibling", FRESH),
+        // A live native owner whose heartbeat is older than the TTL: a live
+        // daemon is never raced for its machine (026-45).
+        guest(&main, "cmd:old", STALE),
     ];
     host.write(rows.clone());
     let state = main.join(".git/squeal");
@@ -35,14 +38,17 @@ fn native_registrations_hold_their_leases_until_the_owner_departs() {
         pair("slot:local:1", true),
         pair("cmd:main", true),
         pair("cmd:sibling", true),
+        pair("cmd:old", true),
     ];
     assert_eq!(host.held(&host.home), all_held);
     // Another runtime directory finds no socket; the clone's lifetime lock is
-    // still held, so the fresh heartbeat decides.
+    // still held, so the heartbeat decides: fresh ones hold, the old one not.
     let elsewhere = host.home.join("elsewhere");
     fs::create_dir(&elsewhere).unwrap();
     fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(host.held(&elsewhere), all_held);
+    let mut by_ttl = all_held.clone();
+    by_ttl[4].1 = false;
+    assert_eq!(host.held(&elsewhere), by_ttl);
     // Only the client's private socket directory, as every native client makes.
     assert_eq!(names(&elsewhere), ["squeal"]);
     assert!(names(&elsewhere.join("squeal")).is_empty());
@@ -62,10 +68,13 @@ fn native_registrations_hold_their_leases_until_the_owner_departs() {
             pair("slot:local:1", true),
             pair("cmd:main", false),
             pair("cmd:sibling", true),
+            pair("cmd:old", false),
         ]
     );
     host.prune();
-    assert_eq!(host.released(), "release:main\n");
+    let mut released: Vec<_> = host.released().lines().map(String::from).collect();
+    released.sort();
+    assert_eq!(released, ["release:main", "release:old"]);
     assert_eq!(leases(&host.rows()), leases([&rows[1], &rows[3]]));
 
     // The last root departs and the clone daemon exits: no socket, both
@@ -80,7 +89,7 @@ fn native_registrations_hold_their_leases_until_the_owner_departs() {
         vec![pair("slot:local:1", false), pair("cmd:sibling", false)]
     );
     host.prune();
-    assert_eq!(host.released(), "release:main\nrelease:sibling\n");
+    assert!(host.released().ends_with("release:sibling\n"));
     assert!(host.rows().is_empty());
     assert_eq!(names(&state), files);
 }
