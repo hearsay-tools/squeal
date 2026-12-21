@@ -1,6 +1,6 @@
 # Beta.7 433: the installed package on mixed remote runners
 
-2026-12-21, 17:40 to 19:40 UTC (observed). Brief: `tasks/beta-7.md`, row 433.
+2026-12-21. Brief: `tasks/beta-7.md`, row 433.
 Worker, no product change. Target: staged release `f5d84456cf` on
 `cand/0.2.0-beta.7`, not the brief checkout. The early reports went to the
 coordinator as they were found. This file records them.
@@ -27,8 +27,8 @@ exact staged package. Each is assigned to its own repair row:
    without releasing its guests, so stable acquires none and gives no
    verdict.
 
-One more, not yet a row: **an idle session is not woken if the daemon
-restarts while its waiter is pending** (r12, below). The test was recorded
+One more (451): **an idle session was not woken after an explicit
+daemon stop and restart while its waiter was pending** (r12, below). The test was recorded
 as pending at a silent Stop, and the delivery came only at the session's
 next tool call.
 
@@ -279,9 +279,9 @@ later.
 ## Reproduce
 
 The driver extends 425's harness. It is kept as task artifact `driver-433.tgz`
-(final), with `README-433.md` inside. Raw evidence per run (`r1` to `r9`,
-`r11`, `r12`, `c1` to `c6`, the rollback probes) is kept as task
-artifacts, not in the repository. Raw logs carry sandbox paths.
+(final), with `README-433.md` inside. Evidence from the runs (`r1` to `r9`,
+`r11`, `r12`, `c1` to `c6`, the rollback probes) is kept in task storage and
+selected artifacts, not in the repository. Raw logs carry sandbox paths.
 
 1. Create a fresh `boat new --no-env --type large` sandbox. Push the
    scripts and the four assets (the Linux x64 archive and descriptor, the
