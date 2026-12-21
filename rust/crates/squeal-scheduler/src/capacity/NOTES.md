@@ -17,6 +17,7 @@ One turn per step, even with no asks or while waiting on the writer:
 ```rust
 let mut turn = admission.turn(now);
 let stepped = engine.step_with(now, epoch_ms, |ask| turn.offer(ask), event);
+// A step that returned before planning: `interrupted`, else `finish`.
 let decision = turn.finish(engine.active_tier()); // before ?, publish or wait
 let mut wake = stepped?;
 if let Some(retry) = decision.retry_at {
@@ -26,7 +27,7 @@ if let Some(retry) = decision.retry_at {
 ```
 
 After `engine.ack(token)?`, immediately call
-`admission.turn(now).finish(engine.active_tier())`. No other step between
+`admission.turn(now).interrupted(engine.active_tier())`. No other step between
 ack and that observation. `active_tier()` stays present through cancel,
 report, rekey, write and rollback. Neither `executing == false` nor a failed
 ack is release. Fence and retire on ambiguity. Resolve outstanding writes,
@@ -60,8 +61,12 @@ the registration removes all its accounting. This does not stop children.
   lower work. A denied turn without a grant or launch keeps one place and
   gives `retry_at = now + 25` (saturating). No release notification or
   sleep in the pool. Keep earlier engine wakes, including 5 ms runner polls.
-  Bound same-time turns. No further ask withdraws interest. After 250 ms
-  without renewal another caller may bypass a stalled waiter, never a lease.
+  Bound same-time turns. A planned turn (`finish`) with no further
+  ask withdraws interest at once. A step that returned before planning, or
+  the observation after ack, calls `interrupted`: demand is unknown, so a
+  waiter keeps its place without renewal or a retry wake, and a non-waiter
+  gains none (032-353). Only an offer renews. After 250 ms without renewal
+  another caller may bypass a stalled waiter, never a lease.
 - `least > limit`, `least > want` or zero minimum: refuse, report the first
   such `Ask` in `unsatisfiable`, do not queue it or add a retry wake. A later
   lane can still run. Keep stepping on normal inputs and engine deadlines.

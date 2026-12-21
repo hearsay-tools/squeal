@@ -317,6 +317,8 @@ fn remote_releases_and_reacquires_a_local_slot_until_terminal_ack() {
 
 #[path = "capacity/backlog.rs"]
 mod backlog;
+#[path = "capacity/order.rs"]
+mod order;
 
 #[test]
 fn surviving_beside_costs_one_worker_but_does_not_own_the_batch_slot() {

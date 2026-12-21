@@ -142,6 +142,7 @@ impl Admission {
         Turn {
             admission: self,
             now,
+            offered: false,
             denied: false,
             unsatisfiable: None,
             finished: false,
@@ -154,6 +155,7 @@ impl Admission {
 pub struct Turn<'a> {
     admission: &'a mut Admission,
     now: u64,
+    offered: bool,
     denied: bool,
     unsatisfiable: Option<Ask>,
     finished: bool,
@@ -171,6 +173,7 @@ impl Turn<'_> {
     /// Pass as the synchronous `step_with` callback. Alternatives in one
     /// decision share one reservation, the largest grant so far, not their sum.
     pub fn offer(&mut self, ask: Ask) -> Option<Grant> {
+        self.offered = true;
         let Admission { pool, owner } = &*self.admission;
         // The backlog floor applies to a multi-file tier. When even an
         // empty pool cannot fit it, reserve for a single file instead.
@@ -210,7 +213,20 @@ impl Turn<'_> {
     /// Reconcile against `active_tier()` after a step (including no launch),
     /// and on a fresh turn after successful ack. Never infer release from
     /// cancellation, execution status, a writer submission or a timer.
-    pub fn finish(mut self, active: Option<&Tier>) -> Decision {
+    /// A planned turn without an ask has no demand: it withdraws.
+    pub fn finish(self, active: Option<&Tier>) -> Decision {
+        self.settle(active, false)
+    }
+
+    /// As `finish`, for a step that returned before planning (a timer-only
+    /// reconcile, a pending write) or an observation after ack. Demand is
+    /// unknown, so a waiter without an offer keeps its place unrenewed: its
+    /// next offer renews it, expiry or a planned turn ends it.
+    pub fn interrupted(self, active: Option<&Tier>) -> Decision {
+        self.settle(active, true)
+    }
+
+    fn settle(mut self, active: Option<&Tier>, unplanned: bool) -> Decision {
         let mut actual = Usage::default();
         if let Some(tier) = active {
             match tier.allocation {
@@ -245,8 +261,9 @@ impl Turn<'_> {
             panic!("local tier exceeds this registration's offer");
         }
         let retry = active.is_none() && self.denied && slot.reserved == 0;
+        let keep = unplanned && active.is_none() && !self.offered;
         *slot = actual;
-        if !retry {
+        if !retry && !keep {
             state.withdraw(*owner);
         }
         self.finished = true;
