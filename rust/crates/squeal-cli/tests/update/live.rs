@@ -438,7 +438,7 @@ fn unrecognized_before_drain(home: &Path) {
     refused_before_drain(&start_writers(home), "unrecognized launcher");
 }
 
-fn start_writers(home: &Path) -> Repo<'_> {
+pub(super) fn start_writers(home: &Path) -> Repo<'_> {
     let repo = Repo::new(home, "repo");
     if has_packer() {
         ok(repo.ts().arg("start"));
@@ -448,7 +448,7 @@ fn start_writers(home: &Path) -> Repo<'_> {
     repo
 }
 
-fn refused_before_drain(repo: &Repo<'_>, reason: &str) {
+pub(super) fn refused_before_drain(repo: &Repo<'_>, reason: &str) {
     let home = repo.home;
     let launcher = home.join(".local/bin/squeal");
     let original = fs::read_to_string(&launcher).unwrap();

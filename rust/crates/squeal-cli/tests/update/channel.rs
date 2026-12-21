@@ -74,17 +74,20 @@ fn a_release_at_the_stamp_installs_only_through_its_own_channel() {
     );
 }
 
+// On a prerelease stamp the pin is the stamp, so its neighbour is not.
+fn neighbour() -> String {
+    if STAMP.contains('-') {
+        format!("{STAMP}.1")
+    } else {
+        format!("{STAMP}-beta.1")
+    }
+}
+
 #[test]
 fn another_prerelease_misses_the_pin_on_either_channel() {
     let tmp = temp();
     let home = tmp.path();
-    // On a prerelease stamp the pin is the stamp, so its neighbour is not.
-    let other = if STAMP.contains('-') {
-        format!("{STAMP}.1")
-    } else {
-        format!("{STAMP}-beta.1")
-    };
-    fixture::release(home, &other);
+    fixture::release(home, &neighbour());
     for flags in [&["--prerelease"][..], &[]] {
         refused(
             home,
@@ -96,4 +99,32 @@ fn another_prerelease_misses_the_pin_on_either_channel() {
         );
         refused(home, terminal(isolated(home, "python3"), flags, "y"));
     }
+}
+
+// Beta.6's failure: plain `update` facing the prerelease it was built as. The
+// refusal comes before any writer is stopped or any file switched.
+#[test]
+fn plain_update_refuses_a_prerelease_before_drain() {
+    let tmp = temp();
+    let home = tmp.path();
+    let prerelease = if STAMP.contains('-') {
+        STAMP.to_owned()
+    } else {
+        neighbour()
+    };
+    fixture::release(home, &prerelease);
+    fs::create_dir_all(home.join(".local/bin")).unwrap();
+    fs::write(
+        home.join(".local/bin/squeal"),
+        "#!/bin/sh\n# squeal-launcher format 10\n",
+    )
+    .unwrap();
+    live::refused_before_drain(&live::start_writers(home), "channel or version mismatch");
+    assert!(
+        !home
+            .join("native")
+            .join("versions")
+            .join(prerelease)
+            .exists()
+    );
 }
