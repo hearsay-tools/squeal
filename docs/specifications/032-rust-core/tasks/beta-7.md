@@ -366,3 +366,21 @@ build drift. The 45 changed files contain only 38 version constants, seven
 version fields and 13 updated digests. No change to the fixed Codex plugin,
 main or marketplace. A rollback to a matching TS build is **not** a rollback
 to stable. Use the original 0.1.812 distribution for installed controls.
+
+## 439. A verdict for the default lint group
+
+Use /worker. Repair the one persistent [425](../research/beta-7-listing.md)
+regression, not the idle timeout. `squeal run lint --wait 20000` says the
+store or provider failed even with hosts awake and a visible finding.
+Stable returned 1 and 0 in the two worktrees. Start in `squeal-cli/src/run/lint.rs`
+at the observation's `problem` check. Trace who sets it. Do not ignore it,
+trust stale rows or widen selection. Reduce the default `lint.enabled`
+ESLint case locally on Boat before adding remote machinery.
+
+Own a dedicated CLI `tests/run` case and module line. Send the first red
+case and minimal repair plan before production edits. Require the current
+finding, clean and repaired verdicts, including when nothing is pending,
+and exit 3 for a genuine provider or store failure. Preserve revision and
+path checks. Keep 431's router and drive files, transport, timeouts, version
+and TS untouched. If an actual tool failure explains 425, show the error
+and stop. The coordinator covers `@hooks` and `@scheduler` for daemon edits.
