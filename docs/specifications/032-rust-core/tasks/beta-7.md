@@ -1930,3 +1930,18 @@ turns off unrelated complexity only there. It retains the real coverage
 producer and requires positive gate entry. The reviewer challenged the
 separate coverage path. Require queue depths zero, one and two, the real
 Main result, blocked retirement and exactly one matching coverage result.
+
+469 `2f26a77d2a` joined as `6ca17daea5`. With the delayed writer, each
+Node order now shows only gate, coverage, fence, in that order. Without
+instrumentation the two cases passed three times in each order (12/12).
+Formatting and strict Clippy passed. Exact parity CI remains required.
+
+471 is the D13 `rust-parity` row. Use one fake Corepack fixture under
+`test/contracts/remote-bootstrap/` for the same fresh and existing PATH
+cases in both implementations. The [real comparison](../research/beta-7-remote-pnpm.md)
+failed with both pins on Node 22.19.0 with the old shim. Neither changing
+pins nor retrying the dependency install fixes it. `remote.setup` still
+runs before installation. It cannot assume a newly bootstrapped pnpm in
+advance of that install, just as on Node 26. Document the boundary. Keep
+the frozen 0.1.812 builds unchanged under 440. Require a byte comparison,
+not just the same manifest version. No change to a user's existing shim.
