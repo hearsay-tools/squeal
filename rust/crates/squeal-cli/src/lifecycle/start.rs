@@ -111,11 +111,19 @@ pub(super) fn run(repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
         }
         .finish(repo, io);
     }
+    let mut ask = Instant::now();
     while !store::free(repo)? {
         if let Some(p) = legacy::ping(repo, record, now(io))?
             && p.phase == "ready"
         {
             return report::served(repo, io, "alive", Some(&p), false);
+        }
+        // 032-436: this root's own native owner holds it while registered.
+        if Instant::now() >= ask {
+            if super::stop::native_holds(repo)? {
+                break;
+            }
+            ask = Instant::now() + super::stop::NATIVE_EVERY;
         }
         if began.elapsed() >= Duration::from_secs(30) {
             return Err(format!(
@@ -241,7 +249,7 @@ impl Handoff {
                 if self.follows(&p, &repo.read()?) {
                     return self.report(repo, io, false);
                 }
-            } else if store::free(repo)?
+            } else if (store::free(repo)? || super::stop::native_holds(repo)?)
                 && (state.record.is_none() || state.record.as_ref().map(|r| r.from()) == self.old)
             {
                 // No legacy lock waiter is ever spawned. The native launcher
