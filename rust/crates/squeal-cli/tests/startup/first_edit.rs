@@ -159,7 +159,8 @@ impl Held {
 
     fn payload(&self, at: &Path, event: &str, extra: Value) -> Value {
         let mut payload = object! {
-            "cwd" => ".", "session_id" => format!("s-{}", at.display()),
+            "cwd" => ".",
+            "session_id" => format!("s-{}", at.display()),
             "hook_event_name" => event, "source" => "startup", "prompt" => "edit x"
         };
         if let (Value::Object(p), Value::Object(e)) = (&mut payload, extra) {
