@@ -9,6 +9,7 @@ const BACKLOG: Ask = Ask {
     kind: Kind::Backlog,
     want: 200,
     least: 1,
+    pool: PoolAsk::of(Kind::Backlog),
 };
 
 /// A launches a backlog tier that fills the pool of three.

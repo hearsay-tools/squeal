@@ -1,3 +1,4 @@
+use super::bridge::Cap;
 use super::*;
 use crate::Work;
 
@@ -24,6 +25,9 @@ pub struct Entitlement {
     held: Held,
     want: usize,
     least: usize,
+    /// The host policy it was picked under (`Tier::pool`). A return asks
+    /// the host's fast lane with this kind (TS `TierPermits.back`).
+    pool: crate::PoolAsk,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +79,9 @@ impl Entitlement {
         let (held, want, least) = match tier.allocation {
             Allocation::Local(n) => (Held::Lease(n), n, least.min(n)),
             Allocation::Unleased => (Held::Unleased(files), files, least),
+            // An explicit group request runs without a grant here (its
+            // direct start is Unleased), so its return does too.
+            Allocation::Remote(_) if tier.pool.explicit => (Held::Nothing, files, least),
             Allocation::Remote(_) => (Held::Nothing, want, least),
         };
         Self {
@@ -82,14 +89,19 @@ impl Entitlement {
             held,
             want,
             least,
+            pool: tier.pool,
         }
+    }
+    /// The host policy a return asks under.
+    pub fn pool(&self) -> crate::PoolAsk {
+        self.pool
     }
     pub fn kind(&self) -> Kind {
         self.kind
     }
     /// False for an unleased start, which neither waits nor sizes a grant.
     pub fn leased(&self) -> bool {
-        !matches!(self.held, Held::Unleased(_))
+        !matches!(self.held, Held::Unleased(_)) && !self.pool.explicit
     }
 }
 
@@ -104,7 +116,11 @@ impl Admission {
 
 impl State {
     pub(super) fn retire_flight(&mut self, owner: u64) {
-        self.transfers.remove(&owner);
+        if let Some(t) = self.transfers.remove(&owner)
+            && let Some(b) = &mut self.bridge
+        {
+            b.withdraw(owner, t.generation);
+        }
         self.waiting.retain(|w| w.owner != owner || w.flight == 0);
     }
 }
@@ -139,7 +155,10 @@ impl Handoff {
         let mut state = self.pool.state.lock().unwrap();
         if state.slots.contains_key(&self.owner) {
             state.beside.insert(self.owner, (edit.id, edit.files.len()));
+            state.bridge.as_mut().map(super::bridge::Bridge::touch);
         }
+        drop(state);
+        self.pool.signal.notify_all();
     }
 
     pub fn acknowledged(&self, id: super::super::RunId) {
@@ -151,6 +170,15 @@ impl Handoff {
             // unleased tier; a late fallback cannot reclaim its slot.
             state.retire_flight(self.owner);
         }
+        state.bridge.as_mut().map(super::bridge::Bridge::touch);
+        drop(state);
+        self.pool.signal.notify_all();
+    }
+
+    /// Whether the host pool failed for this registration's last answer.
+    pub fn host_failed(&self) -> bool {
+        let state = self.pool.state.lock().unwrap();
+        state.bridge.as_ref().is_some_and(|b| b.failed(self.owner))
     }
 }
 
@@ -186,7 +214,8 @@ impl Permit {
         let unleased = !self.entitlement.leased();
         let entitled = self.entitlement.want;
         let least = self.entitlement.least;
-        self.with(|state, owner, t| match t.held {
+        let kind = self.entitlement.pool.kind;
+        let answer = self.with(|state, owner, t| match t.held {
             Held::Lease(n) => Back::Leased(n),
             Held::Unleased(n) => Back::Unleased(n),
             Held::Nothing if unleased => {
@@ -197,33 +226,61 @@ impl Permit {
             Held::Nothing => {
                 let want = t.want.max(1);
                 let least = least.min(want).max(1);
-                if least > limit {
+                let bridge = state.bridge.as_ref();
+                let most = bridge
+                    .and_then(|b| b.limits(owner))
+                    .map_or(limit, |l| l.most.clamp(1, limit));
+                if least > most {
                     leave(state, owner, t.generation);
                     return Back::Unsatisfiable;
                 }
                 let clock = state.clock;
-                if !state.first(owner, t.generation, urgent, clock) {
-                    return Back::Busy;
-                }
+                let asked = host::Ask {
+                    want,
+                    lane: host::Lane::Fast,
+                    least,
+                    kind,
+                };
+                let head = state.first(owner, t.generation, urgent, clock);
                 // The slot may still hold this dispatch's own reservation.
                 let before = std::mem::take(state.slots.get_mut(&owner).unwrap());
-                let free = state.free(limit);
-                if free < least {
-                    state.slots.insert(owner, before);
-                    return Back::Busy;
-                }
-                let width = want.min(free);
+                let free = if head { state.free(limit) } else { 0 };
+                let cap = (state.bridge.as_ref())
+                    .map_or(Cap::Clone, |b| b.look(owner, t.generation, asked, clock));
+                let width = match cap {
+                    Cap::Clone if free >= least => want.min(free),
+                    Cap::Staged { grant, .. } if free >= least && grant >= least => {
+                        want.min(free).min(grant)
+                    }
+                    _ => {
+                        state.slots.insert(owner, before);
+                        if let Some(b) = &mut state.bridge
+                            && (free >= least || b.wants(owner, t.generation, asked))
+                        {
+                            b.want(owner, t.generation, asked, clock);
+                        }
+                        return Back::Busy;
+                    }
+                };
                 let next = Usage {
                     local: width,
                     ..Usage::default()
                 };
                 state.slots.insert(owner, next);
                 leave(state, owner, t.generation);
+                if let (Some(b), Cap::Staged { token, .. }) = (&mut state.bridge, cap) {
+                    b.claim(owner, token);
+                    b.sync(owner, width, 0, Some(token));
+                } else if let Some(b) = &mut state.bridge {
+                    b.sync(owner, width, 0, None);
+                }
                 (t.held, t.changed, t.again) = (Held::Lease(width), true, true);
                 Back::Leased(width)
             }
         })
-        .unwrap_or(Back::Retired)
+        .unwrap_or(Back::Retired);
+        self.handoff.pool.signal.notify_all();
+        answer
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut State, u64, &mut Transfer) -> T) -> Option<T> {
@@ -260,6 +317,9 @@ fn leave(state: &mut State, owner: u64, generation: u64) {
     state
         .waiting
         .retain(|w| w.owner != owner || w.flight != generation);
+    if let Some(b) = &mut state.bridge {
+        b.withdraw(owner, generation);
+    }
 }
 
 /// TS `TierPermits.away`: the next return asks at most what it gave back.
@@ -270,6 +330,10 @@ fn give_back(state: &mut State, owner: u64, t: &mut Transfer) {
     if t.held != Held::Nothing {
         state.slots.insert(owner, Usage::default());
         (t.held, t.changed) = (Held::Nothing, true);
+        if let Some(b) = &mut state.bridge {
+            b.sync(owner, 0, 0, None);
+            b.touch();
+        }
     }
     t.again = false;
 }

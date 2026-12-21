@@ -11,6 +11,7 @@ fn ask(kind: Kind, want: usize, least: usize) -> Ask {
         kind,
         want,
         least,
+        pool: PoolAsk::of(kind),
     }
 }
 
@@ -315,6 +316,7 @@ fn remote_releases_and_reacquires_a_local_slot_until_terminal_ack() {
         started_at: 0,
         estimated_end: 0.0,
         deadline: None,
+        pool: PoolAsk::of(Kind::Backlog),
     };
     admission.turn(0).finish(Some(&tier));
     let handoff = admission.handoff();

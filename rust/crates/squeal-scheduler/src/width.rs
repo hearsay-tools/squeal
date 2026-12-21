@@ -48,6 +48,19 @@ fn fit(files: &[&Entry], workers: usize, budget: f64) -> usize {
     files.len()
 }
 
+/// The host policy of a tier picked from `files` (TS `poolKind`). A fast
+/// tier is the checkpoint's only when its head was requested: fitting
+/// always keeps the head, so the claim matches the files that run, never an
+/// unselected tail. A requested file behind the head counts as backlog
+/// (gated, never a bypass). Group lane and exemption are set in `groups.rs`.
+pub(super) fn pool_of(kind: Kind, files: &[&Entry]) -> PoolAsk {
+    let mut pool = PoolAsk::of(kind);
+    if matches!(kind, Kind::Turn | Kind::Backlog) && files.first().is_some_and(|e| e.requested) {
+        pool.kind = capacity::host::Kind::Checkpoint;
+    }
+    pool
+}
+
 fn width(files: &[&Entry], workers: usize) -> usize {
     files
         .iter()
@@ -84,8 +97,13 @@ fn batch(
         }
     }
 
-    // The local offer is a query only. A failed replay leases nothing.
-    let workers = grant(ask).map_or(0, |g| g.workers.min(ask.want));
+    // The local offer is a query only. A failed replay leases nothing. A
+    // host that has not answered yet is no refusal: start nothing, retry.
+    let offered = grant(ask);
+    if offered.is_some_and(|g| g.wait) {
+        return None;
+    }
+    let workers = offered.map_or(0, |g| g.workers.min(ask.want));
     let keep = fit(files, workers, budget);
     if keep <= local
         && let Placement::Remote(remote) = route
@@ -120,6 +138,7 @@ pub(super) fn allocate(
         kind,
         want: if slot { 1 } else { width(files, files.len()) },
         least: if slot { 1 } else { width(files, 1) },
+        pool: pool_of(kind, files),
     };
     let half = policy
         .timeout_ms
@@ -141,9 +160,19 @@ pub(super) fn allocate(
         return Some(Allocation::Remote(remote));
     }
     let g = grant(ask)?;
-    if g.workers > 0 && g.full_width.is_some_and(|limit| limit < ask.least) {
+    // A whole-tier minimum above the permanent cap: the head alone at its
+    // singleton width (`widthOver`), asked again as an ordinary ask.
+    // Temporary shortage keeps the multi-file minimum.
+    if matches!(kind, Kind::Backlog | Kind::Turn) && g.most.is_some_and(|most| most < ask.least) {
         files.truncate(1);
-        return Some(Allocation::Local(1));
+        let one = width(files, 1);
+        let single = Ask {
+            want: one,
+            least: one,
+            ..ask
+        };
+        let g = grant(single).filter(|g| !g.wait && g.workers >= one)?;
+        return Some(Allocation::Local(g.workers.min(one)));
     }
     if g.workers < ask.least {
         return None;

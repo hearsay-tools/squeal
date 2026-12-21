@@ -1,0 +1,172 @@
+//! The agent's side. One `Exchange` per host-enabled `Capacity`. Every call
+//! takes the pool mutex briefly and never does I/O: the agent polls, drops
+//! the lock, does its file work, then replies.
+
+use super::super::State;
+use super::{Answer, Limits, Notice, Purpose, Reply, Root, Stage, Stats};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+/// The host agent's handle. Not cloneable: one agent per clone.
+pub struct Exchange {
+    state: Arc<Mutex<State>>,
+    signal: Arc<Condvar>,
+}
+
+impl Exchange {
+    pub(in crate::capacity) fn new(state: Arc<Mutex<State>>, signal: Arc<Condvar>) -> Self {
+        Self { state, signal }
+    }
+
+    /// Everything the agent must act on, coalesced per root. `now` is the
+    /// clone's monotonic origin, read after the agent's last I/O.
+    pub fn poll(&mut self, now: u64) -> Vec<Notice> {
+        let mut state = self.state.lock().unwrap();
+        state.observe(now);
+        let clock = state.clock;
+        let running = |s: &State, o: u64| {
+            let slot = s.slots.get(&o).map_or(0, |u| u.unleased);
+            let beside = s.beside.get(&o).map_or(0, |(_, w)| *w);
+            slot.saturating_add(beside)
+        };
+        let unleased: Vec<(u64, usize)> =
+            (state.slots.keys()).map(|o| (*o, running(&state, *o))).collect();
+        let Some(bridge) = state.bridge.as_mut() else {
+            return Vec::new();
+        };
+        bridge.expire(clock);
+        bridge.stats.polls += 1;
+        bridge.dirty = false;
+        let mut out = Vec::new();
+        for (owner, r) in &mut bridge.roots {
+            let root = Root(*owner);
+            let before = out.len();
+            out.extend(r.withdrawn.drain(..).map(|generation| Notice::Withdrawn { root, generation }));
+            out.extend(r.releases.drain(..).map(|token| Notice::Release { root, token }));
+            for h in &mut r.holds {
+                if h.stage != Stage::Staged && !h.claim_sent {
+                    h.claim_sent = true;
+                    let (generation, token) = (h.generation, h.token);
+                    out.push(Notice::Claimed { root, generation, token });
+                }
+                if h.grant < h.sent_grant {
+                    h.sent_grant = h.grant;
+                    let (token, workers) = (h.token, h.grant);
+                    out.push(Notice::Shrink { root, token, workers });
+                }
+            }
+            for w in r.wanted.iter_mut().filter(|w| !w.sent) {
+                w.sent = true;
+                out.push(Notice::Demand {
+                    root,
+                    generation: w.generation,
+                    purpose: Purpose::of(w.flight),
+                    ask: w.ask,
+                });
+            }
+            let edits = unleased.iter().find(|(o, _)| o == owner).map_or(0, |(_, w)| *w);
+            let workers = edits.saturating_add(r.edits);
+            if !r.retired && workers != r.running_sent {
+                r.running_sent = workers;
+                out.push(Notice::Running { root, workers });
+            }
+            if !r.retired && r.quiet != r.quiet_sent {
+                r.quiet_sent = r.quiet;
+                out.push(Notice::Quiet { root, files: r.quiet });
+            }
+            if r.retired {
+                out.push(Notice::Retired { root });
+            }
+            r.known |= out.len() > before;
+        }
+        bridge.roots.retain(|_, r| !r.retired);
+        out
+    }
+
+    /// The agent's look for `generation` holds `grant` permits under its
+    /// `token`. `Stale` (gone, replaced, expired at `now`, retired, below the
+    /// minimum or already answered): release the token now.
+    pub fn staged(&mut self, now: u64, root: Root, generation: u64, token: u64, grant: usize) -> Reply {
+        let mut state = self.state.lock().unwrap();
+        state.observe(now);
+        let clock = state.clock;
+        let Some(bridge) = state.bridge.as_mut() else {
+            return Reply::Stale;
+        };
+        bridge.expire(clock);
+        if bridge.install(root.0, generation, token, grant) {
+            Reply::Installed
+        } else {
+            Reply::Stale
+        }
+    }
+
+    /// The agent's look for `generation` took nothing. `Stale`: the demand
+    /// ended meanwhile; withdraw that generation in the driver.
+    pub fn refused(&mut self, now: u64, root: Root, generation: u64, answer: Answer) -> Reply {
+        let mut state = self.state.lock().unwrap();
+        state.observe(now);
+        let clock = state.clock;
+        let Some(bridge) = state.bridge.as_mut() else {
+            return Reply::Stale;
+        };
+        bridge.expire(clock);
+        let Some(r) = bridge.roots.get_mut(&root.0).filter(|r| !r.retired) else {
+            return Reply::Stale;
+        };
+        let staged = r.holds.iter().any(|h| h.generation == generation);
+        let Some(w) = r.wanted.iter_mut().find(|w| w.generation == generation) else {
+            return Reply::Stale;
+        };
+        if staged {
+            return Reply::Stale;
+        }
+        w.answer = Some(answer);
+        if answer == Answer::Failed {
+            r.failed = true;
+            bridge.stats.failures += 1;
+        }
+        Reply::Installed
+    }
+
+    /// The root's permanent widths. `false` for an unknown or retired root.
+    pub fn limits(&mut self, root: Root, limits: Limits) -> bool {
+        let mut state = self.state.lock().unwrap();
+        let Some(r) = (state.bridge.as_mut())
+            .and_then(|b| b.roots.get_mut(&root.0))
+            .filter(|r| !r.retired)
+        else {
+            return false;
+        };
+        r.limits = Some(limits);
+        true
+    }
+
+    /// Sleeps until there is work or `timeout` passes. Returns whether there
+    /// is work. A change between `poll` and this call is never missed: the
+    /// flag is read under the same lock the owners set it under.
+    pub fn wait(&mut self, timeout: Duration) -> bool {
+        let state = self.state.lock().unwrap();
+        let pending = |s: &State| s.bridge.as_ref().is_some_and(|b| b.dirty);
+        if pending(&state) {
+            return true;
+        }
+        let (state, _) = self.signal.wait_timeout_while(state, timeout, |s| !pending(s)).unwrap();
+        pending(&state)
+    }
+
+    /// Roots, demands and tokens the bridge keeps now (a bound check).
+    pub fn tracked(&self) -> usize {
+        let state = self.state.lock().unwrap();
+        state.bridge.as_ref().map_or(0, |b| {
+            (b.roots.values())
+                .map(|r| 1 + r.wanted.len() + r.holds.len() + r.releases.len() + r.withdrawn.len())
+                .sum()
+        })
+    }
+
+    pub fn stats(&self) -> Stats {
+        let state = self.state.lock().unwrap();
+        state.bridge.as_ref().map_or_else(Stats::default, |b| b.stats)
+    }
+}

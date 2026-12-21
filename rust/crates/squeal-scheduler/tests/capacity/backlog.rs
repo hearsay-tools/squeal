@@ -54,11 +54,15 @@ fn temporary_shortage_waits_for_the_wide_backlog() {
 #[test]
 fn a_short_offer_only_splits_below_a_known_permanent_floor() {
     for limit in [None, Some(1), Some(3)] {
+        // The whole tier asks (2, 3); below a permanent cap the head alone
+        // asks again at its singleton width (1, 1).
         let step = wide_backlog().step(0, |q| {
-            assert_eq!((q.least, q.want), (2, 3));
+            assert!(matches!((q.least, q.want), (2, 3) | (1, 1)));
             Some(Grant {
                 workers: 1,
                 full_width: limit,
+                most: limit,
+                wait: false,
             })
         });
         if limit == Some(1) {

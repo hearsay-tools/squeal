@@ -228,6 +228,8 @@ fn a_runner_minimum_is_real_and_the_grants_share_caps_backlog_wall() {
         Some(Grant {
             workers: 2,
             full_width: Some(4),
+            most: None,
+            wait: false,
         })
     }) else {
         panic!()
