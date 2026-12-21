@@ -238,3 +238,50 @@ only. Identify durable evidence needed, transaction boundaries, owners,
 possible contract decisions and discriminating controls. Send findings
 early. No experiments, Boat or live reads. Commit only
 `research/beta-5-r6-withdrawal.md` locally, exception to rules above.
+
+## Topic: R6 idle decision during withdrawal (032-406)
+
+Use /researcher. Experiment on disposable Boat. Read 032 D3/D15, 011 C9,
+[405](../reviews/beta-5-r6-withdrawal-early.md) F1–4 and its proposed cuts.
+Prove or disprove committed loss of exact idle scope. Begin at daemon
+`tests/service/idle/cuts.rs`. Hold a real withdrawal after Revision COMMIT
+before Inventory, across both Inspects. Contrast torn guard refusal with
+stable Pending, actual History admission and the absent read-only hint.
+Distinguish plain EndTurn, continued ends, Fast, prior debt and completed
+untold news. Inspect persisted scope and result delivery after K returns.
+Include mixed K2 and genuine unmade NULL controls. Distinguish injected
+from reachable paths. Compare stable 0.1.812. No product fix, private
+marker, schema change or waiver. Send a minimum reproduction early. Commit
+only `research/beta-5-r6-idle-cut.md` and optional reproducible test patches
+under `research/probes/idle-cut/` with README, exception to rules above.
+
+## Topic: R6 revision committed before planning (032-407)
+
+Use /researcher. 394 suspects a stop after recording an edit, before any
+inventory or scheduling, loses that edit at restart. Separate this from
+already queued or claimed work. Read 011 C4, 032 D15, decision 16784, 390,
+395 and stable 0.1.812. Trace exactly when stable persists pending: does
+`handover.ts` ever use an open move without a pending row? Compare Rust
+`journal/batch.rs`, ledger, inventory revision and planner paths. Prove a
+minimal cut in a disposable Boat checkout if source is not decisive. Include
+first start, previously keyed edit, catch-up, sibling, tentative and failed
+starts. Can unchanged unrelated misses stay idle? Name durable evidence,
+transaction ordering, gaps and smallest repair or human decision. No code
+changes to the product. Commit only `research/beta-5-r6-unplanned.md`
+locally, exception to rules above.
+
+## Topic: R6 poll refusal before any effect (032-408)
+
+Use /researcher. Source only. Read 398 in `tasks/beta-5-r6.md`, 395 W1–3,
+032 D3/D15 and 011 C9. Compare 398 worker commit `17db07d2ea` to this
+base's service. Stop sometimes holds the lifecycle fence while Stats still
+says Active. A sent Poll sees Busy. A new prompt can cause Conflict before
+the old waiter sees the moved turn, stranding the new waiter behind its
+lock. Trace all paths to Busy, Conflict and checkout loss before and after
+an effect, including Trim, Seen, report and cancellation. Design a minimal
+owner proof of no effect and safe release before reselection. Cover JS
+continuation, old clients, reservation lifetime, generation changes,
+ambiguous transport loss and original deadlines. No retry on uncertainty,
+lock delay, timeout extension or contract change. Send counterexamples
+and discriminating tests. No experiments, installs or live reads. Commit
+only `research/beta-5-r6-poll-refusal.md` locally, exception to rules above.

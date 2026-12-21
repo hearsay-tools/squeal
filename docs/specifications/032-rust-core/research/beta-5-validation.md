@@ -861,3 +861,66 @@ remote line. Fmt and strict CLI Clippy passed. The original latency overrun
 under load remains unexplained. In an earlier run on the same parent base,
 the integrated 383 `daemon::restart::lifetime` passed on both Nodes (61.2 s
 and 61.3 s including setup). Neither run included 393.
+
+### 032-383–385: stopped Pi and OpenCode sessions
+
+The Rust resolver checks eligibility on the ready owner. A JS Open pins
+its engine registration or history epoch. On history, a Wait makes one
+immediate probe. It does not keep the clone alive. An End with a missing
+JS generation cannot delete the current one. A failed filesystem probe
+is not an opt-out. The unphased CLI keeps its old behavior.
+
+Worker overlay, not the integrated candidate: `3d24ef50fe` with 383 through
+`7205857a4f`, 384 through `988d65fbff` and 393 through `d7d1e019e5`.
+On disposable Boat, **each** of Node 22.19.0 and 26.13.0 passed 33 CLI
+checks (including installed tests), 12 hook-process checks, 22 service
+checks and 168 daemon library tests including the nine history idle tests.
+Fmt and strict Clippy passed. Node 26 also passed 17 serving and presence
+and 33 header tests. An earlier filter matched zero tests. Separately,
+394 ran `service::faults::hooks_test::history::` with the 369/383 intent
+join: 34/34 on both Nodes. The old envelope test failed on the 384 base
+and worker with `WouldBlock`. The test-only matcher correction `c73f85590f`
+passed that exact test with each Node as caller and the other as peer.
+
+- EndTurn has no report. Pi refusal leaves the failure owed by the daemon.
+  OpenCode accepts Stop at the plugin, then keeps a local copy if the SDK
+  refuses. An unresolved chat cannot distinguish another checkout from an
+  unavailable server. Hold that copy until the next confirmed chat. Stable
+  can deliver it earlier. The extra shim test `2464639c69` was not in the
+  Boat overlay. The worker reports 113/113 shim tests on each Node.
+- Pi and OpenCode did not record `startingSince` here. A prompt soon after
+  stop tests timing only. This is not a JS grace test or proof of a later
+  idle wake after an external start. That continuation remains open.
+
+### 032-400: host factory before activation
+
+Local `20e720a7b1` constructs the execution host. It is not in service.
+The worker verified a common clock, actual permits from another process,
+CPU sources, sibling retirement, parking and shutdown. A Linux CPU smoke
+test once got zero on Node 22. An isolated backlog ask has a floor of one,
+so the gate alone does not explain it. There were no counters in that run.
+Do not infer a cause from passing reruns.
+
+`eb47c54ff4` separates real process sampling from elapsed owner time. It
+requires two real permits and tests a distinct refusal beside an older mark
+and a stale stage after a 300 ms clock advance. A FIFO with no reader now
+fails the test instead of hanging. Boat, both Nodes: `agent_cpu` 22/22 and
+`host_runtime` 9/9, five parallel and two serial runs of each on each Node
+(28/28 runs), then both passed after formatting. Fmt and strict daemon
+Clippy with `dev-harness` passed. No macOS or service activation claim.
+
+### 032-402: large Git config, not the user settings file
+
+A linked worktree of a submodule missed the checkout's project cap when
+its common Git config exceeded 1 MiB. Three of four new tests failed before
+`223b512368`. Stream the file in 64 KiB pieces. Keep reading after a match:
+a later read error or a size rejection still invalidates it. The Boat probe
+on Node 22.19.0 and 26.13.0 found the last accepted byte count was
+536,870,887 even with multibyte input. The first rejected size fell back
+to the common directory in both implementations. That boundary probe is
+not a committed test. No time bound for a stalled file system.
+
+Settings 13 passed, 2 ignored. Unit tests 5 passed. Stable comparisons
+3/3 on each Node. Fmt and strict Clippy passed. For long interior spaces
+stable's regex took minutes before the worker stopped it. The comparison
+uses 16 KiB, Rust alone covers 1 MiB. User capacity parsing stays with 403.
