@@ -150,3 +150,22 @@ scheduler dependency. Consumers will split one reading across registrations;
 return measurements, not per-root policy or timers. Test deterministic
 synthetic proc trees against stable and the real Linux child case on Boat.
 Show sample cost. No reporting changes, daemon or config edits.
+
+## 032-365. In-memory bridge after 361
+
+Use /worker. Read the bridge constraints above, 353 and 361, and H1–H6.
+Own scheduler `capacity/` except `host/`, `lib.rs`, `width.rs`, `groups.rs`
+and focused tests. Request mechanical caller edits first. Start with
+`Turn::offer` and `Permit::back`. Provide a bounded in-memory exchange with
+a fake agent, preserving clone-only callers. No thread, I/O or daemon edits.
+Separate the policy kind and priority from the clone queue. Carry explicit
+requests and group priority through dispatch and fallback. Keep unleased
+accounting and remote bypass. Separate permanent width, contention and
+failure. Test alternatives in one turn, mixed priority, opposing ranks,
+expiry vs renewal, stale replies across demand and incarnation changes,
+withdrawal, cancellation, fallback before settlement, unwind and exact ack.
+Prove claimed permits outlive a stalled owner, no release on a failed fence,
+and a blocked agent cannot stall the owner. Count expensive requests under
+25 ms polling. Include the analysis and quiet-demand interface; flag missing
+caller inputs before widening. Send API and lifetime plan before coding.
+Production wiring and end-to-end saturation checks follow separately.

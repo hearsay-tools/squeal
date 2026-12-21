@@ -174,3 +174,18 @@ Do not claim first observation universally proves baseline capture.
 ### 032-362. Ordinary stop and first edit
 
 Use /researcher. Follow `research/README.md`, R6 first edit after ordinary stop. Resolve the difference between the warm 352 stop control and the cold 356 control against the tagged implementation and contract. No repair here.
+
+### 032-356. Check authority at the effect, not after it
+
+Parent review of `fa9e502aae`, not a verdict. The absence check precedes
+Preflight. A normal Register with equal settings can win before the intent
+calls Register, which then returns the winner's id. A later stop check that
+fails can retire that winner. A post-check also cannot prevent a start
+under a stop, or undo it reliably on timeout. Hold integration. Allow a
+narrow intent-only reservation in `service/registry.rs` and its `history.rs`.
+Compare the preflight binding, never reuse or replace another registration,
+and check fresh stop, settings and expiry under the reservation before
+starting. Do not hold the map lock over I/O. Test the competing registration,
+stop and expiry between permission and effect. Check legacy migration.
+Bound the entire retained intent payload including the hook, not just paths
+and environment. Test a combined payload over the aggregate limit.

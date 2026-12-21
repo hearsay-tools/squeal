@@ -95,3 +95,4 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-362 | review (report `2f084ade39`, policy choice pending) | First edit after an ordinary stop. | Compare fresh and previously validated worktrees against 0.1.812 and explain the stop lift, baseline and delivery contract. |
 | 032-363 | running | Execution-host permit driver. | Keep mixed TS/Rust peers, sibling grants, CPU shares and lifetime accounting consistent through release and failures. |
 | 032-364 | running | CPU measurement for the host agent. | Measure one clone tree and busy host consistently with 0.1.812, including child exits and missing sources. |
+| 032-365 | planned (after 361) | [In-memory admission bridge](../../specifications/032-rust-core/tasks/beta-5-r6-host.md) for 355. | Stage only for eligible demand, keep exact ownership through ack and prove progress without I/O on the owner thread. |
