@@ -1,9 +1,11 @@
 //! A test-side relay in front of a clone's socket (beta.5 R6, 032-348).
 //! The CLI under test reaches the daemon through the relay by its own
 //! `XDG_RUNTIME_DIR`, so no product switch is needed. A rule runs before
-//! each request is forwarded: it can delay one kind of call or stage a
-//! publication. Every call is logged with its timing and reply, which the
-//! tests print when they fail (macOS CI has no other per-pass timing).
+//! each request is forwarded: it can delay one kind of call, and it can
+//! mark a pass's proof checkpoint as moved, which flips that reply's
+//! `pending` so the pass sees its cut change under it. Every call is
+//! logged with its timing and the reply the CLI saw, which the tests print
+//! when they fail (macOS CI has no other per-pass timing).
 use super::Repo;
 use std::{
     fs,
@@ -37,8 +39,13 @@ pub(super) struct Call {
     pub at: Duration,
     /// Rule delay plus round trip; `None` while the call is still open.
     pub took: Option<Duration>,
-    /// The reply frame's JSON, or empty when the client left first.
+    /// The reply frame's JSON as the CLI saw it, or empty when the client
+    /// left first.
     pub reply: String,
+    /// The rule marked this reply as moved.
+    pub moved: bool,
+    /// 1 for a pass's own before checkpoint, 2 for its proof, else 0.
+    pub checkpoint: usize,
 }
 
 impl Call {
@@ -46,11 +53,26 @@ impl Call {
     pub fn plain_checkpoint(&self) -> bool {
         self.tag == CHECKPOINT && self.body.ends_with(",[]]]")
     }
+    pub fn checkpoint_proof(&self) -> bool {
+        self.checkpoint == 2
+    }
 }
 
-/// Called before a request is forwarded, with its tag, body and the time
-/// since the relay started. It may sleep.
-pub(super) type Rule = dyn Fn(u8, &str, Duration) + Send + Sync;
+/// A request about to be forwarded.
+pub(super) struct Seen {
+    pub tag: u8,
+    /// When this pass's `Status` or `Refresh` call arrived.
+    pub pass: Duration,
+    /// 1 for the pass's own before checkpoint, 2 for its proof, else 0.
+    pub checkpoint: usize,
+}
+
+/// Runs before a request is forwarded; it may sleep. `true` marks the
+/// reply as moved.
+pub(super) type Rule = dyn Fn(&Seen) -> bool + Send + Sync;
+
+/// The pass the CLI is in: its call's arrival and plain checkpoints since.
+type Pass = Mutex<(Duration, usize)>;
 
 pub(super) struct Relay {
     runtime: tempfile::TempDir,
@@ -61,7 +83,7 @@ pub(super) struct Relay {
 }
 
 impl Relay {
-    pub fn new(r: &Repo, rule: impl Fn(u8, &str, Duration) + Send + Sync + 'static) -> Self {
+    pub fn new(r: &Repo, rule: impl Fn(&Seen) -> bool + Send + Sync + 'static) -> Self {
         let real = real_socket(&r.home);
         let runtime = tempfile::tempdir_in("/tmp").unwrap();
         let dir = runtime.path().canonicalize().unwrap().join("squeal");
@@ -74,6 +96,7 @@ impl Relay {
         let log = Arc::new(Mutex::new(vec![]));
         let stop = Arc::new(AtomicBool::new(false));
         let rule: Arc<Rule> = Arc::new(rule);
+        let pass: Arc<Pass> = Arc::default();
         let accept = {
             let (log, stop) = (log.clone(), stop.clone());
             thread::spawn(move || {
@@ -81,7 +104,10 @@ impl Relay {
                     match listener.accept() {
                         Ok((client, _)) => {
                             let (real, log, rule) = (real.clone(), log.clone(), rule.clone());
-                            thread::spawn(move || relay(client, &real, started, &*rule, &log));
+                            let pass = pass.clone();
+                            thread::spawn(move || {
+                                relay(client, &real, started, &*rule, &log, &pass)
+                            });
                         }
                         Err(_) => thread::sleep(Duration::from_millis(1)),
                     }
@@ -128,8 +154,9 @@ impl Relay {
             let took = c
                 .took
                 .map_or("open".into(), |t| format!("{} ms", t.as_millis()));
+            let mark = if c.moved { " MOVED" } else { "" };
             out.push_str(&format!(
-                "\n  {:>5} ms +{took:>7} {kind:<10} {reply}",
+                "\n  {:>5} ms +{took:>7} {kind:<10}{mark} {reply}",
                 c.at.as_millis()
             ));
         }
@@ -164,72 +191,106 @@ fn real_socket(home: &Path) -> PathBuf {
     }
 }
 
-fn frame(buf: &[u8]) -> Option<(&[u8], &[u8])> {
-    let len = u32::from_be_bytes(buf.get(..4)?.try_into().ok()?) as usize;
-    let body = buf.get(4..4 + len)?;
-    Some((body, &buf[4 + len..]))
+/// One length-prefixed frame, header included; `None` at EOF.
+fn read_frame(stream: &mut UnixStream) -> Option<Vec<u8>> {
+    let mut frame = vec![0; 4];
+    stream.read_exact(&mut frame).ok()?;
+    let len = u32::from_be_bytes(frame[..4].try_into().ok()?) as usize;
+    frame.resize(4 + len, 0);
+    stream.read_exact(&mut frame[4..]).ok()?;
+    Some(frame)
 }
 
-/// One connection: the greeting and reply flow back as they arrive; the
-/// request waits for the rule.
+/// The reply with its first `"pending":` flipped, re-framed.
+fn moved(reply: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(&reply[4..]);
+    let text = if text.contains("\"pending\":false") {
+        text.replacen("\"pending\":false", "\"pending\":true", 1)
+    } else {
+        text.replacen("\"pending\":true", "\"pending\":false", 1)
+    };
+    let mut out = (text.len() as u32).to_be_bytes().to_vec();
+    out.extend_from_slice(text.as_bytes());
+    out
+}
+
+/// One connection: the greeting flows back as it arrives, the request waits
+/// for the rule, and the reply goes back as the rule marked it.
 fn relay(
     mut client: UnixStream,
     real: &Path,
     started: Instant,
     rule: &Rule,
     log: &Mutex<Vec<Call>>,
+    pass: &Pass,
 ) {
-    let Ok(up) = UnixStream::connect(real) else {
+    let Ok(mut up) = UnixStream::connect(real) else {
         return;
     };
     let (mut up_read, mut client_write) = (up.try_clone().unwrap(), client.try_clone().unwrap());
+    let (mark, marked) = std::sync::mpsc::channel::<bool>();
     let back = thread::spawn(move || {
-        let mut seen = vec![];
-        let mut chunk = [0; 65536];
-        while let Ok(n) = up_read.read(&mut chunk) {
-            if n == 0 || client_write.write_all(&chunk[..n]).is_err() {
-                break;
-            }
-            seen.extend_from_slice(&chunk[..n]);
-        }
+        let hello = read_frame(&mut up_read)?;
+        client_write.write_all(&hello).ok()?;
+        // The request is marked before it is forwarded, so before its reply.
+        let flip = marked.recv().ok()?;
+        let reply = read_frame(&mut up_read)?;
+        let reply = if flip { moved(&reply) } else { reply };
+        let _ = client_write.write_all(&reply);
         let _ = client_write.shutdown(Shutdown::Write);
-        seen
+        Some(String::from_utf8_lossy(&reply[4..]).into_owned())
     });
-    let mut up = up;
-    let mut head = [0; 4];
     let mut request = None;
-    if client.read_exact(&mut head).is_ok() {
-        let mut body = vec![0; u32::from_be_bytes(head) as usize];
-        if client.read_exact(&mut body).is_ok() && !body.is_empty() {
-            let at = started.elapsed();
+    if let Some(frame) = read_frame(&mut client)
+        && frame.len() > 4
+    {
+        let (tag, at) = (frame[4], started.elapsed());
+        let body = String::from_utf8_lossy(&frame[5..]).into_owned();
+        let (call, checkpoint) = {
+            let mut p = pass.lock().unwrap();
+            if tag == STATUS || tag == REFRESH {
+                *p = (at, 0);
+            }
+            let plain = tag == CHECKPOINT && body.ends_with(",[]]]");
+            if plain {
+                p.1 += 1;
+            }
+            (p.0, if plain && p.1 <= 2 { p.1 } else { 0 })
+        };
+        let index = {
             let mut calls = log.lock().unwrap();
             calls.push(Call {
-                tag: body[0],
-                body: String::from_utf8_lossy(&body[1..]).into_owned(),
+                tag,
+                body: body.clone(),
                 at,
                 took: None,
                 reply: String::new(),
+                moved: false,
+                checkpoint,
             });
-            let (index, text) = (calls.len() - 1, calls[calls.len() - 1].body.clone());
-            drop(calls);
-            rule(body[0], &text, at);
-            if up.write_all(&head).is_ok() && up.write_all(&body).is_ok() {
-                request = Some((index, at));
-            }
+            calls.len() - 1
+        };
+        let flip = rule(&Seen {
+            tag,
+            pass: call,
+            checkpoint,
+        });
+        log.lock().unwrap()[index].moved = flip;
+        let _ = mark.send(flip);
+        if up.write_all(&frame).is_ok() {
+            request = Some((index, at));
         }
     }
+    drop(mark);
     // Keep the request side open until the client leaves: an early EOF
     // could read as a cancelled call.
     let mut rest = [0; 4096];
     while matches!(client.read(&mut rest), Ok(n) if n > 0) {}
     let _ = up.shutdown(Shutdown::Write);
-    let seen = back.join().unwrap_or_default();
+    let reply = back.join().ok().flatten();
     if let Some((index, at)) = request {
         let call = &mut log.lock().unwrap()[index];
-        call.reply = frame(&seen)
-            .and_then(|(_, rest)| frame(rest))
-            .map(|(r, _)| String::from_utf8_lossy(r).into_owned())
-            .unwrap_or_default();
+        call.reply = reply.unwrap_or_default();
         call.took = Some(started.elapsed() - at);
     }
 }

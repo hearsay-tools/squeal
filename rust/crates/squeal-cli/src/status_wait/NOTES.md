@@ -59,21 +59,49 @@ kept: `named` for a snapshot, `wait` for a wait.
   `pauseOnlyIds`, 019 D6). The TS wait names it with its group's run; this
   one only reports it not current. A folder promotes nothing. Plain
   snapshots (no `--wait`) do not page.
-- Pacing (beta.5 R5 W1/W2): a wait the agent asked for polls once a
-  second (011 C6, row 011-42), or 60 ms a phase page (the base interval)
-  when that is longer. Every pass that does not end the wait goes through
-  `pace.rs`, whether its cut was confirmed, refused or moved. Startup
-  retries, the dormant wake and the one-shot reread after `decide` stay
-  immediate. Plain snapshots keep the base cadence. When the next ordinary
-  pass would not finish before the deadline, the next pass is planned to
-  start with the last pass's own work plus 30 ms (`TAIL`) left, at most one
-  period. An overestimate is followed by another pass on the same rule.
-  Tail passes are at least 30 ms apart, so they do not spin. After each
-  sleep the time actually left is checked again: a pass starts with at
-  least 10 ms (`MIN_BUDGET`), so a wake up to 20 ms late still makes the
-  read, and a later wake keeps the last cut to the deadline. The wait ends
-  with less than 60 ms left, however many phase pages it reads. A blocking
-  refresh does not size the reserve.
+- Pacing (beta.5 R5 W1/W2, R6 032-348): `pace.rs` is the one pacing
+  owner. A wait the agent asked for polls once a second (011 C6, row
+  011-42), or 60 ms a phase page (the base interval) when that is longer.
+  Every pass that does not end the wait goes through it. Startup retries,
+  the dormant wake and the one-shot reread after `decide` stay immediate.
+  Plain snapshots keep the base cadence. A pass whose own cut moved (its
+  before and proof checkpoints disagree, the proof's revision differs from
+  its status call's, or the store marker changed under it) earns one fresh
+  recheck at the base interval; a recheck that moves again goes back to the
+  period, so a cut that keeps moving costs at most two passes a period. A
+  recheck takes a whole new cut: nothing from the moved pass is kept as
+  proof. When the next ordinary pass would not finish before the deadline,
+  the next pass is planned to start with a whole plain pass plus 30 ms
+  (`TAIL`) left, at most one period. A pass after a refresh makes a plain
+  `Status` call in its place: that call is costed as the last plain call
+  measured. Before one is measured, the refresh call is the fallback
+  estimate (it can be faster or slower than a plain call), and the first
+  tail pass also starts no later than halfway through what is left, so it
+  measures the plain call and the last pass is planned on that. An
+  overestimate is followed by another pass on the same rule. Tail passes
+  are at least 30 ms apart, so they do not spin. After each sleep the time
+  actually left is checked again: a pass starts with at least 10 ms
+  (`MIN_BUDGET`), so a wake up to 20 ms late still makes the read, and a
+  later wake keeps the last cut to the deadline. The wait ends with less
+  than 60 ms left, however many phase pages it reads. Every RPC still ends
+  by the original deadline.
+- The last read against TypeScript (`squeal--v0.1.812`,
+  `src/cli/wait/wait.ts` `pollStatus`, `presence.ts` `readBound`). TS
+  polls once a second, ends a pause early when its sync answers, rereads
+  at once after an act, and makes its final read at or after the deadline:
+  one store read transaction with the full busy timeout, which decides on
+  whatever is durable when it begins. Its `deadline` is no result
+  timestamp filter. Here a verdict needs the daemon's before and proof
+  checkpoints, and the deadline bounds every RPC, so the last read must
+  finish by the deadline. A result durably published at least one whole
+  pass (plus `TAIL`) before the deadline settles; one published during the
+  last pass may or may not; one after it never does. A slow return
+  (formatting after the deadline) is not late publication. R5's F4 miss
+  (`research/beta-5-r5-confirmation.md`) was a result published about
+  450 ms early whose refresh pass's cut moved, followed by one tail pass
+  sized without its plain `Status` call; `tests/status_wait/boundary.rs`
+  and `movement.rs` reproduce it through a test-side socket relay that
+  adds 70 ms to plain `Status` only, with no product switch.
 - Pacing measurements (beta.5 R5). Each is one 20 s named wait on `.`
   over 200 pending node:test files (4 running, the rest queued in memory,
   so every pass pages the live phases); old loop at 150d0d479c, new at

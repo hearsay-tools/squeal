@@ -22,10 +22,11 @@ pub(super) const SLOW: Duration = Duration::from_millis(70);
 const RETURN: i64 = 250;
 
 pub(super) fn slow_status(r: &Repo) -> Relay {
-    Relay::new(r, |tag, _, _| {
-        if tag == STATUS {
+    Relay::new(r, |s| {
+        if s.tag == STATUS {
             sleep(SLOW);
         }
+        false
     })
 }
 
