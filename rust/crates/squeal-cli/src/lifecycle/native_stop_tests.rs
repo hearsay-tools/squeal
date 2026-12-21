@@ -58,22 +58,24 @@ fn absent() -> Value {
 type Reply = io::Result<std::result::Result<Value, Refusal>>;
 
 struct Script {
-    pings: VecDeque<Pong>,
+    /// `None`: no endpoint answers (absent), as a ping loss.
+    pings: VecDeque<Option<Pong>>,
     stats: VecDeque<Value>,
     unregisters: VecDeque<Reply>,
     /// Every Unregister sent: (incarnation greeted, registration id).
     sent: Vec<(String, String)>,
-    held: bool,
+    /// Whether the lifetime lock is still held, read on a ping loss.
+    held: VecDeque<bool>,
 }
 
 impl Script {
     fn new(stats: Vec<Value>) -> Self {
         Self {
-            pings: VecDeque::from([ready(SERVER)]),
+            pings: VecDeque::from([Some(ready(SERVER))]),
             stats: stats.into(),
             unregisters: VecDeque::new(),
             sent: vec![],
-            held: true,
+            held: VecDeque::from([true]),
         }
     }
     fn next<T: Clone>(q: &mut VecDeque<T>) -> T {
@@ -90,7 +92,7 @@ impl Script {
 
 impl RetireOps for Script {
     fn ping(&mut self, _: Instant) -> io::Result<Pong> {
-        Ok(Self::next(&mut self.pings))
+        Self::next(&mut self.pings).ok_or_else(|| io::ErrorKind::NotFound.into())
     }
     fn stats(&mut self, _: &Pong, _: Instant) -> Reply {
         Ok(Ok(Self::next(&mut self.stats)))
@@ -103,7 +105,7 @@ impl RetireOps for Script {
         panic!("a worktree stop never shuts the clone down")
     }
     fn held(&mut self) -> Result<bool> {
-        Ok(self.held)
+        Ok(Self::next(&mut self.held))
     }
 }
 
@@ -243,20 +245,115 @@ fn failed_cleanup_and_lost_replies_are_not_resent() {
     assert_eq!(clone.sent, sent(REG1));
 }
 
-/// A new incarnation while we only watched a starting row: we never acted,
-/// so its registration of this checkout is the target, unregistered on
-/// the incarnation whose Stats named it.
+fn pings(pings: Vec<Option<(&str, Lifecycle)>>) -> VecDeque<Option<Pong>> {
+    pings
+        .into_iter()
+        .map(|p| {
+            p.map(|(incarnation, lifecycle)| Pong {
+                lifecycle,
+                ..ready(incarnation)
+            })
+        })
+        .collect()
+}
+
+fn successor_active() -> Value {
+    inventory(SUCCESSOR, Some(row(WT, "active", Some(REG3))))
+}
+
+/// Watching its own starting row or pending intent pins that clone. A new
+/// clone before it resolves fails closed: no Unregister of the successor,
+/// no "stopped", no "no daemon", so no mark is recorded either.
 #[test]
-fn a_restart_while_only_watching_targets_the_new_owner() {
-    let mut clone = Script::new(vec![
-        starting(),
-        inventory(SUCCESSOR, Some(row(WT, "active", Some(REG3)))),
-        inventory(SUCCESSOR, None),
+fn a_new_clone_while_watching_fails_closed() {
+    for watched in [starting(), pending(absent())] {
+        let mut clone = Script::new(vec![watched, successor_active()]);
+        clone.pings = pings(vec![
+            Some((SERVER, Lifecycle::Ready)),
+            Some((SUCCESSOR, Lifecycle::Ready)),
+        ]);
+        let err = clone.stop(WAIT).unwrap_err();
+        assert!(err.to_string().contains("replaced"), "{err}");
+        assert!(clone.sent.is_empty());
+    }
+}
+
+/// The same through a transient ping loss (lock still held), and when the
+/// pinned clone is simply gone (lock released): never a success or absent.
+#[test]
+fn a_ping_loss_while_watching_never_answers_absent() {
+    let mut clone = Script::new(vec![starting(), successor_active()]);
+    clone.pings = pings(vec![
+        Some((SERVER, Lifecycle::Ready)),
+        None,
+        Some((SUCCESSOR, Lifecycle::Ready)),
     ]);
-    clone.pings = VecDeque::from([ready(SERVER), ready(SUCCESSOR)]);
+    let err = clone.stop(WAIT).unwrap_err();
+    assert!(err.to_string().contains("replaced"), "{err}");
+    assert!(clone.sent.is_empty());
+
+    let mut clone = Script::new(vec![pending(absent())]);
+    clone.pings = pings(vec![Some((SERVER, Lifecycle::Ready)), None]);
+    clone.held = VecDeque::from([false]);
+    let err = clone.stop(WAIT).unwrap_err();
+    assert!(err.to_string().contains("exited"), "{err}");
+    assert!(clone.sent.is_empty());
+}
+
+/// A transient loss, then the pinned clone again: it resolves there and the
+/// stop acts on it as usual.
+#[test]
+fn the_pinned_clone_back_after_a_ping_loss_resolves_normally() {
+    let mut clone = Script::new(vec![starting(), active(REG1), absent()]);
+    clone.pings = pings(vec![
+        Some((SERVER, Lifecycle::Ready)),
+        None,
+        Some((SERVER, Lifecycle::Ready)),
+    ]);
+    clone.unregisters.push_back(Ok(Ok(object! {})));
+    assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
+    assert_eq!(clone.sent, sent(REG1));
+}
+
+/// Ordinary discovery is unchanged: with nothing watched yet, the clone
+/// that answers is the owner, whichever incarnation it is.
+#[test]
+fn ordinary_discovery_still_targets_whichever_clone_answers() {
+    let mut clone = Script::new(vec![successor_active(), inventory(SUCCESSOR, None)]);
+    clone.pings = pings(vec![None, Some((SUCCESSOR, Lifecycle::Ready))]);
     clone.unregisters.push_back(Ok(Ok(object! {})));
     assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
     assert_eq!(clone.sent, vec![(SUCCESSOR.into(), REG3.into())]);
+}
+
+/// After our Unregister the existing rule stands: a new clone ends the
+/// stop as stopped, and its registration is never touched.
+#[test]
+fn after_unregister_a_new_clone_keeps_the_existing_answer() {
+    let mut clone = Script::new(vec![starting(), active(REG1)]);
+    clone.pings = pings(vec![
+        Some((SERVER, Lifecycle::Ready)),
+        Some((SERVER, Lifecycle::Ready)),
+        Some((SUCCESSOR, Lifecycle::Ready)),
+    ]);
+    clone.unregisters.push_back(Ok(Ok(object! {})));
+    assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
+    assert_eq!(clone.sent, sent(REG1));
+}
+
+/// The pinned clone itself shutting down retires everything on it, the
+/// starting row included: the existing Stopping answer, no Unregister.
+#[test]
+fn the_pinned_clone_stopping_is_its_resolution() {
+    let mut clone = Script::new(vec![starting()]);
+    clone.pings = pings(vec![
+        Some((SERVER, Lifecycle::Ready)),
+        Some((SERVER, Lifecycle::Stopping)),
+        None,
+    ]);
+    clone.held = VecDeque::from([false]);
+    assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
+    assert!(clone.sent.is_empty());
 }
 
 fn pending(mut stats: Value) -> Value {

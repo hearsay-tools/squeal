@@ -488,6 +488,10 @@ fn stop_with(
     let mut pids = vec![];
     let mut stopped = false;
     let mut starting = false;
+    // The clone whose own `starting` row or pending intent this stop waits
+    // on (032-369). Until that resolves there, only that clone is the
+    // target: another one, or none, is no answer.
+    let mut watched: Option<String> = None;
     loop {
         let owner = match ops.ping(end) {
             Ok(owner) => Some(owner),
@@ -510,6 +514,15 @@ fn stop_with(
             {
                 return Ok(Ok(stopped));
             }
+            if stopping.is_none()
+                && let Some(pinned) = &watched
+                && *pinned != owner.incarnation
+            {
+                return Err(
+                    "the clone daemon was replaced while this checkout's registration was starting; nothing was stopped"
+                        .into(),
+                );
+            }
             if owner.lifecycle == Lifecycle::Stopping {
                 stopping = Some(owner.incarnation);
                 stopped = true;
@@ -524,6 +537,9 @@ fn stop_with(
                 // (a Register or a startup intent holds it). Not absent and
                 // nothing to unregister yet: observe again, same deadline.
                 starting = state == Target::Starting;
+                if starting {
+                    watched.get_or_insert_with(|| owner.incarnation.clone());
+                }
                 let Target::Settled(state) = state else {
                     if Instant::now() >= end {
                         break;
@@ -608,6 +624,12 @@ fn stop_with(
                 return Ok(Ok(true));
             }
         } else if !ops.held()? {
+            if stopping.is_none() && watched.is_some() {
+                return Err(
+                    "the clone daemon exited while this checkout's registration was starting; nothing was stopped"
+                        .into(),
+                );
+            }
             return Ok(Ok(stopped));
         }
         if Instant::now() >= end {
