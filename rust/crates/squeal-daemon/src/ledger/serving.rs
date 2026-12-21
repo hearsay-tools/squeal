@@ -15,8 +15,9 @@ fn key(id: &str) -> String {
     super::key(id, "serving")
 }
 
-/// Call inside the registration job, after `register` and in the same
-/// transaction. Samples the wall clock here, never the caller's earlier time.
+/// Call inside the registration job, before `register` and in the same
+/// transaction, so any later failure in the job rolls it back too. Samples
+/// the wall clock here, never the caller's earlier time.
 /// An unrepresentable clock writes nothing; it never fails the registration.
 pub fn serving(tx: &Transaction<'_>, id: &str) -> Result<()> {
     let Some(at) = SystemTime::now()
@@ -30,27 +31,30 @@ pub fn serving(tx: &Transaction<'_>, id: &str) -> Result<()> {
     super::put(tx, &key(id), &at.to_string())
 }
 
-/// Read in the caller's snapshot. Missing, non-text, oversized or malformed
-/// rows are `None`: the grace then runs its full length, as before 393. SQL
-/// errors are returned.
+/// Read in the caller's snapshot. Missing, non-text, oversized, invalidly
+/// encoded or malformed rows are `None`: the grace then runs its full length,
+/// as before 393. SQL errors are returned.
 pub(crate) fn served(tx: &Transaction<'_>, id: &str) -> Result<Option<i64>> {
-    let raw: Option<Option<String>> = tx
+    // Bytes, not `String`: a STRICT TEXT value can still hold invalid UTF-8.
+    let raw: Option<Option<Vec<u8>>> = tx
         .query_row(
             "SELECT CASE WHEN typeof(value)='text' AND length(CAST(value AS BLOB)) <= ?2
-                    THEN value END FROM meta WHERE key=?1",
+                    THEN CAST(value AS BLOB) END FROM meta WHERE key=?1",
             (key(id), MAX_BYTES),
             |r| r.get(0),
         )
         .optional()?;
-    Ok(raw.flatten().and_then(|s| decode(&s)))
+    Ok(raw.flatten().and_then(|b| decode(&b)))
 }
 
-fn decode(s: &str) -> Option<i64> {
-    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) || (s.len() > 1 && s.starts_with('0'))
-    {
+fn decode(b: &[u8]) -> Option<i64> {
+    if b.is_empty() || !b.iter().all(u8::is_ascii_digit) || (b.len() > 1 && b[0] == b'0') {
         return None;
     }
-    s.parse::<i64>()
+    // All ASCII digits, at most 16 of them: valid UTF-8 and within i64.
+    std::str::from_utf8(b)
+        .ok()?
+        .parse::<i64>()
         .ok()
         .filter(|n| (0..=MAX_SAFE_INTEGER).contains(n))
 }
@@ -96,6 +100,31 @@ mod tests {
         ] {
             assert_eq!(read(bad.clone()).unwrap(), None, "{bad:?}");
         }
+    }
+
+    /// Main's STRICT `meta` still stores invalid UTF-8 as TEXT through a cast.
+    #[test]
+    fn invalid_text_encoding_in_strict_meta_is_no_witness() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT")
+            .unwrap();
+        let tx = db.transaction().unwrap();
+        for raw in ["x'ff'", "x'3131ff'", "x'ff31'", "x'c0b1'", "x'31ed'"] {
+            tx.execute(
+                &format!(
+                    "INSERT OR REPLACE INTO meta VALUES ('dev.ledger.w.serving', CAST({raw} AS TEXT))"
+                ),
+                [],
+            )
+            .unwrap();
+            let kind: String = tx
+                .query_row("SELECT typeof(value) FROM meta", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(kind, "text", "{raw}");
+            assert_eq!(served(&tx, "w").unwrap(), None, "{raw}");
+        }
+        tx.execute("UPDATE meta SET value='11'", []).unwrap();
+        assert_eq!(served(&tx, "w").unwrap(), Some(11));
     }
 
     #[test]
