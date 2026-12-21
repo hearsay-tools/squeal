@@ -1,5 +1,6 @@
 mod help;
 mod live;
+mod native;
 use squeal_json::{Value, object, parse, to_string};
 use std::{
     fs,

@@ -62,9 +62,12 @@ fn report(io: &mut Io<'_>, m: &MachineRecord, outcome: &Outcome) {
 
 pub(super) fn run(io: &mut Io<'_>, env: WorktreeEnv, dry_run: bool) -> u8 {
     let path = registry_path(&env);
+    let now = io.now as i64;
+    let live = |root: &std::path::Path| super::owner::daemon_liveness(root, now);
     let options = PruneOptions {
         dry_run,
-        now: Some(io.now as i64),
+        now: Some(now),
+        daemon_live: Some(&live),
         ..Default::default()
     };
     let result =

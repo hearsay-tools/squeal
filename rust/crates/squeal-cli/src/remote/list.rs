@@ -2,10 +2,7 @@
 use crate::Io;
 use squeal_json::{JsString, Object, Value, number, object, to_string_pretty};
 use squeal_remote::{
-    lease::{
-        LeaseClock, group_of, held_by, is_slot, recorded_daemon_liveness, slot_expired,
-        unleased_since,
-    },
+    lease::{LeaseClock, group_of, held_by, is_slot, slot_expired, unleased_since},
     presence::{WorktreePresence, machine_scope, worktree_presence},
     provider::{MachineRecord, MachineStatus},
     prune_unused::{detached_since, duration_text},
@@ -178,7 +175,7 @@ pub(super) fn show(io: &mut Io<'_>, read: Machines, settings: RemoteSettings, js
     let clock = LeaseClock {
         now,
         here: machine_scope(),
-        daemon_live: &|root| recorded_daemon_liveness(root, now),
+        daemon_live: &|root| super::owner::daemon_liveness(root, now),
     };
     let (mut slots, mut machines) = (vec![], vec![]);
     for m in &read.machines {
