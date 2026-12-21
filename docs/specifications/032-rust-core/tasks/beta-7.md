@@ -1337,3 +1337,27 @@ Commit only `research/beta-7-idle-first.md`. Report limits explicitly.
   remain evidence for their own inputs only.
 - 458: `24dcf5e9` compares local controls. 433 retains the installed
   two-worktree SSH case. No early verdict on the reason for the miss.
+
+### Candidate 3 package and compilation
+
+All four jobs in `50903736497` passed. The four archives and descriptors
+verified at the pinned commit. Only `bin/squeal` changed in the payloads
+from candidate 2. The installer matched. Linux x64 archive SHA-256:
+`3538395c7e6c1ea567fc0a86ab52a0858f9257e2133072e6934fa4dcf7b043f9`.
+433 `f1dc7089` repeats the installed checks, including the first failure
+while idle and bound guest recovery. Both native hook process jobs passed.
+Rust job `157130545629` failed on macOS. No publication.
+
+## 459. Portable policy refusal fixture
+
+Coordinator. Strict Clippy reached `squeal-policy/src/user/refusal_tests.rs`
+and failed with E0425 on `rustix::fs::mknodat`. This is the second FIFO
+repair after 444, third test portability correction counting 454. One
+owner checked the whole workspace before this repair: this is the last
+`mknodat` call. The `mkfifoat` cases are Linux-only. The policy unit test
+cannot import the daemon's integration fixture without coupling two
+separate test crates. Use the same `mkfifo -m 600` setup here, check the
+file type and mode, and keep both no-writer paths and the five-second
+bound. No product or workflow change. Check the Apple target as well as
+running the refusal tests on Linux. Require actual macOS CI on the next
+reviewed candidate.
