@@ -1431,6 +1431,79 @@ async function stop(processes,scan=discover) {
   }
 }
 
+// 032-446, ADR 0006 decision 6: a stable hook, waiter, hook runner shell or
+// command that is already running keeps its old code and can write a store
+// after every file is switched. Its argv names the entry it runs from one of
+// the stable trees this switch replaces. That is evidence for a bounded
+// refusal, never for a signal. An entry this run found already native is not
+// stable; one it switches counts until the process exits.
+const stableTrees = new Set();
+const settled = new Set();
+function stableTree(dir) {
+  stableTrees.add(dir);
+  try { stableTrees.add(fs.realpathSync(dir)); } catch {}
+}
+function loadedEntry(args) {
+  let first;
+  const consider = (at,path) => { if (!first || at<first.at) first = {at,path}; };
+  for (const tree of stableTrees) for (let at=args.indexOf(tree+'/'); at>=0; at=args.indexOf(tree+'/',at+1)) {
+    if (at && !/[\s'"=]/.test(args[at-1])) continue;
+    const rest = args.slice(at+tree.length+1).match(/^(?:dist\/[^\s'"]+|hooks\/run|bin\/squeal(?:-launcher)?)(?=$|[\s'"])/);
+    if (rest) consider(at,tree+'/'+rest[0]);
+  }
+  for (let at=args.indexOf(launcher); at>=0; at=args.indexOf(launcher,at+1))
+    if ((!at || /[\s'"]/.test(args[at-1])) && /^(?:$|[\s'"])/.test(args.slice(at+launcher.length))) consider(at,launcher);
+  return first?.path;
+}
+// Before the confirmed stop, the stop census owns its daemons and their
+// children (runner hosts, workers), all of them stable code.
+function loaded(census=[]) {
+  const table = new Map();
+  for (const row of command('ps','-ww','-U',String(process.getuid()),'-o','pid=,ppid=,args=').split('\n')) {
+    const m = row.match(/^\s*(\d+)\s+(\d+)\s+(.+)$/);
+    if (m) table.set(Number(m[1]),{ppid:Number(m[2]),args:m[3]});
+  }
+  // The caller is this process and its own ancestors, never their siblings.
+  const callers = new Set();
+  for (let pid=process.pid; table.has(pid) && !callers.has(pid); pid=table.get(pid).ppid) callers.add(pid);
+  const covered = pid => {
+    for (const seen=new Set(); table.has(pid) && !seen.has(pid); pid=table.get(pid).ppid) {
+      if (census.some(p=>p.pid===pid)) return true;
+      seen.add(pid);
+    }
+  };
+  const found = [];
+  for (const [pid,{args}] of table) {
+    // A TS daemon retitles itself `squeal <name> daemon ...`.
+    if (callers.has(pid) || covered(pid) ||
+        !/^(?:node(?:js)?|squeal|(?:ba|da|z|k|mk|a)?sh|busybox)$/.test(args.split(' ')[0].split('/').at(-1))) continue;
+    const entry = loadedEntry(args);
+    if (!entry || settled.has(entry)) continue;
+    let where = '';
+    if (linux) try { where = ' in '+fs.readlinkSync(`/proc/${pid}/cwd`); } catch {}
+    const name = entry.split('/').at(-1);
+    const what = entry===launcher || /\/bin\/squeal/.test(entry) ? 'launcher' : name==='run' ? 'hook runner' :
+      name==='waiter.mjs' ? 'idle waiter' : /\/dist\/cli\//.test(entry) ? 'command' : 'hook '+name.replace(/\.[cm]?js$/,'');
+    found.push({pid,line:`PID ${pid}: Squeal 0.1 ${what} (${entry})${where}`});
+  }
+  return found;
+}
+// Short stable hooks end within their 2 s harness timeout. A waiter or a
+// slow Stop can run for an hour: refuse with advice instead of waiting.
+async function drain(early,census) {
+  const end = Date.now()+5000;
+  for (;;) {
+    const found = loaded(census);
+    if (!early) for (const p of await discover())
+      if (p.kind.startsWith('TS') && !found.some(f=>f.pid===p.pid)) found.push({pid:p.pid,line:`PID ${p.pid}: ${p.kind} ${p.roots.join(', ')}`});
+    if (!found.length) return;
+    check(Date.now()<end,'Squeal 0.1 processes are still running and could write after the switch:\n  '+
+      found.map(f=>f.line).join('\n  ')+'\nEnd those sessions or let them finish, then retry. Squeal does not stop them. '+
+      (early ? 'Nothing changed.' : 'The previous installation was restored.'));
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+}
+
 // Each managed path has one ownership record. Keep the TS launcher's
 // original bytes and previous links across upgrades. Never recursively
 // delete an installed tree: a new file under it belongs to its user.
@@ -1474,10 +1547,20 @@ function write(path,value) {
     fs.renameSync(temp,path);
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
+// A refusal after the seal (032-446) also leaves no directory a change made.
+function prune(path) {
+  const made = fs.mkdirSync(dirname(path),{recursive:true});
+  return () => {
+    for (let dir=dirname(path); made && dir.startsWith(made); dir=dirname(dir)) {
+      try { fs.rmdirSync(dir); } catch (e) { if (e.code==='ENOTEMPTY' || e.code==='EEXIST') break; throw e; }
+    }
+  };
+}
 function replace(path,before,next) {
   if (same(before,next)) return;
   changes.push(()=>{
     check(same(snapshot(path),before), 'changed during install: '+path);
+    undo.push(prune(path));
     write(path,next);
     undo.push(()=>write(path,before));
   });
@@ -1532,6 +1615,7 @@ function manage(path,next,allow=false,before=snapshot(path)) {
   if (old) check(same(old.value,before), 'modified since install: '+path);
   else check(!before || allow, 'refusing to overwrite '+path);
   records.set(path,{path,original:old ? old.original : before,value:next});
+  if (same(before,next)) settled.add(path);
   replace(path,before,next);
 }
 // Harness loaders need a runnable default export, not the private factory.
@@ -1622,7 +1706,7 @@ function tree(path,bundle,shim) {
   }
   records.set(path,record);
   changes.push(()=>{
-    fs.mkdirSync(dirname(path),{recursive:true});
+    undo.push(prune(path));
     check(fs.realpathSync(dirname(path))===dirname(path), 'refusing indirect installation: '+path);
     const stage = fs.mkdtempSync(join(dirname(path),'.squeal-'));
     try {
@@ -1688,14 +1772,22 @@ function removeTree(record,matched) {
     }
   });
 }
-function commit() {
+// A gate, when given, runs before the change at that index: after the
+// switched files are sealed, before native becomes usable (032-446).
+async function commit(gate) {
   const output = [...stable,...Array.from(records.values(),r=>{
     // Whole-config backups belong only to the shared, mode-0600 history.
     const owned = r.edits ? {...r,value:undefined,original:undefined} : r;
     return 'native '+JSON.stringify(owned);
   })];
   replace(OWNED,snapshot(OWNED),output.length ? regular(output.join('\n')+'\n',0o600) : null);
-  try { for (const apply of changes) apply(); }
+  try {
+    for (const [i,apply] of changes.entries()) {
+      if (i===gate) await drain(false);
+      apply();
+    }
+    if (gate>=changes.length) await drain(false);
+  }
   catch (e) {
     for (const restore of undo.reverse()) {
       try { restore(); } catch (error) { console.error('restore failed: '+error.message); }
@@ -1938,6 +2030,7 @@ function hooks(name,version) {
   }
   if (agy) {
     for (const dir of [ANTIGRAVITY_PLUGIN,ANTIGRAVITY_DATA,...children(join(ANTIGRAVITY_DATA,'versions'))]) {
+      stableTree(dir);
       pluginLaunchers(dir);
     }
     const manifest = join(ANTIGRAVITY_PLUGIN,'plugin.json');
@@ -1962,6 +2055,7 @@ function hooks(name,version) {
     }
   }
   for (const dir of dirs) {
+    stableTree(dir);
     pluginLaunchers(dir);
     if (claude) claudeRunner(dir);
   }
@@ -1999,6 +2093,7 @@ function integrations(v,bundle) {
   if (use('codex','codex')) hooks('codex',version);
   if (use('antigravity',env.SQUEAL_ANTIGRAVITY_BIN || 'agy','antigravity')) hooks('antigravity',version);
   if (use('pi','pi')) {
+    children(PI_HOME).forEach(stableTree);
     const path = join(PI_HOME,version);
     tree(path,bundle,'pi');
     const dir = (env.PI_CODING_AGENT_DIR || join(HOME,'.pi/agent')).replace(/^~(?=\/|$)/,()=>HOME);
@@ -2010,6 +2105,7 @@ function integrations(v,bundle) {
     }));
   }
   if (use('opencode','opencode')) {
+    children(OPENCODE_HOME).forEach(stableTree);
     const link = join(OPENCODE_HOME,'current');
     tree(join(OPENCODE_HOME,version),bundle,'opencode');
     manage(link,symlink(version),stat(link)?.isSymbolicLink());
@@ -2068,7 +2164,7 @@ async function run() {
       confirm(processes,v.yes || v.uninstall, v.rollback?'roll back to TypeScript':'uninstall native Squeal');
       await stop(processes,scan);
     }
-    commit();
+    await commit();
     return;
   }
   const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
@@ -2082,11 +2178,13 @@ async function run() {
     manageLauncher(launcher);
     integrations(v,bundle);
     saveHistory(before,version);
+    const usable = changes.length;
     manage(current,symlink('versions/'+version));
     const processes = await discover();
+    await drain(true,processes);
     confirm(processes,v.yes,'switch to native '+version);
     await stop(processes);
-    commit();
+    await commit(usable);
     console.log('Installed native Squeal '+version+'. Restart open harness sessions.');
   } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
 }
