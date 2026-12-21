@@ -15,6 +15,7 @@
 mod advice;
 #[cfg(target_os = "linux")]
 mod lifetime;
+mod notice;
 
 use super::{Repo, seed};
 use rusqlite::Connection;
