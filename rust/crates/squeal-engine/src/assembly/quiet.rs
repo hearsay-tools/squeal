@@ -36,6 +36,15 @@ impl WorktreeEngine {
             })
             .min()
     }
+    /// The catch-up this worktree's waits for quiet hold in their last 30 s
+    /// and when that count next changes (`Scheduler::quiet_demand`, 032-382).
+    /// Read from the scheduler, so neither a cached planner sleep nor a
+    /// closed idle host hides it: a closed host keeps its waits and reopens
+    /// when one ends.
+    pub fn quiet_demand(&self, now: u64) -> (usize, Option<u64>) {
+        self.scheduler.quiet_demand(now)
+    }
+
     /// Close only settled hosts. False means busy or not ready. Idempotent.
     /// Keep stepping on absolute wakes, including while a write is pending.
     pub fn quiet(&mut self) -> io::Result<bool> {

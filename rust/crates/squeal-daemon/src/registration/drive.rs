@@ -6,6 +6,9 @@ mod idle;
 #[cfg(test)]
 #[path = "../../tests/registration/order.rs"]
 mod order;
+#[cfg(test)]
+#[path = "../../tests/registration/quiet.rs"]
+mod quiet;
 mod refresh;
 mod retries;
 use super::*;
@@ -197,6 +200,9 @@ impl Driver {
         at: i64,
         admission: &mut Admission,
     ) -> io::Result<u64> {
+        // 032-382 (TS `#stateQuietDemand`): the held catch-up goes in the
+        // pool before the step chooses; 0 withdraws it. Memory only.
+        admission.expect_backlog(e.quiet_demand(now).0);
         // If launch unwinds, even a provisional offer may have been spent.
         // Suppress Turn's normal withdrawal until the whole admission retires.
         let mut turn = std::mem::ManuallyDrop::new(admission.turn(now));
@@ -227,7 +233,13 @@ impl Driver {
             turn.finish(e.active_tier())
         };
         self.counters.unsatisfiable = decision.unsatisfiable;
-        Ok(stepped?.min(decision.retry_at.unwrap_or(u64::MAX)))
+        // The step may have moved or ended a wait: state that now, and wake
+        // at the next change instead of polling toward the lead.
+        let (files, until) = e.quiet_demand(now);
+        admission.expect_backlog(files);
+        Ok(stepped?
+            .min(decision.retry_at.unwrap_or(u64::MAX))
+            .min(until.unwrap_or(u64::MAX)))
     }
 
     fn control(
