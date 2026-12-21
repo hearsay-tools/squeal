@@ -170,3 +170,7 @@ experiment: delay about 2.6 s, edit at 11 s, immediate write after Before,
 no readiness wait. Keep the separate pre-bind and watch-only losses from
 `9afcfb8263` as evidence. Neither becomes a passing or ignored regression.
 Do not claim first observation universally proves baseline capture.
+
+### 032-362. Ordinary stop and first edit
+
+Use /researcher. Follow `research/README.md`, R6 first edit after ordinary stop. Resolve the difference between the warm 352 stop control and the cold 356 control against the tagged implementation and contract. No repair here.
