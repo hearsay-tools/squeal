@@ -86,7 +86,9 @@ impl Host {
     /// A healthy SessionStart through the shipping CLI registers `root`.
     pub(super) fn register(&mut self, root: &Path) {
         let payload = to_string(&object! {
-            "cwd"=>".", "session_id"=>format!("s426-{}", self.roots.len()), "hook_event_name"=>"SessionStart",
+            "cwd"=>".",
+            "session_id"=>format!("s426-{}", self.roots.len()),
+            "hook_event_name"=>"SessionStart",
             "source"=>"startup"
         });
         let mut child = self
