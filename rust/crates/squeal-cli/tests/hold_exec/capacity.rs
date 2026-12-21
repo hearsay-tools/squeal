@@ -336,6 +336,18 @@ fn a_third_local_command_waits_for_a_stable_holder_to_release() {
     }
 }
 
+/// The hold entries, but each one's `child`, which its wrapper may still be recording.
+fn held_entries(repo: &super::Repo) -> Vec<String> {
+    repo.entries()
+        .iter()
+        .map(|entry| {
+            let fields = entry.as_object().unwrap().iter();
+            let kept: Vec<_> = fields.filter(|(key, _)| *key != "child").collect();
+            format!("{kept:?}")
+        })
+        .collect()
+}
+
 /// A refusal places nothing that outlives it: a live hold another command took
 /// before stays exactly as it was, and the daemon stays held by that one alone.
 #[test]
@@ -364,7 +376,11 @@ fn refusal_keeps_the_prior_hold_and_adds_none() {
                 .observation()
                 .is_some_and(|o| o["held"].as_bool() == Some(true))
     });
-    let before = (repo.entries(), repo.marks());
+    if cfg!(target_os = "linux") {
+        // The wrapper records its child after the entry appears: let that settle first.
+        super::wait(|| repo.entries()[0]["child"]["pid"].as_i64().is_some());
+    }
+    let before = (held_entries(&repo), repo.marks());
     fs::remove_file(&config).unwrap();
     symlink("/dev/null", &config).unwrap();
     let out = repo
@@ -383,7 +399,7 @@ fn refusal_keeps_the_prior_hold_and_adds_none() {
     assert!(!err.contains("nothing is on hold"), "{err}");
     eprintln!("refusal beside a prior hold: {err}");
     assert!(!repo.root.join("ran").exists());
-    assert_eq!((repo.entries(), repo.marks()), before);
+    assert_eq!((held_entries(&repo), repo.marks()), before);
     assert_eq!(repo.observation().unwrap()["held"].as_bool(), Some(true));
     let holder = reap.0.pop().unwrap();
     release(&flag);
