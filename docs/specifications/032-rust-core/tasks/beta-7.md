@@ -1326,3 +1326,14 @@ a deterministic control, not a policy change. Use isolated local gated
 fixtures on disposable Boat only. 433 owns OpenSSH and installed remote
 repeats. Coordinate on driver fidelity. No product edits or real providers.
 Commit only `research/beta-7-idle-first.md`. Report limits explicitly.
+
+### Candidate 3 checks in progress
+
+- 432: `c9a20493` reviews the exact candidate, including the latest
+  remote discovery change and the distinction between 451 and 458.
+- 435: `bcb0ad4e` owns the third paired run. TS and Rust both use
+  `529546820ab91b362ce43aed4ea965ea0bfafab0`, default profile, 24 steps,
+  three repetitions of `ref,wt-3,stress,load-50,size-l`. The earlier runs
+  remain evidence for their own inputs only.
+- 458: `24dcf5e9` compares local controls. 433 retains the installed
+  two-worktree SSH case. No early verdict on the reason for the miss.
