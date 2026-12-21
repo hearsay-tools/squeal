@@ -379,7 +379,7 @@ stale vote. Arrange joint test base with parent before integration.
   rebind after expiry need a live sibling. Preserve their assertions.
 - 384/385: phase-aware private bind, Ready preflight and reservation,
   history epoch from the existing authority. No environment export. Use
-  separate private JS history calls for prepare and open, no fallback on
+  a separate JS history prepare and a pinned JS open for either target, no fallback on
   stale engine pins. End by exact generation, no validation launch. Resolve
   again on safe boundaries even if the previous server is alive. Never
   retry a vote or an ambiguously sent request. Verify turn closure and
