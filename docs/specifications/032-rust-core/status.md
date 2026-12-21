@@ -297,6 +297,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-21, the human (task `8e974372`, decision 20370, Allow history only): D15 and 011 C9 permit a history-only process, one 60 s idle period, no engine while stopped. No waiver for delivery, cleanup or same-session recovery. See 032-368, 374, 377 and 379.
 
+- 2026-12-21, the human (task `8e974372`, decision 22294, At registration): D15 authorizes a private per-worktree timestamp at serving registration, not first publication, solely to end the hook header's startup grace as in 0.1.812. No new public heartbeat or eligibility change. See 032-379, 387 and 393.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).

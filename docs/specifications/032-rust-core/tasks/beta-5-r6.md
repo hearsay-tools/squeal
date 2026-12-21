@@ -384,3 +384,24 @@ stale vote. Arrange joint test base with parent before integration.
   again on safe boundaries even if the previous server is alive. Never
   retry a vote or an ambiguously sent request. Verify turn closure and
   owed reports, without speculative long waits keeping history alive.
+
+## 032-393. Stop notice at registration
+
+Use /worker. Repair 379 under 032 D15 decision 22294. Read [387](../research/beta-5-r6-start-evidence.md)
+and [the early challenge](../reviews/beta-5-r6-stop-early.md). The human
+chose stable registration, **not** first publication. Write one bounded
+private `dev.` meta timestamp per worktree inside `Journal::start`'s engine
+registration transaction. Sample there, not the earlier caller `at`. Neither
+`registered_at` nor the stop mark proves this event. Read with history in
+the same snapshot, outside stop-policy comparisons. Use only in
+`with_told_start`. No new heartbeat, JSON field, schema or protocol change.
+
+Own daemon `journal/mod.rs`, a ledger helper, `hook_presence/`, the minimal
+presence, text and hook header plumbing and focused tests. Add a dedicated
+CLI startup test and its module declaration. Leave 383–385, service,
+registration, JS and bundles alone. Send design and exact files first.
+Prove rollback vs failure after commit before publication, earlier, equal,
+malformed and sibling evidence, history-only, genuine live start and unchanged
+eligibility. Reproduce 379 on both Nodes: no intervening hook, both stop
+kinds, same session inside grace, owed failure, acceptance once. Show red
+then green, fmt and strict Clippy. Common R6 rules and parent `@hooks` apply.
