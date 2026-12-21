@@ -391,3 +391,16 @@ focused regression. Require one snapshot across all files and both bounds.
 Do not patch the numbers afterward. No change to grants or wire. Still
 check W7 separately between planning, dispatch and leased fallback when
 integrating 371 and 376. Keep the cold no-table case distinct.
+
+### 381 and 382 dispositions
+
+- Lint's 2 s retry cannot claim a stage valid for 250 ms. Allow an additive
+  `AnalysisWait`, `try_lint`, non-claiming `offer` and targeted withdrawal
+  in scheduler `capacity/analysis.rs` with the re-export in `mod.rs`.
+  Preserve clone-only cadence. Pending is not a recorded refusal. Keep
+  retries in memory, no stash of claimed permits between passes, no
+  unrelated work under a claim. Stop and supersession invalidate demand.
+- `quietDemand` describes a queue, not admission. Match stable's count
+  before routing rather than filtering on a cached placement. Never take
+  local permits for a remote run. Cover release and deadline changes made
+  by the step that observed the wait.

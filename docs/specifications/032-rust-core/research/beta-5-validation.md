@@ -616,3 +616,17 @@ windows and need not sum to the instantaneous total. Sample on existing
 agent wakes, at most once per 500 ms. Keep one live share per resolved
 pool, count no unclaimed stages and set the weight to zero before the
 last retirement. Verify these obligations when wiring the agent.
+
+### 032-376: Vitest minimum, scheduler only
+
+Decision 19219, `33b3edbb0c`. Five new cases failed before the change.
+On Boat, `cargo test -p squeal-scheduler` passed (34 capacity, 30 bridge,
+12 plan and eight promoted tests among them). Fmt, strict scheduler Clippy
+and `cargo check --workspace --all-targets` passed. No Node involved.
+With registered host limits, the real host policy and bridge agree on a
+minimum of one when a host or project cap makes two impossible. The
+four-file tier stays intact. A smaller background budget or a temporary
+shortage does not reduce the minimum. Group multipliers are unchanged.
+Without registered limits the previous singleton and unsatisfiable
+controls still apply. Production must not dispatch before limits are
+known. Still need the direct and returning engine proof with 371.
