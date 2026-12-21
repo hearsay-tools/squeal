@@ -83,7 +83,6 @@ fn commit(repo: &Repo, path: &str) {
             "-qm",
             "config",
         ],
-        vec!["diff", "--quiet", "HEAD"],
     ] {
         let status = Command::new("git")
             .env_clear()
@@ -94,6 +93,23 @@ fn commit(repo: &Repo, path: &str) {
             .unwrap();
         assert!(status.success(), "git {args:?}: {status}");
     }
+    let clean = repo
+        .command("git")
+        .args(["status", "--porcelain"])
+        .output()
+        .unwrap();
+    assert!(
+        clean.status.success() && clean.stdout.is_empty(),
+        "{clean:?}"
+    );
+}
+
+/// The remote state a `squeal status` snapshot reports; a snapshot is not a wake (026 D14.5).
+fn remote_state(repo: &Repo) -> squeal_json::Value {
+    let out = repo.cli().args(["status", "--json"]).output().unwrap();
+    let status = squeal_json::parse(std::str::from_utf8(&out.stdout).unwrap())
+        .unwrap_or_else(|e| panic!("{e:?}: {out:?}"));
+    status["remoteState"].clone()
 }
 
 /// Polls the fake SSH log until `deadline`; returns when it first appeared, if it did.
@@ -159,7 +175,7 @@ fn dirty_runner_config_at_start_wakes_the_remote_unprompted() {
 
 #[test]
 fn prestarted_remote_delivers_an_automatic_failure_to_agents() {
-    let repo = start(Config::Dirty);
+    let repo = start(Config::Committed);
     let agent = |harness: &str, name: &str, event: &str| {
         let output = repo.hook_output(
             harness,
@@ -177,6 +193,12 @@ fn prestarted_remote_delivers_an_automatic_failure_to_agents() {
     for h in ["claude-code", "antigravity", "codex"] {
         assert!(agent(h, "session-start", "SessionStart").contains("SQUEAL · registered"));
     }
+    // Clean at start: the edit below is the only wake.
+    assert_eq!(remote_state(&repo), "dormant");
+    assert!(
+        !repo.runtime.join("ssh.log").exists(),
+        "woke before the edit"
+    );
     fs::write(
         repo.root.join("x.test.mjs"),
         "import test from 'node:test'; test('edit',()=>{throw Error('intentional')});",
