@@ -5,8 +5,9 @@
 //   node ts_pool.mjs <dir> <worktreeId> <hostSlots> <cpus>
 // stdin: `acquire <want> <least> <kind>` says `grant <n>` (0 when null);
 // `release` releases every lease; EOF closes the pool.
-import { createInterface } from "node:readline";
+
 import { registerHooks } from "node:module";
+import { createInterface } from "node:readline";
 
 registerHooks({
   resolve(specifier, context, next) {
