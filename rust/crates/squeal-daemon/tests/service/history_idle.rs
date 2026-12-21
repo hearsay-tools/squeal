@@ -207,11 +207,10 @@ fn an_accepted_write_at_the_cut_is_fenced_before_the_exit() {
     // Its own slot is gone: the in-flight call cannot publish afterwards.
     assert!(reply.is_err(), "{reply:?}");
     writer::snapshot(&s.scratch, StoreKind::Lint, |tx| {
-        let v: String = tx.query_row(
-            "SELECT value FROM meta WHERE key='accepted-383'",
-            [],
-            |r| r.get(0),
-        )?;
+        let v: String =
+            tx.query_row("SELECT value FROM meta WHERE key='accepted-383'", [], |r| {
+                r.get(0)
+            })?;
         assert_eq!(v, "1");
         Ok(())
     })
@@ -286,5 +285,8 @@ fn a_failed_idle_fence_quarantines_and_fails() {
     assert!(r.failed && r.stopping);
     assert!(r.drained());
     drop(r);
-    assert_eq!(s.stats()["cleanupFailureDetails"]["historyFence"]["count"], 1);
+    assert_eq!(
+        s.stats()["cleanupFailureDetails"]["historyFence"]["count"],
+        1
+    );
 }
