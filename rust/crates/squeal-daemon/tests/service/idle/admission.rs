@@ -206,3 +206,6 @@ fn rejected_encoding_releases_the_unexposed_rotated_wait() {
     let next = pending(admit(&s).unwrap());
     s.call(Action::Cancel(next)).unwrap();
 }
+
+#[path = "admission/attended.rs"]
+mod attended;
