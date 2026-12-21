@@ -1083,3 +1083,29 @@ match those imports and helpers to the existing Linux condition. Keep all
 portable tests on macOS, both procfs cases on Linux and warnings as errors.
 Check fmt, focused tests and strict Clippy with and without the Linux items
 on disposable Boat. Require actual macOS CI on the next candidate.
+
+At `bf1d36be0c` Linux fmt and strict Clippy passed. `host_runtime` passed
+seven tests, with two ignored. With just the portable items in the two
+changed files, strict Clippy and five tests passed, with two ignored.
+Repeating that simulation on `112085c2a8` reproduced all five diagnostics.
+This is not a macOS run. Require the exact macOS job before publication.
+
+## 455. Late Ready in the process fixture
+
+Use /worker. On `112085c2a8` floor-first job `157078697944`,
+`endings::slow::first_poll_rotates_once_then_holds_on_the_new_nonce`
+failed at `fixture.rs:176`. One launch, fault at 2 s, Ready at 2.093 s,
+no active root. First candidate job `156973876770` showed a similar
+failure in `endings::codex_quiet_and_interrupt` (Ready at 5.298 s).
+Compare 349, 352, 356 and 370. Distinguish the development fixture from
+shipping late registration before proposing a correction.
+
+First repair for this setup, **not** another hook budget repair. Start at
+`squeal-daemon/tests/hook_process/history/start.rs` and both callers.
+Own only `tests/hook_process/`. Send the cause and proposed paths before
+editing. Preserve real cold-entry coverage, limits and all checks. No
+extra attempt, longer deadline, sleep, skip, workflow or runtime changes.
+Prove deterministically what happens on both sides of late Ready, and
+that the intended assertions run on both Node orders. Check fmt and
+strict Clippy. If the problem is outside the fixture or needs weaker
+coverage, stop and report instead. No benchmark change.
