@@ -2,6 +2,9 @@ use super::*;
 use crate::writer::Writers;
 use std::os::unix::fs::DirBuilderExt;
 
+#[path = "lane_permits.rs"]
+mod permits;
+
 #[test]
 fn superseded_analysis_rolls_back_without_failing_or_reopening_the_writer() {
     let tmp = tempfile::tempdir().unwrap();

@@ -6,13 +6,16 @@ use squeal_scheduler::capacity::{
 };
 use std::{sync::mpsc, thread};
 
-struct Host {
-    capacity: Capacity,
-    exchange: Exchange,
-    origin: Instant,
+#[path = "permits_cancel.rs"]
+mod cancel;
+
+pub(in crate::registration::analysis) struct Host {
+    pub(in crate::registration::analysis) capacity: Capacity,
+    pub(in crate::registration::analysis) exchange: Exchange,
+    pub(in crate::registration::analysis) origin: Instant,
 }
 impl Host {
-    fn new(limit: usize) -> Self {
+    pub(in crate::registration::analysis) fn new(limit: usize) -> Self {
         let (capacity, exchange) =
             Capacity::with_host(limit.try_into().unwrap(), 4.try_into().unwrap());
         Self {
@@ -21,20 +24,22 @@ impl Host {
             origin: Instant::now(),
         }
     }
-    fn now(&self) -> u64 {
+    pub(in crate::registration::analysis) fn now(&self) -> u64 {
         self.origin.elapsed().as_millis() as u64
     }
-    fn lint(&self) -> (Admission, Permits) {
+    pub(in crate::registration::analysis) fn lint(&self) -> (Admission, Permits) {
         let a = self.capacity.register().unwrap();
         let permits = Permits::new(a.analysis(), self.origin);
+        // The lane's first input publishes generation 1.
+        permits.invalidate(|| 1);
         (a, permits)
     }
-    fn poll(&mut self) -> Vec<Notice> {
+    pub(in crate::registration::analysis) fn poll(&mut self) -> Vec<Notice> {
         let now = self.now();
         self.exchange.poll(now)
     }
     /// The one lint demand in this poll.
-    fn demand(&mut self) -> (Root, u64) {
+    pub(in crate::registration::analysis) fn demand(&mut self) -> (Root, u64) {
         let found: Vec<_> = (self.poll().into_iter())
             .filter_map(|n| match n {
                 Notice::Demand {
@@ -59,12 +64,14 @@ impl Host {
 }
 
 /// The gate of a backlog try that must not grant.
-fn refused<T>(r: Result<T, LintGate>) -> LintGate {
+pub(in crate::registration::analysis) fn refused<T>(r: Result<T, LintGate>) -> LintGate {
     r.err().expect("refused")
 }
 
-fn never() -> bool {
-    false
+/// This root's lint demand, asked without a pass (no answer yet).
+pub(in crate::registration::analysis) fn ask(a: &Admission, host: &mut Host) -> (Root, u64) {
+    assert_eq!(a.analysis().offer(host.now()), AnalysisWait::Pending);
+    host.demand()
 }
 
 #[test]
@@ -83,7 +90,7 @@ fn pending_waits_inline_briefly_then_claims_the_stage() {
         tx.send(()).unwrap();
         host
     });
-    let permit = permits.backlog(1, never).unwrap();
+    let permit = permits.backlog(1).unwrap();
     rx.recv().unwrap();
     let mut host = agent.join().unwrap();
     assert!(matches!(
@@ -100,11 +107,11 @@ fn pending_waits_inline_briefly_then_claims_the_stage() {
 }
 
 #[test]
-fn an_unanswered_ask_yields_a_pending_gate_and_stale_ends_it_at_once() {
+fn an_unanswered_ask_yields_a_pending_gate_and_supersession_ends_it_at_once() {
     let mut host = Host::new(2);
     let (_a, permits) = host.lint();
     let started = Instant::now();
-    let gate = refused(permits.backlog(1, never));
+    let gate = refused(permits.backlog(1));
     let spent = started.elapsed();
     assert!(gate.pending, "never recorded as a refusal");
     assert!(
@@ -113,13 +120,15 @@ fn an_unanswered_ask_yields_a_pending_gate_and_stale_ends_it_at_once() {
     );
     assert!(permits.renewing(1) && !permits.renewing(2));
     let (_, generation) = host.demand();
-    // A superseded pass leaves without sleeping.
-    let started = Instant::now();
-    assert!(refused(permits.backlog(1, || true)).pending);
-    assert!(started.elapsed() < PENDING_STEP, "{:?}", started.elapsed());
-    assert_eq!(host.poll(), vec![], "the same demand, renewed");
-    permits.cancel();
+    // The same pass asks again: the same demand, renewed.
+    assert!(refused(permits.backlog(1)).pending);
+    assert_eq!(host.poll(), vec![]);
+    // Supersession ends it; the old pass leaves without asking or sleeping.
+    permits.invalidate(|| 2);
     assert!(!permits.renewing(1));
+    let started = Instant::now();
+    assert!(refused(permits.backlog(1)).pending);
+    assert!(started.elapsed() < PENDING_STEP, "{:?}", started.elapsed());
     let root = _a.root();
     assert_eq!(host.poll(), vec![Notice::Withdrawn { root, generation }]);
 }
@@ -129,15 +138,14 @@ fn busy_renews_one_place_without_claiming_then_a_stage_runs_the_pass() {
     let mut host = Host::new(2);
     let (a, permits) = host.lint();
     let root = a.root();
-    assert!(refused(permits.backlog(1, || true)).pending);
-    let (_, generation) = host.demand();
+    let (_, generation) = ask(&a, &mut host);
     let now = host.now();
     assert_eq!(
         host.exchange.refused(now, root, generation, Answer::Busy),
         Reply::Installed
     );
     permits.begin();
-    let gate = refused(permits.backlog(1, never));
+    let gate = refused(permits.backlog(1));
     assert!(!gate.pending && gate.limit == 2.0, "a real refusal");
     permits.end(1);
     // Ten idle renewals across a second: one place, no claim, no notice.
@@ -156,7 +164,7 @@ fn busy_renews_one_place_without_claiming_then_a_stage_runs_the_pass() {
     assert_eq!(host.capacity.usage(), Default::default(), "never claims");
     assert_eq!(permits.renew(1), Renewal::Run, "until the pass claims");
     permits.begin();
-    let permit = permits.backlog(1, never).unwrap();
+    let permit = permits.backlog(1).unwrap();
     permits.end(1);
     assert_eq!(permits.renew(1), Renewal::Idle);
     assert!(matches!(
@@ -172,14 +180,14 @@ fn a_stage_lost_to_slow_setup_is_asked_again_and_holds_nothing() {
     let mut host = Host::new(2);
     let (a, permits) = host.lint();
     let root = a.root();
-    assert!(refused(permits.backlog(1, || true)).pending);
-    let (_, old) = host.demand();
+    let (_, old) = ask(&a, &mut host);
+    assert!(refused(permits.backlog(1)).pending, "no answer yet");
     let now = host.now();
     assert_eq!(host.exchange.staged(now, root, old, 3, 1), Reply::Installed);
     assert_eq!(permits.renew(1), Renewal::Run);
     // The pass's setup outlasts the interest before its backlog part.
     thread::sleep(Duration::from_millis(300));
-    assert!(refused(permits.backlog(1, || true)).pending);
+    assert!(refused(permits.backlog(1)).pending);
     let notices = host.poll();
     assert_eq!(notices[0], Notice::Release { root, token: 3 });
     assert!(matches!(notices[1], Notice::Demand { generation, .. } if generation > old));
@@ -191,8 +199,8 @@ fn explicit_failure_and_clone_contention_run_on_clone_accounting() {
     let mut host = Host::new(1);
     let (a, permits) = host.lint();
     let root = a.root();
-    assert!(refused(permits.backlog(1, || true)).pending);
-    let (_, generation) = host.demand();
+    let (_, generation) = ask(&a, &mut host);
+    assert!(refused(permits.backlog(1)).pending, "no answer yet");
     let now = host.now();
     assert_eq!(
         host.exchange.refused(now, root, generation, Answer::Failed),
@@ -202,12 +210,13 @@ fn explicit_failure_and_clone_contention_run_on_clone_accounting() {
     assert_eq!(permits.renew(1), Renewal::Run);
     assert_eq!(host.capacity.usage(), Default::default());
     permits.begin();
-    let permit = permits.backlog(1, never).unwrap();
+    let permit = permits.backlog(1).unwrap();
     permits.end(1);
     assert_eq!(host.capacity.usage().local, 1);
     // The clone is full now: a clone refusal, no demand and no renewal.
+    permits.invalidate(|| 2);
     permits.begin();
-    let gate = refused(permits.backlog(2, never));
+    let gate = refused(permits.backlog(2));
     permits.end(2);
     assert!(!gate.pending && gate.limit == 1.0);
     assert!(!permits.renewing(2));
@@ -223,23 +232,29 @@ fn edit_lint_executes_without_a_permit_and_a_pass_without_a_wait_withdraws() {
     let mut host = Host::new(1);
     let (a, permits) = host.lint();
     let root = a.root();
-    let edit = permits.edit();
+    let edit = permits.edit(1).unwrap();
     assert_eq!(host.poll(), vec![Notice::Running { root, workers: 1 }]);
     assert_eq!(host.capacity.usage().unleased, 1);
     drop(edit);
     assert_eq!(host.poll(), vec![Notice::Running { root, workers: 0 }]);
-    // A pending demand from generation 1, then generation 2's pass asks
-    // for no backlog part: its end leaves no stale demand.
-    assert!(refused(permits.backlog(1, || true)).pending);
-    let (_, generation) = host.demand();
+    // A demand of an earlier pass, then a rerun of the same generation
+    // that asks for no backlog part: its end leaves no demand.
+    let (_, generation) = ask(&a, &mut host);
     permits.begin();
-    let _edit = permits.edit();
-    permits.end(2);
+    let edit = permits.edit(1).unwrap();
+    permits.end(1);
     let notices = host.poll();
     assert!(
         notices.contains(&Notice::Withdrawn { root, generation }),
         "{notices:?}"
     );
+    // A superseded pass starts no edit part either; the running one keeps
+    // its charge until it ends.
+    permits.invalidate(|| 2);
+    assert!(refused(permits.edit(1)).pending);
+    assert_eq!(host.capacity.usage().unleased, 1);
+    drop(edit);
+    assert_eq!(host.capacity.usage(), Default::default());
 }
 
 #[test]
@@ -247,8 +262,8 @@ fn renewals_never_pass_a_queued_engine_waiter_and_resume_after_it() {
     let mut host = Host::new(1);
     let (a, permits) = host.lint();
     let mut engine = host.capacity.register().unwrap();
-    assert!(refused(permits.backlog(1, || true)).pending);
-    let (_, lint) = host.demand();
+    let (_, lint) = ask(&a, &mut host);
+    assert!(refused(permits.backlog(1)).pending, "no answer yet");
     let now = host.now();
     assert_eq!(
         host.exchange.refused(now, a.root(), lint, Answer::Busy),
@@ -256,7 +271,7 @@ fn renewals_never_pass_a_queued_engine_waiter_and_resume_after_it() {
     );
     assert_eq!(permits.renew(1), Renewal::Run, "pending to busy");
     permits.begin();
-    assert!(!refused(permits.backlog(1, never)).pending);
+    assert!(!refused(permits.backlog(1)).pending);
     permits.end(1);
     assert_eq!(permits.renew(1), Renewal::Again);
     // An engine owner queues on the clone: lint yields (TS `take` refuses
@@ -274,7 +289,7 @@ fn renewals_never_pass_a_queued_engine_waiter_and_resume_after_it() {
     assert_eq!(permits.renew(1), Renewal::Run);
     assert!(!permits.renewing(1));
     permits.begin();
-    let gate = refused(permits.backlog(1, never));
+    let gate = refused(permits.backlog(1));
     permits.end(1);
     assert!(!gate.pending, "a clone refusal is a real wait");
     let notices = host.poll();
@@ -306,7 +321,7 @@ fn renewals_never_pass_a_queued_engine_waiter_and_resume_after_it() {
     drop(engine);
     // With no waiter left, lint's next recheck asks the host again.
     host.poll();
-    assert!(refused(permits.backlog(2, || true)).pending);
+    assert!(refused(permits.backlog(1)).pending, "no answer yet");
     let (_, again) = host.demand();
     assert!(again > planner);
 }

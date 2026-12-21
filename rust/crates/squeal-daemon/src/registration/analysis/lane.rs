@@ -57,26 +57,27 @@ impl Lane {
         };
         let join = thread::Builder::new()
             .name(format!("{}-{}", kind.file_name(), owner.id))
-            .spawn(move || {
-                let permits = db.permits.clone();
-                Arc::new(db).drive(make());
-                // Stopped or fenced: no lint demand outlives the lane.
-                if let Some(p) = permits {
-                    p.cancel();
-                }
-            })?;
+            .spawn(move || Arc::new(db).drive(make()))?;
         Ok(Self {
             shared,
             permits,
             join: Some(join),
         })
     }
-    pub fn replace(&self, next: Option<Arc<Input>>) {
-        if next.is_none() {
-            self.cancel();
+    /// Publishes the next generation. With permits, under their ask lock:
+    /// no older pass asks the host after this, and its demand ends.
+    fn supersede(&self) {
+        let bump = || self.shared.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        match &self.permits {
+            Some(p) => p.invalidate(bump),
+            None => {
+                bump();
+            }
         }
+    }
+    pub fn replace(&self, next: Option<Arc<Input>>) {
         let mut slot = self.shared.slot.lock().unwrap();
-        self.shared.generation.fetch_add(1, Ordering::AcqRel);
+        self.supersede();
         slot.next = next;
         slot.status = Progress {
             pending: true,
@@ -103,15 +104,9 @@ impl Lane {
         }
         Ok(self.shared.slot.lock().unwrap().status)
     }
-    fn cancel(&self) {
-        if let Some(p) = &self.permits {
-            p.cancel();
-        }
-    }
     pub fn stop(&self) {
-        self.cancel();
         let mut slot = self.shared.slot.lock().unwrap();
-        self.shared.generation.fetch_add(1, Ordering::AcqRel);
+        self.supersede();
         slot.stopped = true;
         self.shared.wake.notify_one();
     }
@@ -138,7 +133,15 @@ pub(super) struct Backend {
     broken: std::sync::atomic::AtomicBool,
 }
 impl Backend {
-    fn drive(self: Arc<Self>, mut worker: Box<dyn Consumer>) {
+    fn drive(self: Arc<Self>, worker: Box<dyn Consumer>) {
+        let permits = self.permits.clone();
+        self.passes(worker);
+        // Stopped or fenced: no lint demand outlives the lane.
+        if let Some(p) = permits {
+            p.cancel();
+        }
+    }
+    fn passes(self: Arc<Self>, mut worker: Box<dyn Consumer>) {
         let mut current = None;
         loop {
             let mut slot = self.shared.slot.lock().unwrap();

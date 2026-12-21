@@ -205,8 +205,8 @@ impl Consumer for Lint {
         let permits = db.permits.as_ref().expect("the lint lane has permits");
         let generation = db.generation();
         let admit = |part| match part {
-            LintPart::Edit => Ok(permits.edit()),
-            LintPart::Backlog => permits.backlog(generation, || db.stale()),
+            LintPart::Edit => permits.edit(generation),
+            LintPart::Backlog => permits.backlog(generation),
         };
         let mut status = Progress::default();
         for tool in [LintTool::Oxlint, LintTool::Eslint] {
