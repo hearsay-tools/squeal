@@ -109,7 +109,11 @@ impl Service {
     fn stats(&self) -> Value {
         let used = self.capacity.usage();
         let c = self.controls;
-        let (roots, failures, cleanup) = self.registry.lock().unwrap().observations();
+        // Rows and pending intents from one registry snapshot (032-369).
+        let ((roots, failures, cleanup), intents) = {
+            let registry = self.registry.lock().unwrap();
+            (registry.observations(), registry.intent_ids())
+        };
         object! {
             "server"=>&self.server,"pid"=>i64::from(std::process::id()),
             "allocator"=>object!{"dirtyDecayMs"=>c.dirty_decay_ms as i64,"backgroundThread"=>c.background_thread,
@@ -117,7 +121,7 @@ impl Service {
             "writers"=>self.writer_stats(),
             "capacity"=>object!{"limit"=>self.slots as i64,"local"=>used.local as i64,"reserved"=>used.reserved as i64,"unleased"=>used.unleased as i64},
             "roots"=>roots,"ownerFailures"=>failures,"cleanupFailures"=>cleanup.total(),
-            "cleanupFailureDetails"=>cleanup.details(),
+            "cleanupFailureDetails"=>cleanup.details(),"intents"=>intents,
         }
     }
     fn purge(&self, last: &mut [u64; 3]) {
@@ -406,7 +410,8 @@ fn serve_layout(
             .map_err(|why| io::Error::other(format!("initial registration: {why:?}")))?;
     }
     // Ready is never delayed: intents taken at the flip start afterwards.
-    let intents = intake::spawn(&desk, server.ready_taking())?;
+    // Taken and published as stop evidence under one registry lock (032-369).
+    let intents = intake::spawn(&desk, service.take_intents(|| server.ready_taking()))?;
     let mut last = [0; 3];
     let mut expiry = Instant::now() + CONSUMER_EXPIRY;
     loop {

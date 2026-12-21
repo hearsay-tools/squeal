@@ -15,20 +15,20 @@ use std::{fs, os::unix::fs::DirBuilderExt, path::PathBuf};
 
 const HELD: &str = r#"{"at":10,"tree":"old","untilStart":true}"#;
 
-fn end() -> Instant {
+pub(super) fn end() -> Instant {
     Instant::now() + Duration::from_secs(8)
 }
 
-struct Fixture {
-    service: Service,
-    settings: Settings,
+pub(super) struct Fixture {
+    pub(super) service: Service,
+    pub(super) settings: Settings,
     writers: Option<Writers>,
     _guard: ServerGuard,
     _tmp: tempfile::TempDir,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let tmp = repo::repo();
         let root = tmp.path().join("repo").canonicalize().unwrap();
         let scratch = Scratch::initialize(&root).unwrap();
@@ -54,7 +54,7 @@ impl Fixture {
         }
     }
 
-    fn intent(&self, accepted: Instant) -> Intent {
+    pub(super) fn intent(&self, accepted: Instant) -> Intent {
         let hook = Hook {
             harness: Harness::ClaudeCode,
             session: "session".into(),
@@ -71,13 +71,13 @@ impl Fixture {
         Intent::for_test(self.settings.clone(), hook, accepted)
     }
 
-    fn start(&self, cut: impl Fn(Cut)) -> Result<Started, Refusal> {
+    pub(super) fn start(&self, cut: impl Fn(Cut)) -> Result<Started, Refusal> {
         self.service
             .start_intent_cut(self.intent(Instant::now()), &cut)
     }
 
     /// The registry's root rows: phase and registration.
-    fn roots(&self) -> Vec<(String, Option<String>)> {
+    pub(super) fn roots(&self) -> Vec<(String, Option<String>)> {
         let (roots, ..) = self.service.registry.lock().unwrap().observations();
         roots
             .iter()
@@ -91,13 +91,13 @@ impl Fixture {
     }
 
     /// What `squeal stop` reads for this worktree from the clone's Stats.
-    fn stop_reads(&self) -> Target {
+    pub(super) fn stop_reads(&self) -> Target {
         let id = worktree_id(self.settings.root.to_str().unwrap());
         target_state(&self.service.stats(), &self.service.server, &id).unwrap()
     }
 
     /// `squeal stop --until-start`'s mark for this worktree.
-    fn mark(&self) -> PathBuf {
+    pub(super) fn mark(&self) -> PathBuf {
         let s = &self.service.scratch;
         let digest = sha256_hex(&[
             s.clone_id().as_bytes(),
@@ -109,7 +109,7 @@ impl Fixture {
             .with_file_name(format!("stop-{digest}.json"))
     }
 
-    fn hold(&self) {
+    pub(super) fn hold(&self) {
         let path = self.mark();
         let temp = tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
         fs::write(temp.path(), HELD).unwrap();
@@ -222,14 +222,15 @@ fn an_intent_expiring_under_the_reservation_starts_nothing() {
 }
 
 /// Characterization of the 011 C9 concurrent-launch limit (row 011-20),
-/// not a permission for any start after a stop's mark. A stop that reads
-/// Absent at the permission (as above) but whose mark lands only after the
-/// intent's check under its reservation does not stop that start: the root
-/// ends active under a held mark. Under the reservation the stop reads
-/// `Starting` and waits (032-369), so only a read before the reservation
-/// is exposed; the History drain in between (`ClosingHistory`, hidden from
-/// Stats, `service/registry.rs` `observations`) has no cut and also reads
-/// Absent. Contrast `a_held_stop_after_permission_starts_no_engine`.
+/// not a permission for any start after a stop's mark. Without the Ready
+/// evidence (`intent_pending.rs`), a stop that reads Absent at the
+/// permission (as above) but whose mark lands only after the check under
+/// the reservation does not stop the start: the root ends active under a
+/// held mark. The History drain between the two cuts (`ClosingHistory`,
+/// hidden from Stats rows, `service/registry.rs` `observations`) has no
+/// cut and reads Absent the same way. A normal Register keeps this window;
+/// a taken intent is published at Ready and reads Starting at every cut, so
+/// a stop waits for its outcome (032-369).
 #[test]
 fn a_mark_after_the_check_under_the_reservation_is_the_known_launch_window() {
     let f = Fixture::new();

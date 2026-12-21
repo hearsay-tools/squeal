@@ -141,6 +141,9 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
 #[cfg(all(test, feature = "daemon-allocator"))]
 #[path = "../../tests/launch/entry.rs"]
 mod entry;
+#[cfg(test)]
+#[path = "../../tests/launch/intents.rs"]
+mod intents;
 
 /// Validated state of one worktree registration in a `Stats` inventory.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -165,7 +168,7 @@ pub enum Target {
 /// target's own `starting` row is malformed here, as before: only a stop
 /// reads it, through `target_state`.
 pub fn registration_state(stats: &Value, server: &str, id: &str) -> io::Result<Registration> {
-    match target_state(stats, server, id)? {
+    match rows(stats, server, id)? {
         Target::Starting => Err(io::ErrorKind::InvalidData.into()),
         Target::Settled(state) => Ok(state),
     }
@@ -176,7 +179,35 @@ pub fn registration_state(stats: &Value, server: &str, id: &str) -> io::Result<R
 /// other row is still validated: a sibling's `starting` row is skipped as
 /// before, and a duplicate worktree or registration, or a `starting` row
 /// carrying a registration, is malformed wherever it appears.
+///
+/// A stop also reads `intents`: the worktrees whose startup intent was
+/// taken at Ready and has not resolved yet (032-369). Its own id there is
+/// `Starting` whatever its row says, once every row is valid. A missing key
+/// (an older daemon) is no evidence; anything but a bounded array of
+/// distinct worktree ids is malformed. Strict readers never look at it.
 pub fn target_state(stats: &Value, server: &str, id: &str) -> io::Result<Target> {
+    let found = rows(stats, server, id)?;
+    let Some(intents) = stats.get("intents") else {
+        return Ok(found);
+    };
+    let intents = intents.as_array().ok_or(io::ErrorKind::InvalidData)?;
+    if intents.len() > crate::socket::MAX_INTENTS {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut pending = false;
+    for worktree in intents {
+        let worktree = worktree.as_str().ok_or(io::ErrorKind::InvalidData)?;
+        if !hex(worktree, 16) || !seen.insert(worktree) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        pending |= worktree == id;
+    }
+    Ok(if pending { Target::Starting } else { found })
+}
+
+/// The rows alone, shared by every reader.
+fn rows(stats: &Value, server: &str, id: &str) -> io::Result<Target> {
     if stats["server"].as_str() != Some(server) {
         return Err(io::ErrorKind::InvalidData.into());
     }

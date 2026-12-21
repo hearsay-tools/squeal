@@ -258,3 +258,65 @@ fn a_restart_while_only_watching_targets_the_new_owner() {
     assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
     assert_eq!(clone.sent, vec![(SUCCESSOR.into(), REG3.into())]);
 }
+
+fn pending(mut stats: Value) -> Value {
+    if let Value::Object(o) = &mut stats {
+        o.insert("intents", Value::Array(vec![Value::from(WT)]));
+    }
+    stats
+}
+
+/// A startup intent taken at Ready and not resolved (Stats `intents`) is
+/// Starting even with no row (before its reservation, or while its History
+/// drains) or beside a registration that won: the stop waits for it, then
+/// acts on what is there. It never unregisters while the intent can still
+/// start the root after it.
+#[test]
+fn a_pending_intent_is_waited_for_with_or_without_a_row() {
+    let mut clone = Script::new(vec![
+        pending(absent()),
+        pending(starting()),
+        active(REG1),
+        absent(),
+    ]);
+    clone.unregisters.push_back(Ok(Ok(object! {})));
+    assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
+    assert_eq!(clone.sent, sent(REG1));
+
+    let mut clone = Script::new(vec![
+        pending(active(REG1)),
+        pending(active(REG1)),
+        active(REG1),
+        absent(),
+    ]);
+    clone.unregisters.push_back(Ok(Ok(object! {})));
+    assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
+    assert_eq!(clone.sent, sent(REG1));
+
+    // It resolved without starting: nothing to stop.
+    let mut clone = Script::new(vec![pending(absent()), absent()]);
+    assert!(matches!(clone.stop(WAIT).unwrap(), Ok(false)));
+    assert!(clone.sent.is_empty());
+
+    // Still pending at the deadline: an error from `stop`, never "no daemon".
+    let mut clone = Script::new(vec![pending(absent())]);
+    let lingering = clone.stop(SHORT).unwrap().expect_err("not an answer");
+    assert!(lingering.starting);
+    assert!(clone.sent.is_empty());
+}
+
+/// Malformed intent evidence fails closed, before any Unregister.
+#[test]
+fn malformed_intent_evidence_fails_closed() {
+    let mut bad = active(REG1);
+    if let Value::Object(o) = &mut bad {
+        o.insert(
+            "intents",
+            Value::Array(vec![Value::from(WT), Value::from(WT)]),
+        );
+    }
+    let mut clone = Script::new(vec![bad]);
+    let err = clone.stop(WAIT).unwrap_err();
+    assert!(err.to_string().contains("invalid data"), "{err}");
+    assert!(clone.sent.is_empty());
+}

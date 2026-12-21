@@ -12,8 +12,9 @@ use crate::{
     socket::{INTENT_LIFETIME, Intent, Refusal},
 };
 use std::{
+    ffi::OsString,
     io,
-    sync::Arc,
+    sync::{Arc, PoisonError},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -25,19 +26,61 @@ pub(super) fn spawn(desk: &Arc<Desk>, intents: Vec<Intent>) -> io::Result<Option
     if intents.is_empty() {
         return Ok(None);
     }
-    let desk = desk.clone();
-    thread::Builder::new()
+    // `take_intents` ran on this service, so it is set.
+    let Some(service) = desk.0.get() else {
+        return Ok(None);
+    };
+    let roots: Vec<OsString> = intents
+        .iter()
+        .map(|i| i.settings.root.as_os_str().to_owned())
+        .collect();
+    let worker = desk.clone();
+    let started = thread::Builder::new()
         .name("startup-intents".into())
         .spawn(move || {
-            if let Some(service) = desk.0.get() {
+            if let Some(service) = worker.0.get() {
                 for intent in intents {
                     // Ignore the outcome: the hook that sent it is gone and
                     // nothing waits on it. Later hooks read real state.
                     let _ = service.start_intent(intent);
                 }
             }
-        })
-        .map(Some)
+        });
+    settle_unstarted(service, &roots, started).map(Some)
+}
+
+/// A thread that never started resolves nothing: settle every taken
+/// intent's stop evidence before the error surfaces.
+fn settle_unstarted<T>(
+    service: &Service,
+    roots: &[OsString],
+    started: io::Result<T>,
+) -> io::Result<T> {
+    if started.is_err() {
+        let mut registry = service
+            .registry
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for root in roots {
+            registry.settle_intent(root);
+        }
+    }
+    started
+}
+
+/// Settles one intent's stop evidence on every exit of its attempt,
+/// unwinding included, after any slot it created is visible.
+struct Settle<'a>(&'a Service, OsString);
+
+impl Drop for Settle<'_> {
+    fn drop(&mut self) {
+        let mut registry = self
+            .0
+            .registry
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        registry.settle_intent(&self.1);
+    }
 }
 
 /// What one intent did, for tests. Never reported to a hook.
@@ -61,6 +104,24 @@ pub(super) enum Cut {
 }
 
 impl Service {
+    /// The Ready boundary (032-369). `take` flips the desk to Ready and takes
+    /// the queue; it runs under the registry lock, and the roots it took
+    /// (conflicted ones never start) are published before the lock is
+    /// released. Every Stats reads the registry under that lock, so none
+    /// served after the flip misses them. Lock order: registry, then the
+    /// desk's queue; the desk never takes the registry under its queue.
+    pub(super) fn take_intents(&self, take: impl FnOnce() -> Vec<Intent>) -> Vec<Intent> {
+        let mut registry = self.registry.lock().unwrap();
+        let intents = take();
+        registry.publish_intents(
+            intents
+                .iter()
+                .filter(|i| !i.conflicted())
+                .map(|i| i.settings.root.as_os_str()),
+        );
+        intents
+    }
+
     pub(super) fn start_intent(&self, intent: Intent) -> Result<Started, Refusal> {
         self.start_intent_cut(intent, &|_| ())
     }
@@ -70,6 +131,7 @@ impl Service {
         intent: Intent,
         cut: &dyn Fn(Cut),
     ) -> Result<Started, Refusal> {
+        let _settle = Settle(self, intent.settings.root.as_os_str().to_owned());
         let now = Instant::now();
         if intent.conflicted() || intent.expired(now) || self.registry.lock().unwrap().stopping {
             return Ok(Started::Skipped);
@@ -125,3 +187,7 @@ impl Service {
 #[cfg(test)]
 #[path = "../../tests/service/intent.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/service/intent_pending.rs"]
+mod pending_tests;

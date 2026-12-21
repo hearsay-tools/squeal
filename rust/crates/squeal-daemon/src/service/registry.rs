@@ -115,6 +115,10 @@ pub(super) struct Registry {
     pub failed: bool,
     failures: i64,
     cleanup: Cleanup,
+    /// 032-369: roots of startup intents taken at Ready and not resolved
+    /// yet. Stop-only evidence in Stats, at most `MAX_INTENTS`. Never a
+    /// slot: it reserves nothing and refuses no registration.
+    intents: std::collections::BTreeSet<OsString>,
 }
 
 pub(super) fn check(end: Instant) -> Result<(), Refusal> {
@@ -201,6 +205,23 @@ impl Registry {
                 .roots
                 .values()
                 .all(|slot| matches!(slot, Slot::Quarantined(_) | Slot::QuarantinedHistory(_)))
+    }
+    /// Publish the roots taken at Ready, under the same lock as the take.
+    pub fn publish_intents<'a>(&mut self, roots: impl IntoIterator<Item = &'a std::ffi::OsStr>) {
+        self.intents
+            .extend(roots.into_iter().map(ToOwned::to_owned));
+    }
+    /// An intent resolved (any outcome): no longer evidence.
+    pub fn settle_intent(&mut self, root: &std::ffi::OsStr) {
+        self.intents.remove(root);
+    }
+    /// The pending intents' worktree ids, as Stats rows name worktrees.
+    pub fn intent_ids(&self) -> Vec<Value> {
+        self.intents
+            .iter()
+            .filter_map(|root| root.to_str())
+            .map(|root| Value::from(squeal_store::layout::worktree_id_of_real_path(root)))
+            .collect()
     }
     pub fn observations(&self) -> (Vec<Value>, i64, Cleanup) {
         let roots = self
