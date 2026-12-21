@@ -1823,6 +1823,12 @@ engine. The recorded test failed and the next batch reported it once,
 not while idle. Do not apply 40230 to this distinct case without approval.
 The first 433 check without a restart delivered one idle alert.
 
+Full CI `50920591304` passed. The first 433 upgrade and rollback control
+passed. On 434, Node 26.13.0 passed with a fresh and reused guest. On
+22.19.0 the guest started, but the remote frozen install failed twice
+before test listing. Zero runs is not a verdict. Both guests were removed.
+No further managed actions. 470 investigates outside the managed environment.
+
 ## 468. Recorded store on macOS
 
 Coordinator. Hold for the operator: count conservatively as a fourth test
@@ -1855,12 +1861,6 @@ blocked retirement, and one matching record after release. Preserve the
 before-submission case. No relaxed assertions, timeout changes, production
 or workflow edits. Stop for a product finding. Run both cases on both
 orders and check formatting and strict Clippy. 432 challenges the plan.
-
-Full CI `50920591304` passed. The first 433 upgrade and rollback control
-passed. On 434, Node 26.13.0 passed with a fresh and reused guest. On
-22.19.0 the guest started, but the remote frozen install failed twice
-before test listing. Zero runs is not a verdict. Both guests were removed.
-No further managed actions. 470 investigates outside the managed environment.
 
 ## 470. Remote pnpm on Node 22
 
