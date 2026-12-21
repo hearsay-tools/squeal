@@ -993,3 +993,32 @@ Require red then green: actual running claim, daemon killed, explicit
 start, failure once at the same key, pending cleared, no second run on
 restart, unrelated files idle. Check orderly handover too, both Nodes,
 fmt and strict Clippy. Parent compares `@hooks` and `@scheduler`.
+
+### Combined checks before 453
+
+On 2026-12-21 the disposable Linux build at `e0a975a869` exited 1.
+The only failure on either Node was 452's exact count at line 207:
+three skills, expected one. The separate check at `3ad5d7ca3a` above
+covers the entire change since that build. Neither run includes 453.
+
+- Frozen install, build, plugin drift check, comparison with the stable
+  Codex, Codex runtime and Antigravity trees, lint (three warnings and
+  two informational diagnostics), typecheck, shell syntax, Rust fmt and
+  strict Clippy with the daemon development harness passed.
+- Vitest with the built native CLI, **per Node**: 285 passed, one failed
+  as above, three skipped (`bin/squeal` does not apply to the two Codex
+  copies or Antigravity). The 23 files included the key and version
+  checks. The nested Codex run passed 3/3.
+- Rust once: updater units 24/24, host settings 14 passed with three
+  paired TypeScript comparisons ignored. On each Node order: 44 CLI,
+  two engine, one gated registration, 31 store and engine, 49 hook
+  process and 16 recorded Stop tests all passed. That includes the
+  linked inventory case and the kit matrix (66 passes, three known
+  Vitest cases, no failures or unexpected passes). These are focused
+  checks, not candidate CI.
+
+The [installed restart comparison](../research/beta-7-waiter.md) at the
+first stamp found two different problems. On the next package repeat the
+local gated daemon kill (453), not just guest loss. Confirm one interrupted
+claim, a new run at the same key on explicit start, a current failure
+without a forced retry and no replay. Record the idle wake separately.
