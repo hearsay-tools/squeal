@@ -280,8 +280,12 @@ provision_codex() {
   [ -f "$cli" ] || fail "the Codex plugin at $root has no seed runtime CLI at seed/dist/cli/squeal.mjs; codex plugin remove $PLUGIN, then run this again"
   run node --disable-warning=ExperimentalWarning "$cli" codex-runtime ensure --plugin-root "$root" ||
     fail "Codex has $PLUGIN ${adapter%% *}, but preparing its seed runtime failed (above), so Codex sessions have no Squeal validation. Run this again; node \"$cli\" codex-runtime status --plugin-root \"$root\" names what is missing"
-  run node --disable-warning=ExperimentalWarning "$cli" codex-runtime update --plugin-root "$root" --tag "squeal--v$SQUEAL_VERSION" ||
-    fail "installing Squeal runtime $SQUEAL_VERSION for Codex failed (above). Codex sessions use the runtime prepared before it, not $SQUEAL_VERSION. Run this again, or squeal update, once github.com is reachable"
+  # Row 032-440: the fixed adapter runs plain runtime versions only, so the
+  # native 0.2.0-beta.7 release keeps Codex on the stable runtime 0.1.812.
+  codex_version=$SQUEAL_VERSION
+  [ "$SQUEAL_VERSION" != 0.2.0-beta.7 ] || codex_version=0.1.812
+  run node --disable-warning=ExperimentalWarning "$cli" codex-runtime update --plugin-root "$root" --tag "squeal--v$codex_version" ||
+    fail "installing Squeal runtime $codex_version for Codex failed (above). Codex sessions use the runtime prepared before it, not $codex_version. Run this again, or squeal update, once github.com is reachable"
 }
 
 # Unpacks this release's plugins/$1/ into $3, under $2, from the tag's source

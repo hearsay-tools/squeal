@@ -49,7 +49,20 @@ describe.skipIf(!CODEX_AVAILABLE)("real fixed-plugin installer provisioning (002
               cwd: REPO_ROOT,
               encoding: "utf8",
             });
-      expect(source).toContain(`SQUEAL_VERSION=${CURRENT_VERSION}\n`);
+      const root = (
+        JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as { version: string }
+      ).version;
+      if (root === "0.2.0-beta.7") {
+        // Row 032-440: the native stamp keeps the installer at the root version and pins Codex
+        // to the stable runtime its fixed adapter runs, the committed one.
+        expect(source).toContain(`SQUEAL_VERSION=${root}\n`);
+        expect(CURRENT_VERSION).toBe("0.1.812");
+        expect(source).toContain(
+          `[ "$SQUEAL_VERSION" != ${root} ] || codex_version=${CURRENT_VERSION}\n`,
+        );
+      } else {
+        expect(source).toContain(`SQUEAL_VERSION=${CURRENT_VERSION}\n`);
+      }
       const script = join(m.base, "install.sh");
       write(script, source);
       const failed = m.run("sh", [script], env);

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { REPO_ROOT } from "../../src/harness/build.js";
 import { currentFile } from "../../src/harness/codex/adapter/layout.js";
-import { codexDataOf } from "./codex-runtime-fixture.js";
+import { codexDataOf, writeRuntime } from "./codex-runtime-fixture.js";
 import {
   type FixedCodex,
   install,
@@ -104,6 +104,32 @@ describe("install.sh with the fixed Codex plugin", { timeout: 30_000 }, () => {
     expect(again.status).toBe(0);
     expect(m.calls()).toEqual([ensure(m), update(m)]);
     expect(currentOf(m)).toBe(RELEASE);
+  });
+
+  // Row 032-440: the native 0.2.0-beta.7 stamp asks for the stable Codex runtime its fixed
+  // adapter runs, 0.1.812, never a prerelease runtime tag; failure and retry name that pin.
+  it("provisions the stable 0.1.812 Codex runtime from the native 0.2.0-beta.7 installer", () => {
+    const [native, stable] = ["0.2.0-beta.7", "0.1.812"];
+    const m = machine(["codex"]);
+    m.publish(native, RELEASE_LAUNCHER, FIXED);
+    writeRuntime(join(m.hub, "runtime", `squeal--v${stable}`), stable, RELEASE_LAUNCHER);
+    m.env.STUB_FAIL = "squeal codex-runtime update";
+    const r = install(m);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`installing Squeal runtime ${stable} for Codex failed`);
+    expect(r.stderr).toContain(`Codex sessions use the runtime prepared before it, not ${stable}`);
+    expect(r.stderr).not.toContain(native);
+    expect(m.calls()).toContain(update(m, stable));
+    expect(m.calls()).not.toContain(update(m, native));
+    expect(currentOf(m)).toBe(FIXED.seed);
+    delete m.env.STUB_FAIL;
+    m.clearLog();
+    const again = install(m);
+    expect(again.stderr).toBe("");
+    expect(again.status).toBe(0);
+    expect(m.calls()).toEqual([ensure(m), update(m, stable)]);
+    expect(currentOf(m)).toBe(stable);
+    expect(squeal(m, "--version").ran).toMatchObject({ version: stable, harness: "codex-runtime" });
   });
 
   it("stops when the seed runtime cannot be prepared, before any update", () => {
