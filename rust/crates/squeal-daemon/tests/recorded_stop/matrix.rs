@@ -22,6 +22,19 @@ fn slow(s: &Step<'_>) -> &'static str {
     }
 }
 
+/// Row 032-448: the same decision revision, never listed, is pending while the daemon is down,
+/// not the silence of a listed one.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_unlisted_decision_revision_is_pending_not_silent_while_down() {
+    let (r, p, c) = recorded_listed(GREEN, false);
+    r.handoff(&p, &c);
+    r.facts(&c, down(), |s| {
+        assert_eq!(slow(&s), "pending");
+        assert!(s.status.header.pending, "runnerPartPending");
+    });
+}
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_pass_closes_even_on_retry_but_does_not_clear_idle_debt_or_prove_an_install() {
