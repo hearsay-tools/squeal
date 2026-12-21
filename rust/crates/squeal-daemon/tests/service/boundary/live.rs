@@ -256,3 +256,6 @@ mod presentation;
 
 #[path = "history_news.rs"]
 mod history_news;
+
+#[path = "post_edit.rs"]
+mod post_edit;
