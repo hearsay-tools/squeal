@@ -7,6 +7,7 @@ import {
   LICENSE_COPIES,
   type PluginBuild,
   REPO_ROOT,
+  rootVersion,
 } from "../build.js";
 
 /*
@@ -17,8 +18,9 @@ import {
  * for Antigravity (`ANTIGRAVITY_SKILL_NOTE`), the setup skill unchanged
  * (005-148), the impact skill unchanged (015-137), and the launcher (005-76).
  * `plugin.json`, `hooks.json`, `hooks/run` and `README.md` are committed
- * sources the build never writes, besides the version. Run by
- * `pnpm run build:plugin`.
+ * sources the build never writes, besides the version. On the native
+ * 0.2.0-beta.7 root that version is the stable one (`antigravityPluginVersion`).
+ * Run by `pnpm run build:plugin`.
  */
 
 export const ANTIGRAVITY_PLUGIN_DIR = join(REPO_ROOT, "plugins/antigravity");
@@ -70,11 +72,27 @@ export function noteAntigravityCommand(skillDir: string): void {
   writeFileSync(path, `${text.slice(0, after)}\n${ANTIGRAVITY_SKILL_NOTE}\n${text.slice(after)}`);
 }
 
-/** Builds the Antigravity plugin in `plugin.pluginDir`: the shared build, then the skill note. */
+/** The native release whose Antigravity plugin stays the stable one, and that stable version (032-447). */
+const NATIVE_BETA_7 = "0.2.0-beta.7";
+const STABLE_ANTIGRAVITY = "0.1.812";
+
+/**
+ * The version a routine build gives the Antigravity plugin (row 032-447): the
+ * root version, except on the native 0.2.0-beta.7 root. A version copy in
+ * `PLUGIN_DATA` is kept only for a plain version (`keepVersion`, spec 024 D1),
+ * so that release keeps the plugin of squeal--v0.1.812, as it keeps the
+ * Codex runtime (032-440). Every other root, plain or not, builds as before.
+ */
+export function antigravityPluginVersion(root: string = rootVersion()): string {
+  return root === NATIVE_BETA_7 ? STABLE_ANTIGRAVITY : root;
+}
+
+/** Builds the Antigravity plugin in `plugin.pluginDir` at `version`: the shared build, then the skill note. */
 export async function buildAntigravityPlugin(
   plugin: PluginBuild = ANTIGRAVITY_PLUGIN,
+  version: string = antigravityPluginVersion(),
 ): Promise<void> {
-  await buildPlugin(plugin);
+  await buildPlugin(plugin, version);
   if ((plugin.copies ?? []).some((c) => c.to === ANTIGRAVITY_SKILL)) {
     noteAntigravityCommand(join(plugin.pluginDir, ANTIGRAVITY_SKILL));
   }

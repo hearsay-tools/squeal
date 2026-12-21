@@ -27,7 +27,13 @@ import { registeredSessions } from "./support.js";
  */
 
 const fixture = e2eSuite();
-const VERSION = rootVersion();
+/**
+ * The Antigravity plugin's version (032-447): the root version, except on the
+ * native 0.2.0-beta.7 root, which keeps the plugin of squeal--v0.1.812 because
+ * a version copy is kept only for a plain version. A literal, not a value read
+ * back from the generated tree.
+ */
+const VERSION = rootVersion() === "0.2.0-beta.7" ? "0.1.812" : rootVersion();
 const ADDS = "test/math.test.ts > math > adds";
 const SUBAGENT = "00000000-0000-4000-8000-000000000002";
 const quiet = (s: StatusSnapshot) => s.knownFailures.length === 0;
@@ -65,6 +71,10 @@ describe("Antigravity's PLUGIN_DATA version copy (spec 024 D1)", () => {
     const data = e.env.PLUGIN_DATA ?? "";
     const copy = join(data, "versions", VERSION);
     const launcher = join(data, "bin/squeal");
+    // The committed plugin the fixture copies is at that version.
+    expect(JSON.parse(readFileSync(join(e.plugin, "plugin.json"), "utf8"))).toMatchObject({
+      version: VERSION,
+    });
     const pid = await baseline(e);
 
     // SessionStart kept this version's copy and the launcher before it spawned the daemon.

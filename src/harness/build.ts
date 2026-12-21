@@ -373,9 +373,15 @@ export function copyPluginTrees(plugin: PluginBuild, root: string = REPO_ROOT): 
   }
 }
 
-/** Builds `plugin` in place: versions, copied trees, then `dist/`. */
-export async function buildPlugin(plugin: PluginBuild): Promise<void> {
-  writePluginVersions(plugin.pluginDir, plugin.versionedFiles);
+/**
+ * Builds `plugin` in place at `version`, the root version unless a release
+ * keeps a plugin at another (032-447): versions, copied trees, then `dist/`.
+ */
+export async function buildPlugin(
+  plugin: PluginBuild,
+  version: string = rootVersion(),
+): Promise<void> {
+  writePluginVersions(plugin.pluginDir, plugin.versionedFiles, version);
   copyPluginTrees(plugin);
-  await buildDist(plugin, distOf(plugin));
+  await buildDist(plugin, distOf(plugin), version);
 }
