@@ -271,3 +271,32 @@ an acknowledgement. Keep cold remote planning lazy: like stable, no local
 width table is available for the first cold return. Do not promise every
 process is charged. Check late table updates in 371. Group workers per
 file are a separate quantity; one file is not necessarily one worker.
+
+### 365: owner expiry and registration follow-up
+
+An agent that supplied limits knows the root even when it never polled a
+request. A drop must retire that mapping once. A renewed offer after a gap
+of 250 ms cannot revive the old generation even if the agent never polled.
+Use the latest clone clock for planner, return and analysis. Keep claimed
+charges. Test both races before repair. Pin the exact sequence of width
+queries on the singleton path.
+
+## 032-375. One CPU sample per clone
+
+Use /worker. Read 357 B/C, [H6](../reviews/beta-5-r6-host-early.md),
+363 and 364 NOTES. Adapt `CloneCpu` on the agent thread to per-pool
+`TreeCpu` and `HostCpu` readers. Own daemon `src/host_pool/cpu.rs` and
+its directory, only the `pub mod cpu;` line in `host_pool/mod.rs` (372
+owns settings), `tests/host_cpu.rs` and its directory. Allow the existing
+workspace `squeal-ps` dependency in daemon Cargo.toml and corresponding
+Cargo.lock edge only. No driver, scheduler, agent thread or wiring edits.
+Send the proposed interface and arithmetic first.
+
+Supply injected worker weights per resolved pool (executing leased and
+unleased, not idle stages). Include overlap, distinct directories, idle
+and retiring roots. Split the tree once, not host busy. Prove with the
+real 363 driver that four measured cores gate at four, not six or eight,
+including a busy host, two roots, edits, shrink, reset, missing reads,
+the three CPU source cases and mixed foreign marks. Bound sample count
+across simultaneous looks and refreshes. Do not lose one root's history
+on another's activation. Request any extra seam after a failing control.

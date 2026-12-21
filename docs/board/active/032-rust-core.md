@@ -105,3 +105,4 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-372 | running | Per-worktree host settings for 355. | Match 0.1.812 host and repository caps, CPU ceiling and identity with different worktree environments. No registration wiring yet. |
 | 032-373 | running | [Correct stopped advice](../../specifications/032-rust-core/tasks/beta-5-r6.md) (decision 18549). | A stale-results notice names only remedies that can lift the stop. Preserve starting precedence and machine output. |
 | 032-374 | running | Measure cost of a stopped clone serving history (18549). | Report actual release-mode memory, CPU, hook latency, lifetime, file ownership and cleanup against stable. No product change. |
+| 032-375 | planned | [CPU accounting across worktrees](../../specifications/032-rust-core/tasks/beta-5-r6-host.md) for 355. | Split the measured clone tree once, retaining host pressure, source availability and sibling accounting. |
