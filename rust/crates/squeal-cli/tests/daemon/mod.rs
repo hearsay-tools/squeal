@@ -5,6 +5,7 @@ mod codex_forwarder;
 #[cfg(target_os = "linux")]
 mod deadline;
 pub(crate) mod remote;
+mod restart;
 mod sessions;
 
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
