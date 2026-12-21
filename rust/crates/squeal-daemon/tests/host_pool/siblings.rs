@@ -83,3 +83,53 @@ fn roots_in_different_runtime_directories_are_not_siblings() {
     );
     assert!(mark_json(&one, "b").is_none() && mark_json(&two, "a").is_none());
 }
+
+#[test]
+fn a_sibling_that_stopped_looking_counts_only_while_its_file_is_fresh() {
+    let rt = Runtime::new("stale-sibling");
+    let clock = Clock::new();
+    let mut pools = driver(&clock);
+    let a = register(&mut pools, &rt, config("a", 4));
+    let b = register(&mut pools, &rt, config("b", 4));
+    let c = register(&mut pools, &rt, config("c", 4));
+    let holder = hold_elsewhere(&rt, &[0, 1, 2, 3]);
+    assert!(
+        busy(&pools.acquire(a, 1, checkpoint(4))),
+        "a waits, then stops"
+    );
+    holder.finish();
+    clock.advance(29_999);
+    // Fresh: c leaves a's older share of 2 free.
+    let (lc, gc) = staged(pools.acquire(c, 1, checkpoint(4)));
+    assert_eq!(gc, 2);
+    assert!(pools.release(lc));
+    clock.advance(1);
+    // 30 s after a's last write its file would be stale: b takes all.
+    let (lb, gb) = staged(pools.acquire(b, 1, checkpoint(4)));
+    assert_eq!(gb, 4);
+    assert!(pools.release(lb));
+    // Quiet demand alone ages the same way.
+    pools.expect_backlog(a, 3);
+    let (lb, gb) = staged(pools.acquire(b, 2, checkpoint(4)));
+    assert_eq!(gb, 2, "a's fresh quiet 3 shares the 4");
+    assert!(pools.release(lb));
+    clock.advance(30_000);
+    let (_, gb) = staged(pools.acquire(b, 3, checkpoint(4)));
+    assert_eq!(gb, 4, "a's quiet demand went stale");
+}
+
+#[test]
+fn a_ticking_sibling_stays_counted_through_its_refresh() {
+    let rt = Runtime::new("ticking-sibling");
+    let clock = Clock::new();
+    let mut pools = driver(&clock);
+    let a = register(&mut pools, &rt, in_project(config("a", 4), "repo", 2));
+    let b = register(&mut pools, &rt, in_project(config("b", 4), "repo", 2));
+    let (_, ga) = staged(pools.acquire(a, 1, checkpoint(2)));
+    assert_eq!(ga, 2);
+    clock.advance(20_000);
+    assert!(pools.refresh(), "a's lease ticks");
+    clock.advance(15_000);
+    // 35 s after a's grant, 15 s after its refresh: the cap is still full.
+    assert!(busy(&pools.acquire(b, 1, checkpoint(2))));
+}

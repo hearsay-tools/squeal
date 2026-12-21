@@ -71,7 +71,7 @@ impl HostPools {
             .collect();
         let siblings: Vec<_> = (group.roots.iter())
             .filter(|(id, _)| **id != key.1)
-            .filter_map(|(_, r)| r.pool.mark().cloned())
+            .filter_map(|(_, r)| super::fresh_sibling(r, now))
             .collect();
         let Some(root) = group.roots.get_mut(&key.1) else {
             return Acquired::Failed(Failed::Retired);
@@ -120,7 +120,10 @@ impl HostPools {
             .pool
             .settle(plan, keep, |m| write_mark(dir.path(), &marks::to_file(m)));
         let settled = match settled {
-            Ok(s) => s,
+            Ok(s) => {
+                root.written = Some(now);
+                s
+            }
             Err(e) => {
                 self.io.failed_writes += 1;
                 drop(taken);
@@ -201,7 +204,14 @@ impl HostPools {
             return true;
         };
         if let Some(update) = root.pool.release(held.id, now) {
-            apply(&mut self.io, group.dir.path(), &held.key.1, update);
+            apply(
+                &mut self.io,
+                group.dir.path(),
+                &held.key.1,
+                update,
+                &mut root.written,
+                now,
+            );
         }
         true
     }
@@ -226,7 +236,14 @@ impl HostPools {
         let keep = held.permits.len().saturating_sub(returned);
         drop(held.permits.split_off(keep));
         if let Some(update) = update {
-            apply(&mut self.io, group.dir.path(), &key.1, update);
+            apply(
+                &mut self.io,
+                group.dir.path(),
+                &key.1,
+                update,
+                &mut root.written,
+                now,
+            );
         }
         returned
     }

@@ -27,7 +27,10 @@ registration wiring exists yet.
 1. Re-prepare the directory (TS checks it on each acquire); a different
    resolution is `Failed::Moved`.
 2. `read_marks` excluding **every** root id this driver serves there, then
-   add each sibling's in-memory `Pool::mark`. Counts are clamped to
+   add each sibling's in-memory `Pool::mark` while its file would be fresh:
+   last written successfully less than 30 s ago (`Root::written`). A sibling
+   that stopped looking and holds nothing ages out as a peer's file does;
+   a ticking one stays through `refresh`. Counts are clamped to
    `usize::MAX / (n + 2)` before any sum; duplicate ids merge by summing
    want, grant, background and cores (missing ones count the grant, as the
    gate does), oldest `since`, fast if either waits fast, largest least.
@@ -56,6 +59,38 @@ generation; when no incarnation of the root still has a refused demand it
 calls `Pool::withdraw`. A held lease keeps its `since`. Retiring an
 incarnation withdraws its refused demand the same way. Polling gaps,
 grants and obsolete generations keep TS's 30 s forget.
+
+## Caller invariants (for 365 and the agent)
+
+- **Outcomes.** Only `Acquired::Staged` holds permits. `Busy` is TS's
+  ungranted wait; every `Failed` (retired, dir, moved, marks, permits,
+  publish) holds nothing and must not be treated as a grant; the clone's own
+  accounting is the caller's. A `Failed::Mismatch` registration leaves the
+  live pool untouched.
+- **Generations.** Give each demand of an incarnation a larger generation
+  than its last. `withdraw` and `claim` name the generation they answer; an
+  older one is a no-op (`withdraw`) or `Stale` (`claim`). Withdraw after the
+  last refusal of that demand, never before its `acquire` returns: a
+  withdraw that loses the race leaves the next refusal outstanding.
+- **One mark per root.** The mark states the root's held leases plus the
+  latest refused look's want (TS `#pending`, one per daemon), not the sum of
+  the incarnations' waits. After one incarnation withdraws or retires while
+  another waits, the cancelled want stays until the survivor's next look
+  (the agent's 2 s recheck) or TS's 30 s forget
+  (`overlapping_waits_state_the_latest_refused_want_until_the_survivor_looks`).
+- **Last lease ends while another tier waits.** As TS `#release` and
+  `#deactivate`, the mark is cleared although the wait and its age stay in
+  memory; the waiter's next look restates both. A waiter must look again
+  after any release of its root, as TS's waiter looks when a tier ends
+  (`releasing_the_last_lease_clears_the_mark_until_the_other_waiter_looks`).
+  Changing that is a 359 deviation from TS, not taken here.
+- **Quiet demand.** Nothing refreshes a quiet-only mark (`refresh` covers
+  ticking pools: a lease or an edit). The lane calls `expect_backlog` again
+  at least every 30 s while it waits; an unchanged count is rewritten at
+  most every 5 s. Otherwise the file, and the in-memory sibling copy, go
+  stale after 30 s.
+- **Refresh.** Call `refresh` every `MARK_REFRESH_MS` while it returns
+  `true`, or leases and edits go stale for peers and siblings after 30 s.
 
 ## Retirement
 

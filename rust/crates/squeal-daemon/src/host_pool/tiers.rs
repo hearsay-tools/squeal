@@ -17,7 +17,14 @@ impl HostPools {
         let root = group.roots.get_mut(&key.1)?;
         let (id, update) = root.pool.running(workers, now)?;
         if prepared(&root.spelled, uid, &key.0) {
-            apply(&mut self.io, group.dir.path(), &key.1, update);
+            apply(
+                &mut self.io,
+                group.dir.path(),
+                &key.1,
+                update,
+                &mut root.written,
+                now,
+            );
         }
         let edit = Edit(self.serial());
         self.edits.insert(edit, (inc, id));
@@ -40,7 +47,14 @@ impl HostPools {
             return true;
         };
         if let Some(update) = root.pool.end(id, now) {
-            apply(&mut self.io, group.dir.path(), &key.1, update);
+            apply(
+                &mut self.io,
+                group.dir.path(),
+                &key.1,
+                update,
+                &mut root.written,
+                now,
+            );
         }
         true
     }
@@ -73,7 +87,14 @@ impl HostPools {
         if let Some(update) = root.pool.expect_backlog(total, now)
             && prepared(&root.spelled, uid, &key.0)
         {
-            apply(&mut self.io, group.dir.path(), &key.1, update);
+            apply(
+                &mut self.io,
+                group.dir.path(),
+                &key.1,
+                update,
+                &mut root.written,
+                now,
+            );
         }
     }
 
@@ -101,7 +122,14 @@ impl HostPools {
         if root.waiting.is_empty()
             && let Some(update) = root.pool.withdraw(now)
         {
-            apply(&mut self.io, group.dir.path(), &key.1, update);
+            apply(
+                &mut self.io,
+                group.dir.path(),
+                &key.1,
+                update,
+                &mut root.written,
+                now,
+            );
         }
         true
     }
@@ -115,7 +143,14 @@ impl HostPools {
         for group in self.groups.values_mut() {
             for (id, root) in &mut group.roots {
                 if let Some(update) = root.pool.refresh(now) {
-                    apply(&mut self.io, group.dir.path(), id, update);
+                    apply(
+                        &mut self.io,
+                        group.dir.path(),
+                        id,
+                        update,
+                        &mut root.written,
+                        now,
+                    );
                 }
                 ticking |= root.pool.ticking();
             }

@@ -87,6 +87,9 @@ struct Root {
     quiet: BTreeMap<Incarnation, usize>,
     /// Each incarnation's latest refused demand generation.
     waiting: BTreeMap<Incarnation, u64>,
+    /// When the mark file was last written (wall-clock ms); `None` while
+    /// cleared or never written.
+    written: Option<i64>,
 }
 
 struct Group {
@@ -171,6 +174,7 @@ impl HostPools {
             incarnations: BTreeSet::new(),
             quiet: BTreeMap::new(),
             waiting: BTreeMap::new(),
+            written: None,
         });
         root.incarnations.insert(inc);
         self.incarnations.insert(inc, (key, id));
@@ -215,7 +219,14 @@ impl HostPools {
         root.incarnations.remove(&inc);
         if root.incarnations.is_empty() {
             let update = root.pool.close(now);
-            apply(&mut self.io, group.dir.path(), &root_id, update);
+            apply(
+                &mut self.io,
+                group.dir.path(),
+                &root_id,
+                update,
+                &mut root.written,
+                now,
+            );
             group.roots.remove(&root_id);
             if group.roots.is_empty() {
                 self.groups.remove(&dir);
@@ -250,8 +261,10 @@ fn normal(mut config: Config) -> Config {
 }
 
 /// Performs a mark update. Errors are counted and swallowed as TS swallows
-/// them; the next refresh writes the mark again.
-fn apply(io: &mut Io, dir: &Path, id: &str, update: Update) {
+/// them; the next refresh writes the mark again. `written` follows what the
+/// file holds: the time of the last successful write, `None` once cleared.
+fn apply(io: &mut Io, dir: &Path, id: &str, update: Update, written: &mut Option<i64>, now: i64) {
+    let wrote = matches!(update, Update::Write(_));
     let done = match update {
         Update::Write(mark) => {
             io.mark_writes += 1;
@@ -262,7 +275,18 @@ fn apply(io: &mut Io, dir: &Path, id: &str, update: Update) {
             clear_mark(dir, &JsString::from(id))
         }
     };
-    if done.is_err() {
-        io.failed_writes += 1;
+    match done {
+        Err(_) => io.failed_writes += 1,
+        Ok(()) => *written = wrote.then_some(now),
     }
+}
+
+/// A sibling's in-memory mark counts only while its file would: written
+/// less than `MARK_FRESH_MS` ago. A root that stopped looking and holds
+/// nothing stops counting, as a peer process's stale file does.
+fn fresh_sibling(root: &Root, now: i64) -> Option<squeal_scheduler::capacity::host::Mark> {
+    let at = root.written?;
+    squeal_scheduler::capacity::host::fresh(at, now)
+        .then(|| root.pool.mark().cloned())
+        .flatten()
 }
