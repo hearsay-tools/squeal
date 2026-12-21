@@ -105,7 +105,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
     let mut wake_pending = named_wait;
     let mut short_probe = false;
-    let mut pace = pace::Pace::new(opts.wait.is_some());
+    let pace = pace::Pace::new(opts.wait.is_some());
     if named_wait && let Some(l) = &live {
         match wake::dormant(&store, end) {
             Some(true) if wake::relevant(&root, &store, end) => {
@@ -298,26 +298,32 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             Some(_) => pace::Next::End(Duration::ZERO),
             None => pace.next(left, base, work),
         };
-        match next {
-            pace::Next::Pass(pause) => std::thread::sleep(pause),
-            // Keep this cut to the deadline rather than start an RPC with
-            // no budget: a new one would replace it with an unsynced snapshot.
-            pace::Next::End(rest) => {
-                std::thread::sleep(rest);
-                return report::print(
-                    Answer {
-                        status,
-                        selected,
-                        outcome: outcome.unwrap_or("timeout"),
-                        ms: start.elapsed().as_millis() as i64,
-                        transitions,
-                        synced,
-                        asked: asks.committed,
-                    },
-                    opts,
-                    io,
-                );
+        // Keep this cut to the deadline rather than start a pass without
+        // budget: it would replace the cut with an unsynced snapshot. A CLI
+        // can wake later than planned, so check the time actually left.
+        let rest = match next {
+            pace::Next::Pass(pause) => {
+                std::thread::sleep(pause);
+                let left = end.saturating_duration_since(Instant::now());
+                (!pace::may_start(left, base)).then_some(left)
             }
+            pace::Next::End(rest) => Some(rest),
+        };
+        if let Some(rest) = rest {
+            std::thread::sleep(rest);
+            return report::print(
+                Answer {
+                    status,
+                    selected,
+                    outcome: outcome.unwrap_or("timeout"),
+                    ms: start.elapsed().as_millis() as i64,
+                    transitions,
+                    synced,
+                    asked: asks.committed,
+                },
+                opts,
+                io,
+            );
         }
     }
 }

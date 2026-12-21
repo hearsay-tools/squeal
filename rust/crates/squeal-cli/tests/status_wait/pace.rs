@@ -159,9 +159,12 @@ fn a_rekey_between_passes_withdraws_the_old_result() {
 
 // Results publish throughout the wait, so many cuts move under a pass and
 // fail the proof. Refused passes are paced too, and the wait still settles.
+// One held file, released at 6 s, keeps the wait past the 5 s slow-call
+// record however fast the others run.
 #[test]
 fn a_moving_cut_is_paced_and_still_settles() {
     let r = ready();
+    blocked(&r, "held.test.mjs", "");
     for i in 0..24 {
         fs::write(
             r.root.join(format!("m{i}.test.mjs")),
@@ -174,21 +177,20 @@ fn a_moving_cut_is_paced_and_still_settles() {
         .unwrap();
     }
     let (child, started) = spawn(&r, &["--wait=60000", "."]);
+    after(started, 6000);
+    release(&r);
     let (code, v, stderr) = finish(child);
     let took = started.elapsed();
     let sel = &v["selection"];
     assert_eq!(code, Some(0), "{sel}");
     assert_eq!(sel["result"], "pass", "{sel}");
-    assert_eq!(sel["verdict"]["byClass"]["current"], 25, "{sel}");
-    // Shorter than the slow-call record: count from the record when there is one.
-    if let Some(t) = stderr
+    assert_eq!(sel["verdict"]["byClass"]["current"], 26, "{sel}");
+    assert!(took >= Duration::from_millis(6000), "{took:?}");
+    let t = stderr
         .lines()
         .find_map(|l| parse(l).ok().filter(|t| !t["slowStatusCall"].is_null()))
-    {
-        let reads = t["slowStatusCall"]["readCount"].as_i64().unwrap();
-        let bound = 2 * took.as_secs() as i64 + 6;
-        assert!(reads <= bound, "{reads} reads in {took:?}: {t}");
-    } else {
-        panic!("the wait took {took:?}, under the 5 s timing record: {stderr}");
-    }
+        .unwrap_or_else(|| panic!("no timing record after {took:?}: {stderr}"));
+    let reads = t["slowStatusCall"]["readCount"].as_i64().unwrap();
+    let bound = 2 * took.as_secs() as i64 + 6;
+    assert!(reads <= bound, "{reads} reads in {took:?}: {t}");
 }
