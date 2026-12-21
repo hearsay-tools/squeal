@@ -1600,3 +1600,17 @@ the consequent idle exits. Preserve the failed scorecard. No change to
 the harness or the release criteria for Rust, any other correctness
 failure, CI or independent review. This is separate from 40230. Measure
 Rust first in stress, and keep unmeasured legs separate from passes.
+
+### 461 first repair
+
+The four commits through `90cfe4950d` joined through `3b5cbed08a`.
+The admitted waiter now keeps the original news deadline through a Busy
+rotation. A checked-out machine can return under a same-turn write, but
+not after cancellation. All 23 focused controls passed. On each Node
+order, both attended service cases and the saved-key hook process case
+passed. The socket case proved a real guarded End saved the running key,
+the correct waiter exited 2 with exactly one failure, the other root
+remained waiting and the next batch was silent. Rust fmt and strict
+Clippy passed. This does not identify the original untraced refusal,
+cover a history-to-engine transfer or resolve the separate lifecycle
+collision in 463. Repeat on the joined package.
