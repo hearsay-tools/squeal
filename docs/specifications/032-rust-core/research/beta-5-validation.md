@@ -237,3 +237,17 @@ repositories and isolated state. None showed stale results or local fallback.
   did not recur; no provider code changed.
 
 These runs do not cover sleep, wake, lost hosts or six simultaneous worktrees.
+
+### New blocker after review: missed confirmation
+
+The [controlled follow-up](beta-5-r5-confirmation.md) established a product
+regression after the code review. A Linux fixture published a pass about
+420 ms before the deadline. Both versions correctly rejected a read that
+spanned publication. R4 tried again after 60 ms. R5 left only one short
+attempt, priced from a previous pass that excluded the blocking refresh
+without accounting for the ordinary status request that would replace it.
+Adding 70 ms to that request alone produced four timeouts in four R5 runs
+and none in four R4 runs. With no added delay both passed eight of eight.
+The failure is a missed confirmation, not a false pass. The original macOS
+log does not show whether it hit the same race. A fourth named-wait repair
+requires a human decision. R5 is not a landing or release candidate.
