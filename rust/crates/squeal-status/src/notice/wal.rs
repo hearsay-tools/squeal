@@ -111,7 +111,7 @@ fn a_failed_git_suppresses_even_a_changed_head() {
     fs::remove_dir_all(root).unwrap();
 }
 
-fn scratch(name: &str) -> (PathBuf, Connection) {
+pub(super) fn scratch(name: &str) -> (PathBuf, Connection) {
     let root =
         std::env::temp_dir().join(format!("squeal-notice-wal-{name}-{}", std::process::id()));
     fs::create_dir(&root).unwrap();

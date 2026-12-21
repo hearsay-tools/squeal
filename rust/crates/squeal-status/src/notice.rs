@@ -321,6 +321,8 @@ fn parse_porcelain(output: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
+mod stopped;
+#[cfg(test)]
 mod wal;
 
 #[cfg(test)]

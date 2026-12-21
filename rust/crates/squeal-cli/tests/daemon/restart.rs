@@ -12,6 +12,8 @@
 //!
 //! Run on Linux, from `rust/`:
 //! `cargo test --locked -p squeal-cli --test cli -- daemon::restart --nocapture`
+mod advice;
+
 use super::{Repo, seed};
 use rusqlite::Connection;
 use squeal_daemon::{
