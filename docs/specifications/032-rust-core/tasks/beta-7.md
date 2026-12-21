@@ -384,3 +384,33 @@ and exit 3 for a genuine provider or store failure. Preserve revision and
 path checks. Keep 431's router and drive files, transport, timeouts, version
 and TS untouched. If an actual tool failure explains 425, show the error
 and stop. The coordinator covers `@hooks` and `@scheduler` for daemon edits.
+
+### Default lint checkpoint (2026-12-21)
+
+`6bc008ccf8` joins 439. The default tools include oxlint. Its absence
+marked the whole lane failed even when ESLint ran and stored a finding.
+The focused CLI cases passed 6/6 on each Node with real tools installed.
+The finding returned 1 twice and 0 after repair. No tool, a throwing
+configuration and a removed tool with rows still returned 3. Adding a
+missing tool and changing the manifest then gave its new finding, not
+the earlier clean verdict. This is local evidence, not the installed
+remote proof or a change to the idle timeout.
+
+## 440. Stable Codex runtime at the native stamp
+
+Use /worker. Repair the release-branch build only. In disposable preflight
+`4685410345` the build had no drift but `test/e2e/shipped-plugin.test.ts`
+failed before the Codex current cases: `runtime.json names no plain version`.
+The adapter correctly refuses a prerelease. Keep its stable runtime exactly
+as shipped in 0.1.812, including manifests, digests and CLI. Keep the
+native checkout runner at beta.7. Read 002 D7–8 and 032 D15. Start at
+`src/harness/codex/build.ts` and the explicit version argument. Check the
+other root-version assertions for conflicts. Send the proposed boundary
+before edits. No adapter, parser, generated tree, CI or installer edits.
+Do not skip builds, tests, integrity or version checks.
+
+Own the Codex build entry point and dedicated tests only. Require no
+stable build drift and no stamped drift after the coordinator excludes
+`plugins/codex-runtime` from the generated patch. Verify the Codex runtime
+and shipped-plugin tests on both Nodes, plus relevant version checks,
+lint and typecheck. Do not publish. No change to marketplace releases.
