@@ -8,6 +8,7 @@
 
 mod lease;
 mod marks;
+pub mod settings;
 mod tiers;
 
 use std::collections::{BTreeMap, BTreeSet};
