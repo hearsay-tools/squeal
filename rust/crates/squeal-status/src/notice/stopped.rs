@@ -4,7 +4,7 @@
 //! status reads it: the mark beside the lock, else the legacy `meta` row.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rusqlite::Connection;
 use squeal_presence::lock_file_for;
@@ -208,7 +208,7 @@ fn a_live_start_mark_wins_over_a_held_stop() {
 /// Field 22 of `/proc/self/stat`, after the command's closing parenthesis.
 #[cfg(target_os = "linux")]
 fn own_start_time() -> String {
-    let stat = fs::read_to_string(Path::new("/proc/self/stat")).unwrap();
+    let stat = fs::read_to_string("/proc/self/stat").unwrap();
     let after = &stat[stat.rfind(')').unwrap() + 2..];
     after.split(' ').nth(19).unwrap().to_owned()
 }
