@@ -17,14 +17,15 @@ host event. See [scratch](../../crates/squeal-daemon/src/scratch/NOTES.md),
 import { createClient } from './index.mjs';
 
 // One retained binding per consumer. Example Pi start on an existing owner.
+// `pins` is the owner's binding: an engine `registration`, or while stopped
+// `registration: null` with a `history` epoch. Never neither for open.
 const facts = { endpoint, clone, version, server, root, harness: 'pi',
-  session, agent: 'main', process: [harnessPid], command, skill };
+  session, agent: 'main', process: [harnessPid], command, skill, ...pins };
 const origin = ['start', 'resume'];
-const opened = await createClient(facts).open(origin, { by, signal });
-// Hand off to ensure/registration separately. An open is not engine readiness.
-// This example assumes it returned opened and registration succeeded.
+const client = createClient(facts);
+const opened = await client.open(origin, { by, signal });
+// An open is not engine readiness, and a history open is no engine at all.
 if (opened.kind === 'opened') {
-  const client = createClient({ ...facts, registration });
   const result = await client.prepare(origin, {
     generation: opened.generation, handed: null, startedMs, by, signal,
   });
@@ -37,7 +38,11 @@ if (opened.kind === 'opened') {
 
 - `endpoint` must be the full canonical socket path, `clone` 16 lowercase
   hex digits, `version` the **expected** package version, `server` and
-  `registration` distinct kinds of pin (32 lowercase hex digits each),
+  `registration` distinct kinds of pin (32 lowercase hex digits each).
+  A history binding (032-384/385) has `registration: null` and `history`
+  `h` plus 32 lowercase hex digits instead: never both. `client.history`
+  says which. It serves the stopped notice, owed news, votes and cleanup
+  with no validation engine, and never stands in for a stale engine pin,
   `root` the explicit canonical registered worktree. `harness` is `pi` or
   `opencode`; give `session` and `agent` even for ping. Use `main` for Pi.
   `process` is null, `[pid]` or `[pid,startTime,pidNamespace]`. Supply a
@@ -52,9 +57,14 @@ if (opened.kind === 'opened') {
   returns `{kind:'ended', count}` (0 or 1 target processed, not removals).
   Use one call per target, sessions then consumers under one deadline.
   `endConsumer` is OpenCode only. Do not end a whole session on disposal.
-  Both use tag 10 `[root,hook]`, no engine. No off-daemon socketpair here.
+  Open uses tag 19 `[root,target,hook]`, the target being the registration
+  or history epoch, so a stale open cannot reach a successor on the same
+  server. An open with neither pin fails before I/O. End uses tag 10
+  `[root,hook]` with an exact generation; a null generation fails before
+  I/O. Neither needs an engine. No off-daemon socketpair here.
 - `prepare(event, {generation, startedMs, by, signal?, handed?, kept?})` uses tag 9
-  `[root,registration,hook]`. Use v1 origin, event and answer tuples, not
+  `[root,registration,hook]`, or tag 18 `[root,history,hook]` on a history
+  binding; its polls, cancels and vote use the same tag and pin. Use v1 origin, event and answer tuples, not
   raw host objects. `generation` is the known g-token. Use explicit null only
   before a first pin, to resolve at entry. `startedMs` is the original entry
   epoch ms. Success:
@@ -74,6 +84,11 @@ if (opened.kind === 'opened') {
   aborted I/O and malformed or stale replies are `{kind:'miss'}`, as is a
   daemon miss. None proves absence or that a mutation did not land. Valid
   server refusals give `{kind:'refused', reason}`. Do not retarget a call.
+  Only the first send of `open`, `prepare` or `end` can return
+  `{kind:'unsent'}`: it failed before any byte was written (connect error,
+  a replaced server's greeting, not Ready). The host may resolve its
+  binding once and send that call again within the original budget. A
+  poll, cancel or vote never reports `unsent` and is never retried.
 - `by` is an absolute integer epoch ms for **all** I/O including the vote.
   Foreground at most 120 s. Supply the actual shorter host budget. A
   `['wait',ms]` has at most `ms` (1..3540000), at most 2 s per exchange.

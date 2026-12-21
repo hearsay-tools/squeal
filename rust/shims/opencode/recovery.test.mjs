@@ -45,9 +45,15 @@ async function daemon(t, respond) {
           return call.answer(["delta", null, null]);
         case "verdict":
           return reply("verdict", action[1], action[2]);
+        case "stop":
+          return call.answer(["report", null]);
+        case "wait":
+          return; // held open until the instance cancels it
         case "endConsumer":
         case "endSession":
           return reply("ended", 1);
+        case "cancel":
+          return reply("cancelled", action[1]);
         default:
           throw new Error(`unexpected ${event[0]}`);
       }
@@ -65,7 +71,10 @@ async function daemon(t, respond) {
       binding = { ...binding, server: next, registration };
     },
     rebind(registration) {
-      binding = { ...binding, registration };
+      binding = { ...binding, registration, history: undefined };
+    },
+    stopped(history) {
+      binding = { ...binding, registration: null, history };
     },
   };
 }
@@ -294,4 +303,41 @@ test("an unavailable resolve keeps the cached binding for non-message events", a
   assert.deepEqual(await h.chat(), []);
   assert.deepEqual(d.events(), ["open", "register", "after"]);
   void other;
+});
+
+test("history binding: pinned open, no engine, no wait; a start re-arms waits; end by generation", async (t) => {
+  const epoch = `h${"7".repeat(32)}`;
+  const d = await daemon(t, (call) => {
+    if (call.event[0] !== "register") return false;
+    call.answer(["register", true, "stopped", null, null], true);
+    return true;
+  });
+  d.stopped(epoch);
+  const h = await load(d);
+  const idle = () =>
+    h.hooks.event({ event: { type: "session.idle", properties: { sessionID: "root" } } });
+  assert.deepEqual(await h.chat(), ["stopped"]);
+  await idle();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(d.events(), ["open", "register", "verdict", "stop"]);
+  d.rebind(pins("c")); // squeal start registered an engine
+  assert.deepEqual(await h.chat(), []);
+  await idle();
+  for (let i = 0; i < 100 && !d.events().includes("wait"); i++)
+    await new Promise((r) => setTimeout(r, 10));
+  await h.hooks.dispose();
+  assert.deepEqual(
+    d.calls.map((c) => [c.event[0], c.pin, c.action[1]?.[0] === "g" ? c.action[1] : null]),
+    [
+      ["open", epoch, null],
+      ["register", epoch, generation],
+      ["verdict", epoch, null],
+      ["stop", epoch, generation],
+      ["prompt", pins("c"), generation],
+      ["stop", pins("c"), generation],
+      ["wait", pins("c"), generation],
+      ["cancel", pins("c"), null],
+      ["endConsumer", undefined, generation],
+    ].filter(([e]) => e !== "cancel" || d.events().includes("cancel")),
+  );
 });
