@@ -929,14 +929,11 @@ function gitKnown(common) {
 // 032-427: the former root of a registration Git no longer lists, from its
 // clone's store row, proven by the worktree ID (a hash of that exact path).
 // A label only: it grants no access, and retirement stays the whole clone.
-// What the reads open: an immutable read opens the database file alone,
-// never a sidecar, and takes no lock. Only when it misses beside a live WAL
-// (a -wal with frames and a -shm) does a plain read-only connection open
-// the existing -wal and -shm. That one cannot prevent SQLite recreating
-// them if the last writer closes, and removes both, between the check and
-// the open; it only detects a changed identity afterwards and refuses. A
-// -wal with frames and no -shm is never opened. A refusal carries `former`
-// only for a hash-proven path a refused read did see.
+// The immutable lookup opens only the database and takes no lock. On a
+// miss beside a live WAL, query again with the existing -wal and -shm.
+// If the last writer closes between the check and open, SQLite may recreate
+// them. We can only detect the changed identity and refuse. Never open a
+// WAL without -shm. Only a proven path can accompany a refusal.
 function formerRoot(common,id) {
   const dir = join(common,'squeal');
   const d = stat(dir);
@@ -955,7 +952,7 @@ function formerRoot(common,id) {
   const before = files();
   check(before[0],'no store');
   check(!before[3]?.size,'store has a rollback journal');
-  const read = immutable => {
+  const lookup = immutable => {
     let target = store;
     if (immutable) {
       const url = require('node:url').pathToFileURL(store);
@@ -979,31 +976,31 @@ function formerRoot(common,id) {
   };
   const live = before[1]?.size > 0n && before[2];
   // A fresh store can hold even its schema only in the WAL: an immutable
-  // miss or failure there is no answer, so read beside the live WAL.
+  // miss or failure there is no answer, so query beside the live WAL.
   let root;
-  try { root = read(true); }
+  try { root = lookup(true); }
   catch (e) { if (!live) throw e; }
-  // A row read during a checkpoint is still proven by its hash.
+  // A row found during a checkpoint is still proven by its hash.
   if (root !== undefined) return proven(root);
   if (live) {
-    root = proven(read(false));
+    root = proven(lookup(false));
     if (!same(identity(files()),identity(before)))
-      throw Object.assign(Error('store files changed during the read'),{former:root});
+      throw Object.assign(Error('store files changed during the lookup'),{former:root});
     return root;
   }
   check(!(before[1]?.size > 0n),'store WAL has no shared memory file');
   // A miss proves nothing unless the file stayed put.
-  check(same(files()[0],before[0]),'store changed during the read');
+  check(same(files()[0],before[0]),'store changed during the lookup');
   return proven(undefined);
 }
 
-// Name a path to stop only when a refused read proved it and nothing has
+// Name a path to stop only when a refused lookup proved it and nothing has
 // taken that path since: a reused path may now be another clone's.
 function recovery(main,former) {
   let absent = false;
   try { absent = !!former && !stat(former); } catch {}
   if (absent) return `run \`squeal stop ${quote(former)}\` inside ${main}, then retry`;
-  return 'no safe read names its path, so nothing was stopped; retry';
+  return 'cannot verify its path, so nothing was stopped; retry';
 }
 
 // socket/transport.rs: one bounded, length-prefixed JSON frame per turn.

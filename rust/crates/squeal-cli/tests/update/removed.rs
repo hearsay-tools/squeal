@@ -329,7 +329,7 @@ fn an_unnamed_removed_worktree_refuses_without_naming_a_path() {
         clone.main.to_str().unwrap(),
         id.as_str(),
         "which Git no longer lists",
-        "no safe read names its path, so nothing was stopped; check again",
+        "cannot verify its path, so nothing was stopped; check again",
     ] {
         assert!(err.contains(part), "{part}: {err}");
     }

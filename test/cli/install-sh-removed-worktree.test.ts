@@ -222,7 +222,7 @@ it.skipIf(!existsSync(native))(
     expect(stderr).toMatch(/cannot verify daemon root for PID \d+: its clone /);
     for (const part of [
       `its clone ${f.main} holds worktree ${id(f.gone)}, which Git no longer lists (`,
-      "); no safe read names its path, so nothing was stopped; retry",
+      "); cannot verify its path, so nothing was stopped; retry",
     ])
       expect(stderr).toContain(part);
     expect(stderr).not.toContain("squeal stop");
@@ -394,6 +394,6 @@ it("refuses a row only in a WAL without -shm, creating no sidecar and naming no 
   const { stderr, main, gone, files } = await census((dir, gone) => crashed(dir, gone, false));
   expect(files).toEqual(["store.sqlite", "store.sqlite-wal"]);
   expect(stderr).toContain(
-    `cannot verify daemon root for PID 4242: its clone ${main} holds worktree ${id(gone)}, which Git no longer lists (store WAL has no shared memory file); no safe read names its path, so nothing was stopped; retry`,
+    `cannot verify daemon root for PID 4242: its clone ${main} holds worktree ${id(gone)}, which Git no longer lists (store WAL has no shared memory file); cannot verify its path, so nothing was stopped; retry`,
   );
 });

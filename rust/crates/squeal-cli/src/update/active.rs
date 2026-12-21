@@ -281,7 +281,7 @@ fn recovery(main: &Path, former: Option<&Path>) -> String {
                 main.display()
             )
         }
-        _ => "no safe read names its path, so nothing was stopped; check again".into(),
+        _ => "cannot verify its path, so nothing was stopped; check again".into(),
     }
 }
 
