@@ -80,3 +80,7 @@ macOS logs prove. Identify the smallest discriminating test, likely owner,
 cost and choices for the human. Do not change any product, test, limit,
 benchmark or gate. No CI reruns. Cap the experiment at 30 minutes. Clean
 up. Commit only `research/beta-5-r5-confirmation.md` locally, no push.
+
+## Topic: R6 broad edits, 2026-12-21
+
+Use /researcher. Compare R5 native `ac1358675531` against TypeScript `squeal--v0.1.812`. Read `beta-5-r4-stress.md`, `beta-5-r5-post-edit.md` and the two R5 incomplete schedules linked in `beta-5-validation.md`. Explain the six broad timeouts with 204 or 404 of 500 current. Separate work not started, runner cost, held queues, discovery, publication, wait cost and delivery. Find the dominant cost and smallest safe fix. Does the busy adapter reproduction extend to Vitest Edit, Turn or Backlog? Would concurrent discovery help delivery or hurt throughput? Measure CPU and memory. Use temporary tracing in a bounded synthetic Vitest reproduction on disposable Boat only, not a new benchmark schedule. Use one default sandbox for up to 60 minutes; clean up. Send strong evidence early. Distinguish observed causes from hypotheses and specify an executable regression. No edits to tracked product, gates or benchmark. Commit only `research/beta-5-r6-load.md` locally, exception to the rules above. No push.

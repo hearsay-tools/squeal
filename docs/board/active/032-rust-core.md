@@ -71,3 +71,14 @@ All Wave 11 rows have landed on `main` (Waves 11a-1 `a8d26a0f1d`, 11a-2 `48ad461
 ### rust-parity: TypeScript fixes the Rust port must carry (spec D3, D13)
 
 Each row names a TypeScript behaviour fix or pre-cutover parity producer that the Rust port must carry and the cases both implementations must pass. All `rust-parity` rows (`032-24` to `032-28`, `032-56`, `032-57`, `032-256`, and `032-323`) have landed and are archived.
+
+### Beta.5 follow-up R6 (2026-12-21, human decision 11468)
+
+[Brief](../../specifications/032-rust-core/tasks/beta-5-r6.md). R5 remains blocked. No release authorization.
+
+| Task | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| 032-348 | planned | Bounded fourth wait repair. | Prove delayed Status and deadline boundaries with fresh evidence and bounded work. |
+| 032-349 | planned | Native hook budgets and cold registration. | Separate watchdog and registration causes. Prove timely calls without lost notifications. |
+| 032-350 | planned | Concurrent status at a commit. | Account for the unknown after joining two requests and fix any demonstrated admission defect. |
+| 032-351 | planned | Investigate native broad edit throughput and busy discovery. | Bound queue, discovery and execution costs and identify a measured repair with CPU and memory evidence. |
