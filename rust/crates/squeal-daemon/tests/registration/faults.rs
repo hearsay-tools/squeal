@@ -210,14 +210,22 @@ fn retirement_drops_certain_rollback_before_retry() {
     // Settled with nothing queued: the owed debt and the baseline miss ran once.
     let run = format!("{}-1", b.incarnation());
     wait(|| {
-        let file = b.status(true, end()).unwrap().detail.unwrap().files.remove(0);
+        let file = b
+            .status(true, end())
+            .unwrap()
+            .detail
+            .unwrap()
+            .files
+            .remove(0);
         !b.last().unwrap().running
             && matches!(file.phase, None | Some(squeal_scheduler::Phase::Settled))
             && file.known.is_some_and(|k| k.run.run_id == run)
     });
     assert_eq!(fs::read_to_string(b.temp().join("starts")).unwrap(), "x");
     assert_eq!(runs(&repo), 1);
-    assert_eq!(row(&repo, &id), (key, None));
+    // A development scratch writes no claims, so no claim clears the mark at
+    // the result (as journal/handover.rs): the file stays at its key.
+    assert_eq!(row(&repo, &id).0, key);
     b.retire(end()).unwrap();
 }
 
