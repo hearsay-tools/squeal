@@ -20,7 +20,7 @@ use squeal_daemon::{
     scratch::Scratch,
     socket::{self, Request},
 };
-use squeal_json::{Value, object, to_string};
+use squeal_json::{Value, object};
 use std::{
     fs,
     io::Write,
@@ -98,7 +98,7 @@ fn roots(repo: &Repo) -> Option<Vec<String>> {
 /// A hook whose host never reads its output: the write fails, so any
 /// offer it held is refused, not accepted. Its exit status is not asserted.
 fn unread(repo: &Repo, name: &str, event: &str, extra: Value) {
-    let payload = claude_payload(event, extra);
+    let payload = super::claude_payload(event, extra);
     let mut child = repo
         .cli()
         .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
