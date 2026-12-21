@@ -35,7 +35,9 @@ const PASSING: &str = "import test from 'node:test'; test('pass again',()=>{});"
 /// One Claude Code hook through the shipping CLI, as an interactive session.
 fn claude(repo: &Repo, name: &str, event: &str, extra: Value) -> Output {
     let mut payload = object! {
-        "cwd" => ".", "session_id" => "s366", "hook_event_name" => event,
+        "cwd" => ".",
+        "session_id" => "s366",
+        "hook_event_name" => event,
         "source" => "startup", "prompt" => "edit x"
     };
     if let (Value::Object(p), Value::Object(e)) = (&mut payload, extra) {
