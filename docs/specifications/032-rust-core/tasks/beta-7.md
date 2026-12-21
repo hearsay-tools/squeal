@@ -289,3 +289,43 @@ Nodes, but the live stable-channel fixture still failed as expected before
 424. The join adds the removal test to version-sensitive CI (`ffe12ba4a9`)
 and quotes apostrophes in stop advice (`5e5a9f5f21`). Recheck with the
 combined installer, channel fixtures and per-root lock before staging.
+
+## Cached Claude commands (2026-12-21)
+
+In five isolated installer runs with the original 0.1.812 plugin, a cached
+Claude command could start a stable daemon after installation. Both it and
+the native daemon held the store. The installer had changed `hooks.json`
+but not `hooks/run`. `46753ef4ef` changes both in the same transaction.
+The rerun showed only native holding the store. The old command registered
+through native and rollback restored both files, including the runner mode.
+At `d7854da7f9`, four of five tests failed without the fix. With it, both
+Nodes passed 93/93 across the cached-command and native installer files.
+
+This covers the shipped runners from 0.1.230 on, not older direct Node
+commands. The native updater already replaces runners but may lose the
+conditional guard on the oldest one. On rollback an already-open native
+session may call a removed wrapper (exit 127). Restart sessions in both
+directions. Recheck the packaged build before relying on the switch.
+
+## 437. Stop during a blocked provider connection
+
+Use /worker. Separate from 431's client deadline. At `ed65aedb04` run
+`daemon::remote_walk::a_stop_` in the CLI integration tests. Both stops
+outlasted a 20 s observation with the fake SSH gate held. They did so even
+with responsive owners in 431. This does not prove an indefinite hang.
+Keep the gate closed. Trace the router worker join through `first_connect`
+and exit. Distinguish the provider's own timeout from explicit cancellation.
+Prove child cleanup, release ordering, a new owner and no late dispatch.
+Own a dedicated remote transport test. Agree the repair before editing
+production. No live providers, global timeout changes or relaxed checks.
+
+## 438. Already-running hooks
+
+Use /researcher. Follow [430](../reviews/beta-7-early.md) in disposable
+homes. Hold an already-loaded legacy hook before ensure, finish the switch,
+then allow it to proceed. Repeat with a running waiter and in reverse with
+a cached native binary. Include a served root, an unserved sibling and a
+separate clone. Prove actual writes, not just open files. The 428 waiter
+exited before the switch, so it did not test this. Distinguish the 436
+per-root lock from clone-wide exclusion. Stop and report any conflicting
+writers immediately. Own only `research/beta-7-loaded-hooks.md`.
