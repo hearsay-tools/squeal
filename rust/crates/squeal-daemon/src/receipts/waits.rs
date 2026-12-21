@@ -14,7 +14,8 @@ pub(super) struct Wait<P> {
     id: WaitId,
     kind: WaitKind,
     deadline: Instant,
-    alongside: bool,
+    // Only stamped Idle can be parked like Slow. Keep its absolute news cutoff.
+    idle_news_by: Option<Instant>,
     // None during a projection. Keep the token cancellable but not reusable.
     state: Option<P>,
 }
@@ -43,7 +44,7 @@ impl<E, P> Authority<E, P> {
         deadline: Instant,
         state: P,
     ) -> Result<WaitId, Error> {
-        self.park(pin, kind, bounded(deadline), state, kind == WaitKind::Slow)
+        self.park(pin, kind, bounded(deadline), state, None)
     }
 
     /// Private driver only: allow setup around the slow group budget or a
@@ -63,13 +64,7 @@ impl<E, P> Authority<E, P> {
         {
             return Err(Error::Stale);
         }
-        self.park(
-            pin,
-            kind,
-            deadline.min(limit),
-            state,
-            kind == WaitKind::Slow,
-        )
+        self.park(pin, kind, deadline.min(limit), state, None)
     }
 
     /// Only the direct, stamped Claude entry can leave an inert Idle token
@@ -79,6 +74,7 @@ impl<E, P> Authority<E, P> {
         &self,
         pin: &Pin,
         deadline: Instant,
+        news_by: Instant,
         state: P,
     ) -> Result<WaitId, Error> {
         if pin.identity().harness != squeal_hooks::Harness::ClaudeCode
@@ -87,7 +83,13 @@ impl<E, P> Authority<E, P> {
             return Err(Error::Stale);
         }
         let limit = Instant::now() + std::time::Duration::from_secs(3600);
-        self.park(pin, WaitKind::Idle, deadline.min(limit), state, true)
+        self.park(
+            pin,
+            WaitKind::Idle,
+            deadline.min(limit),
+            state,
+            Some(news_by),
+        )
     }
 
     fn park(
@@ -96,13 +98,13 @@ impl<E, P> Authority<E, P> {
         kind: WaitKind,
         deadline: Instant,
         state: P,
-        alongside: bool,
+        idle_news_by: Option<Instant>,
     ) -> Result<WaitId, Error> {
         let id = WaitId(token('w')?);
         self.access(pin, |slot| {
             // Slow and stamped Idle can meet a Fast End. Checkout still
             // excludes the writer, and a turn advance clears the wait.
-            if slot.writing && !alongside {
+            if slot.writing && kind != WaitKind::Slow && idle_news_by.is_none() {
                 return Err(Error::Busy);
             }
             timely(deadline)?;
@@ -114,7 +116,7 @@ impl<E, P> Authority<E, P> {
             slot.waits.push(Wait {
                 id: id.clone(),
                 kind,
-                alongside,
+                idle_news_by,
                 deadline,
                 state: Some(state),
             });
@@ -135,24 +137,28 @@ impl<E, P> Authority<E, P> {
         })
     }
 
-    /// After a Busy checkout, rotate only a still-parked alongside token. The
+    /// After a Busy checkout, rotate only parked Slow or stamped Idle. The
     /// writer may have finished since poll: a release keeps the same slot,
     /// an advance or revocation fails the pin. An ambiguous writer stays
     /// quarantined. No state leaves the gate and no deadline changes.
     #[cfg(feature = "daemon-allocator")]
-    pub(crate) fn defer_parked(&self, pin: &Pin, id: &WaitId) -> Result<WaitId, Error> {
+    pub(crate) fn defer_parked(
+        &self,
+        pin: &Pin,
+        id: &WaitId,
+    ) -> Result<(WaitId, Option<Instant>), Error> {
         let next = WaitId(token('w')?);
         self.access(pin, |slot| {
             let index = slot.wait_index(id)?;
             let wait = &mut slot.waits[index];
-            if !wait.alongside {
+            if wait.kind != WaitKind::Slow && wait.idle_news_by.is_none() {
                 return Err(Error::Busy);
             }
             if wait.state.is_none() {
                 return Err(Error::Stale);
             }
             wait.id = next.clone();
-            Ok(next)
+            Ok((next, wait.idle_news_by))
         })
     }
 
@@ -162,11 +168,11 @@ impl<E, P> Authority<E, P> {
         self.access(&poll.pin, |slot| {
             let index = slot.wait_index(&poll.id)?;
             // Returning only the machine has the same gate as first park.
-            if slot.writing && !slot.waits[index].alongside {
+            let wait = &mut slot.waits[index];
+            if slot.writing && wait.kind != WaitKind::Slow && wait.idle_news_by.is_none() {
                 slot.waits.swap_remove(index);
                 return Err(Error::Busy);
             }
-            let wait = &mut slot.waits[index];
             wait.id = next.clone();
             wait.state = Some(poll.state);
             Ok(next)

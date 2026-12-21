@@ -209,3 +209,33 @@ fn rejected_encoding_releases_the_unexposed_rotated_wait() {
 
 #[path = "admission/attended.rs"]
 mod attended;
+
+#[test]
+fn busy_delays_observe_the_same_news_cutoff_and_touch_grace() {
+    let f = Fixture::new();
+    let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
+    let clock = crate::service::faults::peer_clock::EventClock::start();
+    let last = during(&s, silent(), |_| {
+        let short = s.action(Event::Wait { timeout_ms: 10_000 }, 9_800);
+        let Reply::Pending { wait, retry_ms } = admit_action(&s, short).unwrap() else {
+            panic!("expected wait")
+        };
+        assert_eq!(retry_ms, 200);
+        clock.advance(125);
+        let Reply::Pending { wait, retry_ms } = s.call(Action::Poll(wait)).unwrap() else {
+            panic!("expected rotation")
+        };
+        assert_eq!(retry_ms, 75);
+        clock.advance(75);
+        // The extra two seconds can only touch Seen. No busy spin here.
+        pending(s.call(Action::Poll(wait)).unwrap())
+    });
+    assert!(matches!(
+        s.call(Action::Poll(last)),
+        Ok(Reply::Answer {
+            answer: Answer::Silent,
+            report: None,
+            ..
+        })
+    ));
+}
