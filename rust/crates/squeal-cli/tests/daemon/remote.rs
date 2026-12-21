@@ -4,6 +4,7 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::Path,
+    process::Command,
     time::{Duration, Instant},
 };
 
@@ -48,35 +49,117 @@ exec sh -c "$cmd"
     squeal_worktree::path_first(&ssh, std::env::var_os("PATH").as_deref()).unwrap()
 }
 
-fn start() -> Repo {
+/// How the fixture's runner config stands against `HEAD` when the daemon starts.
+#[derive(Clone, Copy)]
+enum Config {
+    /// Committed before `start`: nothing is owed, so the remote stays dormant (026 D14.3).
+    Committed,
+    /// Rewritten after `seed`'s commit: a dirty runner config is owed work and wakes at start.
+    Dirty,
+}
+
+fn start(config: Config) -> Repo {
     let repo = Repo::new();
     seed(&repo.root, &repo.runtime);
     fs::write(repo.root.join("squeal.config.json"), r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"},"stop":{"waitMs":0}}"#).unwrap();
+    if let Config::Committed = config {
+        commit(&repo, "squeal.config.json");
+    }
     let path = configure(&repo.root, &repo.runtime, "remote");
     let setup = repo.cli().env("PATH", path).arg("start").output().unwrap();
     assert!(setup.status.success(), "{setup:?}");
     repo
 }
 
+fn commit(repo: &Repo, path: &str) {
+    for args in [
+        vec!["add", "--", path],
+        vec![
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.org",
+            "commit",
+            "-qm",
+            "config",
+        ],
+        vec!["diff", "--quiet", "HEAD"],
+    ] {
+        let status = Command::new("git")
+            .env_clear()
+            .env("HOME", &repo.runtime)
+            .current_dir(&repo.root)
+            .args(&args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}: {status}");
+    }
+}
+
+/// Polls the fake SSH log until `deadline`; returns when it first appeared, if it did.
+fn first_ssh(repo: &Repo, deadline: Instant) -> Option<Instant> {
+    let log = repo.runtime.join("ssh.log");
+    loop {
+        if log.exists() {
+            return Some(Instant::now());
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn fast_stop_does_not_wait_for_a_dormant_remote() {
-    let repo = start();
+    let repo = start(Config::Committed);
     let start = repo.hook("antigravity", "session-start", "SessionStart");
     assert!(start.contains("SQUEAL · registered"), "{start}");
     let now = Instant::now();
     let stop = repo.hook_output("antigravity", "antigravity", "stop", "Stop", &[]);
+    let stopped = now.elapsed();
     assert!(
-        now.elapsed() < Duration::from_millis(1500),
-        "{:?}: {stop:?}",
-        now.elapsed()
+        stopped < Duration::from_millis(1500),
+        "{stopped:?}: {stop:?}"
     );
-    assert!(!repo.runtime.join("ssh.log").exists());
     assert!(stop.status.success() && stop.stdout.is_empty(), "{stop:?}");
+    // Dormant beyond Stop: the dirty-config wake came 19 to 180 ms after it (391).
+    let quiet = Instant::now() + Duration::from_secs(3);
+    assert_eq!(
+        first_ssh(&repo, quiet).map(|at| at - now),
+        None,
+        "woke after Stop"
+    );
+    // A test-relevant edit is still a wake (026 D14.5).
+    fs::write(
+        repo.root.join("x.test.mjs"),
+        "import test from 'node:test'; test('edited',()=>{});",
+    )
+    .unwrap();
+    let edited = Instant::now();
+    let woke = first_ssh(&repo, edited + Duration::from_secs(15));
+    assert!(woke.is_some(), "the edit did not wake the remote");
+    eprintln!(
+        "dormant: stop {stopped:?}, quiet 3 s, wake {:?} after edit",
+        woke.map(|at| at - edited)
+    );
+}
+
+/// Control for the fixture above: the config left dirty at start wakes the remote with no hook,
+/// command or edit, so the dormant case passes only because its config is committed.
+#[test]
+fn dirty_runner_config_at_start_wakes_the_remote_unprompted() {
+    let repo = start(Config::Dirty);
+    let woke = first_ssh(&repo, Instant::now() + Duration::from_secs(15));
+    assert!(
+        woke.is_some(),
+        "a dirty runner config at start did not wake the remote"
+    );
 }
 
 #[test]
 fn prestarted_remote_delivers_an_automatic_failure_to_agents() {
-    let repo = start();
+    let repo = start(Config::Dirty);
     let agent = |harness: &str, name: &str, event: &str| {
         let output = repo.hook_output(
             harness,
