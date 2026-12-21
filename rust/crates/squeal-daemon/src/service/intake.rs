@@ -39,14 +39,47 @@ pub(super) fn spawn(desk: &Arc<Desk>, intents: Vec<Intent>) -> io::Result<Option
         .name("startup-intents".into())
         .spawn(move || {
             if let Some(service) = worker.0.get() {
-                for intent in intents {
-                    // Ignore the outcome: the hook that sent it is gone and
-                    // nothing waits on it. Later hooks read real state.
+                // Ignore each outcome: the hook that sent it is gone and
+                // nothing waits on it. Later hooks read real state.
+                run_batch(service, intents, |service, intent| {
                     let _ = service.start_intent(intent);
-                }
+                });
             }
         });
     settle_unstarted(service, &roots, started).map(Some)
+}
+
+/// Every taken intent in acceptance order. Each attempt settles its own
+/// root as it resolves; whatever ends the batch (an unwinding attempt
+/// included) settles the roots of those it never reached. No registry lock
+/// is held over an attempt.
+fn run_batch(service: &Service, intents: Vec<Intent>, attempt: impl Fn(&Service, Intent)) {
+    let roots = intents
+        .iter()
+        .map(|i| i.settings.root.as_os_str().to_owned())
+        .collect();
+    let _batch = Batch(service, roots);
+    for intent in intents {
+        attempt(service, intent);
+    }
+}
+
+/// Settles a whole batch's stop evidence when the batch ends. Settling a
+/// root an attempt already settled changes nothing: roots are published
+/// once, at Ready.
+struct Batch<'a>(&'a Service, Vec<OsString>);
+
+impl Drop for Batch<'_> {
+    fn drop(&mut self) {
+        let mut registry = self
+            .0
+            .registry
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for root in &self.1 {
+            registry.settle_intent(root);
+        }
+    }
 }
 
 /// A thread that never started resolves nothing: settle every taken

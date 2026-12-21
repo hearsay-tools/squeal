@@ -185,3 +185,63 @@ fn a_failed_thread_start_settles_every_taken_intent() {
     assert_eq!(f.pending(), vec![f.id()]);
     drop(intent);
 }
+
+impl Fixture {
+    /// Two taken intents: this root, then a second root beside it.
+    fn take_two(&self) -> (Vec<Intent>, String) {
+        let mut other = self.intent(Instant::now());
+        other.settings.root = self.settings.root.with_file_name("other");
+        let other_id = worktree_id(other.settings.root.to_str().unwrap());
+        let taken = self
+            .service
+            .take_intents(|| vec![self.intent(Instant::now()), other]);
+        assert_eq!(taken.len(), 2);
+        let mut both = self.pending();
+        both.sort();
+        let mut want = vec![self.id(), other_id.clone()];
+        want.sort();
+        assert_eq!(both, want);
+        (taken, other_id)
+    }
+}
+
+/// The first of two taken intents unwinds: the batch still settles the
+/// second, which it never reached. Nothing stays pending.
+#[test]
+fn an_unwinding_first_attempt_settles_the_whole_batch() {
+    let f = Fixture::new();
+    let (taken, _) = f.take_two();
+    let attempts = std::cell::Cell::new(0);
+    let unwound = catch_unwind(AssertUnwindSafe(|| {
+        run_batch(&f.service, taken, |service, intent| {
+            attempts.set(attempts.get() + 1);
+            let _ = service.start_intent_cut(intent, &|cut| {
+                if cut == Cut::Permitted {
+                    panic!("first attempt");
+                }
+            });
+        });
+    }));
+    assert!(unwound.is_err());
+    assert_eq!(attempts.get(), 1, "the second was never attempted");
+    assert!(f.pending().is_empty(), "{:?}", f.pending());
+    assert!(f.roots().is_empty());
+}
+
+/// Normal batches keep per-entry resolution: the first entry's evidence is
+/// gone as soon as it resolves, while the second is still pending.
+#[test]
+fn each_entry_resolves_before_the_next_is_attempted() {
+    let f = Fixture::new();
+    let (taken, other_id) = f.take_two();
+    let seen = std::cell::RefCell::new(vec![]);
+    run_batch(&f.service, taken, |service, intent| {
+        seen.borrow_mut().push(f.pending());
+        let _ = service.start_intent(intent);
+    });
+    let seen = seen.into_inner();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[1], vec![other_id], "the first resolved early");
+    assert!(f.pending().is_empty());
+    assert_eq!(f.roots().len(), 1, "the first root started");
+}
