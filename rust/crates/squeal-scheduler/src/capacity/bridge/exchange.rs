@@ -2,8 +2,8 @@
 //! takes the pool mutex briefly and never does I/O: the agent polls, drops
 //! the lock, does its file work, then replies.
 
-use super::super::State;
-use super::{Answer, Limits, Notice, Purpose, Reply, Root, Stage, Stats};
+use super::super::{Admission, State};
+use super::{Answer, Limits, Notice, Prepared, Purpose, Reply, Root, Stage, Stats};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -170,20 +170,35 @@ impl Exchange {
         true
     }
 
-    /// Sleeps until there is work or `timeout` passes. Returns whether there
-    /// is work. A change between `poll` and this call is never missed: the
-    /// flag is read under the same lock the owners set it under.
+    /// Sleeps until there is work, a `Wake::kick`, or `timeout` passes;
+    /// `Duration::MAX` sleeps with no timer. Returns whether there is work
+    /// or a kick, and consumes the kick. A change between `poll` and this
+    /// call is never missed: both flags are read under the lock that owners
+    /// and submitters set them under, and `poll` leaves the kick set.
     pub fn wait(&mut self, timeout: Duration) -> bool {
         let state = self.state.lock().unwrap();
-        let pending = |s: &State| s.bridge.as_ref().is_some_and(|b| b.dirty);
-        if pending(&state) {
-            return true;
+        let pending = |s: &mut State| s.bridge.as_ref().is_some_and(|b| b.dirty || b.kicked);
+        let mut state = if timeout == Duration::MAX {
+            self.signal.wait_while(state, |s| !pending(s)).unwrap()
+        } else {
+            self.signal
+                .wait_timeout_while(state, timeout, |s| !pending(s))
+                .unwrap()
+                .0
+        };
+        let woke = pending(&mut state);
+        if let Some(b) = state.bridge.as_mut() {
+            b.kicked = false;
         }
-        let (state, _) = self
-            .signal
-            .wait_timeout_while(state, timeout, |s| !pending(s))
-            .unwrap();
-        pending(&state)
+        woke
+    }
+
+    /// A handle for whoever submits registrations to the agent's thread.
+    pub fn wake(&self) -> Wake {
+        Wake {
+            state: self.state.clone(),
+            signal: self.signal.clone(),
+        }
     }
 
     /// The earliest clone-clock time a live demand lapses, so the agent can
@@ -213,5 +228,44 @@ impl Exchange {
             .bridge
             .as_ref()
             .map_or_else(Stats::default, |b| b.stats)
+    }
+}
+
+/// The submitter's side of the agent's thread (032-389): states a root's
+/// limits before the thread registers it, and wakes the thread. Memory
+/// only, one brief lock per call.
+#[derive(Clone)]
+pub struct Wake {
+    state: Arc<Mutex<State>>,
+    signal: Arc<Condvar>,
+}
+
+impl Wake {
+    /// Sets `admission`'s limits once, so its first planning turn sees
+    /// them. The root stays unknown to the bridge: if it retires before
+    /// the agent registers it, nothing is left. `Gone` for another pool's
+    /// admission (serials alias across pools) or a retired root.
+    pub fn prepare(&self, admission: &Admission, limits: Limits) -> Prepared {
+        if !Arc::ptr_eq(&admission.pool.state, &self.state) {
+            return Prepared::Gone;
+        }
+        let mut state = self.state.lock().unwrap();
+        (state.bridge.as_mut()).map_or(Prepared::Gone, |b| b.prepare(admission.owner, limits))
+    }
+
+    /// Whether `root` is registered in this pool and not retired.
+    pub fn live(&self, root: Root) -> bool {
+        let state = self.state.lock().unwrap();
+        state.bridge.as_ref().is_some_and(|b| b.live(root.0))
+    }
+
+    /// Wakes the agent's `wait`, now or at its next call.
+    pub fn kick(&self) {
+        let mut state = self.state.lock().unwrap();
+        if let Some(b) = state.bridge.as_mut() {
+            b.kick();
+        }
+        drop(state);
+        self.signal.notify_all();
     }
 }

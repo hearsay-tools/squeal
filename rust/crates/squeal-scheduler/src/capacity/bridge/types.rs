@@ -98,4 +98,18 @@ pub struct Stats {
     pub claims: u64,
     pub releases: u64,
     pub failures: u64,
+    /// Submitters' wakes (each false-to-true of the kick flag).
+    pub kicks: u64,
+}
+
+/// What `Wake::prepare` did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prepared {
+    /// The root's limits are set now.
+    Fresh,
+    /// The root already had limits: nothing changed.
+    Duplicate,
+    /// The `Admission` belongs to another pool, or its root retired:
+    /// nothing set.
+    Gone,
 }

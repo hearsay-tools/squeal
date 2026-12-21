@@ -20,6 +20,8 @@ mod lifetimes;
 mod planner;
 #[path = "capacity_bridge/returns.rs"]
 mod returns;
+#[path = "capacity_bridge/wake.rs"]
+mod wake;
 
 fn hosted(limit: usize) -> (Capacity, Exchange) {
     Capacity::with_host(limit.try_into().unwrap(), 8.try_into().unwrap())

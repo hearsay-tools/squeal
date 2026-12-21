@@ -5,9 +5,9 @@
 mod exchange;
 mod owner;
 mod types;
-pub use exchange::Exchange;
+pub use exchange::{Exchange, Wake};
 pub(super) use owner::Cap;
-pub use types::{Answer, Limits, Notice, Purpose, Reply, Root, Stats};
+pub use types::{Answer, Limits, Notice, Prepared, Purpose, Reply, Root, Stats};
 
 use super::host;
 use std::collections::BTreeMap;
@@ -68,6 +68,8 @@ pub(super) struct Bridge {
     roots: BTreeMap<u64, RootState>,
     generation: u64,
     dirty: bool,
+    /// Set by a submitter's `Wake::kick`; only the agent's `wait` clears it.
+    kicked: bool,
     stats: Stats,
 }
 
@@ -111,6 +113,30 @@ impl Bridge {
         self.stats.releases += slot.len() as u64;
         root.releases.extend(slot.into_iter().map(|h| h.token));
         self.wake();
+    }
+
+    /// A submitter's limits, set once while the root is live. The root
+    /// stays unknown: only the agent's registration or poll makes it known.
+    fn prepare(&mut self, owner: u64, limits: Limits) -> Prepared {
+        match self.roots.get_mut(&owner).filter(|r| !r.retired) {
+            None => Prepared::Gone,
+            Some(r) if r.limits.is_some() => Prepared::Duplicate,
+            Some(r) => {
+                r.limits = Some(limits);
+                Prepared::Fresh
+            }
+        }
+    }
+
+    fn live(&self, owner: u64) -> bool {
+        self.roots.get(&owner).is_some_and(|r| !r.retired)
+    }
+
+    fn kick(&mut self) {
+        if !self.kicked {
+            self.kicked = true;
+            self.stats.kicks += 1;
+        }
     }
 
     pub(super) fn limits(&self, owner: u64) -> Option<Limits> {

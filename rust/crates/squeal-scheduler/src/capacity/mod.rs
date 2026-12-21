@@ -9,7 +9,7 @@ pub mod host;
 mod turn;
 use super::{Allocation, Ask, Grant, Kind, Tier};
 pub use analysis::{Analysis, AnalysisPermit, AnalysisWait};
-pub use bridge::{Answer, Exchange, Limits, Notice, Purpose, Reply, Root, Stats};
+pub use bridge::{Answer, Exchange, Limits, Notice, Prepared, Purpose, Reply, Root, Stats, Wake};
 pub use handoff::{Back, Entitlement, Handoff, Permit};
 use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroUsize;
