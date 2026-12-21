@@ -231,3 +231,34 @@ fn ts_settings_match_typescript_on_every_layout_config_and_environment() {
     }
     assert_eq!(compare(&mut all, &fallback), 0);
 }
+
+#[test]
+#[ignore = "needs SQUEAL_NODE and the TypeScript tree"]
+fn ts_large_common_configs_match_typescript() {
+    let l = Layouts::new("ts-large");
+    let fallback = l.tmp.path("fallback");
+    let sub = l.tmp.path("super/m");
+    l.tmp.write(
+        "xdg/squeal/config.json",
+        &format!(
+            r#"{{"capacity":{{"projects":{{"{}":{{"slots":2}}}}}}}}"#,
+            sub.display()
+        ),
+    );
+    let env = || Env::new(&fallback).set("XDG_CONFIG_HOME", l.tmp.path("xdg").to_str().unwrap());
+    for v in crate::git_config::variants(&l) {
+        std::fs::write(l.submodule().common.join("config"), &v.text).unwrap();
+        let mut cases: Vec<Case> = [l.submodule_linked(), l.submodule()]
+            .into_iter()
+            .map(|tree| Case {
+                tree,
+                env: env(),
+                cpus: 4,
+                last: None,
+            })
+            .collect();
+        compare(&mut cases, &fallback);
+        let s = settings(&cases[0].tree, &cases[0].env, 4);
+        assert_eq!(s.config.project.is_some(), v.names_checkout, "{}", v.name);
+    }
+}
