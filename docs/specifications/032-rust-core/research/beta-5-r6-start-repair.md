@@ -136,8 +136,9 @@ admitted while Starting; everything else is refused as before
 (`desk.rs` and `client.rs` both still treat Starting as not ready). One
 lock orders admission, the Ready flip and Stopping:
 
-- Starting: accept, or refuse with Busy at 16 roots or 1 MiB of settings
-  (no eviction). Same root and equal settings: coalesce, no renewal of the
+- Starting: accept, or refuse with Busy at 16 roots or 1 MiB in total,
+  each intent counted as its complete encoded frame, hook identity
+  included (follow-up `bee5708a42`; no eviction). Same root and equal settings: coalesce, no renewal of the
   30 s lifetime. Same root and different settings: the root is voided
   (Conflict), neither starts.
 - The flip from Starting to Ready takes the queue exactly once, then
@@ -147,16 +148,32 @@ lock orders admission, the Ready flip and Stopping:
   before `Service` exists drops the queue with the process; nothing is on
   disk.
 
-**Start** (`service/intake.rs`, `service/preflight.rs`). One thread after
-Ready starts the taken intents in acceptance order, one bounded attempt
-each (2 s, capped by the intent's lifetime). It skips an intent that is
-voided, expired, or whose root already has an engine (never a
-replacement). Permission is the existing native Preflight at execution,
-not the acceptance: ineligible means nothing starts. Then `Register`
-(different settings for a live root are refused as today), then a fence:
-fresh stop evidence. If a stop landed after the Preflight, or cannot be
-read, the registration is retired at once. Shutdown joins the thread
-before the writers close. No consumer, output, vote or replay.
+**Start** (`service/intake.rs`, `service/preflight.rs`,
+`service/registry.rs`, `registry/history.rs`; follow-up `ccf7853b19` after
+the parent review). One thread after Ready starts the taken intents in
+acceptance order, one bounded attempt each (2 s, capped by the intent's
+lifetime). It skips an intent that is voided, expired, or whose root
+already has an engine. Then:
+
+1. Permission: the existing Preflight, which joins or creates the root's
+   History binding (its legacy migration is the one the hook's own
+   SessionStart Preflight performs). Only `Open` continues.
+2. Create only if absent: the intent reserves the root only if the slot is
+   still that exact binding. A normal registration (equal settings or
+   not), a successor binding or a transition wins and is never touched.
+3. The binding's history drains; the slot is now the intent's own
+   `Starting`, which excludes every other registration change.
+4. Under that reservation, the expiry and a fresh stop decision are read
+   again (a legacy mark fails closed). Not open: the intent gives back its
+   own reservation, before any engine.
+5. Register's own start tail (`start_reserved`, shared) starts the engine.
+
+No post-start fence, no unregister, no rollback against any registration
+id. Shutdown joins the thread before the writers close. No consumer,
+output, vote or replay. The first version (`f0d2075150`) registered and
+then fenced; with equivalent cuts it claimed a competing equal
+registration as its own, started a transient engine under a stop that
+landed after the permission, and ignored expiry after the permission.
 
 **Privacy.** Settings stay in this process's memory: never on disk, in
 arguments, the daemon's environment, logs, Stats, errors or Debug.
@@ -180,12 +197,37 @@ failing write at once, PostToolBatch every 1.5 s, Stop.
 | Headless prompt | ran no, told 0 | ran, told once |
 | No PreToolUse | ran no, told 0 | ran, told once |
 | Two worktrees join one Starting clone | both lost | each ran, told once |
-| Held `stop --until-start` issued while Starting (control) | nothing ran | nothing ran |
+| Held stop recorded before the clone starts (control) | not run | nothing ran, no root |
+| Held stop after the intent started the root (control) | not run | retired, nothing ran |
 | Conflicting intents for one root (control) | nothing ran | nothing ran |
 
 "Unpatched" is the same tree with `provider.rs` at `3d7b163088`: the
-daemon side is present but never receives an intent. The held stop waits
-for Ready, so whichever order it and the intent take, nothing runs.
+daemon side is present but never receives an intent. After the follow-up
+the suite (7 cases) passed twice more at 4 threads on sandbox
+`bx_suyne9zj`. At 7 threads on 8 vCPUs one run failed with hooks taking
+2.6 to 3.5 s against their own 2 s budget, before Ready: sandbox overload,
+not the start path.
+
+**Stop during start.** A `squeal stop` whose Stats read lands while the
+intent holds its `starting` slot exits 1 with "invalid data" and records
+no stop (`launch::registration_state` refuses an own `starting` row): 1 in
+12 runs of a stop issued while Starting. Any first Register of the same
+worktree has this window; the intent's reservation adds the history drain
+and one stop-mark read to it. Not changed here (the stop command is
+outside 356); the CLI control now stops after the intent started, and the
+daemon tests cut the window between permission and effect.
+
+**Daemon cuts** (`tests/service/intent.rs`; red is `f0d2075150`'s
+algorithm with the same cut points, a throwaway build):
+
+| Cut | Red | Green |
+|---|---|---|
+| Equal Register after permission | claims it (Registered) | Skipped, winner untouched |
+| Held stop after permission | transient engine (Retired) | Ineligible, no root |
+| Held stop under the reservation | transient engine (Retired) | Ineligible, slot given back |
+| Register under the reservation | succeeds | Busy |
+| Expiry under the reservation | Registered | Ineligible, no root |
+| 66 kB settings + 8 kB command | 15 admitted | 14 admitted |
 
 **Launcher proof.** The real SessionStart as launcher, a Boat-only build
 with a throwaway 2.6 s sleep after bind (never committed), the same
@@ -205,7 +247,20 @@ schedule, one run per variant:
 admission race over the flip);
 `cargo test --locked -p squeal-cli --test cli -- daemon:: --skip daemon::first_edit`
 (13 passed, including `budget`); `cargo test --locked -p squeal-cli --bin squeal -- hook daemon` (6 passed).
-All passed.
+All passed. After the follow-up, on `bx_suyne9zj`: fmt and both clippy
+commands clean; the daemon `--lib` filter above 285 passed, 135 ignored;
+`service::intake socket::intake` 12 passed; `daemon::` 13 passed; the
+startup suite 7 passed twice at 4 threads; the deterministic stop
+control 8 of 8 in four parallel processes.
+
+**Held stop and launch (032-366 overlap).** 356 adds no launch path. At
+`33725b546b` SessionStart already launches or joins (`ensure_live`)
+before any stop check, so a SessionStart under a held stop already starts
+a rootless daemon, the same class as 366's UserPromptSubmit finding. 356
+reuses that launch unchanged; a launch gate for 366 in the hook would
+cover both. 356 adds only a daemon-side Preflight on a clone that already
+runs, which under a held stop starts nothing: already stopped (the CLI
+case) and stopped during the start (the daemon cuts).
 
 ## What the handoff does and does not close
 
@@ -227,7 +282,11 @@ would need Ready to wait for the started engines, which D16 rules out.
 - `squeal-daemon/src/launch/mod.rs`: `ensure_live_or_starting`, the
   SessionStart observer; other callers unchanged.
 - `squeal-cli/src/hook/provider.rs`: SessionStart's handoff branch.
-- Tests: `squeal-daemon/tests/socket/intake.rs` (and one match arm in
+- `squeal-daemon/src/service/{registry.rs,registry/history.rs}`:
+  `reserve_intent`, `release_starting` and the shared `start_reserved`
+  (follow-up, granted by the parent review).
+- Tests: `squeal-daemon/tests/service/intent.rs`,
+  `squeal-daemon/tests/socket/intake.rs` (and one match arm in
   `tests/socket/mod.rs`), `squeal-cli/tests/startup.rs` and
   `tests/startup/first_edit.rs`. `squeal-cli/Cargo.toml` adds the
   `dev-harness` feature to a dev-dependency.
@@ -237,7 +296,7 @@ would need Ready to wait for the started engines, which D16 rules out.
 Hook: one extra frame on the Starting path only, inside the existing
 budget, and only in its last 150 ms. Daemon: one short-lived thread per
 start with intents, at most 16 intents and 1 MiB until taken or 30 s.
-Boat: two large sandboxes, about 75 and 60 minutes, both deleted.
+Boat: three large sandboxes, about 75, 60 and 50 minutes, all deleted.
 
 ## Unresolved
 
@@ -247,8 +306,8 @@ Boat: two large sandboxes, about 75 and 60 minutes, both deleted.
   write and held stop as before).
 - Early write before the first publication: not closed; the first
   observation is a measured proxy, not a contract.
-- Start-thread outcomes (skipped, ineligible, retired) are covered through
-  the CLI controls, not by a daemon test that forces a stop between
-  Preflight and Register.
+- `squeal stop` during any first registration of the same worktree exits
+  1 without recording the stop (above); a separate row.
+- The 2 s attempt per intent is not tuned for an overloaded host.
 - Half-open (kill between Open and Register) was not reproduced.
 - Codex, Antigravity and stable were not rerun.
