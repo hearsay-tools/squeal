@@ -1381,3 +1381,18 @@ failure and a prior pass, overlapping roots, one wake with the actual
 failure, no further batch replay, no sibling notice. Include movement,
 expiration and uncertain-delivery controls. Coordinator owns installed
 confirmation and paired measurements. No real provider or host access.
+
+### Candidate 3 findings and local repairs
+
+- B1: both Ubuntu Rust jobs passed. In `2561719242`, all seven refusal
+  tests passed on Linux, as did fmt and strict Clippy for `squeal-policy`.
+  Cross-checking that crate with Clippy for `aarch64-apple-darwin` gave
+  E0425 on the original test and passed with the portable FIFO.
+  This is not a macOS runtime test.
+- B2: on the exact package, Node 26, the local two-root run `f326b` had
+  one Stop waiter for the affected root. Its poll got Unavailable, then
+  cancellation got Conflict. It exited silently 422 ms after the gate
+  opened. Same daemon, consumer and owed key. The failure reached the
+  next batch. The first remote run woke at 292 ms, the prior-pass control
+  at 281 ms. Neither clears the local miss. `381a2c07` owns 460; 398
+  remains separate. No waiver for this case.
