@@ -630,3 +630,24 @@ shortage does not reduce the minimum. Group multipliers are unchanged.
 Without registered limits the previous singleton and unsatisfiable
 controls still apply. Production must not dispatch before limits are
 known. Still need the direct and returning engine proof with 371.
+
+### 032-379: stop warning timing
+
+[Release experiment](beta-5-r6-stop-warning.md) on Linux, Node 24.22.1.
+A held stop 6.5 s after a told start reached delivery but the 10 s grace
+changed the stopped view to starting. At 18.5 s the stop was told. Inside
+the window an owed failure arrived with the wrong state and no remedy.
+Stable spoke the stop in the same sequence but had not told a start in
+these runs. By source its stored heartbeat ends the grace. Rust has no
+such publisher. A registered worktree is not proof of validation. Preserve
+grace for an unresolved start. The choice of evidence remains open.
+
+### 032-380: coverage timeout disposition
+
+[Controlled run](beta-5-r6-coverage.md) at `ee03c09f67`: the exact same
+Node 26.13.0 passed 6/6 by real path and failed four mapper barriers via a
+symlink. Node 22.19.0 and 24.22.1 also passed by real path. The fixture
+compares its literal expected path to the resolved executable. The 365
+52/56 run used a symlink to Node 24, not either required version. No
+product change or weaker assertion. Use a canonical `SQUEAL_NODE` and put
+that directory first on `PATH` when checking the integrated branch.

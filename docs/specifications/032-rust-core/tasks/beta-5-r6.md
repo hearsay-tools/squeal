@@ -282,3 +282,22 @@ Do not treat a queued intent as a real registration, suppress a concurrent
 hook, adopt a successor or send a second stop. Keep the existing owner and
 deadline. Before widening Stats, account for strict readers that reject
 an own Starting row. Keep the concurrent control and deterministic cuts.
+
+## Early challenge: stop evidence and history-only delivery
+
+Use /reviewer, source only, non-verdict. Own `reviews/beta-5-r6-stop-early.md`.
+Read 366, 368, 374, 377 and [379](../research/beta-5-r6-stop-warning.md),
+011 C9, 032 D3/D15/D16 and 0.1.357 B1. Can an existing fact end told-start
+grace after an active root stopped, without a new heartbeat writer?
+Challenge ledger `registered_at`, an intervening stop timestamp, and the
+alternative of publishing TS heartbeat fields. Check mixed readers, failed
+start, stale stop, replacement, clock ties, history-only and siblings. Name
+the smallest distinguishing tests. Do not equate root identity with liveness.
+
+For both cold-owner options in 368 (decision pending), challenge JS history
+access without engine registration: explicit settings, generation pins,
+acceptance, lost vote, unbind, active client at stop, OpenCode recovery and
+owed news after process exit. Distinguish private control vs runner protocol.
+Send actionable constraints early. No build, product, test, settings, live
+state, provider or CI operations. No verdict or approval. Commit only the
+report locally. Final reviewer stays independent.
