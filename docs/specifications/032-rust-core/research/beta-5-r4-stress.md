@@ -4,16 +4,16 @@ Research topic "R4 stress failure, 2026-12-21" (`README.md`). Read-only diagnosi
 
 ## Verdict
 
-None of the five errors is a wrong verdict or a lost delivery. Every owed transition reached the agent by Stop. The three step-23 errors come from throughput under load. The two wt4 errors at step 19 have three causes acting together: a catch-up hold that TS shares, a Rust-only hook miss after edits, and the harness's text match. That hook miss is a proven TS/Rust behaviour difference. Under D15 it changes when news reaches the agent ("ordering where observable"), so it needs a decision, not a waiver.
+No settled verdict was wrong. The remaining recoveries appeared at Stop. The counts balance, but the log cannot prove delivery of each individual transition. The three step-23 errors come from throughput under load. The two wt4 errors at step 19 have three causes acting together: a catch-up hold that TS shares, a Rust-only hook miss after edits, and the harness's text match. That hook miss is a proven TS/Rust behaviour difference. Under D15 it changes when news reaches the agent ("ordering where observable"), so it needs a decision, not a waiver.
 
 ## Answers
 
 | Question | Answer | Tag |
 |---|---|---|
 | Throughput under load (step 23, wt1/wt2/wt5) | Yes. About 510 CPU-s of Vitest work. Vitest got about 1.0 core. Six Rust `status --wait` clients burned another 0.96 core. | verified from committed samples; code read |
-| Queue starvation | Not shown. The 21-file delay at wt4 step 19 is the catch-up hold, not starvation. No root stalled at step 23. The pool has no aging, so starvation is possible, but these data cannot show it. | read in source code; not determined from data |
+| Queue starvation | Not shown. The 21-file delay at wt4 step 19 is the catch-up hold, not starvation. All roots made some progress at step 23. The pool has no aging, so starvation is possible, but these data cannot show it. | read in source code; not determined from data |
 | Status-only promotion | Yes, and the same as TS. The catch-up files ran only after `status --wait` moved them up, and settled 4 s later. | verified from sessions; read in source code (TS and Rust) |
-| Actual delivery loss | None. Delivery was deferred, not lost. | verified from sessions |
+| Actual delivery loss | No permanent loss established. Recovery was deferred. | verified from sessions |
 | Rust hook after an edit | It delivered nothing in 133 of 133 cases. TS delivered owed news on 3 of 19 such hooks. | verified from committed sessions; cause read in code, branch inferred |
 | Three step-23 timeouts | Lateness, not wrong verdicts: 0 stale, 0 unknown, 0 unmatched. The counts 404 and 204 fit 4 edit-tier files plus 200-file backlog tiers. | verified from sessions; tier sizes read in code |
 
@@ -21,17 +21,17 @@ None of the five errors is a wrong verdict or a lost delivery. Every owed transi
 
 **1. wt4: the split at revision 15 and the fix at revision 16.** The break edits `src/m300.ts`, a group root that 25 test files read. Only 4 of its importers become edit-tier work (`tierSize` 4, `squeal-policy/src/defaults.rs:33`; `squeal-engine/src/assembly/edit.rs:164-172`). The rest are `EditCatchUp` (`edit.rs:155`), stored as `CatchUp` (`squeal-scheduler/src/queue.rs:202`). They are held for `CATCH_UP_MS = 120_000` (`queue.rs:4`, `:33-34`, `holds` `:43-49`). TS has the same hold: `CATCHUP_QUIET_MS = 120_000`, `src/core/scheduler/quiet.ts:29`.
 
-The PostToolBatch at 177.6 delivered 48 failures. The `status --wait` that followed moved the waiting files up, at most 50 of them (`squeal-cli/src/status_wait/promote.rs:16`; `queue.rs:106`). It settled fail at 181.5, with 25 of 25 files current and 150 failing tests. No hook ran between 181.5 and the fix edit at about 189.
+The PostToolBatch at 177.6 delivered 48 failures. The `status --wait` that followed moved the waiting files up, at most 50 of them (`squeal-cli/src/status_wait/promote.rs:16`; `queue.rs:106`). It returned fail at 181.5, with 25 of 25 files current and 150 failing tests. No hook ran between 181.5 and the fix edit at about 189.
 
 The fix edit's own PostToolBatch at 190.05 delivered nothing, and so did the poll at 191.4. The poll at 192.8 delivered one message of 102 checks:
-- 78 rows read "PASS -> FAIL, seen by Squeal's run at revision 15, revision 16 pending";
+- 37 visible failures read "PASS -> FAIL, seen by Squeal's run at revision 15, revision 16 pending", plus 41 failures counted in the overflow;
 - 24 PASS rows appear only as a count in "Not shown: 65 more changed checks (41 FAIL …; 24 PASS …)".
 
 FAIL rows sort first and the message cap cuts the list. This ordering is the TS `formatDelta` contract the Rust renderer reproduces (`squeal-hooks/src/news/NOTES.md`). The harness looks for `FAIL -> PASS|recovered` (`bench/session.mjs:418`; `bench/paired-sessions.mjs:72-73`), so it saw no recovery.
 
-The 21 catch-up files at revision 16 stayed held through the 60 s push window, which had no edit and no wait. The `status --wait` began at about 249.9, moved them up, and settled pass 4.06 s later. The 65.0 s `verdictMs` is therefore the harness's push window plus 4 s. It is not how long settlement took. The other worktrees' 25-file fixes passed this gate because their first recovery message was not mixed with older failures: wt1 step 9 pushed at 1.9 s, wt1 step 19 at 2.3 s, wt4 step 4 at 3.8 s.
+The 21 catch-up files at revision 16 stayed held through the 60 s push window, which had no edit and no wait. The `status --wait` began at about 249.9, moved them up, and returned pass 4.06 s later. The 65.0 s `verdictMs` is therefore the harness's push window plus 4 s. It is not how long settlement took. The other worktrees' 25-file fixes passed this gate because their first recovery message was not mixed with older failures: wt1 step 9 pushed at 1.9 s, wt1 step 19 at 2.3 s, wt4 step 4 at 3.8 s.
 
-Of the 102 failures at revision 15 that wt4 had not been told, only 78 appear as rows. Which 24 tests passed at revision 16 before they were ever told is not determined: the log keeps only the text it shows. The Stop totals are consistent: 48 + 78 told, 24 + 102 recovered, "still failing: 0".
+Of the 102 failures at revision 15 that wt4 had not been told, 78 are accounted for as failures in this message. Which 24 tests passed at revision 16 before they were ever told is not determined: the log keeps only the text it shows. The Stop totals are consistent: 48 + 78 told, 24 + 102 recovered, "still failing: 0".
 
 **2. Rust does not speak on a PostToolBatch right after an edit.** In the committed sessions, the first PostToolBatch after each edit's PreToolUse delivered:
 
@@ -52,7 +52,7 @@ What the code says:
 
 Post-edit hooks returned in 0.2 to 1.1 s, under the 2 s budget (`squeal-cli/src/hook/mod.rs:45-56`). That points to an early refusal rather than a deadline. Which branch refused is **inferred**: the harness keeps daemon logs only for TS legs (`INCOMPLETE.md`, "Limits").
 
-This miss caused the merged message in finding 1. TS would have spoken the 102 owed failures at the 190.05 edit hook, and the revision-16 recoveries would then have gone out on their own. That counterfactual is **inferred** from TS ref behaviour; TS stress did not run.
+One possible explanation for the merged message in finding 1: TS might have spoken the 102 owed failures at the 190.05 edit hook, and the revision-16 recoveries would then have gone out on their own. That counterfactual is **inferred** from TS ref behaviour; TS stress did not run.
 
 **3. Step 23: throughput.** Every worktree edits `src/core.ts`, so all 500 files re-run. The edits landed at 178 to 211 s (wt4 at 294) on the first session's clock:
 - wt3 settled at 282 s and wt0 at 269 s;
@@ -102,7 +102,7 @@ The first R4 run's TS stress leg also timed out all six broad steps, at 4 to 81 
 
 - Which refusal branch fired on the post-edit hooks? It needs Rust daemon logs in the harness or the test above.
 - Does a hook-side wait for reconcile fit inside 2 s on loaded hosts? Post-edit polls first spoke 1 to 4 s after an edit.
-- Which 24 revision-15 failures were never told? The session log does not keep them.
+- Which 24 revision-15 failures might have been superseded before delivery? The session log does not keep them.
 
 ## Sources
 
