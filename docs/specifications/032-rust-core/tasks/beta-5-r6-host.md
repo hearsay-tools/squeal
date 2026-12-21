@@ -55,3 +55,42 @@ interest vs 2 s look, urgent bypass, queue head versus staged grants,
 project caps, shutdown/ack, remote return, stale marks, CPU accounting
 and SQLite reader safety. Send smallest actionable cases early. Source
 only, no experiments or edits elsewhere. Final review stays independent.
+
+## 032-361. Local return and remote classification
+
+Use /worker. Repair the [routing findings](../research/beta-5-r6-routing.md)
+G1 to G6. Start with P1 to P3 as regressions. Own scheduler
+`capacity/{handoff,mod}.rs` (not 359's host module declaration), its
+NOTES and dedicated transfer tests; engine `assembly/host/routed.rs`,
+`assembly/run/launch.rs` routing only (354 retains its new `detached`
+initializer), remote `lane/submit.rs` and focused routing tests/fixtures.
+Ask before widening. Separate scheduler, caller and classification commits
+where buildable. No host files, agent, wire change or destination pool port.
+
+Keep immutable dispatch identity, entitlement and local width/minimum
+through away/back, including a return before turn settlement. Direct-local
+keeps the existing grant. Unleased stays unleased. Join the clone queue
+for leased fallback, never jump a senior or renew a retired generation.
+Test cancellation, repeated transitions, beside, late return after ack and
+replacement. Preserve 353. Carry original policy for future host admission.
+D16: remote-only including Slow/group costs no local permits; local return
+pays here. Exercise all six fake-SSH controls in the report, including
+checkpoint classification. Distinguish exempt edit vs permitted remote
+grant sizing. Send early API and timing plan. Parent later verifies the
+integrated cross-process pool and live providers.
+
+## Bridge constraints from early challenge (non-verdict)
+
+- 359 owns minimum and senior reserve subtraction. 360 returns the raw
+  permits taken, not a second subtraction. Publish actual retained width;
+  unwind failed publication. Account sibling cores once.
+- At most one eligible head stages, keyed by incarnation, demand generation,
+  kind, lane and bounds. Check eligibility at claim. Do not deadlock behind
+  junior stages or transfer checkpoint permission to backlog. Distinguish
+  permanent host/project maximum from temporary pressure in width planning.
+- Renew interest only on real offers. Separate the 250 ms queue interest
+  and unclaimed stage lifetime from the agent's 2 s expensive recheck.
+  The owner can still step every 25 ms. Coalesce identical demand and count
+  actual I/O. Ignore late replies. Claimed reservations do not expire, even
+  on stalls. Keep the charge until settlement, transfer or exact ack and
+  preserve quarantine on a failed fence. No I/O under the planner lock.
