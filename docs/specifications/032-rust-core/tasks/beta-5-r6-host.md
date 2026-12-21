@@ -94,3 +94,15 @@ integrated cross-process pool and live providers.
   actual I/O. Ignore late replies. Claimed reservations do not expire, even
   on stalls. Keep the charge until settlement, transfer or exact ack and
   preserve quarantine on a failed fence. No I/O under the planner lock.
+
+### 361 interface disposition
+
+Keep named batch grants in remote sizing, not only background grants
+(`src/core/runner-host/remote/lane.ts:1231`). Exclude ordinary edits.
+Allow a narrow `Permits` distinction in `squeal-remote/src/lane/mod.rs`.
+Keep original kind separate from clone urgency. After a second `away`,
+use the actual grant just given back. A stalled planner cannot block a
+polling return forever, nor a stalled return a live planner. Test both
+without expiring claimed permits. Verify a permanent cap below minimum
+against actual runner demand, not just pool arithmetic. No new fields on
+the runner wire.
