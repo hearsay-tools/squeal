@@ -88,6 +88,13 @@ checkout and daemons. A new test joins a shared key. On six loops of 15
 runs of both tests, 10 of 90 failed unpatched (9 at the new assertion) and
 90 of 90 passed patched.
 
+On the same sandbox, after `pnpm install --frozen-lockfile` (pnpm 12.15.0,
+vitest 5.0.3), `cargo test -p squeal-engine --test assembly -- --ignored
+--test-threads=2 groups::` passed 19 of 19 with `SQUEAL_NODE` and
+`SQUEAL_PEER_NODE` set to Node 24.22.1. Without the install, 14 of those
+tests had failed because `vitest` was missing. The parity job's second Node
+(the 22.19 floor) was not run here.
+
 ## Not explained here
 
 - **macOS.** This proves a Linux cause. The macOS log shows the same join
@@ -104,3 +111,14 @@ runs of both tests, 10 of 90 failed unpatched (9 at the new assertion) and
   process was gone, and both callers reported `commit daemon stopped`. No
   daemon log survived. The cause was not determined. The original test's
   caller assertion would catch this case.
+
+  The kept copy (read in files, 2026-12-21) adds when it failed. The
+  checkout marker was written at 07:17:50.010 UTC, `ask-1` at .029, the
+  owner's `activity` at .057, and `ask-2` with `accepted` 2 at .224. The
+  inbox has no `checked` watermark. `proven::begin` writes it before it
+  admits an ask, so the lease served neither ask. The main store has one
+  worktree row, the caller's own clone, and two completed runs, both from
+  that clone (b, then a). It has no row for the commit checkout. The copy
+  holds no socket or log for the commit daemon. So the commit daemon
+  stopped after the checkout was made and before it registered. This was not
+  a lost or unproven result. Why it stopped is still not known.
