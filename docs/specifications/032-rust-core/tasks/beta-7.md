@@ -638,3 +638,19 @@ to the installer, stable release, Claude, native runner, CI or marketplace.
 Require clean rebuild with frozen dependencies in disposable Boat, strict
 stable tree comparison, lint, typecheck and real affected fixture tests on
 both Nodes. Send the first contradiction promptly.
+
+### Candidate 1 parity and review blockers
+
+`50858533766`: Rust kit and CLI parity and engine passed. Both daemon
+jobs and both hook jobs failed. At retirement the extra submission is
+consistent with 394 recording owed work (443 to prove it). The missing
+wake in three launch cases under both Node orders is a delivery blocker,
+not a reason to change the expected exit from 2 to 0. Keep it separate
+from differences in the pending status text. `50858533772`: both Linux
+jobs passed. macOS could not compile the FIFO fixtures.
+
+432 also demonstrated a store write after a successful switch. With the
+stable SessionStart paused before the first worktree SELECT, install and
+native start both succeeded. Releasing the hook added its consumer row
+while the root lock was held. Changing the command used by future hooks
+and excluding a second daemon do not fence this writer. See 446.
