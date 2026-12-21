@@ -1396,3 +1396,23 @@ confirmation and paired measurements. No real provider or host access.
   next batch. The first remote run woke at 292 ms, the prior-pass control
   at 281 ms. Neither clears the local miss. `381a2c07` owns 460; 398
   remains separate. No waiver for this case.
+
+## 461. First idle request alongside Stop
+
+Use /worker. Separate R3 B2 schedule, 433 `r11n2`. The only observed Stop
+waiter exited silently in 8 ms, 38 ms **before** Stop finished. The first
+failure remained owed until the next batch. Unlike 460 there was no known
+parked wait. Pin the actual first admission of an attended waiter during
+a same-turn End write. Check `service/hooks/native.rs`, `receipts/waits.rs`
+and the per-session lock. Distinguish no call, rejected call, and a lost
+reply. Do not infer the specific refusal from timing alone.
+
+Own dedicated daemon admission tests. Send the first deterministic red
+and a proposed repair before product edits. Leave 460's idle drive, guard
+and poll tests alone. Keep exclusion during writes, same pins, key,
+turn, deadline, cancellation, single waiter and once-only delivery. No
+replaying Admit, retrying an uncertain effect, or relaxing quiescence.
+Prove exit 2 with the failure once, no duplicate, sibling quiet, on both
+Node orders. Test changed consumer, prompt, cancellation and deadline.
+No host access. 433 owns SSH. Coordinator owns installed repeat and
+paired measurements. First attempt on this schedule.
