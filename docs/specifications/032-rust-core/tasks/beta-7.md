@@ -460,3 +460,26 @@ runtime tag and diagnostics. Keep the script's root version, native path
 and all other harnesses unchanged. Verify failure, seed retention, retry
 and the selected runtime, including a stub case without the Codex CLI.
 Do not relax the adapter or omit the real installer check.
+
+### Combined preflight, not a release (2026-12-21)
+
+Disposable `4685410345` included 424, 426–428, 431's product change and
+436, before 439–441. On Boat, `pnpm install --frozen-lockfile`, build
+with no plugin drift, lint, typecheck, Rust fmt and strict Clippy for the
+four changed crates passed. The earlier attempts stopped on the import
+order corrected in `4e903bc19e` and on missing evaluation sources in the
+sandbox archive, respectively.
+
+On **each** of Node 22.19.0 and 26.13.0:
+
+- The original stable distribution started in another clone and left the
+  native slot and guest alone. Native stop freed the lock. The next stable
+  startup reclaimed both.
+- The selected Rust tests passed: recording 2, TS host pool 2, root lock
+  7, CLI units 52 and CLI integrations 100 (update, pools, remote walk and
+  lifecycle). This includes removed-worktree rollback with the guard.
+- The four installer files passed 115 cases, plus key format 12 and version
+  sensitivity 7. Vitest reported 144 passed and six skipped overall, but
+  **failed** in `shipped-plugin.test.ts` setup for Codex current. The
+  manifest rejected the prerelease version. Both runs exited nonzero for
+  that same reason. Do not waive it or use this stamp. Recheck with 440.
