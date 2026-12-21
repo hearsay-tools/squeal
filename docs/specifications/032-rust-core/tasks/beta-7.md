@@ -598,3 +598,24 @@ root version replaced a plain-version pattern in `0f43207f06`. The
 staging checkout has no daemon. The six cases in `setup.test.ts` passed
 on each of Node 22.19.0, 24.22.1 and 26.13.0. Biome passed. No action
 change. Await the remaining CI results and committed review.
+
+## 446. Refuse loaded writers before activating native
+
+Use /worker. Repair 432 B2, first correction of this mechanism. 438 is no
+longer hypothetical. On the exact archive a stable 0.1.812 SessionStart
+paused before its first worktree SELECT wrote a new consumer after native
+started with the root lock. Follow ADR 0006 decision 6. Start with the
+reviewer's isolated probe. Propose the smallest bounded refusal or drain
+for both `install.sh` and `squeal update`, including a hook arriving after
+initial discovery. Explain which entry points are closed before the last
+check, what can still race and how rollback leaves the prior install usable.
+A single early scan does not suffice. No killing hooks, machine-wide scans
+of unrelated files, stable changes or schema changes. Preserve scope, user
+confirmation, side-effect-free checks and transactional recovery.
+
+Own dedicated installer and native update tests. Send design and exact
+production paths before editing production. Reproduce with original stable
+bytes. Require no late write after success, bounded actionable refusal
+while held, successful retry after exit, no unrelated process interference,
+and no false refusal of the caller. Include a waiter and sibling. Separate
+reverse rollback risk. Report a need for changed architecture immediately.
