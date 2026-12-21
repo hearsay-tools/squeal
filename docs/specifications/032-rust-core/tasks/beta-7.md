@@ -829,3 +829,24 @@ on stable or old sessions that later start a pre-0.1.230 script directly.
 During the final check a new hook can fail before activation. A refused
 updater may leave unused directories. The reverse case of an already
 running native hook during rollback remains open under 438.
+
+## 450. Release guests before rollback
+
+Use /worker. Repair 1, staged `f5d84456cf`. In 433 after guest replacement,
+`sh install.sh --rollback --yes` restored stable but the provider saw no
+release for either remaining guest. Stable got no slot and no verdict.
+Reproduce with healthy guests before attributing this to the installer.
+Compare `stop`, shell and native rollback, including actual owner exit and
+provider calls. Check 026 and 029 lease and daemon-exit rules and the test
+provider. Use only a disposable Boat with loopback OpenSSH and fake pool.
+
+Start at `install.sh` stop: compare SIGTERM with `squeal-cli/src/update/stop.rs`.
+If confirmed, propose paths before editing. Own only the installer native
+stop and its dedicated tests. Preserve 446, 449, TS stop, discovery,
+identity checks, exit checks and store guards. Request orderly shutdown
+from the verified incarnation. Bound the wait. Refuse on identity change,
+cleanup failure or timeout without activation or signal fallback. Prove a
+shared guest with another owner stays held. Require actual release on last
+exit and stable acquisition, failing wait then passing repair without
+manual cleanup. Run affected installer tests on both Nodes. No provider,
+daemon or benchmark change.
