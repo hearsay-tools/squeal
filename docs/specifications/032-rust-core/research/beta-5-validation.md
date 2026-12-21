@@ -469,3 +469,19 @@ Four deliberate changes to child accounting and reset behaviour failed.
 A sample averaged 66 microseconds with one process and 615 with 51. The
 sampler is not yet wired into admission. Floor and development Node oracle
 checks and the macOS no-tree control remain for verification.
+
+### 032-363: local host permit driver
+
+Through `84602222b5`, the driver joins the scheduler policy to the SQLite
+permits and marks. It is not enabled in the daemon yet. An in-memory sibling
+that stopped asking used to halve a four-slot offer long after its mark
+expired. Apply the same 30 s freshness rule as for the file. On Boat, 20
+policy and 22 driver tests passed, plus the live TypeScript checks for 359,
+360 and 363 on Node 22.19.0 and 26.13.0. Five deliberate faults failed the
+corresponding checks. Formatting and daemon and scheduler Clippy passed.
+
+Keep the TypeScript rule for overlapping waits: one mark per worktree,
+latest refused demand, not the sum. Releasing the last lease can clear that
+mark without losing the wait's age. The agent must promptly recheck a
+surviving waiter after release, withdrawal or retirement. A quiet-only mark
+needs its own refresh. See the [driver contract](../../../../rust/crates/squeal-daemon/src/host_pool/NOTES.md).

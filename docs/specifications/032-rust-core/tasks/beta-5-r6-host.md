@@ -179,3 +179,21 @@ sibling's request. Keep the 30 s forget rule otherwise. Distinguish a
 configuration conflict on a shared root from temporary contention.
 365 owns the in-memory claim versus expiry decision. The driver must not
 expire a stage on its own while the claim is in transit.
+
+### 365 interface disposition
+
+Keep pending distinct from refusal. A named batch must be able to get a
+checkpoint grant when permits are available. A real refusal or too narrow
+a grant still permits an immediate edit-sized tier. A failed pool I/O
+operation can run ungranted as in C10, with clone accounting and an error
+signal. Never infer that failure from a timeout, retirement, conflict or
+stale reply. Recheck eligibility using time after I/O. Bound outstanding
+notices during registration churn even when the agent stalls.
+
+Separate C4's budget denominator from the permanent width. A return cannot
+truncate a tier. Preserve an impossible minimum as a distinct answer for a
+later caller repair, not a narrow grant. Keep checkpoint and priority facts
+for remote dispatch without a local offer. Group configuration and actual
+routed widths follow 367. Allow the matching `Ask` field in the engine's
+`remote/routing/capacity.rs` test. Follow the [driver contract](../../../../rust/crates/squeal-daemon/src/host_pool/NOTES.md)
+for exact withdrawal, release and refresh.
