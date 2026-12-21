@@ -672,3 +672,25 @@ review](../reviews/beta-5-r6-stop-early.md) found that ledger registration
 can precede a startup failure and `stop` writes a mark even on absence.
 Neither timestamp proves the engine published. Keep real start precedence.
 383–385 cover lifetime and the stopped JS route, 387 the evidence design.
+
+### 032-378: synchronous host agent
+
+Through `5f1bd8f03d`. The initial 19 controls were written after the code;
+three deliberately broken behaviors failed on Boat. 161 offers 25 ms apart
+against a full pool gave 17 rounds, three looks, one generation and one
+wake. Three duplicate-registration cases failed before the follow-up.
+Registration now sets limits once, and one driver check returns refused
+worktrees with their CPU readers. The double-check race itself was not
+forced. `host_agent` passed 24/24 three times, `host_pool` 22/22. Fmt and
+strict Clippy with dev-harness passed. Squeal gave no Rust verdict. No
+production activation. 388 adds the CPU source and 389 the thread.
+
+### 032-382: quiet catch-up
+
+Through `01071c2e9f`. Without the owner change the injected-clock daemon
+received no statement instead of five. On Boat, `quiet_demand` 8/8,
+`quiet_owner` 4/4, bridge 24/24, runs 10/10, backlog cancellation 5/5,
+plan 12/12. `registration::drive::` passed 6/6 in both Node 22.19.0 and
+26.13.0 pairings with Vitest. Fmt and strict Clippy with dev-harness
+passed. Squeal gave no Rust verdict. Check the cost of walking the queue
+at the lead in the integrated measurements. A statement takes no permit.

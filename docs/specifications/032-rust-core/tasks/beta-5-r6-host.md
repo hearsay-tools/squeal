@@ -432,3 +432,42 @@ and dispatch. Compare stable behavior before proposing a correction.
 Report any red separately. Run focused controls on both Node versions
 with committed dist, canonical Node and matching PATH. Parent owns paired
 `@scheduler` and `@hooks`.
+
+## 032-388. Attach CPU accounting to synchronous rounds
+
+Use /worker. Own daemon `host_pool/agent.rs`, `host_pool/agent/` and new
+`tests/agent_cpu.rs` with helpers. Read 363, 375 and 378 NOTES. Keep the
+current `Agent::new`, `register`, `round` and `wait` usable by 389.
+Add an opt-in constructor or builder for the one non-Send `CloneSplit`
+created on the agent thread. Send API first. No thread, service, settings,
+policy, bridge or production activation changes.
+
+Drive readers from actual registration. Share once per resolved directory
+and id, including overlapping registrations, conflicts and retries. Weigh
+on changes, including zero before final retirement. Sample before driver
+reads on existing wakes, never per root or on a new timer. Cover claims,
+unclaimed expiry, provisional releases, unleased work, shrink, away/back,
+quiet, stale/missing CPU and reader reset. Use deterministic clocks and
+actual Exchange and permit files. Prove 4 cores, weights 2+2, host gate 4
+not 8; verify bounded samples, foreign marks and Linux source smoke. Report
+any gaps between claim, settlement and actual execution. Ask before widening.
+
+## 032-389. One sleeping host agent per clone
+
+Use /worker. Own daemon `host_pool/thread.rs` and helpers, its module line
+in `host_pool/mod.rs`, focused `tests/host_thread.rs` and helpers. Read
+365 and 378 NOTES and [early risks](../reviews/beta-5-r6-host-early.md).
+Start from `Agent::round` and `wait`. Create the agent inside the thread
+(inject factory for 388's non-Send CPU source). No edits to `agent*`,
+service, registration or activation. Propose the minimum additive Exchange
+wake seam for registration and shutdown before editing scheduler files.
+
+Send design and lifecycle first. Bound submissions and retained state.
+No IO, waits or joins on planner/owner threads. A registration must expose
+limits before planning. A dropped or late registration leaks nothing.
+No lost wake between poll and park. Honor round deadlines, no timer churn
+while idle. No ungranted work on delay, thread failure, panic or a missed
+reply. Do not drop live leases under a failed fence. Define safe shutdown
+and failure ownership for the integrating caller before implementing.
+Test real Exchange and files, slow IO, concurrent churn, blocked or failed
+registration, startup and retirement, shutdown races, cadence and bounds.
