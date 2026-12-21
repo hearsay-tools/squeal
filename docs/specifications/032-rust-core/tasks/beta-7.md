@@ -708,3 +708,19 @@ run. This development fixture does not write claims, so it checks the key,
 not clearance of a mark by a claim. The original count failed both Node
 orders. The amended case passed five times in each order and all 13 fault
 cases passed in each. Fmt and strict Clippy passed. No product edits.
+
+### Plugin identities at the repair join (447)
+
+The Codex fixture expected the wrong version. Antigravity actually lost
+its copy and launcher: its copy helper accepts plain versions only. The
+plain installer also rejected the installed beta plugin. Restored seven
+Antigravity version lines from stable in `9957853e37`. With 447 through
+`a2322591b4`, the build and TS installer use 0.1.812 for Antigravity on
+beta.7 only. The native CLI version is unchanged. The installer checks
+the actual archive version, with the original defaults for Pi and OpenCode.
+
+The combined disposable frozen build had no drift. All 183 files across
+Antigravity, Codex and its runtime matched the stable tag. Lint and
+typecheck passed. Each Node passed 343 tests in 36 files with five existing
+skips. A separate affected check of Antigravity latency on the worker host
+hit the 80 ms limit. It passed on Boat. No live harness installation.
