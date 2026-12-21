@@ -1,7 +1,7 @@
 //! `merge` of `config-file.ts` for the user config's shape, over valid text instead of a parsed
 //! tree ([`Cursor`]). The same [`SHAPE`], leaves, problem texts and key order as
-//! [`crate::merge`]; only the walk differs, so a large or deeply nested file is read in linear
-//! time with no recursion beyond the shape's two levels.
+//! [`crate::merge`]; only the walk differs, so a large or deeply nested file is read with no
+//! recursion beyond the shape's two levels and each byte skipped a few times per shape level.
 //!
 //! A leaf sees a scalar as its [`Value`]. Every leaf of this shape refuses an array or object
 //! (`capacity.projects` refuses an array), so a container is given to its leaf as an empty one of
@@ -38,11 +38,10 @@ impl Applied {
     }
 }
 
-/// The object at `at` of valid `source` over the shape.
-pub(super) fn apply(source: &str, at: usize) -> Applied {
-    let cursor = Cursor::new(source);
+/// The object at `at` over the shape.
+pub(super) fn apply(cursor: &Cursor<'_>, at: usize) -> Applied {
     let mut out = Applied::default();
-    walk(&cursor, at, SHAPE, &JsString::new(), &mut out);
+    walk(cursor, at, SHAPE, &JsString::new(), &mut out);
     out
 }
 
@@ -59,7 +58,7 @@ fn walk(cursor: &Cursor<'_>, at: usize, shape: Shape, prefix: &JsString, out: &m
                 "\"",
                 path,
                 "\" must be an object, got ",
-                stringify(cursor.source(), value)
+                stringify(cursor, value)
             )),
             Some((_, Rule::Leaf(_))) if kind == Kind::Object && path == "capacity.projects" => {
                 out.projects = projects(cursor, value, &mut out.problems);
@@ -79,7 +78,7 @@ fn walk(cursor: &Cursor<'_>, at: usize, shape: Shape, prefix: &JsString, out: &m
                         "\" must be ",
                         expected,
                         ", got ",
-                        stringify(cursor.source(), value)
+                        stringify(cursor, value)
                     )),
                     // Only `capacity.projects` keeps a part, and it is read above.
                     Verdict::Kept(_, problems) => out.problems.extend(problems),

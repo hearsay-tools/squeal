@@ -6,8 +6,16 @@
 //! as `JSON.parse` leaves them ([`Cursor::members`]): a repeated name keeps its first place and
 //! its last value, and array-index names come first in ascending order, as `Object.entries` and
 //! `JSON.stringify` enumerate them. A scalar is a [`Value`] through `squeal_json::parse` of its
-//! own text, so numbers and strings keep `JSON.parse`'s exact values.
+//! own text, so numbers and strings keep `JSON.parse`'s exact values. Should `squeal_json` ever
+//! refuse a scalar or name the scanner accepted, the cursor records where ([`Cursor::new`]'s
+//! `odd`) and the loader refuses the file rather than guess a value; `agreement_tests` pins
+//! that the two accept the same scalars.
+//!
+//! Costs, for `n` bytes: a skip is one pass with a counter. [`Cursor::members`] sorts array-index
+//! names (`O(k log k)` for `k` members) and hashes every name. With an end table a skip is a
+//! binary search, so a quoted value costs `O(n log n)` at worst.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use squeal_json::{JsString, Value};
@@ -24,36 +32,41 @@ pub(super) enum Kind {
 pub(super) struct Cursor<'a> {
     text: &'a [u8],
     source: &'a str,
-    /// `(open, end)` of every container in one value, by `open`: a skip is a lookup.
-    ends: Vec<(usize, usize)>,
+    /// `(open, end)` of every container in one value, by `open`: a skip is a lookup. Offsets fit
+    /// `u32`: the text is at most three bytes for each of `MAX_BYTES` (`super::source`).
+    ends: Vec<(u32, u32)>,
+    /// The first offset where `squeal_json` refused what the scanner accepted.
+    odd: &'a Cell<Option<usize>>,
 }
 
 impl<'a> Cursor<'a> {
-    pub(super) fn new(source: &'a str) -> Self {
+    /// A cursor over `source`, which V8's scanner accepted; `odd` records a disagreement.
+    pub(super) fn new(source: &'a str, odd: &'a Cell<Option<usize>>) -> Self {
         Self {
             text: source.as_bytes(),
             source,
             ends: Vec::new(),
+            odd,
         }
     }
 
     /// A cursor that skips each container of the value at `at` by lookup, for a reader that
     /// visits every level of it: without the table, a chain `n` deep costs `n` squared. One pass
-    /// and two words per container.
-    pub(super) fn with_ends(source: &'a str, at: usize) -> Self {
-        let mut cursor = Self::new(source);
-        let mut open: Vec<usize> = Vec::new();
+    /// and 8 bytes per container, plus 4 per level open while it is built.
+    pub(super) fn with_ends(&self, at: usize) -> Self {
+        let mut cursor = Self::new(self.source, self.odd);
+        let mut open: Vec<u32> = Vec::new();
         let mut i = at;
         loop {
             match cursor.text[i] {
                 b'"' => i = cursor.string_end(i) - 1,
                 b'[' | b'{' => {
-                    open.push(cursor.ends.len());
-                    cursor.ends.push((i, 0));
+                    open.push(cursor.ends.len() as u32);
+                    cursor.ends.push((i as u32, 0));
                 }
                 b']' | b'}' => {
-                    let slot = open.pop().expect("brackets match in valid JSON");
-                    cursor.ends[slot].1 = i + 1;
+                    let Some(slot) = open.pop() else { break };
+                    cursor.ends[slot as usize].1 = (i + 1) as u32;
                     if open.is_empty() {
                         break;
                     }
@@ -64,10 +77,6 @@ impl<'a> Cursor<'a> {
             i += 1;
         }
         cursor
-    }
-
-    pub(super) fn source(&self) -> &'a str {
-        self.source
     }
 
     pub(super) fn space(&self, mut at: usize) -> usize {
@@ -89,8 +98,11 @@ impl<'a> Cursor<'a> {
     pub(super) fn end(&self, at: usize) -> usize {
         match self.text[at] {
             b'"' => self.string_end(at),
-            b'[' | b'{' => match self.ends.binary_search_by_key(&at, |(open, _)| *open) {
-                Ok(slot) => self.ends[slot].1,
+            b'[' | b'{' => match self
+                .ends
+                .binary_search_by_key(&at, |(open, _)| *open as usize)
+            {
+                Ok(slot) => self.ends[slot].1 as usize,
                 Err(_) => self.container_end(at),
             },
             _ => {
@@ -140,7 +152,15 @@ impl<'a> Cursor<'a> {
     /// The scalar at `at` as `JSON.parse` gives it.
     pub(super) fn scalar(&self, at: usize) -> Value {
         // The scanner accepted the whole text, so this slice is one JSON scalar.
-        squeal_json::parse(&self.source[at..self.end(at)]).unwrap_or(Value::Null)
+        squeal_json::parse(&self.source[at..self.end(at)]).unwrap_or_else(|_| self.disagree(at))
+    }
+
+    /// Records the first disagreement; the loader refuses the file, so the value is never used.
+    fn disagree(&self, at: usize) -> Value {
+        if self.odd.get().is_none() {
+            self.odd.set(Some(at));
+        }
+        Value::Null
     }
 
     /// The string at `at`, decoded.
@@ -152,15 +172,23 @@ impl<'a> Cursor<'a> {
         }
         match squeal_json::parse(&self.source[at..end]) {
             Ok(Value::String(name)) => name,
-            _ => JsString::from(inner),
+            _ => {
+                self.disagree(at);
+                JsString::from(inner)
+            }
         }
     }
 
-    /// The items of the array at `at`, in order.
-    pub(super) fn items(&self, at: usize) -> Vec<usize> {
-        let mut out = Vec::new();
-        self.each(at, |_, value| out.push(value));
-        out
+    /// The first item of the array at `at`.
+    pub(super) fn first(&self, at: usize) -> Option<usize> {
+        let i = self.space(at + 1);
+        (self.text[i] != b']').then_some(i)
+    }
+
+    /// The item after the array item at `item`.
+    pub(super) fn after(&self, item: usize) -> Option<usize> {
+        let i = self.space(self.end(item));
+        (self.text[i] == b',').then(|| self.space(i + 1))
     }
 
     /// The members of the object at `at` as `JSON.parse` keeps them, in `Object.entries` order:

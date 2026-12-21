@@ -28,6 +28,8 @@ mod stringify;
 pub use read::MAX_BYTES;
 
 #[cfg(test)]
+mod agreement_tests;
+#[cfg(test)]
 mod deep_tests;
 #[cfg(test)]
 mod refusal_tests;

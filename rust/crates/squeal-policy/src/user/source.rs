@@ -3,6 +3,7 @@
 //! message when it is not (`crate::v8_json`, iterative). Valid text is read in place
 //! ([`super::apply`]), never as a tree, so no nesting depth is refused.
 
+use std::cell::Cell;
 use std::io;
 use std::path::Path;
 
@@ -10,7 +11,7 @@ use squeal_json::Value;
 
 use super::apply::{Applied, apply};
 use super::cursor::{Cursor, Kind};
-use super::read::no_memory;
+use super::read::{disagreement, no_memory};
 use crate::file::ConfigFile;
 
 /// What the text gives the loader.
@@ -34,12 +35,22 @@ pub(super) fn source(path: &Path, bytes: &[u8]) -> io::Result<Source> {
         return Ok(Source::File(ConfigFile::NotJson(message)));
     }
     drop(units);
-    let cursor = Cursor::new(&text);
+    // The cursor keeps offsets as `u32`: lossy text of `MAX_BYTES` is at most three times that.
+    if u32::try_from(text.len()).is_err() {
+        return Err(no_memory(path, bytes.len() as u64));
+    }
+    let odd = Cell::new(None);
+    let cursor = Cursor::new(&text, &odd);
     let at = cursor.space(0);
-    Ok(match cursor.kind(at) {
-        Kind::Object => Source::Object(apply(&text, at)),
+    let source = match cursor.kind(at) {
+        Kind::Object => Source::Object(apply(&cursor, at)),
         // `got an array`: the items are never read.
         Kind::Array => Source::File(ConfigFile::NotObject(Value::Array(Vec::new()))),
         Kind::Scalar => Source::File(ConfigFile::NotObject(cursor.scalar(at))),
-    })
+    };
+    // Never a guessed value: a scalar the scanner accepted and `squeal_json` refused.
+    match odd.get() {
+        Some(at) => Err(disagreement(path, at)),
+        None => Ok(source),
+    }
 }

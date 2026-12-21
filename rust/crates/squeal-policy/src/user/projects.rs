@@ -1,8 +1,8 @@
 //! `capacity.projects` of `user-config.ts` over valid text: a bad entry is one problem and is left
 //! out, the others are kept, and two spellings of one root keep the tighter cap. Problems and
 //! their order are the parsed object's. Each root is normalized once (`realpathSync`, else
-//! `path.resolve`), as TypeScript does, and found again by a hash, so the work is linear in the
-//! entries.
+//! `path.resolve`), as TypeScript does, and found again by a hash: no entry is compared with
+//! every other.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -50,7 +50,7 @@ pub(super) fn projects(cursor: &Cursor<'_>, at: usize, problems: &mut Vec<JsStri
 /// `entryProblem`: the entry's `slots`, or why it is left out.
 fn entry_slots(cursor: &Cursor<'_>, entry: usize) -> Result<f64, String> {
     if cursor.kind(entry) != Kind::Object {
-        let got = stringify(cursor.source(), entry);
+        let got = stringify(cursor, entry);
         return Err(format!("must be {{ \"slots\": n }}, got {got}"));
     }
     let fields = cursor.members(entry);
@@ -66,7 +66,7 @@ fn entry_slots(cursor: &Cursor<'_>, entry: usize) -> Result<f64, String> {
             return Ok(number(&value).unwrap_or(0.0));
         }
     }
-    let got = stringify(cursor.source(), slots);
+    let got = stringify(cursor, slots);
     Err(format!("\"slots\" must be a positive integer, got {got}"))
 }
 

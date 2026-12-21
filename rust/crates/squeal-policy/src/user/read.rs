@@ -124,6 +124,16 @@ fn too_large(path: &Path, what: &str, limit: u64) -> io::Error {
     )
 }
 
+/// The two JSON readers disagree on accepted text: a defect, so no limit is guessed from it.
+pub(super) fn disagreement(path: &Path, at: usize) -> io::Error {
+    refusal(
+        io::ErrorKind::InvalidData,
+        path,
+        &format!("could not be read consistently (byte {at})"),
+        "Report it as a Squeal defect, or remove the file to use the defaults.",
+    )
+}
+
 pub(super) fn no_memory(path: &Path, bytes: u64) -> io::Error {
     refusal(
         io::ErrorKind::OutOfMemory,
