@@ -1197,3 +1197,59 @@ checks for PID existence, so the timing does not establish a cause. The
 9.16 s exit was in a different case. No test or timeout change for this
 candidate. Require a green exact run. If it recurs, capture the stop reply,
 process identity and exit separately before deciding on a repair.
+
+### 455 disposition
+
+`472d21097c` integrated through `8a66b118a8`. With the development daemon
+held after bind, both previously failing cases and the new delayed Ready
+case failed on both Node orders when only the development hook changes
+were removed. Both selectors and the four deadline controls passed with
+the change. Only pristine startup accepts a timely, silent handoff, not
+a late completion. The race where the daemon answers Ready rather than
+accepting intent has no dedicated process test. Shipping code is unchanged.
+
+The isolated process runs passed 93/97 per order before installing the
+repository dependencies. After frozen install all five analysis cases
+passed per order, including the four that needed those dependencies.
+Strict development Clippy passed. Without development features, the CLI
+and daemon library built. Standalone daemon library Clippy without those
+features reported the same two unused items in `registration/handle.rs`
+as at `112085c2a8`.
+
+## Candidate 3 checks
+
+The local preflight at `8a66b118a8` passed frozen install, build and drift
+checks, stable plugin comparison, lint, typecheck, Rust fmt, strict Clippy
+with the development harness, CLI build, host runtime (7 passed, 2 ignored)
+and four fixture units. Both Node orders passed seven cold process cases
+and all 19 key and version tests. This is not a CI or release verdict.
+Hold for 457. Repeat changed checks after any repair. Use Astra for new
+workers, including review (operator, 2026-12-21).
+
+432: independently review the dispatched SHA against both failures and
+the complete delta from candidate 2. Require real macOS and Linux checks,
+unchanged cold-start coverage and the original hook deadlines. Record
+`reviews/beta-7-r3.md`. 433: verify the exact installer and package. Repeat
+the failed cases including stable-served guest loss before a new test and
+fresh inputs after rollback. Record `research/beta-7-package-r3.md`.
+Repeat paired measurements for a changed performance path, not for changes
+only to tests, documentation and development harnesses.
+
+## 457. Guest loss just before an edit
+
+Use /worker. Candidate 2, 433 p2-kill: after stable served the linked root,
+kill the first guest after native listing but before mixed edits. A healthy
+spare is available. The provider saw 317 wakes of the dead guest, no
+release or acquisition until daemon stop. No verdict. The sibling worked.
+Compare the post-edit loss, transient disconnect, permanent outage and
+original stable policy. Trace `machine_share/acquire.rs`, the loss path
+and pool rest. Distinguish provider-declared absence from failed SSH and
+successful wake. Send the first divergence, ownership and proposed repair
+before editing. No policy change. Own `squeal-remote` and its focused tests
+only. Ask before crossing. This is the first investigation of this failure.
+
+Require a deterministic red then green across both Node orders if a repair
+is indicated. Preserve lease fencing, backoff, `whenLost: not-run`, no
+local fallback, no premature guest release and no duplicate verdict.
+433 owns installed repeats. No existing guest, provider or host access.
+Coordinator owns `@hooks` and `@scheduler` if product paths change.
