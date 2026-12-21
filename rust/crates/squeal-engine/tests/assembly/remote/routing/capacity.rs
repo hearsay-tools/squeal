@@ -79,7 +79,11 @@ impl Owner {
         );
         turn.finish(e.active_tier());
         stepped.unwrap();
-        assert!(self.problems || e.control().problem.is_none(), "{:?}", e.status());
+        assert!(
+            self.problems || e.control().problem.is_none(),
+            "{:?}",
+            e.status()
+        );
         let (token, write) = e.pending()?;
         let batch = match write {
             Write::Results(b) => Some(b.clone()),
@@ -263,7 +267,10 @@ fn control_6_an_edit_fallback_runs_while_a_peer_holds_every_slot() {
     assert_eq!(b.files[0].remote.as_deref(), Some("box"), "{b:?}");
     o.hold(2);
     fs::write(t.0.join("lose-admit"), "").unwrap();
-    t.write("a.test.mjs", "import test from 'node:test';test('works',()=>{})");
+    t.write(
+        "a.test.mjs",
+        "import test from 'node:test';test('works',()=>{})",
+    );
     e.reconcile();
     let b = o.result(&mut e);
     assert!(calls(&t).contains("admit checkpoint"), "{}", calls(&t));

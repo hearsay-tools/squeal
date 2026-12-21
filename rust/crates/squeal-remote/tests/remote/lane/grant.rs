@@ -37,13 +37,21 @@ fn a_named_batch_grant_is_kept_and_an_ordinary_edit_does_not_overwrite_it() {
     );
     o.config.lanes = vec![RemoteTier::Background, RemoteTier::Edit];
     let lane = Lane::new(o);
-    let out = lane.run(&[file()], &promoted(&env, "batch-1", true)).unwrap();
+    let out = lane
+        .run(&[file()], &promoted(&env, "batch-1", true))
+        .unwrap();
     assert_eq!(out["remote"], "box", "{out}");
     assert_eq!(lane.remote_grant(), Some(2), "a permitted named batch");
     std::fs::write(env.home().join("three"), "").unwrap();
-    let out = lane.run(&[file()], &promoted(&env, "edit-1", false)).unwrap();
+    let out = lane
+        .run(&[file()], &promoted(&env, "edit-1", false))
+        .unwrap();
     assert_eq!(out["remote"], "box", "{out}");
-    assert_eq!(lane.remote_grant(), Some(2), "an ordinary edit does not size it");
+    assert_eq!(
+        lane.remote_grant(),
+        Some(2),
+        "an ordinary edit does not size it"
+    );
     lane.run(&[file()], &request(&env, "backlog-1")).unwrap();
     assert_eq!(lane.remote_grant(), Some(3), "a background run does");
     lane.close().unwrap();
