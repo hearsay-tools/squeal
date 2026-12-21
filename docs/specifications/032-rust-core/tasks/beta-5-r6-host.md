@@ -488,3 +488,24 @@ registration, startup and retirement, shutdown races, cadence and bounds.
   Test both bounds. A kick survives a poll before the thread parks.
   A failed thread cannot justify clone-only work. Quarantine uncertain
   leases until process exit, without blocking a teardown join on them.
+
+## 032-400. Construct the execution host, not yet enabled
+
+Use /worker. Build the production factory joining 363/365/375/378/388/389.
+Own new daemon `host_pool/runtime.rs` and directory, module line and
+`tests/host_runtime.rs` and directory. No service, registration, settings,
+policy, bridge or other edits without agreement. Send interface first.
+Start at `thread/NOTES.md`, `Host::spawn` and `cpu/NOTES.md`. Supply the
+paired host Capacity and handle with one owner clock origin, real process
+identity, wall clock and platform CPU sources. Keep `Agent` on its thread.
+Take already resolved worktree inputs, not process-global settings. No
+activation, remote I/O or new dependency. Expose bounded teardown and failure
+to the integrating caller, never silently substitute a clone-only budget.
+
+Test real marks and permits from a second process under isolated HOME/XDG,
+two registrations, a sibling surviving retirement, all releases, no leaks,
+idle parking and source choice. Exercise the joined lint and agent seams,
+including `agent_cpu`, `host_thread`, scheduler `capacity_bridge` and
+registration analysis, with `dev-harness`. Distinguish actual claims from
+process counts. Use both Nodes for process checks. Parent owns `@hooks`
+and `@scheduler`, integrated service activation and saturation proofs.

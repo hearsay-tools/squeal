@@ -206,3 +206,17 @@ pin, no new validation or extension of the last History's 60 s lifetime.
 Distinguish explicit retirement from silence. Identify any contract decision
 needed. Report early. Commit only `research/beta-5-r6-rust-waiter.md`
 locally, exception to the rules above. No push.
+
+## Topic: R6 capacity settings at the read bound (032-399)
+
+Use /researcher. Source only. Before activating 372, find how to preserve
+valid host and project caps without blocking an owner or reading without
+a bound. Compare stable 0.1.812, 011 C10, 021 D18, 032 D14–16 and daemon
+`host_pool/settings/NOTES.md`. Trace user config, `.git` and common config,
+including linked worktrees and the other native permit consumers. Give the
+smallest real bypass of a cap, existing effective bounds, and options with
+failure behavior, memory, registration cost, tests and scope. Distinguish
+malformed or unreadable inputs from a valid large one and special files.
+Recommend a route, calling out any policy decision for the human. Do not
+change settings or code. No experiments, Boat or live reads. Commit only
+`research/beta-5-r6-capacity-inputs.md` locally, exception to rules above.

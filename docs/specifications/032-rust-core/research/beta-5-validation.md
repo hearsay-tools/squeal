@@ -763,3 +763,54 @@ Disposable Boat on both Node 26.13.0 and 22.19.0: 11/11 three times each,
 Python 3.13 installed. Reverting 376 failed 5/8 original cases, reverting
 371 failed 6/8. Fmt and Clippy clean. No Rust verdict from Squeal. These
 checks do not replace the live host and remote proofs or the benchmarks.
+
+### 032-381, 388 and 389: host agent components, not activation
+
+These are worker checks on disposable Boat, **not** tests of the joined
+production daemon. Squeal gave no Rust verdict. The join keeps both
+`AnalysisWait` and `Prepared`/`Wake` exports in scheduler capacity.
+
+- Lint through `70ae36122c`. A 2 s retry missed the 250 ms staging window.
+  Pending is not a refusal. Renew at 100 ms while waiting, with at most
+  four 25 ms sleeps inline outside locks. Six new regressions exposed stale
+  claims or abandoned demand before the generation fix. Replacement, hold,
+  stop and clone refusal withdraw interest. Work claimed before replacement
+  keeps its charge through completion. Node-backed analysis 6/6 and lint
+  82/82 on both 22.19.0 and 26.13.0. Rust registration 33 passed, 15 ignored,
+  analysis 18/18 three times. Scheduler tests, fmt and strict Clippy passed.
+  Host refusal detail, CPU waits and failure notes still need checking.
+- Thread through `8821e514df`. Initial limits are set once without retaining
+  a retired registration. Consuming a kick before parking or marking a
+  submission known broke the wake and queue bounds tests. Bridge 39/39,
+  thread 14/14 three times, host agent 24/24. Scheduler tests, fmt and strict
+  Clippy passed. No Node runs. A failed thread must stop the clone, not
+  authorize fallback. Retain uncertain leases to process exit.
+- CPU through `6377fdec8b`. Serving a registration can activate a reader
+  before the first round. This holds for a retry too: with no other served
+  root and 59 refusals over two minutes, both retry cases granted ten
+  instead of two and three. Sample on success before activation, respecting
+  the 500 ms gap. CPU rounds 19/19, agent 24/24, CPU split 24/24, pool 22/22
+  on the Node 24.22 host, fmt and strict daemon Clippy with `dev-harness`
+  passed. Not the Node floor proof. Charges include claim through exact ack.
+
+### Integration controls
+
+- 383: the private-material guard flagged a duplicate synthetic hook input
+  in the lifetime test. Reuse the same input builder for both writes
+  (`981a4b1049`). No allowlist change. Verification with 396.
+- 384 at `3f2d9b78ad` saw 100/101 paired ignored tests. The combined
+  envelope case failed with `operation would block` even on `0aff6b3b42`.
+  This is after `005cac99a6` (350) replaced the pre-admission `Other`
+  message with `WouldBlock`. At `c73f85590f` the local fixture matches the
+  new Busy sentinel, never a timeout or unknown answer. Output, acceptance
+  and count assertions unchanged. Paired verification pending.
+- [391](beta-5-r6-dormant-contact.md): the fixture left tracked config dirty.
+  On both Nodes combined, all 40 dirty starts woke the remote. None of 22
+  clean starts did within 12 s. All 16 clean starts followed by an edit
+  woke it. The separate 1,500 ms Stop overrun is not explained. See 396.
+- [392](beta-5-r6-rust-waiter.md): the shipping Rust waiter exited in
+  0.10–0.11 s after stop, while the interrupted file lost its pending mark.
+  Restoring `queued` by hand was not sufficient: restart erased it again.
+  Distinguish both from the no-stop control (wake in 4.8 s). Node 26.13.0
+  only. [395](../reviews/beta-5-r6-handover-early.md) gives joined controls;
+  it is source analysis, not a verdict.

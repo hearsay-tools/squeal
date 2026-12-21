@@ -458,3 +458,40 @@ report times and controls, fmt and strict Clippy. For the parent's 383
 integration check also run `daemon::restart::lifetime` on both Nodes in
 the same disposable Linux sandbox. Report failures, don't edit that test.
 No benchmark for test-only changes. Parent still owns integrated `@hooks`.
+
+### Handover dispositions (392, 394, 395)
+
+- 394 also owns `journal/mod.rs` startup snapshot, restore and retirement
+  only, and `inventory/capture.rs`. Preserve pending continuously across
+  inventory publication. No requeue of an accepted result awaiting ack.
+  Keep cleanup and fences on failure. Do not lose work through a dormant or
+  tentative baseline. Prove a miss at a changed key independently of the
+  old waiter, which must trim. Do not charge all inherited work as edits.
+- 397 follows 394 on the same files. Eager queue persistence through kill,
+  mid-life cancellation, priority and promotion inheritance are required
+  work, not waived. Compare 011 C4, 011-491 and TS `scheduler/handover.ts`.
+- W1–W3 in [395](../reviews/beta-5-r6-handover-early.md) apply to 398 and
+  the subsequent JS work. The original host waiter may outlive a stopped
+  daemon within its original budget. Waiting is not a reason to run one.
+  Bind votes and outputs to their original owner and exact turn. No retry
+  on ambiguous acceptance. Polling a History slot to stay alive is not idle.
+
+## 032-398. Claude waiter continuation
+
+Use /worker. Repair the shipping idle waiter, **not** `status_wait` or
+hook watchdogs. Read 390, 392, 395, 032 D15, decision 20370 and daemon
+`service/hooks/drive/idle/NOTES.md`. Begin with a red CLI regression for
+the waiter exiting when the engine stops, independent of 394's missing
+result. Own dedicated waiter tests, daemon `invocation/native/` wait
+routing and CLI `hook/provider.rs` Wait branch only. Send design and exact
+files before product edits. Wait for agreement on safe reselection and any
+new seam. Do not touch bind, JS, registration, store or private wire yet.
+
+Keep the original waiter lock and news deadline. No repeated Prepare,
+Poll or vote on loss. Distinguish confirmed quiet observations from
+uncertainty. Keep generation and policy checks. Prove no stranded waiter
+on a new prompt and no old-turn delivery. Test cancellation, timeout,
+no start, real 60 s history expiry, sibling and replacement. Coordinate
+joined proof with 394 and 393 for both stop kinds and both orders around
+EndTurn, rekey, lost and rejected output and exactly one wake without a
+prompt. Both Nodes, fmt, strict Clippy, parent `@hooks`. No JS parity claim.
