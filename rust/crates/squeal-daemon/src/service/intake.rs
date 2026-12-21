@@ -2,12 +2,14 @@
 //! that was still Starting. One thread, one bounded attempt per intent, in
 //! acceptance order, after Ready (never delaying it). Permission is the
 //! existing native Preflight at execution, not the acceptance. The effect is
-//! fenced: a stop that landed after the permission retires the start.
-//! No consumer, generation, output, vote or replay.
+//! create-if-absent from that Preflight's exact History binding, and the
+//! stop and expiry are read again under the intent's own reservation, before
+//! any engine. Never a rollback of another registration. No consumer,
+//! generation, output, vote or replay.
 use super::{Desk, Service};
-use crate::socket::{
-    INTENT_LIFETIME, Intent, Refusal, Request,
-    native::{Operation, Reply},
+use crate::{
+    hook_presence::Decision,
+    socket::{INTENT_LIFETIME, Intent, Refusal},
 };
 use std::{
     io,
@@ -41,56 +43,85 @@ pub(super) fn spawn(desk: &Arc<Desk>, intents: Vec<Intent>) -> io::Result<Option
 /// What one intent did, for tests. Never reported to a hook.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Started {
+    /// Voided, expired, stopping, or the root is not absent: not its to start.
     Skipped,
+    /// Its Preflight, or the check under its own reservation, said no.
     Ineligible,
     Registered,
-    Retired,
+}
+
+/// Deterministic test cuts between permission and effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cut {
+    /// After the Preflight allowed a start, before the reservation.
+    Permitted,
+    /// The intent holds `Starting` and the history drained; before the
+    /// fresh stop and expiry check.
+    Reserved,
 }
 
 impl Service {
     pub(super) fn start_intent(&self, intent: Intent) -> Result<Started, Refusal> {
+        self.start_intent_cut(intent, &|_| ())
+    }
+
+    pub(super) fn start_intent_cut(
+        &self,
+        intent: Intent,
+        cut: &dyn Fn(Cut),
+    ) -> Result<Started, Refusal> {
         let now = Instant::now();
         if intent.conflicted() || intent.expired(now) || self.registry.lock().unwrap().stopping {
             return Ok(Started::Skipped);
         }
         let end = (intent.accepted + INTENT_LIFETIME).min(now + ATTEMPT);
-        let Intent { settings, hook, .. } = intent;
-        // An existing registration is not this intent's to start or retire.
+        // A root with an engine or a transition is not this intent's.
         if self
             .registry
             .lock()
             .unwrap()
-            .engine(&settings.root, end)?
+            .engine(&intent.settings.root, end)?
             .is_some()
         {
             return Ok(Started::Skipped);
         }
-        let op = Operation::Preflight;
-        let request = Request::Native {
-            settings: settings.clone(),
-            op: op.clone(),
-            hook: hook.clone(),
-        };
-        let reply = self.dispatch(request, end)?;
-        if !matches!(
-            Reply::decode(&op, &hook, &reply)?,
-            Reply::Prelude { eligible: true, .. }
-        ) {
+        // Permission: the existing Preflight, which joins or creates the
+        // root's History binding. Its legacy migration is the same a hook's
+        // own SessionStart Preflight performs.
+        let launch = self.preflight(&intent.settings, &intent.hook, None, end)?;
+        let (binding, decision) = launch.intent(&self.scratch)?;
+        if decision != Decision::Open {
             return Ok(Started::Ineligible);
         }
-        let registered = self.register(settings.clone(), None, end)?;
-        let id = registered["registration"]
-            .as_str()
-            .ok_or(Refusal::Failed)?
-            .to_owned();
-        let fence = Instant::now() + ATTEMPT;
-        match self.stopped_now(&settings, fence) {
-            Ok(false) => Ok(Started::Registered),
-            // Stopped since the permission, or unknown: fail closed.
-            _ => {
-                self.unregister(&settings.root, &id, fence)?;
-                Ok(Started::Retired)
-            }
+        cut(Cut::Permitted);
+        // Create only if absent, from that exact binding. A normal
+        // registration (equal settings or not) or a successor binding wins
+        // and is never touched.
+        let Some(old) = self
+            .registry
+            .lock()
+            .unwrap()
+            .reserve_intent(&binding, end)?
+        else {
+            return Ok(Started::Skipped);
+        };
+        let root = intent.settings.root.as_os_str().to_owned();
+        // Drain the binding's FIFO; on success the slot is our `Starting`,
+        // which excludes every other registration change for this root.
+        self.close_history(&root, old, Some(end))?;
+        cut(Cut::Reserved);
+        let open = !intent.expired(Instant::now())
+            && matches!(self.decision_now(&intent.settings, end), Ok(Decision::Open));
+        if !open {
+            // Our own reservation, before any engine: nothing to retire.
+            self.registry.lock().unwrap().release_starting(&root);
+            return Ok(Started::Ineligible);
         }
+        self.start_reserved(root, intent.settings, end)?;
+        Ok(Started::Registered)
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/service/intent.rs"]
+mod tests;

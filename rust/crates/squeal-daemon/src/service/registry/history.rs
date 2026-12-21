@@ -89,6 +89,37 @@ impl Registry {
         }
     }
 
+    /// 032 D16: an intent creates only if absent, and only from the exact
+    /// History binding its own Preflight held. Any other slot (a normal
+    /// registration, a successor binding, a transition) is not its to start
+    /// or retire: `None`, and nothing changes.
+    pub(in crate::service) fn reserve_intent(
+        &mut self,
+        binding: &Arc<Binding>,
+        end: Instant,
+    ) -> Result<Option<Arc<Binding>>, Refusal> {
+        self.accepting(end)?;
+        if self.changing {
+            return Err(Refusal::Busy);
+        }
+        let root = binding.settings.root.as_os_str().to_owned();
+        match self.roots.get(&root) {
+            Some(Slot::History { binding: held, .. }) if Arc::ptr_eq(held, binding) => (),
+            _ => return Ok(None),
+        }
+        match self.reserve_start(&root, None)? {
+            Some(Active::History(old)) => Ok(Some(old)),
+            _ => Err(Refusal::Failed),
+        }
+    }
+
+    /// Give back an intent's own `Starting` reservation before any engine.
+    pub(in crate::service) fn release_starting(&mut self, root: &OsString) {
+        if matches!(self.roots.get(root), Some(Slot::Starting)) {
+            self.roots.remove(root);
+        }
+    }
+
     pub(in crate::service) fn check_history(
         &self,
         expected: &Binding,
@@ -129,7 +160,7 @@ impl Service {
             let _ = self.close_history(&root, h, None);
         }
     }
-    pub(super) fn close_history(
+    pub(in crate::service) fn close_history(
         &self,
         root: &OsString,
         h: Arc<Binding>,

@@ -280,6 +280,10 @@ impl Service {
             Some(Active::History(h)) => self.close_history(&root, h, Some(end))?,
             None => (),
         }
+        self.start_reserved(root, s, end)
+    }
+    /// Finish a `Slot::Starting` reservation that this caller holds.
+    pub(super) fn start_reserved(&self, root: OsString, s: Settings, end: Instant) -> Reply {
         // Validate again after a potentially slow retirement. Starting is an
         // exclusive reservation, also counted during shutdown.
         let started = (|| {

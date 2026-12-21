@@ -93,6 +93,22 @@ impl Launch {
     }
 }
 
+impl Launch {
+    /// 032 D16, a start intent only: the History binding this Preflight held
+    /// and its stop decision, verified again now. No consumer, no Call.
+    pub(super) fn intent(self, scratch: &Scratch) -> Result<(Arc<Binding>, Decision)> {
+        let Self(entry, source) = self;
+        entry.check(scratch)?;
+        let Source::Peer(binding, evidence) = source else {
+            return Err(Refusal::Conflict);
+        };
+        let decision = evidence
+            .verify(scratch, &entry.settings.root, now()?, entry.end)
+            .map_err(unavailable)?;
+        Ok((binding, decision))
+    }
+}
+
 impl Service {
     pub(crate) fn preflight(
         &self,
@@ -136,9 +152,10 @@ impl Service {
         Ok(Launch(entry, Source::Peer(binding, evidence)))
     }
 
-    /// 032 D16 fence after an intent's Register: the stop evidence now. No
-    /// legacy migration here (that needs a hook's Preflight): fail closed.
-    pub(super) fn stopped_now(&self, settings: &Settings, end: Instant) -> Result<bool> {
+    /// 032 D16: the stop decision now, under an intent's own reservation.
+    /// No legacy migration here (that needs the Preflight's binding): a
+    /// legacy mark fails closed.
+    pub(super) fn decision_now(&self, settings: &Settings, end: Instant) -> Result<Decision> {
         registry::check(end)?;
         let git = Git {
             scratch: &self.scratch,
@@ -149,7 +166,7 @@ impl Service {
             .finish(true, |_| Err(io::Error::other("legacy stop needs a hook")))
             .map_err(unavailable)?;
         registry::check(end)?;
-        Ok(matches!(evidence.decision(), Decision::Stopped { .. }))
+        Ok(evidence.decision())
     }
 
     fn change_legacy(
