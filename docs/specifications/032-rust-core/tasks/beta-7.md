@@ -581,3 +581,20 @@ Coordinator. Node 24 and 26 in `50858533773` saw the actual beta.7 CLI,
 not the plain version shape in `test/ci-action/setup.test.ts`. Require
 exact equality to the root package version with the trailing newline.
 Keep the rest of the action checks. Do not change the action or its tags.
+
+### Candidate 1 checks, 17:42 UTC
+
+Private material passed. All four jobs of `50858533931` passed. Verified
+the eight files against this commit, version, tag, platform, descriptor,
+archive and inventory. Linux x64 artifact `17462602386`, archive SHA-256
+`5c7d131c789c457f44c2ea882d263669c6321716a9106a302346d1b1eaf4828c`.
+433 uses it, not a local build. Reserve 434 for the corrected candidate.
+435 owner `1825.113` started the default paired run at 17:31 UTC on
+Boat: both refs `f5d84456cfeb3b038b645abd26eb15f416251268`, cells
+`ref,wt-3,stress,load-50,size-l`, 24 steps, three repetitions.
+
+This candidate cannot ship. 442–444 are in progress. For 445, the exact
+root version replaced a plain-version pattern in `0f43207f06`. The
+staging checkout has no daemon. The six cases in `setup.test.ts` passed
+on each of Node 22.19.0, 24.22.1 and 26.13.0. Biome passed. No action
+change. Await the remaining CI results and committed review.
