@@ -103,7 +103,10 @@ impl Turn<'_> {
         let cap = match (&state.bridge, self.claimed) {
             (None, _) => Cap::Clone,
             (Some(_), Some((token, held, staged))) if policy(&held) == policy(&wanted) => {
-                Cap::Staged { token, grant: staged }
+                Cap::Staged {
+                    token,
+                    grant: staged,
+                }
             }
             (Some(_), Some(_)) => Cap::Pending,
             (Some(b), None) => b.look(owner, 0, wanted, self.now),
@@ -124,7 +127,7 @@ impl Turn<'_> {
                 if let Some(b) = bridge
                     && !self.demanded
                     && self.claimed.is_none()
-                    && (room || b.wants(owner, 0, wanted))
+                    && (room || b.parked(owner, 0, wanted))
                 {
                     // Only a clone-eligible owner stages (H2); a refused
                     // one renews its place without holding permits.

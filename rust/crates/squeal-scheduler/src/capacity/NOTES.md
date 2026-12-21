@@ -42,7 +42,7 @@ the registration removes all its accounting. This does not stop children.
   lease from a callback count. Under the pool mutex, an offer reserves its
   width **before returning**. Alternative asks in one decision can reuse
   that width and grow it to the maximum granted, never the sum. Each
-  `Grant.full_width` is `Some(limit)`. No lock spans a step, event, I/O,
+  `Grant.full_width` and `Grant.most` are `Some(limit)`. No lock spans a step, event, I/O,
   host call or writer wait. An owner that stalls after an offer keeps that
   reservation: expiring it could spend the same slots twice.
 - `finish` replaces the reservation atomically with `Allocation::Local(n)`
@@ -125,3 +125,11 @@ engine fixture (no scheduler dependency on the engine):
    swap a project executable symlink to the peer Node **after** `turn.offer`
    grants 1. Reservation still 1 on step return, no active tier. `finish`
    gives no capacity retry and zero usage. Honor the engine's own wake.
+
+## Execution-host term (032-365)
+
+`Capacity::with_host` adds the host bridge: a leased offer also needs a
+permit the host agent staged for this registration. Pending is not a
+refusal (`Grant::wait`). See `bridge/NOTES.md` for the lifetimes, the
+agent contract and the caller assumptions. `Capacity::new` is unchanged.
+

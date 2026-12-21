@@ -77,7 +77,8 @@ impl Analysis {
         if !state.waiting.is_empty() || state.free(limit) == 0 {
             return Err(limit);
         }
-        let cap = (state.bridge.as_ref()).map_or(Cap::Clone, |b| b.look(self.owner, ANALYSIS, LINT, now));
+        let cap =
+            (state.bridge.as_ref()).map_or(Cap::Clone, |b| b.look(self.owner, ANALYSIS, LINT, now));
         let token = match cap {
             Cap::Clone => None,
             Cap::Staged { token, .. } => Some(token),

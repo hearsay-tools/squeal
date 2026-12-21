@@ -20,17 +20,23 @@ pub(in crate::capacity) enum Cap {
 impl Bridge {
     /// What `ask` of `flight` may take now. Pure: records nothing. A demand
     /// with another key is not this ask's: pending.
-    pub(in crate::capacity) fn look(&self, owner: u64, flight: u64, ask: host::Ask, now: u64) -> Cap {
+    pub(in crate::capacity) fn look(
+        &self,
+        owner: u64,
+        flight: u64,
+        ask: host::Ask,
+        now: u64,
+    ) -> Cap {
         let Some(root) = self.roots.get(&owner) else {
             return Cap::Pending;
         };
-        let Some(w) = (root.wanted.iter())
-            .find(|w| w.flight == flight && w.ask == ask && w.expires > now)
+        let Some(w) =
+            (root.wanted.iter()).find(|w| w.flight == flight && w.ask == ask && w.expires > now)
         else {
             return Cap::Pending;
         };
-        let staged = (root.holds.iter())
-            .find(|h| h.generation == w.generation && h.stage == Stage::Staged);
+        let staged =
+            (root.holds.iter()).find(|h| h.generation == w.generation && h.stage == Stage::Staged);
         match (staged, w.answer) {
             (Some(h), _) => Cap::Staged {
                 token: h.token,
@@ -55,7 +61,10 @@ impl Bridge {
             return;
         }
         self.withdraw(owner, flight);
-        self.generation = self.generation.checked_add(1).expect("host demand generation");
+        self.generation = self
+            .generation
+            .checked_add(1)
+            .expect("host demand generation");
         self.stats.generations += 1;
         let generation = self.generation;
         let root = self.roots.get_mut(&owner).unwrap();
@@ -70,12 +79,13 @@ impl Bridge {
         self.wake();
     }
 
-    /// Whether `flight` has a live demand for `ask` (a refusal it may renew
-    /// without clone room: it holds no stage).
-    pub(in crate::capacity) fn wants(&self, owner: u64, flight: u64, ask: host::Ask) -> bool {
-        self.roots
-            .get(&owner)
-            .is_some_and(|r| r.wanted.iter().any(|w| w.flight == flight && w.ask == ask))
+    /// Whether `flight`'s live demand for `ask` was refused. Only such a
+    /// demand renews without clone room: it holds no stage (H2).
+    pub(in crate::capacity) fn parked(&self, owner: u64, flight: u64, ask: host::Ask) -> bool {
+        self.roots.get(&owner).is_some_and(|r| {
+            (r.wanted.iter())
+                .any(|w| w.flight == flight && w.ask == ask && w.answer == Some(Answer::Busy))
+        })
     }
 
     /// Takes the stage: it stops expiring and its demand is served.
@@ -97,8 +107,8 @@ impl Bridge {
     /// An analysis claim is its permit's lease at once.
     pub(in crate::capacity) fn hold(&mut self, owner: u64, token: u64, workers: usize) {
         self.claim(owner, token);
-        if let Some(h) = (self.roots.get_mut(&owner))
-            .and_then(|r| r.holds.iter_mut().find(|h| h.token == token))
+        if let Some(h) =
+            (self.roots.get_mut(&owner)).and_then(|r| r.holds.iter_mut().find(|h| h.token == token))
         {
             h.stage = Stage::Held;
             h.grant = h.grant.min(workers);
@@ -119,7 +129,13 @@ impl Bridge {
     }
 
     /// Installs the agent's stage for a live, unanswered-or-refused demand.
-    pub(super) fn install(&mut self, owner: u64, generation: u64, token: u64, grant: usize) -> bool {
+    pub(super) fn install(
+        &mut self,
+        owner: u64,
+        generation: u64,
+        token: u64,
+        grant: usize,
+    ) -> bool {
         let Some(root) = self.roots.get_mut(&owner).filter(|r| !r.retired) else {
             return false;
         };

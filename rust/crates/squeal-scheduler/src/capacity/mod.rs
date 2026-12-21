@@ -3,6 +3,7 @@
 
 mod analysis;
 mod bridge;
+mod entitlement;
 mod handoff;
 pub mod host;
 mod turn;
@@ -10,10 +11,10 @@ use super::{Allocation, Ask, Grant, Kind, Tier};
 pub use analysis::{Analysis, AnalysisPermit};
 pub use bridge::{Answer, Exchange, Limits, Notice, Purpose, Reply, Root, Stats};
 pub use handoff::{Back, Entitlement, Handoff, Permit};
-pub use turn::{Decision, Turn};
 use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar, Mutex};
+pub use turn::{Decision, Turn};
 
 const RETRY_MS: u64 = 25;
 const WAIT_INTEREST_MS: u64 = 250;
@@ -202,4 +203,3 @@ impl Admission {
         self.pool.signal.notify_all();
     }
 }
-

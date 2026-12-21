@@ -1,6 +1,7 @@
 use super::bridge::Cap;
+pub use super::entitlement::Entitlement;
+use super::entitlement::Held;
 use super::*;
-use crate::Work;
 
 /// The runner may give a local grant back and later fall back to local execution.
 /// A token ends at terminal ack, not when the remote call returns.
@@ -16,25 +17,6 @@ pub struct Permit {
     handoff: Handoff,
     generation: u64,
     entitlement: Entitlement,
-}
-
-/// What a dispatch may hold here, fixed when it starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Entitlement {
-    kind: Kind,
-    held: Held,
-    want: usize,
-    least: usize,
-    /// The host policy it was picked under (`Tier::pool`). A return asks
-    /// the host's fast lane with this kind (TS `TierPermits.back`).
-    pool: crate::PoolAsk,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Held {
-    Lease(usize),
-    Unleased(usize),
-    Nothing,
 }
 
 /// The answer to one look. Busy is temporary contention; a future host
@@ -63,46 +45,6 @@ pub(super) struct Transfer {
     want: usize,
     /// What `back` took, which `cancel` returns.
     again: bool,
-}
-
-impl Entitlement {
-    /// `works` are the tier's selected files, for their local runner width
-    /// (`widest` and `fewest`, `tiers.ts`), as `width.rs` asks for a tier.
-    pub fn of(tier: &Tier, works: &[&Work]) -> Self {
-        let files = tier.files.len().max(1);
-        let width = |grant| works.iter().map(|w| w.width(grant)).max().unwrap_or(1);
-        let (want, least) = if works.iter().any(|w| w.slot.is_some()) {
-            (1, 1)
-        } else {
-            (width(files).min(files), width(1).min(files))
-        };
-        let (held, want, least) = match tier.allocation {
-            Allocation::Local(n) => (Held::Lease(n), n, least.min(n)),
-            Allocation::Unleased => (Held::Unleased(files), files, least),
-            // An explicit group request runs without a grant here (its
-            // direct start is Unleased), so its return does too.
-            Allocation::Remote(_) if tier.pool.explicit => (Held::Nothing, files, least),
-            Allocation::Remote(_) => (Held::Nothing, want, least),
-        };
-        Self {
-            kind: tier.kind,
-            held,
-            want,
-            least,
-            pool: tier.pool,
-        }
-    }
-    /// The host policy a return asks under.
-    pub fn pool(&self) -> crate::PoolAsk {
-        self.pool
-    }
-    pub fn kind(&self) -> Kind {
-        self.kind
-    }
-    /// False for an unleased start, which neither waits nor sizes a grant.
-    pub fn leased(&self) -> bool {
-        !matches!(self.held, Held::Unleased(_)) && !self.pool.explicit
-    }
 }
 
 impl Admission {
@@ -215,70 +157,72 @@ impl Permit {
         let entitled = self.entitlement.want;
         let least = self.entitlement.least;
         let kind = self.entitlement.pool.kind;
-        let answer = self.with(|state, owner, t| match t.held {
-            Held::Lease(n) => Back::Leased(n),
-            Held::Unleased(n) => Back::Unleased(n),
-            Held::Nothing if unleased => {
-                state.slots.insert(owner, unleased_usage(entitled));
-                (t.held, t.changed, t.again) = (Held::Unleased(entitled), true, true);
-                Back::Unleased(entitled)
-            }
-            Held::Nothing => {
-                let want = t.want.max(1);
-                let least = least.min(want).max(1);
-                let bridge = state.bridge.as_ref();
-                let most = bridge
-                    .and_then(|b| b.limits(owner))
-                    .map_or(limit, |l| l.most.clamp(1, limit));
-                if least > most {
-                    leave(state, owner, t.generation);
-                    return Back::Unsatisfiable;
+        let answer = self
+            .with(|state, owner, t| match t.held {
+                Held::Lease(n) => Back::Leased(n),
+                Held::Unleased(n) => Back::Unleased(n),
+                Held::Nothing if unleased => {
+                    state.slots.insert(owner, unleased_usage(entitled));
+                    (t.held, t.changed, t.again) = (Held::Unleased(entitled), true, true);
+                    Back::Unleased(entitled)
                 }
-                let clock = state.clock;
-                let asked = host::Ask {
-                    want,
-                    lane: host::Lane::Fast,
-                    least,
-                    kind,
-                };
-                let head = state.first(owner, t.generation, urgent, clock);
-                // The slot may still hold this dispatch's own reservation.
-                let before = std::mem::take(state.slots.get_mut(&owner).unwrap());
-                let free = if head { state.free(limit) } else { 0 };
-                let cap = (state.bridge.as_ref())
-                    .map_or(Cap::Clone, |b| b.look(owner, t.generation, asked, clock));
-                let width = match cap {
-                    Cap::Clone if free >= least => want.min(free),
-                    Cap::Staged { grant, .. } if free >= least && grant >= least => {
-                        want.min(free).min(grant)
+                Held::Nothing => {
+                    let want = t.want.max(1);
+                    let least = least.min(want).max(1);
+                    let bridge = state.bridge.as_ref();
+                    let most = bridge
+                        .and_then(|b| b.limits(owner))
+                        .map_or(limit, |l| l.most.clamp(1, limit));
+                    if least > most {
+                        leave(state, owner, t.generation);
+                        return Back::Unsatisfiable;
                     }
-                    _ => {
-                        state.slots.insert(owner, before);
-                        if let Some(b) = &mut state.bridge
-                            && (free >= least || b.wants(owner, t.generation, asked))
-                        {
-                            b.want(owner, t.generation, asked, clock);
+                    let clock = state.clock;
+                    let asked = host::Ask {
+                        want,
+                        lane: host::Lane::Fast,
+                        least,
+                        kind,
+                    };
+                    let head = state.first(owner, t.generation, urgent, clock);
+                    // The slot may still hold this dispatch's own reservation.
+                    let before = std::mem::take(state.slots.get_mut(&owner).unwrap());
+                    let free = if head { state.free(limit) } else { 0 };
+                    let cap = (state.bridge.as_ref())
+                        .map_or(Cap::Clone, |b| b.look(owner, t.generation, asked, clock));
+                    let width = match cap {
+                        Cap::Clone if free >= least => want.min(free),
+                        Cap::Staged { grant, .. } if free >= least && grant >= least => {
+                            want.min(free).min(grant)
                         }
-                        return Back::Busy;
+                        _ => {
+                            state.slots.insert(owner, before);
+                            if let Some(b) = &mut state.bridge
+                                && (free >= least || b.parked(owner, t.generation, asked))
+                            {
+                                b.want(owner, t.generation, asked, clock);
+                            }
+                            return Back::Busy;
+                        }
+                    };
+                    let next = Usage {
+                        local: width,
+                        ..Usage::default()
+                    };
+                    state.slots.insert(owner, next);
+                    // Claim before leaving: leaving drops an unclaimed stage.
+                    if let (Some(b), Cap::Staged { token, .. }) = (&mut state.bridge, cap) {
+                        b.claim(owner, token);
+                        b.sync(owner, width, 0, Some(token));
+                    } else if let Some(b) = &mut state.bridge {
+                        b.sync(owner, width, 0, None);
                     }
-                };
-                let next = Usage {
-                    local: width,
-                    ..Usage::default()
-                };
-                state.slots.insert(owner, next);
-                leave(state, owner, t.generation);
-                if let (Some(b), Cap::Staged { token, .. }) = (&mut state.bridge, cap) {
-                    b.claim(owner, token);
-                    b.sync(owner, width, 0, Some(token));
-                } else if let Some(b) = &mut state.bridge {
-                    b.sync(owner, width, 0, None);
+                    leave(state, owner, t.generation);
+                    (t.held, t.changed, t.again) = (Held::Lease(width), true, true);
+                    Back::Leased(width)
                 }
-                (t.held, t.changed, t.again) = (Held::Lease(width), true, true);
-                Back::Leased(width)
-            }
-        })
-        .unwrap_or(Back::Retired);
+            })
+            .unwrap_or(Back::Retired);
         self.handoff.pool.signal.notify_all();
         answer
     }

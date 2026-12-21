@@ -29,8 +29,9 @@ impl Exchange {
             let beside = s.beside.get(&o).map_or(0, |(_, w)| *w);
             slot.saturating_add(beside)
         };
-        let unleased: Vec<(u64, usize)> =
-            (state.slots.keys()).map(|o| (*o, running(&state, *o))).collect();
+        let unleased: Vec<(u64, usize)> = (state.slots.keys())
+            .map(|o| (*o, running(&state, *o)))
+            .collect();
         let Some(bridge) = state.bridge.as_mut() else {
             return Vec::new();
         };
@@ -41,18 +42,34 @@ impl Exchange {
         for (owner, r) in &mut bridge.roots {
             let root = Root(*owner);
             let before = out.len();
-            out.extend(r.withdrawn.drain(..).map(|generation| Notice::Withdrawn { root, generation }));
-            out.extend(r.releases.drain(..).map(|token| Notice::Release { root, token }));
+            out.extend(
+                r.withdrawn
+                    .drain(..)
+                    .map(|generation| Notice::Withdrawn { root, generation }),
+            );
+            out.extend(
+                r.releases
+                    .drain(..)
+                    .map(|token| Notice::Release { root, token }),
+            );
             for h in &mut r.holds {
                 if h.stage != Stage::Staged && !h.claim_sent {
                     h.claim_sent = true;
                     let (generation, token) = (h.generation, h.token);
-                    out.push(Notice::Claimed { root, generation, token });
+                    out.push(Notice::Claimed {
+                        root,
+                        generation,
+                        token,
+                    });
                 }
                 if h.grant < h.sent_grant {
                     h.sent_grant = h.grant;
                     let (token, workers) = (h.token, h.grant);
-                    out.push(Notice::Shrink { root, token, workers });
+                    out.push(Notice::Shrink {
+                        root,
+                        token,
+                        workers,
+                    });
                 }
             }
             for w in r.wanted.iter_mut().filter(|w| !w.sent) {
@@ -64,7 +81,10 @@ impl Exchange {
                     ask: w.ask,
                 });
             }
-            let edits = unleased.iter().find(|(o, _)| o == owner).map_or(0, |(_, w)| *w);
+            let edits = unleased
+                .iter()
+                .find(|(o, _)| o == owner)
+                .map_or(0, |(_, w)| *w);
             let workers = edits.saturating_add(r.edits);
             if !r.retired && workers != r.running_sent {
                 r.running_sent = workers;
@@ -72,7 +92,10 @@ impl Exchange {
             }
             if !r.retired && r.quiet != r.quiet_sent {
                 r.quiet_sent = r.quiet;
-                out.push(Notice::Quiet { root, files: r.quiet });
+                out.push(Notice::Quiet {
+                    root,
+                    files: r.quiet,
+                });
             }
             if r.retired {
                 out.push(Notice::Retired { root });
@@ -86,7 +109,14 @@ impl Exchange {
     /// The agent's look for `generation` holds `grant` permits under its
     /// `token`. `Stale` (gone, replaced, expired at `now`, retired, below the
     /// minimum or already answered): release the token now.
-    pub fn staged(&mut self, now: u64, root: Root, generation: u64, token: u64, grant: usize) -> Reply {
+    pub fn staged(
+        &mut self,
+        now: u64,
+        root: Root,
+        generation: u64,
+        token: u64,
+        grant: usize,
+    ) -> Reply {
         let mut state = self.state.lock().unwrap();
         state.observe(now);
         let clock = state.clock;
@@ -151,7 +181,10 @@ impl Exchange {
         if pending(&state) {
             return true;
         }
-        let (state, _) = self.signal.wait_timeout_while(state, timeout, |s| !pending(s)).unwrap();
+        let (state, _) = self
+            .signal
+            .wait_timeout_while(state, timeout, |s| !pending(s))
+            .unwrap();
         pending(&state)
     }
 
@@ -167,6 +200,9 @@ impl Exchange {
 
     pub fn stats(&self) -> Stats {
         let state = self.state.lock().unwrap();
-        state.bridge.as_ref().map_or_else(Stats::default, |b| b.stats)
+        state
+            .bridge
+            .as_ref()
+            .map_or_else(Stats::default, |b| b.stats)
     }
 }
