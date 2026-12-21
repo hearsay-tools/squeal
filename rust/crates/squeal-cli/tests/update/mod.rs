@@ -1,6 +1,7 @@
 mod fixture;
 mod launchers;
 mod live;
+mod removed;
 mod rollback;
 mod tamper;
 use std::{fs, path::Path, process::Command};
