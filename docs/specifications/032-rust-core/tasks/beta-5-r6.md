@@ -14,6 +14,18 @@ Use /worker. Own `squeal-cli/src/hook/`, its dedicated hook tests (not `deadline
 
 Use /worker. Own `squeal-cli/src/status_at/` and `squeal-cli/tests/status_at/`. Trace `live/regressions.rs:501` against macOS `50722575118`. Distinguish admission, completion, file visibility and selection on both sides. Prove a minimal interleaving with two zero-wait requests then the join. Is the unexpected unknown legitimate? Do not infer a production cause from timing. Repair only a demonstrated defect within this seam, preserving both independent callers, shutdown, no duplicate work and comparison provenance. Test reversed ordering and reused state. No sleeps, weaker expectations, CLI wait or protocol changes. Show red/green, affected checks, fmt and Clippy. Report evidence and request ownership if elsewhere; if unproven, commit findings only to `research/beta-5-r6-history.md`.
 
+### Admission scope after reproduction (2026-12-21)
+
+The Linux reproduction observed `run.now.problem` on each missing request.
+The engine refused it before scheduling while the other write was pending.
+The join correctly lacked that result. For 032-350, add only the not-ready
+error in `squeal-engine/src/assembly/groups.rs` `request_local`, a deterministic
+engine regression and `research/beta-5-r6-history.md`. Verify a busy reply
+before admission, then success after publication. Check remote wake and
+backlog callers. No replay after ambiguous acceptance, no client edits,
+no change to any deadline. Keep other errors terminal. The macOS cause
+is unconfirmed. This is the first repair to admission, not a wait change.
+
 ## 032-351. Broad edits and delivery
 
 Use /researcher. Follow `research/README.md`, topic R6 broad edits. No engine patch until the findings identify the cause and the implementation brief is assigned.
