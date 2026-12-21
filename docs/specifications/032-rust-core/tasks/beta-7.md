@@ -724,3 +724,31 @@ Antigravity, Codex and its runtime matched the stable tag. Lint and
 typecheck passed. Each Node passed 343 tests in 36 files with five existing
 skips. A separate affected check of Antigravity latency on the worker host
 hit the 80 ms limit. It passed on Boat. No live harness installation.
+
+### Installed controls (433, 448)
+
+Two independent upgrades from a running stable session reproduced the
+listing failure on a healthy connection. Both fresh native controls passed
+with the same edits. The upgrade recorded a current remote failure but
+could not list the revision or deliver the failure even after 240 seconds.
+A separate rollback failure after deleting a linked worktree left the
+native installation in place. Neither result is a release pass.
+
+## 449. Rollback before Git prunes a linked worktree
+
+Use /worker. First correction for a missing checkout with surviving Git
+metadata. In 433 the clone still serves a deleted linked root. Stopping
+the live sibling stops that sibling only. `install.sh --rollback --yes`
+refuses with `cannot verify daemon root for PID …`. No Git prune. Compare
+both routes with and without a live sibling. Contrast 427's pruned case.
+
+Start with `install.sh`'s `gitKnown` vs `cloneWorktrees` and the matching
+`squeal-cli/src/update/active.rs` checks. Own only daemon-root verification
+there and dedicated removal tests. Send the failing proof and proposed
+rule before product edits. Leave 446's loaded checks, switch and commit
+alone. Distinguish an absent checkout from a broken link, reused path or
+foreign clone. Preserve all writer, PID, lock, Stats, token and WAL checks.
+Require proven clone retirement and restored stable use or an actionable
+safe refusal with tested recovery. No automatic prune or store edits.
+Prove a changed identity refuses before mutation. Test both Nodes with
+the matching installed bundle on disposable Boat. No live access.
