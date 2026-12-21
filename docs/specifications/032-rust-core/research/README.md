@@ -168,3 +168,41 @@ isolated HOME, XDG and history; no private data). Clean up. No changes to
 product, tracked tests, live state, settings, benchmark, providers or CI.
 Commit only `research/beta-5-r6-idle-wake.md` locally, exception to rules
 above. No push.
+
+## Topic: R6 dormant remote contact (032-391)
+
+Use /researcher. `squeal-cli/tests/daemon/remote.rs:73` found `ssh.log`
+when `fast_stop_does_not_wait_for_a_dormant_remote` expected none. 369 saw
+it on both Nodes, also 3/6 at `39cac2d234`, then 0/6 on a different CPU.
+Distinguish this from the earlier 1,500 ms failure. Trace the first local
+fake SSH call and its trigger. Was it explicit start, discovery, a hook,
+a delayed task or something else? Separate a scheduling-dependent fixture
+from a real violation. Compare `squeal--v0.1.812` and 021. Give a deterministic
+control and repair owner. No fixes or weaker assertion.
+
+Only targeted local fixture probes in one disposable default Boat (up to
+30 minutes; canonical Node 26.13 and 22.19 with matching PATH and SQUEAL_NODE,
+committed dist, frozen pnpm dependencies, isolated HOME/XDG). No real SSH,
+live settings, providers, CI or benchmark. Clean up. Report decisive evidence
+early. Commit only `research/beta-5-r6-dormant-contact.md` locally, exception
+to the rules above. No push.
+
+## Topic: R6 Rust waiter across stop (032-392)
+
+Use /researcher. Trace the shipping Rust Claude waiter with a slow failing
+node:test pending at EndTurn. 390 found stable Claude wakes on the same key
+without another prompt after a held stop and external start. Prove what
+Rust does when stop follows arming and when it precedes EndTurn. Check
+stored phase, idle set and keys, process lifetime, generation, lock, votes
+and receipt expiry. Distinguish shipping and scratch routes. Run only a
+bounded synthetic CLI reproduction with a no-stop control, one disposable
+Boat (up to 30 minutes, canonical Node 26.13, committed dist, frozen pnpm
+dependencies, isolated HOME/XDG). Clean up. No live state or providers.
+
+Recommend a safe boundary shared with Pi and OpenCode, not product edits.
+Read 032 D15, decision 20370 and `drive/idle/NOTES.md`. JS 384 and 385 are
+separate work. No replay of uncertain delivery, no following a stale engine
+pin, no new validation or extension of the last History's 60 s lifetime.
+Distinguish explicit retirement from silence. Identify any contract decision
+needed. Report early. Commit only `research/beta-5-r6-rust-waiter.md`
+locally, exception to the rules above. No push.

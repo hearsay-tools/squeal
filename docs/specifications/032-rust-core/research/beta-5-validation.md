@@ -694,3 +694,27 @@ plan 12/12. `registration::drive::` passed 6/6 in both Node 22.19.0 and
 26.13.0 pairings with Vitest. Fmt and strict Clippy with dev-harness
 passed. Squeal gave no Rust verdict. Check the cost of walking the queue
 at the lead in the integrated measurements. A statement takes no permit.
+
+### 032-369: stop racing first registration
+
+Through `a900f347da`. A stop could reject its own Starting row as malformed.
+Even after waiting for that row, one of 24 Node 22 trials answered no daemon
+with a root active afterwards. The interval was between Ready and the deferred
+startup intent reserving its row. Stop now also checks pending intents in the
+same private Stats snapshot, without treating them as engine registrations.
+The stopped target stays on the original clone. Tests exposed an Unregister
+sent to a successor and an unwinding batch leaving its second intent pending.
+Both failed at `02d43abfb5` before their corrections.
+
+On disposable Boat, the restored concurrent case passed 24/24 on each of
+22.19.0 and 26.13.0. Startup passed 8/8 and CLI lifecycle and daemon 23/23
+on each. Daemon lib 301 passed, 137 ignored. CLI units 34 passed. Fmt and
+strict Clippy passed. Squeal gave no Rust verdict. A normal concurrent
+Register still has the existing 011-20 window. The conflicted intent filter
+was not tested directly. Check the last History expiry against pending
+intents when combining with 383.
+
+A different failure from the earlier 1,500 ms Stop bound: `remote.rs:73`
+found `ssh.log` in the dormant fixture on both Nodes, also on the base in
+3/6 attempts. The next machine passed 6/6 in isolation. No cause established.
+See 391. Neither assertion was changed.
