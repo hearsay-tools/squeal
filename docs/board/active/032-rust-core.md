@@ -101,5 +101,5 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-368 | review (report `8ada45e499`, decision pending) | Stopped worktree starts an empty daemon (366). | Explain pre-launch authority and misleading status with and without a live sibling. Specify repair and discriminating controls. |
 | 032-369 | running | Stop during first registration. | Handle the target's Starting row without losing a held stop, adopting a successor, or treating malformed Stats as absence. |
 | 032-370 | running | Late startup under load. | Locate the 356 headless edit loss and hook overruns under the original seven-test schedule. |
-| 032-371 | planned | [Routed Vitest width](../../specifications/032-rust-core/tasks/beta-5-r6-host.md) for 355. | Use the known local table for planning, remote asks and leased fallback. Keep cold remote planning lazy. Hold for permanent minimum handling. |
-| 032-372 | planned | Per-worktree host settings for 355. | Match 0.1.812 host and repository caps, CPU ceiling and identity with different worktree environments. No registration wiring yet. |
+| 032-371 | running | [Routed Vitest width](../../specifications/032-rust-core/tasks/beta-5-r6-host.md) for 355. | Use the known local table for planning, remote asks and leased fallback. Keep cold remote planning lazy. Hold for permanent minimum handling. |
+| 032-372 | running | Per-worktree host settings for 355. | Match 0.1.812 host and repository caps, CPU ceiling and identity with different worktree environments. No registration wiring yet. |
