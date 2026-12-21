@@ -151,3 +151,21 @@ Own dedicated daemon remote tests. Before product edits send the red case
 and proposed minimal change in owner Wake or engine remote admission.
 No router policy, protocol, timeout, fixture relaxation, or changes to
 397, 425 or 426 files. If not reproduced, send the control and stop.
+
+## Early challenge disposition (2026-12-21)
+
+[430](../reviews/beta-7-early.md) is not a verdict. Investigate the
+unprompted loss (425) separately from a blocked explicit wake (431). In
+426 the isolated red case at `582b02a750` used two real native registrations
+and a fake provider. At heartbeat age 12 s both slots and both guests
+appeared expired. Manual prune removed both slots and released both guests.
+This does not show that anyone ran prune on the reporting host. Check
+stable startup in a separate clone sharing the registry, as well as native
+list and prune. Distinguish an owner blocked longer than the TTL from this
+fresh-heartbeat case.
+
+427 must distinguish registration replacement and path reuse from a missing
+root. 428 must distinguish installer and updater behavior, a cached command
+from a running hook, and a daemon start from an actual store write. 424
+must show the packer executed and test host identity, not just an exit code.
+Use 430's installed matrix for 429. No exception carries over from beta.6.
