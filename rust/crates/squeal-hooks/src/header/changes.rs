@@ -66,7 +66,10 @@ fn already_told(prior: &Value, now: &Value) -> bool {
 
 impl Header {
     /// Apply to the projected header before rendering. News reads told starts before lock facts.
-    pub fn with_told_start(&mut self, prior: &Value, at: i64) {
+    /// `serving`: when this worktree's serving engine last committed its registration (032-393,
+    /// decision 22294). Like 0.1.812's first heartbeat at registration, one at or after the told
+    /// start ends the grace. It is not a heartbeat and changes nothing else.
+    pub fn with_told_start(&mut self, prior: &Value, at: i64, serving: Option<i64>) {
         let Some(Daemon::Down(d)) = &mut self.daemon else {
             return;
         };
@@ -75,6 +78,7 @@ impl Header {
         };
         if d.start_mark == Some(StartMark::Start)
             || d.since.is_some_and(|t| t >= start as f64)
+            || serving.is_some_and(|t| t >= start)
             || at - start > 10_000
         {
             return;

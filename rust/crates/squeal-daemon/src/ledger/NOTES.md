@@ -31,6 +31,13 @@ commits, retries, waits, schema setup or engine acknowledgements here.
      is not transient. On ambiguity, stale state or failed ack, retire, fence
      and reload. The cursor does not replace the incarnation/token check.
 
+`serving` (032-393, decision 22294) is the epoch ms that `Journal::start`'s
+registration job samples and writes beside `register`, in the same
+transaction. Only the serving daemon's engine owner calls `Journal::start`.
+It ends told-start grace in hook headers and proves nothing else: no
+heartbeat, liveness, eligibility or validation. `ledger::register` alone
+never writes it.
+
 ## What the proof covers
 
 `meta` keys `dev.ledger.<id>.*` are private to scratch. `stamp` holds a fresh

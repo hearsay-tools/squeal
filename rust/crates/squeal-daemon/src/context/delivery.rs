@@ -79,7 +79,14 @@ impl External {
             raw.insert("daemon", self.live.news.to_json());
             let mut news =
                 header::Header::decode(&Value::Object(raw), fresh.is_some()).map_err(invalid)?;
-            news.with_told_start(&live, self.at);
+            news.with_told_start(
+                &live,
+                self.at,
+                match &self.live.news {
+                    squeal_presence::DaemonView::Down(d) => d.serving,
+                    _ => None,
+                },
+            );
             let phases = &status.raw["testFilesByPhase"];
             news.changes(
                 display,

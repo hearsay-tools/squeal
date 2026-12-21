@@ -3,9 +3,12 @@
 mod evidence;
 mod revision;
 mod rows;
+mod serving;
 
 pub use evidence::{Inventory, replace_exact};
 pub use revision::{Revision, apply};
+pub(crate) use serving::served;
+pub use serving::serving;
 
 use rusqlite::{Error, OptionalExtension, Result, Transaction, params};
 use squeal_engine::{assembly::ExactInputs, revision::Record};

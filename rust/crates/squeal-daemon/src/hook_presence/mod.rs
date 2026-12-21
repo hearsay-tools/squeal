@@ -54,6 +54,8 @@ struct Reading {
     state: legacy::State,
     file: Option<file::Held>,
     legacy: Option<Mark>,
+    /// 032-393: told-start grace only. Never compared or decided on.
+    serving: Option<i64>,
 }
 impl Reading {
     fn read(scratch: &Scratch, path: &Path, at: i64, deadline: Instant) -> io::Result<Self> {
@@ -66,7 +68,7 @@ impl Reading {
         scratch.validate_root(path)?;
         let root = path.to_str().ok_or(io::ErrorKind::InvalidInput)?;
         let id = worktree_id(root);
-        let (state, raw) = legacy::read(scratch, root, &id, at)?;
+        let (state, raw, serving) = legacy::read(scratch, root, &id, at)?;
         let file = file::Slot::new(scratch, &id).read()?;
         let legacy = raw.as_deref().map(Mark::decode).transpose()?;
         if Instant::now() >= deadline {
@@ -76,6 +78,7 @@ impl Reading {
             state,
             file,
             legacy,
+            serving,
         })
     }
 

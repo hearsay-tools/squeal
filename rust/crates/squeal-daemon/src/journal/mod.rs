@@ -86,6 +86,8 @@ impl Journal {
                 return Err(rusqlite::Error::InvalidPath(expected.clone()));
             }
             let id = ledger::register(tx, &root, &common, main, at)?;
+            // 032-393: the serving registration's own time, in this transaction.
+            ledger::serving(tx, &id)?;
             results::adopt_legacy(tx, &id)?;
             Ok(id)
         });
