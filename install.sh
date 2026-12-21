@@ -920,8 +920,9 @@ function cloneWorktrees(common) {
 }
 
 // Every root Git still names for this clone, verified or not. A row for one
-// of these must pass cloneWorktrees; only an ID Git no longer lists at all
-// may be named by its store row instead (032-427).
+// of these must pass cloneWorktrees, or else be an absent checkout that
+// unpruned proves from Git's entry (032-449); only an ID Git no longer lists
+// at all may be named by its store row instead (032-427).
 function gitKnown(common) {
   const known = [dirname(common)];
   let entries = [];
