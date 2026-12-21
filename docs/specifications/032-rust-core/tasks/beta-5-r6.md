@@ -138,3 +138,15 @@ exhaustive matches in daemon `tests/kit/tree.rs` and engine
 `tests/assembly/cancel.rs`. No new protocol or kit input. Check signal,
 reason, terminal and receipt ordering. Do not change unrelated cuts,
 StepDown, Stop or remote routing. Record which build was measured.
+
+### Approved scope (D16, 2026-12-21)
+
+Decisions 14950 and 15151 supersede the scope holds above, not the repair or verification gates. See D16. For 356, keep the red test and propose the smallest internal daemon handoff in the repair note. Check privacy, bounded pending data and work, concurrent joiners, obsolete settings, held stop, shutdown, expiry and same-incarnation authority. No helper, prompt workaround or registration data on disk. Send the proposed sequence and file ownership before implementing; stop and report if unsafe. Internal startup IPC only. Preserve all frozen surfaces and existing deadlines. For 355, get the exact host and routing contracts before assigning the port. Parent owns `@hooks`, `@scheduler`, candidate gates and live-provider verification.
+
+### 032-357 and 032-358. Execution host design
+
+Use /researcher. Follow `research/README.md` topic R6 local host capacity (357) or R6 remote admission (358) respectively. No implementation here. Keep findings separate.
+
+### Early challenge: startup handoff
+
+Use /reviewer, non-verdict only. Own `reviews/beta-5-r6-handoff-early.md`. Read D16, `research/beta-5-r6-start.md` and `reviews/beta-5-r6-start-early.md`. Challenge the actual startup boundary: when can the same Starting clone accept a validation intent without weakening the lifecycle? Check multiple roots, replay and identity, superseding stop or settings changes, partial transfer, delayed bind, untrusted or oversized input, expiry, shutdown, cleanup and old peers. Send the smallest disqualifying cases and tests promptly. No experiments or product edits; final review remains independent.

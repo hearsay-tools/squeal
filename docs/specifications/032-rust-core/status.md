@@ -287,6 +287,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
   - Reviews: [beta-4-fixes-r1.md](reviews/beta-4-fixes-r1.md) FAIL `19b0cea076` (B1/B2 streamed live) -> [beta-4-fixes-r2.md](reviews/beta-4-fixes-r2.md) FAIL `0d8f92500f` (B1 resolved; `session_keys` B2 residual + `candidates` note streamed live) -> [beta-4-fixes-r3.md](reviews/beta-4-fixes-r3.md) **PASS `f94b83da9868f6eaa44fdced5ae976d90dc4d100`** (0 blockers).
   - Exact candidate CI on `cand/032-beta4-fixes` (`f94b83da9868f6eaa44fdced5ae976d90dc4d100`) — **all workflows green**: `Private material` `50665961665` #1, `Rust release bundles` `50665961120` #1 (4/4 targets), `Rust parity` `50665961568` #1 (6/6), `Rust` `50665961072` #1 (`ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`), plus `CI` `50663351795` #1 on tree-identical non-`rust/` commit `19b0cea076` (all Node 22/24/26 shards + CI result). Real-store existing-worktree pre-smoke against `f94b83da98` Linux x64 bundle passed both `cezar` (`d7effbd2497b54e0`, 44 real meta rows + TS consumer) and `squeal` (`1af50d5f129dffac`, 37 real meta rows + TS consumer) end-to-end (`roots=1`, `cleanupFailures=0`, `ps` serving with 0 flags).
 
+- 2026-12-21, the human (task `8e974372`, decisions 14950 and 15151): D16. Authorize a bounded startup handoff to the clone daemon and restore the remote-aware per-host CPU policy. See [R6 brief](tasks/beta-5-r6.md). No release decision.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).

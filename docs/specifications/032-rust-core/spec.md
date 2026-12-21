@@ -166,6 +166,11 @@ Start with exact parity. Preserve machine output (including D9 bytes), exit stat
 
 Outside those contracts, Rust need not copy an incidental TypeScript quirk or the punctuation of human prose. Document the particular difference, both observations and why no consumer, meaning or remedy changes in the row and its review. Test what remains invariant. For example, a differently wrapped explanatory paragraph can qualify; a different suggested command cannot. Do not mask output, loosen a comparator or add a blanket gap to make a case pass. If a contract or consumer is in doubt, keep exact parity until resolved.
 
+### D16. Cold hook startup and execution-host capacity (2026-12-21)
+
+- **First registration (032-356).** A SessionStart may hand off a bounded request to the same starting clone daemon so eligible validation can start after the hook exits. Do not rely on another prompt. Keep existing hook deadlines, eligibility, settings and stop checks. Accept distinct worktrees joining the same startup. Expire stale requests. No new helper process, registration data in launch arguments, worktree environment on disk or process-global environment change. Starting validation is not opening a consumer, acknowledging a delivery or proof of watch readiness. Preserve lookup-only baselines and the Before contract. Test an actual first edit after late startup, not just registration. Stop and report if a safe handoff is not possible.
+- **Capacity (032-355).** Restore 011 C10 and 021 D18 as amended, per user on the execution host, including fair sharing across clones, the configurable 75% background default, progress floor and foreground exceptions. A remote run skips local admission. A local fallback reacquires the appropriate local permits before execution. Preserve mixed-version coordination. Test both directions of saturation and fallback. No user settings change or exemption from the benchmark.
+
 ## Testing
 
 - Wave 0: the contract files regenerate identically (`test/contracts/**/*.test.ts`), and a deliberate edit of one key input fails the Vitest drift test; the `Rust` job runs green on all three runners on the scaffold; a push touching only `rust/` starts no TypeScript run; with `SQUEAL_BIN` pointing at the TypeScript bundle, the parity harness passes against itself.
