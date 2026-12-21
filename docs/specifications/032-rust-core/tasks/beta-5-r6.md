@@ -126,3 +126,15 @@ that remote work consumes no local test permit, local fallback pays once,
 ceiling and a waiting background job can still progress. R5 provider
 success did not exercise these saturation cases. No settings change or
 benchmark exemption requested.
+
+### 032-354. Cancellation signal scope
+
+Listing alone did not cut the running tier. In the new local Vitest
+policy path, keep the scheduler's actual reason (`backlog` or
+`supersession`). Stable `src/core/scheduler/yields.ts` aborts the tier's
+signal, not the stop controller. Allow a separate internal mapping in
+`squeal-wire/src/runner/run.rs`, its client session tests and necessary
+exhaustive matches in daemon `tests/kit/tree.rs` and engine
+`tests/assembly/cancel.rs`. No new protocol or kit input. Check signal,
+reason, terminal and receipt ordering. Do not change unrelated cuts,
+StepDown, Stop or remote routing. Record which build was measured.
