@@ -3,6 +3,7 @@
 
 mod analysis;
 mod handoff;
+pub mod host;
 use super::{Allocation, Ask, Grant, Kind, Tier};
 pub use analysis::AnalysisPermit;
 pub use handoff::{Handoff, Permit};
