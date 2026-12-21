@@ -305,7 +305,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             pace::Next::Pass(pause) => {
                 std::thread::sleep(pause);
                 let left = end.saturating_duration_since(Instant::now());
-                (!pace::may_start(left, base)).then_some(left)
+                (!pace::may_start(left)).then_some(left)
             }
             pace::Next::End(rest) => Some(rest),
         };

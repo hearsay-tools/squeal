@@ -65,13 +65,15 @@ kept: `named` for a snapshot, `wait` for a wait.
   `pace.rs`, whether its cut was confirmed, refused or moved. Startup
   retries, the dormant wake and the one-shot reread after `decide` stay
   immediate. Plain snapshots keep the base cadence. When the next ordinary
-  pass would not finish before the deadline, the next pass starts leaving
-  the last pass's own work plus one base interval (at most one period). An
-  overestimate is followed by another pass on the same rule. Tail passes
-  are at least one base interval apart. A pass starts only with more than
-  one base interval left, checked again after each sleep. Otherwise the
-  wait keeps its last cut to the deadline, which it ends within two base
-  intervals of. A blocking refresh does not size the reserve.
+  pass would not finish before the deadline, the next pass is planned to
+  start with the last pass's own work plus 30 ms (`TAIL`) left, at most one
+  period. An overestimate is followed by another pass on the same rule.
+  Tail passes are at least 30 ms apart, so they do not spin. After each
+  sleep the time actually left is checked again: a pass starts with at
+  least 10 ms (`MIN_BUDGET`), so a wake up to 20 ms late still makes the
+  read, and a later wake keeps the last cut to the deadline. The wait ends
+  with less than 60 ms left, however many phase pages it reads. A blocking
+  refresh does not size the reserve.
 - Pacing measurements. Shared host (this VM, 16 vCPUs, load 1 to 3 from
   other work; isolated HOME and daemon, not a quiet host): one 20 s named
   wait over 200 pending node:test files took 2.55 client CPU-s and 281
