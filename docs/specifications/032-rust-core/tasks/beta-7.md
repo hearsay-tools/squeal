@@ -1045,3 +1045,30 @@ replacement consumer, changed key, live sibling, prompt race, broken output,
 expiry and `stop --until-start` without restart. Run on both Nodes, fmt and
 strict Clippy. Require installed proof, independent review and paired
 `@hooks` measurements. Do not change the published tag or assets.
+
+## Candidate 2 (2026-12-21)
+
+`cand/0.2.0-beta.7-r2` is `112085c2a870a22ad3c0cdd3cd7d6e85aae6c92b`.
+The last difference from `3ad5d7ca3a` is 453. Startup now includes this
+worktree's interrupted `running` claims after fencing the prior native
+writer. A legacy socket with no proof of an expired heartbeat prevents
+takeover. This is only 397 S2 with a conservative clock-error check, not
+the entire held queue change. There is no injected clock failure test.
+
+On the committed tree a fresh Linux build passed fmt, strict Clippy and,
+per Node order, 17 daemon and eight CLI checks. The killed daemon left
+`running`. The explicit restart produced one completed failure at that key
+and cleared the mark. The second restart did not replay it. The unrelated
+file stayed idle. Restoring just the prior query and rebuilding reproduced
+the CLI failure and both journal failures. An earlier run that reused
+binaries after unpacking older file timestamps is not evidence.
+
+- 432: independent re-review by `81b1cf61`, including the installed local
+  kill control. Decision 40230 covers only the delay, not dropped work.
+- 435: `45aaf4fd` runs the paired TS and Rust benchmark, both refs at
+  `112085c2a870a22ad3c0cdd3cd7d6e85aae6c92b`. Same default profile,
+  `ref,wt-3,stress,load-50,size-l`, 24 steps, three repetitions. The
+  earlier pair stays separate. Neither run has a final score yet.
+- CI `50888608467`, Rust `50888607828`, parity `50888607721`, private
+  material `50888608583` and bundles `50888608426` started at this SHA.
+  This is staging, not publication.
