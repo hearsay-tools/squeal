@@ -67,7 +67,10 @@ pub fn variants(l: &Layouts) -> Vec<Variant> {
         ),
         v(
             "a line over 1 MiB before it",
-            format!("{base}# {}\n[core]\nworktree = ../../../m\n", "y".repeat(MIB + 7)),
+            format!(
+                "{base}# {}\n[core]\nworktree = ../../../m\n",
+                "y".repeat(MIB + 7)
+            ),
             true,
         ),
         v(
@@ -76,11 +79,6 @@ pub fn variants(l: &Layouts) -> Vec<Variant> {
                 "{base}{w}[{w}CoRe{w}]\n{w}WORKTREE{w}={w}../../../m{w}\r\n",
                 w = ws(MIB + 3)
             ),
-            true,
-        ),
-        v(
-            "a popped component over 1 MiB of interior spaces",
-            format!("{base}[core]\nworktree = ../../../m/{}/..\n", ws(MIB + 1)),
             true,
         ),
         v(
@@ -99,7 +97,10 @@ pub fn variants(l: &Layouts) -> Vec<Variant> {
         ),
         v(
             "a surviving path past PATH_MAX",
-            format!("{base}[core]\nworktree = ../../../m/{}\n", "d/".repeat(4096)),
+            format!(
+                "{base}[core]\nworktree = ../../../m/{}\n",
+                "d/".repeat(4096)
+            ),
             false,
         ),
         v(
@@ -116,6 +117,17 @@ pub fn variants(l: &Layouts) -> Vec<Variant> {
             "a line separator across a read boundary",
             pad("[core]\nworktree = ../../../m/\u{2028}/..\n", 65535 - 29),
             false,
+        ),
+        // A component of 16 KiB of spaces, past the 4096-byte path bound, popped again. Not
+        // 1 MiB: TypeScript's `(.*?)\s*$` backtracks over an inner whitespace run in quadratic
+        // time (1 MiB kept Node at full CPU for minutes); the unit tests take longer runs.
+        v(
+            "a popped component of 16 KiB of spaces across a read boundary",
+            pad(
+                &format!("[core]\nworktree = ../../../m/{}/..\n", ws(16 * 1024)),
+                60_000,
+            ),
+            true,
         ),
         v(
             "interior spaces across a read boundary",
@@ -185,7 +197,11 @@ fn a_symlinked_missing_or_directory_config() {
     let elsewhere = l.tmp.write("elsewhere/config", &variants(&l)[0].text);
     std::fs::remove_file(&config).unwrap();
     std::os::unix::fs::symlink(&elsewhere, &config).unwrap();
-    assert_eq!(repository_root(&s.root, &s.common), sub_checkout(&l), "a link is followed");
+    assert_eq!(
+        repository_root(&s.root, &s.common),
+        sub_checkout(&l),
+        "a link is followed"
+    );
     std::fs::remove_file(&config).unwrap();
     assert_eq!(repository_root(&s.root, &s.common), s.common, "missing");
     std::fs::create_dir(&config).unwrap();

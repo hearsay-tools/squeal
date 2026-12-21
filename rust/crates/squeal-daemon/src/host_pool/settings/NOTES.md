@@ -43,8 +43,50 @@ of at most 1 MiB:
   than 1 MiB`) and the defaults. TypeScript blocks on a FIFO with no writer,
   parses what a device returns, and reads a large file whole. Symlinks are
   followed, as TypeScript follows them.
-- `.git` file and `<common>/config`: the same cases are unread, so that
-  layout is not matched; TypeScript would block or read them whole.
+- `.git` file: the same cases are unread, so that layout is not matched;
+  TypeScript would block or read it whole. Git itself refuses a `.git` file
+  over 1 MiB ("too large to be a .git file", Git 2.43: 1,048,576 bytes are
+  read, 1,049,000 refused), so no real worktree is lost.
+- `<common>/config` (row 032-402): a FIFO or other special file is unread,
+  where TypeScript blocks or reads a device. A regular file of any size
+  TypeScript reads is read: see below.
+
+## The common dir's config at any size (row 032-402)
+
+`git_config.rs` streams `<common>/config` in 64 KiB reads and runs
+TypeScript's two line regexes one character at a time; `worktree_path.rs`
+resolves the value as it streams. Memory is one read buffer, at most three
+carried bytes of a cut UTF-8 character, and per value two paths of at most
+4096 bytes (as written, and without a `"..."` pair) plus one whitespace run
+of at most 4096 bytes.
+
+- Whole file first. `readFileSync` returns no text on a read error or past
+  its size, so neither does this, even when `core.worktree` came early.
+- Size: Node's largest `readFileSync(…, "utf8")` is 536,870,887 bytes; from
+  536,870,888 (`MAX_STRING_LENGTH`) it throws `ERR_STRING_TOO_LONG`. The cut
+  is by bytes, whatever they decode to (ASCII, 3-byte characters, invalid
+  bytes), bisected on Node 22.19.0 and 26.13.0 on Boat. Past it the file is
+  unread here too: only the parent candidate is tried.
+- Text: lossy UTF-8 as of the whole file, split on `\n`; the header capture
+  kept to five characters (`core` is four); first nonempty match in `[core]`
+  wins; a header TypeScript cannot read keeps the section before it; one
+  pair of quotes removed; leading, inner and trailing whitespace runs of any
+  length handled, inner ones kept in the path; `\r`, U+2028 or U+2029 inside
+  the value is no match. The unit tests compare every read size against
+  `squeal_store::layout::core_worktree_named` over the whole text.
+- Long values: `normalize(common_dir.join(value))` is built component by
+  component. Only a path of at most 4096 bytes is kept; components past it
+  are counted, and `..` pops a counted one first, so a value of any length
+  that pops back (`./` or `d/../` repeated, a long component then `..`)
+  resolves exactly. A path still longer is no candidate. TypeScript's
+  `gitDirIs` of it is false too: no system call takes a path that long
+  (Linux `PATH_MAX` 4096 with its NUL, macOS 1024), so both go on to the
+  parent candidate.
+- No time bound: a stalled file system stalls this read as it stalls
+  TypeScript's (research `beta-5-r6-capacity-inputs.md` F7).
+
+After this row `squeal_store::layout::core_worktree_named` has no production
+caller; the unit tests keep it as the oracle.
 
 ## Remaining discrepancy, outside this row
 

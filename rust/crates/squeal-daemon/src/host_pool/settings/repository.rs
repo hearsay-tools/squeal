@@ -1,14 +1,18 @@
-//! `repositoryRootOf(root, commonDir)` with bounded reads: the `.git` file and the common
-//! dir's `config` through one nonblocking descriptor each, regular files of at most 1 MiB. A
-//! FIFO, another special file or a larger file counts as unreadable, where TypeScript would
-//! block or read it whole. The text rules are `squeal_store::layout`'s.
+//! `repositoryRootOf(root, commonDir)` with bounded reads, each through one nonblocking
+//! descriptor. The `.git` file is a regular file of at most 1 MiB, as Git takes ("too large to be
+//! a .git file" past 1 MiB, Git 2.43); a FIFO, another special file or a larger one is unread.
+//! The common dir's `config` may be any size Node reads: [`git_config`] streams it in bounded
+//! memory (row 032-402). The text rules are `squeal_store::layout`'s.
+
+#[path = "git_config.rs"]
+mod git_config;
 
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{Mode, OFlags, open};
-use squeal_store::layout::{core_worktree_named, git_dir_named, normalize};
+use squeal_store::layout::{git_dir_named, normalize};
 
 const LIMIT: u64 = 1 << 20;
 
@@ -19,9 +23,7 @@ pub fn repository_root(root: &Path, common_dir: &Path) -> PathBuf {
     if git_dir_is(root, common_dir) {
         return root.to_owned();
     }
-    let configured = read(&common_dir.join("config"), false)
-        .and_then(|text| core_worktree_named(common_dir, &text));
-    for candidate in configured
+    for candidate in git_config::core_worktree(common_dir)
         .into_iter()
         .chain(common_dir.parent().map(Path::to_owned))
     {
@@ -54,15 +56,13 @@ fn git_dir_of(root: &Path) -> Option<PathBuf> {
     if !kind.is_file() {
         return None;
     }
-    git_dir_named(root, &read(&dot_git, true)?)
+    git_dir_named(root, &read(&dot_git)?)
 }
 
-/// A regular file's text (UTF-8, U+FFFD for bad bytes) through one nonblocking descriptor.
-fn read(path: &Path, no_follow: bool) -> Option<String> {
-    let mut flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    if no_follow {
-        flags |= OFlags::NOFOLLOW;
-    }
+/// A regular file's text (UTF-8, U+FFFD for bad bytes) through one nonblocking descriptor that
+/// does not follow a link.
+fn read(path: &Path) -> Option<String> {
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOFOLLOW;
     let file = File::from(open(path, flags, Mode::empty()).ok()?);
     if !file.metadata().ok()?.is_file() {
         return None;
