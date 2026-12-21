@@ -752,3 +752,13 @@ Require proven clone retirement and restored stable use or an actionable
 safe refusal with tested recovery. No automatic prune or store edits.
 Prove a changed identity refuses before mutation. Test both Nodes with
 the matching installed bundle on disposable Boat. No live access.
+
+### Rollback controls (433, 449)
+
+A clean local fixture reproduced the refusal without remote execution.
+The daemon served the clone's common Git directory, with cwd `/`. After
+deleting the sibling without pruning, native rollback succeeded. The
+shell refused with or without the surviving sibling active. The shell
+succeeded with both directories intact, after Git prune, or with both
+roots stopped before deletion. The refusal kept native intact. Limit the
+repair to shell verification unless a separate native defect is proved.
