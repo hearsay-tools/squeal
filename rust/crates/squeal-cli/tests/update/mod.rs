@@ -1,3 +1,4 @@
+mod channel;
 mod fixture;
 mod launchers;
 mod live;

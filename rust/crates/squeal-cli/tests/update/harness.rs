@@ -102,7 +102,9 @@ fn antigravity_session_uses_the_updated_data_launcher_until_rollback() {
         fs::write(path, &original).unwrap();
     }
     pack(home, Path::new(BIN), env!("SQUEAL_VERSION"));
-    ok(isolated(home, BIN).args(["update", "--yes"]));
+    ok(isolated(home, BIN)
+        .args(["update", "--yes"])
+        .args(channel::opt_in()));
     let input = home.join("start.json");
     fs::write(
         &input,
@@ -178,7 +180,9 @@ fn installed_entries_deliver_live_pi_and_opencode_messages() {
         fs::create_dir_all(home.join("data/squeal").join(harness)).unwrap();
     }
     pack(home, Path::new(BIN), env!("SQUEAL_VERSION"));
-    ok(isolated(home, BIN).args(["update", "--yes"]));
+    ok(isolated(home, BIN)
+        .args(["update", "--yes"])
+        .args(channel::opt_in()));
     ok(repo.cmd("node").args([
         "--input-type=module",
         "-e",
