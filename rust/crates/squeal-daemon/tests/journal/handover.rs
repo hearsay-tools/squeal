@@ -16,6 +16,15 @@ use std::{
 
 /// Lookup-only, so only owed work runs. `x` runs while the flag exists.
 fn repo() -> (Repo, PathBuf) {
+    repo_with(|held| {
+        format!(
+            "import test from 'node:test';import fs from 'node:fs';
+            test('works',async()=>{{while(fs.existsSync({held:?}))await new Promise(r=>setTimeout(r,20))}});"
+        )
+    })
+}
+
+fn repo_with(test: impl FnOnce(&Path) -> String) -> (Repo, PathBuf) {
     let flag = std::cell::RefCell::new(PathBuf::new());
     let repo = Repo::init(|root| {
         let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
@@ -27,11 +36,7 @@ fn repo() -> (Repo, PathBuf) {
         fs::write(root.join("squeal.config.json"), policy).unwrap();
         fs::create_dir(root.join("node_modules")).unwrap();
         fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
-        let test = format!(
-            "import test from 'node:test';import fs from 'node:fs';
-            test('works',async()=>{{while(fs.existsSync({held:?}))await new Promise(r=>setTimeout(r,20))}});"
-        );
-        fs::write(root.join("x.test.mjs"), test).unwrap();
+        fs::write(root.join("x.test.mjs"), test(&held)).unwrap();
         *flag.borrow_mut() = held;
     });
     (repo, flag.into_inner())
@@ -167,6 +172,32 @@ fn an_unprovable_committed_result_stays_owed_and_runs_once() {
         let j = next(&repo, "beta", 1, true);
         j.retire().unwrap();
     }
+}
+
+/// An accepted result whose witness exceeds the 1 MiB history budget the
+/// handover reads with: unproven there, so the row is marked, but the next
+/// start's own unbounded recovery reads it, hits and never runs it again.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_accepted_result_past_the_handover_budget_is_not_replayed() {
+    let (repo, _) = repo_with(|_| {
+        "import test from 'node:test';
+        for (let i = 0; i < 1200; i++) test(String(i).padStart(1000, 'n'), () => {});"
+            .into()
+    });
+    let mut j = repo.start("alpha");
+    let wt = j.engine().worktree().to_owned();
+    published(&mut j);
+    j.engine_mut().request_forced(&[x()], u64::MAX).unwrap();
+    result(&mut j);
+    assert!(matches!(j.poll(1000).unwrap(), Progress::Pending));
+    fence(&repo.writer, &wt).unwrap();
+    let (key, _) = row(&repo, &wt);
+    j.retire().unwrap();
+    assert_eq!(row(&repo, &wt), (key.clone(), Some("queued".into())));
+    let j = next(&repo, "beta", 1, false);
+    assert_eq!(row(&repo, &wt), (key, None));
+    j.retire().unwrap();
 }
 
 /// Control: the same cut before the commit hands the file over, and it runs once.
