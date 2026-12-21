@@ -249,3 +249,25 @@ width update can invalidate an offer. Distinguish temporary from permanent,
 and actual capacity from configured worker counts. Identify the smallest
 counterexamples and tests, scope and policy choices. Send findings early.
 Source only, no experiment or edits elsewhere. Not the candidate review.
+
+### 372 interface disposition
+
+Keep user-config loading in `squeal-policy/src/user.rs` using the existing
+merge and parsing rules. Reuse `squeal-store/src/layout` for repository
+identity. Keep Git file and user-config reads bounded on the agent. Leave
+`squeal-remote/src/daemon_lane/factory.rs` unchanged: its handling of
+malformed sections, whitespace and failed realpath differs at the edges.
+Changing remote selection is not part of this row.
+
+### Early width challenge disposition
+
+[W1–W7](../reviews/beta-5-r6-width-early.md) are design constraints, not
+a verdict. Preserve the 026-33 pool clamp and the distinction between
+permanent capacity and temporary contention. Keep the existing foreground
+exceptions. A permanent shortfall must not silently become cancellation.
+Ask the human before changing how Vitest batches run. A split must not
+repeat a completed file or discard its proof. A failed token return is not
+an acknowledgement. Keep cold remote planning lazy: like stable, no local
+width table is available for the first cold return. Do not promise every
+process is charged. Check late table updates in 371. Group workers per
+file are a separate quantity; one file is not necessarily one worker.
