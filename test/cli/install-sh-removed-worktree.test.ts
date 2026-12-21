@@ -4,102 +4,29 @@
 // only with its whole clone, and refuses with the PID, clone and worktree,
 // naming no path to stop, when no safe read names it. Disposable HOME and
 // real registrations; the store-read proofs use the emulated Darwin census.
-import { execFile, execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { once } from "node:events";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { promisify } from "node:util";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it } from "vitest";
+import { base, census, id, version } from "./removed-worktree-fixture.js";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
-const version = "0.2.0-beta.7";
-const script = resolve("install.sh");
-const host = resolve("plugins/claude-code/dist/cli/squeal.mjs");
-const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
-const target = `${process.arch === "x64" ? "x86_64" : "aarch64"}-${os}`;
-const id = (path: string) => createHash("sha256").update(path).digest("hex").slice(0, 16);
 const REMOVED = " (removed from Git)";
 const CONFIG = `{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}`;
 // The TypeScript build a rollback restores: this checkout's, stamped or not.
 const checkoutVersion = JSON.parse(readFileSync("package.json", "utf8")).version;
-
-// An isolated HOME with a packed release to install.
-function base() {
-  const home = realpathSync(mkdtempSync("/tmp/sq-427-"));
-  const tools = join(home, "tools");
-  const env = {
-    HOME: home,
-    XDG_DATA_HOME: join(home, "data"),
-    XDG_STATE_HOME: join(home, "state"),
-    XDG_CONFIG_HOME: join(home, "config"),
-    XDG_CACHE_HOME: join(home, "cache"),
-    XDG_RUNTIME_DIR: join(home, "run"),
-    TMPDIR: join(home, "tmp"),
-    SQUEAL_BIN_DIR: join(home, "bin"),
-    SQUEAL_NATIVE_HOME: join(home, "native"),
-    SQUEAL_RUNNER_HOST: host,
-    GIT_NO_REPLACE_OBJECTS: "1",
-    PATH: `${tools}:/usr/bin:/bin`,
-  };
-  const assets = join(home, "assets");
-  for (const dir of [tools, env.TMPDIR, env.XDG_RUNTIME_DIR, env.SQUEAL_BIN_DIR])
-    mkdirSync(dir, { mode: 0o700 });
-  symlinkSync(process.execPath, join(tools, "node"));
-  // The TypeScript build to roll back to: this checkout's plugin bundle.
-  const launcher = join(env.SQUEAL_BIN_DIR, "squeal");
-  writeFileSync(
-    launcher,
-    `#!/bin/sh\n# squeal-launcher format 10\nexec node --disable-warning=ExperimentalWarning '${host}' "$@"\n`,
-    { mode: 0o755 },
-  );
-  const binary = join(home, "packed");
-  writeFileSync(binary, `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; fi\n`, {
-    mode: 0o755,
-  });
-  execFileSync(
-    process.execPath,
-    ["--import", "tsx", "scripts/package-rust-bundle.ts", "--binary", binary].concat([
-      "--target",
-      target,
-      "--version",
-      version,
-      "--out",
-      assets,
-    ]),
-    { env },
-  );
-  const run = (...args: string[]) =>
-    execFileSync("sh", [script, ...args], {
-      env: { ...env, SQUEAL_RELEASE_SOURCE: assets },
-      cwd: home,
-      encoding: "utf8",
-      stdio: "pipe",
-    });
-  // Stop what a test started before its HOME goes.
-  const cleanups: (() => void)[] = [];
-  onTestFinished(() => {
-    for (const cleanup of cleanups) cleanup();
-    rmSync(home, { recursive: true, force: true });
-  });
-  return { home, env, tools, assets, launcher, run, cleanups };
-}
 
 function fixture() {
   const { home, env, tools, launcher, run, cleanups } = base();
@@ -267,81 +194,6 @@ exec /bin/ps "$@"
   },
 );
 
-// The store reads through the shipped installer, with an emulated Darwin
-// census and a fake daemon answering Stats (no process is signalled): a
-// closed store and a crashed WAL without -shm must gain no sidecar.
-async function census(store: (dir: string, row: string) => void) {
-  const { home, env, assets } = base();
-  const main = join(home, "work tree");
-  const common = join(main, ".git");
-  mkdirSync(main);
-  execFileSync("git", ["init", "-q"], { cwd: main, env });
-  const gone = join(home, "gone tree");
-  const dir = join(common, "squeal");
-  mkdirSync(dir);
-  store(dir, gone);
-  const preload = join(home, "darwin.cjs");
-  writeFileSync(
-    preload,
-    `Object.defineProperty(process, 'platform', {value:'darwin'});
-const {HOME} = process.env;
-const exe = HOME+'/My App/bin/squeal';
-const args = exe+' daemon ./work tree';
-const cp = require('node:child_process');
-const exec = cp.execFileSync;
-cp.execFileSync = (cmd, argv, options) => {
-  if (cmd==='ps' && argv.includes('-U')) return '4242 '+args;
-  if (cmd!=='ps' && cmd!=='/usr/sbin/lsof') return exec(cmd, argv, options);
-  const field = argv.includes('cwd') ? 'cwd' : argv.at(-1);
-  return {'comm=':exe, 'args=':args, 'command=':args+' HOME='+HOME,
-    '-Fn':'n'+HOME+'/work tree/.git/squeal/daemon-lifetime.lock', cwd:'n'+HOME}[field];
-};
-process.kill = (pid, signal) => {
-  if (pid!==4242 || signal!==0) throw Error('unexpected signal');
-  return true;
-};`,
-  );
-  const sockets = join(env.XDG_RUNTIME_DIR, "squeal");
-  mkdirSync(sockets, { mode: 0o700 });
-  const frame = (value: unknown) => {
-    const body = Buffer.from(JSON.stringify(value));
-    const header = Buffer.alloc(4);
-    header.writeUInt32BE(body.length);
-    return Buffer.concat([header, body]);
-  };
-  const rows = [
-    { worktree: id(main), phase: "active", registration: "a".repeat(32) },
-    { worktree: id(gone), phase: "active", registration: "b".repeat(32) },
-  ];
-  const server = createServer((socket) => {
-    socket.write(frame([1, version, id(common), "server", "ready"]));
-    socket.once("data", () => {
-      socket.end(frame([1, "server", true, { pid: 4242, server: "server", roots: rows }]));
-    });
-  });
-  server.listen(join(sockets, `squeal-${id(common)}.sock`));
-  onTestFinished(() => {
-    server.close();
-  });
-  await once(server, "listening");
-  const files = () => readdirSync(dir).sort();
-  const bytes = () => files().map((name) => readFileSync(join(dir, name), "base64"));
-  const before = { files: files(), bytes: bytes() };
-  let stderr = "";
-  try {
-    await promisify(execFile)("sh", [script, "--native", "--version", version, "--pi"], {
-      cwd: home,
-      env: { ...env, SQUEAL_RELEASE_SOURCE: assets, NODE_OPTIONS: `--require=${preload}` },
-    });
-  } catch (e) {
-    stderr = String((e as { stderr?: string }).stderr);
-  }
-  // No sidecar created, removed or rewritten by the census.
-  expect(files()).toEqual(before.files);
-  expect(bytes()).toEqual(before.bytes);
-  return { stderr, main, gone, files: before.files };
-}
-
 function schema(db: DatabaseSync) {
   db.exec(
     "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA user_version=1; CREATE TABLE worktrees(id TEXT PRIMARY KEY, root TEXT NOT NULL);",
@@ -369,11 +221,13 @@ function crashed(dir: string, gone: string, checkpointed: boolean) {
 it("names a removed worktree from a closed store without creating a sidecar", {
   timeout: 30000,
 }, async () => {
-  const { stderr, gone, files } = await census((dir, gone) => {
-    const db = new DatabaseSync(join(dir, "store.sqlite"));
-    schema(db);
-    insert(db, gone);
-    db.close();
+  const { stderr, gone, files } = await census({
+    store: (dir, gone) => {
+      const db = new DatabaseSync(join(dir, "store.sqlite"));
+      schema(db);
+      insert(db, gone);
+      db.close();
+    },
   });
   expect(files).toEqual(["store.sqlite"]);
   expect(stderr).toContain(`Rust clone daemon PID 4242: ${gone}${REMOVED}`);
@@ -383,7 +237,7 @@ it("names a removed worktree from a closed store without creating a sidecar", {
 it("names a checkpointed row beside a WAL without -shm, never opening the WAL", {
   timeout: 30000,
 }, async () => {
-  const { stderr, gone, files } = await census((dir, gone) => crashed(dir, gone, true));
+  const { stderr, gone, files } = await census({ store: (dir, gone) => crashed(dir, gone, true) });
   expect(files).toEqual(["store.sqlite", "store.sqlite-wal"]);
   expect(stderr).toContain(`Rust clone daemon PID 4242: ${gone}${REMOVED}`);
 });
@@ -391,7 +245,9 @@ it("names a checkpointed row beside a WAL without -shm, never opening the WAL", 
 it("refuses a row only in a WAL without -shm, creating no sidecar and naming no path", {
   timeout: 30000,
 }, async () => {
-  const { stderr, main, gone, files } = await census((dir, gone) => crashed(dir, gone, false));
+  const { stderr, main, gone, files } = await census({
+    store: (dir, gone) => crashed(dir, gone, false),
+  });
   expect(files).toEqual(["store.sqlite", "store.sqlite-wal"]);
   expect(stderr).toContain(
     `cannot verify daemon root for PID 4242: its clone ${main} holds worktree ${id(gone)}, which Git no longer lists (store WAL has no shared memory file); cannot verify its path, so nothing was stopped; retry`,
