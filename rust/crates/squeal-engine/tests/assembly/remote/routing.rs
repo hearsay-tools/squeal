@@ -268,6 +268,8 @@ mod abort;
 mod capacity;
 #[path = "routing/passes.rs"]
 mod passes;
+#[path = "routing/width.rs"]
+mod width;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]

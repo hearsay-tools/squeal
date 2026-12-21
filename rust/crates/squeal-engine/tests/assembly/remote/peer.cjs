@@ -18,6 +18,7 @@ require("node:readline")
     if (!id) return;
     const reply = (r) => process.stdout.write(`${marker}${JSON.stringify({ id, r })}\n`);
     const log = (s) => fs.appendFileSync("calls", `${process.pid} ${s}\n`);
+    before(m, log);
     if (m === "tree") return reply({ missing: [] });
     if (m === "install") return reply({ ran: false, command: null });
     if (m === "start") {
@@ -30,7 +31,7 @@ require("node:readline")
         version: a[0].version,
         host: { pid: process.pid, ...core },
         adapter: { name: runner, adapterVersion: "1", focuses: false, members: [] },
-        values: { omittedTestFiles: 0, widths: null },
+        values: { omittedTestFiles: 0, widths: widths() },
       });
     }
     if (m === "close") {
@@ -50,10 +51,11 @@ require("node:readline")
     reply(null);
   });
 function admit(ask, reply, log) {
-  log(`admit ${ask.kind ?? "background"}`);
+  log(`admit ${ask.kind ?? "background"} want=${ask.want} least=${ask.least}`);
   // A connection lost after the run gave its local permits back.
   if (fs.existsSync("lose-admit")) process.exit(1);
-  if (!fs.existsSync("wait-admission")) return reply({ grant: ask.want });
+  // `most`: the destination's permanent maximum (032-371 s4).
+  if (!fs.existsSync("wait-admission")) return reply({ grant: Math.min(ask.want, config.most ?? ask.want) });
   log("waiting");
   return reply({ grant: 0 });
 }
@@ -80,7 +82,7 @@ function cancel(args, reply, log) {
 }
 function run(a, reply, log, id) {
   const [files, opts] = a;
-  log(`run ${opts.lane ?? "fast"}`);
+  log(`run ${opts.lane ?? "fast"} workers=${opts.workers ?? "-"}`);
   if (config.error)
     return process.stdout.write(
       `${marker}${JSON.stringify({ id, e: { message: "forced pass error" } })}\n`,
@@ -131,6 +133,25 @@ function run(a, reply, log, id) {
     unsynced,
     coverage,
   });
+}
+
+// 032-371: the local launch starts with `start`; a destination is set up
+// (`tree`, `install`) first. The start table is `config.widths` on both
+// sides unless `no-widths` exists. `widths-next` is the next local values
+// event.
+let side;
+function widths() {
+  return fs.existsSync("no-widths") ? null : (config.widths ?? null);
+}
+function before(m, log) {
+  side ??= m === "start" ? "here" : "there";
+  if (config.trace) log(`${side} ${m}`);
+  if (m === "start" || side !== "here" || !fs.existsSync("widths-next")) return;
+  const widths = JSON.parse(fs.readFileSync("widths-next", "utf8"));
+  fs.rmSync("widths-next");
+  log("values");
+  const event = { ev: "values", values: { omittedTestFiles: 0, widths } };
+  process.stdout.write(`${marker}${JSON.stringify(event)}\n`);
 }
 
 function environment(m, reply) {
