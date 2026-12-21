@@ -93,7 +93,7 @@ The first R4 run's TS stress leg also timed out all six broad steps, at 4 to 81 
 2. **`status --wait` CPU (throughput, not correctness).**
    - Smallest test: one `status --wait 60000 <path>` against held catch-up work for 10 s, comparing client CPU for TS and Rust.
    - Owner: the 032 CLI/status row.
-   - Bounded repair: back the poll off, or wake on the daemon's publication. This fits the architecture: the poll interval is not a contract.
+   - Bounded repair: restore [011 C6](../../011-core/spec.md) (011-42). Poll once a second for only what can decide the wait. The initial sync is a separate socket question every 250 ms until its pass is stored. Read immediately when it answers. Leave time to confirm a result near the deadline; do not extend the hook or wait budget.
 3. **The stress gate itself.**
    - The wt4 step-19 errors depend on recoveries being hidden in an overflow count. This rests on the TS rendering contract; do not loosen the comparator (D15).
    - The step-23 timeouts need either more CPUs (the @1825.9 comparison) or acceptance that both backends exceed this cell's capacity.
