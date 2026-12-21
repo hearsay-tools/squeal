@@ -508,3 +508,29 @@ and no mark after completion. This failed on the older code on both Nodes.
 With and without dependencies the revised cases passed all 12 runs. Each
 Node passed seven CLI handover tests. The paired checks passed 22 journal
 and six engine cases in either order. No product change or 397 join.
+
+## Candidate 1 (2026-12-21, not a publication)
+
+Unstamped integration `063c060692` plus the two release-only 440 changes
+(`96cf430f36`, `9a06f3ca8b`) and 40 stamp files give
+`f5d84456cfeb3b038b645abd26eb15f416251268` on `cand/0.2.0-beta.7`.
+The checkout runner and native CLI report beta.7. The Codex adapter and
+runtime match the stable tag exactly, also after the build. No workflow
+change. No daemon in the staging checkout. Focused checks on disposable
+Boat with frozen dependencies:
+
+- Build, plugin drift, lint, typecheck, Rust fmt and strict Clippy passed.
+  Each Node passed 15 CLI cases (walk, lint, forced run), two routing
+  cases and gated Vitest placement with dependencies present.
+- Vitest: 93 passed, three skipped and one failed on each Node. The real
+  Codex installer passed. The later-runtime proof's nested migration could
+  not archive `squeal--v0.1.367` because the sandbox lacked that tag.
+  With the historical plugin restored (Git tree `644dc2d397`), the direct
+  migration and later-runtime tests passed on both Nodes, including all
+  three nested checks with Codex 0.179.0. No candidate edit between runs.
+
+CI `50858533773`, Rust `50858533772`, parity `50858533766`, private
+`50858533959` and release bundles `50858533931` started at this SHA.
+432 reviews that SHA. For 435 both legs use this commit's matching
+version, not a beta daemon paired with a stable runner. Installed package
+tests still require the verified workflow artifacts.
