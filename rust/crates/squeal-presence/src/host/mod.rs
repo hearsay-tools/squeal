@@ -4,6 +4,8 @@
 
 mod load;
 mod permits;
+#[cfg(unix)]
+pub mod pool;
 mod process;
 mod root;
 mod slot;
