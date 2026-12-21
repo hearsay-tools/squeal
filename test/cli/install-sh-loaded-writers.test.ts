@@ -211,7 +211,7 @@ it("refuses a waiter beside the caller, never the caller itself or data naming a
   onTestFinished(() => void reader.kill());
   // A path after -e code is data for that code. Darwin's ps cannot place
   // it, so there it counts.
-  const hold = `require("node:fs").writeFileSync(process.env.LOADED,"");setTimeout(()=>{},60000)`;
+  const hold = `const f=require("node:fs");f.writeFileSync(process.env.LOADED,"");const t=setInterval(()=>f.existsSync(process.env.GO)&&clearInterval(t),20)`;
   const data = await f.hold(["node", "-e", hold, join(f.plugin, "dist/stop.mjs")]);
   // The caller is a stable command, as an updater starting the installer is.
   const call = JSON.stringify([script, ...ARGS]);
@@ -231,7 +231,7 @@ it("refuses a waiter beside the caller, never the caller itself or data naming a
   } else expect(listed).toHaveLength(2);
   expect(refused.stderr).not.toContain(`PID ${reader.pid}:`);
   await waiter.release();
-  data.release();
+  await data.release();
   const done = from();
   expect(done.status, done.stderr).toBe(0);
   expect(existsSync(f.current)).toBe(true);
