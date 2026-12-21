@@ -697,3 +697,14 @@ partial-list semantics and deadlines. Own new dedicated regression tests;
 send evidence and proposed production paths before product edits. No
 changes to 442's hook history, 443's fault test, installer or provider
 policy. No live access. Compare both Nodes and report residual limits.
+
+### Retirement result (443)
+
+The extra submission was 394's handover, not a retired retry. After the
+rollback the only additional commit leaves the same key queued. The old
+owner published zero runs and incurred no new failure, busy attempt or
+ambiguous result. The next started the file once and settled on its first
+run. This development fixture does not write claims, so it checks the key,
+not clearance of a mark by a claim. The original count failed both Node
+orders. The amended case passed five times in each order and all 13 fault
+cases passed in each. Fmt and strict Clippy passed. No product edits.
