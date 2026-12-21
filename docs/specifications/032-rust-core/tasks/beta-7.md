@@ -497,3 +497,14 @@ The disposable stamped build had zero drift. On each Node, the 13 focused
 files reported 143 passes and three existing skips. The current and seed
 plugin cases passed. The stub verified the stable tag, refusal, seed and
 retry. Real Codex provisioning and later-runtime tests were not run there.
+
+### Forced checkpoint comparison (2026-12-21)
+
+Before 394 (`e0b9878e60`), the interrupted forced run had no pending mark.
+Now the handover records `queued` at the prior hit's key. Both kept the
+checkpoint open, ran once more on restart and did not repeat on a second
+restart. `ae1dc6d5e4` requires the same key, the queue mark while stopped
+and no mark after completion. This failed on the older code on both Nodes.
+With and without dependencies the revised cases passed all 12 runs. Each
+Node passed seven CLI handover tests. The paired checks passed 22 journal
+and six engine cases in either order. No product change or 397 join.
