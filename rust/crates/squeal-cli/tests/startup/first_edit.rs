@@ -384,12 +384,58 @@ fn two_worktrees_joining_one_late_start_each_run_and_are_told_once() {
     });
 }
 
+/// Control (restored from `c8e2d409b1`, 032-369): `squeal stop
+/// --until-start` issued while the clone is Starting (it waits for Ready)
+/// after SessionStart's intent was accepted. Whichever order the stop and
+/// the intent take after Ready, nothing runs or is told. Before 369 a stop
+/// that read the intent's own `starting` row exited "invalid data" without
+/// recording the stop; it now waits for that row and retires what it
+/// produced. The two orders are cut deterministically in
+/// `lifecycle/native_stop_tests.rs` and daemon `service/intake` tests;
+/// the stdout and phase printed here only say which order a run took.
+#[test]
+fn a_held_stop_after_acceptance_starts_nothing() {
+    let held = Held::new();
+    let a = held.root.clone();
+    let t0 = Instant::now();
+    let start = held.hook(
+        &a,
+        Form::Interactive,
+        "session-start",
+        "SessionStart",
+        object! {},
+    );
+    assert!(
+        start.status.success() && start.stdout.is_empty(),
+        "{start:?}"
+    );
+    let stop = held
+        .command(env!("CARGO_BIN_EXE_squeal"), &a)
+        .args(["stop", "--until-start"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    at(t0, RELEASE);
+    held.release();
+    let stop = stop.wait_with_output().unwrap();
+    eprintln!(
+        "369 evidence: stop issued while Starting: {stop:?}; phase after: {:?}",
+        held.phase()
+    );
+    assert!(stop.status.success(), "{stop:?}");
+    at(t0, EDIT);
+    held.pre_edit(&a, Form::Interactive);
+    fs::write(a.join("x.test.mjs"), FAILING).unwrap();
+    assert!(held.told(&a, Form::Interactive).is_empty());
+    assert!(!held.ran(&a));
+}
+
 /// Control: the intent started the root, then `squeal stop --until-start`
 /// retires it before the edit. Nothing runs or is told. The window between
 /// the intent's permission and its effect is cut deterministically in the
-/// daemon (`service/intake` tests); a stop issued while the intent holds
-/// its `starting` slot meets the stop command's existing refusal of an own
-/// `starting` row, as with any first Register (reported separately).
+/// daemon (`service/intake` tests); a stop issued while the clone is
+/// Starting is `a_held_stop_after_acceptance_starts_nothing`.
 #[test]
 fn a_held_stop_after_the_intent_started_retires_it_and_tells_nothing() {
     let held = Held::new();
