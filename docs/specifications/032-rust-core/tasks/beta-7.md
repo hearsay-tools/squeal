@@ -803,3 +803,29 @@ passed. Added the unpruned cases to the version-sensitive list in
 the repaired release archive to the published stable plugin. Repeat 433
 with that exact pair. The native updater still reports a Git-listed path
 without the shell's missing-checkout label.
+
+### Forward switch result (446)
+
+Both staged routes allowed the paused stable hook to write after the
+switch. The repair through `14001d2ccf` checks for running stable code
+before confirmation and again after redirecting entry points, before
+publishing `current`. After five seconds each check refuses rather than
+killing a session. The last check also looks for new stable daemons. A
+late refusal undoes the switch. Close the named sessions or let them
+finish before retrying. `update --check` reports these processes on stderr.
+
+With original stable bytes and the first archive, the repaired installer
+and the rebuilt updater refused a held SessionStart and a sibling waiter.
+Retry succeeded and a cached runner used native. A late arrival forced the
+installer to restore the previous files. The updater's corresponding gate
+has a unit test, not a late-arrival process proof. Both Nodes passed four
+installer cases and the updater integration checks. Linux fmt, strict
+Clippy, lint and typecheck passed. Require combined checks and macOS CI.
+
+This addresses the observed forward switch, not every possible writer.
+The process check cannot see arbitrary path aliases or code loaded inside
+Pi or OpenCode. It covers the selected installations, not a harness left
+on stable or old sessions that later start a pre-0.1.230 script directly.
+During the final check a new hook can fail before activation. A refused
+updater may leave unused directories. The reverse case of an already
+running native hook during rollback remains open under 438.
