@@ -250,3 +250,6 @@ fn runners(tx: &Transaction<'_>, wt: &str) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
