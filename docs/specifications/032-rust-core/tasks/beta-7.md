@@ -1697,3 +1697,20 @@ first seed, a later edit, group and routing policy, no premature run,
 exactly one affected verdict. Audit `remote_gate`'s other clear but ask
 before crossing. Both Node orders, focused routing and seed tests, fmt,
 strict Clippy. Coordinator owns joined and installed checks and benchmark.
+
+### 464 and 465 evidence
+
+In 464, all eight gated races returned Busy on candidate 3. Routing only
+the live Slow stamp read through `live_requester` fixed them. With Node
+22.19.0 and 26.13.0 in each order, 85 Slow library tests and five Slow
+hook-process tests passed. The paired cases required one End, the saved
+running key and delivery to the original waiter. Joined `c7694c3249` and
+`dc62fccca3` through `92f3b808ba`. This does not resolve lock contention
+before the first call (466).
+
+In 465, the installed failure also occurred with a new input (key
+`254fcef64a9b63d9`) that had never run. The two observed misses cannot
+both be explained by failed adoption of an old hit. The final state does
+not prove the provisional list was acknowledged before binding. Compare
+the two orders in 467. Also control the separate `remote_gate` clear on
+a clean return to HEAD: evidence for planning is not a request to wake.
