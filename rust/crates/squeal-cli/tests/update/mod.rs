@@ -2,6 +2,7 @@ mod channel;
 mod fixture;
 mod launchers;
 mod live;
+mod loaded;
 mod removed;
 mod rollback;
 mod tamper;

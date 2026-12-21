@@ -28,7 +28,7 @@ pub(super) enum Kind {
     Store,
 }
 impl Kind {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Ts => "TS daemon",
             Self::Store => "TS store process",

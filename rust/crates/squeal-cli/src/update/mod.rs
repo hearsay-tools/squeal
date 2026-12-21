@@ -3,6 +3,7 @@ mod active;
 mod bundle;
 mod harness;
 mod install;
+mod loaded;
 mod release;
 mod stop;
 
@@ -152,8 +153,21 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     for item in &list {
         item.print(io)?;
     }
+    // 032-446: a forward switch refuses while stable code still runs. A check
+    // names those processes on stderr and leaves its stdout as it was.
+    let stable = (!options.rollback).then(|| paths.stable(io));
     if options.check {
+        if let Some(Ok(stable)) = &stable {
+            let found = host.loaded(stable, &list)?;
+            if !found.is_empty() {
+                writeln!(io.stderr, "{}", loaded::refusal(&found, true))?;
+            }
+        }
         return Ok(());
+    }
+    let stable = stable.transpose()?;
+    if let Some(stable) = &stable {
+        host.drain(stable, &list, true)?;
     }
     if !options.yes {
         write!(
@@ -178,7 +192,16 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
         Some(b) => paths.harnesses(io, b)?,
         None => install::Plan::new(),
     };
-    paths.switch(bundle.as_ref(), plan, || host.stop(&list))?;
+    paths.switch(
+        bundle.as_ref(),
+        plan,
+        || host.stop(&list),
+        || {
+            stable
+                .as_ref()
+                .map_or(Ok(()), |s| host.drain(s, &[], false))
+        },
+    )?;
     writeln!(
         io.stdout,
         "Activated {}",
