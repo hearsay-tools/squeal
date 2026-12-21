@@ -209,6 +209,7 @@ impl Consumer for Lint {
                 .capacity
                 .try_backlog(db.origin.elapsed().as_millis() as u64)
                 .map_err(|limit| LintGate {
+                    pending: false,
                     limit: limit as f64,
                     busy: None,
                     cause: LintWaitCause::Queue,

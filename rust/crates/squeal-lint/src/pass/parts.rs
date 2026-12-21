@@ -68,7 +68,9 @@ impl Round<'_> {
             let permit = match admit(class) {
                 Ok(permit) => permit,
                 Err(gate) => {
-                    self.cpu_wait(Some(gate))?;
+                    if !gate.pending {
+                        self.cpu_wait(Some(gate))?;
+                    }
                     self.wake(2000);
                     break;
                 }

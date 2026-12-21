@@ -255,6 +255,7 @@ fn a_nudge_between_parts_leaves_backlog_for_the_next_revision() {
     let names = paths.iter().map(String::as_str).collect::<Vec<_>>();
     let mut rev = revision(root, 1, &names, "9.js");
     rev.refused = Some(LintGate {
+        pending: false,
         busy: Some(19.),
         limit: 18.,
         cause: LintWaitCause::Ceiling,
