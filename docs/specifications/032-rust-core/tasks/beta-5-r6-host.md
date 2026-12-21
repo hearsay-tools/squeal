@@ -379,3 +379,15 @@ short post-cancel waits, idle host closure and remote work. Show real 365
 notices and bounded wakes with injected clocks. No fast polling to reach
 the threshold. Agent owns unchanged rewrites. Keep clone-only behavior,
 353 FIFO and 354 cancellation semantics. Both Nodes for JS tests.
+
+### 371 update lifetime
+
+At `61eeaaac91`, separate reads for `want` and `least` in one destination
+ask can see different tables. A concurrent local comparison can deliver
+`Values`. A switch from 1 to 2 can give want 1, least 2. Source finding,
+not a reproduced production failure. Allow the internal `Adapter` sizing
+method in `squeal-remote/src/lane/mod.rs`, its use in `submit.rs` and a
+focused regression. Require one snapshot across all files and both bounds.
+Do not patch the numbers afterward. No change to grants or wire. Still
+check W7 separately between planning, dispatch and leased fallback when
+integrating 371 and 376. Keep the cold no-table case distinct.
