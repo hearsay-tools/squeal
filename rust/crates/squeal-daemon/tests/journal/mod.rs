@@ -38,6 +38,8 @@ mod peers;
 
 mod faults;
 
+mod handover;
+
 mod revision;
 
 mod serving;

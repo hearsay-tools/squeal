@@ -108,12 +108,10 @@ impl Inventory {
                 },
             );
         }
-        // 032-394: inherited debt stays `queued` at its own key until claimed
-        // or resolved, so no capture opens a NULL window; never at a new key.
-        for (file, key) in engine.owed_rows() {
-            if let Some(row) = files.get_mut(file)
-                && row.key.as_deref() == Some(key)
-            {
+        // 032-394: owed work stays `queued` at the key written here, so no
+        // capture opens a NULL window before its claim; never a new key.
+        for (file, row) in &mut files {
+            if engine.owes(file, row.key.as_deref()) {
                 row.pending = Some("queued");
             }
         }
