@@ -144,12 +144,16 @@ async function until(what, check, ms = 60000) {
   }
 }
 
-// Calls `step` until the failure is told, then three more; returns how often.
-async function toldOnce(what, step) {
-  let n = 0;
-  await until(what, async () => FAILED.test((await step()) ?? "") && ++n);
-  for (let i = 0; i < 3; i++) if (FAILED.test((await step()) ?? "")) n++;
-  return n;
+// Calls `step` until the host's log holds the failure, then three more;
+// returns how often every accepted delivery of `host` told it, so a
+// delivery by an earlier prompt or chat counts as well as by `step`.
+async function toldOnce(what, host, step) {
+  await until(what, async () => {
+    await step();
+    return told(host.log) > 0;
+  });
+  for (let i = 0; i < 3; i++) await step();
+  return told(host.log);
 }
 
 // No validation while stopped: no run of x, the hold intact.

@@ -71,7 +71,7 @@ await oc.dispose();
 sq("start");
 const b = pi();
 await b.start("p2");
-assert.equal(await toldOnce("after start", () => b.batch("p2")), 1);
+assert.equal(await toldOnce("after start", b, () => b.batch("p2")), 1);
 assert.ok(xruns() > 0);
 await b.shutdown("p2");
 "#,
@@ -102,9 +102,9 @@ await quiet("open at held stop");
 assert.ok(held());
 sq("start");
 await a.prompt("p1");
-assert.equal(await toldOnce("Pi after start", () => a.batch("p1")), 1);
+assert.equal(await toldOnce("Pi after start", a, () => a.batch("p1")), 1);
 await oc.chat("o1");
-assert.equal(await toldOnce("OpenCode after start", () => oc.after("o1")), 1);
+assert.equal(await toldOnce("OpenCode after start", oc, () => oc.after("o1")), 1);
 await a.shutdown("p1");
 await oc.dispose();
 "#,
@@ -127,7 +127,7 @@ await quiet("ordinary, unchanged");
 assert.notEqual(daemon().state, "alive");
 await a.edit("p1");
 write(FAILING);
-assert.equal(await toldOnce("ordinary lift", () => a.batch("p1")), 1);
+assert.equal(await toldOnce("ordinary lift", a, () => a.batch("p1")), 1);
 assert.ok(xruns() > 0);
 await a.shutdown("p1");
 "#,

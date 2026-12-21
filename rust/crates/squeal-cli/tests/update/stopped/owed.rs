@@ -4,8 +4,8 @@
 use super::scenario;
 
 /// Pi: the failure is stored with no hook after it; the stop holds; a
-/// reload keeps the generation, its host refuses the first delivery, and
-/// the failure is then told exactly once.
+/// reload keeps the generation, its host refuses the idle offer, and the
+/// failure is then told exactly once.
 #[test]
 fn pi_owed_failure_refused_once_then_told_once_while_held() {
     scenario(
@@ -25,6 +25,10 @@ await a.shutdown("p1", "reload");
 let refused = 0;
 const b = pi({ log, reject: (t) => FAILED.test(t) && refused++ === 0 });
 await b.start("p1", "reload");
+// The idle wait offers the owed failure through sendMessage, which the host
+// refuses once; the prompt's return value cannot be refused.
+await b.settled("p1");
+await until("the idle offer refused", () => refused > 0, 10000);
 for (let i = 0; i < 2; i++) {
   await b.prompt("p1");
   await b.batch("p1");

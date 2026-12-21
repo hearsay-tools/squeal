@@ -29,7 +29,7 @@ await a.edit("p1");
 assert.doesNotMatch((await a.batch("p1")) ?? "", FAILED);
 write(failing("sibruns"), sib);
 await s.edit("s1");
-assert.equal(await toldOnce("sibling failure", () => s.batch("s1")), 1);
+assert.equal(await toldOnce("sibling failure", s, () => s.batch("s1")), 1);
 assert.ok(counted("sibruns") > 0);
 await quiet("sibling");
 assert.ok(held());
