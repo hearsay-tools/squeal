@@ -868,3 +868,19 @@ next 20 batches were silent. The repair notice came once. Named waits
 returned 1 then 0. No local test ran. With a guest down, both builds
 returned 3 at the deadlines. This is not the packaged binary. Repeat
 with the corrected archive, including attended waiters and guest loss.
+
+### Healthy rollback controls (450)
+
+Two healthy disposable guests reproduced the failure without a lost
+connection or a deleted checkout. Both `squeal stop` and native rollback
+released the guests on daemon exit. After native rollback, stable acquired
+a guest and returned 1 for the failure and 0 for the repair. Shell rollback
+ended the daemon but made no provider call. Stable could not acquire a
+guest and returned 3. SIGTERM alone reproduced the missing releases. The
+test provider requires an explicit release. It does not model lease expiry.
+
+Use the verified native socket for orderly shutdown, not a signal. Require
+both a successful drain reply and actual exit within the group's existing
+15 seconds. A shutdown error must not disappear when the process exits.
+Check the provider's release independently of the daemon's reply. Keep the
+TypeScript stop path unchanged.
