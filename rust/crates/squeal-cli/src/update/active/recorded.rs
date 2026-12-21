@@ -193,6 +193,12 @@ mod tests {
     use super::*;
     use std::fs;
 
+    // Production passes a real common directory. On macOS even the temp
+    // parent can be a symlink, which SQLite rejects with NOFOLLOW.
+    fn fixture_root() -> tempfile::TempDir {
+        tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap()
+    }
+
     fn store(dir: &Path, rows: &[(&str, &str)], wal: bool) -> Connection {
         fs::create_dir_all(dir.join("squeal")).unwrap();
         let db = Connection::open(dir.join("squeal/store.sqlite")).unwrap();
@@ -218,7 +224,7 @@ mod tests {
 
     #[test]
     fn a_hash_proven_row_names_the_former_root_without_creating_files() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = fixture_root();
         let common = tmp.path().join(".git");
         let gone = "/gone/linked tree";
         let id = layout::worktree_id_of_real_path(gone);
@@ -247,7 +253,7 @@ mod tests {
         ] {
             assert!(!safe(Path::new(bad)), "{bad}");
         }
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = fixture_root();
         let real = tmp.path().join("real");
         drop(store(&real, &[], false));
         let linked = tmp.path().join("linked/.git");
@@ -263,7 +269,7 @@ mod tests {
 
     #[test]
     fn a_live_wal_row_is_read_beside_its_sidecars() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = fixture_root();
         let common = tmp.path().join(".git");
         let gone = "/gone/wal";
         let id = layout::worktree_id_of_real_path(gone);
@@ -289,7 +295,7 @@ mod tests {
     // neither. No read may create either sidecar.
     #[test]
     fn a_bare_wal_or_closed_store_gets_no_sidecars() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = fixture_root();
         let gone = "/gone/crashed";
         let id = layout::worktree_id_of_real_path(gone);
         let writer = store(&tmp.path().join("live"), &[], true);
