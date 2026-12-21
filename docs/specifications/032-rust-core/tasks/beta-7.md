@@ -1780,3 +1780,30 @@ remain beside a free marker until the next entry or departure.
 Local combined build `4cee595766` also serializes 461's synthetic Stop
 input with the existing JSON writer. The previous inline fixture matched
 the private session-log rule. No allowlist or rule changes.
+
+## Candidate 4 (2026-12-22, not a publication)
+
+`cand/0.2.0-beta.7-r4` is `4cee5957666c2bfbbbd032e31bc1d684412871ca`.
+It contains the third review, 459–461, 464, 466, 467 and the serialized
+fixture. The installed third candidate did not pass. Do not reuse its
+binary, CI or review as evidence for release.
+
+The isolated joined check ran frozen install, build and plugin comparison,
+lint, typecheck, Rust fmt and strict all-targets Clippy on the five selected
+crates. Seven policy cases passed. On **each** of Node 22.19.0 and 26.13.0,
+24 TypeScript cases passed across key format, version and staged recount.
+The paired orders each passed 251 daemon library, 26 assembly, five
+shipping waiter, eight lock, 30 invocation and 12 hook-process cases.
+The staged tree had no validating Squeal daemon. These are focused results,
+not full-suite CI.
+
+- 432 `f28e058d`: independent review against all three previous verdicts,
+  including installed local wake and interrupted-run controls.
+- 435 `83981336`: default profile, 24 steps, three repetitions, TS and
+  Rust both at the full candidate SHA above. `ref,stress` and
+  `size-l,wt-3,load-50` in separate paired runs. The earlier comparisons
+  remain attached to their own commits. Results pending.
+- Exact CI `50920591304` (manual dispatch), Rust `50920564964`, parity
+  `50920565138`, release bundles `50920565126` and private material
+  `50920565178` started. Verify the four archive and descriptor pairs
+  before sending the installed build to 432, 433 and 434.
