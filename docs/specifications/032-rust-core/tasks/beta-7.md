@@ -130,3 +130,24 @@ ownership, switched or missing roots, and a cached hook racing cutover.
 Which failed listing or publication would the old canary still miss?
 Classify parity under 032. Send actionable cases immediately, before
 integration. No live access, installs, product edits or test runs.
+
+## 431. Bound a request during remote acquisition
+
+Use /worker. Repair only after a failing deterministic test. 430 found
+`registration/drive.rs` handles `Explicit::Wake` on the owner. During a
+`whenFull: wait` walk, `assembly/remote/mod.rs` can wait in `PoolRouter::settled`
+without a deadline. This could explain manual requests hanging, not why
+an initial unattended list failed. 425 owns that separate SSH experiment.
+
+Gate the first connection of a disposable fake provider during a walk.
+With a real owner, exercise the named wait and manual run paths. Show
+whether a client timeout leaves the owner blocked. Check snapshot and
+sibling progress before releasing the gate. Then require resumption, no
+replay, and correct inventory. A permanent stall must give bounded explicit
+no-verdict, not a local fallback. Include successful slow walks and stopped
+or replaced owners. Preserve request budgets, quiet startup and `whenLost`.
+
+Own dedicated daemon remote tests. Before product edits send the red case
+and proposed minimal change in owner Wake or engine remote admission.
+No router policy, protocol, timeout, fixture relaxation, or changes to
+397, 425 or 426 files. If not reproduced, send the control and stop.
