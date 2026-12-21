@@ -1076,3 +1076,19 @@ error. Lifecycle contention without proof stays terminal. A lost ticket
 never authorizes replay or clearing quarantine. A separate fresh request
 may see the writing slot and make no progress. The client must pause
 before reselection and preserve the original deadline.
+
+### 032-419: registration is not proof of service
+
+[Source analysis](beta-5-r6-host-start.md), not a runtime reproduction.
+An explicit start waits for status. If the registration vanishes before
+publication, it can register again. With a sibling keeping the clone alive,
+a start racing a later held stop could therefore run under that stop. R4
+also has the retry loop. Do not infer this from a failed benchmark, or
+attribute it to the new settings reader. Test this ordering separately.
+
+The hosted path is not active. Before enabling it, require a reason tied
+to the actual failed registration, not a note selected by timestamp alone.
+Do not undo a later stop, call an uncertain retirement fenced, or interpret
+an accepted registration as a served root. The report's proposals are not
+implementation decisions. Its claim that stable never throws on malformed
+settings needs the Node 22 deep-value exception recorded in 403 above.
