@@ -33,3 +33,7 @@ Use /researcher. Follow `research/README.md`, topic R6 broad edits. No engine pa
 ## Early challenge
 
 Use /reviewer for non-verdict analysis of 348 through 350. Check counterexamples against 032 D15 and the TypeScript behavior: late publication vs delayed observation, budget changes that lose registration or votes, a joined request exposing half the work. Send actionable cases immediately, with smallest distinguishing test. No experiments or product edits. Commit only `reviews/beta-5-r6-early.md`. A fresh reviewer will check the candidate.
+
+## 032-352. Cold registration after deadline
+
+Use /researcher. Follow `research/README.md`, topic R6 cold registration. Own only `research/beta-5-r6-start.md`. Separate from scheduler research and 032-349. No product edits or changes to the hook budget.

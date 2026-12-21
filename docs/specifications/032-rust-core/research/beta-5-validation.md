@@ -340,3 +340,30 @@ the test. On Boat, `cargo fmt --check`, Clippy with warnings denied and
 18 unit tests passed. Three CLI rounds each passed 30 tests and skipped
 the three reader cases requiring installed dependencies. These Linux
 results do not establish macOS behavior or resolve the stress timeouts.
+
+### 032-349: hook budget repair 3 and cold registration
+
+R5 left room for launch and exit only for Stop and PostToolBatch. Its
+blocked PreToolUse took 2.004 to 2.009 s on Boat in three reproductions.
+`01e82f2888` leaves 200 ms for every event with a two-second host limit.
+The 3 s, 5 s and long limits did not change. Across five runs, blocked
+representatives of all three harnesses took 1.804 to 1.811 s. Healthy
+parallel calls took 27 to 228 ms. A blocked PreToolUse left the failure
+for the next batch, which delivered it once. Five cold SessionStarts
+registered within 99 to 431 ms. The R5 benchmark lacked daemon timing,
+so the reason that particular worktree stalled is unknown.
+
+The DEV probe in parity `50722575094` timed out before Ready. It does not
+use this CLI budget. In five instrumented cold launches the socket bound
+at 28 to 88 ms and Ready arrived at 137 to 813 ms. Registration then took
+3 to 6 ms. One store startup spent 340 ms in 33 syncs. There is no proof
+that storage caused the CI failure. `d4cb0215e1` adds timing diagnostics,
+not a daemon fix. Starting validation unconditionally at launch would
+skip eligibility checks. Check recovery in 032-352 before deciding.
+
+Boat: formatting, Clippy, budget unit and 13 daemon CLI tests passed.
+The dev-first hook process run passed 95/95. Floor-first passed 94/95:
+`private_waiter_trims_a_rekey_then_reselects_for_timeout_seen` hit a
+fixture barrier timeout. Alone it passed 5/5 on each build. One earlier
+16-way probe saw seven early silent exits, not seen in nine more runs.
+Neither observation has an established cause. No macOS evidence yet.
