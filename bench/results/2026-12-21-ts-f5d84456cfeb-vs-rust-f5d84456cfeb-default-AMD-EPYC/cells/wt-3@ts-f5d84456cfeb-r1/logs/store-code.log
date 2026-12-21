@@ -1,0 +1,10 @@
+2026-12-21T19:31:38.528Z [437959] store process: serving /home/user/results-pair-psZ9dn/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-psZ9dn/leg/run/squeal-code-90826ee607b00b0f.sock
+2026-12-21T19:32:38.530Z [437959] store process: last minute: edit: 119 written, 0 failed, queue wait p50 0 ms max 41 ms, busy 275 ms; record: 68 written, 0 failed, queue wait p50 0 ms max 37 ms, busy 506 ms
+2026-12-21T19:33:38.530Z [437959] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 13 ms; record: 10 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 8 ms
+2026-12-21T19:34:38.531Z [437959] store process: last minute: edit: 48 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 71 ms; record: 177 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 327 ms
+2026-12-21T19:35:38.530Z [437959] store process: last minute: edit: 66 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 131 ms; record: 198 written, 0 failed, queue wait p50 0 ms max 20 ms, busy 416 ms
+2026-12-21T19:36:38.531Z [437959] store process: last minute: edit: 51 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 83 ms; record: 152 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 256 ms
+2026-12-21T19:37:38.531Z [437959] store process: last minute: record: 51 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 216 ms
+2026-12-21T19:38:38.531Z [437959] store process: last minute: record: 54 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 252 ms
+2026-12-21T19:45:36.858Z [437959] store process: stopping (stopped): no batches since the last line
+2026-12-21T19:45:36.871Z [437959] store process: ended (stopped)
