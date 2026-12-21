@@ -322,3 +322,25 @@ free of two, smaller background and fair budgets, exact charges through
 acknowledgement, cancellation and repeated trips. Keep completed remote
 files exactly once. With 371 prove a four-file floor-two tier at a permanent
 one returns and completes intact. No unconditional process bound.
+
+## 032-378. Drive the exchange, without a thread yet
+
+Use /worker after 365. Read 363 and 365 NOTES and H1–H6. Own daemon
+`src/host_pool/agent.rs` and its directory, `pub mod agent;` only in
+`host_pool/mod.rs`, `tests/host_agent.rs` and its directory. Join one
+`Exchange` to `HostPools` on the calling thread. Inject resolved worktrees,
+limits and clocks. Report missing seams before widening. No production
+wiring, timers, settings, CPU sampler or scheduler changes.
+
+Drive one round and expose the next deadline. Keep monotonic expiry apart
+from wall marks. Process outstanding releases and withdrawals before new
+looks. Recheck live refusals after 2 s and promptly on release, shrink or
+withdrawal. Bound work under churn. Publish executing weights separately
+from held stages. Refresh quiet and active marks at 5 and 10 s respectively.
+
+Prove real permit ownership and cleanup across delayed I/O, stale replies,
+claim and retirement, same-id replacement, multiple purposes sharing one
+mark, same-root and sibling contention, busy vs failure, quiet cancellation
+and exact ack. A 250 ms stage must expire without a new owner call. Never
+expire a claim. Show operation counts under repeated 25 ms offers. Send
+interface, failure classification and next-wake needs first.
