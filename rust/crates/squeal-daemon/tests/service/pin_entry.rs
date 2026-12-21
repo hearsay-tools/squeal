@@ -305,3 +305,6 @@ fn first_slow_poll_before_fast_prior() {
 fn first_slow_poll_before_prompt_prior() {
     prior_and_poll(false, entry(Event::Prompt { interactive: true }));
 }
+
+#[path = "pin_entry/admission.rs"]
+mod admission;

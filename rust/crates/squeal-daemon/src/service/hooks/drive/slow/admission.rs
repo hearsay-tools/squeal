@@ -28,6 +28,10 @@ impl Live<'_> {
         let original = self.owner.exclusive(self.deadline, || {
             self.recheck()?;
             let (consumer, pin) = self.pins.as_ref().ok_or(Refusal::Conflict)?;
+            #[cfg(test)]
+            if let Some(probe) = crate::lifecycle::PIN_ENTER.take() {
+                probe();
+            }
             let turn =
                 writer::snapshot(self.scratch, StoreKind::Main, |tx| consumer.turn_stamp(tx))
                     .map_err(unavailable)?;
