@@ -1945,3 +1945,35 @@ runs before installation. It cannot assume a newly bootstrapped pnpm in
 advance of that install, just as on Node 26. Document the boundary. Keep
 the frozen 0.1.812 builds unchanged under 440. Require a byte comparison,
 not just the same manifest version. No change to a user's existing shim.
+
+471 `13efa08688` joined as `d5f68e5e9a`. The earlier bootstrap failed the
+shared argument check and replaced the fixture's pnpm. Both Node orders
+passed 46 TypeScript and 11 Rust checks after the change. The worker
+compared the six emitted beta scripts to TypeScript and Rust. A build-time
+version guard keeps the retained 0.1.812 files byte-identical. Cold and
+warm installs through the tree host passed on both Node versions at both
+pins. A custom manager's failure propagated once, with no second install.
+This does not replace the managed check on the new package.
+
+## Candidate 5 checks
+
+Use the exact new stamp for every check. Do not carry forward a verdict
+from candidate 4. The coordinator checks build drift, full CI, Rust,
+parity, private material and all four release bundles. Decisions 40230,
+48304 and 45436 apply only as written. Report other failures immediately.
+
+- 432: use /reviewer. Check the four prior verdicts, including [candidate
+  4](../reviews/beta-7-r4.md), 468 and 469 without weakened assertions,
+  471 on the actual install path and all retained trees against 0.1.812.
+  Repeat the installed interruption, overlap and restart controls. Commit
+  only `reviews/beta-7-r5.md`.
+- 435: use /worker. Repeat the two schedules in candidate 4 at the new SHA
+  for both implementations. Report errors separately from timing. Own only
+  the new results directories and trend entries.
+- 433: use /worker. Repeat the installed SSH checks, including 457, 463,
+  465, sole and competing waiters, outage and cleanup. Commit only
+  `research/beta-7-package-r5.md`.
+- 434: use /worker. Follow 44164. Start with Node 22.19.0 and the same
+  pnpm 12.30.1 fixture as [candidate 4](../research/beta-7-managed.md).
+  Verify cleanup before Node 26.13.0. Stop if blocked. Commit only
+  `research/beta-7-managed-r5.md`.
