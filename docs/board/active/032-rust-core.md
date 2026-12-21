@@ -92,4 +92,4 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-359 | running | [Execution-host policy](../../specifications/032-rust-core/tasks/beta-5-r6-host.md), pure admission. | Match 0.1.812 shares, CPU sources, exceptions, floor and rotation. |
 | 032-360 | review (local `6d7546f7f3`, parity CI pending) | Execution-host permits and marks. | Prove two-way TS interoperation, ownership, release and crash safety. |
 | 032-361 | running | Local fallback and remote admission kind. | Keep direct grants, restore exemptions, queue leased returns at local width, and prove remote classifications and saturation with fake SSH. |
-| 032-362 | running | First edit after an ordinary stop. | Compare fresh and previously validated worktrees against 0.1.812 and explain the stop lift, baseline and delivery contract. |
+| 032-362 | review (report `2f084ade39`, policy choice pending) | First edit after an ordinary stop. | Compare fresh and previously validated worktrees against 0.1.812 and explain the stop lift, baseline and delivery contract. |

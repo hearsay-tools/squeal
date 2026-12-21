@@ -2,7 +2,7 @@
 
 Researcher findings for topic "R6 first edit after ordinary stop" in
 `README.md`. Source read at R6 pre-handoff `33725b546b` and TypeScript tag
-`squeal--v0.1.812` (`adaecd7552`). Evidence read: `beta-5-r6-start.md`
+`squeal--v0.1.812` (tag `adaecd7552`, commit `ace84ed8f3`). Evidence read: `beta-5-r6-start.md`
 (032-352), `beta-5-r6-start-repair.md` at `3d7b163088` and the red fixture
 `first_edit.rs` at `9afcfb8263` (032-356). Experiments ran on one disposable
 default Boat sandbox (4 vCPU, BogoMIPS 8583.87, 4 KiB `dsync` write 0.4 ms,
@@ -16,7 +16,7 @@ stop` does not run and is not told under the default `lookup-only` baseline.
 This holds with zero results, with a prior pass for the same file, and after
 a healthy start. No late daemon is needed. The contract requires exactly this
 (011 C4, row 011-30). R6 runs that edit and tells it once whenever the root
-had been registered before the stop. R6 loses it only when no earlier
+had been registered before the stop. In these cases R6 missed it when no earlier
 registration stored the root's ledger, which is 356's late-Ready case. The
 difference between 352 and 356 is that ledger, not results and not the stop.
 R6's behaviour after a warm stop is a parity difference from stable, and
@@ -31,7 +31,7 @@ two engine tests require it.
 | 3 | Is a healthy ordinary stop with no delay enough? | On 0.1.812, yes: it loses the edit by contract. On R6, no: the edit ran and was told once in 5 of 5 runs, including a stop 0.1 s after SessionStart. | verified by experiment |
 | 4 | Why did 352's stop control pass and 356's fail? | 352 registered the root before the stop. 356 stopped a daemon that never registered it. R6 queues a stopped-time edit only when the restored ledger shows the path changed. With no ledger rows, the first observation is an initial seed, not a change. | read in source code, verified by experiment |
 | 5 | Can a prior ledger without a prior pass suffice on R6? | Yes. Zero results, healthy start, stop, edit: ran and told once (2 of 2 runs). | verified by experiment |
-| 6 | Do existing Rust tests require the divergence? | Yes, two engine tests in `tests/assembly/ignored_seed.rs` (below). The red 356 control also asserts it. | read in source code |
+| 6 | Do existing Rust tests require the divergence? | Yes, two engine tests in `tests/assembly/ignored_seed.rs` (below). The red 356 control instead expects a run even without prior rows. | read in source code |
 
 ## Runs
 
@@ -90,7 +90,7 @@ did stop a registered daemon.
    `revision/mod.rs:247-259` counts a hash difference against a restored
    row as a change. A path with no cached row (`initial_seed`) counts as
    seed only. That explains 356's loss: never registered, so no rows, so no
-   change. Its 1-in-5 watch-only loss is the same fold.
+   change. The 4-in-5 watch-only loss is consistent with the same fold.
 4. **Scheduling and delivery.** This is where they differ.
    - 0.1.812 `baseline()` (`bootstrap.ts:269-299`) sets
      `holds = lookupOnly && !resumesRest`. The start revision's paths go
@@ -134,7 +134,7 @@ not lost") and review `wave-5-r2.md` B3. Neither cites 011 C4's `lookup-only`
 rule or a D15 difference. Under 0.1.812 both would stay stale (an
 environment re-key while no daemon ran). The red 356 test
 `an_ordinary_stop_with_no_results_lifts_on_the_first_edit_and_tells_it_once`
-(`9afcfb8263`) also expects R6's behaviour, not stable's. 352's finding 6
+(`9afcfb8263`) expects a run even with no ledger, beyond both implementations. 352's finding 6
 ("the failure arrives once, as the policy says") overstates the policy too.
 
 ## Recommendation for Squeal
