@@ -32,6 +32,64 @@ the run prefix, independent of server identity, time, root and token counter.
 settings private and in memory for equality. No implicit Node, git, PATH,
 worktree temp, version, cwd or host environment.
 
+## Hosted registration (032-410, opt-in, not activated)
+
+`Owners::hosted(scratch, main, runtime: Arc<Runtime>, temp_parent,
+quiet_after, resolve)` builds the same pool on the execution host's own
+`Capacity` (a clone of `Runtime::capacity()`, the same pool, not a new
+budget) and its `origin`, so `Pool::now` is `Runtime::now`. `Owners::new`
+and the service are unchanged: nothing calls `hosted` in production yet.
+
+`hosted::Resolve` is `Fn(&hosted::Root) -> io::Result<Config>`. `Root`
+carries the registration's own worktree id, root, the clone's common dir
+and `settings::host_env(&settings.env, &settings.home)`. It runs **once per
+registration on that root's owner thread**, as the first step of startup:
+never under the roots lock, on the caller's thread or on the agent. It may
+block on file I/O; `start` has already returned the handle. No production
+resolver exists here. 372's `settings::resolve` cannot fail; a caller that
+wraps it in `Ok` must say so, and 403 decides which inputs refuse.
+
+Then `Runtime::register(&admission, Runtime::worktree(env, config))`
+exactly once, before `checkout::verified`, `Journal::start` (and so the 393
+serving time), remote `configure` (return), `Analysis::start` (lint) and
+the first engine step. `Queued` continues the ordinary startup. Otherwise:
+
+- Stopped while resolving: nothing submitted, Main fenced, `Exit.failed`
+  false.
+- Resolver `Err` or panic, a `Config.id` other than the root's id,
+  `Dropped` or `Closed`: the failed-start path, `Exit.failed` true.
+- Either way: no journal, ledger row, serving time, engine, lint or remote
+  work; `last()` never succeeds; the stop flag stays set; Main, Code and
+  Lint are fenced before the admission is released; a failed fence
+  quarantines as before. **A root that never submitted does not run
+  `claims::clear`**: a running claim on its id belongs to an earlier or
+  foreign owner.
+
+`start` also refuses at once with `BrokenPipe`, before taking an admission,
+when `Runtime::health()` is `Draining`, `Failed` or `Ended`. That is a hint;
+the submission on the owner thread is the authority.
+
+### The integrating caller's duties
+
+- Keep the runtime in one `Arc`. Never fall back to `Capacity::new` when
+  `Runtime::start` or a submission fails (C10: only a pool I/O failure runs
+  ungranted). `Health::Failed` means stop serving host-leased work.
+- A handle is not proof of admission. A refused root shows only as
+  `last()` never succeeding and `retire` giving `Exit.failed`. Do not lift
+  a stop, write a serving time or report a start from `start`'s `Ok`.
+- Teardown: stop every handle, `retire` each until `Ok(Exit)`, check
+  `owners.quarantined() == 0`, drop every `Owners` clone, then
+  `Arc::try_unwrap(runtime)`. `Err(arc)` gives the `Arc` back: an owner
+  thread or a pool still holds it; keep it, do not join. (`Arc::into_inner`
+  would drop that last reference on `None`.) `Ok(runtime)` then
+  `runtime.finish(within)`; `Err(runtime)` is still draining: keep it.
+- A quarantined root keeps its `Admission` in the pool. Dropping the last
+  `Owners` releases it, so a nonzero `quarantined()` means: keep the pool,
+  end the clone safely, never continue service. Dropping `Owners` is not
+  proof of retirement.
+- The host settings note (`HostSettings::note_after`) is not persisted
+  here; activation owns that store write.
+
 ## Service calls
 
 Clone `Handle` and drop shared locks before waiting. A handle never points
