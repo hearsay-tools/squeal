@@ -283,7 +283,7 @@ queries on the singleton path.
 
 ## 032-375. One CPU sample per clone
 
-Use /worker. Read 357 B/C, [H6](../reviews/beta-5-r6-host-early.md),
+Use /worker. Read 357 B/C, [the CPU constraints](../reviews/beta-5-r6-host-early.md),
 363 and 364 NOTES. Adapt `CloneCpu` on the agent thread to per-pool
 `TreeCpu` and `HostCpu` readers. Own daemon `src/host_pool/cpu.rs` and
 its directory, only the `pub mod cpu;` line in `host_pool/mod.rs` (372
