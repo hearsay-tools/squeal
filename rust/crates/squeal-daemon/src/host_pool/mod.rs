@@ -10,6 +10,7 @@ pub mod agent;
 pub mod cpu;
 mod lease;
 mod marks;
+pub mod runtime;
 pub mod settings;
 pub mod thread;
 mod tiers;
