@@ -258,6 +258,8 @@ fn register(plan: &mut Plan, path: &Path, base: &Path, pi: bool) -> Result<()> {
 
 // Keep the verified bundle's factories untouched. Only the installed package
 // knows the trusted executable and the bin directory exposed to the host.
+// Phased bind (032-384/385): exit 0 `null` is a confirmed opt-out, a
+// nonzero exit is unavailable for now. Phase `end` never starts validation.
 fn entry(name: &str, bin: &Path, dir: &Path) -> Result<String> {
     let quote = |p: &Path| -> Result<_> {
         Ok(to_string(&Value::from(
@@ -275,10 +277,10 @@ const bin = {};
     if name == "pi" {
         code.push_str(
             r#"import { squealExtension } from "./shims/pi/index.mjs";
-export default squealExtension(async ({ cwd, by, signal }) => {
+export default squealExtension(async ({ cwd, phase, by, signal }) => {
   const timeout = Math.max(100, Math.min(2000, by - Date.now()));
   try {
-    const { stdout } = await run(bin, ["hook", "bind", "pi", cwd], {
+    const { stdout } = await run(bin, ["hook", "bind", "pi", "--phase", phase, cwd], {
       timeout, signal, encoding: "utf8",
     });
     const facts = JSON.parse(stdout);
@@ -293,20 +295,36 @@ export default squealExtension(async ({ cwd, by, signal }) => {
         code.push_str(&format!("const binDir = {};\n", quote(&dir.join("bin"))?));
         code.push_str(
             r#"import { squealPlugin } from "./shims/opencode/index.mjs";
+async function bind(target, phase, timeout, signal) {
+  const { stdout } = await run(bin, ["hook", "bind", "opencode", "--phase", phase, target], {
+    timeout, signal, encoding: "utf8",
+  });
+  const binding = JSON.parse(stdout);
+  return binding ? { ...binding, process: [process.pid] } : null;
+}
 export default {
   id: "squeal",
   async server(input) {
     const target = input?.directory || input?.worktree;
     if (!target) return {};
+    let binding;
     try {
-      const { stdout } = await run(bin, ["hook", "bind", "opencode", target], {
-        timeout: 2000, encoding: "utf8",
-      });
-      const binding = JSON.parse(stdout);
-      if (!binding) return {};
+      binding = await bind(target, "prepare", 2000);
+      if (binding === null) return {};
+    } catch {
+      binding = undefined; // Unavailable now: the next safe boundary resolves.
+    }
+    const resolve = async ({ phase, by, signal }) => {
+      try {
+        return await bind(target, phase, Math.max(100, Math.min(2000, by - Date.now())), signal);
+      } catch {
+        return null;
+      }
+    };
+    try {
       return await squealPlugin({
         directory: input.directory, worktree: input.worktree, bin: binDir,
-        binding: { ...binding, process: [process.pid] }, path: process.env.PATH ?? "",
+        binding, resolve, path: process.env.PATH ?? "",
       })(input);
     } catch {
       return {};
