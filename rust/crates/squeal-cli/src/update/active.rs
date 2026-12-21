@@ -266,6 +266,25 @@ impl Host {
     }
 }
 
+/// Name a path to stop only when a refused read proved it and nothing has
+/// taken that path since: a reused path may now be another clone's.
+fn recovery(main: &Path, former: Option<&Path>) -> String {
+    match former {
+        Some(path)
+            if path
+                .symlink_metadata()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            format!(
+                "run `squeal stop '{}'` inside {}, then check again",
+                path.display(),
+                main.display()
+            )
+        }
+        _ => "no safe read names its path, so nothing was stopped; check again".into(),
+    }
+}
+
 impl Root {
     fn of(row: &squeal_json::Value) -> Option<Self> {
         let hex = |s: &str, n: usize| {
@@ -355,8 +374,8 @@ impl Active {
             return Err("native daemon PID changed".into());
         }
         self.incarnation = Some(owner.incarnation);
-        // Stats exposes worktree IDs, not paths. Resolve them without opening
-        // SQLite (even a read connection can create -shm on --check).
+        // Stats exposes worktree IDs, not paths. Resolve them through Git
+        // first; only an ID Git no longer lists reads the store (recorded).
         let main = self.common.parent().ok_or("missing clone root")?.to_owned();
         let mut candidates = vec![main.clone()];
         let dir = self.common.join("worktrees");
@@ -404,12 +423,13 @@ impl Active {
                         });
                         continue;
                     }
-                    Err(why) => {
+                    Err(unnamed) => {
                         return Err(format!(
-                            "native clone daemon PID {} for {} holds worktree {id}, which Git no longer lists ({why}); run `squeal stop <its former path>` inside {}, then check again",
+                            "native clone daemon PID {} for {} holds worktree {id}, which Git no longer lists ({}); {}",
                             self.pid,
                             main.display(),
-                            main.display()
+                            unnamed.why,
+                            recovery(&main, unnamed.former.as_deref()),
                         )
                         .into());
                     }
@@ -562,6 +582,25 @@ mod tests {
         server.close().unwrap();
         let locked = host(home, "My", &args, Some(&scratch.lifetime_lock().unwrap()));
         assert_eq!(locked.discover().unwrap()[0].kind, Kind::Native);
+    }
+
+    #[test]
+    fn recovery_names_only_a_proven_path_that_is_still_absent() {
+        let tmp = repo();
+        let main = tmp.path().join("work tree");
+        let gone = tmp.path().join("gone");
+        let advice = recovery(&main, Some(&gone));
+        assert!(
+            advice.contains(&format!("`squeal stop '{}'`", gone.display())),
+            "{advice}"
+        );
+        // A reused path, or none at all, is never named.
+        fs::create_dir(&gone).unwrap();
+        for former in [Some(gone.as_path()), None] {
+            let advice = recovery(&main, former);
+            assert!(!advice.contains("squeal stop"), "{advice}");
+            assert!(advice.contains("nothing was stopped"), "{advice}");
+        }
     }
 
     // The installer's registration checks, row by row (032-427).

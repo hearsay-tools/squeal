@@ -1,8 +1,9 @@
 //! 032-427: a native clone daemon still registers a linked worktree that
 //! `git worktree remove` deleted, beside a live sibling. The updater names
 //! it from its hash-proven store row, retires it only through the clone's
-//! fenced Shutdown, and the TypeScript build (0.1.812 in this checkout's
-//! plugin bundle) then serves the flushed store. Disposable HOME only.
+//! fenced Shutdown, and this checkout's TypeScript build (its plugin bundle,
+//! at the root package.json version, stamped or not) then serves the
+//! flushed store. Disposable HOME only.
 //!
 //! Needs the shipping plugin bundle and Node. From `rust/`:
 //! `cargo test --locked -p squeal-cli --test cli -- update::removed --nocapture`
@@ -202,9 +203,15 @@ fn a_removed_linked_worktree_is_named_and_retired_with_its_clone() {
         );
     }
 
-    // The restored TypeScript build (0.1.812) opens the flushed store.
+    // The restored TypeScript build is this checkout's, exactly, and it
+    // opens the flushed store.
+    let package = fs::read_to_string(root().join("package.json")).unwrap();
+    let expected = squeal_json::parse(&package).unwrap()["version"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let version = ok(clone.cmd(&clone.main, &launcher).arg("--version"));
-    assert!(version.contains("0.1.812"), "{version}");
+    assert_eq!(version.trim_end(), expected);
     ok(clone.cmd(&clone.main, &launcher).arg("start"));
     let status = ok(clone.cmd(&clone.main, &launcher).args([
         "status",
@@ -238,22 +245,43 @@ fn a_changed_inventory_after_confirmation_refuses() {
         .args([
             "-c",
             r#"
-import os, pty, subprocess, sys
+import errno, os, pty, select, subprocess, sys, time
+squeal, third = sys.argv[1], sys.argv[2]
 master, slave = pty.openpty()
-child = subprocess.Popen([sys.argv[1], 'update', '--rollback'], stdin=slave, stderr=slave)
+child = subprocess.Popen([squeal, 'update', '--rollback'], stdin=slave, stderr=slave)
 os.close(slave)
+# None: nothing before the deadline. b'': the output ended, which Linux
+# reports as EIO and macOS as an empty read.
+def chunk(deadline):
+    ready, _, _ = select.select([master], [], [], max(0.0, deadline - time.monotonic()))
+    if not ready:
+        return None
+    try:
+        return os.read(master, 4096)
+    except OSError as e:
+        if e.errno != errno.EIO:
+            raise
+        return b''
 seen = b''
+deadline = time.monotonic() + 60
 while b'[y/N]' not in seen:
-    seen += os.read(master, 1024)
-subprocess.run([sys.argv[1], 'start'], cwd=sys.argv[2], check=True)
+    data = chunk(deadline)
+    if not data:
+        child.kill()
+        why = 'the deadline passed' if data is None else 'the output ended'
+        sys.stderr.write('no confirmation prompt: ' + why + '\n' + seen.decode(errors='replace'))
+        sys.exit(3)
+    seen += data
+subprocess.run([squeal, 'start'], cwd=third, check=True)
 os.write(master, b'y\n')
 code = child.wait(timeout=90)
-try:
-    while True:
-        seen += os.read(master, 4096)
-except OSError:
-    pass
-sys.stdout.write(seen.decode())
+deadline = time.monotonic() + 5
+while True:
+    data = chunk(deadline)
+    if not data:
+        break
+    seen += data
+sys.stdout.write(seen.decode(errors='replace'))
 sys.exit(code)
 "#,
             BIN,
@@ -272,10 +300,11 @@ sys.exit(code)
     assert!(clone.check().contains(REMOVED));
 }
 
-// Without a store row that proves it, the updater refuses with the daemon,
-// clone, worktree and recovery, and never skips that writer.
+// Without a safe read of the row that proves it, the updater refuses with
+// the daemon, clone and worktree, names no path to stop, and never skips
+// that writer.
 #[test]
-fn an_unnamed_removed_worktree_refuses_with_its_recovery() {
+fn an_unnamed_removed_worktree_refuses_without_naming_a_path() {
     if !has_node() {
         return;
     }
@@ -300,11 +329,12 @@ fn an_unnamed_removed_worktree_refuses_with_its_recovery() {
         clone.main.to_str().unwrap(),
         id.as_str(),
         "which Git no longer lists",
-        "run `squeal stop <its former path>` inside",
+        "no safe read names its path, so nothing was stopped; check again",
     ] {
         assert!(err.contains(part), "{part}: {err}");
     }
-    // The recovery the operator used: stop only the removed root.
-    ok(clone.cmd(&clone.main, BIN).arg("stop").arg(&gone));
-    assert!(!clone.check().contains(REMOVED));
+    assert!(!err.contains("squeal stop"), "{err}");
+    // Once the store is readable again, the check names it.
+    let removed = format!("{}{REMOVED}", gone.display());
+    assert!(Clone::listed(&clone.check()).contains(&removed.as_str()));
 }

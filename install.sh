@@ -929,8 +929,14 @@ function gitKnown(common) {
 // 032-427: the former root of a registration Git no longer lists, from its
 // clone's store row, proven by the worktree ID (a hash of that exact path).
 // A label only: it grants no access, and retirement stays the whole clone.
-// No read creates a file: immutable first, then a plain read-only one only
-// beside a live WAL, refused if any store file changed meanwhile.
+// What the reads open: an immutable read opens the database file alone,
+// never a sidecar, and takes no lock. Only when it misses beside a live WAL
+// (a -wal with frames and a -shm) does a plain read-only connection open
+// the existing -wal and -shm. That one cannot prevent SQLite recreating
+// them if the last writer closes, and removes both, between the check and
+// the open; it only detects a changed identity afterwards and refuses. A
+// -wal with frames and no -shm is never opened. A refusal carries `former`
+// only for a hash-proven path a refused read did see.
 function formerRoot(common,id) {
   const dir = join(common,'squeal');
   const d = stat(dir);
@@ -943,6 +949,9 @@ function formerRoot(common,id) {
     check(s.isFile() && s.nlink===1n && Number(s.uid)===process.getuid(),'unsafe store file '+store+suffix);
     return {dev:s.dev,ino:s.ino,size:s.size,mtime:s.mtimeNs,ctime:s.ctimeNs};
   });
+  // The writer may append or checkpoint meanwhile; only a replaced or
+  // vanished file can be one SQLite recreated.
+  const identity = list => list.slice(0,3).map(f=>f && [f.dev,f.ino]);
   const before = files();
   check(before[0],'no store');
   check(!before[3]?.size,'store has a rollback journal');
@@ -961,27 +970,40 @@ function formerRoot(common,id) {
       return db.prepare('SELECT root FROM worktrees WHERE id = ?').get(id)?.root;
     } finally { db.close(); }
   };
+  const proven = root => {
+    check(root !== undefined,'no store record');
+    check(typeof root==='string' && isAbsolute(root) && root.length>1 && !root.endsWith('/') &&
+      require('node:path').normalize(root)===root && !/[\x00-\x1f\x7f]/.test(root) &&
+      hash(root).slice(0,16)===id,'store record does not match the worktree');
+    return root;
+  };
   const live = before[1]?.size > 0n && before[2];
   // A fresh store can hold even its schema only in the WAL: an immutable
   // miss or failure there is no answer, so read beside the live WAL.
   let root;
   try { root = read(true); }
   catch (e) { if (!live) throw e; }
-  if (root === undefined && live) {
-    root = read(false);
-    // Never accept a read whose sidecars SQLite may have recreated.
-    check(same(files().slice(0,3),before.slice(0,3)),'store sidecars changed during the read');
-  } else if (root === undefined) {
-    check(!(before[1]?.size > 0n),'store WAL has no shared memory file');
-    // A miss proves nothing unless the file stayed put. A row read during
-    // a checkpoint is still proven by its hash below.
-    check(same(files()[0],before[0]),'store changed during the read');
+  // A row read during a checkpoint is still proven by its hash.
+  if (root !== undefined) return proven(root);
+  if (live) {
+    root = proven(read(false));
+    if (!same(identity(files()),identity(before)))
+      throw Object.assign(Error('store files changed during the read'),{former:root});
+    return root;
   }
-  check(root !== undefined,'no store record');
-  check(typeof root==='string' && isAbsolute(root) && root.length>1 && !root.endsWith('/') &&
-    require('node:path').normalize(root)===root && !/[\x00-\x1f\x7f]/.test(root) &&
-    hash(root).slice(0,16)===id,'store record does not match the worktree');
-  return root;
+  check(!(before[1]?.size > 0n),'store WAL has no shared memory file');
+  // A miss proves nothing unless the file stayed put.
+  check(same(files()[0],before[0]),'store changed during the read');
+  return proven(undefined);
+}
+
+// Name a path to stop only when a refused read proved it and nothing has
+// taken that path since: a reused path may now be another clone's.
+function recovery(main,former) {
+  let absent = false;
+  try { absent = !!former && !stat(former); } catch {}
+  if (absent) return `run \`squeal stop '${former}'\` inside ${main}, then retry`;
+  return 'no safe read names its path, so nothing was stopped; retry';
 }
 
 // socket/transport.rs: one bounded, length-prefixed JSON frame per turn.
@@ -1247,7 +1269,7 @@ async function probe(pid, args) {
       try { root = formerRoot(common,row.worktree); }
       catch (e) {
         throw Error(`${unverified}: its clone ${dirname(common)} holds worktree ${row.worktree}, `+
-          `which Git no longer lists (${e.message}); run \`squeal stop <its former path>\` inside ${dirname(common)}, then retry`);
+          `which Git no longer lists (${e.message}); ${recovery(dirname(common),e.former)}`);
       }
       retired.set(root,{phase,registration});
       continue;
