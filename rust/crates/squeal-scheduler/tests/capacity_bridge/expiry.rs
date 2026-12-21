@@ -167,3 +167,38 @@ fn an_analysis_lease_outlives_its_admission_until_the_permit_drops() {
     assert_eq!(ex.tracked(), 0);
     assert_eq!(capacity.usage(), Default::default());
 }
+
+#[test]
+fn the_next_expiry_names_when_a_demand_lapses_without_an_owner_call() {
+    let (capacity, mut ex) = hosted(4);
+    let mut a = capacity.register().unwrap();
+    let root = a.root();
+    assert_eq!(ex.next_expiry(), None);
+    let mut turn = a.turn(0);
+    assert!(turn.offer(ask(Kind::Backlog, 2, 1)).unwrap().wait);
+    turn.finish(None);
+    let (_, generation, _, _) = demand(&mut ex, 1);
+    assert_eq!(ex.next_expiry(), Some(250));
+    assert_eq!(
+        ex.refused(2, root, generation, Answer::Busy),
+        Reply::Installed
+    );
+    // A refused offer renews it and wakes nobody.
+    let mut turn = a.turn(100);
+    assert!(turn.offer(ask(Kind::Backlog, 2, 1)).is_none());
+    turn.finish(None);
+    assert!(!ex.wait(std::time::Duration::ZERO));
+    assert_eq!(ex.next_expiry(), Some(350));
+    assert_eq!(ex.poll(349), vec![]);
+    assert_eq!(ex.poll(350), vec![Notice::Withdrawn { root, generation }]);
+    assert_eq!(ex.next_expiry(), None);
+    // An unclaimed stage lapses with its demand; a claim is no demand.
+    staged(&mut a, &mut ex, 1_000, 2, 2, 5);
+    assert_eq!(ex.next_expiry(), Some(1_250));
+    assert_eq!(ex.poll(1_250), vec![Notice::Release { root, token: 5 }]);
+    staged(&mut a, &mut ex, 2_000, 2, 2, 6);
+    let mut turn = a.turn(2_010);
+    assert_eq!(turn.offer(ask(Kind::Backlog, 2, 1)).unwrap().workers, 2);
+    assert_eq!(ex.next_expiry(), None);
+    turn.finish(None);
+}

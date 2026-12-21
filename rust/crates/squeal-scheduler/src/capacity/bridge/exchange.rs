@@ -186,6 +186,17 @@ impl Exchange {
         pending(&state)
     }
 
+    /// The earliest clone-clock time a live demand lapses, so the agent can
+    /// release its unclaimed stage or withdraw its refused wait without an
+    /// owner call (expiry runs only when some call observes the clock).
+    /// Renewals move it later and wake nobody. `None` without a demand.
+    pub fn next_expiry(&self) -> Option<u64> {
+        let state = self.state.lock().unwrap();
+        (state.bridge.as_ref()?.roots.values())
+            .flat_map(|r| r.wanted.iter().map(|w| w.expires))
+            .min()
+    }
+
     /// Roots, demands and tokens the bridge keeps now (a bound check).
     pub fn tracked(&self) -> usize {
         let state = self.state.lock().unwrap();
