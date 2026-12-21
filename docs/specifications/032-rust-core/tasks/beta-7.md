@@ -1614,3 +1614,40 @@ remained waiting and the next batch was silent. Rust fmt and strict
 Clippy passed. This does not identify the original untraced refusal,
 cover a history-to-engine transfer or resolve the separate lifecycle
 collision in 463. Repeat on the joined package.
+
+## 465. Stopped edit on a linked remote root
+
+Use /researcher. Read [433 R2](../research/beta-7-package-r2.md#edit-while-the-native-daemon-is-stopped),
+362, 416, 032 D15 (16784, 26902) and 011 C4. In four of six tests a
+warm A stopped while B remained live. A's first edit appeared in revision
+3, but the affected test had no work queued. This is not a stable startup
+edit. 433 owns the installed R3 reproduction and ledger capture. Audit
+candidate 3 from the restored ledger through remote planning and first
+Inventory. Start at engine `tests/assembly/ignored_seed.rs`. Find the
+smallest distinguishing condition, with a focused disposable control if
+needed. Include 457 and mixed runners. Report whether the evidence proves
+owed work, where it could be lost, and a deterministic check. Do not infer
+a saved ledger from hook text or propose running every miss. Own only
+`research/beta-7-stopped-edit.md`. Send early evidence. No product edits.
+
+## 466. Handoff on a turn change
+
+Use /worker. Installed R3 `r11s`: SessionStart waiter pinned to turn 0,
+four Pending polls. A batch opened turn 1. The Stop waiter lost the lock
+at 14.307 s. Old Poll and Cancel returned Conflict, exit 0 at 14.316.
+Silent Stop saved the running key at turn 1, but only the next batch told
+the failure. No restart. Stable wakes. See 012 CC3, 011 C9, 032 D15,
+`waiter_lock/NOTES.md`, 398 and the [R2 control](../research/beta-7-package-r2.md).
+
+First correction to overlapping **client lock** admission. 461 is a
+separate refusal after winning the lock. Own CLI `hook/provider.rs` Wait
+entry and dedicated daemon `tests/hook_process/endings/claude` tests.
+Force that interleaving on R3. Send red and design before product edits.
+Consider a bounded handoff before the new request's first admission.
+Keep one lock holder and one live waiter, original clock, cancellation,
+exact pins, no following a replacement, no repeated admission or replay
+on uncertainty. Check duplicate same-turn entry, loss around output,
+departure, changed generation, expiry, prompt, sibling and linked root.
+Both Node orders: real gated failure once, stderr and exit 2, no duplicate.
+No wire, daemon or deadline changes. Ask before crossing. Coordinator
+owns joined checks and paired measurements.
