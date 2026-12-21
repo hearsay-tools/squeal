@@ -440,3 +440,21 @@ an armed waiter outliving an engine without keeping a stopped clone alive:
 where can its generation, key, deadline or unaccepted vote be lost? Name
 owners, controls and parity class. Send actionable cases early. No tests,
 product edits or benchmark. A fresh reviewer handles the candidate.
+
+## 032-396. A truly dormant remote fixture
+
+Use /worker. Tests only. Own `squeal-cli/tests/daemon/remote.rs`. Read
+026 D14.3–4 and 391. `start()` rewrites tracked runner config after `seed`.
+That owes a wake (16/16 on Boat); line 73 races SSH. Commit the fixture's
+intended config before starting the dormant case. Preserve the 1,500 ms
+Stop bound, successful silent output and no SSH. Prove the clean root
+really stays dormant beyond Stop, then wakes after an edit. Add a paired
+control for the dirty-at-start wake without prompting. Keep automatic
+failure delivery coverage. No product, timeout or policy change. If a
+shared fixture helper is needed, request the exact crossing first.
+
+Run the focused CLI remote cases on both Nodes, repeat the dormant case,
+report times and controls, fmt and strict Clippy. For the parent's 383
+integration check also run `daemon::restart::lifetime` on both Nodes in
+the same disposable Linux sandbox. Report failures, don't edit that test.
+No benchmark for test-only changes. Parent still owns integrated `@hooks`.
