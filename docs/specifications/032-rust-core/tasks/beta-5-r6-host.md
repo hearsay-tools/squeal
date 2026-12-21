@@ -587,3 +587,23 @@ both Nodes. Hold both permitted slots using real stable locks. A third
 local command must wait, run only after release and leak nothing. Use 403's
 commits as a temporary overlay for joined Boat checks, not in your commits.
 Send the exact base and overlay. Parent integrates in dependency order.
+
+## 032-420. Check the real settings join before activation
+
+Use /worker. Test only. Start at `tests/registration/hosted/startup.rs`.
+Own daemon `tests/registration/hosted/` and CLI `tests/hold_exec/capacity.rs`
+and its directory. No product, service, other fixture, policy or bundle
+changes. Exercise the joined 403 reader with the real 410 resolver, not a
+simulated gate failure. Test actual unsafe input, no false serving or work,
+no lost old claim, a healthy sibling and clean replacement. Prove a valid
+large, deep `hostSlots: 2.0` file binds on the first turn under contention.
+Keep existing controls. Show a negative control without weakening assertions.
+
+Split the long CLI capacity tests by subject. After child registration on
+Linux compare the full original hold including its child across refusal.
+Keep a meaningful check on other platforms. Re-run stable contention and
+prior-hold cases. Both Nodes on disposable Boat: hosted registration,
+`host_settings` including the ignored comparisons, policy user, CLI
+`hold_exec::` and `status_at::` plus the corresponding unit tests, fmt
+and strict Clippy with `dev-harness`. Report the exact tree, failed runs
+and limits. No benchmark for tests alone. Service activation is separate.

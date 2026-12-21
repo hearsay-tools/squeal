@@ -1033,3 +1033,27 @@ The suspected race was reading before child registration. After waiting for
 the child pid on Linux, six group repeats passed on each Node. This does
 not establish the original cause. Stable holders use a normal release: the
 worker observed a child surviving SIGTERM of its wrapper.
+
+### 032-403: final personal settings reader and the local join
+
+Integrated through `a3a31e5800`, then the hosted test resolver at
+`885308bfdd` and the CLI consumers at `164b7c8af7`. The production daemon
+still does not use this host pool. Decision 25924 applies to personal
+settings only. No new project policy or Git file limit.
+
+On disposable Boat, the old reader overflowed a 256 KiB stack in four
+cases. Processing 100,000 project keys with two spellings took 528 s.
+With the iterative reader and indexed project lookup, policy 45/45, host
+settings 14 passed, 3 ignored, then the three Node checks passed separately
+on each Node. Against stable, 32/32 identical on Node 26.13.0. On 22.19.0,
+30/32 identical: in two cases stable threw while quoting an invalid value
+100,000 levels deep. Rust kept valid fields and gave the Node 26 note.
+These comparisons used `4552265d4e`. After the comment change, policy
+user 29/29, host settings 14/14, fmt and strict Clippy passed.
+
+Peak RSS in the worker's release measurements: 1.54 GB versus stable's
+1.11 GB on a 500 MiB file and 461 MB versus 6.63 GB on a 64 million deep
+unknown array. These are observations, not memory bounds. The input and
+UTF-16 copy can refuse allocation. Later allocations can still abort, and
+there is no deadline for a stalled file system. For the other cases and
+costs see [the reader notes](../../../../rust/crates/squeal-daemon/src/host_pool/settings/NOTES.md).
