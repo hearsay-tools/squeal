@@ -468,8 +468,8 @@ No benchmark for test-only changes. Parent still owns integrated `@hooks`.
   tentative baseline. Prove a miss at a changed key independently of the
   old waiter, which must trim. Do not charge all inherited work as edits.
 - 397 follows 394 on the same files. Eager queue persistence through kill,
-  mid-life cancellation, priority and promotion inheritance are required
-  work, not waived. Compare 011 C4, 011-491 and TS `scheduler/handover.ts`.
+  mid-life cancellation and recovery of dead claims belong to 397.
+  Priority and promotion inheritance follow in 417, not waived. Compare 011 C4, 011-491 and TS `scheduler/handover.ts`.
 - W1–W3 in [395](../reviews/beta-5-r6-handover-early.md) apply to 398 and
   the subsequent JS work. The original host waiter may outlive a stopped
   daemon within its original budget. Waiting is not a reason to run one.
@@ -712,8 +712,60 @@ Prove a rejected peer candidate cannot erase inherited work. Test death
 between commit and acknowledgement, before claim or send, repeated
 restart, mid-life cancellation, surviving running rows and late results.
 Distinguish accepted Unknown from cancelled work, lost acknowledgements,
-sibling and one-shot results. Preserve eligibility and ordering, not expired
-promotions. Include tentative or dormant starts and trusted-hit controls.
+sibling and one-shot results. Preserve eligibility and existing ordering.
+Do not infer promotion expiry from the wait deadline (417). Include tentative or dormant starts and trusted-hit controls.
 Agree the handoff to 416 before both touch a file. Show red then green
 at deterministic boundaries, real executions and durable rows, both Nodes,
 fmt and strict Clippy. Parent compares `@scheduler` and `@hooks`.
+
+### 397 and 415 implementation boundaries
+
+- 397 owns `inventory/capture.rs`, `journal/{batch,owed}.rs` and the engine
+  plan. At Inventory commit keep inherited demand until a positive hit,
+  not just an offered peer result. Prepare one plan for the durable rows
+  and the later enqueue. Reject stale decisions. At Results commit share
+  one pure `squeal-scheduler/src/runs.rs` requeue decision with finish.
+  Recover running rows only after fencing. Keep the 416 handoff in this
+  same Inventory transaction, after proof, never on a tentative plan.
+- 415 owns `results/inventory.rs` and `inventory/mod.rs` membership.
+  Save a private per-file prior key on actual withdrawal. Bind it to the
+  Rust ledger stamp and validated stable registration. `Cursor::advance`
+  may carry forward only a matching binding. Clear superseded evidence at
+  publication. Defend against an intervening writer at identical revision
+  and time. Guard metadata-only changes through submission. A real reason
+  to owe news is still required, including at the first turn end. Use the
+  prior key for scope only, never for a wake or as a current key. Prove
+  both queued and unmarked cases. Measure contention and read costs.
+
+## 032-417. Restore the order of inherited work
+
+Use /worker. After 397 and 416, compare 011 C4 step 4, C15 Lifetime,
+`src/core/scheduler/{handover,promotions-row}.ts`, 395 and 413. Start at
+`assembly/{plan,owed}.rs` and the journal startup snapshot. Send the exact
+ownership and persistence proposal first. No new eligibility, independent
+planner, change to Fresh, TS, schema, wire or waiter changes.
+
+Classify each open revision separately. Test nine versus ten keyed paths,
+small over broad, failing, edited, direct, transitive and unrelated backlog,
+including a dormant restart. Restore only batches of requeued files at
+unchanged keys, in original order before new waits. No age cutoff on an
+existing member. Distinguish later additions after deadline, empty batch,
+key change and a scheduler requeue. Test with stable in both directions,
+rollback and repeated restart. Show red then green on both Nodes, focused
+engine, scheduler and daemon checks, fmt and strict Clippy. Parent compares
+`@scheduler` and `@hooks`.
+
+## 032-418. Challenge the queue and notification join
+
+Use /reviewer, early challenge only, no verdict. Own only
+`reviews/beta-5-r6-queue-idle-early.md`. Read the 397 and 415 boundaries
+above, 405 F4, 406, 413 and 011 C4/C5. Challenge the proposed designs on
+the integrated 394 and 404 tree. Trace which exact writer can invalidate
+or revive evidence without changing the row revision or a states marker.
+Check stable registration lifetime, one-shot, peer, tentative or no-op
+publication, root recreation and the prior betas. Try a rejected peer hit,
+a requeue at a withdrawn key and stop after commit before acknowledgement.
+Can a valid hook decision erase debt or wake early? Find the smallest
+counterexample and discriminating control. Distinguish actual source from
+proposals, classify under 032, send actionable cases early. Source only,
+no experiments or edits elsewhere. Final review remains independent.
