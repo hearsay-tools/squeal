@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 /// Distinct roots, as the registry's per-clone root bound.
 pub const MAX_INTENTS: usize = 16;
-/// All retained settings together, each also inside one request frame.
+/// All retained intents together, each counted as its complete frame.
 pub const MAX_BYTES: usize = 1 << 20;
 /// From acceptance; a duplicate never renews it (the launch cap).
 pub const LIFETIME: Duration = Duration::from_secs(30);
@@ -27,6 +27,15 @@ pub struct Intent {
 }
 
 impl Intent {
+    #[cfg(test)]
+    pub(crate) fn for_test(settings: Settings, hook: Hook, accepted: Instant) -> Self {
+        Self {
+            settings,
+            hook,
+            accepted,
+            conflicted: false,
+        }
+    }
     pub fn expired(&self, now: Instant) -> bool {
         now >= self.accepted + LIFETIME
     }
@@ -48,10 +57,12 @@ pub(super) struct Intake {
     queue: Mutex<Queue>,
 }
 
-fn size(s: &Settings) -> usize {
-    let paths = [&s.root, &s.home, &s.git, &s.node, &s.bundle];
-    let env: usize = s.env.iter().map(|(k, v)| k.len() + v.len()).sum();
-    paths.iter().map(|p| p.as_os_str().len()).sum::<usize>() + env
+/// Everything an entry retains, as its request frame encodes it: settings
+/// with the hook identity (session, agent, command, skill, event source).
+fn size(settings: &Settings, hook: &Hook) -> Option<usize> {
+    let hook = hook.encode().ok()?;
+    let frame = settings.params(hook).ok()?;
+    Some(squeal_json::to_string(&frame).len())
 }
 
 fn accepted() -> Reply {
@@ -87,7 +98,9 @@ impl Intake {
             e.conflicted = true;
             return Err(Refusal::Conflict);
         }
-        let bytes = size(&settings);
+        let Some(bytes) = size(&settings, &hook) else {
+            return Err(Refusal::Invalid);
+        };
         if q.entries.len() >= MAX_INTENTS || q.bytes + bytes > MAX_BYTES {
             return Err(Refusal::Busy);
         }

@@ -102,14 +102,47 @@ fn count_and_byte_bounds_refuse_without_evicting_accepted_entries() {
     assert_eq!(i.admit(settings("/x", 1), hook(), now), Err(Refusal::Busy));
     assert_eq!(i.pending().0, MAX_INTENTS);
     let j = intake();
-    let big = MAX_BYTES / 3;
-    j.admit(settings("/a", big), hook(), now).unwrap();
-    j.admit(settings("/b", big), hook(), now).unwrap();
+    // Each frame stays under the request cap; the total cap refuses the sixth.
+    let big = 200_000;
+    for root in ["/a", "/b", "/c", "/d", "/e"] {
+        j.admit(settings(root, big), hook(), now).unwrap();
+    }
     assert_eq!(
-        j.admit(settings("/c", big), hook(), now),
+        j.admit(settings("/f", big), hook(), now),
         Err(Refusal::Busy)
     );
-    assert_eq!(j.pending().0, 2);
+    assert_eq!(j.pending().0, 5);
+}
+
+/// The bound counts what an entry retains, the hook identity too. With
+/// 66 kB of settings and an 8 kB command (the hook's own cap), settings
+/// alone would admit 15; the complete intents stop at 14.
+#[test]
+fn the_byte_bound_counts_the_hook_identity_with_the_settings() {
+    let i = intake();
+    let now = Instant::now();
+    let heavy = || {
+        let mut h = hook();
+        if let Action::Prepare(p) = &mut h.action {
+            p.command = "c".repeat(8192).into();
+        }
+        h
+    };
+    let mut accepted = 0;
+    let refused = loop {
+        match i.admit(settings(&format!("/r{accepted}"), 66_000), heavy(), now) {
+            Ok(_) => accepted += 1,
+            Err(why) => break why,
+        }
+        assert!(accepted <= MAX_INTENTS);
+    };
+    assert_eq!((accepted, refused), (14, Refusal::Busy));
+    let (count, bytes) = i.pending();
+    assert_eq!(count, 14);
+    assert!(
+        bytes > 14 * (66_000 + 8192) && bytes <= MAX_BYTES,
+        "{bytes}"
+    );
 }
 
 #[test]
