@@ -6,7 +6,11 @@ use super::{Harness, Io, provider, skill};
 use squeal_daemon::{scratch::Scratch, socket::BindPhase};
 use squeal_json::{Value, object, to_string};
 use squeal_store::layout;
-use std::{path::Path, time::Duration};
+use std::{
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 /// Why there are no pins. Only `Unavailable` is worth a later retry.
 enum Miss {
@@ -27,7 +31,13 @@ pub(super) fn run(
     };
     let dir = cwd.map_or_else(|| io.cwd.clone(), |p| io.cwd.join(p));
     // The legacy unphased call keeps its answer: `null` for every miss.
-    let pins = pins(harness, phase.unwrap_or(BindPhase::Prepare), &dir, io);
+    let pins = pins(
+        harness,
+        phase.unwrap_or(BindPhase::Prepare),
+        phase.is_some(),
+        &dir,
+        io,
+    );
     match (pins, phase) {
         (Ok(facts), _) => {
             let _ = writeln!(io.stdout, "{}", to_string(&facts));
@@ -42,25 +52,69 @@ pub(super) fn run(
     }
 }
 
-fn pins(harness: Harness, phase: BindPhase, dir: &Path, io: &Io<'_>) -> Result<Value, Miss> {
+/// The worktree root when it is opted in. `NotOptedIn` only when shown: no
+/// `.git` up the tree, or no regular config file and no store. For a phased
+/// call any other filesystem error is `Unavailable`, never an opt-out: the
+/// host would disable itself for good on a transient one. The legacy call
+/// keeps reading an error as absence, exactly as before.
+fn opted_in(dir: &Path, phased: bool) -> Result<PathBuf, Miss> {
+    let dir = match dir.canonicalize() {
+        Ok(dir) => dir,
+        Err(_) => {
+            unknown(phased, ())?;
+            return Err(Miss::NotOptedIn);
+        }
+    };
+    // As `layout::find_worktree_root` on a real path.
+    let mut at = dir.as_path();
+    let root = loop {
+        let found = match at.join(".git").try_exists() {
+            Ok(found) => found,
+            Err(_) => unknown(phased, false)?,
+        };
+        if found {
+            break at;
+        }
+        at = at.parent().ok_or(Miss::NotOptedIn)?;
+    };
+    let regular = |p: &Path| match p.symlink_metadata() {
+        Ok(m) => Ok(m.is_file()),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(false),
+        Err(_) => unknown(phased, false),
+    };
+    if regular(&root.join("squeal.config.json"))? {
+        return Ok(root.to_path_buf());
+    }
+    let common = match layout::resolve_common_dir(root) {
+        Ok(common) => common,
+        Err(_) => unknown(phased, None)?,
+    };
+    match common {
+        Some(common) if regular(&common.join("squeal/store.sqlite"))? => Ok(root.to_path_buf()),
+        _ => Err(Miss::NotOptedIn),
+    }
+}
+
+/// A filesystem error: no answer for a phased call, absence for the legacy one.
+fn unknown<T>(phased: bool, absent: T) -> Result<T, Miss> {
+    if phased {
+        Err(Miss::Unavailable)
+    } else {
+        Ok(absent)
+    }
+}
+
+fn pins(
+    harness: Harness,
+    phase: BindPhase,
+    phased: bool,
+    dir: &Path,
+    io: &Io<'_>,
+) -> Result<Value, Miss> {
     // LiveRoots stores shell session routes and admits only the three shell
     // harnesses. JS hosts supply their cwd each time. Check opt-in before
     // creating anything and use the same XDG runtime as the shipping daemon.
-    let root = dir
-        .canonicalize()
-        .ok()
-        .and_then(|d| layout::find_worktree_root(&d))
-        .ok_or(Miss::NotOptedIn)?;
-    let regular = |p: &Path| p.symlink_metadata().is_ok_and(|m| m.is_file());
-    let store = || {
-        layout::resolve_common_dir(&root)
-            .ok()
-            .flatten()
-            .is_some_and(|common| regular(&common.join("squeal/store.sqlite")))
-    };
-    if !regular(&root.join("squeal.config.json")) && !store() {
-        return Err(Miss::NotOptedIn);
-    }
+    let root = opted_in(dir, phased)?;
     let pins = (|| {
         let scratch = Scratch::ensure_live(&root).ok()?;
         let endpoint = scratch.socket().ok()?;

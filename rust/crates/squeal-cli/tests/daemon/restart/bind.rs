@@ -146,3 +146,52 @@ fn a_bind_outside_an_opted_in_worktree_is_null() {
     assert!(out.stdout.is_empty(), "{out:?}");
     assert!(!serving(&repo));
 }
+
+/// 032-384 r1: a filesystem error is no opt-out. Inside the opted-in repo, a
+/// cwd that cannot be resolved (an unsearchable parent) or whose own `.git`
+/// cannot be probed (an unsearchable cwd) leaves the phased call without an
+/// answer: exit 1, no output. The legacy call keeps its `null`.
+#[test]
+fn a_filesystem_error_is_unavailable_never_an_opt_out() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = repo(None, ORIGINAL);
+    let blocked = repo.root.join("blocked");
+    let inner = blocked.join("inner");
+    let locked = repo.root.join("locked");
+    fs::create_dir_all(&inner).unwrap();
+    fs::create_dir(&locked).unwrap();
+    let mode = |p: &std::path::Path, m| fs::set_permissions(p, fs::Permissions::from_mode(m));
+    mode(&blocked, 0o000).unwrap();
+    mode(&locked, 0o600).unwrap();
+    let bites = fs::read_dir(&blocked).is_err() && locked.join(".git").try_exists().is_err();
+    let call = |args: &[&str]| {
+        repo.cli()
+            .args(["hook", "bind", "opencode"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let results = bites.then(|| {
+        let inner = inner.to_str().unwrap();
+        let locked = locked.to_str().unwrap();
+        (
+            call(&["--phase", "open", inner]),
+            call(&["--phase", "prepare", locked]),
+            call(&["--phase", "end", inner]),
+            call(&[inner]),
+        )
+    });
+    mode(&blocked, 0o700).unwrap();
+    mode(&locked, 0o700).unwrap();
+    let Some((open, prepare, end, legacy)) = results else {
+        eprintln!("skipped: permissions do not bite (root?)");
+        return;
+    };
+    for out in [open, prepare, end] {
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+    }
+    assert_eq!(legacy.status.code(), Some(0), "{legacy:?}");
+    assert_eq!(text(&legacy).trim(), "null", "{legacy:?}");
+    assert!(!serving(&repo));
+}
