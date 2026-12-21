@@ -554,3 +554,29 @@ tests passed on each (three ignored). Fmt and Clippy passed. This covers
 `status` and the shared notice, not CLI invocations of `code` and `lint`.
 The parent removed a test import used only on Linux. No macOS verdict yet.
 The two process cases and bind bypass from 366 are still open.
+
+### 032-365: in-memory host admission
+
+Through `77faf55613`, not wired into the daemon yet. Five additional
+regressions failed before the clock and retirement repair. On Boat,
+`cargo test -p squeal-scheduler` passed (24 bridge, 33 capacity, 16 host
+plus one ignored). Fmt and workspace Clippy passed with a manifest warning.
+Engine routing and groups 56/56, peer admission 8/8. Daemon registration
+and mixed flight 52/56. Four `registration::coverage` tests timed out at
+`coverage.rs:105` even after restoring the pre-365 scheduler and running
+serially. Cause open (380). Claims must survive stalled owners. A lint
+lease outlives the registration until its permit drops.
+
+### 032-374 and 377: the cost and behavior of a stopped clone
+
+[Release comparison](beta-5-r6-stop-cost.md): 22 direct Claude hooks after
+stop used about 0.65 to 0.8 CPU seconds in Rust including idle time versus
+1.24 to 1.59 in stable. A process held the shared stores and lock for
+120 s after the last hook. This was not a comparison of two Rust designs.
+No test ran. Stable printed a stopped warning on the next prompt of the
+same session. Rust printed nothing (379). A process alone does not prove
+delivery. [JS source trace](beta-5-r6-stopped-js.md): Pi and OpenCode have
+no working history-only route today. Suppressing their binding alone would
+lose news. OpenCode also needs recovery after the daemon changes. Neither
+issue is a waiver of D15. The actual held-stop validation bypass from 366
+is separate and must be fixed.

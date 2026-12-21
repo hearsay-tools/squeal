@@ -272,3 +272,13 @@ conflicts first. Both Nodes, affected Rust tests, fmt and Clippy on Boat.
 
 Use /researcher. Follow `research/README.md` topic R6 stopped process cost.
 Do not change stop policy or implement a repair.
+
+### 032-369. Deferred work is not an ordinary concurrent hook
+
+After the Starting fix, a held stop still reported success with an active
+root once in 48 attempts. An accepted startup intent can outlive its hook.
+Cover the gap from the Ready transition through preflight and history drain.
+Do not treat a queued intent as a real registration, suppress a concurrent
+hook, adopt a successor or send a second stop. Keep the existing owner and
+deadline. Before widening Stats, account for strict readers that reject
+an own Starting row. Keep the concurrent control and deterministic cuts.

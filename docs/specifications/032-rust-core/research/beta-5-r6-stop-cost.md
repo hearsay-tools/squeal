@@ -28,9 +28,9 @@ was observed (Q6).
 | 2 | Startup vs steady vs idle | Startup: the cold prompt took 35 to 44 ms wall, 10 to 14 ms hook CPU, and 10 to 20 ms daemon CPU. Steady: 15 to 20 ms daemon CPU per hook. Idle: 170 to 200 ms in 120 s | experiment |
 | 3 | Processes, RSS and PSS | R: 1 process, 9 threads, about 20 MB RSS and 6 to 8 MB PSS, no Node child. S: 0 processes between hooks; each hook peaks at about 60 MB RSS | experiment |
 | 4 | Time from last hook to exit | 120.03 to 120.21 s in 4 of 4 rootless cases (main, linked, second main, ordinary stop) | experiment; mechanism in source |
-| 5 | No roots or tests | No root and no Node child appeared. `runs` and `revisions` were 0 at the stop and after exit, in both versions | experiment |
+| 5 | No roots or tests | No Node child appeared. Root registration was not queried in this run. `runs` and `revisions` were 0 at the stop and after exit, in both versions | experiment |
 | 6 | Delivery | Same session lifecycle on both sides. S's first prompt printed the stopped header. R printed 0 bytes on all 22 hooks | experiment |
-| 7 | Open files, main vs linked | Only `<common>/squeal/` stores, `-wal`/`-shm` files and `daemon-lifetime.lock`, plus one runtime socket. cwd is `/`. Nothing is open in the stopped worktree. Same for main and linked | experiment |
+| 7 | Open files, main vs linked | Only `<common>/squeal/` stores, `-wal`/`-shm` files and `daemon-lifetime.lock`, plus one runtime socket. cwd is `/`. No files open in the stopped linked checkout. The main checkout contains the shared directory | experiment |
 | 8 | Sibling use | A main-checkout session joined the same clone (same pid). It registered, ran the edit and reported the failure 0.29 s after the write | experiment |
 | 9 | A short idle bound | Defensible on cost; correctness of a respawn not measured. See the recommendation | inferred |
 
@@ -140,10 +140,9 @@ prompt took 281 ms. The held worktree was not re-read afterwards.
   stopped is about 7 MB PSS and about 1.6 ms of CPU per second for 120 s
   after the last hook.
 - **Keep the decision on contract grounds.** 011 C9 says the mark blocks
-  every spawn. `ps` and status show a process for a held worktree, and
+  every spawn. The process is visible to the OS, and
   `daemon-lifetime.lock` is held. Option B in `beta-5-r6-stop-authority.md`
-  (a documented history-only exception) is cheap by these numbers. Option A
-  buys parity, not resources.
+  (a documented history-only exception) is cheap by these numbers. The cost of option A in Rust was not measured.
 - **A short idle bound is defensible on cost only.** A respawn added 13 to
   21 ms of wall time to one hook (prompt 35 to 44 ms vs steady 22 to 26 ms)
   and 10 to 20 ms of daemon CPU. A rootless, stopped clone exiting 10 to 15 s
