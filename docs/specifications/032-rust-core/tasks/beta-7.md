@@ -1277,3 +1277,52 @@ while down, explicit request behavior and automatic same-target recovery
 on both Node orders. 433 separates first-connect loss from loss after
 binding and counts wakes before any manual intervention. Pair 435 again
 at the new SHA if the engine changes.
+
+### 457 focused evidence
+
+The new test at `369405599d` starts from a published lookup-only inventory.
+An edit breaks the remote `testFiles` call. With the old engine the outage
+start moved forward by one second on the next poll on both Node orders.
+With the repair, the bound lane kept its outage start. The simulated guest
+was still offline at 30 s. It recovered at 90 s without a second edit.
+The engine accepted one result from that guest and released it on exit.
+A separate low-level `reach_now` control is not proof of a CLI override.
+
+The adapter survives a current structured `not-planned` reply only when
+no run or restart requires retirement. The engine discards the incomplete
+scan, marks the problem and reconciles. Timeout and malformed replies
+still take the ordinary error path. This does not change the provider's
+answer or authorize a different pool.
+
+Combined preflight on an isolated copy of the third candidate tree passed
+frozen install, build and drift, retained plugins, lint (three warnings,
+two informational messages), typecheck, Rust fmt, strict development
+Clippy and CLI build. Seven host runtime cases passed (two ignored) and
+four startup units passed. Both Node orders passed 11 routing cases,
+seven hook process cases and 19 key and version tests. These are focused
+checks. Require exact CI, independent review and installed recovery.
+
+## Candidate 3 (2026-12-21)
+
+`cand/0.2.0-beta.7-r3` at `529546820ab91b362ce43aed4ea965ea0bfafab0`
+matches the checked tree. It includes the second verdict, 454, 455 and
+457. No 456 change. The Rust and docs paths alone did not start root CI,
+so the coordinator requested the workflow on this branch. Check actual
+results, not the dispatch. Require 458 disposition before release.
+
+## 458. Silent waiter without daemon replacement
+
+Use /researcher. R2 installed 433 r11n: no earlier title verdict, remote
+gated test running, attended Claude, overlapping waiter hooks allowed,
+silent Stop with the title in this turn. Without any daemon restart, the
+waiter exited silently just after gate release. The current failure was
+reported once at the next batch. This is **not** decision 40230.
+
+Trace the waiter and turn through delivery on the exact candidate. Check
+012 CC3, 032 D15, 451, first versus earlier verdict, pending status,
+consumer identity, overlapping waiter ownership and proof of no restart.
+Check whether 457 affects it. Send the first distinction and recommend
+a deterministic control, not a policy change. Use isolated local gated
+fixtures on disposable Boat only. 433 owns OpenSSH and installed remote
+repeats. Coordinate on driver fidelity. No product edits or real providers.
+Commit only `research/beta-7-idle-first.md`. Report limits explicitly.
