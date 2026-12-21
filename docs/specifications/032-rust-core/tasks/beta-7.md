@@ -1914,3 +1914,19 @@ infer ownership of any prior shim. No Rust-only exception, stable release
 change, migration, or switch to another package version. 432 challenged
 this boundary. In particular a Rust manager-only fix misses the shipping
 JavaScript install path. Verify one install attempt even on failure.
+
+### Fourth review (2026-12-22)
+
+[FAIL](../reviews/beta-7-r4.md). The reviewer passed 212 focused checks
+per Node order and observed 15 armed installed cases. Twelve woke once.
+Two worktree restarts and one process loss delivered the current failure
+once on the next batch (48304). No other delay is accepted. Require fresh
+review after 468, 469 and the managed [installation failure](../research/beta-7-managed.md).
+
+469 delayed Code selection on the third and fourth candidates, both Node
+orders. In each the gate overtook a queued complexity write. A gate signal
+alone cannot free that writer. The first after-submission test correction
+turns off unrelated complexity only there. It retains the real coverage
+producer and requires positive gate entry. The reviewer challenged the
+separate coverage path. Require queue depths zero, one and two, the real
+Main result, blocked retirement and exactly one matching coverage result.
