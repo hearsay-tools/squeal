@@ -258,3 +258,15 @@ and, after agreement, registration lifecycle only. Avoid 431's drive loop,
   A busy lock gives stable an unknown owner, not a confirmed live one.
   A connection blocking renewal beyond the lease TTL remains a separate
   risk. It does not explain an expired heartbeat only seconds old.
+
+## Native CLI checkpoint (2026-12-21)
+
+`f171543640` includes 426 only, on a daemon that does not take the legacy
+lock. A live, stopped or starting native root is distinguished by asking
+its own clone. List and manual prune use the same probe. A missing root or
+inconclusive probe falls back to the existing lease TTL. A slow probe can
+cost up to 1.5 s per exchange, including rechecks under the registry lock.
+The focused remote pool tests passed 24/24 on each Node, owner tests 2/2,
+format and strict Clippy clean at source `7d24b27003`. The product trees
+match. These tests do not cover the [stable startup case](../research/beta-7-cross-prune.md)
+or the combined build. Run them again with 436 and test actual reclamation.
