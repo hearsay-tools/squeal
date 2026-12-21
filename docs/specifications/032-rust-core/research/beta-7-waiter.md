@@ -12,7 +12,7 @@ guests, provider, account or live installation. No product code changed.
 |---|---|---|---|
 | 1 | Is r12 specific to an explicit worktree stop? | No. Any end of the daemon incarnation ends the native waiter: `squeal stop`, SIGKILL, or a stop with no restart. | verified by experiment (stop, kill, stop-only); other exits (step-down, idle exit) inferred from code |
 | 2 | Regression in normal operation? | No. Without a daemon change, native woke the idle consumer once, 2 of 2, as stable did. | verified by experiment |
-| 3 | Regression in recovery? | Yes, against stable 0.1.812. Stable's waiter survives the stop or crash and wakes once after restart. Native's exits silently and the failure waits for the next prompt or tool boundary. | verified by experiment |
+| 3 | Regression in recovery? | Yes, against stable 0.1.812. Stable's waiter survives the stop or crash and wakes once after restart. Native's exits silently. After an orderly restart, the failure waits for the next prompt or tool boundary. After a crash, see question 6. | verified by experiment |
 | 4 | Did beta.6 behave the same? | Yes by code. The native waiter path did not change between beta.6 (`6378196b52`) and staged. | read in source code; not run |
 | 5 | Can a fresh poll against a ready replacement serving the same consumer keep every fence? | Viable in principle with the existing pieces, under the conditions below. | read in source code, inferred |
 | 6 | (found on the way) Does native redo a run that a crash interrupted? | No. After SIGKILL and `squeal start`, the in-flight test stayed unrun 45 s later, 2 of 2. Stable reran it, 2 of 2. A separate defect from the waiter, under 397 (held). | verified by experiment |
@@ -44,9 +44,10 @@ Each case had one attended session
 | SIGKILL daemon, then `squeal start` | exit 2 naming title 0.2 s after release, 2/2 | exit 0 0.2 s after the kill, 2/2. Title had no result 45 s later. |
 | `squeal stop` only | waiter stayed armed until SessionEnd | exit 0 0.1 s after the stop |
 
-In every native case the consumer row survived the restart. So did the idle
+In every native restart case the consumer row survived. So did the idle
 turn, with `testFiles` `test/title.test.ts` at the same key. Nothing
-departed. The waiter was the only thing lost. The r12 Boat timeline matches:
+departed. Only the orderly restart preserved the pending work. The r12
+Boat timeline matches that orderly restart:
 the waiter exited 0 30 ms after its stop, and the failure arrived at the
 next batch about 60 s later.
 
