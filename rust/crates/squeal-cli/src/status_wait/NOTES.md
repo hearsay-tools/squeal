@@ -59,6 +59,21 @@ kept: `named` for a snapshot, `wait` for a wait.
   `pauseOnlyIds`, 019 D6). The TS wait names it with its group's run; this
   one only reports it not current. A folder promotes nothing. Plain
   snapshots (no `--wait`) do not page.
+- Pacing (beta.5 R5 W1/W2): a wait the agent asked for polls once a
+  second (011 C6, row 011-42), or 60 ms a phase page when that is longer.
+  Every pass that does not end the wait goes through `pace.rs`, whether
+  its cut was confirmed, refused or moved. Startup retries, the dormant
+  wake and the one-shot reread after `decide` stay immediate. When the next
+  pass would not finish before the deadline, one last pass starts at the
+  deadline minus the last pass's own work plus one base interval (at most
+  one period), so its RPCs have budget and the blind tail is no longer
+  than the base interval. No RPC starts with zero budget: inside one base
+  interval of the deadline the wait keeps its cut to the deadline. A
+  blocking refresh does not size the last pass. Plain snapshots keep the
+  60 ms cadence. On a 200-file pending wait this cut a 20 s wait from
+  2.55 to 0.21 CPU-s and from 281 to 22 store reads. Each pass still reads
+  a full status snapshot (C6 says a poll reads only what decides): that
+  part is unchanged here.
 - The named wait handles core file verdicts. The specialized TypeScript
   promotion, paused group, per-path lint, remote outage and pending discovery
   explanations are not reproduced here. `Run` promotes queued own files (and asks

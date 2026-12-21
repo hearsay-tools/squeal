@@ -1,4 +1,5 @@
 mod guard;
+mod pace;
 mod readers;
 mod remote;
 use std::process::Command;

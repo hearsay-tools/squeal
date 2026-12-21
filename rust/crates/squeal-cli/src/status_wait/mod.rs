@@ -31,6 +31,7 @@ mod details;
 mod focus;
 pub(crate) mod live;
 mod named;
+mod pace;
 mod phases;
 mod promote;
 mod records;
@@ -104,6 +105,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
     let mut wake_pending = named_wait;
     let mut short_probe = false;
+    let mut pace = pace::Pace::new(opts.wait.is_some());
     if named_wait && let Some(l) = &live {
         match wake::dormant(&store, end) {
             Some(true) if wake::relevant(&root, &store, end) => {
@@ -121,6 +123,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         None
     };
     loop {
+        let pass = Instant::now();
         // Reserve time to recheck dormancy once at startup. A routed Refresh
         // starts discovery over, so repeating the short probe (or the normal
         // poll cap) can prevent even a healthy listing from ever finishing.
@@ -131,7 +134,14 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         } else {
             end.min(Instant::now() + Duration::from_secs(5))
         };
+        let refreshing = !refreshed;
         let observation = live.as_ref().and_then(|l| l.status(!refreshed, by).ok());
+        // A blocking refresh is not repeated: it does not size the last pass.
+        let unrepeated = if refreshing {
+            pass.elapsed()
+        } else {
+            Duration::ZERO
+        };
         refreshed |= observation.is_some();
         let obs = observation.as_ref().unwrap_or(&Value::Null);
         let readers = live
@@ -279,33 +289,36 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 }
             }
         }
-        let expired = Instant::now() >= end;
-        // Preserve the last confirmed pending cut at the deadline. Starting a
-        // new RPC with zero budget would replace it with an unsynced snapshot.
-        // Each phase page costs the owner a projection: poll in proportion,
-        // and keep the confirmed cut when the next poll would pass the deadline.
-        let poll = Duration::from_millis(60 * u64::from(pages.max(1)));
-        let last_poll =
-            outcome.is_none() && synced && end.saturating_duration_since(Instant::now()) <= poll;
-        if last_poll {
-            std::thread::sleep(end.saturating_duration_since(Instant::now()));
+        // Each phase page costs the owner a projection: poll in proportion.
+        // Every pass that does not end the wait is paced, confirmed or not.
+        let base = Duration::from_millis(60 * u64::from(pages.max(1)));
+        let left = end.saturating_duration_since(Instant::now());
+        let work = pass.elapsed().saturating_sub(unrepeated);
+        let next = match outcome {
+            Some(_) => pace::Next::End(Duration::ZERO),
+            None => pace.next(left, base, work),
+        };
+        match next {
+            pace::Next::Pass(pause) => std::thread::sleep(pause),
+            // Keep this cut to the deadline rather than start an RPC with
+            // no budget: a new one would replace it with an unsynced snapshot.
+            pace::Next::End(rest) => {
+                std::thread::sleep(rest);
+                return report::print(
+                    Answer {
+                        status,
+                        selected,
+                        outcome: outcome.unwrap_or("timeout"),
+                        ms: start.elapsed().as_millis() as i64,
+                        transitions,
+                        synced,
+                        asked: asks.committed,
+                    },
+                    opts,
+                    io,
+                );
+            }
         }
-        if outcome.is_some() || expired || last_poll {
-            return report::print(
-                Answer {
-                    status,
-                    selected,
-                    outcome: outcome.unwrap_or("timeout"),
-                    ms: start.elapsed().as_millis() as i64,
-                    transitions,
-                    synced,
-                    asked: asks.committed,
-                },
-                opts,
-                io,
-            );
-        }
-        std::thread::sleep(poll.min(end.saturating_duration_since(Instant::now())));
     }
 }
 
