@@ -1,7 +1,7 @@
 //! 032-412: local exec permits read the personal settings as stable 0.1.812 does
 //! (`loadUserConfig().config.capacity.hostSlots`, no project cap), and a file Rust
 //! refuses to read starts no command and leaves no mark or lock (032 D16).
-use super::{binary, term};
+use super::binary;
 use std::{
     fs,
     os::unix::fs::{PermissionsExt, symlink},
@@ -199,11 +199,36 @@ fn held(lock: &Path) -> bool {
     db.execute_batch("BEGIN EXCLUSIVE; ROLLBACK").is_err()
 }
 
-/// Kills what is left on the way out, so a failed assertion leaks no holder.
-struct Reap(Vec<Child>);
+/// A held command that ends, so its wrapper releases normally, once its flag file is gone.
+/// Stable's `hold` leaves its child running when the wrapper itself gets SIGTERM, so the
+/// holders here are released by their command, never by a signal. It records its pid.
+const HOLD: &str = r#"echo $$ > "$0.pid"; while [ -e "$0" ]; do sleep 0.1; done"#;
+
+fn release(flag: &Path) {
+    let _ = fs::remove_file(flag);
+}
+
+/// The command's process is gone: no holder outlives the test.
+fn ended(flag: &Path) -> bool {
+    let pid = fs::read_to_string(flag.with_extension("pid")).unwrap();
+    !Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+/// Releases and then kills what is left on the way out, so a failed assertion leaks no holder.
+struct Reap(Vec<Child>, Vec<PathBuf>);
 impl Drop for Reap {
     fn drop(&mut self) {
+        self.1.iter().for_each(|f| release(f));
+        let by = Instant::now() + Duration::from_secs(3);
         for child in &mut self.0 {
+            while Instant::now() < by && child.try_wait().ok().flatten().is_none() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -224,11 +249,15 @@ fn a_third_local_command_waits_for_a_stable_holder_to_release() {
         r#"{{"pad":"{}","capacity":{{"hostSlots":2.0}}}}"#,
         "a".repeat(1 << 21)
     ));
-    let mut reap = Reap(vec![]);
+    let mut reap = Reap(vec![], vec![]);
     for tag in ["1", "2"] {
+        let flag = home.path().join(format!("hold-{tag}"));
+        fs::write(&flag, "").unwrap();
+        reap.1.push(flag.clone());
         let child = home
             .stable()
-            .args(["hold", "--", "sleep", &format!("60.{tag}")])
+            .args(["hold", "--", "sh", "-c", HOLD])
+            .arg(&flag)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -276,7 +305,7 @@ fn a_third_local_command_waits_for_a_stable_holder_to_release() {
         "ran past two held permits"
     );
     assert!(!home.pool().join("pool.2.lock").exists() || !held(&home.pool().join("pool.2.lock")));
-    term(reap.0[0].id());
+    release(&reap.1[0]);
     let third = reap.0.pop().unwrap();
     assert_eq!(third.id(), id);
     let out = within(third, Duration::from_secs(20)).expect("third never started");
@@ -286,15 +315,15 @@ fn a_third_local_command_waits_for_a_stable_holder_to_release() {
         String::from_utf8_lossy(&out.stderr).contains("waiting for a host permit: 2 of 2"),
         "{out:?}"
     );
-    for child in &reap.0 {
-        term(child.id());
-    }
+    release(&reap.1[1]);
     for child in reap.0.drain(..) {
-        assert!(
-            within(child, Duration::from_secs(10)).is_some(),
-            "holder did not end"
-        );
+        let out = within(child, Duration::from_secs(10)).expect("holder did not end");
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
     }
+    assert!(
+        reap.1.iter().all(|f| ended(f)),
+        "a held command outlived its wrapper"
+    );
     super::wait(|| home.marks().is_empty());
     for entry in fs::read_dir(home.pool()).unwrap().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -312,13 +341,19 @@ fn refusal_keeps_the_prior_hold_and_adds_none() {
     let config = repo.home.join(".config/squeal/config.json");
     fs::write(&config, r#"{"capacity":{"hostSlots":2}}"#).unwrap();
     repo.start();
-    let mut reap = Reap(vec![
-        repo.cli()
-            .args(["hold", "--max", "30s", "--", "sleep", "20"])
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    ]);
+    let flag = repo.home.join("hold-prior");
+    fs::write(&flag, "").unwrap();
+    let mut reap = Reap(
+        vec![
+            repo.cli()
+                .args(["hold", "--max", "30s", "--", "sh", "-c", HOLD])
+                .arg(&flag)
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        ],
+        vec![flag.clone()],
+    );
     super::wait(|| {
         repo.entries().len() == 1
             && repo.marks().len() == 1
@@ -339,8 +374,10 @@ fn refusal_keeps_the_prior_hold_and_adds_none() {
     assert_eq!((repo.entries(), repo.marks()), before);
     assert_eq!(repo.observation().unwrap()["held"].as_bool(), Some(true));
     let holder = reap.0.pop().unwrap();
-    term(holder.id());
-    assert!(within(holder, Duration::from_secs(10)).is_some());
+    release(&flag);
+    let out = within(holder, Duration::from_secs(10)).expect("holder did not end");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(ended(&flag));
     super::wait(|| {
         repo.entries().is_empty()
             && repo.marks().is_empty()
