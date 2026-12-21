@@ -884,3 +884,22 @@ both a successful drain reply and actual exit within the group's existing
 15 seconds. A shutdown error must not disappear when the process exits.
 Check the provider's release independently of the daemon's reply. Keep the
 TypeScript stop path unchanged.
+
+### Hook history result (442, 443)
+
+The development journal now clears a queued handover only after applying
+an accepted result for that exact key, in the same transaction. The old
+owner cannot retry it. The next owner must run it once, even under
+lookup-only. The joined registration test checks that one run settles the
+same key (`e6947eccce`). A timed-out development run stays queued and may
+retry after restart. Live uses claims and clears the claim at completion.
+The repair does not change live delivery.
+
+Through `fc863545d4`, both Node orders passed all 35 journal cases and
+nine live CLI cases. The final arrival and idle cases passed 11/11 three
+times per order. An earlier development-first run failed `lost_live_vote`
+before the private hook recorded a wait. This precedes handover and the
+result write. It did not recur in nine other runs and remains unexplained.
+The separate Codex startup failure did not recur in ten floor-first runs.
+Rust fmt and strict Clippy passed. Repeat the combined checks with 448 and
+keep the installed attended-session proof separate.
