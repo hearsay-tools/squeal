@@ -306,6 +306,7 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-21, the human (task `8e974372`, decision 29608, Publish beta.6): [R4 with version pins](tasks/beta-6.md#publication) may ship as a GitHub prerelease for testing despite the reported CI failures and six-worktree stress results. This exception is for that cut only. No stable release, main landing, hub update or change to the acceptance criteria. Keep fixed checkpoints before widening and after each independently tested join. See 032-421 to 424.
 
 - 2026-12-21, the human (task `8e974372`, decision 40230): “Defer but make sure it’s fixed after beta lands”. D15 permits the delayed idle wake across daemon replacement only in the opt-in beta.7. Resume [398 after publication](tasks/beta-7.md#first-fix-after-publication). Missing work after a crash (453), duplicate delivery, wrong-session delivery, CI and review are not waived.
+- 2026-12-21, the human (task `8e974372`, decision 45436): “Accept TS timeout only”. D15 records the [435 exception](tasks/beta-7.md#decision-on-the-typescript-stress-baseline) for the opt-in beta.7 only. Keep the failed scorecard and all Rust correctness gates.
 
 ## Open questions
 

@@ -1590,3 +1590,13 @@ daemon or only one worktree engine while a sibling kept the process
 alive. Candidate 3 saw the latter. It delivered the failure at the next
 batch, not an idle wake. Do not infer an exception for an unchanged
 owner. Include both explicit stop cases in 398's recovery checks.
+
+### Decision on the TypeScript stress baseline
+
+On 2026-12-21 the operator chose **“Accept TS timeout only”** (45436).
+For the opt-in beta.7 only, disclose the TS control's known 300-second
+broad-edit timeout under 100% CPU on four cores with six worktrees and
+the consequent idle exits. Preserve the failed scorecard. No change to
+the harness or the release criteria for Rust, any other correctness
+failure, CI or independent review. This is separate from 40230. Measure
+Rust first in stress, and keep unmeasured legs separate from passes.
