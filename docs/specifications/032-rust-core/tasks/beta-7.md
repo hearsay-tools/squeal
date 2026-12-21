@@ -1253,3 +1253,27 @@ is indicated. Preserve lease fencing, backoff, `whenLost: not-run`, no
 local fallback, no premature guest release and no duplicate verdict.
 433 owns installed repeats. No existing guest, provider or host access.
 Coordinator owns `@hooks` and `@scheduler` if product paths change.
+
+### 457 decision: keep the retry timer, not a new pool policy
+
+The provider returned success with no new target on every wake. The
+first successful connection binds the pool, not the first list or edit
+(026 D20.3–6). Loss before that connection calls for release, rest and
+another attempt under D21.3. After binding, this provider did not declare
+the machine gone. Do not treat a refused SSH connection as permission to
+replace it. The suspect behavior is 317 wakes over about 325 seconds.
+
+First repair, `5a64d1d1`. A completed discovery that could not plan remotely
+can trigger a host restart and discard the lane's failure count, outage
+start and reconnect timer. Allow only `squeal-engine/src/assembly/` files
+`scan.rs`, `drive.rs`, `remote/discover.rs` and focused tests under
+`tests/assembly/remote/routing`. Use the current structured reply, not
+message text or previous status. Preserve the lane, show the problem,
+never publish a partial list. Preserve timeout, malformed reply, reload,
+edit and outstanding run fences. No provider or explicit request changes.
+
+Prove the first two delays (30 s then 60 s), stable outage start, edit
+while down, explicit request behavior and automatic same-target recovery
+on both Node orders. 433 separates first-connect loss from loss after
+binding and counts wakes before any manual intervention. Pair 435 again
+at the new SHA if the engine changes.
