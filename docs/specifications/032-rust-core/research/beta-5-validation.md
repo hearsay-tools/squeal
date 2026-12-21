@@ -277,3 +277,40 @@ Those snapshots show incomplete work, not a fully current set awaiting
 confirmation. The controlled wait regression alone does not explain the
 stress results. The benchmark did not retain Rust daemon logs. The cause
 of the remaining delay is open. Neither schedule clears R5 for landing.
+
+## Which failures did stable 0.1.812 avoid?
+
+`bench/boat-run.sh` archives `plugins/claude-code` from the TypeScript ref.
+`git rev-parse` gives the same tree `39ebef4aa495248293737d0db271d445f3b82943`
+for that directory at `squeal--v0.1.812` (`ace84ed8f3eb`) and `5ccbbc7cc169`.
+The paired results above apply to that plugin. These source comparisons
+are not repeat runs on the operator's remote.
+
+- **Discovery.** Stable allowed 120 s per remote call (`src/core/runner-host/remote/connect.ts:92`).
+  Cold discovery reused known dependencies and could resolve missing ones
+  sequentially. Later edit refinement allowed 16 in flight (`src/core/scheduler/refinement.ts:33-38`,
+  row 026-32). [Beta.4](beta-4-validation.md) gave the whole sequential
+  remote scan 30 s. The observed loss fits that limit, though the exact
+  last request is unknown.
+- **Session identity.** Stable registered the listener before starting or
+  joining validation (`src/harness/shared/session.ts:45-61`). The native
+  clone daemon checked engine settings before admitting the observer.
+  [One extra environment variable](beta-4-hooks.md) could silence it.
+  Separately, launching Rust from a Node forwarder put a short-lived
+  process where the Codex adapter previously saw the harness parent.
+- **Source waits.** Stable promoted affected readers without asking for
+  new work (`src/cli/wait/named.ts`, `promotion.ts`). Beta.5 did not see
+  all queued readers in the store. R4 restored queue-only promotion, but
+  only for work already queued at the observed key and revision. Stable
+  could also retain a promotion for later arrivals.
+- **Deadline.** Stable took a final transactional read at the deadline
+  (`src/cli/wait/wait.ts:267-301`). Rust checks the daemon before and after
+  reading the store. R5 lowered polling cost but underestimated the cost
+  of repeating that proof. Copying stable's polling period alone does not
+  preserve its result.
+
+[ADR 0006](../../../decisions/0006-rust-core-rewrite.md) moved ownership
+from per-worktree daemons to one per clone to reduce memory and lock waits.
+Matching the schema and runner protocol did not test these interactions.
+Neither implementation reliably met the six-worktree stress deadline.
+That shared symptom does not establish a shared cause.
