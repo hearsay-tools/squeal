@@ -12,7 +12,7 @@ use squeal_daemon::{
     scratch::Scratch,
     session_roots::LiveRoots,
     socket::{
-        self, OpenCheck, Pong, Request, Settings,
+        self, Intended, Lifecycle as Greeting, OpenCheck, Pong, Request, Settings,
         native::{Operation, Prior, Stamp},
     },
     waiter_lock::{self, WaiterLock},
@@ -31,6 +31,9 @@ use std::{
 };
 
 const MISS: Fault = Fault("hook unavailable");
+/// SessionStart's reserve inside its unchanged deadline for one intent to a
+/// clone still Starting (032 D16). A healthy launch never reaches it.
+const HANDOFF: Duration = Duration::from_millis(150);
 type Result<T> = std::result::Result<T, Fault>;
 
 pub(super) struct Client<'a> {
@@ -62,6 +65,44 @@ impl Session {
     fn connect_at(scratch: Scratch, root: &str, end: Instant) -> Result<Self> {
         let settings = settings(Path::new(root)).map_err(|_| MISS)?;
         let owner = launch::ensure_live(&scratch, end).map_err(|_| MISS)?;
+        Self::connected(scratch, root, settings, owner, end)
+    }
+    /// SessionStart: the normal launch or join, except that a clone still
+    /// Starting near the deadline gets one validation intent instead of a
+    /// silent miss. `None` means accepted: no consumer, output or vote.
+    fn start(scratch: Scratch, request: &Admission<'_>) -> Result<Option<Self>> {
+        let end = request.by().min(Instant::now() + Duration::from_secs(2));
+        let root = &request.call().at.root;
+        let settings = settings(Path::new(root)).map_err(|_| MISS)?;
+        let at = end.checked_sub(HANDOFF).unwrap_or(end);
+        let owner = match launch::ensure_live_or_starting(&scratch, end, at).map_err(|_| MISS)? {
+            Ok(owner) => owner,
+            Err(starting) => {
+                let intent = Request::Intend {
+                    settings: settings.clone(),
+                    hook: request.hook().clone(),
+                };
+                match socket::intend(&scratch, &starting, &intent, end) {
+                    Ok(Ok(Intended::Accepted)) => return Ok(None),
+                    // Confirmed nonacceptance by this same incarnation.
+                    Ok(Ok(Intended::Ready)) => Pong {
+                        lifecycle: Greeting::Ready,
+                        ..starting
+                    },
+                    // Refused or unknown: never resend, rebind or continue.
+                    _ => return Err(MISS),
+                }
+            }
+        };
+        Self::connected(scratch, root, settings, owner, end).map(Some)
+    }
+    fn connected(
+        scratch: Scratch,
+        root: &str,
+        settings: Settings,
+        owner: Pong,
+        end: Instant,
+    ) -> Result<Self> {
         let stats = socket::call(&scratch, &owner, &Request::Stats, end)
             .map_err(|_| MISS)?
             .map_err(|_| MISS)?;
@@ -229,6 +270,12 @@ impl Provider for Client<'_> {
                 Duration::from_millis(u64::from(*timeout_ms))
             }
             Event::StopSlow { .. } => Duration::ZERO,
+            Event::Start { .. } => {
+                let Some(session) = Session::start(layout, &request)? else {
+                    return Ok(None);
+                };
+                return session.prepare(request);
+            }
             _ => return Session::connect(layout, &request)?.prepare(request),
         };
         let until = request.by().min(Instant::now() + wait);
