@@ -147,3 +147,24 @@ Recommend the smallest safe design, owners, tests and needed decisions.
 Send constraints early. No build, product, test, settings, CI, provider
 or live operations. Commit only `research/beta-5-r6-start-evidence.md`
 locally, exception to rules above. No push.
+
+## Topic: R6 idle wake after stop and explicit start (032-390)
+
+Use /researcher. Establish the stable behavior, not a new Rust design.
+Read 011 C9, 032 D15 decision 20370 and `squeal--v0.1.812`. Start at
+`src/core/delivery/turn.ts` and the Pi and OpenCode idle waiters. With
+no daemon validating, can EndTurn retain files that get a result after
+`squeal start`, and does the already idle consumer get news without a
+prompt? Distinguish files already owed, pending in the store, newly added,
+queued, in flight at stop, stale or cancelled. Compare stop before EndTurn
+and after the wait arms. Include waiter lock, consumer expiry and generation
+ownership. Send the first decisive evidence promptly. Supply a minimal
+reproduction and a negative control. Do not equate delayed delivery with
+parity. Rust owners are separately checking the Rust behavior.
+
+Source first. One bounded synthetic probe of the **stable** bundle on a
+disposable default Boat if needed (up to 25 minutes, canonical Node,
+isolated HOME, XDG and history; no private data). Clean up. No changes to
+product, tracked tests, live state, settings, benchmark, providers or CI.
+Commit only `research/beta-5-r6-idle-wake.md` locally, exception to rules
+above. No push.

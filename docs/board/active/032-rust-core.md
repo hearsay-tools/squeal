@@ -120,3 +120,4 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-387 | running | [Told-start evidence](../../specifications/032-rust-core/research/README.md) (379). | Find a safe owner and minimum durable proof of actual engine publication without changing stop eligibility. |
 | 032-388 | running | [CPU in host rounds](../../specifications/032-rust-core/tasks/beta-5-r6-host.md) (375, 378). | Charge the measured clone once across executing roots including overlap, shrink and retirement. |
 | 032-389 | running | [Sleeping host agent](../../specifications/032-rust-core/tasks/beta-5-r6-host.md) (365, 378). | Run bounded registrations and rounds on one thread with safe wake and shutdown. No activation yet. |
+| 032-390 | planned | [Stable idle delivery after restart](../../specifications/032-rust-core/research/README.md) (384, 385). | Establish when a stopped Pi or OpenCode session hears results after an external start without another prompt. |
