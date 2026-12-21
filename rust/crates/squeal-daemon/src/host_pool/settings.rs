@@ -3,9 +3,11 @@
 //! `repositoryRootOf` in `src/core/daemon/`, 011 C10, 021 D18), from the registered worktree's
 //! own id, root, common dir and environment (032 D14), never the launching shell's.
 //!
-//! [`resolve`] reads the user config and the repository's git layout under bounds, nonblocking,
-//! with no git process; still file I/O, so it runs off the owner thread, once per registration
-//! (C10: an edit applies to daemons started after). No process environment is read or changed.
+//! [`resolve`] reads the user config and the repository's git layout through nonblocking
+//! descriptors, with no git process. It is still file I/O with no time bound, so it runs once per
+//! registration on the starting root's own owner, during its asynchronous startup (row 032-410),
+//! never on the socket thread, on the host agent or under the registry lock (C10: an edit
+//! applies to daemons started after). No process environment is read or changed.
 
 mod repository;
 

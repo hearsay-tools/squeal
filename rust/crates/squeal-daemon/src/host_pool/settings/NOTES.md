@@ -1,8 +1,12 @@
 # Host pool settings (row 032-372)
 
 `settings::resolve` gives the host agent one registration's `host::Config`
-and the one note TypeScript 0.1.812's daemon says at start. Nothing calls it
-yet: the agent, thread and registration wiring follow.
+and the one note TypeScript 0.1.812's daemon says at start. It runs once per
+registration on the starting root's own owner during its asynchronous
+startup (row 032-410), never on the socket thread, on the host agent or
+under the registry lock: its reads have no time bound (research F7), so a
+stalled file system delays only that root. A refusal (`Err`) means that
+root runs no work under guessed limits.
 
 ## Inputs and where each comes from
 
