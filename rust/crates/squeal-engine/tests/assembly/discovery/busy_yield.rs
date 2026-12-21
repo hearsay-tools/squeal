@@ -26,6 +26,11 @@ fn an_edit_cuts_the_backlog_tier_and_its_failure_arrives_first() {
     let cut = outcome(&mut e);
     assert!(t.0.join("gate").exists());
     assert_eq!(cut.end, End::Cancelled);
+    // A signal with the scheduler's reason, not a stop.
+    assert_eq!(
+        cut.failure,
+        Some("run cancelled: an edit arrived during a backlog tier".into())
+    );
     assert_eq!(cut.files.len(), 3, "F0's batch");
     let decision = |p: &str| {
         cut.files

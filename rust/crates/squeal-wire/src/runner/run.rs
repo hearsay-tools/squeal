@@ -4,12 +4,16 @@ use squeal_json::{JsString, Value};
 use squeal_store::repos::TestFileRef;
 use std::time::Duration;
 
-/// The two kit cuts. A stop also interrupts process runners; a step-down
+/// The kit cuts. A stop also interrupts process runners; a step-down
 /// lets Vitest retain files that finish whole during its grace period.
+/// A scheduler's backlog or supersession cut signals the run only, with the
+/// reason the Vitest host already names (032-354; TS `yields.ts` abort).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CancelCause {
     Stop,
     StepDown,
+    Backlog,
+    Supersession,
 }
 
 /// The host can finish between requests. A negative acknowledgement leaves
@@ -57,6 +61,8 @@ impl Client {
                 "stop",
             ),
             CancelCause::StepDown => (None, "step-down"),
+            CancelCause::Backlog => (None, "backlog"),
+            CancelCause::Supersession => (None, "supersession"),
         };
         let signal = self.cancel(run, Cancel::Signal, Some(reason.into()), timeout)?;
         Ok(CancelDelivery {

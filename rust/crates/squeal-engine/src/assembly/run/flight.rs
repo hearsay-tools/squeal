@@ -166,6 +166,17 @@ impl Flight {
         Ok(())
     }
 
+    /// A scheduler's policy cut (032-354): signal only, with its own reason.
+    pub fn cut(
+        &mut self,
+        hosts: &mut [Host],
+        now: u64,
+        budget: Duration,
+        cause: CancelCause,
+    ) -> io::Result<()> {
+        self.request(hosts, now, budget, cause).map(drop)
+    }
+
     /// Terminal evidence and cancellation receipts have independent lifetimes.
     /// Drain the run first even on an overdue wake or a failed receipt.
     pub(super) fn poll(&mut self, now: u64, hosts: &[Host]) -> io::Result<bool> {

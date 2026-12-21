@@ -2,6 +2,7 @@ use super::*;
 use squeal_scheduler::{Ask, Grant};
 use squeal_watch::Batch;
 use squeal_wire::Event;
+use squeal_wire::runner::CancelCause;
 
 impl WorktreeEngine {
     /// Absolute monotonic next wake. `at` is the epoch clock in ms for records and stats.
@@ -179,20 +180,21 @@ impl WorktreeEngine {
             }
             // 011 C4 step 5: once an edit's re-key queues work in its lane,
             // the scheduler cuts this backlog tier and only it. The cut goes
-            // to the tier's own session, detached or not. The wire has no
-            // `backlog` cause yet, so the run's failure still names a stop.
+            // to the tier's own session, detached or not, as a signal that
+            // names the scheduler's reason, never a stop.
             if vitest
                 && f.tier.kind == squeal_scheduler::Kind::Backlog
                 && !f.routed
                 && !f.cutting()
                 && !f.bar_all
                 && (f.owned.is_some() || self.hosts.get(f.part).is_some())
-                && self
-                    .scheduler
-                    .backlog_cancellation(now, f.tier.id)
-                    .is_some()
+                && let Some(reason) = self.scheduler.backlog_cancellation(now, f.tier.id)
             {
-                f.cancel(&mut self.hosts, now, self.reg.cancel_timeout(), false)?;
+                let cause = match reason {
+                    squeal_scheduler::Cancel::Superseded => CancelCause::Supersession,
+                    _ => CancelCause::Backlog,
+                };
+                f.cut(&mut self.hosts, now, self.reg.cancel_timeout(), cause)?;
             }
             wake = wake
                 .min(soon)

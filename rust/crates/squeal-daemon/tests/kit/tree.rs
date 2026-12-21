@@ -140,6 +140,8 @@ impl Tree {
             let signal = report.delivered.map(|cause| match cause {
                 CancelCause::Stop => "stop",
                 CancelCause::StepDown => "step-down",
+                CancelCause::Backlog => "backlog",
+                CancelCause::Supersession => "supersession",
             });
             object! {"wait" => wait.unwrap_or("ended"), "signal" => signal, "stop" => signal == Some("stop")}
         } else {

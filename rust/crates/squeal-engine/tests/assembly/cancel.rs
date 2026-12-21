@@ -176,6 +176,10 @@ it('cut', () => {{}});
     let expected = match cause {
         CancelCause::Stop => "run cancelled: squeal stop",
         CancelCause::StepDown => "run cancelled: the daemon stepped down for newer hooks",
+        CancelCause::Backlog => "run cancelled: an edit arrived during a backlog tier",
+        CancelCause::Supersession => {
+            "run cancelled: the revisions during it changed an input of every file that had not ended"
+        }
     };
     assert_eq!(batch.failure, Some(expected.into()));
 }
