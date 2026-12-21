@@ -14,9 +14,12 @@ use std::time::Instant;
 mod local;
 mod native;
 mod permit;
+mod width;
 use local::{DispatchEvidence, Local};
 pub(in crate::assembly) use native::{Native, PeerInstall};
 use permit::{ReturnPermit, Staged};
+use width::Widths;
+pub(in crate::assembly) use width::limits;
 
 type Pass = Arc<dyn Fn(&Remote, &str) -> io::Result<Host> + Send + Sync>;
 type Task = Box<dyn FnOnce(&Runner, Arc<AtomicBool>) + Send>;
@@ -37,6 +40,7 @@ pub(in crate::assembly) struct Routed {
     owned: bool,
     handoff: Option<squeal_scheduler::capacity::Handoff>,
     staged: Staged,
+    widths: Widths,
 }
 impl Routed {
     pub(in crate::assembly) fn start(
@@ -51,6 +55,7 @@ impl Routed {
         let (send, events) = mpsc::channel();
         let omitted = Arc::<AtomicI64>::default();
         let evidence = Arc::default();
+        let widths = Widths::default();
         let local = Arc::new(Local {
             evidence: Arc::clone(&evidence),
             client: Mutex::default(),
@@ -65,6 +70,7 @@ impl Routed {
             close: reg.close_timeout,
             events: send.clone(),
             omitted: omitted.clone(),
+            widths: widths.clone(),
         });
         let runner = *REMOTE_RUNNERS
             .iter()
@@ -108,6 +114,7 @@ impl Routed {
                     events,
                     here.omitted.clone(),
                 )?;
+                pass.widths = here.widths.clone();
                 if id.starts_with("beside:") {
                     pass.handoff = None; // Never displace the batch's permit.
                 }
@@ -117,7 +124,8 @@ impl Routed {
         } else {
             None
         };
-        let host = Self::bind(remote, spec, pass, evidence, pid, events, omitted)?;
+        let mut host = Self::bind(remote, spec, pass, evidence, pid, events, omitted)?;
+        host.widths = widths;
         Ok(Host::Routed(Box::new(host)))
     }
     fn bind(
@@ -162,6 +170,7 @@ impl Routed {
             env: remote.environment.clone().unwrap(),
             handoff: remote.handoff.clone(),
             staged: Staged::default(),
+            widths: Widths::default(),
         })
     }
     pub(in crate::assembly) fn submit<T: Send + 'static>(
@@ -193,6 +202,11 @@ impl Routed {
             let entitlement = squeal_scheduler::capacity::Entitlement::of(tier, works);
             self.staged.put(run, entitlement);
         }
+    }
+    /// The local adapter's last table (032-371), for planning as `Host::Js`.
+    /// None until a local start: cold remote planning stays lazy.
+    pub(in crate::assembly) fn widths(&self) -> Option<Arc<Value>> {
+        self.widths.table()
     }
     pub(in crate::assembly) fn retire(&self) -> Option<Value> {
         self.evidence.lock().unwrap().retire()

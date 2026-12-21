@@ -167,25 +167,22 @@ impl WorktreeEngine {
                 w.max_workers = n as usize;
             }
         }
-        if let Some(Host::Js(host)) = self.hosts.get(part as usize)
-            && let Some(width) = host
-                .values()
-                .widths
-                .get("projects")
-                .and_then(Value::as_array)
-                .and_then(|projects| projects.iter().find(|p| p["project"] == f.project.as_str()))
-        {
-            let workers = |key: &str| {
-                width
-                    .get(key)?
-                    .as_i64()
-                    .filter(|n| *n > 0)
-                    .and_then(|n| usize::try_from(n).ok())
-            };
-            if let Some(max) = workers("ceiling") {
+        // 032-371: a routed host plans from its local table as `Host::Js`
+        // does. None before its local start (cold remote stays lazy).
+        let routed;
+        let table = match self.hosts.get(part as usize) {
+            Some(Host::Js(host)) => Some(&host.values().widths),
+            Some(Host::Routed(host)) => {
+                routed = host.widths();
+                routed.as_deref()
+            }
+            _ => None,
+        };
+        if let Some(width) = table.and_then(|t| host::width_limits(t, f.project.as_str())) {
+            if let Some(max) = width.ceiling {
                 w.max_workers = w.max_workers.min(max);
             }
-            if let Some(min) = workers("floor") {
+            if let Some(min) = width.floor {
                 // Work::width applies the floor last. A project pinned to one
                 // worker (or a stricter group cap) wins even without isolation.
                 w.min_workers = w.min_workers.max(min).min(w.max_workers);

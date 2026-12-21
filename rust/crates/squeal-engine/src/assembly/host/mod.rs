@@ -9,7 +9,7 @@ mod graph;
 mod python;
 mod report;
 mod routed;
-pub(super) use routed::Routed;
+pub(super) use routed::{Routed, limits as width_limits};
 pub(super) mod worker;
 use super::*;
 use crate::keying::{Identity, Producer};
