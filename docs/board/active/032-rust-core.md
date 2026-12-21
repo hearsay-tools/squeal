@@ -89,7 +89,9 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-356 | running | Hand off first registration after a late daemon start. | Validate the first edit without a prompt and deliver the failure once. Preserve stop policy and hook limits. |
 | 032-357 | review (report `051c803713`) | Local execution-host admission design for 355. | Map 0.1.812 lock, mark and fairness contracts to Rust owners and discriminating tests. |
 | 032-358 | review (report `0f57ecd596`, follow-up 361) | Remote bypass and local fallback for 355. | Trace the actual permit lifecycle for mixed routes, promotion and failure, with reproducible saturation cases. |
-| 032-359 | running | [Execution-host policy](../../specifications/032-rust-core/tasks/beta-5-r6-host.md), pure admission. | Match 0.1.812 shares, CPU sources, exceptions, floor and rotation. |
+| 032-359 | review (local `ef8056fedb`, parity CI pending) | [Execution-host policy](../../specifications/032-rust-core/tasks/beta-5-r6-host.md), pure admission. | Match 0.1.812 shares, CPU sources, exceptions, floor and rotation. |
 | 032-360 | review (local `6d7546f7f3`, parity CI pending) | Execution-host permits and marks. | Prove two-way TS interoperation, ownership, release and crash safety. |
 | 032-361 | running | Local fallback and remote admission kind. | Keep direct grants, restore exemptions, queue leased returns at local width, and prove remote classifications and saturation with fake SSH. |
 | 032-362 | review (report `2f084ade39`, policy choice pending) | First edit after an ordinary stop. | Compare fresh and previously validated worktrees against 0.1.812 and explain the stop lift, baseline and delivery contract. |
+| 032-363 | planned | Execution-host permit driver. | Keep mixed TS/Rust peers, sibling grants, CPU shares and lifetime accounting consistent through release and failures. |
+| 032-364 | planned | CPU measurement for the host agent. | Measure one clone tree and busy host consistently with 0.1.812, including child exits and missing sources. |

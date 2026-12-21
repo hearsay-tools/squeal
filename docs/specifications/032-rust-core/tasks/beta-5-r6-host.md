@@ -106,3 +106,47 @@ polling return forever, nor a stalled return a live planner. Test both
 without expiring claimed permits. Verify a permanent cap below minimum
 against actual runner demand, not just pool arithmetic. No new fields on
 the runner wire.
+
+## Host agent components
+
+Common rules above apply. Read [H1–H6 and the controls below them](../reviews/beta-5-r6-host-early.md),
+`capacity/host/NOTES.md`, `host/pool/NOTES.md`. Test with controlled
+clocks and private fixtures, not a loaded machine as a clock. Send API
+early. These components run **only on the future agent thread**. No
+service, owner, registration, scheduler or production enablement yet.
+Keep the state bounded, synchronous and directly testable. The scheduler
+bridge, thread and wiring follow. No new dependencies.
+
+### 032-363. Host permit driver
+
+Use /worker. Own `squeal-daemon/src/host_pool/`, its public module line
+in `lib.rs` and dedicated tests `tests/host_pool.rs` and `tests/host_pool/`.
+Join 359 and 360 in a synchronous driver. Accept supplied directory, uid,
+worktree id, policy Config, injected CPU sources and clocks. One pool per
+resolved directory and root id. Keep incarnation and lease identities
+separate. Supply sibling demand in memory, exclude own disk ids. Provide
+acquire, shrink, release, edit accounting, quiet demand, refresh, withdrawal
+and retirement. No parallel writer for a mark. Preserve actual SQLite
+ownership through release, return excess immediately. Distinguish busy,
+failed and successful outcomes. No stale waiter or lost sibling on retirement.
+Guard mark conversions and arithmetic against extreme counts, duplicate ids
+and failed writes. Report policy seams needed first. Cover independent
+processes including a real TS pool, equal-id overlap, aggregate cap, sibling
+cores, mixed priority, crash, late release, private paths and partial takes.
+No CPU sampling, settings resolution, queue or service edits. Test the
+359 and 360 live TS checks on both development and floor Node too.
+
+### 032-364. CPU windows
+
+Use /worker. Own `squeal-ps/src/capacity/`, its public module line in
+`lib.rs` and dedicated `tests/capacity.rs` and directory. Start with
+`src/core/capacity/cores.ts`, existing `ProcSource` and `model::measure`.
+Provide the per-clone, paired tree/host CPU measurements needed for 359.
+Use existing arithmetic. Do not duplicate the `ps` collector or scan every
+process on the machine. Limit reads to the daemon tree and necessary host
+counters. Preserve missing-source distinctions, no tree on macOS, nice,
+child reaping, resets, pid reuse, races and unreadable process files. No
+scheduler dependency. Consumers will split one reading across registrations;
+return measurements, not per-root policy or timers. Test deterministic
+synthetic proc trees against stable and the real Linux child case on Boat.
+Show sample cost. No reporting changes, daemon or config edits.

@@ -123,7 +123,7 @@ jobs:
             PATH="${runtime%/*}:$PATH" SQUEAL_BIN="$GITHUB_WORKSPACE/rust/target/debug/squeal" pnpm exec vitest run test/bench/
             "$runtime" --test --test-concurrency=1 rust/shims/{client,pi,opencode}/*.test.mjs
           done
-      - name: Shared host permits and marks against TypeScript on both Node versions
+      - name: Host policy, permits and marks against TypeScript on both Node versions
         working-directory: rust
         timeout-minutes: 5
         run: |
@@ -132,6 +132,8 @@ jobs:
             "$runtime" --version
             SQUEAL_NODE="$runtime" cargo test --locked -j 2 -p squeal-presence \
               --test host_pool -- --ignored ts::
+            SQUEAL_NODE="$runtime" cargo test --locked -j 2 -p squeal-scheduler \
+              --test capacity_host -- --ignored
           done
       # These CLI tests exercise Vitest's affected-file edit tiers. They need
       # the pnpm install above, which the Rust-only workflow does not have.
