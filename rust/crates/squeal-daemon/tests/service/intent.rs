@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     allocator,
-    launch::ServerGuard,
+    launch::{Registration, ServerGuard, Target, target_state},
     scratch::Scratch,
     service::faults::repo,
     socket::{INTENT_LIFETIME, Settings},
@@ -90,6 +90,12 @@ impl Fixture {
             .collect()
     }
 
+    /// What `squeal stop` reads for this worktree from the clone's Stats.
+    fn stop_reads(&self) -> Target {
+        let id = worktree_id(self.settings.root.to_str().unwrap());
+        target_state(&self.service.stats(), &self.service.server, &id).unwrap()
+    }
+
     /// `squeal stop --until-start`'s mark for this worktree.
     fn mark(&self) -> PathBuf {
         let s = &self.service.scratch;
@@ -152,11 +158,14 @@ fn a_competing_equal_registration_after_permission_wins_untouched() {
 }
 
 /// A held stop lands after the permission: no engine, not even briefly.
+/// At that cut a stop's Stats read is Absent (032-369): the intent holds no
+/// visible slot yet, so a stop that reads here records its mark at once.
 #[test]
 fn a_held_stop_after_permission_starts_no_engine() {
     let f = Fixture::new();
     let outcome = f.start(|cut| {
         if cut == Cut::Permitted {
+            assert_eq!(f.stop_reads(), Target::Settled(Registration::Absent));
             f.hold();
         }
     });
@@ -210,4 +219,26 @@ fn an_intent_expiring_under_the_reservation_starts_nothing() {
     });
     assert_eq!(outcome, Ok(Started::Ineligible));
     assert_eq!(f.roots(), vec![]);
+}
+
+/// Characterization of the 011 C9 concurrent-launch limit (row 011-20),
+/// not a permission for any start after a stop's mark. A stop that reads
+/// Absent at the permission (as above) but whose mark lands only after the
+/// intent's check under its reservation does not stop that start: the root
+/// ends active under a held mark. Under the reservation the stop reads
+/// `Starting` and waits (032-369), so only a read before the reservation
+/// is exposed; the History drain in between (`ClosingHistory`, hidden from
+/// Stats, `service/registry.rs` `observations`) has no cut and also reads
+/// Absent. Contrast `a_held_stop_after_permission_starts_no_engine`.
+#[test]
+fn a_mark_after_the_check_under_the_reservation_is_the_known_launch_window() {
+    let f = Fixture::new();
+    let outcome = f.start(|cut| match cut {
+        Cut::Permitted => assert_eq!(f.stop_reads(), Target::Settled(Registration::Absent)),
+        Cut::Reserved => assert_eq!(f.stop_reads(), Target::Starting),
+    });
+    assert_eq!(outcome, Ok(Started::Registered));
+    f.hold();
+    assert_eq!(f.roots().len(), 1);
+    assert_eq!(f.roots()[0].0, "active");
 }
