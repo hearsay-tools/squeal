@@ -471,3 +471,20 @@ reply. Do not drop live leases under a failed fence. Define safe shutdown
 and failure ownership for the integrating caller before implementing.
 Test real Exchange and files, slow IO, concurrent churn, blocked or failed
 registration, startup and retirement, shutdown races, cadence and bounds.
+
+### 381 and 389 integration constraints
+
+- 381 follow-up at `ac1e5d3b22`: an old lint pass can claim a stage
+  before it checks for supersession. An input replacement can also reuse
+  the previous input's stage. Serialize generation invalidation with the
+  short ask and renewal. Release unclaimed interest on replacement, hold,
+  stop or clone refusal. Keep a running part charged until it ends. Test
+  both sides of the claim and prove a new input cannot inherit the stage.
+- 389 may re-export `limits_of` in `agent.rs` and add a wake handle in
+  scheduler `capacity/bridge` with its capacity re-export. Check pool
+  identity. Publish initial limits once, without marking a root known to
+  the agent. Otherwise a blocked agent leaves a retired record in the
+  bridge for every short-lived registration, even with a bounded queue.
+  Test both bounds. A kick survives a poll before the thread parks.
+  A failed thread cannot justify clone-only work. Quarantine uncertain
+  leases until process exit, without blocking a teardown join on them.
