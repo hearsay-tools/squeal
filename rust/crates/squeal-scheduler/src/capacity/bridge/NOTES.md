@@ -36,6 +36,38 @@ daemon or production wiring exists yet.
    fence keeps the `Admission` (registration quarantine): nothing is
    released. An unwound turn releases only its provisional claim.
 
+## One clock
+
+Every entry (`Turn::offer`, `Permit::back`, `Analysis::try_backlog`,
+`Exchange::poll`, `staged`, `refused`) first observes its `now` into the
+clone clock (the latest any owner or the agent reported) and ends every
+demand that lapsed on it, with its unclaimed stage (`State::host_clock`).
+Only then does it look, renew or install. A renewal never revives a lapsed
+demand, even one no sweep has removed yet: an identical offer after the
+gap is a fresh generation and the old reply is stale. Claims and leases
+are not demands and never lapse.
+
+## Registration and retirement
+
+`Exchange::limits` is the agent's registration of a root: `true` marks it
+known, and its retirement then reaches the agent as exactly one `Retired`.
+`false` means the `Admission` already dropped: the agent retires its own
+363 incarnation. A root the agent never registered or heard of leaves
+nothing at retirement, so unobserved churn stays at zero; a known root
+leaves one tombstone until the next poll.
+
+## Analysis lease and `Admission` drop
+
+A lint permit's host lease lasts until its `AnalysisPermit` drops, even
+after its `Admission` dropped: retirement releases the slot's lease and
+every demand, but keeps analysis tokens, and `Retired` waits until the
+last of them is released (the driver's `retire` would otherwise close a
+lease a lint process still runs on). A retired root's `Analysis` asks for
+nothing more. Required caller order: none for safety. The daemon should
+still end or cancel its lint parts before dropping the registration, so
+the root's mark is not held past the incarnation; the clone's own
+`analysis` charge ends with each permit as before.
+
 ## Answers
 
 - **Pending** (no answer yet) is not a refusal. `Grant { wait: true }`:
@@ -110,7 +142,8 @@ today; a requested file behind the head counts as backlog (gated).
 ## Caller assumptions (wiring rows)
 
 - The daemon maps `Admission::root()` to a 363 incarnation and calls
-  `Exchange::limits` at registration.
+  `Exchange::limits` at registration; on `false` it retires that
+  incarnation itself.
 - `Group::low` from the group's priority (engine `assembly/config.rs`).
 - `Admission::expect_backlog(files)` from the lane's quiet wait.
 - Analysis uses `Admission::analysis()`: an independent handle; with a host
@@ -121,6 +154,7 @@ today; a requested file behind the head counts as backlog (gated).
 
 Per registration: three demands, one slot lease plus analysis tokens,
 withdrawals and releases since the last poll. A root the agent never heard
-of is forgotten at retirement; a known one stays only until the next poll.
+of is forgotten at retirement; a known one stays only until the next poll
+after its last analysis permit drops.
 Tokens come only from the agent, so a stalled agent cannot grow the
 bridge. Pool work per call is linear in registrations.

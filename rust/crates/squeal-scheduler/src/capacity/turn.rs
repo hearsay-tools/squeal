@@ -60,7 +60,7 @@ impl Turn<'_> {
         let Admission { pool, owner } = &*self.admission;
         let owner = *owner;
         let mut state = pool.state.lock().unwrap();
-        state.observe(self.now);
+        let clock = state.host_clock(self.now);
         let limits = state.bridge.as_ref().and_then(|b| b.limits(owner));
         let most = limits.map_or(pool.limit, |l| l.most.clamp(1, pool.limit));
         let full = match (ask.pool.kind, limits) {
@@ -109,7 +109,7 @@ impl Turn<'_> {
                 }
             }
             (Some(_), Some(_)) => Cap::Pending,
-            (Some(b), None) => b.look(owner, 0, wanted, self.now),
+            (Some(b), None) => b.look(owner, 0, wanted, clock),
         };
         let room = available >= ask.least;
         let workers = match cap {
@@ -131,7 +131,7 @@ impl Turn<'_> {
                 {
                     // Only a clone-eligible owner stages (H2); a refused
                     // one renews its place without holding permits.
-                    b.want(owner, 0, wanted, self.now);
+                    b.want(owner, 0, wanted, clock);
                     self.demanded = true;
                 }
                 drop(state);

@@ -72,19 +72,19 @@ impl Analysis {
     pub fn try_backlog(&self, now: u64) -> Result<AnalysisPermit, usize> {
         let limit = self.pool.limit;
         let mut state = self.pool.state.lock().unwrap();
-        state.observe(now);
+        let clock = state.host_clock(now);
         state.waiting.retain(|w| w.expires > now);
         if !state.waiting.is_empty() || state.free(limit) == 0 {
             return Err(limit);
         }
-        let cap =
-            (state.bridge.as_ref()).map_or(Cap::Clone, |b| b.look(self.owner, ANALYSIS, LINT, now));
+        let cap = (state.bridge.as_ref())
+            .map_or(Cap::Clone, |b| b.look(self.owner, ANALYSIS, LINT, clock));
         let token = match cap {
             Cap::Clone => None,
             Cap::Staged { token, .. } => Some(token),
             Cap::Pending | Cap::Refused => {
                 if let Some(b) = &mut state.bridge {
-                    b.want(self.owner, ANALYSIS, LINT, now);
+                    b.want(self.owner, ANALYSIS, LINT, clock);
                 }
                 drop(state);
                 self.pool.signal.notify_all();

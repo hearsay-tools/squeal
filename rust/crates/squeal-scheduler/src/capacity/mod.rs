@@ -88,6 +88,17 @@ impl State {
         self.clock = self.clock.max(now);
     }
 
+    /// The one clock and expiry owner of the host term: observe `now`, then
+    /// end every demand (and its unclaimed stage) that lapsed on the clone
+    /// clock, before any look, renewal or reply. Claims never lapse.
+    fn host_clock(&mut self, now: u64) -> u64 {
+        self.observe(now);
+        if let Some(b) = &mut self.bridge {
+            b.expire(self.clock);
+        }
+        self.clock
+    }
+
     // FIFO within each priority. Don't let a stream of small asks starve a
     // wider head. A waiter stalled outside the scheduler loses only its place.
     // A registration has at most two entries: its planner and one return.

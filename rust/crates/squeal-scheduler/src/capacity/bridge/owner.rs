@@ -53,10 +53,12 @@ impl Bridge {
     /// renewals neither wake the agent nor count a generation.
     pub(in crate::capacity) fn want(&mut self, owner: u64, flight: u64, ask: host::Ask, now: u64) {
         let expires = now.saturating_add(INTEREST_MS);
-        let Some(root) = self.roots.get_mut(&owner) else {
+        let Some(root) = self.roots.get_mut(&owner).filter(|r| !r.retired) else {
             return;
         };
-        if let Some(w) = (root.wanted.iter_mut()).find(|w| w.flight == flight && w.ask == ask) {
+        // A lapsed demand is never renewed, even before a sweep removed it.
+        let live = |w: &&mut Wanted| w.flight == flight && w.ask == ask && w.expires > now;
+        if let Some(w) = root.wanted.iter_mut().find(live) {
             w.expires = w.expires.max(expires);
             return;
         }

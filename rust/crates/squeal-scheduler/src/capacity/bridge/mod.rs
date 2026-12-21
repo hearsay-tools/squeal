@@ -103,9 +103,13 @@ impl Bridge {
         }
         let root = self.roots.get_mut(&owner).unwrap();
         root.retired = true;
-        let tokens: Vec<u64> = root.holds.drain(..).map(|h| h.token).collect();
-        self.stats.releases += tokens.len() as u64;
-        root.releases.extend(tokens);
+        // An analysis permit may outlive its registration: its token stays
+        // held until the permit drops, and `Retired` waits for it.
+        let (lint, slot): (Vec<Hold>, Vec<Hold>) =
+            root.holds.drain(..).partition(|h| h.flight == ANALYSIS);
+        root.holds = lint;
+        self.stats.releases += slot.len() as u64;
+        root.releases.extend(slot.into_iter().map(|h| h.token));
         self.wake();
     }
 
@@ -136,7 +140,7 @@ impl Bridge {
     }
 
     pub(super) fn edits(&mut self, owner: u64, add: bool) {
-        if let Some(root) = self.roots.get_mut(&owner) {
+        if let Some(root) = self.roots.get_mut(&owner).filter(|r| !r.retired) {
             root.edits = if add {
                 root.edits.saturating_add(1)
             } else {

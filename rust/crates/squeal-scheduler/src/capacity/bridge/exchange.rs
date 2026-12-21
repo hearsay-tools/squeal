@@ -22,8 +22,7 @@ impl Exchange {
     /// clone's monotonic origin, read after the agent's last I/O.
     pub fn poll(&mut self, now: u64) -> Vec<Notice> {
         let mut state = self.state.lock().unwrap();
-        state.observe(now);
-        let clock = state.clock;
+        state.host_clock(now);
         let running = |s: &State, o: u64| {
             let slot = s.slots.get(&o).map_or(0, |u| u.unleased);
             let beside = s.beside.get(&o).map_or(0, |(_, w)| *w);
@@ -35,7 +34,6 @@ impl Exchange {
         let Some(bridge) = state.bridge.as_mut() else {
             return Vec::new();
         };
-        bridge.expire(clock);
         bridge.stats.polls += 1;
         bridge.dirty = false;
         let mut out = Vec::new();
@@ -97,12 +95,14 @@ impl Exchange {
                     files: r.quiet,
                 });
             }
-            if r.retired {
+            if r.retired && r.holds.is_empty() {
                 out.push(Notice::Retired { root });
             }
             r.known |= out.len() > before;
         }
-        bridge.roots.retain(|_, r| !r.retired);
+        bridge
+            .roots
+            .retain(|_, r| !r.retired || !r.holds.is_empty());
         out
     }
 
@@ -118,12 +118,10 @@ impl Exchange {
         grant: usize,
     ) -> Reply {
         let mut state = self.state.lock().unwrap();
-        state.observe(now);
-        let clock = state.clock;
+        state.host_clock(now);
         let Some(bridge) = state.bridge.as_mut() else {
             return Reply::Stale;
         };
-        bridge.expire(clock);
         if bridge.install(root.0, generation, token, grant) {
             Reply::Installed
         } else {
@@ -135,12 +133,10 @@ impl Exchange {
     /// ended meanwhile; withdraw that generation in the driver.
     pub fn refused(&mut self, now: u64, root: Root, generation: u64, answer: Answer) -> Reply {
         let mut state = self.state.lock().unwrap();
-        state.observe(now);
-        let clock = state.clock;
+        state.host_clock(now);
         let Some(bridge) = state.bridge.as_mut() else {
             return Reply::Stale;
         };
-        bridge.expire(clock);
         let Some(r) = bridge.roots.get_mut(&root.0).filter(|r| !r.retired) else {
             return Reply::Stale;
         };
@@ -169,6 +165,8 @@ impl Exchange {
             return false;
         };
         r.limits = Some(limits);
+        // The agent registered this root: it hears `Retired` exactly once.
+        r.known = true;
         true
     }
 

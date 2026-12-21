@@ -177,7 +177,7 @@ impl Permit {
                         leave(state, owner, t.generation);
                         return Back::Unsatisfiable;
                     }
-                    let clock = state.clock;
+                    let clock = state.host_clock(0);
                     let asked = host::Ask {
                         want,
                         lane: host::Lane::Fast,

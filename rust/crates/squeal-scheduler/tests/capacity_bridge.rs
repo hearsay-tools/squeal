@@ -8,6 +8,8 @@ use squeal_scheduler::*;
 
 #[path = "capacity_bridge/agent.rs"]
 mod agent;
+#[path = "capacity_bridge/expiry.rs"]
+mod expiry;
 #[path = "capacity_bridge/lifetimes.rs"]
 mod lifetimes;
 #[path = "capacity_bridge/planner.rs"]
