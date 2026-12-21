@@ -517,3 +517,38 @@ Seen. Quiet hints alone must never launch a process. A real decision needs
 guarded admission. Do not wait for all files to have a key: one permanently
 unkeyed file could hide unrelated news. See 401. The new CLI and native
 Wait modules may use an additive Wait-only seam in `invocation/exchange.rs`.
+
+## 032-404. Keep validation intent through withdrawal
+
+Use /worker. Repair only `squeal-daemon/src/results/inventory.rs` and
+focused tests. Read [401](../research/beta-5-r6-withdrawal.md) F1–3, F7,
+[395](../reviews/beta-5-r6-handover-early.md), 011-491 and 032 D3/D15.
+Prove lost queued and running intent first. In `KEYS`, withdraw the key,
+retain the predecessor revision and convert real demand to queued as in
+stable. Never create demand from an idle or malformed row. A repeated
+withdrawal of `(NULL,queued)` alone must not count as a change or trigger
+peer work. Keep indexed scopes. No changes to 394's handover, Inventory
+capture, journal, hook reads, markers or schema.
+
+Test full, narrow and peer withdrawals, a repeat and rollback, sibling
+isolation, unchanged history, unknown/stale classifications, late results,
+no claim, sharing, promotion or currency at NULL. Check one-shot and stable
+readers. Report any conflict before widening. Verify on Boat with both
+Nodes, fmt and strict Clippy. Parent owns `@hooks` and `@scheduler` and
+joined controls across restart. This is not a waiter fix.
+
+## 032-405. Challenge idle scope at withdrawal
+
+Use /reviewer. Early source challenge only, not a verdict. Commit only
+`reviews/beta-5-r6-withdrawal-early.md`. Read 395, 401, 394/398/404 above,
+032 D3/D15, 011 C9 and stable turn and handover code. Trace the actual
+live `hook_read` guard and history-only and absent paths. Can a transient
+NULL cause a committed trim or lost EndTurn? Distinguish late results,
+landed untold news, one-shot, peer, tentative and partial Inventory.
+Challenge 401 A/B with a mixed-version takeover at the same revision:
+TS does not clear private markers. Can a single guarded observation defer
+a trim without a new marker? Find the smallest safe alternative and its
+limits. Never let a withdrawn K authorize work or wake, or revive K after
+witnessed K2. Give discriminating tests, a D3 classification and exact
+ownership seams. Send actionable findings early. No tests, installs,
+product edits or live access.
