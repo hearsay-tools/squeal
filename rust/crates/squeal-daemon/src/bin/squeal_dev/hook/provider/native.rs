@@ -72,7 +72,9 @@ fn open(
 }
 
 /// False only when a Starting clone kept this SessionStart's intent: the
-/// call then ends silently, with no consumer, output or vote.
+/// call then ends silently. The intent itself opens no consumer and makes no
+/// output or vote. With a usable store, `Plan::Open` has already opened this
+/// session's consumer before `ensure`, exactly as before a miss here.
 fn ensure(
     root: &Root,
     provider: &mut super::Client<'_>,

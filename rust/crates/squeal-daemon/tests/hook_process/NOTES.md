@@ -44,6 +44,7 @@ private paths, no concurrent changes to the layout. Not a sandbox.
 - 032-455: the dev SessionStart has the shipping 032 D16 handoff. Past
   deadline minus 150 ms, a launch still Starting after bind gets one intent
   and the hook ends silently (probe `intended`, completion `<server> intent`).
+  The intent opens no consumer; on a usable store the prior Open stands.
   Only `empty_start` (`pair.connect_started`) accepts that evidence, then
   requires the same owner's one active registration. Every other start uses
   the strict `pair.connect`. `pair.launcher.release_held()` admits a launch
