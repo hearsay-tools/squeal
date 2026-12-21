@@ -240,3 +240,11 @@ run affected cases with both Node versions, fmt and Clippy. Parent checks
 
 Use /researcher. Follow `research/README.md` topic R6 loaded handoff.
 Measure only. No fourth hook watchdog repair is authorized.
+
+### 369 scope after tracing the absent row
+
+Allow tests only in `squeal-daemon/tests/service/intent.rs` at the two
+existing cuts. Contrast a stop mark before the last check with one written
+after the intent starts following an Absent observation (011 C9, 011-20).
+Do not issue a second blind stop: that can retire a successor. No edit to
+`stop.rs`. Keep checkout retirement strict.

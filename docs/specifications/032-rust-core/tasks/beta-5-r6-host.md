@@ -197,3 +197,55 @@ for remote dispatch without a local offer. Group configuration and actual
 routed widths follow 367. Allow the matching `Ask` field in the engine's
 `remote/routing/capacity.rs` test. Follow the [driver contract](../../../../rust/crates/squeal-daemon/src/host_pool/NOTES.md)
 for exact withdrawal, release and refresh.
+
+## 032-371. Preserve routed width (367 F1)
+
+Use /worker. Read [367](../research/beta-5-r6-width.md), 026 D8.3 and 361.
+Own engine `assembly/host/routed.rs`, `host/routed/local.rs`, a dedicated
+width module there, and the width lookup in `assembly/plan.rs`. Keep the
+latest local `values.widths` on start and `Event::Values`. Use it as
+`Host::Js` does for planning and implement `Adapter::tier_width` for
+remote asks. No locking the client from the owner, stale table after
+replacement or accidental sharing between instances. Keep cold remote
+planning lazy. Do not treat destination settings as the local table.
+Preserve explicit group caps. No changes to permits, scheduler, remote,
+`routing/capacity.rs` or the meaning of insufficient width.
+
+Own fake SSH `tests/assembly/remote/peer.cjs`, `routing.rs` registration
+and `routing/width.rs` plus focused width tests. Prove 367 s1–3, s5–6,
+project selection, updates, reset and no-table defaults. Test both Node
+versions. Report s4 separately. Integration waits for permanent minimum
+handling. Send the interface plan before coding.
+
+## 032-372. Settings for the local host agent
+
+Use /worker. Read 032 D14, 357 and 363. Own new daemon
+`src/host_pool/settings.rs` and its directory, the module line in
+`host_pool/mod.rs` and dedicated `tests/host_settings.rs` and directory.
+Supply `host::Config` and diagnostics once per registration, for use by
+the agent. Start at `squeal-ps/src/model/host.rs`, CLI
+`status_at/estimate/pool.rs`, `hold/permit/mod.rs` and TS
+`src/core/scheduler/capacity.ts`. Reuse readers. Use the registered
+worktree's stored id and supplied environment, never the launching shell.
+Bound reads and Git work off the owner. Match CPU count, default and
+clamped host slots, project cap and repository key, background share and
+logging. No process environment changes, new dependencies, CLI, service,
+thread or activation edits. Send interface and source of each input first.
+
+Compare with stable on isolated fixtures including linked worktrees, bare
+and separate Git directories, conflicting environments, absent, malformed
+and extreme values and a one-CPU host. Exercise development and floor Node
+for live checks. Report differences and any missing registration inputs.
+
+## Early challenge: permanent width
+
+Use /reviewer, non-verdict only. Own `reviews/beta-5-r6-width-early.md`.
+Read 367, 365 disposition, 371 and 011 C10, 026-33, 032 D15/D16. Challenge
+returning a too-small destination grant by token before submission and
+replanning just the unstarted files at one file per tier, instead of
+stable's permanent clamp. Check partial remote results, repeat away/back,
+cancellation, cold no-table, group per-file limits and whether a late
+width update can invalidate an offer. Distinguish temporary from permanent,
+and actual capacity from configured worker counts. Identify the smallest
+counterexamples and tests, scope and policy choices. Send findings early.
+Source only, no experiment or edits elsewhere. Not the candidate review.

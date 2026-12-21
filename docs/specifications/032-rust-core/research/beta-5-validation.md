@@ -502,3 +502,31 @@ while stopped would lose owed messages. Separately, 366 reproduced that
 `hook bind pi` after `stop --until-start` registered an engine, OpenCode
 received the same registration and a subsequent edit ran without a hook.
 The bind bypass is a blocker whichever process handles pending messages.
+
+### 032-366: affected edits while stopped
+
+[Six shipping CLI controls](beta-5-r6-stop-launch.md) passed on Node 22.19
+and 26.13. The ordinary restart ran the changed test once, reported its
+failure once and left the unrelated file alone. The negative controls
+cover first scan and held stop. Both scheduling mutations failed the tests.
+Only these passing controls are integrated (`4d1942cb62`, fixture layout
+`f650a41989`). Keep four failing cases for repair. On both Node versions:
+
+- Held stop and unchanged ordinary stop: a Claude prompt launched an empty
+  clone daemon. Stable started no process.
+- Held stop after a change: the status lead suggested the next hook could
+  resume validation. Stable gives the same incorrect advice.
+- Pi and OpenCode bind bypassed the hold. A later edit actually ran. This
+  is distinct from merely launching a process to deliver old results.
+
+### 032-367: routed runner width
+
+[Fake SSH and real Vitest](beta-5-r6-width.md) showed why width matters.
+With four files and a known floor and ceiling of two, routed Rust asked for
+four workers with a minimum of one instead of two with a minimum of two.
+Vitest can run two processes on that one permit. One file uses one process.
+Restore the local table (371), but do not integrate it alone: a permanent
+shortfall on fallback would currently be reported as cancellation and park
+the files as unknown. Temporary contention, permanent capacity and a cold
+remote-only start with no local table are different cases. Group width
+above capacity can also leave a tier waiting indefinitely.
