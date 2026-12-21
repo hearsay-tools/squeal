@@ -201,15 +201,63 @@ pub enum Request {
         settings: Settings,
         hook: squeal_hooks::Hook,
     },
+    /// 032-384, the Rust `hook bind` only (tag 17): this Ready owner's stop
+    /// decision for a Pi or OpenCode root. Never sent by JS.
+    Bind {
+        settings: Settings,
+        harness: squeal_hooks::Harness,
+        phase: BindPhase,
+    },
+    /// 032-384, Pi and OpenCode on an exact History epoch (tag 18), the tag
+    /// 9 analogue. Never redirected to or from an engine.
+    HistoryHook {
+        root: PathBuf,
+        epoch: String,
+        hook: squeal_hooks::Hook,
+    },
+    /// 032-384, Pi and OpenCode Open on an exact engine registration or
+    /// History epoch (tag 19). Settings come from that binding.
+    PinnedOpen {
+        root: PathBuf,
+        target: String,
+        hook: squeal_hooks::Hook<squeal_hooks::Lifecycle>,
+    },
+}
+
+/// The JS host's moment for `hook bind`. `End` never decides a stop or
+/// registers validation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BindPhase {
+    Open,
+    Prepare,
+    End,
+}
+impl BindPhase {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Prepare => "prepare",
+            Self::End => "end",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Open, Self::Prepare, Self::End]
+            .into_iter()
+            .find(|p| p.name() == s)
+    }
 }
 
 impl Request {
     pub(crate) fn hook_root(&self) -> Option<&std::path::Path> {
         match self {
-            Self::Hook { root, .. } | Self::HookLifecycle { root, .. } => Some(root),
+            Self::Hook { root, .. }
+            | Self::HookLifecycle { root, .. }
+            | Self::HistoryHook { root, .. }
+            | Self::PinnedOpen { root, .. } => Some(root),
             Self::HookOpen { settings, .. }
             | Self::Native { settings, .. }
-            | Self::Intend { settings, .. } => Some(&settings.root),
+            | Self::Intend { settings, .. }
+            | Self::Bind { settings, .. } => Some(&settings.root),
             _ => None,
         }
     }

@@ -20,11 +20,23 @@ use std::{
 };
 
 pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
-    if let [op, name, cwd @ ..] = args
+    if let [op, name, rest @ ..] = args
         && op == "bind"
-        && cwd.len() <= 1
     {
-        return bind::run(name, cwd.first(), io);
+        // 032-384: `bind <pi|opencode> [--phase open|prepare|end] [cwd]`.
+        let (phase, cwd) = match rest {
+            [flag, phase, cwd @ ..] if flag == "--phase" => {
+                let Some(phase) = squeal_daemon::socket::BindPhase::parse(phase) else {
+                    return 2;
+                };
+                (Some(phase), cwd)
+            }
+            cwd => (None, cwd),
+        };
+        if cwd.len() > 1 {
+            return 2;
+        }
+        return bind::run(name, phase, cwd.first(), io);
     }
     let [h, event] = args else { return 2 };
     let Some(harness) = [Harness::ClaudeCode, Harness::Codex, Harness::Antigravity]

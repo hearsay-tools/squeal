@@ -166,6 +166,18 @@ impl Service {
                 hook,
             } => self.event(&root, &registration, &hook, end, hooks::drive),
             Request::HookLifecycle { root, hook } => self.lifecycle(&root, None, &hook, end),
+            // 032-384 (dispatch only, agreed with 369's owner via the parent).
+            Request::Bind {
+                settings,
+                harness,
+                phase,
+            } => self.bind(settings, harness, phase, end),
+            Request::HistoryHook { root, epoch, hook } => {
+                hooks::HistoryAccess(self).admit_js(&root, &epoch, &hook, end)
+            }
+            Request::PinnedOpen { root, target, hook } => {
+                self.pinned_open(&root, &target, &hook, end)
+            }
             Request::HookOpen {
                 settings,
                 hook,

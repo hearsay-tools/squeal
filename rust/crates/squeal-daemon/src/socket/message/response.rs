@@ -109,7 +109,7 @@ impl Expected {
             Request::Native { op, hook, .. } => {
                 Self::Native(native::Expected::new(op, hook, false))
             }
-            Request::Hook { hook, .. } => match &hook.action {
+            Request::Hook { hook, .. } | Request::HistoryHook { hook, .. } => match &hook.action {
                 Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p) => {
                     Self::Prepare {
                         pin: p.generation.clone(),
@@ -121,14 +121,14 @@ impl Expected {
                 Action::Poll(id) => Self::Poll(id.clone(), hook.harness),
                 action => Self::Control(action.clone()),
             },
-            Request::HookOpen { hook, .. } | Request::HookLifecycle { hook, .. } => {
-                match hook.action {
-                    Lifecycle::Open { .. } => Self::Open {
-                        allows_kept: hook.allows_kept(),
-                    },
-                    _ => Self::End,
-                }
-            }
+            Request::HookOpen { hook, .. }
+            | Request::HookLifecycle { hook, .. }
+            | Request::PinnedOpen { hook, .. } => match hook.action {
+                Lifecycle::Open { .. } => Self::Open {
+                    allows_kept: hook.allows_kept(),
+                },
+                _ => Self::End,
+            },
             _ => Self::Service,
         }
     }

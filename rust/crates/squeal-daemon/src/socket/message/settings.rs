@@ -1,7 +1,8 @@
 //! Register and native operations share six literal fields. Only the last slot differs.
 use super::super::OpenCheck;
 use super::{
-    INTEND, REGISTER, Request, Value, args, invalid, path, registration, text, transport, utf8,
+    BIND, INTEND, REGISTER, Request, Value, args, invalid, js, path, registration, text, transport,
+    utf8,
 };
 use crate::socket::{Settings, native};
 use squeal_json::array;
@@ -119,6 +120,23 @@ pub(super) fn request(tag: u8, fields: &[Value], private: bool) -> io::Result<Re
             return Err(invalid());
         }
         return Ok(Request::Intend { settings, hook });
+    }
+    if tag == BIND {
+        let [harness, phase] = args(last)? else {
+            return Err(invalid());
+        };
+        let harness = match text(harness)? {
+            "pi" => squeal_hooks::Harness::Pi,
+            "opencode" => squeal_hooks::Harness::OpenCode,
+            _ => return Err(invalid()),
+        };
+        js(harness)?;
+        let phase = crate::socket::BindPhase::parse(text(phase)?).ok_or_else(invalid)?;
+        return Ok(Request::Bind {
+            settings,
+            harness,
+            phase,
+        });
     }
     if tag == REGISTER {
         let replace = match last {

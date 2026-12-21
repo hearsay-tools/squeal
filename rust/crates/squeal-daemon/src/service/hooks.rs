@@ -1,5 +1,6 @@
 //! The live hook boundary. Resolve a consumer once under lifecycle exclusion;
 //! thereafter a driver owns the exact turn, never a lookup recipe.
+mod bind;
 mod call;
 pub use call::Call;
 pub(crate) type Live<'a> = Call<'a>;

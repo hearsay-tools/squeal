@@ -71,14 +71,53 @@ impl HistoryAccess<'_> {
         end: Instant,
         driver: impl FnOnce(&mut History<'_>) -> Result<T>,
     ) -> Result<T> {
-        let service = self.0;
         registry::check(end)?;
         let key = validate(settings, hook)?;
+        self.admit_key(key, settings, hook, request, required_epoch, end, driver)
+    }
+
+    /// 032-384 tag 18: a Pi or OpenCode hook on the exact epoch its bind
+    /// returned. The binding's own settings; never a new book, never an
+    /// engine. A Prepare finds that binding, a control addresses its book.
+    pub(in crate::service) fn admit_js(
+        &self,
+        root: &Path,
+        epoch: &str,
+        hook: &Hook,
+        end: Instant,
+    ) -> Reply {
+        registry::check(end)?;
+        let settings = self.0.history_settings(root, epoch, end)?;
+        let key = key(&settings, hook, &[Harness::Pi, Harness::OpenCode])?;
+        let (request, required) = match &hook.action {
+            Action::Prepare(_) | Action::PrepareHanded(_) | Action::PrepareKept(_) => {
+                (HistoryRequest::Prepare(None), Some(epoch))
+            }
+            _ => (HistoryRequest::Bound(epoch), None),
+        };
+        self.admit_key(key, &settings, hook, request, required, end, |history| {
+            drive(history.call()?, hook)?.encode().map_err(Into::into)
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)] // One private seam for both validators.
+    fn admit_key<T>(
+        &self,
+        key: Key,
+        settings: &Settings,
+        hook: &Hook,
+        request: HistoryRequest<'_>,
+        required_epoch: Option<&str>,
+        end: Instant,
+        driver: impl FnOnce(&mut History<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let service = self.0;
         service.validate(settings)?;
         let (epoch, stamp) = match (&hook.action, request) {
-            (Action::Prepare(_) | Action::PrepareKept(_), HistoryRequest::Prepare(stamp)) => {
-                (required_epoch, stamp)
-            }
+            (
+                Action::Prepare(_) | Action::PrepareHanded(_) | Action::PrepareKept(_),
+                HistoryRequest::Prepare(stamp),
+            ) => (required_epoch, stamp),
             (
                 Action::Poll(_) | Action::Cancel(_) | Action::Verdict { .. },
                 HistoryRequest::Bound(id),
@@ -150,10 +189,15 @@ impl HistoryAccess<'_> {
 }
 
 pub(in crate::service) fn validate(settings: &Settings, hook: &Hook) -> Result<Key> {
-    if !matches!(
-        hook.harness,
-        Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
-    ) {
+    key(
+        settings,
+        hook,
+        &[Harness::ClaudeCode, Harness::Codex, Harness::Antigravity],
+    )
+}
+
+fn key(settings: &Settings, hook: &Hook, allowed: &[Harness]) -> Result<Key> {
+    if !allowed.contains(&hook.harness) {
         return Err(Refusal::Invalid);
     }
     hook.encode()?;
@@ -189,7 +233,10 @@ pub(super) fn bind(
         route,
         &consumer,
         hook.harness,
-        matches!(hook.action, Action::Prepare(_) | Action::PrepareKept(_)),
+        matches!(
+            hook.action,
+            Action::Prepare(_) | Action::PrepareHanded(_) | Action::PrepareKept(_)
+        ),
     )?;
     // Resolve first. A prompt between a previous read and resolution could
     // otherwise attach the old observation to its new, perfectly valid pin.
@@ -204,4 +251,33 @@ pub(super) fn bind(
     }
     book.quiescent(&pin).map_err(refusal)?;
     Ok(Some((consumer, pin)))
+}
+
+impl Service {
+    /// 032-384: the literal settings of the exact History epoch on this root,
+    /// refreshing its use. An engine on the root is a conflict, never a
+    /// redirect; a missing slot is not registered.
+    pub(in crate::service) fn history_settings(
+        &self,
+        root: &Path,
+        epoch: &str,
+        end: Instant,
+    ) -> Result<Settings> {
+        let mut registry = self.registry.lock().unwrap();
+        registry.accepting(end)?;
+        let found = registry.bindings().into_iter().find_map(|b| match b {
+            Active::History(h) if h.settings.root.as_os_str() == root.as_os_str() => Some(h),
+            _ => None,
+        });
+        let Some(found) = found else {
+            return Err(match registry.engine(root, end)? {
+                Some(_) => Refusal::Conflict,
+                None => Refusal::NotRegistered,
+            });
+        };
+        let settings = found.settings.clone();
+        // Refreshes `used`; an exact epoch never mints.
+        registry.history(&settings, Some(epoch), || unreachable!("exact epoch"), end)?;
+        Ok(settings)
+    }
 }

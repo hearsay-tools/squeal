@@ -5,7 +5,9 @@
 //! starts a daemon and only `squeal start` clears the mark. At c6b3c14175 the
 //! bind returns a registration, the root registers, and an edit runs.
 //! Evidence: `research/beta-5-r6-stop-launch.md`.
-use super::{FAILING, ORIGINAL, Repo, register, registered, repo, runs, saved, status, stop, text};
+use super::{
+    FAILING, ORIGINAL, Repo, register, registered, repo, runs, saved, serving, status, stop, text,
+};
 use squeal_json::{Value, parse};
 use std::{
     fs, thread,
@@ -14,9 +16,27 @@ use std::{
 
 /// The JS host's bind, as the Pi and OpenCode adapters call it.
 fn bind(repo: &Repo, harness: &str) -> Value {
-    let out = repo.cli().args(["hook", "bind", harness]).output().unwrap();
+    phased(repo, harness, &[])
+}
+
+/// 032-384: the installed resolvers' phased bind.
+fn phased(repo: &Repo, harness: &str, phase: &[&str]) -> Value {
+    let out = repo
+        .cli()
+        .args(["hook", "bind", harness])
+        .args(phase)
+        .output()
+        .unwrap();
     assert!(out.status.success(), "{out:?}");
     parse(text(&out).trim()).unwrap_or_else(|_| panic!("{out:?}"))
+}
+
+/// History pins: no engine, this server's exact epoch.
+fn history(pins: &Value) -> bool {
+    pins["registration"].is_null()
+        && pins["history"]
+            .as_str()
+            .is_some_and(|h| h.len() == 33 && h.starts_with('h'))
 }
 
 fn held(repo: &Repo) -> bool {
@@ -55,4 +75,74 @@ fn a_held_stop_refuses_the_js_host_bind() {
         );
     }
     assert!(ran.is_empty(), "{binds:?}, {ran:?}");
+}
+
+/// 032-384, keeping 366's discrimination: an ordinary stop with an unchanged
+/// tree binds History only; after a real edit on disk the same bind lifts
+/// the stop, registers and the edit runs.
+#[test]
+fn an_ordinary_stop_binds_history_until_an_edit() {
+    let repo = repo(None, ORIGINAL);
+    register(&repo);
+    saved(&repo);
+    stop(&repo, &[]);
+    for harness in ["pi", "opencode"] {
+        let pins = phased(&repo, harness, &["--phase", "prepare"]);
+        assert!(history(&pins), "{harness}: {pins:?}");
+        assert!(!registered(&repo), "{harness}: {pins:?}");
+    }
+    assert_eq!(status(&repo)["daemon"]["stopped"].as_bool(), Some(true));
+    fs::write(repo.root.join("x.test.mjs"), FAILING).unwrap();
+    let pins = phased(&repo, "pi", &["--phase", "prepare"]);
+    assert!(pins["registration"].as_str().is_some(), "{pins:?}");
+    assert!(pins["history"].is_null(), "{pins:?}");
+    assert!(registered(&repo));
+    let by = Instant::now() + Duration::from_secs(20);
+    while runs(&repo, "x.test.mjs").is_empty() && Instant::now() < by {
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!runs(&repo, "x.test.mjs").is_empty(), "the edit never ran");
+}
+
+/// Negative control: no stop, a cold bind starts the clone and registers.
+/// Cleanup alone never registers.
+#[test]
+fn an_unstopped_bind_registers_but_the_end_phase_does_not() {
+    let repo = repo(None, ORIGINAL);
+    let pins = phased(&repo, "pi", &["--phase", "end"]);
+    assert!(history(&pins), "{pins:?}");
+    assert!(serving(&repo) && !registered(&repo), "{pins:?}");
+    let pins = bind(&repo, "opencode");
+    assert!(pins["registration"].as_str().is_some(), "{pins:?}");
+    assert!(registered(&repo));
+    // An engine is the binding for every phase, cleanup included.
+    let end = phased(&repo, "pi", &["--phase", "end"]);
+    assert_eq!(end["registration"], pins["registration"], "{end:?}");
+}
+
+/// A directory outside any opted-in worktree: `null`, exit 0, for both the
+/// legacy and the phased call; an unknown phase is a usage error.
+#[test]
+fn a_bind_outside_an_opted_in_worktree_is_null() {
+    let repo = repo(None, ORIGINAL);
+    let outside = tempfile::tempdir().unwrap();
+    let dir = outside.path().to_str().unwrap();
+    for args in [vec![dir], vec!["--phase", "open", dir]] {
+        let out = repo
+            .cli()
+            .args(["hook", "bind", "pi"])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert_eq!(text(&out).trim(), "null", "{out:?}");
+    }
+    let out = repo
+        .cli()
+        .args(["hook", "bind", "pi", "--phase", "later"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(!serving(&repo));
 }

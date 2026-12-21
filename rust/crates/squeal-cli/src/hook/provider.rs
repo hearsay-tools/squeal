@@ -12,13 +12,13 @@ use squeal_daemon::{
     scratch::Scratch,
     session_roots::LiveRoots,
     socket::{
-        self, Intended, Lifecycle as Greeting, OpenCheck, Pong, Request, Settings,
+        self, BindPhase, Intended, Lifecycle as Greeting, OpenCheck, Pong, Request, Settings,
         native::{Operation, Prior, Stamp},
     },
     waiter_lock::{self, WaiterLock},
 };
 use squeal_hooks::{
-    Event, Generation, Hook, Lifecycle, LifecycleReply, Origin,
+    Event, Generation, Harness, Hook, Lifecycle, LifecycleReply, Origin,
     shell::{Fault, Input, Location},
 };
 use squeal_store::layout::worktree_id_of_real_path;
@@ -42,12 +42,46 @@ pub(super) struct Client<'a> {
     pub waiter: Option<WaiterLock>,
 }
 
-pub(super) fn bind(scratch: Scratch, root: &str, end: Instant) -> Result<(Pong, String)> {
-    let mut session = Session::connect_at(scratch, root, end)?;
-    if session.engine.is_none() {
-        session.register(end)?;
+/// A JS host's binding: an engine, or this server's exact History epoch.
+pub(super) enum Bound {
+    Engine(String),
+    History(String),
+}
+
+/// 032-384: never Register here. Without an engine on this Ready owner, its
+/// tag 17 decides the stop with the literal settings and either registers
+/// under the reservation or returns History. Every refusal is a miss.
+pub(super) fn bind(
+    scratch: Scratch,
+    root: &str,
+    harness: Harness,
+    phase: BindPhase,
+    end: Instant,
+) -> Result<(Pong, Bound)> {
+    let session = Session::connect_at(scratch, root, end)?;
+    if let Some(id) = session.engine {
+        return Ok((session.owner, Bound::Engine(id)));
     }
-    Ok((session.owner, session.engine.ok_or(MISS)?))
+    let request = Request::Bind {
+        settings: session.settings,
+        harness,
+        phase,
+    };
+    let data = socket::call(&session.scratch, &session.owner, &request, end)
+        .map_err(|_| MISS)?
+        .map_err(|_| MISS)?;
+    let bound = match (data["registration"].as_str(), data["history"].as_str()) {
+        (Some(id), None) if socket::lower_hex(id, 32) => Bound::Engine(id.into()),
+        (None, Some(epoch))
+            if epoch
+                .strip_prefix('h')
+                .is_some_and(|hex| socket::lower_hex(hex, 32)) =>
+        {
+            Bound::History(epoch.into())
+        }
+        _ => return Err(MISS),
+    };
+    Ok((session.owner, bound))
 }
 
 struct Session {

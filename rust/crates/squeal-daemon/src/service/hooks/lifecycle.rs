@@ -71,6 +71,39 @@ impl Service {
         self.lifecycle_with(root, supplied, hook, None, end)
     }
 
+    /// 032-384 tag 19: a Pi or OpenCode Open on the exact engine
+    /// registration or History epoch its bind returned, checked under the
+    /// same reservation as the Open. History uses that binding's settings.
+    pub(in crate::service) fn pinned_open(
+        &self,
+        root: &Path,
+        target: &str,
+        hook: &Hook<Lifecycle>,
+        end: Instant,
+    ) -> Reply {
+        if !matches!(hook.harness, Harness::Pi | Harness::OpenCode)
+            || !matches!(hook.action, Lifecycle::Open { .. })
+        {
+            return Err(Refusal::Invalid);
+        }
+        let pin = if target.starts_with('h') {
+            OpenTarget::Inactive {
+                history: Some(target),
+            }
+        } else {
+            OpenTarget::Engine(target)
+        };
+        let reply = self.open_with(root, None, hook, None, Some(pin), end)?;
+        if target.starts_with('h') {
+            // An accepted Open is a use. The registry refuses a refresh under
+            // the Open's own reservation, so refresh after it. The fence
+            // already proved this epoch current; a retirement since then is
+            // ordinary expiry and does not undo the committed Open.
+            let _ = self.history_settings(root, target, end);
+        }
+        Ok(reply)
+    }
+
     /// For checked tag 11 supply both the original literal settings and
     /// Some((target, prior)). The old unpinned routes still use `lifecycle`.
     pub(in crate::service) fn lifecycle_with(
@@ -79,6 +112,18 @@ impl Service {
         supplied: Option<&Settings>,
         hook: &Hook<Lifecycle>,
         check: Option<(OpenTarget<'_>, &OpenPrior)>,
+        end: Instant,
+    ) -> Reply {
+        self.open_with(root, supplied, hook, check, None, end)
+    }
+
+    fn open_with(
+        &self,
+        root: &Path,
+        supplied: Option<&Settings>,
+        hook: &Hook<Lifecycle>,
+        check: Option<(OpenTarget<'_>, &OpenPrior)>,
+        pin: Option<OpenTarget<'_>>,
         end: Instant,
     ) -> Reply {
         let (engine, history);
@@ -116,8 +161,17 @@ impl Service {
             } else {
                 None
             };
+            // A pin is exact under this reservation (032-384).
+            if pin.is_some_and(|pin| !pin.matches(engine.as_deref(), history.as_deref())) {
+                return Err(Refusal::Conflict);
+            }
             (engine, history)
         };
+        let pinned = pin.and(history.as_ref()).map(|h| h.settings.clone());
+        let supplied = supplied.or(pinned.as_ref());
+        if pin.is_some() {
+            fence.history = history.as_deref();
+        }
         let binding = engine.as_deref().map(|e| &e.binding).or(history.as_deref());
         if supplied.is_some_and(|s| {
             s.root.as_os_str() != root.as_os_str() || binding.is_some_and(|b| b.settings != *s)
