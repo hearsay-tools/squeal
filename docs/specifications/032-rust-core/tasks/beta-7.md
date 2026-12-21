@@ -1025,7 +1025,7 @@ without a forced retry and no replay. Record the idle wake separately.
 
 ## First fix after publication
 
-**398, decision 40230.** The operator deferred only the [delayed idle
+**398, decisions 40230 and 48304.** The operator deferred only the [delayed idle
 wake](../research/beta-7-waiter.md) for the opt-in beta.7. Name it in the
 release notes. A missing test result (453) is not deferred. Resume 398 as
 the first fix after publishing beta.7. Do not treat publication as closing
@@ -1040,7 +1040,8 @@ consumer generation, turn, policy, worktree and exact input checks.
 No automatic validation start or retry of an uncertain delivery or vote.
 
 Require one wake with the actual failure, no new prompt and no duplicate at
-the next batch, through both orderly restart and a killed daemon. Cover a
+the next batch, through orderly restart, a killed daemon and restart of one worktree
+while a sibling keeps the same daemon alive. Cover a
 replacement consumer, changed key, live sibling, prompt race, broken output,
 expiry and `stop --until-start` without restart. Run on both Nodes, fmt and
 strict Clippy. Require installed proof, independent review and paired
@@ -1820,7 +1821,9 @@ Node 26-first daemon job. Node 22-first failed (469). No release.
 432 reproduced a delayed notification in the installed Linux build on
 Node 22 and Node 26. Stopping A while B kept the same service alive replaced only A's
 engine. The recorded test failed and the next batch reported it once,
-not while idle. Do not apply 40230 to this distinct case without approval.
+not while idle. Decision 48304 on 2026-12-22 explicitly includes this case
+for beta.7 only. The first 433 batch delivered the current failure once in
+A and never in B. No exception for an uninterrupted session.
 The first 433 check without a restart delivered one idle alert.
 
 Full CI `50920591304` passed. The first 433 upgrade and rollback control
@@ -1831,14 +1834,14 @@ No further managed actions. 470 investigates outside the managed environment.
 
 ## 468. Recorded store on macOS
 
-Coordinator. Hold for the operator: count conservatively as a fourth test
+Coordinator. Approved by the operator on 2026-12-22 (48304) as a fourth test
 portability correction after 444, 454 and 459. Job `157187951118` passed
 117 CLI unit cases and failed three in `squeal-cli/src/update/active/recorded.rs`.
 432 reproduced all three on Linux with a symlink to the same temporary
 directory where all four passed directly. The real caller verifies the
 common directory first. The fixtures use the raw temporary path instead.
 
-Proposal: in this test module alone, resolve the temporary root before
+`d0a5d957a4`: in this test module alone, resolve the temporary root before
 building any child paths, including the mismatched identity control.
 Retain the deliberate file link, identity, live and closed store, and
 no-sidecar checks. No change to production path handling, SQLite flags,
@@ -1880,3 +1883,34 @@ Squeal selecting a broken tool. Check cold and warm outcomes without
 changing the required version. Send the first divergence, minimal
 reproduction, contract, smallest regression check and ownership proposal.
 Commit only sanitized `research/beta-7-remote-pnpm.md`. No product edits.
+
+## 471. Keep the remote pnpm selection
+
+Use /worker. Repair 470 on `4cee595766`, first correction. Read 026
+[Wave 8](../../026-tiered-and-cloud-execution/tasks/wave-8.md), 029 D2,
+032 D15, 440 and 434. The bundled Corepack writes a pnpm shim before
+setup. That shim can replace a working manager and prevents 026-22 from
+provisioning a missing one. In both `providers/bootstrap/node.rs` and
+`providers/bootstrap/node.ts`, enable Yarn only. Own those files and
+their `agent37/node.rs` and `agent37-node.test.ts` tests. No changes to
+manager selection, existing shims, caches, paths, setup, matching-version
+return, keys, builds, generated files or install retries. No guest access.
+
+Prove red then green: exact arguments, no new pnpm or pnpx, existing
+manager unchanged, Yarn, absent Corepack, setup, real frozen cold and
+warm installs with both pins in 470. Both Node versions. Check the actual
+JavaScript tree host. Require Rust and TypeScript agreement. Verify in
+a disposable build that the retained stable trees are byte-identical.
+Report any conflict before widening. The coordinator owns generated
+bundles, installed proof and paired measurements.
+
+### Scope of 471
+
+Keep the 026-22 contract: a manager on PATH wins unmodified, otherwise
+provision the project pin. In 470 the old bootstrap overwrote a working
+link and shadowed a later PATH manager. Fix the source of the extra
+executable, not the consumer. This applies to new bootstrap only. Do not
+infer ownership of any prior shim. No Rust-only exception, stable release
+change, migration, or switch to another package version. 432 challenged
+this boundary. In particular a Rust manager-only fix misses the shipping
+JavaScript install path. Verify one install attempt even on failure.

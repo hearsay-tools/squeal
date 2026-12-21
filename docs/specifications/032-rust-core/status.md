@@ -308,6 +308,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-21, the human (task `8e974372`, decision 40230): “Defer but make sure it’s fixed after beta lands”. D15 permits the delayed idle wake across daemon replacement only in the opt-in beta.7. Resume [398 after publication](tasks/beta-7.md#first-fix-after-publication). Missing work after a crash (453), duplicate delivery, wrong-session delivery, CI and review are not waived.
 - 2026-12-21, the human (task `8e974372`, decision 45436): “Accept TS timeout only”. D15 records the [435 exception](tasks/beta-7.md#decision-on-the-typescript-stress-baseline) for the opt-in beta.7 only. Keep the failed scorecard and all Rust correctness gates.
 
+- 2026-12-22, the human (task `8e974372`, decision 48304): “Defer both restart cases”. D15 applies the same narrow opt-in beta.7 notification delay when restarting only the worktree engine. [398](tasks/beta-7.md#first-fix-after-publication) must fix both first after publication. “Approve test-only fix” authorizes [468](tasks/beta-7.md#468-recorded-store-on-macos) only, not a change to the updater or a CI waiver.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).
