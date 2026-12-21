@@ -157,3 +157,13 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | Row | State | Scope | Done when |
 | --- | --- | --- | --- |
 | 032-424 | planned (after the testing cut) | [Stamp-aware integration fixtures](../../specifications/032-rust-core/reviews/beta-6.md#s1-native-integration-fixtures-request-the-wrong-channel). | Exercise stable and opt-in updates on matching builds, including interactive acceptance. Retain wrong-channel rejection. Test a stamped runner host without changing the shipped stable plugin. |
+
+### Beta.7 proposal after the beta.6 rollback (2026-12-21)
+
+| Row | State | Scope | Done when |
+| --- | --- | --- | --- |
+| 032-425 | planned | [Remote listing failure](../../specifications/032-rust-core/tasks/beta-7.md#425-listing-and-recovery). | Isolate the first failed transition after SSH loss and prove the recovery case with two worktrees and both runners. |
+| 032-426 | planned | [Native lease ownership](../../specifications/032-rust-core/tasks/beta-7.md#426-native-lease-ownership). | Live native slots do not appear expired or become eligible for reclamation. Preserve real expiry. |
+| 032-427 | planned | [Rollback after worktree removal](../../specifications/032-rust-core/tasks/beta-7.md#427-rollback-with-a-removed-linked-worktree). | A removed linked worktree does not strand an installation or bypass writer checks. |
+| 032-428 | planned | [Cached hooks](../../specifications/032-rust-core/tasks/beta-7.md#428-old-hooks-after-the-switch). | An open session cannot restart conflicting writers after a switch. |
+| 032-429 | planned (424–428, no release authorization) | [Installed candidate](../../specifications/032-rust-core/tasks/beta-7.md#429-installed-candidate-not-an-unstamped-proxy). | Verify the actual stamp under the failed workload, review, CI, paired measurements and rollback before publication. |
