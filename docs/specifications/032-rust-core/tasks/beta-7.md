@@ -1855,3 +1855,28 @@ blocked retirement, and one matching record after release. Preserve the
 before-submission case. No relaxed assertions, timeout changes, production
 or workflow edits. Stop for a product finding. Run both cases on both
 orders and check formatting and strict Clippy. 432 challenges the plan.
+
+Full CI `50920591304` passed. The first 433 upgrade and rollback control
+passed. On 434, Node 26.13.0 passed with a fresh and reused guest. On
+22.19.0 the guest started, but the remote frozen install failed twice
+before test listing. Zero runs is not a verdict. Both guests were removed.
+No further managed actions. 470 investigates outside the managed environment.
+
+## 470. Remote pnpm on Node 22
+
+Use /researcher. Diagnose 434 on `4cee595766` using a disposable Boat only.
+No managed provider, credentials, live install or existing guest access.
+Read 026-22 and compare the Rust and TypeScript remote provider bootstrap
+and package installation paths. Start at `providers/bootstrap/node.rs`.
+The floor guest reported `MODULE_NOT_FOUND` for `pnpm/12.30.1/bin/pnpm.cjs`
+after Corepack announced the download. The local floor PATH had a second
+Node bin directory for pnpm, so its successful install is not a control.
+
+In separate clean homes compare official 22.19.0 and 26.13.0 with the
+fixture pin (12.30.1) and repository pin (12.15.0). Identify the resolved
+launcher, package entry point and actual runtime. Compare the same pin
+without a shim. Distinguish an upstream mismatch, unsupported input and
+Squeal selecting a broken tool. Check cold and warm outcomes without
+changing the required version. Send the first divergence, minimal
+reproduction, contract, smallest regression check and ownership proposal.
+Commit only sanitized `research/beta-7-remote-pnpm.md`. No product edits.
