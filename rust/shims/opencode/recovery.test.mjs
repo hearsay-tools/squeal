@@ -388,13 +388,24 @@ test("held stop news survives a re-resolution on the next chat, same generation,
   assert.equal(d.events().filter((e) => e === "stop").length, 1, "never asked again");
 });
 
-test("held stop news is not lost when the next chat cannot resolve", async (t) => {
+// Control (parent, 2026-12-21): an unresolved chat cannot tell a true
+// unavailability from another root or clone, and confirms no generation, so
+// it neither delivers nor consumes the held item. The next confirmed
+// same-generation boundary delivers it once, with no vote or resend.
+test("an unresolved chat keeps the held item; the next confirmed boundary tells it once", async (t) => {
   let available = true;
-  const { h } = await refusedAtIdle(t, (d) => async () => (available ? d.binding() : null));
+  const { d, h } = await refusedAtIdle(t, (d) => async () => (available ? d.binding() : null));
+  const settled = d.events().length;
   available = false;
-  const first = await h.chat();
+  assert.deepEqual(await h.chat(), [], "nothing told on an unconfirmed binding");
+  assert.deepEqual(d.events().slice(settled), [], "no daemon call on an unconfirmed binding");
   available = true;
-  const second = await h.chat();
-  console.error(`385 held across unavailable resolve: ${JSON.stringify([first, second])}`);
-  assert.deepEqual([...first, ...second], ["held news"], "told exactly once");
+  assert.deepEqual(await h.chat(), ["held news"], "told at the confirmed boundary");
+  const prompt = d.calls.find((c) => c.event[0] === "prompt");
+  assert.deepEqual([prompt.pin, prompt.action[1]], [d.binding().registration, generation]);
+  assert.deepEqual(await h.chat(), [], "told once");
+  const events = d.events();
+  assert.equal(events.filter((e) => e === "stop").length, 1, "the stop is never resent");
+  const votes = d.calls.filter((c) => c.event[0] === "verdict").map((c) => c.action[1]);
+  assert.equal(new Set(votes).size, votes.length, "no report is voted twice");
 });
