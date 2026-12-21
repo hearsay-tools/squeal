@@ -1,0 +1,20 @@
+file:///home/user/bench/paired-cell.mjs:226
+  if (cell.errors.length) throw Error(cell.errors.join("; "));
+                                ^
+
+Error: Error: missing or invalid clone Stats
+    at Module.stats (file:///home/user/bench/clone-socket.mjs:116:11)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async stats (file:///home/user/bench/bridge.mjs:46:20)
+    at async Object.status (file:///home/user/bench/bridge.mjs:78:17)
+    at async settle (file:///home/user/bench/paired-start.mjs:65:30)
+    at async Promise.all (index 4)
+    at async startup (file:///home/user/bench/paired-start.mjs:133:23)
+    at async measure (file:///home/user/bench/paired-cell.mjs:123:5)
+    at async pairedCell (file:///home/user/bench/paired-cell.mjs:198:5)
+    at async file:///home/user/bench/run-cell.mjs:150:3
+    at pairedCell (file:///home/user/bench/paired-cell.mjs:226:33)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async file:///home/user/bench/run-cell.mjs:150:3
+
+Node.js v26.13.0

@@ -1,0 +1,745 @@
+{
+  "name": "stress@rust-4cee5957666c-r1",
+  "files": 500,
+  "worktrees": 6,
+  "load": 100,
+  "ageRounds": 0,
+  "ageLists": "none",
+  "ff": null,
+  "churn": false,
+  "cli": "squeal",
+  "phases": {
+    "startMain": {
+      "ms": 257.1477270000005,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon spawned for /home/user/results-pair-aATkIi/leg/wt0\n\nRevision: 0 · 33bbfe37 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "runAll": {
+      "ms": 91343.77767,
+      "code": 0,
+      "killed": false,
+      "stdout": "Checkpoint 410ee9f2-d7f7-4620-a971-aa69be2e3f82 completed at revision 0: no known failures; 500 test files, 0 already current, 500 run now\nCheckpoint 410ee9f2-d7f7-4620-a971-aa69be2e3f82 started at revision 0: 500 test files to run, 0 already current\n\nRevision: 0 · 33bbfe37 + 0, dirty not known\nKnown failures: 0; all 500 test files current\nAffected checks: 3500 passed (3000 tests, 500 test files loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 222 files wait for coverage records; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n\n",
+      "stderr": ""
+    },
+    "analysisSettleMs": 1212.2188619999943,
+    "baselineSettledMs": 92813.80870899999,
+    "startOthers": [
+      {
+        "ms": 144.71734699999797,
+        "code": 0,
+        "killed": false,
+        "stdout": "Squeal daemon spawned for /home/user/results-pair-aATkIi/leg/wt1\n\nRevision: 0 · 33bbfe37 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      {
+        "ms": 137.2390740000119,
+        "code": 0,
+        "killed": false,
+        "stdout": "Squeal daemon spawned for /home/user/results-pair-aATkIi/leg/wt2\n\nRevision: 0 · 33bbfe37 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      {
+        "ms": 200.7912639999995,
+        "code": 0,
+        "killed": false,
+        "stdout": "Squeal daemon spawned for /home/user/results-pair-aATkIi/leg/wt3\n\nRevision: 0 · 33bbfe37 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      {
+        "ms": 175.44356200000038,
+        "code": 0,
+        "killed": false,
+        "stdout": "Squeal daemon spawned for /home/user/results-pair-aATkIi/leg/wt4\n\nRevision: 0 · 33bbfe37 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      {
+        "ms": 224.10126399999717,
+        "code": 0,
+        "killed": false,
+        "stdout": "Squeal daemon spawned for /home/user/results-pair-aATkIi/leg/wt5\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      }
+    ]
+  },
+  "format": "squeal-pair/1",
+  "profile": "default",
+  "backend": "rust",
+  "errors": [
+    "Error: missing or invalid clone Stats\n    at Module.stats (file:///home/user/bench/clone-socket.mjs:116:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async stats (file:///home/user/bench/bridge.mjs:46:20)\n    at async Object.status (file:///home/user/bench/bridge.mjs:78:17)\n    at async settle (file:///home/user/bench/paired-start.mjs:65:30)\n    at async Promise.all (index 4)\n    at async startup (file:///home/user/bench/paired-start.mjs:133:23)\n    at async measure (file:///home/user/bench/paired-cell.mjs:123:5)\n    at async pairedCell (file:///home/user/bench/paired-cell.mjs:198:5)\n    at async file:///home/user/bench/run-cell.mjs:150:3"
+  ],
+  "clone": "00db9b1664b49dd1",
+  "cases": 6,
+  "functions": 0,
+  "startup": [
+    {
+      "spawn": 5008.899216,
+      "lastPoll": 104277.027571,
+      "ready": 5266.371813,
+      "returned": 5266.389613,
+      "publication": [
+        14267.245926,
+        14468.741015
+      ],
+      "firstResult": [
+        44751.148743,
+        44957.184308
+      ],
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 500,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 1002,
+        "coverage": {
+          "v": 1,
+          "threshold": 30,
+          "crap": 0,
+          "uncovered": 0,
+          "files": 1002,
+          "waitingForRuns": 0,
+          "waitingForRecords": 0,
+          "unknown": {
+            "no-loader": 1
+          }
+        }
+      },
+      "settled": 97822.707925,
+      "quiet": 99824.008458
+    },
+    {
+      "spawn": 99824.032788,
+      "lastPoll": 104277.027571,
+      "ready": 99968.863565,
+      "returned": 99968.868415,
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 0,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 0
+      }
+    },
+    {
+      "spawn": 99968.881655,
+      "ready": 100106.236339,
+      "returned": 100106.253649,
+      "lastPoll": 104277.027571,
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 0,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 0
+      }
+    },
+    {
+      "spawn": 100106.271159,
+      "lastPoll": 104277.027571,
+      "ready": 100307.190373,
+      "returned": 100307.197553,
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 0,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 0
+      }
+    },
+    {
+      "spawn": 100307.212683,
+      "lastPoll": 104277.027571,
+      "ready": 100482.754985,
+      "returned": 100482.758605,
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 0,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 0
+      }
+    },
+    {
+      "spawn": 100482.767935,
+      "lastPoll": 104277.027571,
+      "ready": 100706.953869,
+      "returned": 100706.958479,
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 0,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 0
+      }
+    }
+  ],
+  "preStop": {
+    "server": "ea149eb2ca2d0f2bfac93c3198850535",
+    "pid": 123355,
+    "allocator": {
+      "dirtyDecayMs": 1000,
+      "backgroundThread": true,
+      "purges": 7,
+      "purgeFailures": 0
+    },
+    "writers": {
+      "main": {
+        "committedChanges": 36098,
+        "maxHoldUs": 150593,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 150593,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 42,
+        "commits": 36,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 6,
+        "waitUs": 39537,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 7,
+        "checkpointBusy": 0,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 1,
+        "active": false,
+        "idle": true,
+        "closed": false
+      },
+      "code": {
+        "committedChanges": 62510,
+        "maxHoldUs": 53229,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 53229,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 285,
+        "commits": 285,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 0,
+        "waitUs": 51991,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 5,
+        "checkpointBusy": 0,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 1,
+        "active": false,
+        "idle": true,
+        "closed": false
+      },
+      "lint": {
+        "committedChanges": 0,
+        "maxHoldUs": 0,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 0,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 0,
+        "commits": 0,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 0,
+        "waitUs": 0,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 1,
+        "checkpointBusy": 0,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 0,
+        "active": false,
+        "idle": true,
+        "closed": false
+      }
+    },
+    "capacity": {
+      "limit": 3,
+      "local": 0,
+      "reserved": 0,
+      "unleased": 0
+    },
+    "roots": [
+      {
+        "hostPids": [
+          123382
+        ],
+        "trace": {
+          "registeredMs": 11,
+          "firstInventoryAckMs": 9167,
+          "firstPublicationMs": 9167,
+          "firstResultCommitMs": 39629,
+          "firstFreshVisibilityMs": 39646,
+          "inheritedFiles": 0,
+          "executedFiles": 500
+        },
+        "worktree": "d830da3b56814e01",
+        "registration": "31f74b84bcca8b178285b14c23fb2a3c",
+        "phase": "active",
+        "observation": {
+          "atMs": 99177,
+          "revision": 0,
+          "ready": true,
+          "quiet": false,
+          "running": false,
+          "executing": false,
+          "pending": false,
+          "conflict": false,
+          "held": false,
+          "fileCount": 500,
+          "hosts": 1,
+          "events": 504,
+          "problem": false,
+          "lastLoss": false,
+          "idleDue": false,
+          "unsatisfiable": false,
+          "notifications": 0,
+          "latest": null,
+          "coverage": {
+            "helpers": 3,
+            "pending": false,
+            "commits": 3,
+            "drops": 0
+          },
+          "code": {
+            "revision": 0,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null,
+            "measures": {
+              "complexity": 0,
+              "crap": 0,
+              "uncovered": 0
+            }
+          },
+          "lint": {
+            "revision": 0,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          }
+        }
+      },
+      {
+        "hostPids": [
+          129585
+        ],
+        "trace": {
+          "registeredMs": 94655,
+          "firstInventoryAckMs": null,
+          "firstPublicationMs": null,
+          "firstResultCommitMs": null,
+          "firstFreshVisibilityMs": null,
+          "inheritedFiles": 0,
+          "executedFiles": 0
+        },
+        "worktree": "24a0f4e69d7ee94b",
+        "registration": "6e51055c21f1d7b68622d2943e9a2715",
+        "phase": "active",
+        "observation": {
+          "atMs": 99186,
+          "revision": 0,
+          "ready": false,
+          "quiet": false,
+          "running": false,
+          "executing": false,
+          "pending": false,
+          "conflict": false,
+          "held": false,
+          "fileCount": 0,
+          "hosts": 1,
+          "events": 1,
+          "problem": false,
+          "lastLoss": false,
+          "idleDue": false,
+          "unsatisfiable": false,
+          "notifications": 0,
+          "latest": null,
+          "coverage": {
+            "helpers": 0,
+            "pending": false,
+            "commits": 0,
+            "drops": 0
+          },
+          "code": {
+            "revision": null,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          },
+          "lint": {
+            "revision": null,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          }
+        }
+      },
+      {
+        "hostPids": [
+          129613
+        ],
+        "trace": {
+          "registeredMs": 94799,
+          "firstInventoryAckMs": null,
+          "firstPublicationMs": null,
+          "firstResultCommitMs": null,
+          "firstFreshVisibilityMs": null,
+          "inheritedFiles": 0,
+          "executedFiles": 0
+        },
+        "worktree": "3b3d0dae1aae8fab",
+        "registration": "54b5894817208b8072659ffd8a561cac",
+        "phase": "active",
+        "observation": {
+          "atMs": 99185,
+          "revision": 0,
+          "ready": false,
+          "quiet": false,
+          "running": false,
+          "executing": false,
+          "pending": false,
+          "conflict": false,
+          "held": false,
+          "fileCount": 0,
+          "hosts": 1,
+          "events": 1,
+          "problem": false,
+          "lastLoss": false,
+          "idleDue": false,
+          "unsatisfiable": false,
+          "notifications": 0,
+          "latest": null,
+          "coverage": {
+            "helpers": 0,
+            "pending": false,
+            "commits": 0,
+            "drops": 0
+          },
+          "code": {
+            "revision": null,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          },
+          "lint": {
+            "revision": null,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          }
+        }
+      },
+      {
+        "hostPids": [
+          129644
+        ],
+        "trace": {
+          "registeredMs": 94933,
+          "firstInventoryAckMs": null,
+          "firstPublicationMs": null,
+          "firstResultCommitMs": null,
+          "firstFreshVisibilityMs": null,
+          "inheritedFiles": 0,
+          "executedFiles": 0
+        },
+        "worktree": "8174839a39cc3155",
+        "registration": "228ad09c52a967201331512b0add7f63",
+        "phase": "active",
+        "observation": {
+          "atMs": 99188,
+          "revision": 0,
+          "ready": false,
+          "quiet": false,
+          "running": false,
+          "executing": false,
+          "pending": false,
+          "conflict": false,
+          "held": false,
+          "fileCount": 0,
+          "hosts": 1,
+          "events": 1,
+          "problem": false,
+          "lastLoss": false,
+          "idleDue": false,
+          "unsatisfiable": false,
+          "notifications": 0,
+          "latest": null,
+          "coverage": {
+            "helpers": 0,
+            "pending": false,
+            "commits": 0,
+            "drops": 0
+          },
+          "code": {
+            "revision": null,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          },
+          "lint": {
+            "revision": null,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          }
+        }
+      },
+      {
+        "hostPids": [
+          129674
+        ],
+        "trace": {
+          "registeredMs": 95140,
+          "firstInventoryAckMs": null,
+          "firstPublicationMs": null,
+          "firstResultCommitMs": null,
+          "firstFreshVisibilityMs": null,
+          "inheritedFiles": 0,
+          "executedFiles": 0
+        },
+        "worktree": "7252d98fcd743ed4",
+        "registration": "9736d2195a856507874287c5a2fb0c67",
+        "phase": "active",
+        "observation": {
+          "atMs": 99186,
+          "revision": 0,
+          "ready": false,
+          "quiet": false,
+          "running": false,
+          "executing": false,
+          "pending": false,
+          "conflict": false,
+          "held": false,
+          "fileCount": 0,
+          "hosts": 1,
+          "events": 1,
+          "problem": false,
+          "lastLoss": false,
+          "idleDue": false,
+          "unsatisfiable": false,
+          "notifications": 0,
+          "latest": null,
+          "coverage": {
+            "helpers": 0,
+            "pending": false,
+            "commits": 0,
+            "drops": 0
+          },
+          "code": {
+            "revision": null,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          },
+          "lint": {
+            "revision": null,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          }
+        }
+      },
+      {
+        "hostPids": [
+          129712
+        ],
+        "trace": {
+          "registeredMs": 95328,
+          "firstInventoryAckMs": null,
+          "firstPublicationMs": null,
+          "firstResultCommitMs": null,
+          "firstFreshVisibilityMs": null,
+          "inheritedFiles": 0,
+          "executedFiles": 0
+        },
+        "worktree": "fa8f56b4856af571",
+        "registration": "b9e8d7b9ed65e71cbc9f0bb39c16fde9",
+        "phase": "active",
+        "observation": {
+          "atMs": 99188,
+          "revision": 0,
+          "ready": false,
+          "quiet": false,
+          "running": false,
+          "executing": false,
+          "pending": false,
+          "conflict": false,
+          "held": false,
+          "fileCount": 0,
+          "hosts": 1,
+          "events": 1,
+          "problem": false,
+          "lastLoss": false,
+          "idleDue": false,
+          "unsatisfiable": false,
+          "notifications": 0,
+          "latest": null,
+          "coverage": {
+            "helpers": 0,
+            "pending": false,
+            "commits": 0,
+            "drops": 0
+          },
+          "code": {
+            "revision": null,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          },
+          "lint": {
+            "revision": null,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          }
+        }
+      }
+    ],
+    "ownerFailures": 0,
+    "cleanupFailures": 0,
+    "cleanupFailureDetails": {
+      "ownerTemp": {
+        "count": 0,
+        "lastError": null
+      },
+      "historyFence": {
+        "count": 0,
+        "lastError": null
+      },
+      "consumerExpiry": {
+        "count": 0,
+        "lastError": null
+      }
+    },
+    "intents": []
+  },
+  "shutdown": [
+    {
+      "ms": 374.924199999994,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon stopped for /home/user/results-pair-aATkIi/leg/wt0; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 306.83062799999607,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon stopped for /home/user/results-pair-aATkIi/leg/wt1; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 284.7974179999874,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon stopped for /home/user/results-pair-aATkIi/leg/wt2; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 342.46671499998774,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon stopped for /home/user/results-pair-aATkIi/leg/wt3; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 272.7500129999971,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon stopped for /home/user/results-pair-aATkIi/leg/wt4; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 285.0019290000055,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon stopped for /home/user/results-pair-aATkIi/leg/wt5; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  ],
+  "closed": true,
+  "integrity": {
+    "store": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    },
+    "code": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    },
+    "lint": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    }
+  },
+  "machine": {
+    "sha256Before": 1841.6666666666667,
+    "sha256After": 1821.6666666666667,
+    "stealPct": 0.07688006709533128
+  }
+}

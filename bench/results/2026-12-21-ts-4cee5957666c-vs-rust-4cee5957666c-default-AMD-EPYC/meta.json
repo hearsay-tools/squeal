@@ -1,0 +1,203 @@
+{
+  "startedAt": "2026-12-21T23:10:08.172Z",
+  "format": "squeal-pair/1",
+  "profile": "default",
+  "steps": 24,
+  "squealVersion": "ts-4cee5957666c vs rust-4cee5957666c",
+  "plugins": [
+    {
+      "version": "0.2.0-beta.7",
+      "label": "ts-4cee5957666c",
+      "backend": "ts",
+      "sha": "4cee5957666c2bfbbbd032e31bc1d684412871ca",
+      "bundleSha256": "1c8887b1f12f661e056475e8b4f43ef0d03fc2d4af5d3b7e84b3a30b8938ac37",
+      "launcherSha256": "629b746b9cf1c984ac00b83aa1df65629a0b9e725cb6ec84ed00ec8aaeae0e7d"
+    },
+    {
+      "version": "0.2.0-beta.7",
+      "backend": "rust",
+      "label": "rust-4cee5957666c",
+      "sha": "4cee5957666c2bfbbbd032e31bc1d684412871ca",
+      "target": "x86_64-unknown-linux-gnu",
+      "allocator": "jemalloc",
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "archiveSha256": "7425347f9b23090fb3ce3e2bdb6cb56d42417036079dd471d46177ac38b32591",
+      "binSha256": "ba9dc89f84276366c17c68b2067d621c6106a6227e093350583800f6f83ce464"
+    }
+  ],
+  "repeat": 3,
+  "node": "v26.13.0",
+  "cpuModel": "AMD EPYC",
+  "vcpus": 4,
+  "memGiB": 7.7,
+  "freeMemGiB": 6.6,
+  "sha256MiBPerS": [
+    1781.3333333333333,
+    1735,
+    1786.3333333333333
+  ],
+  "loadavgAtStart": "1.85 1.63 0.83 1/393 20146",
+  "cells": [
+    {
+      "name": "ref@ts-4cee5957666c-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "profile": "default",
+      "backend": "ts",
+      "base": "ref",
+      "plugin": "ts-4cee5957666c",
+      "rep": 1,
+      "postStop": false,
+      "exit": 0
+    },
+    {
+      "name": "ref@rust-4cee5957666c-r1",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "profile": "default",
+      "backend": "rust",
+      "base": "ref",
+      "plugin": "rust-4cee5957666c",
+      "rep": 1,
+      "postStop": false,
+      "exit": 0
+    },
+    {
+      "name": "ref@rust-4cee5957666c-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "profile": "default",
+      "backend": "rust",
+      "base": "ref",
+      "plugin": "rust-4cee5957666c",
+      "rep": 2,
+      "postStop": false,
+      "exit": 0
+    },
+    {
+      "name": "ref@ts-4cee5957666c-r2",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "profile": "default",
+      "backend": "ts",
+      "base": "ref",
+      "plugin": "ts-4cee5957666c",
+      "rep": 2,
+      "postStop": false,
+      "exit": 0
+    },
+    {
+      "name": "ref@ts-4cee5957666c-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "profile": "default",
+      "backend": "ts",
+      "base": "ref",
+      "plugin": "ts-4cee5957666c",
+      "rep": 3,
+      "postStop": false,
+      "exit": 0
+    },
+    {
+      "name": "ref@rust-4cee5957666c-r3",
+      "files": 500,
+      "worktrees": 1,
+      "load": 0,
+      "profile": "default",
+      "backend": "rust",
+      "base": "ref",
+      "plugin": "rust-4cee5957666c",
+      "rep": 3,
+      "postStop": false,
+      "exit": 0
+    },
+    {
+      "name": "stress@rust-4cee5957666c-r1",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "profile": "default",
+      "backend": "rust",
+      "base": "stress",
+      "plugin": "rust-4cee5957666c",
+      "rep": 1,
+      "postStop": false,
+      "exit": 1
+    },
+    {
+      "name": "stress@ts-4cee5957666c-r1",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "profile": "default",
+      "backend": "ts",
+      "base": "stress",
+      "plugin": "ts-4cee5957666c",
+      "rep": 1,
+      "postStop": false
+    },
+    {
+      "name": "stress@ts-4cee5957666c-r2",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "profile": "default",
+      "backend": "ts",
+      "base": "stress",
+      "plugin": "ts-4cee5957666c",
+      "rep": 2,
+      "postStop": false
+    },
+    {
+      "name": "stress@rust-4cee5957666c-r2",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "profile": "default",
+      "backend": "rust",
+      "base": "stress",
+      "plugin": "rust-4cee5957666c",
+      "rep": 2,
+      "postStop": false
+    },
+    {
+      "name": "stress@rust-4cee5957666c-r3",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "profile": "default",
+      "backend": "rust",
+      "base": "stress",
+      "plugin": "rust-4cee5957666c",
+      "rep": 3,
+      "postStop": false
+    },
+    {
+      "name": "stress@ts-4cee5957666c-r3",
+      "files": 500,
+      "worktrees": 6,
+      "load": 100,
+      "profile": "default",
+      "backend": "ts",
+      "base": "stress",
+      "plugin": "ts-4cee5957666c",
+      "rep": 3,
+      "postStop": false
+    }
+  ],
+  "deps": {
+    "p500": {
+      "vitest": "5.0.3",
+      "vite": "8.4.0",
+      "@vitest/coverage-v8": "5.0.3"
+    }
+  },
+  "partial": "failed stress@rust-4cee5957666c-r1 exit 1",
+  "endedAt": "2026-12-21T23:51:57.867Z"
+}
