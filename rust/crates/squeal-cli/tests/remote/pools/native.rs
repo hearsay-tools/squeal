@@ -1,10 +1,11 @@
 //! 032-426: a same-scope lease of a worktree that a native clone daemon
-//! serves is held while that daemon has the root registered, though native
-//! writes no legacy heartbeat row or per-worktree lock. Real registrations
+//! serves is held while that daemon has the root registered, even when the
+//! legacy lock alone would fall back to the TTL. Real registrations
 //! through the shipping hook, an isolated HOME/XDG and registry, and a fake
 //! command provider that only logs a release.
 mod host;
 use host::*;
+use squeal_presence::{Probes, System};
 use squeal_store::layout::worktree_id_for;
 use std::{fs, os::unix::fs::PermissionsExt};
 
@@ -17,9 +18,14 @@ fn native_registrations_hold_their_leases_until_the_owner_departs() {
     host.register(&main);
     host.register(&sibling);
     let legacy = main.join(".git/squeal/locks");
-    for root in [&main, &sibling] {
+    let [first, second] = [&main, &sibling].map(|root| {
         let id = worktree_id_for(root).unwrap();
-        assert!(!legacy.join(format!("{id}.sqlite")).exists());
+        legacy.join(format!("{id}.sqlite"))
+    });
+    let locks = names(&legacy);
+    for lock in [&first, &second] {
+        assert!(lock.is_file());
+        assert!(!System.lock_free(lock));
     }
     let rows = vec![
         slot(&main, 0, FRESH),
@@ -55,11 +61,15 @@ fn native_registrations_hold_their_leases_until_the_owner_departs() {
     host.prune();
     assert_eq!(leases(&host.rows()), leases(&rows));
     assert_eq!(host.released(), "");
-    assert!(!legacy.exists());
+    assert_eq!(names(&legacy), locks);
+    assert!(!System.lock_free(&first));
+    assert!(!System.lock_free(&second));
     assert_eq!(names(&state), files);
 
     // The main worktree departs while its sibling keeps the clone daemon live.
     host.stop(&main);
+    assert!(System.lock_free(&first));
+    assert!(!System.lock_free(&second));
     assert!(host.registered(&sibling));
     assert_eq!(
         host.held(&host.home),
@@ -82,6 +92,7 @@ fn native_registrations_hold_their_leases_until_the_owner_departs() {
     host.stop(&sibling);
     host.roots.clear();
     host.idle();
+    assert!(System.lock_free(&second));
     // `squeal stop` left its marks; from here only the probes run.
     let files = names(&state);
     assert_eq!(

@@ -1,7 +1,7 @@
 //! 032-426: whether a daemon still owns a same-scope lease's worktree, for the
-//! CLI's list and prune. A native clone daemon writes no legacy heartbeat row
-//! or per-worktree lock, so the recorded probe alone calls it absent. Ask the
-//! clone itself; only absence confirmed by both probes frees a fresh lease.
+//! CLI's list and prune. The recorded probe alone sees an older native owner
+//! as absent and a 032-436 lock as inconclusive. Ask the clone itself; only
+//! absence confirmed by both probes frees a fresh lease.
 use squeal_daemon::{
     launch::{self, Registration, Target},
     scratch::Scratch,
