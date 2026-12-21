@@ -13,6 +13,7 @@ use squeal_wire::{
 use std::collections::VecDeque;
 
 pub(super) enum Poll {
+    NotPlanned(ClientError),
     Done,
     Progressed,
     Waiting,
@@ -96,10 +97,21 @@ impl Scan {
                         )
                     }
                     Call::Routed(reply) => {
-                        let Some(result) = reply.try_take(remote) else {
-                            return Ok(progress);
+                        let result = match reply.try_take() {
+                            None => return Ok(progress),
+                            Some(Ok(result)) => result,
+                            Some(Err((error, reason))) => {
+                                let outage =
+                                    reason.as_ref().is_some_and(|r| r["kind"] == "not-planned");
+                                remote.listing = Some((error.to_string(), reason));
+                                return if outage {
+                                    Ok(Poll::NotPlanned(error))
+                                } else {
+                                    Err(error)
+                                };
+                            }
                         };
-                        result?
+                        result
                             .accept(self, config, self.part)
                             .inspect_err(|e| remote.listing = Some((e.to_string(), None)))?;
                         self.part += 1;
@@ -271,6 +283,7 @@ impl Scan {
                     Call::Closures
                 }
                 Call::Closures => match self.closures(host, budget)? {
+                    Poll::NotPlanned(error) => return Err(error),
                     Poll::Waiting => return Ok(progress),
                     Poll::Progressed => return Ok(Poll::Progressed),
                     Poll::Done => {

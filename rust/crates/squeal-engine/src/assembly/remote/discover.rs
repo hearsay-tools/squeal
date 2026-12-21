@@ -13,6 +13,8 @@ pub(in crate::assembly) struct Discovery {
     budget: Duration,
 }
 
+type Failure = (ClientError, Option<Value>);
+
 struct Progress {
     method: Method,
     since: Instant,
@@ -177,10 +179,7 @@ impl Discovery {
 
     // Only the owner of the current scan can publish a listing failure. A
     // late worker reply cannot replace a timeout or a newer revision's note.
-    pub(in crate::assembly) fn try_take(
-        &self,
-        remote: &mut Remote,
-    ) -> Option<Result<Discovered, ClientError>> {
+    pub(in crate::assembly) fn try_take(&self) -> Option<Result<Discovered, Failure>> {
         let progress = self.progress.lock().unwrap();
         let (error, reason) = match self.rx.try_recv() {
             Ok(Ok(reply)) => return Some(Ok(reply)),
@@ -205,8 +204,7 @@ impl Discovery {
             }
             Err(_) => (progress.timeout(self.budget), None),
         };
-        remote.listing = Some((error.to_string(), reason));
-        Some(Err(error))
+        Some(Err((error, reason)))
     }
 }
 impl Discovered {
