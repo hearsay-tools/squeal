@@ -82,3 +82,13 @@ Use /worker. Read `research/beta-5-r6-start.md`, 011 C8/C9 and the hook contract
 ### Early challenge: first registration
 
 Use /reviewer, non-verdict only. Own `reviews/beta-5-r6-start-early.md`. Challenge the 356 plan against stable, 032 D15, stop policy and the Before contract. Check for unrequested starts, a kill between open and registration, immediate mutation before the watch is armed, missing pre-hook, stale lifecycle and settings conflict. Send smallest counterexamples and checks early. No experiments or product edits. Final review remains independent.
+
+### First registration challenge disposition (2026-12-21)
+
+Do not start validation from Before. Its no-engine path skips ensure
+(`service/hooks/drive/before/NOTES.md`, 032-194). Keep the pre-edit hook
+in the regression, but fix the eligible SessionStart path instead. A
+`Register` reply identifies the engine, not a live watch: the owner
+bootstraps asynchronously. Require a real edit and resulting run. Keep
+registration data out of launch arguments and the daemon environment
+(`launch/NOTES.md`). Request a decision before widening the design.
