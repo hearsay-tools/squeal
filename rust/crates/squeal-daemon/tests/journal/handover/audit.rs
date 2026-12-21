@@ -53,7 +53,9 @@ fn audit(repo: &Repo) -> Vec<Transition> {
 /// (NULL, NULL) gap. Only for the parent's join with 404 (d16a96d889).
 fn withdrawal_after_404(withdrawn: &[&Transition]) {
     assert!(
-        withdrawn.iter().all(|(_, _, p)| p.as_deref() == Some("queued")),
+        withdrawn
+            .iter()
+            .all(|(_, _, p)| p.as_deref() == Some("queued")),
         "{withdrawn:?}"
     );
 }

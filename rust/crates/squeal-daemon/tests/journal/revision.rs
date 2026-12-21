@@ -165,7 +165,17 @@ fn accepted_result_held_across_revocation_is_only_history() {
         Some(Completion::Committed(notes)) if notes.is_empty() => true,
         other => panic!("{other:?}"),
     });
-    reader(&repo, &id, &old, "unknown");
+    // With 404, the restart's withdrawal keeps the owed row (NULL, queued),
+    // so the late pass is pending, not unknown.
+    assert_eq!(
+        repo.read(|tx| tx.query_row(
+            "SELECT key IS NULL, pending FROM test_file_keys WHERE worktree_id=?",
+            [&id],
+            |r| Ok((r.get::<_, bool>(0)?, r.get::<_, Option<String>>(1)?))
+        )),
+        (true, Some("queued".into()))
+    );
+    repo.reader("journal/handover/pending.mjs", &[&id, &old, "withdrawn"]);
     assert_eq!(repo.read(|tx| results::load(tx, &id))[0].1.run, provenance);
     next.retire().unwrap();
     let mut restored = repo.start("restored");
