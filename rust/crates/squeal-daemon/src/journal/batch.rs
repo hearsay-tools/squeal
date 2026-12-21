@@ -121,10 +121,13 @@ impl Journal {
                         results::reclassify(tx, &id, &removed)?;
                         Effect::Verified
                     };
+                    let cursor = ledger::replace_exact(tx, &exact)?;
+                    // Row 032-448: the same transaction lists this checked revision.
+                    ledger::refined::applied(tx, &cursor)?;
                     Ok((
                         Commit {
                             retained,
-                            cursor: Some(ledger::replace_exact(tx, &exact)?),
+                            cursor: Some(cursor),
                             growth: Some(growth),
                             ..Default::default()
                         },
