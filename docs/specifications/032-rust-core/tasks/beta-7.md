@@ -1739,3 +1739,14 @@ to track a separate wake hint for new paths until the remote gate checks
 it. A stored path required by the planner must not start another walk on
 a quiet reconciliation. Keep the existing initial Git check, waiting and
 routing policy. No changes to baseline selection or test expectations.
+
+### 467 focused result
+
+`a1cef2de3f` joined as `8f84d89396`. In each Node order, all 81 selected
+routing, seed, owed-run and recovery cases passed, including seven new
+provisional-list cases. They cover binding before, during and after the
+write, a trusted hit, a clean revert, a first seed, an unchanged dirty
+restart, an edit after seeding and a manual group. The planner consumes
+changes on real publication. A separate flag records whether a new edit
+should wake the remote. Neither a quiet reconciliation nor an unrelated
+README edit woke it in the controls. Repeat 465 on the installed build.
