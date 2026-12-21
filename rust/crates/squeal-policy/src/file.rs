@@ -72,7 +72,7 @@ pub fn load_bounded_policy(root: &Path) -> io::Result<crate::LoadedPolicy> {
     Ok(crate::LoadedPolicy::of(&parse_config(&bytes)))
 }
 
-fn parse_config(bytes: &[u8]) -> ConfigFile {
+pub(crate) fn parse_config(bytes: &[u8]) -> ConfigFile {
     let text = String::from_utf8_lossy(bytes);
     match squeal_json::parse(&text) {
         Ok(Value::Object(object)) => ConfigFile::Object(object),

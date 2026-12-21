@@ -32,6 +32,7 @@ mod settle;
 mod shape;
 pub mod status;
 mod text;
+pub mod user;
 mod v8_json;
 
 use squeal_json::{JsString, Object};
