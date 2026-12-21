@@ -1575,3 +1575,18 @@ outside. Require original deadlines, cancellation, stale pin and real
 mutation refusals, one durable End and a saved running key. No retry or
 new lock. Both Node orders: pin entry, Slow and `endings::slow::`. Do not
 touch 461 files. Coordinator owns joint checks and measurements.
+
+### Additional 433 controls
+
+On candidate 2, the stable-served case `r11s` had a SessionStart waiter
+still running when Stop launched its waiter. Both exited before release.
+The stable control's older waiter stayed and delivered the failure. Keep
+both waiters observable. Confirm the lock winner, admission, poll and
+vote in addition to the owed key. Do not equate this with the sole Stop
+waiter's refusal without tracing the winning waiter.
+
+For `r12` record separately whether `squeal stop` replaced the whole
+daemon or only one worktree engine while a sibling kept the process
+alive. Candidate 3 saw the latter. It delivered the failure at the next
+batch, not an idle wake. Do not infer an exception for an unchanged
+owner. Include both explicit stop cases in 398's recovery checks.
