@@ -99,5 +99,5 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-366 | running | [Restart affected tests](../../specifications/032-rust-core/tasks/beta-5-r6.md) under lookup-only. | Shipping CLI proves affected-only scheduling with and without earlier results, no first-scan sweep, held stop respected, failure told once. |
 | 032-367 | running | Routed Vitest width, 355 and 361. | Trace real minimum and ceiling from adapter to admission and local fallback. Distinguish impossible width from cancellation. |
 | 032-368 | review (report `8ada45e499`, decision pending) | Stopped worktree starts an empty daemon (366). | Explain pre-launch authority and misleading status with and without a live sibling. Specify repair and discriminating controls. |
-| 032-369 | planned | Stop during first registration. | Handle the target's Starting row without losing a held stop, adopting a successor, or treating malformed Stats as absence. |
-| 032-370 | planned | Late startup under load. | Locate the 356 headless edit loss and hook overruns under the original seven-test schedule. |
+| 032-369 | running | Stop during first registration. | Handle the target's Starting row without losing a held stop, adopting a successor, or treating malformed Stats as absence. |
+| 032-370 | running | Late startup under load. | Locate the 356 headless edit loss and hook overruns under the original seven-test schedule. |
