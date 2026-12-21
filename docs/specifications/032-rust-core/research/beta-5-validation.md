@@ -194,3 +194,45 @@ pass. The result does not predict the six-worktree score. Two other probes
 edited an existing source or rewrote the test files while four tests were
 held. Both builds spent the entire timeout in the first refresh, without a
 confirmed cut. Those probes did not measure repeated polling.
+
+### R5 checks on `ac1358675531409db6b34b2889a8a7c0e4ba419e`
+
+The [independent review](../reviews/beta-5-fixes-r5.md) passed the code
+and test changes from R4. All 44 targeted tests passed on Linux. That is
+not a passing candidate. Bundles `50722575084` and private material
+`50722575153` passed, but two required workflows failed:
+
+- Rust `50722575118`: both Linux jobs passed. On macOS, the new deadline
+  case returned exit 3 after 2,503 ms. The snapshot showed a passing file
+  but the freshness proof was incomplete (`unsynced`). The log doesn't say
+  when the file became current. In a separate `status --at` test, the join
+  after two concurrent requests returned one unknown and one failure
+  instead of two failures. The history path is unchanged from main.
+- Parity `50722575094`: five jobs passed. The dev-first native hook job
+  failed during setup for `first_poll_rotates_once_then_holds_on_the_new_nonce`,
+  before checking the poll. The hook faulted at 2.000 s. The daemon was
+  starting at 2.009 s and ready at 2.094 s with no registered roots. This
+  does not explain the earlier 666 ms SessionStart without text.
+
+### R5 remote verification
+
+Both reports used the Linux x64 package from `50722575084`, with the same
+archive and executable digests. The version field is the candidate's root
+stamp, not the published beta.5 build. The tests used synthetic Vitest
+repositories and isolated state. None showed stale results or local fallback.
+
+- [OpenSSH and command](beta-5-r5-remote-ssh.md): real OpenSSH on loopback
+  to a separate user. SSH with 9 and 62 readers and command with 9 all
+  stored a cold failure before any wait or run. Claude Code and Antigravity
+  hooks delivered it. Source waits returned current failures, then current
+  passes after correction, and the hooks reported recovery. The sandbox
+  was deleted.
+- [Proxmox and Agent37](beta-5-r5-remote-managed.md): one live LXC and one
+  EU VM, in sequence. Both recorded 10 failures automatically (14.3 and
+  15.2 s from the edit). Both delivered those failures and all 10 recoveries.
+  The corrected source waits took 2.1 and 8.0 s. The separate checkpoint
+  brought all 11 files current. Both guests were confirmed gone. Agent37's
+  SessionStart exited 0 but its text was not captured. The earlier HTTP 502s
+  did not recur; no provider code changed.
+
+These runs do not cover sleep, wake, lost hosts or six simultaneous worktrees.
