@@ -982,7 +982,7 @@ function unpruned(common,id) {
     return root;
   } catch (e) {
     if (e.advice) throw e;
-    refuse('its Git entry cannot be read ('+(e.code || e.message)+')',
+    refuse('its Git entry cannot be checked ('+(e.code || e.message)+')',
       `retry once \`git worktree list\` in ${main} shows that worktree as expected`);
   }
 }
