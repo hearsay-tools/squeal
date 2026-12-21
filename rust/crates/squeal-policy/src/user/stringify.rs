@@ -1,9 +1,10 @@
 //! `JSON.stringify(JSON.parse(text))` of one value of valid text, for a problem that quotes a
-//! value. A loop with its own stack instead of recursion, so any depth is said. An array level
-//! is one 8-byte entry: its next item is found in the text. An object level also keeps its
-//! members ([`Cursor::members`]: first place, last value, array indices first), since they print
-//! in that order. Scalars and names print through `squeal_json`, so numbers and strings print
-//! exactly as before.
+//! value. A loop with its own stack instead of recursion, so any depth is said. An array level,
+//! or an object whose members print as written ([`Cursor::in_order`]), is one 8-byte entry: its
+//! next item or member is found in the text. Another object keeps its members
+//! ([`Cursor::members`]: first place, last value, array indices first), the order they print in.
+//! Scalars and names print through `squeal_json`, so numbers and strings print exactly as
+//! before.
 
 use squeal_json::JsString;
 
@@ -13,6 +14,8 @@ use super::cursor::{Cursor, Kind};
 enum Level {
     /// An array and the offset of its next item, [`DONE`] after the last.
     Array(u32),
+    /// An object printed as written and the offset of its next member's name, or [`DONE`].
+    Fields(u32),
     /// An object: its members and the next one are the top of the objects' stack.
     Object,
 }
@@ -38,6 +41,11 @@ pub(super) fn stringify(cursor: &Cursor<'_>, at: usize) -> String {
                     let first = cursor.first(value);
                     levels.push(Level::Array(first.map_or(DONE, |i| i as u32)));
                 }
+                Kind::Object if cursor.in_order(value) => {
+                    out.push('{');
+                    let first = cursor.first(value);
+                    levels.push(Level::Fields(first.map_or(DONE, |i| i as u32)));
+                }
                 Kind::Object => {
                     out.push('{');
                     objects.push((cursor.members(value), 0));
@@ -50,6 +58,20 @@ pub(super) fn stringify(cursor: &Cursor<'_>, at: usize) -> String {
             Some(Level::Array(DONE)) => {
                 out.push(']');
                 levels.pop();
+            }
+            Some(Level::Fields(DONE)) => {
+                out.push('}');
+                levels.pop();
+            }
+            Some(Level::Fields(field)) => {
+                if !out.ends_with('{') {
+                    out.push(',');
+                }
+                let (name, value) = cursor.member(*field as usize);
+                *field = cursor.after(value).map_or(DONE, |i| i as u32);
+                out.push_str(&squeal_json::quote_js(&name));
+                out.push(':');
+                next = Some(value);
             }
             Some(Level::Array(item)) => {
                 // Only an array that has said no item yet ends its text with `[`.

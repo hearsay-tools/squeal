@@ -44,6 +44,8 @@ fn configs(main: &Path) -> Vec<Vec<u8>> {
             r#"{{"b":1,"10":1,"capacity":{{"hostSlots":5,"host\u0053lots":3,"projects":{{"{main}":{{"slots":2}},"{main}/":{{"slots":1}},"\/rel":{{"slots":1}}}},"groupSlotScope":{{"b":1,"2":[1.0,-0],"a":"\ud800","b":"\u0041"}}}},"2":1,"b":2}}"#
         ),
         r#"{"capacity":{"hostSlots":2},"capacity":{"backgroundShare":0.5}}"#.into(),
+        // Objects printed as written around reordered ones, empties and repeats.
+        r#"{"capacity":{"hostSlots":{"a":{"2":1,"1":{"c":[],"c":{}}},"b":[{"k":{}},{}],"e":{},"f":[[],{"0":0,"x":1}]}}}"#.into(),
         // Truncated and invalid deep text.
         "[".repeat(deep),
         format!(r#"{{"capacity":{{"hostSlots":2}},"x":{}]}}"#, arrays(deep)),

@@ -179,16 +179,34 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    /// The first item of the array at `at`.
+    /// The first item of the array at `at`, or the first member's name of the object at `at`.
     pub(super) fn first(&self, at: usize) -> Option<usize> {
         let i = self.space(at + 1);
-        (self.text[i] != b']').then_some(i)
+        (!matches!(self.text[i], b']' | b'}')).then_some(i)
     }
 
-    /// The item after the array item at `item`.
+    /// The next item after the array item at `item`, or the next member's name after the member
+    /// value at `item`.
     pub(super) fn after(&self, item: usize) -> Option<usize> {
         let i = self.space(self.end(item));
         (self.text[i] == b',').then(|| self.space(i + 1))
+    }
+
+    /// The decoded name of the member whose name is at `at`, and its value's offset.
+    pub(super) fn member(&self, at: usize) -> (JsString, usize) {
+        let colon = self.space(self.string_end(at));
+        (self.name(at), self.space(colon + 1))
+    }
+
+    /// The object at `at` prints its members as written: no repeated name and no array index.
+    pub(super) fn in_order(&self, at: usize) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut plain = true;
+        self.each(at, |name, _| {
+            let name = name.unwrap_or_default();
+            plain &= array_index(&name).is_none() && seen.insert(name);
+        });
+        plain
     }
 
     /// The members of the object at `at` as `JSON.parse` keeps them, in `Object.entries` order:

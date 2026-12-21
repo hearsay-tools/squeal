@@ -118,3 +118,64 @@ and `resolve(&Inputs) -> io::Result<HostSettings>`.
   them is refused. <remedy>`. It quotes nothing from the file. A caller may
   prefix its own context. Kinds: `Unsupported` (special file),
   `FileTooLarge`, `OutOfMemory`.
+- No byte limit below that ceiling and no depth limit. Validity is V8's own
+  iterative scanner (`squeal_policy::v8_json`, its messages too). The text is
+  then read in place (`user/cursor.rs`): no tree, no recursion, no deep drop.
+  Each object of the shape (top, `capacity`, `runner`, `capacity.projects`,
+  each entry) is read as `JSON.parse` keeps it: a repeated name in its first
+  place with its last value, array-index names first. Scalars are
+  `squeal_json` values of their own text, so `2.0`, `2e0`, `20e-1` are 2.
+  `SHAPE`, the leaves, `unknown_key` and the shared loader's wording are
+  reused. Only the walk is new.
+- A problem that quotes a container (`"capacity.hostSlots" must be ...,
+  got [[...]]`) prints it as `JSON.stringify` does, by a loop
+  (`user/stringify.rs`). Node 26.13 prints any depth (no `RangeError` up to
+  16,777,216 levels). Node 22.19's `JSON.stringify` throws `RangeError:
+  Maximum call stack size exceeded` from 4,165 nested arrays or 4,164 objects
+  (bisected on Boat), so stable on the floor Node throws out of
+  `capacityReader` there. Rust gives the settings and Node 26's note instead.
+  This is the one recorded difference in values that stable reads (`tests/host_settings/large.rs`).
+- Reader agreement: the cursor trusts the scanner's verdict. Should
+  `squeal_json` refuse a scalar or name the scanner accepted, the load is a
+  refusal (`InvalidData`, "could not be read consistently (byte N)"), never
+  a guessed value. `user/agreement_tests.rs` checks every number spelling of
+  up to five characters from `-+0123456789.eE` and every escape and raw
+  character below U+0800 against both readers.
+- Costs: `capacity.projects` normalizes each root once and finds spellings
+  by hash (100,000 entries x2 took 528 s before, the whole unit suite now
+  ~2 s). Not strictly linear: names are hashed, array-index names sorted
+  (`O(k log k)`), and a quoted value's skips are binary searches over its
+  container ends (`O(n log n)`).
+- Memory: the read buffer and the scanner's UTF-16 copy (2 bytes per unit,
+  freed before the walk) are the only fallible allocations (`try_reserve`,
+  refusal `OutOfMemory`). Everything after is ordinary allocation, which
+  aborts on exhaustion. A quoted value adds 8 bytes per container (ends,
+  `u32`, sound because text is at most 3 x `MAX_BYTES` < 2^31) and 8 bytes
+  per open level. An object whose members do not print as written also
+  keeps its member list. Nothing in the loader recurses beyond the shape's
+  two levels. Every load below ran on a 256 KiB thread stack.
+
+Peak RSS and wall time, Boat `large` (BogoMIPS 7100), release build, 8 CPUs,
+same files, Rust (`load_user_config`) against 0.1.812 `capacityReader` on Node
+26.13.0:
+
+| File | Bytes | Rust RSS / time | Stable RSS / time |
+|---|---:|---|---|
+| 500 MiB string beside the caps | 524,288,095 | 1.54 GB / 1.2 s | 1.11 GB / 0.8 s |
+| same, invalid at the end | 524,288,096 | 1.54 GB / 1.4 s | 1.11 GB / 1.2 s |
+| 64M-deep array, unknown key | 134,217,819 | 461 MB / 1.0 s | 6.63 GB / 10.7 s |
+| 16M-deep array quoted at a known key | 33,554,459 | 330 MB / 1.7 s | 2.35 GB / 103 s |
+| 4M-deep object quoted at a known key | 25,165,852 | 149 MB / 1.4 s | 615 MB / 7.4 s |
+| same object, unknown key | 25,165,916 | 80 MB / 0.2 s | 593 MB / 0.7 s |
+| 16M-item array quoted | 33,554,462 | 134 MB / 1.1 s | 319 MB / 0.3 s |
+| 2M projects | 48,888,953 | 580 MB / 5.5 s | 1.06 GB / 12.7 s |
+| 4M unknown top-level keys | 50,888,976 | 929 MB / 6.4 s | 1.86 GB / 8.3 s |
+
+The near-ceiling rows are the read buffer plus the UTF-16 copy (about 3x).
+The scanner takes code units, and `v8_json.rs` is outside this row. Many
+small members cost the most per byte (about 18x for 4M keys: names, their
+hash and one problem each).
+
+Not bounded in time: a stalled file system stalls the read as it stalls
+TypeScript (research F7). A socket stays TypeScript's `ENXIO` note and
+defaults.

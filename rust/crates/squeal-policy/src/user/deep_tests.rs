@@ -240,3 +240,15 @@ fn a_wide_invalid_value_is_quoted_whole() {
         )]
     );
 }
+
+#[test]
+fn objects_printed_as_written_and_reordered_ones_nest_in_each_other() {
+    let text = r#"{"capacity":{"hostSlots":{"a":{"2":1,"1":{"c":[],"c":{}}},"b":[{"k":{}},{}],"e":{},"f":[[],{"0":0,"x":1}]}}}"#;
+    let config = loaded(text, 4);
+    assert_eq!(
+        problems(&config),
+        [
+            r#""capacity.hostSlots" must be a positive integer, got {"a":{"1":{"c":{}},"2":1},"b":[{"k":{}},{}],"e":{},"f":[[],{"0":0,"x":1}]}"#
+        ]
+    );
+}
