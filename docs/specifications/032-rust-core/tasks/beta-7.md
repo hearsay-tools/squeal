@@ -170,6 +170,57 @@ from a running hook, and a daemon start from an actual store write. 424
 must show the packer executed and test host identity, not just an exit code.
 Use 430's installed matrix for 429. No exception carries over from beta.6.
 
+## 432. Independent candidate review
+
+Use /reviewer. Review the exact release SHA supplied at dispatch, not the
+brief checkout. Base: reviewed R4 `6f326fb8652b`, also compare published
+beta.6 `6378196b52` and identify the unstamped integration SHA. Read 032
+D15, ADR 0006, [430](../reviews/beta-7-early.md) and its dispositions,
+the [validation record](../research/beta-5-validation.md) and [beta.6](beta-6.md).
+Check publication and queue fences, deadlines, host activation boundary,
+recovery after failure, manual vs automatic pruning, cached hooks at cutover,
+rollback identity and exact-version distribution. Reconcile red tests with
+the diff and separate correctness from timing. Notify the parent immediately
+of blockers. Commit only `reviews/beta-7.md` with the exact verdict and
+limitations. Coordinator owns CI and measurements. No live access or push.
+
+## 433. Installed mixed-runner recovery
+
+Use /worker. Exercise 429 and [430's installed matrix](../reviews/beta-7-early.md)
+on disposable Boat. Verify the dispatched workflow SHA, Linux x64 package
+and digests, then use its exact installer. Adapt 425's isolated OpenSSH
+driver, comparing a dropped connection with permanent outage and a healthy
+replacement. Record what happens without a named wait first. Require a
+stored failed test and an independently passing edit, actual lint and
+complexity, notification exactly once, source wait 1 then 0, and a working
+stable rollback. Exercise cached command lines before and after the switch
+and rollback with an absent linked root. No live installations or accounts.
+Report any correctness failure immediately. Commit only sanitized
+`research/beta-7-package.md`.
+
+## 434. Managed provider
+
+Use /worker. Only on explicit managed dispatch. Follow [the managed rules](beta-5-remote.md)
+and [earlier isolation](../research/beta-5-r5-remote-managed.md) on Proxmox,
+not Agent37. Use the exact staged archive in a disposable HOME, no changes
+to host integration. One new task-owned guest at a time; exclude other
+leases, real projects and all existing guests. Compare cold and reused
+mixed-runner listing, lint, complexity, fail and repair on an isolated clone,
+including a second linked worktree queued for one slot. Confirm actual
+remote execution, distinct roots, automatic delivery, slot transfer after
+release, and cleanup. Keep fault injection in 433. Report blockers at once.
+Commit only sanitized `research/beta-7-managed.md`.
+
+## 435. Paired measurements
+
+Use /worker. Apply [the benchmark brief](beta-5-r3-benchmark.md) for the
+specified TS and Rust commits, with matching version identities. Use only
+`bench/boat-run.sh`, default profile, 24 steps and three repetitions. Use
+the union of `@hooks` and `@scheduler`, each common cell once. Notify the
+coordinator of any incorrect result immediately. Keep incomplete evidence;
+no timeout, scoring or harness changes. Record the SHAs and job owner.
+Commit only sanitized results and `bench/results/TREND.md`.
+
 ## 436. Protect native leases from stable startup
 
 Use /worker. In 426, starting stable 0.1.812 in another clone twice released
@@ -189,3 +240,21 @@ Inspect TTL limitations, mixed-version probes and file-descriptor lifetime.
 Send a plan before product edits. Own dedicated daemon registration tests
 and, after agreement, registration lifecycle only. Avoid 431's drive loop,
 426's CLI and installer files. Use disposable Boat. No live provider access.
+
+## Integration decisions (2026-12-21)
+
+- 431: With the first connection held, a 1.5 s named wait timed out.
+  The same owner then failed to answer a detailed status in 3 s, while
+  its sibling answered. A compact status did not exercise the owner.
+  Start the wait-policy walk without blocking. Distinguish an accepted
+  wake from a finished walk with no lease. Keep the caller deadline.
+- 436: The third stable startup also released the fresh guest. Take the
+  existing per-root lock before journalling or exposing a lease. Refuse
+  a busy or unsafe lock without clearing another owner's claims. Keep it
+  through cleanup. Include narrow CLI start and stop changes in 436:
+  waiting on that same lock before contacting its owner can deadlock.
+  Require evidence for this root, not just its sibling. Keep 426's
+  separate checks with a pre-436 owner as well as a joint locked run.
+  A busy lock gives stable an unknown owner, not a confirmed live one.
+  A connection blocking renewal beyond the lease TTL remains a separate
+  risk. It does not explain an expired heartbeat only seconds old.
