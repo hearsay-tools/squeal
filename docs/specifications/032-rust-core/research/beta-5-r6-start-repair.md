@@ -1,20 +1,23 @@
 # Beta.5 R6: first registration after a late Ready, repair evidence (032-356)
 
-Worker notes for 032-356, 2026-12-21. Base `33725b546b`. Red regression in
-commit `9afcfb8263` (tests only, not for integration while red). No product
-file is changed. Design input for 032 D16 at `4098dbc88a`, answering the
+Worker notes for 032-356, 2026-12-21. Base `33725b546b`. Pre-bind red
+reproduction in `9afcfb8263` (tests only, not for the candidate). Repair
+per 032 D16 at `4098dbc88a`, answering the
 early challenges `reviews/beta-5-r6-start-early.md` (`c241bf4e95`) and
 `reviews/beta-5-r6-handoff-early.md` (`ff5818023b`).
 
 **Summary.** The loss reproduces deterministically with the shipping CLI
-and daemon. Two facts shape any repair. First, an edit is safe only once
-the root's engine has published its first observation: a write after the
-inotify watch exists but before that publication was lost in 2 of 3 runs.
-Second, the test's hold sits before bind, which a socket handoff cannot
-reach. The D16 handoff is feasible as designed below. It cannot make the
-strict "Ready, then PreToolUse, then an immediate write" schedule safe
-without delaying Ready, because the window from drain to first publication
-measured 146 to 185 ms. That conflict needs a decision before implementation.
+and daemon. The repair is the D16 startup handoff, implemented in
+`f0d2075150` (daemon), `1c1dbcfcf4` (hook) and `656deda57a` (tests). With
+a hold after bind and the original schedule (Ready at 2.6 s, first edit at
+11 s, no readiness wait), the four positive cases lose the edit on the
+unpatched hook and run and tell it once with the handoff. The same holds
+for the real SessionStart launcher with a throwaway sleep after bind.
+The handoff does not reach a delay before bind, and it does not make an
+edit safe in the first few hundred milliseconds after Ready: a write after
+the inotify watch exists but before the engine's first published
+observation was lost in 4 of 5 runs. The first publication is a measured
+proxy for "baseline captured", not a contract witness.
 
 ## Evidence
 
@@ -56,10 +59,15 @@ the first inventory. Run command (Linux, from `rust/`):
 `cargo fmt --check -p squeal-cli` and
 `cargo clippy --locked -p squeal-cli --tests -- -D warnings` passed.
 
-**Ordinary stop, cold.** With no earlier results the ordinary stop control
-loses the edit too, unlike the research's control with results (`x2600`).
-The write lifts the stop, but the first registration after it takes the
-edited bytes as its baseline.
+**Ordinary stop, cold.** With no ledger and no results, a plain stop
+before bind loses the edit too: the write lifts the stop, but the first
+registration after it takes the edited bytes as its baseline. This is not
+evidence against D16 and not a required first-edit positive: 032-362
+(`2f084ade39`) shows a plain stop with an earlier ledger and no results
+runs and tells once on R6, while the stable release (0.1.812) keeps the
+same lookup-only baseline miss. Plain stop behaviour and the baseline stay
+as they are; the held stop stays a negative control. Warm restart
+scheduling is resolved separately.
 
 ## Watch subscribed is not baseline captured
 
@@ -74,8 +82,9 @@ publication lands in a later batch and marks the file changed
 (`assembly/plan.rs:264-276`). This explains the table; the exact fold is
 read from source, not traced. The first published observation of the
 registration (Stats `roots[].observation` not null for the same
-`registration`) is the only existing witness found. Register, Ready, a
-registration id, a consumer generation and the inotify watch are not.
+`registration`) is the best existing proxy found, measured in these runs
+only, not a guarantee by contract. Register, Ready, a registration id, a
+consumer generation and the inotify watch are not even proxies.
 
 ## Before bind and after bind
 
@@ -86,137 +95,160 @@ schema and syncs, 340 ms in 33 syncs on a slow disk in
 `beta-5-validation.md`). A delay before bind (scope start, exec on a loaded
 host, a held claim) leaves no endpoint. Nothing can accept intent then.
 
-The committed tests hold before bind, so they stay red under the handoff
-below. The shipping binary has no deterministic hold after bind: writers
-use a zero busy timeout, so a held SQLite lock makes the daemon exit, and
-SIGSTOP also freezes the desk. Proposed holds, both without a product
-switch:
+The pre-bind tests of `9afcfb8263` hold before bind, so the handoff
+cannot reach them. They stay on the worker branch as the pre-bind and
+early-write reproduction and leave the candidate tree in a later commit
+(rerun them with `git checkout 9afcfb8263 -- rust/crates/squeal-cli/tests/daemon`
+and the command above). The shipping binary has no deterministic hold after
+bind: writers use a zero busy timeout, so a held SQLite lock makes the
+daemon exit, and SIGSTOP also freezes the desk. The approved hold is a
+`dev-harness` fixture, `service::serve_live_held`, that runs a live daemon
+in the test process and calls a barrier after `Server::bind`, before the
+writers. It has no preload, delay switch, environment variable or new
+artifact. The shipping CLI never enables the feature; `squeal-cli` takes it
+as a dev-dependency only.
 
-1. Shipping chain: the test acts as launcher. It takes the launch claim and
-   the lifetime lock, starts the shipping binary with the locked lifetime
-   file on stdin (as `launch/spawn.rs` does) and `LD_PRELOAD` of a test
-   shim that blocks the first open of `store.sqlite` until a gate file is
-   removed. Linux glibc builds only; the shim needs `cc` or a fixture
-   `cdylib`, a new test fixture to approve.
-2. Daemon crate: a `#[cfg(test)]` barrier between bind and `Writers::open`
-   in `serve_layout`, for the admission and race cuts.
+## Implemented handoff (D16)
 
-Then the pre-bind tests become the pre-bind limit control, by decision.
+**Hook** (`squeal-cli/src/hook/provider.rs`, SessionStart only). The same
+2 s deadline as before. `launch::ensure_live_or_starting` runs today's
+launch or join unchanged until 150 ms before that deadline. Only from then,
+and only when a bound endpoint still greets Starting, does it return that
+greeting. The hook sends one `Intend { settings, hook }` frame to that
+incarnation (`socket::intend` rechecks incarnation, version and clone
+before writing):
 
-## Proposed handoff (D16)
+- `accepted`: exit silently. No Open, consumer, generation, primer, debt,
+  vote or output.
+- `ready` from the same incarnation (it crossed the flip, so it was
+  confirmed not accepted): continue on the normal Ready path inside the
+  same deadline.
+- Anything else (refusal, timeout, lost reply, other incarnation): the
+  existing silent miss. Never resent, never rebound.
 
-**Sequence.**
+A healthy launch (Ready before the reserve) never reaches the new branch,
+including `daemon/budget.rs`'s cases. Trade-off: a Ready that would arrive
+in the last 150 ms of the budget now gets the handoff instead of the
+normal registration and primer.
 
-1. SessionStart only, after its own settings and opt-in checks
-   (`provider.rs` `connect_at`). When the endpoint greets **Starting** with
-   a validated incarnation, version and clone id, and budget remains, send
-   one `Intend { settings }` frame on that same connection. Any other
-   greeting keeps today's path: Ready proceeds as now, no endpoint or
-   Stopping stays silent.
-2. The desk handles exactly that tag while Starting
-   (`socket/desk.rs:196` keeps refusing everything else). Admission takes
-   the intake owner's lock: Starting and room, then accept and reply
-   `accepted`; Ready, reply `ready` (the hook continues on today's Ready
-   path inside its unchanged budget); Stopping or full, `unavailable`.
-3. `ready()` takes the same lock, flips Starting to Ready and takes the
-   queue, then returns. Ready is not delayed. A frame that crossed the
-   flip sees Ready under the lock and is refused explicitly. No entry is
-   accepted after the only drain.
-4. A drain thread consumes the taken queue sequentially, one entry at a
-   time, after `Service` exists. For each: drop it if expired; run a
-   validation-only preflight (stop facts, held stop, unchanged-tree
-   ordinary stop, settings validation, root identity) with fresh evidence;
-   then `Service::register(settings, None, deadline)`. A present
-   registration with equal settings is a no-op; different settings refuse
-   (`registry.rs:245-269`). No replacement.
-5. The hook exits silently after `accepted`: no Open, no consumer, no
-   generation, no primer or debt change, no vote, no output. The first
-   registering boundary later (prompt or PostToolBatch) behaves as today.
+**Desk** (`socket/desk.rs`, `socket/intake.rs`). Only the `Intend` tag is
+admitted while Starting; everything else is refused as before
+(`desk.rs` and `client.rs` both still treat Starting as not ready). One
+lock orders admission, the Ready flip and Stopping:
 
-**Authority and replacement.** Settings travel only on the connection
-whose greeting named the incarnation; the client rechecks incarnation,
-version and clone before writing (as `client.rs:83-93`). The queue lives
-in that process only, so a successor incarnation never receives them.
-The drain re-evaluates permission at consumption; acceptance is not an
-authorization. A stop serializes with the drain through the registry's
-per-root transition (`changing`, `reserve_start`); the drain holds no
-lock across Git, writer waits or engine bootstrap.
+- Starting: accept, or refuse with Busy at 16 roots or 1 MiB of settings
+  (no eviction). Same root and equal settings: coalesce, no renewal of the
+  30 s lifetime. Same root and different settings: the root is voided
+  (Conflict), neither starts.
+- The flip from Starting to Ready takes the queue exactly once, then
+  returns. Ready is not delayed. A frame that crosses the flip gets
+  `ready`. Nothing is accepted after the take.
+- Stopping accepts nothing and drops what was not taken. A boot failure
+  before `Service` exists drops the queue with the process; nothing is on
+  disk.
 
-**Bounds.** At most 16 entries (the per-root queued-call bound) and 1 MiB
-of settings in total, each frame within the existing 256 KiB request cap.
-Intent lifetime runs from acceptance, 30 s (the launch cap), not renewed.
-One drain thread; each entry gets one bounded attempt (registration
-deadline 2 s), retired before the attempt. Same root with equal settings
-coalesces into the first entry without renewal and replies `accepted`.
-Same root with different settings marks the root conflicted: neither
-entry starts and the later caller gets `conflict`. Distinct roots in the
-same clone queue separately (concurrent joiners).
+**Start** (`service/intake.rs`, `service/preflight.rs`). One thread after
+Ready starts the taken intents in acceptance order, one bounded attempt
+each (2 s, capped by the intent's lifetime). It skips an intent that is
+voided, expired, or whose root already has an engine (never a
+replacement). Permission is the existing native Preflight at execution,
+not the acceptance: ineligible means nothing starts. Then `Register`
+(different settings for a live root are refused as today), then a fence:
+fresh stop evidence. If a stop landed after the Preflight, or cannot be
+read, the registration is retired at once. Shutdown joins the thread
+before the writers close. No consumer, output, vote or replay.
 
-**Failure and teardown.** Partial frames create nothing. A lost `accepted`
-is unknown to the hook; it exits silently and never replays. The next
-batch reads real state and claims no readiness. Shutdown before the drain
-drops the queue; Stopping accepts nothing. Boot failure before `Service`
-exits the process with the queue in memory; nothing is written. Entries
-are cleared on start, refusal, expiry and teardown.
+**Privacy.** Settings stay in this process's memory: never on disk, in
+arguments, the daemon's environment, logs, Stats, errors or Debug.
 
-**Privacy.** Settings are held in memory only: no disk, argv, daemon
-environment, logs, Stats, errors or Debug (`Settings` has no Debug). The
-queue entry holds `Settings` and an accept instant, nothing of the hook.
+**Old peers.** A new hook and an old Starting daemon: the unknown tag is
+refused and the hook stays silent. An old hook never sends the tag.
+Unequal versions are refused before writing.
 
-**Old peers.** A new hook with an old Starting daemon gets an unknown
-tag refused and stays silent. An old hook never sends the tag. Unequal
-versions are already refused before writing.
+## Post-bind results
+
+Disposable Boat sandbox `bx_cb2bmfdq`: large type (8 vCPU), BogoMIPS
+5100.0, debug build, deleted after. Command (Linux, from `rust/`):
+`cargo test --locked -p squeal-cli --test startup -- --test-threads=6 --nocapture`.
+Schedule: SessionStart at 0 while Starting (silent, under 2 s), Ready
+released at 2.6 s, at 11 s the optional prompt and PreToolUse(Edit), the
+failing write at once, PostToolBatch every 1.5 s, Stop.
+
+| Case | Unpatched hook | With the handoff (3 runs) |
+|---|---|---|
+| No prompt | ran no, told 0 | ran, told once |
+| Headless prompt | ran no, told 0 | ran, told once |
+| No PreToolUse | ran no, told 0 | ran, told once |
+| Two worktrees join one Starting clone | both lost | each ran, told once |
+| Held `stop --until-start` issued while Starting (control) | nothing ran | nothing ran |
+| Conflicting intents for one root (control) | nothing ran | nothing ran |
+
+"Unpatched" is the same tree with `provider.rs` at `3d7b163088`: the
+daemon side is present but never receives an intent. The held stop waits
+for Ready, so whichever order it and the intent take, nothing runs.
+
+**Launcher proof.** The real SessionStart as launcher, a Boat-only build
+with a throwaway 2.6 s sleep after bind (never committed), the same
+schedule, one run per variant:
+
+| Variant | Unpatched | With the handoff |
+|---|---|---|
+| No prompt | SessionStart 1.82 s silent; ran 0, told 0 | 1.67 s silent; ran, told once |
+| Headless prompt | 1.81 s; ran 0, told 0 | 1.67 s; ran, told once |
+| No PreToolUse | 1.81 s; ran 0, told 0 | 1.67 s; ran, told once |
+
+**Checks.** `cargo fmt --check -p squeal-daemon -p squeal-cli`;
+`cargo clippy --locked -p squeal-daemon -p squeal-cli --features squeal-daemon/dev-harness,squeal-daemon/daemon-allocator --tests -- -D warnings`;
+`cargo clippy --locked -p squeal-daemon -p squeal-cli -- -D warnings`;
+`cargo test --locked -p squeal-daemon --features daemon-allocator,dev-harness --lib -- socket launch service lifecycle registration hook_ intake`
+(278 passed, 135 ignored, including the five intake unit tests and the
+admission race over the flip);
+`cargo test --locked -p squeal-cli --test cli -- daemon:: --skip daemon::first_edit`
+(13 passed, including `budget`); `cargo test --locked -p squeal-cli --bin squeal -- hook daemon` (6 passed).
+All passed.
 
 ## What the handoff does and does not close
 
-It starts the root's engine shortly after Ready without a prompt, for the
-launcher and for joiners from other worktrees. The edit is safe only after
-the engine's first publication, 146 to 185 ms after Service creation on
-this machine. An agent's first edit normally comes seconds after
-SessionStart, so the realistic schedule is covered. The strict schedule
-(release, PreToolUse, write within tens of ms) is not; meeting it needs
-Ready to wait for the drained engines' first publication, which D16 rules
-out. The no-pre-hook case is the same window, and a pre-bind delay is not
-reachable at all.
+It starts the root's engine right after Ready without a prompt, for the
+launcher and for joiners from other worktrees, so the realistic schedule
+(first edit seconds after SessionStart) runs and tells once. It does not
+reach a delay before bind (no endpoint, nothing can accept). It does not
+make an edit safe within the first few hundred milliseconds after Ready:
+the engine's first publication came 146 to 185 ms after Service creation
+here, and a write before it can be folded into the baseline. Closing that
+would need Ready to wait for the started engines, which D16 rules out.
 
-**Proposed positive regression.** Post-bind hold (above), SessionStart
-misses Ready, release at a fixed time, PreToolUse(Edit) and the failing
-write at a fixed later time (the research's 11 s), only PostToolBatch.
-Require a real run and one delivery; record watch and publication order
-without waiting on them. Separate limit controls: write while the intent
-is pending, write between Register and first publication, pre-bind delay.
+## Files
 
-## Ownership proposal
-
-- `squeal-daemon/src/socket/{mod.rs,desk.rs,client.rs,message*}`: the
-  `Intend` tag, Starting admission and the client's Starting exchange.
-- `squeal-daemon/src/socket/` new `intake.rs`: the bounded queue, its lock
-  and the Ready flip hook.
-- `squeal-daemon/src/service/mod.rs` (`serve_layout`) and a new
-  `service/intake.rs`: drain thread, validation-only preflight call.
-- `squeal-daemon/src/service/preflight.rs`: a validation-only entry without
-  consumer authority, if the existing one needs a hook.
-- `squeal-cli/src/hook/provider.rs`: SessionStart's Starting branch.
-- Tests: `squeal-daemon/tests/` socket and service cases for C1 to C5,
-  `squeal-cli/tests/daemon/first_edit.rs` and a test fixture for the
-  post-bind hold.
+- `squeal-daemon/src/socket/{mod.rs,desk.rs,client.rs,intake.rs,message.rs,message/settings.rs}`:
+  the `Intend` tag, Starting admission, the bounded intake, the client.
+- `squeal-daemon/src/service/{mod.rs,intake.rs,preflight.rs}`: startup
+  wiring, the start thread, the stop fence, the `dev-harness` fixture.
+- `squeal-daemon/src/launch/mod.rs`: `ensure_live_or_starting`, the
+  SessionStart observer; other callers unchanged.
+- `squeal-cli/src/hook/provider.rs`: SessionStart's handoff branch.
+- Tests: `squeal-daemon/tests/socket/intake.rs` (and one match arm in
+  `tests/socket/mod.rs`), `squeal-cli/tests/startup.rs` and
+  `tests/startup/first_edit.rs`. `squeal-cli/Cargo.toml` adds the
+  `dev-harness` feature to a dev-dependency.
 
 ## Costs
 
 Hook: one extra frame on the Starting path only, inside the existing
-budget. Daemon: one drain thread for at most 16 entries per start, memory
-at most 1 MiB until drained or 30 s. Boat for this note: one large
-sandbox, about 75 minutes, deleted after.
+budget, and only in its last 150 ms. Daemon: one short-lived thread per
+start with intents, at most 16 intents and 1 MiB until taken or 30 s.
+Boat: two large sandboxes, about 75 and 60 minutes, both deleted.
 
 ## Unresolved
 
-- Strict immediate-write schedule versus not delaying Ready (decision).
-- Post-bind deterministic hold: LD_PRELOAD shim fixture or daemon test
-  barrier only (decision).
-- Whether the first observation is a sufficient witness by contract, not
-  only by these runs. The first drain before the first publication is
-  read from source.
-- Half-open (kill between Open and Register) was not reproduced here; the
-  handoff does not change it, since SessionStart reaches Open only after
-  Ready.
+- Pre-bind delay: unreachable by design. The `9afcfb8263` reproduction
+  rerun on the patched tree stays red the same way (no prompt, headless,
+  watch-only and plain stop lose; interactive prompt, first-publication
+  write and held stop as before).
+- Early write before the first publication: not closed; the first
+  observation is a measured proxy, not a contract.
+- Start-thread outcomes (skipped, ineligible, retired) are covered through
+  the CLI controls, not by a daemon test that forces a stop between
+  Preflight and Register.
+- Half-open (kill between Open and Register) was not reproduced.
 - Codex, Antigravity and stable were not rerun.
