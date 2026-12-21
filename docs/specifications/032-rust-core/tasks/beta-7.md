@@ -270,3 +270,22 @@ The focused remote pool tests passed 24/24 on each Node, owner tests 2/2,
 format and strict Clippy clean at source `7d24b27003`. The product trees
 match. These tests do not cover the [stable startup case](../research/beta-7-cross-prune.md)
 or the combined build. Run them again with 436 and test actual reclamation.
+
+## Rollback checkpoint (2026-12-21)
+
+`907a52c535` includes 427. A missing Git registration may be labelled by
+its matching store path, never used to authorize a stop at a reused path.
+If the record is unreadable, discovery refuses rather than skipping a
+possible writer. A read beside a live WAL can detect changed sidecar
+identities, not prevent sidecar recreation if the last writer closes during
+the read. The closed-store and crash-copy tests checked names and bytes.
+
+At source `e8f3f71e54` both Nodes passed 94 installer tests and 21 updater
+unit tests. On the unstamped run the selected updater integrations passed
+22/22 on Node 22.19 and 21/22 on Node 26.13. The unrelated-launcher case
+timed out waiting for the TS store to bind before the update and passed
+3/3 alone. With a matching beta.7 build the removal tests passed on both
+Nodes, but the live stable-channel fixture still failed as expected before
+424. The join adds the removal test to version-sensitive CI (`ffe12ba4a9`)
+and quotes apostrophes in stop advice (`5e5a9f5f21`). Recheck with the
+combined installer, channel fixtures and per-root lock before staging.
