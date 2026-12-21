@@ -4,28 +4,30 @@
 //! host pool from are kept typed; every key's problems are kept for the note, as TypeScript
 //! notes them.
 //!
-//! The file is read once, through one descriptor opened nonblocking, as a regular file of at
-//! most 1 MiB (symlinks followed, as `readFileSync` follows them). Two differences from
-//! TypeScript, both a problem and the defaults where TypeScript differs: a FIFO or other special
-//! file (TypeScript blocks on a FIFO and parses what a device returns), and a file over 1 MiB
-//! (TypeScript reads it whole).
+//! The file is read once, through one descriptor opened nonblocking ([`read`]). Missing,
+//! unreadable and malformed files keep TypeScript's defaults and note. A FIFO, a device or a file
+//! past [`MAX_BYTES`] is refused with an error (032 D16, decision 25924).
 
-use std::fs::File;
-use std::io::Read;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use squeal_json::{JsString, Object, Value};
 
-use crate::file::{ConfigFile, node_error, parse_config};
+use crate::file::{ConfigFile, parse_config};
 use crate::leaves::{expected, host_idle, positive_integer, when};
 use crate::merge::{Rule, Shape, Verdict, load};
 use crate::text::{finite, js, number, positive_integer as is_positive_integer, stringify};
 
+mod read;
+
+pub use read::MAX_BYTES;
+
+#[cfg(test)]
+mod refusal_tests;
+#[cfg(test)]
+mod test_dir;
 #[cfg(test)]
 mod tests;
-
-/// The most bytes of the user config read; a larger file is one problem.
-pub const USER_CONFIG_LIMIT: u64 = 1 << 20;
 
 /// `DEFAULT_BACKGROUND_SHARE` (spec 021 D18).
 const DEFAULT_BACKGROUND_SHARE: f64 = 0.75;
@@ -77,12 +79,25 @@ impl UserConfig {
     }
 }
 
-/// `loadUserConfig({ env, cpus })` for the file at `path` (`userConfigPath(env)`). Never fails:
-/// a missing file is the defaults, and every other problem is kept.
-pub fn load_user_config(path: &Path, cpus: usize) -> UserConfig {
+/// `loadUserConfig({ env, cpus })` for the file at `path` (`userConfigPath(env)`): a missing file
+/// is the defaults, and an unreadable or malformed one is the defaults and its problems, as in
+/// TypeScript. The error is a refusal to guess host limits: the file is a FIFO or a device, or
+/// is larger than [`MAX_BYTES`], or could not be held in memory. Its text names the path, the
+/// reason and a remedy, and quotes nothing from the file.
+pub fn load_user_config(path: &Path, cpus: usize) -> io::Result<UserConfig> {
+    load_within(path, cpus, MAX_BYTES)
+}
+
+/// [`load_user_config`] with `limit` in place of [`MAX_BYTES`].
+fn load_within(path: &Path, cpus: usize, limit: u64) -> io::Result<UserConfig> {
+    let file = match read::read(path, limit)? {
+        read::Read::Missing => ConfigFile::Missing,
+        read::Read::Unreadable(error) => ConfigFile::Unreadable(error),
+        read::Read::Bytes(bytes) => parse_config(&bytes),
+    };
     let default_slots = cpus.saturating_sub(1).max(1);
     let defaults = defaults(default_slots);
-    let loaded = load(&read_bounded(path), SHAPE, &defaults);
+    let loaded = load(&file, SHAPE, &defaults);
     let capacity = loaded.value.get("capacity").and_then(Value::as_object);
     let field = |key: &str| capacity.and_then(|c| c.get(key));
     let given = field("hostSlots").and_then(number).unwrap_or(0.0);
@@ -106,14 +121,14 @@ pub fn load_user_config(path: &Path, cpus: usize) -> UserConfig {
                 .collect()
         })
         .unwrap_or_default();
-    UserConfig {
+    Ok(UserConfig {
         path: path.to_owned(),
         host_slots,
         background_share,
         projects,
         problems: loaded.problems,
         cut,
-    }
+    })
 }
 
 fn defaults(host_slots: usize) -> Object {
@@ -240,39 +255,4 @@ fn resolve(path: &Path) -> PathBuf {
         }
     }
     out
-}
-
-/// The file through one nonblocking descriptor: missing (`isMissing`, a directory included) is
-/// [`ConfigFile::Missing`]; a special file or one over [`USER_CONFIG_LIMIT`] is unreadable.
-fn read_bounded(path: &Path) -> ConfigFile {
-    use rustix::fs::{Mode, OFlags, open};
-    use rustix::io::Errno;
-    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let file = match open(path, flags, Mode::empty()) {
-        Err(Errno::NOENT | Errno::NOTDIR | Errno::ISDIR) => return ConfigFile::Missing,
-        Err(e) => {
-            let error = std::io::Error::from_raw_os_error(e.raw_os_error());
-            return ConfigFile::Unreadable(node_error(&error, "open", path));
-        }
-        Ok(fd) => File::from(fd),
-    };
-    let kind = match file.metadata() {
-        Ok(meta) => meta.file_type(),
-        Err(e) => return ConfigFile::Unreadable(node_error(&e, "fstat", path)),
-    };
-    if kind.is_dir() {
-        // `readFileSync` of a directory throws `EISDIR`, which `isMissing` counts as missing.
-        return ConfigFile::Missing;
-    }
-    if !kind.is_file() {
-        return ConfigFile::Unreadable(format!("{} is not a regular file", path.display()));
-    }
-    let mut bytes = Vec::new();
-    if let Err(e) = file.take(USER_CONFIG_LIMIT + 1).read_to_end(&mut bytes) {
-        return ConfigFile::Unreadable(node_error(&e, "read", path));
-    }
-    if bytes.len() as u64 > USER_CONFIG_LIMIT {
-        return ConfigFile::Unreadable(format!("{} is larger than 1 MiB", path.display()));
-    }
-    parse_config(&bytes)
 }

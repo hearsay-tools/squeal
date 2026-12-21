@@ -38,11 +38,12 @@ environment and changes none.
 All reads go through one nonblocking descriptor each and take a regular file
 of at most 1 MiB:
 
-- User config: a FIFO or other special file, or a file over 1 MiB, is one
-  problem (`could not be read: <path> is not a regular file` / `is larger
-  than 1 MiB`) and the defaults. TypeScript blocks on a FIFO with no writer,
-  parses what a device returns, and reads a large file whole. Symlinks are
-  followed, as TypeScript follows them.
+- User config (row 032-403, decision 25924): see "Personal settings" below.
+  `resolve` fails, and the registration must run no work under guessed
+  limits, when the file is a FIFO or a device (directly or through a
+  symlink) or is past 536,870,887 bytes. TypeScript blocks on a FIFO with no
+  writer, parses what a device returns, and from 536,870,888 bytes notes a
+  read error and uses the defaults.
 - `.git` file: the same cases are unread, so that layout is not matched;
   TypeScript would block or read it whole. Git itself refuses a `.git` file
   over 1 MiB ("too large to be a .git file", Git 2.43: 1,048,576 bytes are
@@ -99,3 +100,21 @@ a header TypeScript cannot read (`[]`) keeps the previous section; JavaScript
 span `\r`, U+2028 or U+2029; a found candidate that fails `realpath` is
 `path.resolve`d, not replaced by the common dir; and its reads are unbounded.
 The store's tests pin the parser cases; `settings/repository.rs` keeps the `realpath` fallback.
+
+## Personal settings (row 032-403, decision 25924)
+
+`squeal_policy::user::load_user_config(path, cpus) -> io::Result<UserConfig>`
+and `resolve(&Inputs) -> io::Result<HostSettings>`.
+
+- Ok, as TypeScript: a missing file or a directory is the defaults with no
+  note; every open or read error (`EACCES`, `ELOOP`, a socket's `ENXIO`,
+  `EIO`) and malformed JSON or a non-object is the defaults with
+  TypeScript's note.
+- Err, a refusal: a FIFO, a character or block device, a file whose
+  `fstat` size or whose read on the same descriptor passes 536,870,887 bytes
+  (row 402's measured `readFileSync` ceiling), or an input buffer that cannot
+  be allocated. The text is self-contained: `personal settings file <path>
+  <reason>; Squeal will not guess host limits without it, so work that needs
+  them is refused. <remedy>`. It quotes nothing from the file. A caller may
+  prefix its own context. Kinds: `Unsupported` (special file),
+  `FileTooLarge`, `OutOfMemory`.

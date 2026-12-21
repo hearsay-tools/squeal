@@ -11,6 +11,7 @@ mod repository;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use squeal_policy::user::load_user_config;
@@ -66,11 +67,14 @@ pub fn host_env(vars: &BTreeMap<OsString, OsString>, home: &Path) -> HostEnv {
     HostEnv::from_env(&var, &|| home.clone())
 }
 
-/// The settings of one registration. Never fails: an unusable user config is its defaults and
-/// a note, an unreadable layout names the common dir.
-pub fn resolve(inputs: &Inputs<'_>) -> HostSettings {
+/// The settings of one registration. A missing, unreadable or malformed user config is its
+/// defaults and a note, as in TypeScript, and an unreadable layout names the common dir. The
+/// error is [`load_user_config`]'s refusal (a FIFO, a device, a file too large to read): the
+/// registration must not run work under guessed limits. Its text names the user config, the
+/// reason and a remedy.
+pub fn resolve(inputs: &Inputs<'_>) -> io::Result<HostSettings> {
     let path = user_config_path(inputs.env);
-    let user = load_user_config(&path, inputs.cpus);
+    let user = load_user_config(&path, inputs.cpus)?;
     let repository = repository_root(inputs.root, inputs.common_dir);
     let project = user.project_slots(&repository).map(|slots| Project {
         id: repository.to_string_lossy().into_owned(),
@@ -85,10 +89,10 @@ pub fn resolve(inputs: &Inputs<'_>) -> HostSettings {
         // The TypeScript daemon always gives its pool its log.
         log: true,
     };
-    HostSettings {
+    Ok(HostSettings {
         config,
         note: user.note(),
         path,
         repository,
-    }
+    })
 }

@@ -126,3 +126,30 @@ fn the_note_is_said_once_against_the_newest_stored_note() {
         "fixed: nothing to say"
     );
 }
+
+#[test]
+fn a_fifo_user_config_refuses_the_registration_with_its_path_and_a_remedy() {
+    let l = Layouts::new("fifo");
+    let t = &l.tmp;
+    let path = t.path("xdg/squeal/config.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        &path,
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::from_raw_mode(0o600),
+        0,
+    )
+    .unwrap();
+    let env = Env::new(&t.path("home")).set("XDG_CONFIG_HOME", t.path("xdg").to_str().unwrap());
+    let error = try_settings(&l.main(), &env, 8).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "personal settings file {} is a FIFO (named pipe), not a regular file; Squeal will \
+             not guess host limits without it, so work that needs them is refused. Replace it \
+             with a regular JSON file, or remove it to use the defaults.",
+            path.display()
+        )
+    );
+}

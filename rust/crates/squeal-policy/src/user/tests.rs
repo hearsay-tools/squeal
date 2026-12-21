@@ -1,32 +1,9 @@
 //! `load_user_config` against `user-config.ts`'s rules. The TypeScript cross-check of the same
 //! cases is the daemon's `tests/host_settings.rs`.
 
+use super::test_dir::{Dir, load};
 use super::*;
 use std::fs;
-use std::sync::atomic::{AtomicU32, Ordering};
-
-struct Dir(PathBuf);
-impl Dir {
-    fn new() -> Self {
-        static N: AtomicU32 = AtomicU32::new(0);
-        let n = N.fetch_add(1, Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("squeal-user-config-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        Self(fs::canonicalize(dir).unwrap())
-    }
-    fn file(&self, text: &str) -> PathBuf {
-        let path = self.0.join("config.json");
-        fs::write(&path, text).unwrap();
-        path
-    }
-}
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn problems(config: &UserConfig) -> Vec<String> {
     config.problems.iter().map(ToString::to_string).collect()
@@ -36,26 +13,26 @@ fn problems(config: &UserConfig) -> Vec<String> {
 fn a_missing_file_is_the_defaults_with_nothing_to_note() {
     let dir = Dir::new();
     let path = dir.0.join("config.json");
-    let eight = load_user_config(&path, 8);
+    let eight = load(&path, 8);
     assert_eq!((eight.host_slots, eight.background_share), (7, 0.75));
     assert_eq!((eight.projects.len(), eight.note()), (0, None));
     // One CPU: CPUs less one is 0, at least 1.
-    assert_eq!(load_user_config(&path, 1).host_slots, 1);
+    assert_eq!(load(&path, 1).host_slots, 1);
     // A directory in its place is missing too (`EISDIR`).
     fs::create_dir(&path).unwrap();
-    assert_eq!(load_user_config(&path, 8).note(), None);
+    assert_eq!(load(&path, 8).note(), None);
 }
 
 #[test]
 fn host_slots_above_the_cpus_are_cut_with_one_line() {
     let dir = Dir::new();
     let path = dir.file(r#"{"capacity":{"hostSlots":64}}"#);
-    let config = load_user_config(&path, 8);
+    let config = load(&path, 8);
     assert_eq!(config.host_slots, 8);
     let cut = "\"capacity.hostSlots\" 64 is above the CPU count, 8; it is cut to 8";
     assert_eq!(config.note(), Some(format!("{}: {cut}", path.display())));
     // JavaScript's number text, and an integer far past usize.
-    let huge = load_user_config(&dir.file(r#"{"capacity":{"hostSlots":1e300}}"#), 1);
+    let huge = load(&dir.file(r#"{"capacity":{"hostSlots":1e300}}"#), 1);
     assert_eq!(huge.host_slots, 1);
     assert!(
         huge.cut
@@ -63,7 +40,7 @@ fn host_slots_above_the_cpus_are_cut_with_one_line() {
             .starts_with("\"capacity.hostSlots\" 1e+300 is above")
     );
     // Equal to the CPUs is kept; 5.0 is an integer.
-    let equal = load_user_config(&dir.file(r#"{"capacity":{"hostSlots":5.0}}"#), 5);
+    let equal = load(&dir.file(r#"{"capacity":{"hostSlots":5.0}}"#), 5);
     assert_eq!((equal.host_slots, equal.note()), (5, None));
 }
 
@@ -74,7 +51,7 @@ fn a_bad_value_is_one_problem_and_keeps_its_default() {
         r#"{"capacity":{"hostSlots":2.5,"backgroundShare":1.5,"groupSlotScope":"host","extra":1},
             "runner":{"hostIdleMinutes":-1},"other":true}"#,
     );
-    let config = load_user_config(&path, 4);
+    let config = load(&path, 4);
     assert_eq!((config.host_slots, config.background_share), (3, 0.75));
     assert_eq!(
         problems(&config),
@@ -94,10 +71,7 @@ fn a_bad_value_is_one_problem_and_keeps_its_default() {
     // Both ends of the share are kept.
     for share in [0.0, 1.0] {
         let text = format!(r#"{{"capacity":{{"backgroundShare":{share}}}}}"#);
-        assert_eq!(
-            load_user_config(&dir.file(&text), 4).background_share,
-            share
-        );
+        assert_eq!(load(&dir.file(&text), 4).background_share, share);
     }
 }
 
@@ -105,7 +79,7 @@ fn a_bad_value_is_one_problem_and_keeps_its_default() {
 fn the_cut_follows_the_problems_in_one_note() {
     let dir = Dir::new();
     let path = dir.file(r#"{"capacity":{"hostSlots":9,"x":1}}"#);
-    let note = load_user_config(&path, 2).note().unwrap();
+    let note = load(&path, 2).note().unwrap();
     assert_eq!(
         note,
         format!(
@@ -128,7 +102,7 @@ fn project_entries_are_checked_one_by_one() {
             "/d":{"slots":0},
             "/e":{"slots":2}}}}"#,
     );
-    let config = load_user_config(&path, 8);
+    let config = load(&path, 8);
     assert_eq!(
         problems(&config),
         [
@@ -143,7 +117,7 @@ fn project_entries_are_checked_one_by_one() {
     assert_eq!(config.project_slots(Path::new("/e")), Some(2));
     assert_eq!(config.project_slots(Path::new("/e/../e/")), Some(2));
     assert_eq!(config.project_slots(Path::new("/b")), None);
-    let not_object = load_user_config(&dir.file(r#"{"capacity":{"projects":[]}}"#), 8);
+    let not_object = load(&dir.file(r#"{"capacity":{"projects":[]}}"#), 8);
     assert_eq!(
         problems(&not_object),
         [
@@ -165,7 +139,7 @@ fn two_spellings_of_one_root_keep_the_tighter_cap_and_the_host_caps_both() {
         real.display(),
         real.display()
     );
-    let config = load_user_config(&dir.file(&text), 8);
+    let config = load(&dir.file(&text), 8);
     assert_eq!(config.projects, [(real.display().to_string(), 2.0)]);
     assert_eq!(config.project_slots(&link), Some(2));
     // A cap above the host's slots is the host's slots.
@@ -173,57 +147,20 @@ fn two_spellings_of_one_root_keep_the_tighter_cap_and_the_host_caps_both() {
         .replace(r#""slots":3"#, r#""slots":30"#)
         .replace(r#""slots":2"#, r#""slots":20"#);
     let loose = loose.replace(r#""slots":9"#, r#""slots":40"#);
-    assert_eq!(
-        load_user_config(&dir.file(&loose), 8).project_slots(&real),
-        Some(4)
-    );
+    assert_eq!(load(&dir.file(&loose), 8).project_slots(&real), Some(4));
 }
 
 #[test]
 fn unusable_files_are_one_problem_without_blocking() {
     let dir = Dir::new();
     let path = dir.file("{");
-    let config = load_user_config(&path, 4);
+    let config = load(&path, 4);
     assert_eq!(config.host_slots, 3);
     assert!(problems(&config)[0].starts_with("not valid JSON ("));
-    let array = load_user_config(&dir.file("[1]"), 4);
+    let array = load(&dir.file("[1]"), 4);
     assert_eq!(problems(&array), ["must be a JSON object, got an array"]);
-    let null = load_user_config(&dir.file("null"), 4);
+    let null = load(&dir.file("null"), 4);
     assert_eq!(problems(&null), ["must be a JSON object, got null"]);
-
-    // Larger than 1 MiB: TypeScript reads it whole; here one problem and the defaults.
-    let big = format!(
-        r#"{{"capacity":{{"hostSlots":2}},"pad":"{}"}}"#,
-        " ".repeat(1 << 20)
-    );
-    let config = load_user_config(&dir.file(&big), 4);
-    assert_eq!(config.host_slots, 3);
-    assert_eq!(
-        problems(&config),
-        [format!(
-            "could not be read: {} is larger than 1 MiB",
-            path.display()
-        )]
-    );
-
-    // A FIFO with no writer: TypeScript blocks; here one problem at once.
-    fs::remove_file(&path).unwrap();
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        &path,
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::from_raw_mode(0o600),
-        0,
-    )
-    .unwrap();
-    let config = load_user_config(&path, 4);
-    assert_eq!(
-        problems(&config),
-        [format!(
-            "could not be read: {} is not a regular file",
-            path.display()
-        )]
-    );
 }
 
 #[test]
@@ -233,5 +170,5 @@ fn a_symlinked_config_is_followed() {
     fs::write(&target, r#"{"capacity":{"hostSlots":2}}"#).unwrap();
     let path = dir.0.join("config.json");
     std::os::unix::fs::symlink(&target, &path).unwrap();
-    assert_eq!(load_user_config(&path, 8).host_slots, 2);
+    assert_eq!(load(&path, 8).host_slots, 2);
 }

@@ -160,6 +160,11 @@ impl Env {
 }
 
 pub fn settings(tree: &Tree, env: &Env, cpus: usize) -> HostSettings {
+    try_settings(tree, env, cpus).unwrap_or_else(|e| panic!("refused: {e}"))
+}
+
+/// `resolve` as is: a refusal is the error.
+pub fn try_settings(tree: &Tree, env: &Env, cpus: usize) -> std::io::Result<HostSettings> {
     let host = host_env(&env.vars, &env.home);
     resolve(&Inputs {
         worktree_id: "wt-1",
