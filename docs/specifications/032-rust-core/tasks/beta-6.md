@@ -41,3 +41,34 @@ manual intervention, then current fail and recovery across 9 and 62 readers
 over real loopback SSH. Verify rollback and cleanup. No managed guests,
 credentials, changes on the host or push. Report failures immediately.
 Commit only `research/beta-6-package.md` here. Coordinator owns CI.
+
+## Staging record (2026-12-21, not a publication)
+
+[Stamp review](../reviews/beta-6.md) passed for `6378196b52` only. No
+worktree changes from R5 or R6 enter that branch. Squeal's path wait in
+the separate staging worktree returned 3 (no daemon), so the coordinator
+ran the focused checks on disposable Boat with frozen dependencies.
+
+- Node 22.19.0 and 26.13.0 each: `pnpm exec vitest run` on
+  `test/cli/install-sh-rust.test.ts`, `test/keys/key-format.test.ts` and
+  `test/version-sensitive.test.ts`: 107/107. Rustfmt and shell syntax passed.
+- `cargo test --locked -p squeal-cli --test cli --bin squeal -- update::`:
+  unit 15/15 each. Three integration cases could not package the 526,640,808
+  byte debug binary (256 MiB limit). One additional Node 22 stable store
+  socket timeout did not repeat. With debug symbols off and one test thread,
+  both Nodes passed 34/37. Three live cases tried to install the beta from a
+  stable channel and were refused, as [reviewed](../reviews/beta-6.md).
+  On a separate sandbox, adding only `--prerelease` to those test calls
+  including the affirmative terminal case gave 4/4 each, including the
+  unmodified socket case. This is a control, not a green unmodified suite.
+- Private material `50820240380` and bundles `50820239486` passed. Verified
+  the exact checkout, all four platforms, all four archive/descriptor pairs
+  and their digests with `scripts/package-rust-bundle.ts --verify`. The
+  Intel macOS smoke ran under Rosetta. macOS signing is ad hoc, not notarized.
+- Rust `50820249507` failed on all three platforms. `record_to_export` and
+  (Linux) `raw_paths_keep_endpoints` tried the checkout's committed 0.1.812
+  runner host against beta.6. Both versions use protocol 1 but the identity
+  guard refused the pair and wrote no export. Rust parity `50820255631`
+  showed the same refusal in the kit and withheld-shard export. CLI parity
+  was 313/315: the second mismatch was displayed load 2.16 vs 2.27 on four
+  CPUs, not a different retry decision. No check was disabled or waived.
