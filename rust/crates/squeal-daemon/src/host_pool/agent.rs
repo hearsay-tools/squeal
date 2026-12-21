@@ -20,6 +20,7 @@ use squeal_scheduler::capacity::{Exchange, Root, Stats};
 use super::{Edit, HostPools, Incarnation, Io, Lease, Worktree};
 
 pub use cadence::Weight;
+pub use register::limits_of;
 
 /// A live refused demand looks again this long after its last look
 /// (TS's waiter recheck), or at once when capacity in its directory grew.
