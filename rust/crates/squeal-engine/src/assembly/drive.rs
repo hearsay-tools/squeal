@@ -166,7 +166,8 @@ impl WorktreeEngine {
             let vitest_backlog = vitest
                 && f.tier.kind == squeal_scheduler::Kind::Backlog
                 && !f.routed
-                && matches!(self.hosts[f.part], Host::Js(_));
+                // A restart drains the listing hosts while a detached tier runs.
+                && matches!(self.hosts.get(f.part), Some(Host::Js(_)));
             if f.bar_all
                 // A re-keyed member of a promoted Vitest batch can run at
                 // its new key beside the original. Its old key stays barred.

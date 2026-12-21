@@ -314,6 +314,9 @@ mod edit;
 #[path = "discovery/busy.rs"]
 mod busy;
 
+#[path = "discovery/busy_controls.rs"]
+mod busy_controls;
+
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn invalidate_and_environment_can_revoke_list_reuse() {
