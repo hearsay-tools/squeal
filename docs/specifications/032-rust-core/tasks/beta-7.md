@@ -1361,3 +1361,23 @@ file type and mode, and keep both no-writer paths and the five-second
 bound. No product or workflow change. Check the Apple target as well as
 running the refusal tests on Linux. Require actual macOS CI on the next
 reviewed candidate.
+
+## 460. Preserve an idle poll across a failed observation
+
+Use /worker. Repair 458 (first attempt, R3 B2). On `529546820a` the sole
+attended Stop waiter missed the first failure at the recorded key without
+any daemon change. Poll got Unavailable, cancel got Conflict. Neither
+identifies the cause. Start at `service/hooks/drive/idle.rs` and
+`idle/wake.rs`. Instrument a disposable build to isolate the refusal.
+Send the failing cut and proposed ownership before product edits.
+Own daemon idle drive and focused regressions. Ask before crossing.
+
+Only a proven transient failure before an offer or any effect may defer
+on the same wait. Preserve lock, owner, registration, consumer, turn,
+policy, key, cancellation, deadline and vote fences. No general retry,
+new work, recovery after replacement (398), or changed wire contract.
+Prove deterministic red then green. On both Node orders cover a first
+failure and a prior pass, overlapping roots, one wake with the actual
+failure, no further batch replay, no sibling notice. Include movement,
+expiration and uncertain-delivery controls. Coordinator owns installed
+confirmation and paired measurements. No real provider or host access.
