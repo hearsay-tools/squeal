@@ -151,3 +151,11 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-418 | review (early challenge `c60edb5df5`) | [Queue and notification challenge](../../specifications/032-rust-core/tasks/beta-5-r6.md) (397, 415). | Challenge the shared publication boundary and the lifetime of exact input evidence across writers. No verdict. |
 | 032-419 | review (source report `d1d6e29893`, before activation) | [Host refusal at registration](../../specifications/032-rust-core/research/README.md) (355, 410). | Locate the first proof of admission and the path for a concrete refusal without a false start or a lifted stop. |
 | 032-420 | running | [Joined settings checks](../../specifications/032-rust-core/tasks/beta-5-r6-host.md) (403, 410, 412). | Test the real hosted resolver under refusal and contention before enabling the service. |
+
+### Opt-in beta.6 from the reviewed R4 checkpoint (2026-12-21)
+
+| Row | State | Scope | Done when |
+| --- | --- | --- | --- |
+| 032-421 | review (staged locally) | [Version pins](../../specifications/032-rust-core/tasks/beta-6.md). | The installer, updater and four native archives identify the same prerelease. Check digests and record CI and any exceptions before publication. |
+| 032-422 | planned | [Independent stamp review](../../specifications/032-rust-core/tasks/beta-6.md). | A verdict on the exact delta from R4, separate from the stress exception. |
+| 032-423 | planned | [Installed package](../../specifications/032-rust-core/tasks/beta-6.md). | Verify automatic notification, source waits after failure and repair, and rollback from the staged Linux x64 package. |
