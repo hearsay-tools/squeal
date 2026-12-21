@@ -1802,6 +1802,33 @@ process.exitCode = spawnSync(${JSON.stringify(exe)}, ['hook','codex','${event}']
   const source = before.file && content(before);
   manage(path,regular(code),source && (source===code || codexAdapter(source,event)),before);
 }
+// A Claude session keeps the hook commands it loaded at start, each one
+// <plugin>/hooks/run node ... /dist/<event>.mjs, so a new hooks.json alone
+// let an open session start a TS daemon after the switch (032-428). Point
+// the shipped runners at the native hook as update/harness.rs does. Accept
+// only the three shipped bodies (0.1.230, 0.1.630, 0.1.633+), and keep
+// their shared --if-squeal guard, taken from the shipped original.
+const claudeRunners = new Set(['ae33544332cb950de89c313d3440f496074c4cbf62ff18f574eb2ef4c06df18d',
+  'fd29401319da036e0297483cc057a15535cd11b9bb5fa125b89d4b0d044c679f',
+  '19ed6faae136b93a732c92a7dd4a2dfc0e9520f13c93b0471bf7bf060fc1612c']);
+function claudeRunner(dir) {
+  const path = join(dir,'hooks/run');
+  const before = snapshot(path);
+  if (!before) return;
+  const original = records.get(path)?.original ?? before;
+  const shipped = original?.file && claudeRunners.has(hash(Buffer.from(original.file,'base64')));
+  check(shipped,'unrecognized Squeal plugin hooks: '+path);
+  const body = content(original);
+  const guard = body.slice(0,body.indexOf('\nfi\n')+4);
+  manage(path,regular(`${guard}# Native hook
+[ "$#" -gt 0 ] || exit 0
+for arg do :; done
+case "$arg" in
+  *.mjs) event=\${arg##*/}; exec ${quote(exe)} hook claude-code "\${event%.mjs}" ;;
+  *) exit 0 ;;
+esac
+`,0o755),true,before);
+}
 function hooks(name,version) {
   const wrapper = join(home,'hooks',name);
   manage(wrapper,regular(`#!/bin/sh\nexec ${quote(exe)} hook ${name} "$@"\n`,0o755));
@@ -1857,7 +1884,10 @@ function hooks(name,version) {
       if (typeof installPath==='string' && resolve(installPath).startsWith(plugins+'/')) dirs.add(resolve(installPath));
     }
   }
-  for (const dir of dirs) pluginLaunchers(dir);
+  for (const dir of dirs) {
+    pluginLaunchers(dir);
+    if (claude) claudeRunner(dir);
+  }
   let replaced = false;
   for (const dir of cache) {
     const path = join(dir,'hooks/hooks.json');
