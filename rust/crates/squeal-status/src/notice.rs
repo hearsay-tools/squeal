@@ -2,7 +2,8 @@
 //! `src/cli/status-stale.ts`, spec 026 D2.4): with no daemon validating the worktree, one line
 //! naming what changed since the last pass saw it: the commit at `HEAD`, and files whose stat
 //! differs from the daemon's cache (`file_hashes`) or that `git status` lists and the cache does
-//! not hold. `squeal status` leads its text with it and `squeal code` its report.
+//! not hold. `squeal status` leads its text with it and `squeal code` its report. Its remedy
+//! follows the stop (032-373, decision 18549): see [`advice`].
 
 use std::ffi::OsStr;
 use std::io;
@@ -13,7 +14,7 @@ use std::time::Duration;
 use squeal_exec::{Call, Collected, Env, Policy, collect};
 use squeal_json::{JsString, Value};
 use squeal_keys::js::{compare_utf16, stat_ms};
-use squeal_presence::read_git_head;
+use squeal_presence::{System, daemon_view, read_git_head};
 use squeal_store::layout::{StorePaths, find_worktree_root, resolve_common_dir, worktree_id_for};
 use squeal_store::repos::{latest_revision, worktree, worktree_liveness};
 use squeal_store::{Snapshot, StoreError, StoreKind, Stored};
@@ -21,6 +22,9 @@ use squeal_text::words::{PATHS_NAMED, list_paths, plural};
 use squeal_text::zone::utc_time_text;
 
 use crate::timing;
+
+mod advice;
+use advice::Advice;
 
 /// `STALE_GIT_TIMEOUT_MS`: past it, no notice; unknown is not stale.
 pub const STALE_GIT_TIMEOUT: Duration = Duration::from_millis(1_000);
@@ -60,8 +64,10 @@ fn no_daemon_notice_with(
     let common = resolve_common_dir(&root).ok().flatten()?;
     let paths = StorePaths::of(&common);
     let id = worktree_id_for(&root).ok()?;
-    let baseline =
-        timing::read(&paths.store, StoreKind::Main, |s| baseline(s, &id, now)).ok()??;
+    let baseline = timing::read(&paths.store, StoreKind::Main, |s| {
+        baseline(s, &id, &common, now)
+    })
+    .ok()??;
     // The collector may wait indefinitely after SIGTERM. Never pin the WAL across it.
     let listed = git(&root)?;
     staleness(&root, &baseline, &listed, command)
@@ -104,16 +110,25 @@ struct Baseline {
     cached: Vec<Cached>,
     head: Option<String>,
     revision: Option<(i64, i64)>, // number, created_at
+    advice: Advice,
 }
 
-fn baseline(s: &Snapshot<'_>, id: &str, now: f64) -> Result<Option<Baseline>, StoreError> {
-    if worktree_liveness(worktree(s, id)?.as_ref(), now).is_alive() {
+fn baseline(
+    s: &Snapshot<'_>,
+    id: &str,
+    common: &Path,
+    now: f64,
+) -> Result<Option<Baseline>, StoreError> {
+    let row = worktree(s, id)?;
+    if worktree_liveness(row.as_ref(), now).is_alive() {
         return Ok(None);
     }
     let cached = file_hashes(s, id)?;
     if cached.is_empty() {
         return Ok(None);
     }
+    // The daemon as status reads it, in this same snapshot: its stop and any start under way.
+    let view = daemon_view(s, id, now, row.as_ref(), Some(common), &System)?;
     let latest = latest_revision(s, id)?;
     let commit = squeal_states::header::revision_commit(s, id, latest.as_ref())?;
     // Revision 0 (row 026-w2-r3): the `HEAD` the start scan saw.
@@ -129,6 +144,7 @@ fn baseline(s: &Snapshot<'_>, id: &str, now: f64) -> Result<Option<Baseline>, St
         cached,
         head,
         revision: latest.map(|r| (r.number, r.created_at)),
+        advice: Advice::of(&view),
     }))
 }
 
@@ -173,9 +189,9 @@ fn staleness(
         revision,
         ", before ",
         squeal_text::js::join(&what, " and "),
-        "; the next hook or `",
-        command,
-        " start` brings them up to date."
+        "; ",
+        baseline.advice.remedy(command),
+        " brings them up to date."
     ])
 }
 
