@@ -1807,3 +1807,51 @@ not full-suite CI.
   `50920565138`, release bundles `50920565126` and private material
   `50920565178` started. Verify the four archive and descriptor pairs
   before sending the installed build to 432, 433 and 434.
+
+### Candidate 4 checks
+
+Release bundles `50920565126` and private material passed. The coordinator
+verified the four archives and descriptors. Only `bin/squeal` changed
+inside each package from candidate 3. Installed tests: 433 `4964000f`
+(SSH), 434 `ec977489` (isolated Proxmox under 44164). Both Ubuntu Rust
+jobs passed. macOS failed (468). Five parity jobs passed, including the
+Node 26-first daemon job. Node 22-first failed (469). No release.
+
+432 reproduced a delayed notification in the installed Linux build on
+Node 22. Stopping A while B kept the same service alive replaced only A's
+engine. The recorded test failed and the next batch reported it once,
+not while idle. Do not apply 40230 to this distinct case without approval.
+The first 433 check without a restart delivered one idle alert.
+
+## 468. Recorded store on macOS
+
+Coordinator. Hold for the operator: count conservatively as a fourth test
+portability correction after 444, 454 and 459. Job `157187951118` passed
+117 CLI unit cases and failed three in `squeal-cli/src/update/active/recorded.rs`.
+432 reproduced all three on Linux with a symlink to the same temporary
+directory where all four passed directly. The real caller verifies the
+common directory first. The fixtures use the raw temporary path instead.
+
+Proposal: in this test module alone, resolve the temporary root before
+building any child paths, including the mismatched identity control.
+Retain the deliberate file link, identity, live and closed store, and
+no-sidecar checks. No change to production path handling, SQLite flags,
+assertions or CI. Require both temporary path variants and macOS CI.
+
+## 469. Retirement after Code submission
+
+Use /worker. Diagnose parity job `157187951464` at `4cee595766`. Read
+326 in [wave 10d](wave-10d-a.md) and its [review](../reviews/wave-10d-a.md).
+`rust/crates/squeal-daemon/tests/registration/remote_retirement.rs:83`
+timed out waiting for an active writer with zero queued jobs. The owner
+and writer both timed out at their gates. The before-submission case passed.
+
+Trace the actual queue, including jobs ahead of the gate. Compare both
+Node orders and the previous candidate. Prove a timing cut, not just a
+passing rerun. Send evidence before edits. If the test alone is at fault,
+propose the first correction to this after-submission barrier in that file
+only. Require the real Main result, accepted Code job, fence behind it,
+blocked retirement, and one matching record after release. Preserve the
+before-submission case. No relaxed assertions, timeout changes, production
+or workflow edits. Stop for a product finding. Run both cases on both
+orders and check formatting and strict Clippy. 432 challenges the plan.
