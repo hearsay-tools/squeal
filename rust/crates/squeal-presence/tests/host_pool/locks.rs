@@ -5,7 +5,7 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 
-use squeal_presence::host::pool::{mark_file, permit_file, read_marks, take_permit, write_mark};
+use squeal_presence::host::pool::{mark_file, read_marks, take_permit, write_mark};
 use squeal_presence::host::{held_permits, read_record};
 
 use crate::common::{TempDir, busy_elsewhere, holder_rows, owner, wall_ms};
@@ -69,7 +69,7 @@ fn a_raw_open_and_close_of_a_held_permit_drops_the_lock() {
     let base = TempDir::new("locks-raw");
     let pool = base.pool();
     let permit = pool.take(0, &owner("wt"), &wall_ms).unwrap().unwrap();
-    let path = pool.path().join(permit_file(0));
+    let path = permit.path().to_path_buf();
     assert!(busy_elsewhere(&path));
     drop(fs::File::open(&path).unwrap());
     assert!(

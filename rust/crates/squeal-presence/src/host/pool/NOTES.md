@@ -8,7 +8,7 @@ their imports are byte-identical on `main` at this row's base, which is why
 ## Seam for the host agent (design `research/beta-5-r6-host.md` D, slice 3)
 
 - Before each look that takes permits: `PoolDir::prepare(&slow_slot_dir(env, uid), uid)`, from the
-  clone's own launch environment, never a registration's (D16). TypeScript re-prepares on every
+  worktree's supplied environment (032 D14). TypeScript re-prepares on every
   acquire and so re-creates a removed runtime directory.
 - Take: `pool.take_up_to(slots, seek + reserve, &owner, &wall_ms)`. The 032-359 policy decides
   what to keep (`seek`, subtracting the reserve for older waiters, the fewest workers); the caller
