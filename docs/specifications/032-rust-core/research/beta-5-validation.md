@@ -598,3 +598,21 @@ policy note for that path. The remote lane's parser is unchanged. The new
 reader treats special files and files above 1 MiB as unreadable. Stable can
 block on a FIFO or read a larger file. A valid large file could therefore
 lose a host or project cap. Resolve that before enabling the caller.
+
+### 032-375: clone CPU split
+
+`1494ae111b`, not activated. Boat `cargo test -p squeal-daemon --test
+host_cpu`: 24/24. Five mutations failed, including splitting host load
+and charging the whole tree to each worktree. Two equal roots measuring
+four cores together published two each and gated at four, not eight.
+Fmt passed. Daemon Clippy passed only allowing dead code (standalone
+`registration/handle.rs` and `socket/intake.rs`); strict workspace check
+pending. No Node test for this component.
+
+[Accounting](../../../../rust/crates/squeal-daemon/src/host_pool/cpu/NOTES.md)
+approximates each pool's use by its fraction of executing workers over
+time. Idle daemon CPU has no claimant. Asynchronous marks cover different
+windows and need not sum to the instantaneous total. Sample on existing
+agent wakes, at most once per 500 ms. Keep one live share per resolved
+pool, count no unclaimed stages and set the weight to zero before the
+last retirement. Verify these obligations when wiring the agent.
