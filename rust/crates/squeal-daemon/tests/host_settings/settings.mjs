@@ -20,6 +20,16 @@ let input = "";
 for await (const chunk of process.stdin) input += chunk;
 const out = [];
 for (const c of JSON.parse(input)) {
+  try {
+    out.push(one(c));
+  } catch (error) {
+    // Row 032-403: Node 22's JSON.stringify throws on a deep value a problem quotes.
+    out.push({ error: String(error) });
+  }
+}
+process.stdout.write(JSON.stringify(out));
+
+function one(c) {
   const repositoryRoot = repositoryRootOf(c.root, c.common);
   const notes = [];
   const read = capacityReader({
@@ -30,13 +40,12 @@ for (const c of JSON.parse(input)) {
     note: (text) => notes.push(text),
   });
   const { hostSlots, projectSlots, backgroundShare } = read();
-  out.push({
+  return {
     repositoryRoot,
     // `TierCapacity` and `createPermitPool`: whole slots, at least 1.
     hostSlots: Math.max(1, Math.floor(hostSlots)),
     backgroundShare,
     project: projectSlots === undefined ? null : { id: repositoryRoot, slots: projectSlots },
     notes,
-  });
+  };
 }
-process.stdout.write(JSON.stringify(out));

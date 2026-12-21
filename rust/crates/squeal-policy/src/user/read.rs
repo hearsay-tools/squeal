@@ -124,7 +124,7 @@ fn too_large(path: &Path, what: &str, limit: u64) -> io::Error {
     )
 }
 
-fn no_memory(path: &Path, bytes: u64) -> io::Error {
+pub(super) fn no_memory(path: &Path, bytes: u64) -> io::Error {
     refusal(
         io::ErrorKind::OutOfMemory,
         path,

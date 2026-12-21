@@ -13,15 +13,22 @@ use std::path::{Path, PathBuf};
 
 use squeal_json::{JsString, Object, Value};
 
-use crate::file::{ConfigFile, parse_config};
-use crate::leaves::{expected, host_idle, positive_integer, when};
+use crate::file::ConfigFile;
+use crate::leaves::{host_idle, positive_integer, when};
 use crate::merge::{Rule, Shape, Verdict, load};
-use crate::text::{finite, js, number, positive_integer as is_positive_integer, stringify};
+use crate::text::{finite, number};
 
+mod apply;
+mod cursor;
+mod projects;
 mod read;
+mod source;
+mod stringify;
 
 pub use read::MAX_BYTES;
 
+#[cfg(test)]
+mod deep_tests;
 #[cfg(test)]
 mod refusal_tests;
 #[cfg(test)]
@@ -53,7 +60,7 @@ impl UserConfig {
     /// `resolveCapacity(...).projectSlots`: the cap of the repository at `repository_root`, at
     /// most the host's slots; `None` without an entry. Reads the root's real path.
     pub fn project_slots(&self, repository_root: &Path) -> Option<usize> {
-        let key = normalize(repository_root);
+        let key = projects::normalize(repository_root);
         let (_, slots) = self.projects.iter().find(|(root, _)| *root == key)?;
         // A positive integer; anything above the host's slots is the host's slots.
         Some(if *slots < self.host_slots as f64 {
@@ -93,14 +100,26 @@ fn load_within(path: &Path, cpus: usize, limit: u64) -> io::Result<UserConfig> {
     let file = match read::read(path, limit)? {
         read::Read::Missing => ConfigFile::Missing,
         read::Read::Unreadable(error) => ConfigFile::Unreadable(error),
-        read::Read::Bytes(bytes) => parse_config(&bytes),
+        read::Read::Bytes(bytes) => match source::source(path, &bytes)? {
+            source::Source::File(file) => file,
+            source::Source::Object(applied) => return Ok(config(path, cpus, applied)),
+        },
     };
-    let default_slots = cpus.saturating_sub(1).max(1);
-    let defaults = defaults(default_slots);
-    let loaded = load(&file, SHAPE, &defaults);
-    let capacity = loaded.value.get("capacity").and_then(Value::as_object);
-    let field = |key: &str| capacity.and_then(|c| c.get(key));
-    let given = field("hostSlots").and_then(number).unwrap_or(0.0);
+    // Every other state is the defaults and at most one problem, worded by the shared loader.
+    let loaded = load(&file, SHAPE, &defaults(default_slots(cpus)));
+    let applied = apply::Applied {
+        problems: loaded.problems,
+        ..apply::Applied::default()
+    };
+    Ok(config(path, cpus, applied))
+}
+
+/// D11's numbers from what the file set, the defaults in place of the rest.
+fn config(path: &Path, cpus: usize, applied: apply::Applied) -> UserConfig {
+    let given = applied
+        .kept("capacity.hostSlots")
+        .and_then(number)
+        .unwrap_or(default_slots(cpus) as f64);
     let (host_slots, cut) = if given <= cpus as f64 {
         (given as usize, None)
     } else {
@@ -110,25 +129,23 @@ fn load_within(path: &Path, cpus: usize, limit: u64) -> io::Result<UserConfig> {
         );
         (cpus, Some(line))
     };
-    let background_share = field("backgroundShare")
+    let background_share = applied
+        .kept("capacity.backgroundShare")
         .and_then(finite)
         .unwrap_or(DEFAULT_BACKGROUND_SHARE);
-    let projects = field("projects")
-        .and_then(Value::as_object)
-        .map(|kept| {
-            kept.iter()
-                .filter_map(|(root, entry)| Some((root.to_string(), number(&entry["slots"])?)))
-                .collect()
-        })
-        .unwrap_or_default();
-    Ok(UserConfig {
+    UserConfig {
         path: path.to_owned(),
         host_slots,
         background_share,
-        projects,
-        problems: loaded.problems,
+        projects: applied.projects.0,
+        problems: applied.problems,
         cut,
-    })
+    }
+}
+
+/// D11: the CPUs less one, at least 1.
+fn default_slots(cpus: usize) -> usize {
+    cpus.saturating_sub(1).max(1)
 }
 
 fn defaults(host_slots: usize) -> Object {
@@ -151,7 +168,7 @@ static SHAPE: Shape = &[
         "capacity",
         Rule::Shape(&[
             ("hostSlots", Rule::Leaf(positive_integer)),
-            ("projects", Rule::Leaf(projects)),
+            ("projects", Rule::Leaf(projects_object)),
             ("groupSlotScope", Rule::Leaf(group_slot_scope)),
             ("backgroundShare", Rule::Leaf(background_share)),
         ]),
@@ -187,72 +204,11 @@ fn background_share(v: &Value) -> Verdict {
     )
 }
 
-/// `capacity.projects`: a bad entry is one problem and is left out; two spellings of one root
-/// keep the tighter cap.
-fn projects(value: &Value) -> Verdict {
-    let Some(given) = value.as_object() else {
-        return expected("an object from repository root path to { \"slots\": n }");
-    };
-    let mut kept = Object::new();
-    let mut problems = Vec::new();
-    for (root, entry) in given.iter() {
-        let at = js!("\"capacity.projects[", root, "]\"");
-        if !root.to_string().starts_with('/') {
-            problems.push(js!(at, " must name an absolute path; it is left out"));
-            continue;
-        }
-        if let Some(why) = entry_problem(entry) {
-            problems.push(js!(at, " ", why, "; it is left out"));
-            continue;
-        }
-        let slots = number(&entry["slots"]).unwrap_or(0.0);
-        let key = normalize(Path::new(&root.to_string()));
-        let tighter = match kept.get(key.as_str()).and_then(|e| number(&e["slots"])) {
-            Some(had) if had < slots => had,
-            _ => slots,
-        };
-        let mut cap = Object::new();
-        cap.insert("slots", Value::Real(tighter));
-        kept.insert(key.as_str(), Value::Object(cap));
-    }
-    Verdict::Kept(Value::Object(kept), problems)
-}
-
-fn entry_problem(entry: &Value) -> Option<String> {
-    let Some(fields) = entry.as_object() else {
-        return Some(format!(
-            "must be {{ \"slots\": n }}, got {}",
-            stringify(entry)
-        ));
-    };
-    if let Some((unknown, _)) = fields.iter().find(|(key, _)| *key != "slots") {
-        return Some(format!("has unknown key \"{unknown}\""));
-    }
-    let slots = fields.get("slots");
-    if slots.is_some_and(is_positive_integer) {
-        return None;
-    }
-    let got = slots.map_or_else(|| "undefined".to_owned(), stringify);
-    Some(format!("\"slots\" must be a positive integer, got {got}"))
-}
-
-/// `normalize` of `user-config.ts`: the real path when it resolves, else `path.resolve`.
-fn normalize(path: &Path) -> String {
-    let real = std::fs::canonicalize(path).unwrap_or_else(|_| resolve(path));
-    real.to_string_lossy().into_owned()
-}
-
-/// `path.resolve` of an absolute path: `.` and `..` by text, no trailing slash.
-fn resolve(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for part in path.components() {
-        match part {
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
-            std::path::Component::CurDir => {}
-            other => out.push(other),
-        }
-    }
-    out
+/// `capacity.projects`: an object, read entry by entry ([`projects`]); anything else keeps the
+/// default.
+fn projects_object(v: &Value) -> Verdict {
+    when(
+        v.as_object().is_some(),
+        "an object from repository root path to { \"slots\": n }",
+    )
 }

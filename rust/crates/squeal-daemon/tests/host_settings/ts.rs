@@ -9,11 +9,11 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-struct Case {
-    tree: Tree,
-    env: Env,
-    cpus: usize,
-    last: Option<String>,
+pub struct Case {
+    pub tree: Tree,
+    pub env: Env,
+    pub cpus: usize,
+    pub last: Option<String>,
 }
 
 fn configs(t: &Tmp) -> Vec<String> {
@@ -109,7 +109,7 @@ fn cases(l: &Layouts) -> Vec<Case> {
     out
 }
 
-fn case_json(c: &Case) -> String {
+pub fn case_json(c: &Case) -> String {
     let var = |name: &str| {
         c.env
             .vars
@@ -132,7 +132,7 @@ fn case_json(c: &Case) -> String {
     )
 }
 
-fn typescript(cases: &[Case], fallback: &Path) -> Vec<Value> {
+pub fn typescript(cases: &[Case], fallback: &Path) -> Vec<Value> {
     let node = std::env::var_os("SQUEAL_NODE")
         .expect("the ts tests need SQUEAL_NODE, a Node 22.19 or later");
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/host_settings/settings.mjs");
@@ -172,49 +172,55 @@ fn number(v: &Value) -> f64 {
     }
 }
 
-fn compare(cases: &mut [Case], fallback: &Path) -> usize {
+pub fn compare(cases: &mut [Case], fallback: &Path) -> usize {
     let ts = typescript(cases, fallback);
     assert_eq!(ts.len(), cases.len());
     let mut notes = 0;
     for (c, t) in cases.iter().zip(&ts) {
-        let s = settings(&c.tree, &c.env, c.cpus);
-        let at = format!("{} with {}", c.tree.root.display(), case_json(c));
-        assert_eq!(
-            s.repository.to_string_lossy(),
-            t["repositoryRoot"].as_str().unwrap(),
-            "{at}"
-        );
-        assert_eq!(s.config.host_slots as f64, number(&t["hostSlots"]), "{at}");
-        assert_eq!(
-            s.config.background_share,
-            number(&t["backgroundShare"]),
-            "{at}"
-        );
-        let project = s
-            .config
-            .project
-            .as_ref()
-            .map(|p| (p.id.clone(), p.slots as f64));
-        let want = match &t["project"] {
-            Value::Null => None,
-            p => Some((p["id"].as_str().unwrap().to_owned(), number(&p["slots"]))),
-        };
-        assert_eq!(project, want, "{at}");
-        let said: Vec<String> = t["notes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|n| n.as_str().unwrap().to_owned())
-            .collect();
-        let ours: Vec<String> = s
-            .note_after(c.last.as_deref())
-            .map(str::to_owned)
-            .into_iter()
-            .collect();
-        assert_eq!(ours, said, "{at}");
-        notes += said.len();
+        same(c, t);
+        notes += t["notes"].as_array().map_or(0, Vec::len);
     }
     notes
+}
+
+/// The Rust settings of `c` are TypeScript's `t`: repository, slots, share, project and notes.
+pub fn same(c: &Case, t: &Value) {
+    assert!(t["error"].is_null(), "TypeScript threw: {}", t["error"]);
+    let s = settings(&c.tree, &c.env, c.cpus);
+    let at = format!("{} with {}", c.tree.root.display(), case_json(c));
+    assert_eq!(
+        s.repository.to_string_lossy(),
+        t["repositoryRoot"].as_str().unwrap(),
+        "{at}"
+    );
+    assert_eq!(s.config.host_slots as f64, number(&t["hostSlots"]), "{at}");
+    assert_eq!(
+        s.config.background_share,
+        number(&t["backgroundShare"]),
+        "{at}"
+    );
+    let project = s
+        .config
+        .project
+        .as_ref()
+        .map(|p| (p.id.clone(), p.slots as f64));
+    let want = match &t["project"] {
+        Value::Null => None,
+        p => Some((p["id"].as_str().unwrap().to_owned(), number(&p["slots"]))),
+    };
+    assert_eq!(project, want, "{at}");
+    let said: Vec<String> = t["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_str().unwrap().to_owned())
+        .collect();
+    let ours: Vec<String> = s
+        .note_after(c.last.as_deref())
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
+    assert_eq!(ours, said, "{at}");
 }
 
 #[test]

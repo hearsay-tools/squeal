@@ -11,6 +11,8 @@
 mod fixture;
 #[path = "host_settings/git_config.rs"]
 mod git_config;
+#[path = "host_settings/large.rs"]
+mod large;
 #[path = "host_settings/layouts.rs"]
 mod layouts;
 #[path = "host_settings/ts.rs"]
