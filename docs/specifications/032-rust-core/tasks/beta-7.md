@@ -1547,3 +1547,31 @@ CLI woke once in each of four armed first and prior controls. Separate
 debug runs `tr4` and `p22green` stayed in-turn until the next batch.
 They do not prove an installed regression or a successful Stop. `fb83b165`
 owns the installed check, including the Fast response.
+
+## 464. Concurrent Slow and Fast admission
+
+**Third correction, before edits.** 263 (`37d27a9623`) serialized live
+requester binds. 311 (`9911d55c2c`) included live Admit prior comparisons.
+463 caught a stamped Fast Admit returning Busy before End while Slow
+was outstanding, with the original waiter still pending. The initial
+trace changed startup timing. Prove the race independently, not by
+attributing all silent exits to this window.
+
+One owner can cover this class. `Owner::live_requester` already serializes
+the other two reads. The early live `direct_slow` route bypasses the common
+prior comparison. Its turn snapshot is the last live engine requester
+read using `exclusive` directly. 463 and the coordinator checked the
+other sites: history, private and JS entry take different routes, and
+observation recording and lifecycle changes can write. Do not put these
+under a general wait or move a writer into the reader queue. A fourth
+correction to this mechanism requires the human.
+
+Use /worker. On candidate 3 own only daemon `service/hooks/drive/slow/admission.rs`
+and `tests/service/pin_entry.rs` (new child tests allowed). Gate the live
+Slow stamp read after bind before SQL, race Fast Admit with its Expected
+stamp and reverse the order. Reproduce Busy before product edits. Route
+only that read through the same owner. Keep RecordWait, effects and work
+outside. Require original deadlines, cancellation, stale pin and real
+mutation refusals, one durable End and a saved running key. No retry or
+new lock. Both Node orders: pin entry, Slow and `endings::slow::`. Do not
+touch 461 files. Coordinator owns joint checks and measurements.
