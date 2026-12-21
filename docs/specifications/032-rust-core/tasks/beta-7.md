@@ -1524,11 +1524,20 @@ No product changes. Commit only `research/beta-7-silent-end.md`.
 prior, pin, deadline and cancellation on the joined implementation. Exercise
 first and prior failure on both Node versions with an installed package,
 including overlapping Stop hooks. Require a saved turn and exactly one wake.
-Check 463 separately. Commit `reviews/beta-7-r4.md` only.
+Check 463 and 464 separately: preserve a genuine lifecycle refusal but
+not a collision between requester reads. For 466 distinguish the stale
+holder from a same-turn duplicate at failed output. Check 467's treatment
+of the first list, dormant work and a known change against a saved ledger.
+Commit `reviews/beta-7-r4.md` only.
 
 433: use /worker. Repeat the installed SSH matrix, including admission
 before End, a first and prior failure, guest loss on both sides of binding,
-and fresh remote verdicts after rollback. Commit `research/beta-7-package-r4.md`.
+and fresh remote verdicts after rollback. Include both the sole Stop
+waiter and the stable-served case with a SessionStart waiter still holding
+the lock. After an ordinary stop with a live sibling, prove the changed
+source against the saved hash and the automatic verdict before a named
+wait. Check a previously seen failing key and a new one. Do not equate
+no reported failures with completion. Commit `research/beta-7-package-r4.md`.
 434: use /worker. Only on separate explicit dispatch under 44164.
 
 435: use /worker. The daemon changed. Use the same paired inputs, profile,
