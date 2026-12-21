@@ -134,6 +134,8 @@ jobs:
               --test host_pool -- --ignored ts::
             SQUEAL_NODE="$runtime" cargo test --locked -j 2 -p squeal-scheduler \
               --test capacity_host -- --ignored
+            SQUEAL_NODE="$runtime" cargo test --locked -j 2 -p squeal-ps \
+              --test capacity -- --ignored typescript
           done
       # These CLI tests exercise Vitest's affected-file edit tiers. They need
       # the pnpm install above, which the Rust-only workflow does not have.

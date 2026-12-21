@@ -205,3 +205,15 @@ Verify actual persisted state, not just a successful hook. No late-Ready
 fixture, sleeps in place of readiness, or edits to 356. Show a discriminating
 negative control, both Node orders, fmt, Clippy and cleanup. Report a product
 mismatch before changing scope. No stable implementation change.
+
+### 366 scope after the held-stop finding
+
+Keep the restart tests. In a separate local commit, preserve failing no-spawn
+and status-remedy controls for held and unchanged ordinary stops. Grant
+`research/beta-5-r6-stop-launch.md` for reproduction details. No 366 product
+change. Hold these failures for the repair, not an ignored test or a waiver.
+
+### 032-367 and 032-368. Routing and lifecycle checks
+
+Use /researcher. Follow `research/README.md` topic R6 routed width (367)
+or R6 stopped launch (368). These are separate questions. No repair here.

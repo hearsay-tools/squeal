@@ -451,3 +451,21 @@ workspace Clippy passed. These are not integrated benchmark results.
 Both implementations saw the changes. With a saved worktree snapshot,
 0.1.812 ran none of four cases and R6 ran all four and told each failure
 once. Decision 16784 keeps the latter, not a general run of uncached tests.
+
+### 032-361 and 364: return permits and CPU sampling
+
+The routing slice through `3c44d373f8` keeps a dispatch's local entitlement
+across remote attempts. A returning lease waits in clone order; an unleased
+edit need not wait. On Boat, 33 scheduler capacity tests, 371 remote tests
+and six fake-SSH controls passed. Before the fix a slow tier asked as
+background and an edit returning under saturation timed out. Node 22.19
+passed 48 routing/terminal and 37 lane tests. This is not a live-provider
+run. The planner may lack a routed runner's real floor. An impossible
+minimum currently appears cancelled. Investigate both in 367.
+
+`bdf7b1e1b3` samples the clone tree and host together. On Linux 13 capacity
+tests passed and the live Node 24 oracle matched 19 TypeScript scenarios.
+Four deliberate changes to child accounting and reset behaviour failed.
+A sample averaged 66 microseconds with one process and 615 with 51. The
+sampler is not yet wired into admission. Floor and development Node oracle
+checks and the macOS no-tree control remain for verification.
