@@ -251,3 +251,29 @@ and none in four R4 runs. With no added delay both passed eight of eight.
 The failure is a missed confirmation, not a false pass. The original macOS
 log does not show whether it hit the same race. A fourth named-wait repair
 requires a human decision. R5 is not a landing or release candidate.
+
+### R5 paired benchmarks: two correctness failures
+
+On 2026-12-21 both default-profile schedules used TypeScript `5ccbbc7cc169`
+and Rust `ac1358675531`. They ran on different CPU models. Compare only
+within a schedule. Neither ran TypeScript stress. Neither recorded a wrong
+settled verdict.
+
+- [Hooks, 24 steps, three repetitions](../../../../bench/results/2026-12-21-ts-5ccbbc7cc169-vs-rust-ac1358675531-default-AMD-EPYC/INCOMPLETE.md):
+  all six reference legs and the first three `wt-3` legs passed. On leg 10
+  the first Rust PreToolUse in worktree 0 took 2,010 ms during startup.
+  It exited 0 but exceeded the 2,000 ms limit. No hook was missing. The
+  supervisor stopped before stress. The R5 watchdog change covers
+  PostToolBatch, not PreToolUse.
+- [Reference and stress, 24 steps, one repetition](../../../../bench/results/2026-12-21-ts-5ccbbc7cc169-vs-rust-ac1358675531-default-AMD-EPYC-2/INCOMPLETE.md):
+  both reference legs passed. Rust ran first in stress. All 48 break and
+  fix steps delivered the correct verdict and push. All hooks met the limit.
+  On the broad edit at step 23, all six waits timed out at 300 seconds.
+  At revision 19, worktrees 0 through 5 reported 404, 404, 204, 404, 404
+  and 204 current passes out of 500 each. The rest were pending, except for
+  96 stale passes in worktree 3. The supervisor stopped there.
+
+Those snapshots show incomplete work, not a fully current set awaiting
+confirmation. The controlled wait regression alone does not explain the
+stress results. The benchmark did not retain Rust daemon logs. The cause
+of the remaining delay is open. Neither schedule clears R5 for landing.
