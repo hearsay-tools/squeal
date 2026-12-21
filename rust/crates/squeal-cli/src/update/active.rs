@@ -276,8 +276,8 @@ fn recovery(main: &Path, former: Option<&Path>) -> String {
                 .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
         {
             format!(
-                "run `squeal stop '{}'` inside {}, then check again",
-                path.display(),
+                "run `squeal stop {}` inside {}, then check again",
+                super::install::quote(path),
                 main.display()
             )
         }
@@ -588,12 +588,11 @@ mod tests {
     fn recovery_names_only_a_proven_path_that_is_still_absent() {
         let tmp = repo();
         let main = tmp.path().join("work tree");
-        let gone = tmp.path().join("gone");
+        let gone = tmp.path().join("it's gone");
         let advice = recovery(&main, Some(&gone));
-        assert!(
-            advice.contains(&format!("`squeal stop '{}'`", gone.display())),
-            "{advice}"
-        );
+        let parent = tmp.path().display();
+        let expected = format!("`squeal stop '{parent}/it'\\''s gone'`");
+        assert!(advice.contains(&expected), "{advice}");
         // A reused path, or none at all, is never named.
         fs::create_dir(&gone).unwrap();
         for former in [Some(gone.as_path()), None] {

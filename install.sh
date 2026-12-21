@@ -1002,7 +1002,7 @@ function formerRoot(common,id) {
 function recovery(main,former) {
   let absent = false;
   try { absent = !!former && !stat(former); } catch {}
-  if (absent) return `run \`squeal stop '${former}'\` inside ${main}, then retry`;
+  if (absent) return `run \`squeal stop ${quote(former)}\` inside ${main}, then retry`;
   return 'no safe read names its path, so nothing was stopped; retry';
 }
 
