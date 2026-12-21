@@ -1131,7 +1131,7 @@ async function queryStats(path,pid,cloneId,deadline,unverified) {
         typeof data==='object' && !Array.isArray(data),unverified);
       check(data.pid===pid,'daemon changed: '+pid);
       check(data.server===incarnation && Array.isArray(data.roots),unverified);
-      return {incarnation,rows:data.roots};
+      return {incarnation,version,rows:data.roots};
     }
     check(lifecycle==='starting' || lifecycle==='stopping',unverified);
   } finally {
@@ -1163,7 +1163,8 @@ async function nativeStats(pid,common,runtime,unverified) {
       check(file.isSocket(),unverified);
       try {
         const stats = await queryStats(path,pid,cloneId,deadline,unverified);
-        if (stats) return stats;
+        // Stop pins this endpoint: the path that proved this PID's incarnation.
+        if (stats) return {...stats,socket:path};
         break; // Starting or stopping. Wait for this daemon, not a second one.
       } catch (e) {
         if (!['ENOENT','ECONNREFUSED'].includes(e.code)) throw e;
@@ -1299,6 +1300,8 @@ async function probe(pid, args) {
     ? variables.find(v=>v.startsWith(key))?.slice(key.length)
     : (line.match(/ XDG_RUNTIME_DIR=(.*?)(?= [A-Za-z_]\w*=| $)/)?.[1] ?? env.XDG_RUNTIME_DIR);
   const stats = await nativeStats(pid,common,runtime,unverified);
+  // Stop asks this endpoint, greeting with this version, to drain.
+  Object.assign(record,{version:stats.version,socket:stats.socket});
   const cloneRoots = cloneWorktrees(common);
   const openRoots = cloneRoots.filter(path=>opened.includes(path));
   const registrations = new Map();
@@ -1396,6 +1399,44 @@ function confirm(processes,yes,action) {
   const n = fs.readSync(3,answer,0,answer.length,null);
   check(/^y(es)?$/i.test(answer.toString('utf8',0,n).trim()),'declined; nothing changed');
 }
+// update/stop.rs native(): ask the verified incarnation to drain and
+// release its remote machines. A signal skips that release (032-450), so
+// a refusal, a changed endpoint, a lost reply or the deadline refuses the
+// switch. Never fall back to a signal.
+async function shutdownNative(p,end,step) {
+  const unverified = 'cannot stop native daemon PID '+p.pid;
+  const cloneId = hash(p.common).slice(0,16);
+  check(Date.now()<end,'timed out stopping '+p.pid);
+  check(stat(p.socket)?.isSocket(),unverified+': no socket');
+  const socket = require('node:net').createConnection(p.socket);
+  const timer = setTimeout(()=>socket.destroy(Error('timed out stopping '+p.pid)),end-Date.now());
+  try {
+    const chunks = socket[Symbol.asyncIterator]();
+    const hello = await readFrame(chunks,512,unverified);
+    step.reached = true;
+    const [protocol,version,id,incarnation,lifecycle] = hello;
+    check(hello.length===5 && protocol===1 && id===cloneId,unverified);
+    check(incarnation===p.incarnation && version===p.version,'daemon changed: '+p.pid);
+    check(lifecycle==='ready',`${unverified}: daemon is ${lifecycle}; retry`);
+    check(Date.now()<end,'timed out stopping '+p.pid);
+    const body = Buffer.from(JSON.stringify([1,version,cloneId,incarnation,end,null]));
+    const header = Buffer.alloc(5);
+    header.writeUInt32BE(1+body.length);
+    header[4] = 8; // Request::Shutdown
+    socket.write(Buffer.concat([header,body]));
+    step.sent = true;
+    const reply = await readFrame(chunks,2<<20,unverified+': no shutdown reply');
+    const [v,inc,ok,data] = reply;
+    check(reply.length===4 && v===1 && inc===incarnation,unverified);
+    check(ok===true,`shutdown refused by PID ${p.pid} (${data})`);
+    check(data && typeof data==='object' && data.drained===true && data.failed!==true &&
+      data.cleanupFailed!==true,'daemon cleanup failed: PID '+p.pid);
+  } finally {
+    clearTimeout(timer);
+    socket.destroy();
+  }
+}
+
 async function stop(processes,scan=discover) {
   const fresh = await scan();
   for (const item of fresh) check(processes.some(p=>same(p,item)), 'daemon list changed; retry');
@@ -1404,14 +1445,21 @@ async function stop(processes,scan=discover) {
   // Let the worktree writers finish before closing their shared code writer.
   for (const stores of [false,true]) {
     const group = fresh.filter(p=>(p.kind==='TS store-process')===stores);
+    // One budget per group for native requests and every exit.
+    const end = Date.now()+15000;
     for (const p of group) {
       if (!running(p)) continue;
+      const native = p.kind==='Rust clone daemon';
+      const step = {sent:false,reached:false};
       try {
         check(same(await probe(p.pid,p.args),p),'daemon changed: '+p.pid);
-        process.kill(p.pid,'SIGTERM');
-      } catch(e) { if (running(p)) throw e; }
+        if (native) await shutdownNative(p,end,step);
+        else process.kill(p.pid,'SIGTERM');
+      } catch(e) {
+        // Only a daemon that exited before its endpoint answered was not ours to stop.
+        if (step.sent || step.reached || running(p)) throw e;
+      }
     }
-    const end = Date.now()+15000;
     while (group.some(running)) {
       check(Date.now()<end,'timed out stopping '+group.filter(running).map(p=>p.pid));
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);
