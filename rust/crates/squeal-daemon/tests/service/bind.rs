@@ -263,3 +263,5 @@ fn pinned_opens_refuse_stale_targets() {
 
 #[path = "bind/turn_end.rs"]
 mod turn_end;
+#[path = "bind/wait.rs"]
+mod wait;

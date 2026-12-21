@@ -12,14 +12,14 @@ use squeal_store::StoreKind;
 const PENDING: &str = "INSERT INTO test_file_keys VALUES('@id','app','x.test.mjs','K',0,'queued');";
 
 /// A Pi consumer opened on the held root's History epoch.
-struct Js {
-    f: Fixture,
-    epoch: String,
-    generation: Generation,
+pub(super) struct Js {
+    pub(super) f: Fixture,
+    pub(super) epoch: String,
+    pub(super) generation: Generation,
 }
 
 impl Js {
-    fn new(harness: Harness) -> Self {
+    pub(super) fn new(harness: Harness) -> Self {
         let f = Fixture::new();
         // As the shell History Fast tests: a real stop wait to poll through.
         let config = f.settings.root.join("squeal.config.json");
@@ -36,7 +36,7 @@ impl Js {
             generation,
         }
     }
-    fn hook(&self, harness: Harness, action: Action) -> Hook {
+    pub(super) fn hook(&self, harness: Harness, action: Action) -> Hook {
         Hook {
             harness,
             session: harness.name().into(),
@@ -44,7 +44,12 @@ impl Js {
             action,
         }
     }
-    fn prepare(&self, harness: Harness, generation: Option<&Generation>, event: Event) -> Hook {
+    pub(super) fn prepare(
+        &self,
+        harness: Harness,
+        generation: Option<&Generation>,
+        event: Event,
+    ) -> Hook {
         let prepare = Prepare {
             generation: generation.cloned(),
             started_ms: crate::service::hooks::now().unwrap(),
@@ -55,7 +60,7 @@ impl Js {
         };
         self.hook(harness, Action::Prepare(Box::new(prepare)))
     }
-    fn call(&self, epoch: &str, hook: Hook) -> Result<Hooked> {
+    pub(super) fn call(&self, epoch: &str, hook: Hook) -> Result<Hooked> {
         let request = Request::HistoryHook {
             root: self.f.settings.root.clone(),
             epoch: epoch.into(),
@@ -64,21 +69,21 @@ impl Js {
         let value = self.f.service.dispatch(request, end())?;
         Ok(Hooked::decode(&value).unwrap())
     }
-    fn send(&self, hook: Hook) -> Result<Hooked> {
+    pub(super) fn send(&self, hook: Hook) -> Result<Hooked> {
         self.call(&self.epoch, hook)
     }
-    fn key(&self, harness: Harness) -> Key {
+    pub(super) fn key(&self, harness: Harness) -> Key {
         let root = self.f.settings.root.to_str().unwrap();
         let wt = squeal_store::layout::worktree_id_of_real_path(root);
         Key::new(&wt, harness.name(), "main").unwrap()
     }
-    fn turn(&self, harness: Harness) -> Turn {
+    pub(super) fn turn(&self, harness: Harness) -> Turn {
         writer::snapshot(&self.f.service.scratch, StoreKind::Main, |tx| {
             self.key(harness).resolve(tx)?.unwrap().turn(tx)
         })
         .unwrap()
     }
-    fn write(&self, sql: &str) {
+    pub(super) fn write(&self, sql: &str) {
         let id = self.key(Harness::Pi).identity().worktree_id.clone();
         let sql = sql.replace("@id", &id);
         let mut ticket = self.f.service.writers[0]
@@ -94,14 +99,14 @@ impl Js {
     }
 }
 
-fn text(reply: &Hooked) -> String {
+pub(super) fn text(reply: &Hooked) -> String {
     format!("{:?}", reply.encode())
 }
 
 const STOPPED: &str = "The daemon is stopped until `squeal start`";
 
 /// A turn-end answer: (report, shown text).
-fn report(reply: Hooked) -> (Option<squeal_hooks::ReportId>, Option<String>) {
+pub(super) fn report(reply: Hooked) -> (Option<squeal_hooks::ReportId>, Option<String>) {
     let shown = |a: &Answer| match a {
         Answer::Report(t) => t.as_ref().map(|t| t.as_str().unwrap().to_owned()),
         _ => panic!("unexpected answer"),
@@ -116,7 +121,11 @@ fn report(reply: Hooked) -> (Option<squeal_hooks::ReportId>, Option<String>) {
 
 /// The host's turn start: Pi's run, OpenCode's prompt. While stopped it
 /// renews the generation and offers the stopped notice under a report.
-fn begin(js: &Js, harness: Harness, g: &Generation) -> (Generation, squeal_hooks::ReportId) {
+pub(super) fn begin(
+    js: &Js,
+    harness: Harness,
+    g: &Generation,
+) -> (Generation, squeal_hooks::ReportId) {
     let event = match harness {
         Harness::Pi => Event::Run,
         _ => Event::Prompt { interactive: true },
@@ -137,7 +146,7 @@ fn begin(js: &Js, harness: Harness, g: &Generation) -> (Generation, squeal_hooks
     (generation.clone(), report.clone())
 }
 
-fn vote(js: &Js, harness: Harness, report: squeal_hooks::ReportId, accepted: bool) {
+pub(super) fn vote(js: &Js, harness: Harness, report: squeal_hooks::ReportId, accepted: bool) {
     let reply = js.send(js.hook(harness, Action::Verdict { report, accepted }));
     assert!(
         matches!(reply, Ok(Hooked::Verdict { accepted: a, .. }) if a == accepted),
@@ -146,13 +155,13 @@ fn vote(js: &Js, harness: Harness, report: squeal_hooks::ReportId, accepted: boo
 }
 
 /// A turn begun on History with its notice accepted: the generation to end it.
-fn in_turn(js: &Js, harness: Harness) -> Generation {
+pub(super) fn in_turn(js: &Js, harness: Harness) -> Generation {
     let (g, report) = begin(js, harness, &js.generation);
     vote(js, harness, report, true);
     g
 }
 
-fn settle(js: &Js, harness: Harness, g: &Generation) -> Result<Hooked> {
+pub(super) fn settle(js: &Js, harness: Harness, g: &Generation) -> Result<Hooked> {
     let event = match harness {
         Harness::Pi => Event::Settle,
         _ => Event::Stop {
