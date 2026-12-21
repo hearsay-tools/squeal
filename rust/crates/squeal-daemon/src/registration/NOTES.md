@@ -199,6 +199,32 @@ drop counts and the row at the result key. A retiring owner need not see
 the commit reply. `tests/registration/remote_retirement.rs` gates the first
 pending ticket and holds the Code writer to prove both orders.
 
+### The legacy lock of a live root (032-436)
+
+Stable (TS) probes a worktree's daemon by `locks/<id>.sqlite` (001 D10)
+when the store has no fresh TS heartbeat: missing or free is `absent`, and
+a same-scope lease of an `absent` owner expires at once
+(`recordedDaemonLiveness`, `leaseExpired`). A live owner therefore holds
+that lock (`root_lock.rs`) from after hosted admission, before the journal
+and remote configuration, until after `claims::clear` and the Code and
+Lint fences, and drops it before `run` returns its `Exit`. Stable then
+reads the root as `unknown`, so the existing TTL on `leaseSeenAt` decides.
+That is the only signal: no row, heartbeat or file beside the lock.
+
+- Same shape as stable: `locking_mode=EXCLUSIVE`, `BEGIN EXCLUSIVE`, no
+  busy timeout, a fresh connection per attempt. Retries for 2 s, since
+  probes (stable `lockFree`, CLI `store::free`, presence) hold it for a
+  moment. A holder past that is a daemon: the root fails to start.
+- Fails closed on a linked, hard-linked, foreign or world-writable path.
+  A stop during the wait fences Main and ends without serving.
+- No lock means nothing ran: `claims::clear` is skipped (a running claim
+  on the id belongs to its holder). Development roots take no lock.
+- Never open the lock path with `std::fs` in this process: closing any
+  descriptor of it drops the POSIX locks. SQLite defers its own closes.
+- The CLI's start and stop (`squeal-cli` `lifecycle/stop.rs`
+  `native_holds`) recognise this holder by the root's own settled row and,
+  where `/proc/locks` is readable, by the daemon's pid as the only holder.
+
 ## Verification
 
 From `rust/`, absolute `SQUEAL_NODE` and `SQUEAL_PEER_NODE` set to 22.19.0
