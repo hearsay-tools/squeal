@@ -941,3 +941,26 @@ explicitly required seeing `(NULL,NULL)` in a sample. The observed sequence
 now went from `(K,queued)` to `(NULL,queued)` then `(K,queued)` and
 `(K,running)`. Require actual transition evidence in the 394 follow-up.
 This does not prove recovery on a kill or delivery without a new prompt.
+
+### 032-398 first waiter controls: not ready to join
+
+Worker `bb3bf9c8e7` on `b20a0249e5`, not integrated. Before: the prompt
+waiter exited about 0.3 s after either stop (3/3 red, Node 26). After:
+32/32 native caller on Node 26.13.0 and 22.19.0. CLI successes include a
+12 s held stop without a start, SIGTERM, a live sibling and real 60 s
+history expiry. These were **not** consistently green. Joined tests on
+`2464639c69` plus this worker and `ebc7d96aeb..077334821d` (before 404)
+saw a wake for A1 and B2 on both Nodes. Fmt and strict Clippy passed.
+
+- A stop lost the waiter about 5 times in 33 serial runs. A2 and rejected
+  output hit this too. Seeing Active before Busy does not locate the race.
+- A new prompt stranded the waiter on every run. A prompt clears the old
+  wait token. [408](beta-5-r6-poll-refusal.md) shows why even the old
+  waiter's Cancel can get Conflict. The log did not distinguish that from
+  a refused Poll.
+- After rekey and start the next prompt told the new failure, but the
+  waiter exited early in three of four tagged runs. Neither Busy nor
+  Unavailable proves that the waiter made no change.
+
+One green run of five joined cases is not closure. Keep lost replies
+terminal. Require the site and effect, not just the error code. See 411.

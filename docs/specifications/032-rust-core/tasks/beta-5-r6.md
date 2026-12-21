@@ -552,3 +552,35 @@ limits. Never let a withdrawn K authorize work or wake, or revive K after
 witnessed K2. Give discriminating tests, a D3 classification and exact
 ownership seams. Send actionable findings early. No tests, installs,
 product edits or live access.
+
+### 398 r1 and 408 disposition
+
+Do not infer departure from a startup intent masking a live engine or
+from a missing socket during a transition. A busy Stats preflight did not
+send a Poll. Keep the token, cancellation and original deadline on that
+path. Prove retirement, generation, policy and the timeout touch. Require
+B2's first notice and a truly silent loser. Separate Cancel and Poll in
+the race diagnostics. No lock retry. Keep 398 out of integration for now.
+
+[408](../research/beta-5-r6-poll-refusal.md) identifies 15 sites, not a
+runtime diagnosis. Refusal codes, unchanged rows and later owner death are
+not proof of no effect. Do not retry on ambiguous loss or extend the
+meaning of Cancel yet. No waiver for lost idle delivery after a stop.
+
+## 032-411. Challenge a quiet wait across retirement
+
+Use /reviewer. Early source challenge only. Read 398 at `bb3bf9c8e7`, 408,
+395 W1–3, 032 D3/D15 and 011 C9. Compare the released-id set in 408 with
+two narrower alternatives: (a) no live admission while a durable read
+proves there is no idle scope and timeout is not due, (b) an opt-in private
+single observation with explicit **released, no effect** before an effect
+can start, or a confirmed quiet result after a guarded Trim. No token
+parked on a delay. Keep exact authority for a Wake, vote and timeout.
+
+Find the smallest counterexample at prompt advance, stop during projection,
+retirement before admission, or a late writer ticket. Check same-process
+replacement, admission and Poll, cancellation, lost reply, policy, budget,
+old clients, JS and owner-side exclusion. Which can cover 398's three races
+without relaxing the refusal rule? Give seams and discriminating tests.
+Commit only `reviews/beta-5-r6-wait-proof-early.md`. Send actionable cases
+early. No experiments, installs, product edits, live access or verdict.
