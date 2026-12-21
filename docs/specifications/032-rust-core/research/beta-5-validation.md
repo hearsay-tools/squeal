@@ -718,3 +718,25 @@ A different failure from the earlier 1,500 ms Stop bound: `remote.rs:73`
 found `ssh.log` in the dormant fixture on both Nodes, also on the base in
 3/6 attempts. The next machine passed 6/6 in isolation. No cause established.
 See 391. Neither assertion was changed.
+
+### 032-383: one idle period
+
+Through `bf1884e554`. Five new cases failed before the repair. On disposable
+Boat, `cargo test -p squeal-daemon --features dev-harness --lib service::`
+passed 252/252 on each Node. History and peer-fast passed 20/20 loops.
+A sibling engine added Main writes in the exact-count test (0/20), so that
+test uses a sibling History. Fmt and strict daemon and CLI Clippy passed.
+Squeal supplied no Rust verdict.
+
+The paired release CLI test measured process lifetime via Linux `/proc`,
+without socket probes after the last use. Held and ordinary stops took
+120.05 and 119.96 s on the base, 60.08 and 60.00 s on Node 26.13.0 and
+60.05 and 60.06 s on 22.19.0 after the fix. No registration or change to
+runs or revisions. After respawn a refused failure was told once, an accepted
+one not repeated. Restart passed 8/8 on Node 26. Ordinary stop still said
+“A daemon is starting” on the first cold prompt (393).
+
+These runs predate `09d20f86d6`: combining with 369, both the last-History
+exit and ordinary empty expiry must spare an intent taken at Ready before
+its slot exists. Added an injected-clock test and gated the `/proc` test on
+Linux. Integrated verification pending.

@@ -405,3 +405,38 @@ malformed and sibling evidence, history-only, genuine live start and unchanged
 eligibility. Reproduce 379 on both Nodes: no intervening hook, both stop
 kinds, same session inside grace, owed failure, acceptance once. Show red
 then green, fmt and strict Clippy. Common R6 rules and parent `@hooks` apply.
+
+## 032-394. Interrupted keyed validation across stop
+
+Use /worker. Repair the lost work in 392 independently of the waiter.
+Read 011 C4/C9, 032 D3/D15, [390](../research/beta-5-r6-idle-wake.md)
+and decision 16784. At `e02f4f0e07`, `stop --until-start` during a slow
+failing edit left `pending=NULL`, the same key and no result. After `start`
+the file never ran. Stable kept it queued. First trace `registration/drive/claims.rs`
+`clear`, journal and startup inventory. Send design and exact files before
+product edits. Own daemon claims, focused results and engine assembly
+startup helpers, dedicated tests and a CLI daemon test module. Ask before
+crossing. Leave 381 registration wiring, 393 journal registration, 384–385,
+waiters, status waits and bundles alone.
+
+Prove red then green without a waiter through the shipping CLI, both Nodes,
+ordinary and held stop. Preserve genuinely pending keyed work through stop,
+then run once after explicit start under lookup-only. No validation while
+stopped or unrelated misses. Distinguish queued, running, completed, blocked,
+removed, changed and unkeyed files, foreign or stale claims, sibling worktrees,
+late writes and failed fences. No blanket requeue, false freshness or replay.
+Show durable rows, outcomes, fmt and strict Clippy. Parent compares `@hooks`
+and `@scheduler`.
+
+## 032-395. Early challenge: interrupted work and idle delivery
+
+Use /reviewer, source only. No verdict. Commit only `reviews/beta-5-r6-handover-early.md`.
+Challenge 394 and the boundary with 392 against 011 C4/C9, 032 D3/D15,
+stable 0.1.812 and [390](../research/beta-5-r6-idle-wake.md). Start with
+`claims::clear`, retirement, journal recovery and baseline selection. Find
+the smallest lost work or duplicate at cancellation, crash, late publication,
+key change, one-shot or mixed TS ownership. Separately test the design for
+an armed waiter outliving an engine without keeping a stopped clone alive:
+where can its generation, key, deadline or unaccepted vote be lost? Name
+owners, controls and parity class. Send actionable cases early. No tests,
+product edits or benchmark. A fresh reviewer handles the candidate.
