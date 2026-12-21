@@ -410,3 +410,23 @@ baseline policy, the test never ran. This happened on R5 and R6. An
 interactive prompt before the write recovered R6. The stable control used
 the same session sequence, not an artificial delay. This proves a lost
 edit, not the cause of the parity runner's startup delay. See 032-356.
+
+### 032-353: equal-priority queue order, repair 1
+
+`2576f90551` and `a041c6074e` keep a waiting worktree's place across a
+30 s timer reconciliation and journal acknowledgement without adding a
+wake or renewing its 250 ms expiry. A ready planner with no demand still
+withdraws. With three engines and injected times, reverting either site
+let C overtake B. Always keeping B instead blocked C under a hold.
+
+Boat: formatting, Clippy, scheduler tests (20 capacity), 329 daemon unit
+tests, 15 registration tests in both Node 26 and 22.19 primary orders,
+101 selected Node and 78 non-Node store/engine cases passed. The Node
+selection initially lacked oxlint and passed after installing dependencies.
+The real-engine order test passed 10 repeats. No macOS evidence here.
+
+The daemon uses state after the step, not a record of planning. A new
+reconciliation or lost host can keep a prior place until the next planned
+turn or original expiry. A ready error-retry step can still withdraw
+without planning. Checkpoint-opening refusal lacks a live-owner test.
+This addresses timer overtaking, not per-host CPU policy or total throughput.
