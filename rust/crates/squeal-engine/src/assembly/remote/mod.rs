@@ -10,6 +10,7 @@ use super::*;
 pub(super) use proof::{Inputs, provenance};
 use squeal_remote::{
     daemon_lane::{DaemonOptions, DaemonRemote, create_daemon_remote_deferred},
+    pool_router::WalkCut,
     remote_key::MachineCore,
     settings::{self, RemoteTier},
 };
@@ -171,16 +172,44 @@ impl WorktreeEngine {
         self.remote.retry.extend(files);
     }
     pub fn wake_remote(&self, owed: bool) -> Result<(), RemoteUnbound> {
-        if let Some(remote) = self.remote() {
-            if remote.dormant() {
-                self.remote.lookup.abort();
+        self.admit_remote(owed).map_err(|(_, e)| e)
+    }
+    /// An explicit wake is admitted while its walk runs. Only a walk that
+    /// ended with no pool still answers unbound (032-431).
+    pub fn admit_remote_wake(&self) -> Result<(), RemoteUnbound> {
+        match self.admit_remote(false) {
+            Err((true, _)) => Ok(()),
+            r => r.map_err(|(_, e)| e),
+        }
+    }
+    /// The owner never waits for a `whenFull: "wait"` walk: it starts the walk
+    /// and reads one cut, `Err((true, _))` while it runs. Other stacks and
+    /// legacy pools still settle before answering, as before.
+    fn admit_remote(&self, owed: bool) -> Result<(), (bool, RemoteUnbound)> {
+        let Some(remote) = self.remote() else {
+            return Ok(());
+        };
+        let waits = remote.waits_for_lease();
+        if remote.dormant() {
+            self.remote.lookup.abort();
+            if waits {
+                remote.start_walk();
+            } else {
                 remote.wake();
             }
-            if let Some(why) = remote.why() {
-                return Err(RemoteUnbound::new(&why, remote.waits_for_lease(), owed));
-            }
-            remote.reach_now();
         }
+        let why = match remote.cut().filter(|_| waits) {
+            Some(WalkCut::Walking(line)) => {
+                return Err((true, RemoteUnbound::new(&line, waits, owed)));
+            }
+            Some(WalkCut::Unbound(line)) => Some(line),
+            Some(WalkCut::Bound | WalkCut::Ended) => None,
+            None => remote.why(),
+        };
+        if let Some(why) = why {
+            return Err((false, RemoteUnbound::new(&why, waits, owed)));
+        }
+        remote.reach_now();
         Ok(())
     }
     pub(super) fn remote_gate(&mut self) -> io::Result<bool> {

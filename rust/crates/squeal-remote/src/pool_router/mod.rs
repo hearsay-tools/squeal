@@ -46,6 +46,16 @@ struct State<R: PoolRemote> {
     entries: Vec<Weak<dyn dispatch::Entry<R>>>,
     line: String,
 }
+/// One read of the walk under the router's lock (032-431): whether a request
+/// is admitted (`Walking`) is never pieced together from two separate reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WalkCut {
+    Bound,
+    Walking(String),
+    /// Not walking and not bound: dormant, or a walk that ended with no pool.
+    Unbound(String),
+    Ended,
+}
 enum Wake {
     Walk,
     Retry,
@@ -114,6 +124,17 @@ impl<R: PoolRemote> Core<R> {
         let s = self.state.lock().unwrap();
         if s.bound { s.remote.clone() } else { None }
     }
+    fn cut(&self, s: &State<R>) -> WalkCut {
+        if self.ended() {
+            WalkCut::Ended
+        } else if s.bound {
+            WalkCut::Bound
+        } else if s.walking {
+            WalkCut::Walking(s.line.clone())
+        } else {
+            WalkCut::Unbound(s.line.clone())
+        }
+    }
     fn settled(&self) {
         let state = self.state.lock().unwrap();
         drop(self.settled.wait_while(state, |s| s.walking).unwrap())
@@ -162,6 +183,20 @@ impl<R: PoolRemote> PoolRouter<R> {
     pub fn why(&self) -> Option<String> {
         self.dormant().then(|| self.summary())
     }
+    pub fn cut(&self) -> WalkCut {
+        self.core.cut(&self.core.state.lock().unwrap())
+    }
+    /// For a caller that may wait off the owner: the cut once no walk runs,
+    /// or at exit, read under the lock the wait ended with (032-431).
+    pub fn settled_cut(&self) -> WalkCut {
+        let s = self.core.state.lock().unwrap();
+        let s = self
+            .core
+            .settled
+            .wait_while(s, |s| s.walking && !self.core.ended())
+            .unwrap();
+        self.core.cut(&s)
+    }
     pub fn start_walk(&self) {
         if self.core.start() {
             let _ = self.core.wake.send(Wake::Walk);
@@ -184,6 +219,9 @@ impl<R: PoolRemote> PoolRouter<R> {
             return;
         }
         let s = self.core.state.lock().unwrap();
+        // A `settled_cut` waiter wakes to `Ended`; the walk may still be in
+        // its provider call, which exit does not interrupt.
+        self.core.settled.notify_all();
         if let Some(slot) = &s.slot {
             slot.close()
         }

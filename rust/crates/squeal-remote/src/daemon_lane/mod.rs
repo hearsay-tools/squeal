@@ -137,6 +137,20 @@ impl DaemonRemote {
     pub fn waits_for_lease(&self) -> bool {
         matches!(self,Self::Stack(r) if r.waits_for_lease())
     }
+    /// The stack router's walk, in one read; a legacy pool has none.
+    pub fn cut(&self) -> Option<crate::pool_router::WalkCut> {
+        match self {
+            Self::Legacy(_) => None,
+            Self::Stack(r) => Some(r.cut()),
+        }
+    }
+    /// `cut` after the walk, or at exit; `None` for a legacy pool.
+    pub fn settled_cut(&self) -> Option<crate::pool_router::WalkCut> {
+        match self {
+            Self::Legacy(_) => None,
+            Self::Stack(r) => Some(r.settled_cut()),
+        }
+    }
     pub fn settled(&self) {
         if let Self::Stack(r) = self {
             r.settled()
