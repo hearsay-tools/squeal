@@ -94,13 +94,31 @@ the root's mark is not held past the incarnation; the clone's own
 the backlog budget denominator (background share slots under the project
 cap). Until then the clone limit stands in. `Grant::most` is the permanent
 cap, `Grant::full_width` the budget denominator (backlog: `budget`;
-checkpoint: `most`). A Backlog or Turn ask whose minimum exceeds `most`
-gets a no-reservation marker; `width.rs` asks again for the head alone at
-its singleton width (`width(&files[..1], 1)`, always 1), as TS
-`widthOver` does. The marker records no demand, so retries keep one
-singleton generation. Temporary shortage keeps the multi-file minimum.
-Slow and Batch above `most` are unsatisfiable. A return whose minimum
-exceeds `most` is `Back::Unsatisfiable`, holding no queue place.
+checkpoint: `most`).
+
+**Registered limits (032-376, decision 19219, 026-33).** A runner floor
+above `most` runs at `most`, the tier whole. A runner floor is the
+`least` of a Turn, Backlog or Batch ask (`width.rs`: the files' runner
+width at one worker) and every return's `Entitlement` minimum. The agreed
+minimum `least.min(most)` sizes the clone room, the demand's `host::Ask`
+least, the claim and the return alike, and `Grant::least` states it so
+`width.rs` keeps the tier. The 359 pool clamps `fewest` the same way, so
+its stage installs. `want` stays raw, and so does the remote ask: only the
+execution host knows its own cap. A background budget, a fair share, a
+`Busy` refusal or one free permit of two is not a cap: the floor waits.
+A Slow group ask's `least` is its workers per file and is never clamped:
+above `most` it stays unsatisfiable. A batch's real refusal or too narrow
+grant keeps its edit-sized `Unleased` exception.
+
+**Before limits arrive** (and in a clone-only pool) the clone limit is
+`most` and nothing is agreed (`Grant::least` is None). A Backlog or Turn
+ask whose minimum exceeds `most` gets a no-reservation marker; `width.rs`
+asks again for the head alone at its singleton width
+(`width(&files[..1], 1)`, always 1), as TS `widthOver` does. The marker
+records no demand, so retries keep one singleton generation. Temporary
+shortage keeps the multi-file minimum. Slow and Batch above `most` are
+unsatisfiable. A return whose minimum exceeds `most` is
+`Back::Unsatisfiable`, holding no queue place.
 
 ## Policy (TS `poolKind`, `poolLaneOf`)
 

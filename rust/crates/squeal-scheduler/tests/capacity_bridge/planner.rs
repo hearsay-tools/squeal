@@ -178,7 +178,7 @@ fn alternatives_in_one_turn_reuse_one_claim_only_under_the_same_policy() {
 }
 
 #[test]
-fn a_permanent_cap_runs_the_head_alone_while_a_temporary_one_waits() {
+fn without_limits_a_clone_cap_runs_the_head_alone_while_a_temporary_one_waits() {
     let floor2 = || {
         let mut s = Scheduler::new(Policy::new(4, 20, None));
         for p in 0..2 {
@@ -191,10 +191,11 @@ fn a_permanent_cap_runs_the_head_alone_while_a_temporary_one_waits() {
         }
         s
     };
-    // Permanent: the host's most is 1. Retries keep one singleton demand.
-    let (capacity, mut ex) = hosted(4);
+    // Permanent before limits are registered: the clone limit is 1.
+    // Retries keep one singleton demand. With registered limits the tier
+    // stays whole at the cap instead (`floor.rs`, decision 19219).
+    let (capacity, mut ex) = hosted(1);
     let mut a = capacity.register().unwrap();
-    assert!(ex.limits(a.root(), Limits { most: 1, budget: 1 }));
     let mut s = floor2();
     for now in [0, 25, 50] {
         let mut turn = a.turn(now);

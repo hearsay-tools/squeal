@@ -55,6 +55,7 @@ fn local_and_mixed_batches_use_half_the_timeout_at_the_local_grant() {
                 workers: 4,
                 full_width: Some(8),
                 most: None,
+                least: None,
                 wait: false,
             })
         }) else {

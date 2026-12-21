@@ -95,10 +95,10 @@ fn a_direct_lease_and_an_unleased_start_never_wait_for_the_host() {
 }
 
 #[test]
-fn a_permanent_cap_below_a_returns_minimum_is_unsatisfiable_and_queue_free() {
-    let (capacity, mut ex) = hosted(4);
+fn without_limits_a_clone_cap_below_a_returns_minimum_is_unsatisfiable_and_queue_free() {
+    // With registered limits it takes the cap (`floor.rs`, decision 19219).
+    let (capacity, mut ex) = hosted(1);
     let mut a = capacity.register().unwrap();
-    assert!(ex.limits(a.root(), Limits { most: 1, budget: 1 }));
     let w: Vec<Work> = (0..2)
         .map(|p| Work {
             min_workers: 2,

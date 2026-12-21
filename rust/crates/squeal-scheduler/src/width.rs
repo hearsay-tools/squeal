@@ -104,6 +104,7 @@ fn batch(
         return None;
     }
     let workers = offered.map_or(0, |g| g.workers.min(ask.want));
+    let least = offered.and_then(|g| g.least).unwrap_or(ask.least);
     let keep = fit(files, workers, budget);
     if keep <= local
         && let Placement::Remote(remote) = route
@@ -114,7 +115,7 @@ fn batch(
 
     // Refused or narrower than an edit: re-pick without the wall or a lease.
     let edit = tier_size.min(files.len());
-    if workers < ask.least || width(&files[..keep], workers) < width(&files[..edit], edit) {
+    if workers < least || width(&files[..keep], workers) < width(&files[..edit], edit) {
         files.truncate(edit);
         return Some(Allocation::Unleased);
     }
@@ -160,10 +161,13 @@ pub(super) fn allocate(
         return Some(Allocation::Remote(remote));
     }
     let g = grant(ask)?;
+    // The hosted pool's agreed minimum (a runner floor at the permanent
+    // cap, decision 19219) keeps the tier whole; otherwise the raw one.
+    let least = g.least.unwrap_or(ask.least);
     // A whole-tier minimum above the permanent cap: the head alone at its
     // singleton width (`widthOver`), asked again as an ordinary ask.
     // Temporary shortage keeps the multi-file minimum.
-    if matches!(kind, Kind::Backlog | Kind::Turn) && g.most.is_some_and(|most| most < ask.least) {
+    if matches!(kind, Kind::Backlog | Kind::Turn) && g.most.is_some_and(|most| most < least) {
         files.truncate(1);
         let one = width(files, 1);
         let single = Ask {
@@ -174,7 +178,7 @@ pub(super) fn allocate(
         let g = grant(single).filter(|g| !g.wait && g.workers >= one)?;
         return Some(Allocation::Local(g.workers.min(one)));
     }
-    if g.workers < ask.least {
+    if g.workers < least {
         return None;
     }
     let workers = g.workers.min(ask.want);

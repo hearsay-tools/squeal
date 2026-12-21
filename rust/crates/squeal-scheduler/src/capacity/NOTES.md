@@ -92,8 +92,9 @@ runner width and floor, as `width.rs` asks, for `Remote`).
   at first), never below `least.min(want)`, and only as the head of the
   clone queue in its class (Edit and Batch first). `Busy` is a wait; a
   minimum above the clone limit is `Unsatisfiable`, permanent, holding no
-  place, and is not clamped. A future host pool must answer a failure
-  separately from `Busy`.
+  place, and is not clamped. With registered host limits it runs at the
+  permanent cap instead (032-376, `bridge/NOTES.md`, "Widths"). The host
+  pool answers a failure separately from `Busy`.
 - `away()` gives back only what is held, idempotently, and remembers that
   grant. `cancel()` ends a wait or returns what `back` took before the run
   started; a dispatch's own lease stays the tier's. Charges otherwise end

@@ -67,20 +67,29 @@ impl Turn<'_> {
             (host::Kind::Backlog, Some(l)) => l.budget.clamp(1, most),
             _ => most,
         };
+        // With registered limits a runner floor above the permanent cap
+        // runs at the cap (026-33, decision 19219). The agreed minimum
+        // sizes the room, the demand and the claim alike.
+        let agreed = (limits.is_some() && runner_floor(ask.kind) && ask.least <= ask.want)
+            .then(|| ask.least.min(most))
+            .filter(|least| *least > 0);
+        let least = agreed.unwrap_or(ask.least);
         let grant = |workers, wait| Grant {
             workers,
             full_width: Some(full),
             most: Some(most),
+            least: agreed,
             wait,
         };
-        // A whole-tier minimum above the permanent cap: no reservation and
-        // no demand; the planner asks again for its head alone (width.rs).
+        // Without registered limits, a whole-tier minimum above the
+        // permanent cap: no reservation and no demand; the planner asks
+        // again for its head alone (width.rs).
         let whole = matches!(ask.kind, Kind::Backlog | Kind::Turn) && ask.least <= ask.want;
-        if whole && ask.least > most && self.escaped != Some(ask.lane) {
+        if whole && least > most && self.escaped != Some(ask.lane) {
             self.escaped = Some(ask.lane);
             return Some(grant(0, false));
         }
-        if ask.least == 0 || ask.least > ask.want || ask.least > most {
+        if ask.least == 0 || ask.least > ask.want || least > most {
             self.unsatisfiable.get_or_insert(ask);
             return None;
         }
@@ -96,7 +105,7 @@ impl Turn<'_> {
         let wanted = host::Ask {
             want: ask.want,
             lane: ask.pool.lane,
-            least: ask.least,
+            least,
             kind: ask.pool.kind,
         };
         let policy = |a: &host::Ask| (a.kind, a.lane);
@@ -111,10 +120,10 @@ impl Turn<'_> {
             (Some(_), Some(_)) => Cap::Pending,
             (Some(b), None) => b.look(owner, 0, wanted, clock),
         };
-        let room = available >= ask.least;
+        let room = available >= least;
         let workers = match cap {
             Cap::Clone if room => available.min(ask.want),
-            Cap::Staged { token, grant } if room && grant >= ask.least => {
+            Cap::Staged { token, grant } if room && grant >= least => {
                 if self.claimed.is_none() {
                     state.bridge.as_mut().unwrap().claim(owner, token);
                     self.claimed = Some((token, wanted, grant));

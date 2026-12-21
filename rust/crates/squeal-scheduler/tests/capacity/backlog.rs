@@ -67,6 +67,7 @@ fn a_short_offer_only_splits_below_a_known_permanent_floor() {
                 workers: 1,
                 full_width: limit,
                 most: limit,
+                least: None,
                 wait: false,
             })
         });
@@ -79,4 +80,27 @@ fn a_short_offer_only_splits_below_a_known_permanent_floor() {
             assert!(matches!(step, Step::Idle(_)));
         }
     }
+}
+
+#[test]
+fn an_agreed_minimum_at_the_cap_keeps_the_whole_tier() {
+    // A hosted grant with registered limits states its agreed minimum
+    // (decision 19219): the raw least 2 above most 1 no longer splits.
+    let mut asks = Vec::new();
+    let step = wide_backlog().step(0, |q| {
+        asks.push((q.least, q.want));
+        Some(Grant {
+            workers: 1,
+            full_width: Some(1),
+            most: Some(1),
+            least: Some(1),
+            wait: false,
+        })
+    });
+    assert_eq!(asks, [(2, 3)]);
+    let Step::Start(tier) = step else { panic!() };
+    assert_eq!(
+        (tier.files.len(), tier.allocation),
+        (10, Allocation::Local(1))
+    );
 }

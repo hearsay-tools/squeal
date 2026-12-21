@@ -175,6 +175,10 @@ pub struct Grant {
     /// The most workers one tier can ever hold here; a larger minimum is
     /// permanent, not contention. None without a shared pool.
     pub most: Option<usize>,
+    /// The minimum the hosted pool agreed for this ask, never zero: a
+    /// runner floor above the registered permanent cap runs at the cap
+    /// (026-33, decision 19219). None keeps `Ask::least`.
+    pub least: Option<usize>,
     /// The execution host has not answered yet: neither a grant nor a
     /// refusal. Start nothing on this ask and look again.
     pub wait: bool,
@@ -186,6 +190,7 @@ impl Grant {
             workers,
             full_width: None,
             most: None,
+            least: None,
             wait: false,
         }
     }

@@ -29,7 +29,9 @@ pub enum Back {
     Unleased(usize),
     /// Look again; this return keeps its place while it keeps looking.
     Busy,
-    /// Its minimum exceeds this clone's limit: no lease here ever fits.
+    /// Its minimum exceeds this clone's limit and no host limits are
+    /// registered: no lease here ever fits. With registered limits a runner
+    /// floor runs at the permanent cap instead (decision 19219).
     Unsatisfiable,
     /// The dispatch was acknowledged, replaced or its registration dropped.
     Retired,
@@ -168,11 +170,13 @@ impl Permit {
                 }
                 Held::Nothing => {
                     let want = t.want.max(1);
+                    let limits = state.bridge.as_ref().and_then(|b| b.limits(owner));
+                    let most = limits.map_or(limit, |l| l.most.clamp(1, limit));
+                    // `Entitlement::of` is the only source of `least`: the
+                    // runner floor, never a group multiplier. With registered
+                    // limits it runs at the permanent cap (decision 19219).
                     let least = least.min(want).max(1);
-                    let bridge = state.bridge.as_ref();
-                    let most = bridge
-                        .and_then(|b| b.limits(owner))
-                        .map_or(limit, |l| l.most.clamp(1, limit));
+                    let least = limits.map_or(least, |_| least.min(most));
                     if least > most {
                         leave(state, owner, t.generation);
                         return Back::Unsatisfiable;

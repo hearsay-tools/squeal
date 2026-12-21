@@ -17,6 +17,15 @@ use std::sync::{Arc, Condvar, Mutex};
 pub use turn::{Decision, Turn};
 
 const RETRY_MS: u64 = 25;
+
+/// Whether a planner ask's `least` is a runner floor. `width.rs` builds
+/// every Turn, Backlog and Batch ask, with `least` the files' runner width
+/// at one worker (`Work::min_workers`, under the file count; 1 for a slot);
+/// `groups.rs` builds only Slow asks, whose `least` is the group's workers
+/// per file, a multiplier this never clamps. Edits ask nothing.
+fn runner_floor(kind: Kind) -> bool {
+    matches!(kind, Kind::Turn | Kind::Backlog | Kind::Batch)
+}
 const WAIT_INTEREST_MS: u64 = 250;
 
 /// One clone. Cloning the handle shares the same budget and waiter order.
