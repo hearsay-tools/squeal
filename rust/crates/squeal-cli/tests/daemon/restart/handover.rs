@@ -21,6 +21,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "handover/windows.rs"]
+mod windows;
+
 /// Long enough to stop it while it runs, short enough for the restart.
 const SLOW_FAILING: &str = "import test from 'node:test';
 test('slow edit', async () => {
@@ -70,6 +73,13 @@ fn failed(repo: &Repo) -> usize {
         .count()
 }
 
+fn wait_failed(repo: &Repo, n: usize) {
+    let by = Instant::now() + Duration::from_secs(45);
+    while failed(repo) < n && Instant::now() < by {
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn start(repo: &Repo) {
     let out = repo.cli().arg("start").output().unwrap();
     assert!(out.status.success(), "{out:?}");
@@ -84,12 +94,7 @@ fn interrupted_then_started(stop_args: &[&str]) {
     stop(&repo, stop_args);
     let at_stop = evidence(&repo);
     eprintln!("394 at stop {stop_args:?}: {at_stop}");
-    // Durable, at the same key: the stop did not finish it.
-    assert_eq!(
-        row(&repo, "x.test.mjs"),
-        Some((Some(key.clone()), Some("queued".into()))),
-        "{at_stop}"
-    );
+    let at_stop_row = row(&repo, "x.test.mjs");
     // No validation while stopped.
     let ran = runs(&repo, ".test.mjs");
     thread::sleep(Duration::from_secs(2));
@@ -97,16 +102,18 @@ fn interrupted_then_started(stop_args: &[&str]) {
     assert_eq!(failed(&repo), 0, "{}", evidence(&repo));
 
     start(&repo);
-    let by = Instant::now() + Duration::from_secs(45);
-    while failed(&repo) == 0 && Instant::now() < by {
-        thread::sleep(Duration::from_millis(100));
-    }
+    wait_failed(&repo, 1);
     let after = evidence(&repo);
     eprintln!(
         "394 after start {stop_args:?}: {after}; status {}",
         to_string(&status(&repo))
     );
-    assert_eq!(failed(&repo), 1, "the owed file ran after start: {after}");
+    // Durable at the same key through the stop, then run after start.
+    assert_eq!(
+        (at_stop_row, failed(&repo)),
+        (Some((Some(key.clone()), Some("queued".into()))), 1),
+        "at stop: {at_stop}; after start: {after}"
+    );
     // Once, at the same key, and no longer pending.
     thread::sleep(Duration::from_secs(2));
     assert_eq!(failed(&repo), 1, "{}", evidence(&repo));
@@ -155,4 +162,28 @@ fn without_a_start_the_owed_file_stays_owed_and_idle() {
         Some((Some(key), Some("queued".into()))),
         "{context}"
     );
+}
+
+/// Control: a file whose result committed before the stop is not replayed.
+#[test]
+fn completed_before_the_stop_is_not_replayed() {
+    let repo = repo(None, ORIGINAL);
+    register(&repo);
+    saved(&repo);
+    super::live_edit(&repo, super::FAILING, |repo| {
+        results(repo, "x.test.mjs").iter().any(|r| r.2 == "fail")
+    });
+    let before = (runs(&repo, ".test.mjs"), results(&repo, "x.test.mjs"));
+    let x = row(&repo, "x.test.mjs");
+    stop(&repo, &["--until-start"]);
+    assert_eq!(row(&repo, "x.test.mjs"), x, "{}", evidence(&repo));
+    start(&repo);
+    thread::sleep(Duration::from_secs(8));
+    let after = evidence(&repo);
+    assert_eq!(
+        (runs(&repo, ".test.mjs"), results(&repo, "x.test.mjs")),
+        before,
+        "{after}"
+    );
+    assert_eq!(x.and_then(|r| r.1), None, "{after}");
 }
