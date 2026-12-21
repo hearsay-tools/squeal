@@ -13,3 +13,17 @@ Use /worker. Own the native daemon hook read/drive path and its tests only. Prov
 ## Early challenge (analysis)
 
 Use /reviewer for a non-verdict early challenge. No product edits. Trace the two proposed repairs against 032 D15, delivery receipts, time budgets and concurrent edits. Identify the smallest counterexample/test for each, and flag anything that needs human approval. Send actionable cases to the parent promptly. Commit only `reviews/beta-5-r5-early.md`. This is not the final candidate review.
+
+## PostToolBatch outer deadline (repair 2, counting Stop)
+
+Use /worker. Check the seven PostToolBatch overruns in the R4 `large`
+run. Trace `rust/crates/squeal-cli/src/hook/mod.rs` through the native
+watchdog. Own only this CLI hook entry and CLI daemon hook tests. Prove
+the outer budget problem with a blocked real hook, and reserve launcher
+and teardown time as Stop does if supported. Keep the 2 s host contract,
+normal delivery, deadline propagation, lost-vote safety and every other
+budget. No daemon or status-wait changes, no early-success workaround.
+Check a real successful registration and owed transition as well as a
+blocked endpoint, the affected tests, fmt and Clippy. If the missing
+SessionStart (wt5 registered at the first PostToolBatch instead) is a
+separate issue, record that limit; no speculation or wider work. No push.
