@@ -1057,3 +1057,22 @@ unknown array. These are observations, not memory bounds. The input and
 UTF-16 copy can refuse allocation. Later allocations can still abort, and
 there is no deadline for a stalled file system. For the other cases and
 costs see [the reader notes](../../../../rust/crates/squeal-daemon/src/host_pool/settings/NOTES.md).
+
+### 032-398 r1: hold the waiter change out of integration
+
+`ce9d8f4587` passed 40/40 native caller tests with Node 26.13.0 and
+22.19.0 on Boat. An inconclusive owner check now keeps the same wait ID
+without sending a poll. That does not close the races. On the temporary
+join with `a168dab6ca`, the CLI cases passed 11/16 and 12/16 respectively.
+In two instrumented runs per Node, 18/64 cases failed. Of 19 refusals,
+eight accompanied stop, six a new prompt and five a concurrent hook in
+the same session. Five of the six prompt refusals were cancellations,
+not polls. None of the observed refusals followed a confirmed effect.
+That observation does not authorize a retry after an ambiguous reply.
+
+414 must prove that a particular observation started no effect. A change
+of owner, transient write or prompt advance does not excuse a different
+error. Lifecycle contention without proof stays terminal. A lost ticket
+never authorizes replay or clearing quarantine. A separate fresh request
+may see the writing slot and make no progress. The client must pause
+before reselection and preserve the original deadline.
