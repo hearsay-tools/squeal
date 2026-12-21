@@ -659,3 +659,41 @@ never convert a failed check after a write or offer into a release. Cover
 the cut between parking and checking out a token and a held report. Leave
 no successor on delay. The later client join skips needless admissions
 while no scope exists before timeout. No History or JS changes here.
+
+## 032-415. Keep a notification for matching inputs
+
+Use /worker. Repair 406 under decision 26902, 011 C5 and 032 D3/D15.
+Read [405](../reviews/beta-5-r6-withdrawal-early.md), 406 and its probe.
+Start at `results/inventory.rs` withdrawal and trace publication through
+`hook_read` and `stop_facts/files.rs`. Send the evidence lifetime, exact
+files and split before product edits. Own a dedicated withdrawal helper,
+focused tests and agreed call sites only. No schema, key format, TS, JS,
+wire, receipt or waiter changes. Coordinate journal changes with 397 and
+leave 414's single observation alone. Ask before crossing.
+
+Prove the live wait and both turn ends red then green. Include untold
+news without pending work. Do not mistake every missing key for temporary
+withdrawal. Test full, narrow and peer invalidation, mixed files, genuine
+unkeyable and removed files, key change then return, late results, stops,
+crash, history, takeover and one-shot writes. Require a guarded observation,
+not just a timestamp. No early wake, stale claim, wildcard, retry after
+uncertain effects or deadline change. Use deterministic cuts, both Nodes,
+fmt and strict Clippy. Parent compares `@hooks` and `@scheduler`.
+
+## 032-416. Recover only recorded unfinished edits (after 397)
+
+Use /worker. Repair [407](../research/beta-5-r6-unplanned.md) under
+26902 and 16784. Read [413](../reviews/beta-5-r6-planned-early.md), 011 C4
+and 032 D3/D15. Start at `ledger/revision.rs`, the journal snapshot and
+397's durable plan. Send lifetime, exact files and tests first. No scalar
+watermark, TS changes, schema changes or independent second planner.
+
+Tie unfinished work to the specific Rust edits and root lifetime. Preserve
+revision boundaries and priority. Consume it only with a proven disposition.
+Cover death on either side of each commit, repeated restart, new affected
+tests, dormant publication, rollback, removal and recreation. With an
+intervening stable run, recheck an affected miss even if that might repeat
+work. Prove trusted hits, ordinary pending work, stable-only edits and
+unrelated misses stay distinct. Keep stop eligibility and Fresh unchanged.
+Both Nodes, focused daemon and engine checks, fmt and strict Clippy.
+Parent compares `@hooks` and `@scheduler`.

@@ -301,6 +301,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-21, the human (task `8e974372`, decision 25924, Honor it): D16 preserves valid personal settings beyond the proposed byte and depth limits. Refuse affected work with an explanation on a Rust safety refusal or a pipe or device. No change to project policy. See 032-399, 403 and 412.
 
+- 2026-12-21, the human (task `8e974372`, decision 26902, Keep it for matching inputs and Recheck affected tests): D15 preserves exact notifications through temporary withdrawal and rechecks proven unfinished Rust edits when an intervening stable run left no usable proof. See 011 C4/C5 and 032-415/416. This does not authorize a new schema or any release.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).
