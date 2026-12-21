@@ -1416,3 +1416,22 @@ Prove exit 2 with the failure once, no duplicate, sibling quiet, on both
 Node orders. Test changed consumer, prompt, cancellation and deadline.
 No host access. 433 owns SSH. Coordinator owns installed repeat and
 paired measurements. First attempt on this schedule.
+
+### 434 authorization and 460 repair boundary (2026-12-21)
+
+The operator approved **one isolated Proxmox guest at a time** for the
+corrected beta.7 candidate (44164). Wait for its verified package. Use
+configured access only, isolated settings and a throwaway clone. Confirm
+cleanup of the guest and task-owned state. No changes to existing guests,
+leases, projects, accounts, credentials or host settings. No Agent37 or
+managed fault injection. The earlier failed candidates are not targets.
+
+For 460, instrumentation on the third candidate caught a specific failure:
+the waiter claimed its slot, then test evidence changed during the fresh
+read. The consumer pin was still current. No machine poll, offer or vote
+had happened under that claim. Allow `drive/idle/wake.rs` to discard this
+unoffered draft on a successful comparison proving movement. Only the live
+Claude waiter may take this path. Recheck the original policy, pins and
+budget. Abandon the reservation before deferring the same wait. No replay
+on I/O error, refused admission or uncertain submission. Keep the 461
+first-request case separate.
