@@ -6,6 +6,7 @@
 //! source I/O, so no planner or scheduler step may call it. No thread, timer,
 //! queue, owner or service wiring here. See `NOTES.md`.
 
+pub mod cpu;
 mod lease;
 mod marks;
 pub mod settings;
