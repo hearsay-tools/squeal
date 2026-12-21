@@ -1,12 +1,12 @@
 //! 032-394 windows: work queued before dispatch, a second interruption
-//! after the restart's first inventory, the restart's full key withdrawal
-//! (control for 401) and a queued row at a withdrawn key.
+//! after the restart's first inventory and a queued row at a withdrawn key.
+//! Transition-by-transition evidence (the restart's withdrawal, no NULL
+//! window at the proven key) is in the daemon's `journal::handover::audit`.
 use super::super::{
     ORIGINAL, Repo, claude, db, git, register, repo, results, runs, saved, status, stop, until,
     worktree,
 };
 use super::{SLOW_FAILING, evidence, failed, row, running, start, wait_failed};
-use rusqlite::OptionalExtension;
 use squeal_json::{object, to_string};
 use std::{
     thread,
@@ -119,41 +119,16 @@ fn work_queued_before_dispatch_is_handed_to_the_explicit_start() {
     assert!(runs(&repo, "y.test.mjs").is_empty(), "{after}");
 }
 
-/// Rows from `squeal start` until x is claimed again, sampled about every
-/// millisecond on one read connection (sampling: a shorter state can hide).
-fn rows_until_claimed(repo: &Repo) -> Vec<Option<(Option<String>, Option<String>)>> {
-    let db = db(repo);
-    let mut q = db
-        .prepare(
-            "SELECT key, pending FROM test_file_keys WHERE worktree_id=?1 AND path='x.test.mjs'",
-        )
-        .unwrap();
-    let id = worktree(repo);
-    let by = Instant::now() + Duration::from_secs(60);
-    let mut seen = vec![];
-    loop {
-        let r = q
-            .query_row([&id], |r| Ok((r.get(0)?, r.get(1)?)))
-            .optional()
-            .unwrap();
-        if seen.last() != Some(&r) {
-            seen.push(r.clone());
-        }
-        if r.is_some_and(|r: (Option<String>, Option<String>)| r.1.as_deref() == Some("running")) {
-            return seen;
-        }
-        assert!(
-            Instant::now() < by,
-            "never claimed: {seen:?}; {}",
-            evidence(repo)
-        );
-        thread::sleep(Duration::from_millis(1));
-    }
+/// Until x is claimed again (a condition, not a window: the daemon's
+/// journal tests read every committed transition with a TEMP trigger).
+fn claimed(repo: &Repo) {
+    until("x claimed again", repo, || {
+        row(repo, "x.test.mjs").is_some_and(|r| r.1.as_deref() == Some("running"))
+    });
 }
 
 /// A second stop after the restart's first inventory commit, before the
-/// owed run completes. Once the inventory proves the key again, no
-/// same-key NULL window opens before the claim.
+/// owed run completes, keeps the debt for the next start.
 #[test]
 fn a_second_interruption_after_restart_keeps_the_debt() {
     let repo = repo(None, ORIGINAL);
@@ -162,20 +137,7 @@ fn a_second_interruption_after_restart_keeps_the_debt() {
     let key = running(&repo);
     stop(&repo, &["--until-start"]);
     start(&repo);
-    let seen = rows_until_claimed(&repo);
-    eprintln!("394 rows from start to claim: {seen:?}");
-    // From the first row the inventory keyed after any withdrawal.
-    let keyed =
-        |r: &Option<(Option<String>, Option<String>)>| r.as_ref().is_some_and(|r| r.0.is_some());
-    let withdrawn = seen.iter().position(|r| !keyed(r)).unwrap_or(0);
-    let proven = withdrawn + seen[withdrawn..].iter().position(keyed).unwrap();
-    assert!(
-        seen[proven..].iter().all(|r| r
-            .as_ref()
-            .is_some_and(|r| r.0.as_deref() == Some(key.as_str()) && r.1.is_some())),
-        "a same-key NULL window after the inventory: {seen:?}; {}",
-        evidence(&repo)
-    );
+    claimed(&repo);
     stop(&repo, &[]);
     assert_eq!(
         row(&repo, "x.test.mjs"),
@@ -191,29 +153,6 @@ fn a_second_interruption_after_restart_keeps_the_debt() {
     assert_eq!(failed(&repo), 1, "{after}");
     assert_eq!(row(&repo, "x.test.mjs"), Some((Some(key), None)), "{after}");
     assert!(runs(&repo, "y.test.mjs").is_empty(), "{after}");
-}
-
-/// Control for 401, not a 394 guarantee: a restart's first revision
-/// withdraws every key of the worktree before its first inventory commit
-/// (gate: `journal/batch.rs` `Write::Revision` with `revoke` and no narrow
-/// withdrawal calls `results::invalidate(tx, id, None)`, whose `KEYS`
-/// statement sets `key=NULL, pending=NULL`). The owed row passes through
-/// `(NULL, NULL)` with no edit at all. The debt survives in the engine
-/// only; a stop inside the window marks `(NULL, queued)`.
-#[test]
-fn a_restart_withdraws_the_owed_key_before_its_first_inventory() {
-    let repo = repo(None, ORIGINAL);
-    register(&repo);
-    saved(&repo);
-    let key = running(&repo);
-    stop(&repo, &["--until-start"]);
-    start(&repo);
-    let seen = rows_until_claimed(&repo);
-    eprintln!("394 withdrawal gap: {seen:?}");
-    assert_eq!(seen[0], Some((Some(key.clone()), Some("queued".into()))));
-    assert!(seen.contains(&Some((None, None))), "{seen:?}");
-    wait_failed(&repo, 1);
-    assert_eq!(failed(&repo), 1, "{}", evidence(&repo));
 }
 
 /// A stop inside a withdrawal window leaves `(NULL, queued)`: the queue
