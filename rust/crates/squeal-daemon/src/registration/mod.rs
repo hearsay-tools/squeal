@@ -194,7 +194,11 @@ impl Owner {
             j.mapper.pid = self.mail.trace.mapper.clone();
             j.coverage_generation = self.pool.coverage_generation.clone();
             self.configure(j.engine_mut(), seat.admission.as_ref().unwrap())?;
-            let analysis = analysis::Analysis::start(&self, bundle)?;
+            let analysis = analysis::Analysis::start(
+                &self,
+                bundle,
+                seat.admission.as_ref().unwrap().analysis(),
+            )?;
             let failed = self
                 .drive(&mut j, seat.admission.as_mut().unwrap(), analysis, commit)
                 .is_err();
