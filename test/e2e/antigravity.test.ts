@@ -192,7 +192,7 @@ describe("Antigravity run_command and squeal status (spec 024 D3, D6, 005 D8)", 
 const cli = antigravityCli(process.env);
 
 describe.skipIf(cli === null)("antigravity plugin validate of the copy (spec 024 D1)", () => {
-  it("counts one hooks file and one skill, with no error and no warning", () => {
+  it("counts one hooks file and three skills, with no error and no warning", () => {
     const copy = join(tempDir("squeal-e2e-antigravity-"), "plugin");
     copyPlugin("antigravity", copy);
     const out = execFileSync(cli ?? "", ["plugin", "validate", "--json", copy], {
@@ -204,7 +204,7 @@ describe.skipIf(cli === null)("antigravity plugin validate of the copy (spec 024
       components?: { hooks?: number; skills?: number };
       findings?: { severity?: string }[];
     };
-    expect(report.components).toMatchObject({ hooks: 1, skills: 1 });
+    expect(report.components).toMatchObject({ hooks: 1, skills: 3 });
     const serious = (report.findings ?? []).filter(
       (f) => f.severity === "error" || f.severity === "warning",
     );
