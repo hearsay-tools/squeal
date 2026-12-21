@@ -497,26 +497,59 @@ fn restored_checkout_does_not_hide_an_in_flight_write() {
         assert_eq!(v["files"][0]["at"]["state"], "not comparable", "{v:?}");
     }
 }
+// 032-350: two zero-wait asks admit both sides, then a join sees both
+// results. A worktree daemon publishing the other file's result must not
+// refuse a current-side request (CI 50722575118, 50563879643).
+fn ask_both(r: &Repo, first: &str, second: &str) -> std::path::PathBuf {
+    let gate = std::sync::Barrier::new(2);
+    thread::scope(|s| {
+        let ask = |path| {
+            gate.wait();
+            let out = r.cli(
+                false,
+                &["status", "--at=HEAD~1", path, "--run", "--wait=0", "--json"],
+            );
+            let v = squeal_json::parse(&String::from_utf8_lossy(&out.stdout)).unwrap();
+            // The worktree daemon may already have run an edited file.
+            assert!(matches!(out.status.code(), Some(0 | 3)), "{out:?}");
+            assert!(v["run"]["commit"]["problem"].is_null(), "{v:?}");
+            assert!(v["run"]["now"]["problem"].is_null(), "{v:?}");
+            v
+        };
+        let spawned = s.spawn(move || ask(first));
+        let asked = ask(second);
+        let spawned = spawned.join().unwrap();
+        assert_eq!(tree(&spawned), tree(&asked));
+        tree(&asked).to_path_buf()
+    })
+}
 #[test]
 fn simultaneous_zero_wait_runs_serialize_admission() {
     let r = Repo::pair(PASS, FAIL);
     let _stop = Cleanup(&r, false);
     r.put("b.test.mjs", FAIL);
     r.output(false, &["start"], 0);
-    let gate = std::sync::Barrier::new(2);
-    thread::scope(|s| {
-        let ask = |path| {
-            gate.wait();
-            at(&r, &[path, "--run", "--wait=0"], 3)
-        };
-        let a = s.spawn(move || ask("a.test.mjs"));
-        let b = ask("b.test.mjs");
-        let a = a.join().unwrap();
-        for v in [&a, &b] {
-            assert!(v["run"]["commit"]["problem"].is_null(), "{v:?}");
-        }
-        assert_eq!(tree(&a), tree(&b));
-    });
+    let tree = ask_both(&r, "a.test.mjs", "b.test.mjs");
     let v = at(&r, &["--wait=12000"], 0);
-    assert_eq!(v["counts"]["pass -> fail"], 2);
+    assert_eq!(v["counts"]["pass -> fail"], 2, "{v:?}");
+    // Reversed, on the reused checkout and daemons, with new current keys.
+    let again = "import test from 'node:test';test('again',()=>{throw Error('ouch')})";
+    r.put("a.test.mjs", again);
+    r.put("b.test.mjs", again);
+    assert_eq!(ask_both(&r, "b.test.mjs", "a.test.mjs"), tree);
+    let v = at(&r, &["--wait=12000"], 0);
+    assert_eq!(v["counts"]["pass -> fail"], 2, "{v:?}");
+}
+// b keeps its commit bytes: both sides share its key and run it once.
+#[test]
+fn simultaneous_zero_wait_runs_join_a_shared_key() {
+    let r = Repo::pair(PASS, FAIL);
+    let _stop = Cleanup(&r, false);
+    r.output(false, &["start"], 0);
+    ask_both(&r, "b.test.mjs", "a.test.mjs");
+    let v = at(&r, &["--wait=12000"], 0);
+    assert_eq!(v["counts"]["pass -> fail"], 1, "{v:?}");
+    assert_eq!(v["counts"]["unchanged"], 1, "{v:?}");
+    let b = &v["files"][1];
+    assert_eq!(b["at"]["key"], b["now"]["key"], "{v:?}");
 }
