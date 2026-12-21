@@ -196,15 +196,28 @@ fn prepare(pair: &mut Pair<'_>, open: bool) -> Pin {
     pin
 }
 
-fn gated(pair: &Pair<'_>, d: &Live, dispatched: bool) {
+/// 032-394: the run the retired engine left unfinished is owed. Even
+/// under lookup-only it runs once after the start (0.1.812 handover), and
+/// the 'crash' gate holds it. Returns the pid its one start wrote to the new
+/// registration's temp: a second dispatch would write another.
+fn gated(pair: &Pair<'_>, d: &Live) -> String {
+    // Queued at the first publication, then dispatched: wait for the run.
     let v = pair.roots[0].until(&d.server, |v| {
-        v["observation"]["ready"].as_bool() == Some(true)
+        v["observation"]["ready"].as_bool() == Some(true) && v["files"][0]["phase"] == "running"
     });
     let file = &v["files"][0];
     assert_eq!(v["observation"]["revision"], 2);
     assert_eq!(file["current"].as_bool(), Some(false));
     assert_eq!(file["known"]["revision"], 0);
-    assert_eq!(file["phase"].as_str(), dispatched.then_some("running"));
+    let socket = pair.scratch.socket().unwrap();
+    let owners = socket.with_file_name(format!("owners-{}", pair.scratch.clone_id()));
+    let mark = pair.roots[0].temp(&owners).join("crash");
+    let mut pid = String::new();
+    arrival_barrier(|| {
+        pid = fs::read_to_string(&mark).unwrap_or_default();
+        !pid.is_empty()
+    });
+    pid
 }
 
 fn arrival(open: bool) {
@@ -251,12 +264,13 @@ fn arrival(open: bool) {
         let other = inputs::session_start("other", pair.roots[0].name(), "startup");
         lost_live(pair, 0, Codex, "session-start", other);
         pair.bind(&d, 0);
-        if open {
-            gated(pair, &d, false);
+        let owed = if open {
+            Some(gated(pair, &d))
         } else {
             pair.produced(&d, 0, 2, 1);
             slow.disconnect();
-        }
+            None
+        };
         assert!(snapshot(pair, &pin).unwrap() == handoff);
         assert!(earliest.elapsed() < Duration::from_secs(6));
         cli.resume();
@@ -271,7 +285,7 @@ fn arrival(open: bool) {
             // Even resetting only the group deadline at arrival would finish too late.
             assert!(finished >= earliest + Duration::from_secs(6));
             assert!(finished < arrival + Duration::from_secs(6));
-            gated(pair, &d, true);
+            assert_eq!(Some(gated(pair, &d)), owed, "owed work ran again");
             assert_eq!(
                 out.out.unwrap(),
                 to_string(&object! {"decision"=>"block","reason"=>OPEN})
@@ -299,7 +313,7 @@ const OPEN: &str = "Squeal policy checks puts the suite group at stop and after 
 This is Stop's last hold this turn: no later Stop in it waits for the suite group, and `squeal run suite --wait` runs it and waits for its results.\n\nSQUEAL · status at revision 2
 Revision 2 (changed helper.mjs, squeal.config.json).
 Known failures: 0; 0 of 1 test file is current (run on the files as they are now), and `squeal status` counts the rest.
-suite: 1 test file; 1 not run at revision 2. Squeal has not queued them, and Stop waits up to 6 s for them; `squeal run suite --wait 60000` runs it now and waits for its result.";
+suite: 1 test file; 1 pending. Squeal runs them when the agent pauses, and Stop waits up to 6 s for them; `squeal run suite --wait 60000` runs it now and waits for its result.";
 
 const FAILURE: &str = "SQUEAL · 1 check changed (1 test) at revision 2
 Revision 2 (changed helper.mjs). No dependencies are installed in this worktree; failures that cannot find a package are expected until an install.
