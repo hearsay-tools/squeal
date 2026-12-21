@@ -282,11 +282,13 @@ impl WorktreeEngine {
         self.enqueue_edits(&mut next, edits);
         if !self.tentative_inventory() {
             self.settle_owed(&next);
+            // A tentative list cannot schedule a miss. Keep the numbered
+            // changes for the first real baseline, even across repeated lists.
+            self.changed.clear();
         }
         self.planner_wake = None;
         self.inventory = next;
         self.reschedule.clear();
-        self.changed.clear();
         self.affected.clear();
         Ok(())
     }

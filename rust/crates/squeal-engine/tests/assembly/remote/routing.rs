@@ -50,7 +50,17 @@ fn with_peer(
     t: &Scratch,
     peer: Value,
     seat: Option<&squeal_scheduler::capacity::Admission>,
+    reg: Registration,
+    configure: impl FnOnce(&mut squeal_remote::daemon_lane::DaemonOptions),
+) -> WorktreeEngine {
+    seeded_peer(t, peer, seat, reg, Seed::default(), configure)
+}
+fn seeded_peer(
+    t: &Scratch,
+    peer: Value,
+    seat: Option<&squeal_scheduler::capacity::Admission>,
     mut reg: Registration,
+    seed: Seed,
     configure: impl FnOnce(&mut squeal_remote::daemon_lane::DaemonOptions),
 ) -> WorktreeEngine {
     let home = &t.0;
@@ -92,7 +102,7 @@ exec '{}' "$@""#,
         vars,
     )
     .unwrap();
-    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    let mut e = WorktreeEngine::start(reg, seed, 0).unwrap();
     if let Some(seat) = seat {
         e.remote_capacity(seat.handoff());
     }
@@ -283,6 +293,8 @@ mod capacity;
 mod hosted;
 #[path = "routing/passes.rs"]
 mod passes;
+#[path = "routing/provisional.rs"]
+mod provisional;
 #[path = "routing/width.rs"]
 mod width;
 

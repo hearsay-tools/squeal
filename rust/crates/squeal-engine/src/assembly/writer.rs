@@ -342,6 +342,7 @@ impl WorktreeEngine {
         let numbered = rev.number().is_some();
         if numbered {
             self.scheduler.note_revision(self.now);
+            self.note_remote_edit(rev);
             self.changed.extend(rev.changes().iter().map(|c| c.path));
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;

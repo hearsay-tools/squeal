@@ -33,6 +33,7 @@ pub(super) struct Remote {
     pub listing: Option<ListingFailure>,
     checked: Option<u64>,
     initial: bool,
+    wake_hint: bool,
     pub python: bool,
     pub machine: MachineCore,
     pub identity: Option<crate::keying::Identity>,
@@ -212,27 +213,36 @@ impl WorktreeEngine {
         remote.reach_now();
         Ok(())
     }
+    // Wake hints last until the gate, not until the planner consumes the
+    // edit. A quiet reconciliation must not wake for an earlier revision.
+    pub(super) fn note_remote_edit(&mut self, rev: &Staged) {
+        if !self.remote.initial
+            && !self.remote.wake_hint
+            && self.remote().is_some_and(|r| r.dormant())
+        {
+            let code = wake::relevant(&self.config);
+            self.remote.wake_hint = rev
+                .changes()
+                .iter()
+                .any(|c| self.ledger.paths().resolve(c.path).is_some_and(&code));
+        }
+    }
     pub(super) fn remote_gate(&mut self) -> io::Result<bool> {
         let Some(remote) = self.remote.handle.as_ref() else {
             return Ok(false);
         };
         if remote.dormant() && self.remote.checked != Some(self.ledger.epoch()) {
-            let initial = std::mem::take(&mut self.remote.initial);
-            let code = wake::relevant(&self.config);
-            let dirty = if initial {
+            let dirty = if std::mem::take(&mut self.remote.initial) {
                 self.ledger.head().is_some_and(|h| h.dirty)
-                    && self.listing.dirty_matches(code).unwrap_or(true)
+                    && self
+                        .listing
+                        .dirty_matches(wake::relevant(&self.config))
+                        .unwrap_or(true)
             } else {
-                (self.tentative_inventory() && !self.affected.is_empty())
-                    || self
-                        .changed
-                        .iter()
-                        .any(|&id| self.ledger.paths().resolve(id).is_some_and(&code))
+                std::mem::take(&mut self.remote.wake_hint)
+                    || (self.tentative_inventory() && !self.affected.is_empty())
             };
             self.remote.checked = Some(self.ledger.epoch());
-            if !dirty {
-                self.changed.clear();
-            }
             if dirty {
                 start_background(remote);
             }
