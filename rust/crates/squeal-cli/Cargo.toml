@@ -69,5 +69,7 @@ squeal-json = { path = "../squeal-json" }
 workspace = true
 
 [dev-dependencies]
+# 032-356: the startup tests hold an in-process daemon after bind (fixture only).
+squeal-daemon = { path = "../squeal-daemon", features = ["daemon-allocator", "dev-harness"] }
 # The integration test reads `package.json` as `build.rs` does.
 squeal-json = { path = "../squeal-json" }
