@@ -173,6 +173,7 @@ impl WorktreeEngine {
         };
         *slot = Some(Flight {
             owned,
+            detached: false,
             unsent: Some((options, budget)),
             coverage: vec![],
             draining: false,

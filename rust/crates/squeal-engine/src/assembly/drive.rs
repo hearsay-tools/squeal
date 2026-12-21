@@ -155,11 +155,18 @@ impl WorktreeEngine {
             .chain(&mut self.sibling)
             .filter(|f| f.active())
         {
-            let vitest_batch = f.tier.kind == squeal_scheduler::Kind::Batch
-                && matches!(
-                    self.config.hosts[f.part],
-                    Spec::Js(squeal_wire::HostRunner::Vitest, _)
-                );
+            let vitest = matches!(
+                self.config.hosts[f.part],
+                Spec::Js(squeal_wire::HostRunner::Vitest, _)
+            );
+            let vitest_batch = vitest && f.tier.kind == squeal_scheduler::Kind::Batch;
+            // A backlog tier can run for minutes. Only an edit lists beside
+            // it (032-354); the tier keeps its own session through ack.
+            // Never a routed or remote host: those keep their own sessions.
+            let vitest_backlog = vitest
+                && f.tier.kind == squeal_scheduler::Kind::Backlog
+                && !f.routed
+                && matches!(self.hosts[f.part], Host::Js(_));
             if f.bar_all
                 // A re-keyed member of a promoted Vitest batch can run at
                 // its new key beside the original. Its old key stays barred.
@@ -175,18 +182,16 @@ impl WorktreeEngine {
             if f.owned.is_some() {
                 continue;
             }
-            if !vitest_batch || f.cutting() {
+            if !(vitest_batch || vitest_backlog) || f.cutting() {
                 return Ok(wake);
             }
             // No discovery on a busy adapter. A timer-only reconciliation
             // can wait; an edit or a second pass needs a separate listing.
             if self.state != State::Ready {
-                if !paired
-                    && !f.paired_batch
-                    && self.changed.is_empty()
-                    && self.invalidations.is_empty()
-                    && self.affected.is_empty()
-                {
+                let edited = !self.changed.is_empty()
+                    || !self.invalidations.is_empty()
+                    || !self.affected.is_empty();
+                if !edited && (vitest_backlog || (!paired && !f.paired_batch)) {
                     return Ok(wake);
                 }
                 let Host::Js(fast) = &self.hosts[f.part] else {
@@ -197,6 +202,7 @@ impl WorktreeEngine {
                 // events and cancellation receipts) through result ack.
                 self.cache.remove(&f.part);
                 f.owned = Some(std::mem::replace(&mut self.hosts[f.part], listing));
+                f.detached = true;
             }
         }
         if self.held() {

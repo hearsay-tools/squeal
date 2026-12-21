@@ -10,6 +10,9 @@ pub(in crate::assembly) struct Flight {
     /// Both halves retain this flag through ack, independent of slot order.
     pub paired_batch: bool,
     pub owned: Option<Host>,
+    /// The listing replaced this pass's session mid-run (drive). Its own
+    /// session must still prove its environment before any completion counts.
+    pub detached: bool,
     pub files: Vec<TestFileRef>,
     pub run: String,
     pub coverage: Vec<Value>,

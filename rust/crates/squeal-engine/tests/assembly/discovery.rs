@@ -311,6 +311,9 @@ mod deadline;
 #[path = "discovery/edit.rs"]
 mod edit;
 
+#[path = "discovery/busy.rs"]
+mod busy;
+
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn invalidate_and_environment_can_revoke_list_reuse() {
