@@ -66,16 +66,65 @@ impl Capacity {
     }
 }
 
+/// Why a lint ask got no permit (032-381).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnalysisWait {
+    /// Clone accounting refused (full, or queued engine waiters), or the
+    /// pool has no host. No demand recorded: the caller's 2 s recheck.
+    Clone,
+    /// The host has not answered this live lint demand yet. Not a refusal:
+    /// offer again within 250 ms, keeping its generation.
+    Pending,
+    /// The host refused it (TS's ungranted wait). Offer again within 250 ms
+    /// to keep the place.
+    Busy,
+    /// `offer` only: `try_lint` may take a permit now (a stage for the live
+    /// demand, or clone accounting after an explicit host failure). Nothing
+    /// was claimed.
+    Ready,
+}
+
 impl Analysis {
     /// As `Capacity::try_backlog`, also needing a host permit staged for
     /// this root. Each try renews the lint demand for 250 ms; never waits.
     pub fn try_backlog(&self, now: u64) -> Result<AnalysisPermit, usize> {
+        self.try_lint(now).map_err(|(limit, _)| limit)
+    }
+
+    /// `try_backlog` saying why it refused, with the pool limit for status.
+    pub fn try_lint(&self, now: u64) -> Result<AnalysisPermit, (usize, AnalysisWait)> {
+        self.ask(now, true)
+            .map(|permit| permit.expect("a claiming ask returns its permit"))
+    }
+
+    /// The same look and renewal as `try_lint`, but never claims: a staged
+    /// permit stays staged (and lapses with its demand) until `try_lint`.
+    pub fn offer(&self, now: u64) -> AnalysisWait {
+        match self.ask(now, false) {
+            Ok(_) => AnalysisWait::Ready,
+            Err((_, wait)) => wait,
+        }
+    }
+
+    /// Drops this root's lint demand and releases its unclaimed stage, if
+    /// any. Claimed permits stay held until they drop.
+    pub fn withdraw(&self) {
+        let mut state = self.pool.state.lock().unwrap();
+        let Some(b) = &mut state.bridge else {
+            return;
+        };
+        b.withdraw(self.owner, ANALYSIS);
+        drop(state);
+        self.pool.signal.notify_all();
+    }
+
+    fn ask(&self, now: u64, claim: bool) -> Result<Option<AnalysisPermit>, (usize, AnalysisWait)> {
         let limit = self.pool.limit;
         let mut state = self.pool.state.lock().unwrap();
         let clock = state.host_clock(now);
         state.waiting.retain(|w| w.expires > now);
         if !state.waiting.is_empty() || state.free(limit) == 0 {
-            return Err(limit);
+            return Err((limit, AnalysisWait::Clone));
         }
         let cap = (state.bridge.as_ref())
             .map_or(Cap::Clone, |b| b.look(self.owner, ANALYSIS, LINT, clock));
@@ -88,20 +137,32 @@ impl Analysis {
                 }
                 drop(state);
                 self.pool.signal.notify_all();
-                return Err(limit);
+                let wait = match cap {
+                    Cap::Refused => AnalysisWait::Busy,
+                    _ => AnalysisWait::Pending,
+                };
+                return Err((limit, wait));
             }
         };
+        if !claim {
+            if token.is_some()
+                && let Some(b) = &mut state.bridge
+            {
+                b.want(self.owner, ANALYSIS, LINT, clock);
+            }
+            return Ok(None);
+        }
         if let (Some(b), Some(token)) = (&mut state.bridge, token) {
             b.hold(self.owner, token, 1);
         }
         state.analysis.local += 1;
         drop(state);
         self.pool.signal.notify_all();
-        Ok(AnalysisPermit {
+        Ok(Some(AnalysisPermit {
             pool: self.pool.clone(),
             edit: false,
             host: Some((self.owner, token)),
-        })
+        }))
     }
 
     /// As `Capacity::running_edit`, stating its CPU on this root's mark.
