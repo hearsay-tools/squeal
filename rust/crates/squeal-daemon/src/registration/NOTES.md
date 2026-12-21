@@ -46,8 +46,8 @@ and `settings::host_env(&settings.env, &settings.home)`. It runs **once per
 registration on that root's owner thread**, as the first step of startup:
 never under the roots lock, on the caller's thread or on the agent. It may
 block on file I/O; `start` has already returned the handle. No production
-resolver exists here. 372's `settings::resolve` cannot fail; a caller that
-wraps it in `Ok` must say so, and 403 decides which inputs refuse.
+resolver exists here. The test resolver propagates a refusal from
+`settings::resolve` (403) rather than substituting default limits.
 
 Then `Runtime::register(&admission, Runtime::worktree(env, config))`
 exactly once, before `checkout::verified`, `Journal::start` (and so the 393

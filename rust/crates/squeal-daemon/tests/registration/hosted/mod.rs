@@ -103,8 +103,7 @@ impl Gate {
     }
 }
 
-/// A test wrapper over 372's `settings::resolve`, which cannot fail yet:
-/// the gate stands for 403's refusals. Not a production resolver.
+/// Gate the real settings read to test refusal, delay and replacement.
 pub fn resolver(gate: Gate, cpus: usize) -> Resolve {
     Box::new(move |r: &Root<'_>| {
         let rename = gate.enter(r.root)?;
@@ -115,8 +114,7 @@ pub fn resolver(gate: Gate, cpus: usize) -> Resolve {
             env: r.env,
             cpus,
         };
-        // 403 joins here: `host_settings::resolve(&inputs)?.config`.
-        let mut config = host_settings::resolve(&inputs).config;
+        let mut config = host_settings::resolve(&inputs)?.config;
         if rename {
             config.id = "another-worktree".into();
         }
