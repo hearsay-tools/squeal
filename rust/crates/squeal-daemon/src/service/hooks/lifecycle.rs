@@ -124,6 +124,18 @@ impl Service {
         end: Instant,
     ) -> Reply {
         let (engine, history);
+        // 032-384: a JS host ends only its exact generation. A null end is
+        // refused before any reservation, revoke or write; a stale one stays
+        // the departure's Conflict. Shell harnesses keep the null end.
+        if matches!(hook.harness, Harness::Pi | Harness::OpenCode)
+            && matches!(
+                hook.action,
+                Lifecycle::EndSession { generation: None }
+                    | Lifecycle::EndConsumer { generation: None }
+            )
+        {
+            return Err(Refusal::Invalid);
+        }
         let mut fence = LiveFence::new(self, None, hook.harness);
         fence.reserve(end)?;
         if !matches!(hook.action, Lifecycle::Open { .. }) {
