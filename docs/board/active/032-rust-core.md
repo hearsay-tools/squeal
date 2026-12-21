@@ -93,5 +93,5 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-360 | review (local `6d7546f7f3`, parity CI pending) | Execution-host permits and marks. | Prove two-way TS interoperation, ownership, release and crash safety. |
 | 032-361 | running | Local fallback and remote admission kind. | Keep direct grants, restore exemptions, queue leased returns at local width, and prove remote classifications and saturation with fake SSH. |
 | 032-362 | review (report `2f084ade39`, policy choice pending) | First edit after an ordinary stop. | Compare fresh and previously validated worktrees against 0.1.812 and explain the stop lift, baseline and delivery contract. |
-| 032-363 | planned | Execution-host permit driver. | Keep mixed TS/Rust peers, sibling grants, CPU shares and lifetime accounting consistent through release and failures. |
-| 032-364 | planned | CPU measurement for the host agent. | Measure one clone tree and busy host consistently with 0.1.812, including child exits and missing sources. |
+| 032-363 | running | Execution-host permit driver. | Keep mixed TS/Rust peers, sibling grants, CPU shares and lifetime accounting consistent through release and failures. |
+| 032-364 | running | CPU measurement for the host agent. | Measure one clone tree and busy host consistently with 0.1.812, including child exits and missing sources. |
