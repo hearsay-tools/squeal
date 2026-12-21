@@ -967,3 +967,8 @@ its end-to-end assertion still expects one. The staged tree matches that
 plugin byte for byte. Require exactly three as the schema test already
 does, keeping one hooks file and zero warnings or errors (024 D1).
 Verify both files with a real validator on both Nodes. No plugin change.
+
+At `3ad5d7ca3a` the real `agy` validator ran in both the end-to-end
+and schema checks. All 16 cases passed on each of Node 22.19.0 and
+26.13.0. Frozen install, lint and typecheck passed. The two-line assertion
+change is the only difference from the combined check at `e0a975a869`.
