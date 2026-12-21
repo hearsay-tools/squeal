@@ -654,3 +654,25 @@ stable SessionStart paused before the first worktree SELECT, install and
 native start both succeeded. Releasing the hook added its consumer row
 while the root lock was held. Changing the command used by future hooks
 and excluding a second daemon do not fence this writer. See 446.
+
+### Repair decisions (2026-12-21)
+
+444: `c7d60447e3` makes both FIFOs with `mkfifo -m 600` and verifies
+their type and permissions. Linux passed 14 host settings tests (three
+ignored), both FIFO tests repeated and under umask 077, fmt and strict
+Clippy. A separate Darwin-target check reproduced E0425 on the old call
+and compiled the helper. It did not build the whole crate. Require macOS CI.
+
+446: refuse the forward switch if a loaded legacy hook can still write,
+including a long-running waiter. No override or signalling the session.
+Keep the normal daemon drain, check again after redirecting entry points
+before activating native, and restore the old installation on refusal.
+Test retry after exit. Do not claim this covers in-process integrations
+or the reverse direction without separate evidence.
+
+447: the Antigravity copy helper accepts plain versions only. A beta stamp
+left no retained launcher or plugin. Restore exactly seven version lines
+from stable on the repair branch. Preserve the stable build and checks
+without changing the version grammar or the native installer. The plain
+TS installer path needs the matching source tag. `prepare-version.ts` is
+for a plain next patch and is unchanged. Check drift again at the join.
