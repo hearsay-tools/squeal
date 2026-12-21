@@ -924,3 +924,20 @@ Settings 13 passed, 2 ignored. Unit tests 5 passed. Stable comparisons
 3/3 on each Node. Fmt and strict Clippy passed. For long interior spaces
 stable's regex took minutes before the worker stopped it. The comparison
 uses 16 KiB, Rust alone covers 1 MiB. User capacity parsing stays with 403.
+
+### 032-404: demand at a withdrawn key
+
+`28b60c541c` preserves actual queued or running work as `queued` without a
+key, at the same revision. A second withdrawal of that row alone causes no
+peer invalidation. The withdrawal still makes checks stale or unknown. A
+**later** result arriving at NULL can now be pending, not current, as in
+stable `src/core/state/derive.ts`. The effect on idle scope is with 406.
+
+Boat on Node 22.19.0 and 26.13.0: 4/8 focused cases before, 8/8 after.
+Daemon lib 393 passed, filtered store/engine 110 and hook/settlement 72
+on each Node. Fmt and strict daemon Clippy passed. Overlay on 394 worker
+`077334821d`: 8/8 before, **7/8 after** on both. The one failing control
+explicitly required seeing `(NULL,NULL)` in a sample. The observed sequence
+now went from `(K,queued)` to `(NULL,queued)` then `(K,queued)` and
+`(K,running)`. Require actual transition evidence in the 394 follow-up.
+This does not prove recovery on a kill or delivery without a new prompt.

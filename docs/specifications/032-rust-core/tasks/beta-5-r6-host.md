@@ -526,3 +526,26 @@ before changing its bound. Send proposed limits and any parity gaps before
 editing production code. No user loader, exec, daemon activation or other
 changes. Run focused host settings, fmt, strict Clippy. Parent owns paired
 `@scheduler` and `@hooks`.
+
+## 032-410. Host admission before the first owner turn
+
+Use /worker. Give `registration::Owners` a hosted construction path. Keep
+`Owners::new` and service callers unchanged. Read 400 `runtime/NOTES.md`,
+`registration/NOTES.md`, 389 and the early host challenge. Own daemon
+`registration/mod.rs`, a dedicated helper, registration NOTES and focused
+`tests/registration` only. No edits to service, journal, claims, settings,
+agent, capacity, consumer or protocol. Send design and exact files first.
+
+Use the runtime's Capacity and origin together. Resolve each root's own
+settings once during asynchronous startup, not under exclusion or on the
+agent. Make resolution fallible for 403. No policy change. Submit exactly
+once before any engine, lint or return can plan. A refused setup cannot
+run work, lift a stop or publish a serving timestamp. Retain all fences
+and quarantine on failure. No second runtime, orphan, cloned budget or
+change to history-only behavior. Spell out caller lifetime and failure
+obligations before service activation.
+
+Prove first-turn limits with real permits under contention, a surviving
+sibling, slow resolution, startup failure, stop and replacement, bounded
+teardown and no leak. Run focused registration and joined runtime tests on
+both Nodes. Parent owns `@hooks`, `@scheduler`, policy and activation.
