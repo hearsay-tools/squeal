@@ -12,6 +12,7 @@
 //! name or a `ps` line is `Number(text)`. The golden cases are
 //! `test/contracts/ps-source/ps-source.jsonl`; `NOTES.md` maps each TypeScript branch to them.
 
+pub mod capacity;
 pub mod command;
 mod darwin;
 mod darwin_os;

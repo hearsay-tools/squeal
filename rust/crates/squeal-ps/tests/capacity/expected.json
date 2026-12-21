@@ -1,0 +1,285 @@
+{
+  "steady tree and host": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.5,
+      "host": 1.5
+    }
+  ],
+  "child reaped between reads": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.44,
+      "host": 3
+    }
+  ],
+  "child left unreaped": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.04,
+      "host": 3
+    }
+  ],
+  "zombie child": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.34,
+      "host": 3
+    }
+  ],
+  "children born in window": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.185,
+      "host": 0.75
+    }
+  ],
+  "grandchild reparented out": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.05,
+      "host": 1.5
+    },
+    {
+      "tree": 0.1,
+      "host": 0
+    }
+  ],
+  "pid reused by a new child": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.09,
+      "host": 1.5
+    }
+  ],
+  "reset keeps the host window": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.5,
+      "host": 1.5
+    },
+    null,
+    {
+      "tree": null,
+      "host": 3
+    },
+    {
+      "tree": 0.5,
+      "host": 1.7
+    }
+  ],
+  "daemon unreadable then back": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": null,
+      "host": 1.5
+    },
+    {
+      "tree": null,
+      "host": 3
+    },
+    {
+      "tree": 0.4,
+      "host": 1.7
+    }
+  ],
+  "no tree": [
+    {
+      "tree": false,
+      "host": false
+    }
+  ],
+  "no proc at all": [
+    {
+      "tree": false,
+      "host": false
+    }
+  ],
+  "tree without host": [
+    {
+      "tree": true,
+      "host": false
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.2,
+      "host": null
+    }
+  ],
+  "stat without a cpu line": [
+    {
+      "tree": true,
+      "host": false
+    }
+  ],
+  "host unreadable then back": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.1,
+      "host": null
+    },
+    {
+      "tree": 0.1,
+      "host": null
+    },
+    {
+      "tree": 0.1,
+      "host": 3
+    }
+  ],
+  "clock does not advance": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.1,
+      "host": 1.7
+    }
+  ],
+  "unreadable and odd children files": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.15,
+      "host": 1.5
+    }
+  ],
+  "threads cycles and vanished pids": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 0.61,
+      "host": 1.5
+    }
+  ],
+  "counter back and niced children": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": null,
+      "host": 1.5
+    },
+    {
+      "tree": 0.51,
+      "host": 3
+    }
+  ],
+  "command names with parentheses": [
+    {
+      "tree": true,
+      "host": true
+    },
+    {
+      "tree": null,
+      "host": null
+    },
+    {
+      "tree": 1.04,
+      "host": 6
+    }
+  ]
+}
