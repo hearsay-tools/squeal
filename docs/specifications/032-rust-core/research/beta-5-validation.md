@@ -151,3 +151,27 @@ inventory in the two-second hook budget. A later hook delivered it once.
 The Rust benchmark did not capture daemon logs, so this does not prove
 which refusal each silent Vitest hook took. Neither the reproduction nor
 the benchmark justifies reporting an unconfirmed result as current.
+
+## R5: reducing wait cost and reserving exit time
+
+The [early challenge](../reviews/beta-5-r5-early.md) asked how to confirm
+fresh results within the existing deadline. The busy-adapter reproduction
+above put publication outside that deadline. R5 does not wait with a news
+reservation, serve an earlier snapshot or change scheduling. Its two live
+boundary tests document the difference between idle and busy delivery.
+They do not repair that delay. SessionStart silence under load also remains
+unexplained.
+
+The Claude Code PostToolBatch watchdog now leaves 200 ms of its two seconds
+for launch and exit, like Stop. On an isolated Linux Boat host a stopped
+fixture daemon took the real hook past the limit in three of three attempts
+(2,004–2,010 ms). With the change, six of six returned silently within
+1,808–1,811 ms. After resuming the daemon, the next hook delivered the owed
+failure. Normal calls took 65–230 ms. Formatting and Clippy passed.
+
+The parallel CLI checks were not consistently green. The existing
+`fast_stop_does_not_wait_for_a_dormant_remote` assertion (under 1,500 ms)
+failed before and after the watchdog change and twice in six runs with
+the new test skipped. It passed ten isolated attempts. Neither the assertion
+nor the Stop path changed. This does not establish a cause or exclude other
+timing failures on busy machines.
