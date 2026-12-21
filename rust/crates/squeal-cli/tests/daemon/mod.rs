@@ -1,4 +1,6 @@
 #[cfg(target_os = "linux")]
+mod budget;
+#[cfg(target_os = "linux")]
 mod codex_forwarder;
 #[cfg(target_os = "linux")]
 mod deadline;

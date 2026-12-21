@@ -33,28 +33,10 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     else {
         return 2;
     };
-    let name = match (harness, event.as_str()) {
-        (Harness::ClaudeCode, "post-tool-use") => "post-tool-batch",
-        (_, "session-start" | "pre-tool-use" | "stop" | "stop-slow")
-        | (Harness::ClaudeCode | Harness::Codex, "session-end" | "user-prompt-submit")
-        | (Harness::Codex, "subagent-start" | "subagent-stop" | "interrupt" | "post-tool-use")
-        | (Harness::ClaudeCode, "waiter" | "post-tool-batch")
-        | (Harness::Antigravity, "pre-invocation") => event.as_str(),
-        _ => return 2,
+    let Some(name) = entry(harness, event) else {
+        return 2;
     };
-    let seconds = match (harness, name) {
-        (_, "stop-slow" | "waiter") => 3600,
-        (Harness::Codex, "interrupt" | "session-end") => 3,
-        (Harness::Antigravity, "pre-tool-use") => 5,
-        _ => 2,
-    };
-    // The host's outer 2 s for Stop and PostToolBatch includes the launcher
-    // and process teardown too: the watchdog leaves them 200 ms.
-    let budget = if matches!(name, "stop" | "post-tool-batch") {
-        Duration::from_millis(1800)
-    } else {
-        Duration::from_secs(seconds)
-    };
+    let budget = budget(harness, name);
     let Ok(started) = SystemTime::now().duration_since(UNIX_EPOCH) else {
         return 0;
     };
@@ -88,6 +70,39 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     invocation::stdio(&entry, &mut Routes(&roots), &mut client, |_| true).exit
 }
 
+/// The shell entry each harness event runs, or None for an unknown event.
+fn entry(harness: Harness, event: &str) -> Option<&str> {
+    Some(match (harness, event) {
+        (Harness::ClaudeCode, "post-tool-use") => "post-tool-batch",
+        (_, "session-start" | "pre-tool-use" | "stop" | "stop-slow")
+        | (Harness::ClaudeCode | Harness::Codex, "session-end" | "user-prompt-submit")
+        | (Harness::Codex, "subagent-start" | "subagent-stop" | "interrupt" | "post-tool-use")
+        | (Harness::ClaudeCode, "waiter" | "post-tool-batch")
+        | (Harness::Antigravity, "pre-invocation") => event,
+        _ => return None,
+    })
+}
+
+/// The watchdog's budget from process entry, the only owner of hook time.
+/// A host's 2 s limit runs from spawn to exit, so it also pays for exec
+/// before entry and teardown after the watchdog: every 2 s event leaves them
+/// 200 ms (beta.5 R4 PostToolBatch took 2001 to 2037 ms, R5 PreToolUse 2010).
+/// The 3 s, 5 s and hour-long events keep their whole limit.
+fn budget(harness: Harness, name: &str) -> Duration {
+    let seconds = match (harness, name) {
+        (_, "stop-slow" | "waiter") => 3600,
+        (Harness::Codex, "interrupt" | "session-end") => 3,
+        (Harness::Antigravity, "pre-tool-use") => 5,
+        _ => 2,
+    };
+    let limit = Duration::from_secs(seconds);
+    if seconds == 2 {
+        limit - Duration::from_millis(200)
+    } else {
+        limit
+    }
+}
+
 // Release the route borrow before entering any daemon exchange.
 struct Routes<'a>(&'a RefCell<LiveRoots>);
 impl Roots for Routes<'_> {
@@ -115,4 +130,54 @@ fn skill(harness: Harness, exe: &std::path::Path) -> Option<JsString> {
         .map(|p| p.join("skills/squeal/SKILL.md"))
         .find(|path| path.is_file())
         .and_then(|p| p.to_str().map(Into::into))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Duration, Harness, budget, entry};
+
+    /// Every accepted entry, with its host's limit in `hooks.json` and the
+    /// budget from entry: 2 s limits leave 200 ms, the others keep theirs.
+    #[test]
+    fn every_entry_has_its_host_limit_less_the_launcher_reserve_only_at_two_seconds() {
+        use Harness::{Antigravity as A, ClaudeCode as C, Codex as X};
+        let ms = Duration::from_millis;
+        let expected = [
+            (C, "session-start", 1800),
+            (C, "user-prompt-submit", 1800),
+            (C, "pre-tool-use", 1800),
+            (C, "post-tool-use", 1800),
+            (C, "post-tool-batch", 1800),
+            (C, "stop", 1800),
+            (C, "session-end", 1800),
+            (C, "stop-slow", 3_600_000),
+            (C, "waiter", 3_600_000),
+            (X, "session-start", 1800),
+            (X, "user-prompt-submit", 1800),
+            (X, "pre-tool-use", 1800),
+            (X, "post-tool-use", 1800),
+            (X, "stop", 1800),
+            (X, "subagent-start", 1800),
+            (X, "subagent-stop", 1800),
+            (X, "stop-slow", 3_600_000),
+            (X, "interrupt", 3000),
+            (X, "session-end", 3000),
+            (A, "session-start", 1800),
+            (A, "pre-invocation", 1800),
+            (A, "stop", 1800),
+            (A, "stop-slow", 3_600_000),
+            (A, "pre-tool-use", 5000),
+        ];
+        let events = expected.map(|(_, e, _)| e);
+        for harness in [C, X, A] {
+            for event in events.iter().chain(&["waiter-x", "", "Stop"]) {
+                let want = expected
+                    .iter()
+                    .find(|(h, e, _)| *h == harness && e == event)
+                    .map(|(.., budget)| ms(*budget));
+                let got = entry(harness, event).map(|name| budget(harness, name));
+                assert_eq!(got, want, "{} {event}", harness.name());
+            }
+        }
+    }
 }
