@@ -96,12 +96,8 @@ fn combined(width: usize) {
         let x = squeal_store::repos::TestFileRef::new("app", "x.test.mjs");
         match h.request(vec![x], 1000, by) {
             Ok(()) => true,
-            Err(e)
-                if e.kind() == std::io::ErrorKind::Other
-                    && e.to_string() == "not ready to request tests" =>
-            {
-                false
-            }
+            // 032-350: request_local now returns Busy before admission.
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => false,
             Err(e) => panic!("request x at width {width}: {e}"),
         }
     });
