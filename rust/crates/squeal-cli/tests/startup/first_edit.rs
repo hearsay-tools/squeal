@@ -46,12 +46,17 @@ struct Held {
 impl Held {
     /// A fresh seeded clone whose daemon is bound and held Starting.
     fn new() -> Self {
+        Self::seeded().serve()
+    }
+
+    /// The seeded clone, no daemon yet.
+    fn seeded() -> Self {
         let temp = tempfile::tempdir_in("/tmp").unwrap();
         let runtime = temp.path().canonicalize().unwrap();
         fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
         let root = runtime.join("repo");
         fs::create_dir(&root).unwrap();
-        let mut held = Self {
+        let held = Self {
             _temp: temp,
             root,
             runtime,
@@ -71,6 +76,12 @@ impl Held {
             "init",
         ]);
         Scratch::ensure_live(&held.root).unwrap();
+        held
+    }
+
+    /// Bind the in-process daemon and hold it Starting.
+    fn serve(mut self) -> Self {
+        let held = &mut self;
         let (root, runtime, gate) = (held.root.clone(), held.runtime.clone(), held.gate.clone());
         held.daemon = Some(thread::spawn(move || {
             let hold = || {
@@ -87,7 +98,7 @@ impl Held {
             assert!(Instant::now() < by, "never bound");
             thread::sleep(Duration::from_millis(5));
         }
-        held
+        self
     }
 
     fn git(&self, args: &[&str]) {
@@ -220,6 +231,18 @@ impl Held {
                    AND worktree_id=?1)";
         db.query_row(sql, [id], |row| row.get::<_, bool>(0))
             .unwrap()
+    }
+}
+
+impl Held {
+    /// The clone's single root row phase, if any (Stats).
+    fn phase(&self) -> Option<String> {
+        let end = Instant::now() + Duration::from_secs(8);
+        let owner = socket::ping(&self.scratch(), end).ok()?;
+        let stats = socket::call(&self.scratch(), &owner, &Request::Stats, end)
+            .ok()?
+            .ok()?;
+        stats["roots"][0]["phase"].as_str().map(str::to_owned)
     }
 }
 
@@ -360,11 +383,14 @@ fn two_worktrees_joining_one_late_start_each_run_and_are_told_once() {
     });
 }
 
-/// Control: `squeal stop --until-start` issued while the clone is Starting
-/// (it waits for Ready) after SessionStart's intent was accepted. Whichever
-/// order the stop and the intent take after Ready, nothing runs or is told.
+/// Control: the intent started the root, then `squeal stop --until-start`
+/// retires it before the edit. Nothing runs or is told. The window between
+/// the intent's permission and its effect is cut deterministically in the
+/// daemon (`service/intake` tests); a stop issued while the intent holds
+/// its `starting` slot meets the stop command's existing refusal of an own
+/// `starting` row, as with any first Register (reported separately).
 #[test]
-fn a_held_stop_after_acceptance_starts_nothing() {
+fn a_held_stop_after_the_intent_started_retires_it_and_tells_nothing() {
     let held = Held::new();
     let a = held.root.clone();
     let t0 = Instant::now();
@@ -379,18 +405,21 @@ fn a_held_stop_after_acceptance_starts_nothing() {
         start.status.success() && start.stdout.is_empty(),
         "{start:?}"
     );
+    at(t0, RELEASE);
+    held.release();
+    let by = Instant::now() + Duration::from_secs(10);
+    while held.phase() != Some("active".into()) {
+        assert!(Instant::now() < by, "the intent never started the root");
+        thread::sleep(Duration::from_millis(10));
+    }
     let stop = held
         .command(env!("CARGO_BIN_EXE_squeal"), &a)
         .args(["stop", "--until-start"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .output()
         .unwrap();
-    at(t0, RELEASE);
-    held.release();
-    let stop = stop.wait_with_output().unwrap();
-    eprintln!("356 evidence: stop issued while Starting: {stop:?}");
+    eprintln!("356 evidence: stop after the intent started: {stop:?}");
     assert!(stop.status.success(), "{stop:?}");
+    assert_eq!(held.phase(), None);
     at(t0, EDIT);
     held.pre_edit(&a, Form::Interactive);
     fs::write(a.join("x.test.mjs"), FAILING).unwrap();
@@ -440,4 +469,51 @@ fn conflicting_intents_for_one_root_start_nothing() {
         held.ran(&a)
     );
     assert!(told.is_empty() && !held.ran(&a));
+}
+
+/// Already stopped: `squeal stop --until-start` before the clone starts.
+/// SessionStart still reaches the Starting clone as before 356 (its launch
+/// is unchanged); the intent's Preflight reads the held stop after Ready and
+/// starts nothing. No root, no run, no telling.
+#[test]
+fn an_already_held_stop_starts_nothing_through_the_handoff() {
+    let held = Held::seeded();
+    let stop = held
+        .command(env!("CARGO_BIN_EXE_squeal"), &held.root)
+        .args(["stop", "--until-start"])
+        .output()
+        .unwrap();
+    eprintln!("356 evidence: stop before start: {stop:?}");
+    assert!(stop.status.success(), "{stop:?}");
+    let held = held.serve();
+    let a = held.root.clone();
+    let t0 = Instant::now();
+    let start = held.hook(
+        &a,
+        Form::Interactive,
+        "session-start",
+        "SessionStart",
+        object! {},
+    );
+    assert!(
+        start.status.success() && start.stdout.is_empty(),
+        "{start:?}"
+    );
+    at(t0, RELEASE);
+    held.release();
+    at(t0, EDIT);
+    held.pre_edit(&a, Form::Interactive);
+    fs::write(a.join("x.test.mjs"), FAILING).unwrap();
+    assert!(held.told(&a, Form::Interactive).is_empty());
+    assert!(!held.ran(&a));
+    let end = Instant::now() + Duration::from_secs(8);
+    let owner = socket::ping(&held.scratch(), end).unwrap();
+    let stats = socket::call(&held.scratch(), &owner, &Request::Stats, end)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stats["roots"].as_array().map(Vec::len),
+        Some(0),
+        "{stats:?}"
+    );
 }
