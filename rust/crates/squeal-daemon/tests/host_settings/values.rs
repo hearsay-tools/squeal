@@ -133,14 +133,7 @@ fn a_fifo_user_config_refuses_the_registration_with_its_path_and_a_remedy() {
     let t = &l.tmp;
     let path = t.path("xdg/squeal/config.json");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        &path,
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::from_raw_mode(0o600),
-        0,
-    )
-    .unwrap();
+    fifo(&path);
     let env = Env::new(&t.path("home")).set("XDG_CONFIG_HOME", t.path("xdg").to_str().unwrap());
     let error = try_settings(&l.main(), &env, 8).unwrap_err();
     assert_eq!(
