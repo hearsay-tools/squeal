@@ -25,7 +25,9 @@ impl Live<'_> {
         {
             return Err(Refusal::Invalid);
         }
-        let original = self.owner.exclusive(self.deadline, || {
+        // Like the other live Admit priors, take turns only for the read.
+        // Release before policy work and the conditional RecordWait.
+        let original = self.owner.live_requester(self.deadline, || {
             self.recheck()?;
             let (consumer, pin) = self.pins.as_ref().ok_or(Refusal::Conflict)?;
             #[cfg(test)]
