@@ -1,0 +1,9 @@
+file:///home/user/bench/paired-cell.mjs:226
+  if (cell.errors.length) throw Error(cell.errors.join("; "));
+                                ^
+
+Error: wt1: hook failure, omission or timeout; wt1: missing recovery delivery 9; wt1: missed fix 9; wt2: hook failure, omission or timeout; wt2: wrong or late broad 23; wt4: hook failure, omission or timeout; wt4: missing recovery delivery 4; wt4: missed fix 4; wt5: no SessionStart binding; wt5: hook failure, omission or timeout
+    at pairedCell (file:///home/user/bench/paired-cell.mjs:226:33)
+    at async file:///home/user/bench/run-cell.mjs:150:3
+
+Node.js v26.13.0
