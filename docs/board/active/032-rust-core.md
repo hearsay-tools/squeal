@@ -156,6 +156,6 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 
 | Row | State | Scope | Done when |
 | --- | --- | --- | --- |
-| 032-421 | review (staged locally) | [Version pins](../../specifications/032-rust-core/tasks/beta-6.md). | The installer, updater and four native archives identify the same prerelease. Check digests and record CI and any exceptions before publication. |
-| 032-422 | planned | [Independent stamp review](../../specifications/032-rust-core/tasks/beta-6.md). | A verdict on the exact delta from R4, separate from the stress exception. |
+| 032-421 | review (staged `6378196b52`, not published) | [Version pins](../../specifications/032-rust-core/tasks/beta-6.md). | The installer, updater and four native archives identify the same prerelease. Check digests and record CI and any exceptions before publication. |
+| 032-422 | running | [Independent stamp review](../../specifications/032-rust-core/tasks/beta-6.md). | A verdict on the exact delta from R4, separate from the stress exception. |
 | 032-423 | running | [Installed package](../../specifications/032-rust-core/tasks/beta-6.md). | Verify automatic notification, source waits after failure and repair, and rollback from the staged Linux x64 package. |
