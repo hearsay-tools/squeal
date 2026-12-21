@@ -1651,3 +1651,40 @@ departure, changed generation, expiry, prompt, sibling and linked root.
 Both Node orders: real gated failure once, stderr and exit 2, no duplicate.
 No wire, daemon or deadline changes. Ask before crossing. Coordinator
 owns joined checks and paired measurements.
+
+### 466 test and safety constraints
+
+Use the shipping CLI tests under `squeal-cli/tests/daemon/restart` instead
+of the dev provider. A held lock alone identifies neither the turn nor
+an obsolete holder. As 464 pointed out, a same-turn holder can refuse
+output and release the lock without consuming the failure. Do not retry
+that notification automatically from a losing contender. Check a third
+contender, an outstanding receipt after lock release and a further turn
+change. A non-launching check cannot use an ensure-live route.
+
+## 467. Keep the edit through a provisional listing
+
+R3 reproduced 465 without guest loss. After stop the saved revision 2
+hash matched the previous pass. Revision 3 recorded the changed source
+on start. Both runners returned. At 60 s the selected test still had
+only the stale pass, no queue, no adoption and no run. This violates
+16784. The installed probes alone do not prove which listing came first.
+
+**Before edits.** Count conservatively as the third dormant edit
+correction after `cfe40d933b` (wake evidence) and `e97409ff4e`
+(tentative listing, never execute). The planner already owns consumption:
+`publish` skips scheduling on a tentative list but clears the changes.
+Keep the proof until a list that can actually decide hit or miss. One
+owner should suffice for either bind order, repeated provisional lists
+and missed or incomplete listings. No second queue, forced wake or
+broader rule for 416. Escalate if a different mechanism needs repair.
+
+Use /worker on R3. Own engine `assembly/plan.rs` and a dedicated
+`tests/assembly/remote/routing` fixture plus its declaration. Gate the
+wait-stack bind either side of tentative Inventory acknowledgement. Use a
+saved ledger, changed source, remote keys and `lookup-only`. Send red and
+proposed edit first. Check trusted hits, unchanged and unrelated misses,
+first seed, a later edit, group and routing policy, no premature run,
+exactly one affected verdict. Audit `remote_gate`'s other clear but ask
+before crossing. Both Node orders, focused routing and seed tests, fmt,
+strict Clippy. Coordinator owns joined and installed checks and benchmark.
