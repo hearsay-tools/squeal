@@ -74,3 +74,11 @@ must prove its own environment, even on partial cancellation. Route file
 progress to the original run and keep terminal and cancellation receipts
 through ack. A clean listing cannot pay news for a stale completion.
 Report any need to change the cancellation reason path first.
+
+### 032-356. First registration after late Ready (repair 1)
+
+Use /worker. Read `research/beta-5-r6-start.md`, 011 C8/C9 and the hook contracts. Own `squeal-cli/src/hook/provider.rs`, `squeal-daemon/src/invocation/plan.rs` and focused tests there or under `squeal-cli/tests/daemon/`. No other owners' files. Start with a deterministic red shipping CLI test, not a product delay switch. Fresh worktree, SessionStart misses Ready, no prompt, actual PreToolUse(Edit), immediate failing write, PostToolBatch. Require a real run and exactly one delivery. Compare stable. Check whether an eligible missing root can safely use existing preflight before an edit, without opening a consumer. Registration must actually watch before the write. Check contract first. Keep identity, stop, settings and vote guards. Test half-open, noninteractive and interactive prompt, repeated and concurrent calls, prior results, held/ordinary stop, conflict and negative vote. Report what happens without a pre-hook or if Ready comes later still. No budget, protocol, baseline or policy change, synthetic edit or blanket replay. Request scope if needed. Show red/green, fmt, Clippy and shipping control on Boat. Parent owns `@hooks`.
+
+### Early challenge: first registration
+
+Use /reviewer, non-verdict only. Own `reviews/beta-5-r6-start-early.md`. Challenge the 356 plan against stable, 032 D15, stop policy and the Before contract. Check for unrequested starts, a kill between open and registration, immediate mutation before the watch is armed, missing pre-hook, stale lifecycle and settings conflict. Send smallest counterexamples and checks early. No experiments or product edits. Final review remains independent.

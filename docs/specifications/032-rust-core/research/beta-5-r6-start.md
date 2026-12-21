@@ -12,9 +12,9 @@ Both stayed inside the 30 minute budget.
 **Verdict.** A late Ready can lose the first edit's failure on both R5 and
 R6. This happens in a fresh worktree when no prompt registers the worktree
 before that edit. The cause is the order of registration and edit, not
-output. R6's 1.8 s budget removes R5's half-registered state but narrows the
-Ready window. A prompt before the edit recovers, and the failure then arrives
-exactly once.
+output. R6's 1.8 s budget narrows the Ready window. We did not observe
+R5's half-registered state on R6, but did not rule it out. When R6 had
+no session, an interactive prompt before the edit recovered the failure once.
 
 ## Questions answered
 
@@ -22,7 +22,7 @@ exactly once.
 |---|---|---|---|
 | 1 | Does a delayed Ready leave an eligible session unregistered? | Yes. On R6, when Ready comes at or after about 1.85 s from spawn, SessionStart exits silently at 1.80 s. It opens no session and registers no root. The daemon still becomes Ready, with zero roots. | verified by experiment |
 | 2 | How do R5 and R6 differ? | Same target delay of 1850 ms: R5 registered and exited at 1907 ms, so its observed Ready was at most about 1.90 s. R6 exited silently at 1802 ms, so its Ready came after about 1.80 s; the poller first saw it at 1925 ms. When the poller first saw Ready at 2.03 s or later, the 2 s host limit killed R5. Twice that kill came after the session open and before root registration. | verified by experiment |
-| 3 | Recovery with a prompt? | R6: UserPromptSubmit opens the session and registers the root before the edit. The failure arrives once (Ready at 1.95 and 2.6 s). R5 in its half-registered state: no recovery, 0 deliveries. | verified by experiment |
+| 3 | Recovery with a prompt? | R6: UserPromptSubmit opens the session and registers the root before the edit. The failure arrives once (injected delays of 1.95 and 2.6 s). R5 in its half-registered state: no recovery, 0 deliveries. | verified by experiment |
 | 4 | Recovery without a prompt? | No, on R5 and R6, in a fresh worktree. A real PreToolUse(Edit) came before the write; it exited 0, silent, in 10 ms and registered nothing. The first PostToolBatch after the edit registers the root. The edited test never runs and nothing is delivered. The same sequence on stable 0.1.812 delivered the failure once. | verified by experiment |
 | 5 | Exactly once? | Yes, in every run that delivered (7 runs): one delivery across PostToolBatch, Stop and the waiters. | verified by experiment |
 | 6 | Disabled-validation control | With `squeal stop --until-start` held, the late Ready, prompt and edit register no root and run nothing. With an ordinary `squeal stop`, the edit lifts the stop and the failure arrives once, as the policy says. | verified by experiment |
@@ -163,7 +163,7 @@ wording difference. Smallest regression test: a real-CLI case in
 1. Fresh seeded repository.
 2. Cold SessionStart whose Ready comes after the budget (it exits silently
    with no root).
-3. Edit `x.test.mjs` to fail.
+3. Send PreToolUse(Edit), then immediately edit `x.test.mjs` to fail.
 4. PostToolBatch only, no prompt.
 5. Expect exactly one FAIL within a bound. Today it is 0.
 
@@ -186,8 +186,7 @@ Owner candidates, in the order the evidence points:
    earlier results.
 
 The parent decides. The repair must keep preflight, `--until-start` and the
-lifecycle checks. R5's half-registered state needs no new work on R6, but
-the test should cover a kill between open and register.
+lifecycle checks. Cover a kill between open and register too.
 
 ## Open questions
 
@@ -199,7 +198,7 @@ the test should cover a kill between open and register.
   log was lost with the sandbox.
 - Codex and Antigravity were not run. Codex has no waiter.
 - Node 24 ran here instead of the pinned 26.
-- The stable experiment was not run.
+- Stable ran the same hook sequence, not a deliberately delayed daemon.
 
 ## Sources
 
