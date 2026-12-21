@@ -94,8 +94,9 @@ fn a_reload_during_a_detached_tier_keeps_its_session_to_ack() {
     let t = Scratch::new("busy-reload");
     let mut e = busy(&t, t.reg());
     let f0 = backlog(&t, &mut e);
+    // A path no test reads detaches F0 without cutting it.
     let rev = e.control().revision;
-    t.write("leaf.mjs", "export default 2;");
+    t.write("notes.txt", "no test reads this");
     settle(&mut e, rev);
     let both = starts(&t);
     assert_eq!(both.len(), 2);

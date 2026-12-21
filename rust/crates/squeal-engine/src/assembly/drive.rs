@@ -177,6 +177,23 @@ impl WorktreeEngine {
             {
                 f.cancel(&mut self.hosts, now, self.reg.cancel_timeout(), false)?;
             }
+            // 011 C4 step 5: once an edit's re-key queues work in its lane,
+            // the scheduler cuts this backlog tier and only it. The cut goes
+            // to the tier's own session, detached or not. The wire has no
+            // `backlog` cause yet, so the run's failure still names a stop.
+            if vitest
+                && f.tier.kind == squeal_scheduler::Kind::Backlog
+                && !f.routed
+                && !f.cutting()
+                && !f.bar_all
+                && (f.owned.is_some() || self.hosts.get(f.part).is_some())
+                && self
+                    .scheduler
+                    .backlog_cancellation(now, f.tier.id)
+                    .is_some()
+            {
+                f.cancel(&mut self.hosts, now, self.reg.cancel_timeout(), false)?;
+            }
             wake = wake
                 .min(soon)
                 .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX));

@@ -17,7 +17,7 @@ export default {test:{cache:false,include:['*.test.mjs'],maxWorkers:2}};"#,
         "slow.test.mjs",
         r#"import {it} from 'vitest';
 import {existsSync,writeFileSync} from 'node:fs';
-it('slow',{timeout:60000},async()=>{writeFileSync('../entered','');
+it('slow',{timeout:60000},async()=>{if(existsSync('../entered'))return;writeFileSync('../entered','');
 while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));});"#,
     );
     t.write("leaf.mjs", "export default 1;");
@@ -119,6 +119,8 @@ fn edit_lists_beside_a_busy_backlog_tier_which_keeps_its_session() {
     let t = Scratch::new("busy");
     let mut e = busy(&t, t.reg());
     let f0 = backlog(&t, &mut e);
+    // A hold keeps F0 against the edit's queued work; discovery still runs.
+    e.hold_until(Some(u64::MAX));
     let h0 = starts(&t);
     assert_eq!(h0.len(), 1);
     // Timer-only traffic does not start a second instance or list.
@@ -161,6 +163,7 @@ fn edit_lists_beside_a_busy_backlog_tier_which_keeps_its_session() {
     assert_eq!(decision("slow.test.mjs"), Some(Decision::Accepted));
     assert_eq!(decision("other.test.mjs"), Some(Decision::Accepted));
     assert_ne!(decision("leaf.test.mjs"), Some(Decision::Accepted));
+    e.hold_until(None);
     // H0 retires after F0's ack, never before.
     until(|| {
         pump(&mut e, now());
@@ -218,6 +221,7 @@ await import(bundle);
         .unwrap();
         let mut e = busy(&t, reg);
         let f0 = backlog(&t, &mut e);
+        e.hold_until(Some(u64::MAX));
         let rev = e.control().revision;
         t.write("leaf.mjs", "export default 2;");
         settle(&mut e, rev);
