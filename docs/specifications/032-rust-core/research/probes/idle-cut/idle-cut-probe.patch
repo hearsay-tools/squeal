@@ -2,8 +2,7 @@ diff --git a/rust/crates/squeal-daemon/tests/service/idle/history.rs b/rust/crat
 index 95cfa64bd2..6a0ad280f3 100644
 --- a/rust/crates/squeal-daemon/tests/service/idle/history.rs
 +++ b/rust/crates/squeal-daemon/tests/service/idle/history.rs
-@@ -307,3 +307,6 @@ mod peer;
- 
+@@ -308,2 +308,5 @@ mod peer;
  #[path = "private_wait.rs"]
  mod private_wait;
 +
