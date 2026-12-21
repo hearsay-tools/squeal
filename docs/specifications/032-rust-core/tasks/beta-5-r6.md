@@ -53,3 +53,24 @@ Use /worker. Own `squeal-engine/src/assembly/drive.rs`, its `run/` implementatio
 ### Early challenge: load
 
 Use /reviewer, non-verdict only. Own `reviews/beta-5-r6-load-early.md`. Challenge the 353 and 354 plans against 032 D15. Check for an inactive head stalling real peers, stale receipt or result after re-key, invalidation of the wrong host, yield versus cancellation, overlapping demand and unaccounted instances. Send the smallest actionable counterexamples and tests early. Read only, no experiments. Final review remains independent.
+
+### Load challenge disposition (2026-12-21)
+
+353: `capacity.rs:190` tests immediate withdrawal. A turn interrupted
+before planning is not a planner finding no demand. Preserve the existing
+withdrawal test, the original expiry, and no retry wake on an interruption.
+
+354: the engine does not call `Scheduler::step` while a flight is active.
+Discovery alone cannot invoke 011 C4 step 5's backlog cancellation. After
+testing discovery separately, allow a second commit in scheduler
+`src/runs.rs` and its runs tests. Use the existing cancellation rules and
+accounting on the exact local Vitest Backlog run after re-key. No new tier,
+general yield, timeout or unrelated lane change. Test held and ended files,
+a stale run id, unrelated edits and repeat calls. Confirm quiet starts once,
+unfinished files requeue and leases stay charged until ack. No `quiet.rs`.
+
+Also allow engine `assembly/run.rs` for proof. The detached original host
+must prove its own environment, even on partial cancellation. Route file
+progress to the original run and keep terminal and cancellation receipts
+through ack. A clean listing cannot pay news for a stale completion.
+Report any need to change the cancellation reason path first.
