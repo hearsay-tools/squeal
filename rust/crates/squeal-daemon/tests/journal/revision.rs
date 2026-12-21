@@ -171,8 +171,50 @@ fn accepted_result_held_across_revocation_is_only_history() {
     let mut restored = repo.start("restored");
     ready(&mut restored);
     assert!(!restored.engine().status().files[0].current);
-    reader(&repo, &id, &old, "stale");
+    // 032-394: `first` retired before its batch committed, so x is owed. The
+    // restored inventory proves the edit a miss at a new key and keeps the
+    // debt queued there; TS classifies the late pass `pending`, not current.
+    let row = || {
+        repo.read(|tx| {
+            tx.query_row(
+                "SELECT key,pending FROM test_file_keys WHERE worktree_id=?",
+                [&id],
+                |r| {
+                    Ok((
+                        r.get::<_, Option<String>>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                    ))
+                },
+            )
+        })
+    };
+    let (moved, pending) = row();
+    let moved = moved.unwrap();
+    assert_ne!(moved, old);
+    assert_eq!(pending.as_deref(), Some("queued"));
+    repo.reader("journal/handover/pending.mjs", &[&id, &old, "moved"]);
     restored.retire().unwrap();
+    assert_eq!(row(), (Some(moved.clone()), Some("queued".into())));
+    // Control without demand at the moved key: the same history is stale.
+    let ticket = repo.writer.submit(Job::new(id.clone(), Priority::Edit, {
+        let id = id.clone();
+        move |tx| {
+            tx.execute(
+                "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=?",
+                [&id],
+            )?;
+            results::reclassify(tx, &id, &[])
+        }
+    }));
+    let mut ticket = ticket.unwrap();
+    until(|| match ticket.poll() {
+        None => false,
+        Some(Completion::Committed(())) => true,
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(row(), (Some(moved), None));
+    reader(&repo, &id, &old, "stale");
+    assert_eq!(repo.read(|tx| results::load(tx, &id))[0].1.run, provenance);
 }
 
 #[test]
