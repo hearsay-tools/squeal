@@ -86,4 +86,4 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-353 | running | Preserve equal-priority waiter order during reconciliation. | A waiting root keeps its place across timer-only turns. No phantom demand, duplicate reservation or lost release. |
 | 032-354 | running | Discover edits while Vitest is busy. | Prove fresh delivery with a controlled live flight and compare CPU and peak memory. Keep cancellation, host limits and provenance. |
 | 032-355 | planned (human scope decision needed) | Restore per-user host pool, background ceiling and fair share (011 C10, 021 D18). | Agree scope before porting. No policy waiver or change to the stress gate. |
-| 032-356 | planned | Recover first registration after a late daemon start. | Validate the first edit without a prompt and deliver the failure once. Preserve stop policy and hook limits. |
+| 032-356 | running | Recover first registration after a late daemon start. | Validate the first edit without a prompt and deliver the failure once. Preserve stop policy and hook limits. |

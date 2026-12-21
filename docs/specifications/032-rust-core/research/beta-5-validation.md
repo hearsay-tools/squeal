@@ -385,3 +385,28 @@ Still unexplained: one historical-side missing result before the change
 and one stopped commit daemon before registration in 480 patched probes.
 These are distinct from the current-side refusal. Neither the macOS cause
 nor a fix for these other observations is established.
+
+### 032-351 and 032-352: which failures stable avoided
+
+[Loaded edits](beta-5-r6-load.md): neither version reliably finishes the
+six broad changes on time. Stable defers background work when host CPU is
+busy. Rust uses clone slots without that host check. In one Rust trace,
+35 queue withdrawals coincided with timer reconciliation, not expiry.
+One root waited 229 s before its first tier. Separately, a small edit
+during a Vitest backlog took 7.9 s in Rust versus 1.4 s in stable. Rust
+blocked discovery on that flight, and the engine did not consult the
+existing backlog cancellation rule while the tier ran. These are separate
+from the total capacity required by a broad edit.
+
+[Cold first edit](beta-5-r6-start.md): stable 0.1.812 launched its daemon
+with the worktree. Even though SessionStart registered no consumer, the
+daemon watched the edit. The first PostToolBatch registered the consumer
+at revision 1 and reported the failure once. Rust starts a clone daemon
+and depends on a later registration call from the hook. With Ready delayed
+past SessionStart, the daemon kept running with no registered root. A
+real PreToolUse(Edit) did not register it. The first PostToolBatch then
+registered at revision 0, after the write. Under the same lookup-only
+baseline policy, the test never ran. This happened on R5 and R6. An
+interactive prompt before the write recovered R6. The stable control used
+the same session sequence, not an artificial delay. This proves a lost
+edit, not the cause of the parity runner's startup delay. See 032-356.
