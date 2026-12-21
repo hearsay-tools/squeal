@@ -216,12 +216,15 @@ fn sibling(repo: &Repo, path: &std::ffi::OsStr) -> PathBuf {
     linked.canonicalize().unwrap()
 }
 
-/// The red case: a named wait during a held walk. The client must keep its
-/// own deadline, and once it gave up the owner must still answer a snapshot
-/// before the gate opens. After the gate opens, the same named wait resumes
-/// to a pass on the remote with the inventory listed.
-#[test]
-fn a_named_wait_during_a_held_walk_leaves_the_owner_answering() {
+/// Runs started for this repository, from its store.
+fn runs(repo: &Repo) -> i64 {
+    let db = rusqlite::Connection::open(repo.root.join(".git/squeal/store.sqlite")).unwrap();
+    db.query_row("SELECT count(*) FROM runs", [], |r| r.get(0))
+        .unwrap()
+}
+
+/// A dormant start with a sibling, both owners answering, nothing walked yet.
+fn dormant() -> (Repo, Gate, PathBuf) {
     let (repo, gate, path) = start();
     let linked = sibling(&repo, &path);
     owner_status(&repo, &repo.root, Duration::from_secs(5)).unwrap();
@@ -231,23 +234,26 @@ fn a_named_wait_during_a_held_walk_leaves_the_owner_answering() {
     assert_eq!(json(&snap)["remoteState"], "dormant");
     assert!(
         !repo.runtime.join("ssh.log").exists(),
-        "woke before the wait"
+        "woke before the request"
     );
+    (repo, gate, linked)
+}
 
-    let wait = bounded(
-        &repo,
-        &["status", "--json", "--wait=1500", "x.test.mjs"],
-        Duration::from_secs(10),
+/// `client` wakes the stack and is held at the gate. It must end by its own
+/// deadline with no verdict, and then, gate still closed, the owner and its
+/// sibling must both answer. After the gate opens the named wait resumes to
+/// a pass with the inventory listed, from one run that is not replayed.
+fn held_request(client: &[&str], code: i32) {
+    let (repo, gate, linked) = dormant();
+    let asked = bounded(&repo, client, Duration::from_secs(10));
+    eprintln!(
+        "{client:?}: code {:?} after {:?}\n{}\n{}",
+        asked.code, asked.took, asked.stdout, asked.stderr
     );
     held(&repo);
-    eprintln!(
-        "named wait: code {:?} after {:?}: {} {}",
-        wait.code, wait.took, wait.stdout, wait.stderr
-    );
-    assert_eq!(wait.code, Some(3), "the named wait outlived its deadline");
-    assert!(wait.took < Duration::from_secs(5), "{:?}", wait.took);
+    assert_eq!(asked.code, Some(code), "{client:?} outlived its deadline");
+    assert!(asked.took < Duration::from_secs(5), "{:?}", asked.took);
 
-    // The gate is still closed: the walk has not settled.
     assert!(!repo.runtime.join("go").exists());
     let own = owner_status(&repo, &repo.root, Duration::from_secs(3));
     let peer = owner_status(&repo, &linked, Duration::from_secs(3));
@@ -260,6 +266,7 @@ fn a_named_wait_during_a_held_walk_leaves_the_owner_answering() {
         peer.is_ok(),
         "the sibling stalled behind the held walk: {peer:?}"
     );
+    assert_eq!(runs(&repo), 0, "a run started before the walk bound");
 
     gate.open();
     let pass = bounded(
@@ -271,4 +278,77 @@ fn a_named_wait_during_a_held_walk_leaves_the_owner_answering() {
     let pass = json(&pass);
     assert_eq!(pass["selection"]["result"], "pass");
     assert_eq!(pass["testFilesListed"].as_bool(), Some(true));
+    assert_eq!(runs(&repo), 1);
+    let again = bounded(
+        &repo,
+        &["status", "--json", "--wait=5000", "x.test.mjs"],
+        Duration::from_secs(10),
+    );
+    assert_eq!(again.code, Some(0), "{}", again.stderr);
+    assert_eq!(runs(&repo), 1, "the held request was replayed");
+}
+
+#[test]
+fn a_named_wait_during_a_held_walk_leaves_the_owner_answering() {
+    held_request(&["status", "--json", "--wait=1500", "x.test.mjs"], 3)
+}
+
+#[test]
+fn a_manual_run_during_a_held_walk_leaves_the_owner_answering() {
+    held_request(&["run", "tests", "x.test.mjs", "--wait", "1500"], 3)
+}
+
+/// Control: a slow walk that does connect still answers the named wait that
+/// woke it, within that wait's own deadline.
+#[test]
+fn a_slow_walk_that_connects_answers_the_waiting_request() {
+    let (repo, gate, linked) = dormant();
+    let opener = {
+        let home = repo.runtime.clone();
+        std::thread::spawn(move || {
+            let log = home.join("ssh.log");
+            while !log.exists() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            std::thread::sleep(Duration::from_millis(1200));
+            fs::write(home.join("go"), "").unwrap();
+        })
+    };
+    let pass = bounded(
+        &repo,
+        &["status", "--json", "--wait=20000", "x.test.mjs"],
+        Duration::from_secs(25),
+    );
+    opener.join().unwrap();
+    eprintln!("slow walk: code {:?} after {:?}", pass.code, pass.took);
+    assert_eq!(pass.code, Some(0), "{} {}", pass.stdout, pass.stderr);
+    assert!(pass.took > Duration::from_millis(1200), "{:?}", pass.took);
+    assert_eq!(json(&pass)["selection"]["result"], "pass");
+    owner_status(&repo, &linked, Duration::from_secs(3)).unwrap();
+    assert_eq!(runs(&repo), 1);
+    drop(gate);
+}
+
+/// A stop during a held walk ends the owner in bounded time, and a new owner
+/// for the same worktree starts dormant and answers.
+#[test]
+fn a_stop_during_a_held_walk_ends_and_a_new_owner_answers() {
+    let (repo, gate, _linked) = dormant();
+    let asked = bounded(
+        &repo,
+        &["status", "--json", "--wait=1500", "x.test.mjs"],
+        Duration::from_secs(10),
+    );
+    held(&repo);
+    assert_eq!(asked.code, Some(3), "{}", asked.stderr);
+    let stop = bounded(&repo, &["stop"], Duration::from_secs(20));
+    eprintln!(
+        "stop during a held walk: code {:?} after {:?}\n{}",
+        stop.code, stop.took, stop.stderr
+    );
+    assert_eq!(stop.code, Some(0), "{} {}", stop.stdout, stop.stderr);
+    drop(gate);
+    let started = bounded(&repo, &["start"], Duration::from_secs(20));
+    assert_eq!(started.code, Some(0), "{}", started.stderr);
+    owner_status(&repo, &repo.root, Duration::from_secs(5)).unwrap();
 }
