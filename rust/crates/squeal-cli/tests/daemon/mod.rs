@@ -5,6 +5,7 @@ mod codex_forwarder;
 #[cfg(target_os = "linux")]
 mod deadline;
 pub(crate) mod remote;
+mod remote_walk;
 mod restart;
 mod sessions;
 
