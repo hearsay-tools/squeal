@@ -121,3 +121,33 @@ Agent37 required two automatic retries after tunnel HTTP 502s. The first
 verdict took 140.5 seconds. Cleanup was confirmed, including the two failed
 acquisitions. These are isolated Vitest cases, not guarantees about every
 runner, network or installation. They do not change the published package.
+
+### Why R4 did not land
+
+The provider checks above used one worktree at a time. The separate local
+runner benchmark drove six worktrees at once with competing CPU load. Its
+correctness gate failed. Worker `@1825.9` paired TS `5ccbbc7cc169` with Rust
+`6f326fb8652b` on Boat. The three machines had different CPU models. None
+of the schedules finished both stress legs, so they cannot rank the two
+implementations under stress.
+
+| Run | Evidence |
+| --- | --- |
+| [Default, three repetitions](../../../../bench/results/2026-12-21-ts-5ccbbc7cc169-vs-rust-6f326fb8652b-default-AMD-EPYC/INCOMPLETE.md) | All 12 reference and three-worktree legs passed. Rust's mean three-worktree PostToolBatch p95 was 1,053 ms against TS's 275 ms. TS then timed out on all six broad edits and two breaks and lost its daemons before the idle check. Rust stress did not start. |
+| [Default, Rust first in stress](../../../../bench/results/2026-12-21-ts-5ccbbc7cc169-vs-rust-6f326fb8652b-default-AMD-EPYC-2/INCOMPLETE.md) | The reference pair passed. Three Rust broad edits had 404, 204 and 204 of 500 files current at 300 seconds. One recovery missed the notice window. |
+| [Large, Rust first in stress](../../../../bench/results/2026-12-21-ts-5ccbbc7cc169-vs-rust-6f326fb8652b-large-AMD-EPYC/INCOMPLETE.md) | The reference pair passed. Rust had one broad timeout (423/500), two missed recovery windows and seven PostToolBatch calls above two seconds. Worktree 5's registration appeared at the first PostToolBatch, not at SessionStart. |
+
+No settled verdict was wrong. A timeout is not a pass. In the [default
+stress trace](beta-5-r4-stress.md), one message summarized 24 passes in
+its overflow line and 102 recoveries appeared only at Stop. The harness
+waits for explicit recovery text before asking for the verdict. The 65 s
+step includes that wait; it does not establish when the runner finished.
+
+A [separate live reproduction](beta-5-r5-post-edit.md) with `node:test`
+showed how a subsequent edit can hide a recovery until a busy adapter
+finishes. With no running test, the hook delivered it within 82 ms. With
+a three-second test running, the engine could not confirm the changed
+inventory in the two-second hook budget. A later hook delivered it once.
+The Rust benchmark did not capture daemon logs, so this does not prove
+which refusal each silent Vitest hook took. Neither the reproduction nor
+the benchmark justifies reporting an unconfirmed result as current.
