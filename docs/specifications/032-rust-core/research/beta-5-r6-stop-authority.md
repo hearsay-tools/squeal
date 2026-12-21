@@ -19,7 +19,7 @@ strongest tag in this file is `read in source code`.
 | 6 | Active sibling, Starting join | Already correct: the hook joins and the daemon's strict preflight says Stopped. No new owner is needed. See D3. | source |
 | 7 | Legacy marks, failed Git, changed prints, held and ordinary stops | See D1. | source |
 | 8 | Status remedy | `squeal-status/src/notice.rs:170-178` matches TS `src/cli/status-stale.ts:121`, so the defect is SHARED. The fix is a different suggested command, which is a D15 policy question. See D4. | source / spec |
-| 9 | Other defects found | Pi and OpenCode `bind` registers an engine on a stopped root: validation starts. See D5. | inferred from source |
+| 9 | Other defects found | The installed Pi and OpenCode `entry.mjs` calls `hook bind` with no stop check, and `bind` registers with no preflight. Validation itself was not run. See D5. | source path confirmed |
 
 ## D1. A read-only negative gate is not `Git::preflight`
 
@@ -161,15 +161,74 @@ prints the same wrong text. D15 says "a different suggested command cannot"
 differ. A Rust-only fix therefore needs an approved D15 difference, as 362
 had. TypeScript `src/` is frozen.
 
-## D5. Pi and OpenCode bind (new)
+## D5. Pi and OpenCode bind: the source path is confirmed, not run
 
-`provider::bind` runs `connect_at` (spawn), then `register` when no engine
-exists, with no preflight. `Service::register` (`service/registry.rs:229-312`)
-checks no stop. Under a held or ordinary stop, a Pi or OpenCode session would
-start validation, not just an empty daemon. 0.1.812 `pi/session.ts` goes
-through `registerFirst`, then `stopHeld`. Owner: `provider.rs` `bind`. Gate
-and preflight before Register. On "hold", return no pins. Not verified: what
-the JS host does with null pins.
+The callers and their preconditions, all `read in source code`:
+
+- **Installed callers.** `squeal update` writes `entry.mjs` for both hosts
+  (`squeal-cli/src/update/harness.rs` `entry()`, added in `0bb7658fd6`).
+  - Pi: `squealExtension(async ({ cwd, by, signal }) => run(bin, ["hook",
+    "bind", "pi", cwd]))`. The entry ignores `phase`. The shim resolves on
+    `session_start` (`open`), on every `prepare` and on `end`
+    (`rust/shims/pi/delivery.mjs:37-38,123`). The shim contract in
+    `rust/shims/pi/NOTES.md` says "No launch on open or end". The shipped
+    resolver launches on every phase.
+  - OpenCode: `server(input)` calls `hook bind opencode <dir>` once, when the
+    plugin loads.
+  - Neither entry checks the stop mark.
+- **Precondition inside `bind`** (`hook/bind.rs:20-36`). The only check is
+  opt-in: a regular `squeal.config.json` or `store.sqlite` exists. Then come
+  `Scratch::ensure_live` and `provider::bind`, which calls `ensure_live` (spawn
+  or join) and then `register` whenever Stats shows no engine for the root.
+  There is no preflight.
+- **Daemon side.** `Service::register` (`service/registry.rs:229-312`) starts
+  `owners.start(settings)` and reads no stop. `squeal-engine` has no
+  stop-mark reader. After registration, an engine-targeted Preflight returns
+  the engine without a Git stop check (`service/preflight.rs:111-117`,
+  `Launch::eligible` `Source::Engine => Ok(false)`).
+
+Conclusion: in a worktree under `stop` or `stop --until-start`, starting Pi or
+OpenCode registers an engine for that root. The source path is confirmed.
+Whether the engine then runs tests was not run. A focused 366 check would
+decide it: run the shipped `entry.mjs` resolver in a held-stop worktree, then
+read Stats roots and the runs table. 0.1.812 `pi/session.ts` goes through
+`registerFirst`, then `stopHeld`, and neither spawns nor registers. Owner:
+`provider.rs` `bind`. Run the gate (D1) and then the daemon Preflight before
+Register. While stopped, return lifecycle pins without `registration`. Open:
+whether the shims can serve history-only admission without a registration.
+The NOTES name lifecycle-only pins for `open`/`end`, but not for `prepare`.
+
+## Conclusion: smallest safe choices
+
+Two fixes apply under every option:
+
+- The `bind` fix (D5).
+- The read-only gate (D1), run only on proven absence. It never writes, so it
+  cannot lose a stop.
+
+The status remedy (D4) is a separate decision.
+
+The choice is who serves a stopped root's history when no daemon is live.
+Costs below are read from source. None was measured.
+
+| | A. In-process history owner, no dev pair | B. Documented history-only process exception | C. Silent while stopped and cold |
+|---|---|---|---|
+| What the user sees | No Squeal process while stopped, as in 0.1.812. Header, owed news and recorded Stop are delivered. | A short-lived `squeal` process appears while stopped. It never validates. News is delivered. | No process and no stopped header. Owed failures wait until `start` or a live sibling. |
+| Per-hook cost while stopped and cold | Writers open under `ServerGuard` per hook. One Git print (up to 1 s) on ordinary marks, as TS pays. A sibling's launch waits up to the 2 s hook budget. | First hook after idle pays a spawn and Ready inside the 2 s budget. Then join cost only. Idle RSS of a rootless clone (not measured). | Gate cost only. |
+| Code | Large. An in-process `service::private` step in `squeal-cli`, lifetime suspended across Git and output, the held-vote and `Offer` path. Reopens the wave-11a-2:27 binary scope. | Small. "No engine while stopped" for Register, intent and bind, plus exit when the last history slot idles, not `EMPTY` (60 s). Status must not read that process as a live daemon. | Smallest: the gate in `provider.rs`. |
+| Policy | None. This is 0.1.812 parity. | Amend C9 "blocks every spawn" and record a D15 side-effect difference: a process TS did not start. | D15 waiver for lost news. Not recommended. |
+| Race and timeout | Strict `StopCheck` under the guard, then Git outside it (`preflight::child` shape). Legacy changes run only under the guard. | Unchanged daemon authority. The stop window is as C9 already accepts. | Gate only. |
+
+Recommendation:
+
+- **B is the smallest safe choice** if the human approves an explicit,
+  documented exception: "a history-only clone process may serve a stopped
+  worktree's lifecycle; it never registers or validates and exits when its
+  last history slot idles".
+- Without that approval, **A** is the only choice that keeps parity. It is a
+  larger row with its own review.
+- In both cases, ship the `bind` fix first. It is a real stop bypass, not
+  only a cost.
 
 ## Discriminating controls (for the repair row)
 
