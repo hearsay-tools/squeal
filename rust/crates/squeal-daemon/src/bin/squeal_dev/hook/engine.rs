@@ -8,9 +8,10 @@ use squeal_daemon::{
         native::{Client, Target},
     },
     launch::{self, Launch},
-    socket::{self, Lifecycle, Pong, Request, lower_hex as hex},
+    scratch::Scratch,
+    socket::{self, Intended, Lifecycle, Pong, Request, lower_hex as hex},
 };
-use squeal_hooks::shell::Fault;
+use squeal_hooks::{Hook, shell::Fault};
 use squeal_json::Value;
 use squeal_store::layout::worktree_id_of_real_path;
 use std::{
@@ -55,17 +56,72 @@ fn binding(root: &Root, owner: Pong, data: &Value) -> Result<Binding, Fault> {
 
 pub(super) fn ensure(root: &Root, program: &Path, end: Instant) -> Result<Pong, Fault> {
     let s = &root.scratch;
+    let launch = serve(root, program)?;
+    let ready = launch::ensure(s, &launch, end, socket::ping).map_err(|_| MISS)?;
+    Ok(ready_pong(s, ready.incarnation))
+}
+
+fn serve(root: &Root, program: &Path) -> Result<Launch, Fault> {
+    let s = &root.scratch;
     s.validate_root(&root.anchor).map_err(|_| MISS)?;
     s.validate_root(&root.settings.root).map_err(|_| MISS)?;
     let mut launch = Launch::new(program);
     launch.args = vec!["serve-inherited".into(), root.anchor.clone().into()];
-    let ready = launch::ensure(s, &launch, end, socket::ping).map_err(|_| MISS)?;
-    Ok(Pong {
+    Ok(launch)
+}
+
+fn ready_pong(s: &Scratch, incarnation: String) -> Pong {
+    Pong {
         version: VERSION.into(),
         clone_id: s.clone_id().into(),
-        incarnation: ready.incarnation,
+        incarnation,
         lifecycle: Lifecycle::Ready,
-    })
+    }
+}
+
+/// SessionStart's reserve inside its unchanged deadline, as the shipping
+/// CLI's (032 D16). A healthy launch never reaches it.
+const HANDOFF: Duration = Duration::from_millis(150);
+
+pub(super) enum Started {
+    Ready(Pong),
+    /// One intent kept by this Starting incarnation. Not a registration,
+    /// consumer, output or vote.
+    Intended(Pong),
+}
+
+/// 032 D16 for the development SessionStart only: the same launch or join as
+/// `ensure` until `HANDOFF` before the deadline. From then, a bound endpoint
+/// still Starting gets exactly one intent. Confirmed nonacceptance by the
+/// same incarnation joins it as Ready. Anything else, including a loss after
+/// sending, is a miss: never resend, rebind or continue.
+pub(super) fn ensure_or_intend(
+    root: &Root,
+    program: &Path,
+    end: Instant,
+    hook: &Hook,
+) -> Result<Started, Fault> {
+    let s = &root.scratch;
+    let launch = serve(root, program)?;
+    let at = end.checked_sub(HANDOFF).unwrap_or(end);
+    let owner = match launch::ensure_or_starting(s, &launch, end, at, socket::ping) {
+        Ok(Ok(ready)) => return Ok(Started::Ready(ready_pong(s, ready.incarnation))),
+        Ok(Err(owner)) => owner,
+        Err(_) => return Err(MISS),
+    };
+    s.validate_root(&root.settings.root).map_err(|_| MISS)?;
+    let intent = Request::Intend {
+        settings: root.settings.clone(),
+        hook: hook.clone(),
+    };
+    match socket::intend(s, &owner, &intent, end) {
+        Ok(Ok(Intended::Accepted)) => Ok(Started::Intended(owner)),
+        Ok(Ok(Intended::Ready)) => Ok(Started::Ready(Pong {
+            lifecycle: Lifecycle::Ready,
+            ..owner
+        })),
+        _ => Err(MISS),
+    }
 }
 
 pub(super) fn join(root: &Root, owner: Pong, end: Instant) -> Result<Binding, Fault> {

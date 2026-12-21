@@ -385,6 +385,21 @@ pub fn serve_live_held(
     serve_layout(scratch, anchor, false, QUIET_AFTER, None, after_bind)
 }
 
+/// Test fixture only (feature `dev-harness`, never the shipping CLI): the
+/// inherited scratch daemon of `squeal-dev`, holding after bind, before the
+/// writers, until `after_bind` returns (032-455).
+#[cfg(feature = "dev-harness")]
+pub fn serve_inherited_held(anchor: &Path, after_bind: &dyn Fn()) -> io::Result<()> {
+    serve_layout(
+        Scratch::open(anchor)?,
+        anchor,
+        true,
+        QUIET_AFTER,
+        None,
+        after_bind,
+    )
+}
+
 fn serve_layout(
     scratch: Scratch,
     anchor: &Path,
