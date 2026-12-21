@@ -48,12 +48,12 @@ fn audit(repo: &Repo) -> Vec<Transition> {
     })
 }
 
-/// Pre-404 (KEYS withdraws pending too): the restart's withdrawal is
-/// (NULL, NULL). For the parent's join with 404, whose KEYS keeps queue
-/// intent, this one assertion inverts to (NULL, queued) in its own commit.
-fn withdrawal_before_404(withdrawn: &[&Transition]) {
+/// With 404 joined, KEYS keeps queue intent through the restart's
+/// withdrawal: every withdrawn transition is (NULL, queued), never a
+/// (NULL, NULL) gap. Only for the parent's join with 404 (d16a96d889).
+fn withdrawal_after_404(withdrawn: &[&Transition]) {
     assert!(
-        withdrawn.iter().any(|(_, _, p)| p.is_none()),
+        withdrawn.iter().all(|(_, _, p)| p.as_deref() == Some("queued")),
         "{withdrawn:?}"
     );
 }
@@ -85,7 +85,7 @@ fn the_owed_row_stays_queued_from_its_proven_key_until_it_runs() {
     // An actual withdrawal happened before the first inventory proved the key.
     let withdrawn: Vec<_> = before.iter().filter(|(_, k, _)| k.is_none()).collect();
     assert!(!withdrawn.is_empty(), "no withdrawal: {log:?}");
-    withdrawal_before_404(&withdrawn);
+    withdrawal_after_404(&withdrawn);
     let last_withdrawal = before.iter().rposition(|(_, k, _)| k.is_none()).unwrap();
     let proven = &before[last_withdrawal + 1..];
     assert!(!proven.is_empty(), "{log:?}");
