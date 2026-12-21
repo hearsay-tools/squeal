@@ -261,6 +261,8 @@ fn pinned_opens_refuse_stale_targets() {
     assert_eq!(f.engine(), None);
 }
 
+#[path = "bind/lifetime.rs"]
+mod lifetime;
 #[path = "bind/turn_end.rs"]
 mod turn_end;
 #[path = "bind/wait.rs"]

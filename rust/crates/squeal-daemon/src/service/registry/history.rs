@@ -134,6 +134,22 @@ impl Registry {
         }
     }
 
+    /// 032-384: an admitted pinned Open is a use of its exact History
+    /// binding. Only under the caller's own lifecycle reservation, which
+    /// keeps the reaper and every transition out; never mints or moves a slot.
+    pub(in crate::service) fn use_history(&mut self, expected: &Binding) -> Result<(), Refusal> {
+        if !self.changing {
+            return Err(Refusal::Invalid);
+        }
+        match self.roots.get_mut(expected.settings.root.as_os_str()) {
+            Some(Slot::History { binding, used }) if std::ptr::eq(expected, binding.as_ref()) => {
+                *used = Instant::now();
+                Ok(())
+            }
+            _ => Err(Refusal::Conflict),
+        }
+    }
+
     fn take_idle(&mut self, now: Instant) -> Vec<(OsString, Arc<Binding>)> {
         if self.changing {
             return vec![];

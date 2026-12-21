@@ -82,10 +82,14 @@ impl Service {
 
 #[cfg(test)]
 pub(in crate::service) mod cut {
+    use crate::service::Service;
     use std::cell::Cell;
+    type Opened = Option<Box<dyn FnOnce(&Service)>>;
     thread_local! {
         /// After the reservation and drain, before the fresh stop check.
         pub static RESERVED: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
+        /// After a pinned Open returned and released its reservation.
+        pub static OPENED: Cell<Opened> = const { Cell::new(None) };
     }
 }
 

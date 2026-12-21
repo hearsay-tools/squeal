@@ -94,12 +94,9 @@ impl Service {
             OpenTarget::Engine(target)
         };
         let reply = self.open_with(root, None, hook, None, Some(pin), end)?;
-        if target.starts_with('h') {
-            // An accepted Open is a use. The registry refuses a refresh under
-            // the Open's own reservation, so refresh after it. The fence
-            // already proved this epoch current; a retirement since then is
-            // ordinary expiry and does not undo the committed Open.
-            let _ = self.history_settings(root, target, end);
+        #[cfg(test)]
+        if let Some(cut) = super::bind::cut::OPENED.take() {
+            cut(self);
         }
         Ok(reply)
     }
@@ -215,6 +212,12 @@ impl Service {
         }?;
         let reply = result.encode()?;
         fence.check(end)?;
+        // 032-384: an admitted pinned History Open is a use, refreshed under
+        // this same reservation, so no reaper tick fits between the commit
+        // and the refresh, and no other reservation can make it Busy.
+        if let (Some(_), Some(h)) = (pin, history.as_deref()) {
+            self.registry.lock().unwrap().use_history(h)?;
+        }
         if let (Some(b), Some((_, p))) = (binding, fence.bound.as_ref()) {
             if check.is_some() {
                 b.book.quiescent(p).map_err(refusal)?;
