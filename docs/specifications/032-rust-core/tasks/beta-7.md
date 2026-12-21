@@ -329,3 +329,21 @@ separate clone. Prove actual writes, not just open files. The 428 waiter
 exited before the switch, so it did not test this. Distinguish the 436
 per-root lock from clone-wide exclusion. Stop and report any conflicting
 writers immediately. Own only `research/beta-7-loaded-hooks.md`.
+
+## Cross-clone startup checkpoint (2026-12-21)
+
+`e5199c12b6` joins the native guard and CLI changes together. The guard
+alone broke seven of twelve CLI lifecycle tests: start and stop waited for
+a lock the native owner could not release until it heard from the CLI.
+The CLI now checks this root's own active or retiring registration and,
+where available, the lock holder PID. The daemon tests passed 7/7 and the
+CLI lifecycle tests 12/12 with both changes. macOS has no PID evidence.
+The tests keep the start, stop and shutdown checks there, but have not yet
+run on macOS.
+
+On Node 22.19 and 26.13, starting real stable 0.1.812 in another clone
+released the live native owner's fake guest and slot before the fix. With
+`2cbacd79fb` it preserved both. Native stop took 106–134 ms. The next
+stable start reclaimed both. This proves fresh-lease protection, not the
+cause of the reported SSH loss or protection beyond the TTL. Run the
+combined 426 and 436 tests and the update and rollback cases at the stamp.
