@@ -344,3 +344,38 @@ mark, same-root and sibling contention, busy vs failure, quiet cancellation
 and exact ack. A 250 ms stage must expire without a new owner call. Never
 expire a claim. Show operation counts under repeated 25 ms offers. Send
 interface, failure classification and next-wake needs first.
+
+## 032-381. Analysis permits for lint
+
+Use /worker. Read 357 D4, 365 `capacity/bridge/NOTES.md`, TS
+`lint/pass/parts.ts`. Own daemon `registration/analysis/`, the analysis
+start call only in `registration/mod.rs` and focused registration analysis
+tests. Pass `Admission::analysis()` into the lane instead of a rootless
+`Capacity`. No agent thread, scheduler, service, drive or activation edits.
+Ask before widening. Send the proposed retry and cancellation contract.
+
+Test with the real 365 exchange. Background work must acquire exactly one
+slow backlog lease, edit lint must count as executing but not take a permit.
+Prove pending to claim, renewal inside 250 ms, Busy, explicit I/O failure,
+clone contention, no starvation under retries, and release on cancellation,
+retirement and supersession. No persistence of synthetic waits or per-poll
+provider work. Keep failed fences charged. Check clone-only behavior too.
+Report any lost status, timing or logging details. Both Nodes for JS tests.
+
+## 032-382. State quiet catch-up demand
+
+Use /worker. Read 011-424, TS `scheduler/{quiet,step-live}.ts`, 365 bridge
+NOTES, 378 above. Own scheduler `queue.rs` and `plan.rs` (not `width.rs`,
+`lib.rs` or `capacity/`), engine `assembly/quiet.rs`, daemon
+`registration/drive.rs` and focused quiet tests. Request wider ownership
+first. Expose a count and deadline from the scheduler to the owner. Pass
+it to `Admission::expect_backlog`. No host I/O, timer thread, group,
+analysis, registration setup or activation changes. Send interface first.
+
+Match stable's last 30 seconds, catch-up lanes only, 64-file cap. Prove
+timely publication including cached planner sleeps, waits on claims, edit
+restart, release, cancellation, removed lanes and retirement. Distinguish
+short post-cancel waits, idle host closure and remote work. Show real 365
+notices and bounded wakes with injected clocks. No fast polling to reach
+the threshold. Agent owns unchanged rewrites. Keep clone-only behavior,
+353 FIFO and 354 cancellation semantics. Both Nodes for JS tests.
