@@ -1750,3 +1750,33 @@ restart, an edit after seeding and a manual group. The planner consumes
 changes on real publication. A separate flag records whether a new edit
 should wake the remote. Neither a quiet reconciliation nor an unrelated
 README edit woke it in the controls. Repeat 465 on the installed build.
+
+### 433 installed candidate 3 and 466 focused result
+
+[433 failed](../research/beta-7-package-r3.md). Besides 465's two missed
+edits, one sole Stop waiter exited before Stop finished, and both waiters
+exited on the traced overlap. No restart occurred in either case. In the
+separate explicit stop of A, B kept the service alive. Only the first
+trial had both a saved turn and a waiter through stop. Repeat with the
+registration, lock and turn evidence together. Do not classify a missing
+verdict as a delayed notification.
+
+457 reduced automatic wakes on the bound guest to three in the outage
+window. With service restored it recovered on that guest. A first connection
+failure allowed another guest after 60 seconds. In the permanent outage,
+waits gave no verdict. Stop reported cleanup failure although the provider
+received release and both taken markers were gone. In the next installed
+check record release status, lease state, sibling health and final shutdown.
+Do not infer a leak or successful cleanup from the provider call alone.
+
+466 `3653718cb2` joined as `f68d767f04`. Per Node version, five shipping
+CLI tests and nine lock tests passed. Two contenders for the next turn
+produced one wake. A same-turn contender stayed silent after rejected
+output. An obsolete contender could not consume the next turn's notice.
+Only a contended Stop may wait up to one second inside its original budget.
+A matching claimant must win the original lock. The 32-byte notice can
+remain beside a free marker until the next entry or departure.
+
+Local combined build `4cee595766` also serializes 461's synthetic Stop
+input with the existing JSON writer. The previous inline fixture matched
+the private session-log rule. No allowlist or rule changes.
