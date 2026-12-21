@@ -154,16 +154,28 @@ impl HostPools {
     /// the live pool (one mark, one writer) when its settings match; its CPU
     /// sources are then dropped, the live pool's serve both.
     pub fn register(&mut self, worktree: Worktree) -> Result<Incarnation, Failed> {
+        self.enter(worktree).map_err(|(_, failed)| failed)
+    }
+
+    /// As [`HostPools::register`], but a refused worktree comes back
+    /// unconsumed with the reason (`Dir` or `Mismatch`), its CPU sources
+    /// included, so the caller can register it again later.
+    pub(crate) fn enter(
+        &mut self,
+        worktree: Worktree,
+    ) -> Result<Incarnation, (Box<Worktree>, Failed)> {
         let spelled = slow_slot_dir(&worktree.env, self.uid);
-        let dir = PoolDir::prepare(&spelled, self.uid).map_err(Failed::Dir)?;
+        let dir = match PoolDir::prepare(&spelled, self.uid) {
+            Ok(dir) => dir,
+            Err(e) => return Err((Box::new(worktree), Failed::Dir(e))),
+        };
         let key = dir.path().to_path_buf();
         let id = worktree.config.id.clone();
         if let Some(root) = self.groups.get(&key).and_then(|g| g.roots.get(&id))
             && *root.pool.config() != normal(worktree.config.clone())
         {
-            return Err(Failed::Mismatch {
-                live: Box::new(root.pool.config().clone()),
-            });
+            let live = Box::new(root.pool.config().clone());
+            return Err((Box::new(worktree), Failed::Mismatch { live }));
         }
         let inc = Incarnation(self.serial());
         let now = (self.wall)();

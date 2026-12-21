@@ -1,11 +1,11 @@
 //! Registration of a root with the driver, and its retries.
 
-use squeal_presence::host::pool::{PoolDir, PoolError};
-use squeal_presence::host::slow_slot_dir;
+use squeal_presence::host::pool::PoolError;
 use squeal_scheduler::capacity::host::{Config, Pool, backlog_share_slots};
 use squeal_scheduler::capacity::{Limits, Root};
 
-use super::{Agent, RECHECK_MS, Reg, Standing, Worktree};
+use super::super::Failed;
+use super::{Agent, Incarnation, RECHECK_MS, Reg, Standing, Worktree};
 
 /// A root's permanent widths from its settings: `Pool::most()`, and the
 /// backlog budget denominator (background share slots under the project cap).
@@ -21,16 +21,17 @@ impl Agent {
     /// environment and settings. The bridge learns the root's limits first,
     /// so its retirement reaches this agent exactly once even when the
     /// driver could not register it. `None`: the `Admission` already
-    /// dropped and nothing is kept. A second call for a served root keeps
-    /// the live registration.
+    /// dropped and nothing is kept. A second call for a root already
+    /// registered (served or waiting to register again) changes nothing:
+    /// not its settings, limits, retry or standing; it answers the standing.
     pub fn register(&mut self, root: Root, worktree: Worktree) -> Option<Standing> {
+        if let Some(served) = self.served.get(&root)
+            && !matches!(served.reg, Reg::Unregistered)
+        {
+            return Some(served.standing.clone());
+        }
         if !self.exchange.limits(root, limits_of(&worktree.config)) {
             return None;
-        }
-        if let Some(served) = self.served.get(&root)
-            && served.inc().is_some()
-        {
-            return Some(Standing::Served);
         }
         let now = (self.mono)();
         Some(self.attempt(root, worktree, now))
@@ -53,57 +54,47 @@ impl Agent {
         }
     }
 
-    /// Checks the directory and a live conflict before the driver takes the
-    /// worktree, so a refused attempt keeps its CPU sources for the retry.
+    /// One driver registration. A refused worktree comes back with its CPU
+    /// sources and waits `RECHECK_MS` to register again.
     fn attempt(&mut self, root: Root, worktree: Worktree, now: u64) -> Standing {
         self.counts.registrations += 1;
-        let uid = self.pools.uid;
-        let spelled = slow_slot_dir(&worktree.env, uid);
-        let refused = match PoolDir::prepare(&spelled, uid) {
-            Err(PoolError::Refused(why)) => Some(Standing::Closed(why)),
-            Err(e) => Some(Standing::Failed(e.to_string())),
-            Ok(dir) => {
-                let live = (self.pools.groups.get(dir.path()))
-                    .and_then(|g| g.roots.get(&worktree.config.id));
-                let normal = super::super::normal(worktree.config.clone());
-                live.is_some_and(|r| *r.pool.config() != normal)
-                    .then_some(Standing::Conflict)
+        let (worktree, failed) = match self.pools.enter(worktree) {
+            Ok(inc) => {
+                self.serve(root, inc, now);
+                return Standing::Served;
             }
+            Err(refused) => refused,
+        };
+        let standing = match failed {
+            Failed::Dir(PoolError::Refused(why)) => Standing::Closed(why),
+            Failed::Mismatch { .. } => Standing::Conflict,
+            other => Standing::Failed(format!("{other:?}")),
         };
         let served = self.served_mut(root);
-        if let Some(standing) = refused {
-            served.reg = Reg::Waiting {
-                worktree: Box::new(worktree),
-                retry: now.saturating_add(RECHECK_MS),
-            };
-            served.standing = standing.clone();
-            for wait in served.unanswered.values_mut() {
-                wait.due = now.saturating_add(RECHECK_MS);
-            }
-            return standing;
+        let retry = now.saturating_add(RECHECK_MS);
+        served.reg = Reg::Waiting { worktree, retry };
+        served.standing = standing.clone();
+        for wait in served.unanswered.values_mut() {
+            wait.due = retry;
         }
-        let standing = match self.pools.register(worktree) {
-            Ok(inc) => {
-                let served = self.served.get_mut(&root).expect("served above");
-                served.reg = Reg::Live(inc);
-                served.standing = Standing::Served;
-                for wait in served.unanswered.values_mut() {
-                    wait.due = 0;
-                }
-                let quiet = served.quiet;
-                self.restate_running(root);
-                if quiet > 0 {
-                    self.counts.quiet_writes += 1;
-                    self.pools.expect_backlog(inc, quiet);
-                    self.served.get_mut(&root).expect("served above").quiet_at = now;
-                }
-                Standing::Served
-            }
-            // The directory changed between the check and the driver's own:
-            // the worktree is spent, so the daemon must register it again.
-            Err(f) => Standing::Closed(format!("{f:?}")),
-        };
-        self.served.get_mut(&root).expect("served above").standing = standing.clone();
         standing
+    }
+
+    /// The root is registered: its pending demands look now and its
+    /// unleased workers and quiet count are stated.
+    fn serve(&mut self, root: Root, inc: Incarnation, now: u64) {
+        let served = self.served_mut(root);
+        served.reg = Reg::Live(inc);
+        served.standing = Standing::Served;
+        for wait in served.unanswered.values_mut() {
+            wait.due = 0;
+        }
+        let quiet = served.quiet;
+        self.restate_running(root);
+        if quiet > 0 {
+            self.counts.quiet_writes += 1;
+            self.pools.expect_backlog(inc, quiet);
+            self.served_mut(root).quiet_at = now;
+        }
     }
 }

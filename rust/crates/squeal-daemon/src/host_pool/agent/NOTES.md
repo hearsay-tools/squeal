@@ -49,11 +49,10 @@ looks, 3 mark reads, 3 takes and 3 mark writes
 A registration that the directory refuses is `Closed`; one in conflict with
 a live same-id root of other settings is `Conflict` (pending, never Busy or
 Failed); one that fails with I/O is `Failed` and its demands are answered
-`Failed`. All keep their `Worktree` (and CPU sources) to register again
-every 2 s; the conflict also after any retirement. The checks run before
-the driver takes the worktree. If the directory changes between that check
-and the driver's own, the worktree is spent and the root stays `Closed`
-until the daemon registers it again.
+`Failed`. The driver's `enter` (one directory check, one conflict check)
+hands a refused `Worktree` back with its CPU sources, so every refused
+attempt waits as `Reg::Waiting` and registers again every 2 s; the conflict
+also after any retirement. `HostPools::register` keeps its old meaning.
 
 ## Three purposes, one driver wait
 
@@ -77,8 +76,13 @@ one root are therefore brief, but each order is tested.
 `backlog_share_slots(ceiling, slots, 1)` under it), so the bridge knows the
 root and its retirement arrives exactly once, even for a root the driver
 never registered. `false` (the `Admission` already dropped) keeps nothing.
-Demands of a root the daemon has not registered yet wait unanswered until
-their interest lapses or the root retires.
+A second `register` for a root already registered (served or waiting)
+changes nothing, neither limits nor settings, retry or standing, and
+answers its standing; one that arrives after the `Admission` dropped but
+before the round that retires it answers the old standing, and the
+retirement then removes everything. Demands of a root the daemon has not
+registered yet wait unanswered until their interest lapses or the root
+retires.
 
 ## Executing weights (for 032-375)
 

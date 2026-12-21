@@ -21,6 +21,8 @@ mod failures;
 mod lifetimes;
 #[path = "host_agent/purposes.rs"]
 mod purposes;
+#[path = "host_agent/registration.rs"]
+mod registration;
 
 /// Run in a child process by `common::Child`: holds or probes permits.
 #[test]
