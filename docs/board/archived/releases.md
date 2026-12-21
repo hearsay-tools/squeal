@@ -2,6 +2,8 @@
 
 Moved verbatim from `docs/board.md`; history only. The coordinator appends finished rows here (`docs/board.md`, Layout).
 
+**Opt-in GitHub prerelease only: 0.2.0-beta.6** (coordinator `8e974372`, 2026-12-21): `032-421` to `032-423`. Tag `squeal--v0.2.0-beta.6` at `6378196b52`, from reviewed R4. Four native packages passed smoke checks. All eight downloads verified. Docs drift `50823254535` passed. Human decision 29608 accepted the [CI and stress exceptions](../../specifications/032-rust-core/tasks/beta-6.md#publication) for internal testing only. No main, hub, action tag or stable release change.
+
 **Released 0.1.812** (coordinator `6168deb7`, 2026-12-13): Spec 005 Wave 49, `005-174`. A rejected Jest runner now points to the top-level `jest` project list. Review `005-agent-adoption/reviews/wave-49.md` PASS. Main and tags `ace84ed8f3`, full candidate CI 49171770004, main CI 49173902679, hub `a16e29f`, all three GitHub asset digests verified, Docs drift 49174698657 green. Local Stop p95 hit 80 ms (strictly under 80 required); Squeal's automatic retry passed with unchanged inputs. Rust policy matches; CLI replay remains `032-256`.
 
 **Repository only** (coordinator `6168deb7`, 2026-12-13): Spec 006 Wave 19, `006-104`, `92201251ef`. Three opt-in configuration discovery tasks for the installed plugin. Review `006-model-evals/reviews/wave-19.md` PASS. Candidate CI `49138296941` passed. No change to standing evals, plugin version or release.

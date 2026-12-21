@@ -84,3 +84,44 @@ ran the focused checks on disposable Boat with frozen dependencies.
   Both rollback paths restored the stable launcher and plugin files. An
   inactive native bundle remained. Stable then ran locally despite the
   SSH setting in one fixture; the reason is unknown.
+
+## Publication
+
+On 2026-12-21 the operator approved this opt-in GitHub prerelease only
+(decision 29608). This accepts the reported staging failures and the R4
+stress limits for internal testing, not for stable. On six busy worktrees,
+three broad edits timed out in five minutes and some notifications were
+late or missed their window. Exit 3 means incomplete, not passing.
+
+[Beta.6](https://github.com/hearsay-tools/squeal/releases/tag/squeal--v0.2.0-beta.6)
+was published at 14:32:50 UTC. The tag and `checkpoint/032-beta6-published`
+point to `6378196b5242b0ba42ef7d002fd2c4943b010198`. Verified the release
+is a non-draft prerelease, latest is still 0.1.812 and main and `v0` did
+not move. No hub update. Docs drift `50823254535` passed.
+
+Additional CI observations at 14:36 UTC:
+
+- In `50820244195`, Node 22 shard 1 failed the bundle comparison, 2 passed,
+  3 had version mismatches, and 4 and 5 had plugin mismatches. The container
+  lifecycle test also listed no file. It uses the stable plugin with the
+  prerelease root version. The cause of that failure is not established.
+  Shard 6 was still running.
+- Both native hook jobs in `50820255631` timed out at 15 minutes after
+  repeated failures. The logs do not establish the cause. The two clone
+  daemon jobs were still running. Neither the installed smoke tests nor
+  the source review turn this into a passing parity run. See 032-424.
+
+The tagged `install.sh` matched the checkout byte for byte and passed
+`sh -n`. SHA-256: `e2e809ebf1dc76ac53aaaa26b59af98adf573f101898e2538d8e729de3af5abf`.
+Downloaded the published files again. `sha256sum -c` verified all eight:
+
+```text
+0a10d1dd0ebde001ca71b5267a47e88592aa6f200779c9487c6b64247e610c0c  squeal-darwin-arm64.sha256.json
+af139ac1db534e7a255d7278cb1e0130e4b7f76d94be11ba1526523b193ff11a  squeal-darwin-arm64.tar.gz
+edd6929ff0322bccbc80b9ae280e735d0363515f68b2080433effca3252c0990  squeal-darwin-x64.sha256.json
+739e6537c0fab8b8c56813da59c67f23ba3d6530591ecb2b9aa9e7f09cb7496f  squeal-darwin-x64.tar.gz
+4c33bd2ce4c0e6797656fb49041320a38cace8b330b33dfd70bd2b2b56baf587  squeal-linux-arm64.sha256.json
+95fcc8e8040e6c7b08946771068e726bdc049ff97a1e5e0fe369b79028e76bd2  squeal-linux-arm64.tar.gz
+fe866cd86dba3ac275d7163be246b58dd2880c31396db3e303575be6ad8b291b  squeal-linux-x64.sha256.json
+8209fda43bb40a0f71026803db2d70d80dd3c86af19f72e98e5d10c077fec418  squeal-linux-x64.tar.gz
+```
