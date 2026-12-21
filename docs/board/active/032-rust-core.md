@@ -83,6 +83,6 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-350 | review (local `26d5d478fe`, macOS confirmation pending) | Concurrent status at a commit. | Account for the unknown after joining two requests and fix any demonstrated admission defect. |
 | 032-351 | review (report `85ba2cb1f2`, follow-ups 353 to 355) | Investigate native broad edit throughput and busy discovery. | Bound queue, discovery and execution costs and identify a measured repair with CPU and memory evidence. |
 | 032-352 | running | Cold SessionStart recovery under load. | Distinguish overrun from lost registration with the shipping launcher. Verify recovery and policy. |
-| 032-353 | planned | Preserve equal-priority waiter order during reconciliation. | A waiting root keeps its place across timer-only turns. No phantom demand, duplicate reservation or lost release. |
-| 032-354 | planned | Discover edits while Vitest is busy. | Prove fresh delivery with a controlled live flight and compare CPU and peak memory. Keep cancellation, host limits and provenance. |
+| 032-353 | running | Preserve equal-priority waiter order during reconciliation. | A waiting root keeps its place across timer-only turns. No phantom demand, duplicate reservation or lost release. |
+| 032-354 | running | Discover edits while Vitest is busy. | Prove fresh delivery with a controlled live flight and compare CPU and peak memory. Keep cancellation, host limits and provenance. |
 | 032-355 | planned (human scope decision needed) | Restore per-user host pool, background ceiling and fair share (011 C10, 021 D18). | Agree scope before porting. No policy waiver or change to the stress gate. |
