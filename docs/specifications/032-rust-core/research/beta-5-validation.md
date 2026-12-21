@@ -838,3 +838,26 @@ hooks with no intervening hook between SessionStart and stop:
   still propagate. Ledger unit tests 4/4, fmt and strict Clippy passed on
   Boat. The shipping checks above predate this byte-reader fix and the join
   with 383. No Pi or OpenCode grace claim.
+
+### 032-396: clean and dirty starts
+
+The first report claimed status checks in all three tests. Only the
+failure-delivery case had one. The follow-up added the other two. Verified
+`remote.rs` blob `0c339305c0` on Boat and at the join (`c0d56beeb8`).
+These are fake SSH checks, not the live provider gate.
+
+| Worker check | Node 22.19.0 | Node 26.13.0 |
+| --- | --- | --- |
+| All three remote cases | 3/3 | 3/3 |
+| Clean config, silent Stop under 1,500 ms | 10/10, 13–20 ms | 10/10, 15–21 ms |
+| Wake after edit in those runs | 241–263 ms | 241–261 ms |
+| Dirty config, unprompted wake | 5/5, 100–120 ms | 5/5, 80–120 ms |
+| Automatic failure delivery | 3/3 | 3/3 |
+| Old dirty fixture in clean test | 3/3 failed, SSH 56–75 ms after Stop | 3/3 failed, SSH 73–75 ms after Stop |
+
+The clean case checks no SSH for 3 s, a dormant status snapshot and no SSH
+for another second. The dirty case requires SSH and a real non-dormant
+remote line. Fmt and strict CLI Clippy passed. The original latency overrun
+under load remains unexplained. In an earlier run on the same parent base,
+the integrated 383 `daemon::restart::lifetime` passed on both Nodes (61.2 s
+and 61.3 s including setup). Neither run included 393.
