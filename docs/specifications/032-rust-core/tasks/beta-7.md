@@ -169,3 +169,23 @@ root. 428 must distinguish installer and updater behavior, a cached command
 from a running hook, and a daemon start from an actual store write. 424
 must show the packer executed and test host identity, not just an exit code.
 Use 430's installed matrix for 429. No exception carries over from beta.6.
+
+## 436. Protect native leases from stable startup
+
+Use /worker. In 426, starting stable 0.1.812 in another clone twice released
+a registered native root's fresh slot and fake guest without manual prune.
+Repair this proved case. No claim that this alone explains 425. Read ADR
+0006 decision 6, 001 D10, 026 D15 and `src/core/daemon/{lock,ensure}.ts`.
+Stable startup uses its own probe. A CLI-only change cannot protect the
+owner. No stable edits, fabricated heartbeat, TTL or schema change.
+
+Start at daemon registration and ownership teardown. Test the existing
+per-worktree SQLite singleton as a compatibility guard, not a new process
+or queue. Check stop, rollback, crash, sibling independence, held legacy
+lock, unsafe paths and competing starts. Prove with a real stable process
+and isolated fake registry that a fresh native lease survives stable
+startup in another clone, and that actual departure permits reclamation.
+Inspect TTL limitations, mixed-version probes and file-descriptor lifetime.
+Send a plan before product edits. Own dedicated daemon registration tests
+and, after agreement, registration lifecycle only. Avoid 431's drive loop,
+426's CLI and installer files. Use disposable Boat. No live provider access.
