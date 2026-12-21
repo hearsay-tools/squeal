@@ -14,42 +14,61 @@ let runner, project, pending, installedDependencies;
 require("node:readline")
   .createInterface({ input: process.stdin })
   .on("line", (line) => {
-    const { id, m, a } = JSON.parse(line.slice(marker.length));
-    if (!id) return;
-    const reply = (r) => process.stdout.write(`${marker}${JSON.stringify({ id, r })}\n`);
-    const log = (s) => fs.appendFileSync("calls", `${process.pid} ${s}\n`);
-    before(m, log);
-    if (m === "tree") return reply({ missing: [] });
-    if (m === "install") return reply({ ran: false, command: null });
-    if (m === "start") {
-      runner = a[0].runner;
-      project = a[0].options.process?.project.name ?? "";
-      installedDependencies = pythonHash();
-      log(`start ${runner}`);
-      return reply({
-        protocol: 1,
-        version: a[0].version,
-        host: { pid: process.pid, ...core },
-        adapter: { name: runner, adapterVersion: "1", focuses: false, members: [] },
-        values: { omittedTestFiles: 0, widths: widths() },
-      });
-    }
-    if (m === "close") {
-      log("close");
-      return reply(null);
-    }
-    if (m === "admit") return admit(a[0], reply, log);
-    if (m === "coreEnvironment") return reply(core);
-    if (m === "environment" || m === "recheck") return environment(m, reply);
-    if (m === "blobs") return reply({});
-    if (m === "closure")
-      return reply({ testFile: a[0], paths: [a[0].path, ...(config.closure ?? [])] });
-    if (m === "invalidate") return reply({ recreatedProjects: [] });
-    if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
-    if (m === "cancel") return cancel(a, reply, log);
-    if (m === "run") return run(a, reply, log, id);
-    reply(null);
+    const call = JSON.parse(line.slice(marker.length));
+    if (call.id && !gated(call)) handle(call);
   });
+// 032-386: once `hold-here` exists the local launch holds its next call
+// (not `start`) unanswered until the file goes, at most 3 s, so a test can
+// write `widths-next` first. The test owns when it arms the gate.
+function gated(call) {
+  if (side !== "here" || call.m === "start" || !fs.existsSync("hold-here")) return false;
+  fs.appendFileSync("calls", `${process.pid} gated ${call.m}\n`);
+  const end = Date.now() + 3000;
+  const poll = setInterval(() => {
+    const expired = Date.now() > end;
+    if (fs.existsSync("hold-here") && !expired) return;
+    if (expired) fs.appendFileSync("calls", `${process.pid} gate expired\n`);
+    fs.rmSync("hold-here", { force: true });
+    clearInterval(poll);
+    handle(call);
+  }, 5);
+  return true;
+}
+function handle({ id, m, a }) {
+  const reply = (r) => process.stdout.write(`${marker}${JSON.stringify({ id, r })}\n`);
+  const log = (s) => fs.appendFileSync("calls", `${process.pid} ${s}\n`);
+  before(m, log);
+  if (m === "tree") return reply({ missing: [] });
+  if (m === "install") return reply({ ran: false, command: null });
+  if (m === "start") {
+    runner = a[0].runner;
+    project = a[0].options.process?.project.name ?? "";
+    installedDependencies = pythonHash();
+    log(`start ${runner}`);
+    return reply({
+      protocol: 1,
+      version: a[0].version,
+      host: { pid: process.pid, ...core },
+      adapter: { name: runner, adapterVersion: "1", focuses: false, members: [] },
+      values: { omittedTestFiles: 0, widths: widths() },
+    });
+  }
+  if (m === "close") {
+    log("close");
+    return reply(null);
+  }
+  if (m === "admit") return admit(a[0], reply, log);
+  if (m === "coreEnvironment") return reply(core);
+  if (m === "environment" || m === "recheck") return environment(m, reply);
+  if (m === "blobs") return reply({});
+  if (m === "closure")
+    return reply({ testFile: a[0], paths: [a[0].path, ...(config.closure ?? [])] });
+  if (m === "invalidate") return reply({ recreatedProjects: [] });
+  if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
+  if (m === "cancel") return cancel(a, reply, log);
+  if (m === "run") return run(a, reply, log, id);
+  reply(null);
+}
 function admit(ask, reply, log) {
   log(`admit ${ask.kind ?? "background"} want=${ask.want} least=${ask.least}`);
   // A connection lost after the run gave its local permits back.

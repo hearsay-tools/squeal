@@ -16,8 +16,9 @@ pub(super) struct Agent {
     pub(super) refused_at: u64,
     pub(super) foreign: Vec<host::Mark>,
     pub(super) edit: Option<host::EditId>,
-    /// Leave new demands unanswered (pending, not refused).
+    /// Leave demands unanswered (pending, not refused) while set.
     pub(super) hold: bool,
+    unanswered: Vec<(Root, u64, host::Ask)>,
     /// Every demand as `(purpose, want, least, kind)`.
     pub(super) demands: Vec<(Purpose, usize, usize, host::Kind)>,
     /// Every installed stage's grant and every Busy answer (0).
@@ -37,6 +38,7 @@ impl Agent {
             foreign: vec![],
             edit: None,
             hold: false,
+            unanswered: vec![],
             demands: vec![],
             answers: vec![],
             released: vec![],
@@ -84,6 +86,7 @@ impl Agent {
             match n {
                 Notice::Withdrawn { generation, .. } => {
                     self.refused.retain(|r| r.1 != generation);
+                    self.unanswered.retain(|r| r.1 != generation);
                     let _ = self.pool.withdraw(wall);
                 }
                 Notice::Release { token, .. } => {
@@ -115,10 +118,13 @@ impl Agent {
                     ask,
                 } => {
                     self.demands.push((purpose, ask.want, ask.least, ask.kind));
-                    if !self.hold {
-                        self.look(now, root, generation, ask);
-                    }
+                    self.unanswered.push((root, generation, ask));
                 }
+            }
+        }
+        if !self.hold {
+            for (root, generation, ask) in std::mem::take(&mut self.unanswered) {
+                self.look(now, root, generation, ask);
             }
         }
         if !self.refused.is_empty() && (self.relook || now >= self.refused_at + 2_000) {

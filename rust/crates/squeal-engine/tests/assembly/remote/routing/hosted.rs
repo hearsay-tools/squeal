@@ -20,6 +20,8 @@ use std::time::Instant;
 mod agent;
 #[path = "hosted/cases.rs"]
 mod cases;
+#[path = "hosted/w7.rs"]
+mod w7;
 use agent::Agent;
 
 const FILES: [&str; 4] = ["a.test.mjs", "b.test.mjs", "c.test.mjs", "d.test.mjs"];
