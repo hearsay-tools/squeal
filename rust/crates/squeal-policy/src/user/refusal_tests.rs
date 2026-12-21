@@ -18,14 +18,18 @@ fn answered(path: &Path, limit: u64) -> io::Result<UserConfig> {
 }
 
 fn fifo(path: &Path) {
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        path,
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::from_raw_mode(0o600),
-        0,
-    )
-    .unwrap();
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+
+    // rustix has neither mknodat nor mkfifoat on macOS.
+    let made = std::process::Command::new("mkfifo")
+        .args(["-m", "600"])
+        .arg(path)
+        .status()
+        .expect("could not run mkfifo");
+    assert!(made.success(), "mkfifo {}: {made}", path.display());
+    let meta = fs::symlink_metadata(path).unwrap();
+    assert!(meta.file_type().is_fifo());
+    assert_eq!(meta.permissions().mode() & 0o7777, 0o600);
 }
 
 /// The error's text: the path, then the reason, then why and what to do.
