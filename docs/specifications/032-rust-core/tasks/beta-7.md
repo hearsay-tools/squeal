@@ -1977,3 +1977,22 @@ parity, private material and all four release bundles. Decisions 40230,
   pnpm 12.30.1 fixture as [candidate 4](../research/beta-7-managed.md).
   Verify cleanup before Node 26.13.0. Stop if blocked. Commit only
   `research/beta-7-managed-r5.md`.
+
+## 472. Clone Stats at startup
+
+Use /researcher. Candidate 4 `4cee595766` failed its first Rust stress leg
+before the sessions. All six starts succeeded. During concurrent settle,
+worktree 4 failed at `rust/shims/client/socket.mjs:116`. The next snapshot
+showed the same daemon and six active registrations. Decision 45436 does
+not cover this. Hold publication. The fifth candidate has the same bridge
+and listener. Keep the failed scorecard.
+
+Read 435, `bench/paired-start.mjs`, `bench/bridge.mjs`, the staged Stats
+client and the daemon's observation path. Use the preserved evidence and
+focused local fixture controls in disposable Boat to separate startup
+contention, missing or rejected reply, parsing, timeout and daemon loss.
+No benchmark rerun, harness change, larger budget, invented verdict or
+product edit. If you need a diagnostic benchmark, propose it first. No
+live daemon or provider access. Report the first proven failure, what the
+artifacts cannot show, the smallest regression check and ownership before
+proposing any change. Commit only `research/beta-7-stats.md`.
