@@ -647,3 +647,15 @@ owns client join and `@hooks`. No activation from the CLI in this row.
   published inventory revision. Do not relax Fresh. Queue persistence
   comes first: an Inventory captured before planning cannot alone prove
   the plan durable. No new private encoding approved yet.
+
+### 414 design constraints
+
+Use one opt-in live Claude observation. Pin policy from the **first**
+request, using the existing slow digest bytes. Match the exact engine and
+turn. Distinguish a proven same-generation turn advance before effects from
+a changed generation or policy. Do not retry on a generic Conflict, Busy
+or disconnect. The distinction must survive retirement before entry, but
+never convert a failed check after a write or offer into a release. Cover
+the cut between parking and checking out a token and a held report. Leave
+no successor on delay. The later client join skips needless admissions
+while no scope exists before timeout. No History or JS changes here.

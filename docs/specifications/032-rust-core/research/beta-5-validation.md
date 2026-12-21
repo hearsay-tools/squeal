@@ -964,3 +964,22 @@ saw a wake for A1 and B2 on both Nodes. Fmt and strict Clippy passed.
 
 One green run of five joined cases is not closure. Keep lost replies
 terminal. Require the site and effect, not just the error code. See 411.
+
+### 032-410: hosted registration, not activated
+
+`00e5aaee3d` and `05c3164878` add a constructor. The service still uses
+`Owners::new`. With the hosted constructor each root resolves its own
+settings on its owner thread. Submission precedes the journal and the
+first plan. A refused root that never submitted leaves a prior running
+claim alone. A handle alone is not proof of admission.
+
+Boat, `dev-harness`, ignored cases included, one test thread, Node 26.13.0
+and 22.19.0: on each, hosted registration 9/9 (including the child helper),
+registration lib 49/49, registration in store/engine 56/56, host runtime
+9/9, agent CPU 22/22 and host thread 15/15. Fmt and strict daemon Clippy
+passed. Under a two-slot cap, no file started with both permits held by
+another process. All four ran once after release. The ordering proof is
+separate: moving submission after journal start failed four tests, and
+clearing claims unconditionally failed three. No macOS claim. Join the
+403 fallible reader in the test resolver. The service still needs to
+surface refusal reasons, persist the settings note and own teardown.
