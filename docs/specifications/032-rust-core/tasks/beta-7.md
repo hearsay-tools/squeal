@@ -1109,3 +1109,18 @@ Prove deterministically what happens on both sides of late Ready, and
 that the intended assertions run on both Node orders. Check fmt and
 strict Clippy. If the problem is outside the fixture or needs weaker
 coverage, stop and report instead. No benchmark change.
+
+## Candidate 2 evidence in progress
+
+The four archive and descriptor pairs from `50888608426` passed the package
+verifier. Two independent readers checked the Linux x64 package against
+the staged release. The archive's SHA-256 is
+`f7fa2721234c9412a54ac98c8bc1456d4e72b44c11e9306df5a2243cf2e0e463`.
+Private material passed. The Rust workflow failed only on macOS (454).
+Parity failed only on the floor-first hook process job (455). Neither
+failure has been waived.
+
+433 (`e2a41565`) confirmed that stable Claude Code can have an idle waiter
+even immediately after SessionStart. The installer refused the switch
+without changing the hooks or version. Tell users to close all interactive
+stable sessions before upgrading, not merely to finish the current turn.
