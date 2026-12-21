@@ -217,3 +217,26 @@ change. Hold these failures for the repair, not an ignored test or a waiver.
 
 Use /researcher. Follow `research/README.md` topic R6 routed width (367)
 or R6 stopped launch (368). These are separate questions. No repair here.
+
+### 032-369. Stop during first registration (first repair, CLI stop)
+
+Use /worker. Read 011 C9, 032 D15/D16 and the [356 report](../research/beta-5-r6-start-repair.md).
+`stop` hit its own `starting` row and returned invalid data without recording
+the stop. Own `squeal-cli/src/lifecycle/native.rs`, focused stop tests,
+`tests/startup/first_edit.rs` for the concurrent control, and a narrow
+shared parser extraction in `squeal-daemon/src/launch/mod.rs` with tests.
+Keep non-stop callers strict. Restore the original concurrent test at
+`c8e2d409b1` alongside both current stop controls. Add deterministic cuts.
+Prove before fixing. Validate the entire inventory, including malformed
+and duplicate rows. Distinguish Starting from Absent. Keep original
+owner, deadline, exact id, failed fence and no resend after unknown
+outcome. Do not stop a sibling or a successor. Check the other order too:
+Stats absent, start races mark installation. Report gaps before widening.
+No hook, writer, watchdog or validation changes. Boat only, isolate state,
+run affected cases with both Node versions, fmt and Clippy. Parent checks
+`@hooks`. No weakening the schedule or increasing limits.
+
+### 032-370. Loaded startup
+
+Use /researcher. Follow `research/README.md` topic R6 loaded handoff.
+Measure only. No fourth hook watchdog repair is authorized.

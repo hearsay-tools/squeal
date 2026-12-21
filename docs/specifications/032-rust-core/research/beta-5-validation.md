@@ -485,3 +485,20 @@ latest refused demand, not the sum. Releasing the last lease can clear that
 mark without losing the wait's age. The agent must promptly recheck a
 surviving waiter after release, withdrawal or retirement. A quiet-only mark
 needs its own refresh. See the [driver contract](../../../../rust/crates/squeal-daemon/src/host_pool/NOTES.md).
+
+### 032-356 and 368: startup and stop authority
+
+[356 through `81a5eb9775`](beta-5-r6-start-repair.md) accepts a bounded
+SessionStart request after bind, not before it. The intent starts only from
+its own reserved slot after fresh stop and expiry checks. Boat: six
+ownership and size counterexamples went red then green. The seven startup
+tests passed twice at four threads. This is **not** a pass under load. A
+seven-thread run overran the 2 s budget and missed a headless edit (370).
+The concurrent stop test hit `invalid data` once in 12 runs and recorded
+no stop. The before and after cases do not replace that race (369).
+
+[368](beta-5-r6-stop-authority.md) found that simply skipping the daemon
+while stopped would lose owed messages. Separately, 366 reproduced that
+`hook bind pi` after `stop --until-start` registered an engine, OpenCode
+received the same registration and a subsequent edit ran without a hook.
+The bind bypass is a blocker whichever process handles pending messages.
