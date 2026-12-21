@@ -936,6 +936,57 @@ function gitKnown(common) {
   return new Set(known.map(path=>hash(path).slice(0,16)));
 }
 
+// 032-449: the root of a registration whose checkout was deleted while Git
+// still lists it (not yet pruned). Exactly one entry may name this ID, it
+// must pass the entry checks of cloneWorktrees with a canonical path, and
+// nothing may be at that path: a path that exists, even a dangling link, is
+// a broken link, a reused path or a foreign clone. A label only, like
+// formerRoot: it proves no claimed root and retirement stays the whole clone.
+// Every refusal carries its own retry advice and no error code, so discover
+// cannot take a metadata race for a vanished process.
+function unpruned(common,id) {
+  const main = dirname(common);
+  const linked = join(common,'worktrees');
+  const refuse = (why,advice) => { throw Object.assign(Error(why),{advice}); };
+  const invalid = () => refuse('its Git entry is invalid',
+    `retry once \`git worktree list\` in ${main} shows that worktree as expected`);
+  const entries = [];
+  try {
+    if (!validLiveDir(linked)) invalid();
+    for (const name of fs.readdirSync(linked)) {
+      const entry = join(linked,name);
+      try {
+        const dot = fs.readFileSync(join(entry,'gitdir'),'utf8').trimEnd();
+        if (hash(dirname(dot)).slice(0,16)===id) entries.push(entry);
+      } catch (e) { if (!['ENOENT','ENOTDIR','EISDIR','ELOOP'].includes(e.code)) throw e; }
+    }
+    if (entries.length>1) refuse('Git lists it '+entries.length+' times',
+      `retry once \`git worktree list\` in ${main} shows it once`);
+    if (!entries.length) invalid();
+    const [entry] = entries;
+    const dot = validLiveDir(entry) && gitLine(join(entry,'commondir'))==='../..' &&
+      gitLine(join(entry,'HEAD')) && gitLine(join(entry,'gitdir'));
+    const root = dot && dirname(dot);
+    if (!root || !isAbsolute(dot) || dot!==join(root,'.git') || root.length<2 ||
+        /[\x00-\x1f\x7f]/.test(dot) || hash(root).slice(0,16)!==id) invalid();
+    // Only ENOENT is absence. The nearest existing ancestor must be its own
+    // canonical path, so no link elsewhere decides what is missing.
+    const free = `retry once ${root} is free or holds that checkout again`;
+    let present;
+    try { present = stat(root); }
+    catch (e) { refuse(root+' cannot be checked ('+e.code+')',free); }
+    if (present) refuse(root+' exists and is not its checkout',free);
+    let up = dirname(root);
+    while (!stat(up)) up = dirname(up);
+    if (fs.realpathSync.native(up)!==up) invalid();
+    return root;
+  } catch (e) {
+    if (e.advice) throw e;
+    refuse('its Git entry cannot be read ('+(e.code || e.message)+')',
+      `retry once \`git worktree list\` in ${main} shows that worktree as expected`);
+  }
+}
+
 // 032-427: the former root of a registration Git no longer lists, from its
 // clone's store row, proven by the worktree ID (a hash of that exact path).
 // A label only: it grants no access, and retirement stays the whole clone.
@@ -1256,6 +1307,8 @@ async function probe(pid, args) {
   // Registrations Git no longer lists, by former root. Kept apart from
   // registrations, so the claimed-root proof below never accepts one.
   const retired = new Map();
+  // Registrations Git lists whose checkout is gone (032-449), kept apart alike.
+  const missing = new Map();
   // Match launch::registration_state for the entire inventory, not just the claimed root.
   const tokens = new Set();
   const ids = new Set();
@@ -1282,7 +1335,17 @@ async function probe(pid, args) {
       continue;
     }
     const matches = byId[row.worktree];
-    check(matches?.length===1 && !registrations.has(matches[0]),unverified);
+    if (!matches) {
+      let root;
+      try { root = unpruned(common,row.worktree); }
+      catch (e) {
+        throw Error(`${unverified}: its clone ${dirname(common)} lists worktree ${row.worktree}, `+
+          `but ${e.message}; ${e.advice}`);
+      }
+      missing.set(root,{phase,registration});
+      continue;
+    }
+    check(matches.length===1 && !registrations.has(matches[0]),unverified);
     registrations.set(matches[0],{phase,registration});
   }
   if (role === 'daemon') {
@@ -1292,10 +1355,13 @@ async function probe(pid, args) {
   }
   const roots = new Set([...registrations.keys(),...openRoots]);
   if (!roots.size) roots.add(claimed);
-  const labels = [...retired.keys()].map(root=>root+' (removed from Git)');
+  const labels = [...retired.keys()].map(root=>root+' (removed from Git)')
+    .concat([...missing.keys()].map(root=>root+' (checkout missing)'));
   // Pin the claim, each registration's phase and token, and which roots Git
-  // no longer lists: any can change without changing the lines confirmed.
-  return {...record,roots:[...roots,...labels].sort(),claimed,registrations,retired,incarnation:stats.incarnation};
+  // no longer lists or lacks a checkout: any can change without changing the
+  // lines confirmed.
+  return {...record,roots:[...roots,...labels].sort(),claimed,registrations,retired,missing,
+    incarnation:stats.incarnation};
 }
 async function discover() {
   const found = [];
