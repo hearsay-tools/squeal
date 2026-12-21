@@ -99,3 +99,31 @@ fn a_removed_tool_with_rows_has_no_verdict() {
     let removed = r.cli(&WAIT, 3);
     assert!(removed.contains("Group lint has no verdict"), "{removed}");
 }
+
+#[test]
+fn a_tool_installed_later_lints_before_the_next_verdict() {
+    let (Some(eslint), Some(oxlint)) = (package("eslint"), package("oxlint")) else {
+        return;
+    };
+    let r = Repo::new();
+    link(&r, "eslint", &eslint);
+    // ESLint passes the file; only oxlint's rule finds it.
+    project(&r, "export default [{rules:{'no-debugger':'off'}}];");
+    r.put(".oxlintrc.json", r#"{"rules":{"no-debugger":"error"}}"#);
+    r.put("bad.js", "debugger;");
+    let clean = r.cli(&WAIT, 0);
+    assert!(
+        clean.contains("Group lint completed: no lint findings in"),
+        "{clean}"
+    );
+    // The pass that answered acknowledged its changes. Installing oxlint is
+    // a manifest edit the next pass still sees; ESLint's clean result alone
+    // is no verdict for it.
+    link(&r, "oxlint", &oxlint);
+    r.put("package.json", r#"{"devDependencies":{"oxlint":"*"}}"#);
+    let found = r.cli(&WAIT, 1);
+    assert!(
+        found.contains("Group lint completed: lint findings in 1 of"),
+        "{found}"
+    );
+}
