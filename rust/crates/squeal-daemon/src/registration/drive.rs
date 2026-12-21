@@ -3,6 +3,9 @@ pub(super) mod claims;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
+#[cfg(test)]
+#[path = "../../tests/registration/order.rs"]
+mod order;
 mod refresh;
 mod retries;
 use super::*;
@@ -115,9 +118,7 @@ impl Owner {
                         self.mail.trace.inventory_ack();
                     }
                     analysis.committed();
-                    admission
-                        .turn(self.pool.now())
-                        .finish(j.engine().active_tier());
+                    acknowledged(admission, self.pool.now(), j.engine());
                     for n in news {
                         driver.counters.notifications =
                             driver.counters.notifications.saturating_add(1);
@@ -186,11 +187,20 @@ impl Driver {
         pool: &Pool,
         admission: &mut Admission,
     ) -> io::Result<u64> {
-        let now = pool.now();
-        let at = epoch()?;
+        self.step_at(e, pool.now(), epoch()?, admission)
+    }
+
+    fn step_at(
+        &mut self,
+        e: &mut WorktreeEngine,
+        now: u64,
+        at: i64,
+        admission: &mut Admission,
+    ) -> io::Result<u64> {
         // If launch unwinds, even a provisional offer may have been spent.
         // Suppress Turn's normal withdrawal until the whole admission retires.
         let mut turn = std::mem::ManuallyDrop::new(admission.turn(now));
+        let mut refused = false;
         let stepped = e.step_collect_coverage(
             now,
             at,
@@ -198,6 +208,7 @@ impl Driver {
             // but never start a new tier before that write is acknowledged.
             |ask| {
                 if self.checkpoint.opening() {
+                    refused = true;
                     None
                 } else {
                     turn.offer(ask)
@@ -208,7 +219,13 @@ impl Driver {
                 load.one_minute.map(|one| one / load.cpus.max(1) as f64)
             },
         );
-        let decision = std::mem::ManuallyDrop::into_inner(turn).finish(e.active_tier());
+        let turn = std::mem::ManuallyDrop::into_inner(turn);
+        // A refused ask proves demand the pool never saw.
+        let decision = if refused || unplanned(&e.control()) {
+            turn.interrupted(e.active_tier())
+        } else {
+            turn.finish(e.active_tier())
+        };
         self.counters.unsatisfiable = decision.unsatisfiable;
         Ok(stepped?.min(decision.retry_at.unwrap_or(u64::MAX)))
     }
@@ -447,6 +464,20 @@ impl Driver {
             self.settled = None;
         }
     }
+}
+
+/// The observation right after a journal commit is not a planned step. It
+/// releases an acknowledged tier but keeps a waiter's place (032-353).
+fn acknowledged(admission: &mut Admission, now: u64, e: &WorktreeEngine) {
+    admission.turn(now).interrupted(e.active_tier());
+}
+
+/// The engine plans only when ready: no deferred watch batch, reconciliation,
+/// pending write, restart, unready state or lost host. A step that returned
+/// for one of those knows nothing about demand (032-353). A problem's retry or
+/// a merge conflict does: they hold all work, so the place goes.
+fn unplanned(c: &squeal_engine::assembly::Control) -> bool {
+    !c.ready && c.problem.is_none() && !c.conflict
 }
 
 fn quiet_after(policy: &squeal_policy::LoadedPolicy, default: Duration) -> Option<Duration> {
