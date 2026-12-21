@@ -28,6 +28,7 @@ pub mod context;
 pub mod hook_presence;
 pub mod hook_read;
 pub mod hook_registration;
+pub mod host_pool;
 pub mod invocation;
 pub mod lifecycle;
 pub mod receipts;
