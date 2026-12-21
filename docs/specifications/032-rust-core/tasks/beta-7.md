@@ -1155,3 +1155,33 @@ actual process identity and exit. Send the first distinction promptly.
 No product, test, settings, timeout, workflow or benchmark changes.
 Recommend a narrow repair only if demonstrated. Commit only sanitized
 `research/beta-7-handover.md`. A passing repeat is not a CI waiver.
+
+## Candidate 2 disposition
+
+[Independent review](../reviews/beta-7-r2.md): **FAIL** `112085c2a8`.
+The reviewer confirmed the macOS compilation blocker (454). Both Ubuntu
+jobs passed. Do not waive the other two red checks. The floor-first
+startup failure (455) preceded the nonce assertions. The Node 22 failure
+(456) was in cleanup, not a reported handover assertion failure. Require
+both on the new SHA, along with the other checks and a fresh review.
+
+On the exact Linux x64 package the reviewer verified the original stable
+writer refusal on both switch routes. On both Nodes a killed daemon's
+interrupted test ran once more at the same key after explicit restart,
+settled, and did not run again on a second restart. Both restart paths
+delivered the failure once at the next batch. Only the delayed wake falls
+under 40230. Keep 398 first after publication.
+
+In 433's first successful upgrade from an attended stable session, ending
+the session allowed the installer to proceed. The original source failure
+and an independently passing new file were both current on the remote.
+Shell rollback with the deleted linked checkout released the guests.
+Stable acquired a guest and listed remotely but reused native results
+for identical inputs. The 1 then 0 waits are not proof of fresh execution.
+Require new inputs and a new stable run after rollback.
+
+For 455 the only additional seams are in development builds: expose the
+existing `serve_layout` after-bind hold to the inherited scratch server,
+use a private FIFO in `squeal-dev`, and expose `ensure_inner` with its
+handoff point rather than simulating a probe result. Keep the wrappers
+behind `dev-harness`. Do not change the shipping launch or service logic.
