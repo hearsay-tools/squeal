@@ -138,3 +138,93 @@ fn late_cleanup_spares_the_successor_and_keys_include_session_and_agent() {
     other.release(true).unwrap();
     child.release(true).unwrap();
 }
+
+// 032-466: the one-use notice is never a substitute for flock.
+mod handoff {
+    use super::*;
+    use squeal_daemon::waiter_lock::attempt;
+    use std::{ops::ControlFlow::Break, os::unix::fs::symlink, path::PathBuf};
+
+    fn notice(s: &Scratch, k: &Key) -> PathBuf {
+        let digest = squeal_keys::digest::sha256_hex(&[
+            s.clone_id().as_bytes(),
+            b"\0",
+            k.identity().worktree_id.as_bytes(),
+            b"\0s\0main",
+        ]);
+        s.socket()
+            .unwrap()
+            .with_file_name(format!("waiter-{digest}.notice"))
+    }
+
+    #[test]
+    fn only_a_matching_contender_can_take_a_notice_once() {
+        let _serial = SERIAL.lock().unwrap();
+        let (dir, s) = fixture();
+        let k = key(&dir.path().canonicalize().unwrap());
+        let holder = acquire(&s, &k).unwrap().unwrap();
+        let contend = || attempt(&s, &k).unwrap().continue_value().unwrap();
+        let stale = contend();
+        holder.notify(&[2; 32]).unwrap();
+        // Still a real overlap if the notice predates the losing flock.
+        let b = contend();
+        let c = contend();
+        drop(holder);
+        assert_eq!(state(&s, &k).unwrap(), State::Free);
+        assert!(matches!(stale.try_handoff(&[1; 32]), Ok(Break(None))));
+        let (winner, _) = b
+            .try_handoff(&[2; 32])
+            .unwrap()
+            .break_value()
+            .unwrap()
+            .unwrap();
+        drop(winner);
+        assert!(matches!(c.try_handoff(&[2; 32]), Ok(Break(None))));
+        remove(&s, &k).unwrap();
+    }
+
+    #[test]
+    fn intervening_winner_or_marker_removal_invalidates_the_notice() {
+        let _serial = SERIAL.lock().unwrap();
+        let (dir, s) = fixture();
+        let k = key(&dir.path().canonicalize().unwrap());
+        for depart in [false, true] {
+            let holder = acquire(&s, &k).unwrap().unwrap();
+            let delayed = attempt(&s, &k).unwrap().continue_value().unwrap();
+            holder.notify(&[1; 32]).unwrap();
+            holder.release(depart).unwrap();
+            let winner = acquire(&s, &k).unwrap().unwrap();
+            let path = notice(&s, &k);
+            assert!(!path.exists());
+            if depart {
+                winner.notify(&[1; 32]).unwrap();
+            }
+            drop(winner);
+            assert!(matches!(delayed.try_handoff(&[1; 32]), Ok(Break(None))));
+            remove(&s, &k).unwrap();
+            assert!(!path.exists());
+        }
+    }
+
+    #[test]
+    fn unsafe_notice_is_neither_a_grant_nor_a_write_target() {
+        let _serial = SERIAL.lock().unwrap();
+        let (dir, s) = fixture();
+        let k = key(&dir.path().canonicalize().unwrap());
+        let holder = acquire(&s, &k).unwrap().unwrap();
+        let busy = attempt(&s, &k).unwrap().continue_value().unwrap();
+        let path = notice(&s, &k);
+        let target = tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
+        symlink(target.path(), &path).unwrap();
+        assert!(holder.notify(&[1; 32]).is_err());
+        drop(holder);
+        assert!(busy.try_handoff(&[1; 32]).is_err());
+        assert!(path.is_symlink());
+        fs::remove_file(&path).unwrap();
+        fs::hard_link(target.path(), &path).unwrap();
+        assert!(acquire(&s, &k).is_err());
+        assert_eq!(fs::read(target.path()).unwrap(), b"");
+        fs::remove_file(&path).unwrap();
+        remove(&s, &k).unwrap();
+    }
+}

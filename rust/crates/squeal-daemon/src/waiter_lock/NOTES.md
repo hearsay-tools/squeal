@@ -11,7 +11,8 @@ lock while the waiter is in registration grace or winding down.
   validate the retained canonical root against the authorized `Scratch`.
   Build `consumers::Key::new(&worktree_id_of_real_path(root), session,
   "main")` from the lossless bounded session and the store layout helper.
-  Not the current cwd. Call `waiter_lock::acquire(&scratch, &key)` **once**
+  Not the current cwd. In the development harness call
+  `waiter_lock::acquire(&scratch, &key)` **once**
   before registration grace. `Ok(None)` loses silently, `Err` is a fault,
   never permission to proceed. Keep `Some(WaiterLock)` on the provider,
   not in a local dropped on return from `prepare`.
@@ -37,6 +38,24 @@ lock while the waiter is in registration grace or winding down.
   deadline, generation and turn through poll, claim and verdict. A dead
   caller's outstanding continuation can still block another until cancelled,
   revoked or expired. Acquiring a file grants no authority over a turn.
+
+## Shipping Stop overlap (032-466)
+
+`attempt` uses the same initial flock. Only a new attended Stop which lost
+it can retain that descriptor for up to one second inside its original
+budget. Pin the stamp and Ready owner/engine without launch. Unlock alone
+never admits: even a probe, death or failed vote can release the lock.
+
+Only an active engine waiter with a Pending Poll explicitly refused Conflict
+and a confirmed adjacent turn publishes a one-use `.notice` before unlock.
+The private, exclusive 0600 file holds only a digest binding the slot, marker
+inode, daemon incarnation, engine, generation and next turn. No writes to
+existing files. Another Stop must win the same inode, match and consume the
+fresh notice under flock, and retain its exact stamp for its only Admit.
+Mismatched contenders and state probes do not consume a later turn's notice.
+Ordinary winners invalidate any notice before admission. Otherwise it can
+remain beside the free marker until the next entry or proven departure.
+Neither file is receipt authority. No change to Poll, Cancel or verdict.
 
 ## Lifecycle (109 and offline end)
 
@@ -71,9 +90,9 @@ kill after unregister can leave an orphan. Keep the private directory stable
 and avoid unrelated forks retaining descriptors before exec. The scratch
 trust boundary applies, not protection against same-user external replacement.
 
-`cargo test --locked -j 2 -p squeal-daemon --test waiter_lock` exercises
+`cargo test --locked -p squeal-daemon --features dev-harness --test hook_protocol -- waiter_lock::` exercises
 independent processes at barriers, linked roots, actual lifecycle writers,
 SIGKILL, expiry, offline end and hostile paths. `--lib waiter_lock::` instead
-checks the delayed descriptor directly. No shipping path or D15 public
-output change. The tests do not bind 108/109, measure grace timing, prove
-stream delivery or exercise the live receipt authority.
+checks the delayed descriptor directly. On Linux, `cargo test --locked -p
+squeal-cli --test cli -- daemon::restart::waiter` exercises shipping hooks,
+including a gated failure and a rejected stderr vote.

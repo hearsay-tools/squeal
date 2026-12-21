@@ -19,6 +19,8 @@ mod handover;
 #[cfg(target_os = "linux")]
 mod lifetime;
 mod notice;
+#[cfg(target_os = "linux")]
+mod waiter;
 
 use super::{Repo, seed};
 use rusqlite::Connection;

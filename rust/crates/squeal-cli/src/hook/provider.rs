@@ -1,5 +1,6 @@
 //! A call pins the Ready daemon and its engine (or confirmed absence) across
 //! the stamped lifecycle and admission. No private child, rebind or replay.
+mod handoff;
 use crate::daemon::settings;
 use squeal_daemon::{
     invocation::{
@@ -15,7 +16,7 @@ use squeal_daemon::{
         self, BindPhase, Intended, Lifecycle as Greeting, OpenCheck, Pong, Request, Settings,
         native::{Operation, Prior, Stamp},
     },
-    waiter_lock::{self, WaiterLock},
+    waiter_lock,
 };
 use squeal_hooks::{
     Event, Generation, Harness, Hook, Lifecycle, LifecycleReply, Origin,
@@ -24,6 +25,7 @@ use squeal_hooks::{
 use squeal_store::layout::worktree_id_of_real_path;
 use std::{
     cell::RefCell,
+    ops::ControlFlow,
     path::Path,
     sync::atomic::Ordering,
     thread,
@@ -39,7 +41,8 @@ type Result<T> = std::result::Result<T, Fault>;
 pub(super) struct Client<'a> {
     pub roots: &'a RefCell<LiveRoots>,
     pub cwd: &'a Path,
-    pub waiter: Option<WaiterLock>,
+    pub origin: Instant,
+    pub waiter: Option<handoff::Waiter>,
 }
 
 /// A JS host's binding: an engine, or this server's exact History epoch.
@@ -296,12 +299,19 @@ impl Provider for Client<'_> {
         let layout = self.roots.borrow_mut().lookup(call.at).map_err(|_| MISS)?;
         let wait = match call.event {
             Event::Wait { timeout_ms } => {
+                let wait = Duration::from_millis(u64::from(*timeout_ms));
                 let key = plan::key(call)?;
-                let Some(lock) = waiter_lock::acquire(&layout, &key).map_err(|_| MISS)? else {
-                    return Ok(None);
+                let lock = match waiter_lock::attempt(&layout, &key).map_err(|_| MISS)? {
+                    ControlFlow::Break(lock) => lock,
+                    ControlFlow::Continue(busy) => {
+                        return self.overlap(layout, request, busy, wait);
+                    }
                 };
-                self.waiter = Some(lock);
-                Duration::from_millis(u64::from(*timeout_ms))
+                self.waiter = Some(handoff::Waiter::new(
+                    lock,
+                    request.by().min(self.origin + wait),
+                ));
+                wait
             }
             Event::StopSlow { .. } => Duration::ZERO,
             Event::Start { .. } => {
@@ -320,11 +330,7 @@ impl Provider for Client<'_> {
             }
             if let Some(stamp) = plan::observed(&layout, call)? {
                 let session = Session::connect(layout, &request)?;
-                let pin = (!wait.is_zero()).then(|| stamp.generation.clone());
-                let client = session.client(request.by());
-                return request
-                    .admit_ready(client, session.engine, Prior::Expected(stamp), pin, false)
-                    .map(Some);
+                return self.admit_wait(request, session, stamp, wait);
             }
             if Instant::now() >= grace {
                 // Only confirmed absence after registration grace permits
@@ -336,6 +342,7 @@ impl Provider for Client<'_> {
                     self.waiter
                         .take()
                         .ok_or(MISS)?
+                        .lock
                         .release(true)
                         .map_err(|_| MISS)?;
                 }
@@ -346,6 +353,11 @@ impl Provider for Client<'_> {
                     .saturating_duration_since(Instant::now())
                     .min(Duration::from_millis(100)),
             );
+        }
+    }
+    fn waiter_conflict(&mut self, call: &squeal_hooks::shell::Call<'_>, entry: &Entry<'_>) {
+        if let Some(waiter) = &self.waiter {
+            waiter.displaced(call, entry);
         }
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {

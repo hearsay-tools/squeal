@@ -77,6 +77,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     let mut client = provider::Client {
         roots: &roots,
         cwd: &io.cwd,
+        origin: io.origin,
         waiter: None,
     };
     invocation::stdio(&entry, &mut Routes(&roots), &mut client, |_| true).exit

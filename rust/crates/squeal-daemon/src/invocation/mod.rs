@@ -85,6 +85,10 @@ pub trait Provider {
     /// Return Ok(None) only for intentional silence, never on a refusal or uncertain outcome.
     fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault>;
 
+    /// A pending engine waiter received an explicit Poll Conflict, not
+    /// transport loss, cancellation or a failed handoff of output.
+    fn waiter_conflict(&mut self, _call: &Call<'_>, _entry: &Entry<'_>) {}
+
     /// Lifecycle only, no launch. Locations are in shell order, one per clone.
     fn end_session(
         &mut self,
