@@ -152,6 +152,8 @@ pub struct Launcher {
     pub path: PathBuf,
     log: PathBuf,
     gate: File,
+    /// When the test saw each launch and released it, for failure messages.
+    marks: std::sync::Mutex<Vec<(&'static str, Instant)>>,
 }
 
 impl Launcher {
@@ -175,7 +177,26 @@ impl Launcher {
             .unwrap();
         let log = base.join("launches");
         File::create_new(&log).unwrap();
-        Self { path, log, gate }
+        Self {
+            path,
+            log,
+            gate,
+            marks: Default::default(),
+        }
+    }
+
+    pub fn log(&self) -> &Path {
+        &self.log
+    }
+
+    /// The test's own hold on the launch, relative to `since` (hook entry).
+    pub fn marks(&self, since: Instant) -> Vec<String> {
+        let marks = self.marks.lock().unwrap();
+        let at = |t: Instant| t.saturating_duration_since(since);
+        marks
+            .iter()
+            .map(|(m, t)| format!("{m} {:?}", at(*t)))
+            .collect()
     }
 
     pub fn launches(&self) -> Vec<i64> {
@@ -188,6 +209,10 @@ impl Launcher {
 
     pub fn release(&self) {
         (&self.gate).write_all(b"serve\n").unwrap();
+        self.marks
+            .lock()
+            .unwrap()
+            .push(("released", Instant::now()));
     }
     pub fn wait(&self, n: usize, call: &mut Call) {
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -199,6 +224,7 @@ impl Launcher {
             assert!(Instant::now() < deadline, "no launch");
             thread::sleep(Duration::from_millis(2));
         }
+        self.marks.lock().unwrap().push(("seen", Instant::now()));
     }
 }
 

@@ -10,6 +10,8 @@ use std::{
 pub(super) struct Attempt {
     pub number: u64,
     began: Instant,
+    /// Entry on the file clock: dates the launch log and socket inode.
+    wall: std::time::SystemTime,
     probe: UnixDatagram,
 }
 
@@ -21,6 +23,7 @@ impl Attempt {
         probe.set_nonblocking(true).unwrap();
         Self {
             number,
+            wall: std::time::SystemTime::now(),
             began: Instant::now(),
             probe,
         }
@@ -50,9 +53,18 @@ impl Attempt {
         let native = self.evidence();
         let end = deadline();
         let first = socket::ping(pair.scratch, end);
+        // Last launch logged, test hold, socket bound, first answer: the
+        // phases a cold start spends inside the entry deadline.
+        let since = |path: &Path| {
+            let modified = fs::metadata(path).and_then(|m| m.modified()).ok()?;
+            modified.duration_since(self.wall).ok()
+        };
         let context = format!(
-            "attempt={} root={root} launches={launches:?} native={native:?} (no completion = interrupted or watchdog) first={first:?} after {:?}",
+            "attempt={} root={root} launches={launches:?} launch logged={:?} test hold={:?} socket bound={:?} native={native:?} (no completion = interrupted or watchdog) first={first:?} after {:?}",
             self.number,
+            since(pair.launcher.log()),
+            pair.launcher.marks(self.began),
+            pair.scratch.socket().ok().and_then(|p| since(&p)),
             self.began.elapsed()
         );
         let fail = |e: String| format!("{context}; {e} after {:?}", self.began.elapsed());
