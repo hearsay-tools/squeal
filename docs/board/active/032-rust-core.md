@@ -85,7 +85,9 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | 032-352 | review (report `c38eb0d40d`, loss reproduced, follow-up 356) | Cold SessionStart recovery under load. | Distinguish overrun from lost registration with the shipping launcher. Verify recovery and policy. |
 | 032-353 | review (local `a041c6074e`, candidate checks pending) | Preserve equal-priority waiter order during reconciliation. | A waiting root keeps its place across timer-only turns. No phantom demand, duplicate reservation or lost release. |
 | 032-354 | running | Discover edits while Vitest is busy. | Prove fresh delivery with a controlled live flight and compare CPU and peak memory. Keep cancellation, host limits and provenance. |
-| 032-355 | planned (approved, design 357 and 358) | Restore per-user host pool, background ceiling and fair share (011 C10, 021 D18). | Enforce the execution host’s budget across clones and versions, test saturation and fallback. Keep the stress gate. |
+| 032-355 | planned (approved, foundations 359 and 360) | Restore per-user host pool, background ceiling and fair share (011 C10, 021 D18). | Enforce the execution host’s budget across clones and versions, test saturation and fallback. Keep the stress gate. |
 | 032-356 | running | Hand off first registration after a late daemon start. | Validate the first edit without a prompt and deliver the failure once. Preserve stop policy and hook limits. |
-| 032-357 | running | Local execution-host admission design for 355. | Map 0.1.812 lock, mark and fairness contracts to Rust owners and discriminating tests. |
+| 032-357 | review (report `051c803713`) | Local execution-host admission design for 355. | Map 0.1.812 lock, mark and fairness contracts to Rust owners and discriminating tests. |
 | 032-358 | running | Remote bypass and local fallback for 355. | Trace the actual permit lifecycle for mixed routes, promotion and failure, with reproducible saturation cases. |
+| 032-359 | planned | [Execution-host policy](../../specifications/032-rust-core/tasks/beta-5-r6-host.md), pure admission. | Match 0.1.812 shares, CPU sources, exceptions, floor and rotation. |
+| 032-360 | planned | Execution-host permits and marks. | Prove two-way TS interoperation, ownership, release and crash safety. |

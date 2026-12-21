@@ -150,3 +150,23 @@ Use /researcher. Follow `research/README.md` topic R6 local host capacity (357) 
 ### Early challenge: startup handoff
 
 Use /reviewer, non-verdict only. Own `reviews/beta-5-r6-handoff-early.md`. Read D16, `research/beta-5-r6-start.md` and `reviews/beta-5-r6-start-early.md`. Challenge the actual startup boundary: when can the same Starting clone accept a validation intent without weakening the lifecycle? Check multiple roots, replay and identity, superseding stop or settings changes, partial transfer, delayed bind, untrusted or oversized input, expiry, shutdown, cleanup and old peers. Send the smallest disqualifying cases and tests promptly. No experiments or product edits; final review remains independent.
+
+### 032-356. Handoff disposition after the red controls
+
+Use the bound socket only. Grant `squeal-daemon` startup code in
+`launch/mod.rs`, `socket/{mod,desk,client,message*,intake}` and
+`service/{mod,preflight,intake}`, CLI `hook/provider.rs` and focused tests.
+Keep healthy cold SessionStart on its normal path. Only near expiry, if
+still Starting, submit one intent on the validated incarnation. Confirmed
+nonacceptance across Ready may resume that same owner. No replay on loss.
+Serialize intake, Ready and shutdown. Up to 16 entries, 1 MiB aggregate,
+30 s from acceptance without renewal and one drain worker. Coalesce equal
+settings. Invalidate conflicting intents. Check fresh authority at actual
+registration. Keep consumer and vote state untouched. Follow C1 to C6 in
+[the challenge](../reviews/beta-5-r6-handoff-early.md).
+
+Use a Rust test-only post-bind barrier and repeat the original launcher
+experiment: delay about 2.6 s, edit at 11 s, immediate write after Before,
+no readiness wait. Keep the separate pre-bind and watch-only losses from
+`9afcfb8263` as evidence. Neither becomes a passing or ignored regression.
+Do not claim first observation universally proves baseline capture.
