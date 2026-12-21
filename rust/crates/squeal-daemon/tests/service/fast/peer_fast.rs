@@ -378,7 +378,7 @@ fn marked_child_checks_the_exact_nonce_and_fork_must_win_before_cleanup() {
         let result = f.service.peer_fast(
             &f.settings,
             &h,
-            Input::Start(stamp),
+            Input::Start(stamp, None),
             end(),
             || win,
             |route, reply| {

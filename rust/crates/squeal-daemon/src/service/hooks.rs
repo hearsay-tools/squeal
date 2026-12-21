@@ -8,6 +8,7 @@ pub(super) mod drive;
 mod expiry;
 mod fence;
 pub(super) mod history;
+mod js;
 pub(in crate::service) mod peer_fast;
 mod prelude;
 mod private;

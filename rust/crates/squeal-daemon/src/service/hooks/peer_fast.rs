@@ -14,7 +14,9 @@ use std::{
 };
 
 pub(in crate::service) enum Input {
-    Start(Stamp),
+    /// The expected turn, and the exact History epoch when the route has
+    /// one (tag 18 never mints a binding, 032-384).
+    Start(Stamp, Option<String>),
     Resume(Resume),
 }
 
@@ -32,7 +34,7 @@ impl Input {
         let Prior::Expected(stamp) = prior else {
             return Err(Refusal::Invalid);
         };
-        Ok(Self::Start(stamp.clone()))
+        Ok(Self::Start(stamp.clone(), None))
     }
 }
 
@@ -83,7 +85,7 @@ impl Service {
     ) -> Result<observations::Outcome<Resume, O::Delay>> {
         let event = sha256(&[to_string(&hook.encode()?).as_bytes()]);
         let (stamp, mut epoch, mut state) = match input {
-            Input::Start(stamp) => (stamp, None, None),
+            Input::Start(stamp, epoch) => (stamp, epoch, None),
             Input::Resume(Resume(saved)) => {
                 if saved.event != event {
                     return Err(Refusal::Conflict);
@@ -97,7 +99,11 @@ impl Service {
             if let Some(progress) = &state {
                 end = end.min(progress.expiry());
             }
-            let outcome = HistoryAccess(self).admit_with(
+            // Each harness keeps its own validator: shell from tag 12, Pi and
+            // OpenCode only from tag 18 (032-384).
+            let js = matches!(hook.harness, Harness::Pi | Harness::OpenCode);
+            let outcome = HistoryAccess(self).admit_as(
+                js,
                 settings,
                 hook,
                 HistoryRequest::Prepare(None),
