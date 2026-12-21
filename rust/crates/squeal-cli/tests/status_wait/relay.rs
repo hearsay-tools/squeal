@@ -37,10 +37,11 @@ pub(super) struct Call {
     /// The request body (tag stripped).
     pub body: String,
     pub at: Duration,
-    /// Rule delay plus round trip; `None` while the call is still open.
+    /// Rule delay plus round trip to the reply's arrival at the relay;
+    /// `None` while no reply arrived.
     pub took: Option<Duration>,
-    /// The reply frame's JSON as the CLI saw it, or empty when the client
-    /// left first.
+    /// The reply frame's JSON as the CLI saw it, logged before the CLI could
+    /// read it; empty when no reply arrived.
     pub reply: String,
     /// The rule marked this reply as moved.
     pub moved: bool,
@@ -215,7 +216,8 @@ fn moved(reply: &[u8]) -> Vec<u8> {
 }
 
 /// One connection: the greeting flows back as it arrives, the request waits
-/// for the rule, and the reply goes back as the rule marked it.
+/// for the rule, and the reply is logged before it goes back to the CLI, as
+/// the rule marked it. So once the CLI has read a reply, the log holds it.
 fn relay(
     mut client: UnixStream,
     real: &Path,
@@ -228,69 +230,68 @@ fn relay(
         return;
     };
     let (mut up_read, mut client_write) = (up.try_clone().unwrap(), client.try_clone().unwrap());
-    let (mark, marked) = std::sync::mpsc::channel::<bool>();
-    let back = thread::spawn(move || {
-        let hello = read_frame(&mut up_read)?;
-        client_write.write_all(&hello).ok()?;
-        // The request is marked before it is forwarded, so before its reply.
-        let flip = marked.recv().ok()?;
-        let reply = read_frame(&mut up_read)?;
-        let reply = if flip { moved(&reply) } else { reply };
-        let _ = client_write.write_all(&reply);
-        let _ = client_write.shutdown(Shutdown::Write);
-        Some(String::from_utf8_lossy(&reply[4..]).into_owned())
-    });
-    let mut request = None;
-    if let Some(frame) = read_frame(&mut client)
-        && frame.len() > 4
-    {
-        let (tag, at) = (frame[4], started.elapsed());
-        let body = String::from_utf8_lossy(&frame[5..]).into_owned();
-        let (call, checkpoint) = {
-            let mut p = pass.lock().unwrap();
-            if tag == STATUS || tag == REFRESH {
-                *p = (at, 0);
+    // The logged call and its mark, sent before the request goes upstream,
+    // so before its reply.
+    let (mark, marked) = std::sync::mpsc::channel::<(usize, bool)>();
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            let hello = read_frame(&mut up_read)?;
+            client_write.write_all(&hello).ok()?;
+            let (index, flip) = marked.recv().ok()?;
+            let reply = read_frame(&mut up_read)?;
+            let reply = if flip { moved(&reply) } else { reply };
+            {
+                let call = &mut log.lock().unwrap()[index];
+                call.reply = String::from_utf8_lossy(&reply[4..]).into_owned();
+                call.took = Some(started.elapsed() - call.at);
             }
-            let plain = tag == CHECKPOINT && body.ends_with(",[]]]");
-            if plain {
-                p.1 += 1;
-            }
-            (p.0, if plain && p.1 <= 2 { p.1 } else { 0 })
-        };
-        let index = {
-            let mut calls = log.lock().unwrap();
-            calls.push(Call {
+            let _ = client_write.write_all(&reply);
+            let _ = client_write.shutdown(Shutdown::Write);
+            Some(())
+        });
+        if let Some(frame) = read_frame(&mut client)
+            && frame.len() > 4
+        {
+            let (tag, at) = (frame[4], started.elapsed());
+            let body = String::from_utf8_lossy(&frame[5..]).into_owned();
+            let (call, checkpoint) = {
+                let mut p = pass.lock().unwrap();
+                if tag == STATUS || tag == REFRESH {
+                    *p = (at, 0);
+                }
+                let plain = tag == CHECKPOINT && body.ends_with(",[]]]");
+                if plain {
+                    p.1 += 1;
+                }
+                (p.0, if plain && p.1 <= 2 { p.1 } else { 0 })
+            };
+            let index = {
+                let mut calls = log.lock().unwrap();
+                calls.push(Call {
+                    tag,
+                    body,
+                    at,
+                    took: None,
+                    reply: String::new(),
+                    moved: false,
+                    checkpoint,
+                });
+                calls.len() - 1
+            };
+            let flip = rule(&Seen {
                 tag,
-                body: body.clone(),
-                at,
-                took: None,
-                reply: String::new(),
-                moved: false,
+                pass: call,
                 checkpoint,
             });
-            calls.len() - 1
-        };
-        let flip = rule(&Seen {
-            tag,
-            pass: call,
-            checkpoint,
-        });
-        log.lock().unwrap()[index].moved = flip;
-        let _ = mark.send(flip);
-        if up.write_all(&frame).is_ok() {
-            request = Some((index, at));
+            log.lock().unwrap()[index].moved = flip;
+            let _ = mark.send((index, flip));
+            let _ = up.write_all(&frame);
         }
-    }
-    drop(mark);
-    // Keep the request side open until the client leaves: an early EOF
-    // could read as a cancelled call.
-    let mut rest = [0; 4096];
-    while matches!(client.read(&mut rest), Ok(n) if n > 0) {}
-    let _ = up.shutdown(Shutdown::Write);
-    let reply = back.join().ok().flatten();
-    if let Some((index, at)) = request {
-        let call = &mut log.lock().unwrap()[index];
-        call.reply = reply.unwrap_or_default();
-        call.took = Some(started.elapsed() - at);
-    }
+        drop(mark);
+        // Keep the request side open until the client leaves: an early EOF
+        // could read as a cancelled call.
+        let mut rest = [0; 4096];
+        while matches!(client.read(&mut rest), Ok(n) if n > 0) {}
+        let _ = up.shutdown(Shutdown::Write);
+    });
 }

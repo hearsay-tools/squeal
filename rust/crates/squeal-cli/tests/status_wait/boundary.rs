@@ -1,7 +1,7 @@
 //! The deadline boundary with a slow plain `Status` call (beta.5 R6,
 //! 032-348; `research/beta-5-r5-confirmation.md` F4). The relay adds 70 ms
-//! to every non-refresh `Status` request only. A result durably published
-//! with a full pass left settles the wait; one published after the deadline
+//! to every non-refresh `Status` request only. A result stored with a full
+//! pass left settles the wait; one stored after the deadline
 //! does not; one crossing the last pass is never a verdict from a moved cut,
 //! and no outcome waits past the deadline.
 use super::{
@@ -9,11 +9,15 @@ use super::{
     pace::{after, finish, ready},
     relay::{Call, Relay, STATUS},
 };
+use rusqlite::OpenFlags;
 use squeal_json::{Value, parse};
 use std::{
     process::{Child, Stdio},
-    sync::{Arc, Mutex},
-    thread::{self, sleep},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle, sleep},
     time::{Duration, Instant},
 };
 
@@ -42,52 +46,77 @@ pub(super) fn spawn_via(r: &Repo, relay: &Relay, args: &[&str]) -> (Child, Insta
     (child, Instant::now())
 }
 
-/// When the store first holds more passes than now, on the relay's clock:
-/// durable publication, as distinct from the release and the last read.
-pub(super) struct Published(Arc<Mutex<Option<Duration>>>);
+/// When the store was first observed (polled every 5 ms) to hold more passes
+/// than at the start, on the relay's clock: an upper bound on the durable
+/// commit, as distinct from the release and the last read. The observer
+/// opens the store read-only, so it never creates one; a baseline it cannot
+/// read fails the test instead of passing for a publication; it stops when
+/// dropped.
+pub(super) struct Published {
+    at: Arc<Mutex<Option<Duration>>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
 impl Published {
     pub fn watch(r: &Repo, relay: &Relay) -> Self {
         let db = r.root.join(".git/squeal/store.sqlite");
-        let count = move || {
-            rusqlite::Connection::open(&db)
-                .and_then(|c| {
-                    c.query_row(
-                        "SELECT count(*) FROM results WHERE outcome='pass'",
-                        [],
-                        |row| row.get::<_, i64>(0),
-                    )
-                })
-                .unwrap_or(-1)
+        let count = move || -> rusqlite::Result<i64> {
+            rusqlite::Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)?.query_row(
+                "SELECT count(*) FROM results WHERE outcome='pass'",
+                [],
+                |row| row.get(0),
+            )
         };
-        let first = count();
+        let first = count().unwrap_or_else(|e| panic!("no baseline pass count: {e}"));
         let at = Arc::new(Mutex::new(None));
+        let stop = Arc::new(AtomicBool::new(false));
         let started = Instant::now() - relay.elapsed();
-        let seen = at.clone();
-        thread::spawn(move || {
+        let (seen, stopped) = (at.clone(), stop.clone());
+        let thread = thread::spawn(move || {
             let by = Instant::now() + Duration::from_secs(20);
-            while Instant::now() < by {
-                if count() > first {
+            while Instant::now() < by && !stopped.load(Ordering::Relaxed) {
+                if count().is_ok_and(|n| n > first) {
                     *seen.lock().unwrap() = Some(started.elapsed());
                     return;
                 }
                 sleep(Duration::from_millis(5));
             }
         });
-        Self(at)
+        Self {
+            at,
+            stop,
+            thread: Some(thread),
+        }
     }
     pub fn at(&self) -> Option<Duration> {
-        *self.0.lock().unwrap()
+        *self.at.lock().unwrap()
+    }
+}
+impl Drop for Published {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
     }
 }
 
+/// A checkpoint's cut. The reply must be a complete success: a missing or
+/// malformed reply fails the test rather than comparing as equal.
 pub(super) fn cut(c: &Call) -> Vec<Value> {
-    let v = parse(&c.reply).unwrap_or(Value::Null);
+    let v =
+        parse(&c.reply).unwrap_or_else(|e| panic!("checkpoint reply unreadable ({e:?}): {c:?}"));
+    assert_eq!(v[2], Value::from(true), "checkpoint refused: {c:?}");
     let o = &v[3];
     [
         "revision", "passed", "failed", "unknown", "pending", "total", "result",
     ]
     .iter()
-    .map(|k| o[*k].clone())
+    .map(|k| {
+        let field = o[*k].clone();
+        assert!(!field.is_null(), "checkpoint has no {k}: {c:?}");
+        field
+    })
     .collect()
 }
 
@@ -99,6 +128,11 @@ pub(super) fn assert_fresh_cut(relay: &Relay, why: &str) {
     let [.., before, proof] = cps[..] else {
         panic!("no before and proof checkpoints: {why}");
     };
+    assert_eq!(
+        (before.checkpoint, proof.checkpoint),
+        (1, 2),
+        "not one pass's before and proof: {why}"
+    );
     assert_eq!(cut(before), cut(proof), "settled on a moved cut: {why}");
 }
 
@@ -110,7 +144,7 @@ fn why(
     stderr: &str,
 ) -> String {
     format!(
-        "released at {released:?}, durably published at {:?}, calls (start, duration, kind):{}\n{stderr}\n{v}",
+        "released at {released:?}, first observed stored at {:?}, calls (start, duration, kind):{}\n{stderr}\n{v}",
         published.at(),
         relay.timeline()
     )
