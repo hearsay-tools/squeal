@@ -1072,3 +1072,14 @@ binaries after unpacking older file timestamps is not evidence.
 - CI `50888608467`, Rust `50888607828`, parity `50888607721`, private
   material `50888608583` and bundles `50888608426` started at this SHA.
   This is staging, not publication.
+
+## 454. Portable host runtime test imports
+
+Coordinator. The second candidate fixed the FIFO calls but macOS job
+`157078698398` found five other errors: `Duration`, `Submitted`, `offer`,
+`Started::current` and `ProcRoot::proc` are used only by the two Linux
+cases. First repair for these unused items. In daemon tests `host_runtime/`
+match those imports and helpers to the existing Linux condition. Keep all
+portable tests on macOS, both procfs cases on Linux and warnings as errors.
+Check fmt, focused tests and strict Clippy with and without the Linux items
+on disposable Boat. Require actual macOS CI on the next candidate.
