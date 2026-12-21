@@ -290,10 +290,11 @@ provision_codex() {
 
 # Unpacks this release's plugins/$1/ into $3, under $2, from the tag's source
 # archive; $4 names the harness, $5 the manifest whose version it checks,
-# package.json by default.
+# package.json by default, and $6 the release, this one by default (032-447).
 unpack() {
   has curl || fail "installing Squeal in $4 needs curl, and curl is not on the PATH"
-  archive="$SOURCE/squeal--v$SQUEAL_VERSION.tar.gz"
+  unpack_version=${6:-$SQUEAL_VERSION}
+  archive="$SOURCE/squeal--v$unpack_version.tar.gz"
   run mkdir -p "$2"
   TMP_DIR=$(mktemp -d "$2/.unpack.XXXXXX")
   run curl -fsSL -o "$TMP_DIR/source.tar.gz" "$archive" || fail "downloading $archive failed"
@@ -302,8 +303,8 @@ unpack() {
     fail "unpacking $archive failed"
   package="$TMP_DIR/source/plugins/$1"
   version=$(node -e 'try { console.log(require(process.argv[1]).version ?? "") } catch { console.log("") }' "$package/${5:-package.json}")
-  [ "$version" = "$SQUEAL_VERSION" ] ||
-    fail "$archive holds no $4 package of squeal $SQUEAL_VERSION at plugins/$1"
+  [ "$version" = "$unpack_version" ] ||
+    fail "$archive holds no $4 package of squeal $unpack_version at plugins/$1"
   run mv "$package" "$3"
   rm -rf "$TMP_DIR"
   TMP_DIR=
@@ -426,20 +427,25 @@ find_antigravity() {
 # plugin is recorded only when none was there before. This script never edits
 # ~/.gemini/config/config.json or import_manifest.json.
 install_antigravity() {
+  # Row 032-447: Squeal keeps a version copy only for a plain version, so the
+  # native 0.2.0-beta.7 release installs the stable Antigravity plugin 0.1.812
+  # from that release's tag, as it pins Codex (032-440).
+  antigravity_version=$SQUEAL_VERSION
+  [ "$SQUEAL_VERSION" != 0.2.0-beta.7 ] || antigravity_version=0.1.812
   [ -f "$ANTIGRAVITY_PLUGIN/plugin.json" ] && existed=yes || existed=no
   current=$(installed antigravity)
-  if [ "${current%% *}" = "$SQUEAL_VERSION" ]; then
-    say "Antigravity has Squeal $SQUEAL_VERSION from $ANTIGRAVITY_PLUGIN"
+  if [ "${current%% *}" = "$antigravity_version" ]; then
+    say "Antigravity has Squeal $antigravity_version from $ANTIGRAVITY_PLUGIN"
     return 0
   fi
   STAGE=$(mktemp -d "${TMPDIR:-/tmp}/squeal-antigravity.XXXXXX")
-  unpack antigravity "$STAGE" "$STAGE/squeal" Antigravity plugin.json
+  unpack antigravity "$STAGE" "$STAGE/squeal" Antigravity plugin.json "$antigravity_version"
   run "$ANTIGRAVITY" plugin install "$STAGE/squeal" </dev/null ||
     fail "$ANTIGRAVITY plugin install $STAGE/squeal failed"
   rm -rf "$STAGE"
   STAGE=
-  [ "$(installed antigravity)" = "$SQUEAL_VERSION $ANTIGRAVITY_PLUGIN" ] ||
-    fail "$ANTIGRAVITY plugin install did not leave Squeal $SQUEAL_VERSION in $ANTIGRAVITY_PLUGIN"
+  [ "$(installed antigravity)" = "$antigravity_version $ANTIGRAVITY_PLUGIN" ] ||
+    fail "$ANTIGRAVITY plugin install did not leave Squeal $antigravity_version in $ANTIGRAVITY_PLUGIN"
   [ "$existed" = yes ] || record antigravity
 }
 

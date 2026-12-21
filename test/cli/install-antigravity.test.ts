@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -195,5 +195,124 @@ describe("install.sh with Antigravity", { timeout: 30_000 }, () => {
     const r = install(m, "--yes");
     expect(r.status).toBe(2);
     expect(r.stderr).toBe("usage: install.sh [--uninstall | --pi | --opencode | --antigravity]\n");
+  });
+});
+
+/*
+ * Row 032-447: Squeal keeps an Antigravity version copy only for a plain
+ * version (spec 024 D1), so the native 0.2.0-beta.7 installer puts the stable
+ * plugin of squeal--v0.1.812 in Antigravity, as it pins Codex (032-440). Only
+ * that exact release is pinned; the literals anchor it apart from the tree.
+ */
+describe("install.sh 0.2.0-beta.7 with Antigravity (032-447)", { timeout: 30_000 }, () => {
+  const BETA_7 = "0.2.0-beta.7";
+  const STABLE = "0.1.812";
+  const archive = (m: Machine, version: string) =>
+    `file://${m.hub}/archive/squeal--v${version}.tar.gz`;
+
+  it("installs the stable plugin from its own tag, and a second run changes nothing", () => {
+    const m = machine([]);
+    antigravityCli(m);
+    const tmp = scratchTmp(m);
+    m.publish(STABLE);
+    m.publish(BETA_7);
+    const r = install(m);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const calls = m.calls().filter((c) => !c.endsWith("--version") && !c.endsWith("help plugin"));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatch(installCall(m));
+    expect(r.stdout).toContain(`${archive(m, STABLE)}\n`);
+    expect(r.stdout).not.toContain(archive(m, BETA_7));
+    expect(pluginVersion(m)).toBe(STABLE);
+    expect(entriesOf(tmp)).toEqual([]);
+    expect(readFileSync(ownedOf(m), "utf8")).toBe(`antigravity\nlauncher ${launcherOf(m)}\n`);
+    expect(squeal(m)).toEqual({ version: STABLE, harness: "antigravity", args: [], stderr: "" });
+
+    const before = snapshot(m.home);
+    m.clearLog();
+    const again = install(m, "--antigravity");
+    expect(again.status).toBe(0);
+    expect(m.calls().filter((c) => c.includes("plugin install"))).toEqual([]);
+    expect(again.stdout).toContain(
+      `Antigravity has Squeal ${STABLE} from ${antigravityPluginOf(m)}\n`,
+    );
+    expect(again.stdout).not.toContain("curl");
+    expect(snapshot(m.home)).toEqual(before);
+  });
+
+  it("keeps Pi and OpenCode on the release", () => {
+    const m = machine(["pi", "opencode"]);
+    antigravityCli(m);
+    const tmp = scratchTmp(m);
+    m.publish(STABLE);
+    m.publish(BETA_7);
+    const r = install(m);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(pluginVersion(m)).toBe(STABLE);
+    const owned = readFileSync(ownedOf(m), "utf8");
+    expect(owned).toMatch(new RegExp(`^pi .*/${BETA_7.replaceAll(".", "\\.")}$`, "m"));
+    expect(owned).toMatch(new RegExp(`^opencode .*/${BETA_7.replaceAll(".", "\\.")}$`, "m"));
+    expect(owned).not.toMatch(
+      new RegExp(`^(pi|opencode) .*/${STABLE.replaceAll(".", "\\.")}$`, "m"),
+    );
+    expect(entriesOf(tmp)).toEqual([]);
+  });
+
+  it("fails without the stable tag, leaves no staging and no plugin, then succeeds on a retry", () => {
+    const m = machine([]);
+    antigravityCli(m);
+    const tmp = scratchTmp(m);
+    m.publish(BETA_7);
+    const r = install(m, "--antigravity");
+    expect(r.status).toBe(1);
+    expect(r.stderr.endsWith(`\nsqueal install: downloading ${archive(m, STABLE)} failed\n`)).toBe(
+      true,
+    );
+    expect(m.calls().filter((c) => c.includes("plugin install"))).toEqual([]);
+    expect(existsSync(join(antigravityPluginOf(m), "plugin.json"))).toBe(false);
+    expect(entriesOf(tmp)).toEqual([]);
+
+    m.publish(STABLE);
+    m.publish(BETA_7);
+    const retry = install(m, "--antigravity");
+    expect(retry.stderr).toBe("");
+    expect(retry.status).toBe(0);
+    expect(pluginVersion(m)).toBe(STABLE);
+    expect(entriesOf(tmp)).toEqual([]);
+  });
+
+  it("refuses a stable tag whose Antigravity plugin names another version", () => {
+    const m = machine([]);
+    antigravityCli(m);
+    const tmp = scratchTmp(m);
+    m.publish("0.1.811");
+    const dir = join(m.hub, "archive");
+    renameSync(join(dir, "squeal--v0.1.811.tar.gz"), join(dir, `squeal--v${STABLE}.tar.gz`));
+    m.publish(BETA_7);
+    const r = install(m, "--antigravity");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe(
+      `squeal install: ${archive(m, STABLE)} holds no Antigravity package of squeal ${STABLE} at plugins/antigravity\n`,
+    );
+    expect(existsSync(join(antigravityPluginOf(m), "plugin.json"))).toBe(false);
+    expect(entriesOf(tmp)).toEqual([]);
+  });
+
+  it("leaves another prerelease on its own tag, failing as before at the plain-version check", () => {
+    const m = machine([]);
+    antigravityCli(m);
+    const tmp = scratchTmp(m);
+    m.publish(STABLE);
+    m.publish("0.2.0-beta.8");
+    const r = install(m, "--antigravity");
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain(`${archive(m, "0.2.0-beta.8")}\n`);
+    expect(r.stdout).not.toContain(archive(m, STABLE));
+    expect(r.stderr).toBe(
+      `squeal install: agy plugin install did not leave Squeal 0.2.0-beta.8 in ${antigravityPluginOf(m)}\n`,
+    );
+    expect(entriesOf(tmp)).toEqual([]);
   });
 });
