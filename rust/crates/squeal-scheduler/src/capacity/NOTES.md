@@ -132,4 +132,3 @@ engine fixture (no scheduler dependency on the engine):
 permit the host agent staged for this registration. Pending is not a
 refusal (`Grant::wait`). See `bridge/NOTES.md` for the lifetimes, the
 agent contract and the caller assumptions. `Capacity::new` is unchanged.
-

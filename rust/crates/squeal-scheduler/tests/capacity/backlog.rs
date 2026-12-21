@@ -53,11 +53,16 @@ fn temporary_shortage_waits_for_the_wide_backlog() {
 
 #[test]
 fn a_short_offer_only_splits_below_a_known_permanent_floor() {
-    for limit in [None, Some(1), Some(3)] {
-        // The whole tier asks (2, 3); below a permanent cap the head alone
-        // asks again at its singleton width (1, 1).
+    // The whole tier asks (least 2, want 3). Only below a permanent cap does
+    // the head alone ask again, once, at its singleton width (1, 1).
+    for (limit, expected) in [
+        (None, vec![(2, 3)]),
+        (Some(1), vec![(2, 3), (1, 1)]),
+        (Some(3), vec![(2, 3)]),
+    ] {
+        let mut asks = Vec::new();
         let step = wide_backlog().step(0, |q| {
-            assert!(matches!((q.least, q.want), (2, 3) | (1, 1)));
+            asks.push((q.least, q.want));
             Some(Grant {
                 workers: 1,
                 full_width: limit,
@@ -65,6 +70,7 @@ fn a_short_offer_only_splits_below_a_known_permanent_floor() {
                 wait: false,
             })
         });
+        assert_eq!(asks, expected, "limit {limit:?}");
         if limit == Some(1) {
             let Step::Start(tier) = step else { panic!() };
             assert_eq!(tier.files.len(), 1);
