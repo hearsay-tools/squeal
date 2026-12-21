@@ -223,9 +223,8 @@ fn retirement_drops_certain_rollback_before_retry() {
     });
     assert_eq!(fs::read_to_string(b.temp().join("starts")).unwrap(), "x");
     assert_eq!(runs(&repo), 1);
-    // A development scratch writes no claims, so no claim clears the mark at
-    // the result (as journal/handover.rs): the file stays at its key.
-    assert_eq!(row(&repo, &id).0, key);
+    // Even without live claims, this accepted run settles the inherited debt.
+    assert_eq!(row(&repo, &id), (key, None));
     b.retire(end()).unwrap();
 }
 
