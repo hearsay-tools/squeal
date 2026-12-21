@@ -215,7 +215,10 @@ That is the only signal: no row, heartbeat or file beside the lock.
   busy timeout, a fresh connection per attempt. Retries for 2 s, since
   probes (stable `lockFree`, CLI `store::free`, presence) hold it for a
   moment. A holder past that is a daemon: the root fails to start.
-- Fails closed on a linked, hard-linked, foreign or world-writable path.
+- Fails closed on an unsafe path: a `locks` directory that is a link,
+  another user's or world-writable; a lock file or SQLite sidecar that is
+  not a regular file, is a link or hard link, or is another user's. The
+  file's own mode is not checked (stable creates it with the umask's).
   A stop during the wait fences Main and ends without serving.
 - No lock means nothing ran: `claims::clear` is skipped (a running claim
   on the id belongs to its holder). Development roots take no lock.

@@ -37,30 +37,34 @@ fn a_native_root_holds_its_lock_from_start_through_stop() {
     assert!(!held(&r));
     r.run(&["start"], 0);
     until("held once registered", || held(&r));
-    // On Linux the CLI's evidence is the holder pid: the clone daemon's own,
-    // visible in this pid namespace, not the no-inspection (Darwin) branch.
     let s = r.layout().unwrap();
-    let end = Instant::now() + Duration::from_secs(5);
-    let owner = socket::ping(&s, end).unwrap();
-    let stats = socket::call(&s, &owner, &Request::Stats, end)
-        .unwrap()
-        .unwrap();
-    let pid = stats["pid"].as_i64().unwrap() as f64;
-    let source = squeal_ps::host_source().unwrap();
-    let key = source
-        .file_key(&r.dir.join(format!("locks/{}.sqlite", r.id)))
-        .unwrap();
-    let holders: Vec<f64> = source
-        .locks()
-        .unwrap()
-        .into_iter()
-        .filter(|l| l.file == key && !l.blocked)
-        .filter_map(|l| l.pid)
-        .collect();
-    assert!(
-        !holders.is_empty() && holders.iter().all(|&p| p == pid),
-        "{holders:?} {pid}"
-    );
+    // On Linux the CLI's evidence is the holder pid: the clone daemon's own,
+    // visible in this pid namespace, not the no-inspection (Darwin) branch,
+    // where `file_key` and `locks` are `None` and the settled row decides.
+    #[cfg(target_os = "linux")]
+    {
+        let end = Instant::now() + Duration::from_secs(5);
+        let owner = socket::ping(&s, end).unwrap();
+        let stats = socket::call(&s, &owner, &Request::Stats, end)
+            .unwrap()
+            .unwrap();
+        let pid = stats["pid"].as_i64().unwrap() as f64;
+        let source = squeal_ps::host_source().unwrap();
+        let key = source
+            .file_key(&r.dir.join(format!("locks/{}.sqlite", r.id)))
+            .unwrap();
+        let holders: Vec<f64> = source
+            .locks()
+            .unwrap()
+            .into_iter()
+            .filter(|l| l.file == key && !l.blocked)
+            .filter_map(|l| l.pid)
+            .collect();
+        assert!(
+            !holders.is_empty() && holders.iter().all(|&p| p == pid),
+            "{holders:?} {pid}"
+        );
+    }
     for round in 0..2 {
         // A repeated start joins its own holder instead of waiting 30 s on it.
         let (out, took) = timed(&r, &["start"], 0);
