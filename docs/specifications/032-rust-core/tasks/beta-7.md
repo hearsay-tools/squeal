@@ -1022,3 +1022,26 @@ first stamp found two different problems. On the next package repeat the
 local gated daemon kill (453), not just guest loss. Confirm one interrupted
 claim, a new run at the same key on explicit start, a current failure
 without a forced retry and no replay. Record the idle wake separately.
+
+## First fix after publication
+
+**398, decision 40230.** The operator deferred only the [delayed idle
+wake](../research/beta-7-waiter.md) for the opt-in beta.7. Name it in the
+release notes. A missing test result (453) is not deferred. Resume 398 as
+the first fix after publishing beta.7. Do not treat publication as closing
+this task or carry the exception into another build.
+
+Use /worker. Read [398 and 414](beta-5-r6.md#032-398-claude-waiter-continuation),
+451, D15 and 012 CC3. Start with the installed gated reproduction against
+the published binary. Compare held `ce9d8f4587` and `c5609d5fb5` with that
+source. Send the proposed owner and files before editing. A disconnected
+poll is not proof of no effect. Preserve the original deadline, lock,
+consumer generation, turn, policy, worktree and exact input checks.
+No automatic validation start or retry of an uncertain delivery or vote.
+
+Require one wake with the actual failure, no new prompt and no duplicate at
+the next batch, through both orderly restart and a killed daemon. Cover a
+replacement consumer, changed key, live sibling, prompt race, broken output,
+expiry and `stop --until-start` without restart. Run on both Nodes, fmt and
+strict Clippy. Require installed proof, independent review and paired
+`@hooks` measurements. Do not change the published tag or assets.
