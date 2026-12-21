@@ -108,14 +108,16 @@ fn fresh_store_records_each_published_revision() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
-fn a_marker_is_raised_as_javascript_compares_it_and_never_lowered() {
-    // `Number(" 1e2 ")` is 100 and `Number("")` is 0: stable's readers count every revision
-    // up to them refined. `Number("x")` is NaN, which no revision is below.
+fn a_whole_marker_is_never_lowered_and_an_unreadable_one_is_replaced() {
+    // Kept only as every reader reads it, a whole number at or above the revision:
+    // `Number(" 1e2 ")` is 100 and `Number("")` is 0. `Infinity`, a fraction and `NaN`
+    // read as no marker, so the checked revision replaces them.
     for (planted, kept) in [
         ("99", true),
         (" 1e2 ", true),
-        ("Infinity", true),
         ("", true),
+        ("Infinity", false),
+        ("99.5", false),
         ("x", false),
         ("-1", false),
     ] {
