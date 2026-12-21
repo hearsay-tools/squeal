@@ -619,3 +619,22 @@ bytes. Require no late write after success, bounded actionable refusal
 while held, successful retry after exit, no unrelated process interference,
 and no false refusal of the caller. Include a waiter and sibling. Separate
 reverse rollback risk. Report a need for changed architecture immediately.
+
+## 447. Stable plugin identities on the native stamp
+
+Use /worker. Repair the release-only plugin identity mismatch at `f5d84456cf`
+(second correction of 440's separation mechanism). CI `50858533773`, Node
+22 shards 4 and 6. Codex in `test/e2e/fixture-cli.test.ts` must expect the
+actual stable runtime version, independently anchored to 0.1.812 on beta.7,
+not the native stamp. Retain all launcher, process, seed and cleanup checks.
+`test/e2e/antigravity.test.ts` cannot find the retained copy's `plugin.json`.
+Prove cause first. If Antigravity requires plain versions, propose keeping
+its entire committed tree identical to 0.1.812 like Codex. Keep the deletion,
+launcher and real failure delivery tests. No relaxing version parsing.
+
+Own those two tests. Send design and exact additional build/test paths
+before edits. Coordinator owns any generated tree restoration. No change
+to the installer, stable release, Claude, native runner, CI or marketplace.
+Require clean rebuild with frozen dependencies in disposable Boat, strict
+stable tree comparison, lint, typecheck and real affected fixture tests on
+both Nodes. Send the first contradiction promptly.
