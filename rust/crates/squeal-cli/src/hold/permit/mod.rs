@@ -4,7 +4,8 @@ mod marks;
 use super::Session;
 use crate::Io;
 use marks::{Mark, Peers, Tree};
-use rusqlite::{Connection, ErrorCode, OpenFlags, params};
+use rusqlite::{Connection, OpenFlags};
+use squeal_presence::host::pool::{Owner, take_permit};
 use squeal_presence::host::{self, HostEnv};
 use std::{
     fs, io,
@@ -33,26 +34,11 @@ fn slots(env: &HostEnv) -> i64 {
 }
 
 fn take(path: &Path, id: &str) -> rusqlite::Result<Option<Connection>> {
-    let db = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_CREATE
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )?;
-    db.busy_timeout(Duration::ZERO)?;
-    if let Err(e) = db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE") {
-        return match e.sqlite_error_code() {
-            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => Ok(None),
-            _ => Err(e),
-        };
-    }
-    db.execute_batch("CREATE TABLE IF NOT EXISTS holder(pid INTEGER NOT NULL, worktree_id TEXT NOT NULL, since INTEGER NOT NULL); DELETE FROM holder")?;
-    db.execute(
-        "INSERT INTO holder(pid,worktree_id,since) VALUES (?,?,?)",
-        params![process::id(), id, now()],
-    )?;
-    db.execute_batch("COMMIT")?;
-    Ok(Some(db))
+    let owner = Owner {
+        pid: process::id(),
+        worktree_id: id.to_owned(),
+    };
+    take_permit(path, &owner, &now)
 }
 
 pub(super) struct Permit {
