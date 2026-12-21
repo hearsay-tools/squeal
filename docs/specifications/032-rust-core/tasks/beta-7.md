@@ -922,3 +922,38 @@ owner replacement and actual consumer departure. Use disposable Boat
 only. No real account, guest or provider. Report the first discriminating
 result immediately. Propose the smallest check and correction if needed.
 No code changes. Commit only sanitized `research/beta-7-waiter.md`.
+
+### Orderly rollback result (450)
+
+The shell installer now verifies the native socket, version and daemon
+incarnation before requesting shutdown. If the reply is missing, late or
+unsuccessful it refuses even if the process has exited. It never signals a
+native daemon as a fallback. A drain reply confirms writer shutdown, not
+that an external provider honored a release. Check both separately.
+
+With the first staged binary and the corrected installer (`51184f7350`),
+the test provider recorded both releases. Stable then acquired a guest,
+reported the remote failure and passed after repair without manual cleanup.
+The initial fix also kept a second installation's shared guest usable.
+Both Nodes passed 113 installer and cutover checks each. Twelve of the
+13 new cases failed with the old installer. The late-reply clock check
+has no deterministic test. Lint and typecheck passed.
+
+## Candidate 2 checks
+
+Use the exact new SHA supplied at dispatch. Preserve the first verdict
+and [package report](../research/beta-7-package.md). Repeat 432 for the
+whole change including 442–450, recording `reviews/beta-7-r2.md`. Include
+451's distinction between the explicit stop of a worktree and a daemon
+crash under an armed waiter. Check the original stable hook against the
+real package on both switch routes. No inherited waiver.
+
+Repeat 433 with the verified candidate 2 installer and archive, stable
+served before upgrade, and an attended Claude session. In addition to the
+original controls, require the silent Stop to record the gated test before
+judging the idle wake. Leave time after recovery for a notification before
+repairing. Require normal shell rollback with an absent linked checkout
+before Git prune, actual guest release and a restored stable session that
+can run remotely. No manual stop, prune or store edits to make it work.
+Commit only `research/beta-7-package-r2.md`. Keep 434's managed proof
+separate. Pair both legs of 435 at the repaired SHA.
