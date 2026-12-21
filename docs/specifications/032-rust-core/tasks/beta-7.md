@@ -534,3 +534,50 @@ CI `50858533773`, Rust `50858533772`, parity `50858533766`, private
 432 reviews that SHA. For 435 both legs use this commit's matching
 version, not a beta daemon paired with a stable runner. Installed package
 tests still require the verified workflow artifacts.
+
+## Candidate 1 CI repairs (2026-12-21)
+
+Start at the exact failing `f5d84456cf`, not the board checkout. See the
+working rules. Each is the first correction of this specific CI failure.
+No relaxed assertions, ignored tests or longer deadlines. Prove any change
+of expectation against the earlier contract and the installed behavior.
+Notify the coordinator before product edits. No new push during review.
+
+## 442. Hook history across launch
+
+Use /worker. Rust parity `50858533766`, native hooks on both Node orders.
+Start at `squeal-daemon/tests/hook_process/history/{arrival,idle}.rs`.
+Investigate the lost vote, running instead of quiet, missing wake and
+pending instead of stale. Compare handover before and after 394 and the
+436 guard. Show whether the actual user loses a notification. Require
+once-only wake and unchanged failure recovery across restart, including
+broken stderr and a quiet sibling. Also classify the floor-first
+`endings::codex_quiet_and_interrupt` startup miss. Own only these hook
+fixtures, not registration, journal or production. Send the first failing
+transition and proposed contract before editing. Include both Node orders.
+
+## 443. Rollback at retirement
+
+Use /worker. Both clone daemon jobs in `50858533766` observed an extra
+write in `squeal-daemon/tests/registration/faults.rs` at line 183. Own
+that test only. Identify the submission, prove no retired retry or
+publication and prove the next owner executes exactly once. Compare to
+394's owed handover. Do not just raise the expected count. Preserve all
+fault, gate and capacity checks. Send diagnosis and proposed change before
+editing. Run registration fault cases on both Node orders.
+
+## 444. Portable FIFO fixtures
+
+Use /worker. Rust `50858533772` macOS job `156973876681`: `mknodat` is
+unavailable. Own `squeal-daemon/tests/host_settings/` tests only. Use a
+portable FIFO creator with the same permissions and no writer in layouts
+and values. Keep both tests enabled on both platforms. Check other test
+calls under that directory. Run host settings tests, fmt and strict
+Clippy. Final macOS proof in candidate CI.
+
+## 445. Committed action version
+
+Coordinator. Node 24 and 26 in `50858533773` saw the actual beta.7 CLI,
+not the plain version shape in `test/ci-action/setup.test.ts`. Require
+exact equality to the root package version with the trailing newline.
+Keep the rest of the action checks. Do not change the action or its tags.
