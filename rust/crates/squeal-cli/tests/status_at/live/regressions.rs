@@ -500,7 +500,8 @@ fn restored_checkout_does_not_hide_an_in_flight_write() {
 // 032-350: two zero-wait asks admit both sides, then a join sees both
 // results. A worktree daemon publishing the other file's result must not
 // refuse a current-side request (CI 50722575118, 50563879643).
-fn ask_both(r: &Repo, first: &str, second: &str) -> std::path::PathBuf {
+// `cold`: neither side has a result yet, so each ask exits 3.
+fn ask_both(r: &Repo, first: &str, second: &str, cold: bool) -> std::path::PathBuf {
     let gate = std::sync::Barrier::new(2);
     thread::scope(|s| {
         let ask = |path| {
@@ -510,8 +511,18 @@ fn ask_both(r: &Repo, first: &str, second: &str) -> std::path::PathBuf {
                 &["status", "--at=HEAD~1", path, "--run", "--wait=0", "--json"],
             );
             let v = squeal_json::parse(&String::from_utf8_lossy(&out.stdout)).unwrap();
-            // The worktree daemon may already have run an edited file.
-            assert!(matches!(out.status.code(), Some(0 | 3)), "{out:?}");
+            // Exit 0 only for a complete comparison of known states.
+            let state =
+                |f: &Value, side: &str| matches!(f[side]["state"].as_str(), Some("pass" | "fail"));
+            let files = v["files"].as_array().unwrap();
+            let complete =
+                !files.is_empty() && files.iter().all(|f| state(f, "at") && state(f, "now"));
+            assert!(!(cold && complete), "{v:?}");
+            assert_eq!(
+                out.status.code(),
+                Some(if complete { 0 } else { 3 }),
+                "{out:?}"
+            );
             assert!(v["run"]["commit"]["problem"].is_null(), "{v:?}");
             assert!(v["run"]["now"]["problem"].is_null(), "{v:?}");
             v
@@ -529,27 +540,31 @@ fn simultaneous_zero_wait_runs_serialize_admission() {
     let _stop = Cleanup(&r, false);
     r.put("b.test.mjs", FAIL);
     r.output(false, &["start"], 0);
-    let tree = ask_both(&r, "a.test.mjs", "b.test.mjs");
+    let tree = ask_both(&r, "a.test.mjs", "b.test.mjs", true);
     let v = at(&r, &["--wait=12000"], 0);
     assert_eq!(v["counts"]["pass -> fail"], 2, "{v:?}");
     // Reversed, on the reused checkout and daemons, with new current keys.
+    // The worktree daemon may run an edited file before the ask.
     let again = "import test from 'node:test';test('again',()=>{throw Error('ouch')})";
     r.put("a.test.mjs", again);
     r.put("b.test.mjs", again);
-    assert_eq!(ask_both(&r, "b.test.mjs", "a.test.mjs"), tree);
+    assert_eq!(ask_both(&r, "b.test.mjs", "a.test.mjs", false), tree);
     let v = at(&r, &["--wait=12000"], 0);
     assert_eq!(v["counts"]["pass -> fail"], 2, "{v:?}");
 }
-// b keeps its commit bytes: both sides share its key and run it once.
+// b keeps its commit bytes, so both sides read it at one key.
 #[test]
 fn simultaneous_zero_wait_runs_join_a_shared_key() {
     let r = Repo::pair(PASS, FAIL);
     let _stop = Cleanup(&r, false);
     r.output(false, &["start"], 0);
-    ask_both(&r, "b.test.mjs", "a.test.mjs");
+    ask_both(&r, "b.test.mjs", "a.test.mjs", false);
     let v = at(&r, &["--wait=12000"], 0);
     assert_eq!(v["counts"]["pass -> fail"], 1, "{v:?}");
     assert_eq!(v["counts"]["unchanged"], 1, "{v:?}");
     let b = &v["files"][1];
-    assert_eq!(b["at"]["key"], b["now"]["key"], "{v:?}");
+    assert_eq!(b["path"], "b.test.mjs", "{v:?}");
+    let key = b["at"]["key"].as_str().filter(|k| !k.is_empty());
+    assert!(key.is_some(), "{v:?}");
+    assert_eq!(key, b["now"]["key"].as_str(), "{v:?}");
 }
