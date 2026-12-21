@@ -448,3 +448,15 @@ single forced rerun, not a looser check. No production, 397 join, drift
 in other tests or version changes. If product repair is needed, stop
 and send evidence. Run both owed cases and the focused handover checks
 on both Nodes. Do not mask missing dependencies.
+
+### 440 installer boundary (2026-12-21)
+
+The native beta does not ship a Codex marketplace runtime. Rebuilding the
+committed stable runtime alone leaves another mismatch: the default
+installer would still ask the fixed adapter for a nonexistent prerelease
+runtime. For this release branch only, extend 440 to `provision_codex`
+and its tests. For the exact beta.7 stamp use 0.1.812 for the Codex
+runtime tag and diagnostics. Keep the script's root version, native path
+and all other harnesses unchanged. Verify failure, seed retention, retry
+and the selected runtime, including a stub case without the Codex CLI.
+Do not relax the adapter or omit the real installer check.
