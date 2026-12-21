@@ -29,7 +29,7 @@ import { promisify } from "node:util";
 import { expect, it, onTestFinished } from "vitest";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
-const version = "0.2.0-beta.5";
+const version = "0.2.0-beta.7";
 const script = resolve("install.sh");
 const host = resolve("plugins/claude-code/dist/cli/squeal.mjs");
 const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
