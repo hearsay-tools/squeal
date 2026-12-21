@@ -37,10 +37,16 @@ fn combine(stable: Liveness, native: Liveness) -> Liveness {
     }
 }
 
-/// The clone daemon's view of `root`. Never creates a file, directory, store
-/// or socket. A removed root is `Unknown`: its clone, and so a daemon that may
-/// still serve it, cannot be found, and the lease's heartbeat decides. A
-/// present directory that no clone checks out is no daemon's worktree.
+/// The live layout's clone locks (`Namespace::Live` in squeal-daemon's scratch).
+const LOCKS: [&str; 2] = ["daemon-launch.lock", "daemon-lifetime.lock"];
+
+/// The clone daemon's view of `root`. It creates no store, lock or file in
+/// the clone. Opening the clone's live layout makes the caller's private
+/// runtime socket directory (`<runtime>/squeal`, mode 0700) when missing, as
+/// every native client does. A removed root is `Unknown`: its clone, and so a
+/// daemon that may still serve it, cannot be found, and the lease's heartbeat
+/// decides. A present directory that no clone checks out is no daemon's
+/// worktree, nor is a clone where no native daemon ever made its locks.
 fn native(root: &Path) -> Liveness {
     let common = match resolve_common_dir(root) {
         Ok(Some(common)) => common,
@@ -50,10 +56,19 @@ fn native(root: &Path) -> Liveness {
     let Ok(id) = worktree_id_for(root) else {
         return Liveness::Unknown;
     };
-    match common.join("squeal").symlink_metadata() {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Liveness::Absent,
-        Err(_) => return Liveness::Unknown,
-        Ok(_) => {}
+    // A stable-only clone has its store but neither native lock. One lock
+    // without the other is a start in progress; anything but a regular file
+    // is not ours to judge.
+    let dir = common.join("squeal");
+    let present = LOCKS.map(|name| match dir.join(name).symlink_metadata() {
+        Ok(m) if m.is_file() => Some(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Some(false),
+        _ => None,
+    });
+    match present {
+        [Some(false), Some(false)] => return Liveness::Absent,
+        [Some(true), Some(true)] => {}
+        _ => return Liveness::Unknown,
     }
     let Ok(layout) = Scratch::open_live(root) else {
         return Liveness::Unknown;

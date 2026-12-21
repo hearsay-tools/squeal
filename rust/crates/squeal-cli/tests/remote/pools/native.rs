@@ -121,3 +121,56 @@ fn an_unlocatable_root_keeps_a_fresh_lease_and_loses_a_stale_one() {
     assert!(!host.root.join(".git/squeal").exists());
     assert!(names(&plain).is_empty());
 }
+
+#[test]
+fn a_stable_only_clone_is_reclaimed_but_a_partial_native_start_is_not() {
+    let host = Host::new();
+    let [stable, partial, odd] = ["stable", "partial", "odd"].map(|n| host.home.join(n));
+    for root in [&stable, &partial, &odd] {
+        stable_clone(&host, root);
+    }
+    // A native start between its two lock files, and locks that are not files.
+    fs::write(partial.join(".git/squeal/daemon-lifetime.lock"), "").unwrap();
+    for name in ["daemon-launch.lock", "daemon-lifetime.lock"] {
+        std::os::unix::fs::symlink(
+            host.home.join("elsewhere"),
+            odd.join(".git/squeal").join(name),
+        )
+        .unwrap();
+    }
+    let files = [&stable, &partial, &odd].map(|r| names(&r.join(".git/squeal")));
+    host.write(vec![
+        slot(&stable, 0, FRESH),
+        slot(&partial, 1, FRESH),
+        slot(&odd, 2, FRESH),
+        private(&stable, "cmd:stable"),
+        private(&partial, "cmd:partial"),
+        private(&odd, "cmd:odd"),
+    ]);
+    assert_eq!(
+        host.held(&host.home),
+        vec![
+            pair("slot:local:0", false),
+            pair("slot:local:1", true),
+            pair("slot:local:2", true),
+        ]
+    );
+    let out = host.prune();
+    assert_eq!(host.released(), "release:stable\n");
+    for id in ["cmd:partial", "cmd:odd"] {
+        assert!(
+            out.contains(&format!("kept {id} (command)"))
+                && out.contains("its worktree's daemon could not be read"),
+            "{out}"
+        );
+    }
+    let left: Vec<_> = host.rows().iter().map(|r| r["id"].clone()).collect();
+    assert_eq!(
+        left,
+        ["slot:local:1", "slot:local:2", "cmd:partial", "cmd:odd"]
+    );
+    assert_eq!(
+        files,
+        [&stable, &partial, &odd].map(|r| names(&r.join(".git/squeal")))
+    );
+}

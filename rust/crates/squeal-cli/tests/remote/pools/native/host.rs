@@ -170,8 +170,10 @@ impl Host {
         let mut held = vec![];
         for kind in ["slots", "machines"] {
             for row in v[kind].as_array().unwrap() {
-                let id = row["id"].as_str().unwrap().to_owned();
-                held.push((id, row["leaseHeld"].as_bool().unwrap()));
+                // A private machine has no lease to hold.
+                if let Some(lease) = row["leaseHeld"].as_bool() {
+                    held.push((row["id"].as_str().unwrap().to_owned(), lease));
+                }
             }
         }
         held
@@ -259,6 +261,41 @@ pub(super) fn guest(root: &Path, id: &str, at: i64) -> Value {
     "worktreeId"=>lease["worktreeId"].clone(),"worktreeRoot"=>root.to_str().unwrap(),"repositoryKey"=>"/repo",
     "pool"=>"cloud","template"=>"vm","destination"=>"host","sshArgs"=>Vec::<Value>::new(),"places"=>object!(),
     "capabilities"=>object!("sleepOnIdle"=>true),"status"=>"awake","createdAt"=>0,"lastUsedAt"=>at,"lease"=>lease)
+}
+/// A private machine no daemon used for its pool's two keep hours.
+pub(super) fn private(root: &Path, id: &str) -> Value {
+    let Value::Object(mut v) = guest(root, id, 0) else {
+        unreachable!("a guest is an object")
+    };
+    v.insert("capabilities", object!("sleepOnIdle"=>false));
+    v.insert("status", "detached");
+    v.insert("lease", Value::Null);
+    Value::Object(v)
+}
+/// A clone only a stable daemon used: its store records the worktree, with
+/// no daemon now and no legacy lock left.
+pub(super) fn stable_clone(host: &Host, root: &Path) {
+    fs::create_dir(root).unwrap();
+    host.git(root, &["init", "-q"]);
+    let dir = root.join(".git/squeal");
+    fs::create_dir(&dir).unwrap();
+    let db = rusqlite::Connection::open(dir.join("store.sqlite")).unwrap();
+    db.execute_batch(
+        "PRAGMA user_version=1; CREATE TABLE meta(key,value);
+         CREATE TABLE worktrees(id,root,common_dir,is_main,registered_at,daemon_socket,
+           daemon_started_at,daemon_heartbeat_at,daemon_heartbeat_interval_ms,daemon_version);",
+    )
+    .unwrap();
+    let id = worktree_id_for(root).unwrap();
+    db.execute(
+        "INSERT INTO worktrees VALUES (?1, ?2, ?3, 1, 0, NULL, NULL, 1000, NULL, NULL)",
+        [
+            &id,
+            root.to_str().unwrap(),
+            dir.parent().unwrap().to_str().unwrap(),
+        ],
+    )
+    .unwrap();
 }
 /// Each record's id and lease: its owner and heartbeat.
 pub(super) fn leases<'a>(rows: impl IntoIterator<Item = &'a Value>) -> Vec<(Value, Value)> {
