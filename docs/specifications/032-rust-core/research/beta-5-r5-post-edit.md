@@ -18,14 +18,14 @@ Reproduction: `rust/crates/squeal-daemon/tests/service/boundary/post_edit.rs`. I
 
 Why `Dirty` lasts the whole flight: `squeal-engine/src/assembly/drive.rs:175-179`. For an active flight that is not an owned instance (`f.owned`) and not a Vitest `Batch` tier, `drive` returns before discovery. Only an unowned Vitest batch gets a separate listing ("No discovery on a busy adapter", `:181-196`). Only lanes (`beside:vitest`, `slow:`/`group:`) and routed batches get an owned instance (`run/launch.rs:74-90`). Edit, Turn and local Backlog tiers run on the shared host. In the benchmark, 200-file Backlog tiers and edit tiers ran almost all the time (research `beta-5-r4-stress.md` finding 3).
 
-Votes: in both tests the refused hook paid nothing. The owed recovery was offered once, accepted once, and the next hook was silent.
+Votes: in the busy case, the refused hook paid nothing. The owed recovery was offered once, accepted once, and the next hook was silent.
 
 ## What a bounded wait could rescue
 
 Committed sessions (both `2026-12-21-...-6f326fb8652b-default-AMD-EPYC*` folders, every `ref`, `wt-3` and `stress` leg). Each case is the first PostToolBatch after an edit's PreToolUse:
 
-- Rust spoke on 0 of 19 post-edit hooks in every session (36 Rust sessions in all). TS spoke on 3 of 19 in ref and wt-3, and on 1 to 3 of 19 in stress.
-- When a later poll in the same step spoke (8 of 8 break/fix steps), it started 1.2–1.4 s after the post-edit hook in Rust ref and wt-3 (up to 4.7 s), and 1.4–3.9 s in Rust stress. The figures for TS are 1.0–1.2 s (ref) and 2.4–12.8 s (stress). Those polls mostly carry the step's own news, not older owed news.
+- Rust spoke on 0 of 19 post-edit hooks in every session (19 Rust sessions in all: 4 ref, 9 wt-3, 6 stress; 361 immediate hooks, not necessarily owed news). TS spoke on 3 of 19 in ref and wt-3, and on 1 to 3 of 19 in stress.
+- When a later poll in the same step spoke, it started 1.2–1.4 s after the post-edit hook in Rust ref and wt-3 (up to 4.7 s), and 1.4–3.9 s in Rust stress. The figures for TS are 1.0–1.2 s (ref) and 2.4–12.8 s (stress). Those polls mostly carry the step's own news, not older owed news.
 - The logs do not record flight state, so how long the blocking flight still had to run at each post-edit hook is unknown. The probe proves the mechanism, not the benchmark distribution.
 
 A wait of at most about 1.5 s (the hook must keep time for projection, confirmation and output) would rescue only cases where the blocking flight ends within that window. It would also add up to that wait to every post-edit tool call while any shared-host flight runs, which in the stress cell is nearly every edit. That trade is not proven to help and has a visible agent-latency cost.
