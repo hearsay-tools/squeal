@@ -320,6 +320,9 @@ mod busy_controls;
 #[path = "discovery/busy_yield.rs"]
 mod busy_yield;
 
+#[path = "discovery/busy_proving.rs"]
+mod busy_proving;
+
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn invalidate_and_environment_can_revoke_list_reuse() {

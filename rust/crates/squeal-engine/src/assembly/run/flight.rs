@@ -117,6 +117,11 @@ impl Flight {
             .filter(|cut| cut.delivered)
             .map(|cut| cut.cause)
     }
+    /// A cut can still reach this run: a request not yet sent, or a live
+    /// call not yet cut. Draining and proof phases after the reply cannot.
+    pub fn cuttable(&self) -> bool {
+        self.unsent.is_some() || self.call.is_some() && self.cut.is_none()
+    }
     pub fn active(&self) -> bool {
         self.unsent.is_some()
             || self.draining

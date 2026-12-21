@@ -185,7 +185,9 @@ impl WorktreeEngine {
             if vitest
                 && f.tier.kind == squeal_scheduler::Kind::Backlog
                 && !f.routed
-                && !f.cutting()
+                // Decide only when the cut can be sent: no scheduler record
+                // (cancel, 20 s quiet) for a run that has already answered.
+                && f.cuttable()
                 && !f.bar_all
                 && (f.owned.is_some() || self.hosts.get(f.part).is_some())
                 && let Some(reason) = self.scheduler.backlog_cancellation(now, f.tier.id)
