@@ -367,3 +367,21 @@ The dev-first hook process run passed 95/95. Floor-first passed 94/95:
 fixture barrier timeout. Alone it passed 5/5 on each build. One earlier
 16-way probe saw seven early silent exits, not seen in nine more runs.
 Neither observation has an established cause. No macOS evidence yet.
+
+### 032-350: concurrent request admission, repair 1
+
+[Linux reproduction and controls](beta-5-r6-history.md): in 29 of 390
+attempts a named request met a write and failed before entering the
+current worktree queue. The subsequent comparison correctly showed no
+result. Stable records the request even if it cannot run immediately.
+`005cac99a6` instead reports Busy before admission so the existing client
+can retry. All 11 such retries in 240 patched attempts succeeded. There
+is no retry on ambiguous acceptance. No wait or join code changed.
+
+The strengthened CLI cases passed 90/90, including reverse order and
+shared keys. The full targeted CLI selection passed 30/30 and the engine
+groups passed 19/19 with Vitest installed. Formatting and Clippy passed.
+Still unexplained: one historical-side missing result before the change
+and one stopped commit daemon before registration in 480 patched probes.
+These are distinct from the current-side refusal. Neither the macOS cause
+nor a fix for these other observations is established.

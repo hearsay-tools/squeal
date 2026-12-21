@@ -40,11 +40,17 @@ struct Run(String, Duration, Output);
 impl Repo {
     fn run_hook(&self, (h, name, event, extra): &Event, session: &str) -> Run {
         let mut payload = if *h == "antigravity" {
-            object! {"cwd" => ".", "conversationId" => session, "hookEventName" => *event}
+            object! {
+                "cwd" => ".",
+                "conversationId" => session,
+                "hookEventName" => *event
+            }
         } else {
             object! {
-                "cwd" => ".", "session_id" => session,
-                "hook_event_name" => *event, "source" => "startup",
+                "cwd" => ".",
+                "session_id" => session,
+                "hook_event_name" => *event,
+                "source" => "startup",
             }
         };
         if let (Value::Object(p), Value::Object(e)) = (&mut payload, extra) {

@@ -80,6 +80,6 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 | --- | --- | --- | --- |
 | 032-348 | review (local `b8c9bb5e64`, candidate checks pending) | Bounded fourth wait repair. | Prove delayed Status and deadline boundaries with fresh evidence and bounded work. |
 | 032-349 | review (local `d4cb0215e1`, cold follow-up 032-352) | Native hook budgets and cold registration. | Separate watchdog and registration causes. Prove timely calls without lost notifications. |
-| 032-350 | running | Concurrent status at a commit. | Account for the unknown after joining two requests and fix any demonstrated admission defect. |
+| 032-350 | review (local `26d5d478fe`, macOS confirmation pending) | Concurrent status at a commit. | Account for the unknown after joining two requests and fix any demonstrated admission defect. |
 | 032-351 | running | Investigate native broad edit throughput and busy discovery. | Bound queue, discovery and execution costs and identify a measured repair with CPU and memory evidence. |
 | 032-352 | running | Cold SessionStart recovery under load. | Distinguish overrun from lost registration with the shipping launcher. Verify recovery and policy. |
