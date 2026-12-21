@@ -156,7 +156,7 @@ Each row names a TypeScript behaviour fix or pre-cutover parity producer that th
 
 | Row | State | Scope | Done when |
 | --- | --- | --- | --- |
-| 032-424 | running | [Stamp-aware integration fixtures](../../specifications/032-rust-core/reviews/beta-6.md#s1-native-integration-fixtures-request-the-wrong-channel). | Exercise stable and opt-in updates on matching builds, including interactive acceptance. Retain wrong-channel rejection. Test a stamped runner host without changing the shipped stable plugin. |
+| 032-424 | review (`8ada2c8bcd`, matching host at stamp) | [Stamp-aware integration fixtures](../../specifications/032-rust-core/reviews/beta-6.md#s1-native-integration-fixtures-request-the-wrong-channel). | Exercise stable and opt-in updates on matching builds, including interactive acceptance. Retain wrong-channel rejection. Test a stamped runner host without changing the shipped stable plugin. |
 
 ### Beta.7 after the beta.6 rollback (2026-12-21)
 

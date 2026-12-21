@@ -347,3 +347,22 @@ released the live native owner's fake guest and slot before the fix. With
 stable start reclaimed both. This proves fresh-lease protection, not the
 cause of the reported SSH loss or protection beyond the TTL. Run the
 combined 426 and 436 tests and the update and rollback cases at the stamp.
+
+## Stamped fixture checkpoint (2026-12-21)
+
+`8ada2c8bcd` joins 424. On a beta.7 stamp, 17 of 51 updater cases asked
+the stable channel for the prerelease. The fixtures now opt in only on a
+prerelease stamp. Negative controls cover the wrong channel, a different
+prerelease and refusal before draining live writers.
+
+With the packer required, both Nodes passed 54/54 on the stable build and
+52/54 on the beta.7 build with the old host. After `pnpm run build` they
+passed 54/54 on beta.7. On Node 26 both recording tests failed with an
+explicit host identity mismatch and then passed. A hook history test also
+went from timeout to pass. This does not explain every parity timeout.
+
+Use the generated mirrors on the separate candidate branch and check for
+build drift. The 45 changed files contain only 38 version constants, seven
+version fields and 13 updated digests. No change to the fixed Codex plugin,
+main or marketplace. A rollback to a matching TS build is **not** a rollback
+to stable. Use the original 0.1.812 distribution for installed controls.
