@@ -301,3 +301,69 @@ owed news after process exit. Distinguish private control vs runner protocol.
 Send actionable constraints early. No build, product, test, settings, live
 state, provider or CI operations. No verdict or approval. Commit only the
 report locally. Final reviewer stays independent.
+
+## Stopped hooks: decision 20370
+
+Option B supersedes the pending choice above. Read 011 C9, 032 D3/D15,
+366, 368, 374, 377 and 379. A history-only clone is allowed. Silence is
+not a solution. No evidence of validation from ledger identity, a stop
+timestamp or history. Keep genuine starting grace. Report gaps separately.
+Use committed `plugins/claude-code/dist` and canonical `SQUEAL_NODE` with
+matching PATH for 26.13.0 and 22.19.0 on Boat. Show red/green, affected
+checks, fmt and strict Clippy with `squeal-daemon/dev-harness` as needed.
+Send ownership and interface first. Parent runs paired `@hooks`.
+
+### 032-383. One idle period
+
+Use /worker. Repair daemon `service/supervise.rs` and
+`service/registry/history.rs`, focused daemon tests and a dedicated CLI
+`tests/daemon/restart/` lifetime module (plus its declaration). See
+`58c2270ad9` for the two cold cases, not its obsolete no-process assertion.
+369 owns `service/{mod,intake,registry}.rs`. Ask before crossing. Start at
+`take_idle` then `candidates`. Count idle time once when the last History
+expires, not after startup, a replacement or active retirement. Distinguish
+real use from inspection. Keep pending starts, changes, sibling engines,
+claims, in-flight votes, drains and failed fences safe.
+
+Prove boundaries with injected clocks, concurrent reuse and multiple roots.
+Measure actual release CLI exit without socket polling. Show no validation
+for a held stop and an unchanged ordinary stop. Leave news owed, expire,
+respawn and accept once. Check unaccepted and accepted writes separately.
+No change to the warning projection or JS paths.
+
+### 032-384. Rust binding and private JS history route
+
+Use /worker. Own CLI `hook/{bind,provider}.rs`, the `restart/bind.rs`
+controls from `c5b9ff50bb` (plus module declaration), daemon private
+`socket/`, `service/{preflight.rs,hooks.rs,hooks/}` and dedicated tests.
+Send proposed file list, pins, phase and wire shape for agreement with
+385 before product edits. No changes to D3, shell semantics, `Register`
+globally, 369 or 383 files, or shims. Use the Ready owner's real stop
+and legacy authority with literal settings before an eligible registration.
+Do not export the environment in pins or require a synthetic session.
+While stopped, supply an exact non-engine binding. Admit JS open, prepare,
+vote and cleanup against the right generation, epoch, server and root,
+without shell stamps or a vote in bind. No fallback from stale engine pins.
+
+Test held, unchanged, changed and no stop, sibling, stale pins, replacement,
+conflict, refused or unknown outcomes, real edits without a later hook,
+and no validation resources. Keep 366's discrimination, not a null-only
+expectation. Hold integration for 385.
+
+### 032-385. Installed JS clients
+
+Use /worker. Own `rust/shims/{client,pi,opencode}/`, their focused tests,
+CLI `src/update/harness.rs` installed resolvers and dedicated installed-entry
+tests. Send design and exact files before edits. Agree pins and private
+wire with 384 via parent. Begin with recovery tests independent of wire.
+Do not edit Rust daemon, bind or bundles. Keep budgets, process identity,
+consumer generation, pins and host-acceptance votes. Re-resolve at a safe
+boundary, never replay after unknown acceptance. No permanent empty plugin
+on a stopped load. No validation launch just to end a session.
+
+Exercise actual installed entries with 384 on both Nodes: held and unchanged
+stop, prompt after ordinary edit, explicit start, session already open,
+new session, sibling, idle respawn, same-generation recovery, conflicting
+generation, lost connection, refused output and end. Check stopped header,
+owed failure once after acceptance, durable cleanup, no validation or
+stale vote. Arrange joint test base with parent before integration.
