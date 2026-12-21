@@ -102,3 +102,27 @@ on the worker branch until green, not ignored or inverted. Record
 controls and alternatives in `research/beta-5-r6-start-repair.md`.
 A continuation beyond SessionStart needs a design decision. No new
 process, persisted settings, launch handoff or protocol change approved.
+
+### 032-355. Does the CPU policy still apply with remotes?
+
+Scope question 14001, 2026-12-21. Recommendation, not approval: keep
+the threshold on **the machine executing the work**. [021 D18](../../021-remote-store-and-execution/spec.md#d18-a-cpu-budget-for-background-runs)
+was amended on December 7 (021-46) and December 12 (011-499). At
+`squeal--v0.1.812`, `src/core/scheduler/tiers.ts`,
+`runner-host/remote/admission.ts` and `runner-host/remote/lane.ts` skip
+local permits for remote work, enforce the destination's pool and acquire
+local permits before fallback. Rust's `squeal-remote/src/lane/submit.rs`
+already asks the remote. Do not introduce a local gate in front of it.
+
+Protect shared hosts by default. Keep `capacity.backgroundShare`
+configurable. The [quiet VM experiment](../../021-remote-store-and-execution/research/cpu-ceiling-measured.md)
+found a 5.7% slower drain with 0.75 than with 1.0, with no CPU saving.
+That supports allowing a dedicated runner to use 1.0, not changing all
+machines' defaults. Do not infer that every leased guest is dedicated.
+
+Test local saturation with an idle destination and the reverse. Check
+that remote work consumes no local test permit, local fallback pays once,
+`not-run` never falls back, priority work stays outside the background
+ceiling and a waiting background job can still progress. R5 provider
+success did not exercise these saturation cases. No settings change or
+benchmark exemption requested.
