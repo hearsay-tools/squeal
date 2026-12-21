@@ -259,9 +259,10 @@ impl Adapter for Local {
             guard.take();
         })
     }
-    /// TS `WidthAnswers.of`, from the local table only, never the client.
-    fn tier_width(&self, file: &Value, grant: usize) -> usize {
-        self.widths.tier_width(file, grant)
+    /// TS `WidthAnswers.of` from one view of the local table (r4), never
+    /// the client: every file and both `want` and `least` of one ask.
+    fn tier_sizer(&self) -> TierSizer<'_> {
+        Box::new(self.widths.sizer())
     }
     fn close(&self) -> Result<()> {
         if let Some(c) = self.client.lock().unwrap().take() {

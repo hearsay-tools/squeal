@@ -4,7 +4,7 @@ use crate::assembly::remote::Remote;
 use squeal_remote::{
     connect::{Error, Result},
     daemon_lane::{LaneSpec, Runner},
-    lane::{Adapter, RunRequest},
+    lane::{Adapter, RunRequest, TierSizer},
     settings::{REMOTE_RUNNERS, RemoteTier},
 };
 use squeal_wire::{Client, Event, Launch, Method, Notice};

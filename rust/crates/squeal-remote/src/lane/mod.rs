@@ -106,13 +106,19 @@ use std::{
 pub trait Adapter: Send + Sync {
     fn call(&self, method: Method, args: Vec<Value>) -> Result<Value>;
     fn run(&self, files: &[Value], run: &RunRequest) -> Result<Value>;
-    fn tier_width(&self, _file: &Value, grant: usize) -> usize {
-        grant
+    /// One immutable sizing view for one admission ask (032-371 r4): every
+    /// file and both `want` and `least` read the same widths, whatever a
+    /// concurrent writer does meanwhile. Take a fresh one per ask. It must
+    /// not hold a lock while it lives. The default answers the grant.
+    fn tier_sizer(&self) -> TierSizer<'_> {
+        Box::new(|_, grant| grant)
     }
     fn close(&self) -> Result<()> {
         Ok(())
     }
 }
+/// The workers one file runs with at a grant, from one view (`tier_sizer`).
+pub type TierSizer<'a> = Box<dyn Fn(&Value, usize) -> usize + 'a>;
 pub trait Permits: Send + Sync {
     fn away(&self);
     fn back(&self, run: &RunRequest) -> Option<usize>;

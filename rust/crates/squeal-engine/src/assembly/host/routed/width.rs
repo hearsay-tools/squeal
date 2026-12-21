@@ -26,10 +26,13 @@ impl Widths {
     pub(super) fn seeded(&self) -> Self {
         Self(Arc::new(Mutex::new(self.table())))
     }
-    /// TS `WidthAnswers.of(project, grant)` for one file reference.
-    pub(super) fn tier_width(&self, file: &Value, grant: usize) -> usize {
-        match (self.table(), file["project"].as_str()) {
-            (Some(table), Some(project)) => of(&table, project, grant),
+    /// TS `WidthAnswers.of(project, grant)` from one view (r4): the table
+    /// now, for every file and grant of one ask. The lock is released
+    /// before this returns; a later `set` swaps the shared Arc only.
+    pub(super) fn sizer(&self) -> impl Fn(&Value, usize) -> usize + Send + Sync + 'static {
+        let view = self.table();
+        move |file: &Value, grant| match (&view, file["project"].as_str()) {
+            (Some(table), Some(project)) => of(table, project, grant),
             _ => grant,
         }
     }
@@ -89,30 +92,33 @@ mod tests {
     fn file(project: &str) -> Value {
         object! {"project"=>project,"path"=>"a.test.mjs"}
     }
+    fn at(w: &Widths, project: &str, grant: usize) -> usize {
+        w.sizer()(&file(project), grant)
+    }
 
     #[test]
     fn answers_like_ts_width_answers_of() {
         let w = Widths::default();
         w.set(&table());
-        let at = |p: &str, g| w.tier_width(&file(p), g);
-        assert_eq!([at("app", 1), at("app", 2), at("app", 4)], [2, 2, 2]);
+        let of = |p: &str, g| at(&w, p, g);
+        assert_eq!([of("app", 1), of("app", 2), of("app", 4)], [2, 2, 2]);
         assert_eq!(
-            [at("one", 1), at("one", 4)],
+            [of("one", 1), of("one", 4)],
             [1, 1],
             "ceiling 1 beats floor"
         );
-        assert_eq!([at("open", 1), at("open", 7)], [1, 7]);
-        assert_eq!([at("other", 3), at("other", 0)], [3, 1], "unknown project");
+        assert_eq!([of("open", 1), of("open", 7)], [1, 7]);
+        assert_eq!([of("other", 3), of("other", 0)], [3, 1], "unknown project");
     }
 
     #[test]
     fn no_table_answers_the_grant() {
         let w = Widths::default();
-        assert_eq!(w.tier_width(&file("app"), 4), 4);
+        assert_eq!(at(&w, "app", 4), 4);
         w.set(&table());
         w.set(&Value::Null);
         assert!(w.table().is_none(), "a start without a table resets");
-        assert_eq!(w.tier_width(&file("app"), 4), 4);
+        assert_eq!(at(&w, "app", 4), 4);
     }
 
     #[test]
@@ -121,17 +127,30 @@ mod tests {
         main.set(&table());
         let shared = main.clone();
         let pass = main.seeded();
-        assert_eq!(pass.tier_width(&file("app"), 4), 2, "seeded from main");
+        assert_eq!(at(&pass, "app", 4), 2, "seeded from main");
         pass.set(&Value::Null);
-        assert_eq!(
-            main.tier_width(&file("app"), 4),
-            2,
-            "a pass reset stays its own"
-        );
+        assert_eq!(at(&main, "app", 4), 2, "a pass reset stays its own");
         main.set(&Value::Null);
         assert!(shared.table().is_none());
         pass.set(&table());
         assert!(main.table().is_none(), "nor does a pass start");
+    }
+
+    /// r4: a sizer keeps its view while a writer swaps the table; the
+    /// writer never waits for it. A new sizer sees the update and a reset.
+    #[test]
+    fn a_sizer_keeps_one_view_and_a_new_one_sees_updates() {
+        let w = Widths::default();
+        w.set(&table());
+        let old = w.sizer();
+        let wider = object! {"projects"=>array![object!{"project"=>"app","ceiling"=>3,"floor"=>3}]};
+        w.set(&wider);
+        assert_eq!([old(&file("app"), 4), old(&file("app"), 1)], [2, 2]);
+        assert_eq!([at(&w, "app", 4), at(&w, "app", 1)], [3, 3]);
+        let before_reset = w.sizer();
+        w.set(&Value::Null);
+        assert_eq!(before_reset(&file("app"), 1), 3);
+        assert_eq!([at(&w, "app", 4), at(&w, "app", 1)], [4, 1]);
     }
 
     #[test]
