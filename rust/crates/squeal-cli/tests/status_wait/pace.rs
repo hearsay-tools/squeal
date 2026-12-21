@@ -11,8 +11,13 @@ use std::{
 
 /// Each test file runs until `../release` exists, then `verdict`. A new
 /// nonce each time: identical content would keep the earlier key's result.
-fn blocked(r: &Repo, name: &str, verdict: &str) {
-    let _ = fs::remove_file(r.home.join("release"));
+pub(super) fn blocked(r: &Repo, name: &str, verdict: &str) {
+    blocked_on(r, name, verdict, "release");
+}
+
+/// As [`blocked`], released by its own `../<gate>` file.
+pub(super) fn blocked_on(r: &Repo, name: &str, verdict: &str, gate: &str) {
+    let _ = fs::remove_file(r.home.join(gate));
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -22,18 +27,18 @@ fn blocked(r: &Repo, name: &str, verdict: &str) {
         format!(
             "import test from 'node:test';import {{existsSync}} from 'node:fs';\
              test('t',async()=>{{const l=Date.now()+30000;\
-             while(!existsSync('../release')&&Date.now()<l){{await new Promise(r=>setTimeout(r,20));}}\
+             while(!existsSync('../{gate}')&&Date.now()<l){{await new Promise(r=>setTimeout(r,20));}}\
              {verdict}}});// {nonce}\n"
         ),
     )
     .unwrap();
 }
 
-fn release(r: &Repo) {
+pub(super) fn release(r: &Repo) {
     fs::write(r.home.join("release"), "").unwrap();
 }
 
-fn spawn(r: &Repo, args: &[&str]) -> (Child, Instant) {
+pub(super) fn spawn(r: &Repo, args: &[&str]) -> (Child, Instant) {
     let child = r
         .cmd(env!("CARGO_BIN_EXE_squeal"))
         .args([&["status", "--json"][..], args].concat())
@@ -44,17 +49,17 @@ fn spawn(r: &Repo, args: &[&str]) -> (Child, Instant) {
     (child, Instant::now())
 }
 
-fn finish(child: Child) -> (Option<i32>, Value, String) {
+pub(super) fn finish(child: Child) -> (Option<i32>, Value, String) {
     let out = child.wait_with_output().unwrap();
     let v = parse(&String::from_utf8(out.stdout).unwrap()).unwrap();
     (out.status.code(), v, String::from_utf8(out.stderr).unwrap())
 }
 
-fn after(started: Instant, ms: u64) {
+pub(super) fn after(started: Instant, ms: u64) {
     sleep(Duration::from_millis(ms).saturating_sub(started.elapsed()));
 }
 
-fn ready() -> Repo {
+pub(super) fn ready() -> Repo {
     let r = Repo::new();
     r.run(&["warmup"], 0);
     r
