@@ -957,3 +957,13 @@ before Git prune, actual guest release and a restored stable session that
 can run remotely. No manual stop, prune or store edits to make it work.
 Commit only `research/beta-7-package-r2.md`. Keep 434's managed proof
 separate. Pair both legs of 435 at the repaired SHA.
+
+## 452. Installed Antigravity skill count
+
+Coordinator, assertion only. The joined real-CLI check failed at
+`test/e2e/antigravity.test.ts:207`: the validator counted three skills
+instead of one. The stable tag has `optimize`, `setup` and `squeal` and
+its end-to-end assertion still expects one. The staged tree matches that
+plugin byte for byte. Require exactly three as the schema test already
+does, keeping one hooks file and zero warnings or errors (024 D1).
+Verify both files with a real validator on both Nodes. No plugin change.
