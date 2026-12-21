@@ -48,3 +48,19 @@ How do we build, test, ship and run Rust here without disturbing the TypeScript 
 4. Cgroup detachment so the project daemon survives the harness that spawned it: Linux `systemd-run --user --scope` (availability without a user session, in containers, on CI), `setsid` and double-fork fallbacks; macOS `launchd` (`launchctl submit` / `bootstrap`) or plain detach. What does the TS daemon do today (`src/core/daemon/`, spec 011-52 notes) and what did 021-34 say about cgroups?
 5. Isolation of `rust/` from the TS side: `.gitignore` (`rust/target/`), `squeal.config.json` (complexity exclude, inputs, so Squeal's own daemon does not count or watch `rust/target`), tsconfig/tsrs include globs, Vitest include globs, `pnpm run check:private`, `check:board`, lint globs, `plugins/*/dist` drift check, and the version-bump rule (`check:version`). List each file and the exact change.
 6. Workspace layout recommendation: crates (for example `squeal-store`, `squeal-keys`, `squeal-cli`, later `squeal-daemon`), edition, MSRV, lint settings (`clippy`, `rustfmt`), `Cargo.lock` committed, and crate choices for SQLite (`rusqlite` bundled vs system), hashing (`sha2`, git blob sha1), and JSON. One line of justification per runtime dependency (`docs/styleguide.md`).
+
+## Topic: R4 stress failure, 2026-12-21
+
+Use /researcher. Diagnose the five gate errors at `6f326fb8652b` from
+`bench/results/2026-12-21-ts-5ccbbc7cc169-vs-rust-6f326fb8652b-default-AMD-EPYC-2/`.
+Under 032 D15, separate throughput under load from queue starvation,
+status-only promotion and actual delivery loss. Start at
+`cells/stress@rust-6f326fb8652b/session-wt4.jsonl`: revision 15 split
+48 + 102, fix verdict after polling, empty hooks then 102 recoveries at
+Stop. Trace the Rust eligibility, scheduling and notice paths. Do not equate
+CLI return time with settlement. Explain the three step-23 timeouts and
+what the sample series supports. Name the smallest distinguishing test,
+owner, and whether a bounded repair fits the approved architecture. Report
+any proven correctness cause immediately. Read-only diagnosis, no new
+measurement or code changes. Commit only `research/beta-5-r4-stress.md`
+locally (exception to the instructions above). No push.
