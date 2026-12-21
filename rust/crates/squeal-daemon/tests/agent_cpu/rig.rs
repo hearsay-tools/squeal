@@ -4,9 +4,12 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use squeal_daemon::host_pool::HostPools;
+use std::path::Path;
+
 use squeal_daemon::host_pool::agent::{Agent, REFRESH_MS, Round, Standing};
 use squeal_daemon::host_pool::cpu::{CloneSource, CloneSplit};
+use squeal_daemon::host_pool::{HostPools, Worktree};
+use squeal_presence::host::HostEnv;
 use squeal_presence::host::pool::{ExecMark, PoolMark, write_mark};
 use squeal_scheduler::capacity::host::Config;
 use squeal_scheduler::capacity::{Admission, Capacity};
@@ -100,6 +103,24 @@ impl Rig {
     pub fn register(&mut self, a: &Admission, rt: &Runtime, config: Config) -> Standing {
         (self.agent)
             .register(a.root(), common::worktree(rt, config))
+            .expect("the admission is live")
+    }
+
+    /// Registers `a` with the pool directory under `runtime`, which may be
+    /// unusable (the registration then waits and retries).
+    pub fn register_at(&mut self, a: &Admission, runtime: &Path, config: Config) -> Standing {
+        let worktree = Worktree {
+            env: HostEnv {
+                xdg_runtime_dir: Some(runtime.to_string_lossy().into_owned()),
+                xdg_config_home: None,
+                home: None,
+            },
+            config,
+            tree: None,
+            host: None,
+        };
+        (self.agent)
+            .register(a.root(), worktree)
             .expect("the admission is live")
     }
 
@@ -225,8 +246,13 @@ pub fn near(got: Option<f64>, want: f64) -> bool {
 /// A new admission of worktree `id` asks for a backlog grant of `want`:
 /// the workers its launch claims. The admission then drops.
 pub fn demand(rig: &mut Rig, rt: &Runtime, id: &str, want: usize) -> usize {
+    demand_at(rig, &rt.0, id, want)
+}
+
+/// As [`demand`], with the pool directory under `runtime`.
+pub fn demand_at(rig: &mut Rig, runtime: &Path, id: &str, want: usize) -> usize {
     let mut c = rig.admit();
-    rig.register(&c, rt, config(id));
+    assert_eq!(rig.register_at(&c, runtime, config(id)), Standing::Served);
     offer(&mut c, rig.now(), backlog(want));
     rig.round();
     launch(&mut c, rig.now(), backlog(want), None)

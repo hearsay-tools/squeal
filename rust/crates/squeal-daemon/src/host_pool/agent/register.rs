@@ -36,13 +36,7 @@ impl Agent {
         if !self.exchange.limits(root, limits_of(&worktree.config)) {
             return None;
         }
-        // The driver may activate the pool, and read, inside this call: the
-        // new readers start from a current sample, never one taken before a
-        // long quiet gap.
-        let share = (self.cpu.as_mut()).map(|cpu| {
-            cpu.split.sample();
-            cpu.supply(&mut worktree)
-        });
+        let share = (self.cpu.as_mut()).map(|cpu| cpu.supply(&mut worktree));
         let now = (self.mono)();
         let standing = self.attempt(root, worktree, share, now);
         self.reweigh();
@@ -79,6 +73,15 @@ impl Agent {
         self.counts.registrations += 1;
         let (worktree, failed) = match self.pools.enter(worktree) {
             Ok(inc) => {
+                // Serving activates the pool and reads (known unleased work
+                // now, pending demands in this round's looks). No round
+                // samples while no pool is served, so after a refused
+                // registration's long wait the last sample may be minutes
+                // old: read the source first (within the split's gap, not
+                // at all), so no first read starts from before the gap.
+                if let Some(cpu) = self.cpu.as_mut() {
+                    cpu.split.sample();
+                }
                 let key = self.pools.incarnations.get(&inc).cloned();
                 if let (Some(cpu), Some(key), Some(share)) = (self.cpu.as_mut(), key, share) {
                     cpu.adopt(key, share);

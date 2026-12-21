@@ -21,6 +21,8 @@ mod gate;
 mod lifetimes;
 #[path = "agent_cpu/registration.rs"]
 mod registration;
+#[path = "agent_cpu/retry.rs"]
+mod retry;
 #[path = "agent_cpu/sampling.rs"]
 mod sampling;
 

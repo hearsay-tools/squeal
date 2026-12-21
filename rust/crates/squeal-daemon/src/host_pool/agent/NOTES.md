@@ -115,13 +115,20 @@ that would close that window.
   (`a_dropped_root_weighs_zero_before_it_retires_so_the_survivor_is_not_overcharged`).
   `weighed()` shows what the split was last told.
 - **Sampling.** `CloneSplit::sample` once at the start of each round, before
-  any driver call, while any pool holds a live share; and in `register`
-  before the new share's readers are made, because the driver may activate
-  the pool (and read) inside `register` when the root's unleased work is
-  already known. Without that sample, a registration after a long quiet gap
-  read the host over the whole gap: two idle minutes then 2 s of 10 busy
-  cores read 0.26 and granted 10, not 2
-  (`a_long_idle_gap_before_a_registration_is_not_read_as_an_idle_host`).
+  any driver call, while any pool holds a live share; and when the driver
+  accepts a registration (from `register` or a retry), before the agent
+  serves it. Serving activates the pool and reads when the root's unleased
+  work is already known, and its pending demands look in the same round.
+  No round samples while no pool is served, so without that sample the
+  first reads after a sole registration's long wait (or a registration
+  after a long quiet gap) started from a sample minutes old and read the
+  host over the whole gap: two idle minutes then 2 s of 10 busy cores read
+  0.26 and granted 10, not 2
+  (`a_long_idle_gap_before_a_registration_is_not_read_as_an_idle_host`,
+  `a_retry_after_a_long_failure_activating_known_work_reads_no_pre_gap_host`,
+  `a_retry_after_a_long_refusal_looking_at_once_reads_no_pre_gap_host`).
+  Refused attempts read nothing: 59 failing retries over two minutes take
+  no sample.
   The split's 500 ms gap bounds reads; no deadline or wake is added: four
   roots refused while offering every 25 ms for 4 s gave 23 rounds, 9 looks
   and 7 source reads (bound: one a round, 9 in 4 s)
