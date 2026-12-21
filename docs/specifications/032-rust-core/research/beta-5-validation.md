@@ -175,3 +175,22 @@ failed before and after the watchdog change and twice in six runs with
 the new test skipped. It passed ten isolated attempts. Neither the assertion
 nor the Stop path changed. This does not establish a cause or exclude other
 timing failures on busy machines.
+
+### Named waits
+
+The [pacing change](../../../../rust/crates/squeal-cli/src/status_wait/NOTES.md)
+applies the one-second cadence to pending and refused reads, and reserves
+time for a last read before the deadline. The initial read and the one
+reread after promotion stay immediate. On one isolated Boat machine (Node
+24.22), three alternating pairs waited on a directory with 200 new blocked
+`node:test` files. All six timed out as expected after 20 seconds. Client
+CPU fell from 2.21–2.33 s to 0.17–0.18 s. Store reads fell from 287–289 to
+21. The two read-count checks failed on the old loop. The new loop passed
+14 unit and 27 CLI checks, including 9 and 62 readers, mixed manual work,
+rekeying and deadline cases, plus formatting and Clippy.
+
+This limits how often each pass reads the full snapshot, not the work per
+pass. The result does not predict the six-worktree score. Two other probes
+edited an existing source or rewrote the test files while four tests were
+held. Both builds spent the entire timeout in the first refresh, without a
+confirmed cut. Those probes did not measure repeated polling.
