@@ -1426,6 +1426,8 @@ async function shutdownNative(p,end,step) {
     socket.write(Buffer.concat([header,body]));
     step.sent = true;
     const reply = await readFrame(chunks,2<<20,unverified+': no shutdown reply');
+    // The timer may not have run before a late reply.
+    check(Date.now()<end,'timed out stopping '+p.pid);
     const [v,inc,ok,data] = reply;
     check(reply.length===4 && v===1 && inc===incarnation,unverified);
     check(ok===true,`shutdown refused by PID ${p.pid} (${data})`);
@@ -1445,21 +1447,23 @@ async function stop(processes,scan=discover) {
   // Let the worktree writers finish before closing their shared code writer.
   for (const stores of [false,true]) {
     const group = fresh.filter(p=>(p.kind==='TS store-process')===stores);
-    // One budget per group for native requests and every exit.
-    const end = Date.now()+15000;
+    // One budget for a group's native requests and every exit in it.
+    const native = group.some(p=>p.kind==='Rust clone daemon');
+    let end = Date.now()+15000;
     for (const p of group) {
       if (!running(p)) continue;
-      const native = p.kind==='Rust clone daemon';
       const step = {sent:false,reached:false};
       try {
         check(same(await probe(p.pid,p.args),p),'daemon changed: '+p.pid);
-        if (native) await shutdownNative(p,end,step);
+        if (p.kind==='Rust clone daemon') await shutdownNative(p,end,step);
         else process.kill(p.pid,'SIGTERM');
       } catch(e) {
         // Only a daemon that exited before its endpoint answered was not ours to stop.
         if (step.sent || step.reached || running(p)) throw e;
       }
     }
+    // TS writers keep their window from the signals.
+    if (!native) end = Date.now()+15000;
     while (group.some(running)) {
       check(Date.now()<end,'timed out stopping '+group.filter(running).map(p=>p.pid));
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);
