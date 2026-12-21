@@ -311,7 +311,7 @@ fn named_request_during_publication_is_busy_before_admission() {
         token.is_some()
     });
     assert!(!e.control().ready);
-    let refused = e.request(&[b.clone()], 10_000).unwrap_err();
+    let refused = e.request(std::slice::from_ref(&b), 10_000).unwrap_err();
     assert_eq!(refused.kind(), std::io::ErrorKind::WouldBlock, "{refused}");
     assert_eq!(file(&e, "b.test.mjs").1, idle, "admitted before refusing");
     e.ack(token.unwrap()).unwrap();
