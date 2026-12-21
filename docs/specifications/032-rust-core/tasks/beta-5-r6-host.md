@@ -509,3 +509,20 @@ including `agent_cpu`, `host_thread`, scheduler `capacity_bridge` and
 registration analysis, with `dev-harness`. Distinguish actual claims from
 process counts. Use both Nodes for process checks. Parent owns `@hooks`
 and `@scheduler`, integrated service activation and saturation proofs.
+
+## 032-402. Repository identity for a large Git config
+
+Use /worker. Repair 372's repository identity, not user capacity parsing.
+Read [399](../research/beta-5-r6-capacity-inputs.md) F5 and 011 C10. Own
+daemon `host_pool/settings/repository.rs`, dedicated helpers there, its
+NOTES, and `tests/host_settings` only. Start with a failing linked worktree
+of a submodule whose common config exceeds 1 MiB with `core.worktree` last.
+Compare the root and actual project cap against stable on both Nodes.
+Use bounded memory, no git subprocess or new dependencies, no blocking
+special files. Preserve path, whitespace, quoting, precedence, duplicate
+and invalid input behavior. Cover long lines, independent layout variants,
+symlinks and missing files. Check whether Git accepts a large `.git` file
+before changing its bound. Send proposed limits and any parity gaps before
+editing production code. No user loader, exec, daemon activation or other
+changes. Run focused host settings, fmt, strict Clippy. Parent owns paired
+`@scheduler` and `@hooks`.

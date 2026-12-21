@@ -220,3 +220,21 @@ malformed or unreadable inputs from a valid large one and special files.
 Recommend a route, calling out any policy decision for the human. Do not
 change settings or code. No experiments, Boat or live reads. Commit only
 `research/beta-5-r6-capacity-inputs.md` locally, exception to rules above.
+
+## Topic: R6 withdrawal and validation intent (032-401)
+
+Use /researcher. Source only. At `ebc7d96aeb` plus 394 work in progress,
+the worker observed the unchanged pending file at restart go from `(K,queued)`
+to `(NULL,NULL)` before Inventory, then `(K,running)`. An unrelated edit
+can withdraw it too. Read 011 C4/C9, 032 D3/D15, stable 0.1.812, 390, 392
+and [395](../reviews/beta-5-r6-handover-early.md). Start at `journal/batch.rs`,
+`results/inventory.rs`, `stop/idle.rs`. Find the smallest safe design to
+preserve both work and a waiter's scope across withdrawal. Never show a
+stale key as current or weaken late-result, one-shot or mixed TS fences.
+Distinguish temporary uncertainty from delisting, genuinely unkeyed files
+and a witnessed K→K2→K. Include stop, EndTurn or crash between commits,
+repeated restart and peer invalidation. Evaluate `(NULL,queued)` for intent
+only. Identify durable evidence needed, transaction boundaries, owners,
+possible contract decisions and discriminating controls. Send findings
+early. No experiments, Boat or live reads. Commit only
+`research/beta-5-r6-withdrawal.md` locally, exception to rules above.

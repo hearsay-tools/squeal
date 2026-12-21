@@ -495,3 +495,12 @@ no start, real 60 s history expiry, sibling and replacement. Coordinate
 joined proof with 394 and 393 for both stop kinds and both orders around
 EndTurn, rekey, lost and rejected output and exactly one wake without a
 prompt. Both Nodes, fmt, strict Clippy, parent `@hooks`. No JS parity claim.
+
+### Withdrawal before Inventory (394, 398, 401)
+
+A revision can clear the stored key even before Inventory starts. Do not
+narrow that withdrawal without proof. For 394, a positively owed interrupted
+file may retain queue intent at NULL, never a current key, a running claim
+or an inherited promotion. Recheck eligibility and trusted hits at the new
+key. Preserve a genuine miss through publication. This does not by itself
+save the idle waiter or survive every crash. See 401 before joining.
