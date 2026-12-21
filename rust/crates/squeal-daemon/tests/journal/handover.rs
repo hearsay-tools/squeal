@@ -263,3 +263,6 @@ fn an_unaccepted_rerun_does_not_settle_the_mark() {
 
 #[path = "handover/audit.rs"]
 mod audit;
+
+#[path = "handover/claims.rs"]
+mod claims;
