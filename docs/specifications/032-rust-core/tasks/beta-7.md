@@ -1818,7 +1818,7 @@ jobs passed. macOS failed (468). Five parity jobs passed, including the
 Node 26-first daemon job. Node 22-first failed (469). No release.
 
 432 reproduced a delayed notification in the installed Linux build on
-Node 22. Stopping A while B kept the same service alive replaced only A's
+Node 22 and Node 26. Stopping A while B kept the same service alive replaced only A's
 engine. The recorded test failed and the next batch reported it once,
 not while idle. Do not apply 40230 to this distinct case without approval.
 The first 433 check without a restart delivered one idle alert.
