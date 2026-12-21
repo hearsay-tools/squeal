@@ -54,8 +54,9 @@ test("wrong endpoint layout, non-private socket or alias is rejected on every co
   chmodSync(facts.endpoint, 0o600);
   const alias = `${facts.endpoint}.alias`;
   linkSync(facts.endpoint, alias);
+  // Refused before any byte was written: proven unsent, never an answer.
   try {
-    assert.equal((await client.prepare(["ping"], options())).kind, "miss");
+    assert.equal((await client.prepare(["ping"], options())).kind, "unsent");
   } finally {
     unlinkSync(alias);
   }
@@ -63,7 +64,7 @@ test("wrong endpoint layout, non-private socket or alias is rejected on every co
     ...facts,
     endpoint: facts.endpoint.replace("/squeal-", "/./squeal-"),
   });
-  assert.equal((await wrong.prepare(["ping"], options())).kind, "miss");
+  assert.equal((await wrong.prepare(["ping"], options())).kind, "unsent");
   assert.equal(connections, 1);
 });
 
@@ -86,8 +87,10 @@ test("greeting must match version, clone, ready, protocol and pinned server befo
   );
   const client = createClient(facts);
   const n = invalid.length;
-  for (let i = 0; i < n; i++)
-    assert.equal((await client.prepare(["ping"], options())).kind, "miss");
+  // No bytes left the client: unsent, which a host may resolve once more.
+  const kinds = [];
+  for (let i = 0; i < n; i++) kinds.push((await client.prepare(["ping"], options())).kind);
+  assert.deepEqual(kinds, Array(n).fill("unsent"));
   assert.equal(invalid.length, 0);
   assert.deepEqual(requests, []);
 });

@@ -28,8 +28,11 @@ export function validPins({
   session,
   agent,
   process,
+  registration,
+  history: epoch,
 }) {
   return (
+    (epoch == null || (registration === null && token(epoch, "h"))) &&
     typeof endpoint === "string" &&
     fact(version, 512) &&
     hex(server) &&
@@ -46,9 +49,14 @@ export function validPins({
   );
 }
 
-export function engine({ registration, command, skill, harness }) {
+// Exactly one of an engine registration and a history epoch (032-384).
+// A history binding has no validation engine; it never stands in for one.
+export const history = ({ registration, history: epoch }) =>
+  registration === null && token(epoch, "h");
+export function engine(pins) {
+  const { registration, command, skill, harness } = pins;
   return (
-    hex(registration) &&
+    (pins.history == null ? hex(registration) : history(pins)) &&
     fact(command, 8192) &&
     (skill === null || (harness === "pi" && fact(skill, 4096)))
   );
