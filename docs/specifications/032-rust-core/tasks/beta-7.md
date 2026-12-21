@@ -762,3 +762,25 @@ shell refused with or without the surviving sibling active. The shell
 succeeded with both directories intact, after Git prune, or with both
 roots stopped before deletion. The refusal kept native intact. Limit the
 repair to shell verification unless a separate native defect is proved.
+
+### Two reasons for silent hooks (442, 448)
+
+442: the development fixture reproduced the missing wake on both Node
+orders. Before 394 the same cases passed. At retirement the unfinished
+run becomes queued. Its replacement failed at the same key but the
+queued mark survived. The news reader correctly withheld a pending result.
+Live registrations claim the file before running and clear the claim at
+settlement. Development does not claim it. Keep 394's handover. Clear the
+mark in development only for an accepted result at that worktree, file
+and key. Verify clearance before another restart, no duplicate execution,
+and the original wake and deadline. Check the owed run under lookup-only.
+Do not infer a live failure from this fixture alone.
+
+448: wiping guest caches and ending the stable session before switching
+both left the installed failure intact. Stable recorded `refined` at
+revision 0. Native reported revision 1 without advancing the marker. In a
+disposable control, removing only the marker restored a failing wait in
+3.8 seconds. That is not a repair. Record the checked revision with its
+committed inventory, not on admission or startup. Require pending work to
+stay pending on failed publication and verify the upgraded install without
+store edits. This change and 442 affect separate journal transactions.
