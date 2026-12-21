@@ -111,11 +111,13 @@ impl WorktreeEngine {
     }
 
     /// Enqueued debt not yet run at `key`: its phase, or Queued when the
-    /// scheduler holds nothing. A running claim belongs to its flight.
+    /// scheduler holds nothing. A running claim belongs to its flight. An
+    /// acknowledged unknown answer (timeout, crash, unstable thrice) ends it
+    /// as it ends ordinary work: no new attempt at every later start.
     fn unrun(&self, file: &TestFileRef, key: &str) -> Option<Phase> {
         let id = self.inventory.id(&self.ledger, file)?;
         match self.scheduler.state(id) {
-            Some((w, phase)) if w.key == key && phase != Phase::Settled => Some(phase),
+            Some((w, phase @ (Phase::Queued | Phase::Running(_)))) if w.key == key => Some(phase),
             Some(_) => None,
             None => Some(Phase::Queued),
         }
@@ -173,7 +175,7 @@ impl WorktreeEngine {
                     Debt::Queued(k) => {
                         *k != key.key
                             || matches!(self.scheduler.state(id),
-                                Some((w, Phase::Settled)) if w.key == *k)
+                                Some((w, Phase::Settled | Phase::Unknown)) if w.key == *k)
                     }
                 }
             })
