@@ -177,9 +177,20 @@ impl Service {
             return Err(Refusal::Unavailable);
         }
         r.roots.remove(root);
-        if let Some(end) = start {
-            r.accepting(end)?;
-            r.roots.insert(root.clone(), Slot::Starting);
+        match start {
+            Some(end) => {
+                r.accepting(end)?;
+                r.roots.insert(root.clone(), Slot::Starting);
+            }
+            // 011 C9, 032 D15 (decision 20370): one idle period. Only the
+            // reaper closes with no start, and only after `EMPTY` from the
+            // last use (or at shutdown). When that empties the map, exit now,
+            // under the lock that admits, instead of a second `EMPTY` in
+            // `candidates`. Any other slot (a sibling, a start, a drain)
+            // keeps the clone. 032-369: once joined, also require no pending
+            // startup intents here.
+            None if r.roots.is_empty() && !r.changing => r.stop(),
+            None => (),
         }
         Ok(())
     }
