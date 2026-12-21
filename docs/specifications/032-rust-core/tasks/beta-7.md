@@ -850,3 +850,21 @@ shared guest with another owner stays held. Require actual release on last
 exit and stable acquisition, failing wait then passing repair without
 manual cleanup. Run affected installer tests on both Nodes. No provider,
 daemon or benchmark change.
+
+### Inventory publication result (448)
+
+With the repair through `ad44bc30ed`, the native inventory transaction
+advances the inherited `refined` marker to the revision it actually
+listed. Failed publication leaves it pending. The recorded-stop fixture
+now distinguishes a synthetic listed revision from an unlisted one while
+the daemon is down. Six regression cases failed on the staged tree and
+passed on both Nodes with the repair. All 16 recorded-stop cases passed,
+as did fmt and strict Clippy. Recheck the Python kit matrix and the paired
+Node inventory test at integration. Both also failed without this repair.
+
+With a rebuilt Linux binary in the original installation, the worktree
+that stable had listed advanced twice. The failure arrived once and the
+next 20 batches were silent. The repair notice came once. Named waits
+returned 1 then 0. No local test ran. With a guest down, both builds
+returned 3 at the deadlines. This is not the packaged binary. Repeat
+with the corrected archive, including attended waiters and guest loss.
