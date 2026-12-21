@@ -1,6 +1,7 @@
 //! One disposable owner. On error retire, then start with a fresh registration.
 mod batch;
 pub(crate) mod coverage;
+mod owed;
 use crate::registration::{CoverageStats, coverage::Mapper};
 pub(crate) mod queue;
 mod shared;
@@ -93,7 +94,7 @@ impl Journal {
             Ok(id)
         });
         let id = Request::new(register).wait(writer)?;
-        let (mut seed, cursor, stamp) = main_snapshot(scratch, |tx| {
+        let (mut seed, cursor, stamp, owed) = main_snapshot(scratch, |tx| {
             let ledger = ledger::load(tx, &id)?;
             let shared = inventory::load(tx)?;
             let seed = Seed {
@@ -104,7 +105,7 @@ impl Journal {
                 observed: shared.observed,
                 globs: shared.globs,
             };
-            Ok((seed, ledger.cursor, shared.stamp))
+            Ok((seed, ledger.cursor, shared.stamp, owed::load(tx, &id)?))
         })?;
         // results::load verified the witness against this root's own state
         // rows. Keep its original producer, not a second local attribution.
@@ -116,6 +117,7 @@ impl Journal {
         let bundle = reg.cli.clone();
         let mut engine = WorktreeEngine::start(reg, seed, now)?;
         engine.restore_inherited(inherited)?;
+        engine.owe(owed);
         let mut journal = Self {
             scratch: scratch.clone(),
             writer: writer.clone(),
@@ -292,8 +294,10 @@ impl Journal {
     pub fn retire(self) -> io::Result<()> {
         let id = self.engine.worktree().to_owned();
         drop(self.pending);
+        // 032-394: never skip shutdown or the fence when the handover fails.
+        let handed = owed::hand_over(&self.writer, &id, self.engine.handover());
         let stopped = self.engine.shutdown();
         fence(&self.writer, &id)?;
-        stopped
+        stopped.and(handed.map(drop))
     }
 }

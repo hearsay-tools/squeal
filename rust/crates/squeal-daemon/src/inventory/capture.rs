@@ -108,6 +108,15 @@ impl Inventory {
                 },
             );
         }
+        // 032-394: inherited debt stays `queued` at its own key until claimed
+        // or resolved, so no capture opens a NULL window; never at a new key.
+        for (file, key) in engine.owed_rows() {
+            if let Some(row) = files.get_mut(file)
+                && row.key.as_deref() == Some(key)
+            {
+                row.pending = Some("queued");
+            }
+        }
         // A relist may overlap an active flight. Never transfer its claim
         // to the replacement key or to a file withdrawn from that flight.
         for (file, key) in engine.live_claims() {
