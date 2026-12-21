@@ -319,5 +319,6 @@ fn wait_after_stop_uses_only_the_former_keys() {
     };
     compare_live(run);
 }
+mod estimate;
 mod provenance;
 mod regressions;

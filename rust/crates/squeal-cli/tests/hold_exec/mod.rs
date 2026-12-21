@@ -105,6 +105,7 @@ fn usage_before_delimiter_and_argv_after_it() {
 }
 
 mod admission;
+mod capacity;
 mod fixture;
 mod protocol;
 use fixture::{Repo, wait};

@@ -2,7 +2,7 @@
 //! repository cap before sharing host slots, in waiter seniority order.
 use super::*;
 use squeal_presence::host;
-use std::fs;
+use std::{fs, io};
 
 #[derive(Default)]
 struct Demand {
@@ -113,32 +113,34 @@ fn mark(entry: fs::DirEntry) -> Option<Demand> {
             .map(|(id, n)| (id.into(), n as usize)),
     })
 }
-fn repository(c: &Call) -> String {
-    let configured = git(&c.root, &["config", "--path", "--get", "core.worktree"])
+fn repository(root: &Path, common: &Path) -> String {
+    let configured = git(root, &["config", "--path", "--get", "core.worktree"])
         .ok()
-        .map(|s| c.common.join(s));
-    [
-        Some(c.root.as_path()),
-        configured.as_deref(),
-        c.common.parent(),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|p| {
-        layout::git_dir_of(p)
-            .ok()
-            .flatten()
-            .and_then(|d| d.canonicalize().ok())
-            .as_ref()
-            == Some(&c.common)
-    })
-    .unwrap_or(&c.common)
-    .to_string_lossy()
-    .into_owned()
+        .map(|s| common.join(s));
+    [Some(root), configured.as_deref(), common.parent()]
+        .into_iter()
+        .flatten()
+        .find(|p| {
+            layout::git_dir_of(p)
+                .ok()
+                .flatten()
+                .and_then(|d| d.canonicalize().ok())
+                .as_deref()
+                == Some(common)
+        })
+        .unwrap_or(common)
+        .to_string_lossy()
+        .into_owned()
 }
-pub(super) fn widths(c: &Call, cpus: i64, ids: [&str; 2], wants: [usize; 2]) -> [usize; 2] {
-    let env = host::HostEnv::of_process();
-    let cfg = fs::read_to_string(host::user_config_path(&env))
+/// What this call's daemons divide: the host's slots and the repository's cap, keyed as its
+/// marks name it.
+#[derive(Debug, PartialEq)]
+struct Capacity {
+    slots: usize,
+    project: Option<(String, usize)>,
+}
+fn capacity(env: &host::HostEnv, root: &Path, common: &Path, cpus: i64) -> io::Result<Capacity> {
+    let cfg = fs::read_to_string(host::user_config_path(env))
         .ok()
         .and_then(|s| squeal_json::parse(&s).ok())
         .unwrap_or(Value::Null);
@@ -148,11 +150,17 @@ pub(super) fn widths(c: &Call, cpus: i64, ids: [&str; 2], wants: [usize; 2]) -> 
         .filter(|n| *n > 0)
         .unwrap_or(cpus - 1)
         .clamp(1, cpus) as usize;
-    let repo = repository(c);
+    let repo = repository(root, common);
     let project = capacity["projects"][repo.as_str()]["slots"]
         .as_i64()
         .filter(|n| *n > 0)
         .map(|n| (repo, slots.min(n as usize)));
+    Ok(Capacity { slots, project })
+}
+pub(super) fn widths(c: &Call, cpus: i64, ids: [&str; 2], wants: [usize; 2]) -> [usize; 2] {
+    let env = host::HostEnv::of_process();
+    let Capacity { slots, project } =
+        capacity(&env, &c.root, &c.common, cpus).expect("the base reader never fails");
     let mut all: Vec<_> = fs::read_dir(host::slow_slot_dir(&env, host::uid()))
         .into_iter()
         .flatten()
@@ -174,6 +182,9 @@ pub(super) fn widths(c: &Call, cpus: i64, ids: [&str; 2], wants: [usize; 2]) -> 
     let got = shares(slots, all);
     ours.map(|id| got.get(&id).copied().unwrap_or(1).max(1))
 }
+#[cfg(test)]
+#[path = "pool_tests.rs"]
+mod capacity_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
