@@ -5,6 +5,7 @@ use super::Session;
 use crate::Io;
 use marks::{Mark, Peers, Tree};
 use rusqlite::{Connection, OpenFlags};
+use squeal_policy::user::load_user_config;
 use squeal_presence::host::pool::{Owner, take_permit};
 use squeal_presence::host::{self, HostEnv};
 use std::{
@@ -22,15 +23,18 @@ fn now() -> i64 {
         .as_millis() as i64
 }
 
-fn slots(env: &HostEnv) -> i64 {
-    let cpus = host::host_load().cpus.max(1);
-    fs::read_to_string(host::user_config_path(env))
-        .ok()
-        .and_then(|s| squeal_json::parse(&s).ok())
-        .and_then(|v| v["capacity"]["hostSlots"].as_i64())
-        .filter(|n| *n > 0)
-        .unwrap_or(cpus - 1)
-        .clamp(1, cpus)
+/// `loadUserConfig({ env }).config.capacity.hostSlots` (`local-permit.ts`): D11's rules, cut to
+/// the CPUs, and no project cap for a host-only command. A file Rust refuses to read is an
+/// error: nothing may start on a guessed width (032 D16).
+fn slots(env: &HostEnv) -> io::Result<i64> {
+    let cpus = host::host_load().cpus.max(1) as usize;
+    let user = load_user_config(&host::user_config_path(env), cpus).map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("could not read the host capacity settings: {e}"),
+        )
+    })?;
+    Ok(user.host_slots as i64)
 }
 
 fn take(path: &Path, id: &str) -> rusqlite::Result<Option<Connection>> {
@@ -113,7 +117,8 @@ fn pool_dir(env: &HostEnv) -> io::Result<PathBuf> {
 
 fn wait(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, String> {
     let env = HostEnv::from_env(io.env, &host::home_dir);
-    let count = slots(&env);
+    // Before the pool directory, a mark, the gate or a lock: a refusal leaves none of them.
+    let count = slots(&env).map_err(|e| e.to_string())?;
     let error = |e: io::Error| format!("could not take a host permit: {e}");
     let dir = pool_dir(&env).map_err(error)?;
     let mut last = None;

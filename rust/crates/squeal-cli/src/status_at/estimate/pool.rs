@@ -1,6 +1,7 @@
 //! 023 D7.3: max-min shares across fresh demand marks. Apply each
 //! repository cap before sharing host slots, in waiter seniority order.
 use super::*;
+use squeal_daemon::host_pool::settings::{Inputs, resolve};
 use squeal_presence::host;
 use std::{fs, io};
 
@@ -113,25 +114,6 @@ fn mark(entry: fs::DirEntry) -> Option<Demand> {
             .map(|(id, n)| (id.into(), n as usize)),
     })
 }
-fn repository(root: &Path, common: &Path) -> String {
-    let configured = git(root, &["config", "--path", "--get", "core.worktree"])
-        .ok()
-        .map(|s| common.join(s));
-    [Some(root), configured.as_deref(), common.parent()]
-        .into_iter()
-        .flatten()
-        .find(|p| {
-            layout::git_dir_of(p)
-                .ok()
-                .flatten()
-                .and_then(|d| d.canonicalize().ok())
-                .as_deref()
-                == Some(common)
-        })
-        .unwrap_or(common)
-        .to_string_lossy()
-        .into_owned()
-}
 /// What this call's daemons divide: the host's slots and the repository's cap, keyed as its
 /// marks name it.
 #[derive(Debug, PartialEq)]
@@ -139,28 +121,39 @@ struct Capacity {
     slots: usize,
     project: Option<(String, usize)>,
 }
+/// `readPoolView`'s `hostSlots` and `resolveCapacity(config, repositoryRootOf(root, commonDir))`,
+/// through the daemon's own reader (`host_pool::settings::resolve`), so the estimate divides the
+/// pool the daemons do. A file Rust refuses to read is an error, never a width (032 D16).
 fn capacity(env: &host::HostEnv, root: &Path, common: &Path, cpus: i64) -> io::Result<Capacity> {
-    let cfg = fs::read_to_string(host::user_config_path(env))
-        .ok()
-        .and_then(|s| squeal_json::parse(&s).ok())
-        .unwrap_or(Value::Null);
-    let capacity = &cfg["capacity"];
-    let slots = capacity["hostSlots"]
-        .as_i64()
-        .filter(|n| *n > 0)
-        .unwrap_or(cpus - 1)
-        .clamp(1, cpus) as usize;
-    let repo = repository(root, common);
-    let project = capacity["projects"][repo.as_str()]["slots"]
-        .as_i64()
-        .filter(|n| *n > 0)
-        .map(|n| (repo, slots.min(n as usize)));
-    Ok(Capacity { slots, project })
+    let inputs = Inputs {
+        worktree_id: "",
+        root,
+        common_dir: common,
+        env,
+        cpus: cpus.max(1) as usize,
+    };
+    let config = resolve(&inputs)
+        .map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("could not read the host capacity settings: {e}"),
+            )
+        })?
+        .config;
+    Ok(Capacity {
+        slots: config.host_slots,
+        project: config.project.map(|p| (p.id, p.slots)),
+    })
 }
-pub(super) fn widths(c: &Call, cpus: i64, ids: [&str; 2], wants: [usize; 2]) -> [usize; 2] {
+/// Each side's share of the pool, or the reason there is none to give.
+pub(super) fn widths(
+    c: &Call,
+    cpus: i64,
+    ids: [&str; 2],
+    wants: [usize; 2],
+) -> io::Result<[usize; 2]> {
     let env = host::HostEnv::of_process();
-    let Capacity { slots, project } =
-        capacity(&env, &c.root, &c.common, cpus).expect("the base reader never fails");
+    let Capacity { slots, project } = capacity(&env, &c.root, &c.common, cpus)?;
     let mut all: Vec<_> = fs::read_dir(host::slow_slot_dir(&env, host::uid()))
         .into_iter()
         .flatten()
@@ -180,7 +173,7 @@ pub(super) fn widths(c: &Call, cpus: i64, ids: [&str; 2], wants: [usize; 2]) -> 
         }
     }
     let got = shares(slots, all);
-    ours.map(|id| got.get(&id).copied().unwrap_or(1).max(1))
+    Ok(ours.map(|id| got.get(&id).copied().unwrap_or(1).max(1)))
 }
 #[cfg(test)]
 #[path = "pool_tests.rs"]
