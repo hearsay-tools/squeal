@@ -99,8 +99,11 @@ impl WorktreeEngine {
         until: Option<u64>,
         forced: bool,
     ) -> io::Result<()> {
+        // A pending write, reconciliation or recovery fences requests before
+        // any mutation. Busy lets the client replay it (032-350); a request
+        // for an unlisted file stays a terminal refusal.
         if !self.control().ready {
-            return Err(io::Error::other("not ready to request tests"));
+            return Err(io::ErrorKind::WouldBlock.into());
         }
         let mut ids = vec![];
         for f in files {
