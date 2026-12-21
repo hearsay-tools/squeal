@@ -601,3 +601,31 @@ revision guard. Identify smallest safe ownership boundaries for 397 and
 pre-planning recovery, test cuts and decisions still needed. Commit only
 `reviews/beta-5-r6-planned-early.md`. No experiments, product edits, installs,
 live access or verdict. Send actionable cases early.
+
+### 411 disposition
+
+Do not extend Cancel: retirement destroys its target before drain even
+with a sibling. Use A to avoid needless admissions in 398's client follow-up
+and B for scoped observations. [411](../reviews/beta-5-r6-wait-proof-early.md)
+sets the negative controls. A guarded Trim confirmed complete is an effect,
+not an inferred release. Do not recover after an ambiguous send, missing
+reply, ticket loss or generic refusal. No change to old clients or JS.
+
+## 032-414. One registered Claude idle observation
+
+Use /worker. Own the opt-in owner and private codec for 411 B, not the
+398 client. Read 395 W1–3, 408, 411 and the idle driver NOTES. Start in
+`squeal-daemon/src/service/hooks/native.rs`, `socket/native/` and a dedicated
+idle helper. Send design and exact files before product edits. No public
+surface, store, runner protocol, registry lifecycle, JS or existing control
+changes. Ask for each crossing. Do not solve 406 here.
+
+Require exact route, original generation, turn, settings, policy and budget.
+Maintain live exclusion, no token on a delay. Prove a pre-effect release
+before any reservation or writer acceptance. Confirm quiet after a guarded
+Trim only on known settlement. Wake stays owner-bound through the vote;
+timeout has one Seen, never late news. Leave ambiguous outcomes terminal.
+Test deterministic retirement, projection movement, late effects, competing
+waits, generation and policy, malformed and legacy frames and cancellation.
+Both Nodes, focused daemon and codec checks, fmt, strict Clippy. Parent
+owns client join and `@hooks`. No activation from the CLI in this row.
