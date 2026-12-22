@@ -4514,3 +4514,43 @@ that ordering, which 73344 did not require. No duplicate observed. Neither
 trial reached the fix, B's edit or rollback. Those checks remain unverified,
 not failed. Both guests and disposable trees were removed. No repair round
 or beta.8 start.
+
+## 523. Save the result of a test that lists directories
+
+Use /worker. Shape: repair. 2026-12-22. Baseline candidate 9 `590d00a501`.
+
+**Cause, read from source, to be shown by a failing test first.** `Evidence::covered`
+in `rust/crates/squeal-engine/src/outcomes/report.rs` returns `Unstable` for
+every report with a `recursive` directory read, and for every remote run
+that listed any directory. No rerun can change that, so Squeal runs the file
+again, gives up and saves nothing. `tests/keying/accept.rs` pins the refusal
+as "unsupported". The stable keeps a recursive listing as the listing of
+each directory below it (`inputsOfReads`, `src/core/scheduler/observed.ts`)
+and accepts the result when those inputs did not move.
+
+**Outcome.** Such a run saves its result, local and remote, when the
+selection's key already covered every listing it read, including each
+directory below a recursive one, and nothing moved during the run. A run
+that first learns the inputs may still rerun once.
+
+Keep the proof at both ends: same names digest at selection and after the
+completion pass, any intervening listing change still refuses. Remote runs
+need the lane's existing tree proof as well. Check how the stable treats
+`rewritten`. Include it only if it is the same few lines, otherwise report it.
+
+Own `squeal-engine/src/{outcomes,keying,assembly}` and the tests. Done when:
+a local and a routed remote test, each with declared directory inputs and a
+recursive read, fail on candidate 9 and pass; a file added below the listed
+directory during the run is still refused, also when it is reverted; the
+crate's tests, fmt and strict Clippy pass on Boat.
+
+## 524. Correct the Cezar check driver
+
+Use /worker. Shape: finish. 2026-12-22. Same isolation as 522, private copy
+of its driver. Fix the two wrong expectations (522 result). Add: a saved
+result for `packages/cezar/src/cli-references.test.ts`, the fix reported
+once, an edit and its fix in the second worktree with node:test, and an
+actual rollback to 0.1.812. Also list every file that ran and has no saved
+result. Try it on the candidate 9 package, which is known to fail the first
+of these. That run tests the driver and looks for later failures early. It
+is not a release check.
