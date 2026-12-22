@@ -2866,6 +2866,29 @@ and lint passed (three warnings, two informational findings). Squeal
 returned no verdict twice on those paths. No Darwin result. The repair
 cannot make 491's unfinished workload complete.
 
+### Candidate 7 joined Linux check
+
+`checkpoint/032-beta7-join-r7`, `a9ea7ce8727c3d97bdfe4fe10ee7d2def1151515`.
+Five files since R6: its failed review and the four 489 files. The staged
+worktree had no Squeal daemon or affected verdict. Ran the focused checks
+on a fresh Linux x64 Boat. `pnpm install --frozen-lockfile`, build, plugin
+drift and preserved stable plugin comparisons, lint (three warnings and
+two informational findings), typecheck, `sh -n install.sh`, Rust fmt,
+locked CLI build and strict all-target Clippy on CLI, daemon, engine,
+remote and policy passed. Both binaries reported `0.2.0-beta.7`.
+
+On Node 22.19.0 and 26.13.0 in turn, `pnpm exec vitest run` passed
+24 key, version and staged checks, 62 benchmark checks and 41 remote
+setup checks per version. Focused `cargo test --locked` selections
+passed 470 per version, including 32 status units, 44 CLI tests with
+the three reader controls and all three R6 macOS failures, and explicit
+ignored retirement and hook cases. The preliminary Rust selections
+passed 26 including both real and symlinked store fixtures. Six ignored
+there: four startup controls ran later on both Node versions, one pool
+helper and one TS pool interoperability case were not selected separately.
+Sandbox deletion confirmed. This is not a macOS result, full CI, an
+installed recovery test or a release decision. See 494 before pushing.
+
 ## 490. Challenge the last read
 
 Use /researcher. Own only `research/beta-7-r7-challenge.md`. On the same
