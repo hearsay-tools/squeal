@@ -19,7 +19,7 @@ import {
  * (005-148), the impact skill unchanged (015-137), and the launcher (005-76).
  * `plugin.json`, `hooks.json`, `hooks/run` and `README.md` are committed
  * sources the build never writes, besides the version. On the native
- * 0.2.0-beta.7 root that version is the stable one (`antigravityPluginVersion`).
+ * 0.2.0-beta.8 root that version is the stable one (`antigravityPluginVersion`).
  * Run by `pnpm run build:plugin`.
  */
 
@@ -73,18 +73,18 @@ export function noteAntigravityCommand(skillDir: string): void {
 }
 
 /** The native release whose Antigravity plugin stays the stable one, and that stable version (032-447). */
-const NATIVE_BETA_7 = "0.2.0-beta.7";
+const NATIVE_BETA = "0.2.0-beta.8";
 const STABLE_ANTIGRAVITY = "0.1.812";
 
 /**
  * The version a routine build gives the Antigravity plugin (row 032-447): the
- * root version, except on the native 0.2.0-beta.7 root. A version copy in
+ * root version, except on the native 0.2.0-beta.8 root. A version copy in
  * `PLUGIN_DATA` is kept only for a plain version (`keepVersion`, spec 024 D1),
  * so that release keeps the plugin of squeal--v0.1.812, as it keeps the
  * Codex runtime (032-440). Every other root, plain or not, builds as before.
  */
 export function antigravityPluginVersion(root: string = rootVersion()): string {
-  return root === NATIVE_BETA_7 ? STABLE_ANTIGRAVITY : root;
+  return root === NATIVE_BETA ? STABLE_ANTIGRAVITY : root;
 }
 
 /** Builds the Antigravity plugin in `plugin.pluginDir` at `version`: the shared build, then the skill note. */
