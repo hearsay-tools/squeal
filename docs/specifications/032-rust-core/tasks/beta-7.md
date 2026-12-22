@@ -2896,6 +2896,26 @@ helper and one TS pool interoperability case were not selected separately.
 Sandbox deletion confirmed. This is not a macOS result, full CI, an
 installed recovery test or a release decision. See 494 before pushing.
 
+### Candidate 7 packages
+
+`cand/0.2.0-beta.7-r7`, exact joined commit `a9ea7ce872`.
+The [bundle workflow](https://github.com/hearsay-tools/squeal/actions/runs/51032180966)
+built and smoke-tested Linux and Darwin, x64 and arm64. Verified all
+four downloaded archives against their descriptors and compared their
+manifests to R6. Of 46 payloads per archive only `bin/squeal` changed.
+Installer identical. Linux x64 SHA-256 for 432, 433 and 434:
+
+```text
+9307f8a4aed019074bd0d285ca907c700e633aa3daa01a13d8511d28b464b5a1  squeal-linux-x64.tar.gz
+fb6cde4ff01405f266bc5cfe9941bf4e5d0d16df32ceacc3173a7f13bc37d9ca  squeal-linux-x64.sha256.json
+716f13e379588ad102bbff3f198a8bdc1a21396f28b81093a772735f9568c9bf  bin/squeal
+```
+
+[Private material](https://github.com/hearsay-tools/squeal/actions/runs/51032180780)
+passed. Rust and docs changes alone do not start Node CI. Dispatched
+[CI](https://github.com/hearsay-tools/squeal/actions/runs/51032297109)
+once on the same commit. The candidate is not a release.
+
 ## 490. Challenge the last read
 
 Use /researcher. Own only `research/beta-7-r7-challenge.md`. On the same
