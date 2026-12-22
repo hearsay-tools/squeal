@@ -2138,3 +2138,39 @@ are not evidence for the overlap. No RPC retries. Formatting, strict
 Clippy and the CLI build passed. No Squeal daemon was validating the
 staged tree. Require the joined checks and measured `wt-3` at the new
 stamp. The separate offline stop in 475 is still open.
+
+### 475 parity blocker
+
+With both runner processes gone and a new edit, stable `ace84ed8f3`
+returned 0 and left its stop mark. `23e138a1d6` returned 1 without a mark
+on both Node versions. The first runner observed loss on the edit. The
+second still held a channel with an earlier child exit. Its close passed
+that error into retirement. This fixture explains a way to get the 433
+symptoms, not the exact unrecorded cause in that installed run. Hold the
+stamp for 476. Do not mask an error raised during shutdown.
+
+## 476. Close after observed runner loss
+
+Use /worker. Repair 475 on `ad0b822e32`. First correction. Under permanent
+loss, an already lost runner left in a mixed inventory can make an otherwise
+successful stop exit 1 without a mark. Never infer loss of every runner
+from a single unavailable lane. Keep D15 and the [433 controls](../research/beta-7-package-r4.md).
+
+Start in `squeal-remote/src/lane/sleep.rs` at shutdown. Distinguish prior
+loss from a new failure during close. Preserve actual teardown, reaping,
+deadlines, joins, local errors, release and lifecycle fences. No broad
+error suppression, invented close reply, retries, CLI change or change to
+outage recovery. Own the narrow remote teardown path, notes and focused
+remote tests only. Send the proposed distinction and crossings first.
+
+Require red then green: mixed and single runner, untouched and edited,
+stop once, actual exit and mark, no verdict, all releases, no live lease
+or owner. Preserve genuine failures at close and no proof of cleanup on
+timeout. Run 475 controls, both Node orders, fmt and strict Clippy. Parent
+owns 433, 434 and 435 including paired hooks and scheduler cells.
+
+Check `connect/{pump,exit,channel}.rs` for proof of prior child exit.
+Channel loss alone is not that proof. Do not parse messages or infer that
+a guest is gone. Keep direct host close and shared-client contracts.
+Check a rejected Close, loss on Close, timeouts and a local cleanup error.
+Do not change provider failure policy or interpret a log as a release.
