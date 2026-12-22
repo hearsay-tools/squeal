@@ -2793,3 +2793,17 @@ client decision precisely enough to prove a new read would have finished.
 fifth. Keep one pacing owner, ordinary cadence, bounded work, complete
 freshness proof, the original deadline and unchanged integration gates.
 No test portability or daemon change implied. Keep candidate 6 failed.
+
+### Independent review 6
+
+[FAIL](../reviews/beta-7-r6.md) on `14073f2a77`. B1: three macOS named
+waits returned no verdict. The reviewer independently reproduced 488's
+scheduling gap. No other blocker. The former relay transport, watcher,
+rollback and staged rename failures did not recur on their exact gates.
+Neither the Linux controls nor a successful Node workflow clear macOS.
+
+Of 15 local installed trials, 11 armed waiters woke and three interrupted
+runs reported once at the next boundary after actual replacement. The
+remaining Node 22 trial reported unknown lint at Stop, so it did not arm
+an idle wait. Do not count it as a wake. Keep the 433 and 435 coordinator
+results separate. No rerun or release.
