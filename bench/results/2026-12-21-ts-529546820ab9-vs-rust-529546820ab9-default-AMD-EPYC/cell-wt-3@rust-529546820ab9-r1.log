@@ -1,0 +1,15 @@
+file:///home/user/bench/paired-cell.mjs:226
+  if (cell.errors.length) throw Error(cell.errors.join("; "));
+                                ^
+
+Error: Error: stop failure
+    at close (file:///home/user/bench/paired-cell.mjs:39:54)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async measure (file:///home/user/bench/paired-cell.mjs:159:7)
+    at async pairedCell (file:///home/user/bench/paired-cell.mjs:198:5)
+    at async file:///home/user/bench/run-cell.mjs:150:3
+    at pairedCell (file:///home/user/bench/paired-cell.mjs:226:33)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async file:///home/user/bench/run-cell.mjs:150:3
+
+Node.js v26.13.0

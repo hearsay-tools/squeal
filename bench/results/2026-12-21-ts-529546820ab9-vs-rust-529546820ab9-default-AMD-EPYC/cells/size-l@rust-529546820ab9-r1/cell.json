@@ -1,0 +1,1129 @@
+{
+  "name": "size-l@rust-529546820ab9-r1",
+  "files": 2000,
+  "worktrees": 1,
+  "load": 0,
+  "ageRounds": 0,
+  "ageLists": "none",
+  "ff": null,
+  "churn": false,
+  "cli": "squeal",
+  "phases": {
+    "plainVitest": {
+      "code": 0,
+      "ms": 115159.552508
+    },
+    "startMain": {
+      "ms": 81.00720900000306,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon spawned for /home/user/results-pair-LYJIOG/leg/wt0\n\nRevision: 0 · 77641bc8 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "runAll": {
+      "ms": 151061.15791100002,
+      "code": 0,
+      "killed": false,
+      "stdout": "Checkpoint aa20a3a5-636e-4f21-8b81-cfccd7c4706d completed at revision 0: no known failures; 2000 test files, 0 already current, 2000 run now\nCheckpoint aa20a3a5-636e-4f21-8b81-cfccd7c4706d started at revision 0: 2000 test files to run, 0 already current\n\nRevision: 0 · 77641bc8 + 0, dirty not known\nKnown failures: 0; all 2000 test files current\nAffected checks: 14000 passed (12000 tests, 2000 test files loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 419 files wait for coverage records; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n\n",
+      "stderr": ""
+    },
+    "analysisSettleMs": 1189.0948720000451,
+    "baselineSettledMs": 152331.59884700004,
+    "startOthers": [],
+    "storeQuiet": {
+      "ms": 2000.733688999957,
+      "settled": true,
+      "polls": 1,
+      "lastPct": 0
+    },
+    "sessions": [
+      {
+        "code": 0,
+        "signal": null
+      }
+    ],
+    "edits": 19,
+    "impact": {
+      "ms": 97.91295300005004,
+      "code": 0,
+      "peakRssBytes": null,
+      "command": "impact",
+      "files": 2000
+    }
+  },
+  "format": "squeal-pair/1",
+  "profile": "default",
+  "backend": "rust",
+  "errors": [],
+  "clone": "6292ec69625934a8",
+  "cases": 6,
+  "functions": 0,
+  "startup": [
+    {
+      "spawn": 120166.91604,
+      "ready": 120248.13699,
+      "returned": 120248.14765,
+      "lastPoll": 274483.899108,
+      "publication": [
+        124366.374788,
+        124571.260498
+      ],
+      "firstResult": [
+        138812.694273,
+        139017.55346
+      ],
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 2000,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 4002,
+        "coverage": {
+          "v": 1,
+          "threshold": 30,
+          "crap": 0,
+          "uncovered": 0,
+          "files": 4002,
+          "waitingForRuns": 0,
+          "waitingForRecords": 0,
+          "unknown": {
+            "no-loader": 1
+          }
+        }
+      },
+      "settled": 272498.514887,
+      "quiet": 274499.200705
+    }
+  ],
+  "joinStats": {
+    "server": "5b7addcf9137acfafd226d0010e961c5",
+    "pid": 136516,
+    "allocator": {
+      "dirtyDecayMs": 1000,
+      "backgroundThread": true,
+      "purges": 12,
+      "purgeFailures": 0
+    },
+    "writers": {
+      "main": {
+        "committedChanges": 180092,
+        "maxHoldUs": 62709,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 62709,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 60,
+        "commits": 59,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 1,
+        "waitUs": 4134,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 12,
+        "checkpointBusy": 1,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 1,
+        "active": false,
+        "idle": true,
+        "closed": false
+      },
+      "code": {
+        "committedChanges": 249964,
+        "maxHoldUs": 82265,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 82265,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 1130,
+        "commits": 1130,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 0,
+        "waitUs": 107084,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 12,
+        "checkpointBusy": 1,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 1,
+        "active": false,
+        "idle": true,
+        "closed": false
+      },
+      "lint": {
+        "committedChanges": 0,
+        "maxHoldUs": 0,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 0,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 0,
+        "commits": 0,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 0,
+        "waitUs": 0,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 1,
+        "checkpointBusy": 0,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 0,
+        "active": false,
+        "idle": true,
+        "closed": false
+      }
+    },
+    "capacity": {
+      "limit": 3,
+      "local": 0,
+      "reserved": 0,
+      "unleased": 0
+    },
+    "roots": [
+      {
+        "hostPids": [
+          136552
+        ],
+        "trace": {
+          "registeredMs": 3,
+          "firstInventoryAckMs": 4225,
+          "firstPublicationMs": 4228,
+          "firstResultCommitMs": 18760,
+          "firstFreshVisibilityMs": 18768,
+          "inheritedFiles": 0,
+          "executedFiles": 2000
+        },
+        "worktree": "6d94d6fec848b26d",
+        "registration": "e0c508186f22e17a7d54da366b78e284",
+        "phase": "active",
+        "observation": {
+          "atMs": 154306,
+          "revision": 0,
+          "ready": true,
+          "quiet": false,
+          "running": false,
+          "executing": false,
+          "pending": false,
+          "conflict": false,
+          "held": false,
+          "fileCount": 2000,
+          "hosts": 1,
+          "events": 2011,
+          "problem": false,
+          "lastLoss": false,
+          "idleDue": false,
+          "unsatisfiable": false,
+          "notifications": 0,
+          "latest": null,
+          "coverage": {
+            "helpers": 10,
+            "pending": false,
+            "commits": 10,
+            "drops": 0
+          },
+          "code": {
+            "revision": 0,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null,
+            "measures": {
+              "complexity": 0,
+              "crap": 0,
+              "uncovered": 0
+            }
+          },
+          "lint": {
+            "revision": 0,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          }
+        },
+        "sampledHosts": [
+          {
+            "pid": 136552,
+            "startTicks": 281038
+          }
+        ]
+      }
+    ],
+    "ownerFailures": 0,
+    "cleanupFailures": 0,
+    "cleanupFailureDetails": {
+      "ownerTemp": {
+        "count": 0,
+        "lastError": null
+      },
+      "historyFence": {
+        "count": 0,
+        "lastError": null
+      },
+      "consumerExpiry": {
+        "count": 0,
+        "lastError": null
+      }
+    },
+    "intents": []
+  },
+  "owners": [
+    {
+      "pid": 136516,
+      "startTicks": 281032,
+      "parent": 1,
+      "exe": "/home/user/results-source-9nQyTn/rust/target/release/squeal",
+      "type": "daemon",
+      "first": 120267.070792,
+      "exit": 657987.431575,
+      "last": 657887.702792,
+      "ownCpuS": 49.12
+    }
+  ],
+  "baseline": [
+    {
+      "revision": 0,
+      "files": 2000,
+      "executed": 10,
+      "current": 2000,
+      "checks": 14000,
+      "inherited": 0,
+      "counts": 2001,
+      "complexity": 2001,
+      "crap": 2001,
+      "uncovered": 2001,
+      "manifests": 2000,
+      "parts": 11920,
+      "statusRevision": 0,
+      "sources": 2001,
+      "lint": null,
+      "keysHash": "13cc8e612c68b959ed66012a1684df91778369ce955cc9469f1e932133b19937",
+      "id": "6d94d6fec848b26d"
+    }
+  ],
+  "idle": {
+    "samples": 597,
+    "gaps": 0,
+    "pss": 348298435.53768843,
+    "pssPerRoot": 348298435.53768843,
+    "rss": 389750022.4321608,
+    "rssPerRoot": 389750022.4321608,
+    "cpuPct": 0.5000000000000189
+  },
+  "before": {
+    "server": "5b7addcf9137acfafd226d0010e961c5",
+    "pid": 136516,
+    "allocator": {
+      "dirtyDecayMs": 1000,
+      "backgroundThread": true,
+      "purges": 14,
+      "purgeFailures": 0
+    },
+    "writers": {
+      "main": {
+        "committedChanges": 180092,
+        "maxHoldUs": 62709,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 62709,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 62,
+        "commits": 61,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 1,
+        "waitUs": 4174,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 14,
+        "checkpointBusy": 1,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 1,
+        "active": false,
+        "idle": true,
+        "closed": false
+      },
+      "code": {
+        "committedChanges": 249964,
+        "maxHoldUs": 82265,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 82265,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 1130,
+        "commits": 1130,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 0,
+        "waitUs": 107084,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 12,
+        "checkpointBusy": 1,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 1,
+        "active": false,
+        "idle": true,
+        "closed": false
+      },
+      "lint": {
+        "committedChanges": 0,
+        "maxHoldUs": 0,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 0,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 0,
+        "commits": 0,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 0,
+        "waitUs": 0,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 1,
+        "checkpointBusy": 0,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 0,
+        "active": false,
+        "idle": true,
+        "closed": false
+      }
+    },
+    "capacity": {
+      "limit": 3,
+      "local": 0,
+      "reserved": 0,
+      "unleased": 0
+    },
+    "roots": [
+      {
+        "hostPids": [
+          136552
+        ],
+        "trace": {
+          "registeredMs": 3,
+          "firstInventoryAckMs": 4225,
+          "firstPublicationMs": 4228,
+          "firstResultCommitMs": 18760,
+          "firstFreshVisibilityMs": 18768,
+          "inheritedFiles": 0,
+          "executedFiles": 2000
+        },
+        "worktree": "6d94d6fec848b26d",
+        "registration": "e0c508186f22e17a7d54da366b78e284",
+        "phase": "active",
+        "observation": {
+          "atMs": 216583,
+          "revision": 0,
+          "ready": true,
+          "quiet": false,
+          "running": false,
+          "executing": false,
+          "pending": false,
+          "conflict": false,
+          "held": false,
+          "fileCount": 2000,
+          "hosts": 1,
+          "events": 2011,
+          "problem": false,
+          "lastLoss": false,
+          "idleDue": false,
+          "unsatisfiable": false,
+          "notifications": 0,
+          "latest": null,
+          "coverage": {
+            "helpers": 10,
+            "pending": false,
+            "commits": 10,
+            "drops": 0
+          },
+          "code": {
+            "revision": 0,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null,
+            "measures": {
+              "complexity": 0,
+              "crap": 0,
+              "uncovered": 0
+            }
+          },
+          "lint": {
+            "revision": 0,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          }
+        }
+      }
+    ],
+    "ownerFailures": 0,
+    "cleanupFailures": 0,
+    "cleanupFailureDetails": {
+      "ownerTemp": {
+        "count": 0,
+        "lastError": null
+      },
+      "historyFence": {
+        "count": 0,
+        "lastError": null
+      },
+      "consumerExpiry": {
+        "count": 0,
+        "lastError": null
+      }
+    },
+    "intents": []
+  },
+  "lastStop": 657540.236371,
+  "sessionCpuS": 464.15999999999997,
+  "postStop": [
+    {
+      "seconds": 0,
+      "elapsedMs": 14.809472000109963,
+      "stats": {
+        "server": "5b7addcf9137acfafd226d0010e961c5",
+        "pid": 136516,
+        "allocator": {
+          "dirtyDecayMs": 1000,
+          "backgroundThread": true,
+          "purges": 48,
+          "purgeFailures": 0
+        },
+        "writers": {
+          "main": {
+            "committedChanges": 2279583,
+            "maxHoldUs": 116329,
+            "holdsOver250ms": 0,
+            "writeMaxHoldUs": 116329,
+            "writeHoldsOver250ms": 0,
+            "recentHolds": [],
+            "submitted": 311,
+            "commits": 310,
+            "failures": 0,
+            "ambiguous": 0,
+            "full": 0,
+            "fences": 1,
+            "waitUs": 22649,
+            "busyUs": 0,
+            "busyAttempts": 0,
+            "shrinks": 51,
+            "checkpointBusy": 8,
+            "maintenanceErrors": 0,
+            "depth": 0,
+            "peakDepth": 1,
+            "active": false,
+            "idle": false,
+            "closed": false
+          },
+          "code": {
+            "committedChanges": 380018,
+            "maxHoldUs": 82265,
+            "holdsOver250ms": 0,
+            "writeMaxHoldUs": 82265,
+            "writeHoldsOver250ms": 0,
+            "recentHolds": [],
+            "submitted": 1577,
+            "commits": 1577,
+            "failures": 0,
+            "ambiguous": 0,
+            "full": 0,
+            "fences": 0,
+            "waitUs": 194360,
+            "busyUs": 0,
+            "busyAttempts": 0,
+            "shrinks": 46,
+            "checkpointBusy": 2,
+            "maintenanceErrors": 0,
+            "depth": 0,
+            "peakDepth": 1,
+            "active": false,
+            "idle": false,
+            "closed": false
+          },
+          "lint": {
+            "committedChanges": 0,
+            "maxHoldUs": 0,
+            "holdsOver250ms": 0,
+            "writeMaxHoldUs": 0,
+            "writeHoldsOver250ms": 0,
+            "recentHolds": [],
+            "submitted": 0,
+            "commits": 0,
+            "failures": 0,
+            "ambiguous": 0,
+            "full": 0,
+            "fences": 0,
+            "waitUs": 0,
+            "busyUs": 0,
+            "busyAttempts": 0,
+            "shrinks": 1,
+            "checkpointBusy": 0,
+            "maintenanceErrors": 0,
+            "depth": 0,
+            "peakDepth": 0,
+            "active": false,
+            "idle": true,
+            "closed": false
+          }
+        },
+        "capacity": {
+          "limit": 3,
+          "local": 0,
+          "reserved": 0,
+          "unleased": 0
+        },
+        "roots": [
+          {
+            "hostPids": [
+              136552
+            ],
+            "trace": {
+              "registeredMs": 3,
+              "firstInventoryAckMs": 4225,
+              "firstPublicationMs": 4228,
+              "firstResultCommitMs": 18760,
+              "firstFreshVisibilityMs": 18768,
+              "inheritedFiles": 0,
+              "executedFiles": 2000
+            },
+            "worktree": "6d94d6fec848b26d",
+            "registration": "e0c508186f22e17a7d54da366b78e284",
+            "phase": "active",
+            "observation": {
+              "atMs": 537346,
+              "revision": 19,
+              "ready": true,
+              "quiet": false,
+              "running": false,
+              "executing": false,
+              "pending": false,
+              "conflict": false,
+              "held": false,
+              "fileCount": 2000,
+              "hosts": 1,
+              "events": 4210,
+              "problem": false,
+              "lastLoss": false,
+              "idleDue": false,
+              "unsatisfiable": false,
+              "notifications": 168,
+              "latest": [
+                168,
+                16
+              ],
+              "coverage": {
+                "helpers": 67,
+                "pending": false,
+                "commits": 67,
+                "drops": 0
+              },
+              "code": {
+                "revision": 19,
+                "pending": false,
+                "problem": false,
+                "fail": 0,
+                "unknown": 0,
+                "wakeAt": null,
+                "measures": {
+                  "complexity": 0,
+                  "crap": 0,
+                  "uncovered": 0
+                }
+              },
+              "lint": {
+                "revision": 19,
+                "pending": false,
+                "problem": false,
+                "fail": 0,
+                "unknown": 0,
+                "wakeAt": null
+              }
+            },
+            "sampledHosts": [
+              {
+                "pid": 136552,
+                "startTicks": 281038
+              }
+            ]
+          }
+        ],
+        "ownerFailures": 0,
+        "cleanupFailures": 0,
+        "cleanupFailureDetails": {
+          "ownerTemp": {
+            "count": 0,
+            "lastError": null
+          },
+          "historyFence": {
+            "count": 0,
+            "lastError": null
+          },
+          "consumerExpiry": {
+            "count": 0,
+            "lastError": null
+          }
+        },
+        "intents": []
+      },
+      "db": {
+        "store": {
+          "bytes": 25763840,
+          "wal": 6151192,
+          "rows": {
+            "checkpoints": 1,
+            "checks": 14000,
+            "consumer_views": 84,
+            "consumers": 1,
+            "environment_walks": 1,
+            "environments": 1,
+            "failure_texts": 84,
+            "file_hashes": 4008,
+            "import_exported_files": 0,
+            "import_files": 0,
+            "import_identities": 0,
+            "import_rekeys": 0,
+            "imports": 0,
+            "known_states": 14000,
+            "meta": 2029,
+            "request_covered_files": 0,
+            "results": 28994,
+            "revisions": 19,
+            "runs": 67,
+            "state_born": 14000,
+            "test_file_closure_paths": 0,
+            "test_file_imports": 2000,
+            "test_file_keys": 2000,
+            "test_file_list_package_views": 0,
+            "test_file_list_walks": 2000,
+            "test_file_own_walks": 0,
+            "test_files": 2000,
+            "transitions": 168,
+            "worktree_environment_hashes": 1,
+            "worktree_listing_views": 0,
+            "worktrees": 1
+          }
+        },
+        "code": {
+          "bytes": 28196864,
+          "wal": 6229472,
+          "rows": {
+            "checks": 18001,
+            "counts": 4021,
+            "coverage": 4142,
+            "coverage_parts": 4020,
+            "files": 4002,
+            "meta": 4006,
+            "states": 54003,
+            "transitions": 0,
+            "views": 0
+          }
+        },
+        "lint": {
+          "bytes": 49152,
+          "wal": 0,
+          "rows": {
+            "checks": 0,
+            "meta": 0,
+            "results": 0,
+            "states": 0,
+            "transitions": 0,
+            "views": 0
+          }
+        }
+      },
+      "memory": {
+        "samples": 1,
+        "gaps": 0,
+        "pss": 441597952,
+        "pssPerRoot": 441597952,
+        "rss": 483082240,
+        "rssPerRoot": 483082240
+      },
+      "cpu": 896.8,
+      "atBoundary": {
+        "pss": 441597952,
+        "rss": 483082240
+      },
+      "children": 1
+    }
+  ],
+  "editHashes": [
+    [
+      [
+        "benign",
+        1063,
+        "08130990167c5c48df1329948fe694f5d1aa99d9dec8b47d6aa8e8d5da49fb91"
+      ],
+      [
+        "benign",
+        27,
+        "942cb86123a2020fdf2253694f8b8fa4487cd475b37dc0a3873d6ddc98d255dc"
+      ],
+      [
+        "break",
+        1004,
+        "2986f094fade426fb496b4ff934055534b843c0f345dc88b76eb498ff71a773d"
+      ],
+      [
+        "fix",
+        1004,
+        "613606266d5e3dc38e57e3b9812bcf79630d17fc70df58d9091f8e5ed68ef733"
+      ],
+      [
+        "benign",
+        475,
+        "6f3598b5cfefe2f6158f7c6410bd075d7331fef342bbbfb6e4d45771fb7d50f3"
+      ],
+      [
+        "benign",
+        1000,
+        "257c7ea5a6a8cf1124f0e7bc342b66f63ecc29fc438cc157f1a9b04cf58f4c97"
+      ],
+      [
+        "break",
+        1440,
+        "103d43c49a40c12574a25997c7d35bc1959b2b68c9817134ceefd06dab1a2c5b"
+      ],
+      [
+        "fix",
+        1440,
+        "aae1859480a38d1eae80fd54d6a7a9566e41feefc1e34228d951b679c2818064"
+      ],
+      [
+        "benign",
+        1275,
+        "6e802e3adca6514de74e7462883d862ed3101a7b53a84d70d27fc102e088d128"
+      ],
+      [
+        "benign",
+        1725,
+        "9c91ca9072625af8235f515bfbb336844ab26965c00d697d6883ea882bcbdbf7"
+      ],
+      [
+        "break",
+        1958,
+        "af6ebc84c805a0c1c76599b97da1da07df764e4f5aea276be2fed0af15a6351c"
+      ],
+      [
+        "fix",
+        1958,
+        "1cef40fde51df7f2248a241689c4503316a8ec97e01d7772d66dca9486225dcb"
+      ],
+      [
+        "benign",
+        1317,
+        "7a885a5102694b877d2ce72d5550f43767162e4be96e2bf8639be235731ccb3b"
+      ],
+      [
+        "benign",
+        1772,
+        "ea72940b5ef4b0f21656e872939a7195a561b1b08046fdcd5dfc7e6a5fd2f853"
+      ],
+      [
+        "break",
+        1610,
+        "4b91d3d82d8780eff5f6cc0596fab74d9d4b3e7790152821e47dc21873d9cb92"
+      ],
+      [
+        "fix",
+        1610,
+        "67b783ade3a08a1bfbe7f07ea8ff169786f1b8c5de740a67a67e34920b22739e"
+      ],
+      [
+        "benign",
+        1865,
+        "41e0f124b3da622245d92347270e86f39c396e58a0598621ede865ac1213ea67"
+      ],
+      [
+        "benign",
+        1865,
+        "5d653c9abe811e9d6cd3840eec10bb87f9b96b43e881b2afc321b6387c35343d"
+      ],
+      [
+        "broad",
+        null,
+        "f860ee688b9dc47a9c492bf34f224fae17eba48c418bdfd2e2bdde4022dfe440"
+      ]
+    ]
+  ],
+  "peak": {
+    "samples": 5350,
+    "gaps": 321,
+    "pss": 569223168,
+    "pssPerRoot": 569223168,
+    "rss": 809115648,
+    "rssPerRoot": 809115648
+  },
+  "foregroundPeak": {
+    "samples": 5350,
+    "gaps": 2034,
+    "pss": 41992192,
+    "pssPerRoot": 41992192,
+    "rss": 49254400,
+    "rssPerRoot": 49254400
+  },
+  "preStop": {
+    "server": "5b7addcf9137acfafd226d0010e961c5",
+    "pid": 136516,
+    "allocator": {
+      "dirtyDecayMs": 1000,
+      "backgroundThread": true,
+      "purges": 48,
+      "purgeFailures": 0
+    },
+    "writers": {
+      "main": {
+        "committedChanges": 2279583,
+        "maxHoldUs": 116329,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 116329,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 311,
+        "commits": 310,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 1,
+        "waitUs": 22649,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 51,
+        "checkpointBusy": 8,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 1,
+        "active": false,
+        "idle": false,
+        "closed": false
+      },
+      "code": {
+        "committedChanges": 380018,
+        "maxHoldUs": 82265,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 82265,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 1577,
+        "commits": 1577,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 0,
+        "waitUs": 194360,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 46,
+        "checkpointBusy": 2,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 1,
+        "active": false,
+        "idle": false,
+        "closed": false
+      },
+      "lint": {
+        "committedChanges": 0,
+        "maxHoldUs": 0,
+        "holdsOver250ms": 0,
+        "writeMaxHoldUs": 0,
+        "writeHoldsOver250ms": 0,
+        "recentHolds": [],
+        "submitted": 0,
+        "commits": 0,
+        "failures": 0,
+        "ambiguous": 0,
+        "full": 0,
+        "fences": 0,
+        "waitUs": 0,
+        "busyUs": 0,
+        "busyAttempts": 0,
+        "shrinks": 1,
+        "checkpointBusy": 0,
+        "maintenanceErrors": 0,
+        "depth": 0,
+        "peakDepth": 0,
+        "active": false,
+        "idle": true,
+        "closed": false
+      }
+    },
+    "capacity": {
+      "limit": 3,
+      "local": 0,
+      "reserved": 0,
+      "unleased": 0
+    },
+    "roots": [
+      {
+        "hostPids": [
+          136552
+        ],
+        "trace": {
+          "registeredMs": 3,
+          "firstInventoryAckMs": 4225,
+          "firstPublicationMs": 4228,
+          "firstResultCommitMs": 18760,
+          "firstFreshVisibilityMs": 18768,
+          "inheritedFiles": 0,
+          "executedFiles": 2000
+        },
+        "worktree": "6d94d6fec848b26d",
+        "registration": "e0c508186f22e17a7d54da366b78e284",
+        "phase": "active",
+        "observation": {
+          "atMs": 537596,
+          "revision": 19,
+          "ready": true,
+          "quiet": false,
+          "running": false,
+          "executing": false,
+          "pending": false,
+          "conflict": false,
+          "held": false,
+          "fileCount": 2000,
+          "hosts": 1,
+          "events": 4210,
+          "problem": false,
+          "lastLoss": false,
+          "idleDue": false,
+          "unsatisfiable": false,
+          "notifications": 168,
+          "latest": [
+            168,
+            16
+          ],
+          "coverage": {
+            "helpers": 67,
+            "pending": false,
+            "commits": 67,
+            "drops": 0
+          },
+          "code": {
+            "revision": 19,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null,
+            "measures": {
+              "complexity": 0,
+              "crap": 0,
+              "uncovered": 0
+            }
+          },
+          "lint": {
+            "revision": 19,
+            "pending": false,
+            "problem": false,
+            "fail": 0,
+            "unknown": 0,
+            "wakeAt": null
+          }
+        }
+      }
+    ],
+    "ownerFailures": 0,
+    "cleanupFailures": 0,
+    "cleanupFailureDetails": {
+      "ownerTemp": {
+        "count": 0,
+        "lastError": null
+      },
+      "historyFence": {
+        "count": 0,
+        "lastError": null
+      },
+      "consumerExpiry": {
+        "count": 0,
+        "lastError": null
+      }
+    },
+    "intents": []
+  },
+  "shutdown": [
+    {
+      "ms": 201.65221900003962,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon stopped for /home/user/results-pair-LYJIOG/leg/wt0; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  ],
+  "closed": true,
+  "integrity": {
+    "store": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    },
+    "code": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    },
+    "lint": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    }
+  },
+  "final": [
+    {
+      "revision": 19,
+      "files": 2000,
+      "executed": 67,
+      "current": 2000,
+      "checks": 14000,
+      "inherited": 0,
+      "counts": 2001,
+      "complexity": 2001,
+      "crap": 2001,
+      "uncovered": 2001,
+      "manifests": 2000,
+      "parts": 11920,
+      "statusRevision": 19,
+      "sources": 2001,
+      "lint": null,
+      "keysHash": "04896bb4a0dd518d36ec7e0fdebaf1cb5365878d0f1e2aa964b96e46bf253106",
+      "id": "6d94d6fec848b26d"
+    }
+  ],
+  "machine": {
+    "sha256Before": 2571.3333333333335,
+    "sha256After": 2549,
+    "stealPct": 0.06813674549973925
+  }
+}

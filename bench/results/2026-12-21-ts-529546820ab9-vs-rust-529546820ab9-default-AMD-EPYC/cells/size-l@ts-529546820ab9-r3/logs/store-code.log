@@ -1,0 +1,13 @@
+2026-12-21T23:16:08.303Z [407748] store process: serving /home/user/results-pair-LYJIOG/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-LYJIOG/leg/run/squeal-code-6292ec69625934a8.sock
+2026-12-21T23:17:08.304Z [407748] store process: last minute: edit: 152 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 554 ms; record: 76 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 607 ms
+2026-12-21T23:18:08.303Z [407748] store process: last minute: record: 92 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 405 ms
+2026-12-21T23:19:08.303Z [407748] store process: last minute: record: 82 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 327 ms
+2026-12-21T23:20:08.303Z [407748] store process: last minute: edit: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 14 ms; record: 5 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 11 ms
+2026-12-21T23:21:08.304Z [407748] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 51 ms; record: 70 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 281 ms
+2026-12-21T23:22:08.304Z [407748] store process: last minute: edit: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 61 ms; record: 67 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 175 ms
+2026-12-21T23:23:08.305Z [407748] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 44 ms; record: 33 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 77 ms
+2026-12-21T23:24:08.305Z [407748] store process: last minute: record: 63 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 2434 ms
+2026-12-21T23:25:08.305Z [407748] store process: last minute: record: 68 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 582 ms
+2026-12-21T23:26:08.305Z [407748] store process: last minute: record: 72 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 570 ms
+2026-12-21T23:26:16.029Z [407748] store process: stopping (stopped): record: 25 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 153 ms
+2026-12-21T23:26:16.042Z [407748] store process: ended (stopped)

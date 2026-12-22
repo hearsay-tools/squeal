@@ -1,0 +1,12 @@
+2026-12-21T23:26:32.399Z [442401] store process: serving /home/user/results-pair-LYJIOG/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-LYJIOG/leg/run/squeal-code-6292ec69625934a8.sock
+2026-12-21T23:27:32.402Z [442401] store process: last minute: edit: 119 written, 0 failed, queue wait p50 0 ms max 63 ms, busy 408 ms; record: 70 written, 0 failed, queue wait p50 0 ms max 20 ms, busy 562 ms
+2026-12-21T23:29:32.401Z [442401] store process: last minute: edit: 48 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 119 ms; record: 148 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 336 ms
+2026-12-21T23:30:32.401Z [442401] store process: last minute: edit: 57 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 216 ms; record: 220 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1387 ms
+2026-12-21T23:31:12.907Z [442401] store process: long write: code.sqlite write lock held 393 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 88 rows written
+2026-12-21T23:31:32.402Z [442401] store process: last minute: edit: 54 written, 0 failed, queue wait p50 0 ms max 375 ms, busy 2427 ms; record: 186 written, 0 failed, queue wait p50 0 ms max 122 ms, busy 7042 ms
+2026-12-21T23:32:32.401Z [442401] store process: last minute: edit: 12 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 47 ms; record: 35 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 195 ms
+2026-12-21T23:33:32.401Z [442401] store process: last minute: record: 68 written, 0 failed, queue wait p50 0 ms max 5 ms, busy 702 ms
+2026-12-21T23:34:32.402Z [442401] store process: last minute: record: 65 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 713 ms
+2026-12-21T23:35:32.403Z [442401] store process: last minute: record: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 46 ms
+2026-12-21T23:41:45.020Z [442401] store process: stopping (stopped): no batches since the last line
+2026-12-21T23:41:45.062Z [442401] store process: ended (stopped)
