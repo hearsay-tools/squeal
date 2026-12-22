@@ -3253,3 +3253,21 @@ Linux parallel, all test selectors, real concurrent workloads, watcher,
 checks, deadlines and assertions unchanged. Check workflow structure,
 commands on all three platforms and exact CI. Keep [the parallel failures](#candidate-7-macos-failures).
 No pacing or daemon change. A serial pass cannot certify behavior under load.
+
+### 499 local checks
+
+`858c2a3f73` on candidate 7. Parsed both YAML files and compared all
+but the final step for equality. Checked the last step with `bash -n`
+and a recording stub in Bash for each matrix entry. Both Ubuntu commands
+matched the prior argument list. Only Darwin gained the two arguments
+`--` and `--test-threads=1`. The staged checkout has no Squeal daemon
+(revision 0, exit 3). This does not substitute for running the workflow.
+
+### Candidate 7 scheduler failure
+
+435 reported a TypeScript `size-l` timeout in repetition 1. One worktree,
+2,000 files, no injected load. Step 23, revision 19, waited 300437 ms,
+exit 3, pending, no verdict. 1,404 current passes and 596 still pending.
+All eight earlier break and repair pushes matched. No Rust result for that
+pair. This is separate from the six-worktree stress case. Keep the failed
+measurement and check later progress and closure. No TypeScript change.
