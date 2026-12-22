@@ -4096,3 +4096,34 @@ changes, benchmark changes, retries or deferrals. Report blockers early.
 Also check step 8 on that worktree: no failure push for `m223`, then a
 settled failure at revision 7. Check whether one break in session continuity
 could explain both misses. Keep the two delivery obligations separate.
+
+### 515 interim result
+
+The first Rust stress leg delivered 41 of 48 pushes. Five worktrees
+received all eight. `wt5` had no SessionStart text, registered on the
+first PostToolBatch, received the failure at step 3 and missed all seven
+later pushes (4, 8, 9, 13, 14, 18, 19). Every corresponding wait settled
+correctly. Before step 4's wait, 54 consecutive PostToolBatch calls
+returned zero with no text. The first two took 1834 and 1841 ms. The
+session field did not change. That does not prove consumer identity,
+accepted output, a lost ticket or the time a result was saved.
+
+## 516. Does one late silent write block later pushes?
+
+Use /researcher. One test-only reproduction on isolated Linux, not a
+repair. Own only `research/beta-7-silent-write.md`. Read 515. On a scratch
+copy of exact R9 add a temporary Rust daemon test beside `tests/service/`
+using existing writer gates. Start with `settlement/sides`, `prelude/races`
+and the ordinary live boundary. Pay a prior failure. Delay completion of
+a silent PostToolBatch write beyond its ticket deadline. Prove acceptance
+before expiry, actual durable outcome and drain, then check whether the
+same registered consumer can see a recovery and a subsequent failure.
+Compare a timely control and an independent consumer. Distinguish stale,
+refused, ambiguous and confirmed. Separate a delayed guarded no-op from
+a committed write. Check after offer expiry. No changing production code,
+forcing receipt state, benchmark rerun, Stop experiment or blind replay.
+
+Use one disposable Boat. Save the exact test patch and logs for the
+parent, not in product files. Report the first result and limits. This
+can establish a mechanism, not attribution to `wt5`. Stop if existing
+gates cannot exercise it. No deadline changes or retries for green.
