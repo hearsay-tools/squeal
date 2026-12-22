@@ -57,12 +57,18 @@ function lintReady(l, cell) {
     l.stale === 0
   );
 }
-async function settle(ctx, i, wait = sleep) {
+async function settle(ctx, i, wait = sleep, signal) {
   const { cell, roots, bridge, now } = ctx;
   const start = cell.startup[i];
   const deadline = now() + 300000;
+  let poll;
+  if (cell.backend === "rust") {
+    start.statsBusy = 0;
+    poll = { signal, remaining: () => deadline - now(), busy: () => start.statsBusy++ };
+  }
   do {
-    const { code, status } = await bridge.status(roots[i]);
+    signal?.throwIfAborted();
+    const { code, status } = await bridge.status(roots[i], poll);
     start.status = {
       code,
       revision: status.revision,
@@ -72,12 +78,15 @@ async function settle(ctx, i, wait = sleep) {
       lint: status.lint,
     };
     if (code === 0 && settled(status, cell)) {
-      start.settled = now();
+      const at = now();
+      if (poll && at >= deadline) break;
+      start.settled = at;
       if (!start.publication || !start.firstResult) observe(ctx);
       if (!start.publication || !start.firstResult)
         throw Error(`missing inventory/result: ${cell.pollError}`);
       return status.revision;
     }
+    if (poll && now() >= deadline) break;
     await wait(1000);
   } while (now() < deadline);
   throw Error(`baseline timeout wt${i}: ${JSON.stringify(start.status)}`);
@@ -120,6 +129,20 @@ export async function checkpoint(ctx, wait) {
   phases.analysisSettleMs = main.settled - begin;
   phases.baselineSettledMs = main.settled - main.spawn;
 }
+export async function settlePeers(ctx) {
+  const { cell, roots } = ctx;
+  const group = cell.backend === "rust" ? new AbortController() : null;
+  try {
+    return await Promise.all(
+      roots.map((_, i) =>
+        i ? settle(ctx, i, sleep, group?.signal) : cell.startup[0].status.revision,
+      ),
+    );
+  } finally {
+    // A peer failed: do not leave a passive read running into shutdown.
+    group?.abort();
+  }
+}
 export async function startup(ctx) {
   const { cell, bridge, roots, meter } = ctx;
   cell.startup = [];
@@ -130,9 +153,7 @@ export async function startup(ctx) {
     await quiet(ctx);
     cell.phases.startOthers = [];
     for (let i = 1; i < roots.length; i++) cell.phases.startOthers.push(await startRoot(ctx, i));
-    const revisions = await Promise.all(
-      roots.map((_, i) => (i ? settle(ctx, i) : cell.startup[0].status.revision)),
-    );
+    const revisions = await settlePeers(ctx);
     clearInterval(poll);
     if (roots.length > 1) await quiet(ctx);
     cell.joinStats = await bridge.stats();

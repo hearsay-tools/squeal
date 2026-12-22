@@ -100,6 +100,10 @@ it.each(["ts", "rust"])(
       },
       async () => ({
         server: "a".repeat(32),
+        pid: 123,
+        writers: {},
+        ownerFailures: 0,
+        cleanupFailures: 0,
         roots: [
           {
             worktree: idOf(root),
@@ -119,11 +123,13 @@ it.each(["ts", "rust"])(
       startup: [{ spawn: 0, publication: [0, 1], firstResult: [1, 2] }],
     };
     const ctx = { cell, roots: [root], bridge, now: () => now };
+    await bridge.start(root, () => {});
     await checkpoint(ctx, async (ms: number) => {
       now += ms;
     });
-    expect(calls[0]).toEqual(["run", "--all", "--wait", "600000"]);
-    expect(calls).toHaveLength(3);
+    expect(calls[0]).toEqual(["start"]);
+    expect(calls[1]).toEqual(["run", "--all", "--wait", "600000"]);
+    expect(calls).toHaveLength(4);
     expect(cell.phases).toMatchObject({
       runAll: { code: 0, ms: 20 },
       analysisSettleMs: 1000,
