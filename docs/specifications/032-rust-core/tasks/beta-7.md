@@ -4265,3 +4265,20 @@ Matched means, TS to Rust. Scores improved but tool batches got slower.
 | load-50 | 74 to 90 | 287 to 73 | 258 to 657 |
 | wt-3 | 71 to 91 | 260 to 81 | 224 to 627 |
 | size-l | 66 to 78 | 266 to 167 | 301 to 1,362 |
+
+### 517 result
+
+**Hold.** The [diagnostic](../research/beta-7-delivery-counts.md) separated
+two failures. On wt3 the header appeared but all eight pushes were missing.
+All eight direct queries were correct. One silent Main write returned an
+uncertain result. The daemon refused 500 requests because a write was
+marked in progress, 484 of them before reading the news. An Edit peek fits.
+No ordinary batch completed the read needed to submit a silent write.
+The counters cannot identify the exact call, the saved state or the cause
+of the original R9 failure.
+
+On wt5 startup reached header collection but made no offer. The first
+batch registered and all eight pushes arrived. Both load-50 legs passed.
+Rust stress failed, five broad waits timed out and TS stress did not run.
+All 3,000 files were current after shutdown. Keep 435 and 517 separate.
+No rerun, product change or waiver.
