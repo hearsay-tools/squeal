@@ -1,4 +1,5 @@
-use super::report::{check, no_daemon, worktree};
+use super::decision::{Decision, Verdict};
+use super::report::{no_daemon, worktree};
 use super::*;
 use squeal_text::{
     check::format_check,
@@ -8,23 +9,27 @@ use squeal_text::{
 
 pub(super) fn named(
     a: &Answer,
+    decision: Decision<'_>,
+    ms: i64,
     opts: &Options,
     cmd: &str,
     rev: i64,
     after: &str,
 ) -> (Value, Vec<String>) {
     let sel = &a.selected;
-    let mut counts = [0; 4];
+    let Decision {
+        outcome,
+        verdict,
+        counts,
+        unlisted,
+        failures,
+    } = decision;
     let mut lines = vec![];
     let mut files = vec![];
     let snapshot = opts.wait.is_none();
-    let unlisted = yes(&a.status["runnerPartPending"])
-        || !yes(&a.status["testFilesListed"])
-        || yes(&a.status["awaitingInstall"]);
     let complete = sel.paths.iter().all(|p| p["kind"] == "test-file")
         || (a.synced && !unlisted && !sel.failed);
     for f in &sel.files {
-        counts[f.state.index()] += 1;
         files.push(details::entry(f, &a.status, cmd));
     }
     let total = files.len();
@@ -77,85 +82,51 @@ pub(super) fn named(
         }
     }
     let asked = details::asked(a, cmd, &mut lines);
-    let focused = sel.focus.as_ref().map(|v| focus::lines(v, &mut lines));
+    if let Some(focus) = &sel.focus {
+        focus::lines(focus, &mut lines);
+    }
     let mut failed = vec![];
     let mut setups = vec![];
-    for failure in list(&a.status["knownFailures"]) {
+    for (failure, check) in failures {
         let c = &failure["check"];
-        if failure["validity"] != "current"
-            || !sel.files.iter().any(|f| {
-                c["project"] == f.row.test_file.project.as_str()
-                    && (c["kind"] == "setup" || c["testPath"] == f.row.test_file.path.as_str())
-            })
-        {
-            continue;
+        if c["kind"] == "setup" {
+            setups.push(object!{"project"=>c["project"].clone(),"path"=>c["testPath"].clone(),"summary"=>failure["summary"].clone(),"observedAt"=>failure["observedAt"].clone()});
         }
-        if let Some(check) = check(failure) {
-            if c["kind"] == "setup" {
-                setups.push(object!{"project"=>c["project"].clone(),"path"=>c["testPath"].clone(),"summary"=>failure["summary"].clone(),"observedAt"=>failure["observedAt"].clone()});
-            }
-            if !opts.json && focused.is_none() {
-                lines.push(format!(
-                    "  FAIL  {}\n        {}",
-                    format_check(&check).to_string_lossy(),
-                    s(&failure["summary"])
-                ));
-                let loc = &failure["location"];
-                let at = if loc.is_null() {
-                    String::new()
-                } else {
-                    format!(
-                        "at {}:{}:{}, ",
-                        s(&loc["path"]),
-                        n(&loc["line"]),
-                        n(&loc["column"])
-                    )
-                };
-                lines.push(format!(
-                    "        {at}observed at revision {}, current",
-                    n(&failure["observedAt"])
-                ));
-            }
-            failed.push(check);
+        if !opts.json && sel.focus.is_none() {
+            lines.push(format!(
+                "  FAIL  {}\n        {}",
+                format_check(&check).to_string_lossy(),
+                s(&failure["summary"])
+            ));
+            let loc = &failure["location"];
+            let at = if loc.is_null() {
+                String::new()
+            } else {
+                format!(
+                    "at {}:{}:{}, ",
+                    s(&loc["path"]),
+                    n(&loc["line"]),
+                    n(&loc["column"])
+                )
+            };
+            lines.push(format!(
+                "        {at}observed at revision {}, current",
+                n(&failure["observedAt"])
+            ));
         }
+        failed.push(check);
     }
-    let reason = match a.outcome {
-        "no-daemon" | "on-hold" | "runner-failed" => Some(a.outcome),
-        _ if !a.synced => Some("unsynced"),
-        _ if unlisted => Some("unlisted"),
-        _ if total == 0 => Some("unmatched"),
-        _ if counts[1] > 0 => Some("pending"),
-        _ if counts[2] + counts[3] > 0 => Some("not-current"),
-        _ if focused == Some(0) => Some("focused"),
-        _ if failed.is_empty() && sel.files.iter().any(|f| f.verdict == Some("fail")) => {
-            Some("unsynced")
-        }
-        _ if failed.is_empty() && !sel.unmatched.is_empty() => Some("unmatched"),
-        _ => None,
+    let (code, result, reason) = match verdict {
+        Verdict::None(why) => (3i64, "none", Some(why)),
+        Verdict::Fail => (1, "fail", None),
+        Verdict::Pass => (0, "pass", None),
     };
-    let reason = match reason {
-        Some("unmatched") if sel.failed => Some("runner-failed"),
-        reason => reason,
-    };
-    let (code, result) = if reason.is_some() {
-        (3i64, "none")
-    } else if focused.is_some() || !failed.is_empty() {
-        (1, "fail")
-    } else {
-        (0, "pass")
-    };
-    let outcome = if snapshot {
-        "snapshot"
-    } else if focused.is_some() && a.outcome == "settled" {
-        "focused"
-    } else {
-        a.outcome
-    };
-    let mut payload = object! {"outcome"=>outcome,"waitedMs"=>a.ms,"code"=>code,"result"=>result};
+    let outcome = if snapshot { "snapshot" } else { outcome };
+    let mut payload = object! {"outcome"=>outcome,"waitedMs"=>ms,"code"=>code,"result"=>result};
     if let Some(reason) = reason {
         insert(&mut payload, "reason", reason);
     }
-    if a.outcome != "settled" || counts[0] != total as i64 {
+    if outcome == "timeout" || a.outcome != "settled" || counts[0] != total as i64 {
         details::classes(&files, &mut lines);
     }
     insert(&mut payload, "testFiles", files);
@@ -210,7 +181,7 @@ pub(super) fn named(
         format!("no test file's closure holds {}", sel.unmatched.join(", "))
     };
     let mut line = match reason {
-        None | Some("focused") if focused.is_some() => {
+        None | Some("focused") if sel.focus.is_some() => {
             "Focused: selected checks only; no file verdict requested".into()
         }
         None => format!("Named test files at revision {rev}: {counted}"),
@@ -253,7 +224,7 @@ pub(super) fn named(
                     plural((counts[2] + counts[3]) as f64, "test file")
                 ),
             };
-            let deadline = if !snapshot && a.outcome == "timeout" {
+            let deadline = if outcome == "timeout" {
                 format!("the deadline passed {after}: ")
             } else {
                 String::new()

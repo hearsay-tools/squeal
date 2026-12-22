@@ -1,0 +1,82 @@
+//! Classify the validated selection before timing it. Formatting, cloning
+//! the status and writing the response are not part of the wait.
+use super::*;
+use squeal_text::check::CheckId;
+
+pub(super) enum Verdict {
+    Pass,
+    Fail,
+    None(&'static str),
+}
+
+pub(super) struct Decision<'a> {
+    pub outcome: &'static str,
+    pub verdict: Verdict,
+    pub counts: [i64; 4],
+    pub unlisted: bool,
+    pub failures: Vec<(&'a Value, CheckId)>,
+}
+
+impl<'a> Decision<'a> {
+    pub fn classify(a: &'a Answer) -> Self {
+        let sel = &a.selected;
+        let mut counts = [0; 4];
+        for f in &sel.files {
+            counts[f.state.index()] += 1;
+        }
+        let unlisted = yes(&a.status["runnerPartPending"])
+            || !yes(&a.status["testFilesListed"])
+            || yes(&a.status["awaitingInstall"]);
+        let failures: Vec<_> = list(&a.status["knownFailures"])
+            .iter()
+            .filter(|failure| {
+                let c = &failure["check"];
+                failure["validity"] == "current"
+                    && sel.files.iter().any(|f| {
+                        c["project"] == f.row.test_file.project.as_str()
+                            && (c["kind"] == "setup"
+                                || c["testPath"] == f.row.test_file.path.as_str())
+                    })
+            })
+            .filter_map(|f| report::check(f).map(|id| (f, id)))
+            .collect();
+        let focused = sel.focus.as_ref().map(|focus| {
+            list(&focus["testFiles"])
+                .iter()
+                .any(|f| n(&f["count"]["failed"]) > 0)
+        });
+        // A failed runner may own a path that no listed file holds (003-52).
+        let unmatched = if sel.failed {
+            "runner-failed"
+        } else {
+            "unmatched"
+        };
+        let verdict = match a.outcome {
+            "no-daemon" | "on-hold" | "runner-failed" => Verdict::None(a.outcome),
+            _ if !a.synced => Verdict::None("unsynced"),
+            _ if unlisted => Verdict::None("unlisted"),
+            _ if sel.files.is_empty() => Verdict::None(unmatched),
+            _ if counts[1] > 0 => Verdict::None("pending"),
+            _ if counts[2] + counts[3] > 0 => Verdict::None("not-current"),
+            _ if focused == Some(false) => Verdict::None("focused"),
+            _ if failures.is_empty() && sel.files.iter().any(|f| f.verdict == Some("fail")) => {
+                Verdict::None("unsynced")
+            }
+            _ if failures.is_empty() && !sel.unmatched.is_empty() => Verdict::None(unmatched),
+            _ if focused.is_some() || !failures.is_empty() => Verdict::Fail,
+            _ => Verdict::Pass,
+        };
+        let outcome = if focused.is_some() && a.outcome == "settled" {
+            "focused"
+        } else {
+            a.outcome
+        };
+        Self {
+            outcome,
+            verdict,
+            counts,
+            unlisted,
+            failures,
+        }
+    }
+}

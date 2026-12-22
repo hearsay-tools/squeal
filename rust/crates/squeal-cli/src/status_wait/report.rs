@@ -68,7 +68,16 @@ pub(super) fn no_daemon(status: &Value) -> String {
     }
 }
 
-pub(super) fn print(a: Answer, opts: &Options, io: &mut Io<'_>) -> u8 {
+pub(super) fn print(
+    a: Answer,
+    opts: &Options,
+    io: &mut Io<'_>,
+    now: impl FnOnce() -> Instant,
+) -> u8 {
+    let named = !opts.paths.is_empty() && opts.wait.is_some();
+    let decision = named.then(|| decision::Decision::classify(&a));
+    let elapsed = now().duration_since(a.start);
+    let ms = elapsed.as_millis() as i64;
     let command = squeal_status::harness::status_command(
         io.env,
         &std::env::current_exe().unwrap_or_default(),
@@ -76,7 +85,7 @@ pub(super) fn print(a: Answer, opts: &Options, io: &mut Io<'_>) -> u8 {
     let status = &a.status;
     let mut json = status.clone();
     let rev = n(&status["revision"]);
-    let after = format!("after {:.1} s", a.ms as f64 / 1000.);
+    let after = format!("after {:.1} s", ms as f64 / 1000.);
     let (code, lines) = if opts.paths.is_empty() {
         let line = match a.outcome {
             "quiet" => format!("Returned on quiet: nothing pending at revision {rev} {after}"),
@@ -98,7 +107,7 @@ pub(super) fn print(a: Answer, opts: &Options, io: &mut Io<'_>) -> u8 {
         insert(
             &mut json,
             "wait",
-            object! {"outcome"=>a.outcome,"waitedMs"=>a.ms,"transitions"=>a.transitions},
+            object! {"outcome"=>a.outcome,"waitedMs"=>ms,"transitions"=>a.transitions},
         );
         (
             if matches!(a.outcome, "on-hold" | "runner-failed") {
@@ -109,8 +118,16 @@ pub(super) fn print(a: Answer, opts: &Options, io: &mut Io<'_>) -> u8 {
             vec![line + &worktree(status)],
         )
     } else {
-        let (payload, lines) =
-            super::named::named(&a, opts, &command.to_string_lossy(), rev, &after);
+        let decision = decision.unwrap_or_else(|| decision::Decision::classify(&a));
+        let (payload, lines) = super::named::named(
+            &a,
+            decision,
+            ms,
+            opts,
+            &command.to_string_lossy(),
+            rev,
+            &after,
+        );
         let code = n(&payload["code"]) as u8;
         insert(
             &mut json,

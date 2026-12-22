@@ -117,6 +117,13 @@ kept: `named` for a snapshot, `wait` for a wait.
   (`MIN_BUDGET`) keep the last cut to the deadline. The usual 30 ms
   remainder allows 20 ms of wake slip; a plan at the floor allows none.
   Every RPC still ends by the original deadline.
+- For a named wait, `decision.rs` classifies the final selection after
+  the proof and local marker check. This includes matching current
+  failures and stored focus results. Sample `waitedMs` once at that
+  decision, before resolving the command and formatting either output.
+  This is not an RPC receipt time or a lock through printing. A change
+  after the last marker sample is not observed by that sample. Snapshots
+  and pathless waits keep their original elapsed-time boundary.
 - The last read against TypeScript (`squeal--v0.1.812`,
   `src/cli/wait/wait.ts` `pollStatus`, `presence.ts` `readBound`). TS
   polls once a second, ends a pause early when its sync answers, rereads

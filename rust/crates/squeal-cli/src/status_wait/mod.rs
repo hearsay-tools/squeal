@@ -27,6 +27,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
 }
 
 mod ask;
+mod decision;
 mod details;
 mod focus;
 pub(crate) mod live;
@@ -80,7 +81,7 @@ struct Answer {
     status: Value,
     selected: Selection,
     outcome: &'static str,
-    ms: i64,
+    start: Instant,
     transitions: i64,
     synced: bool,
     asked: Vec<ask::Ask>,
@@ -331,13 +332,14 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     status,
                     selected,
                     outcome: outcome.unwrap_or("timeout"),
-                    ms: start.elapsed().as_millis() as i64,
+                    start,
                     transitions,
                     synced,
                     asked: asks.committed,
                 },
                 opts,
                 io,
+                Instant::now,
             );
         }
     }
@@ -367,3 +369,6 @@ pub(crate) fn same_cut(a: &Value, b: &Value) -> bool {
     .iter()
     .all(|k| a[*k] == b[*k])
 }
+
+#[cfg(test)]
+mod decision_tests;
