@@ -2372,3 +2372,17 @@ removal before the switch, the final exact set and the other four cases
 unchanged. Check the exact file against the recorded controls on both
 Nodes under contention. Require the next exact candidate to pass CI.
 This is not a macOS portability repair or a change to any shipped code.
+
+### 479 disposition
+
+[The floor failure](../research/beta-7-floor-lint.md) also occurs in the
+0.1.812 TypeScript provider. On Node 22.19.0, ESLint 9.39.1 accesses a
+missing `require.cache` before importing the config. Both versions use
+the local Node for lint. Remote pnpm and the guest did not cause this
+reproduction. A different loader can produce a different finding under
+the same v6 key. No loader, key or observation change in this repair.
+
+The repository's ESLint 9.39.5 and 10.13.0 controls produced the correct
+finding on both Nodes. They are separate fixtures. They do not turn the
+failed 434 run into a pass. A managed positive control on a new build
+would need to keep the 9.39.1 failure and its limits visible.
