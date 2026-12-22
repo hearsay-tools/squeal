@@ -2954,3 +2954,41 @@ guest without a manual command. The dropped connection left both old
 hosts alive after release. Do not equate empty local process and lease
 lists with guest cleanup. Stopped the matrix and verified deletion of
 the disposable Boat. No first-connect or post-edit kill result on R6.
+
+## 493. Six-worktree throughput
+
+Decision 58756, 2026-12-22: “If this roughly matches how TS behaves today,
+this should not block the release and should be recorded to fix later”.
+**The timeout matches.** The current stable release is `0.1.812`
+(`ace84ed8f3`). At `main` `5ccbbc7cc169`, the only `src/` delta from that
+tag is the runner-host benchmark entry point. The local TypeScript
+scheduler, capacity and wait code are unchanged through `a9ea7ce872`.
+The benchmark session, project generator and load scripts match too.
+
+Saved first stress legs, default four vCPUs, 100% load, 24 steps, Vitest
+5.0.3. All six step-23 `src/core.ts` hashes matched across all three runs.
+Each wait selected 500 test files, timed out at 300 s, exited 3 and
+reported no verdict. Current passes at each worktree's own cutoff:
+
+| Backend | wt0 | wt1 | wt2 | wt3 | wt4 | wt5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [TS on main](../../../../bench/results/2026-12-21-ts-5ccbbc7cc169-vs-rust-6f326fb8652b-default-AMD-EPYC/INCOMPLETE.md) | 4 | 4 | 4 | 81 | 4 | 4 |
+| [TS candidate 1](../../../../bench/results/2026-12-21-ts-f5d84456cfeb-vs-rust-f5d84456cfeb-default-AMD-EPYC/INCOMPLETE.md) | 4 | 4 | 4 | 105 | 4 | 4 |
+| [Rust candidate 6](../research/beta-7-broad-stress.md) | 404 | 404 | 404 | 404 | 204 | 204 |
+
+Different machines and schedules. This compares the symptom, not speed
+or cause. Two earlier break steps also timed out on main. Candidate 1
+TS and candidate 6 Rust passed all 48 break and repair checks. Rust's
+closed stores had all 3,000 current passes without another request to run
+tests. All six stops and integrity checks succeeded. Keep the failed
+scorecard. For beta.7 only, apply D15 to that late completion and require
+the same checks if repeated on the release candidate. No exception for
+the TS startup failure, other workloads, wrong or lost results, missed
+notifications, failed shutdown or the remote processes in 492.
+
+**Deferred work, after 398.** Use /researcher first. Start with 491's
+per-root trace proposal and 351. Separate waiting for capacity from
+runner work and publication. Identify a measured repair before changing
+policy. Keep 355 activation separate. Verify all six broad results within
+the existing deadline on the unchanged paired benchmark, with no loss of
+smaller edits, host headroom or delivery. No new run authorized here.

@@ -313,6 +313,7 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-22, the human (task `8e974372`, decision 54157): “Approve test/CI fixes” for the [fifth portability round](tasks/beta-7.md#candidate-6-checks), 484–485. “Disclose and test 9.39.5” for managed lint, D15. No CI or review waiver.
 - 2026-12-22, the human (task `8e974372`, decision 54390): “Allow one Busy-only read”. D15 limits [486](tasks/beta-7.md#486-one-pinned-settle-observation) to pinned passive settlement telemetry. Keep both failed Rust stress runs.
 - 2026-12-22, the human (task `8e974372`, decision 57743): “Approve bounded repair”. [489](tasks/beta-7.md#489-bounded-final-read) is one fifth CLI pacing repair after 348. Reverify the corrected candidate under existing limits. No change to D15, deadlines, freshness, tests of real behavior or release gates.
+- 2026-12-22, the human (task `8e974372`, decision 58756): “If this roughly matches how TS behaves today, this should not block the release and should be recorded to fix later”. [493](tasks/beta-7.md#493-six-worktree-throughput) records the matching six broad edits and the deferred fix. D15 applies only to the opt-in beta.7, with the failure retained. No SSH or other exception.
 
 ## Open questions
 
