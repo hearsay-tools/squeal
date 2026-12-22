@@ -100,8 +100,10 @@ impl Pace {
     pub fn named(wait: Duration) -> Self {
         // Two reads per full second plus four deadline reads. Count the
         // requested wait, not what remains after startup or discovery.
+        // Even a short wait can need a cheap shot after an overestimate
+        // and an immediate recheck. Keep eight as a ceiling, not a quota.
         let named = NamedTail {
-            remaining: wait.as_secs().saturating_mul(2).saturating_add(4),
+            remaining: wait.as_secs().saturating_mul(2).saturating_add(4).max(8),
             moved: false,
             target: None,
         };

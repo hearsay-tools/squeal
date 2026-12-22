@@ -49,6 +49,9 @@ fn changing_costs_do_not_buy_unbounded_moving_reads() {
     for costs in [
         [1, 1, 1, 120, 70, 70, 27, 1, 1],
         [1, 1, 1, 120, 1, 60, 45, 1, 1],
+        // At 1288 the old launch leaves 212, just 17 above reserve.
+        // This time both the earlier read and the cap can be needed.
+        [1, 1, 1, 165, 1, 60, 30, 1, 1],
     ] {
         let starts = simulate(MS(2500), BASE, |i| moved(MS(*costs.get(i).unwrap_or(&1))));
         assert!(starts.len() <= 8, "{starts:?}");
@@ -131,5 +134,47 @@ fn a_late_first_move_keeps_the_urgent_recheck() {
             Next::Pass(Duration::ZERO)
         );
         assert_eq!(pace.next(MS(9), BASE, plain(MS(41))), Next::End(MS(9)));
+    }
+}
+
+#[test]
+fn a_variable_long_wait_has_one_advance_and_one_immediate_at_most() {
+    // 17 ordinary pairs, then a short first move and a slow recheck.
+    let starts = simulate(MS(20_000), BASE, |i| {
+        moved(MS(match i {
+            35 => 420,
+            37 => 70,
+            38 => 40,
+            _ => 1,
+        }))
+    });
+    assert_eq!(starts[36], MS(975));
+    assert_eq!(starts[37], MS(465));
+    assert!(starts.len() <= 44, "{starts:?}");
+}
+
+#[test]
+fn a_short_overestimate_keeps_the_old_last_chance_after_an_urgent_read() {
+    for wait in [999, 1000, 1001] {
+        let costs = [180, 350, 200, 1, 1];
+        let starts = simulate(MS(wait), BASE, |i| moved(MS(costs[i])));
+        assert_eq!(
+            starts,
+            [
+                MS(wait),
+                MS(wait - 240),
+                MS(wait.min(1000) - 620),
+                MS(wait.min(1000) - 820),
+                MS(31)
+            ]
+        );
+        let mut original = Pace::new(true);
+        for (i, pair) in starts.windows(2).enumerate() {
+            let left = pair[0] - MS(costs[i]);
+            assert_eq!(
+                original.next(left, BASE, moved(MS(costs[i]))),
+                Next::Pass(left - pair[1])
+            );
+        }
     }
 }
