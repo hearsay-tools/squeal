@@ -2071,3 +2071,18 @@ permits 0/0/0 with all marks and clone exit. Test deadline, foreground
 Busy, replacement, shutdown and failure. No leaked slot or identity
 transfer. Run both Node orders, fmt, strict Clippy and 473's CLI control.
 Coordinator owns `@hooks` and `@scheduler`, including `wt-3` and stress.
+
+### 474 admission boundary
+
+473 and 474 independently identified a second caller. The sweep holds
+`checkouts.lock` during `retire_nonblocking`. It sends the same Unregister
+as explicit stop. Keep fast refusal under the clone's `squeal/checkouts`
+namespace, including `--at` there. Do not infer the caller from a timeout
+or a file on disk. Elsewhere pin the active instance without marking it
+used. Wait for this expiry only, at most one second within the original
+deadline. Recheck all fences under the map lock before making any change.
+
+432: check this exception, stale pins, a second reservation, shutdown and
+failure during expiry. 435: keep normal concurrent startup and serial
+stop. Report the first Rust stress startup and `wt-3` shutdown separately,
+including stops, daemon exit and closed-store checks. No observer retry.
