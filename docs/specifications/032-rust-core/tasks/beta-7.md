@@ -3937,3 +3937,14 @@ Nine cases remain unmeasured, including restart, offline stop and loss
 recovery. No clearance under 48304, 59498 or 502. The six fixture lockfiles
 match each other, not checked against R7. Do not equate the changed test
 keys with a change to the binary.
+
+### 511 findings
+
+[Ubuntu x64 chronology](../research/beta-7-linux-cut.md). The relay
+started before the CLI. The last proof reply passed the client's time
+check. The log does not time the subsequent store check or the decision.
+A current selection can settle after expiry, or settle just before expiry
+and sample elapsed time afterwards. Either fits the reported 2500 ms.
+Neither proves a stale pass. A timeout label alone cannot prevent a
+pass result. An expiry guard alone cannot meet this test's required
+early success. Hold for a decision on both timing and reporting.
