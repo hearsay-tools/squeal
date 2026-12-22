@@ -3761,6 +3761,17 @@ Apply 65484 above in place of earlier macOS prerequisites for all rows.
 No test suppression. The only approved distribution for this round is a
 Linux-first prerelease after independent PASS and the required checks.
 
+### Candidate 8 paired reports
+
+435 (`0519d449`) preserved both schedules against `b20115f15d` on
+separate default Boats. The [scheduler report](../../../../bench/results/2026-12-22-ts-b20115f15dd4-vs-rust-b20115f15dd4-default-AMD-EPYC/INCOMPLETE.md)
+retains the failed TypeScript leg above. The [reference and stress report](../../../../bench/results/2026-12-22-ts-b20115f15dd4-vs-rust-b20115f15dd4-default-AMD-EPYC-2/INCOMPLETE.md)
+records all six passing reference legs. The mean score rose from 87 to 91
+with overlapping ranges. Status p95 fell from 175 to 52 ms, but
+PostToolBatch p95 rose from 125 to 342 ms. All nine measured Rust startup
+Busy counts were zero. There was no TS stress startup to compare with
+candidate 2. Neither schedule completed.
+
 ## 509. Candidate 8 stress at shutdown
 
 **Blocked.** The first Rust stress leg on `b20115f15d` missed all six
@@ -3772,10 +3783,14 @@ All 48 earlier notifications matched. No TypeScript stress leg ran here.
 Unlike candidate 7, **both** the live check and the check of closed copies
 failed at `wt4/test/m17.test.ts`, pending at the cutoff. The benchmark
 checks in order. Roots 0–3 passed, including all 192 stale observations.
-The first 17 paths in root 4 qualified. We cannot count later failures or
-credit root 5. Between the last hook Stop and the sample before CLI stop
+The first 17 paths in root 4 had qualifying rows, six of them pending at
+cutoff. The check stopped before verifying witnesses for that root. We
+cannot count later failures or credit root 5. Between the last hook Stop and the sample before CLI stop
 about 121 seconds later, root 4 went from 204 to 404 executed files and
 was executing at the last sample. Execution counts are not current passes.
+A child of its runner was still visible 122.825 seconds after hook Stop,
+during that root's CLI stop (sampled from +122.423 to +123.028 seconds).
+This does not identify which file it was running.
 All six CLI stops returned 0 and store integrity passed. No final result
 or impact check. No evidence that this was the only missing result or
 that the work would have completed without shutdown.
