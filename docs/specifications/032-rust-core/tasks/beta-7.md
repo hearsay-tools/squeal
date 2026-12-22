@@ -4693,3 +4693,15 @@ and `88eb70fe5b`. Both failed the crossing test 1 of 20 in `relay.rs:237`
 pipe" on the other), never the moving-cut test. So it does not come from
 that change. Accept a client that left (reset or broken pipe) in all three
 places: the greeting write, the first request byte and the client EOF.
+
+## 530. A new directory in an empty one is missed by a recursive read
+
+Blocking; beta.7 was withdrawn for it on 2026-12-22, about 75 minutes after
+publishing. Found by the independent review (task 48f8a520), caused by 523.
+A test reads `data` recursively, `data/empty` is empty, and `mkdir
+data/empty/new` happens during the run. The run is accepted as a current
+pass; a fresh run on the same disk fails. `listing::below` derives
+directories from known files, so nothing covers an empty directory. The
+repair is the only change of beta.8, on `bcbec8b419`; `003-51` moves to
+beta.9, 526 to beta.10, `011-500` to beta.11. A tree with empty directories
+must still get a saved result, or 523 comes back.
