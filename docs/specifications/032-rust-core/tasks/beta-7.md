@@ -2334,3 +2334,27 @@ fixture from timing, a reader race or a product error. Include both Nodes,
 the recording path if relevant and the smallest discriminating test.
 Retain all assertions about old and new states and coverage removal. No
 timeout change, skipped observation or swallowed rejection.
+
+### Candidate 5 macOS diagnosis
+
+The four 468 controls passed. Decision 48304 covered that fixture only.
+These findings require a new decision before another test portability
+correction. Keep all checks and require real macOS CI on the next stamp.
+
+- [477](../research/beta-7-macos-status.md): inherited nonblocking mode
+  reproduced the six empty relay timelines. Make the accepted stream
+  blocking, not the listener. The seventh failure used no relay. Its
+  primer does not prove that the runner reached the gate. Measure entry,
+  release, consumption and publication of the exact key outside the watched
+  tree. Preserve the 1,950 ms release, 2,500 ms wait and 3 s outer bound.
+- [478](../research/beta-7-macos-update.md): the restored TypeScript
+  daemon needs the real Darwin watcher. Make just the pinned watcher
+  resolvable from the checkout bundle, not a root development install.
+  The other failure fits losing the last terminal read. Keep terminal
+  input and the prompt barrier. Capture child stderr and exit separately,
+  require the exact refusal and verify the roots and launcher did not change.
+
+These are proposals, not evidence that the CLI would have returned a
+correct result. A new missed verdict, different refusal or missing
+registration needs its own diagnosis. [434](../research/beta-7-managed-r5.md)
+remains blocked independently of these checks.
