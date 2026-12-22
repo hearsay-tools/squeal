@@ -4480,3 +4480,18 @@ Verify actual rollback to 0.1.812 in the isolated install and usable results.
 Preserve times, commands, versions and cleanup evidence. Stop on product
 failure. No repair, selective rerun for green, real project changes or push.
 Own only `research/beta-7-cezar-r9.md`. Report early.
+
+### Decision 73344: frozen Linux beta.7
+
+2026-12-22. The operator chose the unmodified candidate 9 above. If 522
+fails, stop and report what failed in Cezar. No repair round. If it passes,
+publish that commit as an opt-in GitHub prerelease without a further vote.
+Only Linux x64 and arm64 archives and descriptors. No main, latest, stable,
+hub, marketplace, install or live checkout changes.
+
+Disclose the failed 2,500 ms Linux check and review, the missed idle alert,
+silent sessions and missing startup under six-worktree load (recommend at
+most three), the nine unmeasured installed scenarios and no macOS. These
+are accepted limitations, not successful checks. See [D15](../spec.md#d15-which-differences-matter-2026-12-13)
+for beta blockers. Keep 512 and 518 out of beta.7. Record the 521 finding
+for later. Start candidate 10 as beta.8 after publication, 398 first.
