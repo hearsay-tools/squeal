@@ -3501,3 +3501,36 @@ Use /researcher. Same scope, readiness, fault and deadlines as 502 above.
 One measured stable comparison. Do not retry a product outcome, weaken
 readiness, alter TypeScript, or touch a user's environment. Preserve the
 first report in Git. Update it with the corrected run and deletion evidence.
+
+### Comparison and candidate 8 disposition
+
+[Stable](../research/beta-7-stable-post-loss.md) and [candidate 7](../research/beta-7-package-r7.md)
+both returned exit 3, not a verdict, on the repaired A source after the
+same completed work and 75 s outage. Stable had ordered startup to pin
+A to g1. The source waits started about 1.2 and 1.1 s after repair.
+Stable reported remote loss after 382 ms. The repaired key `5a6a7539`
+was unknown through three Read batches and shutdown with no provider wake.
+Candidate 7 used 60.007 s, then saved a current pass 2.593 s after return
+and delivered it once on the next batch. Stable's observation ended sooner.
+No claim that stable would still be unknown at the Rust completion time,
+that the causes match or that the Rust wait was unnecessary.
+
+Apply D13 to the shared lack of a verdict, not to the mechanism. Proceed
+with candidate 8 verification. Retain the failed wait and disclose the
+longer delay. Require independent review and fresh installed evidence.
+The ordinary and healthy recovery checks still require 1 then 0. For this
+post-loss case require correct remote work on the original guest, a current
+repair result and exactly one delivery without another named request. No
+exception for a wrong or missing result, lost delivery, fallback, lease
+leak or new failure. No change to release CI. No TS repair.
+
+## 503. Post-loss source verdict
+
+Use /worker after 398. Start with [501](../research/beta-7-post-loss.md)
+and the two installed timelines. Prove where each lane first notices
+loss after completed work. Test two exited hosts on one restored guest
+and one healthy sibling. Avoid cumulative first delays without resetting
+backoff on repeated requests, waking healthy lanes or relaxing freshness.
+Keep the source wait at 60 s. Prove current verdict, one delivery and
+clean stops on both Node orders. Compare paired hooks and scheduler cells.
+Rust only. No change to outage policy or substitution of a named test retry.
