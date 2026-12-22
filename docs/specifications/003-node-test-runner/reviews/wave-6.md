@@ -407,3 +407,7 @@ The additive store format and older-daemon limitation from round 1 remain.
 Cross-version live rollback, a real remote host and installed-harness delivery
 were not independently repeated. There is no new blocker to dispatch. Require
 passing exact-release CI and the remaining release gates before landing.
+
+Delta `4a7254d5e9e35ced2b722914bc25bd60e1e3a374`: **PASS**, narrow source check; no additional tests run.
+`Live::refreshed` retries only `Interrupted`, retaining the original deadline; pause and socket calls enforce it, and other errors propagate.
+Each retry refreshes and rebuilds the list under revision/withdrawal fences; unready, quiet or conflicting inventories still cannot enter selection.
