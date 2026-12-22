@@ -18,21 +18,23 @@
 //! fallback estimate (a refresh can be faster or slower than a plain call),
 //! so the first tail pass also starts no later than halfway through what is
 //! left: it measures the plain call, and the last pass is planned on that.
-//! If a reserve was overestimated, another pass follows on the same rule. Tail passes are at least [`TAIL`] apart, so a cheap pass
-//! cannot spin. After each sleep the time actually left is checked again
-//! ([`may_start`]): a wake late by up to `TAIL - MIN_BUDGET` still makes its
-//! pass, and a CLI that wakes later keeps its last evidence instead of
-//! starting a pass with almost no budget. The wait ends when less than two
-//! [`TAIL`]s are left. No pass reaches past the deadline.
+//! If a reserve was overestimated, another pass follows on the same rule.
+//!
+//! In a wait's last period one moved-cut recheck can skip the pause
+//! (032-489). Every other pass still sleeps at least [`TAIL`]. Even with
+//! less than two `TAIL`s left, a cheap pass can fit after that sleep.
+//! [`may_start`] checks the actual budget again after every wake.
 use std::time::Duration;
 
 /// 011 C6 (row 011-42): an agent-requested wait polls once a second.
 pub(super) const PERIOD: Duration = Duration::from_secs(1);
-/// Planned budget beyond a tail pass's own work, and the least gap between
-/// tail passes. It absorbs scheduler slip before the last read.
+/// Desired cushion beyond a tail pass's work and the minimum nonzero gap.
 pub(super) const TAIL: Duration = Duration::from_millis(30);
 /// The least budget a pass starts with, checked when it wakes.
 pub(super) const MIN_BUDGET: Duration = Duration::from_millis(10);
+
+/// One base interval for an unmeasured Status call, regardless of page count.
+const FIRST_CALL: Duration = Duration::from_millis(60);
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Next {
@@ -61,6 +63,8 @@ pub(super) struct Pace {
     plain: Option<Duration>,
     /// The pass about to run is a recheck.
     rechecking: bool,
+    /// A later ordinary pass must not rearm the immediate recheck.
+    used_immediate: bool,
 }
 
 impl Pace {
@@ -69,6 +73,7 @@ impl Pace {
             wait,
             plain: None,
             rechecking: false,
+            used_immediate: false,
         }
     }
     /// After a pass that did not end the wait. `left` is the time to the
@@ -80,7 +85,8 @@ impl Pace {
         let period = if self.wait { PERIOD.max(base) } else { base };
         // The next pass in full: this one's other work and a plain call.
         let call = self.plain.unwrap_or(spent.call);
-        let work = spent.pass.saturating_sub(spent.call) + call;
+        let other = spent.pass.saturating_sub(spent.call);
+        let work = other + call;
         let mut reserve = work + TAIL;
         if self.plain.is_none() {
             reserve = reserve.max(left / 2);
@@ -94,7 +100,27 @@ impl Pace {
         } else {
             left.saturating_sub(reserve).max(TAIL)
         };
-        if left.saturating_sub(pause) >= TAIL {
+        let budget = left.saturating_sub(pause);
+        // Keep a useful pause: the cut may have moved for another file.
+        // Before the first plain sample, neither a cheap nor a blocked
+        // Refresh predicts Status. Allow one call and cushion after base.
+        let tight = match self.plain {
+            Some(_) => budget < TAIL || budget <= work,
+            None => left <= base + other + FIRST_CALL + TAIL,
+        };
+        if self.wait
+            && recheck
+            && !self.used_immediate
+            && left <= period
+            && tight
+            && may_start(left)
+        {
+            self.used_immediate = true;
+            return Next::Pass(Duration::ZERO);
+        }
+        // Keep the old chance after an overestimate. Below that budget,
+        // require room for both the measured pass and the wake guard.
+        if budget >= TAIL || (self.wait && budget >= work && may_start(budget)) {
             Next::Pass(pause)
         } else {
             Next::End(left)

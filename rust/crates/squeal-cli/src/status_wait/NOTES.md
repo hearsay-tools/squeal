@@ -59,7 +59,7 @@ kept: `named` for a snapshot, `wait` for a wait.
   `pauseOnlyIds`, 019 D6). The TS wait names it with its group's run; this
   one only reports it not current. A folder promotes nothing. Plain
   snapshots (no `--wait`) do not page.
-- Pacing (beta.5 R5 W1/W2, R6 032-348): `pace.rs` is the one pacing
+- Pacing (beta.5 R5 W1/W2, R6 032-348, beta.7 032-489): `pace.rs` is the one pacing
   owner. A wait the agent asked for polls once a second (011 C6, row
   011-42), or 60 ms a phase page (the base interval) when that is longer.
   Every pass that does not end the wait goes through it. Startup retries,
@@ -78,13 +78,29 @@ kept: `named` for a snapshot, `wait` for a wait.
   estimate (it can be faster or slower than a plain call), and the first
   tail pass also starts no later than halfway through what is left, so it
   measures the plain call and the last pass is planned on that. An
-  overestimate is followed by another pass on the same rule. Tail passes
-  are at least 30 ms apart, so they do not spin. After each sleep the time
-  actually left is checked again: a pass starts with at least 10 ms
-  (`MIN_BUDGET`), so a wake up to 20 ms late still makes the read, and a
-  later wake keeps the last cut to the deadline. The wait ends with less
-  than 60 ms left, however many phase pages it reads. Every RPC still ends
-  by the original deadline.
+  overestimate is followed by another pass on the same rule.
+- In a wait's last period, one eligible moved-cut recheck can start
+  immediately. With a plain sample, skip the pause only if it would have
+  ended polling under the old 30 ms remainder rule or left no more than
+  one measured pass. A change can be to another file: with 110 ms left
+  and a 60 ms pass, keep the 30 ms pause so the selected result can still
+  arrive. Without a sample, compare time left with the base gap plus
+  measured non-call work, one 60 ms call estimate (not one per page)
+  and `TAIL`. This heuristic avoids spending the only immediate read
+  early just because `Refresh` was blocked.
+  It cannot predict the next cost or publication. After a 130 ms refresh
+  (72 ms call) with 110 ms left, starting at once can fit a 105 ms pass
+  but a 60 ms pass could miss a second publication 15 ms later. A missing
+  proof alone never earns a recheck. No later movement rearms the skip.
+- Every other pause is at least 30 ms. Even if it leaves less than 30 ms,
+  a wait still polls if the estimated whole pass and the 10 ms start
+  floor both fit. Thus below 60 ms there can be one more spaced pass and
+  at most one immediate recheck. Below 40 ms only the latter can start.
+  Snapshots keep the old 30 ms minimum planned remainder. After every
+  sleep (including zero), check the actual budget again: below 10 ms
+  (`MIN_BUDGET`) keep the last cut to the deadline. The usual 30 ms
+  remainder allows 20 ms of wake slip; a plan at the floor allows none.
+  Every RPC still ends by the original deadline.
 - The last read against TypeScript (`squeal--v0.1.812`,
   `src/cli/wait/wait.ts` `pollStatus`, `presence.ts` `readBound`). TS
   polls once a second, ends a pause early when its sync answers, rereads
