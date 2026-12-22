@@ -2503,3 +2503,14 @@ versions. This is not a remote ordering proof. Three traced cold setups
 failed before the required running key. Retain them and the [482](../research/beta-7-cold-registration.md)
 controls separately. The offline sibling's initial admission is unknown
 ([483](../research/beta-7-sibling-start.md)). No release clearance.
+
+### 435 final measurements on candidate 4
+
+[Six reference legs passed](../../../bench/results/2026-12-21-ts-4cee5957666c-vs-rust-4cee5957666c-default-AMD-EPYC/INCOMPLETE.md).
+The first Rust stress leg failed before any stress edits. Five stress
+legs never started. On the [separate scheduler machine](../../../bench/results/2026-12-22-ts-4cee5957666c-vs-rust-4cee5957666c-default-AMD-EPYC/RESULT.md)
+all 18 legs passed. The 30 sessions delivered all 240 expected break and
+fix notifications. Scores (TS to Rust): `size-l` 59 to 84, `wt-3` 75 to
+91, `load-50` 87 to 92. Rust status was faster, but PostToolBatch p95
+was slower in all three cells. The longest Rust hook took 1,817 ms.
+No 15-point score drop. This does not resolve 472 or measure candidate 5.
