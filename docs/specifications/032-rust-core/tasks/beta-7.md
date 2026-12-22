@@ -4439,3 +4439,25 @@ Keep production logic, deadlines and guards unchanged. No other experiment,
 benchmark, repair, push or release. Preserve the test-only patch, commands,
 hashes, failures and sanitized output outside Git. Verify cleanup. Own only
 `research/beta-7-start-fixture.md`. Report limits rather than forcing a miss.
+
+### 521 result
+
+[The R9 fixture](../research/beta-7-start-fixture.md) reproduced a missing
+Start header and primer. A linked checkout published the same paths under
+a different key. The target file, key, revision and inventory growth stayed
+unchanged. The daemon correctly stopped trusting the earlier paths. Its
+inner recheck refused the stale read with 1,714 ms left. It made no offer.
+The first batch replaced the consumer generation, offered registration and
+cleared the debt on acceptance. The second batch stayed silent. Publication
+before the read allowed an unconfirmed header at Start, not a live claim.
+
+One observation per order in separate stores. The keys differed between
+stores. This was an offline service fixture with simulated acceptance, not
+a host run. The inherited count explanation comes from source only. Neither
+435 nor 517 recorded the failed comparison. Keep R9 on hold and keep the
+guard. Decision 72487 authorized no product change.
+
+The retained patch reproduced the 2,616-file Boat input digest on a clean
+R9 archive. The focused test passed as an observation, not as a startup
+acceptance test. Boat deletion verified. Both affected report waits gave
+no verdict (remote dormant).
