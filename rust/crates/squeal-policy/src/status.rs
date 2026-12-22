@@ -177,31 +177,42 @@ pub fn vitest_excluded(root: &Path, loaded: &LoadedPolicy) -> VitestExcluded {
     VitestExcluded { projects, files }
 }
 
-/// `vitestDetected(root)`: a Vitest or Vite config file at the root, or `vitest` among the root
-/// manifest's `dependencies` or `devDependencies`.
+/// Whether the worktree at `root` uses Vitest: a Vitest config file at the root, a root Vite
+/// config that names Vitest, or `vitest` among the root manifest's `dependencies` or
+/// `devDependencies`. TypeScript's `vitestDetected` takes any root Vite config (spec 003 D7 as
+/// amended 2026-12-22, #381: Rust only).
 pub fn vitest_detected(root: &Path) -> bool {
     let Ok(entries) = fs::read_dir(root) else {
         return false;
     };
-    let config = entries
-        .filter_map(Result::ok)
-        .any(|entry| entry.file_name().to_str().is_some_and(is_vitest_config));
+    let config = entries.filter_map(Result::ok).any(|entry| {
+        let name = entry.file_name();
+        name.to_str().is_some_and(|name| {
+            is_config(
+                name,
+                &["vitest.config.", "vitest.workspace.", "vitest.projects."],
+            ) || is_config(name, &["vite.config."]) && names_vitest(&entry.path())
+        })
+    });
     config || lists_vitest(&read_manifest(&root.join("package.json")))
 }
 
-/// `VITEST_CONFIG`: `/^(vitest\.(config|workspace|projects)|vite\.config)\.[cm]?[jt]s$/`.
-fn is_vitest_config(name: &str) -> bool {
-    let stems = [
-        "vitest.config.",
-        "vitest.workspace.",
-        "vitest.projects.",
-        "vite.config.",
-    ];
+/// Whether `name` is one of `stems` with a `[cm]?[jt]s` extension.
+fn is_config(name: &str, stems: &[&str]) -> bool {
     stems.iter().any(|stem| {
         name.strip_prefix(stem).is_some_and(|ext| {
             let ext = ext.strip_prefix(['c', 'm']).unwrap_or(ext);
             ext == "js" || ext == "ts"
         })
+    })
+}
+
+/// Whether the Vite config at `path` names Vitest, as an import of `vitest/config` or a
+/// reference to its types does. A Vite config alone builds an app. One that cannot be read
+/// counts, so no Vitest suite is left out unseen.
+fn names_vitest(path: &Path) -> bool {
+    fs::read(path).map_or(true, |bytes| {
+        String::from_utf8_lossy(&bytes).contains("vitest")
     })
 }
 
@@ -221,4 +232,56 @@ fn lists_vitest(manifest: &Value) -> bool {
             .and_then(|deps| deps.get("vitest"))
             .is_some()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::vitest_detected;
+    use std::fs;
+
+    /// `vitest_detected` in a root that holds `files`.
+    fn detected(name: &str, files: &[(&str, &str)]) -> bool {
+        let root =
+            std::env::temp_dir().join(format!("squeal-vitest-{}-{name}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        for (file, text) in files {
+            fs::write(root.join(file), text).unwrap();
+        }
+        let answer = vitest_detected(&root);
+        fs::remove_dir_all(&root).unwrap();
+        answer
+    }
+
+    #[test]
+    fn a_vite_build_config_alone_is_not_vitest() {
+        let build = "import { defineConfig } from \"vite\";\nexport default defineConfig({});\n";
+        let manifest = "{\"devDependencies\":{\"vite\":\"8\"}}";
+        for file in ["vite.config.ts", "vite.config.mjs"] {
+            assert!(!detected(
+                "build",
+                &[(file, build), ("package.json", manifest)]
+            ));
+        }
+    }
+
+    #[test]
+    fn a_vite_config_that_names_vitest_is_vitest() {
+        for text in [
+            "import { defineConfig } from \"vitest/config\";\nexport default defineConfig({});\n",
+            "/// <reference types=\"vitest\" />\nexport default { test: {} };\n",
+        ] {
+            assert!(detected("named", &[("vite.config.ts", text)]));
+        }
+    }
+
+    #[test]
+    fn a_vitest_config_or_dependency_is_vitest_beside_a_vite_build_config() {
+        let vite = ("vite.config.ts", "export default {};\n");
+        assert!(detected(
+            "config",
+            &[vite, ("vitest.config.ts", "export default {};\n")]
+        ));
+        let manifest = "{\"devDependencies\":{\"vitest\":\"5\"}}";
+        assert!(detected("dependency", &[vite, ("package.json", manifest)]));
+    }
 }

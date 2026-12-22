@@ -102,7 +102,12 @@ const EXCLUDED: readonly (readonly [string, unknown, Readonly<Record<string, str
   ["both, a bad exclude glob", { vitest: { excludeProjects: ["a"], exclude: ["[b-a]"] } }, {}],
   ["nodeTest and no Vitest", WITH_NODE, {}],
   ["nodeTest and vitest.config.ts", WITH_NODE, { "vitest.config.ts": "" }],
-  ["nodeTest and vite.config.mjs", WITH_NODE, { "vite.config.mjs": "" }],
+  // Rust takes a Vite config only when it names Vitest (003 D7 as amended 2026-12-22, #381).
+  [
+    "nodeTest and vite.config.mjs that names vitest",
+    WITH_NODE,
+    { "vite.config.mjs": 'import "vitest/config";' },
+  ],
   ["nodeTest and vitest.workspace.cts", WITH_NODE, { "vitest.workspace.cts": "" }],
   ["nodeTest and vitest.projects.js", WITH_NODE, { "vitest.projects.js": "" }],
   ["nodeTest and vitest.config.json", WITH_NODE, { "vitest.config.json": "" }],
