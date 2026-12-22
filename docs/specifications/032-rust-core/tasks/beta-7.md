@@ -2032,3 +2032,20 @@ assembly, five waiter, eight lock, 30 invocation, 12 hook process). No
 Squeal daemon was validating the staged tree. These focused checks do not
 replace CI, macOS or installed tests. Hold for 472 and 473. Neither is
 covered by the TypeScript stress decision. Preserve both failed legs.
+
+### Disposition of the first startup evidence
+
+[472](../research/beta-7-stats.md) confirmed that five aligned reads can
+exceed the four slots for a single clone. Across the two Node versions,
+37 of 200 simultaneous reads in groups of five got an explicit `Busy`.
+Every other reply in that control was valid. The recorded error does not
+distinguish that reply from a lost connection or a malformed response.
+Do not describe the original call as a known refusal. Serializing only
+the observer cannot exclude concurrent CLI probes. A group barrier would
+change the workload. No new retries or scoring changes under 435. Require
+a fresh startup and actual measured Rust stress, not just focused checks.
+
+[Candidate 3](../../../bench/results/2026-12-21-ts-529546820ab9-vs-rust-529546820ab9-default-AMD-EPYC/INCOMPLETE.md)
+finished 18 sessions with all 144 pushes correct. The second CLI stop
+failed, after the 420-second idle sample. Neither the successful Stop
+hooks nor the two successful CLI stops prove retirement. 473 remains open.
