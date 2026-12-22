@@ -3877,3 +3877,46 @@ and the registries and locks cleared. The 9.39.1 failure stands.
 
 All six jobs passed on the first attempt of parity `51069925964`,
 including both Node orders for native hooks and the clone daemon.
+
+### Candidate 9 Linux gates
+
+Full CI `51069926680` passed (11 jobs, three skipped). Shard 5
+`157687626096` included all four installer controls. The dedicated
+installer checks on both Nodes ran all 90 without skips.
+
+Rust `51069994096` failed. Ubuntu arm64 `157687857835` passed. Ubuntu
+x64 `157687858097` failed at `movement.rs:126` (511). macOS `157687857495`
+failed, deferred under 65484. No rerun or release. Investigate the Linux
+failures separately. Keep the 435 schedules running.
+
+## 510. Installed Stop without an idle turn
+
+Use /researcher. Own only `research/beta-7-fast-r9.md`. Read 012 CC1–3,
+[463](../research/beta-7-silent-end.md), 464 and the R7 Fast End timeline.
+Use only the retained 433 timeline, driver delta and exact `590d00a501`
+source. No run or product changes. Identify what the reduced trace can
+prove about Fast entry, the first exchange, deadlines, Slow, admission
+and durable End. Compare the undelayed control. Separate observer cost,
+missed ordering, fail-open behavior and a lost wake. State which prior
+repairs would count and give the smallest discriminating check.
+
+On R9 the 350 ms delay preceded launch. Fast returned silently after
+2,044 ms of shell time. The waiter first saw Pending **after** Fast
+exited. No idle key was observed. The automatic failure surfaced only
+on the next batch without a restart. Neither 48304 nor the 464 repair
+establishes a disposition. A fourth requester-read correction needs a
+decision. Hold the remaining installed cases. No repeat for a pass.
+
+## 511. Linux moving cut at the deadline
+
+Use /researcher. Own only `research/beta-7-linux-cut.md`. Read 011 C6,
+348, 488, 489 and `590d00a501`. Reconstruct Ubuntu x64 job `157687858097`
+lines 1495–1533. The second checkpoints moved at 20, 161, 1243 and
+1387 ms. The next Status began at 2393 ms. The fresh pair at 2484 and
+2501 ms was followed by `settled/pass`, `waitedMs: 2500`. The test
+requires strictly less than 2500. Distinguish relay time, proof, decision
+and reporting. Check whether R9 can admit or report a late pass. Identify
+the smallest deterministic counterexample and options to preserve all
+existing gates, cadence and complete proof. No reruns, code changes,
+experiments, CI or Darwin work. Static evidence only. A sixth pacing
+repair requires the human (57743). No change to tests or deadlines.
