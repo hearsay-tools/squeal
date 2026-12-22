@@ -2916,6 +2916,39 @@ passed. Rust and docs changes alone do not start Node CI. Dispatched
 [CI](https://github.com/hearsay-tools/squeal/actions/runs/51032297109)
 once on the same commit. The candidate is not a release.
 
+### Candidate 7 macOS failures
+
+[Cargo on macOS 26](https://github.com/hearsay-tools/squeal/actions/runs/51032180727/job/157558746321)
+failed at `a9ea7ce872`. The CLI had 349 passes, three failures and three
+ignored. All failures returned exit 3, timeout, unsynced and no verdict
+despite a current pass in the snapshot. No stale pass. Under `tests/status_wait/`:
+
+- `boundary.rs:184`: release at 2084 ms on the relay clock. The refresh
+  opened at 29 ms expired. The next took 632 ms from 1727 ms. The two
+  checkpoints differed: pending at 2424–2439, pass at 2450–2451. The
+  plain call opened at 2454 and expired with a 70 ms delay. Stored pass
+  first observed by 2450 ms. CLI waited 2517 ms for a 2500 ms request.
+  The clocks have different origins. There was no 30 ms pause after the
+  changed proof.
+- `movement.rs:60`: the initial refresh opened at 38 ms and expired.
+  No moved pair, so no changed-proof recheck to schedule. Injected delay
+  600 ms, request 900 ms, waited 961 ms.
+- `pace.rs:206`: the late control passed. The second release was scheduled
+  for 200 ms. The 900 ms wait timed out at 902 ms. The log does not date
+  publication or the last read.
+
+The direct last-second case, late and crossing relay controls, native
+watcher setup, both removed-worktree checks and the five `status_at`
+comparisons passed. Both Linux jobs and all six [Rust parity jobs](https://github.com/hearsay-tools/squeal/actions/runs/51032180972)
+passed. These failures do not establish host contention, a common cause,
+or a TypeScript match. No further pacing change, CI retry or publication
+under 57743.
+
+[Managed verification](../research/beta-7-managed-r7.md) passed with
+ESLint 9.39.5 on both Node versions. Each second worktree queued and
+reused the first guest, with no runs before transfer. Both guests were
+removed. The shared 9.39.1 failure remains on record.
+
 ## 490. Challenge the last read
 
 Use /researcher. Own only `research/beta-7-r7-challenge.md`. On the same
