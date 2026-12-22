@@ -411,3 +411,61 @@ passing exact-release CI and the remaining release gates before landing.
 Delta `4a7254d5e9e35ced2b722914bc25bd60e1e3a374`: **PASS**, narrow source check; no additional tests run.
 `Live::refreshed` retries only `Interrupted`, retaining the original deadline; pause and socket calls enforce it, and other errors propagate.
 Each retry refreshes and rebuilds the list under revision/withdrawal fences; unready, quiet or conflicting inventories still cannot enter selection.
+
+
+### Delta: listing read after recovery, 2026-12-23
+
+**PASS `9b37341018bb528e6918d7595e051dae67286b58`**, range
+`4a7254d5e9..9b37341018`. No blocker or should-fix found in this delta.
+The product source was reviewed read-only at that exact commit on a clean tree.
+
+`listed` accepts an unready no-runner answer only from a refresh. The daemon's
+`failures_due` fence makes that answer follow a whole discovery; an unready plain
+look does not establish that every runner failed. A stable listing or a refresh
+with no runner ends after one refresh. A look that loses readiness asks again.
+These refreshes can retry failed runners, reconcile inputs, reset activity and
+report analysis; they are not cheap status polls. The loop does not refresh on
+each successful look. `retry_failed` advances due times only for attempts that
+have not started.
+
+Every callback keeps the caller's original deadline. Socket I/O checks that bound;
+run caps each call at 30 s, warmup at the 120 s socket limit within its 600 s budget.
+The helper's fixed sleep can add up to 50 ms before the next deadline check,
+apart from host scheduling. Errors propagate, except the existing inventory-moved
+`Interrupted` retry. Quiet and conflict cannot enter `Selection::new`; held warmup
+and other terminal guards remain after the helper. Healthy partial inventories
+beside a failed runner still end as incomplete, with the healthy verdict retained.
+
+From `rust/`, each Cargo command used `squeal hold -- nice -n 10 cargo`,
+`--locked -j6`, pinned Rust 1.100.1, Node 26.13 and Node 22.19 as the peer:
+
+```text
+cargo test --locked -j6 -p squeal-cli --bin squeal failed_runner::tests:: -- --test-threads=1 --nocapture
+3 passed; 0 failed; 137 filtered out
+cargo test --locked -j6 -p squeal-cli --test cli run::failed_runner::a_runner_that_recovers_during_a_request_is_not_left_out_of_it -- --test-threads=1 --nocapture
+1 passed; 0 failed; 417 filtered out
+cargo build --locked -j6 -p squeal-cli
+Finished dev profile
+```
+
+A standalone extraction of the exact helper and its three tests passed all three.
+Replacing only the helper body with the previous caller sequence,
+`retried(refresh()?, ...)`, failed the unready-look and deadline tests; the
+immediate no-runner test still passed. This is a replay of the old call sequence,
+not a claim that the full earlier product was rebuilt for a red proof.
+
+The reviewer's built binary, in an isolated HOME with no inherited CLAUDE, CODEX,
+XDG or SQUEAL variables, returned warmup's hold refusal in 0.013 s, a held run's
+refusal in 0.078 s, and recovered warmup in 0.028 s. Beside failing Vitest, it kept
+the healthy file current and returned incomplete. A conflicted run with a 2 s
+budget returned no verdict in 2.028 s. The attempted conflict-during-retry probe
+did not enter that window: warmup had already ended before the conflict was
+injected. Its final assertion expected success while still conflicted and failed;
+that assertion supplies no product finding. Quiet and conflict during retry were
+inspected in source, not established by that live probe.
+
+Squeal lists zero local test files; affected-path status remains unknown because
+the configured remote is dormant. It supplies no Rust verdict. Exact-SHA CI
+51195482828, Rust 51195472718 and parity 51195477976 remained in progress at the
+final check; private material passed. No full suite or benchmark was run here.
+The coordinator owns exact-candidate CI follow-through. No new blocker to dispatch.
