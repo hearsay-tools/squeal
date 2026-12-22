@@ -53,6 +53,38 @@ fn listing(name: &str) -> String {
     }
 }
 
+/// The bare directories of `Listing::below`, also the ones a recursive read
+/// must find in a key before its result can be saved.
+pub(crate) fn below<'a>(ledger: &'a Ledger, dir: &'a str) -> io::Result<BTreeSet<&'a str>> {
+    if ledger.head().is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "membership not reconciled yet",
+        ));
+    }
+    if !dir.is_empty() {
+        validate(dir.as_bytes())?;
+    }
+    let mut dirs = BTreeSet::from([dir]);
+    for id in ledger.present() {
+        // Restored ignored rows may still be awaiting exact membership.
+        if ledger.hash(id) == Content::Unknown {
+            continue;
+        }
+        let rel = path(ledger.paths().require(id)?);
+        for ancestor in rel.ancestors().skip(1).take_while(|p| p.starts_with(dir)) {
+            let name = ancestor
+                .to_str()
+                .ok_or_else(|| io::Error::other("non-UTF-8 recursive listing path"))?;
+            // A known directory was added with every directory above it.
+            if !dirs.insert(name) {
+                break;
+            }
+        }
+    }
+    Ok(dirs)
+}
+
 impl Pass {
     /// Registered listing paths to invalidate, even on a view-only pass.
     pub fn moved(&self) -> &[String] {
@@ -101,30 +133,7 @@ impl Listing {
     /// Recursive glob: self plus every directory holding a ledger file.
     /// The argument is the bare directory, "" for the worktree root.
     pub fn below(&self, ledger: &Ledger, dir: &str) -> io::Result<Vec<String>> {
-        if ledger.head().is_none() {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "membership not reconciled yet",
-            ));
-        }
-        if !dir.is_empty() {
-            validate(dir.as_bytes())?;
-        }
-        let mut paths = BTreeSet::from([listing(dir)]);
-        for id in ledger.present() {
-            // Restored ignored rows may still be awaiting exact membership.
-            if ledger.hash(id) == Content::Unknown {
-                continue;
-            }
-            let rel = path(ledger.paths().require(id)?);
-            for ancestor in rel.ancestors().skip(1).take_while(|p| p.starts_with(dir)) {
-                let name = ancestor
-                    .to_str()
-                    .ok_or_else(|| io::Error::other("non-UTF-8 recursive listing path"))?;
-                paths.insert(listing(name));
-            }
-        }
-        let mut paths: Vec<_> = paths.into_iter().collect();
+        let mut paths: Vec<_> = below(ledger, dir)?.into_iter().map(listing).collect();
         sort_utf16(&mut paths);
         Ok(paths)
     }

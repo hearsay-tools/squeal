@@ -4,6 +4,7 @@ mod inspect;
 mod subscription;
 mod views;
 use subscription::Synced;
+pub(crate) use views::below;
 
 use crate::{
     paths::PathId,

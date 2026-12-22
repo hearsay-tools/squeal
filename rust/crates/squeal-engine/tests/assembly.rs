@@ -256,6 +256,8 @@ mod cancel;
 mod groups;
 #[path = "assembly/ignored_seed.rs"]
 mod ignored_seed;
+#[path = "assembly/listings.rs"]
+mod listings;
 #[path = "assembly/lost_root.rs"]
 mod lost_root;
 #[path = "assembly/owed.rs"]

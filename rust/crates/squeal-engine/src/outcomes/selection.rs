@@ -4,21 +4,25 @@ use super::{Ledger, PathId, TestFileRef, Value};
 #[derive(Default)]
 pub(super) struct Listings {
     epoch: u64,
+    unmoved: bool,
     reads: Vec<(Option<PathId>, String)>,
 }
 
 impl Listings {
-    pub(super) fn covers(&self, now: &Self, ledger: &Ledger, start: u64, read: &Value) -> bool {
-        if self.epoch != start || now.epoch <= start || now.epoch != ledger.epoch() {
+    /// Is this bare directory in the key at both ends of the run? A
+    /// completion pass must lie between them: it either advanced the epoch
+    /// or found nothing to accept.
+    pub(super) fn covers(&self, now: &Self, ledger: &Ledger, start: u64, dir: &str) -> bool {
+        let passed = now.epoch > start || now.unmoved;
+        if self.epoch != start || !passed || now.epoch != ledger.epoch() {
             return false;
         }
-        let dir = match read.as_str() {
-            Some("") => None,
-            Some(name) => match ledger.paths().lookup(name.as_bytes()) {
+        let dir = match dir {
+            "" => None,
+            name => match ledger.paths().lookup(name.as_bytes()) {
                 Some(id) => Some(id),
                 None => return false,
             },
-            None => return false,
         };
         self.reads
             .iter()
@@ -49,6 +53,7 @@ impl Selection {
     pub(crate) fn with_listings(mut self, epoch: u64, reads: &[(Option<PathId>, String)]) -> Self {
         self.listings = Listings {
             epoch,
+            unmoved: false,
             reads: reads.to_vec(),
         };
         self
@@ -79,19 +84,29 @@ impl Current {
     pub(crate) fn with_listings(mut self, epoch: u64, reads: &[(Option<PathId>, String)]) -> Self {
         self.listings = Listings {
             epoch,
+            unmoved: false,
             reads: reads.to_vec(),
         };
+        self
+    }
+
+    /// Only after a full completion pass that moved nothing, so was not
+    /// accepted and left the selection's epoch in place.
+    pub(crate) fn unmoved(mut self) -> Self {
+        self.listings.unmoved = true;
         self
     }
 
     /// Only after independent proof of the executed tree, runtime and declared
     /// inputs on this machine. A host's `remote` field is NOT such proof.
     pub fn verified_remote(key: impl Into<String>, machine: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            remote: Some(machine.into()),
-            listings: Listings::default(),
-        }
+        Self::local(key).on_remote(machine)
+    }
+
+    /// `verified_remote`, needing the same proof, that keeps the listings.
+    pub(crate) fn on_remote(mut self, machine: impl Into<String>) -> Self {
+        self.remote = Some(machine.into());
+        self
     }
 }
 

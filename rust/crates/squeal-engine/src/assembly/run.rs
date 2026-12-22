@@ -53,6 +53,11 @@ impl WorktreeEngine {
         f.valid_report()?.get("notRun")
     }
     pub(super) fn finish(&mut self, at: i64) -> io::Result<()> {
+        self.finish_after(at, false)
+    }
+
+    /// `unmoved`: a full pass since the run found nothing to accept.
+    pub(super) fn finish_after(&mut self, at: i64, unmoved: bool) -> io::Result<()> {
         let f = self.flight.as_ref().unwrap();
         // Even a cancelled tier can carry whole files. Discovery can
         // replace the listing host, but cannot attest a different producer.
@@ -88,12 +93,9 @@ impl WorktreeEngine {
                 }
                 let mut current = inv.index.as_ref()?.current(&self.ledger, file)?;
                 if let Some(name) = self.config.hosts[inv.part(id)].remote() {
-                    current = crate::outcomes::Current::verified_remote(
-                        inv.key(&self.ledger, file),
-                        name,
-                    );
+                    current = current.on_remote(name);
                 }
-                Some(current)
+                Some(if unmoved { current.unmoved() } else { current })
             },
         )?;
         // The outcome decoder also validates result and file-error identities.
