@@ -4461,3 +4461,22 @@ The retained patch reproduced the 2,616-file Boat input digest on a clean
 R9 archive. The focused test passed as an observation, not as a startup
 acceptance test. Boat deletion verified. Both affected report waits gave
 no verdict (remote dormant).
+
+## 522. Real Cezar release check
+
+Use /worker. Decision 73344, 2026-12-22. Freeze beta.7 on R9
+`590d00a501afe8b07e31dfb26066639193de36ab`. Use the verified Linux x64
+package from `51070001254`, not local source. Follow [434 isolation](../research/beta-7-managed-r9.md)
+and [433 rollback](../research/beta-7-package-r9.md). One private Proxmox
+guest at a time. Never use live checkouts, installations, guests or leases.
+
+Fresh clone of `hearsay-tools/squawk` main at
+`a4eb4d54469b8e3676287a9e6bed5c35d603933e`, two linked worktrees, actual
+config and locked dependencies. Show Vitest and node:test listing. Exercise
+both roots and both runners with real, narrow edits. Prove automatic remote
+execution before any manual run, correct failures and fixes, installed
+hook delivery once each to the right session, no repeats on the next batch.
+Verify actual rollback to 0.1.812 in the isolated install and usable results.
+Preserve times, commands, versions and cleanup evidence. Stop on product
+failure. No repair, selective rerun for green, real project changes or push.
+Own only `research/beta-7-cezar-r9.md`. Report early.
