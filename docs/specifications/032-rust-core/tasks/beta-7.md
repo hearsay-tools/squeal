@@ -3823,3 +3823,26 @@ and evidence of work in flight when stopped, not just a live daemon.
 Check clean stops, owner and writer health and store integrity. No
 exception for a stall, lost work, false verdict, unrelated error, startup,
 normal load, `size-l`, review or CI. If evidence is insufficient, hold.
+
+## Candidate 9 dispatch
+
+`cand/0.2.0-beta.7-r9` points to `590d00a501afe8b07e31dfb26066639193de36ab`.
+The only changes from candidate 8 are the three 504 test files and the
+candidate 8 review. No shipped code, benchmark or CI change. The isolated
+Linux checks passed: frozen install, lint (three warnings and two notes),
+typecheck, build, 26 shared Rust cases, then 470 focused Rust and 217
+Vitest checks on each of Node 22.19.0 and 26.13.0. All 90 installer
+cases ran on each, including pre-ping loss, linked refusal and both real
+drains. The staged checkout had no validating daemon. The Boat was
+deleted and a lookup returned 404. These checks do not replace CI.
+
+432 `6cce7960` independently reviews that commit against the checklist
+at `241054fb9e`. 435 `3cf49c95` measures TS and Rust both at
+`590d00a501afe8b07e31dfb26066639193de36ab` on separate default Boats
+for `ref,size-l`, `load-50,stress` and `wt-3`, 24 steps and three
+repetitions each. Apply 508 and 509 separately. Results pending.
+
+CI `51069926680`, private material `51069925979` and parity `51069925964`
+started on push. Dispatched path-filtered Rust `51069994096` and bundles
+`51070001254` once each on the same ref. Require exact Linux results and
+verified payloads before installed checks. No publication or main change.
