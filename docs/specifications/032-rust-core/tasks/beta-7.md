@@ -4056,3 +4056,20 @@ reproduced the nine red timing and decision checks before the repair.
 The named decision must include focus and failure classification before
 sampling, not formatting. The published reasons are a closed set. Leave
 the late-only reason undecided pending the operator's contract choice.
+
+### 514 measurement result
+
+[Both cells](../research/beta-7-fast-comparison.md) saved the exact key
+and woke once before the named wait. The minimal Fast shell took 62 ms,
+the traced one 141 ms. Only the traced cell established Pending before
+Fast Admit. It also showed the silent Answer within budget, the saved
+idle turn and a confirmed positive vote after completion. Neither cell
+lost a title or duplicated its report. Same generated locks and matching
+key prefixes as R9. Both Boats were deleted.
+
+This does not explain the 2,044 ms miss. Do not infer tracing caused it
+or that a watchdog, requester or wake repair would prevent it. R9 remains
+failed. No further diagnostic run, hook change or exception under 67676.
+Keep B2 open for independent assessment and the complete 433 matrix on a
+corrected candidate. Require the exact order, real idle key and single
+delivery, preserving the original failure separately.
