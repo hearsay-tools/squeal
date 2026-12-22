@@ -4237,3 +4237,31 @@ The 29 harness files match R9. Do not ship or merge this ref.
 export GIT_NO_REPLACE_OBJECTS=1
 bench/boat-run.sh --ref 590d00a501afe8b07e31dfb26066639193de36ab --rust 1efeab21604714beb31d79eabeea3a43fc509785 --profile default --cells load-50,stress --steps 24 --repeat 1
 ```
+
+### Candidate 9 paired results
+
+**Hold.** On `590d00a501` the [first Rust stress leg](../../../../bench/results/2026-12-22-ts-590d00a501af-vs-rust-590d00a501af-default-AMD-EPYC/INCOMPLETE.md)
+failed. See 515 for the missing SessionStart header, 41/48 pushes and
+six timeouts. All six started with zero startup Stats Busy replies. The
+last worktree began its broad edit about 295 seconds after the previous
+one. No wrong verdict observed. Later live and closed checks passed, as
+did the six stops and store integrity. No TS stress leg ran. Neither the
+previous stress deferrals nor diagnostic 517 turns this into a pass.
+
+[Three worktrees](../../../../bench/results/2026-12-22-ts-590d00a501af-vs-rust-590d00a501af-default-AMD-EPYC-2/RESULTS.md): 18 sessions, 144/144 pushes and nine
+Rust stops passed. No evidence that a stop coincided with expiry (474).
+[Reference and large](../../../../bench/results/2026-12-22-ts-590d00a501af-vs-rust-590d00a501af-default-AMD-EPYC-3/RESULTS.md): 12 legs, 96/96 pushes. All six
+large legs verified 2,000 current passes at revision 19, 14,000 checks,
+none inherited, 2,000 manifests, 11,920 parts and 2,001 each for complexity,
+CRAP and uncovered. The 19 edit hashes match R6 through R8. R9 keys match
+between implementations but differ from the earlier runs. Cause unknown.
+This addresses the comparison in 508, not the failed TS runs on R7 or R8.
+
+Matched means, TS to Rust. Scores improved but tool batches got slower.
+
+| Cell | Score | Status p95 ms | PostToolBatch p95 ms |
+|---|---:|---:|---:|
+| ref | 83 to 91 | 219 to 57 | 148 to 353 |
+| load-50 | 74 to 90 | 287 to 73 | 258 to 657 |
+| wt-3 | 71 to 91 | 260 to 81 | 224 to 627 |
+| size-l | 66 to 78 | 266 to 167 | 301 to 1,362 |
