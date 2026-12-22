@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(super) struct File {
     pub file: TestFileRef,
@@ -14,12 +14,15 @@ pub(super) struct Receipt {
     pub queued: usize,
 }
 pub(super) struct Selection {
+    /// The request's revision, and the later one its verdict was read at.
     pub revision: i64,
+    pub read: i64,
     pub checkpoint: Option<Receipt>,
     pub files: Vec<File>,
     pub unmatched: Vec<String>,
     pub others: Vec<Value>,
     pub omitted: usize,
+    covered: HashSet<TestFileRef>,
 }
 fn rows(reply: &Value) -> io::Result<&[Value]> {
     let obs = &reply["observation"];
@@ -52,11 +55,13 @@ impl Selection {
         let revision = revision(first)?;
         let mut selection = Self {
             revision,
+            read: revision,
             checkpoint: None,
             files: vec![],
             unmatched: vec![],
             others: vec![],
             omitted: 0,
+            covered: HashSet::new(),
         };
         let mut inventory = vec![];
         for row in rows(first)? {
@@ -82,6 +87,9 @@ impl Selection {
                         && (plan.args.paths.is_empty() || cut.selected.contains(&i))
                 }
             };
+            if include || cut.reached.contains(&i) {
+                selection.covered.insert(file.clone());
+            }
             if include {
                 selection.files.push(File {
                     file,
@@ -106,6 +114,24 @@ impl Selection {
             .iter()
             .filter(|f| plan.args.force || !f.initial)
             .count()
+    }
+    /// 005 D1 (011-500): a later revision ends the request only when it moved
+    /// the covered set, a selected file's key or the settings that chose them.
+    fn holds(&self, plan: &Plan, live: &Live, reply: &Value) -> io::Result<bool> {
+        let later = Self::new(plan, live, reply)?;
+        let mut keys = HashMap::new();
+        for row in rows(reply)? {
+            keys.insert(
+                TestFileRef::from_json(row).ok_or(io::ErrorKind::InvalidData)?,
+                &row["key"],
+            );
+        }
+        Ok(later.covered == self.covered
+            && self
+                .files
+                .iter()
+                .all(|f| keys.get(&f.file).is_some_and(|k| **k == f.key.as_str()))
+            && Value::Object(load_policy(&plan.root).policy) == plan.settings)
     }
     fn update(&mut self, reply: &Value, force: bool) -> io::Result<()> {
         let mut map = HashMap::new();
@@ -161,6 +187,13 @@ impl Selection {
             let reply = match live.inventory(confirm) {
                 Ok(v) => v,
                 Err(e) if e.kind() == io::ErrorKind::TimedOut => break,
+                // A revision landed between two pages. It is judged when read whole.
+                Err(e) if live::moved(&e) => {
+                    if live.pause().is_err() {
+                        break;
+                    }
+                    continue;
+                }
                 Err(e) => return (format!("the daemon stopped or did not answer: {e}"), 3),
             };
             if reply["observation"]["held"].as_bool() == Some(true) {
@@ -169,19 +202,28 @@ impl Selection {
                     3,
                 );
             }
-            if let Ok(rev) = revision(&reply)
-                && rev != self.revision
+            // Only a published inventory can say what a later revision moved.
+            if rows(&reply).is_ok()
+                && let Ok(rev) = revision(&reply)
             {
-                for f in &mut self.files {
-                    f.result = "unknown";
+                if rev != self.revision && (confirm || rev != self.read) {
+                    match self.holds(plan, live, &reply) {
+                        Ok(true) => (),
+                        Ok(false) => return self.moved(rev),
+                        // Yet another revision landed under this look.
+                        Err(_) if live.revision().is_ok_and(|now| now != rev) => {
+                            if live.pause().is_err() {
+                                break;
+                            }
+                            continue;
+                        }
+                        Err(e) => {
+                            let (why, code) = self.moved(rev);
+                            return (format!("{why}, and its files were not read: {e}"), code);
+                        }
+                    }
                 }
-                return (
-                    format!(
-                        "revision {rev} was recorded after the request's revision {}",
-                        self.revision
-                    ),
-                    3,
-                );
+                self.read = rev;
             }
             if self.update(&reply, plan.args.force).is_ok()
                 && self.files.iter().all(|f| f.result != "not-finished")
@@ -213,9 +255,22 @@ impl Selection {
             3,
         )
     }
+    fn moved(&mut self, rev: i64) -> (String, u8) {
+        for f in &mut self.files {
+            f.result = "unknown";
+        }
+        self.read = self.revision;
+        (
+            format!(
+                "revision {rev} was recorded after the request's revision {}",
+                self.revision
+            ),
+            3,
+        )
+    }
     fn verdict(&self, plan: &Plan) -> (String, u8) {
         let n = self.files.len();
-        let rev = self.revision;
+        let rev = self.read;
         let unknown = self.files.iter().filter(|f| f.result == "unknown").count();
         if unknown > 0 {
             return (

@@ -17,6 +17,10 @@ pub(crate) struct Live {
     pub end: Instant,
 }
 const SOCKET: Duration = Duration::from_secs(30);
+/// A revision or a re-key landed between two pages of one inventory.
+pub(super) fn moved(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::Interrupted
+}
 fn budget(end: Instant) -> Instant {
     end.min(Instant::now() + SOCKET)
 }
@@ -164,6 +168,12 @@ impl Live {
             .as_i64()
             .and_then(|n| u32::try_from(n).ok())
             .ok_or(io::ErrorKind::InvalidData)?;
+        let changed = || {
+            io::Error::new(
+                io::ErrorKind::Interrupted,
+                "the inventory changed during selection",
+            )
+        };
         let mut files = vec![];
         let mut fence = None;
         loop {
@@ -172,7 +182,12 @@ impl Live {
                 root,
                 registration,
                 action: Explicit::Page { revision, offset },
-            })?;
+            });
+            let page = match page {
+                // The daemon refuses a page of a revision it has left.
+                Err(_) if self.revision()? != revision => return Err(changed()),
+                page => page?,
+            };
             let current = &page["observation"];
             let withdrawals = page["withdrawals"]
                 .as_i64()
@@ -186,7 +201,7 @@ impl Live {
                 || (rows.is_empty() && offset != total)
                 || rows.len() > (total - offset) as usize
             {
-                return Err(io::Error::other("the inventory changed during selection"));
+                return Err(changed());
             }
             files.extend_from_slice(rows);
             if files.len() == total as usize {
@@ -195,6 +210,11 @@ impl Live {
                 );
             }
         }
+    }
+    pub fn revision(&self) -> io::Result<i64> {
+        self.snapshot(false, false)?["observation"]["revision"]
+            .as_i64()
+            .ok_or(io::ErrorKind::InvalidData.into())
     }
     pub fn snapshot(&self, refresh: bool, files: bool) -> io::Result<Value> {
         self.send(|root, registration| {

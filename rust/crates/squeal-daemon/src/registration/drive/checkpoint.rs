@@ -3,15 +3,23 @@
 mod owed;
 mod slot;
 mod store;
+#[cfg(test)]
+#[path = "../../../tests/registration/checkpoint.rs"]
+mod tests;
 use super::{Call, Command, Explicit, Owner, Response, WorktreeEngine, epoch};
 use crate::journal::queue::{Request, Step};
 use squeal_engine::{
-    assembly::FileView,
+    assembly::{FileDetailView, FileView},
     outcomes::{Decision, Outcome},
 };
+use squeal_policy::LoadedPolicy;
 use squeal_scheduler::Phase;
 use squeal_store::repos::TestFileRef;
-use std::{collections::HashMap, io, sync::mpsc::SyncSender};
+use std::{
+    collections::HashMap,
+    io,
+    sync::{Arc, mpsc::SyncSender},
+};
 
 type Reply = SyncSender<io::Result<Response>>;
 
@@ -30,20 +38,39 @@ enum Slot {
     Idle,
     Opening(Active, Request<()>, Option<Reply>),
     Running(Active),
-    Closing(Request<()>),
+    // A completion can be refused: its transaction rechecks the revision.
+    Closing(Active, Request<bool>),
 }
 
 pub(super) struct Active {
     id: String,
     joined: Vec<String>,
+    // The last published revision that held the whole selection, and its
+    // withdrawals. The stored row keeps the requested one until completion.
     revision: i64,
     withdrawals: i64,
+    // The revision of the selection: no earlier run can be credited.
+    since: i64,
+    // Set once with `selected` and never replaced. Only a resume rebuilds the
+    // two, and it has to prove them equal to the stored original (`owed`).
+    policy: Arc<LoadedPolicy>,
     fast: bool,
-    // A resumed request can span revisions; never issue its old ID as a new receipt.
+    // A resumed request has no kind of its own; never issue its old ID as a new receipt.
     force: Option<bool>,
     queue: Vec<TestFileRef>,
     selected: HashMap<TestFileRef, Input>,
     dirty: bool,
+    // Its queue still has to reach the scheduler, at a published inventory.
+    unsent: bool,
+}
+
+/// What the published inventory says about a selection.
+enum Check {
+    /// A listing, a keying or a write is pending: neither complete nor abandon.
+    Unpublished,
+    /// Set, keys and config are as selected; results are still owed.
+    Held,
+    End(&'static str),
 }
 
 struct Input {
@@ -61,6 +88,11 @@ fn current(f: &FileView<'_>) -> bool {
         })
 }
 
+/// Neither incomplete nor unmade, yet not keyed: the index awaits a keying.
+fn stale(row: &FileDetailView<'_>) -> bool {
+    !row.keyed && row.incomplete.is_none() && row.unmade == 0
+}
+
 impl Active {
     fn receipt(&self) -> Response {
         Response::Checkpoint(squeal_json::object! {
@@ -69,18 +101,10 @@ impl Active {
         })
     }
 
-    fn dispatch(&self, e: &mut WorktreeEngine) -> io::Result<()> {
-        let c = e.control();
-        if !c.ready
-            || c.revision != self.revision
-            || c.quiet
-            || e.tentative_inventory()
-            || e.status_view().withdrawals() as i64 != self.withdrawals
-        {
-            return Err(io::Error::other(
-                "inventory changed before checkpoint dispatch",
-            ));
-        }
+    /// Only right after `check` answered `Held` for this same inventory.
+    fn dispatch(&mut self, e: &mut WorktreeEngine) -> io::Result<()> {
+        self.unsent = false;
+        self.dirty = true;
         for group in self
             .queue
             .chunk_by(|a, b| self.selected[a].strict == self.selected[b].strict)
@@ -96,46 +120,63 @@ impl Active {
         Ok(())
     }
 
-    fn terminal(&mut self, e: &WorktreeEngine) -> Option<&'static str> {
+    /// A newer revision alone ends nothing (005 D1, 011-500). A published one
+    /// that moved the set, a key or the config ends the checkpoint at once,
+    /// also when a later one moves it back.
+    fn check(&mut self, e: &WorktreeEngine) -> Check {
         let view = e.status_view();
         let c = view.control();
-        if c.revision != self.revision || c.conflict || c.problem.is_some() {
-            return Some("abandoned");
+        if c.conflict || c.problem.is_some() {
+            return Check::End("abandoned");
         }
-        if !self.dirty || !c.ready || c.quiet || (c.running && !c.executing) {
-            return None;
+        if !self.dirty
+            || !c.ready
+            || c.quiet
+            || (c.running && !c.executing)
+            || e.tentative_inventory()
+            || view.omitted() != Some(0)
+        {
+            return Check::Unpublished;
         }
-        self.dirty = false;
-        let mut seen = 0;
+        let policy = view.policy();
+        if !Arc::ptr_eq(&policy, &self.policy) && policy.policy != self.policy.policy {
+            return Check::End("abandoned");
+        }
+        let (mut seen, mut owed, mut unproved) = (0, self.unsent, false);
         for row in view.file_details() {
+            if stale(&row) {
+                return Check::Unpublished;
+            }
             if self.fast && !row.owner.is_some_and(|g| g.name == "tests") {
                 continue;
             }
             let f = row.file;
-            let Some(input) = self.selected.get(&TestFileRef::new(f.project, f.path)) else {
-                return Some("abandoned");
+            let Some(input) = self
+                .selected
+                .get(&TestFileRef::new(f.project, f.path))
+                .filter(|input| input.key == f.key)
+            else {
+                return Check::End("abandoned");
             };
-            if f.key != input.key {
-                return Some("abandoned");
-            }
-            if matches!(f.phase, Some(Phase::Queued | Phase::Running(_))) {
-                return None;
-            }
-            if !current(&f)
-                || (input.strict && input.run.as_ref() != f.known.map(|k| &k.run.run_id))
-            {
-                return Some("abandoned");
-            }
             seen += 1;
-        }
-        Some(
-            if seen == self.selected.len() && view.omitted() == Some(0) && !e.tentative_inventory()
-            {
-                "completed"
+            if matches!(f.phase, Some(Phase::Queued | Phase::Running(_))) {
+                owed = true;
             } else {
-                "abandoned"
-            },
-        )
+                unproved |= !current(&f)
+                    || (input.strict && input.run.as_ref() != f.known.map(|k| &k.run.run_id));
+            }
+        }
+        self.dirty = false;
+        if seen != self.selected.len() || (unproved && !self.unsent) {
+            return Check::End("abandoned");
+        }
+        self.revision = c.revision;
+        self.withdrawals = view.withdrawals() as i64;
+        if owed {
+            Check::Held
+        } else {
+            Check::End("completed")
+        }
     }
 }
 
@@ -213,11 +254,15 @@ impl Tracker {
             joined: vec![],
             revision,
             withdrawals,
+            since: revision,
+            policy: view.policy(),
             fast,
             force: Some(force),
             queue: vec![],
             selected: HashMap::new(),
             dirty: true,
+            // A covered lane's files are its parent's to dispatch.
+            unsent: covering.is_none(),
         };
         for row in view.file_details() {
             if fast && !row.owner.is_some_and(|g| g.name == "tests") {
@@ -265,12 +310,12 @@ impl Tracker {
     }
 
     pub fn tick(&mut self, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<()> {
-        self.resume(owner, e);
+        self.resume(owner, e)?;
         for child in &mut self.children {
-            child.tick(owner, e, false)?;
+            child.tick(owner, e)?;
         }
         self.children.retain(Slot::busy);
-        self.owner.tick(owner, e, true)
+        self.owner.tick(owner, e)
     }
 
     pub fn capture(&mut self, e: &WorktreeEngine) -> Option<String> {

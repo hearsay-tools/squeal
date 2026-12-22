@@ -1,0 +1,182 @@
+//! 011-500: a revision recorded between a checkpoint's last result and the
+//! write that completes it. The completion's own transaction has to refuse it.
+use super::*;
+use crate::journal::{Journal, Progress};
+use crate::registration::{
+    Handle, Temp,
+    faults::fixture::{
+        Repo,
+        journal::{PASS, settle},
+        owners, settings, wait,
+    },
+};
+use std::{fs, os::unix::fs::symlink, path::Path, time::Instant};
+
+struct Rig {
+    owner: Owner,
+    j: Journal,
+    slot: Slot,
+    asked: i64,
+    repo: Repo,
+}
+
+impl Rig {
+    /// A forced checkpoint of the one test file, up to its unsent completion.
+    fn completing(repo: Repo) -> Self {
+        let pool = owners(&repo).0;
+        let temp = Arc::new(Temp::create(&pool.temp_parent).unwrap());
+        let (_, mail) = Handle::channel(&temp, &settings(&repo.root), Instant::now());
+        let mut j = repo.start("checkpoint");
+        // A first result, so the key holds whatever the run observed.
+        settle(&mut j);
+        let owner = Owner {
+            pool,
+            id: j.engine().worktree().to_owned(),
+            temp,
+            mail,
+        };
+        let view = j.engine().status_view();
+        let row = view.files().next().unwrap();
+        let file = TestFileRef::new(row.project, row.path);
+        let input = Input {
+            key: row.key.to_owned(),
+            requested: true,
+            strict: true,
+            run: None,
+        };
+        let active = Active {
+            id: "race".into(),
+            joined: vec![],
+            revision: view.control().revision,
+            withdrawals: view.withdrawals() as i64,
+            since: view.control().revision,
+            policy: view.policy(),
+            fast: false,
+            force: Some(true),
+            queue: vec![file.clone()],
+            selected: [(file, input)].into(),
+            dirty: true,
+            unsent: true,
+        };
+        let write = store::open(&owner, &active).unwrap();
+        let slot = Slot::Opening(active, write, None);
+        let mut rig = Self {
+            owner,
+            j,
+            slot,
+            asked: 0,
+            repo,
+        };
+        rig.asked = rig.j.engine().control().revision;
+        wait(|| {
+            rig.tick();
+            let done = matches!(rig.slot, Slot::Closing(..));
+            if !done {
+                rig.work();
+            }
+            done
+        });
+        assert_eq!(rig.row(), (rig.asked, None));
+        rig
+    }
+    fn tick(&mut self) {
+        self.slot.tick(&self.owner, self.j.engine_mut()).unwrap();
+    }
+    fn work(&mut self) {
+        if self.j.engine().pending().is_none() {
+            self.j.sync_shared().unwrap();
+        }
+        self.j.engine_mut().step(1, 1000).unwrap();
+        let slot = &mut self.slot;
+        if let Progress::Committed(_) = self.j.poll_attributed(1000, |e| slot.capture(e)).unwrap() {
+            self.slot.recheck();
+        }
+    }
+    /// The edit is a stored revision before the completion is even submitted.
+    fn overtaken_by(&mut self, path: &str, text: &str) {
+        fs::write(self.repo.root.join(path), text).unwrap();
+        self.j.engine_mut().reconcile();
+        wait(|| {
+            self.work();
+            self.j.engine().control().revision > self.asked
+        });
+        assert!(matches!(self.slot, Slot::Closing(..)));
+        wait(|| {
+            self.tick();
+            !matches!(self.slot, Slot::Closing(..))
+        });
+        assert!(matches!(self.slot, Slot::Running(_)), "it was completed");
+        assert_eq!(self.row(), (self.asked, None));
+        wait(|| {
+            self.tick();
+            self.work();
+            !self.slot.busy()
+        });
+    }
+    fn row(&self) -> (i64, Option<String>) {
+        self.repo.read(|tx| {
+            tx.query_row(
+                "SELECT revision,end_state FROM checkpoints WHERE id='race'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        })
+    }
+    fn runs(&self) -> i64 {
+        self.repo
+            .read(|tx| tx.query_row("SELECT count(*) FROM runs", [], |r| r.get(0)))
+    }
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_real_edit_before_the_completion_commits_abandons_it() {
+    let mut rig = Rig::completing(Repo::live(PASS, true));
+    rig.overtaken_by("x.test.mjs", &format!("{PASS}//"));
+    assert_eq!(rig.row(), (rig.asked, Some("abandoned".into())));
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_harmless_revision_before_the_completion_commits_moves_only_its_revision() {
+    let mut rig = Rig::completing(Repo::live(PASS, true));
+    rig.overtaken_by("stays.mjs", "export default 1;");
+    assert_eq!(rig.row(), (rig.asked + 1, Some("completed".into())));
+    assert_eq!(rig.runs(), 2);
+}
+
+/// The approved limit: a directory a covered test lists is in its key, so a
+/// scratch file there ends the checkpoint once a published revision shows it.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_scratch_file_in_a_listed_directory_still_ends_it() {
+    let repo = Repo::init(|root| {
+        let write = |path: &str, text: &str| fs::write(root.join(path), text).unwrap();
+        write("package.json", r#"{"type":"module"}"#);
+        write(".gitignore", "node_modules/\n");
+        write(
+            "vitest.config.mjs",
+            "export default {test:{cache:false,include:['*.test.mjs']}};",
+        );
+        write(
+            "squeal.config.json",
+            r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"lint":{"enabled":false}}"#,
+        );
+        write(
+            "x.test.mjs",
+            "import {it} from 'vitest'; import fs from 'node:fs'; it('lists',()=>{fs.readdirSync('data')});",
+        );
+        fs::create_dir(root.join("data")).unwrap();
+        write("data/one.txt", "1");
+        fs::create_dir(root.join("node_modules")).unwrap();
+        let vitest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/vitest");
+        symlink(
+            vitest.canonicalize().unwrap(),
+            root.join("node_modules/vitest"),
+        )
+        .unwrap();
+    });
+    let mut rig = Rig::completing(repo);
+    rig.overtaken_by("data/scratch.txt", "2");
+    assert_eq!(rig.row(), (rig.asked, Some("abandoned".into())));
+}

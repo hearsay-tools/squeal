@@ -8,17 +8,29 @@ impl Slot {
         matches!(self, Self::Opening(..))
     }
     pub(super) fn recheck(&mut self) {
-        if let Self::Running(active) = self {
+        // A refused completion goes back to work with what moved meanwhile.
+        if let Self::Running(active) | Self::Closing(active, _) = self {
             active.dirty = true;
         }
     }
 
-    pub(super) fn tick(
-        &mut self,
-        owner: &Owner,
-        e: &mut WorktreeEngine,
-        dispatch: bool,
-    ) -> io::Result<()> {
+    fn advance(mut active: Active, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<Self> {
+        let end = match active.check(e) {
+            Check::Held if active.unsent => match active.dispatch(e) {
+                Ok(()) => return Ok(Self::Running(active)),
+                Err(error) => {
+                    eprintln!("checkpoint {}: {error}", active.id);
+                    "abandoned"
+                }
+            },
+            Check::Unpublished | Check::Held => return Ok(Self::Running(active)),
+            Check::End(end) => end,
+        };
+        let write = store::finish(&owner.id, &active, end)?;
+        Ok(Self::Closing(active, write))
+    }
+
+    pub(super) fn tick(&mut self, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<()> {
         let writer = &owner.pool.writer;
         *self = match std::mem::take(self) {
             Self::Idle => Self::Idle,
@@ -28,12 +40,7 @@ impl Slot {
                     if let Some(reply) = reply {
                         let _ = reply.try_send(Ok(active.receipt()));
                     }
-                    if dispatch && let Err(error) = active.dispatch(e) {
-                        eprintln!("checkpoint {}: {error}", active.id);
-                        Self::Closing(store::finish(owner, active, "abandoned")?)
-                    } else {
-                        Self::Running(active)
-                    }
+                    Self::advance(active, owner, e)?
                 }
                 Err(error) => {
                     let Some(reply) = reply else {
@@ -43,13 +50,12 @@ impl Slot {
                     Self::Idle
                 }
             },
-            Self::Running(mut active) => match active.terminal(e) {
-                Some(end) => Self::Closing(store::finish(owner, active, end)?),
-                None => Self::Running(active),
-            },
-            Self::Closing(write) => match write.poll(writer)? {
-                Step::Pending(write) => Self::Closing(write),
-                Step::Committed(()) => Self::Idle,
+            Self::Running(active) => Self::advance(active, owner, e)?,
+            Self::Closing(active, write) => match write.poll(writer)? {
+                Step::Pending(write) => Self::Closing(active, write),
+                Step::Committed(true) => Self::Idle,
+                // The revision that refused it rechecks the selection at its own commit.
+                Step::Committed(false) => Self::Running(active),
             },
         };
         Ok(())
@@ -61,7 +67,9 @@ impl Slot {
             return None;
         };
         let batch = e.pending_run()?.batch;
-        if batch.run.revision != active.revision {
+        // Later is fine: the key below is the selected one, and only an
+        // accepted result counts, never a run whose inputs moved under it.
+        if batch.run.revision < active.since {
             return None;
         }
         let mut matched = false;
@@ -84,7 +92,9 @@ impl Slot {
         let writer = &owner.pool.writer;
         match self {
             Self::Idle => Ok(None),
-            Self::Closing(write) => write.wait(writer).map(|_| None),
+            Self::Closing(active, write) => {
+                write.wait(writer).map(|closed| (!closed).then_some(active))
+            }
             Self::Opening(active, write, _) => write.wait(writer).map(|_| Some(active)),
             Self::Running(active) => Ok(Some(active)),
         }
