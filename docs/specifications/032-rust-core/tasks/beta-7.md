@@ -2645,3 +2645,18 @@ All three owners received the cases before integration.
   counters, and stop further observations on sibling failure. Test the
   remaining deadline after CLI and imports and retain refusals. Run 435
   from the exact candidate checkout: the harness is copied from disk.
+
+### 484 timeout evidence
+
+The new entry barrier did not guarantee a plain `Status` on the negative
+control. On Node 22 the relay returned Stats and forwarded two Refresh
+requests. Both expired before the 1800 ms gate opened. A full local
+refresh can wait on that very test (`registration/drive.rs:297–323`,
+`registration/NOTES.md`, “Fresh through settlement”). Requiring a plain
+reply in that trial would test a call the CLI need not make.
+
+Keep the original local fixtures and all assertions. Require a real Stats
+reply and a forwarded Refresh, distinguish deadline expiry from a relay
+error, and report when no plain call occurred. Require completed fresh
+proof for a verdict. Prove an answered delayed plain call on timeout in
+the separate all-moving control. No remote substitute or product change.
