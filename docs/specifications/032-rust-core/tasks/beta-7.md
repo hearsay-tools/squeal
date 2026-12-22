@@ -3760,3 +3760,27 @@ not timings across machines. Check 508, 493 and D15 separately.
 Apply 65484 above in place of earlier macOS prerequisites for all rows.
 No test suppression. The only approved distribution for this round is a
 Linux-first prerelease after independent PASS and the required checks.
+
+## 509. Candidate 8 stress at shutdown
+
+**Blocked.** The first Rust stress leg on `b20115f15d` missed all six
+300-second waits on the same broad edits as 493. Exit 3, no verdict,
+revision 19. Current passes at each cutoff: 404/404/204/404/204/204.
+The first two roots each reported 96 stale prior passes, none as current.
+All 48 earlier notifications matched. No TypeScript stress leg ran here.
+
+Unlike candidate 7, **both** the live check and the check of closed copies
+failed at `wt4/test/m17.test.ts`, pending at the cutoff. The benchmark
+checks in order. Roots 0–3 passed, including all 192 stale observations.
+The first 17 paths in root 4 qualified. We cannot count later failures or
+credit root 5. Between the last hook Stop and the sample before CLI stop
+about 121 seconds later, root 4 went from 204 to 404 executed files and
+was executing at the last sample. Execution counts are not current passes.
+All six CLI stops returned 0 and store integrity passed. No final result
+or impact check. No evidence that this was the only missing result or
+that the work would have completed without shutdown.
+
+The TS controls lost daemons earlier, not a matching closed proof. Neither
+58756 nor 62579 covers this. Candidate 9 changes tests and the review only.
+Do not treat another measurement as a repair. Keep the push on hold for
+disposition. Preserve the original reports, with no retry or scoring change.
