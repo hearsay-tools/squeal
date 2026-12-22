@@ -325,6 +325,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-22, the human (task `8e974372`, decision 65484): “Let's defer all MacOS.” D15: [Linux first](tasks/beta-7.md#506-macos-after-linux-verification) for beta.7. No macOS fixes or diagnosis before publication. Keep failed results visible. No Linux waiver or change to 398.
 - 2026-12-22, the human (task `8e974372`, decision 66144): “I lean towards defer.” D15: [509](tasks/beta-7.md#decision-on-active-work-at-shutdown) defers the same overload with work in flight at explicit stop for Linux beta.7. Both TS controls timed out, but neither established a matching closed result. Retain the failed checks and unknown completion. Follow up in 493 after 398.
 
+- 2026-12-22, the human (task `8e974372`, decision 67676): “Approve bounded repair” and “Measure only”. [512–514](tasks/beta-7.md#decision-67676-linux-repair-and-stop-measurement): one sixth Rust CLI wait repair preserving deadlines and proof, plus one isolated comparison of installed Linux Stop with and without tracing. No hook repair or change to D15.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).

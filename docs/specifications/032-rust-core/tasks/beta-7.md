@@ -3961,3 +3961,64 @@ to the watchdog, a requester collision or a lost saved key. Both the
 watchdog and requester mechanisms already have three repairs. A comparison
 must separate the tracing effect from changes to the order of admission.
 Keep 433 failed. No product edits or new runs authorized by this analysis.
+
+## Decision 67676: Linux repair and Stop measurement
+
+2026-12-22. “Approve bounded repair” (512) and “Measure only” (514).
+One sixth wait correction, not a deadline extension. Keep 489's single
+planner. It knows movement and measured cost, but after a moved recheck
+it can spend a full second and leave room for only the last estimate.
+Schedule the last check earlier in that case, with one timestamp for the
+completed decision and its elapsed report. A faster loop or treating the
+RPC time as completion would leave the local check unprotected. Preserve
+every existing time, read bound and genuine test. No seventh correction.
+No hook fix, trace waiver, TypeScript or macOS work. Hold the next push
+for the full R9 verdict, both blockers and 435. Require new exact gates,
+review, installed proofs and paired measurements on a repaired candidate.
+
+## 512. Bound the last moving read and verdict
+
+Use /worker. Repair only R9 `590d00a501` Rust CLI `src/status_wait/`
+and additive tests under `tests/status_wait/`. Read 011 C6/C15, 032 D15,
+[511](../research/beta-7-linux-cut.md), 348 and 489. Prove 511's proposed
+counterexample first. In `Pace` consider one earlier read after repeated
+movement when a normal gap loses a measured slot. Keep an opportunity for
+later publication. No recurring cadence change. Use one real decision
+instant after local proof for named waits. No verdict without timely
+proof. Keep text, JSON and exit consistent, including at equality. Preserve
+reasons, per-file evidence and known failures. Stop for a contract choice.
+
+Prove timing, marker crossing, delayed reporting, rekey, permanent
+movement, snapshots, focus, read caps and ordinary cadence. Both pinned
+Node orders on isolated Linux, matching runner host, focused 489 tests
+including actual deadline, 9/62 and manual controls, Rust fmt and strict
+Clippy. Report any changed expectation before editing it. No weakening,
+extra loop, new protocol, added timer or backdating. Parent owns 435.
+
+## 513. Challenge the Linux deadline plan
+
+Use /researcher. Static early challenge only, not a verdict. Own only
+`research/beta-7-wait-challenge.md`. Read 512, 511, 489, 011 C6/C15,
+032 D15 and R9. Find the smallest case where reserving a second slot
+makes publication less visible, breaks a read cap, or changes the wrong
+verdict. Check equality, store or marker movement after proof, an earlier
+timely failure, public reason vocabulary, text/JSON/exit, focused and
+snapshot calls. Distinguish the existing contract from a new choice.
+Send actionable cases immediately, with a check for each. No product
+runs, fixes, CI or experiments.
+
+## 514. Measure Fast entry on Linux
+
+Use /researcher. Own only `research/beta-7-fast-comparison.md`. Read
+[510](../research/beta-7-fast-r9.md) and [433](../research/beta-7-package-r9.md).
+One isolated comparison on one disposable Linux Boat. Same installed R9
+bytes, fixture, active linked roots and 350 ms prelaunch delay as `fast`.
+Compare minimal observation with the late descendant trace. Keep launch
+order, timeouts, workload, host policy and observation windows identical.
+Do not add an admission barrier. Record actual ordering, native deadline
+and last accepted operation where observable, durable idle key, verdict,
+vote and cleanup. Bound what cannot be observed. Compare keys and locks.
+Do not count a missed ordering as targeted coverage. Keep the original
+failure even if both controls wake. No repair, repeat for green, further
+433 scenarios, restart, injected fault, tracing outside the isolated
+fixture or changes to product bytes. Send measurement plan before running.
