@@ -83,6 +83,54 @@ fn recursive_listing_survives_removal_and_restart_without_another_run() {
     restored.retire().unwrap();
 }
 
+/// 032-530. No ledger file names `data/empty`, so only the key can tell a
+/// peer, which takes results by key, that its tree is another one.
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn a_peer_shares_a_recursive_key_only_for_the_same_directories() {
+    for same in [true, false] {
+        let repo = listing_repo();
+        let peer = repo.linked();
+        fs::create_dir_all(peer.join("data/sub")).unwrap();
+        fs::write(peer.join("data/sub/a"), "file").unwrap();
+        for root in [&repo.root, &peer] {
+            fs::create_dir(root.join("data/empty")).unwrap();
+        }
+        if !same {
+            fs::create_dir(peer.join("data/empty/new")).unwrap();
+        }
+        let mut a = repo.start("local");
+        settle(&mut a);
+        let mut b = repo.at(&peer, "linked");
+        ready(&mut b);
+        let [own, other] = [&a, &b].map(|j| j.engine().status().files.remove(0).key);
+        assert_eq!(own == other, same);
+        a.retire().unwrap();
+        b.retire().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn a_directory_made_while_no_daemon_runs_is_not_current_after_the_restart() {
+    let repo = listing_repo();
+    fs::create_dir(repo.root.join("data/empty")).unwrap();
+    let mut live = repo.start("live");
+    settle(&mut live);
+    let key = live.engine().status().files.remove(0).key;
+    live.retire().unwrap();
+    fs::create_dir(repo.root.join("data/empty/new")).unwrap();
+    let mut restored = repo.start("restored");
+    ready(&mut restored);
+    let file = restored.engine().status().files.remove(0);
+    assert!(!file.current);
+    assert_ne!(file.key, key);
+    restored.engine_mut().hold_until(None);
+    settle(&mut restored);
+    assert_eq!(snapshot(&repo).2, 2);
+    restored.retire().unwrap();
+}
+
 fn next_inventory(j: &mut Journal) {
     assert!(
         fixture::drive(j, |j| matches!(

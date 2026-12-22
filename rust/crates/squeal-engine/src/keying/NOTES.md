@@ -26,7 +26,10 @@ lives here. `tests/keying/fixture.rs` is the synchronous driver.
    exactly one per project, independent of discovery order. Git scope and its
    timeout belong to `Listing`, not the first producer.
    `Ok(None)` means run a full listing
-   pass, persist it, accept it and repeat. Reexpand recursive reads. Process
+   pass, persist it, accept it and repeat. Reexpand recursive reads. The
+   plan follows their roots on disk (`listing.follow`, 032-530) and keys what
+   the pass reached. These names are neither kept nor stored nor shared, and
+   a tree of tracked files only keeps the key it had. Process
    intervening changes even during registration. Re-fetch observations after
    host invalidation. Do not spin without a new ack. Errors retire selection:
    reconcile/restart, never substitute a stale key. `keying.invalidate()` also

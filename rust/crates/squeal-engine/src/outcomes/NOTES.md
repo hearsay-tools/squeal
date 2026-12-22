@@ -101,8 +101,11 @@ files, the real ledger and ordered reports with deterministic times.
 Use `keying::Index::selection` and, on a fresh rekey after a full acknowledged
 completion pass, `Index::current`. Each reported directory must have the same
 interned id and names digest at both ends, including root. A recursive read
-needs that of every directory `listing::below` names for it at completion
-(032-523). A guest's reads follow the same rule, after the lane's tree proof
+needs that of every directory it can reach (032-523), including the ones no
+ledger file names. Its root is in `FileKey.trees` at both ends only if the
+listing followed the whole tree, and the listings of the two keys must be
+equal (032-530). A directory made later is then in one of them, or moved its
+parent. A guest's reads follow the same rule, after the lane's tree proof
 and the machine comparison. A completion pass that finds nothing to accept
 does not advance the epoch: `verify_tier` then certifies the published index
 with `Current::unmoved`. Without that, or a later epoch, there is no proof.

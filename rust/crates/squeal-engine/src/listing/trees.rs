@@ -1,0 +1,235 @@
+//! A recursive read reaches directories no ledger file names: an empty one, or
+//! one holding ignored files only (032-530). Follow the tree on disk in the
+//! pass that reads its views. Key time only looks up what that pass found.
+use super::{
+    Listing, Pass,
+    inspect::Root,
+    views::{Affected, Directory, Read, Views, bare, directory, listing, look},
+};
+use crate::{
+    paths::PathId,
+    revision::{Ledger, Staged},
+};
+use rustix::fs::{AtFlags, FileType, statat};
+use squeal_keys::js::sort_utf16;
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    io,
+};
+
+/// Beyond this many directories a tree is not followed again by this
+/// registration, and its results are refused. Every pass, also one a hook
+/// waits for, reads each of them. The ones ledger files name it read before
+/// (032-530), the others cost some 20 us each: 0.4 s in the worst tree.
+const LIMIT: usize = 20_000;
+
+/// What the last pass found below one root. Unsorted trees never escape.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Tree {
+    /// Also the ones that cannot be listed, so that becoming one moves the key.
+    dirs: Vec<PathId>,
+    /// Every directory a recursive read can reach is in `dirs` and was listed.
+    whole: bool,
+    oversized: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Trees {
+    /// None until a pass has followed the root.
+    roots: BTreeMap<Directory, Option<Tree>>,
+    all: HashSet<PathId>,
+}
+
+/// One pass over the registered views and trees.
+pub(super) struct Observed {
+    pub views: Views,
+    pub trees: Trees,
+    pub moved: Vec<String>,
+}
+
+struct Looks<'a> {
+    root: &'a Root,
+    views: Views,
+    children: HashMap<Directory, Vec<(Vec<u8>, FileType)>>,
+}
+
+impl Looks<'_> {
+    fn look(&mut self, ledger: &Ledger, dir: Directory) -> io::Result<()> {
+        if !self.views.contains_key(&dir) {
+            let (read, entries) = look(self.root, bare(ledger, dir)?)?;
+            self.views.insert(dir, Some(read));
+            self.children.insert(
+                dir,
+                entries
+                    .into_iter()
+                    .filter(|(name, kind)| {
+                        matches!(kind, FileType::Directory | FileType::Symlink)
+                            // Never an input of its own: keyed by the install
+                            // and by the kind of the git entry.
+                            && name != b"node_modules"
+                            && name != b".git"
+                    })
+                    .collect(),
+            );
+        }
+        Ok(())
+    }
+
+    fn follow(&mut self, ledger: &mut Ledger, top: Directory) -> io::Result<Tree> {
+        let mut tree = Tree {
+            whole: true,
+            ..Tree::default()
+        };
+        let mut queue = vec![top];
+        while let Some(dir) = queue.pop() {
+            self.look(ledger, dir)?;
+            let read = self.views[&dir].as_ref().unwrap();
+            // A link, a nested checkout, an unreadable directory or a raw
+            // name. A child that is gone again moves its parent's next read.
+            if !read.listed() || (dir != top && read.absent()) {
+                tree.whole = false;
+                continue;
+            }
+            let base = bare(ledger, dir)?.as_bytes().to_vec();
+            for (name, kind) in self.children.get(&dir).into_iter().flatten() {
+                let mut path = base.clone();
+                if !path.is_empty() {
+                    path.push(b'/');
+                }
+                path.extend_from_slice(name);
+                if *kind == FileType::Symlink
+                    && !statat(&self.root.fd, path.as_slice(), AtFlags::empty())
+                        .is_ok_and(|s| FileType::from_raw_mode(s.st_mode).is_dir())
+                {
+                    continue;
+                }
+                let id = ledger.intern(&path)?;
+                tree.dirs.push(id);
+                // Node lists through a link to a directory. Looking at it
+                // finds it cannot be listed here.
+                queue.push(Some(id));
+            }
+            if tree.dirs.len() > LIMIT {
+                return Ok(Tree {
+                    oversized: true,
+                    ..Tree::default()
+                });
+            }
+        }
+        tree.dirs.sort_unstable();
+        Ok(tree)
+    }
+}
+
+impl Trees {
+    fn new(roots: BTreeMap<Directory, Option<Tree>>) -> Self {
+        let all = roots
+            .values()
+            .flatten()
+            .flat_map(|tree| tree.dirs.iter().copied())
+            .collect();
+        Self { roots, all }
+    }
+}
+
+impl Pass {
+    /// Registered listing paths to invalidate, even on a view-only pass.
+    pub fn moved(&self) -> &[String] {
+        &self.observed.moved
+    }
+}
+
+impl Listing {
+    /// Register the root of a recursive read. True until a pass followed it.
+    pub(crate) fn follow(&mut self, dir: Directory) -> bool {
+        if let std::collections::btree_map::Entry::Vacant(slot) = self.trees.roots.entry(dir) {
+            slot.insert(None);
+            self.registration = std::sync::Arc::new(());
+        }
+        self.trees.roots[&dir].is_none()
+    }
+
+    /// Is this listing path in a followed tree, so observed without a name?
+    pub(crate) fn followed(&self, ledger: &Ledger, listing: &str) -> bool {
+        directory(listing)
+            .ok()
+            .and_then(|name| ledger.paths().lookup(name.as_bytes()))
+            .is_some_and(|id| self.trees.all.contains(&id))
+    }
+
+    /// The listing paths below a followed root, as they are on disk now.
+    pub(crate) fn reached(&self, ledger: &Ledger, dir: Directory) -> io::Result<Vec<String>> {
+        let Some(Some(tree)) = self.trees.roots.get(&dir) else {
+            return Ok(Vec::new());
+        };
+        tree.dirs
+            .iter()
+            .map(|&id| Ok(listing(bare(ledger, Some(id))?)))
+            .collect()
+    }
+
+    /// Did the last pass list every directory a recursive read reaches?
+    pub(crate) fn whole(&self, dir: Directory) -> bool {
+        matches!(self.trees.roots.get(&dir), Some(Some(tree)) if tree.whole)
+    }
+
+    pub(super) fn observe_views(
+        &self,
+        root: &Root,
+        ledger: &mut Ledger,
+        revision: &Staged,
+    ) -> io::Result<Observed> {
+        let affected = Affected::by(ledger, revision)?;
+        let mut looks = Looks {
+            root,
+            views: Views::new(),
+            children: HashMap::new(),
+        };
+        let mut moved = BTreeSet::new();
+        let mut roots = BTreeMap::new();
+        for (&dir, old) in &self.trees.roots {
+            let tree = match old {
+                Some(old) if old.oversized => old.clone(),
+                _ => looks.follow(ledger, dir)?,
+            };
+            // A link's target can become a directory without moving a view.
+            if old.as_ref().is_some_and(|old| *old != tree) {
+                moved.insert(dir);
+            }
+            roots.insert(dir, Some(tree));
+        }
+        let trees = Trees::new(roots);
+        for (&dir, old) in &self.views {
+            looks.look(ledger, dir)?;
+            if *old != looks.views[&dir] || affected.contains(dir) {
+                moved.insert(dir);
+            }
+        }
+        // A scratch directory that went away leaves with its tree. A new one
+        // needs no entry in `moved`: the view of its parent changed.
+        let mut views = looks.views;
+        views.retain(|dir, _| {
+            self.named.contains(dir) || dir.is_some_and(|id| trees.all.contains(&id))
+        });
+        let mut moved: Vec<_> = moved
+            .into_iter()
+            .map(|dir| Ok(listing(bare(ledger, dir)?)))
+            .collect::<io::Result<_>>()?;
+        sort_utf16(&mut moved);
+        Ok(Observed {
+            views,
+            trees,
+            moved,
+        })
+    }
+
+    pub(super) fn view_of(&self, ledger: &Ledger, listing: &str) -> Option<&Read> {
+        let name = directory(listing).ok()?;
+        let id = if name.is_empty() {
+            None
+        } else {
+            Some(ledger.paths().lookup(name.as_bytes())?)
+        };
+        self.views.get(&id)?.as_ref()
+    }
+}

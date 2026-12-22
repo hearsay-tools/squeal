@@ -1,4 +1,5 @@
 use super::{Ledger, PathId, TestFileRef, Value};
+use crate::keying::FileKey;
 
 /// Supplied only by the key index, never by a runner report. None names root.
 #[derive(Default)]
@@ -6,9 +7,28 @@ pub(super) struct Listings {
     epoch: u64,
     unmoved: bool,
     reads: Vec<(Option<PathId>, String)>,
+    trees: Vec<Option<PathId>>,
 }
 
 impl Listings {
+    fn of(epoch: u64, key: &FileKey) -> Self {
+        Self {
+            epoch,
+            unmoved: false,
+            reads: key.listings.clone(),
+            trees: key.trees.clone(),
+        }
+    }
+
+    /// `covers`, for a recursive read: each directory it can reach was
+    /// listed at both ends, and all of them the same (032-530).
+    pub(super) fn covers_tree(&self, now: &Self, ledger: &Ledger, start: u64, dir: &str) -> bool {
+        self.covers(now, ledger, start, dir) && self.reads == now.reads && {
+            let dir = ledger.paths().lookup(dir.as_bytes());
+            self.trees.contains(&dir) && now.trees.contains(&dir)
+        }
+    }
+
     /// Is this bare directory in the key at both ends of the run? A
     /// completion pass must lie between them: it either advanced the epoch
     /// or found nothing to accept.
@@ -50,12 +70,8 @@ impl Selection {
         }
     }
 
-    pub(crate) fn with_listings(mut self, epoch: u64, reads: &[(Option<PathId>, String)]) -> Self {
-        self.listings = Listings {
-            epoch,
-            unmoved: false,
-            reads: reads.to_vec(),
-        };
+    pub(crate) fn with_listings(mut self, epoch: u64, key: &FileKey) -> Self {
+        self.listings = Listings::of(epoch, key);
         self
     }
 
@@ -81,12 +97,8 @@ impl Current {
         }
     }
 
-    pub(crate) fn with_listings(mut self, epoch: u64, reads: &[(Option<PathId>, String)]) -> Self {
-        self.listings = Listings {
-            epoch,
-            unmoved: false,
-            reads: reads.to_vec(),
-        };
+    pub(crate) fn with_listings(mut self, epoch: u64, key: &FileKey) -> Self {
+        self.listings = Listings::of(epoch, key);
         self
     }
 

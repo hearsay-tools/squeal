@@ -88,7 +88,7 @@ impl Inputs<'_> {
         let inputs = file
             .paths
             .iter()
-            .map(|p| self.hash(p))
+            .map(|p| self.segment(p))
             .collect::<io::Result<Vec<_>>>()?;
         let views = file
             .paths

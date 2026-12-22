@@ -82,6 +82,8 @@ fn each_observed_directory_needs_both_ends_of_the_listing_barrier() {
         assert_eq!(run(&mut t, &seen, proof), Decision::Unstable, "{proof}");
     }
     let recursive = report(array!["dir"], array!["dir"], array![]);
+    t.keying.learn(&mut t.ledger, &recursive).unwrap();
+    t.index();
     assert_eq!(run(&mut t, &recursive, "both"), Decision::Accepted);
     for proof in ["not selected", "not rechecked", "no pass"] {
         assert_eq!(run(&mut t, &recursive, proof), Decision::Unstable);

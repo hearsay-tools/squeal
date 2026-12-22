@@ -1,5 +1,5 @@
 use super::*;
-use crate::listings::{Edit, project, refuses, saves};
+use crate::listings::{Edit, UNNAMED, project, refuses, saves};
 
 fn listing(t: &Scratch, recursive: Value) -> WorktreeEngine {
     project(t);
@@ -34,5 +34,14 @@ fn routed_listing_moved_during_the_run_is_refused() {
             let t = Scratch::new("moved");
             refuses(&t, listing(&t, array!["data"]), dir, edit);
         }
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_change_in_an_unnamed_directory_during_a_routed_run_is_refused() {
+    for (dir, edit) in UNNAMED {
+        let t = Scratch::new("unnamed");
+        refuses(&t, listing(&t, array!["data"]), dir, edit);
     }
 }

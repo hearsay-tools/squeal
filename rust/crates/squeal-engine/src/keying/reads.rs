@@ -15,7 +15,7 @@ use crate::{
 use squeal_keys::{
     check_key::{TestFile, encode_segment, key_from_segments, runtime_identity},
     environment::{KEY_FORMAT_VERSION, environment_record},
-    files::{GitEntry, git_entry_hash},
+    files::{ABSENT_LISTING, GitEntry, git_entry_hash},
     js::sort_utf16,
     packages::{EntryKind, InstallSource, RunnerPackages, installed_dependencies},
     walk::{ViewRead, walk_view},
@@ -71,6 +71,19 @@ impl Inputs<'_> {
             Content::Unknown => Err(invalid(format!("unobserved input {p}"))),
         }
     }
+    /// A directory that cannot be listed still keys in a followed tree, whose
+    /// results are refused. Elsewhere it stops the attempt, as in `hash`.
+    fn segment(&self, p: &str) -> io::Result<Option<String>> {
+        if self.unlisted(p) {
+            return Ok(Some(ABSENT_LISTING.into()));
+        }
+        self.hash(p)
+    }
+    fn unlisted(&self, p: &str) -> bool {
+        p.ends_with('/')
+            && self.listing.hash(self.ledger, p).is_none()
+            && self.listing.followed(self.ledger, p)
+    }
     fn view(&self, name: &str) -> ViewRead {
         if name.ends_with('/') {
             return self.listing.view(self.ledger, name);
@@ -115,10 +128,11 @@ impl Inputs<'_> {
             }
         }
         for name in &file.paths {
-            let hash = self.hash(name)?;
+            let hash = self.segment(name)?;
             segments.push(encode_segment(name, hash.as_deref()));
             let entry = self.walk_path(name)?;
             match entry {
+                ClosurePath::Listing(_) if self.unlisted(name) => (),
                 ClosurePath::Listing(dir) => listings.push((dir, hash.unwrap())),
                 ClosurePath::File(id) => {
                     inputs.insert(id);
@@ -164,6 +178,7 @@ impl Inputs<'_> {
             dependencies,
             runtime,
             listings,
+            trees: vec![],
             imports,
             view,
             globs: file.closure.globs.is_some(),

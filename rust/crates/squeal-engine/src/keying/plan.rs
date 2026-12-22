@@ -1,5 +1,5 @@
 //! One attempt's transient paths, never kept in a running selection.
-use super::{Observation, Producer, invalid, observed::Observed, path, policy::Policy};
+use super::{Directory, Observation, Producer, invalid, observed::Observed, path, policy::Policy};
 use crate::{listing::Listing, paths::validate, revision::Ledger};
 use squeal_keys::{environment::RunnerEnvironment, js::sort_utf16};
 use squeal_wire::runner::{Closure, Environment, FileImports};
@@ -24,6 +24,8 @@ pub(super) struct File<'a> {
     pub paths: Vec<String>,
     pub declared: Vec<String>,
     pub runtime: BTreeMap<String, bool>,
+    /// Roots its runs read recursively, to follow on disk.
+    pub trees: Vec<Directory>,
 }
 
 // Watch potential replacements as well as today's lock, including nearer
@@ -196,6 +198,7 @@ impl<'a> Plan<'a> {
                     return Err(invalid(format!("runtime input conflict for {file:?}: {p}")));
                 }
             }
+            let mut trees = vec![];
             let mut extra = vec![];
             for p in &names {
                 let Some(module) = ledger.paths().lookup(p.as_bytes()) else {
@@ -228,6 +231,12 @@ impl<'a> Plan<'a> {
                 }
                 expanded?;
                 extra.extend(reads.directories.markers(ledger)?);
+                // Only while they are on disk: neither kept nor shared, or
+                // each scratch directory ever seen would re-key the test.
+                trees = reads.directories.recursive().collect();
+                for &dir in &trees {
+                    extra.extend(listing.reached(ledger, dir)?);
+                }
             }
             names.extend(extra);
             let declared = policy
@@ -248,12 +257,18 @@ impl<'a> Plan<'a> {
                 paths,
                 declared,
                 runtime,
+                trees,
             });
         }
         Ok(Self { projects, policy })
     }
     pub fn inputs(&self) -> impl Iterator<Item = &str> {
         self.projects.values().flat_map(Project::inputs)
+    }
+    pub fn trees(&self) -> impl Iterator<Item = Directory> {
+        self.projects
+            .values()
+            .flat_map(|p| p.files.iter().flat_map(|f| f.trees.iter().copied()))
     }
 }
 
