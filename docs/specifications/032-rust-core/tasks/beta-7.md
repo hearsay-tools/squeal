@@ -3621,3 +3621,22 @@ Identify the smallest decisive observation and a repair boundary with
 costs, alternatives and preserved controls. Do not assume another pacing
 change, a wider deadline or a better machine. No probes, retries, product,
 fixture or workflow changes. Commit only `research/beta-7-serial-refresh.md`.
+
+### 504 verification
+
+`727baeff98`, isolated Linux with spaces in the checkout path. The old
+teardown sent SIGTERM to an unrelated child whose single argument looked
+like the store command, even after both writers had exited. Reproduced on
+Node 22.19.0 and 26.13.0. Cleanup now uses only the daemon child handle.
+A detached store registers before CLI entry and, if orphaned, signals
+itself only on seeing its own marker in the closed fixture directory.
+The parent uses the recorded numbers only to check exit. No product change.
+
+Both pins passed lint, typecheck, build and all 90 installer tests with
+a real native binary, no skips. In the trace the linked drain and late
+refusal did not use the fallback. Only a store orphaned by killing its
+daemon before ping needed it. A deliberate pre-ping throw also left no
+writers. The unrelated children survived until stdin closed. A late start
+could not register after closure. Sandbox deletion completed. Two path
+waits on the worker checkout returned 3 with no listing. These are local
+checks, not a review or a macOS result.
