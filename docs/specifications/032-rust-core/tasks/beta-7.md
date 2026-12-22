@@ -2174,3 +2174,14 @@ Channel loss alone is not that proof. Do not parse messages or infer that
 a guest is gone. Keep direct host close and shared-client contracts.
 Check a rejected Close, loss on Close, timeouts and a local cleanup error.
 Do not change provider failure policy or interpret a log as a release.
+
+### 475 challenge to 476
+
+[The control](../research/beta-7-offline-stop.md) also distinguishes a
+rejected Close and a child exiting only on Close. Both must still fail.
+A stalled loss callback can leave the original error visible after the
+wait for completion times out. Require independent confirmation that the
+same pump finished, not equality of two errors or a disconnected channel.
+432 checks this boundary. In 433 also check legacy `daemon-stopped` marks,
+provider exit codes and retained edits. A release request alone is not
+evidence of success. Keep the failed runs and the uncertain attribution.
