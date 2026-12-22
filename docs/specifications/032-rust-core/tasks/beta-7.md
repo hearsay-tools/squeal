@@ -4340,3 +4340,27 @@ Open through collection, offer and output. Which paths can account for
 from receipt blocking. Identify the smallest discriminating check and
 any contract issue. Own `research/beta-7-start-header.md` only. No new
 measurement, product change or waiver.
+
+### 518 scope after early challenge
+
+[519](../research/beta-7-recovery-challenge.md) examined R9, not the repair.
+
+A failure can reach the host before the daemon receives its positive
+vote. If that write never takes effect, a fresh read still shows the old
+pass. Another offer would repeat the failure. A later pass could instead
+hide the missed recovery. Do not recover displayed offers, side writes or
+immediate actions. An empty report slot does not prove silence.
+
+For 71425, identify a standalone silent Main write at its ordinary origin
+(Edit peek or ordinary news), not from the next request or a Busy refusal.
+Keep Stop callers and turn changes out. A live report or wait, including
+a checked-out poll, prevents recovery. Do not transfer a token. Test
+progress after cancellation or expiry. This does not resolve a wake owed
+while a wait remains live.
+
+Test native preflight, not just direct admission. Keep the original prior
+through the drain. To let siblings enter, reserve the exact slot while
+releasing clone-wide exclusion. Neither lookup nor enrollment may bypass
+the reservation. Recheck under exclusion before restoring. Even the same
+durable generation can have a different live pin after a raced expiry.
+These are implementation constraints, not evidence that R9 passed.
