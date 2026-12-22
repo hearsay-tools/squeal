@@ -4364,3 +4364,18 @@ releasing clone-wide exclusion. Neither lookup nor enrollment may bypass
 the reservation. Recheck under exclusion before restoring. Even the same
 durable generation can have a different live pin after a raced expiry.
 These are implementation constraints, not evidence that R9 passed.
+
+### 520 result
+
+**Hold.** In [the saved runs](../research/beta-7-start-header.md), the
+three missing headers were the only Starts whose estimated intervals
+overlap a peer hook (42 Starts). Those intervals include process startup
+and callback delays. They cannot establish what ran concurrently inside
+the daemon. The diagnostic reached collection but did not make an offer.
+Changed shared inventory could invalidate the read. The exact branch and
+whether the unmodified candidate failed there are unknown.
+
+The first batch showed the header after the first edit. This does not
+meet the SessionStart requirement. Also distinguish the inherited roots'
+zero current files in the header from the 500 in the baseline. Do not
+infer a lost result or parity from that display. No new run or fix in 520.
