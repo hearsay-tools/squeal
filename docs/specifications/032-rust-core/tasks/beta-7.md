@@ -3411,3 +3411,15 @@ the late store refusal and both positive drains by name. The three R7
 macOS misses passed here on Linux. Not a Darwin result or a full suite.
 Deletion completed and the sandbox lookup returned 404. Hold the push
 for the installed post-edit loss finding in 501.
+
+### 501 findings
+
+[Static comparison](../research/beta-7-post-loss.md), `4a9c0ca49f`.
+The ordinary status sample before the named wait already showed Vitest
+loss at the new revision. Vitest came back before the listing reported
+node:test loss. Thirty seconds from the latter observation would already
+be past the wait deadline. R7 can recognize the two losses sequentially.
+Stable can plan concurrently but need not relist on this edit. Neither
+version promises a source wait will bypass these delays. Do not infer a
+stable result, an exact trigger or intervention-free completion. Hold the
+push for disposition. No retry or exception from 59498 or 62579.
