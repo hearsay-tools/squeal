@@ -3316,3 +3316,29 @@ both processes to exit before home removal, including on assertion failure.
 Keep the actual native-entry acceptance and time limit, all early and late
 refusals and the installer unchanged. Verify both Node versions. Do not
 clean up by name or touch a process outside the fixture.
+
+At the last sample, both homes were gone. Both shells had parent PID 1
+and were asleep, aged 5m27s and 1m19s. The worker deleted the Boat and
+confirmed `not_found`. No rerun or change to this test.
+
+### 498 local checks
+
+`d4db0240a8` and `0c27861480` on candidate 7, staged as `353b1a4615`
+and `b20115f15d` after 499 and the full review. The old expectation of a
+successful switch failed on Node 22 when the linked store started between
+scans. Only the foreground daemon was listed. The installer returned 1
+and asked to retry. The new control requires that refusal, no new launcher
+or current pointer and both original writers still serving with the same
+identities. It does not record signals directly or identify the original
+CI inventory change. The two positive cases now wait for both writers,
+require both listed and check both gone after one install.
+
+In one isolated Linux Boat the worker built the native CLI and checked the
+stamped JS CLI. Lint (existing warnings), typecheck and build succeeded.
+`install-sh-rust`, `install-sh-loaded-writers` and `install-sh-native-stop`:
+106 passed, none skipped on each of Node 22.19.0 and 26.13.0. No worktree
+or store process left. See 500 for the separate shell stubs. Forced failure
+before the first store ping on Node 22 in both worktrees left no writers
+or fixture homes. An initial setup lacked Git metadata and stopped before
+the installer. The worker restored the exact checkout. Squeal status twice
+timed out before listing tests, last revision 6, exit 3. No Darwin claim.
