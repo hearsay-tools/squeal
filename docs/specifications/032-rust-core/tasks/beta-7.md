@@ -2475,3 +2475,10 @@ editing, compare normal first edits with and without Before where applicable.
 Separate the host's obligations, initial lookup-only baseline and eligible
 miss. Compare stable if needed. Report any reproducible divergence or
 lost edit immediately. No product, deadline, provider or access changes.
+
+### 483 interim evidence
+
+[Partial controls](../research/beta-7-sibling-start.md) distinguish the
+first saved hash from daemon admission. In the 433 outage only the store
+was checked before loss. The actual admission time is unknown. The
+researcher stopped before completing the comparison. Keep the row open.
