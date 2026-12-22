@@ -3864,3 +3864,16 @@ and descriptors were staged. SHA-256 of each archive:
 `8ca5d2cb` checks the managed guest cold and reused with the 9.39.5
 fixture, one guest at a time under 44164 and 54157. Both use the staged
 x64 archive. No managed fault injection. Results pending.
+
+### Candidate 9 managed verification and parity
+
+[434 passed](../research/beta-7-managed-r9.md) on Node 22.19.0 and
+26.13.0 with ESLint 9.39.5. Both guests ran the mixed tests before a
+named request. On each, B waited with no runs until A released the only
+slot. The same guest then ran B. Both roots reported failure and repair
+once, with no stale tests at the verdicts. Lint found the unused variable
+then cleared it. Complexity fell from 25 to 1. Both guests were removed
+and the registries and locks cleared. The 9.39.1 failure stands.
+
+All six jobs passed on the first attempt of parity `51069925964`,
+including both Node orders for native hooks and the clone daemon.
