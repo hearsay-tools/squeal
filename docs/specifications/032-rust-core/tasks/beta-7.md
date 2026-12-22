@@ -2358,3 +2358,17 @@ These are proposals, not evidence that the CLI would have returned a
 correct result. A new missed verdict, different refusal or missing
 registration needs its own diagnosis. [434](../research/beta-7-managed-r5.md)
 remains blocked independently of these checks.
+
+## 481. Bound the rename fixture
+
+Coordinator. First correction to the staged recount fixture after 462 and
+480. The 5 s limit fired before staging. Teardown closed the reader and
+writer before the pending count could finish. Preserve the limit and the
+[021-38 turn distinction](../../021-remote-store-and-execution/tasks/021-38-notes.md#decisions-the-spec-did-not-settle).
+In `test/code/pass/staged.test.ts`, use four distinct blobs for the rename
+case only. `countMissing` reads by blob. Staging still visits all 128 paths.
+Keep both reads every turn, both OLD and NEW observations, the coverage
+removal before the switch, the final exact set and the other four cases
+unchanged. Check the exact file against the recorded controls on both
+Nodes under contention. Require the next exact candidate to pass CI.
+This is not a macOS portability repair or a change to any shipped code.
