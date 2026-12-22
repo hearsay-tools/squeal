@@ -4379,3 +4379,42 @@ The first batch showed the header after the first edit. This does not
 meet the SessionStart requirement. Also distinguish the inherited roots'
 zero current files in the header from the 500 in the baseline. Do not
 infer a lost result or parity from that display. No new run or fix in 520.
+
+### 518 result
+
+Staged locally as `523249d61c`, not pushed. Source `42e5f1a2ec` on R9.
+The 17 changed files and full 865-file daemon manifest match the tested
+bytes. The earlier 512 CLI files match their own tested bytes. This is
+not a test of the combined build.
+
+The active-turn regression failed with Busy at native EnginePreflight on
+R9. An earlier idle fixture also returned Busy. It stays a negative control:
+a write that can advance the turn is ineligible. With the repair, both a
+late commit and an unapplied write allow a later ordinary request. The
+recorded view test paid a failure, observed one recovery, then silence,
+then a distinct failure. The runner stub returned Unavailable on a live
+follow-up. The durable registration check proves payment, not a live push.
+
+[519](../research/beta-7-recovery-challenge.md) supplied the counterexamples.
+Controls covered original stamped admission, a late epoch change, expired
+restoration, same-generation replacement at the receipt boundary, competing
+claims, sibling entry, cancellation, expiry and both lost positive vote
+outcomes. Side and immediate writes cannot opt in. Queue refusal, failed
+reads and failed re-entry leave the slot fenced by construction. Not every
+failure was injected. No wake guarantee with a live overlapping wait.
+
+One disposable Linux Boat, Rust 1.100.1, each Node PATH (22.19.0, 26.13.0):
+
+```sh
+cargo test --locked -p squeal-daemon --features dev-harness --lib --test hooks_and_settlement -- driver::control:: idle::admission:: receipts:: settlement:: test_news::accepted_silent_pass --test-threads=1
+cargo fmt -p squeal-daemon -- --check
+cargo clippy --locked -p squeal-daemon --all-targets --all-features -- -D warnings
+```
+
+Each test run passed 57 library and 55 integration tests, five ignored.
+These are Rust fixtures, not two live host runs. Formatting and strict
+Clippy passed, including a separate `daemon-allocator` check. Extra strict
+Clippy without features failed in untouched `socket/message/js_routes.rs`
+(`test_settings` gated out) and `registration/handle.rs` (dead code).
+No baseline comparison for that failure. Both affected Squeal waits gave
+no verdict. Boat deletion verified. Neither 435 nor 517 was repeated.
