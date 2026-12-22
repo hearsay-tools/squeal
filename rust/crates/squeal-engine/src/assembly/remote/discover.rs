@@ -55,6 +55,7 @@ impl Discovery {
     pub(in crate::assembly) fn submit(
         h: &host::Routed,
         changes: &[InvalidatedPath],
+        known: Option<scan::Part>,
         remote: &Remote,
         budget: Duration,
     ) -> Result<Self, ClientError> {
@@ -154,8 +155,14 @@ impl Discovery {
                 };
                 projects.push((env, producer));
             }
+            // The lane just named its files, environment and machine again.
+            let mut known = known.filter(|k| k.matches_routed(&projects));
             let mut closures = Vec::with_capacity(files.len());
             for f in files {
+                if let Some(walk) = known.as_mut().and_then(|k| k.take(&f)) {
+                    closures.push(walk);
+                    continue;
+                }
                 advance(Some(Method::Closure))?;
                 let v = r
                     .plan(Method::Closure, vec![f.json()])

@@ -61,8 +61,12 @@ function handle({ id, m, a }) {
   if (m === "coreEnvironment") return reply(core);
   if (m === "environment" || m === "recheck") return environment(m, reply);
   if (m === "blobs") return reply({});
-  if (m === "closure")
-    return reply({ testFile: a[0], paths: [a[0].path, ...(config.closure ?? [])] });
+  if (m === "closure") {
+    const walk = { testFile: a[0], paths: [a[0].path, ...(config.closure ?? [])] };
+    // 032-525: a static walk names its imports. `slowMs` holds each walk.
+    if (config.imports) walk.imports = [];
+    return config.slowMs ? void setTimeout(reply, config.slowMs, walk) : reply(walk);
+  }
   if (m === "invalidate") return reply({ recreatedProjects: [] });
   if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
   if (m === "cancel") return cancel(a, reply, log);
@@ -208,7 +212,7 @@ function environment(m, reply) {
       runnerName: runner,
       runnerVersion: "1",
       adapterVersion: "1",
-      resolvedConfig: runner === "pytest" ? JSON.stringify({ hash: installedDependencies }) : "{}",
+      resolvedConfig: runner === "pytest" ? JSON.stringify({ hash: installedDependencies }) : resolved(),
       files: [],
     },
   ]);
@@ -216,4 +220,9 @@ function environment(m, reply) {
 
 function pythonHash() {
   return fs.existsSync("py-hash") ? fs.readFileSync("py-hash", "utf8") : "py-install";
+}
+
+// 032-525: another runner configuration on the lane, without an edit here.
+function resolved() {
+  return fs.existsSync("resolved") ? fs.readFileSync("resolved", "utf8") : "{}";
 }

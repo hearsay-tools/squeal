@@ -286,6 +286,8 @@ mod listings;
 mod proof;
 #[path = "routing/pytest.rs"]
 mod pytest;
+#[path = "routing/regrow.rs"]
+mod regrow;
 
 #[path = "routing/abort.rs"]
 mod abort;

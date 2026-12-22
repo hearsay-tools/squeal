@@ -25,6 +25,18 @@ impl Driver {
         }
         let view = j.engine().status_view();
         let c = view.control();
+        // Until the listing is published there is no verdict to withdraw. The
+        // comparison starts from the publication, never from an earlier cut.
+        if refresh.joined {
+            if !c.ready && j.engine().can_join_discovery() {
+                return Ok(false);
+            }
+            let withdrawals = view.withdrawals();
+            let refresh = self.refresh.as_mut().unwrap();
+            refresh.joined = false;
+            refresh.flight_withdrawals = Some(withdrawals);
+            return Ok(true);
+        }
         if let Some(withdrawals) = refresh.flight_withdrawals {
             if withdrawals != view.withdrawals() || c.problem.is_some() || c.conflict {
                 self.refuse_comparison(j);

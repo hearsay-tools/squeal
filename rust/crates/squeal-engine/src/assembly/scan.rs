@@ -2,7 +2,7 @@
 mod cache;
 mod proof;
 mod window;
-pub(super) use cache::{Cache, incremental};
+pub(super) use cache::{Cache, Part, incremental};
 
 use super::*;
 use crate::keying::{Identity, Producer};
@@ -91,8 +91,11 @@ impl Scan {
                 match &self.call {
                     Call::Begin => {
                         remote.listing = None;
+                        // This lane has no incremental invalidation. Only a
+                        // scan without edits may reuse its walks.
+                        let known = self.cache.remove(&self.part).filter(|_| changes.is_empty());
                         self.call = Call::Routed(
-                            remote::Discovery::submit(h, changes, remote, budget)
+                            remote::Discovery::submit(h, changes, known, remote, budget)
                                 .inspect_err(|e| remote.listing = Some((e.to_string(), None)))?,
                         )
                     }

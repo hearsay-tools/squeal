@@ -19,18 +19,21 @@ impl WorktreeEngine {
                 .all(|h| matches!(h, Host::Js(_)) && h.omitted() == 0)
     }
 
-    /// A local JS listing is due or under way. A reader that arrives now can
-    /// wait for its publication and compare that with the producers and disk,
-    /// as it would for one published before the call. Asking for another pass
-    /// adds no proof, and frequent readers would keep the listing from ever
-    /// finishing (032-525). A native graph cannot be compared, so its reader
-    /// still needs a new pass.
+    /// A JS listing is due or under way, here or on an awake routed lane. A
+    /// reader that arrives now can wait for its publication and compare that
+    /// with the producers and disk, as for one published before the call.
+    /// Asking for another pass adds no proof, and frequent readers would keep
+    /// the listing from ever finishing (032-525). A native graph cannot be
+    /// compared, so its reader still needs a new pass.
     pub fn can_join_discovery(&self) -> bool {
-        !matches!(self.state, State::Ready | State::Quiet)
+        !self.control().ready
+            && self.state != State::Quiet
             && self.problem.is_none()
             && !self.held()
             && !self.tentative_inventory()
-            && self.remote().is_none()
+            && self
+                .remote()
+                .is_none_or(|r| !r.dormant() && r.why().is_none())
             && self.config.hosts.iter().all(|h| matches!(h, Spec::Js(..)))
     }
 

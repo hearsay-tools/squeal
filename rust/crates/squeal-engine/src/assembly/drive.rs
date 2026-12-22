@@ -114,8 +114,12 @@ impl WorktreeEngine {
         // Its own verification starts only after the front result's exact ack.
         if ended && self.outcomes.pending().is_none() && !self.can_verify_tier() {
             let empty_crash = self.can_record_empty_crash();
-            self.state = State::Dirty;
-            self.watch.request_reconcile();
+            if self.can_regrow_routed() {
+                self.regrow();
+            } else {
+                self.state = State::Dirty;
+                self.watch.request_reconcile();
+            }
             if empty_crash {
                 self.learn()?;
                 self.finish(at)?;

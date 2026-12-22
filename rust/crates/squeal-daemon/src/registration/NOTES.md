@@ -126,6 +126,8 @@ alone cannot protect against replacement within one daemon.
 - `refresh(files, deadline)` has the same result type. It waits for ready,
   nonquiet control. Compact status on live routed JS hosts can join discovery
   and compare the publication against disk instead of restarting the walk.
+  So can `fresh`, local or routed, but never on a dormant lane or beside a
+  flight (032-525).
   A changed route or inputs still require reconciliation. A tentative dormant
   listing never qualifies. After copying requested detail,
   force a shared snapshot and recheck readiness immediately before reply.
