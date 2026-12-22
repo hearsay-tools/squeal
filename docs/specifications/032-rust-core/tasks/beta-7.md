@@ -4741,7 +4741,7 @@ As of 2026-12-22, 23:55 Warsaw. Numbers are final only at publishing.
 | 9 | 003-51 (#381, first part), `88eb70fe5b` | review PASS, package and Cezar check passed on `00c7915afb`; rebase on beta.8 |
 | 10 | 032-526 (#382), `02657d97aa` | review PASS, Linux CI green on beta.7's base; rebase, rerun @1773's three cases |
 | 11 | 011-500 (#382), `efb7461016` | as 10 |
-| 12 | 003-52 (#381, second part), `4a7254d5e9` on `fix/381-failed-runner` | review PASS; needs 011-500 below it, @9720 rebases and squashes after beta.11's tag |
+| 12 | 003-52 (#381, second part), `9b37341018` on `fix/381-failed-runner` | not ready: a second product gap fixed after the PASS, full CI and delta review running; needs 011-500 below it, @9720 rebases and squashes after beta.11's tag |
 
 Then the human's list: lost-reply silent sessions, late short waits, the idle
 session after a restart, the missed startup message.
