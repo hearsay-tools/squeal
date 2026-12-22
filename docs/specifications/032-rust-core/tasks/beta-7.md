@@ -3461,3 +3461,20 @@ stop and cleanup. Separate timed-out from missing work, and prior requests
 from recovery. Report a miss or ambiguity promptly. No waiver, product
 or harness change in Git, user access or extra probes. Verify sandbox
 deletion. Commit only `research/beta-7-stable-post-loss.md`.
+
+### 502. Correct the disposable setup
+
+Decision 63450, 2026-12-22. Continue the same comparison. Correct routine
+harness setup failures within the approved scope without waiting for a
+new decision. Preserve [the first setup miss](../research/beta-7-stable-post-loss.md),
+`13584a2d96`, before edits or fault. Apply the two corrections identified
+there. Keep the actual socket and identity checks, distinguish the registry
+and provider identifiers, and record each predicate separately. Check the
+remaining predicates against retained evidence and source before the run.
+Use the first pair of batches, not later requests to finish the first edit.
+Allow the pair itself to finish if stable hooks take longer. Record offsets.
+
+Use /researcher. Same scope, readiness, fault and deadlines as 502 above.
+One measured stable comparison. Do not retry a product outcome, weaken
+readiness, alter TypeScript, or touch a user's environment. Preserve the
+first report in Git. Update it with the corrected run and deletion evidence.
