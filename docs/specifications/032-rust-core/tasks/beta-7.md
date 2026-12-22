@@ -2660,3 +2660,14 @@ reply and a forwarded Refresh, distinguish deadline expiry from a relay
 error, and report when no plain call occurred. Require completed fresh
 proof for a verdict. Prove an answered delayed plain call on timeout in
 the separate all-moving control. No remote substitute or product change.
+
+### 486 focused result
+
+First settle observer repair `48f12d2a86`, staged locally. The unmodified
+flat client reproduced the error on both Nodes. In the repaired harness
+53/53 focused tests passed on each Node, including 34 real socket controls.
+Five aligned CLI calls needed six observations with one Busy. Replacing
+one sibling during the second read failed. Bootstrap refusal, second Busy,
+deadlines, malformed frames, incomplete evidence and sibling cancellation
+remain failures. Record `cell.json` `startup[i].statsBusy` for each Rust
+settle, including failures. No shipping shim changes. No score inferred.
