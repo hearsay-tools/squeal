@@ -3215,6 +3215,29 @@ second process after the first scan. That addition must block the switch.
 The log does not establish which records changed. No reproduction, test
 change or attribution to TypeScript. Keep the failed job.
 
+### Candidate 6 paired results, final
+
+[Scheduler](../../../bench/results/2026-12-22-ts-14073f2a7746-vs-rust-14073f2a7746-default-AMD-EPYC-2/RESULTS.md)
+passed all 18 legs. All 30 broad verdicts were current. All 240 expected
+pushes arrived. The nine Rust `wt-3` stops returned 0. No Busy reply in
+15 Rust settlement observations. Separate [hooks run](../../../bench/results/2026-12-22-ts-14073f2a7746-vs-rust-14073f2a7746-default-AMD-EPYC/INCOMPLETE.md):
+six passing reference legs, then six failed Rust stress waits. Its raw
+report predates decision 58756. No TS stress leg on this build.
+
+Matched means, TypeScript to Rust, milliseconds except score:
+
+| Cell | Score | PreToolUse p95 | PostToolBatch p95 | Status p95 |
+| --- | --- | --- | --- | --- |
+| `size-l` | 65 → 86 | 98 → 302 | 251 → 1,088 | 228 → 144 |
+| `wt-3` | 75 → 88 | 104 → 231 | 150 → 561 | 194 → 57 |
+| `load-50` | 82 → 91 | 107 → 128 | 182 → 480 | 202 → 56 |
+
+No 15-point score drop. The better scores hide slower tool hooks. Rust
+PostToolBatch p95 exceeded the 200 ms warning limit in each scheduler
+cell. The slowest hook was 1,543 ms. `size-l` broad waits on TypeScript
+took 167–189 s here. Different machines and builds: this does not explain
+or supersede candidate 7's 300 s TypeScript timeout.
+
 ## Candidate 8 checks
 
 2026-12-22, decisions 60987 and 61400. One sixth portability round
