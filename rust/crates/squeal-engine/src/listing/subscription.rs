@@ -46,11 +46,13 @@ impl Listing {
         created_at: i64,
     ) -> io::Result<Pass> {
         let mut synced = self.synced.take();
+        self.names = None;
         let pass = self
             .observe(ledger, watch, hints, now, created_at, &mut synced)
             .inspect_err(|_| watch.request_reconcile())?;
         // Leave no proof on any error, including a failed update.
         self.synced = synced;
+        self.names = Some(pass.names.clone());
         Ok(pass)
     }
 

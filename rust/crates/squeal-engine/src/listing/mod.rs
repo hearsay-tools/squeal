@@ -1,8 +1,10 @@
 //! Observe git scope and reconcile one native batch. Publish only after ack.
 mod git;
 mod inspect;
+mod scratch;
 mod subscription;
 mod views;
+pub(crate) use scratch::{Launch, Scratch, gone};
 use subscription::Synced;
 pub(crate) use views::below;
 
@@ -50,6 +52,8 @@ pub struct Listing {
     rules: Rules,
     full: bool,
     views: views::Views,
+    /// From the last pass, accepted or not. None after a failed one.
+    names: Option<Arc<scratch::Names>>,
 }
 
 #[must_use = "acknowledge the pass after writing, or request reconciliation"]
@@ -60,6 +64,7 @@ pub struct Pass {
     moved: Vec<String>,
     views: views::Views,
     rules: Rules,
+    names: Arc<scratch::Names>,
 }
 
 impl Pass {
@@ -95,6 +100,7 @@ impl Listing {
             rules: Rules::default(),
             full: true,
             views: views::Views::new(),
+            names: None,
         })
     }
 
@@ -132,7 +138,7 @@ impl Listing {
         created_at: i64,
         synced: &mut Option<Synced>,
     ) -> io::Result<Pass> {
-        let (status, membership) = self.membership(ledger)?;
+        let (mut status, membership) = self.membership(ledger)?;
         let full = self.full
             || hints.reconcile
             || hints.lost.is_some()
@@ -232,6 +238,10 @@ impl Listing {
             *synced = Some(Synced::new(self, ledger, &status, &rules));
             Some(spec)
         };
+        let names = Arc::new(scratch::Names {
+            members: membership.clone(),
+            opaque: std::mem::take(&mut status.excluded),
+        });
         let batch = Batch {
             trigger,
             created_at,
@@ -253,6 +263,7 @@ impl Listing {
             rules,
             views,
             moved,
+            names,
         })
     }
 

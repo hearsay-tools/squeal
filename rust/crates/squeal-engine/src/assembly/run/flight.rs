@@ -23,7 +23,7 @@ pub(in crate::assembly) struct Flight {
     pub observed_env: Option<Vec<squeal_wire::runner::Environment>>,
     pub selection: Option<std::sync::Arc<str>>,
     pub logs: logs::RunLogs,
-    pub(super) sequence: u64,
+    pub(in crate::assembly) sequence: u64,
     pub(in crate::assembly) part: usize,
     pub(in crate::assembly) call: Option<Run>,
     pub(super) cut: Option<Cut>,
@@ -36,6 +36,9 @@ pub(in crate::assembly) struct Flight {
     pub report: Option<Value>,
     pub(super) lost: bool,
     pub learned: Option<Value>,
+    /// What stood in this worktree as the run was sent. None: unknown, so
+    /// nothing the run wrote can be told from an input. A guest's tree is.
+    pub launch: Option<crate::listing::Launch>,
     pub barred: HashSet<FileId>,
     pub bar_all: bool,
 }

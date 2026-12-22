@@ -184,3 +184,49 @@ fn a_skip_without_a_known_test_is_not_a_file_pass_and_a_remote_runtime_row_is_no
     );
     assert_eq!(t.run(2, &reported).decision, Decision::UnprovedRemote);
 }
+
+#[test]
+fn the_third_refusal_in_a_row_at_one_key_names_the_file_and_why() {
+    let mut t = Tree::new("given-up");
+    let observed = |field: &str, path: &str| {
+        let row = object! {"testFile"=>file().json(), "paths"=>array![],"directories"=>array![]};
+        with(pass(), "observed", array![with(row, field, array![path])])
+    };
+    assert_eq!(t.run(1, &pass()).decision, Decision::Accepted);
+    let rewrote = observed("rewritten", "helper");
+    for seq in [2, 3] {
+        assert!(t.run(seq, &rewrote).states.is_empty());
+    }
+    // A key that moved meanwhile starts a new row.
+    t.start(4);
+    let moved = t.settle(4, Completion::Report(&rewrote), |_| {
+        Some(Current::local("other"))
+    });
+    assert!(moved.files[0].states.is_empty());
+    for (seq, report, reason) in [
+        (
+            5,
+            &rewrote,
+            "inputs changed during 3 runs in a row (helper)",
+        ),
+        (
+            9,
+            &observed("paths", "new"),
+            "3 runs in a row read paths no earlier run had read (new)",
+        ),
+    ] {
+        for seq in [seq, seq + 1] {
+            assert!(t.run(seq, report).states.is_empty());
+        }
+        let out = t.run(seq + 2, report);
+        assert_eq!(out.decision, Decision::Unstable);
+        assert!(out.states.iter().any(|s| s.check == Check::File));
+        for state in &out.states {
+            assert_eq!(state.outcome, Outcome::Unknown);
+            assert_eq!(state.summary.as_ref().unwrap().to_string_lossy(), reason);
+        }
+        assert_eq!(t.known().key, None);
+        // A saved result ends it.
+        assert_eq!(t.run(seq + 3, &pass()).decision, Decision::Accepted);
+    }
+}

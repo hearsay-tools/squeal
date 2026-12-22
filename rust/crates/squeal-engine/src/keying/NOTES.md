@@ -92,9 +92,10 @@ observations or within unobserved ignored paths.
   remote core overrides, policy reload, native execution or shared-store lookup.
   Raw/nonrepresentable evidence, stale imports, unsupported inputs or runtime
   conflicts can reject the entire attempt. Observed direct/module paths and
-  rewrites are retained conservatively, without TS scratch-directory pruning.
-  Recursive globs and observed listings expand. A **report** claiming a
-  rewritten read cannot yet certify a result (53). A newly
+  rewrites are retained, except the run's own scratch, which `learn` takes
+  out of the row first (032-526, `src/listing/NOTES.md`).
+  Recursive globs and observed listings expand. A **report** claiming any
+  other rewritten read cannot certify a result (53). A newly
   created runtime file can require a second stable run. `.git` is keyed by
   kind, not its text; observations of its contents are unsupported.
 - Ordinary Cargo tests replay all 14 installed `corpusKey` vectors using

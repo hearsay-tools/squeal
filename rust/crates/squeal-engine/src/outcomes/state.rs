@@ -174,6 +174,46 @@ impl FileOutcome {
         }
     }
 
+    /// The last refusal of a row. Without a state nothing would say that this
+    /// file has no result and gets no further run at its key.
+    pub(super) fn give_up(&mut self, previous: &[State], reason: String, roots: &TempRoots) {
+        let summary = JsString::from(reason);
+        self.unknown(previous, &summary);
+        if !self.states.iter().any(|s| s.check == Check::File) {
+            self.states.push(State {
+                check: Check::File,
+                outcome: Outcome::Unknown,
+                duration_ms: None,
+                location: None,
+                summary: Some(summary),
+                fingerprint: None,
+            });
+        }
+        self.transitions = self.moves(previous, roots);
+    }
+
+    fn unknown(&mut self, previous: &[State], summary: &JsString) {
+        self.states = previous
+            .iter()
+            .map(|s| State {
+                check: s.check.clone(),
+                outcome: Outcome::Unknown,
+                duration_ms: None,
+                location: s.location.clone(),
+                summary: Some(summary.clone()),
+                fingerprint: None,
+            })
+            .collect();
+    }
+
+    fn moves(&self, previous: &[State], roots: &TempRoots) -> Vec<Transition> {
+        let before: HashMap<_, _> = previous.iter().map(|s| (&s.check, s)).collect();
+        self.states
+            .iter()
+            .filter_map(|s| transition(before.get(&s.check).copied(), s, roots))
+            .collect()
+    }
+
     pub(super) fn compare(
         &mut self,
         previous: &[State],
@@ -201,17 +241,7 @@ impl FileOutcome {
                     .unwrap_or_else(|| {
                         format!("squeal: {reason:?} result for {}", self.file.path).into()
                     });
-                self.states = previous
-                    .iter()
-                    .map(|s| State {
-                        check: s.check.clone(),
-                        outcome: Outcome::Unknown,
-                        duration_ms: None,
-                        location: s.location.clone(),
-                        summary: Some(summary.clone()),
-                        fingerprint: None,
-                    })
-                    .collect();
+                self.unknown(previous, &summary);
                 // Revoke even a previous hit at the same key. No transition
                 // can be attributed to an ambiguous report.
                 if reason == Decision::NameCollision {
@@ -219,12 +249,7 @@ impl FileOutcome {
                 }
             }
         }
-        let before: HashMap<_, _> = previous.iter().map(|s| (&s.check, s)).collect();
-        self.transitions = self
-            .states
-            .iter()
-            .filter_map(|s| transition(before.get(&s.check).copied(), s, roots))
-            .collect();
+        self.transitions = self.moves(previous, roots);
     }
 }
 

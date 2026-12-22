@@ -10,6 +10,7 @@ pub use selection::*;
 pub use state::*;
 
 use crate::{
+    listing::Scratch,
     paths::PathId,
     revision::{Batch, Candidate, Content, Ledger, Source, Trigger},
 };
@@ -19,12 +20,15 @@ use squeal_store::repos::TestFileRef;
 use std::{
     collections::{HashMap, HashSet},
     io,
+    path::PathBuf,
 };
 
 struct Flight {
     run: Provenance,
     epoch: u64,
     files: Vec<Selection>,
+    /// Where to look for what the run left behind.
+    root: PathBuf,
 }
 
 type Id = (String, PathId);
@@ -43,8 +47,13 @@ pub struct Outcomes {
     active: HashMap<u64, Flight>,
     running: HashMap<Id, u64>,
     known: HashMap<Id, Known>,
+    refused: HashMap<Id, (String, u8)>,
     pending: Option<ResultBatch>,
 }
+
+/// After this many refusals in a row at one key the scheduler offers the file
+/// no more (`squeal-scheduler`, `runs.rs`), so its last one must say so.
+const REFUSALS: u8 = 3;
 
 impl Outcomes {
     pub fn new(worktree: impl Into<String>, roots: TempRoots) -> Self {
@@ -55,6 +64,7 @@ impl Outcomes {
             active: HashMap::new(),
             running: HashMap::new(),
             known: HashMap::new(),
+            refused: HashMap::new(),
             pending: None,
         }
     }
@@ -86,6 +96,7 @@ impl Outcomes {
         if let Some(id) = id(ledger, file) {
             self.running.remove(&id);
             self.known.remove(&id);
+            self.refused.remove(&id);
         }
         Ok(())
     }
@@ -146,6 +157,7 @@ impl Outcomes {
                 run,
                 epoch: ledger.epoch(),
                 files,
+                root: PathBuf::new(),
             },
         );
         Ok(())
@@ -157,6 +169,17 @@ impl Outcomes {
             selected.remote = machines.get(&selected.file).cloned();
         }
     }
+
+    /// Only after the listing proved these paths absent at launch. `finish`
+    /// looks if the run has left any of them behind.
+    pub(crate) fn own_scratch(&mut self, seq: u64, mut scratch: Scratch) {
+        let flight = self.active.get_mut(&seq).unwrap();
+        for selected in &mut flight.files {
+            selected.left = scratch.files.remove(&selected.file).unwrap_or_default();
+        }
+        flight.root = scratch.root;
+    }
+
     /// Consume the one terminal reply. A failed disk read leaves the flight
     /// intact: retry with the same report, or settle it explicitly as lost.
     pub fn finish(
@@ -216,12 +239,15 @@ impl Outcomes {
         };
         let flight = self.active.remove(&seq).unwrap();
         let mut files = Vec::new();
-        for (s, id) in flight.files.into_iter().zip(ids) {
+        for (mut s, id) in flight.files.into_iter().zip(ids) {
+            s.settle_scratch(&flight.root);
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
             let mut out = FileOutcome::new(&s, id.1);
             if self.running.get(&id) == Some(&seq) {
                 self.running.remove(&id);
-                if let Some(now) = current(&s.file).filter(|now| now.key == s.key) {
+                let now = current(&s.file);
+                let rekeyed = now.as_ref().is_some_and(|now| now.key != s.key);
+                if let Some(now) = now.filter(|now| now.key == s.key) {
                     out.decision = if s.inputs.iter().any(|&p| {
                         moved.contains(&p)
                             || ledger.moved_at(p).is_none_or(|epoch| epoch > flight.epoch)
@@ -240,6 +266,20 @@ impl Outcomes {
                             summary: reply.failure.clone(),
                             fingerprint: None,
                         });
+                    }
+                }
+                let refused = matches!(out.decision, Decision::Stale | Decision::Unstable);
+                if !refused || rekeyed {
+                    self.refused.remove(&id);
+                } else {
+                    let (key, times) = self.refused.entry(id).or_default();
+                    if *key != s.key {
+                        (*key, *times) = (s.key.clone(), 0);
+                    }
+                    *times = times.saturating_add(1);
+                    if *times >= REFUSALS {
+                        let reason = reply.refusal(&s, ledger, &moved, flight.epoch);
+                        out.give_up(previous, reason, &self.roots);
                     }
                 }
             }
