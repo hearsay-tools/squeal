@@ -2204,3 +2204,14 @@ of a code change. No Rust stress leg ran. This is not the six-worktree
 300-second broad edit in 45436. No new exception. Check startup in each
 leg on the fifth candidate, without changing deadlines or rerunning the
 failed schedule. Report it separately from edits and teardown.
+
+### 476 focused result
+
+Staged `af03e530a8` from `b68f658a16` on `ad0b822e32`. The [476
+report](../research/beta-7-retire-exited-runner.md) stays with the 433
+and 475 evidence. Both Node orders passed 29 focused checks each. In
+18 fixed CLI cases, a confirmed earlier idle exit no longer prevented a
+stop mark. Rejection or loss during Close still failed without a mark.
+The two deliberate provider failures still returned 7 while stop returned
+0. Check actual provider exits in 433. Do not infer success from the mark.
+No Squeal verdict for Rust. Require joined checks and new installed proof.
