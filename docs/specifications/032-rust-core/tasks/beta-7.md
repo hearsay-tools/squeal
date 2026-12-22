@@ -3920,3 +3920,20 @@ the smallest deterministic counterexample and options to preserve all
 existing gates, cadence and complete proof. No reruns, code changes,
 experiments, CI or Darwin work. Static evidence only. A sixth pacing
 repair requires the human (57743). No change to tests or deadlines.
+
+### Candidate 9 installed result
+
+[433 failed](../research/beta-7-package-r9.md#fail-no-idle-turn-in-fast).
+Six scenarios ran. The untraced first failure woke the original waiter.
+Upgrade refused a live stable waiter, installed after SessionEnd and rolled
+back after real mixed results. The external overlap control showed Pending
+before Fast and one delivery. The failed control did not reach that order.
+The 178 Pending poll replies do not show a wake was due while still in-turn.
+A Read batch delivered the failure after the source wait. A later batch
+reported recovery once. No title failure reached B. Both stops and
+provider releases succeeded. The isolated Boat was deleted.
+
+Nine cases remain unmeasured, including restart, offline stop and loss
+recovery. No clearance under 48304, 59498 or 502. The six fixture lockfiles
+match each other, not checked against R7. Do not equate the changed test
+keys with a change to the binary.
