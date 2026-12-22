@@ -2935,3 +2935,22 @@ still execute or write after replacement? What is proved vs possible?
 Identify the narrowest safe control and owner. No settings changes,
 product edits, builds, live access or experiments. Commit only
 `research/beta-7-remote-survivors.md`.
+
+### 433 installed observations on candidate 6
+
+[Partial report](../research/beta-7-package-r6.md). Both roots were
+active with positive remote lists before editing. The live stable waiter
+blocked upgrade until SessionEnd. Mixed failures and repair, rollback
+with a missing root and new stable runs all worked. The ordinary edit
+retired the first waiter before Stop. A separate external edit showed
+overlapping waiter processes, not lock contention. Both delayed Fast
+controls proved Pending first. Restarting just A with B live delivered
+once on the next batch, not at idle (48304). Both prior-ledger cases ran.
+
+During permanent outage both roots were already bound. The five waits
+had no verdict, stops and releases succeeded and leases cleared. With
+restoration after a kill or dropped traffic, work resumed on the same
+guest without a manual command. The dropped connection left both old
+hosts alive after release. Do not equate empty local process and lease
+lists with guest cleanup. Stopped the matrix and verified deletion of
+the disposable Boat. No first-connect or post-edit kill result on R6.
