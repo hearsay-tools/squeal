@@ -1,3 +1,4 @@
+use super::decision::Decision;
 use super::*;
 use squeal_text::{
     check::CheckId,
@@ -74,9 +75,13 @@ pub(super) fn print(
     io: &mut Io<'_>,
     now: impl FnOnce() -> Instant,
 ) -> u8 {
-    let named = !opts.paths.is_empty() && opts.wait.is_some();
-    let decision = named.then(|| decision::Decision::classify(&a));
-    let elapsed = now().duration_since(a.start);
+    let (decision, elapsed) = match opts.wait {
+        Some(limit) if !opts.paths.is_empty() => {
+            let (decision, elapsed) = Decision::wait(&a, limit, now);
+            (Some(decision), elapsed)
+        }
+        _ => (None, now().duration_since(a.start)),
+    };
     let ms = elapsed.as_millis() as i64;
     let command = squeal_status::harness::status_command(
         io.env,
@@ -118,7 +123,7 @@ pub(super) fn print(
             vec![line + &worktree(status)],
         )
     } else {
-        let decision = decision.unwrap_or_else(|| decision::Decision::classify(&a));
+        let decision = decision.unwrap_or_else(|| Decision::classify(&a));
         let (payload, lines) = super::named::named(
             &a,
             decision,

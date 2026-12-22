@@ -185,6 +185,16 @@ pub(super) fn named(
             "Focused: selected checks only; no file verdict requested".into()
         }
         None => format!("Named test files at revision {rev}: {counted}"),
+        Some("deadline") => {
+            let what = if sel.focus.is_some() {
+                "Focused checks"
+            } else {
+                "Named test files"
+            };
+            format!(
+                "{what} have no verdict: the decision for revision {rev} finished {after}, at or past the deadline"
+            )
+        }
         Some("no-daemon") => {
             let at = if snapshot {
                 format!(" at revision {rev}")
@@ -238,7 +248,7 @@ pub(super) fn named(
     line += &worktree(&a.status);
     if matches!(
         reason,
-        Some("no-daemon" | "pending" | "unlisted" | "unsynced")
+        Some("no-daemon" | "pending" | "unlisted" | "unsynced" | "deadline")
     ) {
         let when = if reason == Some("no-daemon") {
             if snapshot {
@@ -249,7 +259,7 @@ pub(super) fn named(
         } else {
             "again"
         };
-        let paths = opts
+        let mut paths = opts
             .paths
             .iter()
             .map(|p| {
@@ -259,6 +269,12 @@ pub(super) fn named(
             })
             .collect::<Vec<_>>()
             .join(" ");
+        if !snapshot {
+            for check in &opts.checks {
+                let word = shell_word(&check.as_str().into());
+                paths += &format!(" --check {}", word.to_string_lossy());
+            }
+        }
         line += &format!(
             ". For the verdict, wait {when}: `{cmd} status --wait {} {paths}`",
             opts.wait.map_or(60000, |d| d.as_millis())

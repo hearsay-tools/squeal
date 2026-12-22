@@ -18,6 +18,20 @@ pub(super) struct Decision<'a> {
 }
 
 impl<'a> Decision<'a> {
+    /// One clock sample for both eligibility and reporting. Never replace
+    /// a real reason, or change the cut just because its decision was late.
+    pub fn wait(a: &'a Answer, limit: Duration, now: impl FnOnce() -> Instant) -> (Self, Duration) {
+        let mut decision = Self::classify(a);
+        let elapsed = now().duration_since(a.start);
+        if matches!(decision.verdict, Verdict::Pass | Verdict::Fail)
+            && (elapsed >= limit || decision.outcome == "timeout")
+        {
+            decision.outcome = "timeout";
+            decision.verdict = Verdict::None("deadline");
+        }
+        (decision, elapsed)
+    }
+
     pub fn classify(a: &'a Answer) -> Self {
         let sel = &a.selected;
         let mut counts = [0; 4];

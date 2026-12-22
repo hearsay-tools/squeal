@@ -121,9 +121,14 @@ kept: `named` for a snapshot, `wait` for a wait.
   the proof and local marker check. This includes matching current
   failures and stored focus results. Sample `waitedMs` once at that
   decision, before resolving the command and formatting either output.
-  This is not an RPC receipt time or a lock through printing. A change
-  after the last marker sample is not observed by that sample. Snapshots
-  and pathless waits keep their original elapsed-time boundary.
+  Compare the same elapsed duration before rounding. At or beyond the
+  limit an otherwise decisive wait (including a focused failure) gives
+  `timeout`, `none`, exit 3 and reason `deadline` (68546). Real reasons,
+  file evidence, known failures and completeness do not change. A timely
+  decision survives slow printing. This is not an RPC receipt time or a
+  lock through printing. A change after the last marker sample is not
+  observed by that sample. Snapshots and pathless waits keep their
+  original elapsed-time boundary.
 - The last read against TypeScript (`squeal--v0.1.812`,
   `src/cli/wait/wait.ts` `pollStatus`, `presence.ts` `readBound`). TS
   polls once a second, ends a pause early when its sync answers, rereads
@@ -172,8 +177,8 @@ kept: `named` for a snapshot, `wait` for a wait.
   `ask.rs`. The private retry writer's retention rules are mirrored in
   `records.rs`; change both together. Only committed IDs appear in `asked`.
   The daemon can publish a result before closing its retry record. The wait
-  deadline bounds RPCs and the ask transaction (also capped at 10 s), not
-  the cost of the final read and formatting.
+  deadline bounds RPCs and the ask transaction (also capped at 10 s).
+  The final read can overrun it, but cannot then give a verdict.
 - `warmup::dispatch_warmup_files` requests a waiting checkpoint of the full
   inventory, including slow files. At this baseline that queues missing results,
   not a forced rerun of current files, even for setup. This is the single

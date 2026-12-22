@@ -76,7 +76,7 @@ fn render(a: Answer, wait: Option<Duration>, after_marker: Duration) -> (Value, 
         wait,
         paths: vec!["x.test.mjs".into()],
         checks: if a.selected.focus.is_some() {
-            vec!["bad".into()]
+            vec!["bad".into(), "a name".into()]
         } else {
             vec![]
         },
@@ -96,6 +96,41 @@ fn at(a: Answer, after_marker: Duration) -> (Value, String) {
 }
 
 #[test]
+fn a_marker_finishing_at_expiry_cannot_confirm_a_pass() {
+    let (_dir, store, _db) = marker_store();
+    let mut a = current(false);
+    a.synced = store.unchanged(&a.selected);
+    let (sel, text) = at(a, LIMIT);
+    assert_eq!(sel["outcome"], "timeout", "{sel}");
+    assert_eq!(sel["result"], "none");
+    assert_eq!(sel["code"], 3);
+    assert_eq!(sel["waitedMs"], 2500);
+    assert_eq!(sel["reason"], "deadline");
+    assert!(yes(&sel["complete"]));
+    assert_eq!(sel["testFiles"][0]["verdict"], "pass");
+    assert!(
+        text.contains("no verdict") && text.contains("deadline"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_late_failure_stays_visible_but_is_not_a_verdict() {
+    let mut a = current(true);
+    a.selected.unmatched.push("other".into());
+    let (sel, text) = at(a, LIMIT + TICK);
+    assert_eq!(sel["reason"], "deadline");
+    assert_eq!(sel["unmatched"][0], "other");
+    assert!(text.contains("other"), "{text}");
+    assert_eq!(sel["outcome"], "timeout", "{sel}");
+    assert_eq!(sel["result"], "none");
+    assert_eq!(sel["code"], 3);
+    assert_eq!(sel["testFiles"][0]["verdict"], "fail");
+    assert_eq!(sel["verdict"]["failures"]["tests"], 1);
+    assert!(text.contains("known failures 1"), "{text}");
+}
+
+#[test]
 fn delayed_printing_does_not_change_a_timely_failure_with_an_unmatched_path() {
     let mut a = current(true);
     a.selected.unmatched.push("other".into());
@@ -112,6 +147,41 @@ fn delayed_printing_does_not_redate_a_timely_pass() {
     let (sel, _) = at(current(false), LIMIT - TICK);
     assert_eq!(sel["result"], "pass");
     assert_eq!(sel["waitedMs"], 2499);
+}
+
+#[test]
+fn even_a_timeout_with_current_rows_must_not_print_a_verdict() {
+    let mut a = current(false);
+    a.outcome = "timeout";
+    let (sel, text) = at(a, LIMIT + Duration::from_millis(12));
+    assert_eq!(sel["waitedMs"], 2512);
+    assert_eq!(sel["result"], "none", "{text}");
+    assert_eq!(sel["code"], 3);
+}
+
+#[test]
+fn a_focused_failure_is_an_exit_one_only_while_timely() {
+    for (time, code, outcome) in [
+        (LIMIT - TICK, 1, "focused"),
+        (LIMIT, 3, "timeout"),
+        (LIMIT + TICK, 3, "timeout"),
+    ] {
+        let mut a = current(true);
+        let count = object! {"failed"=>1i64,"total"=>1i64};
+        a.selected.focus =
+            Some(object! {"testFiles"=>vec![object! {"path"=>"x.test.mjs","count"=>count}]});
+        let (sel, text) = at(a, time);
+        assert_eq!(sel["focused"]["testFiles"][0]["count"]["failed"], 1);
+        assert_eq!(sel["code"], code);
+        assert_eq!(sel["outcome"], outcome);
+        if code == 3 {
+            assert_eq!(sel["result"], "none");
+            assert_eq!(sel["reason"], "deadline");
+            assert!(text.contains("--check bad --check 'a name'"), "{text}");
+        } else {
+            assert_eq!(sel["result"], "fail");
+        }
+    }
 }
 
 #[test]
@@ -157,8 +227,7 @@ fn expiry_keeps_a_real_reason() {
     assert_eq!(sel["code"], 3);
 }
 
-#[test]
-fn a_publication_after_the_rpc_invalidates_the_marker_even_at_the_same_revision() {
+fn marker_store() -> (tempfile::TempDir, Store, rusqlite::Connection) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git/squeal")).unwrap();
@@ -168,6 +237,12 @@ fn a_publication_after_the_rpc_invalidates_the_marker_even_at_the_same_revision(
         "PRAGMA user_version=1; CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);",
     )
     .unwrap();
+    (dir, store, db)
+}
+
+#[test]
+fn a_publication_after_the_rpc_invalidates_the_marker_even_at_the_same_revision() {
+    let (_dir, store, db) = marker_store();
     let mut old = current(true);
     old.selected.files[0].row.key = Some("old".into());
     assert!(store.unchanged(&old.selected));
@@ -185,6 +260,29 @@ fn a_publication_after_the_rpc_invalidates_the_marker_even_at_the_same_revision(
     let (sel, _) = at(old, LIMIT);
     assert_eq!(sel["reason"], "unsynced");
     assert_eq!(sel["code"], 3);
+}
+
+#[test]
+fn a_late_failure_in_text_keeps_its_detail_and_explains_the_timeout() {
+    let opts = Options {
+        wait: Some(LIMIT),
+        paths: vec!["x.test.mjs".into()],
+        ..Options::default()
+    };
+    let (code, text, stderr) = output(current(true), &opts, LIMIT);
+    assert_eq!(code, 3);
+    assert!(stderr.is_empty(), "{stderr}");
+    for word in [
+        "FAIL",
+        "broken",
+        "no verdict",
+        "deadline",
+        "revision 1",
+        "status --wait 2500 x.test.mjs",
+    ] {
+        assert!(text.contains(word), "{word}: {text}");
+    }
+    assert!(!text.contains("without a current result"), "{text}");
 }
 
 #[test]
