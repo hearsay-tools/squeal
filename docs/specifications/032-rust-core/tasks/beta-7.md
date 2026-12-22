@@ -3579,3 +3579,45 @@ installer tests passed 89/89 on both Nodes. Do not publish R8. Complete
 its in-flight checks and measurements. Verify the bundles and supply the
 reviewer's controls, but reserve the full installed and managed repeats
 for the corrected stamp. No change to release gates, host or main.
+
+### Candidate 8 CI
+
+`b20115f15d`, first attempts. CI `51054198686` passed all six Node 22
+shards, Node 24 and 26 and result jobs. On shard 5 (`157633698984`)
+the installer file had 35 skips out of 89. All three 498 cases ran and
+passed. That did not cover 504. All six parity jobs passed. The four
+bundle manifests match R7 on all 46 payloads including native binaries.
+
+Rust `51054198676` failed. Both Ubuntu jobs passed. macOS `157633695681`
+used `--test-threads=1`. The watcher and five `status_at` comparisons
+passed, as did the removed-worktree controls. CLI: 349 passed, three
+failed, three ignored. R7's direct last-second case passed this time.
+The late and crossing controls passed. Serial execution did not fix the
+following waits. All three returned 3, not a false pass.
+
+- `boundary.rs:184`: first refresh expired. Another started at 1782 ms
+  and took 611 ms. Checkpoints changed from pending to pass at 2454
+  and 2464 ms. The plain call at 2474 ms expired. No completed plain
+  status. Selection timed out unsynced at 2518 ms.
+- `movement.rs:60`: Stats succeeded, the refresh at 29 ms expired and
+  the pair never formed. Timeout unsynced at 905 ms. No evidence that
+  the recheck ran.
+- `pace.rs:117`: timeout after 6009 ms. Expected pending, got unsynced.
+  The assertion stopped the test before the read cap or final pass check.
+
+No CI retry, change of deadlines, sixth pacing repair or new push.
+
+## 505. Serial Darwin refresh failures
+
+Use /researcher. Static only. Explain what the three candidate 8 failures
+establish. Compare the candidate 7 traces and 488–490. Start with the
+relay's forwarded and expired states. Follow the first refresh, the daemon
+and real runner work, any serialization, and the wait's choice of timeout
+reason. Distinguish evidence of a test setup problem from work that a
+real named wait also pays. Is there a single owner before polling starts?
+What would disprove that? Separate the new 6 s case from the short waits.
+
+Identify the smallest decisive observation and a repair boundary with
+costs, alternatives and preserved controls. Do not assume another pacing
+change, a wider deadline or a better machine. No probes, retries, product,
+fixture or workflow changes. Commit only `research/beta-7-serial-refresh.md`.
