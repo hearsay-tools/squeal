@@ -6,7 +6,7 @@ Approved by the human on 2026-12-22 ("Fix GitHub issue #381"). Evidence: `../res
 
 A root `vite.config.*` counts as Vitest only when its text names `vitest`, or when it cannot be read. `vitest.config.*`, `vitest.workspace.*`, `vitest.projects.*` and `vitest` in the root manifest count as before, and with no other runner configured the daemon still builds Vitest. Installed packages do not count, so the answer does not change with an install. Setup follows the same rule, so its count of test files is right too.
 
-Owns: `rust/crates/squeal-policy/src/status.rs` and its tests. The generated policy-facts contract stays as TypeScript answers; no case in it may change.
+Owns: `rust/crates/squeal-policy/src/status.rs` and its tests. The generated contracts stay as TypeScript answers. One input changed in `test/contracts/policy`: the `vite.config.mjs` case now names `vitest`, so both cores agree on it.
 
 ## 003-52 a failed runner (worker; slice)
 
@@ -21,6 +21,8 @@ Contract:
 3. While a configured or detected runner has no listing because it failed, a checkpoint is not complete: no "every test file is current", no `fullSuite.atCurrentRevision: true`; `run --all --wait` and `warmup` exit 3 and name the runner. Known failures in the healthy runners keep exit 1, and that text does not claim every file has a result. Text, `--json` and exit code agree. This holds for a single failed runner too.
 4. A named wait on a healthy runner's file answers for that file. On a file no healthy runner lists, it names the failed runner instead of "not a test file any runner here lists".
 5. A repository whose runners start and list no files reads as today.
+
+Seen on Rust at `156903a8b5` (coordinator, 2026-12-22): with a Vitest that cannot load, the daemon stays in "still listing", `warmup` had not ended after 40 s and the healthy node:test file has no verdict. No false clean pass.
 
 First step: reproduce with the fixture of `../research/probes/issue-381/` on the built Rust binary, and record which of the five points already hold. TypeScript's `composite-runner.ts` and `composite-gate.ts` (`markListingGap`) are for reading only. Leads: `squeal-engine/src/assembly/` (`config.rs`, `scan.rs`, `status.rs`), `squeal-engine/src/listing/` and `squeal-cli/src/warmup/mod.rs`. Worker @6524.3 (032-525) works in `squeal-daemon` service, hooks and registration: say so before you edit there.
 
