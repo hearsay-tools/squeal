@@ -2185,3 +2185,22 @@ same pump finished, not equality of two errors or a disconnected channel.
 432 checks this boundary. In 433 also check legacy `daemon-stopped` marks,
 provider exit codes and retained edits. A release request alone is not
 evidence of success. Keep the failed runs and the uncertain attribution.
+
+### 435 candidate 2: startup is not the broad edit
+
+[The second pair](../../../../bench/results/2026-12-22-ts-112085c2a870-vs-rust-112085c2a870-default-AMD-EPYC/INCOMPLETE.md)
+finished after the third. Both legs used `112085c2a870`. All 24 cells
+outside stress completed with no wrong verdict or missed delivery. TS
+and Rust scored 92/90 on ref, 63/86 on size-l, 86/92 on wt-3 and 78/90
+on load-50. Rust PostToolBatch p95 on size-l was 872 ms against 240 ms.
+No paired median dropped by 15 points.
+
+The stress scorecard **failed**. Only the TS main worktree had started.
+The 600-second startup checkpoint exited 3 without a verdict. Of 500
+files, 200 finished, 200 were running and 100 were queued. Publication
+came at 137 seconds and the first result at 404. The samples show work
+continuing under load. They do not prove completion or isolate the cost
+of a code change. No Rust stress leg ran. This is not the six-worktree
+300-second broad edit in 45436. No new exception. Check startup in each
+leg on the fifth candidate, without changing deadlines or rerunning the
+failed schedule. Report it separately from edits and teardown.
