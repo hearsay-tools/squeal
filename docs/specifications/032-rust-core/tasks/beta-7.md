@@ -2857,3 +2857,18 @@ stable pending work, and changed cadence on a long wait or snapshot.
 Send the smallest concrete budget and test to the coordinator early. Check
 the proposed correction if available. Static analysis only, no builds,
 product edits or verdict. A fresh reviewer owns the final verdict.
+
+### 490 disposition
+
+[Static challenge](../research/beta-7-r7-challenge.md), not a verdict.
+The selected file may publish after a different file moves. With 110 ms
+left and a measured 60 ms pass, keep the 30 ms pause. With 80 ms left
+it would leave only 50 ms. Check that the immediate read cannot rearm
+even after an intervening ordinary poll. Keep the wake guard, the cap
+on the estimate, the multi-page cadence and the snapshot path.
+
+A first plain call has no measured cost. A slow Refresh does not price
+it, nor does the page count. Test cheap and slow first calls separately.
+No choice of pause guarantees the next publication. Check stable pending
+work at the whole-pass and actual wake cutoffs too. These cases went to
+489. The independent reviewer must check the final code and macOS results.
