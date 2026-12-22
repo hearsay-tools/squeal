@@ -4635,3 +4635,15 @@ the `!f.routed` conditions). So on a remote pool an edit made while tests
 run waits for them. The Cezar driver edits only when nothing runs, so its
 times do not show this. First measure an edit made during a run on r13
 or later against the stable, then decide.
+
+## 528. A lock file that is being deleted refuses the call
+
+Found by r13's Linux x64 Rust job (run 51176330409, 2026-12-22):
+`reverted_on_disk_is_not_changed_since` got exit 3, "no verdict", with the
+reason `unsafe store path .../checkouts.lock-journal`. `open` in
+`squeal-cli/src/lifecycle/store.rs` refuses a file whose link count is not 1.
+SQLite deletes its journal while another process holds it, so a read at that
+moment can see a count of 0. That mechanism is read from source, not
+reproduced. Beta.6 has the same code, so it does not block beta.7. Treat 0
+as "gone", keep refusing 2 and more; `check` in `lifecycle/remove.rs` has the
+same test. First a test that shows the refusal with a count of 0.
