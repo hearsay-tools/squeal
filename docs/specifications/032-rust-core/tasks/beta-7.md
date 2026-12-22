@@ -2431,3 +2431,19 @@ both stable and native even when the managed install works. Preserve both
 gates. 482 checks cold registration. Its input differs from the review's
 two pre-edit waiter exits: those roots were already registered. Keep
 433 and paired measurements open. No new candidate pushed.
+
+### 472 recurrence on candidate 5
+
+435 on `af03e530a8`, first Rust stress leg: wt0 settled 500/500 in
+94.90 s. Six starts completed, but peer index 4 in concurrent settle
+again reported `missing or invalid clone Stats` at `clone-socket.mjs:116`.
+All six stops returned 0, the owner and children exited, and all three
+integrity checks passed. No Rust sessions or TypeScript stress leg. All
+six ref legs returned 0. Keep the failed scorecard. This is not 45436.
+
+The bridge, socket shim and daemon socket sources match candidate 4.
+[472](../research/beta-7-stats.md) and [432](../reviews/beta-7-r5.md#472474-admission-versus-disappearance)
+show that five concurrent observers can receive Busy from the four-slot
+listener. Neither failed benchmark retained the reply. Never turn an
+unknown reply into Busy. Hold harness changes and any new measurement
+until the operator decides. Do not retry the failed run.
