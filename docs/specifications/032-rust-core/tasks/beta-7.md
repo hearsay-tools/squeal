@@ -3372,3 +3372,22 @@ identify the missing result in the pending selection and verify all 3,000
 passes at the expected revisions from the closed stores without another
 test request. No exception for a different error, an omitted result,
 notification or shutdown failure, startup, `size-l`, CI or review.
+
+## 501. Bound guest lost after a completed edit
+
+Use /researcher. Static only. Read 433, 457, D15 and 026 D20–21. In
+`a9ea7ce872` the post-edit kill came after both guests were active and
+A's mixed results arrived (11.181 s). Restored at 86.201. No g1 wake
+until after repair at 349.405. A waited 350.511–410.518, exit 3, revision
+3, 11 unknown, no verdict. Wakes 380.077 and 411.962. Same guest Vitest
+380.917, node-test 412.920. Listing unreachable since about 381.249,
+node-test host exit 255. PASS saved 413.111 and reported once at 420.559.
+Both releases and stops clean. The driver returned 0 but the wait failed.
+
+Trace the two lanes' recognition of lost hosts, reconnect clocks and
+explicit wait in R7 versus stable `0.1.812`. Can two first delays consume
+60 s? Distinguish that explanation from missed automatic work, a wait
+that should bypass rest and a new regression. Identify what the artifacts
+cannot settle and the smallest discriminating check. Earlier R3–5 post
+cases did not establish binding. Commit only `research/beta-7-post-loss.md`.
+No experiment, change, retry or waiver. Report first findings promptly.
