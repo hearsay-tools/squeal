@@ -2293,3 +2293,44 @@ including the alias case as relevant. Distinguish a real update defect
 from a failing test setup. No host install or live daemon. Keep refusal,
 retirement and post-switch checks. Report early with proposed seam,
 evidence and limits. 477 owns `status_wait`.
+
+### Candidate 5 floor and CI failures
+
+On `af03e530a8`, parity `50940606642` passed all six jobs. Full CI
+`50940606659` failed on Node 22 shard 4 and its summary. The other five
+shards and Nodes 24 and 26 passed. Job `157255457401` repeated 462:
+5,021 ms at `staged.test.ts:157` and an unhandled rejection in
+`countMissing` at `BEGIN IMMEDIATE` on a closed database. No state mismatch
+reported. The code, store, test/code, Vitest config and lockfile still
+match stable. Neither that nor a focused pass establishes the cause.
+
+434 on Node 22.19.0 got past the fresh install. All seven files were
+current with the expected failure, and complexity was 25. After 105 s
+there was no lint state. The provider reported a config load error. No
+second edit or Node 26 trial. Both stops returned 0 and the guest was
+removed. Hold managed trials. Both investigations below use the exact
+candidate in disposable Boat only. Diagnosis, not repair. No CI retry.
+
+## 479. ESLint on the managed floor
+
+Use /researcher. Own only `research/beta-7-floor-lint.md`. Use 434's
+sanitized fixture inputs and actual packaged lint provider. Locate the
+throw behind `eslint.config.mjs does not load: Cannot convert undefined or
+null to object`. Distinguish ordinary ESLint, observed config loading,
+project and provider dependency resolution, and host versus remote Node.
+Compare the same lock and edits on both Nodes, with a direct CLI control
+and an instrumented disposable copy if needed. Keep the fixture's managed
+tests out of the run. Check the relationship to 439 and 471. Report a
+minimal reproducer, limits and a proposed check. No real provider access.
+
+## 480. Recount and store lifetime
+
+Use /researcher. Own only `research/beta-7-recount.md`. Follow 462.
+Compare the two failed jobs and the exact `test/code/pass/staged.test.ts`
+inputs. Trace the reader, writer, switch, test timeout, store teardown and
+rejection in a disposable copy under representative contention. Separate
+observations from induced failures. Distinguish work that grows with the
+fixture from timing, a reader race or a product error. Include both Nodes,
+the recording path if relevant and the smallest discriminating test.
+Retain all assertions about old and new states and coverage removal. No
+timeout change, skipped observation or swallowed rejection.
