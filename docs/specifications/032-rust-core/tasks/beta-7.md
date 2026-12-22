@@ -2671,3 +2671,27 @@ one sibling during the second read failed. Bootstrap refusal, second Busy,
 deadlines, malformed frames, incomplete evidence and sibling cancellation
 remain failures. Record `cell.json` `startup[i].statsBusy` for each Rust
 settle, including failures. No shipping shim changes. No score inferred.
+
+### 484 and 485 focused results
+
+Fifth portability correction, decision 54157. Local `14073f2a77`
+includes 481, review 5, 486 and both test changes. No shipping source,
+plugin, installer, dependency or lock changes from `af03e530a8`.
+
+- 484 `6de1f06a08`: forcing nonblocking inheritance reproduced six failures
+  on Linux. The primer did not prove body entry. With the barrier, the
+  direct new-key pass appeared in 2016–2021 ms on Node 22.19.0 and
+  2034–2039 ms on 26.13.0. Each ran 13 pacing units and 16 focused
+  integrations. After adding a bounded drain outside the child timer,
+  7/7 relay checks passed on each. The late control expired in Refresh,
+  not plain Status. Movement controls observed the delayed call and flip.
+- 485 `6dc4d96f18`: the isolated installation supplied watcher 2.6.0
+  without tsx. Both Linux Nodes subscribed and unsubscribed, passed
+  32/32 removed-root and live status cases, then 3/3 removed-root and
+  the lost-terminal-tail control with the final prompt and PID checks.
+  The refusal retained all five labels and each registration. Actionlint
+  and shell syntax passed. Require the five additional TypeScript
+  comparisons on Darwin. No macOS result inferred.
+
+Both owners checked formatting and strict Clippy. Squeal's remote was
+not validating these paths. Combined checks and all exact-SHA gates remain.
