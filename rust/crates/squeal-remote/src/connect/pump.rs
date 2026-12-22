@@ -101,7 +101,7 @@ impl Pump {
         nonblocking(&stderr)?;
         let mut buf = [0; 65536];
         loop {
-            if self.state.lost.get().is_some() {
+            if self.state.lost().is_some() {
                 return Ok(());
             }
             if self.closing || self.exit.draining() {
@@ -164,7 +164,8 @@ impl Pump {
                     return Ok(());
                 }
             } else if self.exit.finished(status, out == Some(0), err == Some(0)) {
-                return Err(self.exit.reason(runner));
+                self.state.record_loss(self.exit.reason(runner), status);
+                return Ok(());
             }
             if progress {
                 continue;

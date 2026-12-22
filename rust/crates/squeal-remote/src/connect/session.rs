@@ -227,7 +227,7 @@ impl RemoteHost {
             .unwrap_or_else(|| self.started.values.clone())
     }
     pub fn lost(&self) -> Option<&Error> {
-        self.channel.state.lost.get()
+        self.channel.state.lost()
     }
     pub fn install(&self) -> Result<InstallAnswer> {
         self.launch.install(&self.channel)
@@ -237,6 +237,9 @@ impl RemoteHost {
     }
     pub fn close(self) -> Result<()> {
         self.shutdown()
+    }
+    pub(crate) fn retire(&mut self, before: std::time::Instant) -> Result<()> {
+        self.channel.retire(before)
     }
     pub(crate) fn shutdown(&self) -> Result<()> {
         self.channel.close()
