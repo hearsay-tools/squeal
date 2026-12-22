@@ -3203,3 +3203,14 @@ Propose the smallest discriminating check and safe correction without
 changing product behavior, retrying installation, muting refusal or
 changing TypeScript. Report uncertainties and cost. Commit only
 `research/beta-7-installer-inventory.md`. No experiments or CI reruns.
+
+### 497 findings
+
+[Static comparison](../research/beta-7-installer-inventory.md). This test
+launches the bundled TypeScript CLI stamped beta.7, not a 0.1.812 install.
+The relevant startup and store logic matches stable. R6 and R7 share the
+same installer, test and CLI. The lock file does not establish readiness
+of either writer. Even an empty initial complexity pass can bring up a
+second process after the first scan. That addition must block the switch.
+The log does not establish which records changed. No reproduction, test
+change or attribution to TypeScript. Keep the failed job.
