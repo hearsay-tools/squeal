@@ -2215,3 +2215,27 @@ stop mark. Rejection or loss during Close still failed without a mark.
 The two deliberate provider failures still returned 7 while stop returned
 0. Check actual provider exits in 433. Do not infer success from the mark.
 No Squeal verdict for Rust. Require joined checks and new installed proof.
+
+### Candidate 5 dispatch (2026-12-22)
+
+`cand/0.2.0-beta.7-r5` is `af03e530a81309ec097472d2398f80ad228f7e0d`.
+The candidate includes the fourth verdict, 468, 469, 471 and its launchers,
+474 and 476. No main, tag or installation change.
+
+The joined Boat build passed frozen install, plugin rebuild with no drift,
+retained tree comparison, lint, typecheck, shell syntax, Rust formatting
+and strict all-targets Clippy on the five selected crates. On each Node
+order, 65 Vitest cases and 394 Rust cases passed, including the 19 stop
+admission and 29 runner retirement checks. Another 26 Rust checks passed,
+including the real and aliased temporary directories. The staged tree had
+no validating Squeal daemon. The sandbox was deleted.
+
+- 432 `e65f2dd1` checks the exact stamp against the previous verdicts and
+  the new repairs. Installed proof awaits verified archives.
+- 435 `fbb1cc3e` uses the full SHA above for both TS and Rust. Default
+  profile, 24 steps, three repetitions, separate paired `ref,stress` and
+  `size-l,wt-3,load-50` schedules. Results pending.
+- CI `50940606659`, Rust `50940606657`, Rust parity `50940606642`, private
+  material `50940606782` and release bundles `50940606851` started on the
+  exact stamp. Verify all four archive and descriptor pairs before 433
+  and 434. No earlier installed run substitutes for this build.
