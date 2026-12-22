@@ -2255,3 +2255,41 @@ standalone runner host and installer matched. Linux x64 SHA-256:
 432 received those inputs. 433 `a37d6123` repeats the installed matrix,
 including offline retirement. 434 `26e1a204` checks fresh and reused
 managed execution under 44164, Node 22 first. Results pending.
+
+### Candidate 5 Rust failure
+
+Rust `50940606657` passed both Ubuntu jobs. On macOS, job `157255455927`
+passed all four cases from 468, then reached CLI integration: 341 passed,
+nine failed, three ignored. Publication blocked. No automatic retry of
+CI or further portability correction under 48304. First determine which
+failures have the same cause. Research only. Use `af03e530a8` and the
+failed job, not the coordinator's source tree. No edits to that checkout,
+workflow, product or shipped tests. Use only disposable, isolated Boat
+fixtures for any focused controls. No full-suite run or managed access.
+
+## 477. Named status on macOS
+
+Use /researcher. Own only `research/beta-7-macos-status.md`. Inspect
+`squeal-cli/tests/status_wait` and the real client and endpoint path.
+All three boundary and three movement failures show empty calls and
+`no-daemon`. The pace failure instead showed `timeout`, running. Check
+relay routing, aliases, pipe and path limits, startup, polling budget
+and the release barrier. Compare the exact test inputs with prior
+results. Exercise focused real and aliased temporary directories in a
+disposable fixture. Distinguish a missing relay from an actual bad
+verdict. Identify the smallest discriminating checks and proposed seam
+without loosening time or call assertions. Send early evidence and label
+what Linux cannot establish. 478 owns the update failures.
+
+## 478. Removed-root update on macOS
+
+Use /researcher. Own only `research/beta-7-macos-update.md`. Inspect
+`squeal-cli/tests/update/{removed,mod}.rs`. One test reached a prompt
+and started a third root. The other saw no daemon at a named wait.
+Identify the command and phase, including whether the CLI is native or
+TypeScript. Compare fixture input, actual roots and retained state, PTY,
+platform tools and process lifetimes. Use focused disposable controls
+including the alias case as relevant. Distinguish a real update defect
+from a failing test setup. No host install or live daemon. Keep refusal,
+retirement and post-switch checks. Report early with proposed seam,
+evidence and limits. 477 owns `status_wait`.
