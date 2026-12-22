@@ -4073,3 +4073,22 @@ failed. No further diagnostic run, hook change or exception under 67676.
 Keep B2 open for independent assessment and the complete 433 matrix on a
 corrected candidate. Require the exact order, real idle key and single
 delivery, preserving the original failure separately.
+
+## 515. Missing stress recovery at step 4
+
+Use /researcher. Static diagnosis only. Own only
+`research/beta-7-stress-recovery.md`. Read 435, 493, 509, D15 and the
+R9 (`590d00a501`) benchmark and hook sources. The first Rust stress leg
+recorded no recovery push for `wt5` step 4 (`m135`), then a settled pass
+at revision 4. This is a separate correctness failure, not a broad edit
+or a restart. Hold the candidate.
+
+Use the saved lines from 435. Check the original failure, delivery text,
+identity, order, time bounds, later steps and the matched path on other
+runs where available. Which operations can read or consume a recovery?
+What would distinguish slow execution from a lost notification, an
+unobserved hook result or a scoring error? Trace the narrowest explanation
+supported by evidence. Identify applicable repair counts, the smallest
+discriminating check, risks and cost. Do not equate the named wait with
+a push or infer publication time from its answer. No new runs, product
+changes, benchmark changes, retries or deferrals. Report blockers early.
