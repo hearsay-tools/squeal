@@ -4418,3 +4418,24 @@ Clippy without features failed in untouched `socket/message/js_routes.rs`
 (`test_settings` gated out) and `registration/handle.rs` (dead code).
 No baseline comparison for that failure. Both affected Squeal waits gave
 no verdict. Boat deletion verified. Neither 435 nor 517 was repeated.
+
+## 521. Startup during a peer publication
+
+Use /researcher. Decision 72487, 2026-12-22. One focused test-only fixture
+on one disposable Linux Boat. Use `git archive` of R9
+`590d00a501afe8b07e31dfb26066639193de36ab`, not the coordinator's Rust.
+Read [520](../research/beta-7-start-header.md), 032 D15–16, 011 C9 and
+012 CC2. Start at `service/hooks/drive/boundary.rs` in `squeal-daemon`.
+
+Compare the same peer inventory publication before the target's Start
+read versus between that read and its inner recheck. Keep target inputs
+unchanged. Use a real scratch store and existing test seams. Record the
+first failed check and refusal, time left, changed growth or trusted walk,
+registration debt, offer and payment. Does a later batch deliver once?
+Explain the inherited roots' zero current files versus 500 at baseline.
+Separate verified fixture behavior from possible causes of 435 and 517.
+
+Keep production logic, deadlines and guards unchanged. No other experiment,
+benchmark, repair, push or release. Preserve the test-only patch, commands,
+hashes, failures and sanitized output outside Git. Verify cleanup. Own only
+`research/beta-7-start-fixture.md`. Report limits rather than forcing a miss.
