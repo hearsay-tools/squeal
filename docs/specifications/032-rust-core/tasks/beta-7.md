@@ -2847,6 +2847,25 @@ wait, deadline, promotion, 9/62 and manual controls on both Node orders,
 with matching built host, fmt and strict Clippy. Report changed assertions
 and gaps before commit. No production probes or timing-only green.
 
+### 489 local results
+
+`7f20f53b81` on `14073f2a77`, staged as `a9ea7ce872` after review 6.
+A wait can skip the pause on one eligible changed read in its last
+period. A stable poll with under 30 ms left after sleeping now needs
+both the estimated whole pass and 10 ms wake floor. The 59 ms test with
+1 ms of work now expects a 30 ms pause. The simulator allows one zero
+pause on eligible movement and still checks every other gap. No change
+to the real tests, deadlines, snapshots, daemon or freshness rules.
+
+Isolated Linux, Node 22.19.0 and 26.13.0 primary in turn. On each, nine
+regression assertions failed before the change and 15 passed. Final:
+32 status units, 33 CLI and deadline tests and three explicit reader
+controls (9, 62 and manual) passed. The direct cases observed the new
+key by 2052 and 2044 ms. Rust fmt, strict CLI Clippy, build, typecheck
+and lint passed (three warnings, two informational findings). Squeal
+returned no verdict twice on those paths. No Darwin result. The repair
+cannot make 491's unfinished workload complete.
+
 ## 490. Challenge the last read
 
 Use /researcher. Own only `research/beta-7-r7-challenge.md`. On the same
@@ -2890,3 +2909,18 @@ What can 489 affect? Identify any proven regression and smallest safe
 next check or repair, including cost. Do not assume a cause from tier
 sizes. Send findings early. No build, reproduction, rerun, product or
 harness change. Commit only `research/beta-7-broad-stress.md`.
+
+## 492. Remote hosts after lost SSH
+
+Use /researcher. Static only. In 433 on `14073f2a77` the original
+node:test and Vitest hosts survived the simulated traffic loss and
+reconnection. They were still alive 133 s after provider release, though
+replacement hosts, local daemon and leases were gone. Their sshd parents
+still had writable stdin pipes. Read the R6 package report, 021 D20.5,
+026, 029, D15 and 475. Compare the exact Rust client with stable 0.1.812
+and their runner hosts. Distinguish SSH client liveness, server timeout,
+host EOF and Close, guest ownership and tree reuse. Can a surviving host
+still execute or write after replacement? What is proved vs possible?
+Identify the narrowest safe control and owner. No settings changes,
+product edits, builds, live access or experiments. Commit only
+`research/beta-7-remote-survivors.md`.
