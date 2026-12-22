@@ -4719,6 +4719,20 @@ real bundle, 2026-12-22). By the human's rule it is fixed in Rust only. The
 beta stays withdrawn: 6d withdraws on a wrong result, and beta.6 did not have
 this one.
 
+**Result, 2026-12-23.** `9136e5ead9` (fix) and `7d7a9e9eb5` (rerun limit) on
+`bcbec8b419`; candidate `b4582e9ea9`, `cand/0.2.0-beta.8-r2`. A pass follows
+each recursively read root on disk; what it reaches becomes a listing input,
+neither stored nor shared. Refused: a tree with a link to a directory, a
+nested checkout, an unreadable directory or over 20,000 directories. A test
+that keeps moving its key without an edit is given up after four runs. Pass
+cost with 2,471 test files: 220 to 225 ms tracked only, 285 ms with 2,500
+ignored directories, 550 ms with 17,000.
+
+Left for later: following links that stay inside the worktree; a reason text
+for a given-up test (the Rust daemon stores no refused runs, status says only
+"never run at this key"); a test that leaves new ordinary files on each run
+still reruns without end (as beta.7).
+
 ## 531. A post-edit hook test takes a busy daemon for a repeated alert
 
 Test only. Parity run 51185176796 (`00c7915afb`) failed the last assertion of
@@ -4730,6 +4744,14 @@ replies were 3 `Busy` and 2 `Unavailable`, never a second report. The CI
 failure did not print its reply, so it stays unclassified. Accept a refusal
 by polling until an answer, keep failing on any second report, and print the
 reply.
+
+## 532. A listed directory that is itself a link stops all keying
+
+Found by the 530 worker on an end-to-end build, 2026-12-23; the same keying
+error is on beta.7. When a test lists a directory that is a link, no test of
+that worktree gets a key: status says "no key" and later requests time out.
+First compare with stable and beta.6. One such test must cost only its own
+result.
 
 ## Order of the next betas
 
