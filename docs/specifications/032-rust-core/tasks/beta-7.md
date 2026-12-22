@@ -4624,3 +4624,14 @@ after one run: it counts only files git tracks as rewritten and leaves the
 run's own scratch out of the inputs (`scratchOf`, `trackedRewrites`).
 Seams: `squeal-engine/src/outcomes/report.rs`, `covered`. Also tell the
 user when a file is given up, as the stable does.
+
+## 527. An edit during a remote run waits for the whole run
+
+From @7127, 2026-12-22, read from source and not reproduced. The second
+listing and the backlog cut of [beta.5](../research/beta-5-r6-busy.md), which
+let an edit start before a running backlog tier ends, exclude routed hosts
+(`squeal-engine/src/assembly/drive.rs`, "Never a routed or remote host" and
+the `!f.routed` conditions). So on a remote pool an edit made while tests
+run waits for them. The Cezar driver edits only when nothing runs, so its
+times do not show this. First measure an edit made during a run on r13
+or later against the stable, then decide.
