@@ -4568,6 +4568,34 @@ result. Try it on the candidate 9 package, which is known to fail the first
 of these. That run tests the driver and looks for later failures early. It
 is not a release check.
 
+### 524 result
+
+The corrected driver ran end to end on candidate 9 (21 minutes): the saved
+result steps failed as known, everything else passed, including the real
+rollback. Besides `cli-references.test.ts`, `pid-file.testkit.test.ts` had
+no saved result. Private driver copy: `cezar-check-r11`, with its README.
+
+Then on r11 (`8d26db0af5`, packages from workflow run `51158744254`), once,
+2026-12-22 21:23 to 21:41 Warsaw: every step passed up to and including the
+rollback, and all 10 files that runs selected had a saved result. The run
+was then stopped from outside by a cockpit restart, during the first edit
+on the restored stable. So failure and fix on the restored stable were not
+seen in this run. Guest, locks and trial tree removed.
+
+| Saved result to alert, seconds | Candidate 9 | r11 | Stable 0.1.812 |
+| --- | ---: | ---: | ---: |
+| A failure | 6.4 | 7.6 | 1.9 |
+| A fix | 68 | 74 | 1.6 |
+| B failure | 68 to 185 | 60 | 2.0 |
+| B fix | 69 to 169 | 133 | 1.5 |
+
+On r11 42 of 50 batches during a run were cut at 1.8 s, and 6 of 23 with no
+run active. So 523 did not remove the delay. r11 is not published: row 525
+is on the blocking list. CI on r11: `ci.yml`, parity, packages and Linux
+arm64 passed. Linux x64 failed one test, `a_cut_moving_on_every_read_to_the_
+deadline_is_no_verdict`: the answer was right (exit 3, timeout), but the
+last read ended 3 ms after the limit, which the test does not allow for.
+
 ## 525. Batch hooks run out of time while tests run
 
 Use /worker. Shape: survey, then repair if small. 2026-12-22. Baseline
