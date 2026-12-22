@@ -2872,3 +2872,21 @@ it, nor does the page count. Test cheap and slow first calls separately.
 No choice of pause guarantees the next publication. Check stable pending
 work at the whole-pass and actual wake cutoffs too. These cases went to
 489. The independent reviewer must check the final code and macOS results.
+
+## 491. Six unfinished broad edits
+
+Use /researcher. Diagnose 435 from retained evidence only. Both refs and
+harness at `14073f2a774674e88078ece649fa5de3106d4b91`. The first Rust
+stress leg reached every root. All six 300 s waits at step 23 exited 3.
+The selections showed 404, 404, 404, 404, 204 and 204 current passes out
+of 500. No exception under 45436. Do not equate this with the near-deadline
+publication in 488 or with the startup failures in 472.
+
+Read [351](../research/beta-5-r6-load.md), 353, 354, 355 and D15. Compare
+sessions with process CPU, startup, pre-stop, closure and final evidence.
+Separate measured work, estimated capacity and missing proof. Did the
+work finish later? Distinguish lost work or starvation from a busy runner.
+What can 489 affect? Identify any proven regression and smallest safe
+next check or repair, including cost. Do not assume a cause from tier
+sizes. Send findings early. No build, reproduction, rerun, product or
+harness change. Commit only `research/beta-7-broad-stress.md`.
