@@ -2,7 +2,7 @@
 //! scheduler still owns eligibility; a synthetic start spends no capacity.
 use super::*;
 use crate::install::DiskInstall;
-use squeal_keys::packages::installed_dependencies;
+use squeal_keys::packages::Fingerprints;
 use squeal_scheduler::{Ask, End, Grant, Step};
 
 impl WorktreeEngine {
@@ -179,6 +179,7 @@ impl WorktreeEngine {
             return Ok(true);
         }
         let index = self.inventory.index.as_ref().unwrap();
+        let mut fingerprints = Fingerprints::default();
         for (project, root) in &self.inventory.install_roots {
             let name = match root {
                 Some(id) => {
@@ -187,7 +188,7 @@ impl WorktreeEngine {
                 None => "",
             };
             let source = DiskInstall::new(self.reg.env.root())?;
-            let installed = installed_dependencies(&source, name)?.fingerprint;
+            let installed = fingerprints.of(&source, name)?;
             source.finish()?;
             if installed != index.projects[project].installed {
                 return Ok(true);
