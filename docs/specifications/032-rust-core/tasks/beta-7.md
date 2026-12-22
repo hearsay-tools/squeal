@@ -4713,3 +4713,8 @@ under the same key after `mkdir data/empty/new`. So the key must move too.
 Beta.6 refuses every recursive read (`report.rs`, `recursive` must be empty),
 so it is not affected. Fallback if the repair does not settle: restore that
 refusal for recursive reads only and keep the rest of 523.
+
+Stable 0.1.812 has the same defect, during a run and between runs (reviewer,
+real bundle, 2026-12-22). By the human's rule it is fixed in Rust only. The
+beta stays withdrawn: 6d withdraws on a wrong result, and beta.6 did not have
+this one.
