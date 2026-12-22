@@ -4658,3 +4658,15 @@ moment can see a count of 0. That mechanism is read from source, not
 reproduced. Beta.6 has the same code, so it does not block beta.7. Treat 0
 as "gone", keep refusing 2 and more; `check` in `lifecycle/remove.rs` has the
 same test. First a test that shows the refusal with a count of 0.
+
+## 529. The wait relay fails when a call gives up before reading the greeting
+
+Test only. Run 51177489389 (`88eb70fe5b`, Linux x64, 2026-12-22):
+`a_publication_crossing_the_last_pass_is_never_a_stale_verdict` and
+`a_cut_moving_on_every_read_to_the_deadline_is_no_verdict` printed the right
+answer (no verdict, deadline) and failed on the relay's own error "request:
+Connection reset by peer". Read from source: a Unix-socket client that closes
+with the greeting unread resets the relay, and `read_frame` in
+`squeal-cli/tests/status_wait/relay/transport.rs` accepts only EOF before the
+first byte. Accept a reset there too, only before the first byte, with a
+socket-pair test like `a_partial_header_is_not_a_ping`.
