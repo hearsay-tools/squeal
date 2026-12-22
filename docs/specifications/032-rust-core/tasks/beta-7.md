@@ -2955,6 +2955,22 @@ hosts alive after release. Do not equate empty local process and lease
 lists with guest cleanup. Stopped the matrix and verified deletion of
 the disposable Boat. No first-connect or post-edit kill result on R6.
 
+### 492 findings
+
+[Static comparison](../research/beta-7-remote-survivors.md), `adf26436ec`.
+Stable asks OpenSSH to share one connection. In the native daemon the
+suffix of the proposed socket path alone takes 98 bytes, over the 86-byte
+limit. Rust therefore omits its sharing and master cleanup options. This
+violates 026 D8.1 independently of the guest lifetime question. The driver
+uses ordinary SSH. No live capture establishes the number of connections
+stable would have used or whether it would have left fewer hosts.
+
+Neither client can guarantee a guest sees Close or EOF through lost SSH.
+The old hosts cannot pull work or answer the replacement channel, but
+already dispatched work could still write. No continuing work or writes
+observed. Restoring connection sharing alone would not ensure shutdown.
+Hold for the operator. No experiment, product change or waiver from 492.
+
 ## 493. Six-worktree throughput
 
 Decision 58756, 2026-12-22: “If this roughly matches how TS behaves today,
