@@ -4092,3 +4092,7 @@ supported by evidence. Identify applicable repair counts, the smallest
 discriminating check, risks and cost. Do not equate the named wait with
 a push or infer publication time from its answer. No new runs, product
 changes, benchmark changes, retries or deferrals. Report blockers early.
+
+Also check step 8 on that worktree: no failure push for `m223`, then a
+settled failure at revision 7. Check whether one break in session continuity
+could explain both misses. Keep the two delivery obligations separate.
