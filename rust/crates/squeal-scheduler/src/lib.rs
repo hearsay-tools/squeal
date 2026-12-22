@@ -240,6 +240,8 @@ struct Entry {
     phase: Phase,
     cap: usize,
     discards: u8,
+    /// Runs refused in a row at one revision, whatever key each selected.
+    refused: u8,
     batch: Option<u64>,
     cut: bool,
     requested: bool,
