@@ -4705,3 +4705,11 @@ directories from known files, so nothing covers an empty directory. The
 repair is the only change of beta.8, on `bcbec8b419`; `003-51` moves to
 beta.9, 526 to beta.10, `011-500` to beta.11. A tree with empty directories
 must still get a saved result, or 523 comes back.
+
+Also proven by the reviewer: with nothing running, a saved pass stays current
+under the same key after `mkdir data/empty/new`. So the key must move too.
+@1773 reproduced the during-run case on the packages of beta.7 and
+`efb7461016`, also when the test itself makes the directory and leaves it.
+Beta.6 refuses every recursive read (`report.rs`, `recursive` must be empty),
+so it is not affected. Fallback if the repair does not settle: restore that
+refusal for recursive reads only and keep the rest of 523.
