@@ -3846,3 +3846,21 @@ CI `51069926680`, private material `51069925979` and parity `51069925964`
 started on push. Dispatched path-filtered Rust `51069994096` and bundles
 `51070001254` once each on the same ref. Require exact Linux results and
 verified payloads before installed checks. No publication or main change.
+
+### Candidate 9 Linux bundles
+
+Private job `157687620629` passed. Bundle workflow `51070001254`,
+attempt 1, passed at the exact candidate SHA. Both Linux jobs
+(`157687881617` x64 and `157687881628` arm64) ran the unpacked CLI,
+daemon, node:test and hook. Verified both descriptors and archives,
+all 46 files per platform including the binary, and `install.sh` against
+candidate 8. Payloads and installer matched. Only the Linux archives
+and descriptors were staged. SHA-256 of each archive:
+
+- x64: `96c17a38ff22787726933e0ffa424fc985ea59efb88405e006030be6136bfdd7`
+- arm64: `5e6a495881aedd13b886cc4cf6d80aecd788af5acf4c0857a29c7b943a9186af`
+
+433 `4296aabc` checks installed recovery on an isolated Boat. 434
+`8ca5d2cb` checks the managed guest cold and reused with the 9.39.5
+fixture, one guest at a time under 44164 and 54157. Both use the staged
+x64 archive. No managed fault injection. Results pending.
