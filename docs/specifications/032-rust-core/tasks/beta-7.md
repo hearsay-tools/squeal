@@ -2910,6 +2910,17 @@ next check or repair, including cost. Do not assume a cause from tier
 sizes. Send findings early. No build, reproduction, rerun, product or
 harness change. Commit only `research/beta-7-broad-stress.md`.
 
+### 491 disposition
+
+[Saved evidence](../research/beta-7-broad-stress.md) shows child activity
+68–123 s after each worktree's own timeout. All 48 break and repair
+push checks passed. The six starts settled without a Busy response. After
+the last Stop hook one root was still executing. The later closed stores
+proved 3,000 current passes at revision 19. All six CLI stops returned 0.
+Keep the six timeouts failed. Neither an exact publication time nor a
+scheduler regression follows from the samples. No TS stress leg ran.
+Do not treat this as the TypeScript exception or as a last-read fix.
+
 ## 492. Remote hosts after lost SSH
 
 Use /researcher. Static only. In 433 on `14073f2a77` the original
