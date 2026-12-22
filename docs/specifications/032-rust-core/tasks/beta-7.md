@@ -4719,6 +4719,18 @@ real bundle, 2026-12-22). By the human's rule it is fixed in Rust only. The
 beta stays withdrawn: 6d withdraws on a wrong result, and beta.6 did not have
 this one.
 
+## 531. A post-edit hook test takes a busy daemon for a repeated alert
+
+Test only. Parity run 51185176796 (`00c7915afb`) failed the last assertion of
+`post_edit_hook_beside_a_flight_refuses_and_leaves_recovery_owed`
+(`squeal-daemon/tests/service/boundary/post_edit.rs:152`), which wants a
+silent answer after the news was told. The reviewer repeated it with the real
+reply printed: `bcbec8b419` 30 of 30 passed, `590d00a501` 25 of 30. The five
+replies were 3 `Busy` and 2 `Unavailable`, never a second report. The CI
+failure did not print its reply, so it stays unclassified. Accept a refusal
+by polling until an answer, keep failing on any second report, and print the
+reply.
+
 ## Order of the next betas
 
 As of 2026-12-22, 23:55 Warsaw. Numbers are final only at publishing.
