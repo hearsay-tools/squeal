@@ -3071,3 +3071,62 @@ exception. The comparison uses the verified R6 package. R7 changes only
 CLI wait pacing, tests, notes and the prior review. Its own installed
 checks still apply. No comparison can establish that a request already
 in flight is harmless from an idle drop.
+
+### 494 disposition
+
+[Matched comparison](../research/beta-7-ssh-comparison.md). Both builds
+retained both original runners through at least 140 seconds after release.
+Stable shared one SSH connection. Rust left two server sockets, one per
+runner. The old runners had lower summed RSS on Rust in these samples.
+There was no observed test work by the old runners during replacement,
+no sampled children and no increase in recorded storage writes. This is
+not literal silence. The Rust node:test host continued paired eight-byte
+reads and writes after release. Similar small transfers began at the same
+age on healthy hosts. No CPU tick accrued on that host in the first 135 s
+after release. The descriptor and purpose are unknown.
+
+Stable had no affected-root result before the first wait. Keep that miss
+and the misleading progress message, not a TypeScript repair. Rust had
+the failure, independent pass and alert before any named wait. Repair
+results followed the repair waits. Rust warned about a degraded disk after
+reconnection (84 ms per sync, limit 10). Command pools warn and continue
+by default (026 D11). The fixture settings matched, not disk performance.
+Earlier automatic recovery meant the
+old and new hosts lived together longer on Rust, not that tests were
+observed running twice. Stops and releases succeeded. Neither build's
+natural exit time was measured. Both disposable environments were deleted.
+
+Apply 59498 to the observed idle runner retention and absent sharing only.
+This does not cover active overlap, unreported work, leaks of leases or a
+worse result on candidate 7. Repeat the drop last in 433. Require the
+same evidence through at least 135 s after release. Check the disposition
+independently in 432. Disclose both limitations. Keep 398 first.
+
+## 495. Restore native SSH sharing
+
+After 398. Use /worker. Read 492, 494, 026 D8.1 and 029 D3. Reproduce
+with real daemon registration paths, not a short test directory. Carry
+two remote lanes through `machine_share/owner.rs` and `ssh/mod.rs`. Prove
+that ordinary eligible targets share a single private socket and that loss,
+target change, sleep and final release close the right master. Preserve
+user option precedence, no sharing for a custom program, private path
+ownership, registration isolation, abandoned-directory cleanup and the
+Darwin socket limit. Do not use a predictable shared temporary path or
+weaken path validation. Review the path design before implementation.
+Test same and different roots, replacement while cleaning up the previous
+registration and actual OpenSSH sharing. A shorter path alone does not
+address 496.
+
+## 496. Retire a disconnected guest session
+
+After 398. Use /researcher first. Target a Rust fix, not a TS patch. Read 492, 494, 021 D20.5, 026 D15–16
+and 029 D3. Start with `runner-host/host.ts`, `remote/tree-owner.ts` and
+Rust `connect/channel.rs`. Bound retention after silent loss independently
+of provider release or delayed EOF. Distinguish quiet healthy channels,
+old buffered calls, active work and descendants from replacement or sibling
+work. Propose a way to confirm shutdown of that session or isolate its
+writes before reuse. No blanket process kills or new idle timeout for
+healthy remote runners. Specify mixed-version behavior and any protocol
+change for review. Test both an idle outage and a separately authorized,
+attributable in-flight write across reuse. Neither 494 nor a successful
+master close proves in-flight safety.

@@ -317,6 +317,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-22, the human (task `8e974372`): D13. “if something is broken in TS, we can fix it in Rust later.” “Do not fix TS now because we are about to replace it”. Preserve TypeScript as the comparison, not a repair target. Retain the evidence and track the fix in Rust. No change to CI, review or the first fix after publication.
 
+- 2026-12-22, the human (task `8e974372`, decision 59498): “Compare, defer if matched”. D15 records [494](tasks/beta-7.md#494-disposition). Two original guest runners survived in both builds. Rust recovered automatically with two connections rather than one. Keep the stable miss and verify the release candidate separately. Disclose idle retention and lack of sharing. Track the Rust fixes in 495–496 after 398.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).
