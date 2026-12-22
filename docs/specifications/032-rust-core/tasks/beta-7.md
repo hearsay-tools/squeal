@@ -4625,6 +4625,17 @@ run's own scratch out of the inputs (`scratchOf`, `trackedRewrites`).
 Seams: `squeal-engine/src/outcomes/report.rs`, `covered`. Also tell the
 user when a file is given up, as the stable does.
 
+Result, 2026-12-22, from @1773: `cand/032-526` = `02657d97aa` on r13, review
+PASS (`reviews/wave-161.md`, `wave-161-r2.md` on main); Linux CI running, the
+Cezar check not run. For the release notes: a test that leaves its scratch
+file behind stays refused, with the reason shown (stricter than the stable).
+Each run sent reads the directories: 21 ms at 2,700, 126 ms at 20,000. As in
+the stable, a file another process creates during the run, which the test
+reads, rewrites and deletes, cannot be told apart. `cand/011-500` =
+`efb7461016` sits on top as a separate beta: a full run still open when
+Squeal is upgraded ends abandoned and must be requested again; a scratch file
+in a directory a covered test lists still ends the checkpoint.
+
 ## 527. An edit during a remote run waits for the whole run
 
 From @7127, 2026-12-22, read from source and not reproduced. The second
