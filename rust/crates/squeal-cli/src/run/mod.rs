@@ -32,6 +32,7 @@ struct Plan {
     root: PathBuf,
     args: Args,
     policy: PolicyFacts,
+    settings: Value,
     after: Vec<String>,
     tier: usize,
     lint: Option<lint::Lint>,
@@ -113,6 +114,7 @@ impl Plan {
             tier: config["runner"]["tierSize"].as_i64().unwrap_or(4) as usize,
             lint,
             command,
+            settings: config,
         })
     }
     fn execute(&self, io: &mut Io<'_>) -> io::Result<u8> {
@@ -151,17 +153,26 @@ impl Plan {
                 .collect();
             live.queue(queue)?;
         }
-        let verdict = if self.args.wait.is_some() {
-            Some(selection.wait(self, &live))
-        } else {
-            None
-        };
-        let sample = if !self.args.json && verdict.as_ref().is_some_and(|(_, code)| *code != 3) {
-            Some(live.checkpoint(None, false)?)
-        } else {
-            None
-        };
-        self.report(io, &selection, verdict, sample.as_ref(), &live)
+        let mut verdict = None;
+        let mut status = None;
+        while self.args.wait.is_some() {
+            let (why, code) = selection.wait(self, &live);
+            verdict = Some((why, code));
+            if self.args.json || code == 3 {
+                break;
+            }
+            status = report::status(io, &live, selection.read)?;
+            if status.is_some() {
+                break;
+            }
+            // A later revision landed before the status: judge that one too.
+            if live.pause().is_err() {
+                let why = "the deadline passed before the newest revision was read";
+                verdict = Some((why.into(), 3));
+                break;
+            }
+        }
+        self.report(io, &selection, verdict, status)
     }
 }
 

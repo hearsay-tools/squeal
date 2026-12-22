@@ -42,7 +42,8 @@ impl Live {
     }
 
     /// Completion is a committed writer fact, not a local count of current files.
-    /// A final live refresh still has to corroborate the selected file keys.
+    /// Its row keeps the request's revision until it completes, then names the
+    /// one it was confirmed at. A final live refresh still has to corroborate the selected file keys.
     pub(in crate::run) fn wait_checkpoint(
         &self,
         id: &str,
@@ -67,14 +68,24 @@ impl Live {
             .map_err(io::Error::other)?
             .ok_or(io::ErrorKind::NotFound)?;
             if owner != worktree
-                || row.revision != revision
+                || row.revision < revision
                 || row.lane.as_deref() != fast.then_some("fast")
             {
                 return Err(io::Error::other("checkpoint provenance changed"));
             }
             match row.end.as_deref() {
                 Some("completed") if row.completed_at.is_some() => return Ok(()),
-                Some(end) => return Err(io::Error::other(format!("checkpoint ended {end}"))),
+                Some(end) => {
+                    let mut why = format!("checkpoint ended {end}");
+                    if let Ok(now) = self.revision()
+                        && now != revision
+                    {
+                        why += &format!(
+                            "; revision {now} was recorded after the request's revision {revision}"
+                        );
+                    }
+                    return Err(io::Error::other(why));
+                }
                 None => self.pause().map_err(|_| {
                     io::Error::new(
                         io::ErrorKind::TimedOut,

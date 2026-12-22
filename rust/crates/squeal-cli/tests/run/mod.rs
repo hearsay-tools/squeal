@@ -32,7 +32,9 @@ fn rejects_conflicting_options_before_daemon_access() {
 }
 
 mod lint_verdict;
+mod newer_revision;
 mod owed;
+mod owed_selection;
 mod repairs;
 mod repo;
 use repo::Repo;
