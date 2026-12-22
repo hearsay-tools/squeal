@@ -16,6 +16,8 @@ bench/boat-run.sh --ref squeal--v0.1.572 --ref origin/main --cells ref --repeat 
 
 Run only on boat.dev through `boat-run.sh`, not on a shared host or the lab VM.
 
+`beta-check/` is separate: it checks a built beta on a disposable clone of the Cezar repository, not performance ([README](beta-check/README.md)).
+
 ## Private Rust comparison (squeal-pair/1)
 
 ```sh
