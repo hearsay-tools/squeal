@@ -4195,3 +4195,26 @@ No Boat created during the task was present on the account list at
 15:12 UTC. Do not retry the stopped experiment. The 515 hypothesis is
 unverified. Do not attribute the seven misses to one mechanism or weaken
 the rule that an unknown write outcome is not cancellation. Hold R9.
+
+## 517. Count ordinary delivery outcomes under stress
+
+Decision 70562, 2026-12-22: “Diagnostic only (recommended)”. Use
+/researcher. [515](../research/beta-7-stress-recovery.md) has the R9
+failure and the limits of existing evidence. On a disposable local ref
+from `590d00a501`, add only test-build Rust counters. Count registration,
+refusals, write outcomes and delivery by synthetic worktree. Prefer
+bounded in-memory counters read with existing passive Stats samples.
+Check what the unmodified harness actually retains. No private content,
+hook text changes, new requests, changed decisions, forced delays,
+replays or retries. Do not resume 516. Submit design and exact diff for
+inspection before provisioning. Wait for the coordinator's go.
+
+One normal paired stress run on one default Boat via the exact R9
+`bench/boat-run.sh`, TS R9 and diagnostic Rust, default profile, 24 steps,
+one repetition. Keep all deadlines, order, harness and scoring. No
+separate build run. Report all failures and skipped legs. Compare header,
+first push, later failures and recoveries with the recorded verdicts and
+counters. Distinguish attempted output from delivery. Preserve raw results
+and both SHAs. Own only `research/beta-7-delivery-counts.md` and this run's
+results and trend entries. Do not integrate the diagnostic ref. No
+production change or waiver, even on a clean run.
