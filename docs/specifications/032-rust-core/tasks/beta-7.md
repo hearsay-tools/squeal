@@ -4554,3 +4554,21 @@ actual rollback to 0.1.812. Also list every file that ran and has no saved
 result. Try it on the candidate 9 package, which is known to fail the first
 of these. That run tests the driver and looks for later failures early. It
 is not a release check.
+
+## 525. Batch hooks run out of time while tests run
+
+Use /worker. Shape: survey, then repair if small. 2026-12-22. Baseline
+candidate 9 `590d00a501`. Found by the first 524 run on Cezar (2,471 listed
+files): while a test run is active, most PostToolBatch hooks end at the
+1,800 ms budget (`squeal-cli/src/hook/mod.rs`) and print nothing. An alert
+came 65 to 185 s after its result was saved. With no run active a batch
+still takes 1.3 to 1.5 s. A worktree with no listed files answers in 0.02 s.
+
+**Outcome.** Name what a batch waits for, with timings per phase, on a
+worktree of about 2,500 listed files with and without an active run. Then
+make a batch deliver a saved change while tests run, well inside the
+budget. No longer budget, no weaker freshness or once-only rule.
+
+Stable 0.1.812 on the same tree is the comparison. Done when a test shows a
+saved failure delivered on the next batch during an active run in a large
+worktree, failing on candidate 9.
