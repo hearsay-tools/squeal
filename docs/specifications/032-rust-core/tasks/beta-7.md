@@ -3423,3 +3423,23 @@ Stable can plan concurrently but need not relist on this edit. Neither
 version promises a source wait will bypass these delays. Do not infer a
 stable result, an exact trigger or intervention-free completion. Hold the
 push for disposition. No retry or exception from 59498 or 62579.
+
+## 502. Stable post-edit loss control
+
+Use /researcher. Decision 62929, 2026-12-22: “Compare stable first”.
+One isolated `0.1.812` control, not a Rust retry. Read 433, [501](../research/beta-7-post-loss.md),
+[494](../research/beta-7-ssh-comparison.md) and 026 D20–21. Use the same
+installed two-root, two-runner fixture as R7 post. Verify both positive
+lists, registrations, bindings, completed mixed results and alerts before
+killing g1. Preserve the 75 s outage, 330 s observation, read batches,
+pre-repair checks and exact source-only repairs. Keep both concurrent
+60 s source waits about 1.1 s after repair and the subsequent Read batches.
+Record actual offsets, earlier activity and every difference. Do not force
+the outcome. Stop on a missing gate. No second trial.
+
+Show whether stable settles in time. Record listing, loss recognition,
+wakes, actual guest and host identities, key and verdict, delivery count,
+stop and cleanup. Separate timed-out from missing work, and prior requests
+from recovery. Report a miss or ambiguity promptly. No waiver, product
+or harness change in Git, user access or extra probes. Verify sandbox
+deletion. Commit only `research/beta-7-stable-post-loss.md`.
