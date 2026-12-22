@@ -2015,3 +2015,20 @@ projects, provider, benchmark rerun, harness or product edits. Never
 repeat a mutation whose effect is unknown. Report evidence, regression
 check and proposed ownership before extending scope. Commit only sanitized
 `research/beta-7-serial-stop.md`.
+
+### Local preflight and hold (2026-12-22)
+
+`23e138a1d6adb8c8230b74ee718db4d9aeedc4d6` is a local checkpoint, not a
+published build. Six generated beta launchers changed by four lines each.
+The retained Codex, Codex runtime and Antigravity trees matched 0.1.812.
+A clean second build on Boat passed frozen install, drift, lint, typecheck,
+Rust fmt, strict Clippy for the five selected crates and CLI build. Seven
+host runtime, four startup and seven policy cases passed. All four recorded
+store tests passed with each of a direct and an aliased temp directory.
+
+Each Node order passed 65 Vitest cases (24 key, version and recount, 41
+remote) and 346 Rust cases (12 remote, 251 daemon, two retirement, 26
+assembly, five waiter, eight lock, 30 invocation, 12 hook process). No
+Squeal daemon was validating the staged tree. These focused checks do not
+replace CI, macOS or installed tests. Hold for 472 and 473. Neither is
+covered by the TypeScript stress decision. Preserve both failed legs.
