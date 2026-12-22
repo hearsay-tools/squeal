@@ -4022,3 +4022,25 @@ Do not count a missed ordering as targeted coverage. Keep the original
 failure even if both controls wake. No repair, repeat for green, further
 433 scenarios, restart, injected fault, tracing outside the isolated
 fixture or changes to product bytes. Send measurement plan before running.
+
+### Independent review 9
+
+[FAIL](../reviews/beta-7-r9.md), `590d00a501`. B1: the Ubuntu x64 named
+wait missed the strict deadline. 511 separates the clocks. 512 and 513
+address timing and verdict consistency under 67676. B2: uninterrupted
+installed Stop missed idle delivery. 510 and 514 investigate. No proof
+of a lost saved key. No restart exception. The 504 installer repair held
+on both Nodes. In the independent installed controls, 15 cases armed,
+two did not. No additional blocking finding. The cutoff for this report
+was 14:05 UTC. Complete the separate 435 evidence even on this failed SHA.
+
+### 514 setup before measurement
+
+The first isolated setup stopped before any edit, Stop or late trace.
+Both roots had ten keys. B reported `degraded-disk` at 13 ms per sync
+against the 10 ms limit. The policy warns but permits work. The original
+fixture requires both roots awake. Keep that precondition and the failed
+setup. Both CLI stops and releases succeeded, with no leases, consumers,
+runs or results left. Under 63450 correct only the environment for the
+unrun comparison after cleanup. Keep the same strict checks on a fresh
+Boat. No new trial after a measured result.
