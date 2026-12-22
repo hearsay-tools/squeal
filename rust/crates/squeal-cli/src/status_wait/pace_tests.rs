@@ -176,7 +176,7 @@ fn a_moved_cut_gets_one_recheck_then_the_period() {
 /// subtracted from the time left. Returns the time left as each pass
 /// started.
 fn simulate(left: Duration, base: Duration, mut cost: impl FnMut(usize) -> Spent) -> Vec<Duration> {
-    let mut p = Pace::new(true);
+    let mut p = Pace::named(left);
     let mut left = left;
     let mut starts = vec![];
     let mut immediate = false;
@@ -285,3 +285,6 @@ fn the_last_pass_counts_a_whole_plain_pass_after_a_refresh() {
 
 #[path = "pace_final_tests.rs"]
 mod final_read;
+
+#[path = "pace_moving_tests.rs"]
+mod moving_tail;

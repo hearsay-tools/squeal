@@ -105,7 +105,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
     let mut wake_pending = named_wait;
     let mut short_probe = false;
-    let mut pace = pace::Pace::new(opts.wait.is_some());
+    let mut pace = match opts.wait {
+        Some(wait) if named_wait => pace::Pace::named(wait),
+        _ => pace::Pace::new(opts.wait.is_some()),
+    };
     if named_wait && let Some(l) = &live {
         match wake::dormant(&store, end) {
             Some(true) if wake::relevant(&root, &store, end) => {
