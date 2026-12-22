@@ -3755,7 +3755,7 @@ existing alternate order. Keep TS first on each first cell, 24 steps,
 three repetitions, the same time limits, scoring and fail-fast behavior.
 No extra attempts. Preserve partial evidence and notify failures promptly.
 Report any unmeasured legs. Compare individual pairs on the same machine,
-not timings across machines. Check 508, 493 and D15 separately.
+not timings across machines. Check 508, 493, 509 and D15 separately.
 
 Apply 65484 above in place of earlier macOS prerequisites for all rows.
 No test suppression. The only approved distribution for this round is a
@@ -3774,7 +3774,7 @@ candidate 2. Neither schedule completed.
 
 ## 509. Candidate 8 stress at shutdown
 
-**Blocked.** The first Rust stress leg on `b20115f15d` missed all six
+**Failed.** The first Rust stress leg on `b20115f15d` missed all six
 300-second waits on the same broad edits as 493. Exit 3, no verdict,
 revision 19. Current passes at each cutoff: 404/404/204/404/204/204.
 The first two roots each reported 96 stale prior passes, none as current.
@@ -3785,8 +3785,9 @@ failed at `wt4/test/m17.test.ts`, pending at the cutoff. The benchmark
 checks in order. Roots 0–3 passed, including all 192 stale observations.
 The first 17 paths in root 4 had qualifying rows, six of them pending at
 cutoff. The check stopped before verifying witnesses for that root. We
-cannot count later failures or credit root 5. Between the last hook Stop and the sample before CLI stop
-about 121 seconds later, root 4 went from 204 to 404 executed files and
+cannot count later failures or credit root 5. Between the last hook Stop
+and the sample before CLI stop about 121 seconds later, root 4 went from
+204 to 404 in `trace.executedFiles` and
 was executing at the last sample. Execution counts are not current passes.
 A child of its runner was still visible 122.825 seconds after hook Stop,
 during that root's CLI stop (sampled from +122.423 to +123.028 seconds).
@@ -3797,5 +3798,28 @@ that the work would have completed without shutdown.
 
 The TS controls lost daemons earlier, not a matching closed proof. Neither
 58756 nor 62579 covers this. Candidate 9 changes tests and the review only.
-Do not treat another measurement as a repair. Keep the push on hold for
-disposition. Preserve the original reports, with no retry or scoring change.
+Do not treat another measurement as a repair. Preserve the original
+reports, with no retry or scoring change.
+
+### Decision on active work at shutdown
+
+66144, 2026-12-22: “I lean towards defer. Since we are testing it under
+conditions that TS times out and it's broken as well, right?” Yes for the
+broad waits. Both [TS controls](#493-six-worktree-throughput) missed all
+six deadlines. The same six edits selected the same 500 paths per root
+under full load on four cores. The machines differed. Neither TS run
+reached the final checks. This compares the overload, not the cause or
+what would have been saved after an explicit stop.
+
+Apply the offered deferral only to that case in Linux beta.7. Candidate 8
+made progress without another request and was still working during the
+explicit stop. Keep the failed waits, live check and closed check. Report
+that completion is unknown. Fix with 493 after 398.
+
+On the release build, check the hashes, selections, revisions and earlier
+notifications. If the closed check fails too, identify the first miss in
+the pending selection. Require progress on that root after the timeout
+and evidence of work in flight when stopped, not just a live daemon.
+Check clean stops, owner and writer health and store integrity. No
+exception for a stall, lost work, false verdict, unrelated error, startup,
+normal load, `size-l`, review or CI. If evidence is insufficient, hold.

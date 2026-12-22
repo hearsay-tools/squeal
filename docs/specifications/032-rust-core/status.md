@@ -323,6 +323,7 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-22, the human (task `8e974372`, decision 62579): “Allow closed proof”. D15 permits the extra [120-second live check miss](tasks/beta-7.md#candidate-7-stress-and-live-check) for the same six stress edits only if the closed stores prove all 3,000 current passes without another test request and the other checks hold. Disclose both failures. Fix in 493 after 398.
 
 - 2026-12-22, the human (task `8e974372`, decision 65484): “Let's defer all MacOS.” D15: [Linux first](tasks/beta-7.md#506-macos-after-linux-verification) for beta.7. No macOS fixes or diagnosis before publication. Keep failed results visible. No Linux waiver or change to 398.
+- 2026-12-22, the human (task `8e974372`, decision 66144): “I lean towards defer.” D15: [509](tasks/beta-7.md#decision-on-active-work-at-shutdown) defers the same overload with work in flight at explicit stop for Linux beta.7. Both TS controls timed out, but neither established a matching closed result. Retain the failed checks and unknown completion. Follow up in 493 after 398.
 
 ## Open questions
 
