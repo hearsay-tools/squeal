@@ -200,12 +200,12 @@ describe("install.sh with Antigravity", { timeout: 30_000 }, () => {
 
 /*
  * Row 032-447: Squeal keeps an Antigravity version copy only for a plain
- * version (spec 024 D1), so the native 0.2.0-beta.7 installer puts the stable
+ * version (spec 024 D1), so the native 0.2.0-beta.8 installer puts the stable
  * plugin of squeal--v0.1.812 in Antigravity, as it pins Codex (032-440). Only
  * that exact release is pinned; the literals anchor it apart from the tree.
  */
-describe("install.sh 0.2.0-beta.7 with Antigravity (032-447)", { timeout: 30_000 }, () => {
-  const BETA_7 = "0.2.0-beta.7";
+describe("install.sh 0.2.0-beta.8 with Antigravity (032-447)", { timeout: 30_000 }, () => {
+  const BETA = "0.2.0-beta.8";
   const STABLE = "0.1.812";
   const archive = (m: Machine, version: string) =>
     `file://${m.hub}/archive/squeal--v${version}.tar.gz`;
@@ -215,7 +215,7 @@ describe("install.sh 0.2.0-beta.7 with Antigravity (032-447)", { timeout: 30_000
     antigravityCli(m);
     const tmp = scratchTmp(m);
     m.publish(STABLE);
-    m.publish(BETA_7);
+    m.publish(BETA);
     const r = install(m);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
@@ -223,7 +223,7 @@ describe("install.sh 0.2.0-beta.7 with Antigravity (032-447)", { timeout: 30_000
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatch(installCall(m));
     expect(r.stdout).toContain(`${archive(m, STABLE)}\n`);
-    expect(r.stdout).not.toContain(archive(m, BETA_7));
+    expect(r.stdout).not.toContain(archive(m, BETA));
     expect(pluginVersion(m)).toBe(STABLE);
     expect(entriesOf(tmp)).toEqual([]);
     expect(readFileSync(ownedOf(m), "utf8")).toBe(`antigravity\nlauncher ${launcherOf(m)}\n`);
@@ -246,14 +246,14 @@ describe("install.sh 0.2.0-beta.7 with Antigravity (032-447)", { timeout: 30_000
     antigravityCli(m);
     const tmp = scratchTmp(m);
     m.publish(STABLE);
-    m.publish(BETA_7);
+    m.publish(BETA);
     const r = install(m);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(pluginVersion(m)).toBe(STABLE);
     const owned = readFileSync(ownedOf(m), "utf8");
-    expect(owned).toMatch(new RegExp(`^pi .*/${BETA_7.replaceAll(".", "\\.")}$`, "m"));
-    expect(owned).toMatch(new RegExp(`^opencode .*/${BETA_7.replaceAll(".", "\\.")}$`, "m"));
+    expect(owned).toMatch(new RegExp(`^pi .*/${BETA.replaceAll(".", "\\.")}$`, "m"));
+    expect(owned).toMatch(new RegExp(`^opencode .*/${BETA.replaceAll(".", "\\.")}$`, "m"));
     expect(owned).not.toMatch(
       new RegExp(`^(pi|opencode) .*/${STABLE.replaceAll(".", "\\.")}$`, "m"),
     );
@@ -264,7 +264,7 @@ describe("install.sh 0.2.0-beta.7 with Antigravity (032-447)", { timeout: 30_000
     const m = machine([]);
     antigravityCli(m);
     const tmp = scratchTmp(m);
-    m.publish(BETA_7);
+    m.publish(BETA);
     const r = install(m, "--antigravity");
     expect(r.status).toBe(1);
     expect(r.stderr.endsWith(`\nsqueal install: downloading ${archive(m, STABLE)} failed\n`)).toBe(
@@ -275,7 +275,7 @@ describe("install.sh 0.2.0-beta.7 with Antigravity (032-447)", { timeout: 30_000
     expect(entriesOf(tmp)).toEqual([]);
 
     m.publish(STABLE);
-    m.publish(BETA_7);
+    m.publish(BETA);
     const retry = install(m, "--antigravity");
     expect(retry.stderr).toBe("");
     expect(retry.status).toBe(0);
@@ -290,7 +290,7 @@ describe("install.sh 0.2.0-beta.7 with Antigravity (032-447)", { timeout: 30_000
     m.publish("0.1.811");
     const dir = join(m.hub, "archive");
     renameSync(join(dir, "squeal--v0.1.811.tar.gz"), join(dir, `squeal--v${STABLE}.tar.gz`));
-    m.publish(BETA_7);
+    m.publish(BETA);
     const r = install(m, "--antigravity");
     expect(r.status).toBe(1);
     expect(r.stderr).toBe(
@@ -305,13 +305,13 @@ describe("install.sh 0.2.0-beta.7 with Antigravity (032-447)", { timeout: 30_000
     antigravityCli(m);
     const tmp = scratchTmp(m);
     m.publish(STABLE);
-    m.publish("0.2.0-beta.8");
+    m.publish("0.2.0-beta.99");
     const r = install(m, "--antigravity");
     expect(r.status).toBe(1);
-    expect(r.stdout).toContain(`${archive(m, "0.2.0-beta.8")}\n`);
+    expect(r.stdout).toContain(`${archive(m, "0.2.0-beta.99")}\n`);
     expect(r.stdout).not.toContain(archive(m, STABLE));
     expect(r.stderr).toBe(
-      `squeal install: agy plugin install did not leave Squeal 0.2.0-beta.8 in ${antigravityPluginOf(m)}\n`,
+      `squeal install: agy plugin install did not leave Squeal 0.2.0-beta.99 in ${antigravityPluginOf(m)}\n`,
     );
     expect(entriesOf(tmp)).toEqual([]);
   });

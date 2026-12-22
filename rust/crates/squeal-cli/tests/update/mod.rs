@@ -154,7 +154,7 @@ fn prerelease_fetches_only_the_two_pinned_assets() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = temp();
     let home = tmp.path();
-    let (archive, descriptor) = fixture::release(home, "0.2.0-beta.7");
+    let (archive, descriptor) = fixture::release(home, "0.2.0-beta.8");
     let curl = home.join("bin/curl");
     fs::write(
         &curl,
@@ -173,8 +173,8 @@ exec cat "$HOME/assets/${url##*/}"
     .unwrap();
     for args in [
         vec!["--prerelease"],
-        vec!["--version", "0.2.0-beta.7"],
-        vec!["--version", "squeal--v0.2.0-beta.7", "--prerelease"],
+        vec!["--version", "0.2.0-beta.8"],
+        vec!["--version", "squeal--v0.2.0-beta.8", "--prerelease"],
     ] {
         fs::write(home.join("urls"), "").unwrap();
         ok(isolated(home, BIN)
@@ -184,7 +184,7 @@ exec cat "$HOME/assets/${url##*/}"
             .args(args));
         let urls = fs::read_to_string(home.join("urls")).unwrap();
         let prefix =
-            "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.7";
+            "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.8";
         let expected = [&descriptor, &archive]
             .map(|p| format!("{prefix}/{}\n", p.file_name().unwrap().to_str().unwrap()))
             .concat();
