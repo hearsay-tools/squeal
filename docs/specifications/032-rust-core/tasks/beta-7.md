@@ -3361,3 +3361,14 @@ keys and intact stores. No new test request. This does not prove the work
 finished before shutdown. The TS comparisons lost daemons before the
 live check. Keep both failures. Asked the operator about the scope of
 58756. No R7 retry or change to the scoring rules.
+
+Decision 62579, 2026-12-22: “Allow closed proof”. For this opt-in beta
+only, the additional live check miss on the same pending broad edits
+can be deferred with 493 after 398. Candidate 7 met the closed proof,
+notification, stop and integrity conditions. It still failed both schedules.
+Retain both failures in the scorecard and release notes. On candidate 8,
+verify the exact edits and selected files again. If the live check misses,
+identify the missing result in the pending selection and verify all 3,000
+passes at the expected revisions from the closed stores without another
+test request. No exception for a different error, an omitted result,
+notification or shutdown failure, startup, `size-l`, CI or review.
