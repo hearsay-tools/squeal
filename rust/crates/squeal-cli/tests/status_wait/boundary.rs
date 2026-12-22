@@ -7,7 +7,7 @@
 use super::{
     Repo,
     pace::{after, finish, ready},
-    relay::{Call, Relay, STATUS},
+    relay::{Call, REFRESH, Relay, STATUS},
 };
 use rusqlite::OpenFlags;
 use squeal_json::{Value, parse};
@@ -124,6 +124,10 @@ pub(super) fn cut(c: &Call) -> Vec<Value> {
 /// agree: the last two plain checkpoints the wait made.
 pub(super) fn assert_fresh_cut(relay: &Relay, why: &str) {
     let calls = relay.calls();
+    assert!(
+        calls.iter().any(|c| c.tag == REFRESH && c.success()),
+        "no completed Refresh: {why}"
+    );
     let cps: Vec<&Call> = calls.iter().filter(|c| c.plain_checkpoint()).collect();
     let [.., before, proof] = cps[..] else {
         panic!("no before and proof checkpoints: {why}");
@@ -133,6 +137,7 @@ pub(super) fn assert_fresh_cut(relay: &Relay, why: &str) {
         (1, 2),
         "not one pass's before and proof: {why}"
     );
+    assert!(before.written && proof.written, "unwritten cut: {why}");
     assert_eq!(cut(before), cut(proof), "settled on a moved cut: {why}");
 }
 
@@ -143,11 +148,21 @@ fn why(
     v: &Value,
     stderr: &str,
 ) -> String {
-    format!(
+    let observed = published.at();
+    relay.drain();
+    let why = format!(
         "released at {released:?}, first observed stored at {:?}, calls (start, duration, kind):{}\n{stderr}\n{v}",
-        published.at(),
+        observed,
         relay.timeline()
-    )
+    );
+    relay.assert_exercised(&why);
+    if !relay.calls().iter().any(|c| c.tag == STATUS && c.success()) {
+        eprintln!(
+            "release {released:?}, no completed plain Status: {}",
+            relay.timeline()
+        );
+    }
+    why
 }
 
 // F4: R5 planned its last pass without the plain Status call a refresh pass
@@ -156,8 +171,7 @@ fn why(
 #[test]
 fn a_slow_plain_status_still_settles_a_result_in_the_last_second() {
     let r = ready();
-    super::pace::blocked(&r, "x.test.mjs", "");
-    r.status(&["--wait=100", "x.test.mjs"], 3);
+    super::pace::armed(&r);
     let relay = slow_status(&r);
     let published = Published::watch(&r, &relay);
     let (child, started) = spawn_via(&r, &relay, &["--wait=2500", "x.test.mjs"]);
@@ -179,8 +193,7 @@ fn a_slow_plain_status_still_settles_a_result_in_the_last_second() {
 #[test]
 fn a_slow_plain_status_does_not_turn_a_late_result_into_a_verdict() {
     let r = ready();
-    super::pace::blocked(&r, "x.test.mjs", "");
-    r.status(&["--wait=100", "x.test.mjs"], 3);
+    super::pace::armed(&r);
     let relay = slow_status(&r);
     let published = Published::watch(&r, &relay);
     let (child, started) = spawn_via(&r, &relay, &["--wait=1500", "x.test.mjs"]);
@@ -205,8 +218,7 @@ fn a_slow_plain_status_does_not_turn_a_late_result_into_a_verdict() {
 fn a_publication_crossing_the_last_pass_is_never_a_stale_verdict() {
     let r = ready();
     for release_at in [1250, 1350, 1450] {
-        super::pace::blocked(&r, "x.test.mjs", "");
-        r.status(&["--wait=100", "x.test.mjs"], 3);
+        super::pace::armed(&r);
         let relay = slow_status(&r);
         let published = Published::watch(&r, &relay);
         let (child, started) = spawn_via(&r, &relay, &["--wait=1500", "x.test.mjs"]);

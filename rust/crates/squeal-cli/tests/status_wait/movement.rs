@@ -10,7 +10,7 @@ use super::{
     pace::{finish, ready},
     relay::{REFRESH, Relay, STATUS, Seen},
 };
-use squeal_json::Value;
+use squeal_json::{Value, parse};
 use std::{fs, thread::sleep, time::Duration};
 
 fn passing() -> Repo {
@@ -48,7 +48,43 @@ fn passes(relay: &Relay) -> usize {
 fn wait(r: &Repo, relay: &Relay, ms: u64) -> (Option<i32>, Value, String) {
     let (child, _) = spawn_via(r, relay, &[&format!("--wait={ms}"), "x.test.mjs"]);
     let (code, v, stderr) = finish(child);
+    relay.drain();
     let why = format!("calls:{}\n{stderr}\n{v}", relay.timeline());
+    relay.assert_exercised(&why);
+    let calls = relay.calls();
+    let checkpoints: Vec<_> = calls
+        .iter()
+        .filter(|c| c.plain_checkpoint() && c.success())
+        .collect();
+    let [before, proof, ..] = checkpoints.as_slice() else {
+        panic!("no moved pair: {why}")
+    };
+    assert!(
+        calls.iter().any(|c| c.tag == REFRESH && c.success()),
+        "no Refresh answer: {why}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.tag == STATUS && c.success() && c.took >= Some(SLOW)),
+        "no delayed Status answer: {why}"
+    );
+    assert!(
+        before.checkpoint == 1 && proof.checkpoint_proof() && proof.moved,
+        "first proof did not move: {why}"
+    );
+    let pending = |text: &str| parse(text).unwrap()[3]["pending"].as_bool().unwrap();
+    assert_ne!(
+        pending(&before.reply),
+        pending(&proof.reply),
+        "proof unchanged: {why}"
+    );
+    if code == Some(0) {
+        assert!(
+            !checkpoints.last().unwrap().moved,
+            "no later fresh proof: {why}"
+        );
+    }
     (code, v, why)
 }
 
