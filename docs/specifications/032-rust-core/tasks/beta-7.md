@@ -2239,3 +2239,19 @@ no validating Squeal daemon. The sandbox was deleted.
   material `50940606782` and release bundles `50940606851` started on the
   exact stamp. Verify all four archive and descriptor pairs before 433
   and 434. No earlier installed run substitutes for this build.
+
+### Candidate 5 installed inputs
+
+Private material `50940606782` and release bundles `50940606851` passed.
+The coordinator checked the workflow commit and branch, all four jobs,
+all four descriptors, archive contents and the installer version. Compared
+with candidate 4, only `bin/squeal` changed inside each payload. The
+standalone runner host and installer matched. Linux x64 SHA-256:
+
+- Archive `c9b5c029870a7c0e4b076c354fff2b5528c364532a8f5f821d5663244b92228c`
+- Binary `edd26f0fab1a35fafb600ca00d0d09eaa27cd64254b5ab539e850b206a9bedb7`
+- Runner host `ac1fd469510ab03e55109e90eb4f2c8f4f488ec23162e78d52889ee6390a2f58`
+
+432 received those inputs. 433 `a37d6123` repeats the installed matrix,
+including offline retirement. 434 `26e1a204` checks fresh and reused
+managed execution under 44164, Node 22 first. Results pending.
