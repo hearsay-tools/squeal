@@ -55,10 +55,11 @@ impl Discovery {
     pub(in crate::assembly) fn submit(
         h: &host::Routed,
         changes: &[InvalidatedPath],
-        known: Option<scan::Part>,
+        mut known: Option<scan::Part>,
         remote: &Remote,
         budget: Duration,
     ) -> Result<Self, ClientError> {
+        let edits = changes.to_vec();
         let changes = changes
             .iter()
             .map(InvalidatedPath::json)
@@ -100,8 +101,23 @@ impl Discovery {
             };
             advance(None)?;
             if !changes.is_empty() {
-                runner::invalidation(r.invalidate(&changes).map_err(io::Error::other)?)
+                let reply = runner::invalidation(r.invalidate(&changes).map_err(io::Error::other)?)
                     .map_err(io::Error::other)?;
+                known = known
+                    .filter(|_| reply.relist != Some(true) && reply.recreated_projects.is_empty());
+                if let Some(mut walks) = known.take() {
+                    advance(Some(Method::Affected))?;
+                    let paths: Vec<Value> = edits.iter().map(|e| e.path.as_str().into()).collect();
+                    // Without an answer every walk is asked for again.
+                    known = r
+                        .plan(Method::Affected, vec![paths.into()])
+                        .ok()
+                        .and_then(|v| runner::affected(v).ok())
+                        .map(|reached| {
+                            walks.invalidate(&edits, &reached);
+                            walks
+                        });
+                }
                 advance(Some(Method::TestFiles))?;
             }
             let list = r

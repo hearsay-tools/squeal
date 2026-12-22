@@ -91,9 +91,7 @@ impl Scan {
                 match &self.call {
                     Call::Begin => {
                         remote.listing = None;
-                        // This lane has no incremental invalidation. Only a
-                        // scan without edits may reuse its walks.
-                        let known = self.cache.remove(&self.part).filter(|_| changes.is_empty());
+                        let known = self.cache.remove(&self.part);
                         self.call = Call::Routed(
                             remote::Discovery::submit(h, changes, known, remote, budget)
                                 .inspect_err(|e| remote.listing = Some((e.to_string(), None)))?,

@@ -11,24 +11,37 @@ fn walks(t: &Scratch) -> usize {
         .count()
 }
 
-/// Run every file once, then only one again. Return that run and its walks.
-fn rerun(t: &Scratch, between: impl FnOnce()) -> (WorktreeEngine, ResultBatch, usize) {
+fn all_run(e: &mut WorktreeEngine) {
+    until(|| {
+        pump(e, 0);
+        let s = e.status();
+        !s.running && s.files.len() == FILES && s.files.iter().all(|f| f.current)
+    });
+}
+
+/// A lane whose first listing is done and whose files have all run once.
+fn listed(t: &Scratch, more: &[(&str, Value)]) -> WorktreeEngine {
     let names: Vec<_> = (0..FILES).map(|n| format!("w{n}.test.mjs")).collect();
     for name in &names {
         t.write(name, "import test from 'node:test';test('works',()=>{})");
     }
     let files = Value::Array(names.iter().map(|n| n.as_str().into()).collect());
-    let mut e = setup(
-        t,
-        lane("box", "not-run"),
-        object! {"files"=>files,"imports"=>true,"trace"=>true},
-    );
+    let mut peer = squeal_json::Object::new();
+    peer.insert("files", files);
+    peer.insert("imports", true);
+    peer.insert("trace", true);
+    for (key, value) in more {
+        peer.insert(*key, value.clone());
+    }
+    let mut e = setup(t, lane("box", "not-run"), peer.into());
     e.wake_remote(true).unwrap();
-    until(|| {
-        pump(&mut e, 0);
-        let s = e.status();
-        !s.running && s.files.len() == FILES && s.files.iter().all(|f| f.current)
-    });
+    all_run(&mut e);
+    e
+}
+
+/// Run one file again. Return that run and the walks it asked for.
+fn rerun(t: &Scratch, between: impl FnOnce()) -> (WorktreeEngine, ResultBatch, usize) {
+    let mut e = listed(t, &[]);
     let one = e.status().files[0].file.clone();
     let before = walks(t);
     between();
@@ -36,6 +49,49 @@ fn rerun(t: &Scratch, between: impl FnOnce()) -> (WorktreeEngine, ResultBatch, u
     let batch = result(&mut e, 0);
     let after = walks(t) - before;
     (e, batch, after)
+}
+
+/// Edit one file and let it run. Return the walks that took.
+fn edit(t: &Scratch, more: &[(&str, Value)]) -> usize {
+    let mut e = listed(t, more);
+    let before = walks(t);
+    let old = e.status().files[0].key.clone();
+    t.write(
+        "w0.test.mjs",
+        "import test from 'node:test';test('works',()=>{});//",
+    );
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 0);
+        let s = e.status();
+        s.files[0].key != old && !s.running && s.files.iter().all(|f| f.current)
+    });
+    e.shutdown().unwrap();
+    walks(t) - before
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_on_a_lane_asks_for_the_walks_it_reached() {
+    let t = Scratch::new("reached");
+    // The edited file and the one the lane names, then the runs of w0 alone
+    // or of both: a proof and a next key each.
+    let walks = edit(&t, &[("affected", array!["w3.test.mjs"])]);
+    assert!((4..=6).contains(&walks), "{walks}");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_lane_that_cannot_place_an_edit_lists_everything() {
+    // No answer to `affected`, or a lane that asks for a new listing.
+    for more in [
+        vec![],
+        vec![("relist", true.into()), ("affected", array![])],
+    ] {
+        let t = Scratch::new(if more.is_empty() { "silent" } else { "relist" });
+        let walks = edit(&t, &more);
+        assert!(walks >= FILES + 2, "{walks}");
+    }
 }
 
 #[test]

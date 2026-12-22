@@ -61,17 +61,25 @@ function handle({ id, m, a }) {
   if (m === "coreEnvironment") return reply(core);
   if (m === "environment" || m === "recheck") return environment(m, reply);
   if (m === "blobs") return reply({});
-  if (m === "closure") {
-    const walk = { testFile: a[0], paths: [a[0].path, ...(config.closure ?? [])] };
-    // 032-525: a static walk names its imports. `slowMs` holds each walk.
-    if (config.imports) walk.imports = [];
-    return config.slowMs ? void setTimeout(reply, config.slowMs, walk) : reply(walk);
-  }
-  if (m === "invalidate") return reply({ recreatedProjects: [] });
+  if (m === "closure") return closure(a[0], reply);
+  if (m === "invalidate") return reply({ recreatedProjects: [], relist: config.relist });
+  if (m === "affected") return reply(affected());
   if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
   if (m === "cancel") return cancel(a, reply, log);
   if (m === "run") return run(a, reply, log, id);
   reply(null);
+}
+// 032-525: a static walk names its imports. `slowMs` holds each walk.
+function closure(testFile, reply) {
+  const walk = { testFile, paths: [testFile.path, ...(config.closure ?? [])] };
+  if (config.imports) walk.imports = [];
+  if (config.slowMs) setTimeout(reply, config.slowMs, walk);
+  else reply(walk);
+}
+// 032-525: null is no answer, as from a lane that cannot place an edit.
+function affected() {
+  const transitive = config.affected?.map((path) => ({ project, path }));
+  return transitive ? { direct: [], transitive } : null;
 }
 function admit(ask, reply, log) {
   log(`admit ${ask.kind ?? "background"} want=${ask.want} least=${ask.least}`);

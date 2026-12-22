@@ -127,7 +127,11 @@ pub(in crate::assembly) fn incremental(change: &InvalidatedPath) -> bool {
 }
 
 impl Part {
-    pub(super) fn invalidate(&mut self, changes: &[InvalidatedPath], affected: &Affected) {
+    pub(in crate::assembly) fn invalidate(
+        &mut self,
+        changes: &[InvalidatedPath],
+        affected: &Affected,
+    ) {
         let paths: HashSet<_> = changes.iter().map(|c| c.path.as_str()).collect();
         let files: HashSet<_> = affected.direct.iter().chain(&affected.transitive).collect();
         self.closures.retain(|file, c| {
