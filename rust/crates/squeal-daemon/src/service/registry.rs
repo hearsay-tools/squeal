@@ -10,12 +10,12 @@ use crate::{
     socket::{Refusal, Reply, Settings},
 };
 use squeal_json::{Value, object};
-use std::sync::Arc;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
     io,
     path::Path,
+    sync::{Arc, Condvar},
     time::{Duration, Instant},
 };
 use supervise::Activity;
@@ -112,6 +112,9 @@ pub(super) struct Registry {
     empty_since: Option<Instant>,
     pub stopping: bool,
     pub changing: bool,
+    // Present only during a supervisor change. A new reservation gets its
+    // own notification so an unregister cannot queue behind the next one.
+    expiry: Option<Arc<Condvar>>,
     pub failed: bool,
     failures: i64,
     cleanup: Cleanup,
@@ -153,6 +156,37 @@ impl Registry {
         }
         Ok(engine)
     }
+    // Unlike a client observation, even a successful pin here is not use.
+    fn stop_target(&self, root: &Path, id: &str) -> Result<&Arc<Engine>, Refusal> {
+        match self.roots.get(root.as_os_str()) {
+            Some(Slot::Active { engine, .. }) if engine.handle.incarnation() == id => Ok(engine),
+            Some(Slot::Active { .. }) => Err(Refusal::Conflict),
+            None | Some(Slot::History { .. }) => Err(Refusal::NotRegistered),
+            Some(_) => Err(Refusal::Busy),
+        }
+    }
+    // A pin protects identity only. It reserves no slot across the wait.
+    pub(super) fn reserve_stop(
+        &mut self,
+        root: &Path,
+        id: &str,
+        pinned: Option<&Arc<Engine>>,
+        end: Instant,
+    ) -> Result<Arc<Engine>, Refusal> {
+        self.accepting(end)?;
+        if self.changing {
+            return Err(Refusal::Busy);
+        }
+        let engine = self.stop_target(root, id)?;
+        if pinned.is_some_and(|old| !Arc::ptr_eq(old, engine)) {
+            return Err(Refusal::Conflict);
+        }
+        let engine = engine.clone();
+        engine.stop();
+        self.roots
+            .insert(root.into(), Slot::Retiring(engine.clone()));
+        Ok(engine)
+    }
     pub fn begin_change(&mut self, end: Instant) -> Result<(), Refusal> {
         self.accepting(end)?;
         // A retiring root may still have accepted work in any side FIFO.
@@ -166,6 +200,23 @@ impl Registry {
         }
         self.changing = true;
         Ok(())
+    }
+    pub fn begin_expiry(&mut self, end: Instant) -> Result<(), Refusal> {
+        self.begin_change(end)?;
+        self.expiry = Some(Arc::default());
+        Ok(())
+    }
+    #[cfg(test)]
+    pub(super) fn expiry_has_waiter(&self) -> bool {
+        self.expiry
+            .as_ref()
+            .is_some_and(|e| Arc::strong_count(e) > 1)
+    }
+    pub fn release_change(&mut self) {
+        self.changing = false;
+        if let Some(done) = self.expiry.take() {
+            done.notify_all();
+        }
     }
     pub fn fail(&mut self) {
         self.failed = true;
@@ -187,6 +238,9 @@ impl Registry {
     }
     pub fn stop(&mut self) {
         self.stopping = true;
+        if let Some(done) = &self.expiry {
+            done.notify_all();
+        }
         for slot in self.roots.values_mut() {
             if let Slot::History { binding, .. } | Slot::QuarantinedHistory(binding) = slot {
                 binding.book.retire();
@@ -339,18 +393,40 @@ impl Service {
         Ok(value)
     }
     pub(super) fn unregister(&self, root: &Path, id: &str, end: Instant) -> Reply {
-        let key = root.as_os_str().to_owned();
         let h = {
             let mut r = self.registry.lock().unwrap();
-            if r.changing {
-                return Err(Refusal::Busy);
+            let pinned = if r.changing {
+                let done = r.expiry.clone().ok_or(Refusal::Busy)?;
+                // The dead-checkout sweep sends the same RPC under checkouts.lock.
+                // Never add a wait there, even for an explicit stop --at.
+                if root.starts_with(self.scratch.common_dir().join("squeal/checkouts")) {
+                    return Err(Refusal::Busy);
+                }
+                r.accepting(end)?;
+                // All other pins keep the original fail-fast refusal.
+                let target = r.stop_target(root, id).map_err(|_| Refusal::Busy)?.clone();
+                let until = end.min(Instant::now() + Duration::from_secs(1));
+                let left = until.saturating_duration_since(Instant::now());
+                r = done
+                    .wait_timeout_while(r, left, |r| {
+                        !r.stopping && r.expiry.as_ref().is_some_and(|e| Arc::ptr_eq(e, &done))
+                    })
+                    .unwrap()
+                    .0;
+                r.accepting(end)?;
+                if Instant::now() >= until {
+                    return Err(Refusal::Busy);
+                }
+                Some(target)
+            } else {
+                None
+            };
+            if self.lifecycle.closed() {
+                return Err(Refusal::Unavailable);
             }
-            let h = r.active(root, id, end)?;
-            h.stop();
-            r.roots.insert(key.clone(), Slot::Retiring(h.clone()));
-            h
+            r.reserve_stop(root, id, pinned.as_ref(), end)?
         };
-        self.retire(&key, h, false, end)
+        self.retire(&root.into(), h, false, end)
     }
     fn retire(&self, root: &OsString, h: Arc<Engine>, replace: bool, end: Instant) -> Reply {
         let result = h.handle.retire(end);
