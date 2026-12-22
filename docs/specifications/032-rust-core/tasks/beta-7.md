@@ -2695,3 +2695,21 @@ plugin, installer, dependency or lock changes from `af03e530a8`.
 
 Both owners checked formatting and strict Clippy. Squeal's remote was
 not validating these paths. Combined checks and all exact-SHA gates remain.
+
+### Candidate 6 dispatch (2026-12-22)
+
+Pushed only `cand/0.2.0-beta.7-r6`, commit
+`14073f2a774674e88078ece649fa5de3106d4b91`. The joined Boat build passed
+frozen install, plugin rebuild without drift, retained tree comparison,
+lint, typecheck, shell syntax, Rust formatting and strict Clippy for the
+five selected crates. Per Node order: 127 Vitest and 415 Rust cases,
+including 21 portable CLI controls. Another 26 Rust checks passed.
+No staged Squeal daemon was validating. Boat deletion confirmed.
+
+- 432 `67755a37`: independent verdict on this exact commit, including
+  the five previous reviews and the [487 challenge](../research/beta-7-r6-challenge.md).
+- 435 `d5cf6ad8`: both legs and the harness at that commit, 24 steps,
+  three repetitions, default `ref,stress` and `size-l,wt-3,load-50`.
+- CI `51008485955`, Rust `51008485952`, Rust parity `51008485939`,
+  private material `51008486011` and release bundles `51008485918` started.
+  Verify all four bundle pairs before installed checks. No publication.
