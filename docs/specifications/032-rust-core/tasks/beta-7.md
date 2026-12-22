@@ -4282,3 +4282,61 @@ batch registered and all eight pushes arrived. Both load-50 legs passed.
 Rust stress failed, five broad waits timed out and TS stress did not run.
 All 3,000 files were current after shutdown. Keep 435 and 517 separate.
 No rerun, product change or waiver.
+
+### Decision 71425: bounded receipt recovery
+
+2026-12-22. The operator approved one bounded Rust repair, independent
+challenge and a separate read of the startup evidence. This is the first
+repair for a receipt left busy by an ambiguous write after settlement
+(103), not another change to requester admission, hook budgets or Stop.
+Use [517](../research/beta-7-delivery-counts.md) as evidence, not proof
+of the call or the cause of [435](../research/beta-7-stress-recovery.md).
+Work from `590d00a501afe8b07e31dfb26066639193de36ab`, not the diagnostic.
+
+Only a later request for the affected consumer may recover it. Exclude
+conflicting changes, prove prior writes have finished and read saved state
+before deciding anew. Never guess a result, replay the write, clear a live
+writer, reset a sibling or extend the deadline. Stop if existing lifecycle
+rules cannot provide this. No 516 retry, TypeScript change, startup or Stop
+fix, new benchmark, push, waiver or release. R9 remains failed.
+
+## 518. Recover one blocked consumer
+
+Use /worker. Repair. Read 032 D3, D5, D13–D15, 011 C9, decision 71425
+and the daemon's `settlement`, `receipts` and `lifecycle` notes. Start
+at `settlement/mod.rs` where a lost reply skips `finish`. Distinguish an
+ambiguous write from one still being settled. On later ordinary live
+entry, check identity and exclusion, revoke only the affected pin, drain
+outside locks and restore only from validated durable state. Retain the
+fence across interrupted recovery. Preserve active waits and owed news.
+Propose the plan before editing. Raise any crossing first.
+
+Own only the necessary Rust daemon receipt, settlement and live service
+files, local notes and focused tests. Regress on R9 first. Prove late
+committed and unapplied writes, no double delivery, normal delivery,
+sibling progress, invalidated identities, failed drain and competing
+requests. One disposable Linux Boat, focused checks per Working rules.
+Future paired group `@hooks` (ref, wt-3, stress) with 435, not now.
+
+## 519. Challenge receipt recovery
+
+Use /researcher. Independent read-only challenge of 518 against 71425,
+032 D3, D5 and D13–D15, 011 C9. Start at `receipts/submission.rs` and
+follow a dropped reply through the next live request. Find minimal races
+and checks for stale pins, active writers, lost or duplicated news,
+concurrent waits, interrupted drains, retirement and sibling progress.
+Distinguish Main, side and turn state. Can the existing lifecycle rules
+support this scope? Send counterexamples early. Record parity, evidence,
+limits and tests in `research/beta-7-recovery-challenge.md` only. No
+execution experiment or verdict.
+
+## 520. Locate the missing startup header
+
+Use /researcher. Saved evidence only. Compare the wt5 SessionStart and
+first batch in 435 and 517 with successful controls. Read 032 D15–D16
+and 011 C9. Trace R9 `service/hooks/drive/boundary.rs` from successful
+Open through collection, offer and output. Which paths can account for
+517's missing offer? Distinguish startup from later registration and
+from receipt blocking. Identify the smallest discriminating check and
+any contract issue. Own `research/beta-7-start-header.md` only. No new
+measurement, product change or waiver.
