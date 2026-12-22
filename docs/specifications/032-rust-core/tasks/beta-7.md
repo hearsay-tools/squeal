@@ -4145,3 +4145,44 @@ that validates a closed list must allow it before switching. The native
 archive contains no copy of the stable skills. The TypeScript reference,
 plugins, commands, flags, settings and defaults stay unchanged. No waiver
 of the Linux timing assertion, 433, 435 or independent review.
+
+### 512 and 513: staged result
+
+`2d4edabff7` on R9, staged with the R9 FAIL review and D15 at
+`7375b0df91`. Sixth correction to named wait timing, not a Linux CI
+pass. Both Node hosts failed all nine deterministic R9 controls. The
+[challenge](../research/beta-7-wait-challenge.md) showed why moving the
+last launch earlier alone could miss a publication at 2457 ms. After a
+second moving cut with little slack, Pace can fit one earlier read and
+keep the old later target if feasible. No second immediate retry. R9
+could make nine reads with variable work. After movement the ceiling is
+`max(8, 2 * floor(wait seconds) + 4)` paced passes counted from the first.
+The floor preserves short waits after an overestimate. Discovery, wake,
+ask and promotion can spend time outside this count. Arbitrary cost or
+wake delays can still exhaust the budget. The decision uses the clock
+once after classification. No rounding before the eligibility check.
+
+The first cap also limited steady polls (31 passed, one failed on Node
+26). It now applies only after movement. The new reverse rekey test first
+blocked a proof until it expired. The command returned the right new pass,
+but the test lacked its required first reply. It now moves the first proof
+and changes the key between cuts, checking the old failure and fresh pass.
+No existing assertion relaxed. On the final bytes, `cargo fmt` and strict
+Clippy passed. `cargo test --locked -p squeal-cli` on Node 22.19.0 and
+26.13.0 passed 53 status units, 34 CLI status and deadline tests and the
+three ignored reader controls run explicitly on each. New keys seen by
+2060.805 and 2030.310 ms, reported waits 2103 and 2078 ms. Affected status
+on all 11 paths: exit 3, remote dormant, tests not listed. Separate from
+CI, independent review and installed checks.
+
+### 515: retained stress evidence
+
+[Static review](../research/beta-7-stress-recovery.md) checked all 468
+wt5 rows against the archive at `28e233f52c`. All 432 hooks after the
+step 3 failure returned zero with no recognized text, including Stop.
+The 72 notifications count committed transitions, not delivery. No
+receipt or preflight trace survives. A timed-out write could keep one
+consumer busy. This is a hypothesis, not a finding about that run.
+All six broad waits returned no verdict. Both later live and closed
+checks proved 3,000 current passes without another request. That does
+not cover the missing registration header or the seven missing pushes.
