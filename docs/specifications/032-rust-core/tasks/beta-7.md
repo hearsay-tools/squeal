@@ -2386,3 +2386,31 @@ The repository's ESLint 9.39.5 and 10.13.0 controls produced the correct
 finding on both Nodes. They are separate fixtures. They do not turn the
 failed 434 run into a pass. A managed positive control on a new build
 would need to keep the 9.39.1 failure and its limits visible.
+
+### 481 local check
+
+`04180ed92b` differs from the contended control only by a comment and a
+formatter line break. Both deliberately late removal and temporary stale
+coverage after adoption still fail the test. On a fresh disposable Boat,
+`pnpm install --frozen-lockfile`, lint (three unrelated warnings and two
+infos) and typecheck passed. `pnpm exec vitest run test/code/pass/staged.test.ts
+--reporter=verbose` passed 5/5 on 22.19.0 and 5/5 on 26.13.0. The rename
+case took 78 and 79 ms. Sandbox deletion completed. The separate release
+worktree had no Squeal daemon. No full CI result for this local commit.
+
+## 482. Cold SessionStart without registration
+
+Use /researcher. Own only `research/beta-7-cold-registration.md`. On
+`af03e530a8` the installed 433 driver traced A and descendants before
+SessionStart. Three cold starts (`r11np`, `r12`, Fast) returned 0 and
+empty in about 2 s without an active A at the gate. The driver accepted
+still-starting as listed. The untraced `r11n` and warm `r11s` worked.
+Read D16, 356, 370 and 455. Find the first distinguishing event through
+startup, intent acknowledgement, deadline, registration and first edit.
+Compare fresh untraced and traced controls with a positive readiness
+check and no manual startup. Use the same verified installed package on
+disposable Boat only. No managed provider, host changes, live accounts,
+full suite or product change. No need to repeat 433's delivery matrix.
+Capture only sanitized times, outcomes and identity continuity. Report
+any missed work after a timely handoff at once. Distinguish missing
+proof from a product loss. No budget or eligibility changes.
