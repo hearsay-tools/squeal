@@ -2713,3 +2713,18 @@ No staged Squeal daemon was validating. Boat deletion confirmed.
 - CI `51008485955`, Rust `51008485952`, Rust parity `51008485939`,
   private material `51008486011` and release bundles `51008485918` started.
   Verify all four bundle pairs before installed checks. No publication.
+
+### Candidate 6 installed checks
+
+Private scan `51008486011` and all four bundle jobs `51008485918` passed.
+Verified each platform, version, tag, commit, archive and descriptor. The
+installer matches candidate 5. All four manifests match after removing
+only the commit field, including file hashes, sizes and modes. Linux x64
+archive SHA-256: `aec667894fad1dde8b934a0a4b424391a0b89fd17dce81d8d81a03ffb4851ae3`.
+The reviewer has the verified paths. Repeat the installed checks rather
+than carrying over candidate 5's incomplete results.
+
+- 433 `ff6f3a1c`: full disposable OpenSSH matrix. Confirm both registrations
+  before loss. Report cold setup misses and admission order separately.
+- 434 `962a35ad`: separate 9.39.5 fixture on one isolated Proxmox guest
+  at a time. Verify cleanup on 22.19.0 before starting 26.13.0.
