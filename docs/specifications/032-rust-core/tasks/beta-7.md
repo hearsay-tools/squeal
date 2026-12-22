@@ -2414,3 +2414,20 @@ full suite or product change. No need to repeat 433's delivery matrix.
 Capture only sanitized times, outcomes and identity continuity. Report
 any missed work after a timely handoff at once. Distinguish missing
 proof from a product loss. No budget or eligibility changes.
+
+### Candidate 5 disposition
+
+[FAIL](../reviews/beta-7-r5.md) on `af03e530a81309ec097472d2398f80ad228f7e0d`.
+Do not publish. The review `aa752d795a` is in the parent and the local
+repair branch (`2587570c8b`). B1 requires the real Darwin watcher, B2 a
+working blocking relay stream. The other two macOS failures still need
+separate evidence. Keep all four conditions in the next macOS gate.
+No fifth test portability repair under approval 48304.
+
+[480](../research/beta-7-recount.md) reproduces the separate suite
+failure under contention before the coverage change. 481 is local only.
+[479](../research/beta-7-floor-lint.md) explains why local lint can fail on
+both stable and native even when the managed install works. Preserve both
+gates. 482 checks cold registration. Its input differs from the review's
+two pre-edit waiter exits: those roots were already registered. Keep
+433 and paired measurements open. No new candidate pushed.
