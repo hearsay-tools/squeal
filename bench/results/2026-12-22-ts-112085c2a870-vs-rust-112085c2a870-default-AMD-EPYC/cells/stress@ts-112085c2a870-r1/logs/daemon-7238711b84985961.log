@@ -1,0 +1,8 @@
+2026-12-22T00:26:47.104Z [722650] squeal daemon: serving /home/user/results-pair-hISrXh/leg/wt0 on /home/user/results-pair-hISrXh/leg/run/squeal-7238711b84985961.sock
+2026-12-22T00:26:47.637Z [722650] squeal daemon: full integrity check: ok
+2026-12-22T00:27:35.575Z [722650] squeal daemon: code store: last minute: 46 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-22T00:31:13.674Z [722650] squeal daemon: long write: store.sqlite write lock held 349 ms by #write < #record; 7603 rows written
+2026-12-22T00:31:35.579Z [722650] squeal daemon: code store: last minute: 47 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-22T00:34:36.775Z [722650] squeal daemon: daemon stopped: squeal stop
+2026-12-22T00:34:45.405Z [722650] squeal daemon: code store: last minute: 322 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-22T00:34:46.434Z [722650] squeal daemon: daemon stopped: squeal stop

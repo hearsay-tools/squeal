@@ -1,0 +1,15 @@
+file:///home/user/bench/paired-cell.mjs:226
+  if (cell.errors.length) throw Error(cell.errors.join("; "));
+                                ^
+
+Error: Error: {"ms":600521.533729,"code":3,"killed":false,"stdout":"Checkpoint 0ebe2cd3-f7e1-471b-8403-d065019c4cba has no verdict: the deadline passed with 300 test files pending at revision 0; the checkpoint goes on in the daemon\nCheckpoint 0ebe2cd3-f7e1-471b-8403-d065019c4cba started at revision 0: 500 test files to run, 0 already current\n\nRevision: 0\nKnown failures: 0; not current: 300 of 500 test files (200 running, 100 queued)\nAffected checks: 1400 passed (1200 tests, 200 test files loaded), 0 running, 0 queued; 300 test files without checks yet: 200 running, 100 queued\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nRunning: 200 test files: test/m279.test.ts, test/m28.test.ts, test/m280.test.ts, test/m281.test.ts, test/m282.test.ts, test/m283.test.ts, test/m284.test.ts, test/m285.test.ts, test/m286.test.ts, test/m287.test.ts and 190 more\nQueued: 100 test files: test/m459.test.ts, test/m46.test.ts, test/m460.test.ts, test/m461.test.ts, test/m462.test.ts and 95 more\nOutstanding:\n  a checkpoint in progress: `run --all` requested at revision 0, started 7 min 48 s ago: 200 of 500 test files done; `squeal run --all --wait` waits for it\n  200 test files in the vitest tier of 200 test files running since 00:31:13, 160 of them ended: test/m279.test.ts, test/m28.test.ts, test/m280.test.ts and 197 more; no command runs them sooner (a running tier is not interrupted)\n  100 test files queued behind the vitest tier of 200 test files running since 00:31:13: test/m459.test.ts, test/m46.test.ts, test/m460.test.ts and 97 more; `squeal status --wait 60000 <test file>` moves a named one ahead when that tier ends\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 611 files wait for test runs, which squeal run --all makes; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n","stderr":""}
+    at checkpoint (file:///home/user/bench/paired-start.mjs:116:39)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async startup (file:///home/user/bench/paired-start.mjs:129:5)
+    at async measure (file:///home/user/bench/paired-cell.mjs:123:5)
+    at async pairedCell (file:///home/user/bench/paired-cell.mjs:198:5)
+    at async file:///home/user/bench/run-cell.mjs:150:3
+    at pairedCell (file:///home/user/bench/paired-cell.mjs:226:33)
+    at async file:///home/user/bench/run-cell.mjs:150:3
+
+Node.js v26.13.0

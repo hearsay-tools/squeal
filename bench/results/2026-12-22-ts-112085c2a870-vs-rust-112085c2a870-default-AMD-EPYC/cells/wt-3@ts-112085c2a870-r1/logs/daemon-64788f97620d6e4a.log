@@ -1,0 +1,32 @@
+2026-12-21T22:07:07.936Z [447295] squeal daemon: serving /home/user/results-pair-hISrXh/leg/wt1 on /home/user/results-pair-hISrXh/leg/run/squeal-64788f97620d6e4a.sock
+2026-12-21T22:08:07.140Z [447295] squeal daemon: code store: last minute: 43 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-21T22:08:12.174Z [447295] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 219 to 140 MiB in a 34 ms pause
+2026-12-21T22:08:12.175Z [447295] squeal daemon: idle: gave back the page cache of 2 SQLite connections
+2026-12-21T22:08:21.286Z [447295] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-21T22:08:34.176Z [447295] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-21T22:08:43.555Z [447295] squeal daemon: the pool refused the vitest lane's tier: it waits for CPU (4 of 4 cores in use; Squeal's daemons hold 0 of 3 test slots); the daemon asks again every 2 s
+2026-12-21T22:08:44.431Z [447295] squeal daemon: the pool granted the vitest lane's tier after 1 s of waiting for CPU
+2026-12-21T22:08:44.650Z [447295] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-21T22:08:59.686Z [447295] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-21T22:09:07.137Z [447295] squeal daemon: hook writes: 14 taken, queue wait p95 1 ms max 1 ms
+2026-12-21T22:09:07.141Z [447295] squeal daemon: code store: last minute: 41 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-21T22:09:10.511Z [447295] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-21T22:09:19.262Z [447295] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-21T22:09:31.336Z [447295] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-21T22:09:47.037Z [447295] squeal daemon: promotion: 5 test files for 60 s, 5 selected, capped: no, catch-up woken: no
+2026-12-21T22:10:06.426Z [447295] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-21T22:10:07.140Z [447295] squeal daemon: hook writes: 20 taken, queue wait p95 1 ms max 2 ms
+2026-12-21T22:10:07.141Z [447295] squeal daemon: code store: last minute: 120 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-21T22:10:25.357Z [447295] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-21T22:10:29.658Z [447295] squeal daemon: busy, heap in use 52 MiB over twice the last live size of 23 MiB: a last-resort GC took private memory from 155 to 111 MiB in a 32 ms pause; 26 MiB of heap in use after it
+2026-12-21T22:10:38.582Z [447295] squeal daemon: promotion: 25 test files for 60 s, 25 selected, capped: no, catch-up woken: no
+2026-12-21T22:10:45.931Z [447295] squeal daemon: promotion: 1 test file for 60 s, 1 selected, capped: no, catch-up woken: no
+2026-12-21T22:11:04.914Z [447295] squeal daemon: promotion: 0 test files for 298 s, 500 selected, capped: yes, catch-up woken: yes
+2026-12-21T22:11:07.152Z [447295] squeal daemon: hook writes: 14 taken, queue wait p95 2 ms max 2 ms
+2026-12-21T22:11:07.152Z [447295] squeal daemon: code store: last minute: 109 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-21T22:12:07.154Z [447295] squeal daemon: hook writes: 2 taken, queue wait p95 0 ms max 0 ms
+2026-12-21T22:12:07.154Z [447295] squeal daemon: code store: last minute: 36 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-21T22:13:07.300Z [447295] squeal daemon: no tier for 60 s: a last-resort GC took private memory from 188 to 124 MiB in a 35 ms pause
+2026-12-21T22:13:07.300Z [447295] squeal daemon: idle: gave back the page cache of 3 SQLite connections
+2026-12-21T22:20:09.601Z [447295] squeal daemon: daemon stopped: squeal stop
+2026-12-21T22:20:09.643Z [447295] squeal daemon: daemon stopped: squeal stop
