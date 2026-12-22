@@ -45,6 +45,7 @@ struct Refresh {
     // finishes during the next step. A Confirm never waits for settlement.
     flight_withdrawals: Option<u64>,
     // Unlike Confirm, a refresh follows a failed comparison through publication.
+    // It can also wait for a listing that was already under way, then compare.
     try_confirm: bool,
 }
 
@@ -301,7 +302,10 @@ impl Driver {
                     && !c.conflict
                     && c.problem.is_none()
                     && e.can_compare_routed_status();
+                let join_listing = matches!(call.command, Command::Fresh | Command::Refresh(_))
+                    && e.can_join_discovery();
                 let try_confirm = routed_status
+                    || join_listing
                     || c.ready
                         && !c.quiet
                         && (!c.running || (join && e.can_join_checkpoint()))

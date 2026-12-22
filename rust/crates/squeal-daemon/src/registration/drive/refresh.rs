@@ -44,9 +44,9 @@ impl Driver {
         // after publication, and only if the host still qualifies. If the
         // route changed, require a new pass rather than trusting that scan.
         if refresh.try_confirm
-            && matches!(call.command, Command::Refresh(false))
             && !j.engine().can_confirm_refresh()
-            && !j.engine().can_compare_routed_status()
+            && !(matches!(call.command, Command::Refresh(false))
+                && j.engine().can_compare_routed_status())
         {
             self.refresh.as_mut().unwrap().try_confirm = false;
             j.engine_mut().reconcile();
