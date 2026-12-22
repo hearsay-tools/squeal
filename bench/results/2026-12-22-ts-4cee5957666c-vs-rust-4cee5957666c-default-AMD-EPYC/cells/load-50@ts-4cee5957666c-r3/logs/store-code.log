@@ -1,0 +1,9 @@
+2026-12-22T02:25:38.337Z [604976] store process: serving /home/user/results-pair-EKCTLb/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-EKCTLb/leg/run/squeal-code-287ae85d57b2d07d.sock
+2026-12-22T02:26:38.338Z [604976] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 109 ms; record: 56 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 260 ms
+2026-12-22T02:28:38.338Z [604976] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 30 ms; record: 61 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 169 ms
+2026-12-22T02:29:38.338Z [604976] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 82 ms; record: 77 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 197 ms
+2026-12-22T02:30:38.339Z [604976] store process: last minute: edit: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 100 ms; record: 53 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 119 ms
+2026-12-22T02:31:38.339Z [604976] store process: last minute: edit: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 9 ms; record: 19 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 56 ms
+2026-12-22T02:32:38.338Z [604976] store process: last minute: record: 19 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 98 ms
+2026-12-22T02:32:41.054Z [604976] store process: stopping (stopped): record: 7 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 23 ms
+2026-12-22T02:32:41.069Z [604976] store process: ended (stopped)
