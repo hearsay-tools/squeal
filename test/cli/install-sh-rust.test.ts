@@ -23,7 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { drainWriters, lateStore } from "./install-ts-writers.js";
+import { drainWriters, lateStore, loseDaemon } from "./install-ts-writers.js";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
 const version = "0.2.0-beta.7";
@@ -914,11 +914,44 @@ it("refuses a linked store arriving between the two installer scans", {
   await lateStore(tsLaunch("linked"), version);
 });
 
+// Register before daemon startup so this check runs *after* writer cleanup.
+// The final argument looks like the store command only in flattened ps output.
+function sentinel(f: ReturnType<typeof tsLaunch>) {
+  let sleeper: ChildProcess | undefined;
+  onTestFinished(async () => {
+    if (!sleeper) return;
+    expect(sleeper.signalCode).toBeNull();
+    expect(sleeper.exitCode).toBeNull();
+    const exit = once(sleeper, "exit");
+    sleeper.stdin?.end();
+    expect(await exit).toEqual([0, null]);
+  });
+  return async () => {
+    const cli = resolve("plugins/claude-code/dist/cli/squeal.mjs");
+    const arg = `unrelated ${cli} store-process ${f.root} --store code`;
+    const child = spawn(process.execPath, ["-e", "process.stdin.resume()", arg], { env: f.env });
+    sleeper = child;
+    await once(child, "spawn");
+  };
+}
+
+it("cleans up a detached store after losing the daemon before ping", {
+  timeout: 30000,
+}, async () => {
+  const f = tsLaunch("linked");
+  const start = sentinel(f);
+  await loseDaemon(f);
+  await start();
+});
+
 it.each(["main", "linked"])(
   "drains a foreground TS daemon with relative root . in a %s worktree",
   { timeout: 30000 },
   async (tree) => {
-    await drainWriters(tsLaunch(tree), version);
+    const f = tsLaunch(tree);
+    const start = sentinel(f);
+    await drainWriters(f, version);
+    await start();
   },
 );
 

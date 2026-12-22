@@ -1,8 +1,17 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, lstatSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readlinkSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { expect, onTestFinished, vi } from "vitest";
 import { endpointAt, requestDaemon } from "../../src/core/daemon/client.js";
 import { socketPathFor } from "../../src/core/daemon/paths.js";
@@ -12,7 +21,7 @@ import {
   storeProcessLockPath,
   storeProcessSocketPath,
 } from "../../src/core/store-process/paths.js";
-import { findProcesses, isAlive, killProcesses } from "../daemon/strays.js";
+import { isAlive } from "../daemon/strays.js";
 import { testPause } from "../e2e/restart-evidence.js";
 
 const cli = resolve("plugins/claude-code/dist/cli/squeal.mjs");
@@ -121,7 +130,7 @@ exec /bin/ps "$@"
   );
 }
 
-async function cleanup(child: ChildProcess, root: string) {
+async function cleanup(child: ChildProcess, stores: string) {
   try {
     if (child.pid && child.exitCode === null && child.signalCode === null) {
       const exit = once(child, "exit");
@@ -135,25 +144,44 @@ async function cleanup(child: ChildProcess, root: string) {
       }
     }
   } finally {
-    // The detached writer can exist even if no ping succeeded. Restrict
-    // fallback cleanup to this CLI's exact private common directory.
-    const suffix = ` ${cli} store-process ${root} --store code`;
-    const stores = () => findProcesses(suffix).filter(({ args }) => args.endsWith(suffix));
-    await killProcesses(stores());
-    expect(stores()).toEqual([]);
+    // SIGTERM normally lets the daemon release its own children. Close
+    // admission even if it died first. Never signal a recorded PID.
+    const closed = `${stores}.closed`;
+    renameSync(stores, closed);
+    const pids = readdirSync(closed).map(Number);
+    await vi.waitFor(() => expect(pids.filter((pid) => isAlive(pid))).toEqual([]), {
+      timeout: startupMs,
+    });
   }
 }
 
 async function daemon(f: Fixture, pause = false) {
+  const stores = join(f.home, "stores");
+  mkdirSync(stores);
+  const env = pause ? { ...f.env, ...testPause("store-open") } : f.env;
+  const preload = pathToFileURL(join(import.meta.dirname, "install-store-owner.mjs"));
   const child = spawn("node", [cli, "daemon", "."], {
     cwd: f.cwd,
-    env: pause ? { ...f.env, ...testPause("store-open") } : f.env,
+    env: { ...env, NODE_OPTIONS: `${env.NODE_OPTIONS ?? ""} --import=${preload}` },
   });
   // Registered after the home removal so this runs first, even on timeout.
-  onTestFinished(() => cleanup(child, f.root));
+  onTestFinished(() => cleanup(child, stores));
   await once(child, "spawn");
   if (!child.pid) throw Error("No TS daemon");
   return { child, pid: child.pid };
+}
+
+// Fail after the store starts but before its first ping, without a daemon
+// left to release it. Only the test-finished hook can clean it up now.
+export async function loseDaemon(f: Fixture) {
+  const { child } = await daemon(f);
+  const socket = storeProcessSocketPath(f.root, "code", f.env);
+  await vi.waitFor(() => expect(existsSync(socket)).toBe(true), { timeout: startupMs });
+  const exit = once(child, "exit");
+  expect(child.kill("SIGKILL")).toBe(true);
+  expect(await exit).toEqual([null, "SIGKILL"]);
+  const pids = readdirSync(join(f.home, "stores")).map(Number);
+  expect(pids.some((pid) => isAlive(pid))).toBe(true);
 }
 
 export async function drainWriters(f: Fixture, version: string) {
