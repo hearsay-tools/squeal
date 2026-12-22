@@ -2777,3 +2777,19 @@ to 1. The runtime assertion changed only its expected literal on the
 second Node. The lock stayed identical. Both guests were removed and
 absence confirmed, the first before starting the second. Preserve the
 9.39.1 failure and disclosure. No user dependency or host changes.
+
+### 488 disposition
+
+[Replay and timelines](../research/beta-7-status-deadline.md). All three
+macOS answers were `timeout/unsynced`, never a stale pass. A deterministic
+replay of the unchanged planner shows a separate, actionable gap. After
+a 20 ms read finds a change with 50 ms left, the CLI sleeps to expiry.
+After a 60 ms read finds one with 80 ms left, it sleeps 30 ms, leaving
+only 50. A stable pending read with 59 ms left and a measured cost of
+10 ms can also end without a final poll. None of the logs dates the
+client decision precisely enough to prove a new read would have finished.
+
+[348](beta-5-r6.md#032-348-wait-repair-4) was repair four. Ask before a
+fifth. Keep one pacing owner, ordinary cadence, bounded work, complete
+freshness proof, the original deadline and unchanged integration gates.
+No test portability or daemon change implied. Keep candidate 6 failed.
