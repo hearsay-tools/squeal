@@ -3391,3 +3391,23 @@ that should bypass rest and a new regression. Identify what the artifacts
 cannot settle and the smallest discriminating check. Earlier R3–5 post
 cases did not establish binding. Commit only `research/beta-7-post-loss.md`.
 No experiment, change, retry or waiver. Report first findings promptly.
+
+### Candidate 8 combined Linux checks
+
+`checkpoint/032-beta7-join-r8` is `b20115f15dd4ced4b2f3acc513bb041ed8b76a44`.
+The four paths against candidate 7 are the failed review, 499 workflow
+and 498 test and helper. No installer, runtime or bundle delta. The staged
+worktree had no daemon (revision 0, exit 3). Local private screening passed
+without the private denylist. The three recorded Cargo commands still
+matched the expected Linux and Darwin arguments.
+
+One fresh Linux Boat, focused checks with exact staged inputs, stable and
+legacy fixture trees. Frozen dependencies, build and bundle comparisons,
+lint (three warnings, two infos), typecheck, Rust fmt and Clippy passed.
+Both CLIs reported `0.2.0-beta.7`. The initial Rust selectors passed 26
+checks. With each of Node 22.19.0 and 26.13.0 first, 470 Rust and 216
+Vitest checks passed, including all 89 native installer tests. Verified
+the late store refusal and both positive drains by name. The three R7
+macOS misses passed here on Linux. Not a Darwin result or a full suite.
+Deletion completed and the sandbox lookup returned 404. Hold the push
+for the installed post-edit loss finding in 501.
