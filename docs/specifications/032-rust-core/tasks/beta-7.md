@@ -3548,3 +3548,26 @@ that SHA, default profile, 24 steps and three repetitions on two separate
 Boats: `ref,stress` and `size-l,wt-3,load-50`. Keep any partial results.
 Read the corrected stable report `79eb2d5bd6` for 502. Before 433 and
 434 require all four verified archives and payload comparisons against R7.
+
+## 504. Own only the installer fixture writers
+
+Use /worker. R8 `b20115f15d`, review blocker. First repair of 498's new
+teardown, second pass over that fixture under 61400. The reviewer proved
+that after a successful linked drain a harmless sleeper with one argument
+ending in the store command received SIGTERM. The fixture flattened the
+process list and signalled suffix matches. Not a product installer failure.
+
+Own `test/cli/install-ts-writers.ts`, `test/cli/install-sh-rust.test.ts`
+and a dedicated test helper if necessary. Prove red then green. Remove
+ambient process matching from cleanup. Prefer fixture-owned child handles
+or cooperative shutdown with exact private identity. Require positive
+ownership through termination and any escalation, even on failure before
+ping. Never signal ambiguous, replaced or unrelated processes. Prove the
+sentinel stays alive after teardown and no actual fixture writer remains.
+Preserve both real writers, the late-store refusal, original deadlines,
+CLI and installer. No TypeScript product, loaded-writers or workflow edits.
+
+Disposable isolated Boat only, both pinned Nodes, paths with spaces, real
+native prerequisites. Run the installer file, lint, typecheck and build.
+Report any skips. No host fixture runs. Commit locally. No push until
+independent review 8 finishes and its verdict is folded in.
