@@ -2760,3 +2760,20 @@ if needed. Compare the contract and earlier pacing repairs, identify the
 smallest discriminating check and one owner for any proposed correction.
 No assumption Linux reproduces Darwin. No retries of CI, weakening tests,
 product changes, managed access or new candidate. Report evidence early.
+
+### Candidate 6 CI and managed results
+
+CI `51008485955` passed all six Node 22 shards, including 4/6, the Node
+24 and 26 jobs, CI result and both results jobs. The version bump, nightly
+and prior proof jobs were skipped. Parity `51008485939` passed six jobs.
+The separate Rust workflow remains red on macOS.
+
+[434](../research/beta-7-managed-r6.md) passed on 22.19.0 and 26.13.0.
+On each Node, both the cold root and the queued sibling on the same guest
+produced one failure and one recovery before any named wait. Each root
+ended with seven current test files. The local lint provider recorded
+9.39.5 and `no-unused-vars`, then a clean result. Complexity fell from 25
+to 1. The runtime assertion changed only its expected literal on the
+second Node. The lock stayed identical. Both guests were removed and
+absence confirmed, the first before starting the second. Preserve the
+9.39.1 failure and disclosure. No user dependency or host changes.
