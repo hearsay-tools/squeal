@@ -3214,3 +3214,42 @@ of either writer. Even an empty initial complexity pass can bring up a
 second process after the first scan. That addition must block the switch.
 The log does not establish which records changed. No reproduction, test
 change or attribution to TypeScript. Keep the failed job.
+
+## Candidate 8 checks
+
+2026-12-22, decisions 60987 and 61400. One sixth portability round
+on `a9ea7ce8727c3d97bdfe4fe10ee7d2def1151515`. Two test changes only.
+No TypeScript or Rust product fixes. No change to the installer, bundles,
+policy, deadlines or release criteria. Do not retry R7. Stage separately
+and include the full R7 review before pushing a new candidate. Stop on
+contrary evidence. Verify that shipped inputs did not change. Repeat
+exact workflows, independent review and package verification on the new
+stamp. Keep 433, 434 and 435 evidence tied to the actual builds. Do not
+infer that serial success explains a parallel failure. Keep 398 first.
+
+## 498. Require both writers in the installer fixture
+
+Use /worker. Repair only `test/cli/install-sh-rust.test.ts` and, if
+needed, a dedicated test helper. Decision 61400 permits this test-only
+exception to the TypeScript freeze. Read [497](../research/beta-7-installer-inventory.md)
+and D15. First control the linked store's arrival between the two real
+inventories. Demonstrate that this defeats the old success assumption
+and require refusal before signalling or switching. Keep that negative
+control. No hidden or fabricated rows.
+
+For both main and linked successes, require both ready identities in the
+private fixture, then one real install listing and draining both. Keep
+original time bounds. No sleep as proof, no blanket change to `withWriter`,
+no retry. Verify cleanup on all paths. Preserve mismatch, omission, loaded
+writer and replacement refusals. Run the focused file on both Nodes with
+its native prerequisites, lint, typecheck and build. Report any skips,
+failures and exact observations. Do not infer the original CI inventory.
+
+## 499. Isolate macOS test scheduling
+
+Coordinator, decision 60987. In `.github/workflows/rust.yml` pass
+`-- --test-threads=1` only to the full macOS Cargo test step. Leave
+Linux parallel, all test selectors, real concurrent workloads, watcher,
+checks, deadlines and assertions unchanged. Check workflow structure,
+commands on all three platforms and exact CI. Keep [the parallel failures](#candidate-7-macos-failures).
+No pacing or daemon change. A serial pass cannot certify behavior under load.

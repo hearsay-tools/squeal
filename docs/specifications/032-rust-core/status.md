@@ -319,6 +319,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-22, the human (task `8e974372`, decision 59498): “Compare, defer if matched”. D15 records [494](tasks/beta-7.md#494-disposition). Two original guest runners survived in both builds. Rust recovered automatically with two connections rather than one. Keep the stable miss and verify the release candidate separately. Disclose idle retention and lack of sharing. Track the Rust fixes in 495–496 after 398.
 
+- 2026-12-22, the human (task `8e974372`, decisions 60987 and 61400): “Isolate macOS tests” and “Test fixture only”. [Candidate 8](tasks/beta-7.md#candidate-8-checks): serialize macOS Rust test scheduling and change only the native installer test fixture to require both writers. No TypeScript product change, installer change, retry, deadline extension or release waiver.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).
