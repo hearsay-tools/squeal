@@ -2106,3 +2106,22 @@ distinguish the cases in 433. Report early. Read source first. If needed,
 use focused controls on an isolated Boat only. No live access, installed
 matrix repeat, product or benchmark change. Commit only sanitized
 `research/beta-7-offline-stop.md`.
+
+### Two different stop failures (2026-12-22)
+
+[473](../research/beta-7-serial-stop.md) reproduced refusal of the middle
+Unregister at both commits on both Node versions. Even without blocking
+a writer, a single pinned request as the sibling consumer disappeared got
+Busy in all four controls. That registration stayed active. Do not infer
+the original frame or a rate from those controls. 474 owns the repair.
+
+[433 candidate 4](../research/beta-7-package-r4.md) completed 13 installed
+scenarios. Rollback, automatic recovery on the same bound guest, both
+stopped edits and all uninterrupted idle alerts worked. The worktree-only
+restart delivered once at the next batch (48304). Total SSH loss produced
+no verdict and an **accepted** A Unregister with an owner error. Both
+providers released. No held lease or surviving daemon was observed at
+exit. That is not proof of a successful stop. In candidate 5, capture
+both worktrees' stop markers before and after each stop separately from
+provider markers and registry metadata. Keep the primary teardown free
+of hooks that could restart A. Check 475 before drawing conclusions.
