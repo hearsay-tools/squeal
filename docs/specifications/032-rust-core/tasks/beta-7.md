@@ -2514,3 +2514,22 @@ fix notifications. Scores (TS to Rust): `size-l` 59 to 84, `wt-3` 75 to
 91, `load-50` 87 to 92. Rust status was faster, but PostToolBatch p95
 was slower in all three cells. The longest Rust hook took 1,817 ms.
 No 15-point score drop. This does not resolve 472 or measure candidate 5.
+
+### 435 final measurements on candidate 5
+
+[Six reference legs passed](../../../bench/results/2026-12-22-ts-af03e530a813-vs-rust-af03e530a813-default-AMD-EPYC/INCOMPLETE.md).
+The first Rust stress leg failed at startup. No Rust stress session or
+TypeScript stress leg ran. The failure lacks a recorded reply. It cannot
+be classified as Busy or exempted under 45436.
+
+[All 18 scheduler legs passed](../../../bench/results/2026-12-22-ts-af03e530a813-vs-rust-af03e530a813-default-AMD-EPYC-2/RESULTS.md).
+All 30 broad edits settled current. All 240 break and recovery pushes
+arrived. The nine Rust `wt-3` stops returned 0. Each repetition recorded
+closure, an empty last sample, clean integrity checks and an offline
+impact result covering 500 files. This is not proof of overlap with 474.
+
+Scores (TS to Rust): `size-l` 65 to 85, `wt-3` 75 to 91, `load-50` 80
+to 90. No 15-point score drop. PostToolBatch p95 rose from 237 to 1,073 ms
+in `size-l`, 166 to 561 ms in `wt-3` and 224 to 458 ms in `load-50`.
+No hook exceeded 2 s. Keep the failed stress result separate. The two
+schedules used independent builds and machines. No rerun or release.
