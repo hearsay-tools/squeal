@@ -3948,3 +3948,16 @@ and sample elapsed time afterwards. Either fits the reported 2500 ms.
 Neither proves a stale pass. A timeout label alone cannot prevent a
 pass result. An expiry guard alone cannot meet this test's required
 early success. Hold for a decision on both timing and reporting.
+
+### 510 findings
+
+[Fast entry analysis](../research/beta-7-fast-r9.md). The eight `pending`
+tokens match Stats field names for two populated roots. They do not prove
+waiter admission. The trace lacks method IDs, exact native entry, cause
+of exit and evidence of a committed End. The failed run exceeded the
+installed two-second shell limit but the simulated host allowed 30 seconds.
+A longer traced control saved an idle key and woke. Do not assign the gap
+to the watchdog, a requester collision or a lost saved key. Both the
+watchdog and requester mechanisms already have three repairs. A comparison
+must separate the tracing effect from changes to the order of admission.
+Keep 433 failed. No product edits or new runs authorized by this analysis.
