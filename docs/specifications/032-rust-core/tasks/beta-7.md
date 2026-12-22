@@ -2728,3 +2728,35 @@ than carrying over candidate 5's incomplete results.
   before loss. Report cold setup misses and admission order separately.
 - 434 `962a35ad`: separate 9.39.5 fixture on one isolated Proxmox guest
   at a time. Verify cleanup on 22.19.0 before starting 26.13.0.
+
+### Candidate 6 macOS result
+
+Rust `51008485952` passed both Ubuntu jobs. On macOS `157478533203`
+the native watcher preflight, 29 live status-at cases and all three
+removed-root controls passed. CLI integration: 349 passed, three ignored,
+three failed. All three are named waits. The relay now has real traffic.
+No automatic CI retry, portability change or publication under 54157.
+
+- Direct, 2500 ms: the new key was present by 2372.56 ms from body entry,
+  after spawn at 0.51 ms. The CLI reported timeout at 2525 ms. Last read
+  not observed. This was not a late publication.
+- Boundary, 2500 ms: the first Refresh expired. The next one returned at
+  2377 ms. Checkpoints at 2418 and 2427 ms differed: pending then pass.
+  No completed plain Status. Timeout rather than a verdict on a moved cut.
+- Movement, 900 ms: the first Refresh took 706 ms. The proof moved at
+  766 ms. A plain Status opened at 833 ms and expired. No relay fault.
+
+## 488. Named status after publication
+
+Use /researcher. Own only `research/beta-7-status-deadline.md`. Read
+477, 484, 011 C6 and 032 D2/D15. Trace `squeal-cli/src/status_wait/`
+and the local refresh owner on `14073f2a77`, not the parent. Reconstruct
+the three failed cases and distinguish scheduled sleeps, scheduler
+slip, refreshing a held local test, plain call cost and proof movement.
+Does a real wait leave a usable pass unspent? Can this be shown without
+late publication, an invalid cut, or simulated delay on the only read?
+Use deterministic budget examples and focused disposable Boat controls
+if needed. Compare the contract and earlier pacing repairs, identify the
+smallest discriminating check and one owner for any proposed correction.
+No assumption Linux reproduces Darwin. No retries of CI, weakening tests,
+product changes, managed access or new candidate. Report evidence early.
