@@ -26,6 +26,13 @@ Rust fmt and strict Clippy for changed crates. No routine full suite. The
 coordinator owns the version stamp, integration, and paired `@hooks` and
 `@scheduler` benchmarks via `bench/boat-run.sh`.
 
+**Operator, 2026-12-22.** Leave TypeScript unchanged from this point.
+Use it as a control. Record existing TypeScript defects for later Rust
+work, not as prerequisites to fix in either implementation now. Preserve
+failed checks, identify the matching evidence and distinguish any worse
+Rust behavior. Do not infer a match from an unmeasured control. No change
+to the exact release checks or the commitment to fix 398 first.
+
 ## 424. Stamped fixtures
 
 Use /worker. Repair the [channel mismatch](../reviews/beta-6.md#s1-native-integration-fixtures-request-the-wrong-channel)

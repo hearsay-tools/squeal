@@ -315,6 +315,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-22, the human (task `8e974372`, decision 57743): “Approve bounded repair”. [489](tasks/beta-7.md#489-bounded-final-read) is one fifth CLI pacing repair after 348. Reverify the corrected candidate under existing limits. No change to D15, deadlines, freshness, tests of real behavior or release gates.
 - 2026-12-22, the human (task `8e974372`, decision 58756): “If this roughly matches how TS behaves today, this should not block the release and should be recorded to fix later”. [493](tasks/beta-7.md#493-six-worktree-throughput) records the matching six broad edits and the deferred fix. D15 applies only to the opt-in beta.7, with the failure retained. No SSH or other exception.
 
+- 2026-12-22, the human (task `8e974372`): D13. “if something is broken in TS, we can fix it in Rust later.” “Do not fix TS now because we are about to replace it”. Preserve TypeScript as the comparison, not a repair target. Retain the evidence and track the fix in Rust. No change to CI, review or the first fix after publication.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).

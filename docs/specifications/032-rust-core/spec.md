@@ -151,6 +151,8 @@ Each wave is briefed when the one before it is reviewed. Rows that change the da
 
 TypeScript rows already in flight on 2026-12-11 (running, in review, landing, or dispatched to a worker; listed in `status.md`) land as planned. After that, and from Wave 0's landing at the latest, `src/` takes bug, provenance and crash fixes only. A TypeScript behaviour fix adds a regression case that both implementations must pass (a contract file or a parity case) and a `rust-parity` row on this board. New features are specified for Rust. The rule is in `docs/process.md`, "TypeScript maintenance mode" (the human approved it, 2026-12-11).
 
+**Replacement work (2026-12-22, task `8e974372`).** Do not fix TypeScript now. Record a defect already present in TypeScript for a later Rust fix rather than holding beta.7 to fix it. Keep the failed evidence. Distinguish a shared defect from a new or worse Rust outcome under D15. See the [beta.7 working rules](tasks/beta-7.md#working-rules).
+
 ### D14. Daemon boundaries (2026-12-12)
 
 - For JS projects take `nodeVersion`, `platform` and `arch` from the exact-version `HostStarted.host`, not the caller's PATH or the daemon. Use the existing environment encoding. For native pytest and process hosts use a stable non-Node identity in the version slot and Node platform and architecture names (`linux`/`darwin`, `x64`/`arm64`). This is one intentional cache miss at cutover, an exception to ADR 0006's no-rerun goal, not a global key-format change.
