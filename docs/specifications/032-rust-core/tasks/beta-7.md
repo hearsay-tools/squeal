@@ -3571,3 +3571,11 @@ Disposable isolated Boat only, both pinned Nodes, paths with spaces, real
 native prerequisites. Run the installer file, lint, typecheck and build.
 Report any skips. No host fixture runs. Commit locally. No push until
 independent review 8 finishes and its verdict is folded in.
+
+### R8 hold
+
+The reviewer reproduced 504 on Node 26 in isolation after the original
+installer tests passed 89/89 on both Nodes. Do not publish R8. Complete
+its in-flight checks and measurements. Verify the bundles and supply the
+reviewer's controls, but reserve the full installed and managed repeats
+for the corrected stamp. No change to release gates, host or main.
