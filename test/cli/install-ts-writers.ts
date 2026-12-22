@@ -1,9 +1,9 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, lstatSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { expect, vi } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 import { endpointAt, requestDaemon } from "../../src/core/daemon/client.js";
 import { socketPathFor } from "../../src/core/daemon/paths.js";
 import { worktreeIdFor } from "../../src/core/fs/git-layout.js";
@@ -21,6 +21,7 @@ const startupMs = 5000;
 interface Fixture {
   env: NodeJS.ProcessEnv & { SQUEAL_NATIVE_HOME: string; SQUEAL_BIN_DIR: string };
   root: string;
+  cwd: string;
   tools: string;
   home: string;
   install(): Promise<{ stderr: string }>;
@@ -47,33 +48,37 @@ function holds(pid: number, lock: string) {
   });
 }
 
-async function readyWriters(f: Fixture, cwd: string, version: string, daemonPid: number) {
+async function readyWriters(f: Fixture, version: string, daemonPid: number) {
+  const { cwd } = f;
   const id = worktreeIdFor(cwd);
   const daemon = socketPathFor(id, f.env);
   const store = storeProcessSocketPath(f.root, "code", f.env);
   const end = performance.now() + startupMs;
   async function ready(socket: string, root: string, worktreeId: string, lock: string) {
+    // bindAt publishes by rename only after listen. Once visible, fail on
+    // replacement or connection failure instead of accepting a successor.
+    expect(dirname(socket)).toBe(f.env.XDG_RUNTIME_DIR);
     while (!existsSync(socket) && performance.now() < end) await sleep(20);
     const endpoint = endpointAt(socket);
     if (!endpoint) throw Error(`No socket: ${socket}`);
-    let startedAt: number | undefined;
+    let identity: { pid: number; startedAt: number } | undefined;
     while (performance.now() < end) {
       const ping = await requestDaemon(socket, { type: "ping" }, end - performance.now(), endpoint);
       if (!ping.ok || ping.type !== "ping") throw Error(`No ping from ${socket}`);
       expect(Number.isSafeInteger(ping.pid) && ping.pid > 0).toBe(true);
       expect(Number.isSafeInteger(ping.startedAt)).toBe(true);
-      startedAt ??= ping.startedAt;
+      identity ??= { pid: ping.pid, startedAt: ping.startedAt };
       expect(ping).toMatchObject({
         schemaVersion: 1,
         root,
         worktreeId,
         squealVersion: version,
-        startedAt,
+        ...identity,
       });
       if (ping.phase === "ready") {
         expect(endpointAt(socket)).toEqual(endpoint);
         expect(holds(ping.pid, lock), `PID ${ping.pid}: ${lock}`).toBe(true);
-        return { pid: ping.pid, startedAt, endpoint };
+        return { ...identity, endpoint };
       }
       await sleep(20);
     }
@@ -83,6 +88,8 @@ async function readyWriters(f: Fixture, cwd: string, version: string, daemonPid:
   expect(work.pid).toBe(daemonPid);
   const code = await ready(store, f.root, "", storeProcessLockPath(f.root, "code"));
   expect(code.pid).not.toBe(work.pid);
+  expect(endpointAt(daemon)).toEqual(work.endpoint);
+  expect(performance.now()).toBeLessThan(end);
   expect(isAlive(work.pid) && isAlive(code.pid)).toBe(true);
   return { work, code };
 }
@@ -137,58 +144,75 @@ async function cleanup(child: ChildProcess, root: string) {
   }
 }
 
-export async function lateStore(f: Fixture, cwd: string, version: string) {
-  gateSecondScan(f);
+async function daemon(f: Fixture, pause = false) {
   const child = spawn("node", [cli, "daemon", "."], {
-    cwd,
-    env: { ...f.env, ...testPause("store-open") },
+    cwd: f.cwd,
+    env: pause ? { ...f.env, ...testPause("store-open") } : f.env,
   });
-  try {
-    await once(child, "spawn");
-    const pid = child.pid;
-    if (!pid) throw Error("No TS daemon");
-    await vi.waitFor(
-      () => {
-        const state = execFileSync("/bin/ps", ["-p", String(pid), "-o", "state="], {
-          encoding: "utf8",
-          timeout: 1000,
-        });
-        expect(state.trim()).toMatch(/^T/);
-      },
-      { timeout: startupMs },
-    );
-    expect(holds(pid, lockFileFor(f.root, worktreeIdFor(cwd)))).toBe(true);
-    const result = f.install().then(
-      ({ stderr }) => ({ code: 0, stderr }),
-      (error: { code: number; stderr: string }) => ({ code: error.code, stderr: error.stderr }),
-    );
-    try {
-      await vi.waitFor(() => expect(existsSync(join(f.home, "second"))).toBe(true), {
-        timeout: startupMs,
+  // Registered after the home removal so this runs first, even on timeout.
+  onTestFinished(() => cleanup(child, f.root));
+  await once(child, "spawn");
+  if (!child.pid) throw Error("No TS daemon");
+  return { child, pid: child.pid };
+}
+
+export async function drainWriters(f: Fixture, version: string) {
+  const { pid } = await daemon(f);
+  const { code } = await readyWriters(f, version, pid);
+  const { stderr } = await f.install();
+  const lines = stderr.split("\n");
+  expect(lines).toContain(`TS daemon PID ${pid}: ${f.cwd}`);
+  expect(lines).toContain(`TS store-process PID ${code.pid}: ${dirname(f.root)}`);
+  expect(readlinkSync(join(f.env.SQUEAL_NATIVE_HOME, "current"))).toBe(`versions/${version}`);
+  await vi.waitFor(() => {
+    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+    expect(isAlive(code.pid)).toBe(false);
+  });
+}
+
+export async function lateStore(f: Fixture, version: string) {
+  const { cwd } = f;
+  gateSecondScan(f);
+  const { child, pid } = await daemon(f, true);
+  await vi.waitFor(
+    () => {
+      const state = execFileSync("/bin/ps", ["-p", String(pid), "-o", "state="], {
+        encoding: "utf8",
+        timeout: 1000,
       });
-      expect(existsSync(storeProcessSocketPath(f.root, "code", f.env))).toBe(false);
-      child.kill("SIGCONT");
-      const writers = await readyWriters(f, cwd, version, pid);
-      writeFileSync(join(f.home, "ready"), "");
-      const { code, stderr } = await result;
-      expect(code, stderr).toBe(1);
-      expect(stderr.split("\n").filter((line) => line.startsWith("TS "))).toEqual([
-        `TS daemon PID ${pid}: ${cwd}`,
-      ]);
-      expect(stderr).toContain("squeal install: daemon list changed; retry");
-      for (const path of [
-        join(f.env.SQUEAL_NATIVE_HOME, "current"),
-        join(f.env.SQUEAL_BIN_DIR, "squeal"),
-      ]) {
-        expect(lstatSync(path, { throwIfNoEntry: false })).toBeUndefined();
-      }
-      // Both original incarnations must still serve and hold their locks before teardown.
-      expect(await readyWriters(f, cwd, version, pid)).toEqual(writers);
-    } finally {
-      writeFileSync(join(f.home, "abort"), "");
-      await result;
+      expect(state.trim()).toMatch(/^T/);
+    },
+    { timeout: startupMs },
+  );
+  expect(holds(pid, lockFileFor(f.root, worktreeIdFor(cwd)))).toBe(true);
+  const result = f.install().then(
+    ({ stderr }) => ({ code: 0, stderr }),
+    (error: { code: number; stderr: string }) => ({ code: error.code, stderr: error.stderr }),
+  );
+  try {
+    await vi.waitFor(() => expect(existsSync(join(f.home, "second"))).toBe(true), {
+      timeout: startupMs,
+    });
+    expect(existsSync(storeProcessSocketPath(f.root, "code", f.env))).toBe(false);
+    child.kill("SIGCONT");
+    const writers = await readyWriters(f, version, pid);
+    writeFileSync(join(f.home, "ready"), "");
+    const { code, stderr } = await result;
+    expect(code, stderr).toBe(1);
+    expect(stderr.split("\n").filter((line) => line.startsWith("TS "))).toEqual([
+      `TS daemon PID ${pid}: ${cwd}`,
+    ]);
+    expect(stderr).toContain("squeal install: daemon list changed; retry");
+    for (const path of [
+      join(f.env.SQUEAL_NATIVE_HOME, "current"),
+      join(f.env.SQUEAL_BIN_DIR, "squeal"),
+    ]) {
+      expect(lstatSync(path, { throwIfNoEntry: false })).toBeUndefined();
     }
+    // Both original incarnations must still serve and hold their locks before teardown.
+    expect(await readyWriters(f, version, pid)).toEqual(writers);
   } finally {
-    await cleanup(child, f.root);
+    writeFileSync(join(f.home, "abort"), "");
+    await result;
   }
 }

@@ -23,7 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { lateStore } from "./install-ts-writers.js";
+import { drainWriters, lateStore } from "./install-ts-writers.js";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
 const version = "0.2.0-beta.7";
@@ -506,16 +506,10 @@ async function expectDrain(
   child: ChildProcess,
   root: string,
   action: () => Promise<{ stderr: string }>,
-  worktree = dirname(root),
-  kind = "Rust clone daemon",
 ) {
-  const lock =
-    kind === "TS daemon"
-      ? `locks/${digest(Buffer.from(worktree)).slice(0, 16)}.sqlite`
-      : "daemon-lifetime.lock";
-  await withWriter(child, join(root, "squeal", lock), async (pid) => {
+  await withWriter(child, join(root, "squeal/daemon-lifetime.lock"), async (pid) => {
     const { stderr } = await action();
-    expect(stderr.split("\n")).toContain(`${kind} PID ${pid}: ${worktree}`);
+    expect(stderr.split("\n")).toContain(`Rust clone daemon PID ${pid}: ${dirname(root)}`);
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/));
   });
 }
@@ -904,27 +898,27 @@ it("does not recover a TS lock from a stale linked worktree gitdir", {
   });
 });
 
+function tsLaunch(tree: string) {
+  const f = directLaunch();
+  const cwd = tree === "main" ? dirname(f.root) : join(f.home, "linked tree");
+  if (tree === "linked") addWorktree(f.root, cwd, f.env);
+  writeFileSync(join(cwd, "squeal.config.json"), "{}");
+  // Package first so there is no build between proving readiness and discovery.
+  f.pack(version);
+  return { ...f, cwd, install: () => f.shell("--native", "--version", version, "--pi", "--yes") };
+}
+
 it("refuses a linked store arriving between the two installer scans", {
   timeout: 30000,
 }, async () => {
-  const f = directLaunch();
-  const cwd = join(f.home, "linked tree");
-  addWorktree(f.root, cwd, f.env);
-  writeFileSync(join(cwd, "squeal.config.json"), "{}");
-  await lateStore(f, cwd, version);
+  await lateStore(tsLaunch("linked"), version);
 });
 
 it.each(["main", "linked"])(
   "drains a foreground TS daemon with relative root . in a %s worktree",
   { timeout: 30000 },
   async (tree) => {
-    const { home, root, env, install } = directLaunch();
-    const cli = resolve("plugins/claude-code/dist/cli/squeal.mjs");
-    const cwd = tree === "main" ? dirname(root) : join(home, "linked tree");
-    if (tree === "linked") addWorktree(root, cwd, env);
-    writeFileSync(join(cwd, "squeal.config.json"), "{}");
-    const child = spawn("node", [cli, "daemon", "."], { cwd, env });
-    await expectDrain(child, root, install, cwd, "TS daemon");
+    await drainWriters(tsLaunch(tree), version);
   },
 );
 
