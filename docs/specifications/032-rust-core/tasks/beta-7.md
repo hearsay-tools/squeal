@@ -3271,3 +3271,30 @@ exit 3, pending, no verdict. 1,404 current passes and 596 still pending.
 All eight earlier break and repair pushes matched. No Rust result for that
 pair. This is separate from the six-worktree stress case. Keep the failed
 measurement and check later progress and closure. No TypeScript change.
+
+`35d6e7f463` preserves the partial scheduler run. The daemon stopped with
+no registered session. Both later checks lacked a current result for `m10`.
+Store and code integrity passed, but the file set was not proved complete.
+The stop client found no daemon. The remaining 17 legs did not run. CPU
+steal was 22.54% and plain Vitest alone took 325.66 s. Earlier TS runs with
+the same edit and bundle passed on other machines. That does not explain
+this failure or establish a Rust result.
+
+### Review 7 and candidate 8 verification
+
+[Review 7](../reviews/beta-7-r7.md) failed. Retain all three findings.
+B1: 499, exact macOS CI including all three positives and the late and
+crossing controls. B2: 497–498, require both writers, not lock creation.
+B3: `size-l` was an incomplete TS measurement. Do not repair TS or infer
+Rust coverage from it. Check the same workload on Rust before drawing a
+conclusion. This is not the six-worktree allowance. Keep the missing
+proof separate from database integrity. Do not rerun R7.
+
+On the new candidate use `-r8` reports. Repeat the candidate 7 gates
+including all five workflows, 432 against the seven reviews and the full
+delta, 433, 434 with the same isolated 9.39.5 lock, and 435 on matching
+source and harness. Check the four manifests against R7, including every
+payload. Investigate drift before use. Compare `size-l` against R7 B3,
+including edit hashes, selection, progress, closure and stores. Keep 58756
+and 59498 within their original limits. No change to D13, D15, the
+post-publication work or the benchmark. Report any new failure immediately.
