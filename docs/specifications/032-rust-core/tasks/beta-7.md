@@ -3298,3 +3298,21 @@ payload. Investigate drift before use. Compare `size-l` against R7 B3,
 including edit hashes, selection, progress, closure and stores. Keep 58756
 and 59498 within their original limits. No change to D13, D15, the
 post-publication work or the benchmark. Report any new failure immediately.
+
+## 500. Retire the loaded-writer fixture stub
+
+Held outside candidate 8. Decision 61400 allows 498 only. No TypeScript
+changes here. The 498 worker reported a `hook codex stop-slow` shell under
+an `sq-446-` home with parent PID 1 after each Node's three installer files
+passed in a disposable Linux Boat. This is a shell stub, not the native
+binary. Keep it separate from the worktree and code writers in 498.
+
+If authorized later, use /worker. Read `test/cli/install-sh-loaded-writers.test.ts`.
+The last test holds a forwarding process. Its shell child waits for a file
+without a deadline. Teardown writes the file and signals the parent but
+does not wait for the child before removing its home. A missed file would
+leave it waiting. Confirm the ordering on a disposable machine. Require
+both processes to exit before home removal, including on assertion failure.
+Keep the actual native-entry acceptance and time limit, all early and late
+refusals and the installer unchanged. Verify both Node versions. Do not
+clean up by name or touch a process outside the fixture.
