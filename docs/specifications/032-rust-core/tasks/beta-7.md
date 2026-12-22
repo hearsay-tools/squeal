@@ -4127,3 +4127,21 @@ Use one disposable Boat. Save the exact test patch and logs for the
 parent, not in product files. Report the first result and limits. This
 can establish a mechanism, not attribution to `wt5`. Stop if existing
 gates cannot exercise it. No deadline changes or retries for green.
+
+### Decision 68546: late verdict
+
+2026-12-22. “Yes, add deadline”. This resolves the open 512 and 513
+question. An otherwise decisive Rust named wait whose decision finishes
+at or after expiry gets `timeout/none/3` with `reason: deadline` under
+[D15](../spec.md#d15-which-differences-matter-2026-12-13). The daemon may
+already have stored its pass and every file may be current. Neither
+`unsynced` nor `pending` describes that case. Existing no-verdict reasons
+stand. Use the same timestamp for the deadline and elapsed time. No late
+pass or failure, no hidden evidence, no clamping and no penalty for a
+slow renderer. Keep `--check` in advice. Test both sides of equality.
+
+Document the extra reason in the native prerelease notes. A consumer
+that validates a closed list must allow it before switching. The native
+archive contains no copy of the stable skills. The TypeScript reference,
+plugins, commands, flags, settings and defaults stay unchanged. No waiver
+of the Linux timing assertion, 433, 435 or independent review.

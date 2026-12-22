@@ -327,6 +327,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-22, the human (task `8e974372`, decision 67676): “Approve bounded repair” and “Measure only”. [512–514](tasks/beta-7.md#decision-67676-linux-repair-and-stop-measurement): one sixth Rust CLI wait repair preserving deadlines and proof, plus one isolated comparison of installed Linux Stop with and without tracing. No hook repair or change to D15.
 
+- 2026-12-22, the human (task `8e974372`, decision 68546): “Yes, add deadline”. [D15](spec.md#d15-which-differences-matter-2026-12-13) adds `deadline` for an otherwise decisive late Rust named wait. Keep the actual evidence and return no verdict, exit 3. [512](tasks/beta-7.md#decision-68546-late-verdict) does not change `unsynced`, the time budget or stable TypeScript.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).
