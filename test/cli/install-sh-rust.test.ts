@@ -23,6 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { lateStore } from "./install-ts-writers.js";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
 const version = "0.2.0-beta.7";
@@ -901,6 +902,16 @@ it("does not recover a TS lock from a stale linked worktree gitdir", {
     expect(process.kill(pid, 0)).toBe(true);
     expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
   });
+});
+
+it("refuses a linked store arriving between the two installer scans", {
+  timeout: 30000,
+}, async () => {
+  const f = directLaunch();
+  const cwd = join(f.home, "linked tree");
+  addWorktree(f.root, cwd, f.env);
+  writeFileSync(join(cwd, "squeal.config.json"), "{}");
+  await lateStore(f, cwd, version);
 });
 
 it.each(["main", "linked"])(
