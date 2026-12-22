@@ -7,6 +7,23 @@ use squeal_hooks::ReportId;
 use squeal_store::StoreKind;
 use std::time::Instant;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Write {
+    Free,
+    Busy,
+    LostSilent,
+    #[cfg(feature = "daemon-allocator")]
+    Draining,
+    #[cfg(feature = "daemon-allocator")]
+    Fenced(super::Saved),
+}
+
+impl Write {
+    pub(super) fn busy(self) -> bool {
+        self != Self::Free
+    }
+}
+
 pub(crate) struct Submission<'a, E, P> {
     book: &'a Authority<E, P>,
     pin: &'a Pin,
@@ -28,7 +45,7 @@ impl<E, P> Authority<E, P> {
             timely(by)?;
             let effects = slot.accept(id)?;
             let report = slot.report.take().unwrap();
-            slot.writing = true;
+            slot.write = Write::Busy;
             Ok((
                 Submission {
                     book: self,
@@ -59,7 +76,7 @@ impl<E, P> Authority<E, P> {
             {
                 return Err(Error::Busy);
             }
-            slot.writing = true;
+            slot.write = Write::Busy;
             Ok(Submission {
                 book: self,
                 pin,
@@ -107,6 +124,16 @@ impl<E, P> Submission<'_, E, P> {
             self.book.enqueue(kind, job)
         })
     }
+
+    /// Terminal transfer only. No submitter can enqueue a side after this.
+    pub(crate) fn lost_silent(self) {
+        // Revocation or retirement already owns the fence on a stale pin.
+        let _ = self.book.access(self.pin, |slot| {
+            slot.write = Write::LostSilent;
+            Ok(())
+        });
+    }
+
     pub(crate) fn finish(self, advance: bool) -> Result<Pin, Error> {
         let fresh = advance.then(|| self.pin.next());
         self.book.access(self.pin, |slot| {
@@ -115,7 +142,7 @@ impl<E, P> Submission<'_, E, P> {
                 slot.report = None;
                 slot.waits.clear();
             }
-            slot.writing = false;
+            slot.write = Write::Free;
             Ok(slot.pin.clone())
         })
     }

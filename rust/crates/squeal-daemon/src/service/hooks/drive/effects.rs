@@ -143,6 +143,7 @@ pub(in crate::service) struct Lease<'a> {
     pin: Pin,
     id: ReportId,
     lease: Option<Reservation>,
+    ordinary: bool,
 }
 
 impl Drop for Lease<'_> {
@@ -158,6 +159,7 @@ impl<'a> Lease<'a> {
             pin: lease.pin().clone(),
             id: lease.id().clone(),
             lease: Some(lease),
+            ordinary: false,
         }
     }
 
@@ -189,6 +191,12 @@ impl<'a> Lease<'a> {
         applied(ctx, outcome)
     }
 
+    /// Only the ordinary news and Edit peek no-vote paths, never Stop.
+    pub(in crate::service) fn ordinary(mut self) -> Self {
+        self.ordinary = true;
+        self
+    }
+
     pub(in crate::service) fn silent(
         mut self,
         ctx: &mut Live<'_>,
@@ -199,9 +207,14 @@ impl<'a> Lease<'a> {
         self.validate(&reply, None)?;
         let check = at_mutation(ctx, check)?;
         let lease = self.take(ctx)?;
-        let result = self
-            .book
-            .silent(lease, bundle, now()?, ctx.deadline, check)?;
+        let result = self.book.settle_silent(
+            lease,
+            bundle,
+            now()?,
+            ctx.deadline,
+            check,
+            self.ordinary && ctx.history.is_none(),
+        )?;
         committed(ctx, result)?;
         Ok(reply)
     }

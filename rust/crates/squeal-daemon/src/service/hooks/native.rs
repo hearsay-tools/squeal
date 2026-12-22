@@ -40,10 +40,17 @@ impl Service {
             Operation::Admit {
                 engine: Some(id),
                 prior,
-            } => self.event_encoded(&settings.root, id, Some(settings), hook, end, |ctx| {
-                let reply = ctx.admit_native(hook, prior)?;
-                ctx.encode_engine(hook, id, reply, encode)
-            }),
+            } => {
+                let engine = self
+                    .registry
+                    .lock()
+                    .unwrap()
+                    .active(&settings.root, id, end)?;
+                self.drive_engine(engine, Some(settings), hook, Some(prior), end, |ctx| {
+                    let reply = ctx.admit_native(hook, prior)?;
+                    ctx.encode_engine(hook, id, reply, encode)
+                })
+            }
             Operation::Admit {
                 engine: None,
                 prior,

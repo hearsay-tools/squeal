@@ -13,7 +13,7 @@ pub enum WaitKind {
 pub(super) struct Wait<P> {
     id: WaitId,
     kind: WaitKind,
-    deadline: Instant,
+    pub(super) deadline: Instant,
     // Only stamped Idle can be parked like Slow. Keep its absolute news cutoff.
     idle_news_by: Option<Instant>,
     // None during a projection. Keep the token cancellable but not reusable.
@@ -104,7 +104,7 @@ impl<E, P> Authority<E, P> {
         self.access(pin, |slot| {
             // Slow and stamped Idle can meet a Fast End. Checkout still
             // excludes the writer, and a turn advance clears the wait.
-            if slot.writing && kind != WaitKind::Slow && idle_news_by.is_none() {
+            if slot.write.busy() && kind != WaitKind::Slow && idle_news_by.is_none() {
                 return Err(Error::Busy);
             }
             timely(deadline)?;
@@ -169,7 +169,7 @@ impl<E, P> Authority<E, P> {
             let index = slot.wait_index(&poll.id)?;
             // Returning only the machine has the same gate as first park.
             let wait = &mut slot.waits[index];
-            if slot.writing && wait.kind != WaitKind::Slow && wait.idle_news_by.is_none() {
+            if slot.write.busy() && wait.kind != WaitKind::Slow && wait.idle_news_by.is_none() {
                 slot.waits.swap_remove(index);
                 return Err(Error::Busy);
             }
@@ -186,7 +186,7 @@ impl<E, P> Authority<E, P> {
         self.access(&poll.pin, |slot| {
             let index = slot.wait_index(&poll.id)?;
             let wait = slot.waits.swap_remove(index);
-            if slot.writing {
+            if slot.write.busy() {
                 return Err(Error::Busy);
             }
             slot.reserve(id, wait.deadline.min(report_deadline))

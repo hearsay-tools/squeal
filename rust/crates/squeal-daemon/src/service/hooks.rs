@@ -12,6 +12,7 @@ mod js;
 pub(in crate::service) mod peer_fast;
 mod prelude;
 mod private;
+mod recovery;
 pub use history::{History, HistoryAccess, HistoryRequest};
 mod lifecycle;
 mod native;
@@ -149,6 +150,23 @@ impl Binding {
     }
 }
 
+fn identity(
+    book: &Book,
+    pin: &consumers::Pin,
+    harness: Harness,
+) -> Result<Hook<squeal_hooks::Generation>> {
+    let id = pin.key().identity();
+    if id.worktree_id != book.worktree() {
+        return Err(Refusal::Conflict);
+    }
+    Ok(Hook {
+        harness,
+        session: id.session_id.as_str().into(),
+        agent: id.agent_id.as_str().into(),
+        action: pin.generation().clone(),
+    })
+}
+
 fn resolve(
     book: &Book,
     route: &Route,
@@ -156,16 +174,7 @@ fn resolve(
     harness: Harness,
     enroll: bool,
 ) -> Result<receipts::Pin> {
-    let id = pin.key().identity();
-    if id.worktree_id != book.worktree() {
-        return Err(Refusal::Conflict);
-    }
-    let who = Hook {
-        harness,
-        session: id.session_id.as_str().into(),
-        agent: id.agent_id.as_str().into(),
-        action: pin.generation().clone(),
-    };
+    let who = identity(book, pin, harness)?;
     book.resolve(route, &who)
         .or_else(|e| if enroll { book.enroll(who) } else { Err(e) })
         .map_err(refusal)
@@ -244,6 +253,18 @@ impl Service {
         end: Instant,
         driver: impl FnOnce(&mut Live<'_>) -> Reply,
     ) -> Reply {
+        self.drive_engine(engine, supplied, hook, None, end, driver)
+    }
+
+    fn drive_engine(
+        &self,
+        engine: Arc<Engine>,
+        supplied: Option<&Settings>,
+        hook: &Hook,
+        prior: Option<&crate::socket::native::Prior>,
+        end: Instant,
+        driver: impl FnOnce(&mut Live<'_>) -> Reply,
+    ) -> Reply {
         if let Some(settings) = supplied {
             if settings != &engine.settings {
                 return Err(Refusal::Conflict);
@@ -257,17 +278,7 @@ impl Service {
             hook.agent.as_str().ok_or(Refusal::Invalid)?,
         )
         .map_err(|_| Refusal::Invalid)?;
-        let (pins, changes) = self.lifecycle.live_requester(end, || {
-            #[cfg(test)]
-            if let Some(probe) = crate::lifecycle::PIN_ENTER.take() {
-                probe();
-            }
-            LiveFence::new(self, Some(&engine), hook.harness).check(end)?;
-            let pins = requester(&self.scratch, &key, hook, true, end)?
-                .map(|c| engine.bind(&c, hook.harness).map(|p| (c, p)))
-                .transpose()?;
-            Ok((pins, engine.changes.load(Ordering::Acquire)))
-        })?;
+        let (pins, changes) = self.live_pins(&engine, &key, hook, prior, end)?;
         let env =
             hook_registration::environment(&self.scratch, &engine.settings, engine.handle.temp())?;
         let source = Active::Engine(engine.clone());
