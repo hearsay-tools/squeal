@@ -4495,3 +4495,22 @@ most three), the nine unmeasured installed scenarios and no macOS. These
 are accepted limitations, not successful checks. See [D15](../spec.md#d15-which-differences-matter-2026-12-13)
 for beta blockers. Keep 512 and 518 out of beta.7. Record the 521 finding
 for later. Start candidate 10 as beta.8 after publication, 398 first.
+
+### 522 result
+
+**Stopped. No beta.7 release.** [The isolated Cezar check](../research/beta-7-cezar-r9.md)
+found an affected Vitest file without a usable result in both trials.
+The edit selected `packages/cezar/src/cli-references.test.ts` four times
+per trial, twice alone. It had no verdict and nothing pending. The run
+label `completed` includes cancellation. We do not know whether this
+file finished or why no result was saved. This is a normal-use gap,
+not the accepted six-worktree overload.
+
+A listed 2,471 files. Vitest and node:test ran automatically. The induced
+failure reached A once in the observed batches, never B. The first driver
+stopped on an extra no-wait snapshot returning no verdict. In the fresh
+trial the next Read, not Edit, reported the failure. The driver stopped on
+that ordering, which 73344 did not require. No duplicate observed. Neither
+trial reached the fix, B's edit or rollback. Those checks remain unverified,
+not failed. Both guests and disposable trees were removed. No repair round
+or beta.8 start.
