@@ -4686,3 +4686,10 @@ with the greeting unread resets the relay, and `read_frame` in
 `squeal-cli/tests/status_wait/relay/transport.rs` accepts only EOF before the
 first byte. Accept a reset there too, only before the first byte, with a
 socket-pair test like `a_partial_header_is_not_a_ping`.
+
+Measured by @9720, 2026-12-22: 20 interleaved rounds each on the beta.7 tag
+and `88eb70fe5b`. Both failed the crossing test 1 of 20 in `relay.rs:237`
+("client EOF: Connection reset by peer" on beta.7, "write greeting: Broken
+pipe" on the other), never the moving-cut test. So it does not come from
+that change. Accept a client that left (reset or broken pipe) in all three
+places: the greeting write, the first request byte and the client EOF.
