@@ -4614,6 +4614,22 @@ Stable 0.1.812 on the same tree is the comparison. Done when a test shows a
 saved failure delivered on the next batch during an active run in a large
 worktree, failing on candidate 9.
 
+**Result, 2026-12-22.** `bcbec8b419` is published as 0.2.0-beta.7. Cezar
+check on its package, 22:46 to 23:06 Warsaw, load 6 to 20 on 16 CPUs: all
+required steps passed. Saved result to alert: A failure 7.0 s, A fix 6.3 s,
+B failure 87.1 s, B fix 64.4 s (r11: 7.6, 74, 60, 133; stable in the same
+run: 2.1, 2.1, 2.3, 1.6). Batches cut at 1.8 s while another run was active:
+A fix 7 of 12, B failure 12 of 15, B fix 9 of 12; stable 0. The worker's own
+sample (n=4) has 18 s against 20 s for r11, so no better on average. The
+goal of this row is not met. What a cut batch waits for: a run whose tests
+ended but which is not settled, while Squeal asks the lane again for files
+and environment and rekeys all files (46 s after 33 s of tests in one probed
+run). Next candidates, best first: a directory a run reads for the first time
+lists everything (`listing/`); an edit that cuts a run drops its runner's
+walks, and sometimes ends the run as crashed with a cold listing of 80 to
+95 s (cause not traced); the first listing runs twice after a start (cause
+not investigated).
+
 ## 526. Save the result of a test with scratch files inside the repository
 
 Found by 523, not fixed there. A test that creates and removes an ignored
