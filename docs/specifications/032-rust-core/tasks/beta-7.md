@@ -3709,6 +3709,20 @@ passing candidate 6 runs. Under D13 track any shared shortfall for Rust
 work after 398. No assumption of a match before measuring Rust. No change
 to the TypeScript control or the benchmark.
 
+## Candidate 8 review disposition
+
+[FAIL on `b20115f15d`](../reviews/beta-7-r8.md). The 89 installer tests
+passed on each Node, but teardown signalled an unrelated observer after
+successful installation. This blocks candidate 8. Candidate 9 stages 504
+and the review at `590d00a501`. It needs its own checks and verdict.
+The 15 installed controls passed, including three interruptions. They do
+not replace the package and managed checks in 433 and 434.
+
+Keep the three failed Darwin waits in 506 under decision 65484. Retain the
+failed TypeScript comparison in 508 and measure Rust before drawing a
+conclusion. The two orphaned shell stubs in 507 belonged to the earlier
+Rust test fixture, not 498 or 500. The reviewer deleted the sandbox.
+
 ## Candidate 9 checks
 
 Use the R8 review and 504. The repair is limited to cleanup of the
