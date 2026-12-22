@@ -116,3 +116,58 @@ fn another_configuration_on_the_lane_drops_every_walk() {
     assert!(walks > FILES, "{walks}");
     e.shutdown().unwrap();
 }
+
+/// The walks of the first listing after a change that the lane says reaches
+/// no test file. Later calls, from runs, do not count.
+fn relisted(t: &Scratch, more: &[(&str, Value)], change: impl FnOnce(&std::path::Path)) {
+    let mut peer = vec![("affected", array![])];
+    peer.extend_from_slice(more);
+    let mut e = listed(t, &peer);
+    let calls = || fs::read_to_string(t.0.join("calls")).unwrap();
+    let before = calls().len();
+    change(&t.0.join("repo"));
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 0);
+        let calls = calls();
+        let walks = calls[before..]
+            .lines()
+            .skip_while(|l| !l.ends_with("there testFiles"))
+            .skip(1)
+            .skip_while(|l| !l.ends_with("there closure"))
+            .take_while(|l| l.ends_with("there closure"));
+        walks.count() == FILES
+    });
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_test_file_that_comes_goes_or_moves_lists_everything() {
+    relisted(&Scratch::new("added"), &[], |repo| {
+        fs::copy(repo.join("w0.test.mjs"), repo.join("new.test.mjs")).unwrap();
+    });
+    relisted(&Scratch::new("deleted"), &[], |repo| {
+        fs::remove_file(repo.join("w7.test.mjs")).unwrap();
+    });
+    relisted(&Scratch::new("renamed"), &[], |repo| {
+        fs::rename(repo.join("w7.test.mjs"), repo.join("moved.test.mjs")).unwrap();
+    });
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edited_runner_config_or_lockfile_lists_everything() {
+    for name in [
+        "node.config.json",
+        "package.json",
+        "pnpm-lock.yaml",
+        "setup.ts",
+    ] {
+        let t = Scratch::new(name);
+        t.write(name, "{}");
+        // The runner reports what its configuration read, under any name.
+        relisted(&t, &[("configFiles", array![name])], |repo| {
+            fs::write(repo.join(name), "{ }").unwrap();
+        });
+    }
+}

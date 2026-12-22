@@ -60,7 +60,7 @@ function handle({ id, m, a }) {
   if (m === "admit") return admit(a[0], reply, log);
   if (m === "coreEnvironment") return reply(core);
   if (m === "environment" || m === "recheck") return environment(m, reply);
-  if (m === "blobs") return reply({});
+  if (m === "blobs") return reply(blobs(a[0]));
   if (m === "closure") return closure(a[0], reply);
   if (m === "invalidate") return reply({ recreatedProjects: [], relist: config.relist });
   if (m === "affected") return reply(affected());
@@ -75,6 +75,15 @@ function closure(testFile, reply) {
   if (config.imports) walk.imports = [];
   if (config.slowMs) setTimeout(reply, config.slowMs, walk);
   else reply(walk);
+}
+// 032-525: this lane holds the configuration files the worktree has.
+function blobs(paths) {
+  const held = paths.filter((path) => (config.configFiles ?? []).includes(path));
+  return Object.fromEntries(held.map((path) => [path, blob(fs.readFileSync(`repo/${path}`))]));
+}
+function blob(bytes) {
+  const { createHash } = require("node:crypto");
+  return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 }
 // 032-525: null is no answer, as from a lane that cannot place an edit.
 function affected() {
@@ -220,8 +229,9 @@ function environment(m, reply) {
       runnerName: runner,
       runnerVersion: "1",
       adapterVersion: "1",
-      resolvedConfig: runner === "pytest" ? JSON.stringify({ hash: installedDependencies }) : resolved(),
-      files: [],
+      resolvedConfig:
+        runner === "pytest" ? JSON.stringify({ hash: installedDependencies }) : resolved(),
+      files: config.configFiles ?? [],
     },
   ]);
 }
